@@ -1,0 +1,194 @@
+{
+  "answer": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "lastAnsweredFeedItemId": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "source": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      },
+      "item": {
+        "at": "string",
+        "body": "string",
+        "dismissed": "boolean",
+        "id": "string",
+        "kind": "string",
+        "question": {
+          "allowsReply": "boolean",
+          "answer": {
+            "at": "string",
+            "choice": "string"
+          },
+          "caseId": "string",
+          "options": [
+            "string"
+          ],
+          "state": "string",
+          "text": "string"
+        },
+        "title": "string"
+      }
+    }
+  },
+  "goal-after-stop": {
+    "status": 200,
+    "shape": {
+      "goal": {
+        "caseId": "string",
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "lastCaseAnswerId": "string",
+        "lastRunAt": "string",
+        "nextRunAt": "string",
+        "pendingCaseAnswer": {
+          "feedItemId": "string",
+          "ownerId": "string"
+        },
+        "readOnly": "boolean",
+        "status": "string",
+        "title": "string",
+        "updatedAt": "string"
+      },
+      "runs": [
+        {
+          "actions": [],
+          "caseAnswerId": "string",
+          "caseOwnerId": "string",
+          "caseReport": "string",
+          "endedAt": "string",
+          "goalId": "string",
+          "id": "string",
+          "outcome": "string",
+          "report": "string",
+          "resumeAfterShutdown": "boolean",
+          "startedAt": "string"
+        }
+      ]
+    }
+  },
+  "goals-after-stop": {
+    "status": 200,
+    "shape": {
+      "goals": [
+        {
+          "caseId": "string",
+          "createdAt": "string",
+          "id": "string",
+          "instructions": "string",
+          "lastCaseAnswerId": "string",
+          "lastRunAt": "string",
+          "nextRunAt": "string",
+          "pendingCaseAnswer": {
+            "feedItemId": "string",
+            "ownerId": "string"
+          },
+          "readOnly": "boolean",
+          "status": "string",
+          "title": "string",
+          "updatedAt": "string"
+        }
+      ]
+    }
+  },
+  "feed-after-stop": {
+    "status": 200,
+    "shape": {
+      "items": [
+        {
+          "at": "string",
+          "body": "string",
+          "dismissed": "boolean",
+          "goalId?": "string",
+          "id": "string",
+          "kind": "string",
+          "question?": {
+            "allowsReply": "boolean",
+            "answer": {
+              "at": "string",
+              "choice": "string"
+            },
+            "caseId": "string",
+            "options": [
+              "string"
+            ],
+            "state": "string",
+            "text": "string"
+          },
+          "runId?": "string",
+          "title": "string"
+        }
+      ]
+    }
+  },
+  "~values": {
+    "after-stop": {
+      "goal": {
+        "status": "active",
+        "keys": [
+          "caseId",
+          "createdAt",
+          "id",
+          "instructions",
+          "lastCaseAnswerId",
+          "lastRunAt",
+          "nextRunAt",
+          "pendingCaseAnswer",
+          "readOnly",
+          "status",
+          "title",
+          "updatedAt"
+        ],
+        "caseId": "<case>",
+        "pendingCaseAnswer": {
+          "feedItemId": "<answer-card>",
+          "ownerId": "<owner>"
+        },
+        "activeCaseRun": null,
+        "lastCaseAnswerId": "<answer-card>"
+      },
+      "runs": [
+        {
+          "keys": [
+            "actions",
+            "caseAnswerId",
+            "caseOwnerId",
+            "caseReport",
+            "endedAt",
+            "goalId",
+            "id",
+            "outcome",
+            "report",
+            "resumeAfterShutdown",
+            "startedAt"
+          ],
+          "id": "<run-1>",
+          "caseAnswerId": "<answer-card>",
+          "caseOwnerId": "<owner>",
+          "caseReport": "recorded",
+          "resumeAfterShutdown": true,
+          "outcome": "interrupted"
+        }
+      ]
+    }
+  }
+}

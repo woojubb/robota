@@ -1,0 +1,393 @@
+{
+  "binding-unknown-case": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such case"
+  },
+  "binding-set-unknown-case": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such case"
+  },
+  "binding-fence-unknown-case": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such case"
+  },
+  "binding-initial": {
+    "status": 200,
+    "shape": {
+      "binding": {
+        "revision": "string"
+      }
+    }
+  },
+  "binding-initial-again": {
+    "status": 200,
+    "shape": {
+      "binding": {
+        "revision": "string"
+      }
+    }
+  },
+  "binding-body-array": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "expected a JSON object"
+  },
+  "binding-no-revision": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "revision must be a non-empty string"
+  },
+  "binding-revision-not-text": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "revision must be a non-empty string"
+  },
+  "binding-connector-number": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "connectorId must be a connector id or null"
+  },
+  "binding-connector-missing-key": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "connectorId must be a connector id or null"
+  },
+  "binding-fence-not-true": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "fence must be true"
+  },
+  "binding-fence-false": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "fence must be true"
+  },
+  "binding-fence-and-connector": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "choose one change"
+  },
+  "binding-set-without-cookie": {
+    "status": 403,
+    "shape": "null"
+  },
+  "binding-set-without-write-header": {
+    "status": 403,
+    "shape": {
+      "error": "string"
+    },
+    "error": "missing x-robota-api header"
+  },
+  "binding-read-without-cookie": {
+    "status": 403,
+    "shape": "null"
+  },
+  "binding-stale-revision": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Case connector settings changed; try again"
+  },
+  "binding-malformed-connector": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Choose a connector that exists"
+  },
+  "binding-connector-not-kept": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Choose a connector that exists"
+  },
+  "binding-set": {
+    "status": 200,
+    "shape": {
+      "binding": {
+        "connectorId": "string",
+        "revision": "string"
+      }
+    }
+  },
+  "binding-after-set": {
+    "status": 200,
+    "shape": {
+      "binding": {
+        "connectorId": "string",
+        "revision": "string"
+      }
+    }
+  },
+  "binding-set-with-used-revision": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Case connector settings changed; try again"
+  },
+  "binding-fence": {
+    "status": 200,
+    "shape": {
+      "binding": {
+        "connectorId": "string",
+        "revision": "string"
+      }
+    }
+  },
+  "binding-fence-stale": {
+    "status": 200,
+    "shape": {
+      "binding": {
+        "connectorId": "string",
+        "revision": "string"
+      }
+    }
+  },
+  "binding-switch-connector": {
+    "status": 200,
+    "shape": {
+      "binding": {
+        "connectorId": "string",
+        "revision": "string"
+      }
+    }
+  },
+  "binding-clear": {
+    "status": 200,
+    "shape": {
+      "binding": {
+        "revision": "string"
+      }
+    }
+  },
+  "binding-after-clear": {
+    "status": 200,
+    "shape": {
+      "binding": {
+        "revision": "string"
+      }
+    }
+  },
+  "binding-set-with-revision-from-before-close": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Case connector settings changed; try again"
+  },
+  "binding-read-closed-case": {
+    "status": 200,
+    "shape": {
+      "binding": {
+        "revision": "string"
+      }
+    }
+  },
+  "binding-set-on-closed-case": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This case is closed"
+  },
+  "binding-clear-on-closed-case": {
+    "status": 200,
+    "shape": {
+      "binding": {
+        "revision": "string"
+      }
+    }
+  },
+  "binding-damaged-before": {
+    "status": 200,
+    "shape": {
+      "binding": {
+        "revision": "string"
+      }
+    }
+  },
+  "binding-damaged": {
+    "status": 200,
+    "shape": {
+      "binding": {
+        "error": "boolean",
+        "revision": "string"
+      }
+    }
+  },
+  "binding-damaged-set": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Case connector settings changed; try again"
+  },
+  "binding-damaged-clear": {
+    "status": 200,
+    "shape": {
+      "binding": {
+        "revision": "string"
+      }
+    }
+  },
+  "binding-damaged-after-clear": {
+    "status": 200,
+    "shape": {
+      "binding": {
+        "revision": "string"
+      }
+    }
+  },
+  "binding-damaged-again": {
+    "status": 200,
+    "shape": {
+      "binding": {
+        "error": "boolean",
+        "revision": "string"
+      }
+    }
+  },
+  "binding-damaged-old-token": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Case connector settings changed; try again"
+  },
+  "binding-damaged-fence": {
+    "status": 200,
+    "shape": {
+      "binding": {
+        "revision": "string"
+      }
+    }
+  },
+  "binding-damaged-after-fence": {
+    "status": 200,
+    "shape": {
+      "binding": {
+        "revision": "string"
+      }
+    }
+  },
+  "~values": {
+    "binding-initial": {
+      "connector": null,
+      "damaged": false,
+      "newRevision": true
+    },
+    "binding-initial-again": {
+      "connector": null,
+      "damaged": false,
+      "newRevision": false
+    },
+    "binding-set": {
+      "connector": "<first>",
+      "damaged": false,
+      "newRevision": true
+    },
+    "binding-after-set": {
+      "connector": "<first>",
+      "damaged": false,
+      "newRevision": false
+    },
+    "binding-fence": {
+      "connector": "<first>",
+      "damaged": false,
+      "newRevision": true
+    },
+    "binding-fence-stale": {
+      "connector": "<first>",
+      "damaged": false,
+      "newRevision": false
+    },
+    "binding-switch-connector": {
+      "connector": "<second>",
+      "damaged": false,
+      "newRevision": true
+    },
+    "binding-clear": {
+      "connector": null,
+      "damaged": false,
+      "newRevision": true
+    },
+    "binding-after-clear": {
+      "connector": null,
+      "damaged": false,
+      "newRevision": false
+    },
+    "binding-read-closed-case": {
+      "connector": null,
+      "damaged": false,
+      "newRevision": true
+    },
+    "binding-clear-on-closed-case": {
+      "connector": null,
+      "damaged": false,
+      "newRevision": true
+    },
+    "binding-damaged-before": {
+      "connector": null,
+      "damaged": false,
+      "newRevision": true
+    },
+    "binding-damaged": {
+      "connector": null,
+      "damaged": true,
+      "newRevision": true
+    },
+    "binding-damaged-clear": {
+      "connector": null,
+      "damaged": false,
+      "newRevision": true
+    },
+    "binding-damaged-after-clear": {
+      "connector": null,
+      "damaged": false,
+      "newRevision": false
+    },
+    "binding-damaged-again": {
+      "connector": null,
+      "damaged": true,
+      "newRevision": true
+    },
+    "binding-damaged-fence": {
+      "connector": null,
+      "damaged": false,
+      "newRevision": true
+    },
+    "binding-damaged-after-fence": {
+      "connector": null,
+      "damaged": false,
+      "newRevision": false
+    }
+  }
+}

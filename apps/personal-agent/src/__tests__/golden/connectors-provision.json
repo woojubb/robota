@@ -1,0 +1,848 @@
+{
+  "read-before-provisioning": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "No connector provisioning request"
+  },
+  "put-no-cookie": {
+    "status": 403,
+    "shape": "null"
+  },
+  "put-no-write-header": {
+    "status": 403,
+    "shape": {
+      "error": "string"
+    },
+    "error": "missing x-robota-api header"
+  },
+  "read-after-refused-requests": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "No connector provisioning request"
+  },
+  "key-with-a-space": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Invalid connector provisioning key"
+  },
+  "key-starting-with-a-dot": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Invalid connector provisioning key"
+  },
+  "key-read-invalid": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Invalid connector provisioning key"
+  },
+  "key-too-long": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Invalid connector provisioning key"
+  },
+  "no-body": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Connector provisioning needs a JSON object"
+  },
+  "body-a-list": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Connector provisioning needs a JSON object"
+  },
+  "body-empty": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Connector provisioning needs a title and an endpoint"
+  },
+  "auth-oauth": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Connector provisioning auth must be none or token"
+  },
+  "auth-missing": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Connector provisioning auth must be none or token"
+  },
+  "unexpected-field": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Unexpected connector provisioning field"
+  },
+  "token-missing": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "A token is required before the connector is installed"
+  },
+  "token-with-a-space": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "A token must be one word of printable characters for token auth"
+  },
+  "token-a-number": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "A token must be one word of printable characters for token auth"
+  },
+  "token-for-an-open-service": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "A token must be one word of printable characters for token auth"
+  },
+  "header-for-an-open-service": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "A token header belongs to token auth"
+  },
+  "endpoint-with-a-query": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The endpoint carries no credential, query or fragment: signing in is how a connector gets access"
+  },
+  "endpoint-plain-http": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The endpoint must be https"
+  },
+  "title-missing": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Connector provisioning needs a title and an endpoint"
+  },
+  "read-tools-empty": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Provide 1 to 32 valid MCP tool names"
+  },
+  "read-tools-not-a-list": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Provide 1 to 32 valid MCP tool names"
+  },
+  "read-tool-blank": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Provide 1 to 32 valid MCP tool names"
+  },
+  "read-tool-with-a-space": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Provide 1 to 32 valid MCP tool names"
+  },
+  "read-tools-too-many": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Provide 1 to 32 valid MCP tool names"
+  },
+  "read-after-refused-bodies": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "No connector provisioning request"
+  },
+  "connectors-after-refused-bodies": {
+    "status": 200,
+    "shape": {
+      "callbackPath": "string",
+      "connectors": []
+    },
+    "words": {
+      "connectors": []
+    }
+  },
+  "create": {
+    "status": 200,
+    "shape": {
+      "operation": {
+        "connectorId": "string",
+        "state": "string"
+      }
+    },
+    "words": {
+      "operation": {
+        "state": "installed"
+      }
+    }
+  },
+  "repeat-the-same-settings": {
+    "status": 200,
+    "shape": {
+      "operation": {
+        "connectorId": "string",
+        "state": "string"
+      }
+    },
+    "words": {
+      "operation": {
+        "state": "installed"
+      }
+    }
+  },
+  "repeat-with-another-token": {
+    "status": 200,
+    "shape": {
+      "operation": {
+        "connectorId": "string",
+        "state": "string"
+      }
+    },
+    "words": {
+      "operation": {
+        "state": "installed"
+      }
+    }
+  },
+  "repeat-without-the-token": {
+    "status": 200,
+    "shape": {
+      "operation": {
+        "connectorId": "string",
+        "state": "string"
+      }
+    },
+    "words": {
+      "operation": {
+        "state": "installed"
+      }
+    }
+  },
+  "repeat-with-the-title-padded-and-the-tools-reordered": {
+    "status": 200,
+    "shape": {
+      "operation": {
+        "connectorId": "string",
+        "state": "string"
+      }
+    },
+    "words": {
+      "operation": {
+        "state": "installed"
+      }
+    }
+  },
+  "repeat-with-another-title": {
+    "status": 409,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The provisioning key is already reserved for different settings"
+  },
+  "repeat-with-another-endpoint": {
+    "status": 409,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The provisioning key is already reserved for different settings"
+  },
+  "repeat-with-fewer-tools": {
+    "status": 409,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The provisioning key is already reserved for different settings"
+  },
+  "repeat-with-open-access": {
+    "status": 409,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The provisioning key is already reserved for different settings"
+  },
+  "read-found": {
+    "status": 200,
+    "shape": {
+      "operation": {
+        "connectorId": "string",
+        "state": "string"
+      }
+    },
+    "words": {
+      "operation": {
+        "state": "installed"
+      }
+    }
+  },
+  "read-another-key": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "No connector provisioning request"
+  },
+  "read-found-no-cookie": {
+    "status": 403,
+    "shape": "null"
+  },
+  "post-to-a-key": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "delete-a-key": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "extra-segment-after-the-key": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "the-provisioned-connector": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "auth": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "hints": {
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Team notes",
+        "kind": "other",
+        "auth": "token",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:read",
+          "list_titles:read",
+          "create_note:blocked"
+        ]
+      }
+    }
+  },
+  "list-with-the-provisioned-connector": {
+    "status": 200,
+    "shape": {
+      "callbackPath": "string",
+      "connectors": [
+        {
+          "auth": "string",
+          "caseActionRevision": "string",
+          "caseActionTools": [],
+          "defaultAttention": "string",
+          "endpoint": "string",
+          "id": "string",
+          "kind": "string",
+          "protocol": "string",
+          "status": {
+            "state": "string"
+          },
+          "title": "string",
+          "tools": [
+            {
+              "access": "string",
+              "hints": {
+                "readOnly": "boolean"
+              },
+              "name": "string"
+            }
+          ]
+        }
+      ]
+    },
+    "words": {
+      "connectors": [
+        {
+          "title": "Team notes",
+          "kind": "other",
+          "auth": "token",
+          "caseActionTools": [],
+          "status": {
+            "state": "connected"
+          },
+          "tools": [
+            "search_notes:read",
+            "list_titles:read",
+            "create_note:blocked"
+          ]
+        }
+      ]
+    }
+  },
+  "decision-on-a-granted-read-tool": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "auth": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "decision?": "string",
+            "hints": {
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Team notes",
+        "kind": "other",
+        "auth": "token",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:blocked:blocked",
+          "list_titles:read",
+          "create_note:blocked"
+        ]
+      }
+    }
+  },
+  "decision-write-on-a-tool-outside-the-grant": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This decision would exceed the connector’s read-only access"
+  },
+  "decision-read-on-a-tool-outside-the-grant": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This decision would exceed the connector’s read-only access"
+  },
+  "decision-clear-a-granted-tool": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "auth": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "hints": {
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Team notes",
+        "kind": "other",
+        "auth": "token",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:read",
+          "list_titles:read",
+          "create_note:blocked"
+        ]
+      }
+    }
+  },
+  "replace-token-of-a-provisioned-connector": {
+    "status": 200,
+    "shape": {
+      "replaced": "boolean",
+      "status": {
+        "state": "string"
+      }
+    },
+    "words": {
+      "status": {
+        "state": "connected"
+      },
+      "replaced": true
+    }
+  },
+  "remove-the-provisioned-connector": {
+    "status": 200,
+    "shape": {
+      "outcome": {
+        "removed": "boolean",
+        "revocation": "string"
+      }
+    },
+    "words": {
+      "outcome": {
+        "removed": true,
+        "revocation": "unsupported"
+      }
+    }
+  },
+  "read-found-after-removal": {
+    "status": 200,
+    "shape": {
+      "operation": {
+        "connectorId": "string",
+        "state": "string"
+      }
+    },
+    "words": {
+      "operation": {
+        "state": "removed"
+      }
+    }
+  },
+  "repeat-after-removal": {
+    "status": 200,
+    "shape": {
+      "operation": {
+        "connectorId": "string",
+        "state": "string"
+      }
+    },
+    "words": {
+      "operation": {
+        "state": "removed"
+      }
+    }
+  },
+  "connectors-after-removal": {
+    "status": 200,
+    "shape": {
+      "callbackPath": "string",
+      "connectors": []
+    },
+    "words": {
+      "connectors": []
+    }
+  },
+  "refused-token": {
+    "status": 200,
+    "shape": {
+      "operation": {
+        "connectorId": "string",
+        "reason": "string",
+        "state": "string"
+      }
+    },
+    "words": {
+      "operation": {
+        "state": "failed",
+        "reason": "rejected"
+      }
+    }
+  },
+  "refused-token-read": {
+    "status": 200,
+    "shape": {
+      "operation": {
+        "connectorId": "string",
+        "reason": "string",
+        "state": "string"
+      }
+    },
+    "words": {
+      "operation": {
+        "state": "failed",
+        "reason": "rejected"
+      }
+    }
+  },
+  "refused-token-repeat-with-the-right-token": {
+    "status": 200,
+    "shape": {
+      "operation": {
+        "connectorId": "string",
+        "reason": "string",
+        "state": "string"
+      }
+    },
+    "words": {
+      "operation": {
+        "state": "failed",
+        "reason": "rejected"
+      }
+    }
+  },
+  "missing-read-tool": {
+    "status": 200,
+    "shape": {
+      "operation": {
+        "connectorId": "string",
+        "reason": "string",
+        "state": "string"
+      }
+    },
+    "words": {
+      "operation": {
+        "state": "failed",
+        "reason": "missing-read-tool"
+      }
+    }
+  },
+  "missing-read-tool-read": {
+    "status": 200,
+    "shape": {
+      "operation": {
+        "connectorId": "string",
+        "reason": "string",
+        "state": "string"
+      }
+    },
+    "words": {
+      "operation": {
+        "state": "failed",
+        "reason": "missing-read-tool"
+      }
+    }
+  },
+  "write-tool-as-a-read-tool": {
+    "status": 200,
+    "shape": {
+      "operation": {
+        "connectorId": "string",
+        "reason": "string",
+        "state": "string"
+      }
+    },
+    "words": {
+      "operation": {
+        "state": "failed",
+        "reason": "missing-read-tool"
+      }
+    }
+  },
+  "token-header-named": {
+    "status": 200,
+    "shape": {
+      "operation": {
+        "connectorId": "string",
+        "state": "string"
+      }
+    },
+    "words": {
+      "operation": {
+        "state": "installed"
+      }
+    }
+  },
+  "token-header-read": {
+    "status": 200,
+    "shape": {
+      "operation": {
+        "connectorId": "string",
+        "state": "string"
+      }
+    },
+    "words": {
+      "operation": {
+        "state": "installed"
+      }
+    }
+  },
+  "open-service-refused-without-a-token": {
+    "status": 200,
+    "shape": {
+      "operation": {
+        "connectorId": "string",
+        "reason": "string",
+        "state": "string"
+      }
+    },
+    "words": {
+      "operation": {
+        "state": "failed",
+        "reason": "rejected"
+      }
+    }
+  },
+  "open-service": {
+    "status": 200,
+    "shape": {
+      "operation": {
+        "connectorId": "string",
+        "state": "string"
+      }
+    },
+    "words": {
+      "operation": {
+        "state": "installed"
+      }
+    }
+  },
+  "open-service-read": {
+    "status": 200,
+    "shape": {
+      "operation": {
+        "connectorId": "string",
+        "state": "string"
+      }
+    },
+    "words": {
+      "operation": {
+        "state": "installed"
+      }
+    }
+  },
+  "list-at-the-end": {
+    "status": 200,
+    "shape": {
+      "callbackPath": "string",
+      "connectors": [
+        {
+          "auth": "string",
+          "caseActionRevision": "string",
+          "caseActionTools": [],
+          "defaultAttention": "string",
+          "endpoint": "string",
+          "id": "string",
+          "kind": "string",
+          "protocol": "string",
+          "status": {
+            "state": "string"
+          },
+          "title": "string",
+          "tokenHeader?": "string",
+          "tools": [
+            {
+              "access": "string",
+              "description?": "string",
+              "hints?": {
+                "destructive?": "boolean",
+                "readOnly": "boolean"
+              },
+              "name": "string"
+            }
+          ]
+        }
+      ]
+    },
+    "words": {
+      "connectors": [
+        {
+          "title": "Open notes",
+          "kind": "other",
+          "auth": "none",
+          "caseActionTools": [],
+          "status": {
+            "state": "connected"
+          },
+          "tools": [
+            "search_notes:read",
+            "create_note:blocked",
+            "delete_note:blocked"
+          ]
+        },
+        {
+          "title": "Team notes",
+          "kind": "other",
+          "auth": "token",
+          "tokenHeader": "x-api-key",
+          "caseActionTools": [],
+          "status": {
+            "state": "connected"
+          },
+          "tools": [
+            "search_notes:read",
+            "create_note:blocked",
+            "delete_note:blocked"
+          ]
+        }
+      ]
+    }
+  }
+}

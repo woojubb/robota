@@ -1,0 +1,957 @@
+{
+  "same-choice-card-write-fails": {
+    "status": 500,
+    "shape": {
+      "error": "string"
+    },
+    "error": "internal error"
+  },
+  "same-choice-case-after-failure": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "lastAnsweredFeedItemId": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "source": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "same-choice-retry-same-choice": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "lastAnsweredFeedItemId": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "source": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      },
+      "item": {
+        "at": "string",
+        "body": "string",
+        "dismissed": "boolean",
+        "id": "string",
+        "kind": "string",
+        "question": {
+          "allowsReply": "boolean",
+          "answer": {
+            "at": "string",
+            "choice": "string"
+          },
+          "caseId": "string",
+          "options": [
+            "string"
+          ],
+          "state": "string",
+          "text": "string"
+        },
+        "title": "string"
+      }
+    }
+  },
+  "same-choice-retry-again": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This question was already answered"
+  },
+  "same-choice-case-after-retries": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "lastAnsweredFeedItemId": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "source": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "other-choice-card-write-fails": {
+    "status": 500,
+    "shape": {
+      "error": "string"
+    },
+    "error": "internal error"
+  },
+  "other-choice-case-after-failure": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "lastAnsweredFeedItemId": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "source": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "other-choice-retry-other-choice": {
+    "status": 409,
+    "shape": {
+      "error": "string"
+    },
+    "error": "An earlier answer was saved. Review the recorded answer on this card."
+  },
+  "other-choice-retry-same-choice-after": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This question was already answered"
+  },
+  "other-choice-case-after-retries": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "lastAnsweredFeedItemId": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "source": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "reply-for-choice-card-write-fails": {
+    "status": 500,
+    "shape": {
+      "error": "string"
+    },
+    "error": "internal error"
+  },
+  "reply-for-choice-case-after-failure": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "lastAnsweredFeedItemId": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "source": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "reply-for-choice-retry-reply": {
+    "status": 409,
+    "shape": {
+      "error": "string"
+    },
+    "error": "An earlier answer was saved. Review the recorded answer on this card."
+  },
+  "reply-for-choice-case-after-retries": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "lastAnsweredFeedItemId": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "source": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "both-card-write-fails": {
+    "status": 500,
+    "shape": {
+      "error": "string"
+    },
+    "error": "internal error"
+  },
+  "both-case-after-failure": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "lastAnsweredFeedItemId": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "source": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "both-retry-both": {
+    "status": 409,
+    "shape": {
+      "error": "string"
+    },
+    "error": "An earlier answer was saved. Review the recorded answer on this card."
+  },
+  "both-case-after-retries": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "lastAnsweredFeedItemId": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "source": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "empty-retry-card-write-fails": {
+    "status": 500,
+    "shape": {
+      "error": "string"
+    },
+    "error": "internal error"
+  },
+  "empty-retry-case-after-failure": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "lastAnsweredFeedItemId": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "source": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "empty-retry-retry-nothing": {
+    "status": 409,
+    "shape": {
+      "error": "string"
+    },
+    "error": "An earlier answer was saved. Review the recorded answer on this card."
+  },
+  "empty-retry-case-after-retries": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "lastAnsweredFeedItemId": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "source": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "same-reply-card-write-fails": {
+    "status": 500,
+    "shape": {
+      "error": "string"
+    },
+    "error": "internal error"
+  },
+  "same-reply-case-after-failure": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "lastAnsweredFeedItemId": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "source": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "same-reply-retry-padded-reply": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "lastAnsweredFeedItemId": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "source": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      },
+      "item": {
+        "at": "string",
+        "body": "string",
+        "dismissed": "boolean",
+        "id": "string",
+        "kind": "string",
+        "question": {
+          "allowsReply": "boolean",
+          "answer": {
+            "at": "string",
+            "reply": "string"
+          },
+          "caseId": "string",
+          "options": [],
+          "state": "string",
+          "text": "string"
+        },
+        "title": "string"
+      }
+    }
+  },
+  "same-reply-case-after-retries": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "lastAnsweredFeedItemId": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "source": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "other-reply-card-write-fails": {
+    "status": 500,
+    "shape": {
+      "error": "string"
+    },
+    "error": "internal error"
+  },
+  "other-reply-case-after-failure": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "lastAnsweredFeedItemId": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "source": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "other-reply-retry-other-reply": {
+    "status": 409,
+    "shape": {
+      "error": "string"
+    },
+    "error": "An earlier answer was saved. Review the recorded answer on this card."
+  },
+  "other-reply-case-after-retries": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "lastAnsweredFeedItemId": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "source": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "choice-for-reply-card-write-fails": {
+    "status": 500,
+    "shape": {
+      "error": "string"
+    },
+    "error": "internal error"
+  },
+  "choice-for-reply-case-after-failure": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "lastAnsweredFeedItemId": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "source": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "choice-for-reply-retry-choice": {
+    "status": 409,
+    "shape": {
+      "error": "string"
+    },
+    "error": "An earlier answer was saved. Review the recorded answer on this card."
+  },
+  "choice-for-reply-case-after-retries": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "lastAnsweredFeedItemId": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "source": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "answer-unknown-item": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such feed item"
+  },
+  "~values": {
+    "same-choice": {
+      "caseAfterFailure": {
+        "state": "open",
+        "history": [
+          "observed",
+          "asked",
+          "answered"
+        ],
+        "notes": 1,
+        "waitingForAnswer": false,
+        "answered": true
+      },
+      "caseAfterRetries": {
+        "state": "open",
+        "history": [
+          "observed",
+          "asked",
+          "answered"
+        ],
+        "notes": 1,
+        "waitingForAnswer": false,
+        "answered": true
+      },
+      "card": {
+        "state": "answered",
+        "choice": "Yes",
+        "reply": null
+      },
+      "cardAfterTurn": {
+        "state": "answered",
+        "choice": "Yes",
+        "reply": null
+      }
+    },
+    "other-choice": {
+      "caseAfterFailure": {
+        "state": "open",
+        "history": [
+          "observed",
+          "asked",
+          "answered"
+        ],
+        "notes": 1,
+        "waitingForAnswer": false,
+        "answered": true
+      },
+      "caseAfterRetries": {
+        "state": "open",
+        "history": [
+          "observed",
+          "asked",
+          "answered"
+        ],
+        "notes": 1,
+        "waitingForAnswer": false,
+        "answered": true
+      },
+      "card": {
+        "state": "answered",
+        "choice": "Yes",
+        "reply": null
+      },
+      "cardAfterTurn": {
+        "state": "answered",
+        "choice": "Yes",
+        "reply": null
+      }
+    },
+    "reply-for-choice": {
+      "caseAfterFailure": {
+        "state": "open",
+        "history": [
+          "observed",
+          "asked",
+          "answered"
+        ],
+        "notes": 1,
+        "waitingForAnswer": false,
+        "answered": true
+      },
+      "caseAfterRetries": {
+        "state": "open",
+        "history": [
+          "observed",
+          "asked",
+          "answered"
+        ],
+        "notes": 1,
+        "waitingForAnswer": false,
+        "answered": true
+      },
+      "card": {
+        "state": "answered",
+        "choice": "Yes",
+        "reply": null
+      },
+      "cardAfterTurn": {
+        "state": "answered",
+        "choice": "Yes",
+        "reply": null
+      }
+    },
+    "both": {
+      "caseAfterFailure": {
+        "state": "open",
+        "history": [
+          "observed",
+          "asked",
+          "answered"
+        ],
+        "notes": 1,
+        "waitingForAnswer": false,
+        "answered": true
+      },
+      "caseAfterRetries": {
+        "state": "open",
+        "history": [
+          "observed",
+          "asked",
+          "answered"
+        ],
+        "notes": 1,
+        "waitingForAnswer": false,
+        "answered": true
+      },
+      "card": {
+        "state": "answered",
+        "choice": "Yes",
+        "reply": null
+      },
+      "cardAfterTurn": {
+        "state": "answered",
+        "choice": "Yes",
+        "reply": null
+      }
+    },
+    "empty-retry": {
+      "caseAfterFailure": {
+        "state": "open",
+        "history": [
+          "observed",
+          "asked",
+          "answered"
+        ],
+        "notes": 1,
+        "waitingForAnswer": false,
+        "answered": true
+      },
+      "caseAfterRetries": {
+        "state": "open",
+        "history": [
+          "observed",
+          "asked",
+          "answered"
+        ],
+        "notes": 1,
+        "waitingForAnswer": false,
+        "answered": true
+      },
+      "card": {
+        "state": "answered",
+        "choice": "Yes",
+        "reply": null
+      },
+      "cardAfterTurn": {
+        "state": "answered",
+        "choice": "Yes",
+        "reply": null
+      }
+    },
+    "same-reply": {
+      "caseAfterFailure": {
+        "state": "open",
+        "history": [
+          "observed",
+          "asked",
+          "answered"
+        ],
+        "notes": 1,
+        "waitingForAnswer": false,
+        "answered": true
+      },
+      "caseAfterRetries": {
+        "state": "open",
+        "history": [
+          "observed",
+          "asked",
+          "answered"
+        ],
+        "notes": 1,
+        "waitingForAnswer": false,
+        "answered": true
+      },
+      "card": {
+        "state": "answered",
+        "choice": null,
+        "reply": "Wait."
+      },
+      "cardAfterTurn": {
+        "state": "answered",
+        "choice": null,
+        "reply": "Wait."
+      }
+    },
+    "other-reply": {
+      "caseAfterFailure": {
+        "state": "open",
+        "history": [
+          "observed",
+          "asked",
+          "answered"
+        ],
+        "notes": 1,
+        "waitingForAnswer": false,
+        "answered": true
+      },
+      "caseAfterRetries": {
+        "state": "open",
+        "history": [
+          "observed",
+          "asked",
+          "answered"
+        ],
+        "notes": 1,
+        "waitingForAnswer": false,
+        "answered": true
+      },
+      "card": {
+        "state": "answered",
+        "choice": null,
+        "reply": "Wait."
+      },
+      "cardAfterTurn": {
+        "state": "answered",
+        "choice": null,
+        "reply": "Wait."
+      }
+    },
+    "choice-for-reply": {
+      "caseAfterFailure": {
+        "state": "open",
+        "history": [
+          "observed",
+          "asked",
+          "answered"
+        ],
+        "notes": 1,
+        "waitingForAnswer": false,
+        "answered": true
+      },
+      "caseAfterRetries": {
+        "state": "open",
+        "history": [
+          "observed",
+          "asked",
+          "answered"
+        ],
+        "notes": 1,
+        "waitingForAnswer": false,
+        "answered": true
+      },
+      "card": {
+        "state": "answered",
+        "choice": null,
+        "reply": "Wait."
+      },
+      "cardAfterTurn": {
+        "state": "answered",
+        "choice": null,
+        "reply": "Wait."
+      }
+    }
+  }
+}

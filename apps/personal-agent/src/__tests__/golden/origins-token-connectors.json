@@ -1,0 +1,275 @@
+{
+  "token-without-origin": {
+    "status": 200,
+    "shape": {
+      "status": {
+        "state": "string"
+      }
+    }
+  },
+  "token-with-loopback-origin": {
+    "status": 200,
+    "shape": {
+      "status": {
+        "state": "string"
+      }
+    }
+  },
+  "token-with-public-origin": {
+    "status": 200,
+    "shape": {
+      "status": {
+        "state": "string"
+      }
+    }
+  },
+  "token-with-foreign-origin": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "the agent is not reached at that origin"
+  },
+  "token-with-malformed-origin": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "the agent is not reached at that origin"
+  },
+  "token-with-empty-origin": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "origin must be a non-empty string"
+  },
+  "no-token-no-origin": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Type the token for this service"
+  },
+  "no-token-with-good-origin": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Type the token for this service"
+  },
+  "empty-token": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Type the token for this service"
+  },
+  "token-with-space": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The token must be one word of printable characters"
+  },
+  "token-not-a-string": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The token must be one word of printable characters"
+  },
+  "token-with-client-secret": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "A client secret belongs to an OAuth sign-in"
+  },
+  "client-secret-without-token": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Type the token for this service"
+  },
+  "token-with-bad-client-secret": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The client secret must be one word of printable characters"
+  },
+  "wrong-token": {
+    "status": 200,
+    "shape": {
+      "status": {
+        "reason": "string",
+        "state": "string"
+      }
+    }
+  },
+  "oauth-with-token": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This service signs in with OAuth, not a token"
+  },
+  "oauth-with-token-and-no-origin": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This service signs in with OAuth, not a token"
+  },
+  "no-sign-in-needed": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This service needs no sign-in"
+  },
+  "held-first-connect": {
+    "status": 200,
+    "shape": {
+      "status": {
+        "state": "string"
+      }
+    }
+  },
+  "replace-with-same-token": {
+    "status": 200,
+    "shape": {
+      "replaced": "boolean",
+      "status": {
+        "state": "string"
+      }
+    }
+  },
+  "replace-with-wrong-token": {
+    "status": 200,
+    "shape": {
+      "reason": "string",
+      "replaced": "boolean",
+      "status": {
+        "state": "string"
+      }
+    }
+  },
+  "replace-without-token": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Type the new token"
+  },
+  "replace-with-empty-token": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Type the new token"
+  },
+  "replace-with-spaced-token": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The token must be one word of printable characters"
+  },
+  "replace-with-token-and-client-secret": {
+    "status": 200,
+    "shape": {
+      "replaced": "boolean",
+      "status": {
+        "state": "string"
+      }
+    }
+  },
+  "replace-with-token-and-origin": {
+    "status": 200,
+    "shape": {
+      "replaced": "boolean",
+      "status": {
+        "state": "string"
+      }
+    }
+  },
+  "replace-with-no-body": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "expected a JSON object"
+  },
+  "replace-before-connect": {
+    "status": 409,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Connect this service first"
+  },
+  "replace-on-oauth-connector": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This service does not sign in with a token"
+  },
+  "replace-on-connector-without-sign-in": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This service does not sign in with a token"
+  },
+  "replace-on-unknown-connector": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such connector"
+  },
+  "token-without-origin:words": {
+    "state": "connected"
+  },
+  "token-with-loopback-origin:words": {
+    "state": "connected"
+  },
+  "token-with-public-origin:words": {
+    "state": "connected"
+  },
+  "wrong-token:words": {
+    "state": "failed",
+    "reason": "rejected"
+  },
+  "held-first-connect:words": {
+    "state": "connected"
+  },
+  "replace-with-same-token:words": {
+    "state": "connected"
+  },
+  "replace-with-same-token:replacement": {
+    "replaced": true
+  },
+  "replace-with-wrong-token:words": {
+    "state": "connected"
+  },
+  "replace-with-wrong-token:replacement": {
+    "replaced": false,
+    "reason": "rejected"
+  },
+  "replace-with-token-and-client-secret:words": {
+    "state": "connected"
+  },
+  "replace-with-token-and-client-secret:replacement": {
+    "replaced": true
+  },
+  "replace-with-token-and-origin:words": {
+    "state": "connected"
+  },
+  "replace-with-token-and-origin:replacement": {
+    "replaced": true
+  }
+}

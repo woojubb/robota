@@ -1,0 +1,194 @@
+{
+  "notifications-first-poll": {
+    "status": 200,
+    "shape": {
+      "latest": "number",
+      "messages": []
+    }
+  },
+  "notifications-after-zero": {
+    "status": 200,
+    "shape": {
+      "latest": "number",
+      "messages": [
+        {
+          "at": "string",
+          "id": "number",
+          "kind": "string",
+          "text": "string",
+          "title": "string"
+        }
+      ]
+    }
+  },
+  "notifications-after-one": {
+    "status": 200,
+    "shape": {
+      "latest": "number",
+      "messages": [
+        {
+          "at": "string",
+          "id": "number",
+          "kind": "string",
+          "text": "string",
+          "title": "string"
+        }
+      ]
+    }
+  },
+  "notifications-after-latest": {
+    "status": 200,
+    "shape": {
+      "latest": "number",
+      "messages": []
+    }
+  },
+  "notifications-after-beyond": {
+    "status": 200,
+    "shape": {
+      "latest": "number",
+      "messages": [
+        {
+          "at": "string",
+          "id": "number",
+          "kind": "string",
+          "text": "string",
+          "title": "string"
+        }
+      ]
+    }
+  },
+  "notifications-no-cursor": {
+    "status": 200,
+    "shape": {
+      "latest": "number",
+      "messages": []
+    }
+  },
+  "notifications-refused-after-abc": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "after must be a whole number"
+  },
+  "notifications-refused-after--1": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "after must be a whole number"
+  },
+  "notifications-refused-after-1.5": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "after must be a whole number"
+  },
+  "notifications-refused-after-1e3": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "after must be a whole number"
+  },
+  "notifications-refused-after-9999999999999999": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "after must be a whole number"
+  },
+  "notifications-refused-after-2-space": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "after must be a whole number"
+  },
+  "notifications-refused-after-empty": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "after must be a whole number"
+  },
+  "notifications-without-cookie": {
+    "status": 403,
+    "shape": "null"
+  },
+  "notifications-post": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "notifications-unknown-child": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "~values": {
+    "notifications-first-poll": {
+      "latest": 0,
+      "messages": []
+    },
+    "notifications-after-zero": {
+      "latest": 2,
+      "messages": [
+        {
+          "id": 1,
+          "kind": "question",
+          "title": "First",
+          "text": "First: Did you sign in just now?\nOpen your Feed to answer."
+        },
+        {
+          "id": 2,
+          "kind": "question",
+          "title": "Second",
+          "text": "Second: Did you sign in just now?\nOpen your Feed to answer."
+        }
+      ]
+    },
+    "notifications-after-one": {
+      "latest": 2,
+      "messages": [
+        {
+          "id": 2,
+          "kind": "question",
+          "title": "Second",
+          "text": "Second: Did you sign in just now?\nOpen your Feed to answer."
+        }
+      ]
+    },
+    "notifications-after-latest": {
+      "latest": 2,
+      "messages": []
+    },
+    "notifications-after-beyond": {
+      "latest": 2,
+      "messages": [
+        {
+          "id": 1,
+          "kind": "question",
+          "title": "First",
+          "text": "First: Did you sign in just now?\nOpen your Feed to answer."
+        },
+        {
+          "id": 2,
+          "kind": "question",
+          "title": "Second",
+          "text": "Second: Did you sign in just now?\nOpen your Feed to answer."
+        }
+      ]
+    },
+    "notifications-no-cursor": {
+      "latest": 2,
+      "messages": []
+    }
+  }
+}

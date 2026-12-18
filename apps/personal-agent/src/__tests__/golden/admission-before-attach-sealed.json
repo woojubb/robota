@@ -1,0 +1,52 @@
+{
+  "POST feed/:itemId/answer": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is still starting"
+  },
+  "POST tasks/definitions/:definitionId/start": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is still starting"
+  },
+  "POST wiki/forget": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is still starting"
+  },
+  "POST feed/:itemId/approve": {
+    "admission": "settles",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST feed/:itemId/deny": {
+    "admission": "settles",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST connectors/:connectorId/connect": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST goals": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET goals": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET nothing/here": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST nothing/here": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  }
+}

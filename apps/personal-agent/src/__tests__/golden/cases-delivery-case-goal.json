@@ -1,0 +1,928 @@
+{
+  "answer": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "lastAnsweredFeedItemId": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "source": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      },
+      "item": {
+        "at": "string",
+        "body": "string",
+        "dismissed": "boolean",
+        "id": "string",
+        "kind": "string",
+        "question": {
+          "allowsReply": "boolean",
+          "answer": {
+            "at": "string",
+            "choice": "string"
+          },
+          "caseId": "string",
+          "options": [
+            "string"
+          ],
+          "state": "string",
+          "text": "string"
+        },
+        "title": "string"
+      }
+    }
+  },
+  "goals-answer-waiting": {
+    "status": 200,
+    "shape": {
+      "goals": [
+        {
+          "caseId": "string",
+          "createdAt": "string",
+          "id": "string",
+          "instructions": "string",
+          "nextRunAt": "string",
+          "pendingCaseAnswer": {
+            "feedItemId": "string",
+            "ownerId": "string"
+          },
+          "readOnly": "boolean",
+          "status": "string",
+          "title": "string",
+          "updatedAt": "string"
+        }
+      ]
+    }
+  },
+  "goal-answer-waiting": {
+    "status": 200,
+    "shape": {
+      "goal": {
+        "caseId": "string",
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "nextRunAt": "string",
+        "pendingCaseAnswer": {
+          "feedItemId": "string",
+          "ownerId": "string"
+        },
+        "readOnly": "boolean",
+        "status": "string",
+        "title": "string",
+        "updatedAt": "string"
+      },
+      "runs": []
+    }
+  },
+  "feed-answer-waiting": {
+    "status": 200,
+    "shape": {
+      "items": [
+        {
+          "at": "string",
+          "body": "string",
+          "dismissed": "boolean",
+          "id": "string",
+          "kind": "string",
+          "question": {
+            "allowsReply": "boolean",
+            "answer": {
+              "at": "string",
+              "choice": "string"
+            },
+            "caseId": "string",
+            "options": [
+              "string"
+            ],
+            "state": "string",
+            "text": "string"
+          },
+          "title": "string"
+        }
+      ]
+    }
+  },
+  "goals-turn-running": {
+    "status": 200,
+    "shape": {
+      "goals": [
+        {
+          "activeCaseRun": {
+            "answerId": "string",
+            "ownerId": "string",
+            "runId": "string"
+          },
+          "caseId": "string",
+          "createdAt": "string",
+          "id": "string",
+          "instructions": "string",
+          "lastCaseAnswerId": "string",
+          "lastRunAt": "string",
+          "readOnly": "boolean",
+          "status": "string",
+          "title": "string",
+          "updatedAt": "string"
+        }
+      ]
+    }
+  },
+  "goal-turn-running": {
+    "status": 200,
+    "shape": {
+      "goal": {
+        "activeCaseRun": {
+          "answerId": "string",
+          "ownerId": "string",
+          "runId": "string"
+        },
+        "caseId": "string",
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "lastCaseAnswerId": "string",
+        "lastRunAt": "string",
+        "readOnly": "boolean",
+        "status": "string",
+        "title": "string",
+        "updatedAt": "string"
+      },
+      "runs": [
+        {
+          "actions": [],
+          "caseAnswerId": "string",
+          "caseOwnerId": "string",
+          "goalId": "string",
+          "id": "string",
+          "startedAt": "string"
+        }
+      ]
+    }
+  },
+  "feed-turn-running": {
+    "status": 200,
+    "shape": {
+      "items": [
+        {
+          "at": "string",
+          "body": "string",
+          "dismissed": "boolean",
+          "id": "string",
+          "kind": "string",
+          "question": {
+            "allowsReply": "boolean",
+            "answer": {
+              "at": "string",
+              "choice": "string"
+            },
+            "caseId": "string",
+            "options": [
+              "string"
+            ],
+            "state": "string",
+            "text": "string"
+          },
+          "title": "string"
+        }
+      ]
+    }
+  },
+  "second-answer": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "lastAnsweredFeedItemId": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "source": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      },
+      "item": {
+        "at": "string",
+        "body": "string",
+        "dismissed": "boolean",
+        "id": "string",
+        "kind": "string",
+        "question": {
+          "allowsReply": "boolean",
+          "answer": {
+            "at": "string",
+            "choice": "string"
+          },
+          "caseId": "string",
+          "options": [
+            "string"
+          ],
+          "state": "string",
+          "text": "string"
+        },
+        "title": "string"
+      }
+    }
+  },
+  "goals-second-answer-queued": {
+    "status": 200,
+    "shape": {
+      "goals": [
+        {
+          "activeCaseRun": {
+            "answerId": "string",
+            "ownerId": "string",
+            "runId": "string"
+          },
+          "caseId": "string",
+          "createdAt": "string",
+          "id": "string",
+          "instructions": "string",
+          "lastCaseAnswerId": "string",
+          "lastRunAt": "string",
+          "pendingCaseAnswer": {
+            "feedItemId": "string",
+            "ownerId": "string"
+          },
+          "readOnly": "boolean",
+          "status": "string",
+          "title": "string",
+          "updatedAt": "string"
+        }
+      ]
+    }
+  },
+  "goal-second-answer-queued": {
+    "status": 200,
+    "shape": {
+      "goal": {
+        "activeCaseRun": {
+          "answerId": "string",
+          "ownerId": "string",
+          "runId": "string"
+        },
+        "caseId": "string",
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "lastCaseAnswerId": "string",
+        "lastRunAt": "string",
+        "pendingCaseAnswer": {
+          "feedItemId": "string",
+          "ownerId": "string"
+        },
+        "readOnly": "boolean",
+        "status": "string",
+        "title": "string",
+        "updatedAt": "string"
+      },
+      "runs": [
+        {
+          "actions": [],
+          "caseAnswerId": "string",
+          "caseOwnerId": "string",
+          "goalId": "string",
+          "id": "string",
+          "startedAt": "string"
+        }
+      ]
+    }
+  },
+  "feed-second-answer-queued": {
+    "status": 200,
+    "shape": {
+      "items": [
+        {
+          "at": "string",
+          "body": "string",
+          "dismissed": "boolean",
+          "id": "string",
+          "kind": "string",
+          "question": {
+            "allowsReply": "boolean",
+            "answer": {
+              "at": "string",
+              "choice": "string"
+            },
+            "caseId": "string",
+            "options": [
+              "string"
+            ],
+            "state": "string",
+            "text": "string"
+          },
+          "title": "string"
+        }
+      ]
+    }
+  },
+  "goals-turns-ended": {
+    "status": 200,
+    "shape": {
+      "goals": [
+        {
+          "caseId": "string",
+          "createdAt": "string",
+          "id": "string",
+          "instructions": "string",
+          "lastCaseAnswerId": "string",
+          "lastRunAt": "string",
+          "readOnly": "boolean",
+          "status": "string",
+          "title": "string",
+          "updatedAt": "string"
+        }
+      ]
+    }
+  },
+  "goal-turns-ended": {
+    "status": 200,
+    "shape": {
+      "goal": {
+        "caseId": "string",
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "lastCaseAnswerId": "string",
+        "lastRunAt": "string",
+        "readOnly": "boolean",
+        "status": "string",
+        "title": "string",
+        "updatedAt": "string"
+      },
+      "runs": [
+        {
+          "actions": [],
+          "caseAnswerId": "string",
+          "caseOwnerId": "string",
+          "caseReport": "string",
+          "endedAt": "string",
+          "goalId": "string",
+          "id": "string",
+          "outcome": "string",
+          "report": "string",
+          "startedAt": "string"
+        }
+      ]
+    }
+  },
+  "feed-turns-ended": {
+    "status": 200,
+    "shape": {
+      "items": [
+        {
+          "at": "string",
+          "body": "string",
+          "dismissed": "boolean",
+          "goalId?": "string",
+          "id": "string",
+          "kind": "string",
+          "question?": {
+            "allowsReply": "boolean",
+            "answer": {
+              "at": "string",
+              "choice": "string"
+            },
+            "caseId": "string",
+            "options": [
+              "string"
+            ],
+            "state": "string",
+            "text": "string"
+          },
+          "runId?": "string",
+          "title": "string"
+        }
+      ]
+    }
+  },
+  "case-after-turns": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "lastAnsweredFeedItemId": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "source": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "~values": {
+    "answer-waiting": {
+      "goals": [
+        {
+          "status": "active",
+          "keys": [
+            "caseId",
+            "createdAt",
+            "id",
+            "instructions",
+            "nextRunAt",
+            "pendingCaseAnswer",
+            "readOnly",
+            "status",
+            "title",
+            "updatedAt"
+          ],
+          "caseId": "<case>",
+          "pendingCaseAnswer": {
+            "feedItemId": "<first-answer-card>",
+            "ownerId": "<owner>"
+          },
+          "activeCaseRun": null,
+          "lastCaseAnswerId": null
+        }
+      ],
+      "goal": {
+        "status": "active",
+        "keys": [
+          "caseId",
+          "createdAt",
+          "id",
+          "instructions",
+          "nextRunAt",
+          "pendingCaseAnswer",
+          "readOnly",
+          "status",
+          "title",
+          "updatedAt"
+        ],
+        "caseId": "<case>",
+        "pendingCaseAnswer": {
+          "feedItemId": "<first-answer-card>",
+          "ownerId": "<owner>"
+        },
+        "activeCaseRun": null,
+        "lastCaseAnswerId": null
+      },
+      "runs": [],
+      "feed": [
+        {
+          "kind": "question",
+          "id": "<first-answer-card>",
+          "keys": [
+            "at",
+            "body",
+            "dismissed",
+            "id",
+            "kind",
+            "question",
+            "title"
+          ],
+          "goalId": null,
+          "runId": null,
+          "question": {
+            "keys": [
+              "allowsReply",
+              "answer",
+              "caseId",
+              "options",
+              "state",
+              "text"
+            ],
+            "state": "answered",
+            "caseId": "<case>"
+          }
+        }
+      ]
+    },
+    "turn-running": {
+      "goals": [
+        {
+          "status": "running",
+          "keys": [
+            "activeCaseRun",
+            "caseId",
+            "createdAt",
+            "id",
+            "instructions",
+            "lastCaseAnswerId",
+            "lastRunAt",
+            "readOnly",
+            "status",
+            "title",
+            "updatedAt"
+          ],
+          "caseId": "<case>",
+          "pendingCaseAnswer": null,
+          "activeCaseRun": {
+            "runId": "<run-1>",
+            "answerId": "<first-answer-card>",
+            "ownerId": "<owner>"
+          },
+          "lastCaseAnswerId": "<first-answer-card>"
+        }
+      ],
+      "goal": {
+        "status": "running",
+        "keys": [
+          "activeCaseRun",
+          "caseId",
+          "createdAt",
+          "id",
+          "instructions",
+          "lastCaseAnswerId",
+          "lastRunAt",
+          "readOnly",
+          "status",
+          "title",
+          "updatedAt"
+        ],
+        "caseId": "<case>",
+        "pendingCaseAnswer": null,
+        "activeCaseRun": {
+          "runId": "<run-1>",
+          "answerId": "<first-answer-card>",
+          "ownerId": "<owner>"
+        },
+        "lastCaseAnswerId": "<first-answer-card>"
+      },
+      "runs": [
+        {
+          "keys": [
+            "actions",
+            "caseAnswerId",
+            "caseOwnerId",
+            "goalId",
+            "id",
+            "startedAt"
+          ],
+          "id": "<run-1>",
+          "caseAnswerId": "<first-answer-card>",
+          "caseOwnerId": "<owner>",
+          "caseReport": null,
+          "resumeAfterShutdown": null,
+          "outcome": null
+        }
+      ],
+      "feed": [
+        {
+          "kind": "question",
+          "id": "<first-answer-card>",
+          "keys": [
+            "at",
+            "body",
+            "dismissed",
+            "id",
+            "kind",
+            "question",
+            "title"
+          ],
+          "goalId": null,
+          "runId": null,
+          "question": {
+            "keys": [
+              "allowsReply",
+              "answer",
+              "caseId",
+              "options",
+              "state",
+              "text"
+            ],
+            "state": "answered",
+            "caseId": "<case>"
+          }
+        }
+      ]
+    },
+    "second-answer-queued": {
+      "goals": [
+        {
+          "status": "running",
+          "keys": [
+            "activeCaseRun",
+            "caseId",
+            "createdAt",
+            "id",
+            "instructions",
+            "lastCaseAnswerId",
+            "lastRunAt",
+            "pendingCaseAnswer",
+            "readOnly",
+            "status",
+            "title",
+            "updatedAt"
+          ],
+          "caseId": "<case>",
+          "pendingCaseAnswer": {
+            "feedItemId": "<second-answer-card>",
+            "ownerId": "<owner>"
+          },
+          "activeCaseRun": {
+            "runId": "<run-1>",
+            "answerId": "<first-answer-card>",
+            "ownerId": "<owner>"
+          },
+          "lastCaseAnswerId": "<first-answer-card>"
+        }
+      ],
+      "goal": {
+        "status": "running",
+        "keys": [
+          "activeCaseRun",
+          "caseId",
+          "createdAt",
+          "id",
+          "instructions",
+          "lastCaseAnswerId",
+          "lastRunAt",
+          "pendingCaseAnswer",
+          "readOnly",
+          "status",
+          "title",
+          "updatedAt"
+        ],
+        "caseId": "<case>",
+        "pendingCaseAnswer": {
+          "feedItemId": "<second-answer-card>",
+          "ownerId": "<owner>"
+        },
+        "activeCaseRun": {
+          "runId": "<run-1>",
+          "answerId": "<first-answer-card>",
+          "ownerId": "<owner>"
+        },
+        "lastCaseAnswerId": "<first-answer-card>"
+      },
+      "runs": [
+        {
+          "keys": [
+            "actions",
+            "caseAnswerId",
+            "caseOwnerId",
+            "goalId",
+            "id",
+            "startedAt"
+          ],
+          "id": "<run-1>",
+          "caseAnswerId": "<first-answer-card>",
+          "caseOwnerId": "<owner>",
+          "caseReport": null,
+          "resumeAfterShutdown": null,
+          "outcome": null
+        }
+      ],
+      "feed": [
+        {
+          "kind": "question",
+          "id": "<second-answer-card>",
+          "keys": [
+            "at",
+            "body",
+            "dismissed",
+            "id",
+            "kind",
+            "question",
+            "title"
+          ],
+          "goalId": null,
+          "runId": null,
+          "question": {
+            "keys": [
+              "allowsReply",
+              "answer",
+              "caseId",
+              "options",
+              "state",
+              "text"
+            ],
+            "state": "answered",
+            "caseId": "<case>"
+          }
+        },
+        {
+          "kind": "question",
+          "id": "<first-answer-card>",
+          "keys": [
+            "at",
+            "body",
+            "dismissed",
+            "id",
+            "kind",
+            "question",
+            "title"
+          ],
+          "goalId": null,
+          "runId": null,
+          "question": {
+            "keys": [
+              "allowsReply",
+              "answer",
+              "caseId",
+              "options",
+              "state",
+              "text"
+            ],
+            "state": "answered",
+            "caseId": "<case>"
+          }
+        }
+      ]
+    },
+    "turns-ended": {
+      "goals": [
+        {
+          "status": "done",
+          "keys": [
+            "caseId",
+            "createdAt",
+            "id",
+            "instructions",
+            "lastCaseAnswerId",
+            "lastRunAt",
+            "readOnly",
+            "status",
+            "title",
+            "updatedAt"
+          ],
+          "caseId": "<case>",
+          "pendingCaseAnswer": null,
+          "activeCaseRun": null,
+          "lastCaseAnswerId": "<second-answer-card>"
+        }
+      ],
+      "goal": {
+        "status": "done",
+        "keys": [
+          "caseId",
+          "createdAt",
+          "id",
+          "instructions",
+          "lastCaseAnswerId",
+          "lastRunAt",
+          "readOnly",
+          "status",
+          "title",
+          "updatedAt"
+        ],
+        "caseId": "<case>",
+        "pendingCaseAnswer": null,
+        "activeCaseRun": null,
+        "lastCaseAnswerId": "<second-answer-card>"
+      },
+      "runs": [
+        {
+          "keys": [
+            "actions",
+            "caseAnswerId",
+            "caseOwnerId",
+            "caseReport",
+            "endedAt",
+            "goalId",
+            "id",
+            "outcome",
+            "report",
+            "startedAt"
+          ],
+          "id": "<run-2>",
+          "caseAnswerId": "<second-answer-card>",
+          "caseOwnerId": "<owner>",
+          "caseReport": "recorded",
+          "resumeAfterShutdown": null,
+          "outcome": "done"
+        },
+        {
+          "keys": [
+            "actions",
+            "caseAnswerId",
+            "caseOwnerId",
+            "caseReport",
+            "endedAt",
+            "goalId",
+            "id",
+            "outcome",
+            "report",
+            "startedAt"
+          ],
+          "id": "<run-1>",
+          "caseAnswerId": "<first-answer-card>",
+          "caseOwnerId": "<owner>",
+          "caseReport": "quiet",
+          "resumeAfterShutdown": null,
+          "outcome": "done"
+        }
+      ],
+      "feed": [
+        {
+          "kind": "report",
+          "id": "<card-1>",
+          "keys": [
+            "at",
+            "body",
+            "dismissed",
+            "goalId",
+            "id",
+            "kind",
+            "runId",
+            "title"
+          ],
+          "goalId": "<goal>",
+          "runId": "<run-2>",
+          "question": null
+        },
+        {
+          "kind": "question",
+          "id": "<second-answer-card>",
+          "keys": [
+            "at",
+            "body",
+            "dismissed",
+            "id",
+            "kind",
+            "question",
+            "title"
+          ],
+          "goalId": null,
+          "runId": null,
+          "question": {
+            "keys": [
+              "allowsReply",
+              "answer",
+              "caseId",
+              "options",
+              "state",
+              "text"
+            ],
+            "state": "answered",
+            "caseId": "<case>"
+          }
+        },
+        {
+          "kind": "question",
+          "id": "<first-answer-card>",
+          "keys": [
+            "at",
+            "body",
+            "dismissed",
+            "id",
+            "kind",
+            "question",
+            "title"
+          ],
+          "goalId": null,
+          "runId": null,
+          "question": {
+            "keys": [
+              "allowsReply",
+              "answer",
+              "caseId",
+              "options",
+              "state",
+              "text"
+            ],
+            "state": "answered",
+            "caseId": "<case>"
+          }
+        }
+      ]
+    }
+  }
+}

@@ -105,11 +105,12 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
           'scripted-model',
         );
 
-        // The chat stayed mounted while other menus were open.
+        // The chat stayed mounted while other menus were open, and what was forgotten is gone from it.
         await menu.getByRole('button', { name: 'Chat', exact: true }).click();
-        expect(await page.locator('body').innerText()).toContain(
-          'Noted: Mina is allergic to peanuts.',
-        );
+        const chat = await page.locator('body').innerText();
+        expect(chat).toContain('Remember that [forgotten]');
+        expect(chat).toContain('Noted: [forgotten].');
+        expect(chat).not.toContain('peanuts');
       } finally {
         await browser.close();
       }

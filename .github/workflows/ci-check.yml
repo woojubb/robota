@@ -31,6 +31,8 @@ jobs:
       FIXTURE_PRODUCT: cedar
       VITEST_MAX_WORKERS: 2
       NODE_OPTIONS: --max-old-space-size=6144
+      # The personal agent's browser tests drive the page in the Chrome the runner image carries.
+      PERSONAL_AGENT_CHROMIUM: /usr/bin/google-chrome
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/ci-setup

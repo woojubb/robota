@@ -1,0 +1,274 @@
+{
+  "setup wiki page": {
+    "status": 200,
+    "shape": {
+      "pageId": "string"
+    }
+  },
+  "setup goal": {
+    "status": 200,
+    "shape": {
+      "goal": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "nextRunAt": "string",
+        "readOnly": "boolean",
+        "status": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "request not an object": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "expected a JSON object"
+  },
+  "request field missing": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "title must be a non-empty string"
+  },
+  "request field of the wrong type": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "everyMinutes must be a number"
+  },
+  "request names an unknown kind": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "kind must be one of person, place, preference, topic, matter, procedure, persona, other"
+  },
+  "sensitive content in the library": {
+    "status": 422,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This looks like a secret or an identifier and is not kept in the wiki"
+  },
+  "replaced claim that is not current": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "No current claim claim-nobody on page mina"
+  },
+  "both forget targets": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "give exactly one of claimId and pageId"
+  },
+  "goal with a bad interval": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "everyMinutes must be a whole number of at least 1"
+  },
+  "goal with a secret": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This looks like a secret and is not kept in a goal"
+  },
+  "answer to a feed item that asks nothing": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "No question <id>"
+  },
+  "answer that is neither choice nor reply": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "choice must be a string"
+  },
+  "idea with a secret": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This looks like a secret and is not kept as an idea"
+  },
+  "idea with a bad tag": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Not a tag: no no"
+  },
+  "idea tags that are not words": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "tags must be a list of words"
+  },
+  "space with a secret": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This looks like a secret and is not kept in a space"
+  },
+  "side chat with a bad id": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Invalid session id: ../x"
+  },
+  "layout with something that is not a tab": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Not a tab: 3"
+  },
+  "layout that is not a list": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "tabs must be a list"
+  },
+  "delivery setting that does not exist": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Delivery has no setting named nonsense"
+  },
+  "delivery setting of the wrong type": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Quiet hours on or off must be true or false"
+  },
+  "notification address that is not an address": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The notification address is not a valid web address"
+  },
+  "push status without a body": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Name the browser to check"
+  },
+  "push status for a list": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Name the browser to check"
+  },
+  "push stop without a body": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Name the push address to stop"
+  },
+  "push subscription that is not one": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The push address must be a web address"
+  },
+  "notifications after something that is not a count": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "after must be a whole number"
+  },
+  "connector with an address that is not one": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The endpoint is not an address"
+  },
+  "connector change for one that is not there": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such connector"
+  },
+  "connector sync for one that is not there": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such connector"
+  },
+  "provider type that is unknown": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "unknown provider type; supported: <providers>"
+  },
+  "provider address that is not one": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "baseURL must be a URL"
+  },
+  "provider key name that is not a name": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "apiKeyEnv must be an environment variable name"
+  },
+  "case binding for a case that is not there": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such case"
+  },
+  "case binding that asks two things": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "choose one change"
+  },
+  "setup goal stopped": {
+    "status": 200,
+    "shape": {
+      "stopped": "string"
+    }
+  },
+  "goal after it was stopped": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such goal"
+  }
+}

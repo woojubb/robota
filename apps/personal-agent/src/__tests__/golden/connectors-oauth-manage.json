@@ -1,0 +1,1331 @@
+{
+  "create": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string"
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "caseActionTools": [],
+        "status": {
+          "state": "not-connected"
+        }
+      }
+    }
+  },
+  "attention-before-connecting": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "attention": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string"
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "attention": "Ask me about travel plans.",
+        "caseActionTools": [],
+        "status": {
+          "state": "not-connected"
+        }
+      }
+    }
+  },
+  "tool-decision-before-connecting": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "attention": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string"
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "attention": "Ask me about travel plans.",
+        "caseActionTools": [],
+        "status": {
+          "state": "not-connected"
+        }
+      }
+    }
+  },
+  "sync-before-connecting": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Connect the service before keeping it in sync"
+  },
+  "sync-off-before-connecting": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "attention": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string"
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "attention": "Ask me about travel plans.",
+        "caseActionTools": [],
+        "status": {
+          "state": "not-connected"
+        }
+      }
+    }
+  },
+  "disconnect-before-connecting": {
+    "status": 200,
+    "shape": {
+      "outcome": {
+        "removed": "boolean",
+        "revocation": "string"
+      }
+    },
+    "words": {
+      "outcome": {
+        "removed": false,
+        "revocation": "not-attempted"
+      }
+    }
+  },
+  "pulled-nothing": {
+    "status": 200,
+    "shape": {
+      "count": "number"
+    },
+    "words": {
+      "count": 0
+    }
+  },
+  "attention-not-an-object": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "expected a JSON object"
+  },
+  "attention-no-text": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "text must be a string"
+  },
+  "attention-text-a-number": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "text must be a string"
+  },
+  "attention-set": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "attention": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "decision?": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "attention": "Ask me about anything that mentions money.",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:read",
+          "create_note:blocked:blocked",
+          "delete_note:write"
+        ]
+      }
+    }
+  },
+  "attention-read-back": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "attention": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "decision?": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "attention": "Ask me about anything that mentions money.",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:read",
+          "create_note:blocked:blocked",
+          "delete_note:write"
+        ]
+      }
+    }
+  },
+  "attention-empty-restores-the-default": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "decision?": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:read",
+          "create_note:blocked:blocked",
+          "delete_note:write"
+        ]
+      }
+    }
+  },
+  "attention-no-cookie": {
+    "status": 403,
+    "shape": "null"
+  },
+  "attention-no-write-header": {
+    "status": 403,
+    "shape": {
+      "error": "string"
+    },
+    "error": "missing x-robota-api header"
+  },
+  "attention-unknown-connector": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such connector"
+  },
+  "decision-no-body": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "expected a JSON object"
+  },
+  "decision-missing": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "decision must be read, write, blocked or null"
+  },
+  "decision-not-a-word": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "decision must be read, write, blocked or null"
+  },
+  "decision-a-number": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "decision must be read, write, blocked or null"
+  },
+  "decision-read-a-read-tool": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "decision?": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:read:read",
+          "create_note:blocked:blocked",
+          "delete_note:write"
+        ]
+      }
+    }
+  },
+  "decision-write-a-read-tool": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "decision?": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:write:write",
+          "create_note:blocked:blocked",
+          "delete_note:write"
+        ]
+      }
+    }
+  },
+  "decision-read-a-write-tool": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "decision?": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:write:write",
+          "create_note:read:read",
+          "delete_note:write"
+        ]
+      }
+    }
+  },
+  "decision-write-an-unmarked-tool": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "decision": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:write:write",
+          "create_note:read:read",
+          "delete_note:write:write"
+        ]
+      }
+    }
+  },
+  "decision-block-a-tool": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "decision": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:write:write",
+          "create_note:blocked:blocked",
+          "delete_note:write:write"
+        ]
+      }
+    }
+  },
+  "decision-block-a-tool-twice": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "decision": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:write:write",
+          "create_note:blocked:blocked",
+          "delete_note:write:write"
+        ]
+      }
+    }
+  },
+  "decision-block-a-tool-the-service-lacks": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "decision": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:write:write",
+          "create_note:blocked:blocked",
+          "delete_note:write:write"
+        ]
+      }
+    }
+  },
+  "decision-clear-with-null": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "decision?": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:write:write",
+          "create_note:write",
+          "delete_note:write:write"
+        ]
+      }
+    }
+  },
+  "decision-clear-a-cleared-tool": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "decision?": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:write:write",
+          "create_note:write",
+          "delete_note:write:write"
+        ]
+      }
+    }
+  },
+  "decision-unknown-connector": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such connector"
+  },
+  "decisions-read-back": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "decision?": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:write:write",
+          "create_note:write",
+          "delete_note:write:write"
+        ]
+      }
+    }
+  },
+  "sync-not-a-number": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "everyMinutes must be a number of minutes, or null"
+  },
+  "sync-no-body": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "expected a JSON object"
+  },
+  "sync-missing-interval": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "everyMinutes must be a number of minutes, or null"
+  },
+  "sync-zero-minutes": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Sync runs every 15 minutes to 7 days"
+  },
+  "sync-too-often": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Sync runs every 15 minutes to 7 days"
+  },
+  "sync-fraction-of-a-minute": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Sync runs every 15 minutes to 7 days"
+  },
+  "sync-too-rarely": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Sync runs every 15 minutes to 7 days"
+  },
+  "sync-enable": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "sync": {
+          "everyMinutes": "number",
+          "goalId": "string",
+          "nextRunAt": "string",
+          "status": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "decision?": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "sync": {
+          "everyMinutes": 60
+        },
+        "tools": [
+          "search_notes:write:write",
+          "create_note:write",
+          "delete_note:write:write"
+        ]
+      }
+    }
+  },
+  "sync-change-the-interval": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "sync": {
+          "everyMinutes": "number",
+          "goalId": "string",
+          "nextRunAt": "string",
+          "status": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "decision?": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "sync": {
+          "everyMinutes": 120
+        },
+        "tools": [
+          "search_notes:write:write",
+          "create_note:write",
+          "delete_note:write:write"
+        ]
+      }
+    }
+  },
+  "sync-read-back": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "sync": {
+          "everyMinutes": "number",
+          "goalId": "string",
+          "nextRunAt": "string",
+          "status": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "decision?": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "sync": {
+          "everyMinutes": 120
+        },
+        "tools": [
+          "search_notes:write:write",
+          "create_note:write",
+          "delete_note:write:write"
+        ]
+      }
+    }
+  },
+  "sync-unknown-connector": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such connector"
+  },
+  "sync-disable": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "decision?": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:write:write",
+          "create_note:write",
+          "delete_note:write:write"
+        ]
+      }
+    }
+  },
+  "sync-read-back-disabled": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "decision?": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:write:write",
+          "create_note:write",
+          "delete_note:write:write"
+        ]
+      }
+    }
+  },
+  "sync-disable-again": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "decision?": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:write:write",
+          "create_note:write",
+          "delete_note:write:write"
+        ]
+      }
+    }
+  },
+  "disconnect-no-cookie": {
+    "status": 403,
+    "shape": "null"
+  },
+  "disconnect": {
+    "status": 200,
+    "shape": {
+      "outcome": {
+        "removed": "boolean",
+        "revocation": "string"
+      }
+    },
+    "words": {
+      "outcome": {
+        "removed": true,
+        "revocation": "revoked"
+      }
+    }
+  },
+  "read-after-disconnect": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string"
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "caseActionTools": [],
+        "status": {
+          "state": "not-connected"
+        }
+      }
+    }
+  },
+  "disconnect-again": {
+    "status": 200,
+    "shape": {
+      "outcome": {
+        "removed": "boolean",
+        "revocation": "string"
+      }
+    },
+    "words": {
+      "outcome": {
+        "removed": false,
+        "revocation": "not-attempted"
+      }
+    }
+  },
+  "sync-after-disconnect": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Connect the service before keeping it in sync"
+  },
+  "decision-after-disconnect": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string"
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "caseActionTools": [],
+        "status": {
+          "state": "not-connected"
+        }
+      }
+    }
+  },
+  "disconnect-unknown-connector": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such connector"
+  },
+  "remove-unknown-connector": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such connector"
+  },
+  "remove-no-write-header": {
+    "status": 403,
+    "shape": {
+      "error": "string"
+    },
+    "error": "missing x-robota-api header"
+  },
+  "remove": {
+    "status": 200,
+    "shape": {
+      "outcome": {
+        "removed": "boolean",
+        "revocation": "string"
+      }
+    },
+    "words": {
+      "outcome": {
+        "removed": false,
+        "revocation": "not-attempted"
+      }
+    }
+  },
+  "read-after-remove": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such connector"
+  },
+  "remove-again": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such connector"
+  },
+  "pulled-after-remove": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such connector"
+  },
+  "list-after-remove": {
+    "status": 200,
+    "shape": {
+      "callbackPath": "string",
+      "connectors": []
+    },
+    "words": {
+      "connectors": []
+    }
+  }
+}

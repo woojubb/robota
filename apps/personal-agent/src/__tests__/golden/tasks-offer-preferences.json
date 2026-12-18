@@ -1,0 +1,416 @@
+{
+  "preferences": {
+    "status": 200,
+    "shape": {
+      "preferences": {
+        "delivery": "string",
+        "enabled": "boolean",
+        "mutedSources": [],
+        "mutedTopics": [],
+        "topics": []
+      }
+    },
+    "words": {
+      "preferences": {
+        "enabled": true,
+        "delivery": "feed",
+        "topics": [],
+        "mutedTopics": [],
+        "mutedSources": []
+      }
+    }
+  },
+  "change nothing": {
+    "status": 200,
+    "shape": {
+      "preferences": {
+        "delivery": "string",
+        "enabled": "boolean",
+        "mutedSources": [],
+        "mutedTopics": [],
+        "topics": []
+      }
+    },
+    "words": {
+      "preferences": {
+        "enabled": true,
+        "delivery": "feed",
+        "topics": [],
+        "mutedTopics": [],
+        "mutedSources": []
+      }
+    }
+  },
+  "change delivery and muted topics": {
+    "status": 200,
+    "shape": {
+      "preferences": {
+        "delivery": "string",
+        "enabled": "boolean",
+        "mutedSources": [
+          "string"
+        ],
+        "mutedTopics": [
+          "string"
+        ],
+        "topics": []
+      }
+    },
+    "words": {
+      "preferences": {
+        "enabled": true,
+        "delivery": "digest",
+        "topics": [],
+        "mutedTopics": [
+          "mail",
+          "planning"
+        ],
+        "mutedSources": [
+          "library"
+        ]
+      }
+    }
+  },
+  "change the topics asked for": {
+    "status": 200,
+    "shape": {
+      "preferences": {
+        "delivery": "string",
+        "enabled": "boolean",
+        "mutedSources": [
+          "string"
+        ],
+        "mutedTopics": [
+          "string"
+        ],
+        "topics": [
+          "string"
+        ]
+      }
+    },
+    "words": {
+      "preferences": {
+        "enabled": true,
+        "delivery": "digest",
+        "topics": [
+          "shopping"
+        ],
+        "mutedTopics": [
+          "mail",
+          "planning"
+        ],
+        "mutedSources": [
+          "library"
+        ]
+      }
+    }
+  },
+  "preferences after the changes": {
+    "status": 200,
+    "shape": {
+      "preferences": {
+        "delivery": "string",
+        "enabled": "boolean",
+        "mutedSources": [
+          "string"
+        ],
+        "mutedTopics": [
+          "string"
+        ],
+        "topics": [
+          "string"
+        ]
+      }
+    },
+    "words": {
+      "preferences": {
+        "enabled": true,
+        "delivery": "digest",
+        "topics": [
+          "shopping"
+        ],
+        "mutedTopics": [
+          "mail",
+          "planning"
+        ],
+        "mutedSources": [
+          "library"
+        ]
+      }
+    }
+  },
+  "offers while their source is muted": {
+    "status": 200,
+    "shape": {
+      "issues": [],
+      "offers": [],
+      "setAside": []
+    },
+    "words": {
+      "offers": [],
+      "setAside": []
+    }
+  },
+  "offer while its source is muted": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "There is no such offer."
+  },
+  "start from an offer whose source is muted": {
+    "status": 409,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This source is muted. This offer cannot be started."
+  },
+  "change unknown field": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The preferences has an unknown field: unknown"
+  },
+  "change enabled not a boolean": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "enabled must be true or false"
+  },
+  "change delivery that is none": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "delivery must be one of feed, notify, digest"
+  },
+  "change topics not a list": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "topics must be a list of 0 to 50 entries"
+  },
+  "change topic not text": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "mutedTopics must be text"
+  },
+  "change topic too long": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "mutedTopics must be at most 40 characters"
+  },
+  "change too many topics": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "mutedTopics must be a list of 0 to 50 entries"
+  },
+  "change source that is an address": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "mutedSources is not in the expected form"
+  },
+  "change source with a space": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "mutedSources is not in the expected form"
+  },
+  "change one valid part and one that is not": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "delivery must be one of feed, notify, digest"
+  },
+  "change body is a list": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request must be a small JSON object"
+  },
+  "change body is text": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request must be a small JSON object"
+  },
+  "preferences after the refusals": {
+    "status": 200,
+    "shape": {
+      "preferences": {
+        "delivery": "string",
+        "enabled": "boolean",
+        "mutedSources": [
+          "string"
+        ],
+        "mutedTopics": [
+          "string"
+        ],
+        "topics": [
+          "string"
+        ]
+      }
+    },
+    "words": {
+      "preferences": {
+        "enabled": true,
+        "delivery": "digest",
+        "topics": [
+          "shopping"
+        ],
+        "mutedTopics": [
+          "mail",
+          "planning"
+        ],
+        "mutedSources": [
+          "library"
+        ]
+      }
+    }
+  },
+  "turn the suggestions off": {
+    "status": 200,
+    "shape": {
+      "preferences": {
+        "delivery": "string",
+        "enabled": "boolean",
+        "mutedSources": [
+          "string"
+        ],
+        "mutedTopics": [
+          "string"
+        ],
+        "topics": [
+          "string"
+        ]
+      }
+    },
+    "words": {
+      "preferences": {
+        "enabled": false,
+        "delivery": "digest",
+        "topics": [
+          "shopping"
+        ],
+        "mutedTopics": [
+          "mail",
+          "planning"
+        ],
+        "mutedSources": [
+          "library"
+        ]
+      }
+    }
+  },
+  "offers while the suggestions are off": {
+    "status": 200,
+    "shape": {
+      "issues": [],
+      "offers": [],
+      "setAside": []
+    },
+    "words": {
+      "offers": [],
+      "setAside": []
+    }
+  },
+  "offer while the suggestions are off": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "There is no such offer."
+  },
+  "start from an offer while the suggestions are off": {
+    "status": 409,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Suggestions are turned off. This offer cannot be started."
+  },
+  "turn the suggestions on": {
+    "status": 200,
+    "shape": {
+      "preferences": {
+        "delivery": "string",
+        "enabled": "boolean",
+        "mutedSources": [],
+        "mutedTopics": [],
+        "topics": []
+      }
+    },
+    "words": {
+      "preferences": {
+        "enabled": true,
+        "delivery": "digest",
+        "topics": [],
+        "mutedTopics": [],
+        "mutedSources": []
+      }
+    }
+  },
+  "offers when the suggestions are on again": {
+    "status": 200,
+    "shape": {
+      "issues": [],
+      "offers": [
+        {
+          "basis": "string",
+          "contextRefs": [],
+          "createdAt": "string",
+          "decision": "string",
+          "definitionId": "string",
+          "definitionRevision": "number",
+          "definitionTitle": "string",
+          "evidence": {
+            "kind": "string",
+            "observedAt": "string",
+            "sourceItemId": "string"
+          },
+          "expiresAt": "string",
+          "id": "string",
+          "prefilled": {
+            "page": "string",
+            "question": "string"
+          },
+          "readiness": {
+            "accesses": [
+              "string"
+            ],
+            "state": "string"
+          },
+          "reason": "string",
+          "source": "string",
+          "withdrawn": "boolean"
+        }
+      ],
+      "setAside": []
+    },
+    "words": {
+      "offers": [
+        {
+          "definitionId": "check-fact-on-page",
+          "decision": "open",
+          "withdrawn": false,
+          "readiness": "ready"
+        }
+      ],
+      "setAside": []
+    }
+  }
+}

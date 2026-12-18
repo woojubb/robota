@@ -1,0 +1,987 @@
+{
+  "no-cookie-list": {
+    "status": 403,
+    "shape": "null"
+  },
+  "no-write-header-create": {
+    "status": 403,
+    "shape": {
+      "error": "string"
+    },
+    "error": "missing x-robota-api header"
+  },
+  "list-empty": {
+    "status": 200,
+    "shape": {
+      "callbackPath": "string",
+      "connectors": []
+    },
+    "words": {
+      "connectors": []
+    }
+  },
+  "create-body-not-an-object": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "expected a JSON object"
+  },
+  "create-body-list": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "expected a JSON object"
+  },
+  "create-empty": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "title must be a non-empty string"
+  },
+  "create-title-only": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "kind must be a non-empty string"
+  },
+  "create-title-blank": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "title must be a non-empty string"
+  },
+  "create-unknown-kind": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "kind must be one of mail, calendar, files, chat, notes, other"
+  },
+  "create-plain-http-endpoint": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The endpoint must be https"
+  },
+  "create-endpoint-not-an-address": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The endpoint is not an address"
+  },
+  "create-endpoint-with-credentials": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The endpoint carries no credential, query or fragment: signing in is how a connector gets access"
+  },
+  "create-scopes-not-a-list": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "scopes must be a list of words"
+  },
+  "create-client-id-not-a-string": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "clientId must be a string"
+  },
+  "create-auth-not-a-string": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "auth must be oauth, token or none"
+  },
+  "create-auth-unknown": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "auth must be one of oauth, token, none"
+  },
+  "create-token-header-not-a-string": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "tokenHeader must be a header name"
+  },
+  "create-token-header-owned-by-the-connection": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The header must be a plain header name that the connection does not use itself"
+  },
+  "create-oauth-options-on-a-token-connector": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "A client id, scopes and sign-in options belong to an OAuth sign-in"
+  },
+  "create-authorization-params-not-words": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "authorizationParams must be an object of words"
+  },
+  "create-authorization-params-a-list": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "authorizationParams must be an object of words"
+  },
+  "create-endpoint-on-a-private-address": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string"
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "caseActionTools": [],
+        "status": {
+          "state": "not-connected"
+        }
+      }
+    }
+  },
+  "create-oauth-with-options": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "oauth": {
+          "authorizationParams": {
+            "access_type": "string"
+          },
+          "clientId": "string",
+          "scopes": [
+            "string"
+          ]
+        },
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string"
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes (OAuth)",
+        "kind": "notes",
+        "caseActionTools": [],
+        "oauth": {
+          "clientId": "registered-client",
+          "scopes": [
+            "notes.read",
+            "notes.write"
+          ],
+          "authorizationParams": {
+            "access_type": "offline"
+          }
+        },
+        "status": {
+          "state": "not-connected"
+        }
+      }
+    }
+  },
+  "create-oauth-minimal": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string"
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes (minimal)",
+        "kind": "other",
+        "caseActionTools": [],
+        "status": {
+          "state": "not-connected"
+        }
+      }
+    }
+  },
+  "create-token-with-header": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "auth": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tokenHeader": "string"
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes (token)",
+        "kind": "notes",
+        "auth": "token",
+        "tokenHeader": "X-Api-Key",
+        "caseActionTools": [],
+        "status": {
+          "state": "not-connected"
+        }
+      }
+    }
+  },
+  "create-none": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "auth": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes (open)",
+        "kind": "mail",
+        "auth": "none",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:read",
+          "create_note:write",
+          "delete_note:write"
+        ]
+      }
+    }
+  },
+  "create-same-endpoint-again": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string"
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes (OAuth)",
+        "kind": "notes",
+        "caseActionTools": [],
+        "status": {
+          "state": "not-connected"
+        }
+      }
+    }
+  },
+  "create-title-trimmed": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string"
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Padded title",
+        "kind": "calendar",
+        "caseActionTools": [],
+        "status": {
+          "state": "not-connected"
+        }
+      }
+    }
+  },
+  "list-after-creating": {
+    "status": 200,
+    "shape": {
+      "callbackPath": "string",
+      "connectors": [
+        {
+          "auth?": "string",
+          "caseActionRevision": "string",
+          "caseActionTools": [],
+          "defaultAttention": "string",
+          "endpoint": "string",
+          "id": "string",
+          "kind": "string",
+          "oauth?": {
+            "authorizationParams": {
+              "access_type": "string"
+            },
+            "clientId": "string",
+            "scopes": [
+              "string"
+            ]
+          },
+          "protocol": "string",
+          "status": {
+            "state": "string"
+          },
+          "title": "string",
+          "tokenHeader?": "string",
+          "tools?": [
+            {
+              "access": "string",
+              "description?": "string",
+              "hints?": {
+                "destructive?": "boolean",
+                "readOnly": "boolean"
+              },
+              "name": "string"
+            }
+          ]
+        }
+      ]
+    },
+    "words": {
+      "connectors": [
+        {
+          "title": "Notes",
+          "kind": "notes",
+          "caseActionTools": [],
+          "status": {
+            "state": "not-connected"
+          }
+        },
+        {
+          "title": "Notes (minimal)",
+          "kind": "other",
+          "caseActionTools": [],
+          "status": {
+            "state": "not-connected"
+          }
+        },
+        {
+          "title": "Notes (OAuth)",
+          "kind": "notes",
+          "caseActionTools": [],
+          "oauth": {
+            "clientId": "registered-client",
+            "scopes": [
+              "notes.read",
+              "notes.write"
+            ],
+            "authorizationParams": {
+              "access_type": "offline"
+            }
+          },
+          "status": {
+            "state": "not-connected"
+          }
+        },
+        {
+          "title": "Notes (OAuth)",
+          "kind": "notes",
+          "caseActionTools": [],
+          "status": {
+            "state": "not-connected"
+          }
+        },
+        {
+          "title": "Notes (open)",
+          "kind": "mail",
+          "auth": "none",
+          "caseActionTools": [],
+          "status": {
+            "state": "connected"
+          },
+          "tools": [
+            "search_notes:read",
+            "create_note:write",
+            "delete_note:write"
+          ]
+        },
+        {
+          "title": "Notes (token)",
+          "kind": "notes",
+          "auth": "token",
+          "tokenHeader": "X-Api-Key",
+          "caseActionTools": [],
+          "status": {
+            "state": "not-connected"
+          }
+        },
+        {
+          "title": "Padded title",
+          "kind": "calendar",
+          "caseActionTools": [],
+          "status": {
+            "state": "not-connected"
+          }
+        }
+      ]
+    }
+  },
+  "read-oauth": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "oauth": {
+          "authorizationParams": {
+            "access_type": "string"
+          },
+          "clientId": "string",
+          "scopes": [
+            "string"
+          ]
+        },
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string"
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes (OAuth)",
+        "kind": "notes",
+        "caseActionTools": [],
+        "oauth": {
+          "clientId": "registered-client",
+          "scopes": [
+            "notes.read",
+            "notes.write"
+          ],
+          "authorizationParams": {
+            "access_type": "offline"
+          }
+        },
+        "status": {
+          "state": "not-connected"
+        }
+      }
+    }
+  },
+  "read-minimal": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string"
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes (minimal)",
+        "kind": "other",
+        "caseActionTools": [],
+        "status": {
+          "state": "not-connected"
+        }
+      }
+    }
+  },
+  "read-token": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "auth": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tokenHeader": "string"
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes (token)",
+        "kind": "notes",
+        "auth": "token",
+        "tokenHeader": "X-Api-Key",
+        "caseActionTools": [],
+        "status": {
+          "state": "not-connected"
+        }
+      }
+    }
+  },
+  "read-none-refreshed": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "auth": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes (open)",
+        "kind": "mail",
+        "auth": "none",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:read",
+          "create_note:write",
+          "delete_note:write"
+        ]
+      }
+    }
+  },
+  "read-refresh-other-value": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "oauth": {
+          "authorizationParams": {
+            "access_type": "string"
+          },
+          "clientId": "string",
+          "scopes": [
+            "string"
+          ]
+        },
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string"
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes (OAuth)",
+        "kind": "notes",
+        "caseActionTools": [],
+        "oauth": {
+          "clientId": "registered-client",
+          "scopes": [
+            "notes.read",
+            "notes.write"
+          ],
+          "authorizationParams": {
+            "access_type": "offline"
+          }
+        },
+        "status": {
+          "state": "not-connected"
+        }
+      }
+    }
+  },
+  "read-unknown": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such connector"
+  },
+  "put-on-the-list": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "delete-on-the-list": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "delete-one": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "put-one": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "get-unknown-action": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "post-unknown-action": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "get-on-a-post-only-action": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "get-on-sync": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "post-on-pulled": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "post-on-attention": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "put-on-tools": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "tools-without-a-tool-name": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "extra-segment-after-tool": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "oauth": {
+          "authorizationParams": {
+            "access_type": "string"
+          },
+          "clientId": "string",
+          "scopes": [
+            "string"
+          ]
+        },
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string"
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes (OAuth)",
+        "kind": "notes",
+        "caseActionTools": [],
+        "oauth": {
+          "clientId": "registered-client",
+          "scopes": [
+            "notes.read",
+            "notes.write"
+          ],
+          "authorizationParams": {
+            "access_type": "offline"
+          }
+        },
+        "status": {
+          "state": "not-connected"
+        }
+      }
+    }
+  },
+  "post-to-the-catalog": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "post-to-the-summary": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such connector"
+  },
+  "get-the-fence": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such connector"
+  },
+  "list-unchanged-by-the-refusals": {
+    "status": 200,
+    "shape": {
+      "callbackPath": "string",
+      "connectors": [
+        {
+          "auth?": "string",
+          "caseActionRevision": "string",
+          "caseActionTools": [],
+          "defaultAttention": "string",
+          "endpoint": "string",
+          "id": "string",
+          "kind": "string",
+          "oauth?": {
+            "authorizationParams": {
+              "access_type": "string"
+            },
+            "clientId": "string",
+            "scopes": [
+              "string"
+            ]
+          },
+          "protocol": "string",
+          "status": {
+            "state": "string"
+          },
+          "title": "string",
+          "tokenHeader?": "string",
+          "tools?": [
+            {
+              "access": "string",
+              "description?": "string",
+              "hints?": {
+                "destructive?": "boolean",
+                "readOnly": "boolean"
+              },
+              "name": "string"
+            }
+          ]
+        }
+      ]
+    },
+    "words": {
+      "connectors": [
+        {
+          "title": "Notes",
+          "kind": "notes",
+          "caseActionTools": [],
+          "status": {
+            "state": "not-connected"
+          }
+        },
+        {
+          "title": "Notes (minimal)",
+          "kind": "other",
+          "caseActionTools": [],
+          "status": {
+            "state": "not-connected"
+          }
+        },
+        {
+          "title": "Notes (OAuth)",
+          "kind": "notes",
+          "caseActionTools": [],
+          "oauth": {
+            "clientId": "registered-client",
+            "scopes": [
+              "notes.read",
+              "notes.write"
+            ],
+            "authorizationParams": {
+              "access_type": "offline"
+            }
+          },
+          "status": {
+            "state": "not-connected"
+          }
+        },
+        {
+          "title": "Notes (OAuth)",
+          "kind": "notes",
+          "caseActionTools": [],
+          "status": {
+            "state": "not-connected"
+          }
+        },
+        {
+          "title": "Notes (open)",
+          "kind": "mail",
+          "auth": "none",
+          "caseActionTools": [],
+          "status": {
+            "state": "connected"
+          },
+          "tools": [
+            "search_notes:read",
+            "create_note:write",
+            "delete_note:write"
+          ]
+        },
+        {
+          "title": "Notes (token)",
+          "kind": "notes",
+          "auth": "token",
+          "tokenHeader": "X-Api-Key",
+          "caseActionTools": [],
+          "status": {
+            "state": "not-connected"
+          }
+        },
+        {
+          "title": "Padded title",
+          "kind": "calendar",
+          "caseActionTools": [],
+          "status": {
+            "state": "not-connected"
+          }
+        }
+      ]
+    }
+  }
+}

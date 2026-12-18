@@ -1,0 +1,273 @@
+{
+  "read without the cookie": {
+    "status": 403,
+    "shape": "null"
+  },
+  "write without the cookie": {
+    "status": 403,
+    "shape": "null"
+  },
+  "write without the write header": {
+    "status": 403,
+    "shape": {
+      "error": "string"
+    },
+    "error": "missing x-robota-api header"
+  },
+  "read with neither": {
+    "status": 403,
+    "shape": "null"
+  },
+  "write with neither": {
+    "status": 403,
+    "shape": "null"
+  },
+  "read with a cookie that is wrong": {
+    "status": 403,
+    "shape": "null"
+  },
+  "read with the cookie twice": {
+    "status": 403,
+    "shape": "null"
+  },
+  "write with a write header that is not 1": {
+    "status": 403,
+    "shape": {
+      "error": "string"
+    },
+    "error": "missing x-robota-api header"
+  },
+  "body that is not JSON": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "bad JSON body"
+  },
+  "body of text with the JSON type": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "bad JSON body"
+  },
+  "body of another type": {
+    "status": 415,
+    "shape": {
+      "error": "string"
+    },
+    "error": "expected application/json"
+  },
+  "body of a form": {
+    "status": 415,
+    "shape": {
+      "error": "string"
+    },
+    "error": "expected application/json"
+  },
+  "body with no type": {
+    "status": 415,
+    "shape": {
+      "error": "string"
+    },
+    "error": "expected application/json"
+  },
+  "body with no type and no content": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "expected a JSON object"
+  },
+  "body empty for a route that wants an object": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "expected a JSON object"
+  },
+  "body empty for a route that wants nothing": {
+    "status": 200,
+    "shape": {
+      "stopped": "boolean"
+    }
+  },
+  "body of a bare word": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "expected a JSON object"
+  },
+  "body of a string": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "expected a JSON object"
+  },
+  "body of a number": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "expected a JSON object"
+  },
+  "body of a list": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "expected a JSON object"
+  },
+  "list for a route that wants an object, goals": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "expected a JSON object"
+  },
+  "list for a route that wants an object, ideas": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "expected a JSON object"
+  },
+  "list for a route that wants an object, spaces": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "expected a JSON object"
+  },
+  "list for a route that wants an object, layout": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "expected a JSON object"
+  },
+  "list for a route that wants an object, side chats": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "expected a JSON object"
+  },
+  "list for a route that wants an object, wiki forget": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "expected a JSON object"
+  },
+  "list for a route that wants an object, connectors": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "expected a JSON object"
+  },
+  "list for a route that wants an object, task start": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request must be a JSON object"
+  },
+  "list for a route that is changed with PUT, delivery": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The change must be an object"
+  },
+  "no body for a route that is changed with PUT, delivery": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The change must be an object"
+  },
+  "no body for a route that is changed with PUT, preferences": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request must be a small JSON object"
+  },
+  "no body for a route that wants a tab list": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "expected a JSON object"
+  },
+  "body that is exactly as large as the server takes": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "give exactly one of claimId and pageId"
+  },
+  "body one character over what the server takes": {
+    "status": 0,
+    "shape": "no answer: the connection was closed"
+  },
+  "read with a JSON content type and no body": {
+    "status": 200,
+    "shape": {
+      "pages": []
+    }
+  },
+  "read as HEAD": {
+    "status": 200,
+    "shape": "null"
+  },
+  "a path that cannot be decoded": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "bad path"
+  },
+  "a path with an encoded slash": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such page"
+  },
+  "a path that climbs out of the library": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such page"
+  },
+  "a path with empty segments": {
+    "status": 200,
+    "shape": {
+      "pages": []
+    }
+  },
+  "a path with a trailing slash": {
+    "status": 200,
+    "shape": {
+      "pages": []
+    }
+  },
+  "a query on a route that takes none": {
+    "status": 200,
+    "shape": {
+      "pages": []
+    }
+  },
+  "a plain read afterwards": {
+    "status": 200,
+    "shape": {
+      "pages": []
+    }
+  }
+}

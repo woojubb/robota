@@ -1,0 +1,443 @@
+{
+  "run-answer-while-running": {
+    "status": 200,
+    "shape": {
+      "goal": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "lastRunAt": "string",
+        "readOnly": "boolean",
+        "status": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "goal-while-running": {
+    "status": 200,
+    "shape": {
+      "goal": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "lastRunAt": "string",
+        "readOnly": "boolean",
+        "status": "string",
+        "title": "string",
+        "updatedAt": "string"
+      },
+      "runs": [
+        {
+          "actions": [],
+          "goalId": "string",
+          "id": "string",
+          "startedAt": "string"
+        }
+      ]
+    }
+  },
+  "values-while-running": {
+    "status": "running",
+    "readOnly": false,
+    "everyMinutes": null,
+    "hasLastRunAt": true,
+    "hasNextRunAt": false,
+    "goalKeys": [
+      "createdAt",
+      "id",
+      "instructions",
+      "lastRunAt",
+      "readOnly",
+      "status",
+      "title",
+      "updatedAt"
+    ],
+    "runs": [
+      {
+        "runKeys": [
+          "actions",
+          "goalId",
+          "id",
+          "startedAt"
+        ],
+        "actions": []
+      }
+    ]
+  },
+  "run-again-while-running": {
+    "status": 200,
+    "shape": {
+      "goal": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "lastRunAt": "string",
+        "readOnly": "boolean",
+        "status": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "pause-while-running": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The goal is running; pause it after this run"
+  },
+  "stop-while-running": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The goal is running; stop it after this run"
+  },
+  "feed-while-running": {
+    "status": 200,
+    "shape": {
+      "items": []
+    }
+  },
+  "goal-after-run": {
+    "status": 200,
+    "shape": {
+      "goal": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "lastRunAt": "string",
+        "readOnly": "boolean",
+        "status": "string",
+        "title": "string",
+        "updatedAt": "string"
+      },
+      "runs": [
+        {
+          "actions": [],
+          "endedAt": "string",
+          "goalId": "string",
+          "id": "string",
+          "outcome": "string",
+          "report": "string",
+          "startedAt": "string"
+        }
+      ]
+    }
+  },
+  "other-due-goal-after-run": {
+    "status": 200,
+    "shape": {
+      "goal": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "lastRunAt": "string",
+        "readOnly": "boolean",
+        "status": "string",
+        "title": "string",
+        "updatedAt": "string"
+      },
+      "runs": [
+        {
+          "actions": [],
+          "endedAt": "string",
+          "goalId": "string",
+          "id": "string",
+          "outcome": "string",
+          "report": "string",
+          "startedAt": "string"
+        }
+      ]
+    }
+  },
+  "values-after-run": {
+    "first": {
+      "status": "done",
+      "readOnly": false,
+      "everyMinutes": null,
+      "hasLastRunAt": true,
+      "hasNextRunAt": false,
+      "goalKeys": [
+        "createdAt",
+        "id",
+        "instructions",
+        "lastRunAt",
+        "readOnly",
+        "status",
+        "title",
+        "updatedAt"
+      ],
+      "runs": [
+        {
+          "outcome": "done",
+          "report": "Nothing is on today.",
+          "runKeys": [
+            "actions",
+            "endedAt",
+            "goalId",
+            "id",
+            "outcome",
+            "report",
+            "startedAt"
+          ],
+          "actions": []
+        }
+      ]
+    },
+    "other": {
+      "status": "done",
+      "readOnly": false,
+      "everyMinutes": null,
+      "hasLastRunAt": true,
+      "hasNextRunAt": false,
+      "goalKeys": [
+        "createdAt",
+        "id",
+        "instructions",
+        "lastRunAt",
+        "readOnly",
+        "status",
+        "title",
+        "updatedAt"
+      ],
+      "runs": [
+        {
+          "outcome": "done",
+          "report": "Nothing is on today.",
+          "runKeys": [
+            "actions",
+            "endedAt",
+            "goalId",
+            "id",
+            "outcome",
+            "report",
+            "startedAt"
+          ],
+          "actions": []
+        }
+      ]
+    }
+  },
+  "feed-after-run": {
+    "status": 200,
+    "shape": {
+      "items": [
+        {
+          "at": "string",
+          "body": "string",
+          "dismissed": "boolean",
+          "goalId": "string",
+          "id": "string",
+          "kind": "string",
+          "runId": "string",
+          "title": "string"
+        }
+      ]
+    }
+  },
+  "values-feed-after-run": [
+    {
+      "kind": "report",
+      "title": "Evening briefing",
+      "body": "Nothing is on today.",
+      "dismissed": false,
+      "approval": null,
+      "itemKeys": [
+        "at",
+        "body",
+        "dismissed",
+        "goalId",
+        "id",
+        "kind",
+        "runId",
+        "title"
+      ]
+    },
+    {
+      "kind": "report",
+      "title": "Morning briefing",
+      "body": "Nothing is on today.",
+      "dismissed": false,
+      "approval": null,
+      "itemKeys": [
+        "at",
+        "body",
+        "dismissed",
+        "goalId",
+        "id",
+        "kind",
+        "runId",
+        "title"
+      ]
+    }
+  ],
+  "run-answer-paused-goal": {
+    "status": 200,
+    "shape": {
+      "goal": {
+        "createdAt": "string",
+        "everyMinutes": "number",
+        "id": "string",
+        "instructions": "string",
+        "lastRunAt": "string",
+        "readOnly": "boolean",
+        "status": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "goal-after-run-paused-goal": {
+    "status": 200,
+    "shape": {
+      "goal": {
+        "createdAt": "string",
+        "everyMinutes": "number",
+        "id": "string",
+        "instructions": "string",
+        "lastRunAt": "string",
+        "nextRunAt": "string",
+        "readOnly": "boolean",
+        "status": "string",
+        "title": "string",
+        "updatedAt": "string"
+      },
+      "runs": [
+        {
+          "actions": [],
+          "endedAt": "string",
+          "goalId": "string",
+          "id": "string",
+          "outcome": "string",
+          "report": "string",
+          "startedAt": "string"
+        }
+      ]
+    }
+  },
+  "values-paused-goal-after-run": {
+    "status": "active",
+    "readOnly": false,
+    "everyMinutes": 30,
+    "hasLastRunAt": true,
+    "hasNextRunAt": true,
+    "goalKeys": [
+      "createdAt",
+      "everyMinutes",
+      "id",
+      "instructions",
+      "lastRunAt",
+      "nextRunAt",
+      "readOnly",
+      "status",
+      "title",
+      "updatedAt"
+    ],
+    "runs": [
+      {
+        "outcome": "done",
+        "report": "Ran although paused.",
+        "runKeys": [
+          "actions",
+          "endedAt",
+          "goalId",
+          "id",
+          "outcome",
+          "report",
+          "startedAt"
+        ],
+        "actions": []
+      }
+    ]
+  },
+  "run-answer-finished-goal": {
+    "status": 200,
+    "shape": {
+      "goal": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "lastRunAt": "string",
+        "readOnly": "boolean",
+        "status": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "goal-after-second-run": {
+    "status": 200,
+    "shape": {
+      "goal": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "lastRunAt": "string",
+        "readOnly": "boolean",
+        "status": "string",
+        "title": "string",
+        "updatedAt": "string"
+      },
+      "runs": [
+        {
+          "actions": [],
+          "endedAt": "string",
+          "goalId": "string",
+          "id": "string",
+          "outcome": "string",
+          "report": "string",
+          "startedAt": "string"
+        }
+      ]
+    }
+  },
+  "values-after-second-run": {
+    "status": "done",
+    "readOnly": false,
+    "everyMinutes": null,
+    "hasLastRunAt": true,
+    "hasNextRunAt": false,
+    "goalKeys": [
+      "createdAt",
+      "id",
+      "instructions",
+      "lastRunAt",
+      "readOnly",
+      "status",
+      "title",
+      "updatedAt"
+    ],
+    "runs": [
+      {
+        "outcome": "done",
+        "report": "Second time.",
+        "runKeys": [
+          "actions",
+          "endedAt",
+          "goalId",
+          "id",
+          "outcome",
+          "report",
+          "startedAt"
+        ],
+        "actions": []
+      },
+      {
+        "outcome": "done",
+        "report": "Nothing is on today.",
+        "runKeys": [
+          "actions",
+          "endedAt",
+          "goalId",
+          "id",
+          "outcome",
+          "report",
+          "startedAt"
+        ],
+        "actions": []
+      }
+    ]
+  }
+}

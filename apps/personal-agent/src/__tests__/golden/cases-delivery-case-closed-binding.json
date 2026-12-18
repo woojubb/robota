@@ -1,0 +1,152 @@
+{
+  "binding-initial": {
+    "status": 200,
+    "shape": {
+      "binding": {
+        "revision": "string"
+      }
+    }
+  },
+  "binding-bound": {
+    "status": 200,
+    "shape": {
+      "binding": {
+        "connectorId": "string",
+        "revision": "string"
+      }
+    }
+  },
+  "binding-after-close": {
+    "status": 200,
+    "shape": {
+      "binding": {
+        "revision": "string"
+      }
+    }
+  },
+  "case-after-close": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "source": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "cases-after-close": {
+    "status": 200,
+    "shape": {
+      "cases": [
+        {
+          "createdAt": "string",
+          "history": [
+            {
+              "at": "string",
+              "kind": "string",
+              "text": "string"
+            }
+          ],
+          "id": "string",
+          "notes": [
+            {
+              "at": "string",
+              "text": "string"
+            }
+          ],
+          "origin": {
+            "source": "string"
+          },
+          "state": "string",
+          "title": "string",
+          "updatedAt": "string"
+        }
+      ]
+    }
+  },
+  "reactions-after-close": {
+    "status": 200,
+    "shape": {
+      "reactions": {
+        "none": {
+          "answered": "number",
+          "asked": "number",
+          "dismissed": "number",
+          "medianSecondsToAnswer": "null",
+          "open": "number",
+          "unanswered": "number"
+        }
+      }
+    }
+  },
+  "~values": {
+    "binding-initial": {
+      "connector": null,
+      "damaged": false,
+      "newRevision": true
+    },
+    "binding-bound": {
+      "connector": "<connector>",
+      "damaged": false,
+      "newRevision": true
+    },
+    "binding-after-close": {
+      "connector": null,
+      "damaged": false,
+      "newRevision": true
+    },
+    "case-after-close": {
+      "state": "closed",
+      "history": [
+        "observed",
+        "asked",
+        "closed"
+      ],
+      "notes": 1,
+      "waitingForAnswer": false,
+      "answered": false
+    },
+    "cases-after-close": [
+      {
+        "title": "New sign-in to your account",
+        "state": "closed",
+        "history": [
+          "observed",
+          "asked",
+          "closed"
+        ],
+        "notes": 1,
+        "waitingForAnswer": false,
+        "answered": false
+      }
+    ],
+    "reactions-after-close": {
+      "none": {
+        "asked": 1,
+        "answered": 0,
+        "open": 0,
+        "unanswered": 1,
+        "dismissed": 0,
+        "hasMedian": false
+      }
+    }
+  }
+}

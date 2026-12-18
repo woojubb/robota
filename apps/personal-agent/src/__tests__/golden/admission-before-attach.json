@@ -1,0 +1,429 @@
+{
+  "GET wiki/pages": {
+    "admission": "read",
+    "status": 200
+  },
+  "POST wiki/pages": {
+    "admission": "work",
+    "status": 400,
+    "error": "kind must be a non-empty string"
+  },
+  "GET wiki/pages/:pageId": {
+    "admission": "read",
+    "status": 404,
+    "error": "no such page"
+  },
+  "POST wiki/pages/:pageId/claims": {
+    "admission": "work",
+    "status": 404,
+    "error": "no such page"
+  },
+  "POST wiki/forget": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is still starting"
+  },
+  "GET wiki/log": {
+    "admission": "read",
+    "status": 200
+  },
+  "GET wiki/lint": {
+    "admission": "read",
+    "status": 200
+  },
+  "GET search": {
+    "admission": "read",
+    "status": 200
+  },
+  "GET goals": {
+    "admission": "read",
+    "status": 200
+  },
+  "POST goals": {
+    "admission": "work",
+    "status": 400,
+    "error": "title must be a non-empty string"
+  },
+  "GET goals/:goalId": {
+    "admission": "read",
+    "status": 404,
+    "error": "no such goal"
+  },
+  "POST goals/:goalId/pause": {
+    "admission": "work",
+    "status": 404,
+    "error": "no such goal"
+  },
+  "POST goals/:goalId/resume": {
+    "admission": "work",
+    "status": 404,
+    "error": "no such goal"
+  },
+  "POST goals/:goalId/stop": {
+    "admission": "work",
+    "status": 404,
+    "error": "no such goal"
+  },
+  "POST goals/:goalId/run": {
+    "admission": "work",
+    "status": 404,
+    "error": "no such goal"
+  },
+  "GET feed": {
+    "admission": "read",
+    "status": 200
+  },
+  "POST feed/:itemId/approve": {
+    "admission": "settles",
+    "status": 409,
+    "error": "the agent is not running goals"
+  },
+  "POST feed/:itemId/deny": {
+    "admission": "settles",
+    "status": 409,
+    "error": "the agent is not running goals"
+  },
+  "POST feed/:itemId/dismiss": {
+    "admission": "work",
+    "status": 400,
+    "error": "No feed item unknown-itemId"
+  },
+  "POST feed/:itemId/answer": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is still starting"
+  },
+  "GET cases": {
+    "admission": "read",
+    "status": 200
+  },
+  "GET cases/reactions": {
+    "admission": "read",
+    "status": 200
+  },
+  "GET cases/:caseId": {
+    "admission": "read",
+    "status": 404,
+    "error": "no such case"
+  },
+  "GET cases/:caseId/connector": {
+    "admission": "read",
+    "status": 404,
+    "error": "no such case"
+  },
+  "POST cases/:caseId/connector": {
+    "admission": "work",
+    "status": 400,
+    "error": "revision must be a non-empty string"
+  },
+  "GET ideas": {
+    "admission": "read",
+    "status": 200
+  },
+  "POST ideas": {
+    "admission": "work",
+    "status": 400,
+    "error": "text must be a non-empty string"
+  },
+  "POST ideas/:ideaId/archive": {
+    "admission": "work",
+    "status": 404,
+    "error": "no such idea"
+  },
+  "POST ideas/:ideaId/remove": {
+    "admission": "work",
+    "status": 404,
+    "error": "no such idea"
+  },
+  "POST ideas/:ideaId/make-goal": {
+    "admission": "work",
+    "status": 404,
+    "error": "no such idea"
+  },
+  "GET spaces": {
+    "admission": "read",
+    "status": 200
+  },
+  "POST spaces": {
+    "admission": "work",
+    "status": 400,
+    "error": "name must be a non-empty string"
+  },
+  "POST spaces/:spaceId/update": {
+    "admission": "work",
+    "status": 404,
+    "error": "no such space"
+  },
+  "POST spaces/:spaceId/pin": {
+    "admission": "work",
+    "status": 404,
+    "error": "no such space"
+  },
+  "POST spaces/:spaceId/unpin": {
+    "admission": "work",
+    "status": 404,
+    "error": "no such space"
+  },
+  "POST spaces/:spaceId/remove": {
+    "admission": "work",
+    "status": 404,
+    "error": "no such space"
+  },
+  "GET layout": {
+    "admission": "read",
+    "status": 200
+  },
+  "POST layout": {
+    "admission": "work",
+    "status": 400,
+    "error": "tabs must be a list"
+  },
+  "GET side-chats": {
+    "admission": "read",
+    "status": 200
+  },
+  "POST side-chats": {
+    "admission": "work",
+    "status": 400,
+    "error": "id must be a non-empty string"
+  },
+  "POST side-chats/:chatId/remove": {
+    "admission": "work",
+    "status": 404,
+    "error": "no such side chat"
+  },
+  "GET delivery": {
+    "admission": "read",
+    "status": 200
+  },
+  "PUT delivery": {
+    "admission": "work",
+    "status": 200
+  },
+  "GET delivery/webhook": {
+    "admission": "read",
+    "status": 200
+  },
+  "PUT delivery/webhook": {
+    "admission": "work",
+    "status": 400,
+    "error": "The notification address must be a web address"
+  },
+  "DELETE delivery/webhook": {
+    "admission": "work",
+    "status": 200
+  },
+  "POST delivery/webhook/test": {
+    "admission": "work",
+    "status": 400,
+    "error": "No notification address is set"
+  },
+  "GET notifications": {
+    "admission": "read",
+    "status": 200
+  },
+  "GET push": {
+    "admission": "read",
+    "status": 200
+  },
+  "POST push/status": {
+    "admission": "work",
+    "status": 400,
+    "error": "The push address must be a web address"
+  },
+  "GET push/key": {
+    "admission": "read",
+    "status": 200
+  },
+  "POST push/subscribe": {
+    "admission": "work",
+    "status": 400,
+    "error": "The push address must be a web address"
+  },
+  "DELETE push/subscribe": {
+    "admission": "work",
+    "status": 400,
+    "error": "Name the push address to stop"
+  },
+  "DELETE push/subscriptions": {
+    "admission": "work",
+    "status": 200
+  },
+  "GET browser": {
+    "admission": "read",
+    "status": 200
+  },
+  "GET browser/screenshot": {
+    "admission": "read",
+    "status": 200
+  },
+  "POST browser/stop": {
+    "admission": "work",
+    "status": 200
+  },
+  "GET settings": {
+    "admission": "read",
+    "status": 200
+  },
+  "PUT settings/provider": {
+    "admission": "work",
+    "status": 400,
+    "error": "type must be a non-empty string"
+  },
+  "GET tasks/definitions": {
+    "admission": "read",
+    "status": 200
+  },
+  "POST tasks/definitions/:definitionId/start": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is still starting"
+  },
+  "GET tasks/offers": {
+    "admission": "read",
+    "status": 200
+  },
+  "GET tasks/offers/:offerId": {
+    "admission": "read",
+    "status": 404,
+    "error": "There is no such offer."
+  },
+  "POST tasks/offers/:offerId/decision": {
+    "admission": "work",
+    "status": 400,
+    "error": "decision must be one of dismissed, snoozed, open"
+  },
+  "GET tasks/offer-preferences": {
+    "admission": "read",
+    "status": 200
+  },
+  "PUT tasks/offer-preferences": {
+    "admission": "work",
+    "status": 200
+  },
+  "GET tasks/launches": {
+    "admission": "read",
+    "status": 200
+  },
+  "GET tasks/launches/:launchId": {
+    "admission": "read",
+    "status": 404,
+    "error": "There is no such launch."
+  },
+  "POST tasks/launches/:launchId/account": {
+    "admission": "work",
+    "status": 400,
+    "error": "The request does not have the fields this takes"
+  },
+  "POST tasks/launches/:launchId/confirm": {
+    "admission": "work",
+    "status": 400,
+    "error": "The request does not have the fields this takes"
+  },
+  "POST tasks/launches/:launchId/cancel": {
+    "admission": "work",
+    "status": 404,
+    "error": "There is no such launch."
+  },
+  "GET connectors": {
+    "admission": "read",
+    "status": 200
+  },
+  "POST connectors": {
+    "admission": "work",
+    "status": 400,
+    "error": "title must be a non-empty string"
+  },
+  "GET connectors/catalog": {
+    "admission": "read",
+    "status": 200
+  },
+  "GET connectors/case-actions/summary": {
+    "admission": "read",
+    "status": 200
+  },
+  "POST connectors/case-actions/fence": {
+    "admission": "work",
+    "status": 200
+  },
+  "PUT connectors/provision/:key": {
+    "admission": "work",
+    "status": 400,
+    "error": "Connector provisioning needs a title and an endpoint"
+  },
+  "GET connectors/provision/:key": {
+    "admission": "read",
+    "status": 404,
+    "error": "No connector provisioning request"
+  },
+  "GET connectors/:connectorId": {
+    "admission": "read",
+    "status": 404,
+    "error": "no such connector"
+  },
+  "GET connectors/:connectorId/case-actions": {
+    "admission": "read",
+    "status": 404,
+    "error": "no such connector"
+  },
+  "GET connectors/:connectorId/pulled": {
+    "admission": "read",
+    "status": 404,
+    "error": "no such connector"
+  },
+  "PUT connectors/:connectorId/attention": {
+    "admission": "work",
+    "status": 404,
+    "error": "no such connector"
+  },
+  "POST connectors/:connectorId/connect": {
+    "admission": "work",
+    "status": 404,
+    "error": "no such connector"
+  },
+  "POST connectors/:connectorId/token": {
+    "admission": "work",
+    "status": 404,
+    "error": "no such connector"
+  },
+  "POST connectors/:connectorId/disconnect": {
+    "admission": "work",
+    "status": 404,
+    "error": "no such connector"
+  },
+  "POST connectors/:connectorId/remove": {
+    "admission": "work",
+    "status": 404,
+    "error": "no such connector"
+  },
+  "POST connectors/:connectorId/sync": {
+    "admission": "work",
+    "status": 404,
+    "error": "no such connector"
+  },
+  "POST connectors/:connectorId/tools/:tool": {
+    "admission": "work",
+    "status": 404,
+    "error": "no such connector"
+  },
+  "POST connectors/:connectorId/case-actions": {
+    "admission": "work",
+    "status": 404,
+    "error": "no such connector"
+  },
+  "POST connectors/:connectorId/case-actions/:tool": {
+    "admission": "work",
+    "status": 404,
+    "error": "no such connector"
+  },
+  "GET nothing/here": {
+    "admission": "read",
+    "status": 404,
+    "error": "not found"
+  },
+  "POST nothing/here": {
+    "admission": "work",
+    "status": 404,
+    "error": "not found"
+  }
+}

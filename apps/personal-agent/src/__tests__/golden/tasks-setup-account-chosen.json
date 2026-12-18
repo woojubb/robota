@@ -1,0 +1,364 @@
+{
+  "start": {
+    "status": 202,
+    "shape": {
+      "launch": {
+        "bindings": [
+          {
+            "account": "string",
+            "adapter": "string",
+            "argumentBoundary": "string",
+            "capability": "string",
+            "effect": "string",
+            "tool": "string"
+          }
+        ],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "evidence": [],
+        "id": "string",
+        "inputs": {
+          "period": "string"
+        },
+        "namedAccounts": [
+          "string"
+        ],
+        "origin": {
+          "kind": "string"
+        },
+        "progress": "string",
+        "reason": "string",
+        "status": "string",
+        "steps": [
+          {
+            "accounts": [
+              {
+                "id": "string",
+                "title": "string"
+              }
+            ],
+            "type": "string"
+          }
+        ],
+        "updatedAt": "string"
+      }
+    },
+    "words": {
+      "launch": {
+        "definitionId": "catch-up-on-mailbox",
+        "status": "setup",
+        "origin": "manual",
+        "steps": [
+          "choose-account"
+        ]
+      }
+    }
+  },
+  "launch waiting for a choice": {
+    "status": 200,
+    "shape": {
+      "launch": {
+        "bindings": [
+          {
+            "account": "string",
+            "adapter": "string",
+            "argumentBoundary": "string",
+            "capability": "string",
+            "effect": "string",
+            "tool": "string"
+          }
+        ],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "evidence": [],
+        "id": "string",
+        "inputs": {
+          "period": "string"
+        },
+        "namedAccounts": [
+          "string"
+        ],
+        "origin": {
+          "kind": "string"
+        },
+        "progress": "string",
+        "reason": "string",
+        "status": "string",
+        "steps": [
+          {
+            "accounts": [
+              {
+                "id": "string",
+                "title": "string"
+              }
+            ],
+            "type": "string"
+          }
+        ],
+        "updatedAt": "string"
+      }
+    },
+    "words": {
+      "launch": {
+        "definitionId": "catch-up-on-mailbox",
+        "status": "setup",
+        "origin": "manual",
+        "steps": [
+          "choose-account"
+        ]
+      }
+    }
+  },
+  "account that is not offered": {
+    "status": 422,
+    "shape": {
+      "error": "string",
+      "readiness": {
+        "state": "string",
+        "steps": [
+          {
+            "accounts": [
+              {
+                "id": "string",
+                "title": "string"
+              }
+            ],
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "error": "That account is not one this task offers.",
+    "words": {
+      "readiness": {
+        "state": "needs-setup",
+        "steps": [
+          "choose-account"
+        ]
+      }
+    }
+  },
+  "confirm before a choice": {
+    "status": 409,
+    "shape": {
+      "error": "string",
+      "launch": {
+        "bindings": [
+          {
+            "account": "string",
+            "adapter": "string",
+            "argumentBoundary": "string",
+            "capability": "string",
+            "effect": "string",
+            "tool": "string"
+          }
+        ],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "id": "string",
+        "inputs": {
+          "period": "string"
+        },
+        "namedAccounts": [
+          "string"
+        ],
+        "origin": {
+          "kind": "string"
+        },
+        "status": "string",
+        "updatedAt": "string"
+      }
+    },
+    "error": "This request is not waiting for that any more.",
+    "words": {
+      "launch": {
+        "definitionId": "catch-up-on-mailbox",
+        "status": "setup",
+        "origin": "manual"
+      }
+    }
+  },
+  "account": {
+    "status": 200,
+    "shape": {
+      "launch": {
+        "bindings": [
+          {
+            "account": "string",
+            "adapter": "string",
+            "argumentBoundary": "string",
+            "capability": "string",
+            "effect": "string",
+            "tool": "string"
+          }
+        ],
+        "chosenAccounts": [
+          "string"
+        ],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "evidence": [],
+        "goalId": "string",
+        "id": "string",
+        "inputs": {
+          "period": "string"
+        },
+        "namedAccounts": [
+          "string"
+        ],
+        "origin": {
+          "kind": "string"
+        },
+        "progress": "string",
+        "reason": "string",
+        "reservedAt": "string",
+        "status": "string",
+        "updatedAt": "string"
+      }
+    },
+    "words": {
+      "launch": {
+        "definitionId": "catch-up-on-mailbox",
+        "status": "launched",
+        "origin": "manual",
+        "chosenAccounts": 1
+      }
+    }
+  },
+  "account again": {
+    "status": 409,
+    "shape": {
+      "error": "string",
+      "launch": {
+        "bindings": [
+          {
+            "account": "string",
+            "adapter": "string",
+            "argumentBoundary": "string",
+            "capability": "string",
+            "effect": "string",
+            "tool": "string"
+          }
+        ],
+        "chosenAccounts": [
+          "string"
+        ],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "goalId": "string",
+        "id": "string",
+        "inputs": {
+          "period": "string"
+        },
+        "namedAccounts": [
+          "string"
+        ],
+        "origin": {
+          "kind": "string"
+        },
+        "reservedAt": "string",
+        "status": "string",
+        "updatedAt": "string"
+      }
+    },
+    "error": "This request is not waiting for that any more.",
+    "words": {
+      "launch": {
+        "definitionId": "catch-up-on-mailbox",
+        "status": "launched",
+        "origin": "manual",
+        "chosenAccounts": 1
+      }
+    }
+  },
+  "launch after the run": {
+    "status": 200,
+    "shape": {
+      "launch": {
+        "bindings": [
+          {
+            "account": "string",
+            "adapter": "string",
+            "argumentBoundary": "string",
+            "capability": "string",
+            "effect": "string",
+            "tool": "string"
+          }
+        ],
+        "chosenAccounts": [
+          "string"
+        ],
+        "createdAt": "string",
+        "decidedAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "evidence": [],
+        "goalId": "string",
+        "id": "string",
+        "inputs": {
+          "period": "string"
+        },
+        "namedAccounts": [
+          "string"
+        ],
+        "origin": {
+          "kind": "string"
+        },
+        "progress": "string",
+        "reason": "string",
+        "report": "string",
+        "reservedAt": "string",
+        "status": "string",
+        "updatedAt": "string"
+      }
+    },
+    "words": {
+      "launch": {
+        "definitionId": "catch-up-on-mailbox",
+        "status": "launched",
+        "origin": "manual",
+        "chosenAccounts": 1
+      }
+    }
+  },
+  "goals": {
+    "status": 200,
+    "shape": {
+      "goals": [
+        {
+          "createdAt": "string",
+          "id": "string",
+          "instructions": "string",
+          "lastRunAt": "string",
+          "launch": {
+            "id": "string"
+          },
+          "readOnly": "boolean",
+          "status": "string",
+          "title": "string",
+          "updatedAt": "string"
+        }
+      ]
+    },
+    "words": {
+      "goals": [
+        {
+          "status": "done",
+          "readOnly": true,
+          "launched": true
+        }
+      ]
+    }
+  }
+}

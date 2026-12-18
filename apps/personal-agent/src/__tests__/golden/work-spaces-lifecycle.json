@@ -1,0 +1,376 @@
+{
+  "spaces-list-empty": {
+    "status": 200,
+    "shape": {
+      "spaces": []
+    }
+  },
+  "spaces-create": {
+    "status": 200,
+    "shape": {
+      "space": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "name": "string",
+        "opening": "string",
+        "pages": [],
+        "pinned": [],
+        "tag": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "spaces-create-without-instructions": {
+    "status": 200,
+    "shape": {
+      "space": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "name": "string",
+        "opening": "string",
+        "pages": [],
+        "pinned": [],
+        "tag": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "spaces-create-missing-name": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "name must be a non-empty string"
+  },
+  "spaces-create-blank-name": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "name must be a non-empty string"
+  },
+  "spaces-create-instructions-not-text": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "instructions must be a string"
+  },
+  "spaces-create-secret": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This looks like a secret and is not kept in a space"
+  },
+  "spaces-create-body-is-a-list": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "expected a JSON object"
+  },
+  "values-space-created": {
+    "name": "River trip",
+    "instructions": "Keep the trip plans here.",
+    "tag": "river-trip",
+    "pages": [],
+    "pinned": [],
+    "opening": "Let's work in my space \"River trip\".\n\nKeep the trip plans here.",
+    "keys": [
+      "createdAt",
+      "id",
+      "instructions",
+      "name",
+      "opening",
+      "pages",
+      "pinned",
+      "tag",
+      "updatedAt"
+    ],
+    "bareName": "Garden"
+  },
+  "spaces-list": {
+    "status": 200,
+    "shape": {
+      "spaces": [
+        {
+          "createdAt": "string",
+          "id": "string",
+          "instructions": "string",
+          "name": "string",
+          "opening": "string",
+          "pages": [],
+          "pinned": [],
+          "tag": "string",
+          "updatedAt": "string"
+        }
+      ]
+    }
+  },
+  "spaces-update": {
+    "status": 200,
+    "shape": {
+      "space": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "name": "string",
+        "opening": "string",
+        "pages": [],
+        "pinned": [],
+        "tag": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "spaces-update-missing-name": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "name must be a non-empty string"
+  },
+  "spaces-update-without-instructions": {
+    "status": 200,
+    "shape": {
+      "space": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "name": "string",
+        "opening": "string",
+        "pages": [],
+        "pinned": [],
+        "tag": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "spaces-update-secret": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This looks like a secret and is not kept in a space"
+  },
+  "spaces-update-unknown": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such space"
+  },
+  "spaces-pin": {
+    "status": 200,
+    "shape": {
+      "space": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "name": "string",
+        "opening": "string",
+        "pages": [
+          "string"
+        ],
+        "pinned": [
+          {
+            "id": "string",
+            "title": "string"
+          }
+        ],
+        "tag": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "values-space-pinned": {
+    "pages": [
+      "river-trip"
+    ],
+    "pinned": [
+      {
+        "id": "river-trip",
+        "title": "River trip"
+      }
+    ],
+    "opening": "Let's work in my space \"River trip 3\".\n\nRead these pages from my library first:\n- River trip (river-trip)"
+  },
+  "spaces-pin-again": {
+    "status": 200,
+    "shape": {
+      "space": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "name": "string",
+        "opening": "string",
+        "pages": [
+          "string"
+        ],
+        "pinned": [
+          {
+            "id": "string",
+            "title": "string"
+          }
+        ],
+        "tag": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "spaces-pin-unknown-page": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such page"
+  },
+  "spaces-pin-missing-page-id": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "pageId must be a non-empty string"
+  },
+  "spaces-pin-unknown-space": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such space"
+  },
+  "spaces-list-with-pinned-page": {
+    "status": 200,
+    "shape": {
+      "spaces": [
+        {
+          "createdAt": "string",
+          "id": "string",
+          "instructions": "string",
+          "name": "string",
+          "opening": "string",
+          "pages": [
+            "string"
+          ],
+          "pinned": [
+            {
+              "id": "string",
+              "title": "string"
+            }
+          ],
+          "tag": "string",
+          "updatedAt": "string"
+        }
+      ]
+    }
+  },
+  "spaces-unpin": {
+    "status": 200,
+    "shape": {
+      "space": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "name": "string",
+        "opening": "string",
+        "pages": [],
+        "pinned": [],
+        "tag": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "spaces-unpin-not-pinned": {
+    "status": 200,
+    "shape": {
+      "space": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "name": "string",
+        "opening": "string",
+        "pages": [],
+        "pinned": [],
+        "tag": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "spaces-unpin-unknown-page": {
+    "status": 200,
+    "shape": {
+      "space": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "name": "string",
+        "opening": "string",
+        "pages": [],
+        "pinned": [],
+        "tag": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "spaces-unpin-unknown-space": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such space"
+  },
+  "spaces-list-after-page-forgotten": {
+    "status": 200,
+    "shape": {
+      "spaces": [
+        {
+          "createdAt": "string",
+          "id": "string",
+          "instructions": "string",
+          "name": "string",
+          "opening": "string",
+          "pages": [
+            "string"
+          ],
+          "pinned": [],
+          "tag": "string",
+          "updatedAt": "string"
+        }
+      ]
+    }
+  },
+  "values-space-after-page-forgotten": [
+    {
+      "pages": 0,
+      "pinned": 0
+    },
+    {
+      "pages": 1,
+      "pinned": 0
+    }
+  ],
+  "spaces-unknown-action": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "spaces-get-one-is-not-a-route": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "spaces-put-is-not-a-route": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  }
+}

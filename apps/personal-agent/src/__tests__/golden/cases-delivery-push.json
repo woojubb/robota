@@ -1,0 +1,439 @@
+{
+  "push-initial": {
+    "status": 200,
+    "shape": {
+      "subscribed": "number",
+      "supported": "boolean"
+    }
+  },
+  "push-key": {
+    "status": 200,
+    "shape": {
+      "publicKey": "string"
+    }
+  },
+  "push-key-again": {
+    "status": 200,
+    "shape": {
+      "publicKey": "string"
+    }
+  },
+  "push-subscribe": {
+    "status": 200,
+    "shape": {
+      "subscribed": "number",
+      "supported": "boolean"
+    }
+  },
+  "push-subscribe-same-browser": {
+    "status": 200,
+    "shape": {
+      "subscribed": "number",
+      "supported": "boolean"
+    }
+  },
+  "push-subscribe-second": {
+    "status": 200,
+    "shape": {
+      "subscribed": "number",
+      "supported": "boolean"
+    }
+  },
+  "push-count": {
+    "status": 200,
+    "shape": {
+      "subscribed": "number",
+      "supported": "boolean"
+    }
+  },
+  "push-status-known": {
+    "status": 200,
+    "shape": {
+      "current": "boolean",
+      "subscribed": "number",
+      "supported": "boolean"
+    }
+  },
+  "push-status-unknown": {
+    "status": 200,
+    "shape": {
+      "current": "boolean",
+      "subscribed": "number",
+      "supported": "boolean"
+    }
+  },
+  "push-status-no-endpoint": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The push address must be a web address"
+  },
+  "push-status-no-body": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Name the browser to check"
+  },
+  "push-status-array": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Name the browser to check"
+  },
+  "push-refused-array": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The subscription must be an object"
+  },
+  "push-refused-no-endpoint": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The push address must be a web address"
+  },
+  "push-refused-endpoint-number": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The push address must be a web address"
+  },
+  "push-refused-not-an-address": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The push address is not a valid web address"
+  },
+  "push-refused-not-https": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The push address must start with https://"
+  },
+  "push-refused-user-name": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The push address must not hold a user name or password"
+  },
+  "push-refused-no-keys": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The subscription must carry its p256dh and auth keys"
+  },
+  "push-refused-bad-public-key": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The p256dh key is not a valid public key"
+  },
+  "push-refused-short-auth": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The auth secret must be 16 bytes in URL-safe base64"
+  },
+  "push-refused-loopback": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The push address (<host>) cannot be used: it is a loopback, private or link-local address, which is reached only when the owner names its host"
+  },
+  "push-refused-localhost": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The push address (localhost) cannot be used: it is a loopback or metadata host, which is reached only when the owner names it"
+  },
+  "push-refused-private": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The push address (10.1.2.3) cannot be used: it is a loopback, private or link-local address, which is reached only when the owner names its host"
+  },
+  "push-refused-no-body": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The subscription must be an object"
+  },
+  "push-count-after-refusals": {
+    "status": 200,
+    "shape": {
+      "subscribed": "number",
+      "supported": "boolean"
+    }
+  },
+  "push-stop": {
+    "status": 200,
+    "shape": {
+      "subscribed": "number",
+      "supported": "boolean"
+    }
+  },
+  "push-stop-again": {
+    "status": 200,
+    "shape": {
+      "subscribed": "number",
+      "supported": "boolean"
+    }
+  },
+  "push-stop-unknown": {
+    "status": 200,
+    "shape": {
+      "subscribed": "number",
+      "supported": "boolean"
+    }
+  },
+  "push-stop-no-body": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Name the push address to stop"
+  },
+  "push-stop-not-https": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The push address must start with https://"
+  },
+  "push-stop-no-endpoint": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The push address must be a web address"
+  },
+  "push-clear": {
+    "status": 200,
+    "shape": {
+      "subscribed": "number",
+      "supported": "boolean"
+    }
+  },
+  "push-clear-again": {
+    "status": 200,
+    "shape": {
+      "subscribed": "number",
+      "supported": "boolean"
+    }
+  },
+  "push-count-after-clear": {
+    "status": 200,
+    "shape": {
+      "subscribed": "number",
+      "supported": "boolean"
+    }
+  },
+  "push-get-push-without-cookie": {
+    "status": 403,
+    "shape": "null"
+  },
+  "push-get-push-key-without-cookie": {
+    "status": 403,
+    "shape": "null"
+  },
+  "push-post-push-status-without-cookie": {
+    "status": 403,
+    "shape": "null"
+  },
+  "push-post-push-status-without-write-header": {
+    "status": 403,
+    "shape": {
+      "error": "string"
+    },
+    "error": "missing x-robota-api header"
+  },
+  "push-post-push-subscribe-without-cookie": {
+    "status": 403,
+    "shape": "null"
+  },
+  "push-post-push-subscribe-without-write-header": {
+    "status": 403,
+    "shape": {
+      "error": "string"
+    },
+    "error": "missing x-robota-api header"
+  },
+  "push-delete-push-subscribe-without-cookie": {
+    "status": 403,
+    "shape": "null"
+  },
+  "push-delete-push-subscribe-without-write-header": {
+    "status": 403,
+    "shape": {
+      "error": "string"
+    },
+    "error": "missing x-robota-api header"
+  },
+  "push-delete-push-subscriptions-without-cookie": {
+    "status": 403,
+    "shape": "null"
+  },
+  "push-delete-push-subscriptions-without-write-header": {
+    "status": 403,
+    "shape": {
+      "error": "string"
+    },
+    "error": "missing x-robota-api header"
+  },
+  "push-put-push-not-a-route": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "push-post-push-not-a-route": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "push-post-push-key-not-a-route": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "push-get-push-subscribe-not-a-route": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "push-get-push-status-not-a-route": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "push-put-push-subscribe-not-a-route": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "push-get-push-subscriptions-not-a-route": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "push-get-push-other-not-a-route": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "push-get-push-key-more-not-a-route": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "push-count-at-end": {
+    "status": 200,
+    "shape": {
+      "subscribed": "number",
+      "supported": "boolean"
+    }
+  },
+  "~values": {
+    "push-initial": {
+      "subscribed": 0,
+      "supported": true
+    },
+    "push-key": {
+      "hasPublicKey": true
+    },
+    "push-key-again": {
+      "hasPublicKey": true
+    },
+    "push-subscribe": {
+      "subscribed": 1,
+      "supported": true
+    },
+    "push-subscribe-same-browser": {
+      "subscribed": 1,
+      "supported": true
+    },
+    "push-subscribe-second": {
+      "subscribed": 2,
+      "supported": true
+    },
+    "push-count": {
+      "subscribed": 2,
+      "supported": true
+    },
+    "push-status-known": {
+      "subscribed": 2,
+      "supported": true,
+      "current": true
+    },
+    "push-status-unknown": {
+      "subscribed": 2,
+      "supported": true,
+      "current": false
+    },
+    "push-count-after-refusals": {
+      "subscribed": 2,
+      "supported": true
+    },
+    "push-stop": {
+      "subscribed": 1,
+      "supported": true
+    },
+    "push-stop-again": {
+      "subscribed": 1,
+      "supported": true
+    },
+    "push-stop-unknown": {
+      "subscribed": 1,
+      "supported": true
+    },
+    "push-clear": {
+      "subscribed": 0,
+      "supported": true
+    },
+    "push-clear-again": {
+      "subscribed": 0,
+      "supported": true
+    },
+    "push-count-after-clear": {
+      "subscribed": 0,
+      "supported": true
+    },
+    "push-count-at-end": {
+      "subscribed": 0,
+      "supported": true
+    }
+  }
+}

@@ -1,0 +1,213 @@
+{
+  "pages-empty": {
+    "status": 200,
+    "shape": {
+      "pages": []
+    }
+  },
+  "page-create": {
+    "status": 200,
+    "shape": {
+      "pageId": "string"
+    }
+  },
+  "page-create-kind-unknown": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "kind must be one of person, place, preference, topic, matter, procedure, persona, other"
+  },
+  "page-create-title-missing": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "title must be a non-empty string"
+  },
+  "page-create-text-blank": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "text must be a non-empty string"
+  },
+  "page-create-body-not-object": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "expected a JSON object"
+  },
+  "page-create-secret": {
+    "status": 422,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This looks like a secret or an identifier and is not kept in the wiki"
+  },
+  "pages-one": {
+    "status": 200,
+    "shape": {
+      "pages": [
+        {
+          "currentClaims": "number",
+          "id": "string",
+          "kind": "string",
+          "title": "string",
+          "updatedAt": "string"
+        }
+      ]
+    }
+  },
+  "page-read": {
+    "status": 200,
+    "shape": {
+      "page": {
+        "claims": [
+          {
+            "id": "string",
+            "source": {
+              "at": "string",
+              "origin": "string"
+            },
+            "text": "string",
+            "validFrom": "string"
+          }
+        ],
+        "createdAt": "string",
+        "id": "string",
+        "kind": "string",
+        "links": [],
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "page-read-unknown": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such page"
+  },
+  "claim-add": {
+    "status": 200,
+    "shape": {
+      "claimId": "string"
+    }
+  },
+  "claim-supersede": {
+    "status": 200,
+    "shape": {
+      "claimId": "string"
+    }
+  },
+  "claim-supersede-again": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "No current claim <id> on page mina"
+  },
+  "claim-supersede-unknown": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "No current claim no-such-claim on page mina"
+  },
+  "claim-add-unknown-page": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such page"
+  },
+  "claim-add-text-missing": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "text must be a non-empty string"
+  },
+  "claim-add-secret": {
+    "status": 422,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This looks like a secret or an identifier and is not kept in the wiki"
+  },
+  "page-read-after-claims": {
+    "status": 200,
+    "shape": {
+      "page": {
+        "claims": [
+          {
+            "id": "string",
+            "source": {
+              "at": "string",
+              "origin": "string"
+            },
+            "supersededBy?": "string",
+            "text": "string",
+            "validFrom": "string",
+            "validTo?": "string"
+          }
+        ],
+        "createdAt": "string",
+        "id": "string",
+        "kind": "string",
+        "links": [],
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "page-method-not-allowed": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "pages-method-not-allowed": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "~values": {
+    "pages-empty": [],
+    "page-create-id": "mina",
+    "pages-one": [
+      [
+        "mina",
+        "person",
+        "Mina",
+        1
+      ]
+    ],
+    "claims-after": [
+      {
+        "text": "Mina drinks green tea",
+        "origin": "owner",
+        "current": false,
+        "superseded": true
+      },
+      {
+        "text": "Mina lives in Busan",
+        "origin": "owner",
+        "current": true,
+        "superseded": false
+      },
+      {
+        "text": "Mina drinks barley tea",
+        "origin": "owner",
+        "current": true,
+        "superseded": false
+      }
+    ]
+  }
+}

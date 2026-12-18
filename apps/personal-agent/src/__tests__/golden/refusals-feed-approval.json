@@ -1,0 +1,141 @@
+{
+  "approve an item that is not there": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This approval is no longer waiting"
+  },
+  "deny an item that is not there": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This approval is no longer waiting"
+  },
+  "approve a report": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This approval is no longer waiting"
+  },
+  "deny a report": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This approval is no longer waiting"
+  },
+  "approve what was already approved": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This approval is no longer waiting"
+  },
+  "deny what was already approved": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This approval is no longer waiting"
+  },
+  "approve what was already denied": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This approval is no longer waiting"
+  },
+  "approve one that nothing waits on": {
+    "status": 200,
+    "shape": {
+      "item": {
+        "approval": {
+          "detail": "string",
+          "state": "string",
+          "tool": "string"
+        },
+        "at": "string",
+        "body": "string",
+        "dismissed": "boolean",
+        "id": "string",
+        "kind": "string",
+        "title": "string"
+      }
+    }
+  },
+  "approve the same one again": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This approval is no longer waiting"
+  },
+  "deny one that nothing waits on": {
+    "status": 200,
+    "shape": {
+      "item": {
+        "approval": {
+          "detail": "string",
+          "state": "string",
+          "tool": "string"
+        },
+        "at": "string",
+        "body": "string",
+        "dismissed": "boolean",
+        "id": "string",
+        "kind": "string",
+        "title": "string"
+      }
+    }
+  },
+  "approve with an id that cannot be one": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This approval is no longer waiting"
+  },
+  "approve with a body that is not an object": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This approval is no longer waiting"
+  },
+  "approve what the feed does not know, with a body": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This approval is no longer waiting"
+  },
+  "the feed afterwards": {
+    "status": 200,
+    "shape": {
+      "items": [
+        {
+          "approval?": {
+            "detail": "string",
+            "state": "string",
+            "tool": "string"
+          },
+          "at": "string",
+          "body": "string",
+          "dismissed": "boolean",
+          "id": "string",
+          "kind": "string",
+          "title": "string"
+        }
+      ]
+    }
+  },
+  "~values": {
+    "orphanApprovedLeft": "expired",
+    "orphanDeniedLeft": "expired",
+    "alreadyApprovedLeft": "approved",
+    "alreadyDeniedLeft": "denied"
+  }
+}

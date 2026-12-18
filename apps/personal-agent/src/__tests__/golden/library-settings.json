@@ -1,0 +1,242 @@
+{
+  "settings-unmanaged": {
+    "status": 200,
+    "shape": {
+      "activeProvider": {
+        "model": "string",
+        "type": "string"
+      },
+      "browser": {
+        "available": "boolean"
+      },
+      "contextWindowNote": "string",
+      "provider": {
+        "apiKeyEnv": "string",
+        "baseURL": "string",
+        "model": "string",
+        "type": "string"
+      },
+      "providerManaged": "boolean",
+      "providerRestartRequired": "boolean",
+      "providerTypes": [
+        "string"
+      ],
+      "stateDir": "string"
+    }
+  },
+  "settings-wrong-method": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "provider-type-missing": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "type must be a non-empty string"
+  },
+  "provider-model-missing": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "model must be a non-empty string"
+  },
+  "provider-type-unknown": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "unknown provider type; supported: <providers>"
+  },
+  "provider-base-url-invalid": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "baseURL must be a URL"
+  },
+  "provider-key-name-invalid": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "apiKeyEnv must be an environment variable name"
+  },
+  "provider-key-not-set": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The provider key variable KEY_THAT_IS_NOT_SET is not set"
+  },
+  "provider-body-not-object": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "expected a JSON object"
+  },
+  "settings-after-refusals": {
+    "status": 200,
+    "shape": {
+      "activeProvider": {
+        "model": "string",
+        "type": "string"
+      },
+      "browser": {
+        "available": "boolean"
+      },
+      "contextWindowNote": "string",
+      "provider": {
+        "apiKeyEnv": "string",
+        "baseURL": "string",
+        "model": "string",
+        "type": "string"
+      },
+      "providerManaged": "boolean",
+      "providerRestartRequired": "boolean",
+      "providerTypes": [
+        "string"
+      ],
+      "stateDir": "string"
+    }
+  },
+  "provider-save-new-model": {
+    "status": 200,
+    "shape": {
+      "restartRequired": "boolean",
+      "saved": "boolean"
+    }
+  },
+  "settings-after-save": {
+    "status": 200,
+    "shape": {
+      "activeProvider": {
+        "model": "string",
+        "type": "string"
+      },
+      "browser": {
+        "available": "boolean"
+      },
+      "contextWindowNote": "string",
+      "provider": {
+        "apiKeyEnv": "string",
+        "model": "string",
+        "type": "string"
+      },
+      "providerManaged": "boolean",
+      "providerRestartRequired": "boolean",
+      "providerTypes": [
+        "string"
+      ],
+      "stateDir": "string"
+    }
+  },
+  "provider-save-same-as-active": {
+    "status": 200,
+    "shape": {
+      "restartRequired": "boolean",
+      "saved": "boolean"
+    }
+  },
+  "provider-save-with-base-url": {
+    "status": 200,
+    "shape": {
+      "restartRequired": "boolean",
+      "saved": "boolean"
+    }
+  },
+  "settings-after-same": {
+    "status": 200,
+    "shape": {
+      "activeProvider": {
+        "model": "string",
+        "type": "string"
+      },
+      "browser": {
+        "available": "boolean"
+      },
+      "contextWindowNote": "string",
+      "provider": {
+        "apiKeyEnv": "string",
+        "baseURL": "string",
+        "model": "string",
+        "type": "string"
+      },
+      "providerManaged": "boolean",
+      "providerRestartRequired": "boolean",
+      "providerTypes": [
+        "string"
+      ],
+      "stateDir": "string"
+    }
+  },
+  "~values": {
+    "settings-unmanaged": {
+      "provider": {
+        "type": "openai",
+        "model": "scripted-model",
+        "apiKeyEnv": "SCRIPTED_KEY",
+        "baseURL": "<scripted model>"
+      },
+      "activeProvider": {
+        "type": "openai",
+        "model": "scripted-model"
+      },
+      "providerManaged": false,
+      "providerRestartRequired": false,
+      "browserAvailable": false,
+      "typesInclude": [
+        true,
+        true
+      ],
+      "stateDirIsTheState": true
+    },
+    "settings-after-refusals-unchanged": true,
+    "provider-save-new-model": {
+      "saved": true,
+      "restartRequired": true
+    },
+    "settings-after-save": {
+      "provider": {
+        "type": "openai",
+        "model": "another-model",
+        "apiKeyEnv": "SCRIPTED_KEY"
+      },
+      "activeProvider": {
+        "type": "openai",
+        "model": "scripted-model"
+      },
+      "providerManaged": false,
+      "providerRestartRequired": true,
+      "browserAvailable": false
+    },
+    "provider-save-same-as-active": {
+      "saved": true,
+      "restartRequired": true
+    },
+    "provider-save-with-base-url": {
+      "saved": true,
+      "restartRequired": false
+    },
+    "settings-after-same": {
+      "provider": {
+        "type": "openai",
+        "model": "scripted-model",
+        "apiKeyEnv": "SCRIPTED_KEY",
+        "baseURL": "<scripted model>"
+      },
+      "activeProvider": {
+        "type": "openai",
+        "model": "scripted-model"
+      },
+      "providerManaged": false,
+      "providerRestartRequired": false,
+      "browserAvailable": false
+    }
+  }
+}

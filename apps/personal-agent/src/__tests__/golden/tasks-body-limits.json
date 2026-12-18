@@ -1,0 +1,172 @@
+{
+  "start body at the limit": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "inputs.question is not a short text or a number"
+  },
+  "start body one over the limit": {
+    "status": 413,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request is too large"
+  },
+  "start body far over the limit": {
+    "status": 413,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request is too large"
+  },
+  "start wide body over the limit": {
+    "status": 413,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request is too large"
+  },
+  "start list over the limit": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request must be a JSON object"
+  },
+  "account body at the limit": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "connectorId is not the id of a connector"
+  },
+  "account body one over the limit": {
+    "status": 413,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request is too large"
+  },
+  "confirm body at the limit": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "reviewDigest is not the digest of an access list"
+  },
+  "confirm body one over the limit": {
+    "status": 413,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request is too large"
+  },
+  "cancel body one over the limit": {
+    "status": 413,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request is too large"
+  },
+  "cancel body of the wrong shape under the limit": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request does not have the fields this takes"
+  },
+  "cancel body not an object": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request must be a JSON object"
+  },
+  "cancel without a body": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request must be a JSON object"
+  },
+  "decision body at the limit": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The decision has an unknown field: note"
+  },
+  "decision body one over the limit": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request must be a small JSON object"
+  },
+  "decision body not an object": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request must be a small JSON object"
+  },
+  "decision body is text": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request must be a small JSON object"
+  },
+  "decision without a body": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request must be a small JSON object"
+  },
+  "preferences body at the limit": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "mutedTopics must be at most 40 characters"
+  },
+  "preferences body one over the limit": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request must be a small JSON object"
+  },
+  "preferences body far over the limit": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request must be a small JSON object"
+  },
+  "preferences body not an object": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request must be a small JSON object"
+  },
+  "preferences without a body": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request must be a small JSON object"
+  },
+  "launches after the limits": {
+    "status": 200,
+    "shape": {
+      "launches": []
+    },
+    "words": {
+      "launches": []
+    }
+  }
+}

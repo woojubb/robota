@@ -1,0 +1,462 @@
+{
+  "GET wiki/pages": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST wiki/pages": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET wiki/pages/:pageId": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST wiki/pages/:pageId/claims": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST wiki/forget": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET wiki/log": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET wiki/lint": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET search": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET goals": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST goals": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET goals/:goalId": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST goals/:goalId/pause": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST goals/:goalId/resume": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST goals/:goalId/stop": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST goals/:goalId/run": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET feed": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST feed/:itemId/approve": {
+    "admission": "settles",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST feed/:itemId/deny": {
+    "admission": "settles",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST feed/:itemId/dismiss": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST feed/:itemId/answer": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET cases": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET cases/reactions": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET cases/:caseId": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET cases/:caseId/connector": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST cases/:caseId/connector": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET ideas": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST ideas": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST ideas/:ideaId/archive": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST ideas/:ideaId/remove": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST ideas/:ideaId/make-goal": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET spaces": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST spaces": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST spaces/:spaceId/update": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST spaces/:spaceId/pin": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST spaces/:spaceId/unpin": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST spaces/:spaceId/remove": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET layout": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST layout": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET side-chats": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST side-chats": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST side-chats/:chatId/remove": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET delivery": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "PUT delivery": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET delivery/webhook": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "PUT delivery/webhook": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "DELETE delivery/webhook": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST delivery/webhook/test": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET notifications": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET push": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST push/status": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET push/key": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST push/subscribe": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "DELETE push/subscribe": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "DELETE push/subscriptions": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET browser": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET browser/screenshot": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST browser/stop": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET settings": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "PUT settings/provider": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET tasks/definitions": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST tasks/definitions/:definitionId/start": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET tasks/offers": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET tasks/offers/:offerId": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST tasks/offers/:offerId/decision": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET tasks/offer-preferences": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "PUT tasks/offer-preferences": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET tasks/launches": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET tasks/launches/:launchId": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST tasks/launches/:launchId/account": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST tasks/launches/:launchId/confirm": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST tasks/launches/:launchId/cancel": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET connectors": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST connectors": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET connectors/catalog": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET connectors/case-actions/summary": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST connectors/case-actions/fence": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "PUT connectors/provision/:key": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET connectors/provision/:key": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET connectors/:connectorId": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET connectors/:connectorId/case-actions": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET connectors/:connectorId/pulled": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "PUT connectors/:connectorId/attention": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST connectors/:connectorId/connect": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST connectors/:connectorId/token": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST connectors/:connectorId/disconnect": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST connectors/:connectorId/remove": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST connectors/:connectorId/sync": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST connectors/:connectorId/tools/:tool": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST connectors/:connectorId/case-actions": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST connectors/:connectorId/case-actions/:tool": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "GET nothing/here": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping"
+  },
+  "POST nothing/here": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping"
+  }
+}

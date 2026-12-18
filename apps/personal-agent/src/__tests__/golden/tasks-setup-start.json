@@ -1,0 +1,315 @@
+{
+  "definitions": {
+    "status": 200,
+    "shape": {
+      "definitions": [
+        {
+          "capabilities": [
+            "string"
+          ],
+          "category": "string",
+          "completionEvidence": {
+            "description": "string",
+            "kind": "string"
+          },
+          "effectCeiling": "string",
+          "execution": "string",
+          "expectedResult": "string",
+          "id": "string",
+          "inputs": [
+            {
+              "choices?": [
+                "string"
+              ],
+              "default?": "number|string",
+              "kind": "string",
+              "label": "string",
+              "name": "string",
+              "required": "boolean"
+            }
+          ],
+          "readiness": {
+            "reason?": "string",
+            "state": "string",
+            "steps?": [
+              {
+                "kind": "string",
+                "type": "string"
+              }
+            ]
+          },
+          "revision": "number",
+          "startable": "boolean",
+          "title": "string"
+        }
+      ]
+    },
+    "words": {
+      "definitions": [
+        {
+          "id": "catch-up-on-mailbox",
+          "startable": true,
+          "readiness": "needs-setup"
+        },
+        {
+          "id": "prepare-my-week",
+          "startable": false,
+          "readiness": "unavailable"
+        },
+        {
+          "id": "draft-reply-to-message",
+          "startable": false,
+          "readiness": "unavailable"
+        },
+        {
+          "id": "check-fact-on-page",
+          "startable": false,
+          "readiness": "unavailable"
+        }
+      ]
+    }
+  },
+  "start": {
+    "status": 202,
+    "shape": {
+      "launch": {
+        "bindings": [],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "evidence": [],
+        "id": "string",
+        "inputs": {
+          "period": "string"
+        },
+        "origin": {
+          "kind": "string"
+        },
+        "progress": "string",
+        "reason": "string",
+        "status": "string",
+        "steps": [
+          {
+            "kind": "string",
+            "type": "string"
+          }
+        ],
+        "updatedAt": "string"
+      }
+    },
+    "words": {
+      "launch": {
+        "definitionId": "catch-up-on-mailbox",
+        "status": "setup",
+        "origin": "manual",
+        "steps": [
+          "connect"
+        ]
+      }
+    }
+  },
+  "start retry": {
+    "status": 202,
+    "shape": {
+      "launch": {
+        "bindings": [],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "evidence": [],
+        "id": "string",
+        "inputs": {
+          "period": "string"
+        },
+        "origin": {
+          "kind": "string"
+        },
+        "progress": "string",
+        "reason": "string",
+        "status": "string",
+        "steps": [
+          {
+            "kind": "string",
+            "type": "string"
+          }
+        ],
+        "updatedAt": "string"
+      }
+    },
+    "words": {
+      "launch": {
+        "definitionId": "catch-up-on-mailbox",
+        "status": "setup",
+        "origin": "manual",
+        "steps": [
+          "connect"
+        ]
+      }
+    }
+  },
+  "start second key": {
+    "status": 202,
+    "shape": {
+      "launch": {
+        "bindings": [],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "evidence": [],
+        "id": "string",
+        "inputs": {
+          "period": "string"
+        },
+        "origin": {
+          "kind": "string"
+        },
+        "progress": "string",
+        "reason": "string",
+        "status": "string",
+        "steps": [
+          {
+            "kind": "string",
+            "type": "string"
+          }
+        ],
+        "updatedAt": "string"
+      }
+    },
+    "words": {
+      "launch": {
+        "definitionId": "catch-up-on-mailbox",
+        "status": "setup",
+        "origin": "manual",
+        "steps": [
+          "connect"
+        ]
+      }
+    }
+  },
+  "start same key for other values": {
+    "status": 409,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This key was already used for a different request. Start the task again."
+  },
+  "start input the task does not ask for": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This task does not ask for folder"
+  },
+  "start a task the host has no way to start": {
+    "status": 422,
+    "shape": {
+      "error": "string",
+      "readiness": {
+        "reason": "string",
+        "state": "string"
+      }
+    },
+    "error": "This task is not ready to start.",
+    "words": {
+      "readiness": {
+        "state": "unavailable"
+      }
+    }
+  },
+  "launch waiting": {
+    "status": 200,
+    "shape": {
+      "launch": {
+        "bindings": [],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "evidence": [],
+        "id": "string",
+        "inputs": {
+          "period": "string"
+        },
+        "origin": {
+          "kind": "string"
+        },
+        "progress": "string",
+        "reason": "string",
+        "status": "string",
+        "steps": [
+          {
+            "kind": "string",
+            "type": "string"
+          }
+        ],
+        "updatedAt": "string"
+      }
+    },
+    "words": {
+      "launch": {
+        "definitionId": "catch-up-on-mailbox",
+        "status": "setup",
+        "origin": "manual",
+        "steps": [
+          "connect"
+        ]
+      }
+    }
+  },
+  "launches": {
+    "status": 200,
+    "shape": {
+      "launches": [
+        {
+          "bindings": [],
+          "createdAt": "string",
+          "definitionDigest": "string",
+          "definitionId": "string",
+          "definitionRevision": "number",
+          "evidence": [],
+          "id": "string",
+          "inputs": {
+            "period": "string"
+          },
+          "origin": {
+            "kind": "string"
+          },
+          "progress": "string",
+          "reason": "string",
+          "status": "string",
+          "steps": [
+            {
+              "kind": "string",
+              "type": "string"
+            }
+          ],
+          "updatedAt": "string"
+        }
+      ]
+    },
+    "words": {
+      "launches": [
+        {
+          "definitionId": "catch-up-on-mailbox",
+          "status": "setup",
+          "origin": "manual",
+          "steps": [
+            "connect"
+          ]
+        }
+      ]
+    }
+  },
+  "goals": {
+    "status": 200,
+    "shape": {
+      "goals": []
+    },
+    "words": {
+      "goals": []
+    }
+  }
+}
