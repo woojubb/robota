@@ -56,8 +56,6 @@ interface IAgentRunState {
   pending?: IPendingResult[];
 }
 
-const FAILED_CALL: IUsage = { units: 0, detail: { unstatedCharges: 1 }, status: 'reported' };
-
 /** A result the loop already has: its own refusal, or an MCP tool it called itself. */
 interface IPendingResult {
   toolCallId: string;
@@ -139,7 +137,8 @@ export async function runAgentSegment(
         reply = await callModel(messages, { tools: lastCall ? [] : offered, signal });
       } catch (error) {
         // A call that failed may still have been charged, and nothing stated how much.
-        if (usage) usage = addUsage(usage, FAILED_CALL);
+        const status = usage ? 'reported' : 'unknown';
+        usage = addUsage(usage, { units: 0, detail: { unstatedCharges: 1 }, status });
         if (error instanceof ExecutionError || signal.aborted) throw error;
         // Named here, at the call, so no other throw in the loop is mistaken for the model's.
         throw new ExecutionError('failed', 'The model call failed', {

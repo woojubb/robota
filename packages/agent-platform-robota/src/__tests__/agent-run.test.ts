@@ -333,6 +333,17 @@ describe('the agent loop', () => {
     });
   });
 
+  it('counts the charge a failed call did not state, even when the segment made no other', async () => {
+    const failing = async (): Promise<IModelReply> => {
+      throw new Error('upstream 500');
+    };
+    await expect(
+      runAgentSegment(request(), context().context, failing, signal),
+    ).rejects.toMatchObject({
+      usage: { units: 0, detail: { unstatedCharges: 1 }, status: 'unknown' },
+    });
+  });
+
   it('names why the model call failed, and blames the model for no other throw', async () => {
     const failsOnSecondCall = (error: Error) => {
       let calls = 0;
