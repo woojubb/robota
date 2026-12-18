@@ -202,7 +202,7 @@ kbd {
   white-space: nowrap;
 }
 .site-header nav a:not(.button):hover,
-.site-header nav a[aria-current] {
+.site-header nav a[aria-current]:not(.button) {
   color: var(--ink);
 }
 .account-link {
