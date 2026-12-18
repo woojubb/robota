@@ -1,0 +1,436 @@
+{
+  "common": {
+    "brand": "Robota Desk",
+    "thisLanguage": "English",
+    "language": "Language",
+    "loading": "Loading",
+    "tryAgain": "Try again",
+    "close": "Close",
+    "cancel": "Cancel",
+    "startOver": "Start over",
+    "terms": "Terms",
+    "privacy": "Privacy"
+  },
+  "errors": {
+    "invalid": "Something in the form is not right. Check it and try again.",
+    "signed_out": "You are signed out. Sign in again to go on.",
+    "forbidden": "That is not allowed from this page. Reload it and try again.",
+    "not_found": "This is not here any more. Go back and choose another one.",
+    "code_wrong": "That code is not right. Check the newest email from us and type it again.",
+    "code_expired": "That code no longer works. Ask for a new one.",
+    "rate_limited": "That was a lot in a short time. Wait a minute, then try again.",
+    "agent_daily_limit": "This agent has given all its answers for today. Please come back tomorrow.",
+    "conversation_full": "This conversation is as long as it can get. Start over to keep asking.",
+    "limit_reached": "You have reached the limit. Delete something you no longer need, then try again.",
+    "service_daily_limit": "Robota Desk has given all its answers for today. Please come back tomorrow.",
+    "busy": "Many people are asking right now. Try again in a moment.",
+    "import_failed": "We could not read that page. Check the address, or copy the text and paste it instead.",
+    "unavailable": "Something went wrong on our side. Try again in a moment.",
+    "offline": "We could not reach the desk. Check your connection and try again."
+  },
+  "chat": {
+    "conversation": "Conversation with {name}",
+    "aiAgent": "AI agent",
+    "you": "You",
+    "composerLabel": "Your message",
+    "composerPlaceholder": "Write your question",
+    "send": "Send",
+    "left": "{count} characters left",
+    "over": "{count} characters too long",
+    "starters": "Questions to start with",
+    "reading": "Reading your question",
+    "writing": "Writing the answer",
+    "lookingUp": "Looking up “{query}”",
+    "lookedUp": "Looked up “{query}”",
+    "foundNothing": "Nothing about this was found",
+    "messageSent": "Your message was sent to the owner",
+    "messageNotSent": "The message was not sent",
+    "sendAgain": "Send it again",
+    "cardTitle": "A message for the owner",
+    "cardTo": "Whoever runs {name} gets this by email and on their desk. Check it before you send it.",
+    "cardName": "Your name",
+    "cardContact": "Email or phone",
+    "cardContactHint": "Where the owner can answer you",
+    "cardNote": "Message",
+    "cardSend": "Send to the owner",
+    "cardSending": "Sending",
+    "cardDecline": "Not now"
+  },
+  "visitor": {
+    "notice": "This is an AI agent. Its owner made it with Robota Desk, and its answers can be wrong.",
+    "noticeShort": "AI agent made with Robota Desk. Answers can be wrong.",
+    "report": "Report",
+    "missingTitle": "Nobody is at this desk",
+    "missingText": "The agent may have been unpublished, or the address may be mistyped. Check the link with the person who gave it to you.",
+    "missingLink": "What is Robota Desk?",
+    "failedTitle": "The desk did not open",
+    "reportTitle": "Report this agent",
+    "reportIntro": "Your report goes to the people who run Robota Desk, not to the owner of this agent.",
+    "reportReason": "What is wrong?",
+    "reasons": {
+      "deceptive": "It misleads people or pretends to be someone else",
+      "harmful": "It says something harmful",
+      "personal_data": "It shows or asks for personal details",
+      "other": "Something else"
+    },
+    "reportDetail": "What happened?",
+    "reportDetailHint": "What you asked and what it answered helps us most.",
+    "reportSend": "Send the report",
+    "reportThanks": "Thank you. We will look at this agent."
+  },
+  "embed": {
+    "open": "Ask a question",
+    "close": "Close the chat",
+    "title": "Chat"
+  },
+  "site": {
+    "title": "Robota Desk: an AI agent that answers for you",
+    "description": "Make an AI agent that answers your visitors from what you tell it. Share a link or put it on your website. Free while in beta.",
+    "imageAlt": "The desk stays open when you step away. Robota Desk.",
+    "agents": "Your agents",
+    "account": "Account",
+    "contact": "Contact",
+    "platform": "Runs on Robota Platform",
+    "missingTitle": "There is no page here",
+    "missingText": "The address may be mistyped, or the page has moved.",
+    "missingLink": "Go to the front page",
+    "skip": "Skip to the content"
+  },
+  "landing": {
+    "title": "The desk stays open when you step away",
+    "lede": "Tell an AI agent what you know, and it answers your visitors from a link or your website, and takes a message when it can’t.",
+    "make": "Make your agent",
+    "makeNote": "Free while in beta. An email address is all you need.",
+    "live": "Ask it anything about Robota Desk. This is a real agent.",
+    "still": "An example conversation",
+    "example": {
+      "name": "Harbor House",
+      "question": "We land at eleven tonight. Can we still check in?",
+      "query": "late check-in",
+      "source": "Check-in and keys",
+      "answer": "Yes. After 22:00 you let yourselves in with the key box next to the blue door. The code is in your booking email.\n\nYour room number is on the key tag. Please keep quiet on the stairs, the house is old and everyone hears them.",
+      "question2": "Is there somewhere to eat that late?",
+      "answer2": "The noodle place on the corner serves until one. After that, only the shop at the station is open."
+    },
+    "steps": {
+      "title": "From your notes to an answer",
+      "tell": {
+        "title": "You tell it what you know",
+        "text": "Paste some text, upload a file, or give the address of a page on your website. Ten lines are enough to start.",
+        "entryTitle": "Prices and make-up classes",
+        "entryText": "A single class is $32 and a card of five is $140. Clay and firing are included.\nIf you miss a class, come on Saturday at 10:00 in the same month. Tell us by Friday noon."
+      },
+      "answer": {
+        "title": "It looks things up, then answers",
+        "text": "Above each answer you see what it looked up and where it found it. When nothing fits, it says that it does not know.",
+        "question": "I can’t make Thursday. Do I lose the class?",
+        "query": "missed class",
+        "source": "Prices and make-up classes",
+        "reply": "No. Come on Saturday at 10:00 instead, any week this month. Just tell us by Friday noon so there is a wheel for you."
+      },
+      "message": {
+        "title": "It takes a message",
+        "text": "When a person is needed, it writes down the message. The visitor checks it, changes it and decides whether to send it. You get it by email and on your desk.",
+        "question": "We are eight friends. Can we have an evening to ourselves?",
+        "agent": "Kiln Street Pottery",
+        "name": "Dana Reyes",
+        "contact": "dana@example.com",
+        "note": "We are eight people and would like Friday the 14th, from about 19:00. Is that possible, and what would it cost?"
+      }
+    },
+    "log": {
+      "title": "One day at three desks",
+      "asked": "A visitor asks",
+      "answered": "The agent answers",
+      "class": {
+        "time": "07:50",
+        "who": "A pottery class",
+        "question": "Do I need to bring anything on Tuesday?",
+        "answer": "Only clothes that may get dirty. Aprons, clay and tools are here.",
+        "owner": "The teacher is loading the kiln."
+      },
+      "shop": {
+        "time": "14:10",
+        "who": "A small soap shop",
+        "question": "Can I send back a bar that I opened?",
+        "answer": "Opened soap can’t come back. If it irritated your skin, I can pass that on to the shop.",
+        "owner": "The shopkeeper is serving the queue."
+      },
+      "house": {
+        "time": "23:40",
+        "who": "A guesthouse",
+        "question": "The heater in room 3 won’t turn on.",
+        "answer": "Hold the round button for three seconds until the light is green. If it stays red, I’ll take a message for the owner.",
+        "owner": "The owner is asleep."
+      }
+    },
+    "limits": {
+      "title": "What it does not do",
+      "lede": "An agent at the desk is useful because it knows where its job ends.",
+      "source": {
+        "title": "It does not search the web for you.",
+        "text": "It answers from what you gave it. It can still get something wrong, so read its conversations now and then."
+      },
+      "unknown": {
+        "title": "It does not cover for a gap.",
+        "text": "When your notes have no answer, it says so and offers to take a message."
+      },
+      "actions": {
+        "title": "It does not book, charge or change anything.",
+        "text": "It can answer and pass on a message. Everything else stays with you."
+      },
+      "person": {
+        "title": "It does not pass for a person.",
+        "text": "Every page says that an AI agent is answering."
+      }
+    },
+    "cost": {
+      "title": "Free while in beta",
+      "lede": "There is no paid plan yet, and we do not ask for a card. These are the limits for now.",
+      "price": "Price",
+      "free": "Free",
+      "agents": "Agents for each account",
+      "answers": "Answers an agent gives in a day",
+      "conversation": "Questions in one conversation",
+      "entries": "Pieces of knowledge for each agent",
+      "chars": "Characters of knowledge for each agent",
+      "note": "The day starts over at 00:00 UTC. An agent that has used up its answers says so and is back the next day."
+    },
+    "faq": {
+      "title": "Before you start",
+      "first": {
+        "q": "What should I tell it first?",
+        "a": "The questions you answered this week: hours, prices, directions, the rule everybody asks about. Try it, see where it has no answer, and add that."
+      },
+      "public": {
+        "q": "Who sees what I put in?",
+        "a": "Anything you add can come up in an answer, so treat it as public. Leave out passwords, private addresses and other people’s details."
+      },
+      "site": {
+        "q": "Can it be on my own website?",
+        "a": "Yes. You paste one line of code and a button appears in the corner of your pages. It works anywhere you can add a script."
+      },
+      "language": {
+        "q": "Which languages does it speak?",
+        "a": "It answers in the language of the question, also when your notes are in another one. The pages around it are in English and Korean."
+      },
+      "kept": {
+        "q": "How long are conversations kept?",
+        "a": "For {days} days, so you can read them. Messages stay until you delete them. Deleting the agent erases both."
+      },
+      "stop": {
+        "q": "How do I stop it?",
+        "a": "Unpublish it and the link stops working. You can publish it again later, with the same link."
+      }
+    },
+    "end": {
+      "title": "What did people ask you this week?",
+      "text": "Start with those answers."
+    }
+  },
+  "signIn": {
+    "title": "Sign in with your email",
+    "lede": "We send you a six-digit code. There is no password to remember.",
+    "email": "Email address",
+    "emailWrong": "This does not look like an email address. Check it and try again.",
+    "sendCode": "Send me a code",
+    "sending": "Sending",
+    "terms": "By signing in you accept these:",
+    "codeTitle": "Type the code",
+    "codeLede": "We sent it to {email}. It works for ten minutes.",
+    "code": "Six-digit code",
+    "checking": "Checking the code",
+    "resendIn": "You can ask for another code in {count} s",
+    "resend": "Send another code",
+    "noMail": "No email yet? Check that {email} is spelled right, and look in your spam folder for a message from {sender}.",
+    "resent": "Another code is on its way. Only the newest one works.",
+    "change": "Use a different address"
+  },
+  "state": {
+    "draft": "Draft",
+    "live": "Live",
+    "down": "Taken down"
+  },
+  "desk": {
+    "title": "Your agents",
+    "make": "Make an agent",
+    "agent": "Agent",
+    "state": "State",
+    "today": "Answers today",
+    "todayOf": "{count} of {limit}",
+    "unread": "New messages",
+    "none": "None",
+    "full": "An account can have {limit} agents. Delete one to make another."
+  },
+  "create": {
+    "first": "Make your first agent",
+    "title": "Make an agent",
+    "lede": "Two questions, then you can try it.",
+    "name": "What is it called?",
+    "nameHint": "Visitors see this name. The name of your place or your class works well.",
+    "namePlaceholder": "Harbor House",
+    "purpose": "What should it help with?",
+    "purposeHint": "Say it the way you would tell a new colleague.",
+    "examples": "Or start from one of these",
+    "guests": {
+      "label": "Guests of a place to stay",
+      "text": "Help our guests before and during their stay: check-in, keys, house rules, getting here, and what is open nearby. Be brief and friendly. If something is broken, offer to take a message."
+    },
+    "class": {
+      "label": "People in a class or event",
+      "text": "Answer questions about the schedule, the price, what to bring and what happens when someone misses a date. For sign-ups and changes, offer to take a message."
+    },
+    "shop": {
+      "label": "Customers of a shop",
+      "text": "Answer questions about opening hours, products, delivery and returns. If someone asks about their own order, offer to take a message."
+    },
+    "submit": "Make the agent",
+    "making": "Making it"
+  },
+  "agent": {
+    "tabs": "Parts of this agent",
+    "knowledge": "Knowledge",
+    "profile": "Profile",
+    "messages": "Messages",
+    "conversations": "Conversations",
+    "share": "Share",
+    "open": "Open the page",
+    "publish": "Publish",
+    "suspended": "Robota Desk took this agent down, so visitors cannot open it. Write to contact@robota.io to sort it out.",
+    "undo": "Undo",
+    "delete": "Delete",
+    "save": "Save",
+    "saving": "Saving"
+  },
+  "tryOut": {
+    "title": "Try it",
+    "lede": "It answers with what it knows right now. Your questions count toward today’s answers.",
+    "open": "Try it"
+  },
+  "knowledge": {
+    "title": "What it knows",
+    "lede": "Visitors get their answers from here, so leave out anything you would not tell them.",
+    "used": "{chars} of {maxChars} characters",
+    "ways": "How to add something",
+    "write": "Write or paste",
+    "file": "Upload a file",
+    "page": "Import a web page",
+    "entryTitle": "Title",
+    "titlePlaceholder": "Opening hours and directions",
+    "entryText": "Text",
+    "textPlaceholder": "Open 11:00 to 20:00, closed on Mondays.\nTwo minutes from exit 3 of the station, next to the bakery.",
+    "add": "Add it",
+    "adding": "Adding",
+    "fileLabel": "Choose a .txt or .md file",
+    "fileHint": "It opens here first, so you can check it before you add it.",
+    "fileWrong": "Only .txt and .md files can be read. For anything else, copy the text and paste it.",
+    "fileEmpty": "There is no text in this file. Choose another one.",
+    "fileTooLong": "This file is longer than {limit} characters. Split it into smaller ones.",
+    "pageLabel": "Address of the page",
+    "pageHint": "We read the text of this one page. If the page changes, import it again.",
+    "pageWrong": "Type the whole address, starting with https://",
+    "import": "Import",
+    "importing": "Reading the page",
+    "entries": {
+      "one": "{count} entry",
+      "other": "{count} entries"
+    },
+    "entriesFull": "An agent can have {limit} entries. Delete one to add another.",
+    "empty": "Nothing here yet. Start with the questions you answered this week.",
+    "size": "{count} characters",
+    "from": "from {host}",
+    "edit": "Edit",
+    "editing": "Edit this entry",
+    "deleted": "“{title}” was deleted.",
+    "over": "{count} characters too long",
+    "added": "“{title}” was added. The agent knows it from its next answer on."
+  },
+  "profile": {
+    "title": "How it introduces itself",
+    "name": "Name",
+    "purpose": "What it should help with",
+    "greeting": "Greeting",
+    "greetingHint": "The first thing a visitor reads.",
+    "starters": "Questions to start with",
+    "startersHint": "Visitors can tap one instead of typing. Up to {limit}.",
+    "starter": "Question {number}",
+    "addStarter": "Add a question",
+    "removeStarter": "Remove question {number}",
+    "accent": "Color",
+    "accents": {
+      "ink": "Ink",
+      "moss": "Moss",
+      "clay": "Clay",
+      "ocean": "Ocean",
+      "plum": "Plum"
+    },
+    "language": "Language of its page",
+    "languageHint": "The agent itself answers in the language of the question.",
+    "takesMessages": "Take messages",
+    "takesMessagesHint": "When it has no answer, it offers to pass a message to you.",
+    "save": "Save changes",
+    "discard": "Discard",
+    "unsaved": "You have changes that are not saved.",
+    "saved": "Saved. Visitors see it from now on.",
+    "leaveTitle": "Leave without saving?",
+    "leaveText": "Your changes to the profile will be lost.",
+    "leave": "Leave",
+    "stay": "Stay here"
+  },
+  "messages": {
+    "title": "Messages for you",
+    "empty": "No messages yet. When a visitor leaves one, it appears here and you get an email.",
+    "emptyOff": "This agent does not take messages. You can turn that on in its profile.",
+    "unread": "New",
+    "read": "Earlier",
+    "noName": "No name",
+    "noContact": "No contact given",
+    "markRead": "Mark as read",
+    "conversation": "See the conversation",
+    "deleted": "The message from {name} was deleted."
+  },
+  "conversations": {
+    "title": "What people asked",
+    "lede": "Conversations are kept for {days} days. Your own tries are not listed.",
+    "empty": "No conversations yet. They appear here once people talk to this agent.",
+    "count": {
+      "one": "{count} question",
+      "other": "{count} questions"
+    },
+    "more": "Show earlier ones",
+    "back": "All conversations",
+    "visitor": "Visitor",
+    "noReply": "This question got no answer."
+  },
+  "share": {
+    "title": "Let people in",
+    "publish": "Published",
+    "publishOn": "Anyone with the link can talk to this agent.",
+    "publishOff": "Only you can talk to it, in the try-out. Publish it to get a link, a QR code and a button for your website.",
+    "noKnowledge": "It does not know anything yet, so it will mostly say that it has no answer. Add something to its knowledge first.",
+    "link": "Link",
+    "copy": "Copy",
+    "copied": "Copied",
+    "share": "Share",
+    "qr": "QR code",
+    "qrText": "For the counter, the door or a flyer. It opens the same link.",
+    "qrAlt": "QR code for {url}",
+    "qrSave": "Save the image",
+    "embed": "Button on your website",
+    "embedText": "Paste this line into your pages, just before </body>. A button appears in the bottom corner.",
+    "deleteTitle": "Delete this agent",
+    "deleteText": "This erases its knowledge, its conversations and its messages. The link stops working. It cannot be undone.",
+    "deleteButton": "Delete the agent",
+    "deleteConfirm": "Type {name} to confirm",
+    "deleting": "Deleting"
+  },
+  "account": {
+    "title": "Account",
+    "email": "You are signed in as",
+    "signOut": "Sign out",
+    "deleteTitle": "Delete your account",
+    "deleteText": "This erases your email address, all your agents with what they know, every conversation people had with them, and every message left for you. Their links stop working. It cannot be undone.",
+    "deleteButton": "Delete the account",
+    "deleteConfirm": "Type {email} to confirm"
+  }
+}

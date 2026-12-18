@@ -1,0 +1,76 @@
+{
+  "name": "robota-agent-desk",
+  "main": "src/server/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "desk.robota.io", "custom_domain": true }],
+  // The Worker runs first only where it decides something: the API, and the pages whose headers or
+  // content depend on the agent. Everything else is a built file.
+  "assets": {
+    "directory": "./dist/web",
+    "binding": "ASSETS",
+    "html_handling": "none",
+    "run_worker_first": [
+      "/api/*",
+      "/a/*",
+      "/app",
+      "/app/*",
+      "/",
+      "/ko",
+      "/en",
+      "/terms",
+      "/privacy",
+      "/*.html",
+    ],
+  },
+  "durable_objects": { "bindings": [{ "name": "DATA", "class_name": "DeskData" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DeskData"] }],
+  "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["desk@mail.robota.io"] }],
+  // Per network and Cloudflare location, MAIL_LIMITER over everyone, so approximate; the daily limits next to the data are exact.
+  "ratelimits": [
+    { "name": "CHAT_LIMITER", "namespace_id": "1101", "simple": { "limit": 12, "period": 60 } },
+    { "name": "SIGN_IN_LIMITER", "namespace_id": "1102", "simple": { "limit": 6, "period": 60 } },
+    { "name": "IMPORT_LIMITER", "namespace_id": "1103", "simple": { "limit": 10, "period": 60 } },
+    { "name": "MAIL_LIMITER", "namespace_id": "1104", "simple": { "limit": 30, "period": 60 } },
+  ],
+  // Secrets: PLATFORM_KEY, a project key of the hosted platform; SESSION_SECRET, at least 32 characters.
+  "vars": {
+    "PLATFORM_URL": "https://api.robota.io",
+    "PUBLIC_URL": "https://desk.robota.io",
+    "MAIL_FROM": "desk@mail.robota.io",
+    "OPERATOR_EMAIL": "contact@robota.io",
+    "GUIDE_AGENTS": "en:ggfwg3r4f6 ko:dnvdwfrfjp",
+  },
+  "observability": { "enabled": true },
+  // `--env staging`: its own data on its own hostname, on the staging platform, whose executors answer
+  // with stand-ins, so a rehearsal spends no model budget.
+  "env": {
+    "staging": {
+      "routes": [{ "pattern": "staging-desk.robota.io", "custom_domain": true }],
+      "durable_objects": { "bindings": [{ "name": "DATA", "class_name": "DeskData" }] },
+      "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["desk@mail.robota.io"] }],
+      "ratelimits": [
+        { "name": "CHAT_LIMITER", "namespace_id": "1111", "simple": { "limit": 12, "period": 60 } },
+        {
+          "name": "SIGN_IN_LIMITER",
+          "namespace_id": "1112",
+          "simple": { "limit": 6, "period": 60 },
+        },
+        {
+          "name": "IMPORT_LIMITER",
+          "namespace_id": "1113",
+          "simple": { "limit": 10, "period": 60 },
+        },
+        { "name": "MAIL_LIMITER", "namespace_id": "1114", "simple": { "limit": 30, "period": 60 } },
+      ],
+      "vars": {
+        "PLATFORM_URL": "https://staging-api.robota.io",
+        "PUBLIC_URL": "https://staging-desk.robota.io",
+        "MAIL_FROM": "desk@mail.robota.io",
+        "OPERATOR_EMAIL": "contact@robota.io",
+        "GUIDE_AGENTS": "en:car33u8wwf ko:ur8g5trjym",
+      },
+    },
+  },
+}

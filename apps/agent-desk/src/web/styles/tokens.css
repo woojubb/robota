@@ -1,0 +1,98 @@
+/*
+ * Every color, size and typeface of the site. A color that carries the accent is derived from one
+ * property, `--hue` (an oklch chroma and hue), so an agent's accent recolors a page by changing only it;
+ * lightness is fixed per theme, which is what keeps every accent readable.
+ */
+:root {
+  color-scheme: light dark;
+
+  --hue: 0.08 160;
+  --accent-l: 0.42;
+  --accent-strong-l: 0.35;
+  --on-accent: oklch(0.99 0.006 85);
+
+  --paper: oklch(0.985 0.006 85);
+  --surface: oklch(0.998 0.002 85);
+  --sunk: oklch(0.957 0.009 85);
+  --ink: oklch(0.255 0.014 75);
+  --ink-soft: oklch(0.46 0.014 75);
+  --rule: oklch(0.885 0.012 85);
+  --rule-strong: oklch(0.6 0.014 80);
+  --danger: oklch(0.49 0.16 28);
+  --lift: 0 1px 2px oklch(0.3 0.02 75 / 0.05), 0 18px 40px -28px oklch(0.3 0.02 75 / 0.35);
+  --scrim: oklch(0.2 0.01 75 / 0.45);
+
+  --serif: 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+  --sans:
+    system-ui, -apple-system, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR',
+    sans-serif;
+  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+  --text-display: clamp(2.625rem, 1.6rem + 3.9vw, 4.5rem);
+  --text-title: clamp(1.875rem, 1.4rem + 1.6vw, 2.625rem);
+  --text-heading: 1.4375rem;
+  --text-lede: clamp(1.125rem, 1.05rem + 0.35vw, 1.3125rem);
+  --text-body: 1.0625rem;
+  --text-small: 0.9375rem;
+  --text-note: 0.875rem;
+
+  --radius: 8px;
+  --radius-large: 14px;
+  --gutter: clamp(1.25rem, 4vw, 2.5rem);
+  --page: 78rem;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+:root:lang(ko) {
+  /* The Latin faces come first for names in both scripts and for the space between words, which the
+     Korean faces draw a full character wide; they have no Hangul, so that falls to the Korean ones. */
+  --serif:
+    'Iowan Old Style', 'Palatino Linotype', Georgia, 'AppleMyungjo', 'Nanum Myeongjo', 'Batang',
+    serif;
+  --text-display: clamp(2.375rem, 1.45rem + 3.4vw, 4rem);
+  --text-title: clamp(1.75rem, 1.35rem + 1.4vw, 2.5rem);
+  --text-heading: 1.4375rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --accent-l: 0.8;
+    --accent-strong-l: 0.87;
+    --on-accent: oklch(0.2 0.01 85);
+
+    --paper: oklch(0.195 0.008 85);
+    --surface: oklch(0.232 0.009 85);
+    --sunk: oklch(0.165 0.008 85);
+    --ink: oklch(0.93 0.01 85);
+    --ink-soft: oklch(0.73 0.012 85);
+    --rule: oklch(0.325 0.01 85);
+    --rule-strong: oklch(0.56 0.012 85);
+    --danger: oklch(0.77 0.12 28);
+    --lift: 0 1px 2px oklch(0 0 0 / 0.3), 0 18px 40px -28px oklch(0 0 0 / 0.8);
+    --scrim: oklch(0 0 0 / 0.6);
+  }
+}
+
+[data-accent='ink'] {
+  --hue: 0.012 75;
+}
+[data-accent='moss'] {
+  --hue: 0.08 145;
+}
+[data-accent='clay'] {
+  --hue: 0.095 45;
+}
+[data-accent='ocean'] {
+  --hue: 0.085 240;
+}
+[data-accent='plum'] {
+  --hue: 0.09 345;
+}
+
+:root,
+[data-accent] {
+  --accent: oklch(var(--accent-l) var(--hue));
+  --accent-strong: oklch(var(--accent-strong-l) var(--hue));
+  --accent-tint: color-mix(in oklab, var(--accent) 10%, var(--surface));
+  --accent-rule: color-mix(in oklab, var(--accent) 28%, var(--surface));
+}

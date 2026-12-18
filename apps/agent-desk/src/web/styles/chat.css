@@ -1,0 +1,337 @@
+/* A conversation: what was asked sits in a tinted box, what the agent says is plain text on the page. */
+
+.conversation {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
+  min-width: 0;
+}
+
+.thread {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+
+  &:focus {
+    outline: none;
+  }
+}
+
+.thread-inner {
+  display: grid;
+  gap: 1.5rem;
+  align-content: start;
+  padding: 1.5rem var(--thread-pad, 1.25rem);
+}
+
+.exchanges,
+.exchanges > li {
+  display: grid;
+  gap: 1.25rem;
+  min-width: 0;
+}
+
+.exchanges {
+  gap: 2rem;
+
+  &:empty {
+    display: none;
+  }
+}
+
+.said {
+  justify-self: end;
+  max-width: min(85%, 34rem);
+  padding: 0.6875rem 1rem;
+  border: 1px solid var(--accent-rule);
+  border-radius: var(--radius-large) var(--radius-large) 3px var(--radius-large);
+  background: var(--accent-tint);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+  line-height: 1.5;
+  animation: arrive 0.25s var(--ease);
+}
+
+.reply {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 38rem;
+  overflow-wrap: anywhere;
+
+  > ul,
+  > ol {
+    display: grid;
+    gap: 0.375rem;
+    padding-left: 1.375rem;
+  }
+  > ul {
+    list-style: disc;
+  }
+  > ol {
+    list-style: decimal;
+    font-variant-numeric: tabular-nums;
+  }
+  li::marker {
+    color: var(--ink-soft);
+  }
+}
+
+.exchanges .reply {
+  animation: arrive 0.3s var(--ease);
+}
+
+.steps {
+  display: grid;
+  gap: 0.5rem;
+  color: var(--ink-soft);
+  font-size: var(--text-small);
+  line-height: 1.5;
+
+  > li {
+    display: grid;
+    grid-template-columns: 1.25rem minmax(0, 1fr);
+    gap: 0.625rem;
+    animation: arrive 0.25s var(--ease);
+
+    > .icon {
+      width: 1.125rem;
+      height: 1.125rem;
+      margin-top: 0.2em;
+    }
+  }
+
+  .found {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.875rem;
+    color: var(--ink);
+
+    > span {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.375rem;
+      animation: arrive 0.3s var(--ease);
+
+      &::before {
+        content: '';
+        width: 0.375rem;
+        height: 0.375rem;
+        border-radius: 50%;
+        background: var(--accent);
+        flex: none;
+      }
+    }
+  }
+
+  .nothing {
+    display: block;
+  }
+}
+
+.dots {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 1.5em;
+
+  > i {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: currentColor;
+    animation: wait 1.2s infinite;
+
+    &:nth-child(2) {
+      animation-delay: 0.15s;
+    }
+    &:nth-child(3) {
+      animation-delay: 0.3s;
+    }
+  }
+}
+
+@keyframes wait {
+  0%,
+  60%,
+  100% {
+    opacity: 0.3;
+  }
+  30% {
+    opacity: 1;
+  }
+}
+
+.starters {
+  display: grid;
+  border-top: 1px solid var(--rule);
+
+  button {
+    width: 100%;
+    min-height: 2.875rem;
+    padding: 0.625rem 0;
+    border-bottom: 1px solid var(--rule);
+    color: var(--accent);
+    font-weight: 500;
+    line-height: 1.4;
+
+    &:hover {
+      background: var(--accent-tint);
+    }
+  }
+}
+
+.failed {
+  display: grid;
+  justify-items: start;
+  gap: 0.125rem;
+}
+
+/* The slip: a message pad, ruled, filled in by the agent and corrected by the visitor. */
+
+.slip {
+  display: grid;
+  max-width: 34rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: 4px;
+  background: var(--surface);
+  box-shadow: var(--lift);
+  animation: arrive 0.3s var(--ease);
+
+  > header {
+    padding: 1rem 1.125rem 0.875rem;
+    border-bottom: 3px double var(--rule-strong);
+
+    > p {
+      margin-top: 0.25rem;
+      color: var(--ink-soft);
+      font-size: var(--text-note);
+      line-height: 1.5;
+    }
+  }
+
+  > header > h3 {
+    font-size: 1.1875rem;
+  }
+
+  > .field {
+    grid-template-columns: minmax(5.5rem, 8rem) minmax(0, 1fr);
+    gap: 0;
+    border-bottom: 1px solid var(--rule);
+
+    > label {
+      padding: 0.8125rem 0.5rem 0.75rem 1.125rem;
+      border-right: 1px solid var(--rule);
+      color: var(--ink-soft);
+      font-size: var(--text-note);
+      font-weight: 500;
+      line-height: 1.45;
+    }
+
+    > input,
+    > textarea {
+      width: 100%;
+      min-height: 2.875rem;
+      padding: 0.625rem 1rem 0.625rem 0.875rem;
+      border: 0;
+      border-radius: 2px;
+      background: transparent;
+      line-height: 1.5;
+      resize: none;
+
+      &::placeholder {
+        color: var(--ink-soft);
+        opacity: 1;
+      }
+      &:focus-visible {
+        outline-offset: -2px;
+      }
+    }
+    > textarea {
+      field-sizing: content;
+      min-height: 6.5rem;
+    }
+    > div {
+      grid-column: 2;
+      padding: 0 0.875rem 0.5rem;
+    }
+  }
+
+  > .problem {
+    padding: 0.75rem 1.125rem 0;
+  }
+
+  > footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1.25rem;
+    padding: 0.875rem 1.125rem;
+  }
+}
+
+.composer-dock {
+  padding: 0.5rem var(--thread-pad, 1.25rem) 1rem;
+}
+
+.composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-large);
+  background: var(--surface);
+
+  &:has(textarea:focus-visible) {
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+
+  > textarea {
+    width: 100%;
+    max-height: 10rem;
+    padding: 0.8125rem 0.25rem 0.8125rem 1rem;
+    border: 0;
+    background: none;
+    resize: none;
+    line-height: 1.5;
+    /* iOS zooms into anything smaller. */
+    font-size: max(1rem, var(--text-body));
+
+    &::placeholder {
+      color: var(--ink-soft);
+      opacity: 1;
+    }
+    &:focus-visible {
+      outline: none;
+    }
+  }
+
+  > .count {
+    grid-row: 2;
+    grid-column: 1;
+    padding: 0 1rem 0.625rem;
+  }
+
+  > .send {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    margin: 0.25rem;
+    border-radius: 10px;
+    background: var(--accent);
+    color: var(--on-accent);
+
+    &:hover {
+      background: var(--accent-strong);
+    }
+    &:disabled {
+      background: var(--sunk);
+      color: var(--ink-soft);
+    }
+  }
+}

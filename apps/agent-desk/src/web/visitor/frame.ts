@@ -1,0 +1,41 @@
+import { useEffect } from 'react';
+
+/**
+ * What the page says to the website that embeds it: that it is up, or that the visitor wants it closed.
+ * It carries nothing about the conversation, so it may go to any site.
+ */
+export function tellHost(event: 'ready' | 'close'): void {
+  if (window.parent !== window) window.parent.postMessage({ robotaDesk: event }, '*');
+}
+
+/** Keeps the page as tall as what is visible, so an open phone keyboard never covers the composer. */
+export function useViewHeight(): void {
+  useEffect(() => {
+    const view = window.visualViewport;
+    if (!view) return;
+    const fit = () => {
+      // A zoomed page has a smaller visual viewport without any keyboard.
+      if (view.scale > 1.01) return;
+      document.documentElement.style.setProperty('--view-height', `${view.height}px`);
+    };
+    fit();
+    view.addEventListener('resize', fit);
+    return () => view.removeEventListener('resize', fit);
+  }, []);
+}
+
+/**
+ * Opening the chat on a website hands it the focus: whoever has a keyboard at hand can write at once.
+ * On a phone that would open the keyboard over the greeting, so there the first tap decides.
+ */
+export function useFrameFocus(embedded: boolean): void {
+  useEffect(() => {
+    if (!embedded || !matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+    const enter = () => {
+      if (document.activeElement === document.body) document.querySelector('textarea')?.focus();
+    };
+    if (document.hasFocus()) enter();
+    addEventListener('focus', enter);
+    return () => removeEventListener('focus', enter);
+  }, [embedded]);
+}

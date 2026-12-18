@@ -26,6 +26,7 @@ const GUIDE_ORDER = [
   'local-llm',
   'providers',
   'mcp',
+  'hosted-platform',
   'embedding',
   'permissions-and-hooks',
   'devices-and-remote',

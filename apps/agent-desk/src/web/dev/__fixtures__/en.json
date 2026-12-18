@@ -1,0 +1,211 @@
+{
+  "guide": {
+    "name": "Robota Desk guide",
+    "greeting": "Hello. I answer questions about Robota Desk. What would you like an agent to do for you?",
+    "starters": [
+      "What can I make with this?",
+      "How do I put it on my website?",
+      "What happens when it doesn’t know?"
+    ],
+    "accent": "moss",
+    "exchanges": [
+      {
+        "match": ["website", "embed", "site"],
+        "searches": [
+          {
+            "query": "adding to a website",
+            "titles": ["On your own website"]
+          }
+        ],
+        "reply": "Open your agent, go to Share and copy the line under “Button on your website”. Paste it into your pages just before </body>.\n\nA button then appears in the bottom corner. It works on any site where you can add a script."
+      },
+      {
+        "match": ["doesn’t know", "not know", "know"],
+        "searches": [
+          {
+            "query": "no answer found",
+            "titles": ["How answers are made"]
+          }
+        ],
+        "reply": "It says so. If you let it take messages, it also offers to write one to you, and the visitor decides whether to send it."
+      }
+    ],
+    "fallback": {
+      "searches": [
+        {
+          "query": "what it can do",
+          "titles": ["What Robota Desk is", "Limits during the beta"]
+        }
+      ],
+      "reply": "You can make an agent that answers questions about something you know well:\n\n- a place to stay, with its keys and house rules\n- a class or an event, with its dates and prices\n- a shop, with its hours and returns\n\nIt answers from what you give it, on a link or on your website."
+    }
+  },
+  "agents": [
+    {
+      "slug": "harbor4k7w",
+      "name": "Harbor House",
+      "purpose": "Help our guests before and during their stay: check-in, keys, house rules, getting here, and what is open nearby. Be brief and friendly. If something is broken, offer to take a message.",
+      "greeting": "Hello, this is the desk of Harbor House. Ask me about your stay, the way here, or what is open nearby.",
+      "starters": ["Can we check in late?", "Where can we park?", "Is breakfast included?"],
+      "accent": "ocean",
+      "takesMessages": true,
+      "published": true,
+      "messagesToday": 37,
+      "knowledge": [
+        {
+          "title": "Check-in and keys",
+          "text": "Check-in is from 15:00. After 22:00 guests let themselves in with the key box next to the blue door. The code is in the booking email.",
+          "size": 1840
+        },
+        {
+          "title": "House rules",
+          "text": "Quiet after 22:00. No shoes upstairs. The kitchen closes at midnight.",
+          "size": 2215
+        },
+        {
+          "title": "Getting here from the airport",
+          "text": "Bus 40 stops at the harbor. The last one leaves at 23:15. A taxi is about $28.",
+          "size": 3120,
+          "sourceUrl": "https://harborhouse.example/getting-here"
+        },
+        {
+          "title": "Breakfast, parking and the laundry room",
+          "text": "Breakfast is from 8:00 to 10:00 and included. There are two parking spots behind the house.",
+          "size": 980
+        }
+      ],
+      "messages": [
+        {
+          "name": "Marta Lindqvist",
+          "contact": "marta@example.com",
+          "note": "The heater in room 3 stays red after I held the button. We put on the extra blankets, so it is fine for tonight. Could someone look at it tomorrow before noon?",
+          "minutesAgo": 48,
+          "read": false
+        },
+        {
+          "name": "Owen",
+          "contact": "+1 555 010 4477",
+          "note": "We would like to stay one more night, from Sunday to Monday. Same room if you can.",
+          "minutesAgo": 300,
+          "read": false
+        },
+        {
+          "name": "Priya N.",
+          "contact": "Room 2",
+          "note": "I left a grey scarf on the hook by the door. I can pick it up next weekend.",
+          "minutesAgo": 4300,
+          "read": true
+        }
+      ],
+      "conversations": [
+        {
+          "minutesAgo": 52,
+          "turns": [
+            {
+              "text": "The heater in room 3 won’t turn on.",
+              "reply": "Hold the round button for three seconds until the light is green. If it stays red, I can take a message for the owner."
+            },
+            {
+              "text": "Still red. Please tell them, room 3, Marta, marta@example.com",
+              "reply": "Your message is with the owner now. There are extra blankets in the wooden chest at the end of the hall."
+            }
+          ]
+        },
+        {
+          "minutesAgo": 126,
+          "turns": [
+            {
+              "text": "We land at eleven tonight. Can we still check in?",
+              "reply": "Yes. After 22:00 you let yourselves in with the key box next to the blue door. The code is in your booking email."
+            },
+            {
+              "text": "Is there somewhere to eat that late?",
+              "reply": "The noodle place on the corner serves until one. After that, only the shop at the station is open."
+            },
+            {
+              "text": "Do you have a cot for a baby?"
+            }
+          ]
+        },
+        {
+          "minutesAgo": 1510,
+          "turns": [
+            {
+              "text": "Where can we park a camper van?",
+              "reply": "The two spots behind the house are for cars only. The harbor car park, five minutes away, takes vans and costs $12 a night."
+            }
+          ]
+        }
+      ],
+      "exchanges": [
+        {
+          "match": ["heater", "broken", "message", "cot"],
+          "searches": [
+            {
+              "query": "heater stays red",
+              "titles": ["House rules"]
+            }
+          ],
+          "draft": {
+            "name": "Marta",
+            "contact": "marta@example.com",
+            "note": "The heater in room 3 stays red after holding the button for three seconds. Could someone look at it tomorrow before noon?"
+          },
+          "reply": "The owner has it now. Until then, there are extra blankets in the wooden chest at the end of the hall.",
+          "declined": "All right, I did not send anything. There are extra blankets in the wooden chest at the end of the hall."
+        },
+        {
+          "match": ["late", "check", "eleven"],
+          "searches": [
+            {
+              "query": "late check-in",
+              "titles": ["Check-in and keys"]
+            }
+          ],
+          "reply": "Yes. Check-in is from 15:00, and after 22:00 you let yourselves in:\n\n1. Go to the blue door and find the key box on its left.\n2. Enter the code from your booking email.\n3. Your room number is on the key tag.\n\nThe way here is on https://harborhouse.example/getting-here."
+        },
+        {
+          "match": ["fail"],
+          "error": "busy"
+        }
+      ],
+      "fallback": {
+        "searches": [
+          {
+            "query": "breakfast times",
+            "titles": ["Breakfast, parking and the laundry room"]
+          },
+          {
+            "query": "parking behind the house",
+            "titles": ["Breakfast, parking and the laundry room", "House rules"]
+          }
+        ],
+        "reply": "Yes, breakfast is included. It is served in the kitchen from **8:00 to 10:00**, and you can ask for an earlier one the evening before if you have to catch a boat or a bus.\n\nThere are **two parking spots** behind the house, first come, first served. If both are taken, the harbor car park is five minutes away on foot and costs $12 a night. Please do not park in front of the blue door."
+      }
+    },
+    {
+      "slug": "kiln8m2xqr",
+      "name": "Kiln Street Pottery",
+      "purpose": "Answer questions about the schedule, the price, what to bring and what happens when someone misses a date. For sign-ups and changes, offer to take a message.",
+      "greeting": "Hello. Ask me about classes, prices or what to bring.",
+      "starters": ["What does a class cost?", "I have to miss a class"],
+      "accent": "clay",
+      "takesMessages": true,
+      "published": false,
+      "messagesToday": 4,
+      "knowledge": [],
+      "messages": [],
+      "conversations": [],
+      "exchanges": [],
+      "fallback": {
+        "searches": [
+          {
+            "query": "class prices",
+            "titles": []
+          }
+        ],
+        "reply": "I have nothing about that yet. Shall I take a message for the owner?"
+      }
+    }
+  ]
+}
