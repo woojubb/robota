@@ -292,8 +292,9 @@ Executor.outboundByHost = {
 /** Strangers may sign up only where mail proves their address and attempts are counted. */
 function signUpOpen(env: IEnv): boolean {
   if ((env.SIGN_UP ?? 'open') !== 'open') return false;
-  const bindings = { EMAIL: env.EMAIL, MAIL_FROM: env.MAIL_FROM, CONSOLE_HOST: env.CONSOLE_HOST };
-  const missing = Object.entries({ ...bindings, ACCOUNT_LIMITER: env.ACCOUNT_LIMITER })
+  const { EMAIL, MAIL_FROM, CONSOLE_HOST, ACCOUNT_LIMITER, MAIL_LIMITER } = env;
+  const needed = { EMAIL, MAIL_FROM, CONSOLE_HOST, ACCOUNT_LIMITER, MAIL_LIMITER };
+  const missing = Object.entries(needed)
     .filter(([, value]) => !value)
     .map(([name]) => name);
   if (missing.length > 0)
