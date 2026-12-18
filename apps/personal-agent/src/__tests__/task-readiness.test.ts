@@ -32,12 +32,8 @@ import {
 import { createReadinessContextSource } from '../task-catalog/readiness-context.js';
 import { createMemoryTaskCatalogStore } from '../task-catalog/store.js';
 
-import type {
-  IConnector,
-  IConnectorToolView,
-  IConnectorView,
-  TConnectorState,
-} from '@robota-sdk/agent-product/personal';
+import type { IConnector, TConnectorState } from '../connectors/types.js';
+import type { IConnectorToolView, IConnectorView } from '../connectors/registry.js';
 import type { ICapabilityBinding } from '../task-catalog/bindings.js';
 import type { IVerifiedConnectorBindingSpec } from '../task-catalog/binding-providers.js';
 import type { IReadinessContext } from '../task-catalog/readiness.js';

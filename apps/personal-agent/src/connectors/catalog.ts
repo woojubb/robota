@@ -1,170 +1,248 @@
 /**
- * The services the add form can suggest: a file the owner may keep beside the agent's other state, and
- * the public MCP registry, asked only when the person searches. A suggestion is a set of values for the
- * add form and nothing more: adding it, signing in and what the agent may do with it stay the person's.
- * Everything here is text somebody else wrote, shown on the page and never given to the model.
+ * Services a person may choose to add: suggested values for the add form, never a connection. An entry
+ * is accepted only if the connector it stands for could be created, so a suggestion can never fill the
+ * form with something the book would refuse. Everything in an entry is text somebody else wrote: it is
+ * shown to the person and never handed to the model.
  */
-import { readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { ConnectorRefusedError, checkConnectorInput } from './book.js';
+import { CONNECTOR_AUTHS, CONNECTOR_KINDS } from './types.js';
 
-import { catalogEntriesFromRegistry, catalogEntryOf } from '@robota-sdk/agent-product/personal';
+import type { ICreateConnectorInput } from './book.js';
+import type { TConnectorAuth, TConnectorKind } from './types.js';
 
-import type { IConnectorCatalogEntry } from '@robota-sdk/agent-product/personal';
-
-export const REGISTRY_URL_VARIABLE = 'PERSONAL_AGENT_REGISTRY_URL';
-export const DEFAULT_REGISTRY_URL = 'https://registry.modelcontextprotocol.io';
-const CATALOG_FILE = 'connector-catalog.json';
-const MAX_QUERY = 100;
-const PAGE_LIMIT = 30;
-const MAX_FILE_ENTRIES = 200;
-const MAX_FILE_BYTES = 1024 * 1024;
-const MAX_RESPONSE_BYTES = 1024 * 1024;
-const REQUEST_TIMEOUT_MS = 15_000;
-const CACHE_MS = 5 * 60_000;
-const MAX_CACHED_QUERIES = 30;
-
-export interface IConnectorCatalogAnswer {
-  readonly entries: readonly IConnectorCatalogEntry[];
-  /** Whether the registry answered: `off` when the owner turned it off. */
-  readonly registry: 'ok' | 'unreachable' | 'off';
+export interface IConnectorCatalogEntry {
+  readonly title: string;
+  readonly endpoint: string;
+  readonly kind: TConnectorKind;
+  /** How the service is expected to be signed in to; the person can change it before adding. */
+  readonly auth: TConnectorAuth;
+  readonly tokenHeader?: string;
+  /**
+   * A client the owner registered with the service for this agent, so a person need not register one:
+   * only the owner's file can carry it. The client's secret, if it has one, is never in a suggestion;
+   * the person types it at sign-in.
+   */
+  readonly oauth?: {
+    readonly clientId?: string;
+    readonly scopes?: readonly string[];
+    readonly authorizationParams?: Readonly<Record<string, string>>;
+  };
+  readonly description?: string;
+  /** Where the suggestion came from, as a word the page shows. */
+  readonly source: string;
 }
 
-export interface IConnectorCatalog {
-  search(query: string): Promise<IConnectorCatalogAnswer>;
+const MAX_TITLE = 80;
+const MAX_DESCRIPTION = 300;
+/** The status word a registry gives a server that is still offered; anything else is withdrawn or deprecated. */
+const ACTIVE = 'active';
+const REGISTRY_META = 'io.modelcontextprotocol.registry/official';
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-export interface IConnectorCatalogOptions {
-  readonly stateDir: string;
-  /** The registry's address; `null` turns the registry off, absent means the public one. */
-  readonly registryUrl?: string | null;
-  readonly fetch?: typeof globalThis.fetch;
-  readonly now?: () => number;
+const isControl = (character: string): boolean => {
+  const code = character.codePointAt(0) ?? 0;
+  return code <= 0x1f || (code >= 0x7f && code <= 0x9f);
+};
+
+const FORMATTING = /^\p{Cf}$/u;
+const JOINER = /^[‌‍]$/u;
+const WORD_OR_EMOJI = /^[\p{L}\p{M}\p{N}\p{Extended_Pictographic}\p{Emoji_Modifier}️]$/u;
+
+/**
+ * Invisible formatting (direction overrides, zero-width marks) can make a name read as another, so
+ * it is removed. A zero-width joiner or non-joiner stays only between two word or emoji characters
+ * of the original text: it changes how a word in some scripts, and an emoji sequence, is drawn.
+ */
+function withoutInvisibleFormatting(characters: readonly string[]): string {
+  return characters
+    .filter((character, index) => {
+      if (!FORMATTING.test(character)) return true;
+      if (!JOINER.test(character)) return false;
+      const before = characters[index - 1];
+      const after = characters[index + 1];
+      return (
+        before !== undefined &&
+        after !== undefined &&
+        WORD_OR_EMOJI.test(before) &&
+        WORD_OR_EMOJI.test(after)
+      );
+    })
+    .join('');
+}
+
+/** Text of somebody else's, as one plain line of at most `limit` characters. */
+function plain(value: unknown, limit: number): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const collapsed = withoutInvisibleFormatting(
+    [...value].map((character) => (isControl(character) ? ' ' : character)),
+  )
+    .replace(/\s+/gu, ' ')
+    .trim();
+  // Clipped to `limit` UTF-16 units, the length the connector book checks, without cutting a
+  // character in two; a joiner the clip leaves last joins nothing.
+  let clipped = '';
+  for (const character of collapsed) {
+    if (clipped.length + character.length > limit) break;
+    clipped += character;
+  }
+  const line = clipped.replace(/[‌‍]+$/u, '').trim();
+  return line === '' ? undefined : line;
+}
+
+/** The sign-in settings of a raw record, or `invalid` when they are not the shapes a connector takes. */
+function oauthOf(value: unknown): ICreateConnectorInput['oauth'] | 'invalid' | undefined {
+  if (value === undefined) return undefined;
+  if (!isRecord(value)) return 'invalid';
+  const { clientId, scopes, authorizationParams } = value;
+  if (clientId !== undefined && typeof clientId !== 'string') return 'invalid';
+  if (
+    scopes !== undefined &&
+    !(Array.isArray(scopes) && scopes.every((scope) => typeof scope === 'string'))
+  ) {
+    return 'invalid';
+  }
+  if (
+    authorizationParams !== undefined &&
+    !(
+      isRecord(authorizationParams) &&
+      Object.values(authorizationParams).every((v) => typeof v === 'string')
+    )
+  ) {
+    return 'invalid';
+  }
+  return {
+    ...(clientId !== undefined && { clientId }),
+    ...(scopes !== undefined && { scopes: scopes as string[] }),
+    ...(authorizationParams !== undefined && {
+      authorizationParams: authorizationParams as Record<string, string>,
+    }),
+  };
 }
 
 /**
- * The owner's setting for the registry: absent or blank is the public registry, `off` turns it off,
- * anything else must be an `https` address. A value that could never work is refused at start-up.
+ * A catalog entry from one raw record, or `undefined` when the record is not a suggestion the book
+ * would accept (a missing or unusable address, an unknown sign-in way, a header the connection owns).
  */
-export function registryUrlFrom(
-  environment: Readonly<Record<string, string | undefined>>,
-): string | null | undefined {
-  const value = (environment[REGISTRY_URL_VARIABLE] ?? '').trim();
-  if (value === '') return undefined;
-  if (value.toLowerCase() === 'off') return null;
-  if (!(URL.canParse(value) && new URL(value).protocol === 'https:')) {
-    throw new Error(`${REGISTRY_URL_VARIABLE} must be an https address, or off`);
+export function catalogEntryOf(raw: unknown, source: string): IConnectorCatalogEntry | undefined {
+  if (!isRecord(raw)) return undefined;
+  const title = plain(raw['title'], MAX_TITLE);
+  const description = plain(raw['description'], MAX_DESCRIPTION);
+  const kind = raw['kind'] ?? 'other';
+  const auth = raw['auth'] ?? 'oauth';
+  const tokenHeader = raw['tokenHeader'];
+  // A client belongs to whoever registered it: the owner's file may name one, a registry never does.
+  const oauth = source === 'file' ? oauthOf(raw['oauth']) : undefined;
+  if (
+    oauth === 'invalid' ||
+    title === undefined ||
+    typeof raw['endpoint'] !== 'string' ||
+    !CONNECTOR_KINDS.includes(kind as TConnectorKind) ||
+    !CONNECTOR_AUTHS.includes(auth as TConnectorAuth) ||
+    (tokenHeader !== undefined && typeof tokenHeader !== 'string')
+  ) {
+    return undefined;
   }
-  return value;
+  try {
+    const checked = checkConnectorInput({
+      title,
+      kind: kind as TConnectorKind,
+      protocol: 'mcp',
+      endpoint: raw['endpoint'],
+      auth: auth as TConnectorAuth,
+      ...(tokenHeader !== undefined && { tokenHeader }),
+      ...(oauth !== undefined && { oauth }),
+    });
+    return {
+      title: checked.title,
+      endpoint: checked.endpoint,
+      kind: kind as TConnectorKind,
+      auth: checked.auth,
+      ...(checked.tokenHeader !== undefined && { tokenHeader: checked.tokenHeader }),
+      ...(checked.oauth !== undefined && { oauth: checked.oauth }),
+      ...(description !== undefined && { description }),
+      source,
+    };
+  } catch (error) {
+    // allow-fallback: a suggestion the book would refuse is left out of the list; it is somebody else's data.
+    if (error instanceof ConnectorRefusedError) return undefined;
+    throw error;
+  }
 }
 
-/** The entries of the owner's file; a missing or unreadable file offers nothing. */
-function fileEntries(stateDir: string): IConnectorCatalogEntry[] {
-  const path = join(stateDir, CATALOG_FILE);
-  let parsed: unknown;
-  try {
-    // A regular file of a sane size only: a pipe or a huge file would stall the agent on every search.
-    const file = statSync(path);
-    if (!file.isFile() || file.size > MAX_FILE_BYTES) return [];
-    parsed = JSON.parse(readFileSync(path, 'utf8'));
-  } catch {
-    // allow-fallback: a missing file, or one the owner is still editing, offers nothing until it reads and parses again.
-    return [];
-  }
-  const list = Array.isArray(parsed)
-    ? parsed
-    : typeof parsed === 'object' && parsed !== null
-      ? (parsed as { entries?: unknown }).entries
+/**
+ * How a registry's remote asks to be signed in to, in the ways a connector can: no required header
+ * means the usual OAuth sign-in; one required secret header that carries a bearer token or the token
+ * alone means a token. Anything else (several required headers, a fixed non-secret header, another
+ * scheme) cannot be filled in by pasting one token, so the entry is not offered.
+ */
+function signInOf(headers: unknown): { auth: TConnectorAuth; tokenHeader?: string } | undefined {
+  const required = Array.isArray(headers)
+    ? headers.filter((header) => isRecord(header) && header['isRequired'] === true)
+    : [];
+  if (required.length === 0) return { auth: 'oauth' };
+  const [header] = required;
+  if (required.length > 1 || !isRecord(header) || header['isSecret'] !== true) return undefined;
+  const name = typeof header['name'] === 'string' ? header['name'] : '';
+  const value = typeof header['value'] === 'string' ? header['value'] : undefined;
+  if (name.toLowerCase() === 'authorization') {
+    return value === undefined || /^Bearer \{[^{}]+\}$/iu.test(value)
+      ? { auth: 'token' }
       : undefined;
-  if (!Array.isArray(list)) return [];
+  }
+  return value === undefined || /^\{[^{}]+\}$/u.test(value)
+    ? { auth: 'token', tokenHeader: name }
+    : undefined;
+}
+
+function entryFromServer(item: unknown): IConnectorCatalogEntry | undefined {
+  if (!isRecord(item) || !isRecord(item['server'])) return undefined;
+  const server = item['server'];
+  const meta = isRecord(item['_meta']) ? item['_meta'][REGISTRY_META] : undefined;
+  const status = isRecord(meta) ? meta['status'] : undefined;
+  if (typeof status === 'string' && status !== ACTIVE) return undefined;
+  const remotes = Array.isArray(server['remotes']) ? server['remotes'] : [];
+  for (const remote of remotes) {
+    // A remote whose address still has a variable in it needs the person's value first: not offered.
+    if (
+      !isRecord(remote) ||
+      remote['type'] !== 'streamable-http' ||
+      typeof remote['url'] !== 'string' ||
+      remote['url'].includes('{')
+    ) {
+      continue;
+    }
+    const signIn = signInOf(remote['headers']);
+    if (signIn === undefined) continue;
+    const entry = catalogEntryOf(
+      {
+        title: server['title'] ?? server['name'],
+        description: server['description'],
+        endpoint: remote['url'],
+        auth: signIn.auth,
+        ...(signIn.tokenHeader !== undefined && { tokenHeader: signIn.tokenHeader }),
+      },
+      'registry',
+    );
+    // The first remote that can be signed in to and added is the one offered.
+    if (entry !== undefined) return entry;
+  }
+  return undefined;
+}
+
+/** The services of one page of a registry's answer that can be added here, one entry per address. */
+export function catalogEntriesFromRegistry(page: unknown): IConnectorCatalogEntry[] {
+  const servers = isRecord(page) ? page['servers'] : undefined;
+  if (!Array.isArray(servers)) return [];
   const seen = new Set<string>();
   const entries: IConnectorCatalogEntry[] = [];
-  for (const raw of list.slice(0, MAX_FILE_ENTRIES)) {
-    const entry = catalogEntryOf(raw, 'file');
+  for (const item of servers) {
+    const entry = entryFromServer(item);
     if (entry === undefined || seen.has(entry.endpoint)) continue;
     seen.add(entry.endpoint);
     entries.push(entry);
   }
   return entries;
-}
-
-function matches(entry: IConnectorCatalogEntry, query: string): boolean {
-  if (query === '') return true;
-  const host = URL.canParse(entry.endpoint) ? new URL(entry.endpoint).hostname : '';
-  return `${entry.title} ${entry.description ?? ''} ${host}`.toLowerCase().includes(query);
-}
-
-/** The answer's text, read in chunks and abandoned the moment it passes `limit` bytes, however it is labelled. */
-async function readBounded(response: Response, limit: number): Promise<string> {
-  if (Number(response.headers.get('content-length') ?? '0') > limit) {
-    await response.body?.cancel();
-    throw new Error('The registry answer is too large');
-  }
-  if (response.body === null) return '';
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let received = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    received += value.byteLength;
-    if (received > limit) {
-      await reader.cancel();
-      throw new Error('The registry answer is too large');
-    }
-    chunks.push(value);
-  }
-  return new TextDecoder().decode(Buffer.concat(chunks));
-}
-
-export function createConnectorCatalog(options: IConnectorCatalogOptions): IConnectorCatalog {
-  const base = options.registryUrl === undefined ? DEFAULT_REGISTRY_URL : options.registryUrl;
-  const fetchImpl = options.fetch ?? ((input, init) => fetch(input, init));
-  const now = options.now ?? Date.now;
-  const cache = new Map<string, { at: number; entries: IConnectorCatalogEntry[] }>();
-
-  const fromRegistry = async (
-    registry: string,
-    query: string,
-  ): Promise<IConnectorCatalogEntry[]> => {
-    const url = new URL('v0.1/servers', registry.endsWith('/') ? registry : `${registry}/`);
-    url.searchParams.set('limit', String(PAGE_LIMIT));
-    url.searchParams.set('version', 'latest');
-    if (query !== '') url.searchParams.set('search', query);
-    const response = await fetchImpl(url.href, {
-      headers: { accept: 'application/json' },
-      // An answer is data to read, not a place to be sent on from.
-      redirect: 'error',
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-    if (!response.ok) throw new Error('The registry did not answer');
-    return catalogEntriesFromRegistry(JSON.parse(await readBounded(response, MAX_RESPONSE_BYTES)));
-  };
-
-  return {
-    async search(rawQuery) {
-      const query = rawQuery.trim().slice(0, MAX_QUERY).toLowerCase();
-      const local = fileEntries(options.stateDir).filter((entry) => matches(entry, query));
-      if (base === null) return { entries: local, registry: 'off' };
-      let remote: IConnectorCatalogEntry[] = [];
-      let registry: IConnectorCatalogAnswer['registry'] = 'ok';
-      const cached = cache.get(query);
-      if (cached !== undefined && now() - cached.at < CACHE_MS) {
-        remote = cached.entries;
-      } else {
-        try {
-          remote = await fromRegistry(base, query);
-          if (cache.size >= MAX_CACHED_QUERIES) cache.delete(cache.keys().next().value as string);
-          cache.set(query, { at: now(), entries: remote });
-        } catch {
-          // allow-fallback: an unreachable or misbehaving registry shows the owner's entries and says so.
-          registry = 'unreachable';
-        }
-      }
-      const seen = new Set(local.map((entry) => entry.endpoint));
-      return {
-        entries: [...local, ...remote.filter((entry) => !seen.has(entry.endpoint))],
-        registry,
-      };
-    },
-  };
 }

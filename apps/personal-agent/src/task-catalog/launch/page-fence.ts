@@ -14,11 +14,11 @@
  * The refusal the model is told is one fixed sentence. It carries no page text, no address the run
  * asked for and no address the browser landed on: what a page or a redirect says reaches nobody.
  */
-import { BrowserNavigationRefusedError } from '@robota-sdk/agent-product/personal';
+import { BrowserNavigationRefusedError } from '../../browser/port.js';
 
 import { pageKey, refusalOf } from './receipts.js';
 
-import type { IBrowserPort, IBrowserView } from '@robota-sdk/agent-product/personal';
+import type { IBrowserPort, IBrowserView } from '../../browser/port.js';
 import type { IPageRefusal, TRefusalReason } from './types.js';
 
 export interface IPageFenceOptions {

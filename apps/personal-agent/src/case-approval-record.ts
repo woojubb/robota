@@ -11,7 +11,7 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import type { IFeedItem } from '@robota-sdk/agent-product/personal';
+import type { IFeedItem } from './goals/types.js';
 import type { ICaseActionSnapshot } from './case-action.js';
 import type { IApprovedConnectorCall } from './goal-runner.js';
 

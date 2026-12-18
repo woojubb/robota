@@ -23,9 +23,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ConnectorBook,
   ConnectorRefusedError,
-  ConnectorSync,
   createFileConnectorStore,
-} from '@robota-sdk/agent-product/personal';
+} from '../connectors/book.js';
+import { ConnectorSync } from '../sync/sync.js';
 
 import { createCaseActionScope } from '../connectors/case-action-scope.js';
 import { createConnectorsApi } from '../connectors/connectors-api.js';
@@ -40,7 +40,7 @@ import {
 } from './stand-in-connector.js';
 
 import type { IHarness } from './harness.js';
-import type { IConnectorCatalog } from '../connectors/catalog.js';
+import type { IConnectorCatalog } from '../connectors/catalog-source.js';
 import type {
   IStandInAuthorizationOptions,
   IStandInAuthorizationServer,

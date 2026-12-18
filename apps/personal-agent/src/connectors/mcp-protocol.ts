@@ -33,7 +33,7 @@ import {
   createNodeOAuthNetwork,
 } from '@robota-sdk/agent-mcp/node';
 
-import { ConnectorRefusedError } from '@robota-sdk/agent-product/personal';
+import { ConnectorRefusedError } from './book.js';
 
 import { assertUnsealed } from '../unit-activity.js';
 
@@ -58,7 +58,7 @@ import type {
   IReplaceTokenOutcome,
   TConnectorAuth,
   TRevocation,
-} from '@robota-sdk/agent-product/personal';
+} from './types.js';
 import type { IConsentBroker } from './consent.js';
 import type { IUnitActivity } from '../unit-activity.js';
 import type { ITokenStore } from './token-store.js';

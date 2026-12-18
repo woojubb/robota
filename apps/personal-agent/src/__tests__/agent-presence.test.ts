@@ -617,9 +617,7 @@ it('serializes goal recovery with a concurrent schedule change', async () => {
   const goal = await goals.create({ title: 'Watch', instructions: 'Check.', everyMinutes: 10 });
   await goals.startRun(goal.id);
   await goals.setWaiting(goal.id, true);
-  const store = (
-    goals as unknown as { store: import('@robota-sdk/agent-product/personal').IGoalStore }
-  ).store;
+  const store = (goals as unknown as { store: import('../goals/types.js').IGoalStore }).store;
   const listFeed = store.listFeed.bind(store);
   let release!: () => void;
   let reached!: () => void;
@@ -772,9 +770,7 @@ it('waits for an in-progress recovery before stopping', async () => {
   const { goals } = harness.capabilities;
   const goal = await goals.create({ title: 'Abandoned', instructions: 'Look.' });
   await goals.startRun(goal.id);
-  const store = (
-    goals as unknown as { store: import('@robota-sdk/agent-product/personal').IGoalStore }
-  ).store;
+  const store = (goals as unknown as { store: import('../goals/types.js').IGoalStore }).store;
   const original = store.listFeed.bind(store);
   let release!: () => void;
   let reached!: () => void;
@@ -863,9 +859,7 @@ it('waits for recovery and prevents a goal from starting after Stop', async () =
   const { goals } = harness.capabilities;
   const goal = await goals.create({ title: 'Abandoned', instructions: 'Look.' });
   await goals.startRun(goal.id);
-  const store = (
-    goals as unknown as { store: import('@robota-sdk/agent-product/personal').IGoalStore }
-  ).store;
+  const store = (goals as unknown as { store: import('../goals/types.js').IGoalStore }).store;
   const original = store.listFeed.bind(store);
   let release!: () => void;
   let reached!: () => void;

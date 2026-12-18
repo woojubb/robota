@@ -22,7 +22,7 @@ import { ruleFor } from './evidence-rules.js';
 import { isPageRefusal, parseReceipt } from './receipts.js';
 import { OUTCOME_STATES } from '../types.js';
 
-import type { IGoal, IGoalRun } from '@robota-sdk/agent-product/personal';
+import type { IGoal, IGoalRun } from '../../goals/types.js';
 import type { IEvidenceRule } from './evidence-rules.js';
 import type { IEvidenceReceipt, ILaunchIntent, ILaunchOutcome, IRunReceipt } from './types.js';
 

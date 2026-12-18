@@ -12,7 +12,7 @@ import {
 } from './binding-providers.js';
 import { mergeReadinessContexts } from './readiness.js';
 
-import type { IConnectorView } from '@robota-sdk/agent-product/personal';
+import type { IConnectorView } from '../connectors/registry.js';
 import type { IVerifiedConnectorBindingSpec } from './binding-providers.js';
 import type { IReadinessContext } from './readiness.js';
 

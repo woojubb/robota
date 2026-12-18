@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
-import { createConnectedWebSearchTool } from '@robota-sdk/agent-product/personal';
+import { createConnectedWebSearchTool } from './connectors/tools.js';
 
 import { ensureStateDir, loadConfig, resolveStateDir, saveConfig } from './config.js';
 import { startLocalMode } from './local-mode.js';
@@ -28,7 +28,7 @@ import { startMaintenanceChannel } from './maintenance-channel.js';
 import { createMaintenanceController } from './maintenance-control.js';
 import { checkProcessProtection, maintenanceSettingsFrom } from './maintenance-settings.js';
 import { createUnitActivity } from './unit-activity.js';
-import { registryUrlFrom } from './connectors/catalog.js';
+import { registryUrlFrom } from './connectors/catalog-source.js';
 import { clientMetadataUrlFrom } from './connectors/client-metadata-url.js';
 import { ensureEnvFile, openInEditor, withEnvFile } from './env-file.js';
 import type { IMaintenanceChannel } from './maintenance-channel.js';

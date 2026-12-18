@@ -4,7 +4,7 @@
  * ended. The words are the host's own; the run's report is shown beside them as the model's account,
  * bounded and as plain text, and the evidence is what the host recorded, not what the report says.
  */
-import type { IGoal } from '@robota-sdk/agent-product/personal';
+import type { IGoal } from '../../goals/types.js';
 import type { TSetupStep } from '../types.js';
 import type { ILaunchIntent, ILaunchStatusView, ILaunchView, TLaunchProgress } from './types.js';
 

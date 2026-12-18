@@ -19,11 +19,9 @@ import {
 import { buildRuntimeSession, createAgentRuntime } from '@robota-sdk/agent-framework';
 import { createNodeFrameworkHost } from '@robota-sdk/agent-framework/node';
 import { createDefaultTools } from '@robota-sdk/agent-tools/defaults';
-import {
-  CASE_TOOL_NAMES,
-  CONNECTOR_TOOL_NAMES,
-  OFFER_TOOL_NAMES,
-} from '@robota-sdk/agent-product/personal';
+import { CASE_TOOL_NAMES } from './cases/tools.js';
+import { CONNECTOR_TOOL_NAMES } from './connectors/tools.js';
+import { OFFER_TOOL_NAMES } from './tasks/offers/tools.js';
 
 import { createPersonalGoalSessionStore, createPersonalSessionStore } from './session-stores.js';
 

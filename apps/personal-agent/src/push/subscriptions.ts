@@ -11,7 +11,7 @@
  */
 import { createECDH } from 'node:crypto';
 
-import { DeliveryRefusedError } from '@robota-sdk/agent-product/personal';
+import { DeliveryRefusedError } from '../delivery/policy.js';
 
 import { createOwnerFile } from './owner-file.js';
 

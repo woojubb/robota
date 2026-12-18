@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { defaultAttention } from '@robota-sdk/agent-product/personal';
+import { defaultAttention } from '../connectors/attention.js';
 
 import { resolveGuiRoot } from '../gui-server.js';
 import { findChromium } from './browser-driver.js';

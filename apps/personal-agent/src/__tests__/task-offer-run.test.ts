@@ -11,7 +11,9 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { OFFER_TOOL_NAMES, caseTurnTools, syncRunTools } from '@robota-sdk/agent-product/personal';
+import { OFFER_TOOL_NAMES } from '../tasks/offers/tools.js';
+import { caseTurnTools } from '../cases/turn-prompt.js';
+import { syncRunTools } from '../sync/sync.js';
 
 import { createFixtureWebRoot, loginClient, startHarness } from './harness.js';
 import { offeredTools, toolResults } from './scripted-model.js';

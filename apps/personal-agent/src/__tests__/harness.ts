@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createConnectedWebSearchTool } from '@robota-sdk/agent-product/personal';
+import { createConnectedWebSearchTool } from '../connectors/tools.js';
 
 import { loadConfig, saveConfig } from '../config.js';
 import { startLocalMode } from '../local-mode.js';

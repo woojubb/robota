@@ -17,7 +17,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { createConnectedWebSearchTool } from '@robota-sdk/agent-product/personal';
+import { createConnectedWebSearchTool } from '../connectors/tools.js';
 
 import { createPersonalCapabilities } from '../capabilities.js';
 import { loadConfig, saveConfig } from '../config.js';

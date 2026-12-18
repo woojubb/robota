@@ -4,13 +4,14 @@
  * for a binding: its tool names, descriptions and read-only hints are claims, and a binding comes
  * from a table the host wrote after exercising that service, joined with what the person has set up.
  */
-import { CONNECTOR_KINDS } from '@robota-sdk/agent-product/personal';
+import { CONNECTOR_KINDS } from '../connectors/types.js';
 
 import { issueBinding } from './bindings.js';
 import { TaskCatalogRefusedError, oneOf } from './fields.js';
 import { READINESS_TEXT } from './readiness-text.js';
 
-import type { IConnectorView, TConnectorKind } from '@robota-sdk/agent-product/personal';
+import type { IConnectorView } from '../connectors/registry.js';
+import type { TConnectorKind } from '../connectors/types.js';
 import type { ICapabilityBinding, TBindingSource } from './bindings.js';
 import type { IReadinessContext, TBindingBlocker } from './readiness.js';
 import type { TEffectCeiling } from './types.js';

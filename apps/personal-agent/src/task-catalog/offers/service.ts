@@ -14,7 +14,7 @@
  */
 import { randomUUID } from 'node:crypto';
 
-import { createOfferTools } from '@robota-sdk/agent-product/personal';
+import { createOfferTools } from '../../tasks/offers/tools.js';
 
 import { TaskCatalogRefusedError, asRecord, isoTime, oneOf, rejectUnknownKeys } from '../fields.js';
 import { createMemoryDeliveryLog } from './delivery-log.js';
@@ -28,12 +28,9 @@ import {
 } from './preferences.js';
 
 import type { FunctionTool } from '@robota-sdk/agent-core';
-import type {
-  IOfferDeliveryInput,
-  IOfferProposer,
-  TDelivery,
-  TOfferProposal,
-} from '@robota-sdk/agent-product/personal';
+import type { IOfferDeliveryInput } from '../../delivery/question-delivery.js';
+import type { IOfferProposer, TOfferProposal } from '../../tasks/offers/port.js';
+import type { TDelivery } from '../../delivery/types.js';
 import type { ITaskCatalog } from '../catalog.js';
 import type { ILaunchOffers } from '../launch/coordinator.js';
 import type { IOffer, IOfferView, ITaskDefinitionListing, TOfferDecision } from '../types.js';

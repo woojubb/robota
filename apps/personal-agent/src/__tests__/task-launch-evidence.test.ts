@@ -14,7 +14,8 @@ import { receiptOf, recordingBrowser } from '../task-catalog/launch/receipts.js'
 import { EMPTY_REPORT } from '../run-report.js';
 import { PAGE, launchIntent, receipt, stubBrowser } from './launch-world.js';
 
-import type { IBrowserView, IGoal, IGoalRun } from '@robota-sdk/agent-product/personal';
+import type { IBrowserView } from '../browser/port.js';
+import type { IGoal, IGoalRun } from '../goals/types.js';
 import type { IEvidenceRule } from '../task-catalog/launch/evidence-rules.js';
 import type { IEvidenceReceipt, IRunReceipt } from '../task-catalog/launch/types.js';
 

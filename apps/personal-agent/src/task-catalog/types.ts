@@ -3,7 +3,7 @@
  * offer is a reason one definition is relevant to this person now. They stay separate so a source can
  * come and go, and an offer can be dismissed or expire, without the definition changing.
  */
-import type { TConnectorKind } from '@robota-sdk/agent-product/personal';
+import type { TConnectorKind } from '../connectors/types.js';
 
 export const INPUT_KINDS = ['text', 'choice', 'number'] as const;
 export type TInputKind = (typeof INPUT_KINDS)[number];

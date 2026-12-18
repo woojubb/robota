@@ -1,6 +1,6 @@
 /** The field checks the definition and offer validators share. Every refusal names the field. */
 import { containsSensitiveMemoryContent } from '@robota-sdk/agent-framework';
-import { carriesSecretValue } from '@robota-sdk/agent-product/personal';
+import { carriesSecretValue } from '../base/kernel/secret-values.js';
 
 export class TaskCatalogRefusedError extends Error {
   constructor(reason: string) {

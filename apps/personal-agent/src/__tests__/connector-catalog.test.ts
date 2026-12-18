@@ -8,7 +8,7 @@ import {
   REGISTRY_URL_VARIABLE,
   createConnectorCatalog,
   registryUrlFrom,
-} from '../connectors/catalog.js';
+} from '../connectors/catalog-source.js';
 
 const directories: string[] = [];
 afterEach(() => {

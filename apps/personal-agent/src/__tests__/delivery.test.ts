@@ -9,20 +9,17 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  CASE_INSTRUCTIONS,
-  caseTurnInstructions,
-  caseTurnTools,
-  createFixtureChannel,
-  syncRunInstructions,
-  syncRunTools,
-} from '@robota-sdk/agent-product/personal';
+import { CASE_INSTRUCTIONS } from '../cases/tools.js';
+import { caseTurnInstructions, caseTurnTools } from '../cases/turn-prompt.js';
+import { createFixtureChannel } from '../testing/channel-fixture.js';
+import { syncRunInstructions, syncRunTools } from '../sync/sync.js';
 
 import { offeredTools, toolResults } from './scripted-model.js';
 import { createFixtureWebRoot, startHarness } from './harness.js';
 import { startStandInConnector, virtualHostFetch } from './stand-in-connector.js';
 
-import type { IConnector, IFixtureChannel } from '@robota-sdk/agent-product/personal';
+import type { IConnector } from '../connectors/types.js';
+import type { IFixtureChannel } from '../testing/channel-fixture.js';
 import type { IHarness } from './harness.js';
 import type { IModelRequest, TModelReply } from './scripted-model.js';
 import type { TRunSession } from '../goal-runner.js';

@@ -13,7 +13,8 @@ built from them.
 Libraries sit below, composition roots on top. Rows are ordered by dependency: a package's production
 dependencies are only packages in its own row or in lower rows, never in a higher row (test-only
 dependencies may reach up). Everything under
-`packages/` is neutral; product opinions live in the composition roots.
+`packages/` is neutral, except the one published composition root that lives there (`packages/agent-cli`);
+product opinions live in the composition roots, and product code lives with the root that uses it (below).
 
 ```
 Composition roots
@@ -102,6 +103,13 @@ export lands in the change that moves the pins, which sets every pin to its pack
 version. A product that has never been released (the personal agent) builds on the workspace SDK until
 its first release pins it; the product modules it shares with the CLI keep their own published pins.
 Coordinated changes can be checked against packed SDK artifacts in an isolated workspace.
+
+**Where product code lives.** Product code means something only inside one product: its domain rules,
+screens, HTTP contract and stores. It lives in the folder of the composition root that uses it. When a
+second root uses it, it moves to a private package in that same change, never earlier. Everything that means
+something without the product (a library, an adapter, a kit) lives in `packages/` and is neutral, however
+many roots use it. A composition root that npm publishes may stay in `packages/`: `agent-cli` does.
+`docker/` holds only what builds, starts and checks an image. An app never imports another app.
 
 > **What the rows do not show.** Providers are injected: `agent-framework` never depends on an
 > `agent-provider` subpath; the composition root constructs the provider and hands it in.

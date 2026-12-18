@@ -2,11 +2,12 @@
 import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { createFileGoalStore, GoalRefusedError } from '@robota-sdk/agent-product/personal';
+import { createFileGoalStore } from './goals/file-store.js';
+import { GoalRefusedError } from './goals/book.js';
 
 import { createSharedLock } from './shared-lock.js';
 
-import type { IFeedItem, IGoalStore } from '@robota-sdk/agent-product/personal';
+import type { IFeedItem, IGoalStore } from './goals/types.js';
 
 function checkUpdate(
   current: IFeedItem | undefined,

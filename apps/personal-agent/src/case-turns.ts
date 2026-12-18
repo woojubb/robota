@@ -4,21 +4,14 @@
  * goal machinery is the ordinary one; this is the part that knows about cases. The owner can also
  * authorize a specific connector for a turn, subject to a separate approval for each action.
  */
-import {
-  caseTurnInstructions,
-  caseTurnPrompt,
-  caseTurnTools,
-  CONNECTOR_TOOL_NAMES,
-  createCaseTools,
-} from '@robota-sdk/agent-product/personal';
+import { caseTurnInstructions, caseTurnPrompt, caseTurnTools } from './cases/turn-prompt.js';
+import { CONNECTOR_TOOL_NAMES } from './connectors/tools.js';
+import { createCaseTools } from './cases/tools.js';
 
-import type {
-  CaseBook,
-  GoalBook,
-  ICase,
-  IGoal,
-  IGoalRun,
-} from '@robota-sdk/agent-product/personal';
+import type { CaseBook } from './cases/book.js';
+import type { GoalBook } from './goals/book.js';
+import type { ICase } from './cases/types.js';
+import type { IGoal, IGoalRun } from './goals/types.js';
 import type { IGoalShape } from './goal-runner.js';
 import type { ICaseAction } from './goal-runner.js';
 import type { ICaseActionSnapshot } from './case-action.js';
