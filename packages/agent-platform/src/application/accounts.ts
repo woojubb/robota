@@ -44,7 +44,8 @@ export class Accounts implements IAccounts {
 
   constructor(
     private readonly storage: ITransactional<
-      IAccountRecords & Pick<IDirectoryRecords, 'listProjectsByOwner' | 'deleteProject'>
+      IAccountRecords &
+        Pick<IDirectoryRecords, 'listProjectsByOwner' | 'deleteProject' | 'hasRunningRun'>
     >,
     private readonly clock: TClock = systemClock,
     options: IAccountsOptions = {},
@@ -181,17 +182,41 @@ export class Accounts implements IAccounts {
     });
   }
 
-  claimMail(email: string): Promise<IAccountState | undefined> {
+  claimMail(email: string, kind: 'link' | 'signup' = 'link'): Promise<IAccountState | undefined> {
     const now = this.clock().toISOString();
     const day = utcDay(now);
     return this.storage.transaction(async (tx) => {
       const account = await tx.findAccountByEmail(normalizeEmail(email));
       if (!account || account.status === 'disabled') return undefined;
       const claims = account.mailClaims;
-      if (claims && Date.parse(now) - Date.parse(claims.last) < MAIL_INTERVAL_MS) return undefined;
+      if (kind === 'signup' && account.status === 'active') {
+        // The notice never spends the allowance of links, and one a day is enough.
+        if (claims?.noticeDay === day) return undefined;
+        const noticed: IAccount = {
+          ...account,
+          mailClaims: {
+            last: claims?.last ?? '',
+            day: claims?.day ?? '',
+            count: claims?.count ?? 0,
+            noticeDay: day,
+          },
+        };
+        await tx.putAccount(noticed);
+        return state(noticed);
+      }
+      if (claims?.last && Date.parse(now) - Date.parse(claims.last) < MAIL_INTERVAL_MS)
+        return undefined;
       const today = claims?.day === day ? claims.count : 0;
       if (today >= MAIL_PER_DAY) return undefined;
-      const claimed: IAccount = { ...account, mailClaims: { last: now, day, count: today + 1 } };
+      const claimed: IAccount = {
+        ...account,
+        mailClaims: {
+          ...(claims?.noticeDay ? { noticeDay: claims.noticeDay } : {}),
+          last: now,
+          day,
+          count: today + 1,
+        },
+      };
       await tx.putAccount(claimed);
       return state(claimed);
     });
@@ -207,13 +232,24 @@ export class Accounts implements IAccounts {
     const removed = await this.storage.transaction(async (tx) => {
       const account = await tx.getAccount(id);
       if (!account) throw new DomainError('not_found', 'Account not found');
+      // Only an admin who can sign in counts, since one who cannot operates nothing.
       if (
         account.role === 'admin' &&
-        (await tx.listAccounts()).filter((other) => other.role === 'admin').length <= 1
+        account.status === 'active' &&
+        (await tx.listAccounts()).filter(
+          (other) => other.role === 'admin' && other.status === 'active',
+        ).length <= 1
       ) {
         throw new DomainError('invalid_request', 'The last admin account cannot be deleted');
       }
       const projects = await tx.listProjectsByOwner(id);
+      for (const project of projects) {
+        if (await tx.hasRunningRun(project.id))
+          throw new DomainError(
+            'run_conflict',
+            'A run is still working; try again when it has ended',
+          );
+      }
       for (const project of projects) await tx.deleteProject(project.id);
       await tx.deleteAccount(id);
       return projects.map((project) => project.id);

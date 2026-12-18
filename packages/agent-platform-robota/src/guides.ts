@@ -301,7 +301,9 @@ export const AGENT_RUN_LANDING: ICapabilityLanding = {
   -H "Content-Type: application/json" \\
   -d '{
     "capability": "agent.run@1",
-    "request": { "input": "Name three uses for a paper clip." }
+    "request": {
+      "input": "Name three uses for a paper clip."
+    }
   }'`,
     },
     {
@@ -311,7 +313,7 @@ export const AGENT_RUN_LANDING: ICapabilityLanding = {
   "id": "run-0001",
   "status": "succeeded",
   "result": {
-    "output": "Hold pages together, reset a router, mark a page.",
+    "output": "Hold pages, reset a router, mark a spot.",
     "modelCalls": 1
   },
   "usage": { "units": 46, "status": "reported" }
@@ -351,7 +353,10 @@ export const AGENT_RUN_LANDING: ICapabilityLanding = {
     "toolResults": [
       {
         "toolCallId": "call_1",
-        "output": { "status": "shipped", "arrives": "Thursday" }
+        "output": {
+          "status": "shipped",
+          "arrives": "Thursday"
+        }
       }
     ]
   }
@@ -369,7 +374,9 @@ export const AGENT_RUN_LANDING: ICapabilityLanding = {
           source: `{
   "capability": "agent.run@1",
   "previousRunId": "run-0001",
-  "request": { "input": "Which of them would you do first?" }
+  "request": {
+    "input": "Which of them would you do first?"
+  }
 }`,
         },
       ],
@@ -384,7 +391,7 @@ export const AGENT_RUN_LANDING: ICapabilityLanding = {
           source: `{
   "capability": "agent.run@1",
   "request": {
-    "input": "Remove the discontinued items from the catalog.",
+    "input": "Remove the discontinued items.",
     "connections": ["catalog"]
   }
 }`,

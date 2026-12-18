@@ -3,7 +3,7 @@ import { CONSOLE_FILES } from '../console/assets.generated.js';
 
 const DEFAULT_TITLE = 'Platform console';
 
-/** Where a deployment sends people beyond its console, each an https address. */
+/** What a deployment adds to its console: where it sends people, each an https address, and what it offers them. */
 export interface IConsoleLinks {
   terms?: string;
   privacy?: string;
@@ -11,6 +11,11 @@ export interface IConsoleLinks {
   contact?: string;
   /** Something built on the deployment, shown on the landing page. */
   showcase?: { title: string; text: string; url: string };
+  /**
+   * What an account gets here, such as a free beta: plain text, a blank line between paragraphs. Shown on
+   * the landing page, its title also beside the sign-up button; the kit itself promises nothing.
+   */
+  offer?: { title: string; text: string };
 }
 
 /**
@@ -22,7 +27,7 @@ export function consoleAssets(
   options: { title?: string; apiUrl?: string; links?: IConsoleLinks } = {},
 ): TAssets {
   const title = escape(options.title ?? DEFAULT_TITLE);
-  const { terms, privacy, contact, showcase } = options.links ?? {};
+  const { terms, privacy, contact, showcase, offer } = options.links ?? {};
   const told = {
     'api-url': options.apiUrl,
     'terms-url': https('terms', terms),
@@ -34,6 +39,8 @@ export function consoleAssets(
     'showcase-title': showcase?.title,
     'showcase-text': showcase?.text,
     'showcase-url': https('showcase', showcase?.url),
+    'offer-title': offer?.title,
+    'offer-text': offer?.text,
   };
   const page = (html: string): string =>
     Object.entries(told).reduce(

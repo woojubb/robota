@@ -51,6 +51,8 @@ export interface IDirectoryRecords {
    * usage. The run event log is not touched; it holds ids and usage only. Unknown ids are ignored.
    */
   deleteProject(id: string): Promise<void>;
+  /** Whether one of the project's runs is `running`, so an executor still holds it. */
+  hasRunningRun(projectId: string): Promise<boolean>;
 }
 
 export interface IRunRecords {

@@ -27,6 +27,7 @@ export const links = {
     text: told('showcase-text'),
     url: told('showcase-url'),
   },
+  offer: { title: told('offer-title'), text: told('offer-text') },
 };
 
 export const state: {

@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 // @ts-expect-error The generator is a plain build script without type declarations.
 import { generatedPath, renderConsoleModule } from '../../scripts/console-assets.mjs';
 import { failure } from '../adapters/transport/http.js';
-import { PlatformClient } from '../client/client.js';
+import { PlatformApiError, PlatformClient } from '../client/client.js';
 import { verifyWebhookSignature } from '../client/webhook.js';
 import { CONSOLE_FILES } from '../console/assets.generated.js';
 import {
@@ -21,13 +21,19 @@ import {
 } from '../console/description.js';
 import { REQUEST_ERRORS, RUN_ERRORS, duration, isDeadLink, untilReset } from '../console/format.js';
 import { tokenize } from '../console/highlight.js';
+import { answerOnce, insist } from '../console/insist.js';
 import {
   WEBHOOK_CHECK_JAVASCRIPT,
   WEBHOOK_CHECK_PYTHON,
   usageBody,
   webhookBody,
 } from '../console/samples.js';
-import { ERROR_CODES, RUN_ERROR_CODES, type ICapabilityView } from '../contracts/index.js';
+import {
+  ERROR_CODES,
+  RUN_ERROR_CODES,
+  type ICapabilityView,
+  type IRunView,
+} from '../contracts/index.js';
 import { consoleAssets } from '../hosts/console.js';
 import { createStandaloneHost } from '../hosts/standalone.js';
 import { hmacSign } from '../kernel/ids.js';
@@ -75,6 +81,17 @@ describe('embedded console', () => {
     expect(page).toContain(meta('showcase-title', 'Desk &#60;1&#62;'));
     expect(page).toContain(meta('showcase-text', 'Say &#34;hi&#34;'));
     expect(page).toContain(meta('showcase-url', 'https://desk.example.com/'));
+  });
+
+  it('makes an offer only in the words of the deployment', async () => {
+    const offer = { title: 'Free <now>', text: 'First "part".\n\nSecond part.' };
+    const page = await pageOf({ links: { offer } });
+    expect(page).toContain(meta('offer-title', 'Free &#60;now&#62;'));
+    expect(page).toContain(meta('offer-text', 'First &#34;part&#34;.\n\nSecond part.'));
+    expect(await pageOf({})).toContain(meta('offer-title', ''));
+    // The kit promises nothing about price or capacity on its own.
+    const script = CONSOLE_FILES['/console/app.js']?.body ?? '';
+    expect(script).not.toMatch(/\bbeta\b|nothing to pay|free capacity|no card/i);
   });
 
   it('refuses a link that is not https when the host is assembled', async () => {
@@ -209,6 +226,82 @@ print(json.dumps([is_from_platform(sys.argv[1], h, b.encode()) for _, h, b in js
   });
 });
 
+describe('a request that got no answer', () => {
+  const failure = (code: 'network' | 'internal' | 'quota_exceeded' | 'run_conflict') =>
+    new PlatformApiError(code, 0, code);
+  /** Fails with each of these in turn, then answers. */
+  const failing = (...errors: PlatformApiError[]) => {
+    const calls = { count: 0 };
+    const send = async () => {
+      calls.count += 1;
+      const error = errors.shift();
+      if (error) throw error;
+      return 'answer';
+    };
+    return { calls, send };
+  };
+  const watched = () => {
+    const pauses: number[] = [];
+    let lost = 0;
+    return {
+      pauses,
+      lostCount: () => lost,
+      options: {
+        lost: () => void (lost += 1),
+        going: () => true,
+        wait: async (ms: number) => void pauses.push(ms),
+      },
+    };
+  };
+
+  it('is sent again after growing pauses, until it is answered', async () => {
+    const { send } = failing(...Array.from({ length: 6 }, () => failure('network')));
+    const { options, pauses, lostCount } = watched();
+    expect(await insist(send, options)).toBe('answer');
+    expect(pauses).toEqual([1_000, 2_000, 4_000, 8_000, 15_000, 15_000]);
+    expect(lostCount()).toBe(6);
+  });
+
+  it('is not confused with a refusal, which ends it at once', async () => {
+    const { send, calls } = failing(failure('quota_exceeded'));
+    const { options, lostCount } = watched();
+    await expect(insist(send, options)).rejects.toMatchObject({ code: 'quota_exceeded' });
+    expect([calls.count, lostCount()]).toEqual([1, 0]);
+  });
+
+  it('is given up after its tries, or once nobody looks', async () => {
+    const twice = failing(failure('internal'), failure('network'), failure('network'));
+    const { options } = watched();
+    await expect(insist(twice.send, { ...options, tries: 2 })).rejects.toMatchObject({
+      code: 'network',
+    });
+    expect(twice.calls.count).toBe(2);
+    const left = failing(failure('network'));
+    expect(await insist(left.send, { ...options, going: () => false })).toBeUndefined();
+    expect(left.calls.count).toBe(1);
+  });
+
+  it('counts an answer as taken when the run no longer waits on that action', async () => {
+    const run = (action?: string) =>
+      ({ id: 'run-0001', ...(action ? { action: { id: action } } : {}) }) as unknown as IRunView;
+    const refuse = (error: PlatformApiError) => () => Promise.reject(error);
+    for (const code of ['network', 'run_conflict'] as const) {
+      const moved = await answerOnce('act_1', refuse(failure(code)), async () => run());
+      expect(moved.action, code).toBeUndefined();
+      expect(
+        (await answerOnce('act_1', refuse(failure(code)), async () => run('act_2'))).action?.id,
+      ).toBe('act_2');
+      await expect(
+        answerOnce('act_1', refuse(failure(code)), async () => run('act_1')),
+      ).rejects.toMatchObject({ code });
+    }
+    // Any other refusal is the person's to correct, whatever the run says.
+    await expect(
+      answerOnce('act_1', refuse(failure('quota_exceeded')), async () => run()),
+    ).rejects.toMatchObject({ code: 'quota_exceeded' });
+  });
+});
+
 describe('what a capability describes', () => {
   const view = (detail: Record<string, unknown>): ICapabilityView => ({
     id: TEXT_ECHO,
@@ -283,6 +376,11 @@ describe('small words', () => {
       { text: '"a"', kind: 'name' },
       { text: '"b"', kind: 'string' },
     ]);
+  });
+
+  it('keeps the samples of the landing page within their panel', () => {
+    for (const source of [webhookBody('agent.run@1'), usageBody('agent.run@1')])
+      for (const line of source.split('\n')) expect(line.length, line).toBeLessThanOrEqual(58);
   });
 
   it('says how long', () => {

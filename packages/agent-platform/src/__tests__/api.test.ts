@@ -266,6 +266,9 @@ describe('deployment-specific access', () => {
 
 describe('accounts, sign-in and ownership', () => {
   const PASSWORD = 'correct horse battery';
+  /** Mail is sent after the answer; a test that reads it first lets what was started finish. */
+  const pendingMail: Promise<unknown>[] = [];
+  const settleMail = () => Promise.all(pendingMail.splice(0));
 
   /** A browser of its own: it keeps the session cookie and sends same-origin fetch metadata. */
   function browser(h: IHarness) {
@@ -275,6 +278,7 @@ describe('accounts, sign-in and ownership', () => {
       if (cookie) headers.set('cookie', cookie);
       headers.set('sec-fetch-site', 'same-origin');
       const response = await fetch(input, { ...init, headers });
+      await settleMail();
       const set = response.headers.get('set-cookie');
       if (set) cookie = set.split(';')[0] ?? '';
       return response;
@@ -518,12 +522,18 @@ describe('accounts, sign-in and ownership', () => {
         consoleTitle: 'Acme <Agents>',
         clock: () => now,
         report: (error, context) => reported.push({ error, context }),
+        defer: (work) => void pendingMail.push(work),
         ...options,
       });
       return { h, ...mail, b: browser(h) };
     }
-    const post = (h: IHarness, path: string, body: unknown, headers: Record<string, string> = {}) =>
-      fetch(`${h.baseUrl}${path}`, {
+    const post = async (
+      h: IHarness,
+      path: string,
+      body: unknown,
+      headers: Record<string, string> = {},
+    ) => {
+      const response = await fetch(`${h.baseUrl}${path}`, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -532,6 +542,9 @@ describe('accounts, sign-in and ownership', () => {
         },
         body: JSON.stringify(body),
       });
+      await settleMail();
+      return response;
+    };
     /** A link the secret would sign, for cases a real mail cannot produce. */
     const forge = async (purpose: string, id: string, version: number, expires: number) => {
       const claim = `${id}.${version}.${expires}`;
@@ -755,7 +768,7 @@ describe('accounts, sign-in and ownership', () => {
       ]) {
         const { h, b } = await start({
           accountMail: { mailer: failing, publicUrl: CONSOLE_URL },
-          ...(defer ? { defer } : {}),
+          defer,
         });
         const answer = await b.client.signUp('ada@example.com');
         expect(answer.confirmationSent).toBe(true);
@@ -765,6 +778,42 @@ describe('accounts, sign-in and ownership', () => {
         expect(String((reported[0]?.error as Error).message)).not.toMatch(/ada@|confirm/);
         await h.close();
       }
+    });
+
+    it('never waits for the mailer, so response time says nothing about an address', async () => {
+      const hung = { send: () => new Promise<void>(() => undefined) };
+      for (const defer of [undefined, (work: Promise<unknown>) => void work]) {
+        const { h, b } = await start({
+          accountMail: { mailer: hung, publicUrl: CONSOLE_URL },
+          defer,
+        });
+        const answer = await Promise.race([
+          b.client.signUp('ada@example.com'),
+          new Promise<never>((_resolve, reject) =>
+            setTimeout(() => reject(new Error('the answer waited for the mail')), 2_000),
+          ),
+        ]);
+        expect(answer.confirmationSent).toBe(true);
+        await h.close();
+      }
+    });
+
+    it('keeps a stranger from using up what the owner needs to recover', async () => {
+      const { h, b, sent } = await start();
+      await b.client.signUp('ada@example.com');
+      await b.client.confirmAccount(linkIn(sent[0]).token, PASSWORD);
+      await b.client.closeSession();
+      sent.length = 0;
+      for (let i = 0; i < 6; i += 1) {
+        advance(61_000);
+        await post(h, '/v1/accounts', { email: 'ada@example.com' });
+      }
+      // One notice a day, however many sign-ups; the owner's recovery still gets its link.
+      expect(sent.map((mail) => mail.subject)).toEqual([expect.stringContaining('already have')]);
+      advance(61_000);
+      await b.client.recoverAccount('ada@example.com');
+      expect(linkIn(sent.at(-1)).kind).toBe('reset');
+      await h.close();
     });
 
     it('recovers an unconfirmed address too, finishing it, and ends other sessions on a reset', async () => {

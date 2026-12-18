@@ -96,11 +96,15 @@ export interface IAccounts {
   /**
    * The account when a mail may be sent to this address now, and the claim is recorded next to the
    * data, in the same transaction; undefined for no account, a disabled one, or a throttled address.
+   * `signup` answers a sign-up: a link for an unconfirmed address, which spends the allowance of links,
+   * or the notice that an active address already has an account, which has an allowance of its own, so
+   * a stranger repeating a sign-up cannot use up the mails the owner needs to recover.
    */
-  claimMail(email: string): Promise<IAccountState | undefined>;
+  claimMail(email: string, kind?: 'link' | 'signup'): Promise<IAccountState | undefined>;
   /**
    * Delete the account and its projects with everything they hold. With `password` it must match (an
-   * account deleting itself); without it this is the operator's power. The last admin cannot go.
+   * account deleting itself); without it this is the operator's power. The last admin who can sign in
+   * cannot go, and none goes while one of its projects has a run still working (`run_conflict`).
    */
   remove(id: string, password?: string): Promise<void>;
   /** Remove accounts still unconfirmed that were created before `before`; how many. */

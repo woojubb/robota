@@ -107,8 +107,14 @@ export function codeBlocks(codes: ICode[], key?: string): HTMLElement[] {
 export const inline = (text: string): Child[] =>
   text.split(/`([^`]+)`/).map((part, index) => (index % 2 === 1 ? el('code', {}, part) : part));
 
+const paragraphs = (text: string): string[] => text.trim().split(/\n\s*\n/);
+
 export const prose = (text: string): HTMLElement[] =>
-  text.split(/\n{2,}/).map((paragraph) => el('p', {}, ...inline(paragraph)));
+  paragraphs(text).map((paragraph) => el('p', {}, ...inline(paragraph)));
+
+/** Text from the deployment, shown exactly as it is. */
+export const plainText = (text: string): HTMLElement[] =>
+  paragraphs(text).map((paragraph) => el('p', {}, paragraph));
 
 export const passage = ({ text, code }: IPassage): HTMLElement[] => [
   ...prose(text),

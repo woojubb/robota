@@ -8,13 +8,15 @@ import {
   type ICapabilityView,
   type IConnectionView,
   type IProjectView,
+  type IRunView,
 } from '../../contracts/index.js';
 import { PlatformApiError } from '../../client/client.js';
 import { fill, modelsOf, submitCommand } from '../description.js';
 import { check, copyText, el, field, link } from '../dom.js';
 import { asWords } from '../format.js';
-import { apiUrl, client, guard, state } from '../state.js';
-import { refusal, runFacts, timeline } from '../timeline.js';
+import { answerOnce, insist, isUnanswered } from '../insist.js';
+import { apiUrl, client, errorText, guard, state } from '../state.js';
+import { refusal, runFacts, timeline, unconfirmed } from '../timeline.js';
 import { connectionKindsOf } from './connections.js';
 
 const sampleOf = (capability: ICapabilityView | undefined): Record<string, unknown> => {
@@ -321,47 +323,92 @@ export async function playground(
   );
 }
 
-/** Runs one request and keeps its entry current until it ends, through every answer given here. */
+const SUBMIT_TRIES = 4;
+
+/**
+ * Runs one request and keeps its entry current until it ends, through every answer given here. Only a
+ * refusal is shown as not started: a lost connection says nothing about the run, which may be working
+ * and spending.
+ */
 async function live(
   project: IProjectView,
   body: { capability: string; request: unknown; previousRunId?: string },
   asked: string,
   entry: HTMLLIElement,
-) {
+): Promise<IRunView | undefined> {
   const id = `run-${crypto.randomUUID()}`;
   state.asked.set(id, asked);
+  const going = () => entry.isConnected;
+  const read = (waitSeconds: number) => client.getProjectRun(project.id, id, waitSeconds);
+  const draw = (...nodes: Node[]) =>
+    entry.replaceChildren(
+      ...nodes,
+      el(
+        'p',
+        { class: 'small' },
+        link(`#/projects/${project.id}/runs/${id}`, 'Open the run', 'text-link'),
+      ),
+    );
+  let run: IRunView | undefined;
   try {
-    let run = await client.putProjectRun(project.id, id, body);
-    for (;;) {
-      const waiting = run.status === 'requires_action';
-      let answered: (() => void) | undefined;
-      const answer = new Promise<void>((resolve) => (answered = resolve));
-      entry.replaceChildren(
-        timeline(run, {
-          asked,
-          answer: async (actionId, value) => {
-            run = await client.answerProjectRun(project.id, id, { actionId, answer: value });
-            answered?.();
-          },
-        }),
-        runFacts(run),
-        el(
-          'p',
-          { class: 'small' },
-          link(`#/projects/${project.id}/runs/${id}`, 'Open the run', 'text-link'),
+    run = await insist(() => client.putProjectRun(project.id, id, body), {
+      lost: () =>
+        draw(
+          unconfirmed(
+            asked,
+            'The connection was lost while sending. Sending it again under the same id, so it starts once at most.',
+          ),
         ),
-      );
-      if (TERMINAL_RUN_STATUSES.includes(run.status)) return run;
-      if (waiting) {
-        entry.querySelector<HTMLElement>('form textarea, form select')?.focus();
-        await answer;
-        continue;
-      }
-      run = await client.getProjectRun(project.id, id, 20);
-    }
+      going,
+      tries: SUBMIT_TRIES,
+    });
   } catch (error) {
-    if (error instanceof PlatformApiError && error.code === 'unauthenticated') throw error;
-    entry.replaceChildren(refusal(asked, error));
+    if (isSignedOut(error)) throw error;
+    if (isUnanswered(error))
+      draw(unconfirmed(asked, 'The server did not answer. The run may have started all the same.'));
+    else entry.replaceChildren(refusal(asked, error));
     return undefined;
   }
+  while (run) {
+    const current: IRunView = run;
+    const show = (behind?: string) =>
+      behind
+        ? draw(timeline(current, { asked, behind }))
+        : draw(timeline(current, { asked }), runFacts(current));
+    if (TERMINAL_RUN_STATUSES.includes(current.status)) {
+      show();
+      return current;
+    }
+    if (current.status === 'requires_action') {
+      run = await new Promise<IRunView>((resolve) => {
+        const answer = async (actionId: string, value: unknown) =>
+          resolve(
+            await answerOnce(
+              actionId,
+              () => client.answerProjectRun(project.id, id, { actionId, answer: value }),
+              () => read(0),
+            ),
+          );
+        draw(timeline(current, { asked, answer }), runFacts(current));
+        entry.querySelector<HTMLElement>('form textarea, form select')?.focus();
+      });
+      continue;
+    }
+    show();
+    try {
+      run = await insist(() => read(20), {
+        lost: () =>
+          show('The connection was lost. The run is working all the same; this page keeps trying.'),
+        going,
+      });
+    } catch (error) {
+      if (isSignedOut(error)) throw error;
+      show(`The run can no longer be read here: ${errorText(error)}.`);
+      return undefined;
+    }
+  }
+  return undefined;
 }
+
+const isSignedOut = (error: unknown): boolean =>
+  error instanceof PlatformApiError && error.code === 'unauthenticated';

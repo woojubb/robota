@@ -36,7 +36,11 @@ export const webhookBody = (capability: string): string => `{
       "runId": "run-0001",
       "capability": "${capability}",
       "status": "succeeded",
-      "usage": { "units": 46, "detail": {}, "status": "reported" }
+      "usage": {
+        "units": 46,
+        "detail": {},
+        "status": "reported"
+      }
     }
   ]
 }`;

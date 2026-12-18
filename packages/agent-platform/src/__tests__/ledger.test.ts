@@ -713,6 +713,75 @@ describe.each(STORAGES)('removing projects and accounts over %s storage', (_name
     expect(await refusal(directory.removeProject(gone.id))).toBe('not_found');
   });
 
+  it('refuses to delete a project or an account while a run works, then deletes once it is metered', async () => {
+    const { storage, directory, ledger, accounts } = await world();
+    const ada = await accounts.create('ada@example.com', 'correct horse battery');
+    const quiet = await accounts.create('quiet@example.com', 'correct horse battery');
+    const project = await directory.createProject('mine', { maxConcurrentRuns: 5 }, ada.id);
+    const waiting = await directory.createProject('waiting', { maxConcurrentRuns: 5 }, quiet.id);
+    const ref = { projectId: project.id, runId: 'run-working-01' };
+    await ledger.admit({ ...ref, capability: 'c@1', request: {}, requestDigest: 'a' });
+    await ledger.claim(ref, 'w', 45_000);
+    expect(await refusal(directory.removeProject(project.id))).toBe('run_conflict');
+    expect(await refusal(accounts.remove(ada.id))).toBe('run_conflict');
+    expect(await refusal(accounts.remove(ada.id, 'correct horse battery'))).toBe('run_conflict');
+    expect(await storage.transaction((tx) => tx.getProject(project.id))).toBeDefined();
+    expect(await accounts.get(ada.id)).toBeDefined();
+    await ledger.settle(ref, 'w', { status: 'succeeded', usage: REPORTED(8) });
+    const sum = () => storage.transaction((tx) => tx.sumOwnedDay('2026-12-06', 'c@1'));
+    expect(await sum()).toBe(8);
+    await directory.removeProject(project.id);
+    await accounts.remove(ada.id);
+    expect(await sum()).toBe(8);
+    // A waiting run is already metered and holds no executor, so it does not block either.
+    const askRef = { projectId: waiting.id, runId: 'run-waiting-01' };
+    await ledger.admit({ ...askRef, capability: 'c@1', request: {}, requestDigest: 'b' });
+    await ledger.claim(askRef, 'w', 45_000);
+    await ledger.settle(askRef, 'w', {
+      status: 'requires_action',
+      action: { request: {} },
+      state: {},
+      usage: REPORTED(2),
+    });
+    await accounts.remove(quiet.id);
+    expect(await sum()).toBe(10);
+  });
+
+  it('counts only admins who can sign in when keeping the last one', async () => {
+    const { storage, accounts } = await world();
+    const first = await accounts.create('one@example.com', 'correct horse battery');
+    const second = await accounts.create('two@example.com', 'correct horse battery');
+    await accounts.setRole(first.id, 'admin');
+    await accounts.setRole(second.id, 'admin');
+    await storage.transaction(async (tx) => {
+      const stored = await tx.getAccount(second.id);
+      await tx.putAccount({ ...stored!, status: 'disabled' });
+    });
+    // The other admin cannot sign in, so the first is the last one that can.
+    expect(await refusal(accounts.remove(first.id))).toBe('invalid_request');
+    await accounts.remove(second.id);
+  });
+
+  it('gives the notice that an address has an account an allowance apart from links', async () => {
+    const { accounts, advance } = await world();
+    await accounts.create('ada@example.com', 'correct horse battery');
+    expect(await accounts.claimMail('ada@example.com', 'signup')).toMatchObject({
+      status: 'active',
+    });
+    advance(61_000);
+    expect(await accounts.claimMail('ada@example.com', 'signup')).toBeUndefined();
+    // The links the owner needs are untouched by any number of notices.
+    expect(await accounts.claimMail('ada@example.com')).toBeDefined();
+    advance(86_400_000);
+    expect(await accounts.claimMail('ada@example.com', 'signup')).toBeDefined();
+    // An unconfirmed address is answered with a link, from the allowance of links.
+    await accounts.enroll('new@example.com');
+    expect(await accounts.claimMail('new@example.com', 'signup')).toMatchObject({
+      status: 'unconfirmed',
+    });
+    expect(await accounts.claimMail('new@example.com')).toBeUndefined();
+  });
+
   it('ends a watch on a removed project as not found instead of waiting it out', async () => {
     const { directory, ledger } = await world();
     const project = await directory.createProject('watched');

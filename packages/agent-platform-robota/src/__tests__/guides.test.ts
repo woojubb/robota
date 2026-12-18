@@ -203,7 +203,10 @@ describe('what the agent capabilities say about themselves', () => {
     }
   });
 
-  it('keeps code within the width of the page', () => {
+  it('keeps code within the width of the page, and on the landing page of its panel', () => {
+    for (const { source } of [...landing.exchange, ...codesOf(landing.points)])
+      for (const line of source.replaceAll('{{api}}', 'https://api.example.com').split('\n'))
+        expect(line.length, line).toBeLessThanOrEqual(58);
     for (const { title, language, source } of everySample)
       for (const line of source.split('\n'))
         expect(line.length, `${title ?? language}: ${line}`).toBeLessThanOrEqual(90);

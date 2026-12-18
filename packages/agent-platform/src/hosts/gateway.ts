@@ -59,7 +59,7 @@ export interface IGatewayOptions {
   accountMail?: { mailer: IMailer; publicUrl: string };
   /** Where the console's guides tell machines to call, when the API answers on another host. */
   consoleApiUrl?: string;
-  /** The deployment's terms, privacy and contact pages, and something built on it, as the console shows them. */
+  /** The deployment's terms, privacy and contact, its offer and something built on it, as the console shows them. */
   consoleLinks?: IConsoleLinks;
   basePath?: string;
   routes?: { management?: boolean; runs?: boolean };

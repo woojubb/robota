@@ -160,7 +160,12 @@ export type TAnswer = (actionId: string, answer: unknown) => Promise<void>;
 
 export function timeline(
   run: IRunView,
-  options: { asked?: string | undefined; answer?: TAnswer } = {},
+  options: {
+    asked?: string | undefined;
+    answer?: TAnswer;
+    /** Why what is shown may be behind the run, which goes on all the same. */
+    behind?: string;
+  } = {},
 ): HTMLElement {
   const answerText = run.status === 'succeeded' ? resultText(run.result) : undefined;
   const asked = options.asked ?? state.asked.get(run.id);
@@ -173,7 +178,12 @@ export function timeline(
     asked ? item('asked', 'You asked', el('pre', { class: 'text' }, asked)) : null,
     ...stepItems(run.steps ?? [], answerText, pending),
     run.status === 'queued' || run.status === 'running'
-      ? item('live', run.status === 'queued' ? 'Queued' : 'Working')
+      ? item(
+          'live',
+          // A queued run may have been taken since the last read that arrived.
+          run.status === 'queued' && !options.behind ? 'Queued' : 'Working',
+          options.behind ? el('p', {}, options.behind) : null,
+        )
       : null,
     run.status === 'requires_action' && run.action
       ? item(
@@ -211,6 +221,15 @@ export function refusal(asked: string, error: unknown): HTMLElement {
     ),
   );
 }
+
+/** A submit that got no answer: nobody here knows whether the run started, so the page does not say. */
+export const unconfirmed = (asked: string, text: string): HTMLElement =>
+  el(
+    'ol',
+    { class: 'timeline' },
+    item('asked', 'You asked', el('pre', { class: 'text' }, asked)),
+    item('waiting', 'No answer yet', el('p', {}, text)),
+  );
 
 interface IAsked {
   id: string;

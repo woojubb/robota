@@ -75,7 +75,7 @@ function deletion(email: string, projects: string[]): HTMLElement {
             'everything in them: keys, connections, webhooks, runs with what was asked and answered, and usage',
           ]),
     ],
-    kept: 'What stays is the service’s log of run ids, times and units, which holds no text.',
+    kept: 'What stays is the service’s log of run ids, times and units, which holds no text. A run that is still working has to end first.',
     extra: el('label', { class: 'field' }, el('span', {}, 'Your password'), password),
     ask: `Type your email, ${email}`,
     word: email,

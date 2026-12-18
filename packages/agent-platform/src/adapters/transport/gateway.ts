@@ -335,9 +335,10 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
   const sendTo = async (
     email: string,
     compose: (account: IAccountState) => Promise<void> | undefined,
+    kind: 'link' | 'signup' = 'link',
   ): Promise<void> => {
     if (!mail) return;
-    const claimed = await accounts().claimMail(email);
+    const claimed = await accounts().claimMail(email, kind);
     if (claimed) await compose(claimed);
   };
   const linkRefusal = () => new DomainError('invalid_request', LINK_REFUSAL);
@@ -378,10 +379,13 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
         throw new DomainError('invalid_request', 'Choose your password from the link we send');
       const { email } = parseEnroll(raw);
       await signInAccounts().enroll(email);
-      await sendTo(email, (account) =>
-        account.status === 'unconfirmed'
-          ? mail.confirmation(account)
-          : mail.alreadyRegistered(account),
+      await sendTo(
+        email,
+        (account) =>
+          account.status === 'unconfirmed'
+            ? mail.confirmation(account)
+            : mail.alreadyRegistered(account),
+        'signup',
       );
       return json(202, { ...(await sessionView({ kind: 'anonymous' })), confirmationSent: true });
     },

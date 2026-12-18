@@ -45,7 +45,9 @@ export function deploymentRunCap(
  * `policy` with ceilings on what members use for free. `maxUnitsPerDay` is shared by every account: once
  * the units of a capability settled today over all of them reach it, a run of an owned project is
  * refused until 00:00 UTC. `perAccount` also caps each account's own use over all its projects. Usage
- * is counted on the account, so deleting a project or an account frees nothing. Projects an operator
+ * is counted on the account as well as the project, so deleting a project frees nothing of either
+ * ceiling, and deleting an account frees nothing of the shared one. A new account, even for the same
+ * address, starts its own count: the shared ceiling is what bounds everyone. Projects an operator
  * created for no one are never refused and never counted. A ceiling of 0 admits no member run. It
  * composes with `deploymentRunCap` in either order.
  */

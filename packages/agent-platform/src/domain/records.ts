@@ -26,7 +26,7 @@ export interface IAccount extends IAccountView {
    * Mails claimed for this address, so one cannot be used to flood an inbox. Private to the store: it
    * appears in no view and no account state.
    */
-  mailClaims?: { last: string; day: string; count: number };
+  mailClaims?: { last: string; day: string; count: number; noticeDay?: string };
 }
 
 export interface IApiKey {

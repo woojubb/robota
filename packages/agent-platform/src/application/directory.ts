@@ -270,6 +270,12 @@ export class Directory implements IDirectory {
   async removeProject(id: string): Promise<void> {
     await this.storage.transaction(async (tx) => {
       requireProject(await tx.getProject(id));
+      // A run still working would settle into nothing, and its spend would never be metered.
+      if (await tx.hasRunningRun(id))
+        throw new DomainError(
+          'run_conflict',
+          'A run is still working; try again when it has ended',
+        );
       await tx.deleteProject(id);
     });
     this.onProjectRemoved?.(id);

@@ -77,7 +77,7 @@ const removal = (project: IProjectView): HTMLElement =>
       'its connections and their credentials, and its webhook',
       'its runs, with what was asked and answered, and its usage',
     ],
-    kept: 'What stays is the service’s log of run ids, times and units, which holds no text.',
+    kept: 'What stays is the service’s log of run ids, times and units, which holds no text. A run that is still working has to end first.',
     ask: `Type the project’s name, ${project.name}`,
     word: project.name,
     button: 'Delete project',

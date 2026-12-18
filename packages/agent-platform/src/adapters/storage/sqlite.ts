@@ -108,6 +108,11 @@ export class SqliteStorage implements IRecordStorage {
             limit,
           ),
         ),
+      hasRunningRun: async (projectId) =>
+        sql.all(
+          "SELECT 1 AS n FROM runs WHERE project_id = ? AND status = 'running' LIMIT 1",
+          projectId,
+        ).length > 0,
       deleteProject: async (id) => {
         for (const table of ['keys', 'connections', 'runs', 'usage_days', 'webhooks'])
           sql.run(`DELETE FROM ${table} WHERE project_id = ?`, id);

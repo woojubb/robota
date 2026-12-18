@@ -412,7 +412,7 @@ describe('run worker', () => {
     expect(reported).toEqual(['dispatch']);
   });
 
-  it('stops quietly when the project of its run is deleted, recreating nothing', async () => {
+  it('stops quietly when the rows of its run vanish from the store, recreating nothing', async () => {
     const storage = new MemoryStorage();
     const directory = new Directory(storage);
     const ledger = new Ledger(storage);
@@ -443,7 +443,8 @@ describe('run worker', () => {
     const working = worker.runOnce(ref);
     while ((await ledger.get(project.id, ref.runId))?.status !== 'running')
       await new Promise((resolve) => setTimeout(resolve, 5));
-    await directory.removeProject(project.id);
+    // Not a deletion the directory allows (it refuses while a run works): the rows are just gone.
+    await storage.transaction((tx) => tx.deleteProject(project.id));
     // A heartbeat finds the run gone before the executor ends.
     await new Promise((resolve) => setTimeout(resolve, 40));
     release();
@@ -457,5 +458,43 @@ describe('run worker', () => {
     ).toEqual({});
     expect(await ledger.heartbeat(ref, 'worker-1', 45_000)).toBeUndefined();
     expect(await ledger.settle(ref, 'worker-1', { status: 'succeeded' })).toBeUndefined();
+  });
+
+  it('refuses to delete a project while its run works, and meters the run before deleting', async () => {
+    const storage = new MemoryStorage();
+    const directory = new Directory(storage);
+    const ledger = new Ledger(storage);
+    const owner = 'a_owner0000000000';
+    const project = await directory.createProject('busy', undefined, owner);
+    const ref = { projectId: project.id, runId: 'run-busy-0001' };
+    await ledger.admit({ ...ref, capability: 'c@1', request: {}, requestDigest: 'd' });
+    let release: () => void = () => undefined;
+    const executor: ICapabilityExecutor = {
+      capability: 'c@1',
+      isAvailable: () => true,
+      execute: async () => {
+        await new Promise<void>((resolve) => (release = resolve));
+        return { result: 'done', usage: { units: 9, detail: {}, status: 'reported' } };
+      },
+    };
+    const worker = new RunWorker(ledger, [executor], {
+      owner: 'worker-1',
+      leaseMs: 45_000,
+      heartbeatMs: 10,
+    });
+    const working = worker.runOnce(ref);
+    while ((await ledger.get(project.id, ref.runId))?.status !== 'running')
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    await expect(directory.removeProject(project.id)).rejects.toMatchObject({
+      code: 'run_conflict',
+      message: 'A run is still working; try again when it has ended',
+    });
+    release();
+    await working;
+    const day = utcDay(new Date().toISOString());
+    expect(await ledger.get(project.id, ref.runId)).toMatchObject({ status: 'succeeded' });
+    expect(await storage.transaction((tx) => tx.sumOwnedDay(day, 'c@1'))).toBe(9);
+    await directory.removeProject(project.id);
+    expect(await storage.transaction((tx) => tx.sumOwnedDay(day, 'c@1'))).toBe(9);
   });
 });

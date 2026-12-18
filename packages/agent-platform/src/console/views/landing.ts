@@ -2,7 +2,7 @@
  * What a visitor sees first. The words about what runs here come from the capability that describes
  * itself for a landing page; the console adds what the platform does for every capability.
  */
-import { codeBlocks, inline, passage } from '../code.js';
+import { codeBlocks, passage, plainText } from '../code.js';
 import {
   landingOf,
   modelsOf,
@@ -52,12 +52,15 @@ const platformPoints = (capability: string): IPassage[] => [
   },
 ];
 
-function offer(capability: string, unit: string): HTMLElement {
+/** The deployment's own words, beside the limits its projects get where a view states them. */
+function offer(unit: string): HTMLElement | null {
+  const { title, text } = links.offer;
+  if (!title) return null;
   const limits = state.memberLimits;
   return el(
     'section',
     { class: 'plain' },
-    el('h2', {}, 'Free during the beta'),
+    el('h2', {}, title),
     el(
       'div',
       {},
@@ -71,20 +74,7 @@ function offer(capability: string, unit: string): HTMLElement {
             el('dd', {}, `${count(limits.maxConcurrentRuns, 'run')} at a time`),
           )
         : null,
-      el(
-        'p',
-        {},
-        limits
-          ? 'There is nothing to pay and no card to enter. The daily allowance resets at 00:00 UTC.'
-          : 'There is nothing to pay and no card to enter. Each project has a daily allowance and a number of runs at a time. Its page shows both, and what is left today.',
-      ),
-      el(
-        'p',
-        { class: 'muted' },
-        ...inline(
-          `Free capacity is shared. On a busy day a new run of \`${capability}\` can be refused until 00:00 UTC; nothing is started and nothing is counted.`,
-        ),
-      ),
+      ...(text ? plainText(text) : []),
     ),
   );
 }
@@ -149,6 +139,7 @@ export function landing(title: string): HTMLElement {
               ? link('#/sign-in', 'Sign in', 'button')
               : null,
           link('#/docs', 'Read the guide', 'button secondary'),
+          signUp && links.offer.title ? el('span', { class: 'muted' }, links.offer.title) : null,
         ),
       ),
       el('div', { class: 'exchange' }, ...codeBlocks(words.exchange)),
@@ -161,7 +152,7 @@ export function landing(title: string): HTMLElement {
         el('div', { class: 'exchange' }, ...codeBlocks(point.code)),
       ),
     ),
-    signUp && main ? offer(main.id, main.unit) : null,
+    offer(main?.unit ?? 'unit'),
     showcase.title && showcase.url
       ? el(
           'section',

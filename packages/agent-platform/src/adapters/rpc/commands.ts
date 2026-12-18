@@ -126,7 +126,10 @@ export const COMMANDS = {
     sessionVersion: count,
     next: label,
   }),
-  'accounts.claimMail': op('accounts', 'claimMail', { email: label }),
+  'accounts.claimMail': op('accounts', 'claimMail', {
+    email: label,
+    kind: z.enum(['link', 'signup']).optional(),
+  }),
   'accounts.remove': op('accounts', 'remove', { id, password: label.optional() }),
   'accounts.dropUnconfirmed': op('accounts', 'dropUnconfirmed', { before: z.string() }),
   'accounts.signUpOpen': op('accounts', 'signUpOpen'),

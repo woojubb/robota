@@ -14,6 +14,7 @@ import {
 import { confirmButton, el, field, instant } from '../dom.js';
 import { count } from '../format.js';
 import { inline } from '../code.js';
+import { insist } from '../insist.js';
 import { client, errorText, guard, navigate, say, state } from '../state.js';
 
 const NAME_PATTERN = '[a-z][a-z0-9\\-]{0,31}';
@@ -402,12 +403,18 @@ async function runTest(
   button.disabled = true;
   const id = `run-${crypto.randomUUID()}`;
   try {
-    let run = await client.putProjectRun(project.id, id, {
-      capability: tester.id,
-      request: { connection: name },
-    });
-    while (!TERMINAL_RUN_STATUSES.includes(run.status))
-      run = await client.getProjectRun(project.id, id, 20);
+    const options = {
+      lost: () =>
+        box.replaceChildren(
+          el('p', { class: 'muted' }, `The connection was lost. Still testing ${name}…`),
+        ),
+      going: () => box.isConnected,
+    };
+    const body = { capability: tester.id, request: { connection: name } };
+    let run = await insist(() => client.putProjectRun(project.id, id, body), options);
+    while (run && !TERMINAL_RUN_STATUSES.includes(run.status))
+      run = await insist(() => client.getProjectRun(project.id, id, 20), options);
+    if (!run) return;
     if (run.status !== 'succeeded') {
       box.replaceChildren(
         el('h3', {}, `${name} does not work yet`),

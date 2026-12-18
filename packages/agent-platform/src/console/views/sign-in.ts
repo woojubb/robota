@@ -71,6 +71,7 @@ export function signUp(done: TDone): HTMLElement {
   return page(
     'Create your account',
     form,
+    links.offer.title ? el('p', {}, links.offer.title) : null,
     acceptance(),
     el(
       'p',

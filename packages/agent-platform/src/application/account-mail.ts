@@ -126,9 +126,9 @@ export class AccountMail {
   }
 
   /**
-   * Sending never delays or changes the answer: with `defer` the work runs on after the response,
-   * without it the answer waits but a failure is swallowed. Failures are reported with no address or
-   * link in them.
+   * Sending never delays or changes the answer, so response time cannot tell whether an address has an
+   * account: it starts and is handed to `defer` where the runtime needs it, and the caller does not
+   * wait. A failure is reported with no address or link in it.
    */
   private deliver(build: () => Promise<IMail>): Promise<void> {
     const work = (async () => {
@@ -138,11 +138,8 @@ export class AccountMail {
         this.options.report?.(error, 'mail');
       }
     })();
-    if (this.options.defer) {
-      this.options.defer(work);
-      return Promise.resolve();
-    }
-    return work;
+    this.options.defer?.(work);
+    return Promise.resolve();
   }
 }
 
