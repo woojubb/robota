@@ -8,8 +8,11 @@ import { Container, getContainer } from '@cloudflare/containers';
 import {
   HttpDispatcher,
   createGatewayHost,
+  MANAGEMENT_ROUTES,
   deploymentRunCap,
   httpDataLink,
+  matchRoute,
+  memberDailyCap,
 } from '@robota-sdk/agent-platform';
 import { createDurableObjectDataHost, fetchThrough } from '@robota-sdk/agent-platform/cloudflare';
 import {
@@ -51,6 +54,17 @@ export interface IEnv {
   EXECUTOR_MODE?: string;
   /** With the fixture executor: how long each stand-in answer takes. */
   FIXTURE_DELAY_MS?: string;
+  /** Units members' projects may use together in a UTC day, per capability; unset sets no ceiling. */
+  MEMBER_DAILY_UNITS?: string;
+  /** Units one member's projects may use together in a UTC day, under that ceiling. */
+  ACCOUNT_DAILY_UNITS?: string;
+  /** Days a finished run is kept; unset keeps runs. */
+  RUN_RETENTION_DAYS?: string;
+  /** Sends account mail from `MAIL_FROM`; without it an account needs no confirmation and cannot be recovered. */
+  EMAIL?: SendEmail;
+  MAIL_FROM?: string;
+  /** Attempts to sign up, sign in or recover, per network address. */
+  ACCOUNT_LIMITER?: RateLimit;
   /** The hostname that serves machines: the run and management API with bearer credentials only. */
   API_HOST?: string;
   /** The hostname that serves people: the console, sign-in and management. */
@@ -103,6 +117,21 @@ function executorFetch(env: IEnv): typeof fetch {
   };
 }
 const CONSOLE_TITLE = 'Robota Platform';
+/** The service people use shows what can be built here, and publishes the terms of both. */
+const CONSOLE_LINKS = {
+  terms: 'https://desk.robota.io/terms',
+  privacy: 'https://desk.robota.io/privacy',
+  contact: 'contact@robota.io',
+  offer: {
+    title: 'Free while in beta',
+    text: 'No card and nothing to pay. An account has up to three projects; each runs one agent at a time and uses up to 20,000 tokens a day, 40,000 for all of your projects together.\n\nEveryone shares one free capacity. On a busy day a new run can be refused until 00:00 UTC; nothing starts then and nothing is counted.',
+  },
+  showcase: {
+    title: 'Robota Desk',
+    text: 'People make an agent that answers for them from what they tell it, and share it by link. Every answer is a run on this platform, through the same API you get.',
+    url: 'https://desk.robota.io',
+  },
+};
 
 /** Without these the gateway refuses to serve, and the cron trigger does not sweep, rather than run half-configured. */
 const REQUIRED = [
@@ -143,6 +172,7 @@ export class PlatformData extends DurableObject<IEnv> {
 
   constructor(ctx: DurableObjectState, env: IEnv) {
     super(ctx, env);
+    const runCap = deploymentRunCap(Number(env.MAX_ACTIVE_RUNS ?? 16));
     this.host = createDurableObjectDataHost(ctx.storage, {
       gatewayTokens: list(env.GATEWAY_TOKEN),
       executorTokens: list(env.EXECUTOR_TOKEN),
@@ -150,8 +180,15 @@ export class PlatformData extends DurableObject<IEnv> {
       // A Worker's fetch reaches only the public internet, so webhooks need no further guard here.
       webhookFetch: (input, init) => fetch(input, init),
       accounts: { signUp: (env.SIGN_UP ?? 'open') === 'open' },
-      // The executors serve every tenant, so no tenant may take all of them.
-      admission: deploymentRunCap(Number(env.MAX_ACTIVE_RUNS ?? 16)),
+      // The executors serve every tenant, so no tenant may take all of them; and what anyone may sign up
+      // for draws on one model budget, so a day of it has a ceiling that projects an operator made do not share.
+      admission: env.MEMBER_DAILY_UNITS
+        ? memberDailyCap(Number(env.MEMBER_DAILY_UNITS), {
+            ...(env.ACCOUNT_DAILY_UNITS ? { perAccount: Number(env.ACCOUNT_DAILY_UNITS) } : {}),
+            policy: runCap,
+          })
+        : runCap,
+      ...(env.RUN_RETENTION_DAYS ? { runRetentionDays: Number(env.RUN_RETENTION_DAYS) } : {}),
       report,
     });
   }
@@ -253,6 +290,42 @@ Executor.outboundByHost = {
   [DATA_HOST]: (request: Request, env: IEnv) => dataObject(env).fetch(request),
 };
 
+/** Account mail goes out through the host's own binding, so no mail credential exists. */
+function accountMail(env: IEnv): Pick<Parameters<typeof createGatewayHost>[0], 'accountMail'> {
+  const { EMAIL: email, MAIL_FROM: from, CONSOLE_HOST: host } = env;
+  if (!email || !from || !host) return {};
+  return {
+    accountMail: {
+      publicUrl: `https://${host}`,
+      mailer: {
+        send: async (mail) =>
+          void (await email.send({ from: { email: from, name: CONSOLE_TITLE }, ...mail })),
+      },
+    },
+  };
+}
+
+/** What a stranger can call without a credential, where guessing and flooding would start. */
+const ATTEMPTS = [
+  MANAGEMENT_ROUTES.accountCreate,
+  MANAGEMENT_ROUTES.sessionOpen,
+  MANAGEMENT_ROUTES.accountConfirm,
+  MANAGEMENT_ROUTES.accountRecover,
+  MANAGEMENT_ROUTES.accountReset,
+];
+
+/** Counted per network address and location, so it is approximate; mail is also bounded per account. */
+async function tooManyAttempts(request: Request, env: IEnv): Promise<boolean> {
+  const { pathname } = new URL(request.url);
+  if (
+    !env.ACCOUNT_LIMITER ||
+    !ATTEMPTS.some((route) => matchRoute(route, request.method, pathname))
+  )
+    return false;
+  const key = request.headers.get('cf-connecting-ip') ?? 'unknown';
+  return !(await env.ACCOUNT_LIMITER.limit({ key })).success;
+}
+
 function gateway(env: IEnv, ctx: ExecutionContext, role: TRole) {
   const models = list(env.MODELS);
   return createGatewayHost({
@@ -274,9 +347,10 @@ function gateway(env: IEnv, ctx: ExecutionContext, role: TRole) {
     operatorTokens: list(env.OPERATOR_TOKENS),
     sessionSecret: env.SESSION_SECRET,
     consoleTitle: CONSOLE_TITLE,
+    consoleLinks: CONSOLE_LINKS,
     ...(env.API_HOST ? { consoleApiUrl: `https://${env.API_HOST}` } : {}),
-    // Machines get no console and no sign-in; people get no key-based run API.
-    ...(role === 'api' ? { sessions: null, assets: null } : {}),
+    // Machines get no console, no sign-in and so no account mail; people get no key-based run API.
+    ...(role === 'api' ? { sessions: null, assets: null } : accountMail(env)),
     ...(role === 'console' ? { routes: { runs: false } } : {}),
     // The cron trigger sweeps, so requests never pay for recovery.
     sweepOnTraffic: false,
@@ -289,10 +363,12 @@ const refuse = (status: number, code: string, message: string): Promise<Response
   Promise.resolve(Response.json({ error: { code, message } }, { status }));
 
 export default {
-  fetch: (request, env, ctx) => {
+  fetch: async (request, env, ctx) => {
     if (missingConfig(env).length > 0)
       return refuse(503, 'internal', 'The server is not configured');
     const role = roleOf(request, env);
+    if (await tooManyAttempts(request, env))
+      return refuse(429, 'quota_exceeded', 'Too many attempts; wait a minute and try again');
     return role ? gateway(env, ctx, role).fetch(request) : refuse(404, 'not_found', 'Unknown host');
   },
   scheduled: (controller, env, ctx) => {

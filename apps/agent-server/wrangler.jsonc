@@ -37,7 +37,13 @@
     "code_update_strategy": { "mode": "deferred", "max_delay": 30 },
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PlatformData", "Executor"] }],
-  // Recovery: dispatch lost runs again and settle abandoned ones.
+  // Account mail, from a subdomain of its own, so the main domain's mail policy does not depend on it.
+  "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["platform@mail.robota.io"] }],
+  // Per network address and location, so approximate.
+  "ratelimits": [
+    { "name": "ACCOUNT_LIMITER", "namespace_id": "1201", "simple": { "limit": 8, "period": 60 } },
+  ],
+  // Recovery: dispatch lost runs again, settle abandoned ones and drop what is past its retention.
   "triggers": { "crons": ["* * * * *"] },
   "observability": { "enabled": true },
   // Secrets: OPERATOR_TOKENS, GATEWAY_TOKEN, EXECUTOR_TOKEN, DISPATCH_TOKEN, PROVIDER_API_KEY, SESSION_SECRET, CONNECTION_KEYS.
@@ -53,8 +59,12 @@
     },
     "API_HOST": "api.robota.io",
     "CONSOLE_HOST": "console.robota.io",
-    "SIGN_UP": "closed",
+    "SIGN_UP": "open",
+    "MAIL_FROM": "platform@mail.robota.io",
     "MAX_ACTIVE_RUNS": "16",
+    "MEMBER_DAILY_UNITS": "200000",
+    "ACCOUNT_DAILY_UNITS": "40000",
+    "RUN_RETENTION_DAYS": "30",
   },
   // `--env staging`: its own Worker, data and executors on its own hostnames, configured like production
   // except that the executors answer with the fixture stand-ins, so a rehearsal spends no provider budget.
@@ -82,14 +92,26 @@
         ],
         "code_update_strategy": { "mode": "deferred", "max_delay": 30 },
       },
+      "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["platform@mail.robota.io"] }],
+      "ratelimits": [
+        {
+          "name": "ACCOUNT_LIMITER",
+          "namespace_id": "1211",
+          "simple": { "limit": 8, "period": 60 },
+        },
+      ],
       "vars": {
         "MODELS": "fixture-echo",
         "EXECUTOR_MODE": "fixture",
         "FIXTURE_DELAY_MS": "3000",
         "API_HOST": "staging-api.robota.io",
         "CONSOLE_HOST": "staging-console.robota.io",
-        "SIGN_UP": "closed",
+        "SIGN_UP": "open",
+        "MAIL_FROM": "platform@mail.robota.io",
         "MAX_ACTIVE_RUNS": "16",
+        "MEMBER_DAILY_UNITS": "200000",
+        "ACCOUNT_DAILY_UNITS": "40000",
+        "RUN_RETENTION_DAYS": "30",
       },
     },
   },
