@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import { RobotaAgentRun } from '../robota-agent-run.js';
 
-import type { IAIProvider, IChatOptions, TUniversalMessage } from '@robota-sdk/agent-core';
+import type {
+  IAIProvider,
+  IChatOptions,
+  TProviderCallCost,
+  TUniversalMessage,
+} from '@robota-sdk/agent-core';
 import type { IExecutionContext } from '@robota-sdk/agent-platform';
 
 const context: IExecutionContext = {
@@ -67,6 +72,31 @@ describe('RobotaAgentRun model calls', () => {
   it('counts the units a provider stated completely', async () => {
     const outcome = await run(counting('complete'));
     expect(outcome).toMatchObject({ usage: { units: 15, status: 'reported' } });
+  });
+
+  it('waits for a charge that follows the reply, and records only what the provider billed', async () => {
+    const charging = (cost: TProviderCallCost): IAIProvider => ({
+      ...counting('complete'),
+      chat: async (messages, options) =>
+        counting('complete').chat(messages, {
+          ...options,
+          onSettlement: (statement) =>
+            options?.onSettlement?.({
+              ...statement,
+              cost: { pending: Promise.resolve(cost), withinMs: 1_000 },
+            }),
+        }),
+    });
+    const detail = async (cost: TProviderCallCost) => (await run(charging(cost))).usage.detail;
+    const tokens = { promptTokens: 10, completionTokens: 5 };
+    expect(await detail({ status: 'billed', amountMicroUsd: 37 })).toEqual({
+      ...tokens,
+      chargeMicroUsd: 37,
+    });
+    expect(await detail({ status: 'estimated', amountMicroUsd: 37 })).toEqual({
+      ...tokens,
+      unstatedCharges: 1,
+    });
   });
 
   it('reports unknown units for a reply whose provider stated no counts', async () => {

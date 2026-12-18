@@ -101,8 +101,9 @@ describe('the resumed transcript lives in native scrollback', () => {
         rows: 16,
         args: ['--resume', SESSION_ID, '--name', 'transcript-fixture'],
       });
-      await session.waitFor(/Type a message or \/help/, PROMPT_WAIT_MS);
-      await session.waitFor(new RegExp(messageText(TURNS, 'assistant')), PROMPT_WAIT_MS);
+      // The prompt may be drawn before the restored messages, so wait for one drawn below the last.
+      const lastThenPrompt = `${messageText(TURNS, 'assistant')}[\\s\\S]*Type a message`;
+      await session.waitFor(new RegExp(lastThenPrompt), PROMPT_WAIT_MS);
 
       const snapshot = session.snapshot();
       const missing: string[] = [];

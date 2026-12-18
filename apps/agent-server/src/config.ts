@@ -2,6 +2,8 @@
  * The reference server's configuration, read only from the environment. `standalone` is one process;
  * `gateway`, `data` and `executor` are the three hosts of a split deployment.
  */
+import type { TUniversalValue } from '@robota-sdk/agent-core';
+
 export type TRole = 'standalone' | 'gateway' | 'data' | 'executor';
 
 export interface IServerConfig {
@@ -32,7 +34,13 @@ export interface IServerConfig {
   executor: 'robota' | 'fixture';
   /** With the fixture executor: how long each stand-in answer takes, to rehearse long segments. */
   fixtureDelayMs: number;
-  provider: { apiKey?: string; baseURL?: string };
+  /** The model provider: its type, and the options its definition takes, such as each model's limits. */
+  provider: {
+    type: string;
+    apiKey?: string;
+    baseURL?: string;
+    options?: Record<string, TUniversalValue>;
+  };
   models: string[];
   defaultModel: string;
 }
@@ -47,6 +55,20 @@ const list = (value: string | undefined): string[] =>
 
 function need(condition: boolean, message: string): void {
   if (!condition) throw new Error(message);
+}
+
+function jsonObject(name: string, text: string): Record<string, TUniversalValue> {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    // Refused below, by name: the parser's own message would quote the value.
+  }
+  need(
+    value !== null && typeof value === 'object' && !Array.isArray(value),
+    `${name} must be a JSON object`,
+  );
+  return value as Record<string, TUniversalValue>;
 }
 
 export function readConfig(env: Env): IServerConfig {
@@ -80,9 +102,18 @@ export function readConfig(env: Env): IServerConfig {
     executor,
     fixtureDelayMs: Number(env.ROBOTA_SERVER_FIXTURE_DELAY_MS ?? 0),
     provider: {
+      type: env.ROBOTA_SERVER_PROVIDER ?? 'openai',
       ...(env.ROBOTA_SERVER_PROVIDER_API_KEY ? { apiKey: env.ROBOTA_SERVER_PROVIDER_API_KEY } : {}),
       ...(env.ROBOTA_SERVER_PROVIDER_BASE_URL
         ? { baseURL: env.ROBOTA_SERVER_PROVIDER_BASE_URL }
+        : {}),
+      ...(env.ROBOTA_SERVER_PROVIDER_OPTIONS
+        ? {
+            options: jsonObject(
+              'ROBOTA_SERVER_PROVIDER_OPTIONS',
+              env.ROBOTA_SERVER_PROVIDER_OPTIONS,
+            ),
+          }
         : {}),
     },
     models,

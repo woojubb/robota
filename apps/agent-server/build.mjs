@@ -2,11 +2,12 @@
 // the container image. Every SDK import resolves from the same source tree, so each ships as one file
 // with no workspace.
 import { build } from 'esbuild';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import {
+  workspaceSdkFile,
+  workspaceSdkManifests,
+} from '../../scripts/dev/workspace-sdk-manifests.mjs';
 
-const root = fileURLToPath(new URL('../../packages/', import.meta.url));
+const manifests = workspaceSdkManifests(new URL('../../', import.meta.url));
 await build({
   entryPoints: { server: 'src/main.ts', executor: 'src/executor-main.ts' },
   outdir: 'dist',
@@ -39,14 +40,9 @@ await build({
     {
       name: 'workspace-sdk',
       setup(builder) {
-        builder.onResolve({ filter: /^@robota-sdk\// }, (args) => {
-          const [, name, ...subpath] = args.path.split('/');
-          const dir = join(root, name);
-          const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
-          const exported = manifest.exports[subpath.length ? './' + subpath.join('/') : '.'];
-          if (!exported?.source) throw new Error('Missing workspace source export: ' + args.path);
-          return { path: join(dir, exported.source) };
-        });
+        builder.onResolve({ filter: /^@robota-sdk\// }, ({ path }) => ({
+          path: workspaceSdkFile(manifests, path).path,
+        }));
       },
     },
   ],
