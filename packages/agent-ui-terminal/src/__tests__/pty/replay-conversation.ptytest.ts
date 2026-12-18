@@ -52,14 +52,14 @@ describe('replay conversation through the real binary', () => {
 
     // Send a user message → the framework calls the provider → ReplayProvider returns the recorded
     // assistant response.
+    const sent = session.outputOffset();
     await session.sendKeys('hello');
     await session.pressEnter();
 
-    // The recorded assistant response renders and commits to scrollback.
-    await session.waitFor(/REPLAYED_ANSWER_42/, 20_000);
-
-    // The input prompt re-renders at the bottom (live region) below the committed reply.
-    await session.waitFor(/Type a message or \/help/, 20_000);
+    // The reply commits to scrollback, and the input prompt re-renders below it (live region). The
+    // prompt is on screen before the reply, so wait for one drawn after it once the turn has ended.
+    await session.waitForSince(sent, /REPLAYED_ANSWER_42[\s\S]*Type a message/, 20_000);
+    await session.waitForSince(sent, /REPLAYED_ANSWER_42[\s\S]*Idle/, 20_000);
     const snap = session.snapshot();
     expect(snap).toContain('REPLAYED_ANSWER_42');
     expect(snap.lastIndexOf('Type a message')).toBeGreaterThan(snap.indexOf('REPLAYED_ANSWER_42'));
