@@ -9,7 +9,7 @@ anything that sends data somewhere or spends money.
 
 ```sh
 pnpm install
-pnpm --filter "robota-personal-agent^..." build     # the SDK packages and the web UI it serves
+pnpm --filter "robota-personal-agent..." build      # the SDK packages and the web UI it serves
 node apps/personal-agent/bin/personal-agent.mjs env          # opens your key file in your editor
 node apps/personal-agent/bin/personal-agent.mjs configure --type openai --model <model> --api-key-env OPENAI_API_KEY
 node apps/personal-agent/bin/personal-agent.mjs start
