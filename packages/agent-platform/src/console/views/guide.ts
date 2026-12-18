@@ -1,0 +1,365 @@
+/** The API guide: the contract every capability shares, then what each capability says of itself. */
+import { codeBlock, codeBlocks, inline, passage, prose } from '../code.js';
+import {
+  KEY_PLACEHOLDER,
+  firstCommand,
+  boundsOf,
+  guideOf,
+  modelsOf,
+  slugOf,
+  submitCommand,
+} from '../description.js';
+import { runDiagram } from '../diagram.js';
+import { el, facts, link, table } from '../dom.js';
+import { REQUEST_ERRORS, RUN_ERRORS } from '../format.js';
+import {
+  WEBHOOK_CHECK_JAVASCRIPT,
+  WEBHOOK_CHECK_PYTHON,
+  usageBody,
+  webhookBody,
+} from '../samples.js';
+import { apiUrl, state } from '../state.js';
+
+interface ISection {
+  id: string;
+  title: string;
+  content: (Node | null)[];
+  parts?: ISection[];
+}
+
+const words = (text: string): HTMLElement => el('p', {}, ...inline(text));
+
+function sharedSections(): ISection[] {
+  const first = state.capabilities[0];
+  const capability = first?.id ?? 'capability@1';
+  const guided = state.capabilities.find((entry) => guideOf(entry));
+  const starter = guided ?? first;
+  return [
+    {
+      id: 'runs',
+      title: 'What a run is',
+      content: [
+        words(
+          'Everything here is a run: one piece of work of one capability, under an id you choose. You submit it, it works on its own, and you read it when you want to know.',
+        ),
+        runDiagram(),
+        words(
+          'A run may stop to ask you for something, such as the result of one of your tools. Its `status` is then `requires_action` and its `action` says what it needs. Post an answer to `/v1/runs/{id}/answer` and it goes on. While it waits, it does not count as one of your runs at a time.',
+        ),
+        words('To stop a run, post to `/v1/runs/{id}/cancel`. What it used until then is counted.'),
+        guided
+          ? el(
+              'p',
+              {},
+              'In a hurry? ',
+              link(
+                `#/docs/${slugOf(guided.id)}`,
+                `Go to ${guideOf(guided)?.title ?? ''}`,
+                'text-link',
+              ),
+              ' and copy the first command.',
+            )
+          : null,
+      ],
+    },
+    {
+      id: 'authentication',
+      title: 'Authentication',
+      content: [
+        words(
+          `Your server calls \`${apiUrl}\` with a project key in the \`Authorization\` header. Issue a key in the project, under API keys. It is shown once. Keep it on your server: whoever holds it can spend the project's allowance.`,
+        ),
+        codeBlock({
+          language: 'bash',
+          title: 'Put the key in your shell once',
+          source: `export ${KEY_PLACEHOLDER.slice(1)}="your project key"
+
+curl "{{api}}/v1/usage" \\
+  -H "Authorization: Bearer {{key}}"`,
+        }),
+        words(
+          'The commands in this guide read it from there. A project can have several keys, so you can replace one without a gap: issue the new one, switch over, revoke the old one.',
+        ),
+      ],
+    },
+    {
+      id: 'ids',
+      title: 'Run ids and retries',
+      content: [
+        words(
+          'You choose the id: 8 to 64 letters, digits, `-` or `_`. A random one works, and so does one you can work out again, such as the id of the job that needs the run.',
+        ),
+        words(
+          'Sending the same id with the same body again returns the run that already exists, for as long as it is kept. So when a request times out, or you are not sure it arrived, repeat it as it was. The same id with another body is refused as `run_conflict`.',
+        ),
+        codeBlock({
+          title: 'Submit a run',
+          language: 'bash',
+          source: starter ? firstCommand(starter) : submitCommand({ capability, request: {} }),
+        }),
+      ],
+    },
+    {
+      id: 'waiting',
+      title: 'Waiting for the result',
+      content: [
+        words(
+          'Add `?wait=20` to a read and it is held until the run changes, for up to that many seconds (25 at most). A change is a new step, a question for you, or the end. Read again while `status` is `queued` or `running`.',
+        ),
+        codeBlock({
+          title: 'Read a run',
+          language: 'bash',
+          source: `curl "{{api}}/v1/runs/run-0001?wait=20" \\
+  -H "Authorization: Bearer {{key}}"`,
+        }),
+        words(
+          '`steps` is the public record of the work so far, in order, so you can show progress. `result` appears when the run succeeds, `error` when it fails. To be told instead of asking, use a webhook.',
+        ),
+      ],
+    },
+    {
+      id: 'limits',
+      title: 'Limits and usage',
+      content: [
+        words(
+          'A project has a number of runs at a time and a daily limit for each capability, counted in that capability’s unit. The day ends at 00:00 UTC. A request over a limit is refused as `quota_exceeded`, and nothing is started.',
+        ),
+        words(
+          'The daily limit is checked before a run starts, not while it works, so the run that crosses it finishes. What a run used is in its `usage`, also when it fails or is cancelled. `unknown` means nobody could say how much, which counts as zero.',
+        ),
+        codeBlock({ title: 'GET /v1/usage', language: 'json', source: usageBody(capability) }),
+      ],
+    },
+    {
+      id: 'errors',
+      title: 'Errors',
+      content: [
+        words(
+          'A refused request answers with a code to branch on and a message to read: `{ "error": { "code", "message" } }`.',
+        ),
+        table(
+          ['Code', 'Status', 'Meaning', 'What to do'],
+          Object.entries(REQUEST_ERRORS).map(([code, [status, meaning, next]]) => [
+            el('code', {}, code),
+            String(status),
+            meaning,
+            next,
+          ]),
+          'Why a request is refused',
+        ),
+        words(
+          'A run that was accepted and then failed is not a refused request. It answers 200 with `status` `failed` and says why in `error.code`, and often more precisely in `error.reason`.',
+        ),
+        table(
+          ['Code', 'Meaning', 'What to do'],
+          Object.entries(RUN_ERRORS).map(([code, [meaning, next]]) => [
+            el('code', {}, code),
+            meaning,
+            next,
+          ]),
+          'Why a run failed',
+        ),
+      ],
+    },
+    {
+      id: 'webhooks',
+      title: 'Webhooks',
+      content: [
+        words(
+          'Give the project an https address under Webhook, and the platform posts its run events there: by default `run.waiting` and `run.finished`. An event names the run and its status, not its result; read the run for that.',
+        ),
+        codeBlock({
+          title: 'What your server receives',
+          language: 'json',
+          source: webhookBody(capability),
+        }),
+        words(
+          'Events arrive at least once and in order. Keep the last `seq` you handled and skip what is not above it. Answer with a 2xx status within 10 seconds; anything else is sent again, with growing pauses.',
+        ),
+        words(
+          'Each request is signed in the `robota-signature` header with the secret you saw when you saved the webhook. Check it before you trust the body, and check the text exactly as it arrived.',
+        ),
+        ...codeBlocks([
+          { title: 'verify.mjs', language: 'javascript', source: WEBHOOK_CHECK_JAVASCRIPT },
+          { title: 'verify.py', language: 'python', source: WEBHOOK_CHECK_PYTHON },
+        ]),
+      ],
+    },
+  ];
+}
+
+function capabilitySections(): ISection[] {
+  return state.capabilities.flatMap((capability) => {
+    const guide = guideOf(capability);
+    if (!guide) return [];
+    const id = slugOf(capability.id);
+    const bounds = boundsOf(capability);
+    const models = modelsOf(capability);
+    return [
+      {
+        id,
+        title: guide.title,
+        content: [
+          el(
+            'p',
+            { class: 'muted' },
+            el('code', {}, capability.id),
+            ` counts in ${capability.unit}s`,
+            capability.available ? '' : ' and is not available right now',
+          ),
+          ...prose(guide.intro),
+        ],
+        parts: [
+          ...guide.steps.map((step, index) => ({
+            id: `${id}-${index + 1}`,
+            title: step.title,
+            content: passage(step),
+          })),
+          ...(bounds.length + models.length > 0
+            ? [
+                {
+                  id: `${id}-bounds`,
+                  title: 'Bounds',
+                  content: [
+                    facts([
+                      ...models
+                        .slice(0, 12)
+                        .map((model, index): [string, Node] => [
+                          index === 0 ? (models.length === 1 ? 'model' : 'models') : '',
+                          el('code', {}, model),
+                        ]),
+                      ...bounds.map(([name, value]): [string, string] => [
+                        name,
+                        value.toLocaleString('en-US'),
+                      ]),
+                    ]),
+                  ],
+                },
+              ]
+            : []),
+        ],
+      },
+    ];
+  });
+}
+
+function discovery(): ISection {
+  return {
+    id: 'discovery',
+    title: 'What runs here',
+    content: [
+      words('`GET /v1/capabilities` needs no key and lists this with an example request for each.'),
+      table(
+        ['Capability', 'Counted in', 'Now'],
+        state.capabilities.map((capability) => [
+          el('code', {}, capability.id),
+          `${capability.unit}s`,
+          capability.available ? 'available' : 'unavailable',
+        ]),
+        'Capabilities',
+      ),
+    ],
+  };
+}
+
+const anchor = (id: string): string => `guide-${id}`;
+
+function contents(sections: ISection[]): HTMLElement {
+  const entry = (section: ISection): HTMLElement =>
+    el(
+      'li',
+      {},
+      el('a', { href: `#/docs/${section.id}`, data: { section: section.id } }, section.title),
+      section.parts ? el('ol', {}, ...section.parts.map(entry)) : null,
+    );
+  const list = el('ol', {}, ...sections.map(entry));
+  // Open beside the text on a wide screen, folded above it on a narrow one; CSS places it.
+  const wide = matchMedia('(min-width: 900px)');
+  const node = el(
+    'details',
+    { class: 'contents', open: wide.matches },
+    el('summary', {}, 'Contents'),
+    list,
+  );
+  wide.addEventListener('change', () => (node.open = wide.matches));
+  list.onclick = () => {
+    if (!wide.matches) node.open = false;
+  };
+  return el('nav', { attrs: { 'aria-label': 'Contents' } }, node);
+}
+
+/** Marks the section being read: the last one whose heading has passed the top of the page. */
+function follow(nav: HTMLElement, article: HTMLElement): void {
+  const headings = [...article.querySelectorAll<HTMLElement>('[data-anchor]')];
+  let current: string | undefined;
+  let waiting = false;
+  const mark = () => {
+    waiting = false;
+    if (!article.isConnected) {
+      removeEventListener('scroll', later);
+      return;
+    }
+    const atEnd = innerHeight + scrollY >= document.documentElement.scrollHeight - 2;
+    const passed = headings.filter((heading) => heading.getBoundingClientRect().top < 120);
+    const id = (atEnd ? headings.at(-1) : (passed.at(-1) ?? headings[0]))?.dataset.anchor;
+    if (id === current) return;
+    current = id;
+    for (const item of nav.querySelectorAll<HTMLAnchorElement>('a[data-section]')) {
+      const here = item.dataset.section === id;
+      if (here) {
+        item.setAttribute('aria-current', 'true');
+        const box = item.closest('details');
+        // Only the list scrolls, never the page under the reader.
+        if (box && box.scrollHeight > box.clientHeight)
+          box.scrollTop = item.offsetTop - box.clientHeight / 2;
+      } else item.removeAttribute('aria-current');
+    }
+  };
+  const later = () => {
+    if (!waiting) requestAnimationFrame(mark);
+    waiting = true;
+  };
+  addEventListener('scroll', later, { passive: true });
+  requestAnimationFrame(mark);
+}
+
+export function guide(): HTMLElement {
+  const sections = [...sharedSections(), ...capabilitySections(), discovery()];
+  const render = (section: ISection, level: 2 | 3): HTMLElement =>
+    el(
+      'section',
+      {},
+      el(
+        level === 2 ? 'h2' : 'h3',
+        { id: anchor(section.id), tabIndex: -1, data: { anchor: section.id } },
+        section.title,
+      ),
+      ...section.content,
+      ...(section.parts ?? []).map((part) => render(part, 3)),
+    );
+  const article = el(
+    'article',
+    { class: 'guide' },
+    el('h1', {}, 'API guide'),
+    el(
+      'p',
+      { class: 'lead' },
+      'Submit a run, read it, answer it when it asks. Every command here works as it stands once your key is in the shell.',
+    ),
+    ...sections.map((section) => render(section, 2)),
+  );
+  const nav = contents(sections);
+  follow(nav, article);
+  return el('div', { class: 'with-contents', data: { page: 'guide' } }, nav, article);
+}
+
+/** Goes to a section of the guide already on the page. */
+export function showSection(id: string | undefined): void {
+  const heading = id ? document.getElementById(anchor(id)) : null;
+  if (!heading) {
+    scrollTo(0, 0);
+    return;
+  }
+  heading.scrollIntoView();
+  heading.focus({ preventScroll: true });
+}

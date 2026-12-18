@@ -1,0 +1,120 @@
+/** Words for numbers, times and states. Nothing here touches the page. */
+import { PlatformApiError } from '../client/client.js';
+import type { TErrorCode, TRunErrorCode, TRunStatus } from '../contracts/index.js';
+
+const DATE = new Intl.DateTimeFormat('en', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+  hourCycle: 'h23',
+});
+const TIME = new Intl.DateTimeFormat('en', { timeStyle: 'short', hourCycle: 'h23' });
+/** An instant in the reader's own zone, in the language of the page. */
+export const dateTime = (iso: string): string => DATE.format(new Date(iso));
+export const timeOfDay = (iso: string): string => TIME.format(new Date(iso));
+
+/** A field's name as words: `promptTokens` is `prompt tokens`. */
+export const asWords = (name: string): string =>
+  name.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`);
+
+export const shellQuote = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
+
+export const count = (value: number, unit: string): string =>
+  `${value.toLocaleString('en-US')} ${unit}${value === 1 ? '' : 's'}`;
+
+export function duration(ms: number): string {
+  if (ms < 1_000) return `${Math.max(0, Math.round(ms))} ms`;
+  if (ms < 60_000) return `${(ms / 1_000).toFixed(1)} s`;
+  const seconds = Math.round(ms / 1_000);
+  const minutes = Math.floor(seconds / 60);
+  return minutes < 60
+    ? `${minutes} min ${seconds % 60} s`
+    : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
+/** How long until the daily limits reset, at the next 00:00 UTC. */
+export function untilReset(now: Date): string {
+  const next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
+  const minutes = Math.max(1, Math.ceil((next - now.getTime()) / 60_000));
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
+export const STATUS_WORDS: Record<TRunStatus, string> = {
+  queued: 'Queued',
+  running: 'Running',
+  requires_action: 'Waiting for you',
+  succeeded: 'Succeeded',
+  failed: 'Failed',
+  cancelled: 'Cancelled',
+};
+
+/** Why a run ended without a result, and what its caller can do about it. */
+export const RUN_ERRORS: Record<TRunErrorCode, [meaning: string, next: string]> = {
+  failed: [
+    'The capability started and could not finish.',
+    'Read the reason. If it passes with time, start again with a new id.',
+  ],
+  unavailable: [
+    'Nothing could run it: no executor took it, or the one that did has no credential.',
+    'Try again later with a new id.',
+  ],
+  interrupted: [
+    'The process that held the run went away. The run is never started twice on its own.',
+    'Check what it already did, then start again with a new id.',
+  ],
+  expired: [
+    'The run waited for your answer past the deadline.',
+    'Start again with a new id, and answer before the action expires.',
+  ],
+};
+
+type TCallerError = Exclude<TErrorCode, 'unsupported_command'>;
+
+/** Why a request was refused, with its HTTP status, and what to do. */
+export const REQUEST_ERRORS: Partial<
+  Record<TCallerError, [status: number, meaning: string, next: string]>
+> = {
+  invalid_request: [
+    400,
+    'The body is not what the capability takes.',
+    'The message names the field.',
+  ],
+  unauthenticated: [
+    401,
+    'The key is missing, wrong or revoked.',
+    'Check the Authorization header.',
+  ],
+  forbidden: [
+    403,
+    'A project key may not do this.',
+    'A key works with runs and usage. Do the rest in the console.',
+  ],
+  project_suspended: [
+    403,
+    'An operator suspended the project.',
+    'Ask the people who run this service.',
+  ],
+  not_found: [404, 'There is no such run in this project.', 'Check the id and the key.'],
+  run_conflict: [
+    409,
+    'The id was used with another body, or the answer is for an action that has passed.',
+    'Use a new id, or read the run again.',
+  ],
+  payload_too_large: [413, 'The body is too large.', 'Send less in one request.'],
+  quota_exceeded: [
+    429,
+    'The project, or the capacity everyone shares, is at its limit. Nothing was started.',
+    'Send the same request again when a run has finished, or after 00:00 UTC.',
+  ],
+  internal: [500, 'Something failed on our side.', 'Repeat the request with the same id.'],
+  capability_unavailable: [
+    503,
+    'Nothing can run the capability right now.',
+    'Repeat the request later.',
+  ],
+};
+
+/** The server's refusal of a used, replaced or expired link, apart from its refusal of a password. */
+export const isDeadLink = (error: unknown): boolean =>
+  error instanceof PlatformApiError &&
+  error.code === 'invalid_request' &&
+  error.message.startsWith('This link');

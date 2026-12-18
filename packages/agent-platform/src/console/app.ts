@@ -1,97 +1,165 @@
 /**
  * The web console: a small site with a hash router. It talks to the server only through the typed
- * client, like any other caller, and knows no capability: forms come from what each one describes.
+ * client, like any other caller, and knows no capability: forms, guides and the landing page's words
+ * come from what each one describes.
  */
 import type { ISessionView } from '../contracts/index.js';
-import { byId, el, link } from './dom.js';
-import { client, guard, isAdmin, navigate, say, state } from './state.js';
-import { accountPage, adminPage } from './views/account.js';
+import { memberLimitsOf } from './description.js';
+import { byId, el, external, link } from './dom.js';
+import { client, guard, isAdmin, links, navigate, say, state } from './state.js';
+import { accountPage } from './views/account.js';
+import { adminPage } from './views/admin.js';
+import { guide, showSection } from './views/guide.js';
+import { landing } from './views/landing.js';
 import { projectList, projectPage } from './views/projects.js';
-import { auth, docs, landing } from './views/public.js';
+import { checkEmail, choosePassword, forgot, signIn, signUp } from './views/sign-in.js';
 
 const title = document.title;
 
-function renderNav(): void {
-  const signedIn = state.session.signedIn;
+function renderFrame(): void {
+  const { signedIn, signIn: offered, signUp: open, account } = state.session;
   const items = signedIn
     ? [
         link('#/projects', 'Projects'),
         link('#/docs', 'API guide'),
         isAdmin() ? link('#/admin', 'Admin') : null,
-        link('#/account', state.session.account?.email ?? 'Operator', 'account-link'),
         el(
-          'button',
-          { type: 'button', class: 'secondary small', onclick: () => void signOut() },
-          'Sign out',
+          'a',
+          { href: '#/account', class: 'account-link' },
+          el('span', {}, account?.email ?? 'Operator'),
+          el('span', { class: 'short' }, 'Account'),
         ),
       ]
     : [
         link('#/docs', 'API guide'),
-        state.session.signIn ? link('#/sign-in', 'Sign in') : null,
-        state.session.signUp ? link('#/sign-up', 'Get started', 'button small') : null,
+        offered ? link('#/sign-in', 'Sign in') : null,
+        open ? link('#/sign-up', 'Get started', 'button small') : null,
       ];
-  byId('nav').replaceChildren(...items.filter((item) => item !== null));
-  for (const anchor of byId('nav').querySelectorAll('a')) {
-    anchor.classList.toggle(
-      'current',
-      location.hash.startsWith(anchor.getAttribute('href') ?? '#none'),
-    );
+  const nav = byId('nav');
+  nav.replaceChildren(...items.filter((item) => item !== null));
+  for (const anchor of nav.querySelectorAll('a')) {
+    if (location.hash.startsWith(anchor.getAttribute('href') ?? '#none'))
+      anchor.setAttribute('aria-current', 'page');
   }
+  byId('footer').replaceChildren(
+    link('#/docs', 'API guide'),
+    ...(links.terms ? [external(links.terms, 'Terms', '')] : []),
+    ...(links.privacy ? [external(links.privacy, 'Privacy', '')] : []),
+    ...(links.contact.startsWith('mailto:')
+      ? [link(links.contact, 'Contact')]
+      : links.contact
+        ? [external(links.contact, 'Contact', '')]
+        : []),
+  );
 }
 
-function signedIn(session: ISessionView): Promise<void> {
+const NEEDS_ACCOUNT = ['projects', 'account', 'admin'];
+
+function signedIn(session: ISessionView): void {
   state.session = session;
-  navigate('#/projects', session.account ? `Signed in as ${session.account.email}` : 'Signed in');
-  return Promise.resolve();
+  const [page = ''] = pathOf(location.hash);
+  // A person sent to sign in on the way to a page goes on to it.
+  navigate(NEEDS_ACCOUNT.includes(page) ? location.hash : '#/projects');
 }
 
-async function signOut(): Promise<void> {
-  await guard(async () => {
+const signOut = (): void =>
+  void guard(async () => {
     state.session = await client.closeSession();
     navigate('#/', 'Signed out');
   });
+
+const pathOf = (hash: string): string[] => hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+
+/** The token of a mailed link, taken out of the address at once so it stays in no history or screenshot. */
+function takeToken(purpose: string, token: string | undefined): string | undefined {
+  if (token) history.replaceState(null, '', `${location.pathname}#/${purpose}`);
+  return token;
 }
 
-/** Pages that need an account send a visitor to sign in, and back to the landing page when sign-in is not offered. */
+/** Pages that need an account send a visitor to sign in, and to the landing page when that is not offered. */
 async function view(path: string[]): Promise<HTMLElement> {
-  const [page = '', id, tab] = path;
-  if (page === 'docs') return docs();
-  if (!state.session.signedIn) {
-    if (page === 'sign-up' && state.session.signUp) return auth(true, signedIn);
-    if (
-      (page === 'sign-in' || page === 'projects' || page === 'account' || page === 'admin') &&
-      state.session.signIn
-    )
-      return auth(false, signedIn);
+  const [page = '', id, tab, detail] = path;
+  const { session } = state;
+  if (page === 'docs') return guide();
+  if (page === 'confirm' || page === 'reset')
+    return choosePassword(page, takeToken(page, id), signedIn);
+  if (!session.signedIn) {
+    if (session.signUp) {
+      if (page === 'check-email') return state.email ? checkEmail() : signUp(signedIn);
+      if (page === 'sign-up') return signUp(signedIn);
+    }
+    if (page === 'forgot' && session.recovery) return forgot();
+    if (session.signIn && (page === 'sign-in' || NEEDS_ACCOUNT.includes(page)))
+      return signIn(signedIn);
     return landing(title);
   }
-  if (page === 'account') return accountPage();
+  if (page === 'account') return accountPage(signOut);
   if (page === 'admin' && isAdmin()) return adminPage();
-  if (page === 'projects' && id) {
-    const known = [
-      'overview',
-      'playground',
-      'connections',
-      'webhook',
-      'keys',
-      'quickstart',
-    ] as const;
-    return projectPage(id, known.find((name) => name === tab) ?? 'overview');
-  }
+  if (page === 'projects' && id) return projectPage(id, tab, detail);
   return projectList();
 }
 
 let rendering = 0;
+let first = true;
 async function route(): Promise<void> {
+  const path = pathOf(location.hash);
+  const host = byId('view');
+  // Within the guide only the place changes, so the reader's page is not drawn again.
+  if (path[0] === 'docs' && host.querySelector('[data-page="guide"]')) {
+    showSection(path[1]);
+    return;
+  }
   const ticket = ++rendering;
-  renderNav();
-  const path = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+  renderFrame();
+  host.setAttribute('aria-busy', 'true');
+  let node: HTMLElement | undefined;
   await guard(async () => {
-    const node = await view(path);
-    // A slower page that finished after the person moved on must not replace the newer one.
-    if (ticket === rendering) byId('view').replaceChildren(node);
+    node = await view(path);
   });
+  // A slower page that finished after the person moved on must not replace the newer one.
+  if (ticket !== rendering) return;
+  host.removeAttribute('aria-busy');
+  if (!node) {
+    host.replaceChildren(unreachable());
+    return;
+  }
+  node.classList.add('flow');
+  host.replaceChildren(node);
+  const heading = node.querySelector('h1');
+  const name = heading?.textContent ?? '';
+  document.title = node.classList.contains('landing') || !name ? title : `${name} · ${title}`;
+  if (path[0] === 'docs') showSection(path[1]);
+  else scrollTo(0, 0);
+  node
+    .querySelector('.tabs [aria-current]')
+    ?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  const start = node.querySelector<HTMLElement>('[data-focus]');
+  if (start) start.focus({ preventScroll: true });
+  else if (!first && heading && path[0] !== 'docs') {
+    // A keyboard or screen reader continues from the new page, not from the link that is gone.
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  }
+  first = false;
 }
+
+const unreachable = (): HTMLElement => {
+  const again = el('button', { type: 'button', class: 'secondary' }, 'Try again');
+  again.onclick = () => (booted ? void route() : void boot());
+  return el(
+    'div',
+    {},
+    el('h1', {}, 'This page could not be shown'),
+    el('p', {}, 'It may not exist, or the server did not answer.'),
+    el('div', { class: 'row' }, again, link('#/', 'Go to the start', 'text-link')),
+  );
+};
+
+// The hash belongs to the router, so the skip link moves the focus itself.
+byId('skip').onclick = (event) => {
+  event.preventDefault();
+  byId('view').focus();
+};
 
 window.addEventListener('hashchange', () => {
   const flash = state.flash;
@@ -119,15 +187,24 @@ if (result) {
   history.replaceState(null, '', `${location.pathname}${location.hash}`);
 }
 
-void guard(async () => {
-  const [session, capabilities] = await Promise.all([client.session(), client.capabilities()]);
-  state.session = session;
-  state.capabilities = capabilities.capabilities;
-  state.connectionKinds = capabilities.connectionKinds;
-  if (!session.signIn && !session.signedIn) say('This server offers no browser sign-in.', true);
+let booted = false;
+async function boot(): Promise<void> {
+  await guard(async () => {
+    const [session, described] = await Promise.all([client.session(), client.capabilities()]);
+    state.session = session;
+    state.capabilities = described.capabilities;
+    state.connectionKinds = described.connectionKinds;
+    state.memberLimits = memberLimitsOf(session, described);
+    booted = true;
+  });
+  if (!booted) {
+    byId('view').replaceChildren(unreachable());
+    return;
+  }
   await route();
   if (state.flash) {
     say(state.flash.text, state.flash.error);
     state.flash = undefined;
   }
-});
+}
+void boot();
