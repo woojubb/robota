@@ -9,10 +9,8 @@ import {
   HttpDispatcher,
   createGatewayHost,
   MANAGEMENT_ROUTES,
-  deploymentRunCap,
   httpDataLink,
   matchRoute,
-  memberDailyCap,
 } from '@robota-sdk/agent-platform';
 import { createDurableObjectDataHost, fetchThrough } from '@robota-sdk/agent-platform/cloudflare';
 import {
@@ -23,6 +21,8 @@ import {
   mcpToolsOffer,
 } from '@robota-sdk/agent-platform-robota/capability';
 import { DurableObject } from 'cloudflare:workers';
+
+import { count, hostedAdmission, networkOf } from './limits.js';
 
 export { ContainerProxy } from '@cloudflare/containers';
 
@@ -54,17 +54,19 @@ export interface IEnv {
   EXECUTOR_MODE?: string;
   /** With the fixture executor: how long each stand-in answer takes. */
   FIXTURE_DELAY_MS?: string;
-  /** Units members' projects may use together in a UTC day, per capability; unset sets no ceiling. */
+  /** A member's run is admitted while fewer than this many runs work, so some stay free for operators. */
+  MEMBER_ACTIVE_RUNS?: string;
+  /** Units members together, and one member, may settle in a UTC day, for each capability. */
   MEMBER_DAILY_UNITS?: string;
-  /** Units one member's projects may use together in a UTC day, under that ceiling. */
   ACCOUNT_DAILY_UNITS?: string;
-  /** Days a finished run is kept; unset keeps runs. */
+  /** Days a finished run is kept. */
   RUN_RETENTION_DAYS?: string;
-  /** Sends account mail from `MAIL_FROM`; without it an account needs no confirmation and cannot be recovered. */
+  /** Sends account mail from `MAIL_FROM`; without it nobody can sign up or recover an account. */
   EMAIL?: SendEmail;
   MAIL_FROM?: string;
-  /** Attempts to sign up, sign in or recover, per network address. */
+  /** Attempts to sign up, sign in or recover, per network; and requests that send mail, over everyone. */
   ACCOUNT_LIMITER?: RateLimit;
+  MAIL_LIMITER?: RateLimit;
   /** The hostname that serves machines: the run and management API with bearer credentials only. */
   API_HOST?: string;
   /** The hostname that serves people: the console, sign-in and management. */
@@ -124,7 +126,7 @@ const CONSOLE_LINKS = {
   contact: 'contact@robota.io',
   offer: {
     title: 'Free while in beta',
-    text: 'No card and nothing to pay. An account has up to three projects; each runs one agent at a time and uses up to 20,000 tokens a day, 40,000 for all of your projects together.\n\nEveryone shares one free capacity. On a busy day a new run can be refused until 00:00 UTC; nothing starts then and nothing is counted.',
+    text: 'No card and nothing to pay. An account has up to three projects; each runs one agent at a time and uses up to 20,000 tokens a day of each capability, and your projects together up to 40,000.\n\nEveryone shares one free capacity. On a busy day a new run can be refused until 00:00 UTC; nothing starts then and nothing is counted.',
   },
   showcase: {
     title: 'Robota Desk',
@@ -172,23 +174,20 @@ export class PlatformData extends DurableObject<IEnv> {
 
   constructor(ctx: DurableObjectState, env: IEnv) {
     super(ctx, env);
-    const runCap = deploymentRunCap(Number(env.MAX_ACTIVE_RUNS ?? 16));
     this.host = createDurableObjectDataHost(ctx.storage, {
       gatewayTokens: list(env.GATEWAY_TOKEN),
       executorTokens: list(env.EXECUTOR_TOKEN),
       connectionKeys: env.CONNECTION_KEYS,
       // A Worker's fetch reaches only the public internet, so webhooks need no further guard here.
       webhookFetch: (input, init) => fetch(input, init),
-      accounts: { signUp: (env.SIGN_UP ?? 'open') === 'open' },
-      // The executors serve every tenant, so no tenant may take all of them; and what anyone may sign up
-      // for draws on one model budget, so a day of it has a ceiling that projects an operator made do not share.
-      admission: env.MEMBER_DAILY_UNITS
-        ? memberDailyCap(Number(env.MEMBER_DAILY_UNITS), {
-            ...(env.ACCOUNT_DAILY_UNITS ? { perAccount: Number(env.ACCOUNT_DAILY_UNITS) } : {}),
-            policy: runCap,
-          })
-        : runCap,
-      ...(env.RUN_RETENTION_DAYS ? { runRetentionDays: Number(env.RUN_RETENTION_DAYS) } : {}),
+      accounts: { signUp: signUpOpen(env) },
+      admission: hostedAdmission({
+        activeRuns: count('MAX_ACTIVE_RUNS', env.MAX_ACTIVE_RUNS, 16),
+        memberActiveRuns: count('MEMBER_ACTIVE_RUNS', env.MEMBER_ACTIVE_RUNS, 10),
+        memberDailyUnits: count('MEMBER_DAILY_UNITS', env.MEMBER_DAILY_UNITS, 200_000),
+        accountDailyUnits: count('ACCOUNT_DAILY_UNITS', env.ACCOUNT_DAILY_UNITS, 40_000),
+      }),
+      runRetentionDays: count('RUN_RETENTION_DAYS', env.RUN_RETENTION_DAYS, 30),
       report,
     });
   }
@@ -290,6 +289,18 @@ Executor.outboundByHost = {
   [DATA_HOST]: (request: Request, env: IEnv) => dataObject(env).fetch(request),
 };
 
+/** Strangers may sign up only where mail proves their address and attempts are counted. */
+function signUpOpen(env: IEnv): boolean {
+  if ((env.SIGN_UP ?? 'open') !== 'open') return false;
+  const bindings = { EMAIL: env.EMAIL, MAIL_FROM: env.MAIL_FROM, CONSOLE_HOST: env.CONSOLE_HOST };
+  const missing = Object.entries({ ...bindings, ACCOUNT_LIMITER: env.ACCOUNT_LIMITER })
+    .filter(([, value]) => !value)
+    .map(([name]) => name);
+  if (missing.length > 0)
+    console.error(JSON.stringify({ signal: 'platform.config', signUp: 'closed', missing }));
+  return missing.length === 0;
+}
+
 /** Account mail goes out through the host's own binding, so no mail credential exists. */
 function accountMail(env: IEnv): Pick<Parameters<typeof createGatewayHost>[0], 'accountMail'> {
   const { EMAIL: email, MAIL_FROM: from, CONSOLE_HOST: host } = env;
@@ -298,32 +309,45 @@ function accountMail(env: IEnv): Pick<Parameters<typeof createGatewayHost>[0], '
     accountMail: {
       publicUrl: `https://${host}`,
       mailer: {
-        send: async (mail) =>
-          void (await email.send({ from: { email: from, name: CONSOLE_TITLE }, ...mail })),
+        send: async (mail) => {
+          try {
+            await email.send({ from: { email: from, name: CONSOLE_TITLE }, ...mail });
+          } catch (error) {
+            // The binding's own message can name the recipient; its code is what the log needs.
+            throw new Error(String((error as { code?: unknown } | undefined)?.code ?? 'not sent'));
+          }
+        },
       },
     },
   };
 }
 
 /** What a stranger can call without a credential, where guessing and flooding would start. */
+const MAILING = [MANAGEMENT_ROUTES.accountCreate, MANAGEMENT_ROUTES.accountRecover];
 const ATTEMPTS = [
-  MANAGEMENT_ROUTES.accountCreate,
+  ...MAILING,
   MANAGEMENT_ROUTES.sessionOpen,
   MANAGEMENT_ROUTES.accountConfirm,
-  MANAGEMENT_ROUTES.accountRecover,
   MANAGEMENT_ROUTES.accountReset,
 ];
 
-/** Counted per network address and location, so it is approximate; mail is also bounded per account. */
+/**
+ * Counted per network and location, so it is approximate. What sends mail is also counted over everyone,
+ * so many networks together cannot use the service to send without bound; the data host bounds it per
+ * recipient.
+ */
 async function tooManyAttempts(request: Request, env: IEnv): Promise<boolean> {
   const { pathname } = new URL(request.url);
-  if (
-    !env.ACCOUNT_LIMITER ||
-    !ATTEMPTS.some((route) => matchRoute(route, request.method, pathname))
-  )
-    return false;
-  const key = request.headers.get('cf-connecting-ip') ?? 'unknown';
-  return !(await env.ACCOUNT_LIMITER.limit({ key })).success;
+  const hits = (routes: typeof ATTEMPTS) =>
+    routes.some((route) => matchRoute(route, request.method, pathname));
+  if (!hits(ATTEMPTS)) return false;
+  const key = networkOf(request.headers.get('cf-connecting-ip') ?? 'unknown');
+  const within = async (limiter: RateLimit | undefined, by: string) =>
+    !limiter || (await limiter.limit({ key: by })).success;
+  return (
+    !(await within(env.ACCOUNT_LIMITER, key)) ||
+    (hits(MAILING) && !(await within(env.MAIL_LIMITER, 'everyone')))
+  );
 }
 
 function gateway(env: IEnv, ctx: ExecutionContext, role: TRole) {
