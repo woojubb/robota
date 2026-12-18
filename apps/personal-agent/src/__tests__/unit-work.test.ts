@@ -4,7 +4,8 @@
  * for untouched, and works again after a resume or a lapse; a run or message that was admitted
  * finishes under its permit, and no permit is released twice.
  */
-import { GoalBook, createMemoryGoalStore } from '@robota-sdk/agent-product/personal';
+import { GoalBook } from '../goals/book.js';
+import { createMemoryGoalStore } from '../testing/goals-memory-store.js';
 import { describe, expect, it } from 'vitest';
 
 import { createApprovalRegistry } from '../approvals.js';

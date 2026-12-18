@@ -2,15 +2,13 @@ import { lstatSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
-import {
-  checkConnectorInput,
-  CONNECTOR_KINDS,
-  ConnectorRefusedError,
-} from '@robota-sdk/agent-product/personal';
+import { checkConnectorInput, ConnectorRefusedError } from './book.js';
+import { CONNECTOR_KINDS } from './types.js';
 
 import { syncDirectory, writeDurableJson } from './durable-json.js';
 
-import type { IConnector, IConnectorStore } from '@robota-sdk/agent-product/personal';
+import type { IConnector } from './types.js';
+import type { IConnectorStore } from './book.js';
 
 type TFailure = 'rejected' | 'unreachable' | 'missing-read-tool';
 

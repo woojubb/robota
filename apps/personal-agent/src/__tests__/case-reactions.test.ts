@@ -8,19 +8,16 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import {
-  CaseBook,
-  ConnectorBook,
-  GoalBook,
-  createMemoryCaseStore,
-  createMemoryConnectorStore,
-  createMemoryGoalStore,
-} from '@robota-sdk/agent-product/personal';
+import { CaseBook } from '../cases/book.js';
+import { ConnectorBook, createMemoryConnectorStore } from '../connectors/book.js';
+import { GoalBook } from '../goals/book.js';
+import { createMemoryCaseStore } from '../cases/store.js';
+import { createMemoryGoalStore } from '../testing/goals-memory-store.js';
 
 import { OPEN_WINDOW_MS, REACTION_LIMIT, createCaseReactions } from '../case-reactions.js';
 import { createFixtureWebRoot, startHarness } from './harness.js';
 
-import type { TConnectorKind } from '@robota-sdk/agent-product/personal';
+import type { TConnectorKind } from '../connectors/types.js';
 import type { IHarness } from './harness.js';
 
 const directories: string[] = [];

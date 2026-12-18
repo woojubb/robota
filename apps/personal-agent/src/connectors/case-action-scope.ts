@@ -19,7 +19,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
-import { ConnectorRefusedError } from '@robota-sdk/agent-product/personal';
+import { ConnectorRefusedError } from './book.js';
 import { ownerHasExited, removeDirectoryGuard, tryDirectoryLock } from './directory-lock.js';
 
 export class CaseActionMigrationError extends ConnectorRefusedError {}

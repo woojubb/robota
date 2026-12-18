@@ -4,22 +4,20 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
-import {
-  CaseBook,
-  ConnectorBook,
-  GoalBook,
-  KnowledgeWiki,
-  createMemoryCaseStore,
-  createMemoryConnectorStore,
-  createMemoryGoalStore,
-  createMemoryKnowledgeStore,
-  createOfferTools,
-  syncRunTools,
-} from '@robota-sdk/agent-product/personal';
+import { CaseBook } from '../cases/book.js';
+import { ConnectorBook, createMemoryConnectorStore } from '../connectors/book.js';
+import { GoalBook } from '../goals/book.js';
+import { KnowledgeWiki } from '../knowledge/wiki.js';
+import { createMemoryCaseStore } from '../cases/store.js';
+import { createMemoryGoalStore } from '../testing/goals-memory-store.js';
+import { createMemoryKnowledgeStore } from '../testing/knowledge-memory-store.js';
+import { createOfferTools } from '../tasks/offers/tools.js';
+import { syncRunTools } from '../sync/sync.js';
 
 import { SYNC_OVERLAP_MINUTES, createSyncRuns } from '../connectors/sync-runs.js';
 
-import type { ConnectorRegistry, IGoal, IGoalRun } from '@robota-sdk/agent-product/personal';
+import type { ConnectorRegistry } from '../connectors/registry.js';
+import type { IGoal, IGoalRun } from '../goals/types.js';
 import type { ISyncProgressEntry, ISyncProgressStore } from '../connectors/sync-progress.js';
 
 /** What runs confirmed, kept in memory. */

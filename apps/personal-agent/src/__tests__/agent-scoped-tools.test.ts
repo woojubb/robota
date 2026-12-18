@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createBrowserTools } from '@robota-sdk/agent-product/personal';
+import { createBrowserTools } from '../browser/tools.js';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createPersonalAgent } from '../agent.js';

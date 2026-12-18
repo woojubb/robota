@@ -10,7 +10,8 @@ import { join } from 'node:path';
 import { createSharedLock } from './shared-lock.js';
 import { writeAtomically } from './task-catalog/json-records.js';
 
-import type { ICaseAskedEvent, TConnectorKind } from '@robota-sdk/agent-product/personal';
+import type { ICaseAskedEvent } from './cases/book.js';
+import type { TConnectorKind } from './connectors/types.js';
 
 export type TReactionKind = TConnectorKind | 'none';
 

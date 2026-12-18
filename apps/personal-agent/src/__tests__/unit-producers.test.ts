@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { QuestionDelivery } from '@robota-sdk/agent-product/personal';
+import { QuestionDelivery } from '../delivery/question-delivery.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createConversationForgetting } from '../conversation-forgetting.js';

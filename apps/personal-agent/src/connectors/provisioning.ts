@@ -1,12 +1,9 @@
 import { createHash } from 'node:crypto';
 
-import {
-  checkConnectorInput,
-  classifyTool,
-  ConnectorRefusedError,
-} from '@robota-sdk/agent-product/personal';
+import { checkConnectorInput, ConnectorRefusedError } from './book.js';
+import { classifyTool } from './registry.js';
 
-import type { IConnector } from '@robota-sdk/agent-product/personal';
+import type { IConnector } from './types.js';
 import type { ILoopbackGuiApiResponse } from '@robota-sdk/agent-local-host';
 import type { ICaseActionScope } from './case-action-scope.js';
 import type { TConnectorsApi } from './connectors-api.js';

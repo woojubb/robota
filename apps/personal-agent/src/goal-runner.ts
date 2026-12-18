@@ -10,17 +10,14 @@
  * The runner keeps no state of its own beyond the sessions it has open: the goal book is the record,
  * so after a restart the book's recovery makes interrupted goals due again.
  */
-import {
-  CONNECTOR_TOOL_NAMES,
-  GOAL_TOOL_NAMES,
-  GoalRefusedError,
-  goalRunInstructions,
-  parseConnectorArguments,
-} from '@robota-sdk/agent-product/personal';
+import { CONNECTOR_TOOL_NAMES, parseConnectorArguments } from './connectors/tools.js';
+import { GOAL_TOOL_NAMES, goalRunInstructions } from './goals/tools.js';
+import { GoalRefusedError } from './goals/book.js';
 
 import { EMPTY_REPORT } from './run-report.js';
 
-import type { GoalBook, IFeedItem, IGoal, IGoalRun } from '@robota-sdk/agent-product/personal';
+import type { GoalBook } from './goals/book.js';
+import type { IFeedItem, IGoal, IGoalRun } from './goals/types.js';
 import type { IToolWithEventService } from '@robota-sdk/agent-core';
 import type { IExtraSessionOptions, TPersonalSession } from './agent.js';
 import type { IApprovalRegistry } from './approvals.js';

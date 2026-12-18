@@ -32,7 +32,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { containsSensitiveMemoryContent } from '@robota-sdk/agent-framework';
-import { BROWSER_TOOL_NAMES, createBrowserTools } from '@robota-sdk/agent-product/personal';
+import { BROWSER_TOOL_NAMES, createBrowserTools } from '../../browser/tools.js';
 
 import { CONNECTOR_ID } from '../bindings.js';
 import { TaskCatalogRefusedError } from '../fields.js';
@@ -47,7 +47,9 @@ import { describeStatus, launchView } from './status.js';
 import { LaunchRefusedError } from './types.js';
 import { LAUNCH_LIMITS, launchKey, launchOfferId, rawInputs } from './validate.js';
 
-import type { GoalBook, IBrowserPort, IGoal, IGoalRun } from '@robota-sdk/agent-product/personal';
+import type { GoalBook } from '../../goals/book.js';
+import type { IBrowserPort } from '../../browser/port.js';
+import type { IGoal, IGoalRun } from '../../goals/types.js';
 import type { IToolWithEventService } from '@robota-sdk/agent-core';
 import type { IGoalShape } from '../../goal-runner.js';
 import type { ITaskCatalog } from '../catalog.js';

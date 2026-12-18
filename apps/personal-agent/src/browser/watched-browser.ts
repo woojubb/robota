@@ -10,7 +10,7 @@ import type {
   IBrowserSnapshot,
   IBrowserView,
   IHeldSubmission,
-} from '@robota-sdk/agent-product/personal';
+} from './port.js';
 
 export interface IBrowserActivity {
   readonly at: string;

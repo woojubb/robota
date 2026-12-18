@@ -12,17 +12,13 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FunctionTool } from '@robota-sdk/agent-core';
 
-import {
-  CaseBook,
-  GoalBook,
-  caseTurnPrompt,
-  caseTurnTools,
-  CONNECTOR_TOOL_NAMES,
-  createConnectorTools,
-  createMemoryCaseStore,
-  createMemoryGoalStore,
-  createOfferTools,
-} from '@robota-sdk/agent-product/personal';
+import { CaseBook } from '../cases/book.js';
+import { GoalBook } from '../goals/book.js';
+import { caseTurnPrompt, caseTurnTools } from '../cases/turn-prompt.js';
+import { CONNECTOR_TOOL_NAMES, createConnectorTools } from '../connectors/tools.js';
+import { createMemoryCaseStore } from '../cases/store.js';
+import { createMemoryGoalStore } from '../testing/goals-memory-store.js';
+import { createOfferTools } from '../tasks/offers/tools.js';
 
 import { createApprovalRegistry } from '../approvals.js';
 import { createCaseTurns } from '../case-turns.js';
@@ -30,7 +26,9 @@ import { createGoalRunner } from '../goal-runner.js';
 import { offeredTools } from './scripted-model.js';
 import { startHarness } from './harness.js';
 
-import type { ConnectorRegistry, ICase, IGoal } from '@robota-sdk/agent-product/personal';
+import type { ConnectorRegistry } from '../connectors/registry.js';
+import type { ICase } from '../cases/types.js';
+import type { IGoal } from '../goals/types.js';
 import type { IExtraSessionOptions, TPersonalSession } from '../agent.js';
 import type { TRunSession } from '../goal-runner.js';
 import type { IHarness } from './harness.js';
@@ -183,9 +181,7 @@ describe('the agent takes a turn on a case once its question is answered', () =>
       harness = await startHarness();
       const { opened, item } = await asked(harness);
       const { cases, goals } = harness.capabilities;
-      const store = (
-        cases as unknown as { store: import('@robota-sdk/agent-product/personal').ICaseStore }
-      ).store;
+      const store = (cases as unknown as { store: import('../cases/types.js').ICaseStore }).store;
       const failure = vi.spyOn(store, 'put').mockRejectedValueOnce(new Error('case unavailable'));
       await expect(answer(harness, item.id, 'No')).rejects.toThrow('case unavailable');
       failure.mockRestore();
@@ -433,9 +429,7 @@ describe('the agent takes a turn on a case once its question is answered', () =>
       });
       expect((await answer(harness, item.id, 'No')).status).toBe(200);
       await waiting;
-      const store = (
-        goals as unknown as { store: import('@robota-sdk/agent-product/personal').IGoalStore }
-      ).store;
+      const store = (goals as unknown as { store: import('../goals/types.js').IGoalStore }).store;
       const put = store.putFeedItem.bind(store);
       vi.spyOn(store, 'putFeedItem').mockImplementationOnce(async (value, options) => {
         if (value.kind === 'report') throw new Error('report unavailable');

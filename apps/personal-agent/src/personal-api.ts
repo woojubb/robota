@@ -8,16 +8,14 @@
  * variable that holds it.
  */
 import { findProviderDefinition, formatSupportedProviderTypes } from '@robota-sdk/agent-core';
-import {
-  CaseRefusedError,
-  ConnectorRefusedError,
-  DeliveryRefusedError,
-  GoalRefusedError,
-  IdeaRefusedError,
-  SpaceRefusedError,
-  PAGE_KINDS,
-  SensitiveContentRefusedError,
-} from '@robota-sdk/agent-product/personal';
+import { CaseRefusedError } from './cases/book.js';
+import { ConnectorRefusedError } from './connectors/book.js';
+import { DeliveryRefusedError } from './delivery/policy.js';
+import { GoalRefusedError } from './goals/book.js';
+import { IdeaRefusedError } from './ideas/ideas.js';
+import { SpaceRefusedError } from './spaces/spaces.js';
+import { PAGE_KINDS } from './knowledge/types.js';
+import { SensitiveContentRefusedError } from './knowledge/wiki.js';
 import { createDefaultProviderDefinitions } from '@robota-sdk/agent-provider/builtin';
 
 import { FORGET_STAYS } from './conversation-forgetting.js';
@@ -27,20 +25,16 @@ import { loadConfig, saveConfig } from './config.js';
 import { createProviderFromProfile } from './provider.js';
 
 import type { ILoopbackGuiApiRequest, ILoopbackGuiApiResponse } from '@robota-sdk/agent-local-host';
-import type {
-  BrowserOutbox,
-  CaseBook,
-  GoalBook,
-  ICase,
-  ISpace,
-  IWikiPage,
-  IdeaBook,
-  KnowledgeWiki,
-  NotificationAddress,
-  QuestionDelivery,
-  SpaceBook,
-  TPageKind,
-} from '@robota-sdk/agent-product/personal';
+import type { BrowserOutbox } from './delivery/page-outbox.js';
+import type { CaseBook } from './cases/book.js';
+import type { GoalBook } from './goals/book.js';
+import type { ICase } from './cases/types.js';
+import type { ISpace, SpaceBook } from './spaces/spaces.js';
+import type { IWikiPage, TPageKind } from './knowledge/types.js';
+import type { IdeaBook } from './ideas/ideas.js';
+import type { KnowledgeWiki } from './knowledge/wiki.js';
+import type { NotificationAddress } from './delivery/notification-address.js';
+import type { QuestionDelivery } from './delivery/question-delivery.js';
 import type { IWatchedBrowser } from './browser/watched-browser.js';
 import type { ICaseReactions } from './case-reactions.js';
 import type { ILayoutBook } from './layout.js';

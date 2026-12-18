@@ -11,14 +11,14 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { createFixtureChannel } from '@robota-sdk/agent-product/personal';
+import { createFixtureChannel } from '../testing/channel-fixture.js';
 
 import { PERSONAL_RUN_ONLY_TOOLS } from '../agent.js';
 import { createFixtureWebRoot, loginClient, startHarness } from './harness.js';
 import { PAGE, QUESTION, keyOf } from './launch-world.js';
 import { offeredTools } from './scripted-model.js';
 
-import type { IFixtureChannel } from '@robota-sdk/agent-product/personal';
+import type { IFixtureChannel } from '../testing/channel-fixture.js';
 import type { IHarness } from './harness.js';
 
 interface IReply {

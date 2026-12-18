@@ -14,7 +14,7 @@ import { randomBytes } from 'node:crypto';
 
 import { buildPushRequest } from './push-request.js';
 
-import type { IDeliveryMessage, IDeliverySink } from '@robota-sdk/agent-product/personal';
+import type { IDeliveryMessage, IDeliverySink } from '../delivery/types.js';
 import type { INotificationTransport } from '../notification-transport.js';
 import type { IPushPayload } from './push-request.js';
 import type { IPushSubscription, IPushSubscriptions } from './subscriptions.js';

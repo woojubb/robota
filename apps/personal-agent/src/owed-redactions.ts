@@ -7,7 +7,7 @@
  * every record it saves is cleaned on the way to disk. The texts are held only while the debt lasts,
  * only in memory, and are dropped the moment it is paid: a list kept for later would keep the fact.
  */
-import { createForgottenTextRedactor } from '@robota-sdk/agent-product/personal';
+import { createForgottenTextRedactor } from './base/kernel/redaction.js';
 import { decorateSessionStore, redactSessionRecord } from '@robota-sdk/agent-framework';
 
 import type {

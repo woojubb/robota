@@ -10,7 +10,7 @@ import { join } from 'node:path';
 
 import { writeAtomically } from '../json-records.js';
 
-import type { TDelivery } from '@robota-sdk/agent-product/personal';
+import type { TDelivery } from '../../delivery/types.js';
 
 export const DELIVERY_REASONS = [
   'pushed',

@@ -3,24 +3,16 @@
  * has, and whether it is worth the person's attention. The goal machinery is the ordinary one; this
  * is the part that knows about connectors.
  */
-import {
-  countPulled,
-  createSyncProgressTool,
-  syncRunInstructions,
-  syncRunTools,
-} from '@robota-sdk/agent-product/personal';
+import { countPulled } from '../sync/keep.js';
+import { createSyncProgressTool, syncRunInstructions, syncRunTools } from '../sync/sync.js';
 
-import type {
-  CaseBook,
-  ConnectorBook,
-  ConnectorRegistry,
-  GoalBook,
-  IGoal,
-  IGoalRun,
-  ISyncProgressReport,
-  KnowledgeWiki,
-  TSyncProgressAnswer,
-} from '@robota-sdk/agent-product/personal';
+import type { CaseBook } from '../cases/book.js';
+import type { ConnectorBook } from './book.js';
+import type { ConnectorRegistry } from './registry.js';
+import type { GoalBook } from '../goals/book.js';
+import type { IGoal, IGoalRun } from '../goals/types.js';
+import type { ISyncProgressReport, TSyncProgressAnswer } from '../sync/sync.js';
+import type { KnowledgeWiki } from '../knowledge/wiki.js';
 import type { IGoalShape } from '../goal-runner.js';
 import type { ISyncProgressStore } from './sync-progress.js';
 import type { IOfferService } from '../task-catalog/offers/service.js';

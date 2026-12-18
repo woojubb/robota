@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createSharedFeedStore } from '../feed-store.js';
-import type { IFeedItem } from '@robota-sdk/agent-product/personal';
+import type { IFeedItem } from '../goals/types.js';
 
 const directories: string[] = [];
 afterEach(() => {
@@ -66,7 +66,9 @@ describe('the shared feed', () => {
         };
         syncBuiltinESMExports();
         const { createSharedFeedStore } = await import(${JSON.stringify(moduleUrl)});
-        const { GoalBook, CaseBook, createFileCaseStore } = await import('@robota-sdk/agent-product/personal');
+        const { GoalBook } = await import(${JSON.stringify(new URL('../goals/book.ts', import.meta.url).href)});
+        const { CaseBook } = await import(${JSON.stringify(new URL('../cases/book.ts', import.meta.url).href)});
+        const { createFileCaseStore } = await import(${JSON.stringify(new URL('../cases/store.ts', import.meta.url).href)});
         const book = new GoalBook({ store: createSharedFeedStore(${JSON.stringify(root)}) });
         const cases = new CaseBook({ store: createFileCaseStore(path.join(${JSON.stringify(root)}, 'cases')), feed: book });
         const opened = await cases.open({ title: 'Case', noticed: 'A decision.', source: 'fixture' });

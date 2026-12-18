@@ -21,18 +21,14 @@ import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { persistSessionRedaction, redactSessionRecord } from '@robota-sdk/agent-framework';
-import { createForgottenTextRedactor, isSpecificText } from '@robota-sdk/agent-product/personal';
+import { createForgottenTextRedactor, isSpecificText } from './base/kernel/redaction.js';
 
 import { createOwedRedactions } from './owed-redactions.js';
 import { createSharedLock } from './shared-lock.js';
 import { createPersonalGoalSessionStore, createPersonalSessionStore } from './session-stores.js';
 
 import type { IInteractiveSessionStore, TTextRedactor } from '@robota-sdk/agent-framework';
-import type {
-  IForgetReach,
-  IForgetReachReport,
-  IForgottenText,
-} from '@robota-sdk/agent-product/personal';
+import type { IForgetReach, IForgetReachReport, IForgottenText } from './knowledge/types.js';
 import type { IOwedRedactions } from './owed-redactions.js';
 import type { ISideChatBook } from './side-chats.js';
 import type { IUnitActivity } from './unit-activity.js';

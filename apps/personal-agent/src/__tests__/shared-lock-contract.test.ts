@@ -13,7 +13,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative } from 'node:path';
 
-import { ConnectorRefusedError, GoalRefusedError } from '@robota-sdk/agent-product/personal';
+import { ConnectorRefusedError } from '../connectors/book.js';
+import { GoalRefusedError } from '../goals/book.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createAgentPresence } from '../agent-presence.js';

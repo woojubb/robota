@@ -24,7 +24,7 @@ import {
 
 import { REFUSAL_REASONS } from './types.js';
 
-import type { IBrowserPort, IBrowserView } from '@robota-sdk/agent-product/personal';
+import type { IBrowserPort, IBrowserView } from '../../browser/port.js';
 import type {
   IEvidenceReceipt,
   IPageRefusal,

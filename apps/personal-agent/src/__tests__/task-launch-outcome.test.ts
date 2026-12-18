@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createFileGoalStore } from '@robota-sdk/agent-product/personal';
+import { createFileGoalStore } from '../goals/file-store.js';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createFileLaunchStore } from '../task-catalog/launch/file-store.js';

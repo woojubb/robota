@@ -1,5 +1,5 @@
 /** A bounded shared filesystem lock; unknown owners are never displaced. */
-import { GoalRefusedError } from '@robota-sdk/agent-product/personal';
+import { GoalRefusedError } from './goals/book.js';
 
 import { tryDirectoryLock } from './connectors/directory-lock.js';
 

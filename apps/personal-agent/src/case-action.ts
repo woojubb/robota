@@ -1,14 +1,12 @@
 /** A case turn's single connector action, bounded by the owner's answer-time choices. */
 import { FunctionTool } from '@robota-sdk/agent-core';
-import { ConnectorRefusedError, parseConnectorArguments } from '@robota-sdk/agent-product/personal';
+import { ConnectorRefusedError } from './connectors/book.js';
+import { parseConnectorArguments } from './connectors/tools.js';
 
 import type { IToolSchema, TToolParameters } from '@robota-sdk/agent-core';
-import type {
-  ConnectorRegistry,
-  IConnectorCallResult,
-  IFeedItem,
-  TConnectorDispatchAdmission,
-} from '@robota-sdk/agent-product/personal';
+import type { ConnectorRegistry } from './connectors/registry.js';
+import type { IConnectorCallResult, TConnectorDispatchAdmission } from './connectors/types.js';
+import type { IFeedItem } from './goals/types.js';
 import type { IApprovedConnectorCall, ICaseAction, IExpectedCaseApproval } from './goal-runner.js';
 
 export interface ICaseActionSnapshot {

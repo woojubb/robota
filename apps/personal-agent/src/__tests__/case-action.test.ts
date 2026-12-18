@@ -1,13 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import {
-  CONNECTOR_TOOL_NAMES,
-  ConnectorRefusedError,
-  createConnectorTools,
-} from '@robota-sdk/agent-product/personal';
+import { CONNECTOR_TOOL_NAMES, createConnectorTools } from '../connectors/tools.js';
+import { ConnectorRefusedError } from '../connectors/book.js';
 
 import { callCaseConnector, captureCaseAction, createCaseAction } from '../case-action.js';
 
-import type { ConnectorRegistry, IFeedItem } from '@robota-sdk/agent-product/personal';
+import type { ConnectorRegistry } from '../connectors/registry.js';
+import type { IFeedItem } from '../goals/types.js';
 import type { ICaseActionPort, ICaseActionSnapshot } from '../case-action.js';
 
 const snapshot: ICaseActionSnapshot = {
