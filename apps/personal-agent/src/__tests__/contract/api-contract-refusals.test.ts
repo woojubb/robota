@@ -1254,17 +1254,11 @@ describe('what a path or a method that no route has answers', () => {
       `connectors/${connectorId}/tools/x/y`,
       { decision: 'maybe' },
     );
-    // The path of a case action tool is itself a route, so one segment after the tool is the extra one.
+    // A case request names its tool in the body, so any segment after the route is the extra one.
     await probe.call(
       'connector case actions change with a trailing segment',
       'POST',
       `connectors/${connectorId}/case-actions/x`,
-      {},
-    );
-    await probe.call(
-      'connector case action tool with a trailing segment',
-      'POST',
-      `connectors/${connectorId}/case-actions/x/y`,
       {},
     );
     await probe.call(

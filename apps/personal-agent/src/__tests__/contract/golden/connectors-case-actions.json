@@ -470,6 +470,13 @@
     },
     "error": "no such connector"
   },
+  "allow-tool-in-the-path-is-refused": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
   "allow-no-body": {
     "status": 400,
     "shape": {
@@ -519,18 +526,11 @@
     },
     "error": "Case action settings changed; try again"
   },
-  "allow-tool-named-in-the-body-and-path": {
-    "status": 400,
-    "shape": {
-      "error": "string"
-    },
-    "error": "Choose a tool or reset, not both"
-  },
   "allow-no-cookie": {
     "status": 403,
     "shape": "null"
   },
-  "allow-tool-in-the-path": {
+  "allow-a-tool": {
     "status": 200,
     "shape": {
       "connector": {
@@ -788,7 +788,7 @@
     },
     "error": "Reload case action settings before changing a tool"
   },
-  "revoke-tool-in-the-path": {
+  "revoke-a-tool": {
     "status": 200,
     "shape": {
       "connector": {
@@ -1061,13 +1061,6 @@
       "error": "string"
     },
     "error": "Case action settings changed; try again"
-  },
-  "reset-with-a-tool-in-the-path": {
-    "status": 400,
-    "shape": {
-      "error": "string"
-    },
-    "error": "Choose a tool or reset, not both"
   },
   "reset-with-a-tool-in-the-body": {
     "status": 400,

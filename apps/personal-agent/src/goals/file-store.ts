@@ -134,7 +134,6 @@ export function createFileGoalStore(directory: string): IGoalStore {
   };
 
   return {
-    ...(process.platform === 'win32' ? {} : { durableFeedWrites: true as const }),
     listGoals: async () => Object.values(goals()),
     getGoal: async (id) => own(goals(), id),
     putGoal: async (goal) => {

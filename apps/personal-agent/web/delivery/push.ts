@@ -51,42 +51,6 @@ function isOwnRegistration(registration: ServiceWorkerRegistration | undefined):
   return registration?.scope === own && script === new URL(PUSH_WORKER, own).href;
 }
 
-function isLegacyRegistration(registration: ServiceWorkerRegistration): boolean {
-  const script = (registration.active ?? registration.waiting ?? registration.installing)
-    ?.scriptURL;
-  const scope = new URL(registration.scope);
-  return (
-    scope.origin === window.location.origin &&
-    /^\/[A-Za-z0-9_-]{32}\/$/u.test(scope.pathname) &&
-    script === new URL('push-worker.js', scope).href
-  );
-}
-
-/** Whether this browser still holds a subscription from an older session path. */
-export async function hasLegacySubscription(): Promise<boolean> {
-  for (const registration of await navigator.serviceWorker.getRegistrations()) {
-    if (!isLegacyRegistration(registration)) continue;
-    try {
-      if ((await registration.pushManager.getSubscription()) !== null) return true;
-    } catch {
-      // An unreadable earlier worker may still hold a subscription.
-      return true;
-    }
-  }
-  return false;
-}
-
-/** The subscriptions held by this browser's older workers, for an atomic replacement at the agent. */
-async function legacyEndpoints(): Promise<readonly string[]> {
-  const endpoints: string[] = [];
-  for (const registration of await navigator.serviceWorker.getRegistrations()) {
-    if (!isLegacyRegistration(registration)) continue;
-    const subscription = await registration.pushManager.getSubscription();
-    if (subscription !== null) endpoints.push(subscription.endpoint);
-  }
-  return endpoints;
-}
-
 /** This page's own subscription, if the browser holds one. Asks for nothing. */
 export async function ownSubscription(): Promise<PushSubscription | undefined> {
   const registration = await navigator.serviceWorker.getRegistration(PUSH_SCOPE);
@@ -127,21 +91,12 @@ async function activeRegistration(
 }
 
 /**
- * Stop the push workers of this origin: the other pages' (an earlier start of the agent served its page
- * under another path, and its worker would keep showing the agent's messages, so a message would
- * arrive twice) or all of them, this one's too. The agent forgets each address it is told of; one that
- * cannot be told is dropped by the agent when its push service answers that it is gone.
+ * Stop this page's push worker. The agent forgets the address it is told of; one that cannot be told
+ * is dropped by the agent when its push service answers that it is gone.
  */
-async function forgetPages(api: IPersonalApi, which: 'others' | 'all'): Promise<void> {
-  const own = new URL(PUSH_SCOPE, window.location.origin).href;
+async function forgetPages(api: IPersonalApi): Promise<void> {
   for (const registration of await navigator.serviceWorker.getRegistrations()) {
-    const script = (registration.active ?? registration.waiting ?? registration.installing)
-      ?.scriptURL;
-    if (script === undefined) continue;
-    const isOwn = registration.scope === own && script === new URL(PUSH_WORKER, own).href;
-    const isLegacy = isLegacyRegistration(registration);
-    if (!isOwn && !isLegacy) continue;
-    if (which === 'others' && isOwn) continue;
+    if (!isOwnRegistration(registration)) continue;
     try {
       const subscription = await registration.pushManager.getSubscription();
       if (subscription !== null) {
@@ -177,7 +132,6 @@ export async function enablePush(api: IPersonalApi): Promise<TEnabled> {
   ) {
     throw new Error('Another worker already uses the notification scope');
   }
-  const previous = await legacyEndpoints();
   const registration = await activeRegistration(
     await navigator.serviceWorker.register(PUSH_WORKER, { scope: PUSH_SCOPE }),
   );
@@ -194,27 +148,26 @@ export async function enablePush(api: IPersonalApi): Promise<TEnabled> {
   });
   let status: IPushStatusView;
   try {
-    status = await api.subscribePush(subscription.toJSON(), previous);
+    status = await api.subscribePush(subscription.toJSON());
   } catch (error) {
     if (error instanceof ApiError && error.status === 400) throw error;
     const checked = await api.pushStatus(subscription.endpoint).catch(() => undefined);
     if (checked?.current === true) status = checked;
     else throw error;
   }
-  await forgetPages(api, 'others').catch(() => undefined);
   const current = await api.pushStatus(subscription.endpoint).catch(() => status);
   if (current.current === false) return { state: 'off', subscribed: current.subscribed };
   return { state: 'on', subscribed: current.subscribed };
 }
 
-/** Turn push off for this browser, and for any earlier page of it; how many browsers remain subscribed. */
+/** Turn push off for this browser; how many browsers remain subscribed. */
 export async function disablePush(api: IPersonalApi): Promise<IPushStatusView> {
-  await forgetPages(api, 'all');
+  await forgetPages(api);
   return api.pushStatus();
 }
 
 /** Stop this origin's workers and remove every browser from the agent. */
 export async function disableAllPush(api: IPersonalApi): Promise<IPushStatusView> {
-  if (pushSupported()) await forgetPages(api, 'all').catch(() => undefined);
+  if (pushSupported()) await forgetPages(api).catch(() => undefined);
   return api.clearPushSubscriptions();
 }

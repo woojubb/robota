@@ -444,11 +444,6 @@
     "status": 503,
     "error": "The agent is stopping"
   },
-  "POST connectors/:connectorId/case-actions/:tool": {
-    "admission": "work",
-    "status": 503,
-    "error": "The agent is stopping"
-  },
   "GET nothing/here": {
     "admission": "read",
     "status": 503,

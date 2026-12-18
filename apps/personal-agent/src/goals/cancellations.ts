@@ -84,8 +84,6 @@ export function createApprovalCancellations(stateDir: string): IApprovalCancella
     'The feed',
   );
   const feed = createFileGoalStore(join(stateDir, 'goals'));
-  if (feed.durableFeedWrites !== true)
-    throw new Error('The product SDK cannot safely store approvals');
   const pathOf = (id: string): string => {
     if (!FEED_ID.test(id)) throw new Error('Invalid approval id');
     return join(directory, `${id}.json`);

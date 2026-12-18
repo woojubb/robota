@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { ApiError } from '../shell/client.js';
 import { Button, Notice, ViewFrame, errorText, inputClass, when } from '../shell/ui.js';
 
 import type {
@@ -1092,12 +1091,10 @@ export function ConnectorsView({ api }: { readonly api: IPersonalApi }): React.R
   const [adding, setAdding] = useState(false);
   const [scopeReady, setScopeReady] = useState<ReadonlySet<string>>(new Set());
   const [initialFenceDone, setInitialFenceDone] = useState(false);
-  const [scopeSupported, setScopeSupported] = useState(false);
   const [retryTick, setRetryTick] = useState(0);
   const requestNumber = useRef(0);
   const listPending = useRef(false);
   const listAbort = useRef<AbortController | undefined>(undefined);
-  const legacyServer = useRef(false);
   const appliedRequest = useRef(0);
   const scopeRevisions = useRef(new Map<string, number>());
   const viewRevisions = useRef(new Map<string, number>());
@@ -1246,13 +1243,10 @@ export function ConnectorsView({ api }: { readonly api: IPersonalApi }): React.R
       const next = await Promise.race([
         api.connectors(controller.signal),
         new Promise<never>((_, reject) => {
-          timeout = setTimeout(
-            () => {
-              reject(new Error('The connector list took too long to load'));
-              controller.abort();
-            },
-            legacyServer.current ? DISCOVERY_TIMEOUT_MS : LIST_TIMEOUT_MS,
-          );
+          timeout = setTimeout(() => {
+            reject(new Error('The connector list took too long to load'));
+            controller.abort();
+          }, LIST_TIMEOUT_MS);
         }),
       ]);
       if (request > appliedRequest.current) {
@@ -1498,21 +1492,11 @@ export function ConnectorsView({ api }: { readonly api: IPersonalApi }): React.R
           }));
           ready = true;
           setScopeStartError(undefined);
-          setScopeSupported(true);
           setScopeReady(new Set(result.fenced.filter((id) => !conflicts.has(id))));
           setInitialFenceDone(true);
           void reload();
         } catch (caught) {
-          if (caught instanceof ApiError && caught.status === 404) {
-            ready = true;
-            legacyServer.current = true;
-            if (active) {
-              setScopeSupported(false);
-              setScopeStartError(undefined);
-            }
-          } else if (active) {
-            setScopeStartError(errorText(caught));
-          }
+          if (active) setScopeStartError(errorText(caught));
           if (active) await reload();
         } finally {
           starting = false;
@@ -1534,7 +1518,7 @@ export function ConnectorsView({ api }: { readonly api: IPersonalApi }): React.R
     };
   }, [api, reload]);
   useEffect(() => {
-    if (!initialFenceDone || !scopeSupported || listing === undefined) return;
+    if (!initialFenceDone || listing === undefined) return;
     for (const item of listing.connectors) {
       if (
         viewedAt.current.get(item.id) !== retryTick &&
@@ -1591,9 +1575,9 @@ export function ConnectorsView({ api }: { readonly api: IPersonalApi }): React.R
           openingScopes.current.delete(item.id);
         });
     }
-  }, [api, initialFenceDone, listing, retryTick, scopeReady, scopeSupported]);
+  }, [api, initialFenceDone, listing, retryTick, scopeReady]);
   useEffect(() => {
-    if (!initialFenceDone || !scopeSupported || listing === undefined) return;
+    if (!initialFenceDone || listing === undefined) return;
     for (const item of listing.connectors) {
       if (
         !scopeReady.has(item.id) ||
@@ -1654,7 +1638,7 @@ export function ConnectorsView({ api }: { readonly api: IPersonalApi }): React.R
           refreshingScopes.current.delete(item.id);
         });
     }
-  }, [api, initialFenceDone, listing, retryTick, scopeReady, scopeSupported]);
+  }, [api, initialFenceDone, listing, retryTick, scopeReady]);
   const run = async (
     work: (current: () => boolean) => Promise<void>,
     id?: string,
@@ -1720,7 +1704,7 @@ export function ConnectorsView({ api }: { readonly api: IPersonalApi }): React.R
             connector={connector}
             unavailable={uncertainScopes.has(connector.id)}
             scopeReady={scopeReady.has(connector.id)}
-            scopeSupported={scopeSupported}
+            scopeSupported={initialFenceDone}
             onConnect={(typed) =>
               void run(async (current) => {
                 setMessage(undefined);

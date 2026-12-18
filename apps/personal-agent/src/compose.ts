@@ -259,21 +259,6 @@ export function createPersonalCapabilities(
       return work();
     },
   });
-  if (
-    (supportsDurableApprovals && goalStore.durableFeedWrites !== true) ||
-    goals.usesUniqueFeedIds !== true ||
-    goals.supportsSharedGoalLock !== true ||
-    goals.supportsCaseAnswerQueue !== true ||
-    goals.supportsCaseInterruptionRecovery !== true ||
-    goals.supportsCaseRunOwnership !== true ||
-    goals.supportsCaseReportRecovery !== true ||
-    goals.supportsCaseRunIdentityRecovery !== true ||
-    goals.supportsCoordinatedRemoval !== true ||
-    typeof goals.adoptCaseAnswer !== 'function' ||
-    typeof goals.recoverGoal !== 'function' ||
-    typeof goals.cancelApproval !== 'function'
-  )
-    throw new Error('The product SDK cannot safely coordinate this agent; rebuild the workspace');
   const presence = createAgentPresence(options.stateDir);
   const ideas = new IdeaBook({ store: createFileIdeaStore(join(options.stateDir, 'ideas')) });
   const spaces = new SpaceBook({ store: createFileSpaceStore(join(options.stateDir, 'spaces')) });
@@ -552,12 +537,6 @@ export function createPersonalCapabilities(
       return delivery.onAsked(event);
     },
   });
-  if (
-    cases.supportsSharedWriteLock !== true ||
-    cases.supportsCaseAnswerHooks !== true ||
-    cases.supportsAnswerScopedWrites !== true
-  )
-    throw new Error('The product SDK cannot safely coordinate cases; rebuild the workspace');
   caseBindings = createCaseConnectorBindings({
     directory: join(options.stateDir, 'case-connector-bindings'),
     cases,
