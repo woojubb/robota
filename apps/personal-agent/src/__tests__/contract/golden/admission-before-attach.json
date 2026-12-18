@@ -411,11 +411,6 @@
     "status": 404,
     "error": "no such connector"
   },
-  "POST connectors/:connectorId/case-actions/:tool": {
-    "admission": "work",
-    "status": 404,
-    "error": "no such connector"
-  },
   "GET nothing/here": {
     "admission": "read",
     "status": 404,

@@ -123,11 +123,6 @@ const evidence = (notes: readonly ICaseNote[]): string =>
   notes.map((note) => `- ${note.text}`).join('\n');
 
 export class CaseBook {
-  /** This book serializes a complete mutation with the host's write lock. */
-  readonly supportsSharedWriteLock = true as const;
-  readonly supportsCaseAnswerHooks = true as const;
-  readonly supportsAnswerScopedWrites = true as const;
-
   private readonly store: ICaseStore;
   private readonly feed: GoalBook;
   private readonly onAsked: ICaseBookOptions['onAsked'];

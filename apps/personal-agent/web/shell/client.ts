@@ -667,10 +667,7 @@ export interface IPersonalApi {
    * Tell the agent this browser subscribed, as the browser gives it (`PushSubscription.toJSON()`); the
    * agent refuses in words the page shows.
    */
-  subscribePush(
-    subscription: PushSubscriptionJSON,
-    replacing?: readonly string[],
-  ): Promise<IPushStatusView>;
+  subscribePush(subscription: PushSubscriptionJSON): Promise<IPushStatusView>;
   /** Tell the agent this browser no longer takes pushes. */
   unsubscribePush(endpoint: string): Promise<IPushStatusView>;
   /** Remove all browsers from this agent, including ones on an old origin. */
@@ -902,12 +899,7 @@ export function createPersonalApi(
     pushStatus: (endpoint) =>
       endpoint === undefined ? call('GET', 'push') : call('POST', 'push/status', { endpoint }),
     pushKey: () => call('GET', 'push/key'),
-    subscribePush: (subscription, replacing) =>
-      call(
-        'POST',
-        'push/subscribe',
-        replacing === undefined ? subscription : { ...subscription, replacing },
-      ),
+    subscribePush: (subscription) => call('POST', 'push/subscribe', subscription),
     unsubscribePush: (endpoint) => call('DELETE', 'push/subscribe', { endpoint }),
     clearPushSubscriptions: () => call('DELETE', 'push/subscriptions'),
     saveProvider: (provider) => call('PUT', 'settings/provider', provider),

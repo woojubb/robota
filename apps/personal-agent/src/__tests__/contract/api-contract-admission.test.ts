@@ -124,7 +124,6 @@ const ROUTES: readonly IRoute[] = [
   { method: 'POST', path: 'connectors/:connectorId/sync', admission: 'work' },
   { method: 'POST', path: 'connectors/:connectorId/tools/:tool', admission: 'work' },
   { method: 'POST', path: 'connectors/:connectorId/case-actions', admission: 'work' },
-  { method: 'POST', path: 'connectors/:connectorId/case-actions/:tool', admission: 'work' },
 ];
 
 /** Paths no route answers: what a state does with a request it has no route for. */
@@ -152,8 +151,8 @@ const label = (route: IRoute): string => `${route.method} ${route.path}`;
 
 describe('the route table', () => {
   it('names every route of the personal API once', () => {
-    expect(ROUTES).toHaveLength(90);
-    expect(new Set(ROUTES.map(label)).size).toBe(90);
+    expect(ROUTES).toHaveLength(89);
+    expect(new Set(ROUTES.map(label)).size).toBe(89);
   });
 });
 

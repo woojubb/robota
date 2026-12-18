@@ -7,7 +7,6 @@ import { classifyTool } from './registry.js';
 import { countPulled, forgetPulled } from '../sync/keep.js';
 import { defaultAttention } from './attention.js';
 
-import { CaseActionMigrationError } from './tool-scope.js';
 import { CONSENT_CALLBACK_PATH } from './node/consent.js';
 
 import type { IConnectorCatalog } from './catalog-source.js';
@@ -377,21 +376,20 @@ export function createConnectorsApi(options: IConnectorsApiOptions): TConnectors
     const [area, id, action, tool] = request.segments;
     if (area !== 'connectors') return undefined;
     if (id === 'provision') return options.provision?.(request);
+    // A case request names its tool in the body; there is no second route that names it in the path.
+    if (action === 'case-actions' && tool !== undefined) return undefined;
     const { method } = request;
     const body =
       typeof request.body === 'object' && request.body !== null && !Array.isArray(request.body)
         ? (request.body as Record<string, unknown>)
         : undefined;
     const caseTool =
-      action === 'case-actions' && tool === undefined && typeof body?.['tool'] === 'string'
-        ? body['tool']
-        : tool;
+      action === 'case-actions' && typeof body?.['tool'] === 'string' ? body['tool'] : undefined;
     if (
       method === 'POST' &&
       action === 'case-actions' &&
-      ((body?.['reset'] === true &&
-        (tool !== undefined || body['tool'] !== undefined || body['allowed'] !== undefined)) ||
-        (tool !== undefined && body?.['tool'] !== undefined && body['tool'] !== tool))
+      body?.['reset'] === true &&
+      (body['tool'] !== undefined || body['allowed'] !== undefined)
     ) {
       throw new ConnectorRefusedError('Choose a tool or reset, not both');
     }
@@ -517,7 +515,7 @@ export function createConnectorsApi(options: IConnectorsApiOptions): TConnectors
     }
 
     if (!(await known(id))) return notFound;
-    if (action === 'case-actions' && tool === undefined && method === 'GET') {
+    if (action === 'case-actions' && method === 'GET') {
       return ok({ connector: await showScope(id) });
     }
     if (action === undefined && method === 'GET') {
@@ -704,37 +702,27 @@ export function createConnectorsApi(options: IConnectorsApiOptions): TConnectors
       if (decision !== null && (typeof decision !== 'string' || !DECISIONS.includes(decision))) {
         throw new ConnectorRefusedError('decision must be read, write, blocked or null');
       }
-      let changed: boolean;
-      try {
-        changed = await change(async () => {
-          if (!(await known(id))) return false;
-          const previous = await book.existing(id);
-          if (
-            previous.readOnlyTools === undefined &&
-            (decision !== 'write' || previous.decisions[tool] === 'blocked')
-          ) {
-            try {
-              await caseActions.set(id, tool, false);
-            } catch (error) {
-              // A broken scope must never prevent the person from blocking the tool itself.
-              if (decision !== 'blocked') throw error;
-            }
+      const changed = await change(async () => {
+        if (!(await known(id))) return false;
+        const previous = await book.existing(id);
+        if (
+          previous.readOnlyTools === undefined &&
+          (decision !== 'write' || previous.decisions[tool] === 'blocked')
+        ) {
+          try {
+            await caseActions.set(id, tool, false);
+          } catch (error) {
+            // A broken scope must never prevent the person from blocking the tool itself.
+            if (decision !== 'blocked') throw error;
           }
-          await registry.decide(
-            id,
-            tool,
-            decision === null ? undefined : (decision as TToolDecision),
-          );
-          return true;
-        });
-      } catch (error) {
-        if (decision !== 'blocked' || !(error instanceof CaseActionMigrationError)) throw error;
-        changed = await caseActions.exclusiveBlock(async () => {
-          if (!(await known(id))) return false;
-          await registry.decide(id, tool, 'blocked');
-          return true;
-        });
-      }
+        }
+        await registry.decide(
+          id,
+          tool,
+          decision === null ? undefined : (decision as TToolDecision),
+        );
+        return true;
+      });
       return changed ? ok({ connector: await show(id) }) : notFound;
     }
     if (action === 'case-actions' && caseTool === undefined && body?.['open'] === true) {

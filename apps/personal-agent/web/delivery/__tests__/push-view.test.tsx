@@ -346,23 +346,6 @@ describe('notifications when the page is closed, in Settings', () => {
     expect(stop().disabled).toBe(true);
   });
 
-  it('still offers removal when an older subscription cannot be read', async () => {
-    const earlier = new FakeRegistration(
-      new URL(`/${'a'.repeat(32)}/`, window.location.origin).href,
-    );
-    earlier.pushManager.getSubscription = async () => {
-      throw new Error('AbortError');
-    };
-    const world = browser({ others: [earlier], subscribed: 1 });
-    render(<PushNotifications api={world.api} />);
-    await waitFor(() => expect(screen.getByText('1 browser is subscribed.')).toBeTruthy());
-    expect(
-      screen.getByText(/This browser may have an older notification subscription/u),
-    ).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Remove all browsers from this agent' }));
-    await waitFor(() => expect(world.api.clearPushSubscriptions).toHaveBeenCalledTimes(1));
-  });
-
   it('still offers removal when this browser’s current subscription cannot be read', async () => {
     const world = browser({ subscribed: 1 });
     world.own.pushManager.getSubscription = async () => {
@@ -443,13 +426,8 @@ describe('notifications when the page is closed, in Settings', () => {
     await waitFor(() => expect(world.api.pushStatus).toHaveBeenCalledTimes(1));
   });
 
-  it('shows the agent’s words when it refuses the subscription and preserves browser subscriptions', async () => {
-    const earlier = new FakeRegistration(
-      new URL(`/${'a'.repeat(32)}/`, window.location.origin).href,
-    );
-    earlier.subscription = new FakeSubscription(OTHER_ENDPOINT, KEY, earlier);
+  it('shows the agent’s words when it refuses the subscription and keeps the browser’s own subscription', async () => {
     const world = browser({
-      others: [earlier],
       subscribed: 1,
       api: {
         subscribePush: vi.fn(async () => {
@@ -462,19 +440,12 @@ describe('notifications when the page is closed, in Settings', () => {
     fireEvent.click(enable());
     await waitFor(() => expect(status()).toMatch(/cannot be used: refused/u));
     expect(world.own.subscription).not.toBeNull();
-    expect(earlier.subscription).not.toBeNull();
-    expect(earlier.unregistered).toBe(false);
     expect(enable().disabled).toBe(false);
-    expect(stop().disabled).toBe(false);
+    expect(stop().disabled).toBe(true);
   });
 
-  it('finishes replacement when a lost response is followed by confirmation that the agent kept it', async () => {
-    const earlier = new FakeRegistration(
-      new URL(`/${'a'.repeat(32)}/`, window.location.origin).href,
-    );
-    earlier.subscription = new FakeSubscription(OTHER_ENDPOINT, KEY, earlier);
+  it('is on when a lost response is followed by confirmation that the agent kept it', async () => {
     const world = browser({
-      others: [earlier],
       subscribed: 1,
       api: {
         subscribePush: vi.fn(async () => {
@@ -492,46 +463,10 @@ describe('notifications when the page is closed, in Settings', () => {
     fireEvent.click(enable());
     await waitFor(() => expect(status()).toMatch(/^On\./u));
     expect(world.own.subscription).not.toBeNull();
-    expect(earlier.unregistered).toBe(true);
-    expect(world.api.unsubscribePush).toHaveBeenCalledWith(OTHER_ENDPOINT);
   });
 
-  it('does not mistake an explicit refusal for a successful replacement of older subscriptions', async () => {
-    const earlier = new FakeRegistration(
-      new URL(`/${'a'.repeat(32)}/`, window.location.origin).href,
-    );
-    earlier.subscription = new FakeSubscription(OTHER_ENDPOINT, KEY, earlier);
+  it('keeps its subscription when a lost response cannot be checked', async () => {
     const world = browser({
-      others: [earlier],
-      subscribed: 1,
-      api: {
-        subscribePush: vi.fn(async () => {
-          throw new ApiError(400, 'Replacement refused');
-        }),
-        pushStatus: vi.fn(async (endpoint?: string) => ({
-          subscribed: 1,
-          supported: true,
-          ...(endpoint === undefined ? {} : { current: true }),
-        })),
-      },
-    });
-    render(<PushNotifications api={world.api} />);
-    await waitFor(() => expect(status()).toMatch(/^Off\./u));
-    fireEvent.click(enable());
-    await waitFor(() => expect(status()).toBe('Replacement refused'));
-    expect(world.own.subscription).not.toBeNull();
-    expect(earlier.subscription).not.toBeNull();
-    expect(earlier.unregistered).toBe(false);
-    expect(world.api.unsubscribePush).not.toHaveBeenCalled();
-  });
-
-  it('keeps both subscriptions when a lost response cannot be checked', async () => {
-    const earlier = new FakeRegistration(
-      new URL(`/${'a'.repeat(32)}/`, window.location.origin).href,
-    );
-    earlier.subscription = new FakeSubscription(OTHER_ENDPOINT, KEY, earlier);
-    const world = browser({
-      others: [earlier],
       subscribed: 1,
       api: {
         subscribePush: vi.fn(async () => {
@@ -548,8 +483,6 @@ describe('notifications when the page is closed, in Settings', () => {
     fireEvent.click(enable());
     await waitFor(() => expect(status()).toBe('Connection lost'));
     expect(world.own.subscription).not.toBeNull();
-    expect(earlier.subscription).not.toBeNull();
-    expect(earlier.unregistered).toBe(false);
   });
 
   it('shows what went wrong, without throwing, when the browser cannot register or subscribe', async () => {
@@ -633,64 +566,6 @@ describe('notifications when the page is closed, in Settings', () => {
     fireEvent.click(stop());
     await waitFor(() => expect(status()).toMatch(/^Off\./u));
     expect(held.unsubscribed).toBe(true);
-  });
-
-  it('stops the workers an earlier start of the agent left under other paths, so a message does not arrive twice', async () => {
-    const earlier = new FakeRegistration(
-      new URL(`/${'a'.repeat(32)}/`, window.location.origin).href,
-    );
-    earlier.subscription = new FakeSubscription(OTHER_ENDPOINT, KEY, earlier);
-    const stranger = new FakeRegistration(
-      'http://localhost:3000/elsewhere/',
-      'http://localhost:3000/elsewhere/another-worker.js',
-    );
-    stranger.subscription = new FakeSubscription(`${OTHER_ENDPOINT}-2`, KEY, stranger);
-    const world = browser({ others: [earlier, stranger], subscribed: 1 });
-    render(<PushNotifications api={world.api} />);
-    await waitFor(() => expect(status()).toMatch(/^Off\./u));
-    expect(
-      screen.getByText(/This browser may have an older notification subscription/u),
-    ).toBeTruthy();
-    expect(stop().disabled).toBe(false);
-    fireEvent.click(enable());
-    await waitFor(() => expect(status()).toMatch(/^On\./u));
-    expect(world.calls).toEqual([
-      'status',
-      'register /push-worker.js',
-      'key',
-      `subscribe ${ENDPOINT}`,
-      `unsubscribe ${OTHER_ENDPOINT}`,
-      'status',
-    ]);
-    expect(world.api.subscribePush).toHaveBeenCalledWith(expect.anything(), [OTHER_ENDPOINT]);
-    expect(earlier.subscription).toBeNull();
-    expect(earlier.unregistered).toBe(true);
-    await waitFor(() =>
-      expect(
-        screen.queryByText(/This browser may have an older notification subscription/u),
-      ).toBeNull(),
-    );
-    // A worker that is not ours is left alone, and so is this page's own.
-    expect(stranger.unregistered).toBe(false);
-    expect(stranger.subscription).not.toBeNull();
-    expect(world.own.unregistered).toBe(false);
-  });
-
-  it('keeps older workers when their subscription cannot be read during replacement', async () => {
-    const earlier = new FakeRegistration(
-      new URL(`/${'a'.repeat(32)}/`, window.location.origin).href,
-    );
-    earlier.subscription = new FakeSubscription(OTHER_ENDPOINT, KEY, earlier);
-    earlier.pushManager.getSubscription = async () => {
-      throw new Error('Could not read an earlier subscription');
-    };
-    const world = browser({ others: [earlier], subscribed: 5 });
-    render(<PushNotifications api={world.api} />);
-    await waitFor(() => expect(screen.getByText('5 browsers are subscribed.')).toBeTruthy());
-    fireEvent.click(enable());
-    await waitFor(() => expect(status()).toBe('Could not read an earlier subscription'));
-    expect(world.api.subscribePush).not.toHaveBeenCalled();
-    expect(earlier.unregistered).toBe(false);
   });
 
   it('is part of the Settings view, below the notifications of this browser', async () => {
