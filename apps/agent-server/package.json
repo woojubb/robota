@@ -13,9 +13,12 @@
     "deliver": "node scripts/deliver.mjs"
   },
   "dependencies": {
+    "@robota-sdk/agent-core": "workspace:^",
     "@robota-sdk/agent-mcp": "workspace:^",
     "@robota-sdk/agent-platform": "workspace:^",
-    "@robota-sdk/agent-platform-robota": "workspace:^"
+    "@robota-sdk/agent-platform-robota": "workspace:^",
+    "@robota-sdk/agent-provider": "workspace:^",
+    "openai": "^6.0.0"
   },
   "devDependencies": {
     "@cloudflare/containers": "0.3.7",

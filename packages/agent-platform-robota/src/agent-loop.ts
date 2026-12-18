@@ -1,6 +1,7 @@
 import {
   ExecutionError,
   UNKNOWN_USAGE,
+  addUsage,
   type IExecutionContext,
   type IUsage,
   type TExecutionOutcome,
@@ -35,7 +36,7 @@ export interface ILoopToolCall {
 export interface IModelReply {
   content: string | null;
   toolCalls: ILoopToolCall[];
-  usage?: { promptTokens: number; completionTokens: number };
+  usage: IUsage;
 }
 
 /** One model call: the conversation so far, and the tools offered on this call (none on the last). */
@@ -135,6 +136,9 @@ export async function runAgentSegment(
       try {
         reply = await callModel(messages, { tools: lastCall ? [] : offered, signal });
       } catch (error) {
+        // A call that failed may still have been charged, and nothing stated how much.
+        const status = usage ? 'reported' : 'unknown';
+        usage = addUsage(usage, { units: 0, detail: { unstatedCharges: 1 }, status });
         if (error instanceof ExecutionError || signal.aborted) throw error;
         // Named here, at the call, so no other throw in the loop is mistaken for the model's.
         throw new ExecutionError('failed', 'The model call failed', {
@@ -142,7 +146,7 @@ export async function runAgentSegment(
         });
       }
       modelCalls += 1;
-      usage = add(usage, reply.usage);
+      usage = addUsage(usage, reply.usage);
       const toolCalls = lastCall ? [] : reply.toolCalls;
       messages.push({
         role: 'assistant',
@@ -344,19 +348,4 @@ function parseArguments(text: string): Record<string, unknown> | undefined {
   } catch {
     return undefined;
   }
-}
-
-/** Sums token counts over model calls; once any call could not say, the total is `unknown`. */
-function add(total: IUsage | undefined, reply: IModelReply['usage']): IUsage {
-  if (!reply)
-    return total
-      ? { ...total, status: 'unknown' }
-      : { units: 0, detail: { promptTokens: 0, completionTokens: 0 }, status: 'unknown' };
-  const promptTokens = (total?.detail.promptTokens ?? 0) + reply.promptTokens;
-  const completionTokens = (total?.detail.completionTokens ?? 0) + reply.completionTokens;
-  return {
-    units: promptTokens + completionTokens,
-    detail: { promptTokens, completionTokens },
-    status: total?.status === 'unknown' ? 'unknown' : 'reported',
-  };
 }

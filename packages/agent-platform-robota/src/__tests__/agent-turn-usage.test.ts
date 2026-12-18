@@ -1,5 +1,5 @@
 import { ExecutionError } from '@robota-sdk/agent-platform';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { RobotaAgentTurn } from '../index.js';
 
@@ -36,7 +36,7 @@ describe('agent.turn@1 usage', () => {
     const outcome = await turn.execute({ input: 'hi', model: 'a' }, new AbortController().signal);
     expect(outcome.usage).toEqual({
       units: 150,
-      detail: { promptTokens: 120, completionTokens: 30 },
+      detail: { promptTokens: 120, completionTokens: 30, unstatedCharges: 1 },
       status: 'reported',
     });
   });
@@ -54,10 +54,21 @@ describe('agent.turn@1 usage', () => {
       code: 'cancelled',
       usage: {
         units: 150,
-        detail: { promptTokens: 120, completionTokens: 30 },
+        detail: { promptTokens: 120, completionTokens: 30, unstatedCharges: 1 },
         status: 'reported',
       },
     });
+  });
+
+  it('fails an input the model cannot hold, without calling it', async () => {
+    const provider = { ...statesTokens(), modelLimits: () => ({ contextWindow: 100 }) };
+    const chat = vi.spyOn(provider, 'chat');
+    const turn = new RobotaAgentTurn({ createProvider: () => provider });
+    const thrown = await turn
+      .execute({ input: 'word '.repeat(1_000), model: 'a' }, new AbortController().signal)
+      .catch((error: unknown) => error);
+    expect(thrown).toMatchObject({ code: 'failed', reason: 'agent.turn/input-too-long' });
+    expect(chat).not.toHaveBeenCalled();
   });
 
   it('reports unknown usage when no call settled with counts', async () => {
