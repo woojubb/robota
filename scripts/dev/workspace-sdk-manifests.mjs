@@ -15,6 +15,22 @@ export function workspaceSdkManifests(repo) {
   return manifests;
 }
 
+/** The checkout file an SDK import names; an entry without a source condition is its own source. */
+export function workspaceSdkFile(manifests, specifier) {
+  const [, name, subpath = ''] = /^((?:@[^/]+\/)?[^/]+)(\/.*)?$/u.exec(specifier) ?? [];
+  const workspace = manifests.get(name);
+  if (!workspace) return undefined;
+  const entry = workspace.exports[`.${subpath}`];
+  const own = entry?.source ?? entry?.import?.default ?? entry?.import ?? entry?.default;
+  const target = typeof entry === 'string' ? entry : own;
+  if (typeof target !== 'string') {
+    const message = `${specifier} is not exported by ${workspace.manifest.pathname}`;
+    throw Object.assign(new Error(message), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' });
+  }
+  const url = new URL(target, workspace.manifest);
+  return { url, path: fileURLToPath(url), module: workspace.type === 'module' && target !== entry };
+}
+
 export function workspaceSdkBrowserAliases(repo) {
   const aliases = [];
   for (const [name, { exports, manifest }] of workspaceSdkManifests(repo)) {
