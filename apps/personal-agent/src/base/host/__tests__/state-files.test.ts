@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -93,6 +93,19 @@ describe('the files of a state folder', () => {
     expect(() => files.copy('a.json', 'b.json')).toThrow();
     expect(files.read('a.json')).toBe('old');
     expect([...files.list()].sort()).toEqual(['a.json', 'b.json']);
+  });
+
+  it('gives a folder inside it, owner-only, and tightens one that already existed', () => {
+    const files = createStateFiles(join(root, 'wiki'));
+    const pages = files.folder('pages');
+    pages.write('a.json', '{}\n');
+    expect(files.folder('pages').read('a.json')).toBe('{}\n');
+    expect(pages.path).toBe(join(root, 'wiki', 'pages'));
+    if (!posix) return;
+    mkdirSync(join(root, 'loose'), { mode: 0o755 });
+    chmodSync(join(root, 'loose'), 0o755);
+    createStateFiles(join(root, 'loose'));
+    expect(statSync(join(root, 'loose')).mode & 0o777).toBe(0o700);
   });
 
   it('accepts only plain file names, so a name can never leave its folder', () => {

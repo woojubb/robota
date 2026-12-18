@@ -5,6 +5,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  chmodSync,
   closeSync,
   copyFileSync,
   existsSync,
@@ -46,6 +47,8 @@ function plain(name: string): string {
 /** The files of one folder, created owner-only when it does not exist. */
 export function createStateFiles(path: string): IStateFiles {
   mkdirSync(path, { recursive: true, mode: 0o700 });
+  // A folder that already existed keeps no looser mode than the one asked for.
+  if (process.platform !== 'win32') chmodSync(path, 0o700);
   const at = (name: string): string => join(path, plain(name));
   return {
     path,
@@ -78,6 +81,7 @@ export function createStateFiles(path: string): IStateFiles {
     },
     remove: (name) => rmSync(at(name), { force: true }),
     list: () => readdirSync(path),
+    folder: (name) => createStateFiles(at(name)),
     copy: (from, to) => {
       const target = at(to);
       const temporary = `${target}.${process.pid}.${randomUUID()}.tmp`;

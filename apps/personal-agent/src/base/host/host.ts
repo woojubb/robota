@@ -4,7 +4,7 @@
  * lives beside it; a test can hand in another.
  */
 
-/** One owner-only folder of the state directory and the files in it. Names are plain file names. */
+/** One owner-only folder of the state directory and the files in it. Names are plain file names. A folder that already existed is made owner-only too. */
 export interface IStateFiles {
   /** The folder's path, for words that tell the person which folder to look at. */
   readonly path: string;
@@ -23,6 +23,8 @@ export interface IStateFiles {
   list(): readonly string[];
   /** Keep a second copy of a file beside it under another name. */
   copy(from: string, to: string): void;
+  /** A folder inside this one, owner-only and created on first use. */
+  folder(name: string): IStateFiles;
 }
 
 export interface IHost {
