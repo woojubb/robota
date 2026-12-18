@@ -4,11 +4,9 @@
  * add form and nothing more: adding it, signing in and what the agent may do with it stay the person's.
  * Everything here is text somebody else wrote, shown on the page and never given to the model.
  */
-import { readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
-
 import { catalogEntriesFromRegistry, catalogEntryOf } from './catalog.js';
 
+import type { IStateFiles } from '../base/host/host.js';
 import type { IConnectorCatalogEntry } from './catalog.js';
 
 export const REGISTRY_URL_VARIABLE = 'PERSONAL_AGENT_REGISTRY_URL';
@@ -34,7 +32,8 @@ export interface IConnectorCatalog {
 }
 
 export interface IConnectorCatalogOptions {
-  readonly stateDir: string;
+  /** The folder the owner keeps the services file in: the state directory itself. */
+  readonly files: IStateFiles;
   /** The registry's address; `null` turns the registry off, absent means the public one. */
   readonly registryUrl?: string | null;
   readonly fetch?: typeof globalThis.fetch;
@@ -58,14 +57,13 @@ export function registryUrlFrom(
 }
 
 /** The entries of the owner's file; a missing or unreadable file offers nothing. */
-function fileEntries(stateDir: string): IConnectorCatalogEntry[] {
-  const path = join(stateDir, CATALOG_FILE);
+function fileEntries(files: IStateFiles): IConnectorCatalogEntry[] {
   let parsed: unknown;
   try {
     // A regular file of a sane size only: a pipe or a huge file would stall the agent on every search.
-    const file = statSync(path);
-    if (!file.isFile() || file.size > MAX_FILE_BYTES) return [];
-    parsed = JSON.parse(readFileSync(path, 'utf8'));
+    const text = files.read(CATALOG_FILE, MAX_FILE_BYTES);
+    if (text === undefined) return [];
+    parsed = JSON.parse(text);
   } catch {
     // allow-fallback: a missing file, or one the owner is still editing, offers nothing until it reads and parses again.
     return [];
@@ -143,7 +141,7 @@ export function createConnectorCatalog(options: IConnectorCatalogOptions): IConn
   return {
     async search(rawQuery) {
       const query = rawQuery.trim().slice(0, MAX_QUERY).toLowerCase();
-      const local = fileEntries(options.stateDir).filter((entry) => matches(entry, query));
+      const local = fileEntries(options.files).filter((entry) => matches(entry, query));
       if (base === null) return { entries: local, registry: 'off' };
       let remote: IConnectorCatalogEntry[] = [];
       let registry: IConnectorCatalogAnswer['registry'] = 'ok';

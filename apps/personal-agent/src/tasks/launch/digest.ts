@@ -1,5 +1,5 @@
 /** Fingerprints that do not depend on the order a record's fields were written in. */
-import { createHash } from 'node:crypto';
+import type { TDigest } from '../../base/host/host.js';
 
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
@@ -14,5 +14,8 @@ function canonical(value: unknown): unknown {
 
 export const canonicalJson = (value: unknown): string => JSON.stringify(canonical(value));
 
-export const digestOf = (value: unknown): string =>
-  createHash('sha256').update(canonicalJson(value)).digest('hex');
+/** The fingerprint of a record: the host's digest of its canonical JSON. */
+export const digestWith =
+  (digest: TDigest) =>
+  (value: unknown): string =>
+    digest(canonicalJson(value));

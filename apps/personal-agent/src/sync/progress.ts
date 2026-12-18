@@ -5,16 +5,7 @@
  * ended, which is not evidence of what it covered. Forgotten when the sync is turned off or the
  * connector is removed.
  */
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { join } from 'node:path';
+import type { IStateFiles } from '../base/host/host.js';
 
 const CONNECTOR_ID = /^connector-[a-z0-9-]{1,60}$/;
 /** How many reports are kept for a connector: enough to find the last finished run's. */
@@ -47,18 +38,17 @@ function isEntry(value: unknown): value is ISyncProgressEntry {
   );
 }
 
-export function createFileSyncProgress(directory: string): ISyncProgressStore {
-  mkdirSync(directory, { recursive: true, mode: 0o700 });
-  chmodSync(directory, 0o700);
-  const pathOf = (id: string): string => {
+export function createFileSyncProgress(files: IStateFiles): ISyncProgressStore {
+  const nameOf = (id: string): string => {
     if (!CONNECTOR_ID.test(id)) throw new Error('Invalid connector id');
-    return join(directory, `${id}.json`);
+    return `${id}.json`;
   };
   const read = (id: string): ISyncProgressEntry[] => {
-    const path = pathOf(id);
-    if (!existsSync(path)) return [];
+    const name = nameOf(id);
     try {
-      const parsed = JSON.parse(readFileSync(path, 'utf8')) as { entries?: unknown };
+      const text = files.read(name);
+      if (text === undefined) return [];
+      const parsed = JSON.parse(text) as { entries?: unknown };
       return Array.isArray(parsed.entries) ? parsed.entries.filter(isEntry) : [];
     } catch {
       // allow-fallback: an unreadable record confirms nothing, so the sync starts as it did before there was one.
@@ -68,14 +58,12 @@ export function createFileSyncProgress(directory: string): ISyncProgressStore {
   return {
     list: read,
     record(id, entry) {
-      const path = pathOf(id);
+      const name = nameOf(id);
       const entries = [...read(id), entry].slice(-KEPT_ENTRIES);
-      const temporary = `${path}.${process.pid}.tmp`;
-      writeFileSync(temporary, `${JSON.stringify({ entries })}\n`, { mode: 0o600 });
-      renameSync(temporary, path);
+      files.write(name, `${JSON.stringify({ entries })}\n`);
     },
     forget(id) {
-      rmSync(pathOf(id), { force: true });
+      files.remove(nameOf(id));
     },
   };
 }

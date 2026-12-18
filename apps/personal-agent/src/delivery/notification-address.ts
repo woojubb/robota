@@ -11,19 +11,9 @@
  * sent once and a redirect is never followed, so what is sent goes to the address the person gave and
  * nowhere else. Anything but a 2xx answer means the address did not take it.
  */
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { join } from 'node:path';
-
 import { DeliveryRefusedError } from './policy.js';
 
+import type { IStateFiles, IWebhookTransport, TWebhookAnswer } from '../base/host/host.js';
 import type { IDeliveryMessage, IDeliverySink } from './types.js';
 
 export const WEBHOOK_FORMATS = ['plain', 'json'] as const;
@@ -40,28 +30,6 @@ export interface IWebhookStore {
   read(): Promise<IWebhookTarget | undefined>;
   write(value: IWebhookTarget): Promise<void>;
   clear(): Promise<void>;
-}
-
-export interface IWebhookRequest {
-  readonly url: string;
-  readonly headers: Readonly<Record<string, string>>;
-  readonly body: string;
-  /** The whole exchange, answer included, is given up after this long. */
-  readonly timeoutMs: number;
-}
-
-/** The status of the answer, or why the destination was not reached; the words name no address. */
-export type TWebhookAnswer = { readonly status: number } | { readonly refused: string };
-
-/** What the host lends for the network: its outbound-request policy and its way to send. */
-export interface IWebhookTransport {
-  /** Why this destination may not be reached, or `undefined` when it may. Words name no address. */
-  admit(url: URL): Promise<string | undefined>;
-  /**
-   * One request to the address, which is judged by the same policy again, with no redirect followed. It
-   * throws when the destination cannot be reached or does not answer in time.
-   */
-  post(request: IWebhookRequest): Promise<TWebhookAnswer>;
 }
 
 /** What the person is told about the address: never the address itself. */
@@ -109,28 +77,19 @@ function targetOf(raw: unknown): IWebhookTarget | undefined {
  * The address in an owner-only file of its own, in an owner-only directory, written atomically. A file
  * that cannot be read as an address means no address: nothing is sent until the person sets one again.
  */
-export function createFileWebhookStore(directory: string): IWebhookStore {
-  mkdirSync(directory, { recursive: true, mode: 0o700 });
-  // A directory that already existed keeps no looser mode than the one asked for.
-  chmodSync(directory, 0o700);
-  const path = join(directory, FILE);
+export function createFileWebhookStore(files: IStateFiles): IWebhookStore {
   return {
     read: async () => {
       try {
-        return existsSync(path)
-          ? targetOf(JSON.parse(readFileSync(path, 'utf8')) as unknown)
-          : undefined;
+        const text = files.read(FILE);
+        return text === undefined ? undefined : targetOf(JSON.parse(text) as unknown);
       } catch {
         // allow-fallback: a file that cannot be read means no address, so nothing is sent.
         return undefined;
       }
     },
-    write: async (value) => {
-      const temporary = `${path}.${process.pid}.tmp`;
-      writeFileSync(temporary, `${JSON.stringify(value)}\n`, { mode: 0o600 });
-      renameSync(temporary, path);
-    },
-    clear: async () => rmSync(path, { force: true }),
+    write: async (value) => files.write(FILE, `${JSON.stringify(value)}\n`),
+    clear: async () => files.remove(FILE),
   };
 }
 

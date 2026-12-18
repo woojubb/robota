@@ -23,13 +23,17 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createPersonalCapabilities } from '../../compose.js';
 import { loadConfig, saveConfig } from '../../settings/config.js';
 
-import { digestOf } from '../../tasks/launch/digest.js';
+import { sha256 } from '../../base/host/node/state-files.js';
+import { digestWith } from '../../tasks/launch/digest.js';
 import { createFileLaunchStore } from '../../tasks/launch/file-store.js';
+import { createStateFiles } from '../../base/host/node/state-files.js';
 import { describeReply, expectGolden, startProbe, stateNames } from '../../testing/api-probe.js';
 import { createFixtureWebRoot, startHarness } from '../../testing/harness.js';
 import { PAGE, QUESTION, keyOf, launchIntent } from '../../testing/launch-world.js';
 
 import type { IApiReply, IHarness } from '../../testing/harness.js';
+
+const digestOf = digestWith(sha256);
 
 let harness: IHarness | undefined;
 const directories: string[] = [];
@@ -345,7 +349,9 @@ describe('what a refused request becomes', () => {
     directories.push(stateDir);
     // A start a stopped agent left half way, for a task that has changed since: it cannot be taken up again.
     const stamp = new Date().toISOString();
-    await createFileLaunchStore({ directory: join(stateDir, 'task-catalog') }).reserve(
+    await createFileLaunchStore({
+      files: createStateFiles(join(stateDir, 'task-catalog')),
+    }).reserve(
       launchIntent(1, {
         requestDigest: digestOf({
           definitionId: 'check-fact-on-page',

@@ -12,8 +12,10 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 
+import { RefusedError } from '../../kernel/refused.js';
 import { ownerHasExited, removeDirectoryGuard, tryDirectoryLock } from './directory-lock.js';
 
+const refuse = (reason: string): RefusedError => new RefusedError(reason);
 const OWNER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.live$/u;
 
 export function createAgentPresence(stateDir: string) {
@@ -57,13 +59,12 @@ export function createAgentPresence(stateDir: string) {
     const startupPath = join(root, 'startup.lock');
     let startup: { release(): void } | undefined;
     for (let attempt = 0; attempt <= 100; attempt += 1) {
-      startup = tryDirectoryLock(startupPath);
+      startup = tryDirectoryLock(startupPath, refuse);
       if (startup !== undefined) break;
-      if (attempt === 100)
-        throw new Error('Agent startup is busy; recover the state folder offline');
+      if (attempt === 100) throw refuse('Agent startup is busy; recover the state folder offline');
       await new Promise<void>((resolve) => setTimeout(resolve, 50));
     }
-    if (startup === undefined) throw new Error('Agent startup cannot be locked');
+    if (startup === undefined) throw refuse('Agent startup cannot be locked');
     try {
       return await work();
     } finally {
@@ -88,7 +89,7 @@ export function createAgentPresence(stateDir: string) {
     },
     forgetStopped(ownerId: string): void {
       if (!OWNER_ID.test(ownerId)) return;
-      removeDirectoryGuard(stoppedPath(ownerId));
+      removeDirectoryGuard(stoppedPath(ownerId), refuse);
       if (process.platform !== 'win32') {
         const fd = openSync(root, 'r');
         try {
@@ -102,8 +103,8 @@ export function createAgentPresence(stateDir: string) {
     async enter(recover: () => Promise<unknown>): Promise<void> {
       if (active !== undefined) throw new Error('The agent is already attached');
       await locked(async () => {
-        active = tryDirectoryLock(path);
-        if (active === undefined) throw new Error('The agent presence cannot be recorded');
+        active = tryDirectoryLock(path, refuse);
+        if (active === undefined) throw refuse('The agent presence cannot be recorded');
         try {
           if (!others()) await recover();
         } catch (error) {

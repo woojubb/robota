@@ -8,9 +8,6 @@
  * from (or the library). A file that cannot be read as these words is read as "off", so an opt-out is never
  * undone by damage; what was written before this existed is not a file at all, which reads as the defaults.
  */
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-
 import {
   TaskCatalogRefusedError,
   asRecord,
@@ -21,8 +18,8 @@ import {
   shaped,
   singleLine,
 } from '../catalog/fields.js';
-import { writeAtomically } from '../../base/host/node/json-records.js';
 
+import type { IStateFiles } from '../../base/host/host.js';
 import type { IOffer } from '../catalog/types.js';
 
 export const OFFER_DELIVERY_MODES = ['feed', 'notify', 'digest'] as const;
@@ -138,13 +135,14 @@ export function createMemoryOfferPreferences(
 }
 
 /** `offer-preferences.json` in the owner-only task-catalog directory, rewritten whole through a rename. */
-export function createFileOfferPreferences(directory: string): IOfferPreferenceStore {
-  const path = join(directory, 'offer-preferences.json');
+export function createFileOfferPreferences(files: IStateFiles): IOfferPreferenceStore {
+  const name = 'offer-preferences.json';
   return {
     read: () => {
-      if (!existsSync(path)) return { preferences: DEFAULT_OFFER_PREFERENCES };
       try {
-        const stored = JSON.parse(readFileSync(path, 'utf8')) as unknown;
+        const text = files.read(name);
+        if (text === undefined) return { preferences: DEFAULT_OFFER_PREFERENCES };
+        const stored = JSON.parse(text) as unknown;
         return { preferences: changePreferences(DEFAULT_OFFER_PREFERENCES, stored) };
       } catch {
         // allow-fallback: words that cannot be read are read as off, so an opt-out survives damage; the issue says so.
@@ -154,9 +152,6 @@ export function createFileOfferPreferences(directory: string): IOfferPreferenceS
         };
       }
     },
-    write: (value) => {
-      mkdirSync(directory, { recursive: true, mode: 0o700 });
-      writeAtomically(path, value);
-    },
+    write: (value) => files.write(name, `${JSON.stringify(value, null, 2)}\n`),
   };
 }

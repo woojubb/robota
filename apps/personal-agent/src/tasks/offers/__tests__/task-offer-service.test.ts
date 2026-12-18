@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { createTaskCatalog } from '../../catalog/catalog.js';
 import { createFileTaskCatalogStore } from '../../catalog/file-store.js';
+import { createStateFiles } from '../../../base/host/node/state-files.js';
 import { checkSuggestedInputs } from '../../launch/inputs.js';
 import {
   EVIDENCE_MAX_AGE_MS,
@@ -25,6 +26,7 @@ import { browserContext } from '../../../testing/launch-world.js';
 
 import type { ITaskCatalogStore } from '../../catalog/store.js';
 import type { TSourceStanding } from '../gate.js';
+import { sha256 } from '../../../base/host/node/state-files.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const directories: string[] = [];
@@ -65,6 +67,7 @@ function world(
   });
   let counter = 0;
   const service = createOfferService({
+    digest: sha256,
     catalog,
     readers: {
       connector: async () => state.standing,
@@ -480,7 +483,13 @@ describe('across a restart', () => {
     directories.push(directory);
     const clock = { now: new Date('2026-11-25T10:00:00Z') };
     const open = (): IWorld =>
-      world({ clock, store: createFileTaskCatalogStore({ directory, now: () => clock.now }) });
+      world({
+        clock,
+        store: createFileTaskCatalogStore({
+          files: createStateFiles(directory),
+          now: () => clock.now,
+        }),
+      });
     const first = open();
     const proposer = first.service.proposer();
     await proposer.propose(itemOf(first, 'msg-gone') as never);
@@ -611,6 +620,7 @@ describe('what a launch asks of its offer', () => {
       readiness: async () => browserContext('ready'),
     });
     const newer = createOfferService({
+      digest: sha256,
       catalog,
       readers: {
         connector: async () => 'connected',

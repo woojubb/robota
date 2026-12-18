@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { EVIDENCE_RULES } from '../evidence-rules.js';
 import { createFileLaunchStore } from '../file-store.js';
+import { createStateFiles } from '../../../base/host/node/state-files.js';
 import { decideOutcome } from '../outcome.js';
 import { fencedBrowser } from '../page-fence.js';
 import { pageKey } from '../receipts.js';
@@ -466,7 +467,7 @@ describe('the tools a launched run is given', () => {
 
 const adapters: readonly [string, () => ILaunchStore][] = [
   ['memory', () => createMemoryLaunchStore()],
-  ['file', () => createFileLaunchStore({ directory: taskDirectory() })],
+  ['file', () => createFileLaunchStore({ files: createStateFiles(taskDirectory()) })],
 ];
 
 const directories: string[] = [];
@@ -617,7 +618,7 @@ describe.each(adapters)('the %s launch store with refusals', (_name, create) => 
 describe('the file launch store with a refusal that was edited', () => {
   it('refuses what the host would not write, and shows nothing of the launch', async () => {
     const directory = taskDirectory();
-    const store = createFileLaunchStore({ directory });
+    const store = createFileLaunchStore({ files: createStateFiles(directory) });
     const id = await launched(store);
     await store.recordReceipt(id, 'goal-1', 'run-1', refusal());
     const file = join(directory, 'launches.json');

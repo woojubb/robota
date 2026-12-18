@@ -22,6 +22,7 @@ import { join } from 'node:path';
 
 import { persistSessionRedaction, redactSessionRecord } from '@robota-sdk/agent-framework';
 import { createForgottenTextRedactor, isSpecificText } from '../base/kernel/redaction.js';
+import { RefusedError } from '../base/kernel/refused.js';
 
 import { createOwedRedactions } from '../base/sessions/owed-redactions.js';
 import { createSharedLock } from '../base/host/node/shared-lock.js';
@@ -123,6 +124,7 @@ export function createConversationForgetting(
   const acrossAgents = createSharedLock(
     join(realpathSync(options.stateDir), '.forget-reach.lock'),
     'Forgetting',
+    (reason) => new RefusedError(reason),
   );
   let held: IHeldConversations = { live: () => [], owed: createOwedRedactions() };
   const busy = new Map<string, IBusySession>();

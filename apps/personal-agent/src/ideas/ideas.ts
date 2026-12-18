@@ -3,10 +3,11 @@
  * suggests is marked as a suggestion and stays one until the person takes it up; the agent never acts
  * on an idea by itself. Taking one up (into a goal, for instance) is recorded on the idea.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-
 import { containsSensitiveMemoryContent } from '@robota-sdk/agent-framework';
+
+import type { IStateFiles } from '../base/host/host.js';
+
+import { RefusedError } from '../base/kernel/refused.js';
 
 export type TIdeaOrigin = 'owner' | 'agent';
 export type TIdeaStatus = 'open' | 'taken-up' | 'archived';
@@ -31,7 +32,7 @@ export interface IIdeaStore {
   remove(id: string): Promise<void>;
 }
 
-export class IdeaRefusedError extends Error {
+export class IdeaRefusedError extends RefusedError {
   constructor(reason: string) {
     super(reason);
     this.name = 'IdeaRefusedError';
@@ -56,16 +57,13 @@ export function createMemoryIdeaStore(): IIdeaStore {
 }
 
 /** Ideas in one owner-only `ideas.json`, rewritten atomically. */
-export function createFileIdeaStore(directory: string): IIdeaStore {
-  mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const path = join(directory, 'ideas.json');
-  const read = (): Record<string, IIdea> =>
-    existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as Record<string, IIdea>) : {};
-  const write = (ideas: Record<string, IIdea>): void => {
-    const temporary = `${path}.${process.pid}.tmp`;
-    writeFileSync(temporary, `${JSON.stringify(ideas, null, 2)}\n`, { mode: 0o600 });
-    renameSync(temporary, path);
+export function createFileIdeaStore(files: IStateFiles): IIdeaStore {
+  const read = (): Record<string, IIdea> => {
+    const text = files.read('ideas.json');
+    return text === undefined ? {} : (JSON.parse(text) as Record<string, IIdea>);
   };
+  const write = (ideas: Record<string, IIdea>): void =>
+    files.write('ideas.json', `${JSON.stringify(ideas, null, 2)}\n`);
   return {
     list: async () => Object.values(read()),
     get: async (id) => {

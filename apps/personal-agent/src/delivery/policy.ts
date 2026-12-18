@@ -3,6 +3,8 @@
  * and what becomes of one question. The agent suggests an urgency; the limits decide. A question the
  * limits do not let through is never lost: it waits for the digest or stays in the feed.
  */
+import { RefusedError } from '../base/kernel/refused.js';
+
 import type { TCaseUrgency } from '../cases/types.js';
 import type { IDeliverySettings, IQuietHours, TDelivery } from './types.js';
 
@@ -14,7 +16,7 @@ export const DEFAULT_DELIVERY_SETTINGS: IDeliverySettings = {
   digest: { enabled: true, at: '08:00' },
 };
 
-export class DeliveryRefusedError extends Error {
+export class DeliveryRefusedError extends RefusedError {
   constructor(reason: string) {
     super(reason);
     this.name = 'DeliveryRefusedError';

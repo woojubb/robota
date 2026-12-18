@@ -62,7 +62,11 @@ function checkUpdate(
 
 export function createSharedFeedStore(stateDir: string): IGoalStore {
   const store = createFileGoalStore(join(stateDir, 'goals'));
-  const lock = createSharedLock(join(realpathSync(stateDir), '.feed-write.lock'), 'The feed');
+  const lock = createSharedLock(
+    join(realpathSync(stateDir), '.feed-write.lock'),
+    'The feed',
+    (reason) => new GoalRefusedError(reason),
+  );
   return {
     ...store,
     getFeedItem: (id) => lock(() => store.getFeedItem(id)),

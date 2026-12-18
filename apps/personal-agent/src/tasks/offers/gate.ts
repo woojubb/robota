@@ -12,8 +12,6 @@
  * reference, so the item itself is not re-read: the offer rests on the service's state and on how old
  * the observation is. A library page is looked up by its id.
  */
-import { createHash } from 'node:crypto';
-
 import {
   TaskCatalogRefusedError,
   asRecord,
@@ -29,6 +27,7 @@ import { LaunchRefusedError } from '../launch/types.js';
 import { OFFER_SOURCE_KINDS } from '../catalog/types.js';
 import { OFFER_LIMITS } from '../catalog/validate-offer.js';
 
+import type { TDigest } from '../../base/host/host.js';
 import type {
   IOffer,
   IOfferEvidence,
@@ -68,6 +67,7 @@ export interface IGateReaders {
 }
 
 export interface IProposalContext {
+  readonly digest: TDigest;
   readonly now: Date;
   readonly readers: IGateReaders;
   /** The checks Start makes on a value, run on each suggested one; refuses with a `LaunchRefusedError`. */
@@ -102,18 +102,20 @@ const DEFINITION_ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
 const CONNECTOR_ID = /^connector-[a-z0-9-]{1,60}$/u;
 
 /** One key for one source matter: the task, the service and the agent's own reference to the item. */
-export function agentOfferKey(definitionId: string, evidence: IOfferEvidence): string {
-  const digest = createHash('sha256')
-    .update(
-      JSON.stringify([
-        definitionId,
-        evidence.kind,
-        evidence.connectorId ?? '',
-        normalizedReference(evidence.sourceItemId),
-      ]),
-    )
-    .digest('hex');
-  return `agent:${digest.slice(0, 40)}`;
+export function agentOfferKey(
+  digest: TDigest,
+  definitionId: string,
+  evidence: IOfferEvidence,
+): string {
+  const hashed = digest(
+    JSON.stringify([
+      definitionId,
+      evidence.kind,
+      evidence.connectorId ?? '',
+      normalizedReference(evidence.sourceItemId),
+    ]),
+  );
+  return `agent:${hashed.slice(0, 40)}`;
 }
 
 /**
@@ -265,7 +267,7 @@ async function judge(raw: unknown, context: IProposalContext): Promise<IOffer> {
     candidate['suggestedInputs'] === undefined
       ? undefined
       : context.checkInputs(definition, parseSuggested(candidate['suggestedInputs']));
-  const dedupeKey = agentOfferKey(definitionId, evidence);
+  const dedupeKey = agentOfferKey(context.digest, definitionId, evidence);
   const kept = await readers.offerFor(dedupeKey);
   if (kept !== undefined) {
     const decided = DECIDED[kept.decision];

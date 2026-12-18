@@ -10,17 +10,19 @@ import {
   copyFileSync,
   existsSync,
   fsyncSync,
+  linkSync,
   mkdirSync,
   openSync,
   readFileSync,
   readdirSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { basename, join } from 'node:path';
 
-import type { IHost, IStateFiles } from '../host.js';
+import type { IHost, IStateFiles, TDigest } from '../host.js';
 
 function syncDirectory(path: string): void {
   if (process.platform === 'win32') return;
@@ -44,15 +46,25 @@ function plain(name: string): string {
   return name;
 }
 
-/** The files of one folder, created owner-only when it does not exist. */
-export function createStateFiles(path: string): IStateFiles {
+/**
+ * The files of one folder, created owner-only when it does not exist. A folder that already existed is
+ * tightened to owner-only too, except the state directory itself, whose mode the start-up check decides.
+ */
+export function createStateFiles(path: string, tighten = true): IStateFiles {
   mkdirSync(path, { recursive: true, mode: 0o700 });
-  // A folder that already existed keeps no looser mode than the one asked for.
-  if (process.platform !== 'win32') chmodSync(path, 0o700);
+  if (tighten && process.platform !== 'win32') chmodSync(path, 0o700);
   const at = (name: string): string => join(path, plain(name));
   return {
     path,
-    read: (name) => (existsSync(at(name)) ? readFileSync(at(name), 'utf8') : undefined),
+    pathOf: at,
+    read: (name, limitBytes) => {
+      if (!existsSync(at(name))) return undefined;
+      if (limitBytes !== undefined) {
+        const file = statSync(at(name));
+        if (!file.isFile() || file.size > limitBytes) return undefined;
+      }
+      return readFileSync(at(name), 'utf8');
+    },
     write: (name, text) => {
       const target = at(name);
       const temporary = `${target}.${process.pid}.${randomUUID()}.tmp`;
@@ -66,6 +78,29 @@ export function createStateFiles(path: string): IStateFiles {
         }
         renameSync(temporary, target);
         syncDirectory(path);
+      } finally {
+        rmSync(temporary, { force: true });
+      }
+    },
+    create: (name, text) => {
+      const target = at(name);
+      const temporary = `${target}.${process.pid}.${randomUUID()}.tmp`;
+      try {
+        const file = openSync(temporary, 'wx', 0o600);
+        try {
+          writeFileSync(file, text);
+          fsyncSync(file);
+        } finally {
+          closeSync(file);
+        }
+        try {
+          linkSync(temporary, target);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false;
+          throw error;
+        }
+        syncDirectory(path);
+        return true;
       } finally {
         rmSync(temporary, { force: true });
       }
@@ -102,10 +137,13 @@ export function createStateFiles(path: string): IStateFiles {
   };
 }
 
+export const sha256: TDigest = (text) => createHash('sha256').update(text).digest('hex');
+
 /** This machine, with the state directory it was given. */
 export function createNodeHost(stateDirectory: string): IHost {
   return {
-    files: (...segments) => createStateFiles(join(stateDirectory, ...segments)),
-    digest: (text) => createHash('sha256').update(text).digest('hex'),
+    files: (...segments) =>
+      createStateFiles(join(stateDirectory, ...segments), segments.length > 0),
+    digest: sha256,
   };
 }

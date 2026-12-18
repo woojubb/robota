@@ -7,11 +7,9 @@
  * under limits the person did not choose. The counters only bound how much is pushed in a day, so a
  * counters file that cannot be read starts the day afresh.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-
 import { DEFAULT_DELIVERY_SETTINGS, DeliveryRefusedError, applySettingsChange } from './policy.js';
 
+import type { IStateFiles } from '../base/host/host.js';
 import type { IDeliverySettings, IDeliveryState, IDeliveryStore, IPendingOffer } from './types.js';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/u;
@@ -28,14 +26,13 @@ export function createMemoryDeliveryStore<T>(initial?: T): IDeliveryStore<T> {
   };
 }
 
-function readJson(path: string): unknown {
-  return existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as unknown) : undefined;
+function readJson(files: IStateFiles, name: string): unknown {
+  const text = files.read(name);
+  return text === undefined ? undefined : (JSON.parse(text) as unknown);
 }
 
-function writeJson(path: string, value: unknown): void {
-  const temporary = `${path}.${process.pid}.tmp`;
-  writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
-  renameSync(temporary, path);
+function writeJson(files: IStateFiles, name: string, value: unknown): void {
+  files.write(name, `${JSON.stringify(value, null, 2)}\n`);
 }
 
 /** The counters as stored, or `undefined` when they are not what this module writes. */
@@ -91,39 +88,39 @@ function offerFieldsOf(
   };
 }
 
-export function createFileDeliveryStores(directory: string): {
+const SETTINGS_FILE = 'settings.json';
+const STATE_FILE = 'state.json';
+
+export function createFileDeliveryStores(files: IStateFiles): {
   readonly settings: IDeliveryStore<IDeliverySettings>;
   readonly state: IDeliveryStore<IDeliveryState>;
 } {
-  mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const settingsPath = join(directory, 'settings.json');
-  const statePath = join(directory, 'state.json');
   return {
     settings: {
       read: async () => {
         try {
-          const stored = readJson(settingsPath);
+          const stored = readJson(files, SETTINGS_FILE);
           return stored === undefined
             ? undefined
             : applySettingsChange(DEFAULT_DELIVERY_SETTINGS, stored);
         } catch (failure) {
           throw new DeliveryRefusedError(
-            `The delivery settings file cannot be used (${failure instanceof Error ? failure.message : String(failure)}); fix or remove ${settingsPath}`,
+            `The delivery settings file cannot be used (${failure instanceof Error ? failure.message : String(failure)}); fix or remove ${files.path}/${SETTINGS_FILE}`,
           );
         }
       },
-      write: async (value) => writeJson(settingsPath, value),
+      write: async (value) => writeJson(files, SETTINGS_FILE, value),
     },
     state: {
       read: async () => {
         try {
-          return stateOf(readJson(statePath));
+          return stateOf(readJson(files, STATE_FILE));
         } catch {
           // allow-fallback: the counters only bound a day's pushes, so a file that cannot be read starts the day afresh.
           return undefined;
         }
       },
-      write: async (value) => writeJson(statePath, value),
+      write: async (value) => writeJson(files, STATE_FILE, value),
     },
   };
 }

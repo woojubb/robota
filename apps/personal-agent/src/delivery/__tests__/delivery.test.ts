@@ -17,6 +17,7 @@ import { DEFAULT_DELIVERY_SETTINGS, DeliveryRefusedError, decideDelivery } from 
 import { GoalBook } from '../../goals/book.js';
 import { OFFER_SOURCE_COOLDOWN_MS, QuestionDelivery } from '../question-delivery.js';
 import { createFileDeliveryStores, createMemoryDeliveryStore } from '../stores.js';
+import { createStateFiles } from '../../base/host/node/state-files.js';
 import { createMemoryCaseStore } from '../../cases/store.js';
 import { createMemoryGoalStore } from '../../testing/goals-memory-store.js';
 import { applySettingsChange } from '../policy.js';
@@ -649,7 +650,7 @@ describe('the digest', () => {
 describe('what delivery keeps', () => {
   it('writes the limits and the counters to owner-only files, atomically', async () => {
     const dir = directory();
-    const stores = createFileDeliveryStores(join(dir, 'delivery'));
+    const stores = createFileDeliveryStores(createStateFiles(join(dir, 'delivery')));
     const only = sink('only');
     const { ask, delivery } = world({ sinks: [only], stores });
     await delivery.updateSettings({ dailyLimit: 5, digest: { at: '09:15' } });
@@ -673,7 +674,7 @@ describe('what delivery keeps', () => {
     const before = sink('before');
     const first = world({
       sinks: [before],
-      stores: createFileDeliveryStores(join(dir, 'delivery')),
+      stores: createFileDeliveryStores(createStateFiles(join(dir, 'delivery'))),
     });
     await first.delivery.updateSettings({ dailyLimit: 1 });
     await first.ask('now');
@@ -685,7 +686,7 @@ describe('what delivery keeps', () => {
     const second = world({
       sinks: [after],
       start: at(15, 0),
-      stores: createFileDeliveryStores(join(dir, 'delivery')),
+      stores: createFileDeliveryStores(createStateFiles(join(dir, 'delivery'))),
     });
     expect((await second.delivery.status()).today).toEqual({ sent: 1, limit: 1 });
     await second.ask('now');
@@ -696,7 +697,7 @@ describe('what delivery keeps', () => {
     const next = world({
       sinks: [third],
       start: at(8, 30, 17),
-      stores: createFileDeliveryStores(join(dir, 'delivery')),
+      stores: createFileDeliveryStores(createStateFiles(join(dir, 'delivery'))),
     });
     expect((await next.delivery.status()).today).toEqual({ sent: 0, limit: 1 });
     await next.ask('now');
@@ -705,7 +706,7 @@ describe('what delivery keeps', () => {
 
   it('keeps what is held for the digest in the counters file', async () => {
     const dir = directory();
-    const stores = () => createFileDeliveryStores(join(dir, 'delivery'));
+    const stores = () => createFileDeliveryStores(createStateFiles(join(dir, 'delivery')));
     const first = world({ sinks: [], stores: stores() });
     await first.ask('digest', 'Held');
     const state = JSON.parse(readFileSync(join(dir, 'delivery', 'state.json'), 'utf8'));
@@ -716,7 +717,7 @@ describe('what delivery keeps', () => {
 
   it('starts the day afresh when the counters file is not what delivery writes', async () => {
     const dir = directory();
-    const stores = createFileDeliveryStores(join(dir, 'delivery'));
+    const stores = createFileDeliveryStores(createStateFiles(join(dir, 'delivery')));
     writeFileSync(join(dir, 'delivery', 'state.json'), '{ not json');
     expect(await stores.state.read()).toBeUndefined();
     writeFileSync(join(dir, 'delivery', 'state.json'), JSON.stringify({ day: 'today', sent: -1 }));
@@ -729,7 +730,7 @@ describe('what delivery keeps', () => {
 
   it('pushes nothing while the limits file cannot be read as limits, rather than pushing under limits the person did not choose', async () => {
     const dir = directory();
-    const stores = createFileDeliveryStores(join(dir, 'delivery'));
+    const stores = createFileDeliveryStores(createStateFiles(join(dir, 'delivery')));
     const path = join(dir, 'delivery', 'settings.json');
     const only = sink('only');
     const { ask, delivery, goals } = world({ sinks: [only], stores });
@@ -744,7 +745,7 @@ describe('what delivery keeps', () => {
 
   it('refuses a change whole when any part is not valid, and writes nothing', async () => {
     const dir = directory();
-    const stores = createFileDeliveryStores(join(dir, 'delivery'));
+    const stores = createFileDeliveryStores(createStateFiles(join(dir, 'delivery')));
     const { delivery } = world({ stores });
     await expect(
       delivery.updateSettings({ dailyLimit: 5, digest: { at: 'half past eight' } }),
@@ -754,7 +755,8 @@ describe('what delivery keeps', () => {
     await delivery.updateSettings({ dailyLimit: 7 });
     await expect(delivery.updateSettings({ dailyLimit: 99 })).rejects.toThrow(DeliveryRefusedError);
     expect(
-      (await createFileDeliveryStores(join(dir, 'delivery')).settings.read())?.dailyLimit,
+      (await createFileDeliveryStores(createStateFiles(join(dir, 'delivery'))).settings.read())
+        ?.dailyLimit,
     ).toBe(7);
   });
 
@@ -903,7 +905,7 @@ describe('offers the person chose to receive', () => {
 
   it('reads state written before offers existed', async () => {
     const dir = directory();
-    const stores = createFileDeliveryStores(join(dir, 'delivery'));
+    const stores = createFileDeliveryStores(createStateFiles(join(dir, 'delivery')));
     writeFileSync(
       join(dir, 'delivery', 'state.json'),
       JSON.stringify({ day: '2026-11-16', sent: 1, pendingDigest: ['x'] }),

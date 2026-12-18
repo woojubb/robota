@@ -14,6 +14,7 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 
+import { GoalRefusedError } from './book.js';
 import { createFileGoalStore } from './file-store.js';
 
 import { createSharedLock } from '../base/host/node/shared-lock.js';
@@ -82,6 +83,7 @@ export function createApprovalCancellations(stateDir: string): IApprovalCancella
   const withFeedLock = createSharedLock(
     join(realpathSync(stateDir), '.feed-write.lock'),
     'The feed',
+    (reason) => new GoalRefusedError(reason),
   );
   const feed = createFileGoalStore(join(stateDir, 'goals'));
   const pathOf = (id: string): string => {

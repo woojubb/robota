@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createFileTaskCatalogStore } from '../file-store.js';
+import { createStateFiles } from '../../../base/host/node/state-files.js';
 
 import type { IOffer } from '../types.js';
 
@@ -22,7 +23,8 @@ vi.mock('node:fs', async (importOriginal) => {
     ...actual,
     writeFileSync: (...args: Parameters<typeof actual.writeFileSync>) => {
       const [target, content, options] = args;
-      if (io.failWrite && String(target).endsWith('.tmp')) {
+      // The host writes through the descriptor of the temporary file it opened.
+      if (io.failWrite && typeof target === 'number') {
         io.failWrite = false;
         // Half of the bytes reach the disk, then it is full.
         actual.writeFileSync(target, String(content).slice(0, 20), options);
@@ -68,7 +70,7 @@ describe.each([
 ] as const)('%s', (_name, failure) => {
   it('leaves the offers that were kept and no temporary file, and the next write works', async () => {
     const directory = join(root, failure, 'task-catalog');
-    const store = createFileTaskCatalogStore({ directory });
+    const store = createFileTaskCatalogStore({ files: createStateFiles(directory) });
     await store.putOffer(offer('offer-a1', 'one'));
     const before = readFileSync(join(directory, 'offers.json'), 'utf8');
 

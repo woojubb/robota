@@ -44,6 +44,20 @@ describe('the files of a state folder', () => {
     expect(flushed.calls).toBe(posix ? 2 : 1);
   });
 
+  it('makes a file only when there is none, and leaves the one that is there alone', () => {
+    const files = createStateFiles(join(root, 'port'));
+    expect(files.create('gui-port', '4000\n')).toBe(true);
+    expect(flushed.calls).toBe(posix ? 2 : 1);
+    expect(files.create('gui-port', '5000\n')).toBe(false);
+    expect(files.read('gui-port')).toBe('4000\n');
+    expect([...files.list()]).toEqual(['gui-port']);
+  });
+
+  it('names a file by its path for words shown to the person', () => {
+    const files = createStateFiles(join(root, 'delivery'));
+    expect(files.pathOf('settings.json')).toBe(join(root, 'delivery', 'settings.json'));
+  });
+
   it('has written an appended line to the disk when the append returns', () => {
     const files = createStateFiles(join(root, 'wiki'));
     files.append('log.txt', 'one\n');
@@ -59,6 +73,18 @@ describe('the files of a state folder', () => {
     files.copy('records.json', 'records.json.copy');
     expect(files.read('records.json.copy')).toBe('[1]\n');
     expect(flushed.calls).toBe(posix ? 2 : 1);
+  });
+
+  it('reads a file that is too large, or is not a regular file, as no file when a limit is given', () => {
+    const files = createStateFiles(join(root, 'limits'));
+    files.write('small.json', '[]');
+    files.write('large.json', 'x'.repeat(100));
+    mkdirSync(join(root, 'limits', 'folder.json'));
+    expect(files.read('small.json', 10)).toBe('[]');
+    expect(files.read('large.json', 10)).toBeUndefined();
+    expect(files.read('folder.json', 10)).toBeUndefined();
+    expect(files.read('missing.json', 10)).toBeUndefined();
+    expect(files.read('large.json')).toHaveLength(100);
   });
 
   it('keeps its files private to the owner', () => {
@@ -123,6 +149,14 @@ describe('this machine as the host', () => {
     expect(files.path).toBe(join(root, 'tasks', 'offers'));
     files.write('a.json', '{}\n');
     expect(host.files('tasks', 'offers').read('a.json')).toBe('{}\n');
+  });
+
+  it('gives the state directory itself without changing its mode', () => {
+    if (!posix) return;
+    mkdirSync(join(root, 'state'), { mode: 0o755 });
+    chmodSync(join(root, 'state'), 0o755);
+    createNodeHost(join(root, 'state')).files();
+    expect(statSync(join(root, 'state')).mode & 0o777).toBe(0o755);
   });
 
   it('digests a text with SHA-256', () => {

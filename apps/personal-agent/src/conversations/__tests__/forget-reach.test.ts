@@ -9,6 +9,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { createStateFiles } from '../../base/host/node/state-files.js';
 import { createFileKnowledgeStore } from '../../knowledge/file-store.js';
 import { KnowledgeWiki } from '../../knowledge/wiki.js';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -153,10 +154,10 @@ function holders(dir: string, needle: string): string[] {
 }
 
 async function world(dir: string) {
-  const sideChats = createSideChatBook(join(dir, 'side-chats'));
+  const sideChats = createSideChatBook(createStateFiles(join(dir, 'side-chats')));
   const forgetting = createConversationForgetting({ stateDir: dir, sideChats });
   const wiki = new KnowledgeWiki({
-    store: createFileKnowledgeStore(join(dir, 'wiki')),
+    store: createFileKnowledgeStore(createStateFiles(join(dir, 'wiki'))),
     reach: forgetting.reach,
   });
   return {

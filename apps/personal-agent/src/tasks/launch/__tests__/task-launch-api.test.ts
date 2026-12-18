@@ -10,8 +10,10 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { BUILT_IN_DEFINITIONS } from '../../catalog/built-in.js';
-import { digestOf } from '../digest.js';
+import { sha256 } from '../../../base/host/node/state-files.js';
+import { digestWith } from '../digest.js';
 import { createFileLaunchStore } from '../file-store.js';
+import { createStateFiles } from '../../../base/host/node/state-files.js';
 import { createFixtureWebRoot, loginClient, startHarness } from '../../../testing/harness.js';
 import { startStandInConnector, virtualHostFetch } from '../../../testing/stand-in-connector.js';
 import { PAGE, QUESTION, keyOf, launchIntent } from '../../../testing/launch-world.js';
@@ -19,6 +21,8 @@ import { PAGE, QUESTION, keyOf, launchIntent } from '../../../testing/launch-wor
 import type { IVerifiedConnectorBindingSpec } from '../../catalog/binding-providers.js';
 import type { ILaunchRecipe } from '../recipes.js';
 import type { IHarness } from '../../../testing/harness.js';
+
+const digestOf = digestWith(sha256);
 
 interface IReply {
   readonly status: number;
@@ -365,7 +369,7 @@ describe('starting a task over the API', () => {
 async function leftReserved(stateDir: string, change: Record<string, unknown> = {}) {
   const directory = join(stateDir, 'task-catalog');
   const stamp = new Date().toISOString();
-  const store = createFileLaunchStore({ directory });
+  const store = createFileLaunchStore({ files: createStateFiles(directory) });
   const intent = launchIntent(1, {
     // The same request the page makes, so its key is answered by this launch and not taken as another.
     requestDigest: digestOf({
@@ -521,7 +525,9 @@ describe('where a launch stands, over the API', () => {
       readOnly: true,
       launch: { id: intent.id },
     });
-    await createFileLaunchStore({ directory: join(stateDir, 'task-catalog') }).advance(intent.id, {
+    await createFileLaunchStore({
+      files: createStateFiles(join(stateDir, 'task-catalog')),
+    }).advance(intent.id, {
       status: 'launched',
       goalId: goal.id,
     });
@@ -551,7 +557,9 @@ describe('where a launch stands, over the API', () => {
       readOnly: true,
       launch: { id: intent.id },
     });
-    await createFileLaunchStore({ directory: join(stateDir, 'task-catalog') }).advance(intent.id, {
+    await createFileLaunchStore({
+      files: createStateFiles(join(stateDir, 'task-catalog')),
+    }).advance(intent.id, {
       status: 'launched',
       goalId: goal.id,
     });

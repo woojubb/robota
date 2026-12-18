@@ -10,6 +10,7 @@ import {
   createFileIdeaStore,
   createMemoryIdeaStore,
 } from '../ideas.js';
+import { createStateFiles } from '../../base/host/node/state-files.js';
 import { createIdeaTools } from '../tools.js';
 
 const dirs: string[] = [];
@@ -28,7 +29,7 @@ const clock = (): Date => new Date(Date.UTC(2026, 10, 14, 0, 0, tick++));
 
 describe.each([
   ['memory', () => createMemoryIdeaStore()],
-  ['file', () => createFileIdeaStore(fileDir())],
+  ['file', () => createFileIdeaStore(createStateFiles(fileDir()))],
 ])('idea book over a %s store', (_name, makeStore) => {
   it('keeps ideas newest first with normalized tags, and marks those the agent suggests', async () => {
     const book = new IdeaBook({ store: makeStore(), now: clock });
@@ -84,7 +85,7 @@ describe.each([
 describe('idea tools and file store', () => {
   it('keeps an owner-only file and gives the model a refusal as a message', async () => {
     const dir = fileDir();
-    const book = new IdeaBook({ store: createFileIdeaStore(dir), now: clock });
+    const book = new IdeaBook({ store: createFileIdeaStore(createStateFiles(dir)), now: clock });
     const tools = Object.fromEntries(createIdeaTools(book).map((tool) => [tool.schema.name, tool]));
     const call = async (name: string, args: Record<string, string | string[]>) =>
       JSON.stringify((await tools[name]!.execute(args, { toolName: name, parameters: {} })).data);

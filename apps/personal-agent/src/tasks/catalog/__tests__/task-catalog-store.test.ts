@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { BUILT_IN_DEFINITIONS } from '../built-in.js';
 import { TaskCatalogRefusedError } from '../fields.js';
 import { createFileTaskCatalogStore } from '../file-store.js';
+import { createStateFiles } from '../../../base/host/node/state-files.js';
 import { MAX_OFFERS, putOfferInto } from '../records.js';
 import { createMemoryTaskCatalogStore } from '../store.js';
 
@@ -61,7 +62,7 @@ const adapters: readonly [string, () => ITaskCatalogStore][] = [
     'file',
     () =>
       createFileTaskCatalogStore({
-        directory: join(stateDirectory(), 'task-catalog'),
+        files: createStateFiles(join(stateDirectory(), 'task-catalog')),
         now: () => clock.now,
       }),
   ],
@@ -553,7 +554,7 @@ describe('the one-offer-per-key rule', () => {
 
 describe('the file task-catalog store', () => {
   const open = (root: string, now = () => clock.now) =>
-    createFileTaskCatalogStore({ directory: join(root, 'task-catalog'), now });
+    createFileTaskCatalogStore({ files: createStateFiles(join(root, 'task-catalog')), now });
 
   it('keeps what it was given across a restart', async () => {
     const root = stateDirectory();

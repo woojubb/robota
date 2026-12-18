@@ -87,6 +87,9 @@ const VERSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const MAX_TOOL_NAME = 128;
 const MAX_TOOLS = 200;
 
+/** The refusal a settings lock raises: the connector flows that call it catch exactly this error. */
+const refuse = (reason: string): ConnectorRefusedError => new ConnectorRefusedError(reason);
+
 /** A missing scope grants nothing; an unreadable or malformed scope is never replaced by a guess. */
 export function createCaseActionScope(directory: string): ICaseActionScope {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -123,7 +126,7 @@ export function createCaseActionScope(directory: string): ICaseActionScope {
   const lock = async <T>(path: string, attempts: number, work: () => Promise<T>): Promise<T> => {
     let held: { release(): void } | undefined;
     for (let attempt = 0; attempt <= attempts; attempt += 1) {
-      held = tryDirectoryLock(path);
+      held = tryDirectoryLock(path, refuse);
       if (held !== undefined) break;
       if (attempt === attempts)
         throw new ConnectorRefusedError(
@@ -405,6 +408,7 @@ export function createCaseActionScope(directory: string): ICaseActionScope {
     pathOf(connectorId);
     const gate = tryDirectoryLock(
       join(dirname(canonical), `.${basename(canonical)}-${connectorId}.dispatch.lock`),
+      refuse,
     );
     if (gate === undefined)
       throw new ConnectorRefusedError('The connector is starting an action; try again');
@@ -428,7 +432,7 @@ export function createCaseActionScope(directory: string): ICaseActionScope {
       };
       const createMarker = (folder: string, path: string): void => {
         mkdirSync(folder, { recursive: true, mode: 0o700 });
-        const guard = tryDirectoryLock(path);
+        const guard = tryDirectoryLock(path, refuse);
         if (guard === undefined) throw new Error('marker already exists');
         try {
           sync(join(path, 'owner.json'));
@@ -512,7 +516,7 @@ export function createCaseActionScope(directory: string): ICaseActionScope {
           ...(disconnected && { tools: [] }),
         });
       for (const marker of markers) {
-        removeDirectoryGuard(marker);
+        removeDirectoryGuard(marker, refuse);
         abandonedMarkers.delete(marker);
       }
     } catch (error) {
@@ -574,7 +578,7 @@ export function createCaseActionScope(directory: string): ICaseActionScope {
   return {
     exclusive: (work) => lock(lockPath, 100, work),
     tryExclusive: async (work) => {
-      const held = tryDirectoryLock(lockPath);
+      const held = tryDirectoryLock(lockPath, refuse);
       if (held === undefined) return { acquired: false };
       try {
         return { acquired: true, value: await work() };
