@@ -32,7 +32,10 @@ const promptRequest = z.object({
   messages: z.array(z.object({ role: z.string(), content: z.unknown() })),
 });
 const sessionRecord = z.object({
-  record: z.object({ history: z.array(z.object({ type: z.string(), data: z.unknown() })) }),
+  record: z.object({
+    messages: z.array(z.unknown()),
+    history: z.array(z.object({ type: z.string(), data: z.unknown() })),
+  }),
 });
 type Request = z.infer<typeof promptRequest>;
 
@@ -42,7 +45,7 @@ async function withReplay(
     workspace: string;
     terminal: () => TestTerminal;
     print: (prompt: string) => Promise<string>;
-    history: () => z.infer<typeof sessionRecord>['record']['history'];
+    saved: () => z.infer<typeof sessionRecord>['record'];
   }) => Promise<void>,
   ask?: readonly string[],
 ): Promise<void> {
@@ -126,14 +129,13 @@ async function withReplay(
             },
           );
         }),
-      history: () => {
+      saved: () => {
         const sessions = join(state, 'sessions');
         const records = readdirSync(sessions).filter((name) => name.endsWith('.json'));
         expect(records).toHaveLength(1);
         const [record] = records;
         if (record === undefined) throw new Error('The CLI did not write a session record.');
-        return sessionRecord.parse(JSON.parse(readFileSync(join(sessions, record), 'utf8'))).record
-          .history;
+        return sessionRecord.parse(JSON.parse(readFileSync(join(sessions, record), 'utf8'))).record;
       },
     });
     if (fixtureFailure !== undefined) throw fixtureFailure;
@@ -209,7 +211,7 @@ it.skipIf(process.platform === 'win32')(
           finalUsage,
         });
       },
-      async ({ terminal, history }) => {
+      async ({ terminal, print, saved }) => {
         const tui = terminal();
         await tui.waitFor(READY);
         await tui.type(prompt);
@@ -230,7 +232,7 @@ it.skipIf(process.platform === 'win32')(
         expect(budget).not.toMatch(/budget persistence|No budget set/iu);
         await exit(tui);
 
-        const entries = history();
+        const { messages, history: entries } = saved();
         // The adapter states the tokens it saw but, behind an environment-redirected base URL,
         // cannot state a cost: the cost is unknown, counted as one unpriced call, not a figure and
         // not the endpoint's own bill.
@@ -249,6 +251,13 @@ it.skipIf(process.platform === 'win32')(
             cacheWriteTokens: 600,
           },
           cost: unpricedCall,
+        });
+
+        // Another process resumes the conversation: it reports the saved messages, not its own turns.
+        expect(messages.length).toBeGreaterThan(0);
+        expect(JSON.parse(await print('/cost'))).toMatchObject({
+          subtype: 'success',
+          result: expect.stringMatching(new RegExp(`^Messages: ${messages.length}$`, 'mu')),
         });
       },
     );
@@ -320,7 +329,7 @@ it.skipIf(process.platform === 'win32')(
             throw new Error('Unexpected request after print continuation.');
         }
       },
-      async ({ workspace, terminal, print, history }) => {
+      async ({ workspace, terminal, print, saved }) => {
         writeFileSync(join(workspace, 'note.txt'), note);
         const tui = terminal();
         await tui.waitFor(READY);
@@ -338,7 +347,7 @@ it.skipIf(process.platform === 'win32')(
         await tui.waitFor(/FOLLOWUP_TERMINAL_OK[\s\S]*Type a message or \/help/u);
         tui.pty.kill('SIGTERM');
         await vi.waitFor(() => expect(tui.exited).toBeDefined(), { timeout: 5_000 });
-        expect(history()).toContainEqual(
+        expect(saved().history).toContainEqual(
           expect.objectContaining({
             type: 'system',
             data: expect.objectContaining({ content: 'Interrupted by user.' }),
