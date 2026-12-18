@@ -1,0 +1,440 @@
+/**
+ * What the agent capabilities say about themselves to a person: the guide and the landing page parts
+ * their `describe()` returns. A console renders them as they are and knows neither capability. In code,
+ * `{{api}}` stands for the deployment's API address and `{{key}}` for a project key.
+ */
+export interface ICodeSample {
+  title?: string;
+  language: 'bash' | 'javascript' | 'python' | 'json';
+  source: string;
+}
+
+/** Text is plain; a blank line starts a paragraph and backticks mark code. */
+export interface ICapabilityGuide {
+  title: string;
+  intro: string;
+  steps: { title: string; text: string; code?: ICodeSample[] }[];
+}
+
+/** What a landing page shows of a capability: one exchange, and what it takes off the reader's hands. */
+export interface ICapabilityLanding {
+  headline: string;
+  lead: string;
+  exchange: ICodeSample[];
+  points: { title: string; text: string; code?: ICodeSample[] }[];
+}
+
+/** A run id is new each time, so the command can be pasted twice. */
+const submit = (capability: string, input: string): ICodeSample => ({
+  title: 'Submit',
+  language: 'bash',
+  source: `RUN="run-$(date +%s)"
+
+curl -X PUT "{{api}}/v1/runs/$RUN" \\
+  -H "Authorization: Bearer {{key}}" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "capability": "${capability}",
+    "request": { "input": "${input}" }
+  }'`,
+});
+
+const READ: ICodeSample = {
+  title: 'Read',
+  language: 'bash',
+  source: `curl "{{api}}/v1/runs/$RUN?wait=20" \\
+  -H "Authorization: Bearer {{key}}"`,
+};
+
+const JAVASCRIPT_AGENT = `const api = '{{api}}';
+const headers = {
+  authorization: \`Bearer \${process.env.ROBOTA_API_KEY}\`,
+  'content-type': 'application/json',
+};
+
+// What the agent reads about your tool, and the function that runs here.
+const tools = [
+  {
+    name: 'find_order',
+    description: 'Look up an order by its number.',
+    parameters: {
+      type: 'object',
+      properties: { number: { type: 'string', description: 'Such as A-1001' } },
+      required: ['number'],
+    },
+  },
+];
+const functions = {
+  find_order: ({ number }) => ({ number, status: 'shipped', arrives: 'Thursday' }),
+};
+
+async function call(method, path, body) {
+  const request = { method, headers, body: JSON.stringify(body) };
+  const response = await fetch(api + path, request);
+  const answer = await response.json();
+  if (!response.ok) throw new Error(\`\${answer.error.code}: \${answer.error.message}\`);
+  return answer;
+}
+
+async function runTool(asked) {
+  try {
+    const output = await functions[asked.name](asked.arguments);
+    return { toolCallId: asked.id, output };
+  } catch (error) {
+    return { toolCallId: asked.id, output: String(error), isError: true };
+  }
+}
+
+const path = \`/v1/runs/run-\${crypto.randomUUID()}\`;
+const request = { input: 'Where is order A-1001?', tools };
+let run = await call('PUT', path, { capability: 'agent.run@1', request });
+while (['queued', 'running', 'requires_action'].includes(run.status)) {
+  if (run.status === 'requires_action') {
+    const toolResults = await Promise.all(run.action.request.toolCalls.map(runTool));
+    const answer = { actionId: run.action.id, answer: { toolResults } };
+    run = await call('POST', \`\${path}/answer\`, answer);
+  } else {
+    run = await call('GET', \`\${path}?wait=20\`);
+  }
+}
+console.log(run.status === 'succeeded' ? run.result.output : run.error);`;
+
+const PYTHON_AGENT = `import json, os, urllib.error, urllib.request, uuid
+
+API = "{{api}}"
+HEADERS = {
+    "Authorization": f"Bearer {os.environ['ROBOTA_API_KEY']}",
+    "Content-Type": "application/json",
+    "User-Agent": "my-agent/1.0",
+}
+
+# What the agent reads about your tool, and the function that runs here.
+TOOLS = [
+    {
+        "name": "find_order",
+        "description": "Look up an order by its number.",
+        "parameters": {
+            "type": "object",
+            "properties": {"number": {"type": "string", "description": "Such as A-1001"}},
+            "required": ["number"],
+        },
+    }
+]
+FUNCTIONS = {
+    "find_order": lambda args: {**args, "status": "shipped", "arrives": "Thursday"},
+}
+
+def call(method, path, body=None):
+    data = None if body is None else json.dumps(body).encode()
+    request = urllib.request.Request(API + path, data, HEADERS, method=method)
+    try:
+        with urllib.request.urlopen(request) as response:
+            return json.load(response)
+    except urllib.error.HTTPError as error:
+        raise SystemExit(error.read().decode())
+
+def run_tool(asked):
+    try:
+        output = FUNCTIONS[asked["name"]](asked["arguments"])
+        return {"toolCallId": asked["id"], "output": output}
+    except Exception as error:
+        return {"toolCallId": asked["id"], "output": repr(error), "isError": True}
+
+path = f"/v1/runs/run-{uuid.uuid4()}"
+request = {"input": "Where is order A-1001?", "tools": TOOLS}
+run = call("PUT", path, {"capability": "agent.run@1", "request": request})
+while run["status"] in ("queued", "running", "requires_action"):
+    if run["status"] == "requires_action":
+        results = [run_tool(asked) for asked in run["action"]["request"]["toolCalls"]]
+        answer = {"actionId": run["action"]["id"], "answer": {"toolResults": results}}
+        run = call("POST", path + "/answer", answer)
+    else:
+        run = call("GET", path + "?wait=20")
+print(run["result"]["output"] if run["status"] == "succeeded" else run.get("error"))`;
+
+export function agentRunGuide(bounds: {
+  defaultModelCalls: number;
+  maxModelCalls: number;
+}): ICapabilityGuide {
+  return {
+    title: 'Run an agent',
+    intro:
+      'The model reads your question, calls tools, reads what they return and goes on until it answers. You can give it functions of your own, the tools of remote MCP servers, or none.',
+    steps: [
+      {
+        title: 'Ask a question',
+        text: 'Choose an id and put the question under it. The platform accepts the run and answers at once.\n\nThen read the run. `wait=20` holds the request until the run changes, for up to 20 seconds. Read again while `status` is `queued` or `running`.',
+        code: [
+          submit('agent.run@1', 'Name three uses for a paper clip.'),
+          READ,
+          {
+            title: 'The finished run, shortened',
+            language: 'json',
+            source: `{
+  "id": "run-1766102400",
+  "status": "succeeded",
+  "steps": [
+    { "type": "message", "text": "Hold pages together, reset a router, mark a page." }
+  ],
+  "result": {
+    "output": "Hold pages together, reset a router, mark a page.",
+    "modelCalls": 1
+  },
+  "usage": {
+    "units": 46,
+    "detail": { "promptTokens": 33, "completionTokens": 13 },
+    "status": "reported"
+  }
+}`,
+          },
+        ],
+      },
+      {
+        title: 'Give the agent your tool',
+        text: 'A tool is a name, a description and a JSON Schema for its arguments. The function itself stays in your program. When the agent wants it, the run stops as `requires_action` and lists the calls; your program runs them and posts one result for each, and the agent goes on.\n\nThis is a whole program. Save it, set `ROBOTA_API_KEY` to a project key, and run it with `node agent.mjs` (Node 22) or `python3 agent.py`. Then replace `find_order` with a function of yours.',
+        code: [
+          { title: 'agent.mjs', language: 'javascript', source: JAVASCRIPT_AGENT },
+          { title: 'agent.py', language: 'python', source: PYTHON_AGENT },
+        ],
+      },
+      {
+        title: 'Continue the conversation',
+        text: 'Name a run that succeeded as `previousRunId` and the new run starts from its conversation. Keep one id for each conversation: the last run in it.\n\nThe messages carry over. `instructions`, `tools` and `connections` belong to one run, so send them again when the next one needs them.',
+        code: [
+          {
+            title: 'A follow-up question',
+            language: 'bash',
+            source: `curl -X PUT "{{api}}/v1/runs/$RUN-next" \\
+  -H "Authorization: Bearer {{key}}" \\
+  -H "Content-Type: application/json" \\
+  -d @- <<JSON
+{
+  "capability": "agent.run@1",
+  "previousRunId": "$RUN",
+  "request": { "input": "Which of them would you do first?" }
+}
+JSON`,
+          },
+        ],
+      },
+      {
+        title: 'Connect an MCP server',
+        text: 'In the project, open Connections and add the server under a name, such as `catalog`, with its address and credential. A run that lists the name in `connections` can use its tools. The platform calls them itself, so your program does nothing for them, and the credential never appears in a request.\n\nA call that may destroy something waits for you first. The run stops as `requires_action` with a call that carries a `server`; answer it with a decision instead of an output. The connection sets which calls wait.',
+        code: [
+          {
+            title: 'A run that may use the server',
+            language: 'json',
+            source: `{
+  "capability": "agent.run@1",
+  "request": {
+    "input": "Remove the discontinued items from the catalog.",
+    "connections": ["catalog"]
+  }
+}`,
+          },
+          {
+            title: 'What the waiting run asks',
+            language: 'json',
+            source: `{
+  "toolCalls": [
+    {
+      "id": "call_2",
+      "name": "catalog__delete_item",
+      "arguments": { "sku": "B-204" },
+      "server": "catalog"
+    }
+  ]
+}`,
+          },
+          {
+            title: 'Your decision, posted to /answer',
+            language: 'json',
+            source: `{
+  "actionId": "the id of the action",
+  "answer": {
+    "toolResults": [
+      { "toolCallId": "call_2", "approve": false, "reason": "Ask a person first." }
+    ]
+  }
+}`,
+          },
+        ],
+      },
+      {
+        title: 'Limits, failures and safe retries',
+        text: `Repeat a request that timed out exactly as it was, with the same id. The same id and body return the run that already exists, so the work is not done twice. Use a new id when you want it done again.
+
+\`quota_exceeded\` means nothing was started. Wait for a run to finish, or for the daily limit to reset at 00:00 UTC, and send the same request again. This holds for an answer too: the run keeps waiting until the \`expiresAt\` of its action.
+
+A run that ends as \`failed\` names the cause in \`error.reason\`. \`agent.run/model-overloaded\`, \`agent.run/model-rate-limit\`, \`agent.run/model-service-unavailable\` and \`agent.run/model-network\` pass with time, so start again with a new id. \`agent.run/mcp-unavailable\` means a server you named did not answer.
+
+An agent makes at most \`maxModelCalls\` model calls, ${bounds.defaultModelCalls} unless you set it and ${bounds.maxModelCalls} at most. The last one is made without tools, so the agent answers with what it has.`,
+        code: [
+          {
+            title: 'A failed run, shortened',
+            language: 'json',
+            source: `{
+  "status": "failed",
+  "error": {
+    "code": "failed",
+    "message": "The model call failed",
+    "reason": "agent.run/model-overloaded"
+  },
+  "usage": { "units": 212, "status": "reported" }
+}`,
+          },
+        ],
+      },
+    ],
+  };
+}
+
+export const AGENT_RUN_LANDING: ICapabilityLanding = {
+  headline: 'Run AI agents behind one HTTP API',
+  lead: 'Send a question and describe your tools. The platform calls the model, stops when it needs one of your functions, goes on with what you return, and keeps the conversation.',
+  exchange: [
+    {
+      title: 'You send',
+      language: 'bash',
+      source: `curl -X PUT {{api}}/v1/runs/run-0001 \\
+  -H "Authorization: Bearer {{key}}" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "capability": "agent.run@1",
+    "request": {
+      "input": "Name three uses for a paper clip."
+    }
+  }'`,
+    },
+    {
+      title: 'You read',
+      language: 'json',
+      source: `{
+  "id": "run-0001",
+  "status": "succeeded",
+  "result": {
+    "output": "Hold pages, reset a router, mark a spot.",
+    "modelCalls": 1
+  },
+  "usage": { "units": 46, "status": "reported" }
+}`,
+    },
+  ],
+  points: [
+    {
+      title: 'The agent loop, with your tools',
+      text: 'Describe a function with a JSON Schema. When the agent wants it, the run stops and gives you the name and the arguments. You run it where your data is and post what it returned. While it waits, the run holds nothing and costs nothing.',
+      code: [
+        {
+          title: 'The run asks',
+          language: 'json',
+          source: `{
+  "status": "requires_action",
+  "action": {
+    "id": "act_1",
+    "request": {
+      "toolCalls": [
+        {
+          "id": "call_1",
+          "name": "find_order",
+          "arguments": { "number": "A-1001" }
+        }
+      ]
+    }
+  }
+}`,
+        },
+        {
+          title: 'You answer',
+          language: 'json',
+          source: `{
+  "actionId": "act_1",
+  "answer": {
+    "toolResults": [
+      {
+        "toolCallId": "call_1",
+        "output": {
+          "status": "shipped",
+          "arrives": "Thursday"
+        }
+      }
+    ]
+  }
+}`,
+        },
+      ],
+    },
+    {
+      title: 'Conversations that continue',
+      text: 'Name an earlier run and the new one starts from its conversation. You store one id, not a transcript.',
+      code: [
+        {
+          title: 'The next question',
+          language: 'json',
+          source: `{
+  "capability": "agent.run@1",
+  "previousRunId": "run-0001",
+  "request": {
+    "input": "Which of them would you do first?"
+  }
+}`,
+        },
+      ],
+    },
+    {
+      title: 'MCP servers, with approval',
+      text: 'Define a server once in the project. Its credential is sealed and never shown again, and runs refer to the server by name. The platform calls its tools for you, and a call that may destroy something waits for your decision.',
+      code: [
+        {
+          title: 'A run that may use it',
+          language: 'json',
+          source: `{
+  "capability": "agent.run@1",
+  "request": {
+    "input": "Remove the discontinued items.",
+    "connections": ["catalog"]
+  }
+}`,
+        },
+        {
+          title: 'Your decision on one call',
+          language: 'json',
+          source: `{
+  "toolCallId": "call_2",
+  "approve": false,
+  "reason": "Ask a person first."
+}`,
+        },
+      ],
+    },
+  ],
+};
+
+export const AGENT_TURN_GUIDE: ICapabilityGuide = {
+  title: 'Ask a model once',
+  intro:
+    'One question, one answer: no tools and no conversation to continue. It fits a summary, a rewrite or a classification. For anything that needs your data while it works, run an agent.',
+  steps: [
+    {
+      title: 'Ask and read',
+      text: 'Submit the text under an id you choose, then read the run until `status` is `succeeded`, `failed` or `cancelled`. Put the task in `instructions` and the material in `input` when they come from different places.',
+      code: [
+        submit('agent.turn@1', 'Say hello in one sentence.'),
+        READ,
+        {
+          title: 'The finished run, shortened',
+          language: 'json',
+          source: `{
+  "status": "succeeded",
+  "result": { "output": "Hello, it is good to meet you." },
+  "usage": { "units": 21, "status": "reported" }
+}`,
+        },
+      ],
+    },
+    {
+      title: 'Failures and retries',
+      text: 'Repeat a request that timed out with the same id and body: it returns the run that already exists. A run that ends as `failed` names the cause in `error.reason`; start again with a new id.',
+    },
+  ],
+};

@@ -73,6 +73,13 @@ export interface ISessionView {
   /** Whether browser sign-in is offered, and whether anyone may sign up. */
   signIn: boolean;
   signUp: boolean;
+  /** Whether a forgotten password can be recovered here, by a link mailed to the address. */
+  recovery: boolean;
+  /**
+   * Answers a sign-up where mail proves the address: a mail may be on its way, whether or not the
+   * address already had an account, so the answer says nothing about which.
+   */
+  confirmationSent?: boolean;
 }
 
 /**
@@ -167,7 +174,11 @@ export interface IAccountView {
   id: string;
   email: string;
   role: TAccountRole;
-  status: 'active' | 'disabled';
+  /**
+   * `unconfirmed`: signed up but the address is not proven yet; such an account never gets a session.
+   * `disabled`: refused everywhere.
+   */
+  status: 'active' | 'unconfirmed' | 'disabled';
   createdAt: string;
 }
 

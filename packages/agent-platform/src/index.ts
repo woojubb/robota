@@ -12,6 +12,10 @@ export {
 export {
   parseAnswerRun,
   parseCreateProject,
+  parseDeleteAccount,
+  parseEnroll,
+  parseRecover,
+  parseTokenPassword,
   parsePutConnection,
   parseIssueKey,
   parseLimits,
@@ -46,9 +50,14 @@ export {
 } from './domain/records.js';
 export { UNKNOWN_USAGE, addUsage, type ISettlement } from './domain/run.js';
 
-export { deploymentRunCap, projectLimitsPolicy } from './application/admission.js';
+export { deploymentRunCap, memberDailyCap, projectLimitsPolicy } from './application/admission.js';
 export { KeyAuthenticator, createRouteAuthorizer, isAdmin } from './application/authenticator.js';
-export { Accounts, normalizeEmail } from './application/accounts.js';
+export { Accounts, isWellFormedEmail, normalizeEmail } from './application/accounts.js';
+export {
+  AccountMail,
+  checkPublicUrl,
+  type IAccountMailOptions,
+} from './application/account-mail.js';
 export { CapabilityRegistry } from './application/capabilities/registry.js';
 export { Directory } from './application/directory.js';
 export { Backup } from './application/backup.js';
@@ -68,6 +77,8 @@ export {
   type IAuthenticator,
   type ISessions,
   type IAuthorizer,
+  type IMail,
+  type IMailer,
   type ICapabilityBinding,
   type ICapabilityExecutor,
   type ICapabilityOffer,

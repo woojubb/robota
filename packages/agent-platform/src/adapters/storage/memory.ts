@@ -10,6 +10,7 @@ import type {
   IRunRef,
   IWebhook,
 } from '../../domain/records.js';
+import { ACCOUNT_USAGE_PREFIX } from '../../domain/records.js';
 import { isActive } from '../../domain/run.js';
 import { createSerialQueue } from '../../kernel/serial.js';
 
@@ -59,6 +60,12 @@ export class MemoryStorage implements IRecordStorage {
       undo.push(() => (had ? map.set(at, previous as V) : map.delete(at)));
       map.set(at, clone(value));
     };
+    const remove = <V>(map: Map<string, V>, at: string): void => {
+      if (!map.has(at)) return;
+      const previous = map.get(at) as V;
+      undo.push(() => void map.set(at, previous));
+      map.delete(at);
+    };
     const refs = (matching: IRun[], limit: number): IRunRef[] =>
       matching.slice(0, limit).map((run) => ({ projectId: run.projectId, runId: run.id }));
     const all = (): IRun[] => [...runs.values()];
@@ -76,6 +83,13 @@ export class MemoryStorage implements IRecordStorage {
         clone([...accounts.values()].find((account) => account.email === email)),
       putAccount: async (account) => write(accounts, account.id, account),
       listAccounts: async () => [...accounts.values()].sort(byCreated).map(clone),
+      deleteAccount: async (id) => remove(accounts, id),
+      listUnconfirmedBefore: async (iso, limit) =>
+        [...accounts.values()]
+          .filter((account) => account.status === 'unconfirmed' && account.createdAt < iso)
+          .sort(byCreated)
+          .slice(0, limit)
+          .map(clone),
       getKey: async (projectId, id) => clone(keys.get(key(projectId, id))),
       putKey: async (apiKey) => write(keys, key(apiKey.projectId, apiKey.id), apiKey),
       findKeyByDigest: async (digest) =>
@@ -85,6 +99,18 @@ export class MemoryStorage implements IRecordStorage {
           .filter((apiKey) => apiKey.projectId === projectId)
           .sort(byCreated)
           .map(clone),
+
+      hasRunningRun: async (projectId) =>
+        [...runs.values()].some((run) => run.projectId === projectId && run.status === 'running'),
+      deleteProject: async (id) => {
+        remove(projects, id);
+        for (const [at, apiKey] of [...keys]) if (apiKey.projectId === id) remove(keys, at);
+        for (const [at, connection] of [...connections])
+          if (connection.projectId === id) remove(connections, at);
+        for (const [at, run] of [...runs]) if (run.projectId === id) remove(runs, at);
+        for (const at of [...days.keys()]) if (at.startsWith(`${id}/`)) remove(days, at);
+        remove(webhooks, id);
+      },
 
       getConnection: async (projectId, name) => clone(connections.get(key(projectId, name))),
       putConnection: async (connection) =>
@@ -116,6 +142,22 @@ export class MemoryStorage implements IRecordStorage {
       countActiveRuns: async (projectId) =>
         all().filter((run) => run.projectId === projectId && isActive(run)).length,
       countAllActiveRuns: async () => all().filter(isActive).length,
+      sumOwnedDay: async (day, capability) =>
+        [...days.entries()]
+          .filter(
+            ([at]) =>
+              at.startsWith(ACCOUNT_USAGE_PREFIX) &&
+              at.slice(at.indexOf('/') + 1) === key(day, capability),
+          )
+          .reduce((sum, [, totals]) => sum + totals.units, 0),
+      finishedBefore: async (iso, limit) =>
+        refs(
+          all()
+            .filter((run) => run.finishedAt !== undefined && run.finishedAt < iso)
+            .sort((a, b) => (a.finishedAt ?? '').localeCompare(b.finishedAt ?? '')),
+          limit,
+        ),
+      deleteRun: async (projectId, runId) => remove(runs, key(projectId, runId)),
       queuedBefore: async (iso, limit) =>
         refs(
           all()

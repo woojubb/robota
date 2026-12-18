@@ -1,6 +1,7 @@
 import type { IRunEvent } from '../../contracts/index.js';
 import type { IRecordStorage, IRecordTx } from '../../application/ports.js';
 import {
+  ACCOUNT_USAGE_PREFIX,
   RECORD_SCHEMA_VERSION,
   type IAccount,
   type IApiKey,
@@ -97,6 +98,26 @@ export class SqliteStorage implements IRecordStorage {
         ),
       listAccounts: async () =>
         many<IAccount>(sql.all('SELECT body FROM accounts ORDER BY created_at')),
+      deleteAccount: async (id) => sql.run('DELETE FROM accounts WHERE id = ?', id),
+      // The body holds the live status and creation time: a repeated sign-up renews it there.
+      listUnconfirmedBefore: async (iso, limit) =>
+        many<IAccount>(
+          sql.all(
+            "SELECT body FROM accounts WHERE json_extract(body, '$.status') = 'unconfirmed' AND json_extract(body, '$.createdAt') < ? ORDER BY json_extract(body, '$.createdAt') LIMIT ?",
+            iso,
+            limit,
+          ),
+        ),
+      hasRunningRun: async (projectId) =>
+        sql.all(
+          "SELECT 1 AS n FROM runs WHERE project_id = ? AND status = 'running' LIMIT 1",
+          projectId,
+        ).length > 0,
+      deleteProject: async (id) => {
+        for (const table of ['keys', 'connections', 'runs', 'usage_days', 'webhooks'])
+          sql.run(`DELETE FROM ${table} WHERE project_id = ?`, id);
+        sql.run('DELETE FROM projects WHERE id = ?', id);
+      },
       getKey: async (projectId, id) =>
         one<IApiKey>(
           sql.all('SELECT body FROM keys WHERE project_id = ? AND id = ?', projectId, id),
@@ -180,6 +201,28 @@ export class SqliteStorage implements IRecordStorage {
           sql.all("SELECT COUNT(*) AS n FROM runs WHERE status IN ('queued', 'running')")[0]?.n ??
             0,
         ),
+      sumOwnedDay: async (day, capability) =>
+        Number(
+          sql.all(
+            'SELECT COALESCE(SUM(units), 0) AS n FROM usage_days WHERE substr(project_id, 1, ?) = ? AND day = ? AND capability = ?',
+            ACCOUNT_USAGE_PREFIX.length,
+            ACCOUNT_USAGE_PREFIX,
+            day,
+            capability,
+          )[0]?.n ?? 0,
+        ),
+      // A run finishes after it is created, so `created_at` bounds the scan and the body decides.
+      finishedBefore: async (iso, limit) =>
+        refs(
+          sql.all(
+            "SELECT project_id, id FROM runs WHERE created_at < ? AND status IN ('succeeded', 'failed', 'cancelled') AND json_extract(body, '$.finishedAt') < ? ORDER BY json_extract(body, '$.finishedAt') LIMIT ?",
+            iso,
+            iso,
+            limit,
+          ),
+        ),
+      deleteRun: async (projectId, runId) =>
+        sql.run('DELETE FROM runs WHERE project_id = ? AND id = ?', projectId, runId),
       queuedBefore: async (iso, limit) =>
         refs(
           sql.all(

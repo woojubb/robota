@@ -1,6 +1,8 @@
 import { DomainError, type ICapability, type ICapabilityOffer } from '@robota-sdk/agent-platform';
 import { z } from 'zod';
 
+import { AGENT_TURN_GUIDE } from './guides.js';
+
 /** One agent turn over text, on a model the operator offers. A unit is one token. */
 export const AGENT_TURN = 'agent.turn@1';
 export const MAX_INPUT_CHARS = 32_768;
@@ -67,7 +69,12 @@ export function createAgentTurnCapability(
       maxInputChars: MAX_INPUT_CHARS,
       maxInstructionsChars: MAX_INSTRUCTIONS_CHARS,
       maxOutputTokens: MAX_OUTPUT_TOKENS,
-      example: { input: 'Say hello in one sentence.' },
+      required: ['input'],
+      guide: AGENT_TURN_GUIDE,
+      example: {
+        input: 'Say hello in one sentence.',
+        instructions: 'You are a concise assistant.',
+      },
     }),
   };
 }
