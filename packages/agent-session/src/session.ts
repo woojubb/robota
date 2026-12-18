@@ -161,7 +161,6 @@ export class Session extends SessionBase {
   protected model: string;
   protected systemMessage: string;
   protected systemPromptManifest: ISystemPromptManifest | undefined;
-  protected messageCount = 0;
   private readonly terminal: ITerminalOutput;
   private readonly sessionStore?: IInteractiveSessionStore;
   private readonly checkpointHistoryCallback?: () => void;
@@ -589,7 +588,6 @@ export class Session extends SessionBase {
       );
       this.setPending(undefined);
       this.commitConversation();
-      this.messageCount += 1;
       await commitManagedTurn?.();
       return response;
     } catch (error) {

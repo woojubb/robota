@@ -217,7 +217,7 @@ durable Roundtable execution. Unresolved forks and workspace copies are refused 
 | `abort()`                                                 | Signal the running turn to stop (it holds the session until it unwinds)         |
 | `isRunning()`                                             | True while a turn is in flight, including one that was aborted and is unwinding |
 | `getSessionId()`                                          | The stable session identifier                                                   |
-| `getMessageCount()`                                       | Number of completed `run()` calls                                               |
+| `getMessageCount()`                                       | Messages the conversation holds now                                             |
 | `getSessionAllowedTools()` / `clearSessionAllowedTools()` | Approvals remembered for this session                                           |
 | `getRecentPermissionDenials()`                            | Calls this session refused, most recent first, with the reason                  |
 | `shutdown()`                                              | Fire `SessionEnd`, save the record and release the agent                        |
