@@ -7,7 +7,7 @@ import { useWords } from '../../words';
 import { Icon } from '../../ui/Icon';
 import { Problem } from '../../ui/kit';
 import { navigate } from '../router';
-import type { ITabProps } from './AgentPage';
+import type { ITabProps } from './tab-props';
 import { TypedConfirmation } from './TypedConfirmation';
 import { useRequest } from './hooks';
 

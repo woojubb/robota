@@ -107,12 +107,47 @@ describe('a send that comes too late', () => {
     expect(count(h, 'left_messages')).toBe(1);
   });
 
-  it('turns a refusal for too many runs while answering into busy', async () => {
+  it('leaves the turn open when the platform is only busy, and a later read finishes it', async () => {
     const { h, read, say } = await setup();
-    h.platform.state.script = () => [{ calls: [SEARCH] }, { output: 'x' }];
+    h.platform.state.script = () => [{ calls: [SEARCH] }, { output: 'Done.' }];
     const sent = await say('hello');
     h.platform.state.refuseAnswerQuota = true;
-    expect((await read(sent.body.id)).body).toMatchObject({ status: 'failed', error: 'busy' });
+    h.sleeps.length = 0;
+    const busy = await read(sent.body.id);
+    expect(busy.status).toBe(503);
+    expect(h.sleeps).toEqual([1_000, 1_500, 1_500]);
+    expect(h.db.prepare('SELECT status FROM turns WHERE id = ?').get(sent.body.id)).toEqual({
+      status: 'working',
+    });
+    h.platform.state.refuseAnswerQuota = false;
+    expect((await read(sent.body.id)).body).toMatchObject({ status: 'done', reply: 'Done.' });
+  });
+
+  it('answers once the platform has room again while pausing', async () => {
+    const { h, read, say } = await setup();
+    h.platform.state.script = () => [{ calls: [SEARCH] }, { output: 'Done.' }];
+    const sent = await say('hello');
+    h.platform.state.refuseAnswerQuotaTimes = 2;
+    expect((await read(sent.body.id)).body.status).toBe('done');
+  });
+
+  it('keeps a message never submitted, instead of failing it, when its run is not found', async () => {
+    const { h, cookie, agent, read } = await setup();
+    const record = (await h.deps.store.agentBySlug(agent.slug, START))!;
+    const turnId = newTurnId();
+    await h.deps.store.beginTurn({
+      agentId: record.id,
+      newConversationId: 'conversation-three-xxxx',
+      turnId,
+      text: 'Never sent',
+      tryout: false,
+      now: START,
+    });
+    expect((await read(turnId)).body.status).toBe('working');
+    expect((await h.call('GET', '/api/agents', { cookie })).body.messagesToday).toBe(1);
+    h.clock.now = START + STALE_TURN_MS + 1;
+    expect((await read(turnId)).body).toMatchObject({ status: 'failed', error: 'unavailable' });
+    expect((await h.call('GET', '/api/agents', { cookie })).body.messagesToday).toBe(0);
   });
 });
 
@@ -291,6 +326,27 @@ describe('taking down an owner', () => {
   });
 });
 
+describe('a submit that finds its run already there', () => {
+  it('takes it as its own, also when the words differ', async () => {
+    const { h, agent, say } = await setup();
+    const turnId = newTurnId();
+    h.platform.runs.set(turnId, {
+      id: turnId,
+      status: 'running',
+      request: {},
+      body: 'something else',
+      plan: [{ output: 'Hi.' }],
+      answered: [],
+    });
+    const sent = await say('Hello', { turnId });
+    expect(sent.status).toBe(202);
+    expect(h.db.prepare('SELECT submitted FROM turns WHERE id = ?').get(turnId)).toEqual({
+      submitted: 1,
+    });
+    expect(agent.slug).toBeTruthy();
+  });
+});
+
 describe('a database of the first version', () => {
   const V1 = [
     'CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)',
@@ -340,7 +396,7 @@ describe('a database of the first version', () => {
     const store = createStore(sql);
     expect(
       (db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as TAny).value,
-    ).toBe('2');
+    ).toBe('3');
     const agent = store.getAgent('u1', 'a1', START);
     expect(agent).toMatchObject({
       name: 'Mina',
@@ -356,13 +412,13 @@ describe('a database of the first version', () => {
     expect((db.prepare('SELECT COUNT(*) AS n FROM codes').get() as TAny).n).toBe(0);
   });
 
-  it('works afterwards: codes per network, owner takedown, a new turn', () => {
+  it('works afterwards: codes per request, owner takedown, a new turn', () => {
     const { sql } = versionOne();
     const store = createStore(sql);
-    expect(store.issueCode('owner@x.com', 'net', 'h', START)).toBe('ok');
-    expect(store.redeemCode('owner@x.com', 'net', 'h', 'new-session', 'unused', START).kind).toBe(
-      'ok',
-    );
+    expect(store.issueCode('owner@x.com', 'net', 'request', 'h', START)).toBe('ok');
+    expect(
+      store.redeemCode('owner@x.com', 'request', 'h', 'new-session', 'unused', START).kind,
+    ).toBe('ok');
     expect(store.setSuspended('abcdefghjk', true, true, START)).toBe(true);
     expect(store.getAgent('u1', 'a1', START)?.suspended).toBe(true);
     store.setSuspended('abcdefghjk', false, true, START);
@@ -378,20 +434,71 @@ describe('a database of the first version', () => {
     expect(store.getTurn('t2')?.submitted).toBe(false);
   });
 
+  it('also migrates a database of the second version, keeping its data', () => {
+    const { sql, db } = nodeSql();
+    const second = V1.map((statement) => {
+      if (statement.startsWith('CREATE TABLE users'))
+        return statement.replace(
+          'created_at INTEGER NOT NULL)',
+          'created_at INTEGER NOT NULL, suspended INTEGER NOT NULL DEFAULT 0)',
+        );
+      if (statement.startsWith('CREATE TABLE codes'))
+        return 'CREATE TABLE codes (email TEXT NOT NULL, net TEXT NOT NULL, hash TEXT NOT NULL, issued_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, tries INTEGER NOT NULL, spent INTEGER NOT NULL, PRIMARY KEY (email, net))';
+      if (statement.startsWith('CREATE TABLE code_days'))
+        return 'CREATE TABLE code_days (email TEXT NOT NULL, net TEXT NOT NULL, day TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (email, net, day))';
+      if (statement.startsWith('CREATE TABLE turns'))
+        return statement.replace(
+          'updated_at INTEGER NOT NULL)',
+          'updated_at INTEGER NOT NULL, submitted INTEGER NOT NULL DEFAULT 1)',
+        );
+      return statement;
+    });
+    second.push(
+      'CREATE TABLE guess_days (email TEXT NOT NULL, net TEXT NOT NULL, day TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (email, net, day))',
+    );
+    for (const statement of second) sql.run(statement);
+    sql.run("INSERT INTO meta VALUES ('schema_version', '2')");
+    sql.run("INSERT INTO users VALUES ('u1', 'owner@x.com', 1, 1)");
+    sql.run("INSERT INTO sessions VALUES ('s1', 'u1', 1, ?)", START + 1_000_000);
+    sql.run("INSERT INTO codes VALUES ('owner@x.com', 'n', 'h', 1, 2, 0, 0)");
+    sql.run("INSERT INTO code_days VALUES ('owner@x.com', 'n', '2026-12-19', 1)");
+    sql.run("INSERT INTO guess_days VALUES ('owner@x.com', 'n', '2026-12-19', 3)");
+    sql.run(
+      "INSERT INTO agents VALUES ('a1', 'u1', 'abcdefghjk', 'Mina', 'Bakery', 'Hi', '[]', 'en', 'ink', 1, 1, 0, 1, 1)",
+    );
+    sql.run("INSERT INTO conversations VALUES ('c1', 'a1', 0, 'Hello', 1, ?, ?)", START, START);
+    sql.run(
+      "INSERT INTO turns VALUES ('t1', 'c1', 'a1', 'working', 'Hello', NULL, NULL, '[]', NULL, NULL, ?, ?, 0)",
+      START,
+      START,
+    );
+    const store = createStore(sql);
+    expect(
+      (db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as TAny).value,
+    ).toBe('3');
+    expect(store.getAgent('u1', 'a1', START)).toMatchObject({ name: 'Mina', suspended: true });
+    expect(store.getTurn('t1')).toMatchObject({ status: 'working', submitted: false });
+    expect(store.getSession('s1', START)?.email).toBe('owner@x.com');
+    expect(db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'guess_days'").all()).toEqual([]);
+    expect((db.prepare('SELECT COUNT(*) AS n FROM codes').get() as TAny).n).toBe(0);
+    expect(store.issueCode('owner@x.com', 'n', 'request', 'h', START)).toBe('ok');
+    expect(store.redeemCode('owner@x.com', 'request', 'h', 's2', 'u2', START).kind).toBe('ok');
+  });
+
   it('is migrated once and opens again unchanged', () => {
     const { sql, db } = versionOne();
     createStore(sql);
     createStore(sql);
     expect(
       (db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as TAny).value,
-    ).toBe('2');
+    ).toBe('3');
     expect(createStore(sql).getAgent('u1', 'a1', START)?.name).toBe('Mina');
   });
 
   it('refuses a store written by a newer version', () => {
     const { sql } = nodeSql();
     createStore(sql);
-    sql.run("UPDATE meta SET value = '3' WHERE key = 'schema_version'");
+    sql.run("UPDATE meta SET value = '4' WHERE key = 'schema_version'");
     expect(() => createStore(sql)).toThrow(/newer version/u);
   });
 });

@@ -6,7 +6,7 @@ import { Icon } from '../../ui/Icon';
 import { Problem } from '../../ui/kit';
 import { Link } from '../Link';
 import { agentPath, useAddress } from '../router';
-import type { ITabProps } from './AgentPage';
+import type { ITabProps } from './tab-props';
 import { useLoad, useRequest } from './hooks';
 
 export function ConversationsTab({ agent }: ITabProps) {

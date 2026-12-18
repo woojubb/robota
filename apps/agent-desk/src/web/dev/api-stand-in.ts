@@ -10,11 +10,13 @@ import {
   type IAgentList,
   type IAgentSummary,
   type IAgentView,
+  type ICodeRequest,
   type ICreateAgentBody,
   type IConversationDetail,
   type IDecisionBody,
   type IKnowledgeDetail,
   type ILeftMessage,
+  type IOpenSessionBody,
   type IPublicAgent,
   type ISayBody,
   type ITurnView,
@@ -32,6 +34,8 @@ import {
  * A message with `lost` in it arrives, but its first two answers do not. `DESK_GUIDE=off` leaves out the agent on the front page.
  */
 const CODE = '123456';
+const CODE_RESEND_MS = 60_000;
+const CODE_LIFETIME_MS = 10 * 60_000;
 const STEP_MS = Number(process.env.DESK_STEP_MS ?? 900);
 /** How long a drafted message can be sent; shorter by `DESK_CARD_MS` to see one that waited too long. */
 const CARD_MS = Number(process.env.DESK_CARD_MS ?? 15 * 60_000);
@@ -109,6 +113,8 @@ function createDesk() {
   const agents = new Map<string, IAgentRecord>();
   const turns = new Map<string, ITurnRecord>();
   const sessions = new Map<string, string>();
+  /** The latest request for a code of each address; only that one's code works. */
+  const codeRequests = new Map<string, { requestId: string; at: number }>();
   const owners = new Set<string>();
   /** Answers of agents that are gone, which count for their owner all the same. */
   const deleted = new Map<string, number>();
@@ -326,13 +332,22 @@ function createDesk() {
     if (area === 'session' && first === 'code') {
       const asked = body as { email: string; locale: TLocale };
       open(asked.email, asked.locale);
-      return { status: 202, body: {} };
+      const answer: ICodeRequest = { requestId: newId() };
+      const latest = codeRequests.get(asked.email);
+      // Within a minute no other mail goes out, so the earlier request stays the one that counts.
+      if (!latest || Date.now() - latest.at >= CODE_RESEND_MS)
+        codeRequests.set(asked.email, { ...answer, at: Date.now() });
+      return { status: 202, body: answer };
     }
     if (area === 'session') {
       if (method === 'GET') return { body: { user: email ? { email } : null } };
       if (method === 'DELETE') return { body: {}, session: null };
-      const asked = body as { email: string; code: string };
+      const asked = body as IOpenSessionBody;
+      const latest = codeRequests.get(asked.email);
+      if (latest?.requestId !== asked.requestId || Date.now() - latest.at >= CODE_LIFETIME_MS)
+        throw new Refusal(401, 'code_expired');
       if (asked.code !== CODE) throw new Refusal(401, 'code_wrong');
+      codeRequests.delete(asked.email);
       const token = newId();
       sessions.set(token, asked.email);
       open(asked.email, 'en');

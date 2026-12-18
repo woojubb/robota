@@ -63,15 +63,24 @@ export interface IErrorBody {
 export interface ISessionView {
   user: { email: string } | null;
 }
-/** POST /api/session/code → 202, the same answer for every well-formed address. */
+/** POST /api/session/code → ICodeRequest (202), the same kind of answer for every well-formed address. */
 export interface IRequestCodeBody {
   email: string;
   locale: TLocale;
+}
+/**
+ * Names one request for a code, also when no mail was sent. The code of that mail opens a session only
+ * together with it, so nobody can guess at a code somebody else asked for, nor use it up.
+ */
+export interface ICodeRequest {
+  requestId: string;
 }
 /** POST /api/session → ISessionView. DELETE /api/session signs out; DELETE /api/account deletes everything. */
 export interface IOpenSessionBody {
   email: string;
   code: string;
+  /** Of the latest request the page made for this address. */
+  requestId: string;
 }
 
 // The owner's side. Every path names an agent the signed-in owner has; another's is `not_found`.

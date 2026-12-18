@@ -60,6 +60,11 @@ export function hashCode(secret: string, email: string, code: string): Promise<s
   return hmac(secret, `code\n${email}\n${code}`);
 }
 
+/** What a request for a code is kept as: the code belongs to it, and it is only ever shown to the page. */
+export function requestDigest(secret: string, request: string): Promise<string> {
+  return hmac(secret, `request\n${request}`);
+}
+
 /** What a network is kept as next to a code: a keyed digest, never the network itself. */
 export function networkDigest(secret: string, network: string): Promise<string> {
   return hmac(secret, `network\n${network}`);

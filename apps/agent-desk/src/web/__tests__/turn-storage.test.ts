@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ApiError } from '../api';
 import { createConversation, type ITurnPort } from '../chat/turn';
 
 const done = {
@@ -56,6 +57,19 @@ describe('a conversation kept in the browser tab', () => {
     await vi.waitFor(() => expect(after.getState().exchanges[0]?.turn?.reply).toBe('Hello'));
     expect(after.getState().exchanges).toHaveLength(1);
     expect(again.mock.calls[0]?.[0]).toEqual(said.mock.calls[0]?.[0]);
+  });
+
+  it('tries a refused message again as the same turn, also after a reload', async () => {
+    const refused = vi.fn<ITurnPort['say']>(() => Promise.reject(new ApiError('rate_limited')));
+    const before = createConversation(port({ say: refused }), { storageKey: KEY });
+    before.send('Hi');
+    await vi.waitFor(() => expect(before.getState().exchanges[0]?.failure).toBe('rate_limited'));
+    const again = vi.fn<ITurnPort['say']>(async () => done);
+    const after = createConversation(port({ say: again }), { storageKey: KEY });
+    after.resume();
+    expect(again).not.toHaveBeenCalled();
+    after.retry();
+    expect(again.mock.calls[0]?.[0]).toEqual(refused.mock.calls[0]?.[0]);
   });
 
   it('keeps what was changed in a drafted message, and asks at once whether it can still go', async () => {

@@ -10,7 +10,7 @@ import { call } from '../../api';
 import { useWords } from '../../words';
 import { Field, Problem } from '../../ui/kit';
 import { EntryFields, entryFits } from '../EntryFields';
-import type { ITabProps } from './AgentPage';
+import type { ITabProps } from './tab-props';
 import { pageAddress } from './page-address';
 import { readTextFile, type TFileProblem } from './read-text-file';
 import { useLoad, useRemovals, useRequest } from './hooks';

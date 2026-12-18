@@ -8,6 +8,7 @@ import {
   LOCALES,
   REPORT_REASONS,
   type IAgentList,
+  type ICodeRequest,
   type IAgentSettings,
   type IAgentView,
   type IConversationDetail,
@@ -46,6 +47,7 @@ import {
   randomId,
   randomSlug,
   readSessionToken,
+  requestDigest,
   safeEqual,
   sessionCookie,
 } from './sign-in';
@@ -305,9 +307,12 @@ export function createApi(deps: IApiDeps): (request: Request) => Promise<Respons
     await limited(deps.limiters.signIn, visitorOf(request));
     await limited(deps.limiters.mail, 'everyone');
     const code = randomCode();
+    // The answer names the request whether or not a mail goes out, so it tells nothing about either.
+    const requestId = randomId(16);
     const issued = await deps.store.issueCode(
       email,
       await networkDigest(deps.secret, visitorOf(request)),
+      await requestDigest(deps.secret, requestId),
       await hashCode(deps.secret, email, code),
       deps.now(),
     );
@@ -316,20 +321,21 @@ export function createApi(deps: IApiDeps): (request: Request) => Promise<Respons
         code,
         url,
       });
-    return json({}, 202);
+    const answer: ICodeRequest = { requestId };
+    return json(answer, 202);
   };
 
   const openSession: THandler = async ({ request, url }) => {
     const body = await readBody(request);
     const email = normalizeEmail(body.email);
-    if (!email) return refuse('invalid');
+    if (!email || typeof body.requestId !== 'string') return refuse('invalid');
     await limited(deps.limiters.signIn, visitorOf(request));
     const code = typeof body.code === 'string' ? body.code.trim() : '';
     if (!/^\d{6}$/u.test(code)) return refuse('code_wrong');
     const token = newSessionToken();
     const result = await deps.store.redeemCode(
       email,
-      await networkDigest(deps.secret, visitorOf(request)),
+      await requestDigest(deps.secret, body.requestId.slice(0, 200)),
       await hashCode(deps.secret, email, code),
       await hashToken(deps.secret, token),
       randomId(16),

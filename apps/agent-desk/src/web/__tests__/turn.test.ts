@@ -166,6 +166,60 @@ describe('a conversation', () => {
     );
   });
 
+  it('keeps the name of a lost message when its repeat is refused', async () => {
+    const from = port({
+      say: [offline(), new ApiError('rate_limited'), turn({ status: 'done', reply: 'Hello' })],
+    });
+    const conversation = start(from);
+    conversation.send('Hi');
+    // The refusal says nothing about the first try, which may have arrived.
+    await vi.waitFor(() =>
+      expect(conversation.getState().exchanges[0]?.failure).toBe('rate_limited'),
+    );
+    conversation.retry();
+    await vi.waitFor(() => expect(conversation.getState().exchanges[0]?.turn?.reply).toBe('Hello'));
+    expect(bodies(from)).toEqual(Array(3).fill({ turnId: 'id-1', text: 'Hi' }));
+  });
+
+  it('does not waste the visitor’s try on a turn that had failed long ago', async () => {
+    const from = port({
+      say: [
+        new ApiError('busy'),
+        turn({ status: 'failed', error: 'busy' }),
+        turn({ id: 'turn-2', status: 'done', reply: 'Hello' }),
+      ],
+    });
+    const conversation = start(from);
+    conversation.send('Hi');
+    await vi.waitFor(() => expect(conversation.getState().exchanges[0]?.failure).toBe('busy'));
+    conversation.retry();
+    await vi.waitFor(() => expect(conversation.getState().exchanges[0]?.turn?.reply).toBe('Hello'));
+    expect(bodies(from)).toEqual([
+      { turnId: 'id-1', text: 'Hi' },
+      { turnId: 'id-1', text: 'Hi' },
+      { turnId: 'id-2', text: 'Hi', conversationId: 'talk-1' },
+    ]);
+    expect(conversation.getState().exchanges).toHaveLength(1);
+  });
+
+  it('asks nothing again when the repeat finds that the message had reached the owner', async () => {
+    const steps = [{ kind: 'message', sent: true } as const];
+    const from = port({
+      say: [
+        ...Array.from({ length: 4 }, offline),
+        turn({ status: 'failed', error: 'unavailable', steps }),
+      ],
+    });
+    const conversation = start(from);
+    conversation.send('Hi');
+    await vi.waitFor(() => expect(conversation.getState().exchanges[0]?.failure).toBe('offline'));
+    conversation.retry();
+    await vi.waitFor(() => expect(conversation.getState().exchanges[0]?.turn).toBeDefined());
+    await vi.waitFor(() => expect(phase(conversation)).toBe('idle'));
+    expect(from.say).toHaveBeenCalledTimes(5);
+    expect(canRetry(conversation.getState().exchanges[0]!)).toBe(false);
+  });
+
   it('does not repeat by itself what the server refused', async () => {
     const from = port({ say: [new ApiError('rate_limited'), turn({ status: 'done' })] });
     const conversation = start(from);

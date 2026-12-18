@@ -24,7 +24,13 @@ import {
   toolsFor,
 } from './agent';
 import { PlatformError, type IPlatform, type IPlatformRun, type IToolResult } from './platform';
-import type { IDecision, ITurnRecord, TRemoteStore, TStoredStep } from './store';
+import {
+  STALE_TURN_MS,
+  type IDecision,
+  type ITurnRecord,
+  type TRemoteStore,
+  type TStoredStep,
+} from './store';
 import { bounded, cut } from './text';
 
 /** The pauses between the tries when the platform has too many runs at once. */
@@ -135,8 +141,9 @@ export async function say(
       break;
     } catch (error) {
       if (!(error instanceof PlatformError)) throw error;
-      // The run exists already with other words (the instructions carry the time): it is the same turn's.
-      if (error.code === 'run_conflict' && begun.existing) break;
+      // The run exists already, perhaps with another minute in its words (a repeat submitted it in
+      // parallel): it is this turn's own, since the id is.
+      if (error.code === 'run_conflict') break;
       if (error.code === 'quota_exceeded') {
         if (await dailyLimitReached(deps)) return giveUp('service_daily_limit');
         const pause = BUSY_PAUSES_MS[pauses];
@@ -160,7 +167,10 @@ async function fetchRun(deps: IChatDeps, turn: ITurnRecord, wait: number) {
     return await deps.platform.getRun(turn.id, wait);
   } catch (error) {
     if (error instanceof PlatformError && error.code === 'not_found') {
-      await deps.store.failTurn(turn.id, 'unavailable', deps.now());
+      // A run never submitted is not lost: the page may still repeat the message, which submits it. Given
+      // up on, its message is given back.
+      const waiting = !turn.submitted && deps.now() - turn.createdAt < STALE_TURN_MS;
+      if (!waiting) await deps.store.failTurn(turn.id, 'unavailable', deps.now(), !turn.submitted);
       return undefined;
     }
     if (error instanceof PlatformError)
@@ -267,25 +277,33 @@ async function act(deps: IChatDeps, turn: ITurnRecord, run: IPlatformRun): Promi
     }
   }
   await deps.store.addSteps(turn.id, steps, deps.now());
-  let next: IPlatformRun;
-  try {
-    next = await deps.platform.answerRun(run.id, action.id, results);
-  } catch (error) {
-    if (
-      error instanceof PlatformError &&
-      (error.code === 'run_conflict' || error.code === 'not_found')
-    ) {
-      // Another reader answered first, or the run ended meanwhile: read it again and go by that.
-      const again = await fetchRun(deps, turn, 0);
-      if (!again) return reload(deps, turn);
-      next = again;
-    } else if (error instanceof PlatformError && error.code === 'quota_exceeded') {
-      await deps.store.failTurn(turn.id, await quotaCode(deps), deps.now());
-      return reload(deps, turn);
-    } else {
-      if (error instanceof PlatformError)
-        deps.log('platform refusal', { code: error.code, status: error.status });
-      throw new Unavailable();
+  let next: IPlatformRun | undefined;
+  for (let pauses = 0; next === undefined; pauses += 1) {
+    try {
+      next = await deps.platform.answerRun(run.id, action.id, results);
+    } catch (error) {
+      if (
+        error instanceof PlatformError &&
+        (error.code === 'run_conflict' || error.code === 'not_found')
+      ) {
+        // Another reader answered first, or the run ended meanwhile: read it again and go by that.
+        const again = await fetchRun(deps, turn, 0);
+        if (!again) return reload(deps, turn);
+        next = again;
+      } else if (error instanceof PlatformError && error.code === 'quota_exceeded') {
+        // Only the day's end is final. Too many runs at once passes: the run still waits for its answer.
+        if (await dailyLimitReached(deps)) {
+          await deps.store.failTurn(turn.id, 'service_daily_limit', deps.now());
+          return reload(deps, turn);
+        }
+        const pause = BUSY_PAUSES_MS[pauses];
+        if (pause === undefined) throw new Unavailable();
+        await deps.sleep(pause);
+      } else {
+        if (error instanceof PlatformError)
+          deps.log('platform refusal', { code: error.code, status: error.status });
+        throw new Unavailable();
+      }
     }
   }
   return advance(deps, await reload(deps, turn), next, false);

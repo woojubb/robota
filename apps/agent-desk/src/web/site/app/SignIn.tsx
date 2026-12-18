@@ -1,49 +1,66 @@
 import { useEffect, useId, useRef, useState } from 'react';
 
-import type { ISessionView } from '../../../shared/contract';
+import type {
+  ICodeRequest,
+  IOpenSessionBody,
+  IRequestCodeBody,
+  ISessionView,
+} from '../../../shared/contract';
 import { staticPath } from '../../../shared/static-pages';
 import { call } from '../../api';
 import { useWords } from '../../words';
 import { Field, Problem } from '../../ui/kit';
 import { Link } from '../Link';
 import { CodeInput, CODE_DIGITS } from './CodeInput';
+import { keepCodeRequest, keptCodeRequest, RESEND_MS, type ICodeRequestKept } from './code-request';
 import { useRequest, useTitle } from './hooks';
 
-/** The server sends one code a minute to an address. */
-const RESEND_SECONDS = 60;
 /** Who the code comes from, for a person looking through a spam folder. */
 const MAIL_SENDER = 'desk@mail.robota.io';
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
 
 type TUser = NonNullable<ISessionView['user']>;
 
+/** Until when asking again brings no mail. */
+const secondsToResend = ({ askedAt }: ICodeRequestKept) =>
+  Math.max(0, Math.ceil((askedAt + RESEND_MS - Date.now()) / 1_000));
+
 export function SignIn({ onSignedIn }: { onSignedIn: (user: TUser) => void }) {
   const { t, locale } = useWords();
-  const [email, setEmail] = useState('');
-  const [sentTo, setSentTo] = useState<string>();
+  const [request, setRequest] = useState(() => keptCodeRequest());
+  const [entering, setEntering] = useState(request !== undefined);
+  const [email, setEmail] = useState(request?.email ?? '');
   const [malformed, setMalformed] = useState(false);
   const { pending, failure, setFailure, run } = useRequest();
   useTitle(`${t('signIn.title')} · ${t('common.brand')}`);
 
   const sendCode = async (address: string) => {
-    const sent = await run(async () => {
-      await call('POST', '/session/code', { body: { email: address, locale } });
-      return true;
-    });
-    if (sent) setSentTo(address);
-    return sent ?? false;
+    const body: IRequestCodeBody = { email: address, locale };
+    const answer = await run(() => call<ICodeRequest>('POST', '/session/code', { body }));
+    if (!answer) return false;
+    enter({ email: address, requestId: answer.requestId, askedAt: Date.now() });
+    return true;
+  };
+  const enter = (asked: ICodeRequestKept) => {
+    keepCodeRequest(asked);
+    setRequest(asked);
+    setEntering(true);
   };
 
-  if (sentTo)
+  if (request && entering)
     return (
       <EnterCode
-        email={sentTo}
-        onSignedIn={onSignedIn}
-        onResend={() => sendCode(sentTo)}
+        request={request}
+        onSignedIn={(user) => {
+          keepCodeRequest(undefined);
+          onSignedIn(user);
+        }}
+        onResend={() => sendCode(request.email)}
         resendFailure={failure && <Problem failure={failure} />}
         onChangeAddress={() => {
+          keepCodeRequest(undefined);
           setFailure(undefined);
-          setSentTo(undefined);
+          setEntering(false);
         }}
       />
     );
@@ -59,7 +76,12 @@ export function SignIn({ onSignedIn }: { onSignedIn: (user: TUser) => void }) {
           const address = email.trim();
           const shaped = EMAIL_SHAPE.test(address);
           setMalformed(!shaped);
-          if (shaped) void sendCode(address);
+          if (!shaped) return;
+          // Back to the same address: its code is on the way, and asking again would bring none but
+          // would make that one useless.
+          const same = request?.email.toLowerCase() === address.toLowerCase();
+          if (request && same && secondsToResend(request) > 0) enter(request);
+          else void sendCode(address);
         }}
       >
         <Field
@@ -96,7 +118,8 @@ export function SignIn({ onSignedIn }: { onSignedIn: (user: TUser) => void }) {
 }
 
 interface IEnterCodeProps {
-  email: string;
+  /** The latest one for this address; only its code works. */
+  request: ICodeRequestKept;
   onSignedIn: (user: TUser) => void;
   onResend: () => Promise<boolean>;
   resendFailure: React.ReactNode;
@@ -104,7 +127,7 @@ interface IEnterCodeProps {
 }
 
 function EnterCode({
-  email,
+  request,
   onSignedIn,
   onResend,
   resendFailure,
@@ -112,7 +135,8 @@ function EnterCode({
 }: IEnterCodeProps) {
   const { t } = useWords();
   const [code, setCode] = useState('');
-  const [wait, setWait] = useState(RESEND_SECONDS);
+  const { email, requestId } = request;
+  const [wait, setWait] = useState(() => secondsToResend(request));
   const [resent, setResent] = useState(false);
   const { pending, failure, setFailure, run } = useRequest();
   const input = useRef<HTMLInputElement>(null);
@@ -123,14 +147,20 @@ function EnterCode({
   }, []);
   useEffect(() => {
     if (wait <= 0) return;
-    const timer = setTimeout(() => setWait(wait - 1), 1_000);
+    const timer = setTimeout(() => setWait(secondsToResend(request)), 1_000);
     return () => clearTimeout(timer);
-  }, [wait]);
+  }, [wait, request]);
+  useEffect(() => {
+    setWait(secondsToResend(request));
+  }, [request]);
+  // A used-up request is nothing to come back to after a reload.
+  useEffect(() => {
+    if (failure === 'code_expired') keepCodeRequest(undefined);
+  }, [failure]);
 
   const submit = async (value: string) => {
-    const session = await run(() =>
-      call<ISessionView>('POST', '/session', { body: { email, code: value } }),
-    );
+    const body: IOpenSessionBody = { email, code: value, requestId };
+    const session = await run(() => call<ISessionView>('POST', '/session', { body }));
     if (session?.user) onSignedIn(session.user);
     else {
       setCode('');
@@ -186,7 +216,6 @@ function EnterCode({
                   setCode('');
                   if (!(await onResend())) return;
                   setResent(true);
-                  setWait(RESEND_SECONDS);
                   input.current?.focus();
                 }}
               >

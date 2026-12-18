@@ -84,6 +84,7 @@ export function fakePlatform(options: { dailyUnitLimit?: number; units?: number 
     fail5xx: 0,
     failAnswers: 0,
     refuseAnswerQuota: false,
+    refuseAnswerQuotaTimes: 0,
     onAnswer: undefined as undefined | ((id: string) => void),
     requests: 0,
     waits: [] as string[],
@@ -225,6 +226,10 @@ export function fakePlatform(options: { dailyUnitLimit?: number; units?: number 
         state.failAnswers -= 1;
         return refusal(503, 'unavailable', 'deploying');
       }
+      if (state.refuseAnswerQuotaTimes > 0) {
+        state.refuseAnswerQuotaTimes -= 1;
+        return refusal(429, 'quota_exceeded', 'too many runs');
+      }
       if (state.refuseAnswerQuota) return refusal(429, 'quota_exceeded', 'too many runs');
       state.onAnswer?.(id);
       expire();
@@ -344,6 +349,7 @@ export function harness(
     ...overrides,
   };
   const api = createApi(deps);
+  const requests = new Map<string, string>();
   const call: IHarness['call'] = async (method, path, options = {}) => {
     const headers: Record<string, string> = { ...(options.headers ?? {}) };
     if (options.origin !== false) headers['sec-fetch-site'] = 'same-origin';
@@ -357,6 +363,11 @@ export function harness(
       !('turnId' in body)
     )
       body = { ...body, turnId: newTurnId() };
+    if (method === 'POST' && path === '/api/session' && typeof body === 'object' && body !== null) {
+      const given = body as { email?: string; requestId?: string };
+      if (!('requestId' in given))
+        body = { ...given, requestId: requests.get(given.email ?? '') ?? 'unknown-request-0000' };
+    }
     const hasBody = body !== undefined || options.raw !== undefined;
     if (hasBody) headers['content-type'] = headers['content-type'] ?? 'application/json';
     const response = await api(
@@ -368,11 +379,10 @@ export function harness(
     );
     await Promise.all(background.splice(0));
     const text = await response.text();
-    return {
-      status: response.status,
-      body: text ? JSON.parse(text) : undefined,
-      headers: response.headers,
-    };
+    const parsed = text ? JSON.parse(text) : undefined;
+    if (method === 'POST' && path === '/api/session/code' && parsed?.requestId)
+      requests.set((options.body as { email?: string } | undefined)?.email ?? '', parsed.requestId);
+    return { status: response.status, body: parsed, headers: response.headers };
   };
   const signIn: IHarness['signIn'] = async (email) => {
     const before = mails.length;

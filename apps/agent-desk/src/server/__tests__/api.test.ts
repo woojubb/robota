@@ -136,8 +136,11 @@ describe('sign-in', () => {
         headers: { 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' },
         body: JSON.stringify(body),
       });
-    await h.api(request('/api/session/code', { email: 'a@x.com', locale: 'en' }));
-    const opened = await h.api(request('/api/session', { email: 'a@x.com', code: codeOf(h) }));
+    const asked = await h.api(request('/api/session/code', { email: 'a@x.com', locale: 'en' }));
+    const { requestId } = (await asked.json()) as { requestId: string };
+    const opened = await h.api(
+      request('/api/session', { email: 'a@x.com', code: codeOf(h), requestId }),
+    );
     const cookie = opened.headers.get('set-cookie') ?? '';
     expect(cookie.startsWith('desk_session=')).toBe(true);
     expect(cookie).not.toContain('Secure');

@@ -15,15 +15,11 @@ import { MessagesTab } from './MessagesTab';
 import { ProfileTab } from './ProfileTab';
 import { ShareTab } from './ShareTab';
 import { StateMark } from './StateMark';
+import type { ITabProps } from './tab-props';
 import { useLoad, useMedia, useTitle } from './hooks';
 
 /** Where the try-out no longer fits beside the work; the same width as in `owner.css`. */
 const NARROW = '(max-width: 63.99rem)';
-
-export interface ITabProps {
-  agent: IAgentView;
-  onChange: (change: Partial<IAgentView>) => void;
-}
 
 export function AgentPage({ id, tab }: { id: string; tab: TAgentTab }) {
   const { t } = useWords();

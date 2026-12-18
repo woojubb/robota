@@ -4,15 +4,14 @@
  */
 import { DurableObject } from 'cloudflare:workers';
 
-import type { IEnv } from './env';
 import { STORE_METHODS, createStore, type IDeskStore, type TRow } from './store';
 
 const DAY_MS = 86_400_000;
 
-export class DeskData extends DurableObject<IEnv> {
+export class DeskData extends DurableObject<object> {
   private readonly store: IDeskStore;
 
-  constructor(ctx: DurableObjectState, env: IEnv) {
+  constructor(ctx: DurableObjectState, env: object) {
     super(ctx, env);
     const { storage } = ctx;
     this.store = createStore({

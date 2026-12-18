@@ -53,7 +53,7 @@ curl -X POST https://desk.robota.io/api/operator/agents/<slug> \
 
 Send `{"suspended": false}` to bring it back. The slug is the last part of the agent's public address.
 
-To take down every agent of that agent's owner, and any they publish later, add `"owner": true`: `{"suspended": true, "owner": true}`. It is lifted the same way, with `{"suspended": false, "owner": true}`; an agent taken down by itself stays down until lifted by itself.
+To take down every agent of that agent's owner, and any they publish later, add `"owner": true`: `{"suspended": true, "owner": true}`. It is lifted the same way, with `{"suspended": false, "owner": true}`; an agent taken down by itself stays down until lifted by itself. Taking an owner down lasts as long as their account: deleting the account and signing up again starts anew, so a returning abuser has to be taken down again.
 
 Abuse reports arrive as mail at `OPERATOR_EMAIL`, at most ten a day for each agent.
 

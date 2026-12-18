@@ -37,8 +37,8 @@ function setup() {
 }
 
 function userWithAgent(store: IDeskStore, email = 'o@x.com', suffix = '1') {
-  store.issueCode(email, NET, 'h', START);
-  const redeemed = store.redeemCode(email, NET, 'h', `s${suffix}`, `u${suffix}`, START);
+  store.issueCode(email, NET, `req${suffix}`, 'h', START);
+  const redeemed = store.redeemCode(email, `req${suffix}`, 'h', `s${suffix}`, `u${suffix}`, START);
   if (redeemed.kind !== 'ok') throw new Error('no user');
   const created = store.createAgent(
     redeemed.userId,
@@ -71,28 +71,34 @@ function begin(
 describe('sign-in codes', () => {
   it('allow one per minute and a few a day for each address', () => {
     const { store } = setup();
-    expect(store.issueCode('a@x.com', NET, 'h1', START)).toBe('ok');
-    expect(store.issueCode('a@x.com', NET, 'h2', START + CODE_RESEND_MS - 1)).toBe('too_soon');
+    expect(store.issueCode('a@x.com', NET, 'r1', 'h1', START)).toBe('ok');
+    expect(store.issueCode('a@x.com', NET, 'r2', 'h2', START + CODE_RESEND_MS - 1)).toBe(
+      'too_soon',
+    );
     for (let i = 1; i < CODES_PER_DAY; i += 1)
-      expect(store.issueCode('a@x.com', NET, `h${i}`, START + i * CODE_RESEND_MS)).toBe('ok');
-    expect(store.issueCode('a@x.com', NET, 'x', START + 10 * CODE_RESEND_MS)).toBe('daily_limit');
-    expect(store.issueCode('b@x.com', NET, 'x', START)).toBe('ok');
-    expect(store.issueCode('a@x.com', NET, 'x', START + DAY)).toBe('ok');
+      expect(store.issueCode('a@x.com', NET, `r${i + 2}`, 'h', START + i * CODE_RESEND_MS)).toBe(
+        'ok',
+      );
+    expect(store.issueCode('a@x.com', NET, 'rx', 'x', START + 10 * CODE_RESEND_MS)).toBe(
+      'daily_limit',
+    );
+    expect(store.issueCode('b@x.com', NET, 'ry', 'x', START)).toBe('ok');
+    expect(store.issueCode('a@x.com', NET, 'rz', 'x', START + DAY)).toBe('ok');
   });
 
   it('are single use and expire after ten minutes', () => {
     const { store } = setup();
-    store.issueCode('a@x.com', NET, 'good', START);
-    expect(store.redeemCode('a@x.com', NET, 'good', 's1', 'u1', START + 1_000).kind).toBe('ok');
-    expect(store.redeemCode('a@x.com', NET, 'good', 's2', 'u2', START + 2_000).kind).toBe(
+    store.issueCode('a@x.com', NET, 'req', 'good', START);
+    expect(store.redeemCode('a@x.com', 'req', 'good', 's1', 'u1', START + 1_000).kind).toBe('ok');
+    expect(store.redeemCode('a@x.com', 'req', 'good', 's2', 'u2', START + 2_000).kind).toBe(
       'expired',
     );
-    store.issueCode('a@x.com', NET, 'again', START + CODE_RESEND_MS);
+    store.issueCode('a@x.com', NET, 'again', 'good', START + CODE_RESEND_MS);
     expect(
       store.redeemCode(
         'a@x.com',
-        NET,
         'again',
+        'good',
         's3',
         'u3',
         START + CODE_RESEND_MS + CODE_LIFETIME_MS,
@@ -102,31 +108,38 @@ describe('sign-in codes', () => {
 
   it('die after five wrong tries even for the right code', () => {
     const { store } = setup();
-    store.issueCode('a@x.com', NET, 'good', START);
+    store.issueCode('a@x.com', NET, 'req', 'good', START);
     for (let i = 0; i < CODE_TRIES; i += 1)
-      expect(store.redeemCode('a@x.com', NET, 'bad', 's', 'u', START).kind).toBe('wrong');
-    expect(store.redeemCode('a@x.com', NET, 'good', 's', 'u', START).kind).toBe('expired');
+      expect(store.redeemCode('a@x.com', 'req', 'bad', 's', 'u', START).kind).toBe('wrong');
+    expect(store.redeemCode('a@x.com', 'req', 'good', 's', 'u', START).kind).toBe('expired');
   });
 
-  it('are replaced by a new one, which resets the tries', () => {
+  it('are replaced by a new request of the same network, which starts with no wrong tries', () => {
     const { store } = setup();
-    store.issueCode('a@x.com', NET, 'old', START);
-    store.redeemCode('a@x.com', NET, 'bad', 's', 'u', START);
-    store.issueCode('a@x.com', NET, 'new', START + CODE_RESEND_MS);
-    expect(store.redeemCode('a@x.com', NET, 'old', 's', 'u', START + CODE_RESEND_MS).kind).toBe(
-      'wrong',
-    );
-    expect(store.redeemCode('a@x.com', NET, 'new', 's', 'u', START + CODE_RESEND_MS).kind).toBe(
-      'ok',
-    );
+    store.issueCode('a@x.com', NET, 'old', 'old-code', START);
+    store.redeemCode('a@x.com', 'old', 'bad', 's', 'u', START);
+    store.issueCode('a@x.com', NET, 'new', 'new-code', START + CODE_RESEND_MS);
+    expect(
+      store.redeemCode('a@x.com', 'old', 'old-code', 's', 'u', START + CODE_RESEND_MS).kind,
+    ).toBe('expired');
+    expect(
+      store.redeemCode('a@x.com', 'new', 'new-code', 's', 'u', START + CODE_RESEND_MS).kind,
+    ).toBe('ok');
+  });
+
+  it('belong to one address', () => {
+    const { store } = setup();
+    store.issueCode('a@x.com', NET, 'req', 'good', START);
+    expect(store.redeemCode('b@x.com', 'req', 'good', 's', 'u', START).kind).toBe('expired');
+    expect(store.redeemCode('a@x.com', 'req', 'good', 's', 'u', START).kind).toBe('ok');
   });
 
   it('create the user once and sessions that expire after thirty days', () => {
     const { store, db } = setup();
-    store.issueCode('a@x.com', NET, 'h', START);
-    const first = store.redeemCode('a@x.com', NET, 'h', 's1', 'u1', START);
-    store.issueCode('a@x.com', NET, 'h2', START + CODE_RESEND_MS);
-    const second = store.redeemCode('a@x.com', NET, 'h2', 's2', 'u2', START + CODE_RESEND_MS);
+    store.issueCode('a@x.com', NET, 'r1', 'h', START);
+    const first = store.redeemCode('a@x.com', 'r1', 'h', 's1', 'u1', START);
+    store.issueCode('a@x.com', NET, 'r2', 'h2', START + CODE_RESEND_MS);
+    const second = store.redeemCode('a@x.com', 'r2', 'h2', 's2', 'u2', START + CODE_RESEND_MS);
     expect(first).toEqual({ kind: 'ok', userId: 'u1' });
     expect(second).toEqual({ kind: 'ok', userId: 'u1' });
     expect(db.prepare('SELECT COUNT(*) AS n FROM users').get()).toEqual({ n: 1 });
@@ -418,7 +431,7 @@ describe('retention', () => {
     const { store, db } = setup();
     const { agentId } = userWithAgent(store);
     begin(store, agentId, START);
-    store.issueCode('late@x.com', NET, 'h', START);
+    store.issueCode('late@x.com', NET, 'late', 'h', START);
     const later = START + 31 * DAY;
     store.sweep(later);
     expect(db.prepare('SELECT COUNT(*) AS n FROM codes').get()).toEqual({ n: 0 });

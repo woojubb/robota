@@ -14,7 +14,7 @@ import { Icon } from '../../ui/Icon';
 import { Field, lengthOf, Problem, Window } from '../../ui/kit';
 import { useSite } from '../context';
 import { setLeaveGuard } from '../router';
-import type { ITabProps } from './AgentPage';
+import type { ITabProps } from './tab-props';
 import { useRequest } from './hooks';
 
 const settingsOf = (agent: IAgentView): IAgentSettings => ({

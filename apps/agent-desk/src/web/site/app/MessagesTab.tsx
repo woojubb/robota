@@ -6,7 +6,7 @@ import { useWords } from '../../words';
 import { Problem } from '../../ui/kit';
 import { Link } from '../Link';
 import { agentPath } from '../router';
-import type { ITabProps } from './AgentPage';
+import type { ITabProps } from './tab-props';
 import { contactLink } from './contact-link';
 import { useLoad, useRemovals, useRequest } from './hooks';
 

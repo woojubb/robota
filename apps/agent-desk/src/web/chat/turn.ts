@@ -19,15 +19,17 @@ export type TDraft = NonNullable<ITurnView['draft']>;
 
 export interface IExchange {
   key: number;
-  /** The page's own name for the turn, kept until the server answered for it. */
+  /**
+   * The page's own name for the turn. Until the server has answered for that very turn nobody knows
+   * whether it took the message, so every other try carries the same name; a refusal along the way says
+   * nothing about it.
+   */
   turnId: string;
   text: string;
   /** The answer as last seen; absent until the server took the message. */
   turn?: ITurnView;
   /** Why this message has no answer. The text stays, so it can be sent again. */
   failure?: TFailure;
-  /** Whether the server took the message is unknown, so only the same turn may be sent again. */
-  lost?: boolean;
   /** The drafted message as the visitor has it now. */
   written?: TDraft;
   /**
@@ -207,7 +209,7 @@ export function createConversation(port: ITurnPort, options: IOptions = {}): ICo
     const ending = failure && unsaid ? (declined ? 'declined' : 'lapsed') : undefined;
     // From here on the draft is the visitor's: the server drops its copy when the card ends.
     const written = turn.status === 'confirm' && !waited ? turn.draft : exchange?.written;
-    update(key, { turn, failure, ending, written, lost: undefined });
+    update(key, { turn, failure, ending, written });
   }
 
   /** Reads the turn until it needs nothing more from the server. */
@@ -244,26 +246,37 @@ export function createConversation(port: ITurnPort, options: IOptions = {}): ICo
       take(key, turn);
       await follow(key, turn, signal);
     } catch (error) {
-      const lost = error instanceof ApiError && error.lost;
-      if (!signal.aborted) update(key, { failure: failureOf(error), lost });
+      if (!signal.aborted) update(key, { failure: failureOf(error) });
     } finally {
       if (!signal.aborted) following = false;
     }
   }
 
-  /** Sends a message, and again under the same name for as long as no answer says what became of it. */
-  function say({ key, turnId, text }: IExchange) {
+  /** Sends a message, and again under the same name while its answer gets lost on the way. */
+  async function deliver(turnId: string, text: string, signal: AbortSignal): Promise<ITurnView> {
     const body: ISayBody = { turnId, text, ...(conversationId ? { conversationId } : {}) };
-    void work(key, async (signal) => {
-      for (let failures = 1; ; failures += 1) {
-        try {
-          return await port.say(body, signal);
-        } catch (error) {
-          const lost = error instanceof ApiError && error.lost;
-          if (signal.aborted || !lost || failures >= SAY_ATTEMPTS) throw error;
-          await sleep(backoff(failures), signal);
-        }
+    for (let failures = 1; ; failures += 1) {
+      try {
+        return await port.say(body, signal);
+      } catch (error) {
+        const lost = error instanceof ApiError && error.lost;
+        if (signal.aborted || !lost || failures >= SAY_ATTEMPTS) throw error;
+        await sleep(backoff(failures), signal);
       }
+    }
+  }
+
+  /** `asked`: the visitor wants another try of a message nobody has answered for yet. */
+  function say({ key, turnId, text }: IExchange, asked = false) {
+    void work(key, async (signal) => {
+      const turn = await deliver(turnId, text, signal);
+      signal.throwIfAborted();
+      if (!asked || turn.status !== 'failed' || wasSent(turn)) return turn;
+      // That try had failed long ago and only its answer was missing, so the one asked for is a new one.
+      conversationId = turn.conversationId;
+      const next = newTurnId();
+      update(key, { turnId: next });
+      return deliver(next, text, signal);
     });
   }
 
@@ -312,9 +325,14 @@ export function createConversation(port: ITurnPort, options: IOptions = {}): ICo
         void work(last.key, (signal) => port.read(turn.id, signal));
         return;
       }
-      // The same turn while its fate is unknown; a new one after it was answered with a failure.
-      const turnId = last.lost ? last.turnId : newTurnId();
-      update(last.key, { turnId, failure: undefined, turn: undefined, lost: undefined });
+      if (!turn) {
+        update(last.key, { failure: undefined });
+        say(last, true);
+        return;
+      }
+      // The server has answered that this turn failed, so another try is another turn.
+      const turnId = newTurnId();
+      update(last.key, { turnId, failure: undefined, turn: undefined });
       say({ ...last, turnId });
     },
     edit(draft) {
