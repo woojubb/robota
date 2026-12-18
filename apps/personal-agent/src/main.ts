@@ -15,31 +15,35 @@ import { parseArgs } from 'node:util';
 
 import { createConnectedWebSearchTool } from './connectors/tools.js';
 
-import { ensureStateDir, loadConfig, resolveStateDir, saveConfig } from './config.js';
-import { startLocalMode } from './local-mode.js';
+import { ensureStateDir, resolveStateDir } from './base/host/node/state-dir.js';
+import { loadConfig, saveConfig } from './settings/config.js';
+import { startLocalMode } from './base/sessions/pool.js';
 import {
   createProviderForProbe,
   createPersonalServingProvider,
   createProviderFromProfile,
   providerFromLaunchEnvironment,
-} from './provider.js';
-import { createPersonalCapabilities } from './capabilities.js';
-import { startMaintenanceChannel } from './maintenance-channel.js';
-import { createMaintenanceController } from './maintenance-control.js';
-import { checkProcessProtection, maintenanceSettingsFrom } from './maintenance-settings.js';
-import { createUnitActivity } from './unit-activity.js';
+} from './settings/provider.js';
+import { createPersonalCapabilities } from './compose.js';
+import { startMaintenanceChannel } from './base/unit/maintenance-channel.js';
+import { createMaintenanceController } from './base/unit/maintenance-control.js';
+import {
+  checkProcessProtection,
+  maintenanceSettingsFrom,
+} from './base/unit/maintenance-settings.js';
+import { createUnitActivity } from './base/unit/activity.js';
 import { registryUrlFrom } from './connectors/catalog-source.js';
 import { clientMetadataUrlFrom } from './connectors/client-metadata-url.js';
-import { ensureEnvFile, openInEditor, withEnvFile } from './env-file.js';
-import type { IMaintenanceChannel } from './maintenance-channel.js';
-import type { IMaintenanceSettings } from './maintenance-settings.js';
+import { ensureEnvFile, openInEditor, withEnvFile } from './settings/env-file.js';
+import type { IMaintenanceChannel } from './base/unit/maintenance-channel.js';
+import type { IMaintenanceSettings } from './base/unit/maintenance-settings.js';
 import {
   DEFAULT_GUI_PORT,
   DEFAULT_WS_PORT,
   parsePort,
   parsePublicOrigin,
   serverAccessCode,
-} from './server-access.js';
+} from './base/server/access.js';
 
 const USAGE = `Usage:
   personal-agent configure --type <provider> --model <model> [--base-url <url>] [--api-key-env <VAR>]

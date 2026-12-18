@@ -5,9 +5,9 @@ import { classifyTool } from './registry.js';
 
 import type { IConnector } from './types.js';
 import type { ILoopbackGuiApiResponse } from '@robota-sdk/agent-local-host';
-import type { ICaseActionScope } from './case-action-scope.js';
-import type { TConnectorsApi } from './connectors-api.js';
-import type { IMcpConnectorProtocol } from './mcp-protocol.js';
+import type { ICaseActionScope } from './tool-scope.js';
+import type { TConnectorsApi } from './connection.js';
+import type { IMcpConnectorProtocol } from './node/mcp-protocol.js';
 import type { createProvisionedConnectorStore, IProvisionedRecord } from './provisioned-store.js';
 
 const KEY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/u;

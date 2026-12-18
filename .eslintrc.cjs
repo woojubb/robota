@@ -272,7 +272,7 @@ module.exports = {
       ],
       excludedFiles: [
         'packages/agent-cli/src/product/session-stores.ts',
-        'apps/personal-agent/src/session-stores.ts',
+        'apps/personal-agent/src/base/sessions/session-stores.ts',
         '**/*.test.ts',
         '**/*.test.tsx',
         '**/__tests__/**',
@@ -287,14 +287,14 @@ module.exports = {
                 importNames: FRAMEWORK_STORE_CONSTRUCTORS,
                 allowTypeImports: true,
                 message:
-                  "Build conversation stores with the product's one session-stores factory (packages/agent-cli/src/product/session-stores.ts, apps/personal-agent/src/session-stores.ts), which states how they seal.",
+                  "Build conversation stores with the product's one session-stores factory (packages/agent-cli/src/product/session-stores.ts, apps/personal-agent/src/base/sessions/session-stores.ts), which states how they seal.",
               },
               {
                 name: '@robota-sdk/agent-framework/node',
                 importNames: FRAMEWORK_STORE_CONSTRUCTORS,
                 allowTypeImports: true,
                 message:
-                  "Build conversation stores with the product's one session-stores factory (packages/agent-cli/src/product/session-stores.ts, apps/personal-agent/src/session-stores.ts), which states how they seal.",
+                  "Build conversation stores with the product's one session-stores factory (packages/agent-cli/src/product/session-stores.ts, apps/personal-agent/src/base/sessions/session-stores.ts), which states how they seal.",
               },
               {
                 name: '@robota-sdk/agent-session/node',
@@ -308,7 +308,7 @@ module.exports = {
                 ],
                 allowTypeImports: true,
                 message:
-                  "Build conversation stores with the product's one session-stores factory (packages/agent-cli/src/product/session-stores.ts, apps/personal-agent/src/session-stores.ts), which states how they seal.",
+                  "Build conversation stores with the product's one session-stores factory (packages/agent-cli/src/product/session-stores.ts, apps/personal-agent/src/base/sessions/session-stores.ts), which states how they seal.",
               },
             ],
           },
@@ -320,9 +320,7 @@ module.exports = {
       excludedFiles: ['**/*.d.ts'],
       parserOptions: {
         tsconfigRootDir: __dirname,
-        project: [
-          './packages/*/tsconfig.eslint.json',
-        ],
+        project: ['./packages/*/tsconfig.eslint.json'],
       },
       rules: {
         '@typescript-eslint/no-floating-promises': 'error',

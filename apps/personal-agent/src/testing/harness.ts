@@ -1,0 +1,301 @@
+/**
+ * Start the personal agent's local mode against a scripted model in a disposable state directory,
+ * and talk to it over its HTTP API the way a script or a remote app would.
+ */
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { createConnectedWebSearchTool } from '../connectors/tools.js';
+
+import { loadConfig, saveConfig } from '../settings/config.js';
+import { startLocalMode } from '../base/sessions/pool.js';
+import { createProviderFromProfile } from '../settings/provider.js';
+import { createPersonalCapabilities } from '../compose.js';
+import { startScriptedModel } from './scripted-model.js';
+
+import type { ILocalMode } from '../base/sessions/pool.js';
+import type { IPersonalCapabilities } from '../compose.js';
+import type { IScriptedModel } from './scripted-model.js';
+import type { IUnitActivity } from '../base/unit/activity.js';
+
+export interface IHarness {
+  readonly stateDir: string;
+  readonly model: IScriptedModel;
+  readonly local: ILocalMode;
+  readonly capabilities: IPersonalCapabilities;
+  /** Submit a prompt over the HTTP API and return the SSE events it streamed. */
+  submit(prompt: string, options?: { receivePrompts?: boolean }): Promise<ISubmitResult>;
+  /**
+   * Submit as a client that answers permission prompts: each one is shown to `decide`, and its
+   * answer is sent back. Returns the turn and the prompts that were asked.
+   */
+  submitAnswering(
+    prompt: string,
+    decide: (event: IPromptEvent) => boolean,
+  ): Promise<ISubmitResult & { prompts: IPromptEvent[] }>;
+  get(path: string): Promise<{ status: number; body: unknown }>;
+  close(): Promise<void>;
+}
+
+export interface IPromptEvent {
+  readonly id: string;
+  readonly toolName?: string;
+  readonly [key: string]: unknown;
+}
+
+export interface ISubmitEvent {
+  readonly event: string;
+  readonly data: unknown;
+}
+
+export interface ISubmitResult {
+  readonly status: number;
+  readonly events: readonly ISubmitEvent[];
+  readonly text: string;
+}
+
+export function parseSse(raw: string): ISubmitEvent[] {
+  const events: ISubmitEvent[] = [];
+  for (const block of raw.split('\n\n')) {
+    let event = 'message';
+    const data: string[] = [];
+    for (const line of block.split('\n')) {
+      if (line.startsWith('event:')) event = line.slice(6).trim();
+      else if (line.startsWith('data:')) data.push(line.slice(5).trim());
+    }
+    if (data.length === 0) continue;
+    const joined = data.join('\n');
+    let parsed: unknown = joined;
+    try {
+      parsed = JSON.parse(joined);
+    } catch {
+      // Plain text data stays a string.
+    }
+    events.push({ event, data: parsed });
+  }
+  return events;
+}
+
+export async function startHarness(
+  options: {
+    gui?: boolean;
+    webRoot?: string;
+    stateDir?: string;
+    browserAllowedHosts?: readonly string[];
+    connectorNetwork?: import('../compose.js').IPersonalCapabilityOptions['connectorNetwork'];
+    /** Exact hostnames the owner names as reachable although they are loopback or private. */
+    connectorAllowedHosts?: readonly string[];
+    connectorClientMetadataUrl?: string;
+    connectorRegistryUrl?: string | null;
+    server?: import('../base/sessions/pool.js').IServerExposure;
+    guiPort?: number;
+    providerManaged?: boolean;
+    /** The window the serving provider states for the model, when it states one. */
+    contextWindow?: number;
+    /** The clock delivery reads the local day and time from. */
+    deliveryClock?: () => Date;
+    /** Whether the agent's own browser can run, instead of looking for a Chromium on this machine. */
+    browserAvailable?: () => boolean;
+    /** The connector tools the host verified, instead of the product's own (empty) table. */
+    connectorBindingSpecs?: import('../compose.js').IPersonalCapabilityOptions['connectorBindingSpecs'];
+    /** What the host can start and what each capability lets a run use, instead of the product's own. */
+    taskLaunch?: import('../compose.js').IPersonalCapabilityOptions['taskLaunch'];
+    /** A managed unit's admission, shared by the capabilities and the local mode as `main` shares it. */
+    activity?: IUnitActivity;
+    /** How often the digest is looked at; 0 (the default) only when a test asks. */
+    deliveryTickMs?: number;
+  } = {},
+): Promise<IHarness> {
+  const stateDir = options.stateDir ?? mkdtempSync(join(tmpdir(), 'personal-agent-'));
+  const model = await startScriptedModel();
+  // The agent's browser looks for Chromium in this environment, which is not the process's. The tests
+  // decide whether to run from the process, so the one variable that points at a Chromium goes along.
+  const chromiumOverride = process.env['PERSONAL_AGENT_CHROMIUM'];
+  const environment = {
+    HOME: stateDir,
+    SCRIPTED_KEY: 'scripted-key',
+    ...(chromiumOverride !== undefined && { PERSONAL_AGENT_CHROMIUM: chromiumOverride }),
+  };
+  const profile = {
+    type: 'openai',
+    model: 'scripted-model',
+    baseURL: model.baseURL,
+    apiKeyEnv: 'SCRIPTED_KEY',
+  };
+  // Saved the way `personal-agent configure` saves it, so settings read what this run uses.
+  saveConfig(stateDir, { ...loadConfig(stateDir), provider: profile });
+  const capabilities = createPersonalCapabilities({
+    stateDir,
+    environment,
+    providerAuthority: {
+      managed: options.providerManaged ?? false,
+      active: profile,
+      ...(options.contextWindow !== undefined && { contextWindow: options.contextWindow }),
+    },
+    // Goals run when a test asks, never on a timer.
+    goalTickMs: 0,
+    // So does the digest.
+    deliveryTickMs: options.deliveryTickMs ?? 0,
+    ...(options.activity !== undefined && { activity: options.activity }),
+    ...(options.deliveryClock !== undefined && { deliveryClock: options.deliveryClock }),
+    ...(options.browserAvailable !== undefined && { browserAvailable: options.browserAvailable }),
+    ...(options.connectorBindingSpecs !== undefined && {
+      connectorBindingSpecs: options.connectorBindingSpecs,
+    }),
+    ...(options.taskLaunch !== undefined && { taskLaunch: options.taskLaunch }),
+    ...(options.browserAllowedHosts !== undefined && {
+      browserAllowedHosts: options.browserAllowedHosts,
+    }),
+    ...(options.connectorNetwork !== undefined && { connectorNetwork: options.connectorNetwork }),
+    ...(options.connectorAllowedHosts !== undefined && {
+      connectorAllowedHosts: options.connectorAllowedHosts,
+    }),
+    ...(options.connectorClientMetadataUrl !== undefined && {
+      connectorClientMetadataUrl: options.connectorClientMetadataUrl,
+    }),
+    ...(options.connectorRegistryUrl !== undefined && {
+      connectorRegistryUrl: options.connectorRegistryUrl,
+    }),
+  });
+  const local = await startLocalMode({
+    stateDir,
+    provider: createProviderFromProfile(profile, environment),
+    model: profile.model,
+    tools: capabilities.tools,
+    chatTools: [createConnectedWebSearchTool(capabilities.connectors)],
+    instructions: capabilities.instructions,
+    gui: options.gui ?? false,
+    api: capabilities.api,
+    landing: capabilities.landing,
+    ...(options.activity !== undefined && { activity: options.activity }),
+    ...(options.webRoot !== undefined && { webRoot: options.webRoot }),
+    ...(options.server !== undefined && { server: options.server }),
+    ...(options.guiPort !== undefined && { guiPort: options.guiPort }),
+  });
+  await capabilities.attach(local.agent, {
+    conversations: local.conversations,
+    guiOrigins: local.gui === undefined ? [] : [new URL(local.gui.url).origin],
+  });
+  const auth = { authorization: `Bearer ${local.httpToken}` };
+  async function submit(
+    prompt: string,
+    submitOptions: { receivePrompts?: boolean } = {},
+  ): Promise<ISubmitResult> {
+    const res = await fetch(`${local.httpUrl}/submit`, {
+      method: 'POST',
+      headers: { ...auth, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        prompt,
+        ...(submitOptions.receivePrompts === true && { receivePrompts: true }),
+      }),
+    });
+    const raw = await res.text();
+    const events = parseSse(raw);
+    const text = events
+      .filter((event) => event.event === 'text_delta')
+      .map((event) => {
+        const data = event.data as { delta?: string; text?: string } | string;
+        return typeof data === 'string' ? data : (data.delta ?? data.text ?? '');
+      })
+      .join('');
+    return { status: res.status, events, text };
+  }
+  return {
+    stateDir,
+    model,
+    local,
+    capabilities,
+    submit,
+    async submitAnswering(prompt, decide) {
+      const turn = submit(prompt, { receivePrompts: true });
+      const prompts: IPromptEvent[] = [];
+      const answered = new Set<string>();
+      let done = false;
+      void turn.finally(() => {
+        done = true;
+      });
+      while (!done) {
+        const open = await fetch(`${local.httpUrl}/prompts`, { headers: auth });
+        const body = (await open.json()) as { prompts?: { type: string; event: IPromptEvent }[] };
+        for (const entry of body.prompts ?? []) {
+          if (entry.type !== 'permission_request' || answered.has(entry.event.id)) continue;
+          answered.add(entry.event.id);
+          prompts.push(entry.event);
+          await fetch(`${local.httpUrl}/prompts/${encodeURIComponent(entry.event.id)}`, {
+            method: 'POST',
+            headers: { ...auth, 'content-type': 'application/json' },
+            body: JSON.stringify({ result: decide(entry.event) }),
+          });
+        }
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      return { ...(await turn), prompts };
+    },
+    async get(path) {
+      const res = await fetch(`${local.httpUrl}${path}`, { headers: auth });
+      const raw = await res.text();
+      let body: unknown = raw;
+      try {
+        body = JSON.parse(raw);
+      } catch {
+        // Not JSON.
+      }
+      return { status: res.status, body };
+    },
+    async close() {
+      await capabilities.dispose();
+      await local.stop();
+      await model.close();
+      if (options.stateDir === undefined) rmSync(stateDir, { recursive: true, force: true });
+    },
+  };
+}
+
+/** A stand-in for the built GUI: an index page and one asset, enough to test the server around it. */
+export function createFixtureWebRoot(): string {
+  const root = mkdtempSync(join(tmpdir(), 'personal-agent-web-'));
+  writeFileSync(
+    join(root, 'index.html'),
+    '<!doctype html><html><head><title>fixture</title></head><body></body></html>',
+  );
+  mkdirSync(join(root, 'assets'));
+  writeFileSync(join(root, 'assets', 'app.js'), 'export {};');
+  return root;
+}
+
+export interface IApiReply {
+  readonly status: number;
+  readonly body: unknown;
+}
+
+/** Log in with the access code the way a browser does; each call can leave out the cookie or the write header. */
+export async function loginClient(started: IHarness) {
+  const gui = started.local.gui!;
+  const login = await fetch(new URL('/__monitor_login', gui.url), {
+    method: 'POST',
+    body: new URLSearchParams({ code: gui.accessCode }),
+    redirect: 'manual',
+  });
+  const base = new URL(`${login.headers.get('location')!}api/`, gui.url);
+  const cookie = login.headers.get('set-cookie')!.split(';')[0]!;
+  return {
+    send: async (
+      method: string,
+      path: string,
+      body?: unknown,
+      { cookie: withCookie = true, write = true } = {},
+    ): Promise<IApiReply> => {
+      const response = await fetch(new URL(path, base), {
+        method,
+        headers: {
+          ...(withCookie && { cookie }),
+          ...(body !== undefined && { 'content-type': 'application/json' }),
+          ...(write && method !== 'GET' && { 'x-robota-api': '1' }),
+        },
+        ...(body !== undefined && { body: JSON.stringify(body) }),
+      });
+      return { status: response.status, body: await response.json().catch(() => null) };
+    },
+  };
+}

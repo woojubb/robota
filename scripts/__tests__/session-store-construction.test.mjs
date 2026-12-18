@@ -46,7 +46,9 @@ const FRAMEWORK_NODE = "'@robota-sdk/agent-framework/node'";
 /** The framework serves its store constructors from its Node entry; the main entry no longer carries them. */
 const withNodeEntry = (cases) => [
   ...cases,
-  ...cases.filter((code) => code.includes(FRAMEWORK)).map((code) => code.replace(FRAMEWORK, FRAMEWORK_NODE)),
+  ...cases
+    .filter((code) => code.includes(FRAMEWORK))
+    .map((code) => code.replace(FRAMEWORK, FRAMEWORK_NODE)),
 ];
 
 const BUILDS_A_STORE = withNodeEntry([
@@ -90,7 +92,7 @@ describe('session stores are built only by the product factory', () => {
     expect(
       await restrictedImports(
         "import { createUserSessionStore } from '@robota-sdk/agent-framework/node';",
-        'apps/personal-agent/src/session-stores.ts',
+        'apps/personal-agent/src/base/sessions/session-stores.ts',
       ),
     ).toBe(0);
     const factory = 'packages/agent-cli/src/product/session-stores.ts';
