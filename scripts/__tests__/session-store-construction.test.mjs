@@ -46,9 +46,7 @@ const FRAMEWORK_NODE = "'@robota-sdk/agent-framework/node'";
 /** The framework serves its store constructors from its Node entry; the main entry no longer carries them. */
 const withNodeEntry = (cases) => [
   ...cases,
-  ...cases
-    .filter((code) => code.includes(FRAMEWORK))
-    .map((code) => code.replace(FRAMEWORK, FRAMEWORK_NODE)),
+  ...cases.filter((code) => code.includes(FRAMEWORK)).map((code) => code.replace(FRAMEWORK, FRAMEWORK_NODE)),
 ];
 
 const BUILDS_A_STORE = withNodeEntry([

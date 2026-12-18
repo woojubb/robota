@@ -201,7 +201,7 @@ resolve differently for the browser than for the check.
 
 ## Design decisions
 
-- The source is one folder per feature, with what several features share in `base`, which depends on no
+- The source is one folder per feature, with what several features share in `base`, which may not import a
   feature. A feature's tools, stores and routes then sit together and can be changed without reading the
   others, and a dependency the layer table does not allow fails a test instead of surfacing in review. Node
   is allowed only in named places. A file that still breaks either rule is listed beside the test with what

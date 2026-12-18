@@ -320,7 +320,9 @@ module.exports = {
       excludedFiles: ['**/*.d.ts'],
       parserOptions: {
         tsconfigRootDir: __dirname,
-        project: ['./packages/*/tsconfig.eslint.json'],
+        project: [
+          './packages/*/tsconfig.eslint.json',
+        ],
       },
       rules: {
         '@typescript-eslint/no-floating-promises': 'error',
