@@ -7,7 +7,7 @@ import { decodeServerMessage, type TServerMessage } from '@robota-sdk/agent-tran
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 
-import { startHarness, type IHarness } from './harness.js';
+import { startHarness, type IHarness } from '../testing/harness.js';
 
 type TFrameType = TServerMessage['type'];
 type TFrame<Type extends TFrameType> = Extract<TServerMessage, { type: Type }>;

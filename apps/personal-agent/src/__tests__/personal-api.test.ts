@@ -4,10 +4,10 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 
-import { loadConfig, saveConfig } from '../config.js';
-import { createFixtureWebRoot, startHarness } from './harness.js';
+import { loadConfig, saveConfig } from '../settings/config.js';
+import { createFixtureWebRoot, startHarness } from '../testing/harness.js';
 
-import type { IHarness } from './harness.js';
+import type { IHarness } from '../testing/harness.js';
 
 let harness: IHarness | undefined;
 afterEach(async () => {

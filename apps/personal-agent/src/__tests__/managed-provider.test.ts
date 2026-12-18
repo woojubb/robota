@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { createPersonalServingProvider, createProviderForProbe } from '../provider.js';
+import { createPersonalServingProvider, createProviderForProbe } from '../settings/provider.js';
 
 it('keeps probe authorization separate from persisted managed chat and requires a launcher profile', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'personal-model-operations-'));

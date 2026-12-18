@@ -3,10 +3,10 @@ import WebSocket from 'ws';
 
 import { getToolPermissionProfile } from '@robota-sdk/agent-core';
 
-import { offeredTools } from './scripted-model.js';
-import { createFixtureWebRoot, startHarness } from './harness.js';
+import { offeredTools } from '../testing/scripted-model.js';
+import { createFixtureWebRoot, startHarness } from '../testing/harness.js';
 
-import type { IHarness } from './harness.js';
+import type { IHarness } from '../testing/harness.js';
 
 let harness: IHarness | undefined;
 afterEach(async () => {
@@ -210,11 +210,11 @@ describe('web GUI server', () => {
     const { createServer } = await import('node:http');
     const { tmpdir } = await import('node:os');
     const { join } = await import('node:path');
-    const { saveConfig } = await import('../config.js');
-    const { loadGuiPort, saveGuiPort } = await import('../gui-port.js');
-    const { startLocalMode } = await import('../local-mode.js');
-    const { createProviderFromProfile } = await import('../provider.js');
-    const { startScriptedModel } = await import('./scripted-model.js');
+    const { saveConfig } = await import('../settings/config.js');
+    const { loadGuiPort, saveGuiPort } = await import('../base/server/gui-port.js');
+    const { startLocalMode } = await import('../base/sessions/pool.js');
+    const { createProviderFromProfile } = await import('../settings/provider.js');
+    const { startScriptedModel } = await import('../testing/scripted-model.js');
     const stateDir = mkdtempSync(join(tmpdir(), 'personal-agent-port-'));
     const webRoot = createFixtureWebRoot();
     const model = await startScriptedModel();
@@ -267,10 +267,10 @@ describe('local mode start and stop', () => {
     const { mkdtempSync, rmSync } = await import('node:fs');
     const { tmpdir } = await import('node:os');
     const { join } = await import('node:path');
-    const { startLocalMode } = await import('../local-mode.js');
-    const { loadGuiPort, saveGuiPort } = await import('../gui-port.js');
-    const { startScriptedModel } = await import('./scripted-model.js');
-    const { createProviderFromProfile } = await import('../provider.js');
+    const { startLocalMode } = await import('../base/sessions/pool.js');
+    const { loadGuiPort, saveGuiPort } = await import('../base/server/gui-port.js');
+    const { startScriptedModel } = await import('../testing/scripted-model.js');
+    const { createProviderFromProfile } = await import('../settings/provider.js');
     const stateDir = mkdtempSync(join(tmpdir(), 'personal-agent-start-'));
     const webRoot = createFixtureWebRoot();
     const model = await startScriptedModel();
@@ -307,9 +307,9 @@ describe('local mode start and stop', () => {
     const { mkdtempSync, rmSync } = await import('node:fs');
     const { tmpdir } = await import('node:os');
     const { join } = await import('node:path');
-    const { startLocalMode } = await import('../local-mode.js');
-    const { startScriptedModel } = await import('./scripted-model.js');
-    const { createProviderFromProfile } = await import('../provider.js');
+    const { startLocalMode } = await import('../base/sessions/pool.js');
+    const { startScriptedModel } = await import('../testing/scripted-model.js');
+    const { createProviderFromProfile } = await import('../settings/provider.js');
     const stateDir = mkdtempSync(join(tmpdir(), 'personal-agent-start-'));
     const model = await startScriptedModel();
     const busy = createServer();

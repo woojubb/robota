@@ -9,14 +9,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { defaultAttention } from '../connectors/attention.js';
 import { syncRunTools } from '../sync/sync.js';
 
-import { startHarness } from './harness.js';
-import { offeredTools, toolResults } from './scripted-model.js';
-import { startStandInConnector, virtualHostFetch } from './stand-in-connector.js';
+import { startHarness } from '../testing/harness.js';
+import { offeredTools, toolResults } from '../testing/scripted-model.js';
+import { startStandInConnector, virtualHostFetch } from '../testing/stand-in-connector.js';
 
 import type { IFeedItem } from '../goals/types.js';
-import type { IHarness } from './harness.js';
-import type { IModelRequest, TModelReply } from './scripted-model.js';
-import type { IStandInConnector } from './stand-in-connector.js';
+import type { IHarness } from '../testing/harness.js';
+import type { IModelRequest, TModelReply } from '../testing/scripted-model.js';
+import type { IStandInConnector } from '../testing/stand-in-connector.js';
 
 const MAIL_HOST = 'mail.stand-in.test';
 /** The framework's two goal-signal tools are stateless acknowledgements that change nothing. */

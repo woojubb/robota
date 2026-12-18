@@ -3,12 +3,12 @@ import { createServer } from 'node:http';
 import { createFixtureChannel } from '../testing/channel-fixture.js';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { findChromiumExecutable } from '../browser/playwright-browser.js';
-import { toolResults } from './scripted-model.js';
-import { startHarness } from './harness.js';
+import { findChromiumExecutable } from '../browser/node/playwright.js';
+import { toolResults } from '../testing/scripted-model.js';
+import { startHarness } from '../testing/harness.js';
 
 import type { AddressInfo } from 'node:net';
-import type { IHarness } from './harness.js';
+import type { IHarness } from '../testing/harness.js';
 
 let harness: IHarness | undefined;
 const closers: (() => Promise<void>)[] = [];

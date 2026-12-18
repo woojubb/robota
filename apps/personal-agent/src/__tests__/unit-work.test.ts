@@ -8,15 +8,15 @@ import { GoalBook } from '../goals/book.js';
 import { createMemoryGoalStore } from '../testing/goals-memory-store.js';
 import { describe, expect, it } from 'vitest';
 
-import { createApprovalRegistry } from '../approvals.js';
-import { createChannelTurns } from '../channel-turns.js';
-import { createGoalRunner } from '../goal-runner.js';
-import { UNIT_PAUSED_MESSAGE } from '../unit-activity.js';
-import { testUnit } from './unit-kit.js';
+import { createApprovalRegistry } from '../goals/approvals.js';
+import { createChannelTurns } from '../channels/turns.js';
+import { createGoalRunner } from '../goals/runner.js';
+import { UNIT_PAUSED_MESSAGE } from '../base/unit/activity.js';
+import { testUnit } from '../testing/unit-kit.js';
 
 import type { ISessionActivity } from '@robota-sdk/agent-framework';
-import type { IExtraSessionOptions } from '../agent.js';
-import type { TRunSession } from '../goal-runner.js';
+import type { IExtraSessionOptions } from '../base/sessions/agent.js';
+import type { TRunSession } from '../goals/runner.js';
 
 type THandler = (event: never) => void;
 

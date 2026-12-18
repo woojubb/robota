@@ -90,7 +90,7 @@ describe('session stores are built only by the product factory', () => {
     expect(
       await restrictedImports(
         "import { createUserSessionStore } from '@robota-sdk/agent-framework/node';",
-        'apps/personal-agent/src/session-stores.ts',
+        'apps/personal-agent/src/base/sessions/session-stores.ts',
       ),
     ).toBe(0);
     const factory = 'packages/agent-cli/src/product/session-stores.ts';

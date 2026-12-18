@@ -2,13 +2,13 @@ import { createServer } from 'node:http';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { findChromiumExecutable } from '../browser/playwright-browser.js';
-import { toolResults } from './scripted-model.js';
-import { createFixtureWebRoot, startHarness } from './harness.js';
+import { findChromiumExecutable } from '../browser/node/playwright.js';
+import { toolResults } from '../testing/scripted-model.js';
+import { createFixtureWebRoot, startHarness } from '../testing/harness.js';
 
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { IHarness } from './harness.js';
+import type { IHarness } from '../testing/harness.js';
 
 interface IShop {
   readonly origin: string;
@@ -183,7 +183,7 @@ describe.skipIf(findChromiumExecutable() === undefined)(
       expect(feed.find((item) => item.id === approval.id).approval.state).toBe('approved');
       // The run's transcript is kept as its audit, apart from the chats: it never shows as a chat.
       const { createPersonalGoalSessionStore, createPersonalSessionStore } =
-        await import('../session-stores.js');
+        await import('../base/sessions/session-stores.js');
       expect(JSON.stringify(createPersonalGoalSessionStore(harness.stateDir).list())).toContain(
         'Goal: Concert tickets',
       );

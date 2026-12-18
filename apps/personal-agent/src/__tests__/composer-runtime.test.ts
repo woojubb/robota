@@ -6,8 +6,8 @@ import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
 import { buildRuntimeSession } from '@robota-sdk/agent-framework';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { createPersonalAgent } from '../agent.js';
-import { createProviderFromProfile } from '../provider.js';
+import { createPersonalAgent } from '../base/sessions/agent.js';
+import { createProviderFromProfile } from '../settings/provider.js';
 
 const MODEL = 'gpt-5';
 let stateDir: string;
