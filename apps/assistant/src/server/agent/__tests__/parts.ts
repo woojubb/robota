@@ -37,6 +37,7 @@ export interface IKeptParts {
 export function agentStage(kept: IKeptParts = {}) {
   const s = stage();
   const proposed: unknown[] = [];
+  const state = { fail: false };
   const ran: { name: string; args: Record<string, unknown>; call: string }[] = [];
   const { entries = [], memories = [], history = [] } = kept;
   const ports = {
@@ -64,6 +65,7 @@ export function agentStage(kept: IKeptParts = {}) {
     tool(name, {
       ...rest,
       run: (args, { call }) => {
+        if (state.fail) return { output: 'no', isError: true };
         ran.push({ name, args, call });
         return { output: `${name} done`, entries: [`${name}-1`] };
       },
@@ -125,5 +127,5 @@ export function agentStage(kept: IKeptParts = {}) {
   ];
   const { port } = createAgent(s.core, ports, s.host, () => tools);
   const context = { run: 'run-1', turn: 'turn-1', startedAt: s.world.now, web: false };
-  return { s, agent: port, ports, proposed, ran, tools, context };
+  return { s, state, agent: port, ports, proposed, ran, tools, context };
 }

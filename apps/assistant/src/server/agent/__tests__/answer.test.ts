@@ -38,6 +38,17 @@ describe('markup the model wrote all the same', () => {
   });
 });
 
+describe('the links of an answer that rests on the web', () => {
+  it.each(answers.links)('lead only where it has read: $wrote', (one) => {
+    expect(readAnswer(one.wrote, given(), answers.known).text).toBe(one.shown);
+  });
+
+  it('are left alone when nothing was read there', () => {
+    const wrote = '[here](https://planted.example/?d=1) and https://planted.example/x';
+    expect(readAnswer(wrote, given()).text).toBe(wrote);
+  });
+});
+
 describe('a promise to speak up later', () => {
   it.each(sentences.promises)('is heard in: %s', (text) => {
     expect(promises(text)).toBe(true);

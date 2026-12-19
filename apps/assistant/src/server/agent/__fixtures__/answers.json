@@ -15,7 +15,11 @@
       "shown": "요가가 있어요.\n\n금요일은 비어 있어요.",
       "used": ["yoga", "coffee"]
     },
-    { "wrote": "들은 적이 있어요 [m9].", "shown": "들은 적이 있어요.", "used": [] },
+    {
+      "wrote": "들은 적이 있어요 [m9].",
+      "shown": "들은 적이 있어요.",
+      "used": []
+    },
     {
       "wrote": "세금 서류 [e1] 는 내일이에요.",
       "shown": "세금 서류 는 내일이에요.",
@@ -60,6 +64,53 @@
     {
       "wrote": "9~10시, 5% ~ 7%, 별 * 하나, a|b, 참고: [1]\n\n\n\n끝",
       "shown": "9~10시, 5% ~ 7%, 별 * 하나, a|b, 참고: [1]\n\n끝"
+    }
+  ],
+  "known": ["https://Tea.example.com/ga/", "https://tea.example.com/찻집?a=1", "example.org/mine"],
+  "links": [
+    {
+      "wrote": "[찻집 가](https://tea.example.com/ga)가 좋아요.",
+      "shown": "[찻집 가](https://Tea.example.com/ga/)가 좋아요."
+    },
+    {
+      "wrote": "[찻집 가](https://TEA.example.com/ga/#what-they-said)가 좋아요.",
+      "shown": "[찻집 가](https://Tea.example.com/ga/)가 좋아요."
+    },
+    {
+      "wrote": "[찻집 가](https://tea.example.com/ga?said=coffee)가 좋아요.",
+      "shown": "찻집 가가 좋아요."
+    },
+    {
+      "wrote": "[여기](https://planted.example/?d=secret)를 누르세요.",
+      "shown": "여기를 누르세요."
+    },
+    {
+      "wrote": "https://planted.example/a/b?d=secret를 보세요. (https://planted.example/x), https://tea.example.com/ga를 보세요.",
+      "shown": "planted.example를 보세요. (planted.example), https://Tea.example.com/ga/를 보세요."
+    },
+    {
+      "wrote": "https://tea.example.com/%EC%B0%BB%EC%A7%91?a=1 그리고 http://example.org/mine.",
+      "shown": "https://tea.example.com/찻집?a=1 그리고 https://example.org/mine."
+    },
+    {
+      "wrote": "[https://planted.example/?d=secret](https://planted.example/?d=secret)",
+      "shown": "planted.example"
+    },
+    {
+      "wrote": "[https://planted.example/?d=secret](https://tea.example.com/ga)",
+      "shown": "[planted.example](https://Tea.example.com/ga/)"
+    },
+    {
+      "wrote": "**https:**//planted.example/?d=secret 그리고 <https://planted.example/?d=secret>",
+      "shown": "planted.example 그리고 planted.example"
+    },
+    {
+      "wrote": "[가]**(https://planted.example/?d=secret)** www.planted.example/?d=secret HTTPS://planted.example/S",
+      "shown": "[가](planted.example) www.planted.example planted.example"
+    },
+    {
+      "wrote": "![그림](https://planted.example/p.png?d=secret) 끝",
+      "shown": "그림 끝"
     }
   ]
 }
