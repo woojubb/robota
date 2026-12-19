@@ -3,7 +3,7 @@
  * the agent calls them. The agent's own words come from the owner; the rules around them are fixed.
  */
 import { LIMITS, LOCALES } from '../shared/contract';
-import { search, type IEntry } from './knowledge';
+import { MAX_RESULT_CHARS, search, type IEntry } from './knowledge';
 import { catalog } from './messages';
 import type { IToolCall, IToolResult } from './platform';
 import type { IHistoryEntry, TCardField } from './store';
@@ -174,6 +174,11 @@ export function parseDraft(args: Record<string, unknown>): IDraftArgs | undefine
 
 /** All the search results of one answer together: what one message may make the model read. */
 export const SEARCH_CHARS_PER_ANSWER = 24_000;
+/**
+ * What the first search of an answer may still read when its network or owner has used up its share of the
+ * day: as much as one search returns, so a knowledge that is read whole still is.
+ */
+export const SEARCH_CHARS_PAST_SHARES = MAX_RESULT_CHARS;
 export const ENOUGH_READ =
   'Enough was read for this answer. Answer now with what you have found above, and say plainly what you could not find.';
 
