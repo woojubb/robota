@@ -48,6 +48,7 @@ const SYNC_CHOICES: readonly { readonly minutes: number | null; readonly label: 
 export function ConnectorCard({
   connector,
   onConnect,
+  onRetry,
   onDisconnect,
   onReplaceToken,
   onRemove,
@@ -66,6 +67,7 @@ export function ConnectorCard({
 }: {
   readonly connector: IConnectorView;
   readonly onConnect: (typed?: { clientSecret?: string; token?: string }) => void;
+  readonly onRetry: () => void;
   readonly onDisconnect: (forgetPulled: boolean) => void;
   /** Try a new token in place of the one in use; the page keeps nothing of it. */
   readonly onReplaceToken: (token: string) => void;
@@ -311,9 +313,17 @@ export function ConnectorCard({
             onChange={(event) => setTyped(event.target.value)}
           />
         )}
-        {idle && (
-          <Button tone="primary" onClick={connect} disabled={asksToken && typed.trim() === ''}>
-            {status.state === 'not-connected' ? 'Connect' : 'Connect again'}
+        {idle && (auth !== 'none' || status.state === 'failed') && (
+          <Button
+            tone="primary"
+            onClick={auth === 'none' ? onRetry : connect}
+            disabled={asksToken && typed.trim() === ''}
+          >
+            {auth === 'none'
+              ? 'Check again'
+              : status.state === 'not-connected'
+                ? 'Connect'
+                : 'Connect again'}
           </Button>
         )}
         {status.state === 'connecting' && <Button onClick={() => onConnect()}>Start over</Button>}

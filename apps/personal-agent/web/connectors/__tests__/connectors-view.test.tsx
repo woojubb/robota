@@ -1633,6 +1633,47 @@ describe('the Connectors tab', () => {
     expect(screen.getByRole('button', { name: 'Remove' })).toBeTruthy();
   });
 
+  it('checks an unreachable no-sign-in service again without starting a sign-in', async () => {
+    const failed: IConnectorView = {
+      ...NOTES,
+      auth: 'none',
+      status: { state: 'failed', reason: 'unreachable' },
+      tools: undefined,
+    };
+    const connected: IConnectorView = {
+      ...failed,
+      status: { state: 'connected' },
+      tools: NOTES.tools,
+    };
+    let available = false;
+    const connect = vi.fn();
+    const read = vi.fn(async (_id: string, _signal?: AbortSignal, _refresh?: boolean) => ({
+      connector: available ? connected : failed,
+    }));
+    render(
+      <ConnectorsView
+        api={fakeApi([failed], {
+          connectors: async () => ({
+            callbackPath: '/connector-callback',
+            connectors: [available ? connected : failed],
+          }),
+          connector: read,
+          connectConnector: connect,
+        })}
+      />,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Check again' }));
+    await waitFor(() =>
+      expect(read).toHaveBeenCalledWith(failed.id, expect.any(AbortSignal), true),
+    );
+    expect(screen.getByText(/Could not connect \(unreachable\)/u)).toBeTruthy();
+    available = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Check again' })).toBeNull());
+    expect(screen.getByText('Connected')).toBeTruthy();
+    expect(connect).not.toHaveBeenCalled();
+  });
+
   it('says the token was deleted but the service still honours it, when a token connector is disconnected', async () => {
     const disconnect = vi.fn(async () => ({
       outcome: { removed: true, revocation: 'unsupported' as const },
@@ -2390,6 +2431,7 @@ describe('the connector calls of the API client', () => {
     });
     await api.connectors();
     await api.connectorCatalog('mail & notes');
+    await api.connector('connector-a', undefined, true);
     await api.connectConnector('connector-a', { origin: 'https://agent.example' });
     await api.connectConnector('connector-a', { token: 'typed-token' });
     await api.replaceConnectorToken('connector-a', 'next-token');
@@ -2402,6 +2444,7 @@ describe('the connector calls of the API client', () => {
     expect(calls.map((call) => `${call.init?.method ?? 'GET'} ${call.url}`)).toEqual([
       'GET api/connectors',
       'GET api/connectors/catalog?query=mail%20%26%20notes',
+      'GET api/connectors/connector-a?refresh=1',
       'POST api/connectors/connector-a/connect',
       'POST api/connectors/connector-a/connect',
       'POST api/connectors/connector-a/token',
@@ -2412,19 +2455,19 @@ describe('the connector calls of the API client', () => {
       'PUT api/connectors/connector-a/attention',
       'POST api/connectors/connector-a/tools/tool%2Fwith%20space',
     ]);
-    expect(calls[2]!.init?.body).toBe(JSON.stringify({ origin: 'https://agent.example' }));
+    expect(calls[3]!.init?.body).toBe(JSON.stringify({ origin: 'https://agent.example' }));
     // A token sign-in never comes back to this page, so it carries no origin.
-    expect(calls[3]!.init?.body).toBe(JSON.stringify({ token: 'typed-token' }));
-    expect(calls[4]!.init?.body).toBe(JSON.stringify({ token: 'next-token' }));
-    expect(calls[5]!.init?.body).toBe(JSON.stringify({ forgetPulled: true }));
-    expect(calls[6]!.init?.body).toBe(JSON.stringify({ forgetPulled: false }));
-    expect(calls[8]!.init?.body).toBe(JSON.stringify({ everyMinutes: 60 }));
+    expect(calls[4]!.init?.body).toBe(JSON.stringify({ token: 'typed-token' }));
+    expect(calls[5]!.init?.body).toBe(JSON.stringify({ token: 'next-token' }));
+    expect(calls[6]!.init?.body).toBe(JSON.stringify({ forgetPulled: true }));
+    expect(calls[7]!.init?.body).toBe(JSON.stringify({ forgetPulled: false }));
+    expect(calls[9]!.init?.body).toBe(JSON.stringify({ everyMinutes: 60 }));
     // The words go as a write the server accepts: the write header and JSON.
-    expect(calls[9]!.init?.body).toBe(JSON.stringify({ text: 'Only my landlord.' }));
-    expect(calls[9]!.init?.headers).toEqual({
+    expect(calls[10]!.init?.body).toBe(JSON.stringify({ text: 'Only my landlord.' }));
+    expect(calls[10]!.init?.headers).toEqual({
       'content-type': 'application/json',
       [API_WRITE_HEADER]: '1',
     });
-    expect(calls[10]!.init?.body).toBe(JSON.stringify({ decision: null }));
+    expect(calls[11]!.init?.body).toBe(JSON.stringify({ decision: null }));
   });
 });

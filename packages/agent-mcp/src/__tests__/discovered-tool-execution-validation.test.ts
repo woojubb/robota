@@ -1,17 +1,6 @@
 /**
- * Projection must never widen what execution accepts.
- *
- * `DiscoveredMCPTool` (`../catalog/discovered-tool.ts`) validates every call's arguments against the
- * narrowed ORIGINAL schema — untouched by this unit. The strict provider-projection profile
- * (`STRICT_TOOL_SCHEMA_PROFILE`, `agent-core`) forces an optional property into `required` and adds a
- * `null` branch (`optionalAsNullable`) so the WIRE schema a strict provider sees accepts `null` for a
- * field the original declared merely optional. That compensation is a pre-existing provider behaviour
- * this unit does not change; what this test proves is that it stays confined to the wire schema and never
- * reaches `DiscoveredMCPTool`'s own validation gate: the same payload the projected schema would
- * accept is still refused by the tool's `validateParameters`.
- *
- * This is a NEW test file only — no `agent-mcp` production code changes (`git diff --stat` over
- * `packages/agent-mcp/src` lists only this file).
+ * A strict provider's wire schema makes optional properties nullable. The discovered tool interprets
+ * such a null against the original schema before validation and dispatch, just as a function tool does.
  */
 import {
   STRICT_TOOL_SCHEMA_PROFILE,
@@ -72,14 +61,13 @@ const SCHEMA_WITH_OPTIONAL_STRING: IParameterSchema = {
   required: [],
 };
 
-describe('execution validation stays on the narrowed original', () => {
+describe('discovered tool arguments from a strict provider', () => {
   const entry = buildEntryFor('optional_string', SCHEMA_WITH_OPTIONAL_STRING);
   const tool = createDiscoveredTool(entry, invokerReturning());
 
-  it('refuses { prop: null } against the narrowed original schema', () => {
+  it('treats { prop: null } as absent against the narrowed original schema', () => {
     const result = tool.validateParameters({ prop: null } as never);
-    expect(result.isValid).toBe(false);
-    expect(result.errors.join(' ')).toMatch(/prop/);
+    expect(result).toEqual({ isValid: true, errors: [] });
   });
 
   it('accepts the same shape without the property, and with a real string', () => {
@@ -90,7 +78,7 @@ describe('execution validation stays on the narrowed original', () => {
     });
   });
 
-  it('the strict projection of the SAME schema accepts null for that property', () => {
+  it('takes the projected null but omits it before calling the server', async () => {
     const projection = projectToolSchema(tool.schema, {
       ...STRICT_TOOL_SCHEMA_PROFILE,
       providerName: 'test-strict-provider',
@@ -100,10 +88,22 @@ describe('execution validation stays on the narrowed original', () => {
     const wireIssues = validateAgainstJsonSchema(projection.tool.parameters, { prop: null }, '');
     expect(wireIssues).toEqual([]);
 
-    // The divergence this test exists to prove: the wire schema a strict provider would see widens
-    // to accept `null`, but `DiscoveredMCPTool`'s own execution gate — the narrowed original, entirely
-    // untouched by projection — still refuses it.
-    const executionResult = tool.validateParameters({ prop: null } as never);
-    expect(executionResult.isValid).toBe(false);
+    const called: unknown[] = [];
+    const invoked = createDiscoveredTool(entry, {
+      callTool: async (_name, parameters) => {
+        called.push(parameters);
+        return okResult();
+      },
+    });
+    expect(invoked.validateParameters({ prop: null } as never)).toEqual({
+      isValid: true,
+      errors: [],
+    });
+    const parameters = { prop: null };
+    expect(
+      (await invoked.execute(parameters as never, { toolName: invoked.getName(), parameters }))
+        .success,
+    ).toBe(true);
+    expect(called).toEqual([{}]);
   });
 });

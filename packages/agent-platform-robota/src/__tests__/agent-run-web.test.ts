@@ -650,4 +650,39 @@ describe('web and history on a host with the stand-in agent', () => {
       });
     }
   });
+
+  it('gives the first function tool arguments that it takes, whatever it asks for', async () => {
+    const { operated, run } = await setup();
+    const parameters = {
+      type: 'object',
+      properties: {
+        city: { type: 'string', maxLength: 3 },
+        unit: { enum: ['c', 'f'] },
+        days: { type: 'integer', minimum: 2 },
+        exact: { type: 'boolean' },
+        place: { type: 'object', properties: { zone: { type: 'string' } }, required: ['zone'] },
+        tags: { type: 'array', items: { type: ['string', 'null'] }, minItems: 1 },
+        note: { type: 'string' },
+      },
+      required: ['city', 'unit', 'days', 'exact', 'place', 'tags'],
+    };
+    const { body } = await run(operated.id, 'run-fixture-fits', {
+      input: 'Seoul',
+      tools: [{ name: 'weather', description: 'Weather.', parameters }],
+    });
+    expect(body.action?.request).toMatchObject({
+      toolCalls: [
+        {
+          arguments: {
+            city: 'Seo',
+            unit: 'c',
+            days: 2,
+            exact: true,
+            place: { zone: 'Seoul' },
+            tags: ['Seoul'],
+          },
+        },
+      ],
+    });
+  });
 });
