@@ -42,7 +42,7 @@ function kept<T>(work: () => T): T {
 export function createMemory(core: ICore, ports: IPorts, host: IHost) {
   const book = createBook(core);
   const removal = createRemoval(core, ports, host, book);
-  const exchange = createExchange(core, ports);
+  const exchange = createExchange(core, ports, book);
 
   function views(): IMemoryView[] {
     const all = book.all();
