@@ -78,6 +78,29 @@ describe('a reminder made by hand', () => {
   });
 });
 
+it('an address the page wrote into a message for the person is not one they gave', async () => {
+  const { s, items } = setting();
+  const letter = { to: 'minsu@example.com', subject: 'Friday', body: 'Seven is fine.' };
+  s.platform.state.script = () => [
+    { calls: [{ name: 'write_mail', arguments: letter }] },
+    { output: 'Please check it before it goes.' },
+  ];
+  const draft = async (id: string, text: string) => {
+    const body = { id, text, at: new Date(NOW).toISOString() };
+    expect((await s.request('POST /messages', { body })).status).toBe(200);
+    await s.calm();
+    const [card] = (await items()).at(-1)?.cards ?? [];
+    return card?.kind === 'action' ? card.action.letter?.unfamiliar : 'no card';
+  };
+  expect(await draft('message-1', 'Write to Minsu about Friday')).toBe(true);
+  // What the page sends for "write it again".
+  const again = `Please write this email again.\nTo: ${letter.to}`;
+  const id = 'letter-7f1f0d6e-3f0a-4a51-9d0c-0f6c2b1f9d11';
+  expect(await draft(id, again)).toBe(true);
+  expect(await draft('message-2', 'Write to Minsu again')).toBe(true);
+  expect(await draft('message-3', `Yes, ${letter.to} is right`)).toBeUndefined();
+});
+
 it('a letter from a run goes out once, however many tabs approve it', async () => {
   const { s, world, items } = setting();
   const letter = { to: 'min-su@my-mail.example.com', subject: 'Friday', body: 'Seven is fine.' };

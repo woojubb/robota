@@ -3,6 +3,8 @@
  * where the model wrote markup all the same. What stays is what the page knows how to show: lines that
  * begin with "- " or "1. ", links as `[title](https://...)`, and bare addresses.
  */
+import { visible } from '@robota-sdk/service-kit';
+
 import type { IRefs } from '../person/feature';
 import { ADDRESS, addressAndRest, leadsTo, type TLead } from './links';
 
@@ -122,7 +124,9 @@ export function readAnswer(
   refs: IRefs,
   known?: readonly string[],
 ): { text: string; used: string[] } {
-  const spaced = text.replace(/\r\n?/gu, '\n').replace(/[^\S\n]+/gu, ' ');
+  const spaced = visible(text)
+    .replace(/\r\n?/gu, '\n')
+    .replace(/[^\S\n]+/gu, ' ');
   const marked = withoutMarks(spaced, refs);
   const lines = withoutTables(marked.text.split('\n'))
     .flatMap((line) => line.split(/<br\s*\/?>/iu))
