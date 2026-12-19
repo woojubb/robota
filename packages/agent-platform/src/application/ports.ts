@@ -94,6 +94,8 @@ export interface IRunRecords {
   leaseExpiredBefore(iso: string, limit: number): Promise<IRunRef[]>;
   /** Finished runs whose `finishedAt` is before `iso`, oldest first. */
   finishedBefore(iso: string, limit: number): Promise<IRunRef[]>;
+  /** At most `limit` runs of one end user, in any order. */
+  endUserRuns(projectId: string, endUserId: string, limit: number): Promise<IRunRef[]>;
   /** Removes one run; its usage and its events stay. */
   deleteRun(projectId: string, runId: string): Promise<void>;
   /** Runs waiting for their caller whose action expired before `iso`. */
@@ -175,13 +177,22 @@ export interface IAdmissionInput {
   >;
 }
 
+/** Why a run may not start now, as its caller is told. */
+export interface IRefusal {
+  /** Which limit: one of `LIMIT_REASONS`, or a name of the deployment's own. */
+  reason: string;
+  message: string;
+  /** When a limit of the day starts over; without it the caller may try again shortly. */
+  resetsAt?: string;
+}
+
 export interface IAdmissionPolicy {
   /**
-   * Undefined admits the run; a string refuses it with that message. It runs inside the admission
-   * transaction, so it should read from `records` and keep slow external calls out: a single-writer
-   * store holds every other transaction while it waits.
+   * Undefined admits the run. It runs inside the admission transaction, so it should read from
+   * `records` and keep slow external calls out: a single-writer store holds every other transaction
+   * while it waits.
    */
-  check(input: IAdmissionInput): Promise<string | undefined>;
+  check(input: IAdmissionInput): Promise<IRefusal | undefined>;
   /**
    * The units the segment about to start may use before it would pass a limit this policy keeps;
    * undefined when it keeps none on units. It runs inside the transaction that claims the segment.

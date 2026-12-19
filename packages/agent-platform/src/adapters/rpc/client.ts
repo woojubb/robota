@@ -1,12 +1,13 @@
+import { ERROR_CODES, type IErrorBody } from '../../contracts/index.js';
 import { COMMAND_PROTOCOL_VERSION } from '../../contracts/internal.js';
-import { DomainError, ERROR_CODES, type TErrorCode } from '../../kernel/errors.js';
+import { DomainError } from '../../kernel/errors.js';
 import { COMMANDS, type ICommandTargets, type TFace } from './commands.js';
 
 /** How a host reaches a data host: one JSON command per call, over HTTP or any runtime binding. */
 export type TDataLink = (body: string) => Promise<Response>;
 
 /** The wire shape of a reply: a result, or an error the caller should see as itself. */
-export type TCommandReply = { result: unknown } | { error: { code: TErrorCode; message: string } };
+export type TCommandReply = { result: unknown } | IErrorBody;
 
 /**
  * Objects that forward each command to the data host. They implement the same interfaces as the real
@@ -28,8 +29,8 @@ export function createCommandClients(link: TDataLink): ICommandTargets {
         reply = undefined;
       }
       if (reply && 'error' in reply) {
-        const code = ERROR_CODES.includes(reply.error.code) ? reply.error.code : 'internal';
-        throw new DomainError(code, reply.error.message);
+        const { code, message, ...detail } = reply.error;
+        throw new DomainError(ERROR_CODES.includes(code) ? code : 'internal', message, detail);
       }
       if (!response.ok || !reply) throw new Error(`Command ${name} failed with ${response.status}`);
       return reply.result === null ? undefined : reply.result;

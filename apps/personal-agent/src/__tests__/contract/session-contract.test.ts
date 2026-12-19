@@ -23,6 +23,7 @@ import { createFixtureChannel } from '../../testing/channel-fixture.js';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createCaseConnectorBindings } from '../../cases/authority.js';
+import { createFileCaseStore } from '../../cases/store.js';
 import { createCaseActionScope } from '../../connectors/tool-scope.js';
 import { expectGolden, scrub } from '../../testing/api-probe.js';
 import { startHarness } from '../../testing/harness.js';
@@ -165,7 +166,7 @@ async function allowCaseAction(started: IHarness, caseId: string): Promise<void>
   });
   const bindings = createCaseConnectorBindings({
     files: createStateFiles(join(started.stateDir, 'case-connector-bindings')),
-    cases: started.capabilities.cases,
+    cases: createFileCaseStore(createStateFiles(join(started.stateDir, 'cases'))),
     connectors: book,
     scope,
     writes: createCaseActionScope(createStateFiles(join(started.stateDir, 'cases'))),

@@ -132,12 +132,17 @@ describe.each(STORAGES)('directory and ledger rules over %s storage', (_name, ma
 
   it('lets a deployment replace the admission policy', async () => {
     const closed: IAdmissionPolicy = {
-      check: async ({ capability }) => (capability === 'paid@1' ? 'No credit left' : undefined),
+      check: async ({ capability }) =>
+        capability === 'paid@1' ? { reason: 'credit', message: 'No credit left' } : undefined,
       allowance: async () => undefined,
     };
     const { admit } = await setup({ admission: closed });
     expect((await admit('run-freeplan1')).created).toBe(true);
-    await expect(admit('run-paidplan1', 'paid@1')).rejects.toThrow('No credit left');
+    await expect(admit('run-paidplan1', 'paid@1')).rejects.toMatchObject({
+      code: 'quota_exceeded',
+      message: 'No credit left',
+      detail: { reason: 'credit' },
+    });
   });
 
   it('claims a run once and fences settlement by owner', async () => {

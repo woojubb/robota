@@ -20,11 +20,15 @@ import {
   OFFER_PROPOSALS_PER_DAY,
   OFFER_PROPOSALS_PER_RUN,
 } from '../gate.js';
-import { OfferRefusedError, SNOOZE_MAX_MS, createOfferService } from '../../shelf.js';
+import { OfferRefusedError, SNOOZE_MAX_MS, createOfferShelf } from '../../shelf.js';
+import { createOfferProposals } from '../../proposals.js';
+import { createMemoryOfferPreferences } from '../preferences.js';
 import { createMemoryTaskCatalogStore } from '../../catalog/store.js';
 import { browserContext } from '../../../testing/launch-world.js';
 
 import type { ITaskCatalogStore } from '../../catalog/store.js';
+import type { IOfferProposals } from '../../proposals.js';
+import type { IOfferShelf } from '../../shelf.js';
 import type { TSourceStanding } from '../gate.js';
 import { sha256 } from '../../../base/host/node/state-files.js';
 
@@ -40,7 +44,7 @@ const iso = (date: Date): string => date.toISOString().replace(/\.\d+Z$/u, 'Z');
 interface IWorld {
   readonly clock: { now: Date };
   readonly store: ITaskCatalogStore;
-  readonly service: ReturnType<typeof createOfferService>;
+  readonly service: IOfferShelf & IOfferProposals;
   readonly state: {
     standing: TSourceStanding;
     openCases: Set<string>;
@@ -66,20 +70,29 @@ function world(
     readiness: async () => browserContext(state.browser),
   });
   let counter = 0;
-  const service = createOfferService({
-    digest: sha256,
-    catalog,
-    readers: {
-      connector: async () => state.standing,
-      connectorTitle: async () => 'Work mail',
-      libraryPage: async (id) => state.pages.has(id),
-      openCase: async (connectorId, item) => state.openCases.has(`${connectorId}:${item}`),
-    },
-    checkInputs: (definition, suggested) =>
-      checkSuggestedInputs(definition, suggested, ['page'], new Set()),
-    now: () => clock.now,
-    newId: () => `offer-n${(counter += 1)}`,
-  });
+  const readers = {
+    connector: async () => state.standing,
+    connectorTitle: async () => 'Work mail',
+    libraryPage: async (id: string) => state.pages.has(id),
+    openCase: async (connectorId: string | undefined, item: string) =>
+      state.openCases.has(`${connectorId}:${item}`),
+  };
+  const preferences = createMemoryOfferPreferences();
+  const now = () => clock.now;
+  // What is offered and the door a proposal comes through, over the same readers and preferences.
+  const service = {
+    ...createOfferShelf({ catalog, readers, preferences, now }),
+    ...createOfferProposals({
+      digest: sha256,
+      catalog,
+      readers,
+      preferences,
+      checkInputs: (definition, suggested) =>
+        checkSuggestedInputs(definition, suggested, ['page'], new Set()),
+      now,
+      newId: () => `offer-n${(counter += 1)}`,
+    }),
+  };
   return { clock, store, service, state };
 }
 
@@ -619,8 +632,7 @@ describe('what a launch asks of its offer', () => {
       builtIn: [{ ...definition, revision: 2 }],
       readiness: async () => browserContext('ready'),
     });
-    const newer = createOfferService({
-      digest: sha256,
+    const newer = createOfferShelf({
       catalog,
       readers: {
         connector: async () => 'connected',
@@ -628,7 +640,7 @@ describe('what a launch asks of its offer', () => {
         libraryPage: async () => true,
         openCase: async () => false,
       },
-      checkInputs: () => ({}),
+      preferences: createMemoryOfferPreferences(),
       now: () => w.clock.now,
     });
     expect(await newer.launch.admit('offer-n1', { ...definition, revision: 2 })).toMatchObject({

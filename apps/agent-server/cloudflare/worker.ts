@@ -55,6 +55,8 @@ export interface IEnv extends ILimitVariables {
   PROVIDER_OPTIONS?: Record<string, unknown>;
   /** Comma-separated; the first is the default. */
   MODELS: string;
+  /** The service that searches the web for agent runs, with the provider's key; unset: no web. */
+  WEB_SEARCH?: string;
   /** Signs account sessions (at least 32 characters). */
   SESSION_SECRET: string;
   /** `open` (default) lets anyone sign up; `closed` leaves account creation to operators. */
@@ -241,6 +243,7 @@ export class Executor extends Container<IEnv> {
       ROBOTA_SERVER_PROVIDER: env.PROVIDER,
       ROBOTA_SERVER_PROVIDER_BASE_URL: env.PROVIDER_BASE_URL,
       ROBOTA_SERVER_PROVIDER_OPTIONS: env.PROVIDER_OPTIONS && JSON.stringify(env.PROVIDER_OPTIONS),
+      ROBOTA_SERVER_WEB_SEARCH: env.WEB_SEARCH,
       ROBOTA_SERVER_EXECUTOR: env.EXECUTOR_MODE,
       ROBOTA_SERVER_FIXTURE_DELAY_MS: env.FIXTURE_DELAY_MS,
     };
@@ -379,7 +382,16 @@ function gateway(env: IEnv, ctx: ExecutionContext, role: TRole) {
     dispatcher: new HttpDispatcher(EXECUTOR_URL, first(env.DISPATCH_TOKEN), executorFetch(env)),
     // The executor holds the credential; a run it cannot serve settles as `unavailable`.
     capabilities: [
-      agentRunOffer({ models, defaultModel: models[0] ?? '' }, () => true),
+      agentRunOffer(
+        {
+          models,
+          defaultModel: models[0] ?? '',
+          // A search costs money that a project's units do not count, and its words go to companies that
+          // people who signed up were never told about.
+          ...(env.WEB_SEARCH ? { web: 'operator-projects' as const } : {}),
+        },
+        () => true,
+      ),
       agentTurnOffer({ models, defaultModel: models[0] ?? '' }, () => true),
       mcpToolsOffer(() => true),
       mcpSignInOffer(() => true),

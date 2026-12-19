@@ -11,7 +11,7 @@ import type { THandlers } from '../base/contract/route.js';
 import type { ITaskCatalog } from './catalog/catalog.js';
 import type { TASK_ROUTES } from './contract.js';
 import type { ILaunchCoordinator } from './launch/coordinator.js';
-import type { IOfferService } from './shelf.js';
+import type { IOfferShelf } from './shelf.js';
 
 /** How many launches the list answers with, newest first. */
 const LAUNCHES_SHOWN = 50;
@@ -79,7 +79,7 @@ function smallObject(body: unknown, limit: number): object {
 export function createTaskRoutes(
   catalog: ITaskCatalog,
   launches: ILaunchCoordinator,
-  offers: IOfferService,
+  offers: IOfferShelf,
 ): THandlers<typeof TASK_ROUTES> {
   const waiting = (action: TWaiting) => ({
     input: (raw: unknown) => waitingBody(raw, action) as never,

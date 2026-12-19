@@ -282,8 +282,10 @@ app's server and the shared access-code server do.
   others, and a dependency the layer table does not allow fails a test instead of surfacing in review. Node
   is allowed only in named places, so a feature keeps its files through the host's port, which has written
   every change to the disk before it returns: a crash or a power cut leaves the old file or the new one,
-  never a mix. A file that still breaks either rule is listed beside the test with what removes it, and the
-  list can only shrink.
+  never a mix.
+- Agents that share a state folder exclude each other with locks, and two or more locks are only ever
+  taken in one order: two paths that took them in different orders could each hold what the other waits
+  for, and no timeout can tell that apart from a slow disk.
 - A second request for the same task and values while the first one's goal is still under way gets that
   launch back: a second tab or an impatient second click is the same wish, and the same work is a new
   request only once the first has ended.

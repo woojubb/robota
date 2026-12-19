@@ -32,6 +32,7 @@ import { assertUnsealed, createUnitActivity } from '../unit/activity.js';
 
 import type { IHeldConversations, ILiveConversation } from '../sessions/live-sessions.js';
 import type { IUnitActivity } from '../unit/activity.js';
+import type { TPersonalApi } from './router.js';
 
 import type { IAIProvider, IToolWithEventService, TPermissionMode } from '@robota-sdk/agent-core';
 import type { Server } from 'node:http';
@@ -71,8 +72,11 @@ export interface ILocalModeOptions {
   readonly gui?: boolean;
   /** The built web UI to serve; defaults to the one the app builds. */
   readonly webRoot?: string;
-  /** The personal API the web UI calls, served beside it behind the same access cookie. */
-  readonly api?: ILoopbackGuiServerOptions['api'];
+  /**
+   * The personal API the web UI calls, served beside it behind the same access cookie. Each request is
+   * handed the addresses the page is served at.
+   */
+  readonly api?: TPersonalApi;
   /** The one path another site sends the person's browser back to, such as a sign-in's redirect. */
   readonly landing?: ILoopbackGuiServerOptions['landing'];
   /** WebSocket port; omitted lets the system choose a free one. */
@@ -101,6 +105,20 @@ export interface IServerExposure {
   readonly wsPort: number;
   /** The access code kept across restarts. */
   readonly accessCode: string;
+}
+
+/**
+ * The addresses the person's browser reaches the page at: its loopback address, the `localhost` name of
+ * the same port, and the public address when the agent is published. A sign-in with a service returns to
+ * one of them.
+ */
+export function pageOrigins(pageUrl: string, publicOrigin: string | undefined): readonly string[] {
+  const page = new URL(pageUrl);
+  return [
+    page.origin,
+    `http://localhost:${page.port}`,
+    ...(publicOrigin !== undefined ? [new URL(publicOrigin).origin] : []),
+  ];
 }
 
 /** The WebSocket address the page is given when the agent is published at `publicOrigin`. */
@@ -171,6 +189,7 @@ export async function startLocalMode(options: ILocalModeOptions): Promise<ILocal
         throw new Error('The web UI is not built: run `pnpm --filter robota-personal-agent build`');
       const remembered = options.server === undefined ? loadGuiPort(options.stateDir) : undefined;
       const port = options.server?.guiPort ?? options.guiPort ?? remembered ?? 0;
+      const api = options.api;
       let started: ILoopbackGuiServer;
       try {
         started = await startLoopbackGuiServer({
@@ -182,7 +201,14 @@ export async function startLocalMode(options: ILocalModeOptions): Promise<ILocal
             publicOrigin: options.server.publicOrigin,
             accessCode: options.server.accessCode,
           }),
-          ...(options.api !== undefined && { api: options.api }),
+          // The addresses come from this server, never from what a request says about itself.
+          ...(api !== undefined && {
+            api: (request) =>
+              api(
+                request,
+                gui === undefined ? [] : pageOrigins(gui.url, options.server?.publicOrigin),
+              ),
+          }),
           ...(options.landing !== undefined && { landing: options.landing }),
         });
       } catch (error) {

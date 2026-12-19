@@ -14,7 +14,17 @@ export default mergeConfig(
       testTimeout: 30_000,
       pool: 'forks',
       fileParallelism: false,
-      server: { deps: { inline: [/@robota-sdk\//, /@modelcontextprotocol\//, /eventsource/] } },
+      server: {
+        deps: {
+          inline: [
+            /@robota-sdk\//,
+            /@modelcontextprotocol\//,
+            /@ai-sdk\//,
+            /\/ai\//,
+            /eventsource/,
+          ],
+        },
+      },
     },
   }),
 );

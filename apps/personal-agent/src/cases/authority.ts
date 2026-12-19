@@ -2,9 +2,8 @@
 import { ConnectorRefusedError } from '../connectors/book.js';
 
 import type { IStateFiles } from '../base/host/host.js';
-import type { CaseBook } from './book.js';
-import type { ConnectorBook } from '../connectors/book.js';
-import type { ICase } from './types.js';
+import type { IConnectorStore } from '../connectors/book.js';
+import type { ICase, ICaseStore } from './types.js';
 import type { IConnector } from '../connectors/types.js';
 import type { ICaseActionScope } from '../connectors/tool-scope.js';
 
@@ -66,10 +65,15 @@ const CASE_ID = /^case-[a-z0-9]{1,40}$/u;
 const CONNECTOR_ID = /^connector-[a-z0-9-]{1,60}$/u;
 const REVISION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
+/**
+ * Built from the case and connector records alone, so both books can be made with it: the connector
+ * book takes a removed connector out of every case, and the case book clears a closed case's choice.
+ * The case record is the whole of it, every case, where a book lists only the newest.
+ */
 export function createCaseConnectorBindings(options: {
   readonly files: IStateFiles;
-  readonly cases: CaseBook;
-  readonly connectors: ConnectorBook;
+  readonly cases: ICaseStore;
+  readonly connectors: Pick<IConnectorStore, 'get'>;
   /** The same filesystem-backed lock that protects connector scope changes and removals. */
   readonly scope: ICaseActionScope;
   /** The lock that protects case writes, including closure in another process. */
@@ -171,9 +175,7 @@ export function createCaseConnectorBindings(options: {
     ...(state.error === true && { error: true }),
   });
   const prune = async (): Promise<void> => {
-    const retained = new Set(
-      (await options.cases.list(Number.POSITIVE_INFINITY)).map((item) => `${item.id}.json`),
-    );
+    const retained = new Set((await options.cases.list()).map((item) => `${item.id}.json`));
     for (const name of files.list()) {
       const match =
         /^(case-[a-z0-9]{1,40}\.json)(?:\.recovery)?(?:(?:\.[0-9]+)?\.[0-9a-f-]+\.tmp)?$/u.exec(
@@ -291,9 +293,7 @@ export function createCaseConnectorBindings(options: {
       clearRecovery(caseId);
     },
     removeConnectorLocked: async (connectorId) => {
-      const retained = new Set(
-        (await options.cases.list(Number.POSITIVE_INFINITY)).map((item) => item.id),
-      );
+      const retained = new Set((await options.cases.list()).map((item) => item.id));
       for (const name of files.list()) {
         const match = /^(case-[a-z0-9]{1,40})\.json$/u.exec(name);
         if (match === null) continue;

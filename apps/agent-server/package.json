@@ -13,11 +13,14 @@
     "deliver": "node scripts/deliver.mjs"
   },
   "dependencies": {
+    "@ai-sdk/gateway": "4.0.176",
     "@robota-sdk/agent-core": "workspace:^",
     "@robota-sdk/agent-mcp": "workspace:^",
     "@robota-sdk/agent-platform": "workspace:^",
     "@robota-sdk/agent-platform-robota": "workspace:^",
     "@robota-sdk/agent-provider": "workspace:^",
+    "@robota-sdk/service-kit": "workspace:^",
+    "ai": "7.1.15",
     "openai": "^6.0.0"
   },
   "devDependencies": {

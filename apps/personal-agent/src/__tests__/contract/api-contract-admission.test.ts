@@ -2,7 +2,8 @@
  * What every route of the personal API answers in each state the unit can be in: open, paused for
  * maintenance, sealed by a stop that has flushed its state, shut down, and not yet attached. Only the
  * status and the error text are recorded, so a change of who is let in, and with which message, shows up
- * as a change of a golden file and nothing else does.
+ * as a change of a golden file and nothing else does. While the agent is being attached, what the start
+ * has not made yet must be missed without a failure; that is checked directly.
  *
  * A unit that is paused or sealed and not yet attached is recorded for the few routes that check "still
  * starting" before the admission gate, since the order of those two checks decides which message a
@@ -13,10 +14,15 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createPersonalCapabilities } from '../../compose.js';
+import { CONTRACT } from '../../contract.js';
+import { PERSONAL_CONTRIBUTIONS, createPersonalCapabilities } from '../../compose.js';
+import { createAgentPresence } from '../../base/host/node/presence.js';
+import { createPersonalAgent } from '../../base/sessions/agent.js';
 import { loadConfig, saveConfig } from '../../settings/config.js';
+import { createProviderFromProfile } from '../../settings/provider.js';
+import { createFixtureChannel } from '../../testing/channel-fixture.js';
 import { createFixtureWebRoot, loginClient, startHarness } from '../../testing/harness.js';
 import { expectGolden, scrub, stateNames } from '../../testing/api-probe.js';
 import { testUnit } from '../../testing/unit-kit.js';
@@ -331,5 +337,136 @@ describe('what each route answers in each state of the unit', () => {
       await askUnattached(unit.activity, STARTING_PROBES),
       'admission-before-attach-sealed',
     );
+  });
+});
+
+/** An agent and its capabilities over a fresh state folder, not attached yet. */
+function unattached() {
+  const stateDir = mkdtempSync(join(tmpdir(), 'personal-agent-'));
+  scratch.push(stateDir);
+  const profile = {
+    type: 'openai',
+    model: 'scripted-model',
+    baseURL: 'http://127.0.0.1:9/v1',
+    apiKeyEnv: 'SCRIPTED_KEY',
+  };
+  saveConfig(stateDir, { ...loadConfig(stateDir), provider: profile });
+  const environment = { HOME: stateDir, SCRIPTED_KEY: 'scripted-key' };
+  const capabilities = createPersonalCapabilities({
+    stateDir,
+    environment,
+    providerAuthority: { managed: false, active: profile },
+    goalTickMs: 0,
+    deliveryTickMs: 0,
+    browserAvailable: () => false,
+    // Nothing is asked of the network, so the requests fit in the wait the start allows.
+    connectorRegistryUrl: null,
+  });
+  // No turn runs here, so the model is never asked.
+  const agent = createPersonalAgent({
+    contributions: PERSONAL_CONTRIBUTIONS,
+    stateDir,
+    provider: createProviderFromProfile(profile, environment),
+    model: profile.model,
+    tools: capabilities.tools,
+    instructions: capabilities.instructions,
+  });
+  const ask = async (method: string, path: string, body?: unknown) => {
+    const reply = await capabilities.api({
+      method,
+      path: `/${path}`,
+      segments: path.split('/'),
+      query: new URLSearchParams(),
+      body,
+    });
+    return reply as { status: number; body: { error?: string; goal?: { id: string } } };
+  };
+  return { stateDir, capabilities, agent, ask };
+}
+
+describe('what the routes answer while the agent is being attached', () => {
+  it('serves reads, says the agent is still starting where a route needs it, and misses what is not made yet without failing', async () => {
+    const { stateDir, capabilities, agent, ask } = unattached();
+    const needsAgent = Object.values(CONTRACT)
+      .flatMap((routes) => Object.values(routes))
+      .filter((route) => route.rules.needsAgent);
+    expect(needsAgent.length).toBeGreaterThan(0);
+
+    // Another agent starting on the same state folder holds the start-up lock, so the attach waits in its
+    // first step until the gate opens; nothing the start makes exists meanwhile.
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    let holding!: () => void;
+    const held = new Promise<void>((resolve) => {
+      holding = resolve;
+    });
+    const otherStart = createAgentPresence(stateDir).whenAlone(async () => {
+      holding();
+      await gate;
+    });
+    await held;
+    let attached = false;
+    const attaching = capabilities.attach(agent).then(() => {
+      attached = true;
+    });
+    const channel = createFixtureChannel();
+    try {
+      try {
+        await capabilities.channels.connect({ adapter: channel, ownerSenderIds: ['owner-1'] });
+        for (const path of ['goals', 'feed', 'wiki/pages', 'connectors', 'settings', 'browser']) {
+          expect((await ask('GET', path)).status, path).toBe(200);
+        }
+        for (const route of needsAgent) {
+          const request = concrete({ method: route.method, path: route.path, admission: 'work' });
+          const reply = await ask(request.method, request.segments.join('/'), request.body);
+          expect({ status: reply.status, error: reply.body.error }, route.path).toEqual({
+            status: 503,
+            error: 'The agent is still starting',
+          });
+        }
+        // A goal asked to run stays due for a runner not made yet, the browser's Stop finds no channel
+        // turn to end, and a message on a channel is told the agent cannot answer yet.
+        const made = await ask('POST', 'goals', { title: 'Look', instructions: 'Look around.' });
+        expect(made.status).toBe(200);
+        expect((await ask('POST', `goals/${made.body.goal!.id}/run`, {})).status).toBe(200);
+        expect((await ask('POST', 'browser/stop', {})).status).toBe(200);
+        await channel.deliver('chat-1', 'owner-1', 'Are you there?');
+        expect(channel.sent).toEqual([
+          {
+            conversationId: 'chat-1',
+            text: 'Your agent could not answer that just now. Try again, or use the web UI.',
+          },
+        ]);
+        expect(capabilities.runner()).toBeUndefined();
+        expect(attached).toBe(false);
+      } finally {
+        open();
+        await otherStart;
+        await attaching;
+      }
+      expect(capabilities.runner()).toBeDefined();
+      const forget = await ask('POST', 'wiki/forget', {});
+      expect(forget.body.error).not.toBe('The agent is still starting');
+    } finally {
+      await capabilities.dispose();
+    }
+  });
+
+  it('leaves nothing running when the end of the start fails', async () => {
+    const { capabilities, agent, ask } = unattached();
+    vi.spyOn(capabilities.launches, 'recover').mockRejectedValueOnce(
+      new Error('the launches cannot be read'),
+    );
+    try {
+      await expect(capabilities.attach(agent)).rejects.toThrow('the launches cannot be read');
+      const made = await ask('POST', 'goals', { title: 'Look', instructions: 'Look around.' });
+      expect((await ask('POST', `goals/${made.body.goal!.id}/run`, {})).status).toBe(200);
+      // A runner the failed start had left would have claimed the due goal.
+      expect(await capabilities.goals.runs(made.body.goal!.id)).toEqual([]);
+    } finally {
+      await capabilities.dispose();
+    }
   });
 });
