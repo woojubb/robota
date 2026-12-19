@@ -59,7 +59,7 @@ function setting(answers: (IRunsDeleted | Error)[] = []) {
     },
   };
   const data = createData(core, ports, { ...s.host, platform }, () => [
-    ...features.filter(({ name }) => name !== 'thread'),
+    ...features.filter(({ name }) => !['thread', 'agenda', 'memory'].includes(name)),
     lists,
   ]);
   const route = async <T>(name: 'GET /start' | 'GET /export') =>

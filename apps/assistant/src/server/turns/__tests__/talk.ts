@@ -107,6 +107,7 @@ export function talk(options: IStageOptions = {}) {
       card: (id: string) => ({ kind: 'entry', entry: { id } }),
       next: () => undefined,
       briefing: () => ({ on: false, at: '08:00' }),
+      prepareAt: () => undefined,
     },
     memory: {
       named: (ids: string[]) => ids.map((id) => ({ id, text: `about ${id}` })),

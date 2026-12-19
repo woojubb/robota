@@ -18,7 +18,7 @@ import type {
 } from '../../shared/contract';
 import type { IPost } from '../messages/post/mails';
 import type { IPlatformRuns } from '../platform-runs';
-import type { ICallContext, IManyChange, IRefs } from './feature';
+import type { ICallContext, IManyChange, IRefs, TToolDoing } from './feature';
 
 export type TCardRef =
   | { kind: 'entry'; id: string; occurrence?: string }
@@ -64,8 +64,11 @@ export interface IThread {
   item(pos: number): IItem | undefined;
   /** Removes the words for good; the pages drop the items. Returns how many there were. */
   remove(positions: readonly number[]): number;
-  /** The person still sees these turns; no run and no search reads them again. */
-  hush(turns: readonly string[]): void;
+  /**
+   * The person still sees these turns, and what is added to them later; no run and no search reads them
+   * again. `all`: everything that was said up to now.
+   */
+  hush(turns: readonly string[] | 'all'): void;
   ofTurns(turns: readonly string[]): IItem[];
   /** Shows items again whose card or memory changed. */
   refresh(kind: 'entry' | 'action' | 'memory', id: string): void;
@@ -97,7 +100,14 @@ export interface IOwnWork {
   tellAt: number;
 }
 export type TOwnOutcome =
-  { text: string; sources?: { title: string; url: string }[] } | { failed: TErrorCode };
+  | {
+      text: string;
+      sources?: { title: string; url: string }[];
+      /** The turn it was prepared in and the memories it rests on, so that deleting one reaches it. */
+      turn: string;
+      used?: string[];
+    }
+  | { failed: TErrorCode };
 
 /** The assistant's own runs: what to prepare, and what comes of it. */
 export interface IOwn {
@@ -122,8 +132,13 @@ export interface IAgent {
     calls: readonly { id: string; name: string; arguments: Record<string, unknown> }[],
     context: ICallContext,
   ): ICarriedOut[];
-  /** The answer as the page shows it, and the memories it names. */
-  read(text: string, refs: IRefs): { text: string; used: string[] };
+  /** What a tool is doing, for the page while it waits. */
+  doing(tool: string): TToolDoing | undefined;
+  /**
+   * The answer as the page shows it, and the memories it names. `known`: the only addresses it may lead to,
+   * given when the run has read from the web.
+   */
+  read(text: string, refs: IRefs, known?: readonly string[]): { text: string; used: string[] };
   /** Whether the words promise to speak up later. */
   promises(text: string): boolean;
 }
@@ -169,7 +184,7 @@ export interface IMemory {
   forRun(words: string, chars: number): INamedMemory[];
   named(ids: readonly string[]): INamedMemory[];
   views(): IMemoryView[];
-  /** Names and places that must not leave with a web search. */
+  /** Names of people that must not leave with a web search. */
   names(): string[];
   /** Remembers in which turns a memory was said or used, for its deletion. */
   link(memories: readonly string[], turn: string, how: 'noted' | 'used'): void;

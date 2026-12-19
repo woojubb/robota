@@ -43,7 +43,7 @@ export interface IItem {
   cut?: true;
   /** It promises something the agenda does not hold. */
   notOnAgenda?: true;
-  /** It should have been sent by mail, and the day's limit did not allow it. */
+  /** It should have reached the person by mail, and did not: a limit of the day, or a mail that was refused. */
   undelivered?: true;
 }
 
