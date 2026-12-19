@@ -65,7 +65,8 @@ export const OVERRUN_UNIT_SHARE = 0.15;
 export const RESERVE_CAP_UNITS = 8_000;
 const RESERVE_SEARCH_UNITS = 3_000;
 const RESERVE_REPLY_UNITS = 1_000;
-export const TRYOUTS_PER_NETWORK_DAY = 200;
+/** What one network may try out in a day: as much as one agent answers, so an owner reaches that alone. */
+export const TRYOUTS_PER_NETWORK_DAY = LIMITS.agentMessagesPerDay;
 /** How long a deleted agent's address, name, greeting and owner are kept for reports. */
 export const GONE_AGENT_MS = 30 * 86_400_000;
 export const REPORTS_PER_DAY = 10;

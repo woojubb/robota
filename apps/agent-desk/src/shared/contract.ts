@@ -24,9 +24,9 @@ export const LIMITS = {
   /** Visitor messages in one conversation. */
   conversationMessages: 40,
   /** Messages an agent answers in a UTC day, its owner's tries included. */
-  agentMessagesPerDay: 100,
+  agentMessagesPerDay: 300,
   /** The same for all agents of one owner together, deleted ones included. */
-  ownerMessagesPerDay: 200,
+  ownerMessagesPerDay: 600,
   /** What one network may ask one agent in a UTC day, so nobody can use up an agent alone. */
   visitorMessagesPerDay: 40,
   contactChars: 120,
