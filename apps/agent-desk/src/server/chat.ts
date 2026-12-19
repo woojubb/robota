@@ -173,34 +173,42 @@ export async function say(
     maxModelCalls: MAX_MODEL_CALLS,
     maxOutputTokens: MAX_OUTPUT_TOKENS,
   };
+  if (!(await deps.store.beginRunSubmission(turnId))) {
+    const turn = await deps.store.getTurn(turnId);
+    return turn ? { ok: true, turn: view(turn) } : { ok: false, code: 'unavailable' };
+  }
   let pauses = 0;
   const giveUp = async (code: TErrorCode): Promise<TSay> => {
     // The run never started: it cost nothing, so the message is always given back.
     await deps.store.failTurn(turnId, code, deps.now(), 'always');
     return { ok: false, code };
   };
-  for (;;) {
-    try {
-      await deps.platform.putRun(turnId, { capability: CAPABILITY, request });
-      break;
-    } catch (error) {
-      if (!(error instanceof PlatformError)) throw error;
-      // The run exists already, perhaps with another minute in its words (a repeat submitted it in
-      // parallel): it is this turn's own, since the id is.
-      if (error.code === 'run_conflict') break;
-      if (error.code === 'quota_exceeded') {
-        if (await dailyLimitReached(deps)) return giveUp('service_daily_limit');
-        const pause = BUSY_PAUSES_MS[pauses];
-        if (pause === undefined) return giveUp('busy');
-        pauses += 1;
-        await deps.sleep(pause);
-        continue;
+  try {
+    for (;;) {
+      try {
+        await deps.platform.putRun(turnId, { capability: CAPABILITY, request });
+        break;
+      } catch (error) {
+        if (!(error instanceof PlatformError)) throw error;
+        // The run exists already, perhaps with another minute in its words (a repeat submitted it in
+        // parallel): it is this turn's own, since the id is.
+        if (error.code === 'run_conflict') break;
+        if (error.code === 'quota_exceeded') {
+          if (await dailyLimitReached(deps)) return giveUp('service_daily_limit');
+          const pause = BUSY_PAUSES_MS[pauses];
+          if (pause === undefined) return giveUp('busy');
+          pauses += 1;
+          await deps.sleep(pause);
+          continue;
+        }
+        deps.log('platform refusal', { code: error.code, status: error.status });
+        return giveUp('unavailable');
       }
-      deps.log('platform refusal', { code: error.code, status: error.status });
-      return giveUp('unavailable');
     }
+    await deps.store.markSubmitted(turnId);
+  } finally {
+    await deps.store.finishRunSubmission(turnId, deps.now());
   }
-  await deps.store.markSubmitted(turnId);
   const turn = await deps.store.getTurn(turnId);
   if (!turn) return { ok: false, code: 'unavailable' };
   return { ok: true, turn: view(turn) };
@@ -518,6 +526,8 @@ async function act(
   let next: IPlatformRun | undefined;
   for (let pauses = 0; next === undefined; pauses += 1) {
     try {
+      // Another reader may have answered first, or the run have ended: then this is the run as it is now.
+      if (!(await deps.store.runIsLive(run.id))) return turn;
       next = await deps.platform.answerRun(run.id, action.id, fitResults(results, ANSWER_BYTES));
     } catch (error) {
       if (

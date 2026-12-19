@@ -278,7 +278,7 @@
       },
       "kept": {
         "q": "How long are conversations kept?",
-        "a": "For {days} days, so you can read them. Messages stay until you delete them. Deleting the agent erases both here, and copies in the platform’s run records are gone within 30 days."
+        "a": "For {days} days, so you can read them. Messages stay until you delete them. Deleting the agent erases both here and requests deletion of its platform runs. If the platform cannot confirm deletion yet, we keep trying."
       },
       "stop": {
         "q": "How do I stop it?",
@@ -375,7 +375,7 @@
     "delete": "Delete",
     "save": "Save",
     "saving": "Saving",
-    "deleteCopies": "Copies in the platform’s run records are gone within 30 days.",
+    "deleteCopies": "Any platform run copies are requested for deletion. If cleanup is still pending, we keep trying until the platform confirms it.",
     "deleteCopiesLink": "What is kept, and for how long",
     "unsaved": "not saved"
   },
