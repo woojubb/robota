@@ -15,7 +15,7 @@ import type { IGoal, IGoalRun } from '../goals/types.js';
 import type { IGoalShape } from '../goals/runner.js';
 import type { ICaseAction } from '../goals/runner.js';
 import type { ICaseActionSnapshot } from './action.js';
-import type { IOfferService } from '../tasks/shelf.js';
+import type { IOfferProposals } from '../tasks/proposals.js';
 
 export interface ICaseTurns {
   /** Keep only the authority captured for the answer that was actually accepted. */
@@ -36,7 +36,7 @@ export function createCaseTurns(options: {
   readonly goals: GoalBook;
   readonly cases: CaseBook;
   /** The offers a turn may propose: its own tool with the turn's bounds. */
-  readonly offers?: Pick<IOfferService, 'runTools'>;
+  readonly offers?: Pick<IOfferProposals, 'runTools'>;
   readonly ownerId?: string;
   readonly makeAction?: (snapshot: ICaseActionSnapshot) => ICaseAction;
 }): ICaseTurns {
