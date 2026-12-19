@@ -1,0 +1,115 @@
+{
+  "parts": [
+    {
+      "name": "김민수",
+      "withheld": ["김민수", "민수"]
+    },
+    {
+      "name": "민수",
+      "withheld": ["민수"]
+    },
+    {
+      "name": "남궁민수",
+      "withheld": ["남궁민수", "민수"]
+    },
+    {
+      "name": "김하늘별",
+      "withheld": ["김하늘별", "하늘별"]
+    },
+    {
+      "name": "김수영",
+      "withheld": ["김수영"]
+    },
+    {
+      "name": "하늘",
+      "withheld": []
+    },
+    {
+      "name": "이 영",
+      "withheld": ["이 영"]
+    },
+    {
+      "name": "김 민수",
+      "withheld": ["김 민수", "민수"]
+    },
+    {
+      "name": "김민수 팀장님",
+      "withheld": ["김민수 팀장님", "김민수", "민수"]
+    },
+    {
+      "name": "민수 형",
+      "withheld": ["민수 형", "민수"]
+    },
+    {
+      "name": "대학 친구 민수",
+      "withheld": ["대학 친구 민수", "민수"]
+    },
+    {
+      "name": "엄마",
+      "withheld": []
+    },
+    {
+      "name": "할머니",
+      "withheld": []
+    },
+    {
+      "name": "팀장님",
+      "withheld": []
+    },
+    {
+      "name": "크리스틴",
+      "withheld": ["크리스틴"]
+    },
+    {
+      "name": "Anna Smith",
+      "withheld": ["Anna Smith", "Anna", "Smith"]
+    },
+    {
+      "name": "Rose O'Neil",
+      "withheld": ["Rose O'Neil", "O'Neil"]
+    },
+    {
+      "name": "Will",
+      "withheld": []
+    },
+    {
+      "name": "My boss Grace Lee",
+      "withheld": ["My boss Grace Lee", "Lee"]
+    },
+    {
+      "name": "Jo Li",
+      "withheld": ["Jo Li"]
+    },
+    {
+      "name": "José García",
+      "withheld": ["José García", "José", "García"]
+    },
+    {
+      "name": "Anna 누나",
+      "withheld": ["Anna 누나", "Anna"]
+    }
+  ],
+  "order": {
+    "names": ["박서준", "김민수", "Anna Smith", "이도윤"],
+    "words": "민수 생일 선물",
+    "memory": "Anna, 동료",
+    "used": {
+      "박서준": "2026-12-01T00:00:00Z",
+      "이도윤": "2026-12-18T00:00:00Z"
+    },
+    "callMe": "지우",
+    "withheld": [
+      "김민수",
+      "민수",
+      "Anna Smith",
+      "Anna",
+      "Smith",
+      "jiwoo@example.com",
+      "지우",
+      "이도윤",
+      "도윤",
+      "박서준",
+      "서준"
+    ]
+  }
+}

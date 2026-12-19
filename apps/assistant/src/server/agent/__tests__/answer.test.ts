@@ -4,7 +4,8 @@ import answers from '../__fixtures__/answers.json';
 import done from '../__fixtures__/claims.json';
 import sentences from '../__fixtures__/promises.json';
 import { readAnswer } from '../answer';
-import { claims, promises } from '../promises';
+import { claims } from '../claims';
+import { promises } from '../promises';
 import { createRefs } from '../refs';
 
 const given = () => {
