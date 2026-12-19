@@ -2,7 +2,7 @@
  * Who there is, and what is counted over everybody: the rules of the one directory, without its runtime.
  * Every method is one uninterrupted step; what has to happen elsewhere becomes an errand of that step.
  */
-import { dayOf, textOf, type ISql } from '@robota-sdk/service-kit';
+import { dayOf, textOf, within, type ISql } from '@robota-sdk/service-kit';
 
 import type { IDirectoryObject } from '../objects';
 import { createBudget } from './budget';
@@ -10,7 +10,6 @@ import { createErrands, runErrand, type IErrand, type IOutside, type TClaimed } 
 import { CHECK_ADDRESS, createPeople } from './people';
 import { bringDirectoryUp } from './schema';
 import { createWakes } from './wakes';
-import { within } from './within';
 
 const DAY_MS = 86_400_000;
 const DAYS_COUNTED = 2;

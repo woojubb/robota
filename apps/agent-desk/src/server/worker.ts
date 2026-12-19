@@ -1,5 +1,5 @@
 /** The fetch handler: pages and `/api/*`, with its dependencies built from the environment. */
-import { createPlatform, insecureResponse, withHsts } from '@robota-sdk/service-kit';
+import { createPlatform, insecureResponse, sendMail, withHsts } from '@robota-sdk/service-kit';
 
 import { createApi } from './api';
 import type { IEnv } from './env';
@@ -32,7 +32,7 @@ async function handle(request: Request, env: IEnv, ctx: ExecutionContext): Promi
   const url = new URL(request.url);
   if (url.pathname.startsWith('/api/')) {
     if (!env.SESSION_SECRET || env.SESSION_SECRET.length < 32) return unconfigured();
-    const send = env.EMAIL;
+    const { EMAIL } = env;
     const api = createApi({
       store: remoteStore(env),
       platform: createPlatform({ baseUrl: env.PLATFORM_URL, key: env.PLATFORM_KEY }),
@@ -46,18 +46,8 @@ async function handle(request: Request, env: IEnv, ctx: ExecutionContext): Promi
         ...(env.CHAT_LIMITER ? { chat: env.CHAT_LIMITER } : {}),
         ...(env.IMPORT_LIMITER ? { import: env.IMPORT_LIMITER } : {}),
       },
-      ...(send
-        ? {
-            send: async (mail) => {
-              await send.send({
-                from: { email: mail.from, name: catalog('en').mail.sender },
-                to: mail.to,
-                subject: mail.subject,
-                text: mail.text,
-                html: mail.html,
-              });
-            },
-          }
+      ...(EMAIL
+        ? { send: (mail) => sendMail(EMAIL, { ...mail, senderName: catalog('en').mail.sender }) }
         : {}),
       background: (work) => ctx.waitUntil(work),
       mailFrom: env.MAIL_FROM,
