@@ -9,19 +9,13 @@ import { isUsedUp } from './amounts';
 import type { TDrops } from './drops';
 import type { TInput } from './input';
 import { pauseAfter } from './outside';
-import {
-  addressesIn,
-  answerOf,
-  failureOf,
-  foundBy,
-  readsWeb,
-  sourcesOf,
-  useOf,
-  wasLeftAlone,
-} from './run';
+import { addressesIn, failureOf, foundBy, readsWeb, sourcesOf, useOf, wasLeftAlone } from './run';
+import { answerOf } from './said';
 import type { IMade, ISaid, ITurn, TStore } from './store';
 
 const ANSWER_CHARS = 20_000;
+/** So long a second run may take in all, also while nobody is there to do it: there is an answer already. */
+const SECOND_RUN_MS = 5 * 60_000;
 
 export type TEnds = ReturnType<typeof createEnds>;
 
@@ -74,23 +68,31 @@ export function createEnds(
     if (made.memories.length > 0) ports.memory.link(made.memories, turn.id, 'noted');
   }
 
-  /** The answer of a run as it was given, marked when it promises what the agenda does not hold. */
+  /**
+   * What the page says beside an answer that nothing stands behind. One mark: to one that promises to speak
+   * up, the person can put it on the agenda.
+   */
+  function markOf(text: string, made: IMade): Pick<INewItem, 'notOnAgenda' | 'unchanged'> {
+    if (made.entries.length === 0 && ports.agent.promises(text)) return { notOnAgenda: true };
+    return !made.changed && ports.agent.claims(text) ? { unchanged: true } : {};
+  }
+
+  /** The answer of a run as it was given. */
   function tell(turn: ITurn, made: IMade, { text, used, sources, cut: short }: ISaid): void {
     answer(turn, made, {
       text: text || ownOf(made, 'done'),
       used,
       sources,
       ...(short ? { cut: short } : {}),
-      ...(made.entries.length === 0 && ports.agent.promises(text) ? { notOnAgenda: true } : {}),
+      ...markOf(text, made),
     });
     store.end(turn, 'done', core.now());
   }
 
   /**
-   * What was saved stays and is shown, and nothing offers to do it a second time. Otherwise the words keep
-   * their place and can be asked again, and the conversation says so. A first answer that promised something
-   * is shown after all: marked, the person can put it on the agenda themselves. One that said it was done is
-   * not true and stays unsaid.
+   * What was saved stays and is shown, and nothing offers to do it a second time. A second run leaves the
+   * first answer, which may have been true and only sounded like more: it is shown with its mark. Otherwise
+   * the words keep their place and can be asked again, and the conversation says so.
    */
   function fail(turn: ITurn, reason: TErrorCode): void {
     if (turn.work) {
@@ -104,7 +106,7 @@ export function createEnds(
       store.end(turn, 'done', core.now());
       return;
     }
-    if (turn.undone && ports.agent.promises(turn.undone.text)) return tell(turn, made, turn.undone);
+    if (turn.undone) return tell(turn, made, turn.undone);
     store.end(turn, 'failed', core.now(), reason);
     say(turn, { cause: 'notice', text: own().failed });
   }
@@ -118,19 +120,19 @@ export function createEnds(
 
   /** The same words go to a second run at once, which is told what the first one only said. */
   function onceMore(turn: ITurn, said: ISaid): void {
-    const undone = { ...said, memoryRev: core.revs().memory };
-    if (isUsedUp(core)) return fail({ ...turn, undone }, 'person_daily_limit');
+    const now = core.now();
     store.forgetCalls(turn.run);
     store.set(turn.id, {
       state: 'new',
       run: core.newId(),
       request: null,
-      undone: JSON.stringify(undone),
+      undone: JSON.stringify({ ...said, memoryRev: core.revs().memory }),
       doing: null,
       query: null,
       reason: null,
       tries: 0,
-      try_at: core.now(),
+      try_at: now,
+      give_up_at: Math.min(turn.giveUpAt, now + SECOND_RUN_MS),
     });
   }
 
@@ -153,7 +155,10 @@ export function createEnds(
     if (shown === '' && !made.changed) return fail(turn, 'unavailable');
     const isCut = run.result?.cut === true || shown.length < text.length;
     const said: ISaid = { text: shown, used, sources, ...(isCut ? { cut: true } : {}) };
-    if (!made.changed && !turn.undone && ports.agent.claims(shown)) return onceMore(turn, said);
+    const isUntrue = !made.changed && ports.agent.claims(shown);
+    // What holds for a run that read the web would have to hold for the second one, which knows nothing of it.
+    const mayRepeat = !turn.undone && !readsWeb(run) && !isUsedUp(core);
+    if (isUntrue && mayRepeat) return onceMore(turn, said);
     tell(turn, made, said);
   }
 

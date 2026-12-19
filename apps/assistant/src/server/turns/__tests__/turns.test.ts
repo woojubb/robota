@@ -169,8 +169,11 @@ describe('an answer', () => {
   it('holds what the run wrote in the end, names its memories, and shows what it made', async () => {
     const t = talk();
     t.s.platform.state.script = () => [
-      { text: 'I look.', calls: [recall] },
-      { text: 'I look.', calls: [entry('tax'), { name: 'remember', arguments: { title: 'tea' } }] },
+      { text: 'Let me look.', calls: [recall] },
+      {
+        text: 'Let me look.',
+        calls: [entry('tax'), { name: 'remember', arguments: { title: 'tea' } }],
+      },
       { output: 'You drink no coffee [m3]. I will tell you.', cut: true },
     ];
     await t.say('Tax tomorrow');

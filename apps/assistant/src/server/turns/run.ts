@@ -1,4 +1,4 @@
-/** Reads a run as the platform shows it: what it said, where it looked, what it is doing, what it used. */
+/** Reads a run as the platform shows it: where it looked, what it is doing, what it used. */
 import { cut, oneLine, visible, type IPlatformRun, type TRunStatus } from '@robota-sdk/service-kit';
 
 import type { TDoing, TErrorCode } from '../../shared/contract';
@@ -39,23 +39,6 @@ export function stepsOf(run: IPlatformRun): IStep[] {
 }
 
 const ofWeb = (step: IStep): boolean => step.name === SEARCH || step.name === READ;
-
-const textsOf = (steps: readonly IStep[]): string =>
-  steps
-    .flatMap(({ type, text }) =>
-      type === 'message' && typeof text === 'string' && text.trim() !== '' ? [text.trim()] : [],
-    )
-    .join('\n\n');
-
-/**
- * What it wrote once its tools were done. Models announce what they are about to do and then say it again
- * as done; what stands beside the calls counts only when nothing follows them.
- */
-export function answerOf(run: IPlatformRun): string {
-  const steps = stepsOf(run);
-  const lastUse = steps.findLastIndex(({ type }) => type === 'tool_call' || type === 'tool_result');
-  return textsOf(steps.slice(lastUse + 1)) || textsOf(steps);
-}
 
 function sourceOf(value: unknown): ISource | undefined {
   const { title, url } = (value ?? {}) as Record<string, unknown>;
