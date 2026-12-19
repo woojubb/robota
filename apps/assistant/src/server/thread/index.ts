@@ -254,7 +254,7 @@ export function createThread(core: ICore, ports: IPorts, _host: IHost) {
     return { items: items(rows.slice(0, PAGE_ITEMS)), more: rows.length > PAGE_ITEMS };
   }
 
-  const feature: IFeature = {
+  const feature = {
     name: 'thread',
     tables: THREAD_TABLES,
     routes: {
@@ -281,6 +281,6 @@ export function createThread(core: ICore, ports: IPorts, _host: IHost) {
         sources: extraOf(row).sources,
       })),
     }),
-  };
+  } satisfies IFeature;
   return { port, feature };
 }

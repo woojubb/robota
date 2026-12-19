@@ -7,6 +7,9 @@ export * from './memory';
 export * from './profile';
 export * from './thread';
 
+import { answers, del, get, patch, post, put, takes } from '@robota-sdk/service-kit/contract';
+
+import type { IRoute } from '@robota-sdk/service-kit/contract';
 import type { IEntryInput, IEntryView, TReminderAnswer } from './agenda';
 import type { IActionView, ILetter } from './actions';
 import type { IMemoryInput, IMemoryView } from './memory';
@@ -20,125 +23,83 @@ import type { IChanges, IItem, ISayInput, IStart } from './thread';
  */
 export const PERSON_HEADER = 'x-assistant-person';
 
-/**
- * Every route of a signed-in person, as `METHOD /path` under `/api/me`: what it takes and gives.
- * `:id` stands for one path segment. The server's table and the page's client are typed by it.
- */
-export interface IRoutes {
-  'GET /start': { body: undefined; query: Record<string, never>; answer: IStart };
-  /** Waits up to `wait` seconds (25 at most) for something newer than `after`. `looking`: the page is visible. */
-  'GET /changes': {
-    body: undefined;
-    query: { after: string; wait: string; looking: '0' | '1' };
-    answer: IChanges;
-  };
-  'POST /messages': { body: ISayInput; query: Record<string, never>; answer: { rev: number } };
-  'GET /thread': {
-    body: undefined;
-    query: { before: string };
-    answer: { items: IItem[]; more: boolean };
-  };
-  'DELETE /turns/:id/words': {
-    body: undefined;
-    query: Record<string, never>;
-    answer: { rev: number };
-  };
-  'POST /turns/:id/again': {
-    body: undefined;
-    query: Record<string, never>;
-    answer: { rev: number };
-  };
-  'POST /turns/:id/stop': {
-    body: undefined;
-    query: Record<string, never>;
-    answer: { rev: number };
-  };
-  'GET /agenda': {
-    body: undefined;
-    query: Record<string, never>;
-    answer: { entries: IEntryView[] };
-  };
-  'POST /agenda': {
-    body: IEntryInput;
-    query: Record<string, never>;
-    answer: { entry: IEntryView };
-  };
-  'PATCH /agenda/:id': {
-    body: Partial<IEntryInput> & { state?: 'open' | 'done' };
-    query: Record<string, never>;
-    answer: { entry: IEntryView };
-  };
-  'DELETE /agenda/:id': {
-    body: undefined;
-    query: Record<string, never>;
-    answer: { entry: IEntryView };
-  };
-  'POST /occurrences/:id': {
-    body: { answer: TReminderAnswer };
-    query: Record<string, never>;
-    answer: { entry: IEntryView };
-  };
-  'GET /memories': {
-    body: undefined;
-    query: Record<string, never>;
-    answer: { memories: IMemoryView[] };
-  };
-  'POST /memories': {
-    body: IMemoryInput;
-    query: Record<string, never>;
-    answer: { memory: IMemoryView };
-  };
-  'PUT /memories/:id': {
-    body: { text: string };
-    query: Record<string, never>;
-    answer: { memory: IMemoryView };
-  };
+/** Every signed-in route below `/api/me`, named by its method and path. */
+export const ROUTES = {
+  'GET /start': get('/start', answers<IStart>()),
+  /** Waits for something newer than `after`; `looking` says whether the page is visible. */
+  'GET /changes': get(
+    '/changes',
+    answers<IChanges>(),
+    takes<{ after: string; wait: string; looking: '0' | '1' }>(),
+  ),
+  'POST /messages': post('/messages', answers<{ rev: number }>(), takes<ISayInput>()),
+  'GET /thread': get(
+    '/thread',
+    answers<{ items: IItem[]; more: boolean }>(),
+    takes<{ before: string }>(),
+  ),
+  'DELETE /turns/:id/words': del('/turns/:id/words', answers<{ rev: number }>()),
+  'POST /turns/:id/again': post('/turns/:id/again', answers<{ rev: number }>()),
+  'POST /turns/:id/stop': post('/turns/:id/stop', answers<{ rev: number }>()),
+  'GET /agenda': get('/agenda', answers<{ entries: IEntryView[] }>()),
+  'POST /agenda': post('/agenda', answers<{ entry: IEntryView }>(), takes<IEntryInput>()),
+  'PATCH /agenda/:id': patch(
+    '/agenda/:id',
+    answers<{ entry: IEntryView }>(),
+    takes<Partial<IEntryInput> & { state?: 'open' | 'done' }>(),
+  ),
+  'DELETE /agenda/:id': del('/agenda/:id', answers<{ entry: IEntryView }>()),
+  'POST /occurrences/:id': post(
+    '/occurrences/:id',
+    answers<{ entry: IEntryView }>(),
+    takes<{ answer: TReminderAnswer }>(),
+  ),
+  'GET /memories': get('/memories', answers<{ memories: IMemoryView[] }>()),
+  'POST /memories': post('/memories', answers<{ memory: IMemoryView }>(), takes<IMemoryInput>()),
+  'PUT /memories/:id': put(
+    '/memories/:id',
+    answers<{ memory: IMemoryView }>(),
+    takes<{ text: string }>(),
+  ),
   /** The messages that deleting it with its words would remove. */
-  'GET /memories/:id/words': {
-    body: undefined;
-    query: Record<string, never>;
-    answer: { items: IItem[] };
-  };
-  'DELETE /memories/:id': {
-    body: undefined;
-    query: { words: '0' | '1' };
-    answer: { removed: number };
-  };
+  'GET /memories/:id/words': get('/memories/:id/words', answers<{ items: IItem[] }>()),
+  'DELETE /memories/:id': del(
+    '/memories/:id',
+    answers<{ removed: number }>(),
+    takes<{ words: '0' | '1' }>(),
+    undefined,
+    'query',
+  ),
   /** All of them; `confirm` is the word the page asks the person to type. */
-  'DELETE /memories': {
-    body: { confirm: true };
-    query: Record<string, never>;
-    answer: { removed: number };
-  };
-  'POST /actions/:id': {
-    body: { approve: true; letter?: ILetter } | { approve: false };
-    query: Record<string, never>;
-    answer: { action: IActionView };
-  };
-  'GET /profile': {
-    body: undefined;
-    query: Record<string, never>;
-    answer: { profile: IProfile };
-  };
-  'PATCH /profile': {
-    body: TProfileChange;
-    query: Record<string, never>;
-    answer: { profile: IProfile };
-  };
-  'PUT /devices': { body: IDeviceInput; query: Record<string, never>; answer: { devices: number } };
-  'DELETE /devices': {
-    body: { endpoint: string };
-    query: Record<string, never>;
-    answer: { devices: number };
-  };
+  'DELETE /memories': del('/memories', answers<{ removed: number }>(), takes<{ confirm: true }>()),
+  'POST /actions/:id': post(
+    '/actions/:id',
+    answers<{ action: IActionView }>(),
+    takes<{ approve: true; letter?: ILetter } | { approve: false }>(),
+  ),
+  'GET /profile': get('/profile', answers<{ profile: IProfile }>()),
+  'PATCH /profile': patch('/profile', answers<{ profile: IProfile }>(), takes<TProfileChange>()),
+  'PUT /devices': put('/devices', answers<{ devices: number }>(), takes<IDeviceInput>()),
+  'DELETE /devices': del('/devices', answers<{ devices: number }>(), takes<{ endpoint: string }>()),
   /** A notification with this item was displayed, or the item was seen on a visible page. */
-  'POST /shown': {
-    body: { pos: number };
-    query: Record<string, never>;
-    answer: Record<string, never>;
-  };
-  'GET /export': { body: undefined; query: Record<string, never>; answer: unknown };
-}
+  'POST /shown': post('/shown', answers<Record<string, never>>(), takes<{ pos: number }>()),
+  'GET /export': get('/export', answers<unknown>()),
+} as const;
+
+type TFields<R> =
+  R extends IRoute<string, infer I, infer A, infer _Rules, infer Source>
+    ? {
+        body: Source extends 'body' ? I : undefined;
+        query: Source extends 'query'
+          ? [I] extends [undefined]
+            ? Record<string, never>
+            : I
+          : Record<string, never>;
+        answer: A;
+      }
+    : never;
+
+export type IRoutes = { [K in keyof typeof ROUTES]: TFields<(typeof ROUTES)[K]> };
 export type TRouteName = keyof IRoutes;
 
 /** The routes before there is a person: signing in, leaving, the stop links of mails. */

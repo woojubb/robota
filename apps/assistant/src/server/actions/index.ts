@@ -125,7 +125,7 @@ export function createActions(core: ICore, ports: IPorts, host: IHost) {
     });
   }
 
-  const feature: IFeature = {
+  const feature = {
     name: 'actions',
     tables: [[...ACTION_TABLES, ALLOWANCE_TABLE]],
     routes: {
@@ -147,6 +147,6 @@ export function createActions(core: ICore, ports: IPorts, host: IHost) {
       });
     },
     export: () => ({ actions: rows.all().map(view) }),
-  };
+  } satisfies IFeature;
   return { port, feature };
 }

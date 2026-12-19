@@ -87,7 +87,7 @@ export function createAgenda(core: ICore, ports: IPorts, host: IHost) {
     },
   };
 
-  const feature: IFeature = {
+  const feature = {
     name: 'agenda',
     tables: TABLES,
     routes: {
@@ -128,6 +128,6 @@ export function createAgenda(core: ICore, ports: IPorts, host: IHost) {
           .flatMap(({ toldAt }) => (toldAt === null ? [] : new Date(toldAt).toISOString())),
       })),
     }),
-  };
+  } satisfies IFeature;
   return { port, feature };
 }

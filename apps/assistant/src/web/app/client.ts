@@ -1,8 +1,10 @@
 /** The page's calls to the server, typed by the contract. */
+import { createCaller, type IRoute } from '@robota-sdk/service-kit/contract';
 import { ask, CallError, failureOf as codeOf } from '@robota-sdk/service-kit/web';
 
 import {
   PERSON_HEADER,
+  ROUTES,
   type IRoutes,
   type IStart,
   type TErrorCode,
@@ -34,18 +36,32 @@ export const readStart = (): Promise<IStart> => ask('GET', '/me/start');
 export const namedAs = (person: string) => ({ [PERSON_HEADER]: person });
 
 /** The calls of a page that was opened for this person; for anybody else the server refuses them. */
-export const callAs =
-  (person: string): TCall =>
-  (route, ...[input]) => {
-    const [method = 'GET', path = ''] = route.split(' ');
-    const params = [...(input?.params ?? [])];
-    const filled = path.replace(/:id/gu, () => encodeURIComponent(params.shift() ?? ''));
-    const query = new URLSearchParams(
-      input?.query as Record<string, string> | undefined,
-    ).toString();
-    return ask(method, `/me${filled}${query ? `?${query}` : ''}`, {
-      headers: namedAs(person),
-      ...(input?.body === undefined ? {} : { body: input.body }),
+export const callAs = (person: string): TCall => {
+  const caller = createCaller(
+    (method, path, body, signal) =>
+      ask(method, `/me${path}`, {
+        headers: namedAs(person),
+        ...(body === undefined ? {} : { body }),
+        ...(signal ? { signal } : {}),
+      }),
+    (input) => {
+      const query = new URLSearchParams(input as Record<string, string>).toString();
+      return query ? `?${query}` : '';
+    },
+  ) as unknown as (
+    route: IRoute,
+    args: { params: Record<string, string>; input: unknown; signal?: AbortSignal },
+  ) => Promise<unknown>;
+  return (route, ...[input]) => {
+    const declared = ROUTES[route];
+    const names = declared.path.split('/').filter((segment) => segment.startsWith(':'));
+    const params = Object.fromEntries(
+      names.map((name, at) => [name.slice(1), input?.params?.[at] ?? '']),
+    );
+    return caller(declared, {
+      params,
+      input: declared.source === 'query' ? input?.query : input?.body,
       ...(input?.signal ? { signal: input.signal } : {}),
-    });
+    }) as ReturnType<TCall>;
   };
+};

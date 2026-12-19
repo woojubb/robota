@@ -1,23 +1,24 @@
 import { describe, expect, it } from 'vitest';
 
+import { ROUTES } from '../../../shared/contract';
 import { refuse } from '../feature';
 import { createRouter } from '../routes';
 
 describe('the routes', () => {
   const route = createRouter(
-    [
-      {
-        name: 'part',
-        routes: {
-          'GET /agenda': () => ({ entries: [] }),
-          'DELETE /agenda/:id': ({ params }) =>
-            refuse(params[0] === 'a' ? 'not_found' : 'conflict'),
-          'GET /memories': () => {
-            throw new Error('a secret in a message');
-          },
-        },
+    {
+      'GET /agenda': ROUTES['GET /agenda'],
+      'DELETE /agenda/:id': ROUTES['DELETE /agenda/:id'],
+      'GET /memories': ROUTES['GET /memories'],
+    },
+    {
+      'GET /agenda': () => ({ entries: [] }),
+      'DELETE /agenda/:id': ({ params }: { params: readonly string[] }) =>
+        refuse(params[0] === 'a' ? 'not_found' : 'conflict'),
+      'GET /memories': () => {
+        throw new Error('a secret in a message');
       },
-    ],
+    },
     () => undefined,
   );
   const ask = (method: string, path: string) =>

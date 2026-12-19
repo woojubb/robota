@@ -7,6 +7,7 @@ import {
   type ISql,
 } from '@robota-sdk/service-kit';
 
+import { ROUTES, type TRouteName } from '../../shared/contract';
 import { createActions } from '../actions';
 import { createAgenda } from '../agenda';
 import { createAgent } from '../agent';
@@ -65,6 +66,16 @@ export function createPerson(sql: ISql, runtime: IObjectRuntime, host: IHost): I
   const agent = createAgent(core, ports, host, () => features.flatMap((part) => part.tools ?? []));
   const data = createData(core, ports, host, () => features);
   features.push(agent.feature, data.feature);
+  const handlers = {
+    ...profile.feature.routes,
+    ...thread.feature.routes,
+    ...agenda.feature.routes,
+    ...delivery.feature.routes,
+    ...actions.feature.routes,
+    ...turns.feature.routes,
+    ...memory.feature.routes,
+    ...data.feature.routes,
+  } satisfies Readonly<Record<TRouteName, (...args: never[]) => unknown>>;
   Object.assign(ports, {
     thread: thread.port,
     turns: turns.port,
@@ -77,7 +88,7 @@ export function createPerson(sql: ISql, runtime: IObjectRuntime, host: IHost): I
     agent: agent.port,
   } satisfies IPorts);
   core.attach(features);
-  const route = createRouter(features, runtime.log);
+  const route = createRouter(ROUTES, handlers, runtime.log);
   const isOpened = () => hasObjectTables(sql);
   const bringUp = () => bringObjectUp(sql, LISTS, features);
   if (isOpened()) bringUp();
