@@ -10,7 +10,7 @@ import { GivenAddress } from '../site/router';
 import { Site } from '../site/Site';
 
 /** The service's own address: what search engines and link previews are told, wherever this runs. */
-const ORIGIN = 'https://desk.robota.io';
+const ORIGIN = 'https://frontdesk.robota.io';
 const MESSAGES = { en, ko };
 const OPEN_GRAPH_LOCALE: Record<TLocale, string> = { en: 'en_US', ko: 'ko_KR' };
 const IMAGE_SIZE = { width: 1200, height: 630 };

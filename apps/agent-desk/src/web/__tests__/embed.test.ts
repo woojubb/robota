@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillEmbedOrigins } from '../../shared/embed-script';
 import { readEmbedScript } from '../embed/build';
 import en from '../messages/en.json';
 import ko from '../messages/ko.json';
 
 const ORIGIN = 'https://desk.example';
+/** Where the service was before; a tag that was redirected still names it. */
+const FORMER = 'https://former.example';
 const attach = HTMLElement.prototype.attachShadow;
 const NARROW = /max-width: 480px/u;
 const SHORT = /max-height: 480px/u;
@@ -15,10 +18,12 @@ async function load(
   language: string,
   agent: string | undefined = 'abc123',
   screen: false | RegExp = false,
+  /** What the server writes in: where the script was answered, and where the service is. */
+  origins: string[] = [ORIGIN],
 ) {
   document.documentElement.lang = language;
   const tag = document.createElement('script');
-  tag.setAttribute('src', `${ORIGIN}/embed.js`);
+  tag.setAttribute('src', `${FORMER}/embed.js`);
   if (agent) tag.dataset.agent = agent;
   vi.spyOn(document, 'currentScript', 'get').mockReturnValue(tag);
   let root: ShadowRoot | undefined;
@@ -32,7 +37,7 @@ async function load(
   window.matchMedia = (query) =>
     ({ matches: screen ? screen.test(query) : false }) as MediaQueryList;
   const globals = Object.keys(window).length;
-  new Function(await readEmbedScript())();
+  new Function(fillEmbedOrigins(await readEmbedScript(), origins))();
   expect(Object.keys(window)).toHaveLength(globals);
   const button = () => root!.querySelector('button')!;
   const frame = () => root!.querySelector('iframe');
@@ -129,6 +134,53 @@ describe('the embed script', () => {
     expect(button().classList).toContain('covered');
     tell('gone');
     expect(button().classList).not.toContain('covered');
+  });
+
+  describe('on a phone, for a website that still names the former address', () => {
+    const open = async (origins: string[]) => {
+      const { button, frame } = await load('en', 'abc123', NARROW, origins);
+      button().click();
+      const say = (robotaDesk: string, origin: string) =>
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            data: { robotaDesk },
+            origin,
+            source: frame()!.contentWindow,
+          }),
+        );
+      return { button, frame, say };
+    };
+
+    it.each([
+      ['redirected, so that its frame is at the new one', [ORIGIN], ORIGIN],
+      ['answered there, with its frame', [FORMER, ORIGIN], FORMER],
+      ['answered there before its frame was redirected', [FORMER, ORIGIN], ORIGIN],
+    ])('the script and the chat hear each other: %s', async (_, origins, speaksFrom) => {
+      const { button, frame, say } = await open(origins);
+      // To the chat: that it covers the screen, which a redirect keeps, and the focus once it is there.
+      expect(frame()?.src).toBe(`${origins[0]}/a/abc123?embed=1#full`);
+      const focused = vi.spyOn(frame()!, 'focus');
+      say('ready', 'https://elsewhere.example');
+      expect(focused).not.toHaveBeenCalled();
+      say('ready', speaksFrom);
+      expect(focused).toHaveBeenCalledOnce();
+      // From the chat: that it can be closed from within, and that the visitor wants it closed.
+      expect(button().classList).toContain('covered');
+      say('close', 'https://elsewhere.example');
+      expect(frame()?.hidden).toBe(false);
+      say('close', speaksFrom);
+      expect(frame()?.hidden).toBe(true);
+    });
+
+    it('a copy from before the move, deaf to the new address, keeps its own button to close', async () => {
+      const { button, frame, say } = await open([FORMER]);
+      say('ready', ORIGIN);
+      say('close', ORIGIN);
+      expect(frame()?.hidden).toBe(false);
+      expect(button().classList).not.toContain('covered');
+      button().click();
+      expect(frame()?.hidden).toBe(true);
+    });
   });
 
   it('draws one button however often the page has the script', async () => {

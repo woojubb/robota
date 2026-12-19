@@ -5,6 +5,7 @@
 import { cut, escapeHtml, oneLine } from '@robota-sdk/service-kit';
 
 import { LOCALES, type TLocale } from '../shared/contract';
+import { fillEmbedOrigins } from '../shared/embed-script';
 import { STATIC_PAGES, staticFile, type TStaticPage } from '../shared/static-pages';
 import { SLUG_PATTERN } from './sign-in';
 
@@ -107,7 +108,7 @@ export function injectHead(html: string, agent: IPublicHead | undefined): string
     `<title>${name}</title>`,
     `<meta property="og:title" content="${name}">`,
     '<meta property="og:type" content="website">',
-    '<meta property="og:site_name" content="Robota Desk">',
+    '<meta property="og:site_name" content="Robota Front Desk">',
     `<meta property="og:description" content="${greeting}">`,
     `<meta name="description" content="${greeting}">`,
   ].join('');
@@ -127,8 +128,44 @@ export function injectGuide(html: string, guides: readonly string[]): string {
   return html.replace(GUIDE_MARKER, () => tag);
 }
 
+/**
+ * Leads whoever opens a page at the service's former address to the same page at its own. For now only and
+ * not to be remembered, because the former address goes to another service. The frame of an embedded button
+ * stays (`undefined`): the website around it may allow frames from the former address alone.
+ */
+export function leadFromFormerAddress(
+  route: TPageRoute,
+  url: URL,
+  publicUrl: string,
+): Response | undefined {
+  if (route.kind === 'agent' && route.embed) return undefined;
+  return new Response(null, {
+    status: 302,
+    headers: {
+      location: `${publicUrl}${url.pathname}${url.search}`,
+      'cache-control': 'no-store',
+    },
+  });
+}
+
 export interface IAssets {
   fetch(request: Request): Promise<Response>;
+}
+
+/** The built embed script, with the address it is answered at and the service's own. */
+export async function serveEmbedScript(
+  request: Request,
+  assets: IAssets,
+  publicUrl: string,
+): Promise<Response> {
+  const asset = await assets.fetch(request);
+  if (!asset.ok) return asset;
+  const { status, headers } = asset;
+  const { origin } = new URL(request.url);
+  return new Response(fillEmbedOrigins(await asset.text(), [origin, publicUrl]), {
+    status,
+    headers,
+  });
 }
 
 /** The page for a route, from the file the web build made for it. */

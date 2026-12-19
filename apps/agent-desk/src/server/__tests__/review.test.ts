@@ -165,6 +165,21 @@ describe('reports', () => {
     expect(mail?.text).toMatch(/operator routes/u);
   });
 
+  it('name the agent at the service’s own address, wherever it was reported', async () => {
+    const { h, agent } = await setup();
+    h.mails.length = 0;
+    await h.api(
+      new Request(`https://former.test/api/public/${agent.slug}/reports`, {
+        method: 'POST',
+        headers: { 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' },
+        body: JSON.stringify({ reason: 'deceptive', detail: 'x' }),
+      }),
+    );
+    await Promise.all(h.background);
+    expect(h.mails[0]?.text).toContain(`${h.deps.publicUrl}/a/${agent.slug}`);
+    expect(h.mails[0]?.text).not.toContain('former.test');
+  });
+
   it('are listed in pages, newest first, for the operator only', async () => {
     const { h, agent, operator } = await setup();
     for (let i = 0; i < 55; i += 1) {
