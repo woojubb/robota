@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { RefusedError } from '../../kernel/refused.js';
 import { tryDirectoryLock } from '../node/directory-lock.js';
-import { createSharedLock } from '../node/shared-lock.js';
+import { createStateFiles } from '../node/state-files.js';
 
 class AskedForRefusal extends RefusedError {}
 const refuse = (reason: string): RefusedError => new AskedForRefusal(reason);
@@ -42,7 +42,11 @@ describe('the locks of the host', () => {
       chmodSync(join(root, 'closed'), 0o500);
       const path = join(root, 'closed', '.write.lock');
       expect(() => tryDirectoryLock(path, refuse)).toThrow(AskedForRefusal);
-      const locked = createSharedLock(path, 'The example', refuse);
+      const locked = createStateFiles(join(root, 'closed'), { tighten: false }).lock(
+        '.write.lock',
+        'The example',
+        refuse,
+      );
       await expect(locked(async () => 'never')).rejects.toBeInstanceOf(AskedForRefusal);
     },
   );

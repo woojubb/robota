@@ -25,6 +25,8 @@ import { createCaseActionScope } from '../tool-scope.js';
 
 import type { ChildProcess } from 'node:child_process';
 
+const stateFilesUrl = new URL('../../base/host/node/state-files.ts', import.meta.url).href;
+
 const directories: string[] = [];
 afterEach(() => {
   for (const directory of directories.splice(0))
@@ -69,8 +71,8 @@ function message(child: ChildProcess): Promise<void> {
 describe('the owner’s case action scope', () => {
   it('serializes a connection change with the final dispatch handoff', () => {
     const root = directory();
-    const first = createCaseActionScope(root);
-    const second = createCaseActionScope(root);
+    const first = createCaseActionScope(createStateFiles(root));
+    const second = createCaseActionScope(createStateFiles(root));
     first.withDispatch('connector-mail', () => {
       expect(() => second.beginDisconnect('connector-mail')).toThrow(/starting an action/u);
     });
@@ -82,7 +84,7 @@ describe('the owner’s case action scope', () => {
 
   it('keeps a fallback transition closed after the primary marker location recovers', async () => {
     const root = directory();
-    const scope = createCaseActionScope(root);
+    const scope = createCaseActionScope(createStateFiles(root));
     await scope.exclusive(() => scope.initialize('connector-mail'));
     await scope.exclusive(() => scope.set('connector-mail', 'send', true));
     const before = scope.snapshot('connector-mail');
@@ -124,8 +126,9 @@ describe('the owner’s case action scope', () => {
       };
       syncBuiltinESMExports();
       const { createCaseActionScope } = await import(${JSON.stringify(moduleUrl)});
-      const scope = createCaseActionScope(${JSON.stringify(root)});
-      const other = createCaseActionScope(${JSON.stringify(root)});
+      const { createStateFiles } = await import(${JSON.stringify(stateFilesUrl)});
+      const scope = createCaseActionScope(createStateFiles(${JSON.stringify(root)}));
+      const other = createCaseActionScope(createStateFiles(${JSON.stringify(root)}));
       await scope.exclusive(() => scope.initialize('connector-mail'));
       await scope.exclusive(() => scope.set('connector-mail', 'send', true));
       fail = true;
@@ -179,7 +182,8 @@ describe('the owner’s case action scope', () => {
       };
       syncBuiltinESMExports();
       const { createCaseActionScope } = await import(${JSON.stringify(moduleUrl)});
-      const scope = createCaseActionScope(${JSON.stringify(root)});
+      const { createStateFiles } = await import(${JSON.stringify(stateFilesUrl)});
+      const scope = createCaseActionScope(createStateFiles(${JSON.stringify(root)}));
       await scope.exclusive(() => scope.initialize('connector-mail'));
       await scope.exclusive(() => scope.set('connector-mail', 'send', true));
       const fallback = ${JSON.stringify(join(root, '.connection-transitions'))};
@@ -222,19 +226,19 @@ describe('the owner’s case action scope', () => {
 
   it('keeps authority stable when an unchanged scope is fenced', async () => {
     const root = directory();
-    const scope = createCaseActionScope(root);
+    const scope = createCaseActionScope(createStateFiles(root));
     await scope.exclusive(() => scope.initialize('connector-mail'));
     await scope.exclusive(() => scope.set('connector-mail', 'send', true));
     const before = scope.snapshot('connector-mail');
     await scope.exclusive(() => scope.fence('connector-mail', before.revision));
-    const after = createCaseActionScope(root).snapshot('connector-mail');
+    const after = createCaseActionScope(createStateFiles(root)).snapshot('connector-mail');
     expect(after.revision).not.toBe(before.revision);
     expect(after.generation).toBe(before.generation);
     expect(after.tools).toEqual(['send']);
   });
 
   it('does not restore an earlier authority generation after revoke and regrant', async () => {
-    const scope = createCaseActionScope(directory());
+    const scope = createCaseActionScope(createStateFiles(directory()));
     await scope.exclusive(() => scope.initialize('connector-mail'));
     await scope.exclusive(() => scope.set('connector-mail', 'send', true));
     const allowed = scope.snapshot('connector-mail');
@@ -251,7 +255,7 @@ describe('the owner’s case action scope', () => {
   });
 
   it('preserves prior authority when a staged allow is canceled', async () => {
-    const scope = createCaseActionScope(directory());
+    const scope = createCaseActionScope(createStateFiles(directory()));
     await scope.exclusive(() => scope.initialize('connector-mail'));
     await scope.exclusive(() => scope.set('connector-mail', 'send', true));
     const before = scope.snapshot('connector-mail');
@@ -269,7 +273,7 @@ describe('the owner’s case action scope', () => {
   });
 
   it('invalidates prior authority when a connection change settles', async () => {
-    const scope = createCaseActionScope(directory());
+    const scope = createCaseActionScope(createStateFiles(directory()));
     await scope.exclusive(() => scope.initialize('connector-mail'));
     await scope.exclusive(() => scope.set('connector-mail', 'send', true));
     const before = scope.snapshot('connector-mail');
@@ -288,10 +292,10 @@ describe('the owner’s case action scope', () => {
     const revision = randomUUID();
     mkdirSync(join(root, id));
     writeFileSync(join(root, id, 'scope.json'), JSON.stringify({ revision, tools: ['send'] }));
-    const scope = createCaseActionScope(root);
+    const scope = createCaseActionScope(createStateFiles(root));
     expect(scope.snapshot(id).generation).toBe(revision);
     await scope.exclusive(() => scope.fence(id, revision));
-    const reopened = createCaseActionScope(root).snapshot(id);
+    const reopened = createCaseActionScope(createStateFiles(root)).snapshot(id);
     expect(reopened.revision).not.toBe(revision);
     expect(reopened.generation).toBe(revision);
     writeFileSync(
@@ -302,7 +306,7 @@ describe('the owner’s case action scope', () => {
   });
 
   it('does not cancel a newer pending allow with an older conditional fence', async () => {
-    const scope = createCaseActionScope(directory());
+    const scope = createCaseActionScope(createStateFiles(directory()));
     await scope.exclusive(() => scope.initialize('connector-mail'));
     const old = scope.version('connector-mail', 'send');
     await scope.exclusive(() => scope.set('connector-mail', 'other', false));
@@ -317,7 +321,7 @@ describe('the owner’s case action scope', () => {
   });
 
   it('does not recover an active allow on a read, but lets a revoke cancel it', async () => {
-    const scope = createCaseActionScope(directory());
+    const scope = createCaseActionScope(createStateFiles(directory()));
     await scope.exclusive(() => scope.initialize('connector-mail'));
     const revision = scope.version('connector-mail', 'send');
     const active = await scope.exclusive(async () =>
@@ -345,7 +349,7 @@ describe('the owner’s case action scope', () => {
     'recovers an interrupted allow %s without restoring it',
     async (stage) => {
       const root = directory();
-      const scope = createCaseActionScope(root);
+      const scope = createCaseActionScope(createStateFiles(root));
       await scope.exclusive(() => scope.initialize('connector-mail'));
       const previous = scope.snapshot('connector-mail');
       const next = randomUUID();
@@ -374,7 +378,7 @@ describe('the owner’s case action scope', () => {
 
   it('rolls back an allow if its process dies after the scope write', async () => {
     const root = directory();
-    const scope = createCaseActionScope(root);
+    const scope = createCaseActionScope(createStateFiles(root));
     await scope.exclusive(() => scope.initialize('connector-mail'));
     const revision = scope.version('connector-mail', 'send');
     const moduleUrl = new URL('../tool-scope.ts', import.meta.url).href;
@@ -391,7 +395,8 @@ describe('the owner’s case action scope', () => {
       };
       syncBuiltinESMExports();
       const { createCaseActionScope } = await import(${JSON.stringify(moduleUrl)});
-      const scope = createCaseActionScope(${JSON.stringify(root)});
+      const { createStateFiles } = await import(${JSON.stringify(stateFilesUrl)});
+      const scope = createCaseActionScope(createStateFiles(${JSON.stringify(root)}));
       await scope.exclusive(async () => scope.stageAllow('connector-mail', 'send', ${JSON.stringify(revision)}));
     `;
     const child = spawn(
@@ -421,7 +426,7 @@ describe('the owner’s case action scope', () => {
 
   it('keeps authority closed during disconnect and fences older requests after it ends', async () => {
     const root = directory();
-    const scope = createCaseActionScope(root);
+    const scope = createCaseActionScope(createStateFiles(root));
     await scope.exclusive(() => scope.initialize('connector-mail'));
     await scope.exclusive(() => scope.set('connector-mail', 'send', true));
     const before = scope.version('connector-mail', 'send');
@@ -437,7 +442,7 @@ describe('the owner’s case action scope', () => {
       transition.complete();
       transition.release();
     }
-    const restarted = createCaseActionScope(root);
+    const restarted = createCaseActionScope(createStateFiles(root));
     await restarted.exclusive(() => restarted.initialize('connector-mail'));
     expect(await restarted.tools('connector-mail')).toEqual([]);
     expect(restarted.version('connector-mail', 'send')).not.toBe(before);
@@ -448,7 +453,7 @@ describe('the owner’s case action scope', () => {
 
   it('settles completed changes and requires a new disconnect for interrupted ones', async () => {
     const root = directory();
-    const scope = createCaseActionScope(root);
+    const scope = createCaseActionScope(createStateFiles(root));
     await scope.exclusive(() => scope.initialize('connector-mail'));
     const before = scope.version('connector-mail', 'send');
     const done = scope.beginDisconnect('connector-mail');
@@ -468,13 +473,14 @@ describe('the owner’s case action scope', () => {
 
   it('fences an interrupted disconnect after the holding process exits', async () => {
     const root = directory();
-    const scope = createCaseActionScope(root);
+    const scope = createCaseActionScope(createStateFiles(root));
     await scope.exclusive(() => scope.initialize('connector-mail'));
     const before = scope.version('connector-mail', 'send');
     const moduleUrl = new URL('../tool-scope.ts', import.meta.url).href;
     const program = `
       import { createCaseActionScope } from ${JSON.stringify(moduleUrl)};
-      createCaseActionScope(${JSON.stringify(root)}).beginDisconnect('connector-mail');
+      import { createStateFiles } from ${JSON.stringify(stateFilesUrl)};
+      createCaseActionScope(createStateFiles(${JSON.stringify(root)})).beginDisconnect('connector-mail');
       process.send({ ready: true });
       await new Promise(() => {});
     `;
@@ -504,14 +510,14 @@ describe('the owner’s case action scope', () => {
 
   it('starts empty, preserves simultaneous choices, and persists only for that connector', async () => {
     const root = directory();
-    const scope = createCaseActionScope(root);
+    const scope = createCaseActionScope(createStateFiles(root));
     expect(await scope.tools('connector-mail')).toEqual([]);
     await scope.exclusive(() => scope.initialize('connector-mail'));
     await Promise.all([
       scope.set('connector-mail', 'send', true),
       scope.set('connector-mail', 'draft', true),
     ]);
-    const restarted = createCaseActionScope(root);
+    const restarted = createCaseActionScope(createStateFiles(root));
     expect([...(await restarted.tools('connector-mail'))].sort()).toEqual(['draft', 'send']);
     expect(await restarted.tools('connector-other')).toEqual([]);
     const stored = readdirSync(join(root, 'connector-mail')).find((name) => name.endsWith('.json'));
@@ -526,7 +532,7 @@ describe('the owner’s case action scope', () => {
     const root = directory();
     mkdirSync(join(root, 'connector-mail'));
     writeFileSync(join(root, 'connector-mail', 'bad.json'), '{"tool":7}');
-    const scope = createCaseActionScope(root);
+    const scope = createCaseActionScope(createStateFiles(root));
     await expect(scope.tools('connector-mail')).rejects.toThrow();
     await expect(scope.set('connector-mail', 'send', true)).rejects.toThrow();
     await expect(scope.tools('../outside')).rejects.toThrow();
@@ -536,7 +542,7 @@ describe('the owner’s case action scope', () => {
 
   it('reports a malformed revision rather than treating the scope as healthy', async () => {
     const root = directory();
-    const scope = createCaseActionScope(root);
+    const scope = createCaseActionScope(createStateFiles(root));
     await scope.exclusive(() => scope.initialize('connector-mail'));
     await scope.set('connector-mail', 'send', true);
     const stored = join(root, 'connector-mail');
@@ -547,7 +553,7 @@ describe('the owner’s case action scope', () => {
 
   it('keeps the old state until a revocation is committed, then keeps it revoked', async () => {
     const root = directory();
-    const scope = createCaseActionScope(root);
+    const scope = createCaseActionScope(createStateFiles(root));
     await scope.exclusive(() => scope.initialize('connector-mail'));
     await scope.set('connector-mail', 'send', true);
     const stored = join(root, 'connector-mail');
@@ -560,7 +566,7 @@ describe('the owner’s case action scope', () => {
   });
 
   it('does not activate an old grant written after a newer revocation', async () => {
-    const scope = createCaseActionScope(directory());
+    const scope = createCaseActionScope(createStateFiles(directory()));
     await scope.exclusive(() => scope.initialize('connector-mail'));
     const old = scope.version('connector-mail', 'send');
     await scope.set('connector-mail', 'send', false);
@@ -570,7 +576,7 @@ describe('the owner’s case action scope', () => {
 
   it('fails closed when an existing scope loses its state file', async () => {
     const root = directory();
-    const scope = createCaseActionScope(root);
+    const scope = createCaseActionScope(createStateFiles(root));
     await scope.exclusive(() => scope.initialize('connector-mail'));
     await scope.set('connector-mail', 'send', true);
     rmSync(join(root, 'connector-mail', 'scope.json'));
@@ -580,7 +586,7 @@ describe('the owner’s case action scope', () => {
 
   it('does not reuse an old revision if the entire scope directory disappears', async () => {
     const root = directory();
-    const scope = createCaseActionScope(root);
+    const scope = createCaseActionScope(createStateFiles(root));
     await scope.exclusive(() => scope.initialize('connector-mail'));
     await scope.set('connector-mail', 'send', true);
     const old = scope.version('connector-mail', 'send');
@@ -595,11 +601,12 @@ describe('the owner’s case action scope', () => {
 
   it('refuses admission against a missing scope even if another process resets it later', async () => {
     const root = directory();
-    const scope = createCaseActionScope(root);
+    const scope = createCaseActionScope(createStateFiles(root));
     const moduleUrl = new URL('../tool-scope.ts', import.meta.url).href;
     const program = `
       import { createCaseActionScope } from ${JSON.stringify(moduleUrl)};
-      const scope = createCaseActionScope(${JSON.stringify(root)});
+      import { createStateFiles } from ${JSON.stringify(stateFilesUrl)};
+      const scope = createCaseActionScope(createStateFiles(${JSON.stringify(root)}));
       try {
         scope.version('connector-mail', 'send');
         process.send({ error: 'admitted an allow without an initialized scope' });
@@ -628,7 +635,7 @@ describe('the owner’s case action scope', () => {
     'does not let a suspended holder overwrite a later block from another process',
     async () => {
       const root = directory();
-      const scope = createCaseActionScope(join(root, 'scope'));
+      const scope = createCaseActionScope(createStateFiles(join(root, 'scope')));
       const storeDirectory = join(root, 'connectors');
       const book = new ConnectorBook({
         store: createFileConnectorStore(createStateFiles(storeDirectory)),
@@ -645,7 +652,7 @@ describe('the owner’s case action scope', () => {
         import { createCaseActionScope } from ${JSON.stringify(moduleUrl)};
         import { createFileConnectorStore } from ${JSON.stringify(new URL('../book.ts', import.meta.url).href)};
         import { createStateFiles } from ${JSON.stringify(new URL('../../base/host/node/state-files.ts', import.meta.url).href)};
-        const scope = createCaseActionScope(${JSON.stringify(join(root, 'scope'))});
+        const scope = createCaseActionScope(createStateFiles(${JSON.stringify(join(root, 'scope'))}));
         const store = createFileConnectorStore(createStateFiles(${JSON.stringify(storeDirectory)}));
         await scope.exclusive(async () => {
           const captured = await store.get(${JSON.stringify(connector.id)});
@@ -689,7 +696,7 @@ describe('the owner’s case action scope', () => {
     'does not treat inaccessible settings as a successful revocation',
     async () => {
       const root = directory();
-      const scope = createCaseActionScope(root);
+      const scope = createCaseActionScope(createStateFiles(root));
       await scope.exclusive(() => scope.initialize('connector-mail'));
       await scope.set('connector-mail', 'send', true);
       const stored = join(root, 'connector-mail');
@@ -708,7 +715,7 @@ describe('the owner’s case action scope', () => {
     'keeps the original settings if a reset cannot commit its new generation',
     async () => {
       const root = directory();
-      const scope = createCaseActionScope(root);
+      const scope = createCaseActionScope(createStateFiles(root));
       await scope.exclusive(() => scope.initialize('connector-mail'));
       await scope.set('connector-mail', 'send', true);
       const before = scope.version('connector-mail', 'send');
@@ -728,7 +735,7 @@ describe('the owner’s case action scope', () => {
     'retains reset invalidation when later cleanup cannot finish',
     async () => {
       const root = directory();
-      const scope = createCaseActionScope(root);
+      const scope = createCaseActionScope(createStateFiles(root));
       await scope.exclusive(() => scope.initialize('connector-mail'));
       await scope.set('connector-mail', 'send', true);
       const before = scope.version('connector-mail', 'send');
@@ -750,12 +757,13 @@ describe('the owner’s case action scope', () => {
 
   it('does not restore a revoked tool when another process allows a different one', async () => {
     const root = directory();
-    const scope = createCaseActionScope(root);
+    const scope = createCaseActionScope(createStateFiles(root));
     await scope.exclusive(() => scope.initialize('connector-mail'));
     const moduleUrl = new URL('../tool-scope.ts', import.meta.url).href;
     const program = `
       import { createCaseActionScope } from ${JSON.stringify(moduleUrl)};
-      const scope = createCaseActionScope(${JSON.stringify(root)});
+      import { createStateFiles } from ${JSON.stringify(stateFilesUrl)};
+      const scope = createCaseActionScope(createStateFiles(${JSON.stringify(root)}));
       process.on('message', async ({ tool, allowed }) => {
         try { await scope.exclusive(() => scope.set('connector-mail', tool, allowed)); process.send({ ok: true }); }
         catch (error) { process.send({ error: String(error) }); }
@@ -794,11 +802,12 @@ describe('the owner’s case action scope', () => {
 
   it('holds connector setting changes across processes', async () => {
     const root = directory();
-    const scope = createCaseActionScope(root);
+    const scope = createCaseActionScope(createStateFiles(root));
     const moduleUrl = new URL('../tool-scope.ts', import.meta.url).href;
     const program = `
       import { createCaseActionScope } from ${JSON.stringify(moduleUrl)};
-      const scope = createCaseActionScope(${JSON.stringify(root)});
+      import { createStateFiles } from ${JSON.stringify(stateFilesUrl)};
+      const scope = createCaseActionScope(createStateFiles(${JSON.stringify(root)}));
       await scope.exclusive(async () => {
         process.send({ ready: true });
         await new Promise((resolve) => process.once('message', resolve));
@@ -835,12 +844,13 @@ describe('the owner’s case action scope', () => {
       const root = directory();
       const real = join(root, 'state');
       const alias = join(root, 'alias');
-      const scope = createCaseActionScope(real);
+      const scope = createCaseActionScope(createStateFiles(real));
       symlinkSync(real, alias, 'dir');
       const moduleUrl = new URL('../tool-scope.ts', import.meta.url).href;
       const program = `
         import { createCaseActionScope } from ${JSON.stringify(moduleUrl)};
-        const scope = createCaseActionScope(${JSON.stringify(alias)});
+      import { createStateFiles } from ${JSON.stringify(stateFilesUrl)};
+        const scope = createCaseActionScope(createStateFiles(${JSON.stringify(alias)}));
         await scope.exclusive(async () => {
           process.send({ ready: true });
           await new Promise((resolve) => process.once('message', resolve));
@@ -873,11 +883,12 @@ describe('the owner’s case action scope', () => {
 
   it('releases the settings lock when its process exits unexpectedly', async () => {
     const root = directory();
-    const scope = createCaseActionScope(root);
+    const scope = createCaseActionScope(createStateFiles(root));
     const moduleUrl = new URL('../tool-scope.ts', import.meta.url).href;
     const program = `
       import { createCaseActionScope } from ${JSON.stringify(moduleUrl)};
-      const scope = createCaseActionScope(${JSON.stringify(root)});
+      import { createStateFiles } from ${JSON.stringify(stateFilesUrl)};
+      const scope = createCaseActionScope(createStateFiles(${JSON.stringify(root)}));
       setInterval(() => {}, 1000);
       await scope.exclusive(async () => {
         process.send({ ready: true });

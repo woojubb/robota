@@ -3,13 +3,14 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -326,6 +327,96 @@ describe('the operations a recovery relies on', () => {
       expect(files.exists('.write.lock')).toBe(false);
     },
   );
+});
+
+describe('what a settings scope keeps beside its own folder', () => {
+  it('finds the folder it stands in by its real place, and the name it has there', () => {
+    const files = createStateFiles(join(root, 'scope'));
+    const beside = files.neighbours();
+    expect(beside.name).toBe('scope');
+    expect(beside.files.path).toBe(dirname(realpathSync(join(root, 'scope'))));
+    beside.files.write('.scope-recovery.json', '{}');
+    expect(existsSync(join(root, '.scope-recovery.json'))).toBe(true);
+  });
+
+  it('follows a link only when asked to', () => {
+    if (!posix) return;
+    mkdirSync(join(root, 'real'));
+    symlinkSync(join(root, 'real'), join(root, 'link'));
+    const files = createStateFiles(root, { tighten: false });
+    expect(files.inspect('link')?.kind).toBe('other');
+    expect(files.inspect('link', { follow: true })?.kind).toBe('folder');
+    expect(files.inspect('missing', { follow: true })).toBeUndefined();
+  });
+
+  it('says when it cannot be written in, with the error of the system', () => {
+    const files = createStateFiles(join(root, 'open'));
+    expect(() => files.checkWritable()).not.toThrow();
+    expect(() => createStateFiles(join(root, 'absent'), { lazy: true }).checkWritable()).toThrow(
+      expect.objectContaining({ code: 'ENOENT' }),
+    );
+  });
+
+  it('removes a name and everything under it, and does nothing for a name that is not there', () => {
+    const files = createStateFiles(join(root, 'tree'));
+    mkdirSync(join(root, 'tree', 'connector', 'nested'), { recursive: true });
+    writeFileSync(join(root, 'tree', 'connector', 'nested', 'a.json'), '{}');
+    flushed.calls = 0;
+    files.removeTree('connector');
+    expect(files.exists('connector')).toBe(false);
+    expect(flushed.calls).toBe(posix ? 1 : 0);
+    files.removeTree('connector');
+    expect(flushed.calls).toBe(posix ? 1 : 0);
+  });
+
+  it.skipIf(!posix)(
+    'takes a lock without waiting, keeps it from a second taker and lets it go',
+    () => {
+      const files = createStateFiles(join(root, 'locks'));
+      const refuse = (reason: string) => new RefusedError(reason);
+      const first = files.tryLock('.a.lock', refuse);
+      expect(first).toBeDefined();
+      expect(files.tryLock('.a.lock', refuse)).toBeUndefined();
+      expect(files.lockOwnerHasExited('.a.lock')).toBe(false);
+      first?.release();
+      expect(files.exists('.a.lock')).toBe(false);
+    },
+  );
+
+  it.skipIf(!posix)(
+    'writes a lock and what is above it to the disk, and removes it for any holder',
+    () => {
+      const files = createStateFiles(join(root, 'marks'));
+      const refuse = (reason: string) => new RefusedError(reason);
+      expect(files.tryLock('.m.active', refuse)).toBeDefined();
+      flushed.calls = 0;
+      files.flushLock('.m.active');
+      expect(flushed.calls).toBe(4);
+      files.removeLock('.m.active', refuse);
+      expect(files.exists('.m.active')).toBe(false);
+      expect(() => files.removeLock('.m.active', refuse)).toThrow(
+        'The settings marker cannot be read',
+      );
+    },
+  );
+
+  it.skipIf(!posix)('waits for a lock with its own words and its own number of tries', async () => {
+    const files = createStateFiles(join(root, 'wording'));
+    const refuse = (reason: string) => new RefusedError(reason);
+    const held = files.tryLock('.w.lock', refuse);
+    const locked = files.lockWith('.w.lock', {
+      busy: 'Custom words for busy',
+      unavailable: 'Custom words for unavailable',
+      refuse,
+      attempts: 2,
+    });
+    const started = Date.now();
+    await expect(locked(async () => 'never')).rejects.toThrow('Custom words for busy');
+    expect(Date.now() - started).toBeGreaterThanOrEqual(90);
+    expect(Date.now() - started).toBeLessThan(1000);
+    held?.release();
+    await expect(locked(async () => 'ran')).resolves.toBe('ran');
+  });
 });
 
 describe('this machine as the host', () => {

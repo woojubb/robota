@@ -275,13 +275,15 @@ describe('case connector authority', () => {
       auth: 'none',
     });
     const { case: opened } = await harness.capabilities.cases.open(SIGN_IN);
-    const scope = createCaseActionScope(join(harness.stateDir, 'case-action-scope'));
+    const scope = createCaseActionScope(
+      createStateFiles(join(harness.stateDir, 'case-action-scope')),
+    );
     const bindings = createCaseConnectorBindings({
       files: createStateFiles(join(harness.stateDir, 'case-connector-bindings')),
       cases: harness.capabilities.cases,
       connectors: book,
       scope,
-      writes: createCaseActionScope(join(harness.stateDir, 'cases')),
+      writes: createCaseActionScope(createStateFiles(join(harness.stateDir, 'cases'))),
     });
     const initial = (await bindings.get(opened.id))!;
     await bindings.set(opened.id, connector.id, initial.revision);
@@ -316,13 +318,15 @@ describe('case connector authority', () => {
       auth: 'none',
     });
     const { case: opened } = await harness.capabilities.cases.open(SIGN_IN);
-    const scope = createCaseActionScope(join(harness.stateDir, 'case-action-scope'));
+    const scope = createCaseActionScope(
+      createStateFiles(join(harness.stateDir, 'case-action-scope')),
+    );
     const options = {
       files: createStateFiles(join(harness.stateDir, 'case-connector-bindings')),
       cases: harness.capabilities.cases,
       connectors: book,
       scope,
-      writes: createCaseActionScope(join(harness.stateDir, 'cases')),
+      writes: createCaseActionScope(createStateFiles(join(harness.stateDir, 'cases'))),
     };
     const bindings = createCaseConnectorBindings(options);
     const authority = () => bindings.authoritySnapshot(opened.id);
@@ -359,14 +363,16 @@ describe('case connector authority', () => {
       auth: 'none',
     });
     const { case: opened } = await harness.capabilities.cases.open(SIGN_IN);
-    const scope = createCaseActionScope(join(harness.stateDir, 'case-action-scope'));
+    const scope = createCaseActionScope(
+      createStateFiles(join(harness.stateDir, 'case-action-scope')),
+    );
     const directory = join(harness.stateDir, 'case-connector-bindings');
     const bindings = createCaseConnectorBindings({
       files: createStateFiles(directory),
       cases: harness.capabilities.cases,
       connectors: book,
       scope,
-      writes: createCaseActionScope(join(harness.stateDir, 'cases')),
+      writes: createCaseActionScope(createStateFiles(join(harness.stateDir, 'cases'))),
     });
     const path = join(directory, `${opened.id}.json`);
     const revision = '00000000-0000-4000-8000-000000000001';
@@ -405,8 +411,8 @@ describe('case connector authority', () => {
       files: createStateFiles(join(harness.stateDir, 'case-connector-bindings')),
       cases: harness.capabilities.cases,
       connectors: book,
-      scope: createCaseActionScope(join(harness.stateDir, 'case-action-scope')),
-      writes: createCaseActionScope(join(harness.stateDir, 'cases')),
+      scope: createCaseActionScope(createStateFiles(join(harness.stateDir, 'case-action-scope'))),
+      writes: createCaseActionScope(createStateFiles(join(harness.stateDir, 'cases'))),
     });
     const initial = (await bindings.get(opened.id))!;
     await bindings.set(opened.id, connector.id, initial.revision);
@@ -467,8 +473,10 @@ describe('case connector authority', () => {
       auth: 'none',
     });
     const { case: opened } = await harness.capabilities.cases.open(SIGN_IN);
-    const scope = createCaseActionScope(join(harness.stateDir, 'case-action-scope'));
-    const writes = createCaseActionScope(join(harness.stateDir, 'cases'));
+    const scope = createCaseActionScope(
+      createStateFiles(join(harness.stateDir, 'case-action-scope')),
+    );
+    const writes = createCaseActionScope(createStateFiles(join(harness.stateDir, 'cases')));
     const bindings = createCaseConnectorBindings({
       files: createStateFiles(join(harness.stateDir, 'case-connector-bindings')),
       cases: harness.capabilities.cases,
@@ -856,7 +864,9 @@ describe('the person chooses a case connector', () => {
       connectorId: connector.body.connector.id,
       revision: initial.revision,
     });
-    const scope = createCaseActionScope(join(harness.stateDir, 'case-action-scope'));
+    const scope = createCaseActionScope(
+      createStateFiles(join(harness.stateDir, 'case-action-scope')),
+    );
     let release!: () => void;
     let entered!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -951,7 +961,9 @@ describe('the person chooses a case connector', () => {
     const first = await harness.capabilities.cases.open(SIGN_IN);
     const second = await harness.capabilities.cases.open({ ...SIGN_IN, source: 'another-item' });
     const other = await startHarness({ stateDir: harness.stateDir });
-    const scope = createCaseActionScope(join(harness.stateDir, 'case-action-scope'));
+    const scope = createCaseActionScope(
+      createStateFiles(join(harness.stateDir, 'case-action-scope')),
+    );
     let release!: () => void;
     let entered!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -987,8 +999,10 @@ describe('the person chooses a case connector', () => {
   it('does not hold connector settings while a case write is busy', async () => {
     harness = await startHarness();
     const opened = await harness.capabilities.cases.open(SIGN_IN);
-    const writes = createCaseActionScope(join(harness.stateDir, 'cases'));
-    const scope = createCaseActionScope(join(harness.stateDir, 'case-action-scope'));
+    const writes = createCaseActionScope(createStateFiles(join(harness.stateDir, 'cases')));
+    const scope = createCaseActionScope(
+      createStateFiles(join(harness.stateDir, 'case-action-scope')),
+    );
     let release!: () => void;
     let entered!: () => void;
     const gate = new Promise<void>((resolve) => {
