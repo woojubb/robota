@@ -1,0 +1,37 @@
+{
+  "name": "@robota-sdk/knowledge-wiki",
+  "version": "0.1.0",
+  "private": true,
+  "description": "What an agent remembers about one person, as pages of sourced claims: the rules of keeping, replacing and forgetting, search, a SQLite store, and the check that no secret is kept",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsgo --noEmit",
+    "lint": "eslint src/ --ext .ts"
+  },
+  "dependencies": {
+    "@robota-sdk/service-kit": "workspace:^"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "vitest": "^4.1.12"
+  },
+  "license": "AGPL-3.0-only OR LicenseRef-Commercial",
+  "volta": {
+    "extends": "../../package.json"
+  }
+}

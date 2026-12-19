@@ -13,8 +13,9 @@ built from them.
 Libraries sit below, composition roots on top. Rows are ordered by dependency: a package's production
 dependencies are only packages in its own row or in lower rows, never in a higher row (test-only
 dependencies may reach up). Everything under
-`packages/` is neutral, except the one published composition root that lives there (`packages/agent-cli`);
-product opinions live in the composition roots, and product code lives with the root that uses it (below).
+`packages/` is neutral, except the one published composition root that lives there (`packages/agent-cli`)
+and the private packages that hold product code two roots share; product opinions live in the composition
+roots, and product code lives with the root that uses it (below).
 
 ```
 Composition roots
@@ -74,7 +75,10 @@ SDK packages (@robota-sdk/*)
   Building blocks       agent-tools (its ./defaults entry is the default tool set, Node only) ·
                         agent-plugin · agent-mcp · agent-session-analytics ·
                         agent-telemetry-otel ·
-                        agent-provider (one subpath per vendor; vendor SDKs are optional peers)
+                        agent-provider (one subpath per vendor; vendor SDKs are optional peers) ·
+                        knowledge-wiki (private: what an agent remembers about one person, as pages of
+                        sourced statements; shared by the personal agent and the hosted assistant, on
+                        service-kit alone)
   Contracts             agent-interface (one subpath per family: session, session-mobility,
                         command, execution, analytics, transport, tui; the session and transport
                         families also have a testing subpath)
@@ -189,7 +193,7 @@ configuration or network endpoint. In particular, a provider SDK may refuse clie
   `product-config`,
   `agent-plugin`, `agent-executor`, `agent-session`, `agent-mcp`,
   `agent-tools`, `agent-framework`, `agent-product`, `agent-platform`, `agent-platform-robota`,
-  `service-kit`
+  `service-kit`, `knowledge-wiki`
 - **Browser (DOM)**: `agent-ui-web`, `agent-gui-web` — free of Node
   like the neutral packages, and they also need a DOM.
 - **Node host**: `agent-cli`, `agent-ui-terminal`, `agent-os`, `agent-local-host`,
