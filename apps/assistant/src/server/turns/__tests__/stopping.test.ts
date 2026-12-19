@@ -103,7 +103,11 @@ describe('stopping', () => {
     expect(t.s.platform.state.putCalls).toBe(2);
     expect(t.rows('turns')).toMatchObject([{ state: 'stopped' }]);
     expect(t.s.platform.runs.size).toBe(1);
-    expect(t.s.world.settled).toContainEqual({ run: t.rows('turns')[0]?.['run'], units: 0, searches: 0 });
+    expect(t.s.world.settled).toContainEqual({
+      run: t.rows('turns')[0]?.['run'],
+      units: 0,
+      searches: 0,
+    });
   });
 
   it('while the answer is on its way leaves the words without it', async () => {
