@@ -13,6 +13,7 @@
     "deliver": "node scripts/deliver.mjs"
   },
   "dependencies": {
+    "@robota-sdk/service-kit": "workspace:^",
     "react": "19.2.8",
     "react-dom": "19.2.8"
   },

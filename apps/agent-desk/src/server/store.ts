@@ -5,24 +5,26 @@
  * runs on `node:sqlite`. Secrets never reach it: the callers hand over digests, never codes or tokens.
  */
 import {
+  codePoints,
+  dayOf,
+  estimateTokens,
+  numberOf as num,
+  textOf as text,
+  type ISql,
+  type TIssueCode,
+  type TRedeem,
+  type TRow,
+  type TSqlValue,
+} from '@robota-sdk/service-kit';
+
+import {
   LIMITS,
   type TAccent,
   type TErrorCode,
   type TLocale,
   type TTurnStep,
 } from '../shared/contract';
-import { estimateTokens } from './tokens';
-import { codePoints } from './text';
-
-export type TSqlValue = string | number | null;
-export type TRow = Record<string, TSqlValue>;
-
-export interface ISql {
-  all(sql: string, ...params: TSqlValue[]): TRow[];
-  run(sql: string, ...params: TSqlValue[]): void;
-  /** Everything inside commits together; a throw undoes it all. */
-  transaction<T>(fn: () => T): T;
-}
+import { SESSION_LIFETIME_MS } from './sign-in';
 
 /**
  * 5: a deleted agent is remembered for reports, takedowns of owners outlive accounts, reports and
@@ -39,7 +41,6 @@ export const CODES_PER_ADDRESS_DAY = 20;
 /** The row of a counter that holds an address's total over all networks. */
 const EVERY_NETWORK = '*';
 export const CODE_TRIES = 5;
-export const SESSION_LIFETIME_MS = 30 * DAY_MS;
 export const OWNER_NOTICES_PER_DAY = 20;
 /** What one network may ask the whole service in a day, whichever agents. */
 export const NETWORK_MESSAGES_PER_DAY = 120;
@@ -146,10 +147,6 @@ export const TABLES = [
   'agent_days',
   'unit_days',
 ] as const;
-
-export function dayOf(ms: number): string {
-  return new Date(ms).toISOString().slice(0, 10);
-}
 
 // What the store hands out.
 
@@ -290,8 +287,6 @@ export interface ITurnRecord {
   };
 }
 
-export type TIssueCode = 'ok' | 'too_soon' | 'daily_limit' | 'network_limit' | 'closed';
-export type TRedeem = { kind: 'ok'; userId: string } | { kind: 'wrong' } | { kind: 'expired' };
 export type THistoryEvent =
   | { kind: 'sent'; name: string; contact: string; note: string; corrected: TCardField[] }
   | { kind: 'declined' };
@@ -326,9 +321,6 @@ export type TClaim =
   | { kind: 'claimed'; decision: IDecision; notify: boolean; messageId?: string }
   | { kind: 'taken'; decision: IDecision }
   | { kind: 'not_waiting' };
-
-const text = (row: TRow, key: string): string => String(row[key] ?? '');
-const num = (row: TRow, key: string): number => Number(row[key] ?? 0);
 
 /** Brings a database written by an older version up to this one, in place. */
 function migrate(sql: ISql, from: number): void {

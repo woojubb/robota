@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-import { fitResults, ANSWER_BYTES } from '../agent';
+import { ANSWER_BYTES, fitResults } from '@robota-sdk/service-kit';
 import { harness, makeAgent, newTurnId, publishAgent, type TAny } from './helpers';
 
 const ko = JSON.parse(

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { decodeEntities, extractHtml, extractPlain } from '../extract';
+import { decodeEntities, extractHtml, extractPlain } from '../extract.js';
 
 describe('extractHtml', () => {
   const page = `<!DOCTYPE html><html><head><title>Our &amp; Shop</title><style>p{color:red}</style>

@@ -1,10 +1,10 @@
 /** The fetch handler: pages and `/api/*`, with its dependencies built from the environment. */
+import { createPlatform, insecureResponse, withHsts } from '@robota-sdk/service-kit';
+
 import { createApi } from './api';
 import type { IEnv } from './env';
 import { parseGuides, routePage, servePage, type IPublicHead } from './pages';
-import { createPlatform } from './platform';
 import { DEFAULT_DAILY_UNITS, STORE_METHODS, type TRemoteStore } from './store';
-import { insecureResponse, withHsts } from './transport';
 
 export { DeskData } from './desk-data';
 
