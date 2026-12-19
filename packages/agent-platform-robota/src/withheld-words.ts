@@ -41,7 +41,8 @@ const AMOUNTS = [
 /** The kind of private word `text` holds, as the agent is told of it; undefined when it holds none. */
 export function privateKindIn(text: string, withhold: readonly string[]): string | undefined {
   const plain = folded(text);
-  if (withhold.some((word) => holds(plain, folded(word))))
+  const parts = plain.split(/[^\p{L}\p{N}]+/u);
+  if (withhold.some((word) => holds(plain, parts, folded(word))))
     return 'a name or another word that must not leave this run';
   if (EMAIL.test(plain)) return 'an email address';
   if (holdsPhoneNumber(plain)) return 'a phone number, or digits that look like one';
@@ -52,13 +53,12 @@ export function privateKindIn(text: string, withhold: readonly string[]): string
  * Whether the text holds the word: anywhere as it stands, since a particle may be glued to a name, or
  * with signs and spaces between its letters, where it begins a word and, unless it is Korean, ends one.
  */
-function holds(text: string, word: string): boolean {
+function holds(text: string, parts: readonly string[], word: string): boolean {
   const letters = word.replace(/[^\p{L}\p{N}]/gu, '');
   // One letter, such as a family name of one syllable, stands in half of all texts.
   if ([...letters].length < 2) return false;
   if (text.includes(word) || text.includes(letters)) return true;
   const isKorean = /[\uac00-\ud7a3]$/.test(letters);
-  const parts = text.split(/[^\p{L}\p{N}]+/u);
   return parts.some((_part, first) => {
     let joined = '';
     for (let at = first; at < parts.length && joined.length < letters.length; at += 1)

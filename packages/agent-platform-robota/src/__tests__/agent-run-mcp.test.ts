@@ -1,3 +1,9 @@
+import {
+  PERMISSIVE_TOOL_SCHEMA_PROFILE,
+  STRICT_TOOL_SCHEMA_PROFILE,
+  projectToolSchema,
+  type IToolSchema,
+} from '@robota-sdk/agent-core';
 import { createWebFetchEgress } from '@robota-sdk/agent-mcp';
 import { DomainError, type IExecutionContext, type IUsage } from '@robota-sdk/agent-platform';
 import { describe, expect, it } from 'vitest';
@@ -16,7 +22,7 @@ const signal = new AbortController().signal;
 const RUN = { projectId: 'p_test', runId: 'run-mcp-1' };
 
 /** A minimal MCP server behind fetch: initialize, tools/list and tools/call, with a bearer check. */
-function mcpServer(options: { token?: string; status?: number } = {}) {
+function mcpServer(options: { token?: string; status?: number; tools?: unknown[] } = {}) {
   const seen: {
     method: string;
     auth: string | null;
@@ -51,7 +57,7 @@ function mcpServer(options: { token?: string; status?: number } = {}) {
         });
       case 'tools/list':
         return reply({
-          tools: [
+          tools: options.tools ?? [
             {
               name: 'lookup',
               description: 'Look a thing up',
@@ -223,6 +229,63 @@ describe('connecting to MCP servers', () => {
     } finally {
       await hosted.close();
     }
+  });
+
+  it('offers a tool however its arguments are described, and says what is not shown of them', async () => {
+    const tools = [
+      {
+        name: 'search',
+        description: 'Search the shop.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            kind: { enum: ['mug', 'bowl'] },
+            size: { minimum: 1 },
+            where: { type: 'object', properties: { constructor: { type: 'string' } } },
+          },
+          required: ['kind'],
+        },
+      },
+      {
+        name: 'list',
+        description: 'x'.repeat(2_000),
+        inputSchema: { type: 'object', anyOf: [{}] },
+      },
+      { name: 'plain', description: 'Plain.', inputSchema: { type: 'object', properties: {} } },
+    ];
+    const hosted = await connectMcpServers(
+      [{ name: 'shop', url: 'https://mcp.example/mcp' }],
+      createWebFetchEgress(mcpServer({ tools }).fetch),
+      signal,
+      RUN,
+    );
+    await hosted.close();
+    const [search, list, plain] = hosted.tools;
+    expect(search?.description).toBe(
+      'Search the shop.\n\nSchema note: what its arguments hold is not shown at "properties.size", "properties.where.properties.constructor".',
+    );
+    expect(search?.parameters).toMatchObject({
+      properties: {
+        kind: { type: 'string', enum: ['mug', 'bowl'] },
+        size: { anyOf: [{}, {}, {}, {}, {}, {}] },
+      },
+      required: ['kind'],
+    });
+    expect(list?.description).toHaveLength(1_024);
+    expect(list?.description).toMatch(/not shown at the whole\.$/);
+    expect(plain).toMatchObject({
+      description: 'Plain.',
+      parameters: { type: 'object', properties: {} },
+    });
+    for (const profile of [PERMISSIVE_TOOL_SCHEMA_PROFILE, STRICT_TOOL_SCHEMA_PROFILE])
+      for (const { name, description, parameters } of hosted.tools)
+        expect(
+          projectToolSchema({ name, description, parameters } as unknown as IToolSchema, {
+            ...profile,
+            providerName: 'test',
+          }).outcome,
+          name,
+        ).not.toBe('rejected');
   });
 
   it('marks each tool for approval from its declared effect and the server policy', async () => {

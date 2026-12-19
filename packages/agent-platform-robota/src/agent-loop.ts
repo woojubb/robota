@@ -20,6 +20,7 @@ import {
 import { nothingWithinBound } from './length-bound.js';
 import type { IHostedTools } from './mcp-tools.js';
 import { modelFailure } from './model-failure.js';
+import { offeredParameters } from './tool-parameters.js';
 import { checkAllowance, estimateTokens } from './unit-limit.js';
 import type { IWebAccess, IWebSource } from './web-access.js';
 import { createWebTools, type IWebTools, type IWebUse } from './web-tools.js';
@@ -134,7 +135,10 @@ export async function runAgentSegment(
     offers.set(tool.name, { kind: 'mcp', server: tool.server, approval: tool.requireApproval });
   for (const tool of web?.tools ?? []) offers.set(tool.name, { kind: 'web' });
   const offered: IAgentTool[] = [
-    ...request.tools,
+    ...request.tools.map((tool) => ({
+      ...tool,
+      parameters: offeredParameters(tool.parameters).parameters,
+    })),
     ...(hosted?.tools ?? []).map(({ name, description, parameters }) => ({
       name,
       description,

@@ -34,8 +34,10 @@ you lost is safe to repeat. A read with `wait` answers as soon as the run change
 ## Let the agent use your data
 
 You describe functions; the agent decides when to call them. The run then stops as `requires_action`, your
-server does the work and answers, and the run goes on. The platform never reaches into your system. This is
-a whole program for Node.js 22. Save it as `agent.mjs` and run it with `ROBOTA_API_KEY` set:
+server does the work and answers, and the run goes on. The platform never reaches into your system. Describe
+the arguments with a JSON Schema in which each part has a `type`, an `enum` or an `anyOf`: a schema the model
+could not be told of is refused as `invalid_request`, with the tool, the place and what to write instead.
+This is a whole program for Node.js 22. Save it as `agent.mjs` and run it with `ROBOTA_API_KEY` set:
 
 ```javascript
 const API = process.env.ROBOTA_API ?? 'https://api.robota.io';

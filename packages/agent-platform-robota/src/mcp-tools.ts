@@ -27,6 +27,7 @@ import {
   type IMcpToolsRequest,
   type IMcpToolsResult,
 } from './mcp-connection.js';
+import { offeredParameters, type IParameterRefusal } from './tool-parameters.js';
 
 /** A tool the executor calls itself, on one of the run's MCP servers. */
 export interface IHostedTool {
@@ -51,6 +52,8 @@ export interface IHostedTools {
 
 const TIMEOUTS = { startupMs: 10_000, perCallMs: 30_000 };
 const MAX_TOOLS_PER_SERVER = 64;
+const MAX_DESCRIPTION_CHARS = 1_024;
+const MAX_NOTE_CHARS = 300;
 const PUBLIC_NAME = /[^A-Za-z0-9_-]/g;
 
 /**
@@ -138,12 +141,18 @@ export async function connectMcpServers(
         if (allowed && !allowed.has(tool.name)) continue;
         const name = `${server.name}__${tool.name}`.replace(PUBLIC_NAME, '_').slice(0, 64);
         if (tools.some((entry) => entry.name === name)) continue;
+        const { parameters, refused } = offeredParameters({
+          type: 'object',
+          ...(tool.inputSchema as Record<string, unknown>),
+        });
+        const note = notShown(refused);
+        const description = tool.description ?? `${tool.name} on ${server.name}`;
         tools.push({
           name,
           server: server.name,
           toolName: tool.name,
-          description: (tool.description ?? `${tool.name} on ${server.name}`).slice(0, 1_024),
-          parameters: { type: 'object', ...(tool.inputSchema as Record<string, unknown>) },
+          description: `${description.slice(0, MAX_DESCRIPTION_CHARS - note.length)}${note}`,
+          parameters,
           requireApproval: needsApproval(server, tool.name, tool.annotations),
         });
       }
@@ -171,6 +180,17 @@ export async function connectMcpServers(
     },
     close,
   };
+}
+
+/**
+ * A server's tool cannot be refused for how its arguments are described, so it is offered all the same,
+ * and its description says which of them the agent is told nothing of.
+ */
+function notShown(refused: readonly IParameterRefusal[]): string {
+  if (refused.length === 0) return '';
+  const places = refused.map(({ path }) => (path.length > 0 ? `"${path.join('.')}"` : 'the whole'));
+  const note = `\n\nSchema note: what its arguments hold is not shown at ${places.join(', ')}`;
+  return `${note.slice(0, MAX_NOTE_CHARS)}.`;
 }
 
 /** What a tool returned, as the agent reads it: its text parts, or its structured result as JSON. */
