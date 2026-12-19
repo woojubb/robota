@@ -185,6 +185,8 @@ function cards(locale: TLocale): IWorld {
     { ago: 20, text: t.remembered, noted: [{ id: 'm9', text: t.memoryQuiet }] },
     { ago: 15, who: 'person', text: t.promiseAsk },
     { ago: 15, text: t.promiseAnswer, notOnAgenda: true },
+    { ago: 12, who: 'person', text: t.unchangedAsk },
+    { ago: 12, text: t.unchangedAnswer, unchanged: true },
     { ago: 10, who: 'person', text: t.manyAsk },
     {
       ago: 10,

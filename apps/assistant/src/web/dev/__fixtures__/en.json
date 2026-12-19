@@ -29,6 +29,8 @@
   ],
   "promiseAsk": "Tell me once more this evening to take my medicine",
   "promiseAnswer": "Yes, I will tell you again in the evening.",
+  "unchangedAsk": "Take the winter blankets off my to-dos",
+  "unchangedAnswer": "Done, they are off your to-dos.",
   "lookTold": "The tickets you asked about are on sale now. There are still seats in the middle of the second floor.",
   "remembered": "I will remember that and look at quiet places first.",
   "rememberAsk": "I do not like noisy places",

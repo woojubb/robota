@@ -268,6 +268,15 @@ describe('what was said', () => {
     });
   });
 
+  it('says under an answer that sounds otherwise that nothing was changed, with nothing to press', async () => {
+    await open({ items: [item(1, { unchanged: true })] });
+    const line = screen.getByText(t.unchanged);
+    expect(line.closest('[data-pos]')?.querySelector('button')).toBeNull();
+    cleanup();
+    await open({ items: [item(1)] });
+    expect(screen.queryByText(t.unchanged)).toBeNull();
+  });
+
   it('says what could not be mailed', async () => {
     await open({ items: [item(1, { cause: 'reminder', undelivered: true })] });
     expect(screen.getByText(t.undelivered)).toBeTruthy();
