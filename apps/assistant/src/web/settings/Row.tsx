@@ -27,7 +27,7 @@ export function Row({
   const t = useWords(words);
   const label = useId();
   return (
-    <div className="setting">
+    <div className="setting" data-place="" tabIndex={-1}>
       <div className="setting-words">
         <p>
           <span id={label}>{title}</span>

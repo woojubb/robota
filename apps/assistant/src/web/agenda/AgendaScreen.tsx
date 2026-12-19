@@ -80,7 +80,7 @@ function Group({
     day: () => times.day(group.kind === 'day' ? group.date : ''),
   }[group.kind]();
   return (
-    <section data-kind={group.kind} aria-label={name}>
+    <section data-kind={group.kind} aria-label={name} data-place="" tabIndex={-1}>
       <h2>{name}</h2>
       <ul>
         {group.entries.map((placed) => (
@@ -122,7 +122,7 @@ function Row({
       <EntryTime wall={wall} />
       <div className="agenda-what">
         <button type="button" onClick={() => desk.editEntry(entry)}>
-          {entry.title}
+          <bdi>{entry.title}</bdi>
         </button>
         <Ahead entry={entry} />
       </div>
@@ -162,13 +162,15 @@ function Ended({
 }) {
   const t = useWords(words);
   return (
-    <section className="agenda-ended" aria-label={t.ended}>
+    <section className="agenda-ended" aria-label={t.ended} data-place="" tabIndex={-1}>
       <h2>{t.ended}</h2>
       <p>{t.endedNote}</p>
       <ul>
         {entries.map((entry) => (
           <li key={entry.id}>
-            <span>{entry.title}</span>
+            <span>
+              <bdi>{entry.title}</bdi>
+            </span>
             <small>{entry.state === 'gone' ? t.gone : t.done}</small>
             <Button
               kind="quiet"

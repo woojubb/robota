@@ -6,6 +6,7 @@ import { LIMITS, type ISessionView } from '../../../shared/contract';
 import { LocaleContext } from '../../app/words';
 import en from '../../messages/site/en.json';
 import { Landing } from '../Landing';
+import { siteWords } from '../words';
 
 afterEach(() => {
   cleanup();
@@ -59,6 +60,18 @@ describe('the first page', () => {
     const code = screen.getByLabelText(en.signIn.code);
     await act(async () => void fireEvent.change(code, { target: { value: '123456' } }));
     expect(onSignedIn).toHaveBeenCalledOnce();
+  });
+
+  it('says when the amounts are fresh again, which the server counts by the days of UTC', () => {
+    const at = (zone: string) =>
+      new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: 'numeric', minute: '2-digit' })
+        .format(Date.UTC(2026, 11, 20))
+        .replace(/^0(?=\d:)/u, '');
+    const [korean, english] = [siteWords.ko.free, siteWords.en.free];
+    expect(korean.at).toBe(at('Asia/Seoul'));
+    for (const text of [korean.text, korean.used]) expect(text).toContain('9');
+    expect(english.at).toBe(`${at('UTC')} UTC`.replace('00:00', '0:00'));
+    for (const text of [english.text, english.used]) expect(text).toContain('midnight UTC');
   });
 
   it('states the amounts the server keeps to', async () => {

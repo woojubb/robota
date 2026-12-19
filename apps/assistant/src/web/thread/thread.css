@@ -94,11 +94,11 @@
 .at[data-asks] > .time::after {
   background: var(--now);
 }
-.at:focus {
+/* Where the address led: the ground shows it for a moment. */
+.at[data-found] {
   outline: none;
 }
-/* Where the address led: the ground shows it for a moment. */
-.at:focus > :not(.time) {
+.at[data-found] > :not(.time) {
   animation: found 2.4s var(--ease);
 }
 @keyframes found {

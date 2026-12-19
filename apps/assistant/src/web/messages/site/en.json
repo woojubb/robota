@@ -100,7 +100,7 @@
   },
   "free": {
     "title": "It’s free",
-    "text": "There is nowhere to enter a card. Each day has a set amount, and it fills up again the next day.",
+    "text": "There is nowhere to enter a card. Each day has a set amount, and it fills up again at midnight UTC.",
     "note": "With very long conversations, or when many people are here at once, it can run out a little earlier.",
     "filled": "Today’s amount is ready",
     "amounts": {
@@ -118,9 +118,10 @@
         "note": "{lettersFirstDay} on your first day"
       }
     },
-    "used": "You’ve used today’s messages. Let’s talk again tomorrow.",
+    "used": "You’ve used today’s messages. Let’s talk again after midnight UTC.",
     "told": "Time to take out the recycling.",
-    "always": "Reminders you set come even when the day’s amount is used up."
+    "always": "Reminders you set come even when the day’s amount is used up.",
+    "at": "0:00 UTC"
   },
   "questions": {
     "title": "Common questions",

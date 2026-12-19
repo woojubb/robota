@@ -1,11 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { PERSON_HEADER } from '../../../shared/contract';
+import { OWNER_ENTRY } from '../owner';
 import { installWorker, readPush, type IWorkerScope } from '../worker-core';
 
 const ORIGIN = 'https://desk.example';
 type TListener = (event: unknown) => void;
 
-function start(options: { pages?: ReturnType<typeof page>[]; language?: string } = {}) {
+function start(
+  options: { pages?: ReturnType<typeof page>[]; language?: string; owner?: string } = {},
+) {
   const listeners = new Map<string, TListener>();
   const happened: string[] = [];
   const shown: { title: string; options: Record<string, unknown> }[] = [];
@@ -27,6 +31,10 @@ function start(options: { pages?: ReturnType<typeof page>[]; language?: string }
       happened.push('reported');
       return { status: 200 };
     }),
+    caches: {
+      match: async (path: string) =>
+        options.owner && path === OWNER_ENTRY ? new Response(options.owner) : undefined,
+    },
     skipWaiting: async () => undefined,
     addEventListener: (type: string, listener: TListener) => void listeners.set(type, listener),
   };
@@ -105,6 +113,13 @@ describe('a notification', () => {
     await vi.advanceTimersByTimeAsync(1_000);
     await work;
     expect(worker.scope.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('is reported for the person who turned notifications on here, not for who is signed in', async () => {
+    const worker = start({ owner: 'p1' });
+    await worker.push(message());
+    const [, init] = worker.scope.fetch.mock.calls[0] ?? [];
+    expect(new Headers(init?.headers).get(PERSON_HEADER)).toBe('p1');
   });
 
   it('is there also for a message it cannot read, in the language of the browser', async () => {

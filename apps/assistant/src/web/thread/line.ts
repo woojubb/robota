@@ -3,7 +3,6 @@ import type { IItem, TLocale } from '../../shared/contract';
 import type { IUnsent } from '../app/outbox';
 import { clock, dateOf, daysUntil } from '../app/times';
 
-const DAY_MS = 86_400_000;
 const DAYS_BY_NAME = 7;
 
 export interface ILine {
@@ -63,7 +62,3 @@ export function whenWords(
   else day = named({ month: 'long', day: 'numeric' });
   return `${day} ${clock(at, zone)}`;
 }
-
-/** The amounts of a day are counted from midnight to midnight of UTC. */
-export const nextDay = (now: number): string =>
-  new Date((Math.floor(now / DAY_MS) + 1) * DAY_MS).toISOString();

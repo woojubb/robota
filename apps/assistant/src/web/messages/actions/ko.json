@@ -69,8 +69,8 @@
     "subject": "제목을 적어 주세요.",
     "body": "내용을 적어 주세요.",
     "offline": "연결이 끊겼어요. 다시 눌러도 두 번 나가지 않아요.",
-    "person_daily_limit": "메일은 하루에 {day}통까지예요. 첫날은 {first}통이에요. 내일 다시 눌러 주세요.",
-    "service_daily_limit": "오늘은 더 보낼 수 없어요. 내일 다시 눌러 주세요.",
+    "person_daily_limit": "메일은 하루에 {day}통까지예요. 첫날은 {first}통이에요. {when}부터 다시 보낼 수 있어요.",
+    "service_daily_limit": "오늘은 더 보낼 수 없어요. {when}부터 다시 보낼 수 있어요.",
     "invalid": "보낼 수 없는 주소나 내용이에요. 고친 뒤 다시 눌러 주세요.",
     "conflict": "다른 창에서 이미 정했어요."
   },

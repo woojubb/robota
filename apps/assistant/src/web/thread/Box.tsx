@@ -4,10 +4,11 @@ import { useId, useLayoutEffect, useState, type KeyboardEvent, type RefObject } 
 import { LIMITS } from '../../shared/contract';
 import { useNow } from '../app/browser';
 import { useDesk } from '../app/desk';
+import { nextDay } from '../app/times';
 import { fill, useLocale, useWords } from '../app/words';
 import { words } from '../messages/thread';
 import { Icon } from '../ui';
-import { nextDay, whenWords } from './line';
+import { whenWords } from './line';
 import { leftToday, waitingFull } from './room';
 
 const CHARS_SAID_FROM = 200;

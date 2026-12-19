@@ -87,6 +87,17 @@ describe('correcting a memory', () => {
     ]);
   });
 
+  it('gives the keyboard back to where it was when it is given up', () => {
+    renderOnDesk(<MemoryScreen />);
+    const edit = () => screen.getAllByRole('button', { name: /^Correct: /u })[0]!;
+    fireEvent.click(edit());
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(document.activeElement).toBe(edit());
+    fireEvent.click(edit());
+    fireEvent.keyDown(screen.getByLabelText('What to remember'), { key: 'Escape' });
+    expect(document.activeElement).toBe(edit());
+  });
+
   it('keeps what was typed and says why when it is a secret', async () => {
     renderOnDesk(<MemoryScreen />, {}, { 'PUT /memories/:id': refuse('invalid') });
     press('Correct: Does not drink coffee');

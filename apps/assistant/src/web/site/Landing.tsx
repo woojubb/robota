@@ -82,7 +82,7 @@ function Free() {
           <p className="note">{free.note}</p>
         </div>
         <Line>
-          <Moment time="0:00">
+          <Moment time={free.at}>
             <p>{free.filled}</p>
             <dl className="amounts">
               {[messages, searches, letters].map((row) => (

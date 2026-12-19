@@ -8,7 +8,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import type { Plugin } from 'vite';
 
-import { LOCALES, type TErrorCode, type TRouteName } from '../../shared/contract';
+import { LOCALES, PERSON_HEADER, type TErrorCode, type TRouteName } from '../../shared/contract';
 import { HANDLERS } from './routes';
 import { bare, SCENES } from './scenes';
 import { Refused, type IWorld } from './world';
@@ -39,7 +39,9 @@ async function answer(world: IWorld, request: IncomingMessage, url: URL): Promis
   if (world.broken && !url.pathname.endsWith('/start') && url.pathname !== '/api/session')
     throw new Refused('unavailable');
   if (url.pathname.startsWith('/api/me/')) {
-    if (!world.signedIn) throw new Refused('signed_out');
+    const named = request.headers[PERSON_HEADER];
+    if (!world.signedIn || (url.pathname !== '/api/me/start' && named !== world.person))
+      throw new Refused('signed_out');
     return answerMe(world, method, url, body);
   }
   if (url.pathname === '/api/session/code') return { requestId: 'r' };

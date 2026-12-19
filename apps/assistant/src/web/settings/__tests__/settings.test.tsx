@@ -157,10 +157,8 @@ describe("the person's own data", () => {
   });
 
   it('goes for good only after the address was typed', async () => {
-    const fetched = vi.fn(async (_url: string, _init: RequestInit) => Response.json({}));
-    vi.stubGlobal('fetch', fetched);
-    const signedOut = vi.fn();
-    open({ signedOut });
+    const leave = vi.fn(async (_confirm: string) => undefined);
+    open({ leave });
     press('Delete the account and everything in it');
     const confirm = screen.getByRole<HTMLButtonElement>('button', {
       name: 'Delete everything and leave',
@@ -170,13 +168,7 @@ describe("the person's own data", () => {
     expect(confirm.disabled).toBe(true);
     fireEvent.change(field, { target: { value: 'Jiwoo@example.com ' } });
     fireEvent.click(confirm);
-    await vi.waitFor(() => expect(signedOut).toHaveBeenCalled());
-    const [url, init] = fetched.mock.calls[0] ?? [];
-    expect([url, init?.method, init?.body]).toEqual([
-      '/api/account',
-      'DELETE',
-      JSON.stringify({ confirm: 'jiwoo@example.com' }),
-    ]);
+    await vi.waitFor(() => expect(leave).toHaveBeenCalledWith('jiwoo@example.com'));
   });
 
   it('is left alone by signing out', async () => {

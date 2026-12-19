@@ -19,7 +19,7 @@ export function MemoryPanel() {
     .sort((one, other) => Date.parse(other.at) - Date.parse(one.at))
     .slice(0, SHOWN);
   return (
-    <section className="memory-panel" aria-labelledby={heading}>
+    <section className="memory-panel" aria-labelledby={heading} data-place="" tabIndex={-1}>
       <header>
         <h2 id={heading}>{t.title}</h2>
         <a href="/app/memory">{t.all}</a>
@@ -28,7 +28,9 @@ export function MemoryPanel() {
       <ul>
         {latest.map((memory) => (
           <li className="fact" key={memory.id}>
-            <p>{sentence(memory)}</p>
+            <p>
+              <bdi>{sentence(memory)}</bdi>
+            </p>
             <Origin memory={memory} />
           </li>
         ))}

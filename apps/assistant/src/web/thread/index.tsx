@@ -36,6 +36,8 @@ function Line({ line, children }: { line: ILine; children: React.ReactNode }) {
       data-pos={item?.pos}
       data-assistant={item?.who === 'assistant' ? '' : undefined}
       data-asks={asks ? '' : undefined}
+      data-place={item ? '' : undefined}
+      tabIndex={item ? -1 : undefined}
     >
       <span className="time">{again && !asks ? null : time}</span>
       {children}
@@ -55,7 +57,7 @@ function Days({ onActed }: { onActed: () => void }) {
         {lines.map((line) => (
           <Line key={line.key} line={line}>
             {line.item?.who === 'person' && line.item.turn && line.item.turn !== answering ? (
-              <TakeBack turn={line.item.turn} text={line.item.text} onActed={onActed} />
+              <TakeBack turn={line.item.turn} text={line.item.text} />
             ) : null}
             {line.item ? (
               <Item
@@ -95,7 +97,7 @@ function Next() {
         <a href={addressOf('agenda')}>
           {t.next}{' '}
           <b>
-            {whenWords(next.at, now, profile.zone, locale, t)} {next.title}
+            {whenWords(next.at, now, profile.zone, locale, t)} <bdi>{next.title}</bdi>
           </b>
         </a>
       ) : (
@@ -124,8 +126,12 @@ function useOpenedAt(toItem: (pos: number) => HTMLElement | undefined) {
     wanted.current = undefined;
     const item = toItem(at);
     if (!item) return;
-    item.tabIndex = -1;
     item.focus({ preventScroll: true });
+    // Again for the same item, too.
+    delete item.dataset['found'];
+    void item.offsetWidth;
+    item.dataset['found'] = '';
+    item.addEventListener('blur', () => delete item.dataset['found'], { once: true });
   }, [place, items, from, more, older, loadOlder, toItem]);
   return useCallback(() => loadOlder(wanted.current), [loadOlder]);
 }

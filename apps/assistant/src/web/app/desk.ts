@@ -48,6 +48,8 @@ export interface IDeskActions {
   /** Opens a dialog to add an entry, or to change one, with what is given filled in. */
   editEntry(entry: IEntryView | Partial<IEntryInput>): void;
   signOut(): Promise<void>;
+  /** Deletes the account and everything in it; `confirm` is the address the person typed. */
+  leave(confirm: string): Promise<void>;
   /** The session is gone; the page goes back to signing in. */
   signedOut(): void;
   say(text: string): void;

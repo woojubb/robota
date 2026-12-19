@@ -3,7 +3,9 @@
  * the page forward on a press. It answers no requests of the page and keeps nothing. Its scope is given to
  * it, so that a test can stand in for the browser.
  */
+import { PERSON_HEADER } from '../../shared/contract';
 import { words } from '../messages/push';
+import { readOwner } from './owner';
 
 export interface IPushEvent {
   readonly data: { text(): string } | null;
@@ -34,6 +36,7 @@ export interface IWorkerScope {
     openWindow(url: string): Promise<unknown>;
     claim(): Promise<void>;
   };
+  readonly caches: Pick<CacheStorage, 'match'>;
   fetch(url: string, init: RequestInit): Promise<{ readonly status: number }>;
   skipWaiting(): Promise<void>;
   addEventListener(type: 'push', listener: (event: IPushEvent) => void): void;
@@ -120,10 +123,14 @@ async function show(scope: IWorkerScope, message: IShown): Promise<void> {
 /** Whether the service has answered; a refusal would be the same the second time. */
 async function report(scope: IWorkerScope, pos: number): Promise<boolean> {
   try {
+    const owner = await readOwner(scope.caches);
     const { status } = await scope.fetch('/api/me/shown', {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { 'content-type': 'application/json' },
+      headers: {
+        'content-type': 'application/json',
+        ...(owner ? { [PERSON_HEADER]: owner } : {}),
+      },
       body: JSON.stringify({ pos }),
     });
     return status < SERVER_FAILED;
