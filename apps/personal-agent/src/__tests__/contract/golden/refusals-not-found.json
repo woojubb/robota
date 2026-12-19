@@ -130,14 +130,14 @@
     "shape": {
       "error": "string"
     },
-    "error": "no such idea"
+    "error": "not found"
   },
   "unknown action on a space": {
     "status": 404,
     "shape": {
       "error": "string"
     },
-    "error": "no such space"
+    "error": "not found"
   },
   "unknown action on a feed item": {
     "status": 404,
@@ -172,7 +172,7 @@
     "shape": {
       "error": "string"
     },
-    "error": "no such page"
+    "error": "not found"
   },
   "POST on a route that is GET, wiki log": {
     "status": 404,

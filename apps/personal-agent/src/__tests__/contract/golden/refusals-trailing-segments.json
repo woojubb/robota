@@ -164,65 +164,32 @@
     }
   },
   "search with a trailing segment": {
-    "status": 200,
+    "status": 404,
     "shape": {
-      "results": [
-        {
-          "matches": [
-            "string"
-          ],
-          "page": {
-            "currentClaims": "number",
-            "id": "string",
-            "kind": "string",
-            "title": "string",
-            "updatedAt": "string"
-          }
-        }
-      ]
-    }
+      "error": "string"
+    },
+    "error": "not found"
   },
   "search with two trailing segments": {
-    "status": 200,
+    "status": 404,
     "shape": {
-      "results": [
-        {
-          "matches": [
-            "string"
-          ],
-          "page": {
-            "currentClaims": "number",
-            "id": "string",
-            "kind": "string",
-            "title": "string",
-            "updatedAt": "string"
-          }
-        }
-      ]
-    }
+      "error": "string"
+    },
+    "error": "not found"
   },
   "wiki log with a trailing segment": {
-    "status": 200,
+    "status": 404,
     "shape": {
-      "entries": [
-        {
-          "action": "string",
-          "at": "string",
-          "claimId": "string",
-          "pageId": "string",
-          "summary": "string"
-        }
-      ]
-    }
+      "error": "string"
+    },
+    "error": "not found"
   },
   "wiki lint with a trailing segment": {
-    "status": 200,
+    "status": 404,
     "shape": {
-      "contradictions": [],
-      "missingLinks": [],
-      "orphans": [],
-      "stale": []
-    }
+      "error": "string"
+    },
+    "error": "not found"
   },
   "wiki pages list with a trailing segment": {
     "status": 404,
@@ -236,7 +203,7 @@
     "shape": {
       "error": "string"
     },
-    "error": "no such page"
+    "error": "not found"
   },
   "wiki pages with a trailing segment": {
     "status": 404,
@@ -246,16 +213,18 @@
     "error": "not found"
   },
   "wiki claims with a trailing segment": {
-    "status": 200,
+    "status": 404,
     "shape": {
-      "claimId": "string"
-    }
+      "error": "string"
+    },
+    "error": "not found"
   },
   "wiki forget with a trailing segment": {
-    "status": 200,
+    "status": 404,
     "shape": {
-      "removed": "number"
-    }
+      "error": "string"
+    },
+    "error": "not found"
   },
   "goals list with a trailing segment": {
     "status": 404,
@@ -440,120 +409,63 @@
     "shape": {
       "error": "string"
     },
-    "error": "no such idea"
+    "error": "not found"
   },
   "idea archive with a trailing segment": {
-    "status": 200,
+    "status": 404,
     "shape": {
-      "idea": {
-        "createdAt": "string",
-        "id": "string",
-        "origin": "string",
-        "status": "string",
-        "tags": [],
-        "text": "string",
-        "updatedAt": "string"
-      }
-    }
+      "error": "string"
+    },
+    "error": "not found"
   },
   "idea remove with a trailing segment": {
-    "status": 200,
+    "status": 404,
     "shape": {
-      "removed": "string"
-    }
+      "error": "string"
+    },
+    "error": "not found"
   },
   "idea make-goal with a trailing segment": {
-    "status": 200,
+    "status": 404,
     "shape": {
-      "goal": {
-        "createdAt": "string",
-        "id": "string",
-        "instructions": "string",
-        "nextRunAt": "string",
-        "readOnly": "boolean",
-        "status": "string",
-        "title": "string",
-        "updatedAt": "string"
-      },
-      "idea": {
-        "createdAt": "string",
-        "id": "string",
-        "origin": "string",
-        "status": "string",
-        "tags": [],
-        "takenUpAs": "string",
-        "text": "string",
-        "updatedAt": "string"
-      }
-    }
+      "error": "string"
+    },
+    "error": "not found"
   },
   "space create with a trailing segment": {
     "status": 404,
     "shape": {
       "error": "string"
     },
-    "error": "no such space"
+    "error": "not found"
   },
   "space update with a trailing segment": {
-    "status": 200,
+    "status": 404,
     "shape": {
-      "space": {
-        "createdAt": "string",
-        "id": "string",
-        "instructions": "string",
-        "name": "string",
-        "opening": "string",
-        "pages": [],
-        "pinned": [],
-        "tag": "string",
-        "updatedAt": "string"
-      }
-    }
+      "error": "string"
+    },
+    "error": "not found"
   },
   "space pin with a trailing segment": {
-    "status": 200,
+    "status": 404,
     "shape": {
-      "space": {
-        "createdAt": "string",
-        "id": "string",
-        "instructions": "string",
-        "name": "string",
-        "opening": "string",
-        "pages": [
-          "string"
-        ],
-        "pinned": [
-          {
-            "id": "string",
-            "title": "string"
-          }
-        ],
-        "tag": "string",
-        "updatedAt": "string"
-      }
-    }
+      "error": "string"
+    },
+    "error": "not found"
   },
   "space unpin with a trailing segment": {
-    "status": 200,
+    "status": 404,
     "shape": {
-      "space": {
-        "createdAt": "string",
-        "id": "string",
-        "instructions": "string",
-        "name": "string",
-        "opening": "string",
-        "pages": [],
-        "pinned": [],
-        "tag": "string",
-        "updatedAt": "string"
-      }
-    }
+      "error": "string"
+    },
+    "error": "not found"
   },
   "space remove with a trailing segment": {
-    "status": 200,
+    "status": 404,
     "shape": {
-      "removed": "string"
-    }
+      "error": "string"
+    },
+    "error": "not found"
   },
   "spaces with a trailing segment": {
     "status": 404,
@@ -591,10 +503,11 @@
     "error": "not found"
   },
   "side chat remove with a trailing segment": {
-    "status": 200,
+    "status": 404,
     "shape": {
-      "removed": "string"
-    }
+      "error": "string"
+    },
+    "error": "not found"
   },
   "delivery with a trailing segment": {
     "status": 404,
@@ -695,16 +608,18 @@
     "error": "not found"
   },
   "browser screenshot with a trailing segment": {
-    "status": 200,
+    "status": 404,
     "shape": {
-      "screenshot": "null"
-    }
+      "error": "string"
+    },
+    "error": "not found"
   },
   "browser stop with a trailing segment": {
-    "status": 200,
+    "status": 404,
     "shape": {
-      "stopped": "boolean"
-    }
+      "error": "string"
+    },
+    "error": "not found"
   },
   "settings with a trailing segment": {
     "status": 404,
@@ -984,18 +899,7 @@
   "goals after the trailing-segment calls": {
     "status": 200,
     "shape": {
-      "goals": [
-        {
-          "createdAt": "string",
-          "id": "string",
-          "instructions": "string",
-          "nextRunAt": "string",
-          "readOnly": "boolean",
-          "status": "string",
-          "title": "string",
-          "updatedAt": "string"
-        }
-      ]
+      "goals": []
     }
   },
   "ideas after the trailing-segment calls": {
@@ -1008,7 +912,6 @@
           "origin": "string",
           "status": "string",
           "tags": [],
-          "takenUpAs?": "string",
           "text": "string",
           "updatedAt": "string"
         }
@@ -1036,7 +939,13 @@
   "side chats after the trailing-segment calls": {
     "status": 200,
     "shape": {
-      "sideChats": []
+      "sideChats": [
+        {
+          "createdAt": "string",
+          "id": "string",
+          "title": "string"
+        }
+      ]
     }
   },
   "connectors after the trailing-segment calls": {
