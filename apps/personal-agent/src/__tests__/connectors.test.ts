@@ -29,6 +29,7 @@ import { createStateFiles } from '../base/host/node/state-files.js';
 import { ConnectorSync } from '../sync/sync.js';
 
 import { createCaseActionScope } from '../connectors/tool-scope.js';
+import { pulledContent } from '../sync/keep.js';
 import { CONNECTOR_ROUTES } from '../connectors/contract.js';
 import { createConnectorRoutes } from '../connectors/routes.js';
 import type { IConnectorRoutesOptions } from '../connectors/routes.js';
@@ -1080,7 +1081,7 @@ describe('using a connected service', () => {
           store: createFileConnectorStore(createStateFiles(join(w.harness.stateDir, 'connectors'))),
         }),
         sync: new ConnectorSync(w.harness.capabilities.goals),
-        wiki: w.harness.capabilities.wiki,
+        pulled: pulledContent(w.harness.capabilities.wiki),
         caseActions: scope,
         catalog: {} as IConnectorCatalog,
       });
@@ -1224,7 +1225,7 @@ describe('using a connected service', () => {
           store: createFileConnectorStore(createStateFiles(join(w.harness.stateDir, 'connectors'))),
         }),
         sync: new ConnectorSync(w.harness.capabilities.goals),
-        wiki: w.harness.capabilities.wiki,
+        pulled: pulledContent(w.harness.capabilities.wiki),
         caseActions: createCaseActionScope(
           createStateFiles(join(w.harness.stateDir, 'case-action-scope')),
         ),
@@ -1454,7 +1455,7 @@ describe('using a connected service', () => {
         store: createFileConnectorStore(createStateFiles(join(w.harness.stateDir, 'connectors'))),
       }),
       sync: new ConnectorSync(w.harness.capabilities.goals),
-      wiki: w.harness.capabilities.wiki,
+      pulled: pulledContent(w.harness.capabilities.wiki),
       caseActions: scope,
       catalog: {} as IConnectorCatalog,
     });
@@ -1480,7 +1481,7 @@ describe('using a connected service', () => {
       registry: w.harness.capabilities.connectors,
       book,
       sync: new ConnectorSync(w.harness.capabilities.goals),
-      wiki: w.harness.capabilities.wiki,
+      pulled: pulledContent(w.harness.capabilities.wiki),
       caseActions: createCaseActionScope(
         createStateFiles(join(w.harness.stateDir, 'case-action-scope')),
       ),

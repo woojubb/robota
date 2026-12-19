@@ -8,6 +8,7 @@ import { BROWSER_INSTRUCTIONS, createBrowserTools } from './browser/tools.js';
 import { BrowserOutbox } from './delivery/page-outbox.js';
 import { CASE_INSTRUCTIONS, CASE_TOOL_NAMES, createCaseTools } from './cases/tools.js';
 import {
+  CONNECTOR_ACTION_CALLS,
   CONNECTOR_TOOL_NAMES,
   CONNECTOR_INSTRUCTIONS,
   createConnectorTools,
@@ -31,7 +32,7 @@ import { SpaceBook, createFileSpaceStore } from './spaces/spaces.js';
 import { WIKI_INSTRUCTIONS, createWikiTools } from './knowledge/tools.js';
 import { createChannelHub } from './channels/hub.js';
 import { OFFER_TOOL_NAMES, createOfferTools } from './tasks/offers/tools.js';
-import { createConnectorKeepTool } from './sync/keep.js';
+import { createConnectorKeepTool, pulledContent } from './sync/keep.js';
 import { createFileCaseStore } from './cases/store.js';
 import { createFileDeliveryStores } from './delivery/stores.js';
 import { createFileKnowledgeStore } from './knowledge/file-store.js';
@@ -775,7 +776,7 @@ export function createPersonalCapabilities(
         caseActions,
         provision,
         sync: connectorSync,
-        wiki,
+        pulled: pulledContent(wiki),
         activity,
         catalog: createConnectorCatalog({
           files: host.files(),
@@ -908,6 +909,7 @@ export function createPersonalCapabilities(
       channelTurns = createChannelTurns({
         book: goals,
         approvals,
+        action: CONNECTOR_ACTION_CALLS,
         openSession: (extra) => agent.openSession(extra),
         activity,
         managed,
@@ -915,6 +917,7 @@ export function createPersonalCapabilities(
       runner = createGoalRunner({
         book: goals,
         approvals,
+        action: CONNECTOR_ACTION_CALLS,
         ownerId: presence.id,
         activity,
         mayStart: (goal) => {
