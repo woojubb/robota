@@ -2,7 +2,7 @@
 
 ## Purpose
 
-What a small hosted service needs whatever it is about, so that a second service stands on the same parts instead of a copy of them: signing people in by a mailed code and holding their session, the frame of an HTTP API that is served over https only, a mail, notifications to browsers, cleaning the text people send and reading the text of a page, and what the tests and the delivery of such a service need.
+What a small hosted service needs whatever it is about, so that a second service stands on the same parts instead of a copy of them: signing people in by a mailed code and holding their session, the frame of an HTTP API that is served over https only, building and serving its public pages, a mail and its sending, notifications to browsers, cleaning the text people send and reading the text of a page, and what the tests and the delivery of such a service need.
 
 ## Contract
 
@@ -15,27 +15,30 @@ What a small hosted service needs whatever it is about, so that a second service
 - A service names its own codes of refusal. An error nobody expected is answered as `unavailable` and logged by its kind, never by its message.
 - A session cookie cannot be read by scripts and is bound to the host that set it. Each service names its own; only on a loopback address is it a plain one, because a browser drops a secure one there.
 - Text from people is measured in code points and never cut inside one. What goes into html is escaped, and a header of a mail is one line.
+- Of a mail that was handed over it is said what is known: taken, refused for good, to be tried again, or unknown. One that may have left is never called refused.
+- What a service signs for one purpose is not taken for another, so a link in a mail proves only what it was made for.
+- A public page is complete before any script runs, in every language of the service, and loads its own files only. What else a page may do, the service says.
 - A notification can be read only by the browser it is for. It goes to the push service that browser chose, only at a public address over https, and is signed so that nobody else can send there in the service's name. That a push service took it never counts as somebody having seen it.
 - Reading a page costs a bounded amount of work however the page is built, and says when it stopped before the end.
-- A delivery can tell whether a commit would take the live store back to an older schema, and when the new version answers.
+- A delivery takes one clean commit to one environment. It never takes the live store back to an older schema, changes nothing when what the service asks for first does not hold, and is over only when the new version answers and the service's own check of the live site has passed. A rehearsal goes the same way and delivers nothing.
 
 ## Invariants
 
 - Nothing here depends on another package at run time, and importing it does nothing, so a service's bundle holds only what the service uses.
-- The main entry runs wherever a Worker runs. What needs Node, for tests or a delivery, is an entry that a Worker's bundle fails on instead of taking in.
+- The main entry runs wherever a Worker runs. What needs Node, for tests, a build or a delivery, is an entry that a Worker's bundle fails on instead of taking in.
 - No text, limit or rule here belongs to one product.
 - The rules of signing in are synchronous and no code, token or network reaches them, only digests, so inside a Durable Object each is one uninterrupted step.
 - The tables of signing in belong to the store of each service that has them: changing them is a new schema version, with a migration, in every one.
 
 ## Non-goals
 
-- No pages and no texts for people: a service writes its own, in its own languages.
+- No pages and no texts for people: a service draws and writes its own, in its own languages.
 - Not a framework: a service takes the parts it needs and composes them itself.
 - Not published, and no promise to anyone outside this repository.
 
 ## Design decisions
 
-- The package is its source: there is no build, because the bundler, the typecheck and the test runner read it as it is, and a delivery that had to build it first would have one more way to fail. What a delivery itself runs is therefore plain JavaScript.
+- The package is its source: there is no build, because the bundler, the typecheck and the test runner read it as it is, and a delivery that had to build it first would have one more way to fail. What Node itself runs, in a delivery or a bundler's configuration, is therefore plain JavaScript, and the bundler is handed in.
 - One package with entries for code, tests and delivery instead of one for each topic, because every part is small and what is not used drops out of a bundle.
 - The limits on codes are fixed here and not parameters, because they guard the same mailboxes and the same guessing whatever the service is about.
 - Nothing here speaks to the hosted platform. A service reaches it through `@robota-sdk/agent-platform/client` and reads its runs with `@robota-sdk/agent-platform-robota/contract`, which own that interface: a client of its own here, however honest an outside customer it made the service, was a second copy of the same rules, and each copy had learned something the others lacked.

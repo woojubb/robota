@@ -1,5 +1,5 @@
 /** Work an object has begun beside what it writes, so that leaving can wait for its end. */
-import { within } from '../directory/within';
+import { within } from '@robota-sdk/service-kit';
 
 export function createUnderWay() {
   const open = new Set<Promise<void>>();

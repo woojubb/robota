@@ -1,53 +1,40 @@
 /** Draws the pages outside as the browser would first draw them, with a head of their own. */
+import {
+  escapeHtml,
+  pageHead,
+  siteFiles,
+  type IDrawnPage,
+  type IPageHead,
+} from '@robota-sdk/service-kit';
 import { StrictMode } from 'react';
 import { renderToStaticMarkup, renderToString } from 'react-dom/server';
 
 import { LOCALES, type TLocale } from '../../shared/contract';
-import { PUBLIC_PAGES, staticPath, type TStaticPage } from '../../shared/static-pages';
+import { PUBLIC_PAGES, UNLISTED_PAGES, type TStaticPage } from '../../shared/static-pages';
 import { LocaleContext } from '../app/words';
 import { Landing } from '../site/Landing';
 import { LegalPage, legalWords } from '../site/LegalPage';
 import { Missing } from '../site/Missing';
 import { siteWords } from '../site/words';
 
-const OPEN_GRAPH_LOCALE: Record<TLocale, string> = { ko: 'ko_KR', en: 'en_US' };
-
-function titleOf(page: TStaticPage, locale: TLocale): { title: string; description: string } {
-  const { brand, head, missing } = siteWords[locale];
-  if (page === 'landing') return head;
-  if (page === 'missing')
-    return { title: `${missing.title} · ${brand}`, description: missing.text };
-  const { title, intro } = legalWords[locale][page];
-  return { title: `${title} · ${brand}`, description: intro };
-}
-
-/** `origin` is where the service lives, which search engines and link previews need in full. */
-function Head({ page, locale, origin }: { page: TStaticPage; locale: TLocale; origin: string }) {
-  const { title, description } = titleOf(page, locale);
-  const { brand, head } = siteWords[locale];
-  if (page === 'missing') return <title>{title}</title>;
-  const address = origin + staticPath(page, locale);
-  return (
-    <>
-      <title>{title}</title>
-      <meta name="description" content={description} />
-      <link rel="canonical" href={address} />
-      {LOCALES.map((name) => (
-        <link key={name} rel="alternate" hrefLang={name} href={origin + staticPath(page, name)} />
-      ))}
-      <link rel="alternate" hrefLang="x-default" href={origin + staticPath(page)} />
-      <meta property="og:type" content="website" />
-      <meta property="og:site_name" content={brand} />
-      <meta property="og:locale" content={OPEN_GRAPH_LOCALE[locale]} />
-      <meta property="og:url" content={address} />
-      <meta property="og:title" content={title} />
-      <meta property="og:description" content={description} />
-      <meta property="og:image" content={`${origin}/preview-${locale}.png`} />
-      <meta property="og:image:width" content="1200" />
-      <meta property="og:image:height" content="630" />
-      <meta property="og:image:alt" content={head.imageAlt} />
-      <meta name="twitter:card" content="summary_large_image" />
-    </>
+function headOf(page: TStaticPage, locale: TLocale, origin: string): string {
+  const { brand: siteName, head, missing } = siteWords[locale];
+  if (page === 'missing') return `<title>${escapeHtml(`${missing.title} · ${siteName}`)}</title>`;
+  const { title, description }: Pick<IPageHead, 'title' | 'description'> =
+    page === 'landing'
+      ? head
+      : {
+          title: `${legalWords[locale][page].title} · ${siteName}`,
+          description: legalWords[locale][page].intro,
+        };
+  return pageHead(
+    { origin, page, locale, locales: LOCALES },
+    {
+      title,
+      description,
+      siteName,
+      picture: { file: `preview-${locale}.png`, alt: head.imageAlt },
+    },
   );
 }
 
@@ -57,12 +44,8 @@ function Page({ page }: { page: TStaticPage }) {
   return <LegalPage name={page} />;
 }
 
-export interface IRenderedPage {
-  head: string;
-  body: string;
-}
-
-export function renderPage(page: TStaticPage, locale: TLocale, origin: string): IRenderedPage {
+/** `origin` is where the service lives, which search engines and link previews need in full. */
+export function renderPage(page: TStaticPage, locale: TLocale, origin: string): IDrawnPage {
   const body = (
     <StrictMode>
       <LocaleContext value={locale}>
@@ -71,39 +54,20 @@ export function renderPage(page: TStaticPage, locale: TLocale, origin: string): 
     </StrictMode>
   );
   return {
-    head: renderToStaticMarkup(<Head page={page} locale={locale} origin={origin} />),
-    // Only the first page has a script that takes it over.
+    head: headOf(page, locale, origin),
     body: page === 'landing' ? renderToString(body) : renderToStaticMarkup(body),
   };
 }
 
-export function renderSitemap(origin: string): string {
-  const entries = PUBLIC_PAGES.flatMap((page) => {
-    const links = [...LOCALES, undefined]
-      .map(
-        (name) =>
-          `<xhtml:link rel="alternate" hreflang="${name ?? 'x-default'}" href="${origin}${staticPath(page, name)}"/>`,
-      )
-      .join('');
-    return LOCALES.map(
-      (name) => `<url><loc>${origin}${staticPath(page, name)}</loc>${links}</url>`,
-    );
+export const renderSite = (input: { origin: string; shell: string }) =>
+  siteFiles<TStaticPage, TLocale>({
+    ...input,
+    headMarker: '<!--head-->',
+    locales: LOCALES,
+    pages: PUBLIC_PAGES,
+    unlisted: UNLISTED_PAGES,
+    draw: (page, locale) => renderPage(page, locale, input.origin),
+    // Everything but the first page is only read, so it loads no script.
+    scripts: (page) => page === 'landing',
+    closed: ['/api/', '/app'],
   });
-  return [
-    '<?xml version="1.0" encoding="UTF-8"?>',
-    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">',
-    ...entries,
-    '</urlset>',
-    '',
-  ].join('\n');
-}
-
-export const renderRobots = (origin: string) =>
-  [
-    'User-agent: *',
-    'Disallow: /api/',
-    'Disallow: /app',
-    '',
-    `Sitemap: ${origin}/sitemap.xml`,
-    '',
-  ].join('\n');

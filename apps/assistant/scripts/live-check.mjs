@@ -4,7 +4,7 @@
 // route is read, and the answer says so.
 import { randomBytes } from 'node:crypto';
 
-import { askSite } from '@robota-sdk/service-kit/delivery';
+import { askSite, fetchSite } from '@robota-sdk/service-kit/delivery';
 
 const ANSWER_TIMEOUT_MS = 180_000;
 /** How late a reminder may stand there. */
@@ -15,6 +15,12 @@ const MINUTE_MS = 60_000;
 /** Refusals of a service that works and only has no room now. */
 const NO_ROOM = ['person_daily_limit', 'service_daily_limit', 'rate_limited'];
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Whether a health answer is the assistant's. Only the assistant counts who is late: the visitor service,
+ * which had the hostname before, has a store of its own.
+ */
+export const isAssistant = (health) => Number.isInteger(health?.late);
 
 /** The wall clock of a zone at a moment: what an entry is made with. */
 export function wallClock(at, zone) {
@@ -38,10 +44,9 @@ export function wallClock(at, zone) {
 export const reminderMoment = (now) => Math.ceil((now + AHEAD_MS) / MINUTE_MS) * MINUTE_MS;
 
 async function openSession(site, token) {
-  const response = await fetch(`${site}/api/check/session`, {
+  const response = await fetchSite(`${site}/api/check/session`, {
     method: 'POST',
     headers: { authorization: `Bearer ${token}` },
-    signal: AbortSignal.timeout(30_000),
   });
   const cookie = response.headers.getSetCookie()[0]?.split(';')[0];
   if (!response.ok || !cookie) throw new Error(`no check session: ${response.status}`);
@@ -52,7 +57,7 @@ async function openSession(site, token) {
 export async function checkLive(site, token, { every = 1_000 } = {}) {
   const health = await askSite(site, '/api/health');
   if (health.body?.ok !== true) throw new Error(`health answers ${health.status}`);
-  if (!Number.isInteger(health.body.late)) throw new Error(`another service answers at ${site}`);
+  if (!isAssistant(health.body)) throw new Error(`another service answers at ${site}`);
   if (!token) return 'healthy; without a check token nothing was said';
 
   const cookie = await openSession(site, token);

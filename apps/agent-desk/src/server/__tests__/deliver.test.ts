@@ -3,40 +3,15 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import {
-  schemaOfHealth,
-  schemaOfSource,
-  schemaRefusal,
-  waitForSchema,
-} from '@robota-sdk/service-kit/delivery';
+import { schemaOfSource } from '@robota-sdk/service-kit/delivery';
 
 import { checkFormerAddress } from '../../../scripts/former-address.mjs';
-import { askGuide } from '../../../scripts/visitor-check.mjs';
+import { askGuide, checkLive } from '../../../scripts/visitor-check.mjs';
 import { SCHEMA_VERSION } from '../store';
 
-describe('a delivery never takes a store back', () => {
-  it('reads the commit’s schema from the store source without running it', () => {
-    const source = readFileSync(new URL('../store.ts', import.meta.url), 'utf8');
-    expect(schemaOfSource(source)).toBe(SCHEMA_VERSION);
-    expect(() => schemaOfSource('const nothing = 1;')).toThrow(/SCHEMA_VERSION/u);
-  });
-
-  it('reads the live schema from the health answer, if it names one', () => {
-    expect(schemaOfHealth({ ok: true, schema: 3 })).toBe(3);
-    expect(schemaOfHealth({ ok: true })).toBeUndefined();
-    expect(schemaOfHealth({ ok: true, schema: '3' })).toBeUndefined();
-    expect(schemaOfHealth(undefined)).toBeUndefined();
-  });
-
-  it('refuses a commit older than the live store', () => {
-    expect(schemaRefusal(4, 3)).toMatch(/schema 4.*writes 3/u);
-  });
-
-  it('goes on for the same or a newer commit, and when the live site names no schema', () => {
-    expect(schemaRefusal(3, 3)).toBeUndefined();
-    expect(schemaRefusal(3, 4)).toBeUndefined();
-    expect(schemaRefusal(undefined, 1)).toBeUndefined();
-  });
+it('a delivery reads the commit’s schema from the store source without running it', () => {
+  const source = readFileSync(new URL('../store.ts', import.meta.url), 'utf8');
+  expect(schemaOfSource(source)).toBe(SCHEMA_VERSION);
 });
 
 describe('what a delivery looks at on the live site', () => {
@@ -67,21 +42,22 @@ describe('what a delivery looks at on the live site', () => {
   const done = { id: 't1', status: 'done', reply: 'Hello' };
   const unavailable = { error: { code: 'unavailable', message: 'unavailable' } };
 
-  it('waits for the delivered version, while the old one still answers and the new one starts', async () => {
-    const live = await site(
-      [200, { ok: true, schema: 3 }],
-      [500, 'error code: 1101'],
-      [200, { ok: true, schema: 6 }],
+  it('asks the guide agent the page names, the English one first, and says what was seen', async () => {
+    const page = (guides: string) =>
+      [200, `<head><meta name="desk-guide" content="${guides}"></head>`] as [number, unknown];
+    const live = await site(page('ko:k1 en:e1'), [202, working], [200, done]);
+    expect(await checkLive(live.url, QUICK)).toBe(
+      'a visitor turn with the guide agent was answered',
     );
-    await waitForSchema(live.url, 6, QUICK);
-    expect(live.asked).toHaveLength(3);
-  });
-
-  it('gives up on a version that never answers, and says what does', async () => {
-    const old = await site([200, { ok: true, schema: 3 }]);
-    await expect(waitForSchema(old.url, 6, { every: 1, within: 20 })).rejects.toThrow(
-      /schema 6.*"schema":3/u,
-    );
+    expect(live.asked.map(({ url }) => url)).toEqual([
+      '/',
+      '/api/public/e1/messages',
+      '/api/turns/t1?wait=20',
+    ]);
+    const full = await site(page('ko:k1'), [429, { error: { code: 'service_daily_limit' } }]);
+    expect(await checkLive(full.url, QUICK)).toMatch(/no turn could run \(service_daily_limit\)/u);
+    const none = await site([200, '<head></head>']);
+    expect(await checkLive(none.url, QUICK)).toMatch(/no guide agent/u);
   });
 
   it('asks on through an error of a moment, with the same question', async () => {

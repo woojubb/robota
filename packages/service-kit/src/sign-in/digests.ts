@@ -27,7 +27,7 @@ export function randomCode(): string {
   }
 }
 
-async function hmac(secret: string, message: string): Promise<string> {
+async function macOf(secret: string, message: string): Promise<Uint8Array> {
   const key = await crypto.subtle.importKey(
     'raw',
     encoder.encode(secret),
@@ -35,8 +35,20 @@ async function hmac(secret: string, message: string): Promise<string> {
     false,
     ['sign'],
   );
-  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, encoder.encode(message)));
+  return new Uint8Array(await crypto.subtle.sign('HMAC', key, encoder.encode(message)));
+}
+
+async function hmac(secret: string, message: string): Promise<string> {
+  const mac = await macOf(secret, message);
   return [...mac].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * What proves that the service itself said `text`, short enough for a link. `purpose` keeps what was signed
+ * for one thing from being taken for another.
+ */
+export async function signature(secret: string, purpose: string, text: string): Promise<string> {
+  return base64Url(await macOf(secret, `${purpose}\n${text}`));
 }
 
 /** The digest of a code, bound to the address it was sent to. */

@@ -5,6 +5,9 @@ import { resourceCeiling } from '../../vitest.shared';
 export default mergeConfig(
   resourceCeiling,
   defineConfig({
-    test: { environment: 'node', include: ['src/**/*.test.ts'] },
+    test: {
+      environment: 'node',
+      include: ['src/**/*.test.ts', '{delivery,page-build}/**/*.test.mjs'],
+    },
   }),
 );

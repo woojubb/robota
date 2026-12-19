@@ -1,12 +1,13 @@
 import { fileURLToPath } from 'node:url';
 
+import { staticPages } from '@robota-sdk/service-kit/page-build';
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
+import { build, defineConfig } from 'vite';
 
 import { apiStandIn } from './src/web/dev/api-stand-in';
 import { pushWorker } from './src/web/push/worker-build';
-import { staticPages } from './src/web/static/build';
 
+const app = fileURLToPath(new URL('.', import.meta.url));
 const web = (path: string) => fileURLToPath(new URL(`src/web/${path}`, import.meta.url));
 
 interface IStyleSheet {
@@ -29,7 +30,25 @@ const onlyWoff2 = {
 export default defineConfig({
   root: web(''),
   publicDir: 'public',
-  plugins: [react(), staticPages(), pushWorker(web('push/worker.ts')), apiStandIn()],
+  plugins: [
+    react(),
+    staticPages({
+      app,
+      build,
+      renderer: 'static/render.tsx',
+      shell: 'site/site.html',
+      shellOnly: true,
+      fonts: {
+        from: '@fontsource/ibm-plex-sans-kr',
+        weights: [400, 500, 600],
+        words: ['site', 'legal'].flatMap((section) =>
+          ['ko', 'en'].map((locale) => `src/web/messages/${section}/${locale}.json`),
+        ),
+      },
+    }),
+    pushWorker(web('push/worker.ts')),
+    apiStandIn(),
+  ],
   css: { postcss: { plugins: [onlyWoff2] } },
   build: {
     outDir: fileURLToPath(new URL('dist/web', import.meta.url)),

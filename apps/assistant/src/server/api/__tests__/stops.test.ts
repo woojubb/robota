@@ -21,6 +21,23 @@ describe('the link at the end of a mail', () => {
       expect(await readStopToken(SECRET, wrong)).toBeUndefined();
   });
 
+  it('holds for as long as the mail it was sent in is kept', async () => {
+    // As they were sent on the first day: whatever changes here, these go on working.
+    for (const [whom, token] of [
+      [
+        { kind: 'letters', whom: 'a'.repeat(64) },
+        `letters.${'a'.repeat(64)}.zqQBEvw4oIf5Gczc7h__RBAAaiCi6ZIp1RTOFW3Syww`,
+      ],
+      [
+        { kind: 'reminders', whom: 'Qm9iJ3MtaWQtMTIzNA' },
+        'reminders.Qm9iJ3MtaWQtMTIzNA.wEvww9XneuuwlIeik5J7emFQq6ER2gdEMFlCsc3CbaE',
+      ],
+    ] as const) {
+      expect(await stopToken('s'.repeat(32), whom)).toBe(token);
+      expect(await readStopToken('s'.repeat(32), token)).toEqual(whom);
+    }
+  });
+
   it('changes nothing when it is opened, and stops the letters when the button is pressed', async () => {
     const s = setting();
     const path = `/api/stops/${await stopToken(SECRET, { kind: 'letters', whom: 'digest' })}`;

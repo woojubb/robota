@@ -22,7 +22,7 @@ Checks: `pnpm test` (everything but the runtime itself, on Node's SQLite and a s
 Every commit on `main` is delivered. By hand, from a clean checkout with a wrangler login:
 
 ```bash
-node scripts/deliver.mjs --env=staging         # then --env=production
+node scripts/deliver.mjs --env=staging         # then --env=production; --dry-run beside it delivers nothing
 ```
 
 It stops before it changes anything when the Worker lacks a secret, and refuses a commit whose tables are
