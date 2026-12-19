@@ -91,8 +91,8 @@
         "heading": "How long we keep it",
         "items": [
           "Account, projects, agents and knowledge: until you delete them.",
-          "Conversations on Robota Front Desk: 90 days, or until the agent's owner deletes them. Messages left for an owner: until the owner deletes them. Each answer is also a run on Robota Platform, so a copy of what was said in it stays there for up to 30 days, also when the conversation, the agent or the account is deleted before.",
-          "Runs on Robota Platform, with their requests and answers: 30 days after they finish, or until the project is deleted. A conversation that a developer continues is carried along in each new run, so its first words stay as long as it goes on.",
+          "Conversations on Robota Front Desk: 90 days, or until the agent's owner deletes them. Messages left for an owner: until the owner deletes them. Each answer is also a run on Robota Platform. When the owner deletes a conversation, agent or account, we request deletion of its runs there too. If a run is still working or the platform cannot confirm deletion, we keep trying; its copy may remain until deletion succeeds or the platform's retention period ends. We keep an unlinked random run ID without its words or owner to prevent a repeated request from creating it again.",
+          "Runs on Robota Platform, with their requests and answers: 30 days after they finish, or until the run or project is deleted. A conversation that a developer continues is carried along in each new run, so its first words stay as long as it goes on.",
           "Sign-ups that were never confirmed: 7 days. Reports about an agent, with its name, its greeting and who made it at that time: one year, also when the agent is deleted. The address, name, greeting and maker of a deleted agent: 30 days, so that it can still be reported. If we ban someone, a code made from their address for as long as the ban lasts.",
           "Records of how much was used, without any content, may be kept longer.",
           "After deletion, backups can hold a copy for up to 30 more days."
@@ -111,7 +111,7 @@
       {
         "heading": "Your choices",
         "paragraphs": [
-          "You can see, correct and delete what you made in the product; to use another email address, make a new account. The two services have separate accounts: deleting the one on Robota Platform erases its projects and runs, deleting the one on Robota Front Desk erases its agents, knowledge, conversations and messages. The copies named above go when their time is up. You can also ask us for a copy, a correction, a deletion or to stop processing by writing to contact@robota.io. If you visited an agent and want a conversation or message removed, write to its owner or to us with the agent's address and the time. If you used a product that a developer built on Robota Platform, ask that developer first: they decide what is sent to us, and they hold your conversation."
+          "You can see, correct and delete what you made in the product; to use another email address, make a new account. The two services have separate accounts: deleting the one on Robota Platform erases its projects and runs; deleting the one on Robota Front Desk erases its agents, knowledge, conversations and messages and requests deletion of their platform runs. That remote cleanup may still be pending after the Front Desk deletion succeeds. Other copies named above go when their time is up. You can also ask us for a copy, a correction, a deletion or to stop processing by writing to contact@robota.io. If you visited an agent and want a conversation or message removed, write to its owner or to us with the agent's address and the time. If you used a product that a developer built on Robota Platform, ask that developer first: they decide what is sent to us, and they hold your conversation."
         ]
       },
       {
