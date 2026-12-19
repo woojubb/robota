@@ -42,7 +42,7 @@ describe('a reminder made by hand', () => {
     expect(world.pushed).toHaveLength(1);
     const told = (await items()).at(-1);
     expect(world.pushed[0]?.message).toEqual({
-      title: 'Desk · 10:00 AM',
+      title: 'Desk · 10 a.m.',
       body: told?.text,
       pos: told?.pos,
     });

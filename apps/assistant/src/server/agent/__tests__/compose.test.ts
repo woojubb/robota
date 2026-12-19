@@ -206,6 +206,15 @@ describe("the assistant's own runs", () => {
     expect(request.tools.map(({ name }) => name)).toEqual(['recall']);
     expect(request.instructions).not.toContain('used up');
     expect(own('briefing').input).toContain('Nothing is on the agenda that day.');
+    // Told at eight: what was at seven has been told by then.
+    const early = entry('early', {
+      date: '2026-12-20',
+      time: '07:00',
+      at: '2026-12-19T22:00:00Z',
+    });
+    expect(own('briefing', { entries: [early] }).input).not.toContain('title of early');
+    for (const kind of ['briefing', 'look'] as const)
+      expect(own(kind).instructions).toContain('such as [m3]');
   });
 });
 

@@ -2,7 +2,7 @@
 import { cut, type IPlatformRun } from '@robota-sdk/service-kit';
 
 import type { TErrorCode } from '../../shared/contract';
-import { words } from '../messages/thread';
+import { voiceFor } from '../messages/thread';
 import type { ICore } from '../person/core';
 import type { INewItem, IPorts, TCardRef } from '../person/ports';
 import type { TDrops } from './drops';
@@ -24,9 +24,8 @@ const ANSWER_CHARS = 20_000;
 
 export type TEnds = ReturnType<typeof createEnds>;
 
-/** Whether what was made or changed can be seen under the answer. */
-const isSeen = ({ entries, memories, actions }: IMade): boolean =>
-  entries.length + memories.length + actions.length > 0;
+/** What is said when something was changed and nothing of it can be shown, such as a way of speaking. */
+const UNSEEN = { saved: 'changed', stopped: 'stoppedUnseen', done: 'doneUnseen' } as const;
 
 export function createEnds(
   core: ICore,
@@ -35,7 +34,12 @@ export function createEnds(
   drops: TDrops,
   input: TInput,
 ) {
-  const own = () => words[ports.profile.locale()];
+  const own = () => voiceFor(ports.profile.get());
+  /** While all there is are cards nothing was done yet, and the words must not say that it was. */
+  function ownOf({ entries, memories, actions }: IMade, how: keyof typeof UNSEEN): string {
+    if (entries.length + memories.length > 0) return own()[how];
+    return own()[actions.length > 0 ? 'waiting' : UNSEEN[how]];
+  }
 
   /** Every end is one step of the database, and none when somebody else ended the turn meanwhile. */
   function end(turn: ITurn, how: () => void): void {
@@ -81,7 +85,7 @@ export function createEnds(
     }
     const made = store.made(turn.run);
     if (made.changed) {
-      answer(turn, made, { text: isSeen(made) ? own().saved : own().changed });
+      answer(turn, made, { text: ownOf(made, 'saved') });
       store.end(turn, 'done', core.now());
       return;
     }
@@ -114,7 +118,7 @@ export function createEnds(
     const made = store.made(turn.run);
     if (shown === '' && !made.changed) return fail(turn, 'unavailable');
     answer(turn, made, {
-      text: shown || (isSeen(made) ? own().done : own().doneUnseen),
+      text: shown || ownOf(made, 'done'),
       used,
       sources,
       ...(run.result?.cut === true || shown.length < text.length ? { cut: true } : {}),
@@ -172,8 +176,7 @@ export function createEnds(
       end(turn, () => {
         drops.abandoned(turn.run, turn.state === 'sent');
         const made = store.made(turn.run);
-        if (made.changed)
-          answer(turn, made, { text: isSeen(made) ? own().stopped : own().stoppedUnseen });
+        if (made.changed) answer(turn, made, { text: ownOf(made, 'stopped') });
         store.end(turn, 'stopped', core.now());
       });
     },

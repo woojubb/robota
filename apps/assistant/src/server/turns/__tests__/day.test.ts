@@ -206,7 +206,7 @@ describe('the first day of a person', () => {
     expect(world.pushed.map(({ message }) => message.title)).toEqual([
       // The second answer: no page of theirs was open, and by then there was a browser to tell.
       'Desk',
-      'Desk · 8:00 AM',
+      'Desk · 8 a.m.',
       'Desk · 9:00 AM',
     ]);
     // Nobody reported the reminder as shown.

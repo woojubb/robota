@@ -35,10 +35,6 @@ function talking() {
     });
     return keep(id, run);
   };
-  const { hush } = s.ports.thread;
-  // The conversation does not know `all` yet.
-  s.ports.thread.hush = (turns) =>
-    turns === 'all' ? s.sql.run('UPDATE thread SET hushed = 1') : hush(turns);
   let said = 0;
   return {
     s,

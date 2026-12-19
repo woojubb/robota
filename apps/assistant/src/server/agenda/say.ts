@@ -6,6 +6,7 @@ import { fill } from '@robota-sdk/service-kit';
 
 import { LIMITS, type IProfile, type TLocale } from '../../shared/contract';
 import { times, voices, type TVoice } from '../messages/reminders';
+import { sayDate, sayTime } from '../messages/times';
 import { addDays, zonedParts } from '../time/zone';
 
 const MINUTE_MS = 60_000;
@@ -23,26 +24,6 @@ export function voiceOf({ locale, speech }: TListener): TVoice {
 }
 
 export const titleOfBriefing = (locale: TLocale): string => times[locale].briefing;
-
-/** The hour as people say it, with the minutes only when there are any. */
-export function sayTime(time: string, locale: TLocale): string {
-  const [hour = 0, minute = 0] = time.split(':').map(Number);
-  const part = hour === 0 ? 'midnight' : hour < 12 ? 'morning' : hour === 12 ? 'noon' : 'afternoon';
-  return fill(times[locale].clock[minute === 0 ? 'whole' : 'split'][part], {
-    hour: String(hour % 12 || 12),
-    minute: String(minute),
-    padded: String(minute).padStart(2, '0'),
-  });
-}
-
-export function sayDate(date: string, locale: TLocale): string {
-  return new Intl.DateTimeFormat(locale === 'ko' ? 'ko-KR' : 'en-US', {
-    timeZone: 'UTC',
-    month: 'long',
-    day: 'numeric',
-    weekday: 'long',
-  }).format(new Date(`${date}T00:00:00Z`));
-}
 
 function sayWhen(at: number, now: number, { locale, zone }: TListener): string {
   const { date, time } = zonedParts(at, zone);

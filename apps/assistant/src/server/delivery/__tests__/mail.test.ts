@@ -29,10 +29,10 @@ describe('a reminder nobody saw', () => {
     expect(mail).toMatchObject({
       kind: 'reminder',
       to: 'jiwoo@example.com',
-      subject: '[Desk] 9:00 AM · Time for the <tax> papers.',
+      subject: '[Desk] 9 a.m. · Time for the <tax> papers.',
     });
     for (const part of [
-      'This was set for Sunday, December 20, 9:00 AM.',
+      'This was set for Sunday, December 20 at 9 a.m.:',
       'Time for the <tax> papers.',
       'https://desk.test/app',
       'https://desk.test/stop/reminders/jiwoo@example.com',

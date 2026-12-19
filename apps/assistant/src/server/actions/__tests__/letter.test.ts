@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LIMITS, type IActionView } from '../../../shared/contract';
 import { HOUR, MINUTE, setting as conversation } from '../../delivery/__tests__/conversation';
-import { words } from '../../messages/post';
+import { receiptsFor } from '../../messages/post';
 import type { IPost } from '../../messages/post/mails';
 import type { ICallContext } from '../../person/feature';
 import type { IHost, TMailAnswer } from '../../person/ports';
@@ -18,7 +18,7 @@ const CALL: ICallContext & { call: string } = {
   web: false,
   refs: { id: () => undefined, ref: () => '' },
 };
-const { letter: said } = words.en.receipt;
+const { letter: said } = receiptsFor({ locale: 'en', speech: 'polite' });
 
 function setting(host: Partial<IHost> = {}) {
   const letters: IPost[] = [];

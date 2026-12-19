@@ -1,6 +1,6 @@
 /** What waits for the person before it happens, and that it happens once. */
 import { LIMITS, type IActionView } from '../../shared/contract';
-import { words } from '../messages/post';
+import { receiptsFor } from '../messages/post';
 import type { ICore } from '../person/core';
 import { refuse, type IFeature } from '../person/feature';
 import type { IActions, IHost, IPorts } from '../person/ports';
@@ -91,12 +91,12 @@ export function createActions(core: ICore, ports: IPorts, host: IHost) {
   function approveMany(id: string, payload: IManyPayload): void {
     const outcome = carryOut(ports, payload);
     rows.end(id, outcome.done > 0 ? 'done' : 'refused');
-    receipt(manyReceipt(ports.profile.locale(), payload.does, outcome));
+    receipt(manyReceipt(receiptsFor(ports.profile.get()).many, payload.does, outcome));
   }
 
   function decline({ id, kind }: TAction): void {
     rows.end(id, 'declined');
-    receipt(words[ports.profile.locale()].receipt[kind].declined);
+    receipt(receiptsFor(ports.profile.get())[kind].declined);
   }
 
   /** Whether this was decided already. Another letter is another decision, and what is over has none. */

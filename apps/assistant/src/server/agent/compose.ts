@@ -119,7 +119,9 @@ function size(request: Record<string, unknown>, { usual }: TKind): number {
 function briefingInput(work: IOwnWork, ports: IPorts, zone: string): string {
   const { date } = zonedParts(work.tellAt, zone);
   const title = (entry: IEntryView) => JSON.stringify(entry.title);
-  const today = ports.agenda.between(date, date).filter(({ kind }) => kind !== 'briefing');
+  const today = ports.agenda
+    .between(date, date)
+    .filter(({ kind, at }) => kind !== 'briefing' && !(at && Date.parse(at) < work.tellAt));
   const tomorrow = ports.agenda
     .between(addDays(date, 1), addDays(date, 1))
     .filter(({ kind }) => kind !== 'briefing');
