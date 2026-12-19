@@ -35,7 +35,7 @@ async function run(config: IServerConfig, input: string) {
 describe('looking things up from the executor', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('searches with the settings the hosted server has, and counts the search', async () => {
+  it('searches with the settings the hosted server has, and adds its charge to the run', async () => {
     const asked: { url: string; body: any }[] = [];
     vi.stubGlobal('fetch', async (url: unknown, init?: RequestInit) => {
       asked.push({ url: String(url), body: JSON.parse(String(init?.body)) });
@@ -60,7 +60,17 @@ describe('looking things up from the executor', () => {
         sources: expect.arrayContaining([{ title: found.title, url: found.url }]),
       }),
     );
-    expect(outcome.usage).toMatchObject({ detail: { webSearches: 1 }, status: 'reported' });
+    // Two model calls and the search; what the search read and wrote is no unit of the project.
+    expect(outcome.usage).toEqual({
+      units: 30,
+      detail: {
+        promptTokens: 24,
+        completionTokens: 6,
+        webSearches: 1,
+        chargeMicroUsd: 38 + 2_274 + 38,
+      },
+      status: 'reported',
+    });
   });
 
   it('cannot when nothing is set to search, and calls no model for it', async () => {

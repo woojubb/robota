@@ -10,6 +10,7 @@ import {
   type IWebResult,
   type IWebSource,
   type TPageRefusal,
+  type TWebCharge,
 } from './web-access.js';
 import { privateKindIn } from './withheld-words.js';
 
@@ -42,7 +43,7 @@ interface IWebToolsOptions {
   said: () => readonly string[];
   /** What the run used before it waited. */
   use?: IWebUse | undefined;
-  /** Awaited before a search or a page is asked for, which costs from then on. */
+  /** Awaited before a search or a page is asked for, which costs from then on, and for what it was charged. */
   spending: (detail: Record<string, number>) => Promise<void>;
 }
 
@@ -91,14 +92,17 @@ export function createWebTools(access: IWebAccess, options: IWebToolsOptions): I
     await spending({ webSearches: 1 });
     stopWhenCancelled(signal);
     let results: IWebResult[];
+    let charge: TWebCharge | undefined;
     try {
-      ({ results } = await access.search(query, { limit: MAX_RESULTS, signal }));
+      ({ results, charge } = await access.search(query, { limit: MAX_RESULTS, signal }));
     } catch {
+      await spending({ unstatedCharges: 1 });
       stopWhenCancelled(signal);
       return failed(
         'The search did not work. Try once more, or answer with what you know and say that you could not look it up.',
       );
     }
+    if (charge) await spending(charge);
     const shown = results.slice(0, MAX_RESULTS).flatMap(shownResult);
     if (shown.length === 0)
       return { text: 'The search found nothing. Other words may.', isError: false };

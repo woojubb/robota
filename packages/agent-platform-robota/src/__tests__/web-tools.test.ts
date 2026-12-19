@@ -174,7 +174,17 @@ describe('web_search', () => {
     expect(outcome).toEqual({ text: expect.stringMatching(/did not work/), isError: true });
     expect(outcome.text).not.toMatch(/s3cret|search\.example|401/);
     expect(web.use.searches).toBe(1);
-    expect(order).toEqual(['{"webSearches":1}']);
+    // It may have been charged all the same, and nobody said.
+    expect(order).toEqual(['{"webSearches":1}', '{"unstatedCharges":1}']);
+  });
+
+  it('tells what a search was charged, also when it found nothing', async () => {
+    const charge = { chargeMicroUsd: 2_274, unstatedCharges: 1 };
+    for (const results of [[result()], []]) {
+      const { look, order } = setup({ access: { search: async () => ({ results, charge }) } });
+      expect((await look()).isError).toBe(false);
+      expect(order).toEqual(['{"webSearches":1}', JSON.stringify(charge)]);
+    }
   });
 });
 

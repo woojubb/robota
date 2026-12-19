@@ -128,6 +128,21 @@ describe('a search through the gateway', () => {
     expect(logged.join()).not.toContain(query);
   });
 
+  it('says what it was charged, over both services, and for which of them nobody said', async () => {
+    const unpriced = structuredClone(none(first));
+    delete unpriced.providerMetadata.gateway.cost;
+    const charges = async (...answers: TAnswer[]) => (await search(...answers).ask()).charge;
+    // A part of a millionth of a dollar counts as a whole one, as for a model call.
+    expect(await charges(first)).toEqual({ chargeMicroUsd: 2_274 });
+    expect(await charges(none(first), second)).toEqual({ chargeMicroUsd: 2_274 + 5_791 });
+    expect(await charges(none(first), none(second))).toEqual({ chargeMicroUsd: 2_274 + 5_791 });
+    for (const unstated of [new Error('down'), unpriced])
+      expect(await charges(unstated, second)).toEqual({
+        chargeMicroUsd: 5_791,
+        unstatedCharges: 1,
+      });
+  });
+
   it('gives no more results than were asked for', async () => {
     const { ask } = search(first);
     expect((await ask(undefined, 1)).results).toHaveLength(1);

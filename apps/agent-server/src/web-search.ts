@@ -4,7 +4,8 @@
  * Only the words to search for go into it, never the conversation they came from.
  */
 import { createGateway, type GatewayProvider } from '@ai-sdk/gateway';
-import type { IWebResult, TWebSearch } from '@robota-sdk/agent-platform-robota';
+import { usdToMicroUsd } from '@robota-sdk/agent-core';
+import type { IWebResult, TWebCharge, TWebSearch } from '@robota-sdk/agent-platform-robota';
 import { generateText, type ToolSet } from 'ai';
 
 /** Past what a search takes, and short enough for a person to wait through both services. */
@@ -56,7 +57,7 @@ export function gatewayWebSearch(options: IGatewaySearchOptions): TWebSearch {
     fetch: (input, init) => send(input, { ...init, redirect: 'error' }),
   });
   const ask = async (tools: ToolSet, query: string, abortSignal: AbortSignal) => {
-    const { toolResults } = await generateText({
+    const { toolResults, providerMetadata } = await generateText({
       model: gateway(options.model),
       instructions: INSTRUCTIONS,
       prompt: query,
@@ -70,16 +71,23 @@ export function gatewayWebSearch(options: IGatewaySearchOptions): TWebSearch {
       // The library would print a warning of the service, which may quote what was asked.
       onWarning: () => undefined,
     });
-    return resultsOf(toolResults[0]?.output);
+    return { output: toolResults[0]?.output, cost: providerMetadata?.gateway?.cost };
   };
 
   return async (query, { limit, signal }) => {
+    const charge: TWebCharge = {};
     let answered = false;
     for (const { name, tools } of SERVICES) {
       try {
         const bounded = AbortSignal.any([signal, AbortSignal.timeout(SEARCH_MS)]);
-        const results = await ask(tools(gateway), query, bounded);
-        if (results.length > 0) return { results: results.slice(0, limit) };
+        const { output, cost } = await ask(tools(gateway), query, bounded).catch((error) => {
+          addCharge(charge, undefined);
+          throw error;
+        });
+        // Before the answer is read: one that holds no results was charged as well.
+        addCharge(charge, cost);
+        const results = resultsOf(output);
+        if (results.length > 0) return { results: results.slice(0, limit), charge };
         answered = true;
       } catch (error) {
         signal.throwIfAborted();
@@ -87,8 +95,15 @@ export function gatewayWebSearch(options: IGatewaySearchOptions): TWebSearch {
       }
     }
     if (!answered) throw new Error('The web search did not answer');
-    return { results: [] };
+    return { results: [], charge };
   };
+}
+
+/** Adds what one call was charged for its model and its search together, which the gateway states in dollars. */
+function addCharge(charge: TWebCharge, cost: unknown): void {
+  const amount = usdToMicroUsd(typeof cost === 'string' ? Number.parseFloat(cost) : cost);
+  if (amount === undefined) charge.unstatedCharges = (charge.unstatedCharges ?? 0) + 1;
+  else charge.chargeMicroUsd = (charge.chargeMicroUsd ?? 0) + amount;
 }
 
 /** What a tool of the gateway answers instead of results. */
