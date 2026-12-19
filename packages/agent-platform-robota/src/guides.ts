@@ -191,7 +191,7 @@ export function agentRunGuide(bounds: {
       },
       {
         title: 'Give the agent your tool',
-        text: 'A tool is a name, a description and a JSON Schema for its arguments. The function itself stays in your program. When the agent wants it, the run stops as `requires_action` and lists the calls; your program runs them and posts one result for each, and the agent goes on.\n\nThis is a whole program. Save it, set `ROBOTA_API_KEY` to a project key, and run it with `node agent.mjs` (Node 22) or `python3 agent.py`. Then replace `find_order` with a function of yours.',
+        text: 'A tool is a name, a description and a JSON Schema for its arguments. The function itself stays in your program. When the agent wants it, the run stops as `requires_action` and lists the calls; your program runs them and posts one result for each, and the agent goes on. The arguments you get fit your schema, because a call that does not is answered on the platform and the agent puts it right.\n\nThis is a whole program. Save it, set `ROBOTA_API_KEY` to a project key, and run it with `node agent.mjs` (Node 22) or `python3 agent.py`. Then replace `find_order` with a function of yours.',
         code: [
           { title: 'agent.mjs', language: 'javascript', source: JAVASCRIPT_AGENT },
           { title: 'agent.py', language: 'python', source: PYTHON_AGENT },

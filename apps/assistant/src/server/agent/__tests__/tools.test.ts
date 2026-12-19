@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 
 import { stage } from '../../__tests__/stage';
+import type { ICallContext } from '../../person/feature';
 
 type TNode = Record<string, unknown>;
 
@@ -32,4 +33,28 @@ it('every tool says the type of every part, without which a model is never offer
     'write_mail',
   ]);
   expect(tools.flatMap(({ name, parameters }) => unsaid(parameters, name))).toEqual([]);
+});
+
+it('a preference is changed only by what the tool offers and the model gave a value', () => {
+  const s = stage();
+  const tool = s.person.features
+    .flatMap((part) => part.tools ?? [])
+    .find(({ name }) => name === 'set_preference');
+  const { profile } = s.person.ports;
+  const set = (args: TNode) => tool?.run(args, {} as ICallContext);
+  set({ callMe: 'Mina', speech: 'casual' });
+  const before = profile.get();
+  // A platform that hands on what the model wrote sends null and made-up fields as well.
+  set({
+    ...{
+      callMe: null,
+      speech: null,
+      zone: null,
+      briefing: null,
+      locale: 'en',
+      mailReminders: false,
+    },
+    quiet: { on: null, from: '22:00', to: null },
+  });
+  expect(profile.get()).toEqual({ ...before, quiet: { ...before.quiet, from: '22:00' } });
 });
