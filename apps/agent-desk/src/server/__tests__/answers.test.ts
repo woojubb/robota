@@ -149,6 +149,14 @@ describe('a message the visitor sent from the card', () => {
   const LEAVE = (args: Record<string, unknown>) => ({ name: 'leave_message', arguments: args });
   const DRAFT = { name: 'Jo', contact: '010-1234-5678', note: 'Please call me back' };
 
+  /** The newest turn and its conversation. */
+  const newest = (h: ReturnType<typeof harness>) => {
+    const row = h.db
+      .prepare('SELECT id, conversation_id AS conversation FROM turns ORDER BY rowid DESC LIMIT 1')
+      .get();
+    return { id: String(row?.id), conversationId: String(row?.conversation) };
+  };
+
   async function sendFromCard(
     edit: Record<string, unknown> | undefined,
     approve = true,
@@ -219,6 +227,9 @@ describe('a message the visitor sent from the card', () => {
     const { input, instructions } = await sendFromCard({ contact: '010-9999-0000' });
     const line = input.split('\n').find((entry) => entry.includes('message_sent'));
     expect(JSON.parse(line ?? '{}')).toEqual({
+      corrected: expect.stringMatching(
+        /corrected the contact on the card themselves.*no mistake.*do not offer to send it again/u,
+      ),
       from: 'service',
       event: 'message_sent',
       name: 'Jo',
@@ -228,6 +239,28 @@ describe('a message the visitor sent from the card', () => {
     expect(input.indexOf('message_sent')).toBeLessThan(input.indexOf('Anything else') + 1000);
     expect(instructions).toMatch(/"service"/u);
     expect(instructions).toMatch(/recorded by the service/u);
+  });
+
+  it('says nothing of a correction later when there was none, or when the version before stored it', async () => {
+    const untouched = await sendFromCard(undefined);
+    const line = (input: string) =>
+      JSON.parse(input.split('\n').find((entry) => entry.includes('message_sent')) ?? '{}');
+    expect(line(untouched.input)).not.toHaveProperty('corrected');
+    expect(line(untouched.input)).toMatchObject(DRAFT);
+    // A decision stored before has no list of what was corrected; the message is told all the same.
+    const { h, agent } = await sendFromCard({ contact: '010-9999-0000' });
+    h.db.prepare("UPDATE turns SET decision = json_remove(decision, '$.corrected')").run();
+    // The answer before has to end, or the next message is not taken.
+    const { id, conversationId } = newest(h);
+    expect((await h.call('GET', `/api/turns/${id}`)).body.status).toBe('done');
+    h.platform.state.script = () => [{ output: 'Yes.' }];
+    const asked = await h.call('POST', `/api/public/${agent.slug}/messages`, {
+      body: { text: 'and which contact?', turnId: newTurnId(), conversationId },
+    });
+    expect(asked.status).toBe(202);
+    const input: string = [...h.platform.runs.values()].pop()?.request.input;
+    expect(line(input)).not.toHaveProperty('corrected');
+    expect(line(input)).toMatchObject({ contact: '010-9999-0000' });
   });
 
   it('says that nothing was sent when the visitor declined', async () => {

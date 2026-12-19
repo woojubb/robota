@@ -25,6 +25,7 @@ import {
   UNKNOWN_ANSWER,
   answerSearch,
   buildInput,
+  correctedFields,
   instructions,
   parseDraft,
   toolsFor,
@@ -549,6 +550,11 @@ export async function decide(
     ? {
         callId: draft.callId,
         approve: true,
+        corrected: correctedFields(draft, {
+          name: name ?? '',
+          contact: contact ?? '',
+          note: note ?? '',
+        }),
         name: name ?? '',
         contact: contact ?? '',
         note: note ?? '',

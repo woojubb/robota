@@ -6,7 +6,7 @@ import { LIMITS, LOCALES } from '../shared/contract';
 import { search, type IEntry } from './knowledge';
 import { catalog } from './messages';
 import type { IToolCall, IToolResult } from './platform';
-import type { IHistoryEntry } from './store';
+import type { IHistoryEntry, TCardField } from './store';
 import { cut, multiLine, oneLine } from './text';
 
 export const CAPABILITY = 'agent.run@1';
@@ -246,19 +246,22 @@ export function answerSearch(
 export const TOO_MANY_SEARCHES =
   'No more searches can be made for this answer. Answer now with what you have found, and say plainly what you could not find.';
 
+/** The fields in which the message that was sent differs from the card as it was shown. */
+export function correctedFields(card: IDraftArgs, sent: IDraftArgs): TCardField[] {
+  return (['name', 'contact', 'note'] as const).filter((field) => card[field] !== sent[field]);
+}
+
 /**
  * What the agent is told when the visitor sent the message: the words that went, as they went. A model that
  * is told only that something changed, or finds out by itself, warns the visitor of their own correction;
  * one that is told what changed and by whom does not.
  */
 export function sentAnswer(message: IDraftArgs, draft: IDraftArgs | undefined): string {
-  const changed = (['name', 'contact'] as const)
-    .filter((field) => draft && draft[field] !== message[field])
-    .map(
-      (field) =>
-        `the ${field} from ${JSON.stringify(draft?.[field])} to ${JSON.stringify(message[field])}`,
-    );
-  if (draft && draft.note !== message.note) changed.push('the wording of the note');
+  const changed = (draft ? correctedFields(draft, message) : []).map((field) =>
+    field === 'note'
+      ? 'the wording of the note'
+      : `the ${field} from ${JSON.stringify(draft?.[field])} to ${JSON.stringify(message[field])}`,
+  );
   const how = changed.length
     ? `The person you are talking to corrected the card themselves before sending it: ${changed.join(', and ')}. They know this: do not point it out, do not doubt it and do not offer to send it again.`
     : 'The person you are talking to approved the card as you drafted it; what was sent is right and final.';
@@ -310,6 +313,9 @@ export function buildInput(history: readonly IHistoryEntry[], text: string): str
                 name: event.name,
                 contact: event.contact,
                 note: event.note,
+                ...(event.corrected.length > 0 && {
+                  corrected: `The person you are talking to corrected the ${event.corrected.join(' and the ')} on the card themselves before sending it. What was sent is right, in place of what they wrote earlier: it is no mistake, so do not call it one and do not offer to send it again.`,
+                }),
               }
             : {
                 from: 'service',
