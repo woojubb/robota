@@ -12,7 +12,6 @@
           }
         ],
         "id": "string",
-        "lastAnsweredFeedItemId": "string",
         "notes": [
           {
             "at": "string",
@@ -29,7 +28,6 @@
       "item": {
         "at": "string",
         "body": "string",
-        "dismissed": "boolean",
         "id": "string",
         "kind": "string",
         "question": {
@@ -53,34 +51,22 @@
     "status": 200,
     "shape": {
       "goal": {
-        "caseId": "string",
         "createdAt": "string",
         "id": "string",
         "instructions": "string",
-        "lastCaseAnswerId": "string",
         "lastRunAt": "string",
         "nextRunAt": "string",
-        "pendingCaseAnswer": {
-          "feedItemId": "string",
-          "ownerId": "string"
-        },
         "readOnly": "boolean",
         "status": "string",
-        "title": "string",
-        "updatedAt": "string"
+        "title": "string"
       },
       "runs": [
         {
           "actions": [],
-          "caseAnswerId": "string",
-          "caseOwnerId": "string",
-          "caseReport": "string",
           "endedAt": "string",
-          "goalId": "string",
           "id": "string",
           "outcome": "string",
           "report": "string",
-          "resumeAfterShutdown": "boolean",
           "startedAt": "string"
         }
       ]
@@ -91,21 +77,14 @@
     "shape": {
       "goals": [
         {
-          "caseId": "string",
           "createdAt": "string",
           "id": "string",
           "instructions": "string",
-          "lastCaseAnswerId": "string",
           "lastRunAt": "string",
           "nextRunAt": "string",
-          "pendingCaseAnswer": {
-            "feedItemId": "string",
-            "ownerId": "string"
-          },
           "readOnly": "boolean",
           "status": "string",
-          "title": "string",
-          "updatedAt": "string"
+          "title": "string"
         }
       ]
     }
@@ -117,7 +96,6 @@
         {
           "at": "string",
           "body": "string",
-          "dismissed": "boolean",
           "goalId?": "string",
           "id": "string",
           "kind": "string",
@@ -134,7 +112,6 @@
             "state": "string",
             "text": "string"
           },
-          "runId?": "string",
           "title": "string"
         }
       ]
@@ -188,7 +165,29 @@
           "resumeAfterShutdown": true,
           "outcome": "interrupted"
         }
-      ]
+      ],
+      "shown": {
+        "goalKeys": [
+          "createdAt",
+          "id",
+          "instructions",
+          "lastRunAt",
+          "nextRunAt",
+          "readOnly",
+          "status",
+          "title"
+        ],
+        "runKeys": [
+          [
+            "actions",
+            "endedAt",
+            "id",
+            "outcome",
+            "report",
+            "startedAt"
+          ]
+        ]
+      }
     }
   }
 }

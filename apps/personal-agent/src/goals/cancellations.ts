@@ -93,18 +93,19 @@ export function createApprovalCancellations(root: IStateFiles): IApprovalCancell
       records.ensure();
       const existing = read(nameOf(expected.id));
       if (existing !== undefined && !same(existing, expected))
-        throw new Error('The approval cancellation changed');
+        throw new GoalRefusedError('The approval cancellation changed');
       if (existing?.phase !== 'pending') write(expected, 'pending');
     },
     async authorize(expected, state, stillWaiting, handoff) {
       await withFeedLock(async () => {
         const existing = read(nameOf(expected.id));
-        if (!stillWaiting()) throw new Error('The approval was cancelled');
+        if (!stillWaiting()) throw new GoalRefusedError('The approval was cancelled');
         if (existing === undefined || !same(existing, expected) || existing.phase !== 'pending')
-          throw new Error('The approval intent changed');
+          throw new GoalRefusedError('The approval intent changed');
         const item = await feed.getFeedItem(expected.id);
-        if (!stillWaiting()) throw new Error('The approval was cancelled');
-        if (item === undefined) throw new Error('The recorded approval is no longer in the feed');
+        if (!stillWaiting()) throw new GoalRefusedError('The approval was cancelled');
+        if (item === undefined)
+          throw new GoalRefusedError('The recorded approval is no longer in the feed');
         if (
           item?.id !== expected.id ||
           item.goalId !== expected.goalId ||
@@ -113,7 +114,7 @@ export function createApprovalCancellations(root: IStateFiles): IApprovalCancell
           item.approval.detail !== expected.detail ||
           item.approval.state !== state
         )
-          throw new Error('The recorded approval changed');
+          throw new GoalRefusedError('The recorded approval changed');
         syncFeed();
         write(expected, 'authorized');
         handoff();
@@ -139,7 +140,8 @@ export function createApprovalCancellations(root: IStateFiles): IApprovalCancell
         const name = nameOf(expected.id);
         const existing = read(name);
         if (existing === undefined) return;
-        if (!same(existing, expected)) throw new Error('The approval cancellation changed');
+        if (!same(existing, expected))
+          throw new GoalRefusedError('The approval cancellation changed');
         await feed.listFeed(0);
         syncFeed();
         records.remove(name);

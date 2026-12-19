@@ -30,7 +30,9 @@ import { GoalBook } from '../goals/book.js';
 import { createMemoryCaseStore, createFileCaseStore } from '../cases/store.js';
 import { createMemoryGoalStore } from '../testing/goals-memory-store.js';
 
-import { createPersonalApi } from '../base/server/pending-routes.js';
+import { createRouter } from '../base/server/router.js';
+import { CASE_ROUTES } from '../cases/contract.js';
+import { createCaseRoutes } from '../cases/routes.js';
 import { createCaseConnectorBindings } from '../cases/authority.js';
 import { createCaseActionScope } from '../connectors/tool-scope.js';
 import { offeredTools, toolResults } from '../testing/scripted-model.js';
@@ -38,7 +40,7 @@ import { createFixtureWebRoot, startHarness } from '../testing/harness.js';
 
 import type { IAskInput } from '../cases/book.js';
 import type { ICase, ICaseStore } from '../cases/types.js';
-import type { IPersonalApiOptions } from '../base/server/pending-routes.js';
+import type { ICaseRoutesOptions } from '../cases/routes.js';
 import type { ICaseActionSnapshot } from '../cases/action.js';
 import type { IHarness } from '../testing/harness.js';
 
@@ -1170,24 +1172,32 @@ describe('answering a question over the personal API', () => {
 describe('the seam an answer leaves for what continues the case', () => {
   function apiWith(
     onCaseAnswered: (answered: ICase, snapshot?: ICaseActionSnapshot) => void,
-    captureCaseAction?: IPersonalApiOptions['captureCaseAction'],
+    captureCaseAction?: ICaseRoutesOptions['captureCaseAction'],
   ) {
     const goals = new GoalBook({ store: createMemoryGoalStore() });
     const cases = new CaseBook({ store: createMemoryCaseStore(), feed: goals });
-    const api = createPersonalApi({
-      goals,
-      cases,
-      onCaseAnswered,
-      captureCaseAction,
-    } as unknown as IPersonalApiOptions);
-    const answer = (id: string, body: unknown) =>
-      api({
+    const router = createRouter(
+      { cases: CASE_ROUTES },
+      {
+        cases: createCaseRoutes({
+          goals,
+          cases,
+          onCaseAnswered,
+          ...(captureCaseAction !== undefined && { captureCaseAction }),
+          // Nothing here reads a binding or a reaction.
+          caseBindings: undefined as never,
+          reactions: undefined as never,
+        }),
+      },
+    );
+    const answer = async (id: string, body: unknown) =>
+      (await router.answer({
         method: 'POST',
         path: `/feed/${id}/answer`,
         segments: ['feed', id, 'answer'],
         query: new URLSearchParams(),
         body,
-      });
+      }))!;
     return { cases, answer };
   }
 

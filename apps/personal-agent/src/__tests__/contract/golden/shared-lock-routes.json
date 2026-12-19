@@ -94,8 +94,7 @@
             "options": [
               "string"
             ],
-            "text": "string",
-            "urgency": "string"
+            "text": "string"
           },
           "state": "string",
           "title": "string",

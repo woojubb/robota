@@ -15,8 +15,7 @@
         "nextRunAt": "string",
         "readOnly": "boolean",
         "status": "string",
-        "title": "string",
-        "updatedAt": "string"
+        "title": "string"
       }
     }
   },
@@ -31,8 +30,7 @@
         "nextRunAt": "string",
         "readOnly": "boolean",
         "status": "string",
-        "title": "string",
-        "updatedAt": "string"
+        "title": "string"
       }
     }
   },
@@ -90,8 +88,7 @@
           "nextRunAt": "string",
           "readOnly": "boolean",
           "status": "string",
-          "title": "string",
-          "updatedAt": "string"
+          "title": "string"
         }
       ]
     }
@@ -106,8 +103,7 @@
         "nextRunAt": "string",
         "readOnly": "boolean",
         "status": "string",
-        "title": "string",
-        "updatedAt": "string"
+        "title": "string"
       },
       "runs": []
     }
@@ -132,8 +128,7 @@
         "instructions": "string",
         "readOnly": "boolean",
         "status": "string",
-        "title": "string",
-        "updatedAt": "string"
+        "title": "string"
       }
     }
   },
@@ -150,8 +145,7 @@
         "instructions": "string",
         "readOnly": "boolean",
         "status": "string",
-        "title": "string",
-        "updatedAt": "string"
+        "title": "string"
       }
     }
   },
@@ -176,8 +170,7 @@
         "nextRunAt": "string",
         "readOnly": "boolean",
         "status": "string",
-        "title": "string",
-        "updatedAt": "string"
+        "title": "string"
       }
     }
   },
@@ -195,8 +188,7 @@
         "nextRunAt": "string",
         "readOnly": "boolean",
         "status": "string",
-        "title": "string",
-        "updatedAt": "string"
+        "title": "string"
       }
     }
   },
@@ -271,8 +263,7 @@
           "nextRunAt": "string",
           "readOnly": "boolean",
           "status": "string",
-          "title": "string",
-          "updatedAt": "string"
+          "title": "string"
         }
       ]
     }

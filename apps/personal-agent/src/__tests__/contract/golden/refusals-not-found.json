@@ -123,7 +123,7 @@
     "shape": {
       "error": "string"
     },
-    "error": "no such goal"
+    "error": "not found"
   },
   "unknown action on an idea": {
     "status": 404,
@@ -207,7 +207,7 @@
     "shape": {
       "error": "string"
     },
-    "error": "no such goal"
+    "error": "not found"
   },
   "PUT on a feed": {
     "status": 404,

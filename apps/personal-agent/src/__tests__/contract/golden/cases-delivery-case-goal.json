@@ -12,7 +12,6 @@
           }
         ],
         "id": "string",
-        "lastAnsweredFeedItemId": "string",
         "notes": [
           {
             "at": "string",
@@ -29,7 +28,6 @@
       "item": {
         "at": "string",
         "body": "string",
-        "dismissed": "boolean",
         "id": "string",
         "kind": "string",
         "question": {
@@ -54,19 +52,13 @@
     "shape": {
       "goals": [
         {
-          "caseId": "string",
           "createdAt": "string",
           "id": "string",
           "instructions": "string",
           "nextRunAt": "string",
-          "pendingCaseAnswer": {
-            "feedItemId": "string",
-            "ownerId": "string"
-          },
           "readOnly": "boolean",
           "status": "string",
-          "title": "string",
-          "updatedAt": "string"
+          "title": "string"
         }
       ]
     }
@@ -75,19 +67,13 @@
     "status": 200,
     "shape": {
       "goal": {
-        "caseId": "string",
         "createdAt": "string",
         "id": "string",
         "instructions": "string",
         "nextRunAt": "string",
-        "pendingCaseAnswer": {
-          "feedItemId": "string",
-          "ownerId": "string"
-        },
         "readOnly": "boolean",
         "status": "string",
-        "title": "string",
-        "updatedAt": "string"
+        "title": "string"
       },
       "runs": []
     }
@@ -99,7 +85,6 @@
         {
           "at": "string",
           "body": "string",
-          "dismissed": "boolean",
           "id": "string",
           "kind": "string",
           "question": {
@@ -125,21 +110,13 @@
     "shape": {
       "goals": [
         {
-          "activeCaseRun": {
-            "answerId": "string",
-            "ownerId": "string",
-            "runId": "string"
-          },
-          "caseId": "string",
           "createdAt": "string",
           "id": "string",
           "instructions": "string",
-          "lastCaseAnswerId": "string",
           "lastRunAt": "string",
           "readOnly": "boolean",
           "status": "string",
-          "title": "string",
-          "updatedAt": "string"
+          "title": "string"
         }
       ]
     }
@@ -148,28 +125,17 @@
     "status": 200,
     "shape": {
       "goal": {
-        "activeCaseRun": {
-          "answerId": "string",
-          "ownerId": "string",
-          "runId": "string"
-        },
-        "caseId": "string",
         "createdAt": "string",
         "id": "string",
         "instructions": "string",
-        "lastCaseAnswerId": "string",
         "lastRunAt": "string",
         "readOnly": "boolean",
         "status": "string",
-        "title": "string",
-        "updatedAt": "string"
+        "title": "string"
       },
       "runs": [
         {
           "actions": [],
-          "caseAnswerId": "string",
-          "caseOwnerId": "string",
-          "goalId": "string",
           "id": "string",
           "startedAt": "string"
         }
@@ -183,7 +149,6 @@
         {
           "at": "string",
           "body": "string",
-          "dismissed": "boolean",
           "id": "string",
           "kind": "string",
           "question": {
@@ -217,7 +182,6 @@
           }
         ],
         "id": "string",
-        "lastAnsweredFeedItemId": "string",
         "notes": [
           {
             "at": "string",
@@ -234,7 +198,6 @@
       "item": {
         "at": "string",
         "body": "string",
-        "dismissed": "boolean",
         "id": "string",
         "kind": "string",
         "question": {
@@ -259,25 +222,13 @@
     "shape": {
       "goals": [
         {
-          "activeCaseRun": {
-            "answerId": "string",
-            "ownerId": "string",
-            "runId": "string"
-          },
-          "caseId": "string",
           "createdAt": "string",
           "id": "string",
           "instructions": "string",
-          "lastCaseAnswerId": "string",
           "lastRunAt": "string",
-          "pendingCaseAnswer": {
-            "feedItemId": "string",
-            "ownerId": "string"
-          },
           "readOnly": "boolean",
           "status": "string",
-          "title": "string",
-          "updatedAt": "string"
+          "title": "string"
         }
       ]
     }
@@ -286,32 +237,17 @@
     "status": 200,
     "shape": {
       "goal": {
-        "activeCaseRun": {
-          "answerId": "string",
-          "ownerId": "string",
-          "runId": "string"
-        },
-        "caseId": "string",
         "createdAt": "string",
         "id": "string",
         "instructions": "string",
-        "lastCaseAnswerId": "string",
         "lastRunAt": "string",
-        "pendingCaseAnswer": {
-          "feedItemId": "string",
-          "ownerId": "string"
-        },
         "readOnly": "boolean",
         "status": "string",
-        "title": "string",
-        "updatedAt": "string"
+        "title": "string"
       },
       "runs": [
         {
           "actions": [],
-          "caseAnswerId": "string",
-          "caseOwnerId": "string",
-          "goalId": "string",
           "id": "string",
           "startedAt": "string"
         }
@@ -325,7 +261,6 @@
         {
           "at": "string",
           "body": "string",
-          "dismissed": "boolean",
           "id": "string",
           "kind": "string",
           "question": {
@@ -351,16 +286,13 @@
     "shape": {
       "goals": [
         {
-          "caseId": "string",
           "createdAt": "string",
           "id": "string",
           "instructions": "string",
-          "lastCaseAnswerId": "string",
           "lastRunAt": "string",
           "readOnly": "boolean",
           "status": "string",
-          "title": "string",
-          "updatedAt": "string"
+          "title": "string"
         }
       ]
     }
@@ -369,25 +301,18 @@
     "status": 200,
     "shape": {
       "goal": {
-        "caseId": "string",
         "createdAt": "string",
         "id": "string",
         "instructions": "string",
-        "lastCaseAnswerId": "string",
         "lastRunAt": "string",
         "readOnly": "boolean",
         "status": "string",
-        "title": "string",
-        "updatedAt": "string"
+        "title": "string"
       },
       "runs": [
         {
           "actions": [],
-          "caseAnswerId": "string",
-          "caseOwnerId": "string",
-          "caseReport": "string",
           "endedAt": "string",
-          "goalId": "string",
           "id": "string",
           "outcome": "string",
           "report": "string",
@@ -403,7 +328,6 @@
         {
           "at": "string",
           "body": "string",
-          "dismissed": "boolean",
           "goalId?": "string",
           "id": "string",
           "kind": "string",
@@ -420,7 +344,6 @@
             "state": "string",
             "text": "string"
           },
-          "runId?": "string",
           "title": "string"
         }
       ]
@@ -439,7 +362,6 @@
           }
         ],
         "id": "string",
-        "lastAnsweredFeedItemId": "string",
         "notes": [
           {
             "at": "string",
@@ -504,6 +426,18 @@
         "lastCaseAnswerId": null
       },
       "runs": [],
+      "shown": {
+        "goalKeys": [
+          "createdAt",
+          "id",
+          "instructions",
+          "nextRunAt",
+          "readOnly",
+          "status",
+          "title"
+        ],
+        "runKeys": []
+      },
       "feed": [
         {
           "kind": "question",
@@ -511,7 +445,6 @@
           "keys": [
             "at",
             "body",
-            "dismissed",
             "id",
             "kind",
             "question",
@@ -603,6 +536,24 @@
           "outcome": null
         }
       ],
+      "shown": {
+        "goalKeys": [
+          "createdAt",
+          "id",
+          "instructions",
+          "lastRunAt",
+          "readOnly",
+          "status",
+          "title"
+        ],
+        "runKeys": [
+          [
+            "actions",
+            "id",
+            "startedAt"
+          ]
+        ]
+      },
       "feed": [
         {
           "kind": "question",
@@ -610,7 +561,6 @@
           "keys": [
             "at",
             "body",
-            "dismissed",
             "id",
             "kind",
             "question",
@@ -710,6 +660,24 @@
           "outcome": null
         }
       ],
+      "shown": {
+        "goalKeys": [
+          "createdAt",
+          "id",
+          "instructions",
+          "lastRunAt",
+          "readOnly",
+          "status",
+          "title"
+        ],
+        "runKeys": [
+          [
+            "actions",
+            "id",
+            "startedAt"
+          ]
+        ]
+      },
       "feed": [
         {
           "kind": "question",
@@ -717,7 +685,6 @@
           "keys": [
             "at",
             "body",
-            "dismissed",
             "id",
             "kind",
             "question",
@@ -744,7 +711,6 @@
           "keys": [
             "at",
             "body",
-            "dismissed",
             "id",
             "kind",
             "question",
@@ -850,6 +816,35 @@
           "outcome": "done"
         }
       ],
+      "shown": {
+        "goalKeys": [
+          "createdAt",
+          "id",
+          "instructions",
+          "lastRunAt",
+          "readOnly",
+          "status",
+          "title"
+        ],
+        "runKeys": [
+          [
+            "actions",
+            "endedAt",
+            "id",
+            "outcome",
+            "report",
+            "startedAt"
+          ],
+          [
+            "actions",
+            "endedAt",
+            "id",
+            "outcome",
+            "report",
+            "startedAt"
+          ]
+        ]
+      },
       "feed": [
         {
           "kind": "report",
@@ -857,15 +852,13 @@
           "keys": [
             "at",
             "body",
-            "dismissed",
             "goalId",
             "id",
             "kind",
-            "runId",
             "title"
           ],
           "goalId": "<goal>",
-          "runId": "<run-2>",
+          "runId": null,
           "question": null
         },
         {
@@ -874,7 +867,6 @@
           "keys": [
             "at",
             "body",
-            "dismissed",
             "id",
             "kind",
             "question",
@@ -901,7 +893,6 @@
           "keys": [
             "at",
             "body",
-            "dismissed",
             "id",
             "kind",
             "question",

@@ -16,8 +16,7 @@
         "nextRunAt": "string",
         "readOnly": "boolean",
         "status": "string",
-        "title": "string",
-        "updatedAt": "string"
+        "title": "string"
       },
       "idea": {
         "createdAt": "string",
@@ -50,8 +49,7 @@
         "nextRunAt": "string",
         "readOnly": "boolean",
         "status": "string",
-        "title": "string",
-        "updatedAt": "string"
+        "title": "string"
       },
       "idea": {
         "createdAt": "string",
@@ -100,8 +98,7 @@
           "nextRunAt": "string",
           "readOnly": "boolean",
           "status": "string",
-          "title": "string",
-          "updatedAt": "string"
+          "title": "string"
         }
       ]
     }

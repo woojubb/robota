@@ -36,8 +36,7 @@
             "options": [
               "string"
             ],
-            "text": "string",
-            "urgency": "string"
+            "text": "string"
           },
           "state": "string",
           "title": "string",
@@ -76,8 +75,7 @@
           "options": [
             "string"
           ],
-          "text": "string",
-          "urgency": "string"
+          "text": "string"
         },
         "state": "string",
         "title": "string",
@@ -112,8 +110,7 @@
           "askedAt": "string",
           "feedItemId": "string",
           "options": [],
-          "text": "string",
-          "urgency": "string"
+          "text": "string"
         },
         "state": "string",
         "title": "string",
@@ -179,8 +176,7 @@
             "askedAt": "string",
             "feedItemId": "string",
             "options": [],
-            "text": "string",
-            "urgency": "string"
+            "text": "string"
           },
           "state": "string",
           "title": "string",

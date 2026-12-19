@@ -15,8 +15,7 @@
         "nextRunAt": "string",
         "readOnly": "boolean",
         "status": "string",
-        "title": "string",
-        "updatedAt": "string"
+        "title": "string"
       }
     }
   },
