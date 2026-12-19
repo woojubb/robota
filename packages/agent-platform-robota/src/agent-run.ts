@@ -1,4 +1,9 @@
-import { DomainError, type ICapability, type ICapabilityOffer } from '@robota-sdk/agent-platform';
+import {
+  DomainError,
+  type ICapability,
+  type ICapabilityContext,
+  type ICapabilityOffer,
+} from '@robota-sdk/agent-platform';
 import { z } from 'zod';
 
 import { AGENT_RUN_LANDING, agentRunGuide } from './guides.js';
@@ -12,6 +17,9 @@ import {
   type IAgentMcpServer,
 } from './mcp-connection.js';
 import { refuse } from './refuse.js';
+import { READ_PAGE, WEB_SEARCH, type IWebSource } from './web-access.js';
+
+export type { IWebSource } from './web-access.js';
 
 /**
  * An agent run: the model reasons, calls tools, reads their results and goes on until it answers. Two
@@ -19,6 +27,7 @@ import { refuse } from './refuse.js';
  * server to run and answer, and the tools of remote MCP servers the caller names, which the executor
  * calls itself (or, for a tool that needs approval, after the caller approves each call). An MCP
  * server is either one of the project's `mcp` connections, named in `connections`, or given inline.
+ * With `web` the executor also lets the agent search the web and read pages.
  * A unit is one token, summed over every model call of the run.
  */
 export const AGENT_RUN = 'agent.run@1';
@@ -34,6 +43,12 @@ export const MAX_MODEL_CALLS = 24;
 export const DEFAULT_MODEL_CALLS = 12;
 export const MAX_RUN_OUTPUT_TOKENS = 4_096;
 export const MAX_MCP_SERVERS = 5;
+export const DEFAULT_WEB_SEARCHES = 3;
+export const MAX_WEB_SEARCHES = 8;
+export const DEFAULT_WEB_PAGES = 2;
+export const MAX_WEB_PAGES = 5;
+export const MAX_WITHHELD_WORDS = 100;
+export const MAX_WITHHELD_WORD_CHARS = 64;
 
 export interface IAgentTool {
   name: string;
@@ -48,6 +63,17 @@ export interface IAgentRunMessage {
   content: string;
 }
 
+/** What the agent may look up. Both numbers hold for the whole run, waits included; 0 leaves one out. */
+export interface IAgentRunWeb {
+  searches?: number;
+  pages?: number;
+  /**
+   * Words that must not leave with a search, such as the person's name and address. A search that holds
+   * one, an email address or a phone number is not sent, and the agent is told so.
+   */
+  withhold?: string[];
+}
+
 export interface IAgentRunRequest {
   input: string;
   instructions?: string;
@@ -60,6 +86,7 @@ export interface IAgentRunRequest {
   mcpServers?: IAgentMcpServer[];
   /** The project's `mcp` connections this run may use, by name; their credentials stay in the project. */
   connections?: string[];
+  web?: IAgentRunWeb;
   model?: string;
   /** The most model calls this run may make; each answer to a tool call costs one more. */
   maxModelCalls?: number;
@@ -73,6 +100,7 @@ export interface IAgentRunRunRequest extends IAgentRunRequest {
   tools: IAgentTool[];
   mcpServers: IAgentMcpServer[];
   connections: string[];
+  web?: IAgentRunWeb & { searches: number; pages: number };
   maxModelCalls: number;
 }
 
@@ -131,6 +159,8 @@ export type TAgentStep =
       output: string;
       isError?: boolean;
       server?: string;
+      /** The pages a `web_search` or `read_page` result came from. */
+      sources?: IWebSource[];
     };
 
 export interface IAgentRunResult {
@@ -187,6 +217,17 @@ const messageSchema = z
   .object({ role: z.enum(['user', 'assistant']), content: z.string().min(1) })
   .strict();
 
+const webSchema = z
+  .object({
+    searches: z.number().int().min(0).max(MAX_WEB_SEARCHES).optional(),
+    pages: z.number().int().min(0).max(MAX_WEB_PAGES).optional(),
+    withhold: z
+      .array(z.string().min(1).max(MAX_WITHHELD_WORD_CHARS))
+      .max(MAX_WITHHELD_WORDS)
+      .optional(),
+  })
+  .strict();
+
 const requestSchema: z.ZodType<IAgentRunRequest> = z
   .object({
     input: z.string().min(1).max(MAX_RUN_INPUT_CHARS),
@@ -221,6 +262,7 @@ const requestSchema: z.ZodType<IAgentRunRequest> = z
       .max(MAX_MCP_SERVERS)
       .refine((names) => new Set(names).size === names.length, 'connection names must be unique')
       .optional(),
+    web: webSchema.optional(),
     model: z.string().min(1).max(120).optional(),
     maxModelCalls: z.number().int().min(1).max(MAX_MODEL_CALLS).optional(),
     maxOutputTokens: z.number().int().min(1).max(MAX_RUN_OUTPUT_TOKENS).optional(),
@@ -275,6 +317,31 @@ export function outputText(value: unknown): string {
 export interface IAgentRunOptions {
   models: string[];
   defaultModel: string;
+  /**
+   * Who may ask for `web`: the projects an operator made. Absent: the deployment offers it to nobody. A
+   * search costs money no unit counts, and its words go to another company.
+   */
+  web?: 'operator-projects';
+}
+
+/** Completes a request's `web`, or refuses it for a project that may not have it. */
+function webOf(
+  web: IAgentRunWeb | undefined,
+  tools: readonly IAgentTool[],
+  options: IAgentRunOptions,
+  context: ICapabilityContext,
+): Pick<IAgentRunRunRequest, 'web'> {
+  if (!web) return {};
+  if (options.web !== 'operator-projects' || context.ownerId !== undefined)
+    throw new DomainError('invalid_request', 'web: this project may not look things up on the web');
+  const clash = tools.find(({ name }) => name === WEB_SEARCH || name === READ_PAGE);
+  if (clash)
+    throw new DomainError(
+      'invalid_request',
+      `tools: "${clash.name}" is the name of a tool that web brings`,
+    );
+  const { searches = DEFAULT_WEB_SEARCHES, pages = DEFAULT_WEB_PAGES } = web;
+  return { web: { ...web, searches, pages } };
 }
 
 export function createAgentRunCapability(
@@ -308,10 +375,12 @@ export function createAgentRunCapability(
       if (!options.models.includes(model)) {
         throw new DomainError('invalid_request', `model: ${model} is not offered`);
       }
+      const { web, tools = [], ...rest } = parsed.data;
       return {
-        ...parsed.data,
+        ...rest,
+        ...webOf(web, tools, options, context),
         model,
-        tools: parsed.data.tools ?? [],
+        tools,
         mcpServers,
         connections,
         maxModelCalls: parsed.data.maxModelCalls ?? DEFAULT_MODEL_CALLS,

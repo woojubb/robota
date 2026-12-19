@@ -6,9 +6,16 @@ import {
   type TExecutionOutcome,
 } from '@robota-sdk/agent-platform';
 
-import { runAgentSegment, type TModelCall } from './agent-loop.js';
-import { AGENT_RUN, type IAgentRunResult, type IAgentRunRunRequest } from './agent-run.js';
+import { runAgentSegment, type TLoopMessage, type TModelCall } from './agent-loop.js';
+import {
+  AGENT_RUN,
+  type IAgentRunResult,
+  type IAgentRunRunRequest,
+  type IAgentTool,
+} from './agent-run.js';
 import { AGENT_TURN, type IAgentTurnResult, type IAgentTurnRunRequest } from './agent-turn.js';
+import { FIXTURE_FOUND, fixtureWeb } from './fixture-web.js';
+import { READ_PAGE, WEB_SEARCH } from './web-access.js';
 
 /** A deterministic agent turn for local runs and tests: it echoes the input and reports estimated tokens. */
 export class FixtureAgentTurn implements ICapabilityExecutor<
@@ -56,10 +63,14 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/** In an input, asks the stand-in to look the input up first. */
+const SEARCHES = '[fixture:search]';
+
 /**
- * A deterministic agent for local runs and tests. With tools offered it calls the first one with the
- * input as `query`, then answers with what the tool returned; without tools it echoes the input. Tokens
- * are estimated from characters.
+ * A deterministic agent for local runs and tests. With function tools offered it calls the first one with
+ * the input as `query`, then answers with what the tool returned; without tools it echoes the input. An
+ * input with `[fixture:search]` searches a stand-in web and reads the first page found before that, as far
+ * as the request's `web` allows. Tokens are estimated from characters.
  */
 export class FixtureAgentRun implements ICapabilityExecutor<IAgentRunRunRequest, IAgentRunResult> {
   readonly capability = AGENT_RUN;
@@ -78,7 +89,7 @@ export class FixtureAgentRun implements ICapabilityExecutor<IAgentRunRunRequest,
     const callModel: TModelCall = async (messages, options) => {
       if (this.delayMs > 0) await sleep(this.delayMs, signal);
       const last = messages.at(-1);
-      const tool = request.tools[0];
+      const tool = nextTool(request, messages, options.tools);
       const prompt = messages.map((message) => message.content ?? '').join(' ');
       const usage = (reply: string): IUsage => {
         const promptTokens = Math.ceil(prompt.length / 4);
@@ -86,17 +97,15 @@ export class FixtureAgentRun implements ICapabilityExecutor<IAgentRunRunRequest,
         const units = promptTokens + completionTokens;
         return { units, detail: { promptTokens, completionTokens }, status: 'reported' };
       };
-      if (last?.role === 'user' && options.tools.length > 0 && tool) {
+      if (tool) {
+        const query = tool === WEB_SEARCH ? request.input.slice(0, 256) : request.input;
+        const args = tool === READ_PAGE ? { url: FIXTURE_FOUND } : { query };
         return {
-          content: `Looking that up with ${tool.name}.`,
+          content: `Looking that up with ${tool}.`,
           toolCalls: [
-            {
-              id: `call_${messages.length}`,
-              name: tool.name,
-              arguments: JSON.stringify({ query: last.content }),
-            },
+            { id: `call_${messages.length}`, name: tool, arguments: JSON.stringify(args) },
           ],
-          usage: usage(tool.name),
+          usage: usage(tool),
         };
       }
       const reply =
@@ -105,6 +114,21 @@ export class FixtureAgentRun implements ICapabilityExecutor<IAgentRunRunRequest,
           : `echo: ${last?.content ?? ''}`;
       return { content: reply, toolCalls: [], usage: usage(reply) };
     };
-    return runAgentSegment(request, context, callModel, signal);
+    return runAgentSegment(request, context, callModel, signal, undefined, fixtureWeb);
   }
+}
+
+/** The tool the stand-in has still to call in this run, if it is offered; undefined when it may answer. */
+function nextTool(
+  { input, tools: [own] }: IAgentRunRunRequest,
+  messages: TLoopMessage[],
+  offered: IAgentTool[],
+): string | undefined {
+  const called = messages
+    .slice(messages.findLastIndex((message) => message.role === 'user'))
+    .flatMap((message) => (message.role === 'assistant' ? (message.toolCalls ?? []) : []));
+  return [...(input.includes(SEARCHES) ? [WEB_SEARCH, READ_PAGE] : []), own?.name].find(
+    (name) =>
+      offered.some((tool) => tool.name === name) && !called.some((call) => call.name === name),
+  );
 }

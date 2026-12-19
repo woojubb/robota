@@ -46,6 +46,7 @@ export class RunService {
     const connections = (await this.deps.connections?.(project.id)) ?? [];
     const request = await capability.normalize(body.request, {
       projectId: project.id,
+      ...(project.ownerId ? { ownerId: project.ownerId } : {}),
       connections,
     });
     const previous = body.previousRunId;
