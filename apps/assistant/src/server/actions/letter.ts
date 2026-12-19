@@ -19,13 +19,21 @@ export function checkLetter(value: unknown): ILetter | keyof ILetter {
 
 /** Enough to get past what the assistant itself said about an address. */
 const ITEMS = 50;
-const BEFORE = "[a-z0-9.!#$%&'*+/=?^_`{|}~@-]";
+/** What would make it the end, or the beginning, of a longer address. */
+const GOES_BEFORE = /[a-z0-9._%+-]$/u;
+const GOES_ON = /^(?:[a-z0-9-]|\.[a-z0-9])/u;
 
-/** Whether the person wrote this address, and not just a longer one that holds it. */
-export function isFamiliar(thread: IThread, address: string): boolean {
-  const literal = address.replace(/[\\^$.*+?()[\]{}|/-]/gu, '\\$&');
-  const whole = new RegExp(`(?<!${BEFORE})${literal}(?![a-z0-9-]|\\.[a-z0-9])`, 'u');
-  return thread
-    .find([address], ITEMS)
-    .some(({ role, text }) => role === 'user' && whole.test(text.toLowerCase()));
+function holds(words: string, address: string): boolean {
+  const text = words.toLowerCase();
+  for (let at = text.indexOf(address); at >= 0; at = text.indexOf(address, at + 1))
+    if (!GOES_BEFORE.test(text.slice(0, at)) && !GOES_ON.test(text.slice(at + address.length)))
+      return true;
+  return false;
+}
+
+/** Whether the person wrote this address: before, or in the words that `turn` answers now. */
+export function isFamiliar(thread: IThread, address: string, turn: string): boolean {
+  const before = thread.find([address], ITEMS).filter(({ role }) => role === 'user');
+  const now = thread.ofTurns([turn]).filter(({ who }) => who === 'person');
+  return [...before, ...now].some(({ text }) => holds(text, address));
 }
