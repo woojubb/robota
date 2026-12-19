@@ -73,7 +73,8 @@ export interface IAgentRunWeb {
   pages?: number;
   /**
    * Words that must not leave with a search, such as the person's name and address. A search that holds
-   * one, an email address or a phone number is not sent, and the agent is told so.
+   * one, an email address or a phone number is not sent, and the agent is told so. "Kim" is not in
+   * "kimchi": only a script without spaces, such as Korean, is searched inside longer words.
    */
   withhold?: string[];
 }

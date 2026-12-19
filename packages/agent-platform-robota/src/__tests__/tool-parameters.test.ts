@@ -210,6 +210,18 @@ const AS_WRITTEN: [string, unknown][] = [
   ['a bare container', { type: 'array' }],
   ['further constraints', { type: 'number', exclusiveMinimum: 0, multipleOf: 2, title: 'N' }],
   ['a reference', { $ref: '#/properties/field/$defs/a~1b', $defs: { 'a/b': { type: 'string' } } }],
+  [
+    'what looks like a reference in data',
+    {
+      type: 'object',
+      properties: {
+        default: { type: 'string', enum: ['$ref'] },
+        link: { type: 'object', default: { $ref: '#/a' }, examples: [{ $ref: '#/b' }] },
+      },
+      enum: [{ $ref: '#/c' }],
+      allOf: [{ const: { $ref: '#/d' } }],
+    },
+  ],
   ['a reference to the whole', { $ref: '#', description: 'Another one.' }],
   ['oneOf and allOf', { oneOf: [{ type: 'string' }, { allOf: [{ type: 'number' }] }] }],
 ];
@@ -240,6 +252,12 @@ const REFUSED: [string, unknown, string, RegExp][] = [
   ],
   ['a reference to nothing', { $ref: '#/$defs/gone' }, '', /"\$ref".*"\$defs"/],
   ['a reference to elsewhere', { $ref: 'https://example.com/a.json' }, '', /"\$ref".*"\$defs"/],
+  [
+    'a reference to nothing in a property named as data is',
+    { type: 'object', properties: { default: { $ref: '#/$defs/gone' } } },
+    '.properties.default',
+    /"\$ref"/,
+  ],
   [
     'a reference to nothing in a definition',
     { type: 'object', $defs: { a: { $ref: '#/$defs/gone' } } },

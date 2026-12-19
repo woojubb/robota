@@ -34,6 +34,60 @@ describe('what a run withholds from the web', () => {
     expect(privateKindIn('k i m', ['Kim'])).toMatch(/word/);
   });
 
+  it('finds a word of a script with spaces only as a whole word', () => {
+    for (const [word, whole, inside] of [
+      [
+        'Kim',
+        ['kim', 'KIM news', "kim's shop", 'kim2', '(Kim)', 'k.i.m'],
+        ['kimchi', 'akim', 'a kimono'],
+      ],
+      ['Lee', ['lee', 'bruce-lee', 'lee_2'], ['sleep', 'leeway', 'fleece', 's leep']],
+      ['Eric', ['eric', 'Eric\u2019s', '\u00c9ric'], ['america', 'generic', 'erica']],
+      [
+        'Anna',
+        ['ANNA-Smith', '\uff21\uff4e\uff4e\uff41', 'a n n a'],
+        ['joanna', 'annas', 'an nature'],
+      ],
+      ['Ann Lee', ['ann lee', 'annlee', 'ann-lee'], ['joann lee', 'ann leeds', 'annleeds']],
+      [
+        '\u0410\u043d\u043d\u0430',
+        ['\u0430\u043d\u043d\u0430 k'],
+        ['\u0436\u0430\u043d\u043d\u0430'],
+      ],
+      [
+        '\u0386\u03bd\u03bd\u03b1',
+        ['\u03b1\u03bd\u03bd\u03b1'],
+        ['\u03b9\u03c9\u03b1\u03bd\u03bd\u03b1'],
+      ],
+    ] as const) {
+      for (const text of whole) expect(privateKindIn(text, [word]), text).toMatch(/word/);
+      for (const text of inside) expect(privateKindIn(text, [word]), text).toBeUndefined();
+    }
+  });
+
+  it('finds a number only as a whole number', () => {
+    for (const [number, whole, inside] of [
+      [
+        '77',
+        ['77', 'no 77.', '77b', '\uff17\uff17'],
+        ['1977', '770', '1,077', '77.5', '2.77', '7.7', '7 7'],
+      ],
+      ['1988', ['1988', 'born 1988-05', '1,988'], ['19880', '19.88', '19 88', '1988.5']],
+    ] as const) {
+      for (const text of whole) expect(privateKindIn(text, [number]), text).toMatch(/word/);
+      for (const text of inside) expect(privateKindIn(text, [number]), text).toBeUndefined();
+    }
+  });
+
+  it.each(korean.wholeWords as [string, string, boolean][])(
+    'judges "%s" in "%s" by its script: %s',
+    (word, text, isFound) => {
+      const found = privateKindIn(text, [word]);
+      if (isFound) expect(found).toMatch(/word/);
+      else expect(found).toBeUndefined();
+    },
+  );
+
   it('ignores a word of one letter or of none, which would refuse everything', () => {
     expect(privateKindIn('a letter', ['a', '-', ' '])).toBeUndefined();
   });

@@ -41,31 +41,66 @@ const AMOUNTS = [
 /** The kind of private word `text` holds, as the agent is told of it; undefined when it holds none. */
 export function privateKindIn(text: string, withhold: readonly string[]): string | undefined {
   const plain = folded(text);
-  const parts = plain.split(/[^\p{L}\p{N}]+/u);
-  if (withhold.some((word) => holds(plain, parts, folded(word))))
+  const read = readable(plain);
+  if (withhold.some((word) => holds(read, folded(word).trim())))
     return 'a name or another word that must not leave this run';
   if (EMAIL.test(plain)) return 'an email address';
   if (holdsPhoneNumber(plain)) return 'a phone number, or digits that look like one';
   return undefined;
 }
 
-/**
- * Whether the text holds the word: anywhere as it stands, since a particle may be glued to a name, or
- * with signs and spaces between its letters, where it begins a word and, unless it is Korean, ends one.
- */
-function holds(text: string, parts: readonly string[], word: string): boolean {
-  const letters = word.replace(/[^\p{L}\p{N}]/gu, '');
-  // One letter, such as a family name of one syllable, stands in half of all texts.
-  if ([...letters].length < 2) return false;
-  if (text.includes(word) || text.includes(letters)) return true;
-  const isKorean = /[\uac00-\ud7a3]$/.test(letters);
-  return parts.some((_part, first) => {
-    let joined = '';
-    for (let at = first; at < parts.length && joined.length < letters.length; at += 1)
-      joined += parts[at];
-    return isKorean ? joined.startsWith(letters) : joined === letters;
-  });
+/** A text as words are looked for in it: its letters and digits alone, and where each stands. */
+interface IReadable {
+  text: string;
+  letters: string;
+  at: number[];
 }
+
+function readable(text: string): IReadable {
+  const at: number[] = [];
+  let letters = '';
+  for (const { 0: letter, index } of text.matchAll(/[\p{L}\p{N}]/gu)) {
+    letters += letter;
+    for (let unit = 0; unit < letter.length; unit += 1) at.push(index + unit);
+  }
+  return { text, letters, at };
+}
+
+function holds({ text, letters, at }: IReadable, word: string): boolean {
+  const bare = word.replace(/[^\p{L}\p{N}]/gu, '');
+  // One letter, such as a family name of one syllable, stands in half of all texts.
+  if ([...bare].length < 2) return false;
+  for (let from = letters.indexOf(bare); from >= 0; from = letters.indexOf(bare, from + 1)) {
+    const start = at[from] ?? 0;
+    const end = (at[from + bare.length - 1] ?? 0) + 1;
+    if (isWhole(text.slice(0, start), text.slice(start, end), text.slice(end), word, bare))
+      return true;
+  }
+  return false;
+}
+
+/**
+ * Whether what stands between two texts is the word and not a part of a longer one. A script with spaces
+ * between its words shows where one ends; Korean, Chinese and Japanese do not, and glue particles to a
+ * name, so there a word counts wherever it stands. With signs or spaces put between its letters it
+ * counts only where a word begins, or the ends of others would make it.
+ */
+function isWhole(before: string, here: string, after: string, word: string, bare: string): boolean {
+  if (/^\p{Nd}+$/u.test(word) && here.replaceAll(',', '') !== word) return false;
+  if (/\p{Nd}[.,]?$/u.test(before) && /^\p{Nd}/u.test(here)) return false;
+  if (/^[.,]?\p{Nd}/u.test(after) && /\p{Nd}$/u.test(here)) return false;
+  if (areOneWord(before.at(-1), here[0]) || areOneWord(here.at(-1), after[0])) return false;
+  return here === bare || here === word || !/[\p{L}\p{N}]$/u.test(before);
+}
+
+const SPACED_SCRIPTS = [
+  ...['Latin', 'Greek', 'Cyrillic', 'Armenian', 'Georgian', 'Hebrew', 'Arabic', 'Ethiopic'],
+  ...['Devanagari', 'Bengali', 'Gurmukhi', 'Gujarati', 'Tamil', 'Telugu', 'Kannada', 'Malayalam'],
+].map((script) => new RegExp(`\\p{Script=${script}}`, 'u'));
+
+/** Whether two letters side by side belong to one word: both of one script that has spaces. */
+const areOneWord = (left = '', right = ''): boolean =>
+  SPACED_SCRIPTS.some((script) => script.test(left) && script.test(right));
 
 function holdsPhoneNumber(text: string): boolean {
   if (PHONE.test(text)) return true;
