@@ -23,7 +23,8 @@ afterEach(() => {
 });
 
 describe('the locks of the host', () => {
-  it('hands a held lock to nobody else until it is released', () => {
+  // The directory lock itself is not available on Windows: its own suites fail there before and after.
+  it.skipIf(!posix)('hands a held lock to nobody else until it is released', () => {
     const path = join(root, '.held.lock');
     const first = tryDirectoryLock(path, refuse);
     expect(first).toBeDefined();
