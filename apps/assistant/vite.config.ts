@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 
 import { apiStandIn } from './src/web/dev/api-stand-in';
+import { pushWorker } from './src/web/push/worker-build';
 import { staticPages } from './src/web/static/build';
 
 const web = (path: string) => fileURLToPath(new URL(`src/web/${path}`, import.meta.url));
@@ -28,7 +29,7 @@ const onlyWoff2 = {
 export default defineConfig({
   root: web(''),
   publicDir: 'public',
-  plugins: [react(), staticPages(), apiStandIn()],
+  plugins: [react(), staticPages(), pushWorker(web('push/worker.ts')), apiStandIn()],
   css: { postcss: { plugins: [onlyWoff2] } },
   build: {
     outDir: fileURLToPath(new URL('dist/web', import.meta.url)),

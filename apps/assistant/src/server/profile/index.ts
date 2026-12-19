@@ -118,7 +118,10 @@ export function createProfile(core: ICore, ports: IPorts, _host: IHost) {
   const feature: IFeature = {
     name: 'profile',
     tables: TABLES,
-    routes: { 'PATCH /profile': ({ body }) => ({ profile: apply(body) }) },
+    routes: {
+      'GET /profile': () => ({ profile: port.get() }),
+      'PATCH /profile': ({ body }) => ({ profile: apply(body) }),
+    },
     tools: [
       {
         name: 'set_preference',
