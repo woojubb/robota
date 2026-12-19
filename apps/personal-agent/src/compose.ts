@@ -43,8 +43,7 @@ import { createApprovalCancellations } from './goals/cancellations.js';
 import { createCaseReactions } from './cases/reactions.js';
 import { createCaseTurns } from './cases/turns.js';
 import type { ICaseReactions } from './cases/reactions.js';
-import type { ICaseTurns } from './cases/turns.js';
-import { createCaseAnswerOutbox } from './cases/answering.js';
+import { createCaseAnswerOutbox, createCaseAnswering } from './cases/answering.js';
 import { callCaseConnector, captureCaseAction, createCaseAction } from './cases/action.js';
 import type { ICaseActionSnapshot } from './cases/action.js';
 import { createCaseApprovalRecorder } from './cases/approval-record.js';
@@ -68,7 +67,6 @@ import { createFileSyncProgress } from './sync/progress.js';
 import { createSyncRuns } from './sync/runs.js';
 import { createCaseConnectorBindings } from './cases/authority.js';
 import type { IApprovalRegistry } from './goals/approvals.js';
-import type { ICaseConnectorBindings } from './cases/authority.js';
 import type { ILaunchRecipe, TCapabilityTools } from './tasks/launch/recipes.js';
 import { createLayoutBook } from './menu/layout.js';
 import { createNodeHost } from './base/host/node/state-files.js';
@@ -279,36 +277,45 @@ export function createPersonalCapabilities(
   });
   const goalStore = createSharedFeedStore(root);
   const supportsDurableApprovals = process.platform !== 'win32';
-  let answerOutbox: ReturnType<typeof createCaseAnswerOutbox> | undefined;
-  let goals: GoalBook;
-  goals = new GoalBook({
+  const presence = createAgentPresence(options.stateDir);
+  // The records open before any feature: the cases, and the answers accepted on them, come before the
+  // goals because removing a case's goal first settles what was answered on that case.
+  const caseStore = createFileCaseStore(host.files('cases'));
+  // Case writes must not resurrect a closed case even when connector settings are unavailable.
+  const caseWrites = createCaseActionScope(host.files('cases'));
+  const answerOutbox = createCaseAnswerOutbox({
+    root,
+    cases: caseStore,
+    ownerId: presence.id,
+    withCaseLock: (work) => caseWrites.exclusive(work),
+  });
+  const goals = new GoalBook({
     store: goalStore,
     withWriteLock: root.lock('.goal-write.lock', 'Goals', (reason) => new GoalRefusedError(reason)),
-    withRemoveLock: async (id, work) => {
-      const goal = await goals.get(id);
-      if (goal?.caseId !== undefined && answerOutbox !== undefined)
-        return answerOutbox.stopCase(goal.caseId, work);
-      return work();
-    },
+    withRemoveLock: answerOutbox.withRemoveLock,
   });
-  const presence = createAgentPresence(options.stateDir);
   const ideas = new IdeaBook({ store: createFileIdeaStore(host.files('ideas')) });
   const spaces = new SpaceBook({ store: createFileSpaceStore(host.files('spaces')) });
   const layout = createLayoutBook(host.files('layout'));
   const caseActions = createCaseActionScope(host.files('case-action-scope'));
-  let caseBindings: ICaseConnectorBindings | undefined;
   const provisioned = createProvisionedConnectorStore(
     host.lazyFiles('connector-provisioning'),
     createFileConnectorStore(host.files('connectors')),
   );
   const connectorStore = provisioned.connectors;
+  // Which connector a case may use rests on the two records alone, so both books can be made with it.
+  const caseBindings = createCaseConnectorBindings({
+    files: host.files('case-connector-bindings'),
+    cases: caseStore,
+    connectors: connectorStore,
+    scope: caseActions,
+    writes: caseWrites,
+  });
   const connectorBook = new ConnectorBook({
     store: {
       ...connectorStore,
       remove: (id) =>
         caseActions.exclusive(async () => {
-          if (caseBindings === undefined)
-            throw new ConnectorRefusedError('Case connector settings are unavailable');
           await caseBindings.removeConnectorLocked(id);
           await connectorStore.remove(id);
         }),
@@ -508,20 +515,8 @@ export function createPersonalCapabilities(
     card: (feedItemId) => goals.feedItem(feedItemId),
     ...(options.deliveryClock !== undefined && { now: options.deliveryClock }),
   });
-  const caseStore = createFileCaseStore(host.files('cases'));
-  // Case writes must not resurrect a closed case even when connector settings are unavailable.
-  const caseWrites = createCaseActionScope(host.files('cases'));
-  let caseTurns: ICaseTurns;
-  answerOutbox = createCaseAnswerOutbox({
-    root,
-    cases: caseStore,
-    goals,
-    ownerId: presence.id,
-    withCaseLock: (work) => caseWrites.exclusive(work),
-    deliver: async (answered, ownerId) => {
-      await caseTurns.onAnswered(answered, ownerId);
-    },
-  });
+  // The person's answer, from the moment it is kept until its turn is queued, is one path of its own.
+  const answering = createCaseAnswering({ goals, outbox: answerOutbox, ownerId: presence.id });
   const cases = new CaseBook({
     withWriteLock: (work) => caseWrites.exclusive(work),
     store: {
@@ -546,7 +541,7 @@ export function createPersonalCapabilities(
       try {
         await caseActions.exclusive(async () => {
           // Failure to clean a setting must not prevent closing the case; closed cases do not expose it.
-          await caseBindings?.closeLocked(item.id).catch(() => undefined);
+          await caseBindings.closeLocked(item.id).catch(() => undefined);
         });
       } catch (error) {
         if (!(error instanceof ConnectorRefusedError)) throw error;
@@ -554,21 +549,7 @@ export function createPersonalCapabilities(
       }
     },
     feed: goals,
-    ...(answerOutbox !== undefined && {
-      answerHooks: {
-        before: async (feedItemId) => {
-          if (answerOutbox.has(feedItemId))
-            throw new CaseRefusedError('This answer is waiting for recovery; try again');
-        },
-        prepare: answerOutbox.prepare,
-        persistCase: answerOutbox.persistCase,
-        committed: async (event, context) => {
-          caseTurns.remember(event.after, context as ICaseActionSnapshot | undefined);
-          await caseTurns.onAnswered(event.after);
-          answerOutbox.complete(event.after.id, event.item.id);
-        },
-      },
-    }),
+    answerHooks: answering.hooks,
     // Not waited for, and it cannot fail the ask: the question is in the feed already.
     onAsked: (event) => {
       // A write in flight keeps the unit from being idle even after the question that caused it is asked.
@@ -577,14 +558,6 @@ export function createPersonalCapabilities(
       return delivery.onAsked(event);
     },
   });
-  caseBindings = createCaseConnectorBindings({
-    files: host.files('case-connector-bindings'),
-    cases,
-    connectors: connectorBook,
-    scope: caseActions,
-    writes: caseWrites,
-  });
-  const bindings = caseBindings;
   // The offers the agent proposes and the person is shown. Every proposal goes through the host's gate,
   // which looks at the installed tasks, the person's connected services, the library and the cases as
   // they are then, and checks the values it suggests as Start would.
@@ -659,11 +632,11 @@ export function createPersonalCapabilities(
   const actionSchema = connectorTools.find(
     (tool) => tool.getName() === CONNECTOR_TOOL_NAMES.act,
   )!.schema;
-  caseTurns = createCaseTurns({
+  const caseTurns = createCaseTurns({
     goals,
     cases,
     offers,
-    ownerId: presence.id,
+    snapshots: answering.snapshots,
     ...(supportsDurableApprovals && {
       makeAction: (snapshot: ICaseActionSnapshot) =>
         createCaseAction(snapshot, actionSchema, {
@@ -671,13 +644,13 @@ export function createPersonalCapabilities(
           call: (connector, tool, args, admission, signal) =>
             callCaseConnector(connectors, connector, tool, args, admission, signal),
           dispatch: async (chosen, tool, send) => {
-            const result = await bindings.withAuthority(chosen.caseId, (state) =>
+            const result = await caseBindings.withAuthority(chosen.caseId, (state) =>
               caseActions.withDispatch(chosen.connectorId, () => {
                 if (
                   state === undefined ||
                   state.case.lastAnsweredFeedItemId !== chosen.feedItemId ||
                   state.case.question !== undefined ||
-                  answerOutbox?.has(chosen.feedItemId, chosen.caseId) === true ||
+                  answerOutbox.has(chosen.feedItemId, chosen.caseId) ||
                   state.binding.connectorId !== chosen.connectorId ||
                   state.binding.generation !== chosen.bindingGeneration
                 )
@@ -726,24 +699,22 @@ export function createPersonalCapabilities(
         // touching it.
         captureCaseAction: (caseId, feedItemId) =>
           captureCaseAction(caseId, feedItemId, {
-            binding: (id) => bindings.authoritySnapshot(id),
+            binding: (id) => caseBindings.authoritySnapshot(id),
             scope: (id) => caseActions.exclusive(async () => caseActions.snapshot(id)),
           }),
-        ...(answerOutbox !== undefined && {
-          recoverCaseAnswer: async (feedItemId) => {
-            let recovered: readonly import('./cases/types.js').ICase[];
-            try {
-              recovered = await answerOutbox.recover(feedItemId);
-            } catch {
-              throw new CaseRefusedError(
-                'This answer needs manual recovery. Stop all agents and follow the Personal Agent guide.',
-              );
-            }
-            if (recovered.length === 0) return undefined;
-            void runs.wake().catch(() => undefined);
-            return recovered[0];
-          },
-        }),
+        recoverCaseAnswer: async (feedItemId) => {
+          let recovered: readonly import('./cases/types.js').ICase[];
+          try {
+            recovered = await answering.recover(feedItemId);
+          } catch {
+            throw new CaseRefusedError(
+              'This answer needs manual recovery. Stop all agents and follow the Personal Agent guide.',
+            );
+          }
+          if (recovered.length === 0) return undefined;
+          void runs.wake().catch(() => undefined);
+          return recovered[0];
+        },
         onCaseAnswered: () => {
           void runs.wake().catch(() => undefined);
         },
@@ -842,8 +813,8 @@ export function createPersonalCapabilities(
     approvals,
     owners: presence,
     answers: {
-      recover: async () => answerOutbox?.recover(),
-      hasOwner: (owner) => answerOutbox?.hasOwner(owner) === true,
+      recover: () => answering.recover(),
+      hasOwner: (owner) => answerOutbox.hasOwner(owner),
       exclusive: (work) => caseWrites.exclusive(work),
     },
   });
@@ -895,12 +866,11 @@ export function createPersonalCapabilities(
     attach: async (agent, attachOptions) => {
       guiOrigins = attachOptions?.guiOrigins ?? [];
       if (attachOptions?.conversations !== undefined) forgetting.bind(attachOptions.conversations);
-      let recoveredAnswers = false;
       await presence.enter(async () => {
         await approvals.restore();
         await goals.recover();
       });
-      recoveredAnswers = answerOutbox !== undefined && (await answerOutbox.recover()).length > 0;
+      const recoveredAnswers = (await answering.recover()).length > 0;
       channelTurns = createChannelTurns({
         book: goals,
         approvals,
@@ -919,13 +889,7 @@ export function createPersonalCapabilities(
           createLaunchRunKind(launches, (work) => void track(work)),
           createCaseRunKind({
             turns: caseTurns,
-            answerPending: (feedItemId, caseId) => {
-              try {
-                return answerOutbox?.has(feedItemId, caseId) === true;
-              } catch {
-                return true;
-              }
-            },
+            answerPending: answering.pending,
             runs,
             keep: (work) => void track(work),
           }),
