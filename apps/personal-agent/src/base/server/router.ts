@@ -16,11 +16,21 @@ import type { IRouteRules, TBoundContract, TContract, TMethod } from '../contrac
 
 export type TApiRequest = ILoopbackGuiApiRequest;
 export type TApiResponse = ILoopbackGuiApiResponse;
-export type TPersonalApi = (request: TApiRequest) => Promise<TApiResponse>;
+/**
+ * The personal API: `origins` are the addresses the page that sent the request is served at, which the
+ * server hands over with it and never reads from the request; none for a request that came another way.
+ */
+export type TPersonalApi = (
+  request: TApiRequest,
+  origins?: readonly string[],
+) => Promise<TApiResponse>;
 
 export interface IRouter {
-  /** The answer; a request that names no route is answered `not found`. The handler is called before this returns. */
-  answer(request: TApiRequest): Promise<TApiResponse>;
+  /**
+   * The answer; a request that names no route is answered `not found`. The handler is called before this
+   * returns. `origins` are the addresses the page that sent the request is served at.
+   */
+  answer(request: TApiRequest, origins?: readonly string[]): Promise<TApiResponse>;
   /** How the unit treats the route the request names; undefined when none is named. */
   rulesOf(request: TApiRequest): IRouteRules | undefined;
 }
@@ -104,15 +114,9 @@ const succeeded = (route: IBoundRoute, result: unknown): TApiResponse => {
   return { status, body };
 };
 
-export interface IRouterOptions {
-  /** The addresses the person's browser reaches this agent at, as of the request; none until the agent has them. */
-  readonly origins?: () => readonly string[];
-}
-
 export function createRouter<C extends TContract>(
   contract: C,
   handlers: TBoundContract<C>,
-  options: IRouterOptions = {},
 ): IRouter {
   const routes = bind(contract, handlers);
   const find = (request: TApiRequest): IBoundRoute | undefined => {
@@ -125,7 +129,7 @@ export function createRouter<C extends TContract>(
   };
   return {
     rulesOf: (request) => find(request)?.rules,
-    answer(request) {
+    answer(request, origins = []) {
       const route = find(request);
       if (route === undefined)
         return Promise.resolve({ status: 404, body: { error: 'not found' } });
@@ -135,7 +139,6 @@ export function createRouter<C extends TContract>(
           if (isParameter(segment)) params[segment.slice(1)] = request.segments[at] ?? '';
         });
         const raw = request.method === 'GET' ? request.query : request.body;
-        const origins = options.origins?.() ?? [];
         const taken = route.input?.(raw, params);
         const outcome =
           route.input === undefined
