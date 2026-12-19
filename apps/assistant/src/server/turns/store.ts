@@ -148,21 +148,15 @@ export function createStore(sql: ISql) {
       );
     },
 
-    /** Keeps that it was and how it ended, and nothing of what was said in it. */
-    end(
-      turn: ITurn,
-      state: 'done' | 'failed' | 'stopped',
-      now: number,
-      reason?: TErrorCode,
-      retainRequest = false,
-    ): void {
+    /** Keeps the submitted body until the run's id is fenced and its cleanup ends. */
+    end(turn: ITurn, state: 'done' | 'failed' | 'stopped', now: number, reason?: TErrorCode): void {
       sql.run(
         `UPDATE turns SET state = ?, reason = ?, ended_at = ?, request = ?, refs = '{}', work = NULL, undone = NULL,
          doing = NULL, query = NULL, try_at = NULL WHERE id = ?`,
         state,
         reason ?? null,
         now,
-        retainRequest ? turn.request : null,
+        turn.state === 'ready' || turn.state === 'sent' ? turn.request : null,
         turn.id,
       );
       sql.run('DELETE FROM calls WHERE run = ?', turn.run);

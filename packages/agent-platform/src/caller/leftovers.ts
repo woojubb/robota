@@ -51,8 +51,12 @@ export interface ILeftoverParts<TUse, R extends IRunView> {
   host: {
     /** Confirm ownership before cancelling an id whose request may still be in flight. */
     beforeStop?(run: string): Promise<TStopVerdict<TUse>>;
-    /** Runs in the transaction that records the ownership decision and next step. */
+    /** Runs when an unowned or absent run is released without deletion. */
     stopRecorded?(run: string): void;
+    /** Fences the id before removing a completed run, or returns false if no owned run remains. */
+    beforeDelete?(run: string): Promise<boolean>;
+    /** Runs in the transaction that removes a completed cleanup row. */
+    deleteRecorded?(run: string): void;
     useOf(run: R): TUse | undefined;
     count(use: TUse | undefined): void;
     settle(run: string, use: TUse | undefined): Promise<void>;
@@ -101,7 +105,6 @@ export function createLeftovers<TUse, R extends IRunView>({
         if (!rows.still(drop)) return;
         host.count(actual);
         rows.put(run, 'settle', actual, 0, ground.now() + lookAgainMs);
-        host.stopRecorded?.(run);
       });
       return true;
     }
@@ -114,9 +117,20 @@ export function createLeftovers<TUse, R extends IRunView>({
       });
       return true;
     }
+    if ((await host.beforeDelete?.(run)) === false) {
+      ground.change(() => {
+        if (!rows.still(drop)) return;
+        rows.remove(run, 'delete');
+        host.deleteRecorded?.(run);
+      });
+      return true;
+    }
+    if (!rows.still(drop)) return true;
     if ((await client.deleteRun(run)).stopping > 0) return false;
     ground.change(() => {
-      if (rows.still(drop)) rows.remove(run, 'delete');
+      if (!rows.still(drop)) return;
+      rows.remove(run, 'delete');
+      host.deleteRecorded?.(run);
     });
     return true;
   }
