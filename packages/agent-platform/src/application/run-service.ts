@@ -1,4 +1,6 @@
 import {
+  END_USER_ID_PATTERN,
+  END_USER_ID_RULE,
   RUN_ID_PATTERN,
   RUN_ID_RULE,
   type IAnswerRunBody,
@@ -14,7 +16,7 @@ import {
   type TDefer,
   type TReportError,
 } from './ports.js';
-import type { IRunIntake } from './services.js';
+import type { IDayUsage, IRunIntake } from './services.js';
 
 export interface IRunServiceDeps {
   intake: IRunIntake;
@@ -43,21 +45,28 @@ export class RunService {
     const capability = this.deps.capabilities.requireAvailable(body.capability);
     if (body.previousRunId !== undefined && !RUN_ID_PATTERN.test(body.previousRunId))
       throw new DomainError('invalid_request', `previousRunId: ${RUN_ID_RULE}`);
+    if (body.endUserId !== undefined) checkEndUserId(body.endUserId);
     const connections = (await this.deps.connections?.(project.id)) ?? [];
     const request = await capability.normalize(body.request, {
       projectId: project.id,
       connections,
     });
-    const previous = body.previousRunId;
+    const { previousRunId: previous, endUserId } = body;
     const outcome = await this.deps.intake.admit({
       projectId: project.id,
       runId,
       capability: capability.id,
       request,
       requestDigest: await sha256Hex(
-        stableStringify(previous ? [capability.id, request, previous] : [capability.id, request]),
+        stableStringify([
+          capability.id,
+          request,
+          ...(previous ? [previous] : []),
+          ...(endUserId ? [{ endUserId }] : []),
+        ]),
       ),
       ...(previous ? { previousRunId: previous } : {}),
+      ...(endUserId ? { endUserId } : {}),
     });
     if (outcome.created) this.dispatch(project.id, runId);
     return outcome;
@@ -109,4 +118,15 @@ export class RunService {
     if (!run) throw new DomainError('not_found', 'Run not found');
     return run;
   }
+
+  /** What the project used for one of its end users today. */
+  async endUserUsage(projectId: string, endUserId: string): Promise<IDayUsage> {
+    checkEndUserId(endUserId);
+    return this.deps.intake.endUserUsage(projectId, endUserId);
+  }
+}
+
+function checkEndUserId(endUserId: string): void {
+  if (!END_USER_ID_PATTERN.test(endUserId))
+    throw new DomainError('invalid_request', `endUserId: ${END_USER_ID_RULE}`);
 }

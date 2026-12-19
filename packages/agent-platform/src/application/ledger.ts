@@ -2,6 +2,7 @@ import { ANSWER_TIMEOUT_MS } from '../contracts/defaults.js';
 import { TERMINAL_RUN_STATUSES, type IRunEvent, type IUsage } from '../contracts/index.js';
 import {
   connectionBinding,
+  endUserUsageKey,
   nextConnectionUpdate,
   type IConnectionAttention,
   type IConnectionSecret,
@@ -47,8 +48,8 @@ const MAX_LEASE_MS = 3_600_000;
 const MAX_PAGE = 100;
 /** The most finished runs one sweep deletes, so it never holds the store long. */
 const RETENTION_BATCH = 200;
-/** How long after its day a member's count is kept, so a deleted account leaves it no longer either. */
-const ACCOUNT_DAYS_KEPT = 2;
+/** How long after its day a person's count is kept, so a deleted account leaves it no longer either. */
+const PERSONAL_DAYS_KEPT = 2;
 /** The longest a watch holds; below the request timeouts of the hosts that carry it. */
 export const MAX_WATCH_MS = 25_000;
 
@@ -165,7 +166,12 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
         ? await tx.getRun(input.projectId, input.previousRunId)
         : undefined;
       if (input.previousRunId !== undefined) {
-        if (!previous || previous.capability !== input.capability)
+        // Another end user's run is answered as an unknown one, so nothing tells that it exists.
+        if (
+          !previous ||
+          previous.capability !== input.capability ||
+          previous.endUserId !== input.endUserId
+        )
           throw new DomainError('invalid_request', 'previousRunId: no such run of this capability');
         if (previous.status !== 'succeeded' || previous.state === undefined)
           throw new DomainError(
@@ -186,6 +192,7 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
         queuedAt: now,
         // The continued run's state is copied, so this run does not depend on it staying around.
         ...(previous ? { previousRunId: previous.id, state: previous.state } : {}),
+        ...(input.endUserId !== undefined ? { endUserId: input.endUserId } : {}),
       };
       await tx.putRun(run);
       // Counted on the account when it is admitted, so a limit on runs holds whatever becomes of them.
@@ -284,11 +291,16 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
   }
 
   usage(projectId: string): Promise<IDayUsage> {
+    return this.today(projectId);
+  }
+
+  endUserUsage(projectId: string, endUserId: string): Promise<IDayUsage> {
+    return this.today(endUserUsageKey(projectId, endUserId));
+  }
+
+  private today(key: string): Promise<IDayUsage> {
     const day = utcDay(this.clock().toISOString());
-    return this.transact(async (tx) => ({
-      day,
-      capabilities: await tx.listDay(projectId, day),
-    }));
+    return this.transact(async (tx) => ({ day, capabilities: await tx.listDay(key, day) }));
   }
 
   async claim(ref: IRunRef, owner: string, leaseMs: number): Promise<IClaimedRun | undefined> {
@@ -532,7 +544,7 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
           const next = run && expire(run, now);
           if (next) expired.push(await this.finish(tx, next, now, 0));
         }
-        await tx.dropOwnedDaysBefore(utcDay(addMs(now, -ACCOUNT_DAYS_KEPT * 86_400_000)));
+        await tx.dropPersonalDaysBefore(utcDay(addMs(now, -PERSONAL_DAYS_KEPT * 86_400_000)));
         // Only finished runs: nothing queued, running or waiting is ever deleted.
         let dropped = 0;
         if (this.retentionMs !== undefined) {
@@ -588,6 +600,8 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
 
   private async meter(tx: IRunRecords, run: IRun, now: string, units: number, runs: number) {
     await this.count(tx, run.projectId, run, now, units, runs);
+    if (run.endUserId !== undefined)
+      await this.count(tx, endUserUsageKey(run.projectId, run.endUserId), run, now, units, runs);
     // A member's usage is also kept on their mailbox, so it outlives the project and the account.
     const key = await this.accountKey(tx, await tx.getProject(run.projectId));
     if (key !== undefined) await this.count(tx, key, run, now, units, 0);
@@ -624,7 +638,7 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
     };
   }
 
-  /** Add to one day row of a run's capability: a project's, or its owner's. */
+  /** Add to one day row of a run's capability: its project's, its end user's or the owner's. */
   private async count(
     tx: IRunRecords,
     key: string,

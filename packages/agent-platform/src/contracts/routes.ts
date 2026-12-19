@@ -82,6 +82,7 @@ export const RUN_ROUTES = {
   runGet: route('GET', '/v1/runs/:runId', 'project'),
   runCancel: route('POST', '/v1/runs/:runId/cancel', 'project'),
   runAnswer: route('POST', '/v1/runs/:runId/answer', 'project'),
+  endUserUsage: route('GET', '/v1/end-users/:endUserId/usage', 'project'),
 } as const satisfies Record<string, IRoute>;
 
 export const ROUTES = { ...SYSTEM_ROUTES, ...MANAGEMENT_ROUTES, ...RUN_ROUTES } as const;

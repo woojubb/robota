@@ -154,6 +154,7 @@ export interface IAdmitInput {
   requestDigest: string;
   /** A succeeded run of the same capability in the same project that this run continues. */
   previousRunId?: string;
+  endUserId?: string;
 }
 
 /** Admitting and observing runs. */
@@ -183,6 +184,7 @@ export interface IRunIntake {
     answer: unknown,
   ): Promise<IRun | undefined>;
   usage(projectId: string): Promise<IDayUsage>;
+  endUserUsage(projectId: string, endUserId: string): Promise<IDayUsage>;
 }
 
 /** A run as the executor that claimed it receives it, with what its limits leave for this segment. */

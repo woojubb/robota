@@ -12,6 +12,13 @@ describe('route table', () => {
     });
   });
 
+  it('names an end user in the path, and takes a project key for it', () => {
+    const path = pathFor(ROUTES.endUserUsage, { endUserId: 'u_1' });
+    expect(path).toBe('/v1/end-users/u_1/usage');
+    expect(matchRoute(ROUTES.endUserUsage, 'GET', path)).toEqual({ endUserId: 'u_1' });
+    expect(ROUTES.endUserUsage.auth).toBe('project');
+  });
+
   it('does not match another method, depth or empty parameter', () => {
     expect(matchRoute(ROUTES.runGet, 'POST', '/v1/runs/run-12345678')).toBeUndefined();
     expect(matchRoute(ROUTES.runGet, 'GET', '/v1/runs/run-12345678/cancel')).toBeUndefined();

@@ -1,9 +1,10 @@
 import type { IRunEvent } from '../../contracts/index.js';
 import type { IRecordStorage, IRecordTx } from '../../application/ports.js';
 import {
-  ACCOUNT_USAGE_END,
   ACCOUNT_USAGE_PREFIX,
+  END_USER_USAGE_PREFIX,
   RECORD_SCHEMA_VERSION,
+  endUserUsageKey,
   type IAccount,
   type IApiKey,
   type IConnection,
@@ -129,6 +130,10 @@ export class SqliteStorage implements IRecordStorage {
       deleteProject: async (id) => {
         for (const table of ['keys', 'connections', 'runs', 'usage_days', 'webhooks'])
           sql.run(`DELETE FROM ${table} WHERE project_id = ?`, id);
+        sql.run(
+          'DELETE FROM usage_days WHERE project_id >= ? AND project_id < ?',
+          ...keysUnder(endUserUsageKey(id, '')),
+        );
         sql.run('DELETE FROM projects WHERE id = ?', id);
       },
       getKey: async (projectId, id) =>
@@ -225,8 +230,7 @@ export class SqliteStorage implements IRecordStorage {
         Number(
           sql.all(
             'SELECT COALESCE(SUM(units), 0) AS n FROM usage_days WHERE project_id >= ? AND project_id < ? AND day = ? AND capability = ?',
-            ACCOUNT_USAGE_PREFIX,
-            ACCOUNT_USAGE_END,
+            ...keysUnder(ACCOUNT_USAGE_PREFIX),
             day,
             capability,
           )[0]?.n ?? 0,
@@ -235,18 +239,18 @@ export class SqliteStorage implements IRecordStorage {
         Number(
           sql.all(
             'SELECT COALESCE(SUM(runs), 0) AS n FROM usage_days WHERE project_id >= ? AND project_id < ? AND day = ?',
-            ACCOUNT_USAGE_PREFIX,
-            ACCOUNT_USAGE_END,
+            ...keysUnder(ACCOUNT_USAGE_PREFIX),
             day,
           )[0]?.n ?? 0,
         ),
-      dropOwnedDaysBefore: async (day) =>
-        sql.run(
-          'DELETE FROM usage_days WHERE project_id >= ? AND project_id < ? AND day < ?',
-          ACCOUNT_USAGE_PREFIX,
-          ACCOUNT_USAGE_END,
-          day,
-        ),
+      dropPersonalDaysBefore: async (day) => {
+        for (const prefix of [ACCOUNT_USAGE_PREFIX, END_USER_USAGE_PREFIX])
+          sql.run(
+            'DELETE FROM usage_days WHERE project_id >= ? AND project_id < ? AND day < ?',
+            ...keysUnder(prefix),
+            day,
+          );
+      },
       // A run finishes after it is created, so `created_at` bounds the scan and the body decides.
       finishedBefore: async (iso, limit) =>
         refs(
@@ -354,6 +358,9 @@ export class SqliteStorage implements IRecordStorage {
     };
   }
 }
+
+/** The keys that begin with `prefix`, which ends in `:`, as one range: from the first, before the second. */
+const keysUnder = (prefix: string): [string, string] => [prefix, `${prefix.slice(0, -1)};`];
 
 function one<T>(rows: TRow[]): T | undefined {
   const body = rows[0]?.body;

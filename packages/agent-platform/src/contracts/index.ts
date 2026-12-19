@@ -14,6 +14,9 @@ export const RUN_ID_RULE = '8 to 64 characters: letters, digits, _ or -';
 export const CONNECTION_NAME_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
 /** Project and key ids are opaque to callers; a deployment may choose its own format. */
 export const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+/** Whom a run is for: an opaque id the project makes up, with no room for an address. */
+export const END_USER_ID_PATTERN = ID_PATTERN;
+export const END_USER_ID_RULE = '1 to 64 characters: letters, digits, _ or -';
 
 export interface IErrorBody {
   error: {
@@ -62,6 +65,11 @@ export interface ISubmitRunBody {
   capability: string;
   request: unknown;
   previousRunId?: string;
+  /**
+   * Whom this run is for, when the project serves people of its own. Only a run for the same one, or for
+   * no one when this is for no one, can be continued.
+   */
+  endUserId?: string;
 }
 
 /**
@@ -186,6 +194,7 @@ export interface IRunView<TResult = unknown> {
   /** Present while the run is `requires_action`. */
   action?: IRunAction;
   previousRunId?: string;
+  endUserId?: string;
 }
 
 export interface IRunPage<TResult = unknown> {
@@ -267,6 +276,14 @@ export interface IUsageView {
    * up, so no member's run of them is admitted until 00:00 UTC. It says nothing of who used it.
    */
   sharedUsedUp?: string[];
+}
+
+/** What a project used for one of its end users today; earlier days are not kept to be read. */
+export interface IEndUserUsageView {
+  projectId: string;
+  endUserId: string;
+  day: string;
+  capabilities: Record<string, { units: number; runs: number }>;
 }
 
 export interface ICapabilityView {

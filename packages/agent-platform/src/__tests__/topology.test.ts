@@ -383,6 +383,21 @@ describe('split deployment', () => {
     }
   });
 
+  it('carries whom a run is for, and tells what they used, across the data host', async () => {
+    const { client } = build();
+    const project = await client.createProject('served');
+    const runner = client.withToken((await client.issueKey(project.id, 'k')).secret);
+    const body = { capability: TEXT_ECHO, request: { text: 'hello' }, endUserId: 'u_ann' };
+    expect(await runner.runToCompletion('run-split-ann1', body)).toMatchObject({
+      status: 'succeeded',
+      endUserId: 'u_ann',
+    });
+    expect((await runner.endUserUsage('u_ann')).capabilities).toEqual({
+      [TEXT_ECHO]: { units: 5, runs: 1 },
+    });
+    expect((await runner.endUserUsage('u_ben')).capabilities).toEqual({});
+  });
+
   it('keeps domain errors recognizable across the command boundary', async () => {
     const { client } = build();
     const code = await client
