@@ -4,6 +4,8 @@ import { isLoopbackHost } from '../http/https.js';
 /** The service's own choice, one value for the cookie and for the store behind it. */
 export interface ISessionLife {
   lifetimeMs: number;
+  /** Whether a session that is used lasts its whole lifetime again. */
+  renewed: boolean;
 }
 
 export interface ISessionCookies {

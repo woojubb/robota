@@ -2,13 +2,16 @@
 
 ## Purpose
 
-What a small hosted service needs whatever it is about, so that a second service stands on the same parts instead of a copy of them: the secrets of signing people in by a mailed code and the cookie that holds a session, what keeps an HTTP service on https and counts who asks, a mail, cleaning the text people send and reading the text of a page, a client of the hosted platform's public API, and what the tests of such a service need.
+What a small hosted service needs whatever it is about, so that a second service stands on the same parts instead of a copy of them: signing people in by a mailed code and holding their session, what keeps an HTTP service on https and counts who asks, a mail, cleaning the text people send and reading the text of a page, a client of the hosted platform's public API, and what the tests of such a service need.
 
 ## Contract
 
 - A service built on the kit is an outside customer of the platform: the client speaks the public HTTP API with a project key and nothing else. A write is safe to repeat, so a failure of a moment is tried again once, and what still fails is told apart as the platform's refusal or as a platform that could not be reached.
 - The results handed back to a run are kept under what the platform takes, and every call that was asked gets an answer, however much the results hold together.
 - Codes, ids and tokens are unguessable and drawn without bias. Whatever a service stores or counts them, an address or a network by is a digest made with the service's own secret.
+- A code belongs to the request that asked for it and opens a session only together with it, so nobody can guess at somebody else's code or use it up. What an address and a network may ask for is bounded, an address over all networks together too, and a code counts even when its recipient refused the mail.
+- Signing in is one step: the account, the session and the used code happen together or not at all. What an account is, and what else happens when somebody signs in, is the service's own and runs inside that step.
+- How long a session lasts, and whether using it starts that time again, is one choice of the service that the store and the cookie share. Whatever ends sessions says which ones, so a service can drop what hung on them.
 - A session cookie cannot be read by scripts and is bound to the host that set it. Each service names its own; only on a loopback address is it a plain one, because a browser drops a secure one there.
 - Text from people is measured in characters as people count them and never cut inside one. What goes into html is escaped, and a header of a mail is one line.
 - Reading a page costs a bounded amount of work however the page is built, and says when it stopped before the end.
@@ -19,6 +22,8 @@ What a small hosted service needs whatever it is about, so that a second service
 - Nothing here depends on another package at run time, and importing it does nothing, so a service's bundle holds only what the service uses.
 - The main entry and the stand-in platform run wherever a Worker runs. What needs Node is an entry that a Worker's bundle fails on instead of taking in.
 - No text, limit or rule here belongs to one product.
+- The rules of signing in are synchronous and only digests reach them, so inside a Durable Object each is one uninterrupted step.
+- The tables of signing in belong to the store of each service that has them: changing them is a new schema version, with a migration, in every one.
 
 ## Non-goals
 
@@ -30,4 +35,5 @@ What a small hosted service needs whatever it is about, so that a second service
 
 - The package is its source: there is no build, because the bundler, the typecheck, the test runner and Node each read it as it is, and a delivery that had to build it first would have one more way to fail.
 - One package with entries for code and tests instead of one for each topic, because every part is small and what is not used drops out of a bundle.
+- The limits on codes are fixed here and not parameters, because they guard the same mailboxes and the same guessing whatever the service is about.
 - The client is plain `fetch` written from the platform's public contract, not the client of the hosting kit, because a service here stands for any customer and must not lean on what only this repository can see.

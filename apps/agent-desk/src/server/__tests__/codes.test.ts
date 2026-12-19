@@ -1,16 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
-import { nodeSql } from '@robota-sdk/service-kit/testing/node';
-
 import {
   CODES_PER_ADDRESS_DAY,
   CODES_PER_DAY,
   CODE_LIFETIME_MS,
   CODE_RESEND_MS,
   CODE_TRIES,
-  TABLES,
-  createStore,
-} from '../store';
+} from '@robota-sdk/service-kit';
+import { nodeSql } from '@robota-sdk/service-kit/testing/node';
+
+import { TABLES, createStore } from '../store';
 import { START, harness, type IHarness } from './helpers';
 
 const DAY = 86_400_000;
