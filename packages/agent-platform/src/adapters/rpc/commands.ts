@@ -159,6 +159,17 @@ export const COMMANDS = {
       })
       .strict(),
   }),
+  'intake.retire': op('intake', 'retire', {
+    input: z
+      .object({
+        projectId: id,
+        runId,
+        identity: z.string(),
+        requestDigest: z.string().optional(),
+        legacy: z.object({ capability: z.string(), endUserId: id }).strict().optional(),
+      })
+      .strict(),
+  }),
   'intake.get': op('intake', 'get', { projectId: id, runId }),
   'intake.watch': op('intake', 'watch', { projectId: id, runId, waitMs: ms }),
   'intake.list': op('intake', 'list', {

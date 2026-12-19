@@ -13,6 +13,7 @@ import {
   type IPutConnectionBody,
   type IPutWebhookBody,
   type ISubmitRunBody,
+  type IRetireRunBody,
 } from './index.js';
 
 const limitShape = {
@@ -61,6 +62,22 @@ const submitRun = z
     endUserId: z.string().regex(END_USER_ID_PATTERN, END_USER_ID_RULE).optional(),
   })
   .strict();
+const retireRun = z.union([
+  z
+    .object({ submission: z.unknown() })
+    .strict()
+    .refine((value) => Object.hasOwn(value, 'submission')),
+  z
+    .object({
+      legacy: z
+        .object({
+          capability: z.string().min(1).max(80),
+          endUserId: z.string().regex(END_USER_ID_PATTERN, END_USER_ID_RULE),
+        })
+        .strict(),
+    })
+    .strict(),
+]);
 const putConnection = z
   .object({
     kind: z.string().min(1).max(40),
@@ -106,6 +123,8 @@ export const parseIssueKey = (value: unknown): { label: string } => parse(issueK
 export const parseBackup = (value: unknown): IBackupView => parse(backupBody, value);
 export const parseSubmitRun = (value: unknown): ISubmitRunBody =>
   parse(submitRun, value) as ISubmitRunBody;
+export const parseRetireRun = (value: unknown): IRetireRunBody =>
+  parse(retireRun, value) as IRetireRunBody;
 export const parsePutConnection = (value: unknown): IPutConnectionBody =>
   parse(putConnection, value) as IPutConnectionBody;
 export const parsePutWebhook = (value: unknown): IPutWebhookBody =>

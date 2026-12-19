@@ -160,6 +160,8 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
       if (!project) throw new DomainError('not_found', 'Project not found');
       if (project.status !== 'active')
         throw new DomainError('project_suspended', 'This project is suspended');
+      if (await tx.getRetiredRun(input.projectId, input.runId))
+        throw new DomainError('run_conflict', 'This run id was retired');
       const existing = await tx.getRun(input.projectId, input.runId);
       if (existing) {
         if (existing.requestDigest !== input.requestDigest) {
@@ -204,6 +206,32 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
       if (asked.accountKey !== undefined) await this.count(tx, asked.accountKey, run, now, 0, 1);
       await tx.appendEvent(event('run.admitted', run, now));
       return { run, created: true };
+    });
+  }
+
+  /** The fence and ownership decision share the admission transaction. */
+  retire(input: {
+    projectId: string;
+    runId: string;
+    identity: string;
+    requestDigest?: string;
+    legacy?: { capability: string; endUserId: string };
+  }): Promise<{ present: boolean }> {
+    return this.transact(async (tx) => {
+      const project = await tx.getProject(input.projectId);
+      if (!project) throw new DomainError('not_found', 'Project not found');
+      const retired = await tx.getRetiredRun(input.projectId, input.runId);
+      if (retired && retired !== input.identity)
+        throw new DomainError('run_conflict', 'This run id was retired by another request');
+      const run = await tx.getRun(input.projectId, input.runId);
+      if (!retired && run) {
+        const same = input.requestDigest
+          ? run.requestDigest === input.requestDigest
+          : input.legacy?.capability === run.capability && input.legacy.endUserId === run.endUserId;
+        if (!same) throw new DomainError('run_conflict', 'This run id holds another request');
+      }
+      if (!retired) await tx.putRetiredRun(input.projectId, input.runId, input.identity);
+      return { present: run !== undefined };
     });
   }
 
