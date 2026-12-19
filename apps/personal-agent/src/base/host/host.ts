@@ -4,7 +4,16 @@
  * lives beside it; a test can hand in another.
  */
 
-/** One owner-only folder of the state directory and the files in it. Names are plain file names. A folder that already existed is made owner-only too. */
+import type { TRefuse } from '../kernel/refused.js';
+
+/** What is known of a file or folder without reading it. */
+export interface IFileFacts {
+  readonly kind: 'file' | 'folder' | 'other';
+  /** Nobody but the owner can read or change it, and the owner is this user. */
+  readonly ownerOnly: boolean;
+}
+
+/** One owner-only folder of the state directory and the files in it. Names are plain file names. */
 export interface IStateFiles {
   /** The folder's path, for words that tell the person which folder to look at. */
   readonly path: string;
@@ -18,9 +27,10 @@ export interface IStateFiles {
   read(name: string, limitBytes?: number): string | undefined;
   /**
    * Replace a file whole. It is private to the owner and on the disk when this returns, and a crash
-   * leaves the old file or the new one, never a mix.
+   * leaves the old file or the new one, never a mix. With `retireFolder`, a folder that stands in the
+   * file's place is first moved aside instead of failing the write.
    */
-  write(name: string, text: string): void;
+  write(name: string, text: string, options?: { readonly retireFolder?: boolean }): void;
   /**
    * Make a file only if there is none: true when it was made, false when one was already there. The
    * file is whole and on the disk when this returns, and never replaces another.
@@ -34,8 +44,30 @@ export interface IStateFiles {
   list(): readonly string[];
   /** Keep a second copy of a file beside it under another name. */
   copy(from: string, to: string): void;
-  /** A folder inside this one, owner-only and created on first use. */
-  folder(name: string): IStateFiles;
+  /**
+   * A folder inside this one. Made at once and tightened to owner-only, or with `lazy` only when
+   * something is first written to it: until then it reads as empty, and one that exists is left as it is.
+   */
+  folder(name: string, options?: { readonly lazy?: boolean }): IStateFiles;
+  /** Make the folder now, owner-only, with its parents flushed; a folder that is there is left as it is. */
+  ensure(): void;
+  /** Whether a file or folder of that name is there. */
+  exists(name: string): boolean;
+  /** What a name is, or `undefined` when there is none; without a name, the folder itself. */
+  inspect(name?: string): IFileFacts | undefined;
+  /** Give a file another name; the folder is flushed, so the new name is what a crash leaves. */
+  rename(from: string, to: string): void;
+  /** Write a file that is there to the disk again, and the folder; without a name, only the folder. */
+  flush(name?: string): void;
+  /** Remove a folder when it holds nothing; one that is absent or not empty is left alone. */
+  removeEmptyFolder(name: string): void;
+  /** Move a folder that stands where a file belongs aside under a name that says it is damaged. */
+  retireFolder(name: string): void;
+  /**
+   * Hold the folder's lock of that name and run the work, waiting a bounded time for another holder.
+   * Whoever asks gives the refusal that its own flow expects when the lock stays busy or cannot be made.
+   */
+  lock(name: string, subject: string, refuse: TRefuse): <T>(work: () => Promise<T>) => Promise<T>;
 }
 
 /** The SHA-256 of a text, as lowercase hexadecimal. */
@@ -65,7 +97,9 @@ export interface IWebhookTransport {
 }
 
 export interface IHost {
-  /** An owner-only folder inside the state directory, created on first use. */
+  /** An owner-only folder inside the state directory, made at once. */
   files(...segments: readonly string[]): IStateFiles;
+  /** The same folder, made only when something is first written to it, and left as it is. */
+  lazyFiles(...segments: readonly string[]): IStateFiles;
   readonly digest: TDigest;
 }

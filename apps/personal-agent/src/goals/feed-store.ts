@@ -1,11 +1,8 @@
 /** Serialize the shared feed across personal-agent processes and reject stale item updates. */
-import { realpathSync } from 'node:fs';
-import { join } from 'node:path';
-
 import { createFileGoalStore } from './file-store.js';
 import { GoalRefusedError } from './book.js';
 
-import { createSharedLock } from '../base/host/node/shared-lock.js';
+import type { IStateFiles } from '../base/host/host.js';
 
 import type { IFeedItem, IGoalStore } from './types.js';
 
@@ -60,13 +57,10 @@ function checkUpdate(
     throw new GoalRefusedError('This question changed; try again');
 }
 
-export function createSharedFeedStore(stateDir: string): IGoalStore {
-  const store = createFileGoalStore(join(stateDir, 'goals'));
-  const lock = createSharedLock(
-    join(realpathSync(stateDir), '.feed-write.lock'),
-    'The feed',
-    (reason) => new GoalRefusedError(reason),
-  );
+/** The shared feed over the state directory's own folder: its goals folder, and the lock every writer takes. */
+export function createSharedFeedStore(root: IStateFiles): IGoalStore {
+  const store = createFileGoalStore(root.folder('goals'));
+  const lock = root.lock('.feed-write.lock', 'The feed', (reason) => new GoalRefusedError(reason));
   return {
     ...store,
     getFeedItem: (id) => lock(() => store.getFeedItem(id)),

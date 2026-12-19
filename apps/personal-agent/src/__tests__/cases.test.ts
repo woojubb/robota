@@ -25,6 +25,7 @@ import {
   createMemoryConnectorStore,
   createFileConnectorStore,
 } from '../connectors/book.js';
+import { createStateFiles } from '../base/host/node/state-files.js';
 import { GoalBook } from '../goals/book.js';
 import { createMemoryCaseStore, createFileCaseStore } from '../cases/store.js';
 import { createMemoryGoalStore } from '../testing/goals-memory-store.js';
@@ -211,7 +212,7 @@ describe('case connector authority', () => {
   it('clears a closed case binding even if updating its feed card fails', async () => {
     harness = await startHarness();
     const book = new ConnectorBook({
-      store: createFileConnectorStore(join(harness.stateDir, 'connectors')),
+      store: createFileConnectorStore(createStateFiles(join(harness.stateDir, 'connectors'))),
     });
     const connector = await book.create({
       title: 'Notes',
@@ -264,7 +265,7 @@ describe('case connector authority', () => {
   it('releases both authority locks before waiting for an admitted response', async () => {
     harness = await startHarness();
     const book = new ConnectorBook({
-      store: createFileConnectorStore(join(harness.stateDir, 'connectors')),
+      store: createFileConnectorStore(createStateFiles(join(harness.stateDir, 'connectors'))),
     });
     const connector = await book.create({
       title: 'Notes',
@@ -276,7 +277,7 @@ describe('case connector authority', () => {
     const { case: opened } = await harness.capabilities.cases.open(SIGN_IN);
     const scope = createCaseActionScope(join(harness.stateDir, 'case-action-scope'));
     const bindings = createCaseConnectorBindings({
-      directory: join(harness.stateDir, 'case-connector-bindings'),
+      files: createStateFiles(join(harness.stateDir, 'case-connector-bindings')),
       cases: harness.capabilities.cases,
       connectors: book,
       scope,
@@ -305,7 +306,7 @@ describe('case connector authority', () => {
   it('preserves authority across passive fences but replaces it after an owner revokes and reselects', async () => {
     harness = await startHarness();
     const book = new ConnectorBook({
-      store: createFileConnectorStore(join(harness.stateDir, 'connectors')),
+      store: createFileConnectorStore(createStateFiles(join(harness.stateDir, 'connectors'))),
     });
     const connector = await book.create({
       title: 'Notes',
@@ -317,7 +318,7 @@ describe('case connector authority', () => {
     const { case: opened } = await harness.capabilities.cases.open(SIGN_IN);
     const scope = createCaseActionScope(join(harness.stateDir, 'case-action-scope'));
     const options = {
-      directory: join(harness.stateDir, 'case-connector-bindings'),
+      files: createStateFiles(join(harness.stateDir, 'case-connector-bindings')),
       cases: harness.capabilities.cases,
       connectors: book,
       scope,
@@ -348,7 +349,7 @@ describe('case connector authority', () => {
   it('accepts legacy settings conservatively and fails closed for damaged generations or recovery', async () => {
     harness = await startHarness();
     const book = new ConnectorBook({
-      store: createFileConnectorStore(join(harness.stateDir, 'connectors')),
+      store: createFileConnectorStore(createStateFiles(join(harness.stateDir, 'connectors'))),
     });
     const connector = await book.create({
       title: 'Notes',
@@ -361,7 +362,7 @@ describe('case connector authority', () => {
     const scope = createCaseActionScope(join(harness.stateDir, 'case-action-scope'));
     const directory = join(harness.stateDir, 'case-connector-bindings');
     const bindings = createCaseConnectorBindings({
-      directory,
+      files: createStateFiles(directory),
       cases: harness.capabilities.cases,
       connectors: book,
       scope,
@@ -390,7 +391,7 @@ describe('case connector authority', () => {
     harness = await startHarness();
     const other = await startHarness({ stateDir: harness.stateDir });
     const book = new ConnectorBook({
-      store: createFileConnectorStore(join(harness.stateDir, 'connectors')),
+      store: createFileConnectorStore(createStateFiles(join(harness.stateDir, 'connectors'))),
     });
     const connector = await book.create({
       title: 'Notes',
@@ -401,7 +402,7 @@ describe('case connector authority', () => {
     });
     const { case: opened } = await harness.capabilities.cases.open(SIGN_IN);
     const bindings = createCaseConnectorBindings({
-      directory: join(harness.stateDir, 'case-connector-bindings'),
+      files: createStateFiles(join(harness.stateDir, 'case-connector-bindings')),
       cases: harness.capabilities.cases,
       connectors: book,
       scope: createCaseActionScope(join(harness.stateDir, 'case-action-scope')),
@@ -449,7 +450,7 @@ describe('case connector authority', () => {
   it('lets another connector be blocked while an authority check waits for case writes', async () => {
     harness = await startHarness();
     const book = new ConnectorBook({
-      store: createFileConnectorStore(join(harness.stateDir, 'connectors')),
+      store: createFileConnectorStore(createStateFiles(join(harness.stateDir, 'connectors'))),
     });
     const connector = await book.create({
       title: 'Notes',
@@ -469,7 +470,7 @@ describe('case connector authority', () => {
     const scope = createCaseActionScope(join(harness.stateDir, 'case-action-scope'));
     const writes = createCaseActionScope(join(harness.stateDir, 'cases'));
     const bindings = createCaseConnectorBindings({
-      directory: join(harness.stateDir, 'case-connector-bindings'),
+      files: createStateFiles(join(harness.stateDir, 'case-connector-bindings')),
       cases: harness.capabilities.cases,
       connectors: book,
       scope,
@@ -790,7 +791,7 @@ describe('the person chooses a case connector', () => {
     });
     try {
       await seen;
-      const store = createFileCaseStore(join(harness.stateDir, 'cases'));
+      const store = createFileCaseStore(createStateFiles(join(harness.stateDir, 'cases')));
       await store.put({ ...opened, state: 'closed' });
       release();
       expect((await selecting).status).toBe(400);

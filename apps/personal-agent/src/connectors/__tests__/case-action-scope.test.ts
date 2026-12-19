@@ -19,6 +19,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { ConnectorBook, createFileConnectorStore } from '../book.js';
+import { createStateFiles } from '../../base/host/node/state-files.js';
 
 import { createCaseActionScope } from '../tool-scope.js';
 
@@ -629,7 +630,9 @@ describe('the owner’s case action scope', () => {
       const root = directory();
       const scope = createCaseActionScope(join(root, 'scope'));
       const storeDirectory = join(root, 'connectors');
-      const book = new ConnectorBook({ store: createFileConnectorStore(storeDirectory) });
+      const book = new ConnectorBook({
+        store: createFileConnectorStore(createStateFiles(storeDirectory)),
+      });
       const connector = await book.create({
         title: 'Notes',
         kind: 'notes',
@@ -641,8 +644,9 @@ describe('the owner’s case action scope', () => {
       const program = `
         import { createCaseActionScope } from ${JSON.stringify(moduleUrl)};
         import { createFileConnectorStore } from ${JSON.stringify(new URL('../book.ts', import.meta.url).href)};
+        import { createStateFiles } from ${JSON.stringify(new URL('../../base/host/node/state-files.ts', import.meta.url).href)};
         const scope = createCaseActionScope(${JSON.stringify(join(root, 'scope'))});
-        const store = createFileConnectorStore(${JSON.stringify(storeDirectory)});
+        const store = createFileConnectorStore(createStateFiles(${JSON.stringify(storeDirectory)}));
         await scope.exclusive(async () => {
           const captured = await store.get(${JSON.stringify(connector.id)});
           process.send({ ready: true });

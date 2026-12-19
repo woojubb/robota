@@ -25,6 +25,7 @@ import {
   ConnectorRefusedError,
   createFileConnectorStore,
 } from '../connectors/book.js';
+import { createStateFiles } from '../base/host/node/state-files.js';
 import { ConnectorSync } from '../sync/sync.js';
 
 import { createCaseActionScope } from '../connectors/tool-scope.js';
@@ -1041,7 +1042,7 @@ describe('using a connected service', () => {
       const api = createConnectorsApi({
         registry: w.harness.capabilities.connectors,
         book: new ConnectorBook({
-          store: createFileConnectorStore(join(w.harness.stateDir, 'connectors')),
+          store: createFileConnectorStore(createStateFiles(join(w.harness.stateDir, 'connectors'))),
         }),
         sync: new ConnectorSync(w.harness.capabilities.goals),
         wiki: w.harness.capabilities.wiki,
@@ -1185,7 +1186,7 @@ describe('using a connected service', () => {
       const second = createConnectorsApi({
         registry,
         book: new ConnectorBook({
-          store: createFileConnectorStore(join(w.harness.stateDir, 'connectors')),
+          store: createFileConnectorStore(createStateFiles(join(w.harness.stateDir, 'connectors'))),
         }),
         sync: new ConnectorSync(w.harness.capabilities.goals),
         wiki: w.harness.capabilities.wiki,
@@ -1407,7 +1408,7 @@ describe('using a connected service', () => {
     const w = await connected();
     const revision = await scopeRevision(w);
     const book = new ConnectorBook({
-      store: createFileConnectorStore(join(w.harness.stateDir, 'connectors')),
+      store: createFileConnectorStore(createStateFiles(join(w.harness.stateDir, 'connectors'))),
     });
     const second = createConnectorsApi({
       registry: w.harness.capabilities.connectors,

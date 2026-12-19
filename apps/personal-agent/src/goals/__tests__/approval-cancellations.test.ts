@@ -8,6 +8,7 @@ import { expect, it, vi } from 'vitest';
 import { createApprovalCancellations } from '../cancellations.js';
 import { createApprovalRegistry } from '../approvals.js';
 import { tryDirectoryLock } from '../../base/host/node/directory-lock.js';
+import { createStateFiles } from '../../base/host/node/state-files.js';
 import { createSharedFeedStore } from '../feed-store.js';
 import { startHarness } from '../../testing/harness.js';
 
@@ -16,9 +17,9 @@ const refuse = (reason: string): GoalRefusedError => new GoalRefusedError(reason
 it('refuses an action if its recorded approval was removed before handoff', async () => {
   if (process.platform === 'win32') return;
   const root = mkdtempSync(join(tmpdir(), 'approval-trim-'));
-  const store = createSharedFeedStore(root);
+  const store = createSharedFeedStore(createStateFiles(root, { tighten: false }));
   const book = new GoalBook({ store });
-  const cancellations = createApprovalCancellations(root);
+  const cancellations = createApprovalCancellations(createStateFiles(root, { tighten: false }));
   const approvals = createApprovalRegistry(book, undefined, undefined, cancellations);
   const resolvePermission = vi.fn();
   try {
@@ -74,8 +75,10 @@ it('refuses an action if its recorded approval was removed before handoff', asyn
 it('hands off an approved decision while its durable intent is protected', async () => {
   if (process.platform === 'win32') return;
   const root = mkdtempSync(join(tmpdir(), 'approval-handoff-'));
-  const book = new GoalBook({ store: createSharedFeedStore(root) });
-  const cancellations = createApprovalCancellations(root);
+  const book = new GoalBook({
+    store: createSharedFeedStore(createStateFiles(root, { tighten: false })),
+  });
+  const cancellations = createApprovalCancellations(createStateFiles(root, { tighten: false }));
   const approvals = createApprovalRegistry(book, undefined, undefined, cancellations);
   try {
     const item = await book.post({
@@ -113,8 +116,10 @@ it('hands off an approved decision while its durable intent is protected', async
 it('refuses an answer cancelled while authorization waits for the feed lock', async () => {
   if (process.platform === 'win32') return;
   const root = mkdtempSync(join(tmpdir(), 'approval-lock-'));
-  const book = new GoalBook({ store: createSharedFeedStore(root) });
-  const cancellations = createApprovalCancellations(root);
+  const book = new GoalBook({
+    store: createSharedFeedStore(createStateFiles(root, { tighten: false })),
+  });
+  const cancellations = createApprovalCancellations(createStateFiles(root, { tighten: false }));
   const approvals = createApprovalRegistry(book, undefined, undefined, cancellations);
   const resolvePermission = vi.fn();
   let release!: () => void;
@@ -169,8 +174,10 @@ it('refuses an answer cancelled while authorization waits for the feed lock', as
 it('recovers an answer interrupted after its feed write and before handoff', async () => {
   if (process.platform === 'win32') return;
   const root = mkdtempSync(join(tmpdir(), 'approval-interrupted-'));
-  const book = new GoalBook({ store: createSharedFeedStore(root) });
-  const cancellations = createApprovalCancellations(root);
+  const book = new GoalBook({
+    store: createSharedFeedStore(createStateFiles(root, { tighten: false })),
+  });
+  const cancellations = createApprovalCancellations(createStateFiles(root, { tighten: false }));
   const approvals = createApprovalRegistry(book, undefined, undefined, cancellations);
   let release!: () => void;
   let reached!: () => void;
@@ -225,8 +232,10 @@ it('recovers an answer interrupted after its feed write and before handoff', asy
 it('preserves an authorized answer when its intent cleanup needs a restart', async () => {
   if (process.platform === 'win32') return;
   const root = mkdtempSync(join(tmpdir(), 'approval-authorized-'));
-  const book = new GoalBook({ store: createSharedFeedStore(root) });
-  const cancellations = createApprovalCancellations(root);
+  const book = new GoalBook({
+    store: createSharedFeedStore(createStateFiles(root, { tighten: false })),
+  });
+  const cancellations = createApprovalCancellations(createStateFiles(root, { tighten: false }));
   const approvals = createApprovalRegistry(book, undefined, undefined, cancellations);
   const resolvePermission = vi.fn();
   let restarted: Awaited<ReturnType<typeof startHarness>> | undefined;
@@ -263,8 +272,10 @@ it('preserves an authorized answer when its intent cleanup needs a restart', asy
 it('recovers a cancellation that could not update the feed during shutdown', async () => {
   if (process.platform === 'win32') return;
   const root = mkdtempSync(join(tmpdir(), 'approval-cancellation-'));
-  const book = new GoalBook({ store: createSharedFeedStore(root) });
-  const cancellations = createApprovalCancellations(root);
+  const book = new GoalBook({
+    store: createSharedFeedStore(createStateFiles(root, { tighten: false })),
+  });
+  const cancellations = createApprovalCancellations(createStateFiles(root, { tighten: false }));
   const approvals = createApprovalRegistry(book, undefined, undefined, cancellations);
   let release!: () => void;
   let reached!: () => void;

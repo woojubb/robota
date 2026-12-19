@@ -17,6 +17,7 @@ import {
   createFileConnectorStore,
   createMemoryConnectorStore,
 } from '../book.js';
+import { createStateFiles } from '../../base/host/node/state-files.js';
 import { syncRunInstructions, syncRunTools } from '../../sync/sync.js';
 
 import type { IConnector } from '../types.js';
@@ -155,12 +156,16 @@ describe('saving the person’s attention words', () => {
   it('survives a restart: the file keeps the words, and a cleared one stays cleared', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'connector-attention-'));
     try {
-      const { book, mail } = await setup(createFileConnectorStore(directory));
+      const { book, mail } = await setup(createFileConnectorStore(createStateFiles(directory)));
       await book.setAttention(mail.id, 'Ask me about bills.');
-      const reopened = new ConnectorBook({ store: createFileConnectorStore(directory) });
+      const reopened = new ConnectorBook({
+        store: createFileConnectorStore(createStateFiles(directory)),
+      });
       expect((await reopened.get(mail.id))?.attention).toBe('Ask me about bills.');
       await reopened.setAttention(mail.id, '');
-      const again = new ConnectorBook({ store: createFileConnectorStore(directory) });
+      const again = new ConnectorBook({
+        store: createFileConnectorStore(createStateFiles(directory)),
+      });
       expect((await again.get(mail.id))?.attention).toBeUndefined();
     } finally {
       rmSync(directory, { recursive: true, force: true });

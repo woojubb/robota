@@ -1,20 +1,5 @@
 /** Recover accepted case answers whose follow-up could not be queued. */
-import { randomUUID } from 'node:crypto';
-import {
-  closeSync,
-  fsyncSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  readdirSync,
-  renameSync,
-  rmdirSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
-import { dirname, join } from 'node:path';
-
+import type { IStateFiles } from '../base/host/host.js';
 import type { GoalBook } from '../goals/book.js';
 import type { ICase, ICaseStore } from './types.js';
 import type { ICaseAnswerEvent } from './book.js';
@@ -24,56 +9,48 @@ const CASE_ID = /^case-[a-z0-9]{1,40}$/u;
 const OWNER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.live$/u;
 type TStoredAnswer = ICaseAnswerEvent & { readonly ownerId: string };
 
-function sync(path: string, directory = false): void {
-  if (directory && process.platform === 'win32') return;
-  const fd = openSync(path, process.platform === 'win32' ? 'r+' : 'r');
-  try {
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-}
-
 export function createCaseAnswerOutbox(options: {
-  readonly stateDir: string;
+  /** The state directory: the outbox lives in it, and the case, feed and goal files in their folders. */
+  readonly root: IStateFiles;
   readonly cases: ICaseStore;
   readonly goals: GoalBook;
   readonly ownerId: string;
   readonly withCaseLock: <T>(work: () => Promise<T>) => Promise<T>;
   readonly deliver: (item: ICase, ownerId: string) => Promise<void>;
 }) {
-  const directory = join(options.stateDir, 'case-answer-outbox');
-  const caseDirectory = (caseId: string): string => {
+  const outbox = options.root.folder('case-answer-outbox', { lazy: true });
+  const caseFolder = (caseId: string): IStateFiles => {
     if (!CASE_ID.test(caseId)) throw new Error('Invalid case id');
-    return join(directory, caseId);
+    return outbox.folder(caseId, { lazy: true });
   };
-  const pathOf = (caseId: string, id: string): string => {
+  const recordOf = (caseId: string, id: string): { folder: IStateFiles; name: string } => {
     if (!FEED_ID.test(id)) throw new Error('Invalid case answer id');
-    return join(caseDirectory(caseId), `${id}.json`);
+    return { folder: caseFolder(caseId), name: `${id}.json` };
   };
-  const caseDirectories = (): string[] => {
+  const caseDirectories = (): readonly string[] => {
     try {
-      return readdirSync(directory).filter((name) => CASE_ID.test(name));
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      return outbox.list().filter((name) => CASE_ID.test(name));
+    } catch {
       throw new Error('Case answer recovery records cannot be inspected');
     }
   };
   const has = (id: string, caseId?: string): boolean => {
     for (const candidate of caseId === undefined ? caseDirectories() : [caseId]) {
       try {
-        statSync(pathOf(candidate, id));
-        return true;
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
-          throw new Error('A case answer recovery record cannot be inspected');
+        const { folder, name } = recordOf(candidate, id);
+        if (folder.inspect(name) !== undefined) return true;
+      } catch {
+        throw new Error('A case answer recovery record cannot be inspected');
       }
     }
     return false;
   };
   const read = (caseId: string, id: string): TStoredAnswer | undefined => {
     try {
-      const value: unknown = JSON.parse(readFileSync(pathOf(caseId, id), 'utf8'));
+      const { folder, name } = recordOf(caseId, id);
+      const text = folder.read(name);
+      if (text === undefined) return undefined;
+      const value: unknown = JSON.parse(text);
       if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error();
       const event = value as TStoredAnswer;
       const question = event.before?.question;
@@ -124,60 +101,28 @@ export function createCaseAnswerOutbox(options: {
     }
   };
   const forget = (caseId: string, id: string): void => {
-    const path = pathOf(caseId, id);
+    const { folder, name } = recordOf(caseId, id);
     if (!has(id, caseId)) return;
-    rmSync(path);
-    const folder = caseDirectory(caseId);
-    sync(folder, true);
-    try {
-      rmdirSync(folder);
-      sync(directory, true);
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code !== 'ENOENT' && code !== 'ENOTEMPTY' && code !== 'EEXIST') throw error;
-    }
+    folder.remove(name);
+    outbox.removeEmptyFolder(caseId);
   };
   const persistCase = async (): Promise<void> => {
-    const path = join(options.stateDir, 'cases', 'cases.json');
-    sync(path);
-    sync(dirname(path), true);
+    options.root.folder('cases').flush('cases.json');
   };
   const complete = (caseId: string, id: string): void => {
     if (!has(id, caseId)) return;
-    for (const path of [
-      join(options.stateDir, 'cases', 'cases.json'),
-      join(options.stateDir, 'goals', 'feed.json'),
-      join(options.stateDir, 'goals', 'goals.json'),
-    ]) {
-      sync(path);
-      sync(dirname(path), true);
-    }
+    options.root.folder('cases').flush('cases.json');
+    options.root.folder('goals').flush('feed.json');
+    options.root.folder('goals').flush('goals.json');
     forget(caseId, id);
   };
   const prepare = async (event: ICaseAnswerEvent): Promise<void> => {
-    mkdirSync(directory, { recursive: true, mode: 0o700 });
-    sync(dirname(directory), true);
-    const folder = caseDirectory(event.before.id);
-    mkdirSync(folder, { recursive: true, mode: 0o700 });
-    sync(directory, true);
-    const path = pathOf(event.before.id, event.item.id);
+    outbox.ensure();
+    const folder = caseFolder(event.before.id);
+    folder.ensure();
+    const { name } = recordOf(event.before.id, event.item.id);
     if (has(event.item.id)) throw new Error('The case answer needs recovery');
-    const temporary = join(folder, `${randomUUID()}.tmp`);
-    let created = false;
-    try {
-      const fd = openSync(temporary, 'wx', 0o600);
-      created = true;
-      try {
-        writeFileSync(fd, `${JSON.stringify({ ...event, ownerId: options.ownerId })}\n`);
-        fsyncSync(fd);
-      } finally {
-        closeSync(fd);
-      }
-      renameSync(temporary, path);
-      sync(folder, true);
-    } finally {
-      if (created) rmSync(temporary, { force: true });
-    }
+    folder.write(name, `${JSON.stringify({ ...event, ownerId: options.ownerId })}\n`);
   };
   const recoverUnlocked = async (onlyId?: string, onlyCase?: string): Promise<readonly ICase[]> => {
     const records: { caseId: string; id: string }[] = [];
@@ -185,7 +130,8 @@ export function createCaseAnswerOutbox(options: {
       try {
         const ids =
           onlyId === undefined
-            ? readdirSync(caseDirectory(caseId))
+            ? caseFolder(caseId)
+                .list()
                 .filter((name) => name.endsWith('.json'))
                 .map((name) => name.slice(0, -5))
             : has(onlyId, caseId)
@@ -292,7 +238,7 @@ export function createCaseAnswerOutbox(options: {
   const hasOwner = (ownerId: string): boolean => {
     try {
       for (const caseId of caseDirectories()) {
-        for (const name of readdirSync(caseDirectory(caseId))) {
+        for (const name of caseFolder(caseId).list()) {
           if (!name.endsWith('.json')) continue;
           try {
             if (read(caseId, name.slice(0, -5))?.ownerId === ownerId) return true;
