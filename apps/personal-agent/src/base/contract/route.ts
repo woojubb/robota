@@ -22,6 +22,16 @@ export interface IRouteRules {
   readonly needsAgent: boolean;
   /** A shutdown waits until it has answered. */
   readonly finishBeforeStop: boolean;
+  /** The statuses a success answers with; a route answers one of them, 200 unless it says otherwise. */
+  readonly successes: readonly number[];
+}
+
+/** An answer that is a success with a status other than 200, such as a request that was accepted. */
+export class Answered<T> {
+  constructor(
+    readonly status: number,
+    readonly body: T,
+  ) {}
 }
 
 export interface IRoute<TPath extends string = string, TInput = unknown, TAnswer = unknown> {
@@ -50,6 +60,7 @@ const route = (method: TMethod, path: string, rules: Partial<IRouteRules>): IRou
       admission: method === 'GET' ? 'read' : 'work',
       needsAgent: false,
       finishBeforeStop: false,
+      successes: [200],
       ...rules,
     },
   }) as IRoute;
@@ -108,10 +119,10 @@ export interface IRouteCall<TParam, TInput = undefined> {
 export type THandler<R> =
   R extends IRoute<infer P, infer I, infer A>
     ? [I] extends [undefined]
-      ? { run(call: IRouteCall<TParams<P>>): Promise<A> }
+      ? { run(call: IRouteCall<TParams<P>>): Promise<A | Answered<A>> }
       : {
           input(raw: unknown, params: TParams<P>): I | Promise<I>;
-          run(call: IRouteCall<TParams<P>, I>): Promise<A>;
+          run(call: IRouteCall<TParams<P>, I>): Promise<A | Answered<A>>;
         }
     : never;
 

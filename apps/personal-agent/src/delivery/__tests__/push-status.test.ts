@@ -5,9 +5,31 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { createPushApi } from '../push-api.js';
+import { createRouter } from '../../base/server/router.js';
+import { DELIVERY_ROUTES } from '../contract.js';
 import { createPushSubscriptions } from '../node/push-subscriptions.js';
 import { createVapid } from '../node/vapid.js';
+import { createDeliveryRoutes } from '../routes.js';
+
+import type { IPushSubscriptions } from '../node/push-subscriptions.js';
+import type { IVapid } from '../node/vapid.js';
+import type { TApiRequest } from '../../base/server/router.js';
+
+/** The push routes alone: what the other delivery routes need is not touched by them. */
+function pushApi(options: { subscriptions: IPushSubscriptions; vapid: IVapid }) {
+  const router = createRouter(
+    { delivery: DELIVERY_ROUTES },
+    {
+      delivery: createDeliveryRoutes({
+        ...options,
+        delivery: undefined as never,
+        notificationAddress: undefined as never,
+        notifications: undefined as never,
+      }),
+    },
+  );
+  return (request: TApiRequest) => router.answer(request);
+}
 
 const paths: string[] = [];
 afterEach(() => {
@@ -19,7 +41,7 @@ describe('push status and stale subscriptions', () => {
     const directory = mkdtempSync(join(tmpdir(), 'push-status-'));
     paths.push(directory);
     const subscriptions = createPushSubscriptions({ directory, admit: async () => undefined });
-    const api = createPushApi({ subscriptions, vapid: createVapid(directory) });
+    const api = pushApi({ subscriptions, vapid: createVapid(directory) });
     const key = createECDH('prime256v1');
     key.generateKeys();
     const endpoint = 'https://push.example.test/a';
@@ -60,7 +82,7 @@ describe('push status and stale subscriptions', () => {
       directory,
       admit: async (url) => (url.pathname === '/refused' ? 'refused' : undefined),
     });
-    const api = createPushApi({ subscriptions, vapid: createVapid(directory) });
+    const api = pushApi({ subscriptions, vapid: createVapid(directory) });
     const key = createECDH('prime256v1');
     key.generateKeys();
     const keys = {
@@ -79,9 +101,13 @@ describe('push status and stale subscriptions', () => {
         query: new URLSearchParams(),
         body,
       });
-    await expect(
-      request({ endpoint: endpoint('refused'), keys, replacing: [endpoint('legacy')] }),
-    ).rejects.toThrow('refused');
+    const refused = await request({
+      endpoint: endpoint('refused'),
+      keys,
+      replacing: [endpoint('legacy')],
+    });
+    expect(refused?.status).toBe(400);
+    expect(JSON.stringify(refused?.body)).toContain('refused');
     expect(subscriptions.list().map((entry) => entry.endpoint)).toEqual(
       ['first', 'second', 'third', 'fourth', 'legacy'].map(endpoint),
     );

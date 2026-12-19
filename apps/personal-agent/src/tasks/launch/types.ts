@@ -4,6 +4,8 @@
  * the one goal made for it. It holds what the request rested on (the revision, the values and the
  * bindings the host issued) as plain data, and never a credential.
  */
+import { RefusedError } from '../../base/kernel/refused.js';
+
 import type { TBindingAdapter } from '../catalog/bindings.js';
 import type { TEffectCeiling, TOutcomeState, TReadiness, TSetupStep } from '../catalog/types.js';
 
@@ -201,7 +203,31 @@ export interface ILaunchStarted {
 export type TLaunchRefusal =
   'invalid' | 'too-large' | 'unknown' | 'conflict' | 'not-ready' | 'stale' | 'failed';
 
-export class LaunchRefusedError extends Error {
+/** The status a refusal of a start answers with, and the extra the page needs to explain it. */
+function launchRefusalAnswer(
+  kind: TLaunchRefusal,
+  detail: { readonly readiness?: TReadiness; readonly launch?: ILaunchView },
+): { readonly status: number; readonly extra: Readonly<Record<string, unknown>> } {
+  const { readiness, launch } = detail;
+  switch (kind) {
+    case 'invalid':
+      return { status: 400, extra: {} };
+    case 'too-large':
+      return { status: 413, extra: {} };
+    case 'unknown':
+      return { status: 404, extra: {} };
+    case 'conflict':
+      return { status: 409, extra: launch !== undefined ? { launch } : {} };
+    case 'not-ready':
+      return { status: 422, extra: readiness !== undefined ? { readiness } : {} };
+    case 'stale':
+      return { status: 422, extra: launch !== undefined ? { launch } : {} };
+    case 'failed':
+      return { status: 500, extra: launch !== undefined ? { launch } : {} };
+  }
+}
+
+export class LaunchRefusedError extends RefusedError {
   constructor(
     readonly kind: TLaunchRefusal,
     message: string,
@@ -210,7 +236,8 @@ export class LaunchRefusedError extends Error {
       readonly launch?: ILaunchView;
     } = {},
   ) {
-    super(message);
+    const { status, extra } = launchRefusalAnswer(kind, detail);
+    super(message, status, extra);
     this.name = 'LaunchRefusedError';
   }
 }

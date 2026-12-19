@@ -8,6 +8,7 @@
  * first segment where they differ. The handler is called in the same turn of the event loop as the
  * request, before anything is awaited, so what it must grab before waiting (a version, a lock) is grabbed.
  */
+import { Answered } from '../contract/route.js';
 import { RefusedError } from '../kernel/refused.js';
 
 import type { ILoopbackGuiApiRequest, ILoopbackGuiApiResponse } from '@robota-sdk/agent-local-host';
@@ -87,8 +88,16 @@ const isPromise = (value: unknown): value is Promise<unknown> =>
 
 const refused = (error: unknown): TApiResponse => {
   if (error instanceof RefusedError)
-    return { status: error.status, body: { error: error.message } };
+    return { status: error.status, body: { error: error.message, ...error.extra } };
   throw error;
+};
+
+/** A success: the answer itself, or the status a route that accepts more than one chose for it. */
+const succeeded = (route: IBoundRoute, result: unknown): TApiResponse => {
+  const { status, body } = result instanceof Answered ? result : new Answered(200, result);
+  if (!route.rules.successes.includes(status))
+    throw new Error(`A route answered ${status}, which it does not declare`);
+  return { status, body };
 };
 
 export function createRouter<C extends TContract>(
@@ -123,7 +132,7 @@ export function createRouter<C extends TContract>(
               ? taken.then((input) => route.run({ params, input }))
               : route.run({ params, input: taken });
         return outcome.then(
-          (body) => ({ status: 200, body }),
+          (result) => succeeded(route, result),
           (error: unknown) => refused(error),
         );
       } catch (error) {

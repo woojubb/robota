@@ -125,13 +125,8 @@ const WRONG_WAY: readonly IEdgeException[] = [
       'cases/reactions.ts',
       'cases/types.ts',
       'connectors/connection.ts',
-      'delivery/notification-address.ts',
-      'delivery/page-outbox.ts',
-      'delivery/push-api.ts',
-      'delivery/question-delivery.ts',
       'goals/book.ts',
       'goals/runner.ts',
-      'tasks/routes.ts',
     ],
     'each feature declares its own routes and the router only dispatches',
   ),
@@ -142,12 +137,7 @@ const NODE_USERS: readonly IFileException[] = [];
 
 /** Files outside those places that import only types from an SDK entry point that declares no browser build. */
 const NODE_TYPES: readonly IFileException[] = files(
-  [
-    'connectors/connection.ts',
-    'connectors/provisioning.ts',
-    'delivery/push-api.ts',
-    'tasks/routes.ts',
-  ],
+  ['connectors/connection.ts', 'connectors/provisioning.ts'],
   'the route table and the router replace its request and response types',
 );
 
