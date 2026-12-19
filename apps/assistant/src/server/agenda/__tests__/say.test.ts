@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import ko from '../../messages/reminders/ko.json';
 import { voices } from '../../messages/reminders';
 import { sayDay } from '../day';
-import { sayNotLooked, sayReminder, sayTime, type TListener } from '../say';
+import { sayNotLooked, sayReminder, type TListener } from '../say';
 import korean from './__fixtures__/korean.json';
 
 const [papers = '', yoga = '', birthday = '', pills = ''] = korean.titles;
@@ -40,12 +40,6 @@ describe.each(['polite', 'casual'] as const)('a reminder in %s Korean', (speech)
 });
 
 describe('the words', () => {
-  it('name an hour the way people do', () => {
-    expect(
-      ['00:00', '00:05', '09:00', '12:00', '12:30', '21:07'].map((time) => sayTime(time, 'en')),
-    ).toEqual(['midnight', '12:05 a.m.', '9 a.m.', 'noon', '12:30 p.m.', '9:07 p.m.']);
-  });
-
   it('are the same ones for both ways of speaking, without exclamation marks', () => {
     expect(Object.keys(ko.casual)).toEqual(Object.keys(ko.polite));
     expect(JSON.stringify(voices)).not.toContain('!');

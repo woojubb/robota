@@ -1,18 +1,4 @@
 {
-  "clock": {
-    "whole": {
-      "midnight": "midnight",
-      "morning": "{hour} a.m.",
-      "noon": "noon",
-      "afternoon": "{hour} p.m."
-    },
-    "split": {
-      "midnight": "12:{padded} a.m.",
-      "morning": "{hour}:{padded} a.m.",
-      "noon": "12:{padded} p.m.",
-      "afternoon": "{hour}:{padded} p.m."
-    }
-  },
   "when": {
     "today": "at {time}",
     "tomorrow": "tomorrow at {time}",

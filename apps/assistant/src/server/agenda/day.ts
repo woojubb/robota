@@ -2,8 +2,9 @@
 import { fill } from '@robota-sdk/service-kit';
 
 import type { IEntryView } from '../../shared/contract';
+import { sayDate, sayTime } from '../messages/times';
 import { zonedParts } from '../time/zone';
-import { sayDate, sayTime, voiceOf, type TListener } from './say';
+import { voiceOf, type TListener } from './say';
 
 /** More than this is not read aloud in the morning; the agenda holds the rest. */
 const MOST_ENTRIES = 10;

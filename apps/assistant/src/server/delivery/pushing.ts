@@ -2,8 +2,8 @@
 import { fill, oneLine } from '@robota-sdk/service-kit';
 
 import { words } from '../messages/post';
-import { timeOf } from '../messages/post/clock';
 import { shortened } from '../messages/post/mails';
+import { sayNear } from '../messages/times';
 import type { ICore } from '../person/core';
 import type { IHost, IPorts, IPushMessage, TPushAnswer } from '../person/ports';
 import type { TDevices } from './devices';
@@ -28,7 +28,7 @@ export function createPushing(
   function messageOf(item: IPending, text: string, more: number): IPushMessage {
     const { locale, zone } = ports.profile.get();
     const { push } = words[locale];
-    const time = timeOf(item.setAt, core.now(), { locale, zone });
+    const time = sayNear(item.setAt, core.now(), { locale, zone });
     const body = shortened(oneLine(text), BODY_CHARS);
     return {
       title: item.urgency === 'set' ? fill(push.timed, { time }) : push.title,

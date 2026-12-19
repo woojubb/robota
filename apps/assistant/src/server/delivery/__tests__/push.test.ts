@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LIMITS } from '../../../shared/contract';
 import { endpointOf, deviceInput, MINUTE, SECOND, setting } from './conversation';
+import { sayTime } from '../../messages/times';
 
 // 09:41 in the person's morning, far from quiet hours.
 const NOW = Date.parse('2026-12-19T00:41:00Z');
@@ -72,7 +73,7 @@ describe('a notification', () => {
     expect(world.pushed.map(({ device }) => device.label).sort()).toEqual(['desktop', 'laptop']);
     const { message } = world.pushed[0] ?? {};
     expect(message?.body).toBe('Take the pill.');
-    expect(message?.title).toMatch(/12:30$/u);
+    expect(message?.title).toBe(`Desk \u00B7 ${sayTime('00:30', 'ko')}`);
     expect(message?.pos).toBe(2);
     await s.until(NIGHT + 2 * MINUTE);
     expect(world.pushed).toHaveLength(2);
@@ -83,7 +84,7 @@ describe('a notification', () => {
     await subscribe();
     tell('Tax papers.', NOW - 24 * 60 * MINUTE);
     await s.until(NOW);
-    expect(world.pushed[0]?.message.title).toBe('Desk · Friday, December 18, 9:41 AM');
+    expect(world.pushed[0]?.message.title).toBe('Desk · Friday, December 18 at 9:41 a.m.');
   });
 
   it('holds back what the assistant says by itself until quiet hours end, and then says it once', async () => {

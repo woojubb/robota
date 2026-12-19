@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import type { IActionView, IEntryView } from '../../../shared/contract';
 import { setting as conversation } from '../../delivery/__tests__/conversation';
-import { words } from '../../messages/post';
+import { receiptsFor } from '../../messages/post';
 import { refuse, type IManyChange } from '../../person/feature';
 import type { IAgenda, IMemory } from '../../person/ports';
 
-const { many: said } = words.en.receipt;
+const { many: said } = receiptsFor({ locale: 'en', speech: 'polite' });
 const CALL = {
   run: 'run-1',
   turn: 'turn-1',

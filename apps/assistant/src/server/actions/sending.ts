@@ -3,7 +3,7 @@ import { fill } from '@robota-sdk/service-kit';
 
 import type { TActionState } from '../../shared/contract';
 import { ask, LOST_MS, mailOut } from '../delivery/outside';
-import { words } from '../messages/post';
+import { receiptsFor, type TReceipt } from '../messages/post';
 import { letterMail } from '../messages/post/mails';
 import type { ICore } from '../person/core';
 import type { IHost, IPorts, TMailAnswer } from '../person/ports';
@@ -39,14 +39,10 @@ export function createSending(
     return mailOut(host, 'letter', letterMail({ letter, from, locale, stopLink }));
   }
 
-  function end(
-    action: TLetterAction,
-    state: TActionState,
-    said: keyof typeof words.ko.receipt.letter,
-  ) {
+  function end(action: TLetterAction, state: TActionState, said: keyof TReceipt['letter']) {
     rows.end(action.id, state);
     ports.thread.refresh('action', action.id);
-    const text = words[ports.profile.locale()].receipt.letter[said];
+    const text = receiptsFor(ports.profile.get()).letter[said];
     ports.thread.add({
       who: 'assistant',
       cause: 'notice',

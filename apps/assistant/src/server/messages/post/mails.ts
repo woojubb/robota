@@ -2,7 +2,7 @@
 import { cut, escapeHtml, fill, oneLine, type IMail } from '@robota-sdk/service-kit';
 
 import type { ILetter, TLocale } from '../../../shared/contract';
-import { momentOf, timeOf, type IClock } from './clock';
+import { sayMoment, sayNear, type IClock } from '../times';
 import { words } from '.';
 
 /** What the sender of mails needs beside the mail itself. */
@@ -47,12 +47,12 @@ export function reminderMail(
 ): IPost {
   const { reminder } = words[input.locale];
   const subject = fill(reminder.subject, {
-    time: timeOf(input.at, input.now, input),
+    time: sayNear(input.at, input.now, input),
     text: shortened(oneLine(input.text), SUBJECT_CHARS),
   });
   return {
     ...plain(input.to, subject, [
-      fill(reminder.set, { moment: momentOf(input.at, input) }),
+      fill(reminder.set, { moment: sayMoment(input.at, input) }),
       shortened(input.text, TEXT_CHARS),
       reminder.why,
       fill(reminder.open, { link: input.page }),

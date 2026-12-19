@@ -1,8 +1,7 @@
 /** Several entries or memories the assistant would change at once. */
 import { fill } from '@robota-sdk/service-kit';
 
-import type { TLocale } from '../../shared/contract';
-import { words } from '../messages/post';
+import type { TReceipt } from '../messages/post';
 import type { IManyChange } from '../person/feature';
 import type { IPorts } from '../person/ports';
 import type { IManyPayload } from './rows';
@@ -49,11 +48,10 @@ export function carryOut(ports: IPorts, { what, does, change, targets }: IManyPa
 }
 
 export function manyReceipt(
-  locale: TLocale,
+  many: TReceipt['many'],
   does: IManyPayload['does'],
   outcome: IOutcome,
 ): string {
-  const { many } = words[locale].receipt;
   if (outcome.done === 0) return many.none;
   const said = fill(does === 'remove' ? many.removed : many.changed, {
     count: String(outcome.done),
