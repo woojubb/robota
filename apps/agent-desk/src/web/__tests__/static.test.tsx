@@ -47,8 +47,8 @@ describe('the pages built as complete HTML', () => {
     expect(complaints).toEqual([]);
     // Only the start of the day changes: a file cannot know the reader's clock.
     const { t, dayClock } = createWords(locale, { en, ko }[locale]);
-    const note = (time: string) => t('landing.cost.note', { time });
-    expect(container.innerHTML.replace(note(dayClock()), note(t('landing.cost.dayStart')))).toBe(
+    const note = (time: string) => t('landing.plan.spent.text', { time });
+    expect(container.innerHTML.replace(note(dayClock()), note(t('landing.plan.dayStart')))).toBe(
       before,
     );
     // The very element that was painted stays; nothing was drawn a second time.
@@ -69,9 +69,15 @@ describe('the pages built as complete HTML', () => {
       const { agentMessagesPerDay, ownerMessagesPerDay, visitorMessagesPerDay } = LIMITS;
       for (const count of [agentMessagesPerDay, ownerMessagesPerDay, visitorMessagesPerDay])
         expect(body).toContain(
-          `<dd>${messages.landing.cost.upTo.replace('{count}', String(count))}</dd>`,
+          `<dd>${messages.landing.plan.upTo.replace('{count}', String(count))}</dd>`,
         );
-      expect(body).toContain(messages.landing.cost.sooner);
+      const { spent, more, later } = messages.landing.plan;
+      for (const { title } of [spent, more, later]) expect(body).toContain(title);
+      // Whoever reads what they get is never told what the service may cost its operator.
+      expect(JSON.stringify(messages.landing.plan)).not.toMatch(/USD|\$[1-9]/u);
+      // Every public page leads there.
+      expect(body).toContain(`href="${staticPath('landing', locale)}#plan"`);
+      expect(body).toContain('id="plan"');
     }
   });
 

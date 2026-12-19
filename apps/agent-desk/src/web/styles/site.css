@@ -86,9 +86,13 @@
     color: var(--ink-soft);
     font-weight: 400;
   }
-  /* With two more links beside it, the bell alone stands for the name on a phone. */
+  /* On a phone the first screen and the footer lead to the plan instead. With two more links beside it,
+     the bell alone stands for the name. */
   @media (max-width: 29.99rem) {
-    .page:has(nav > a + a) .brand > span {
+    nav > a.wide {
+      display: none;
+    }
+    .page:has(nav > a:not(.wide) + a) .brand > span {
       position: absolute;
       clip-path: inset(50%);
     }
@@ -502,6 +506,96 @@ figure.front > .front-note {
   }
   > p {
     margin-top: 0.125rem;
+    color: var(--ink-soft);
+  }
+}
+
+/* The plan as one sheet: the offer on the left, what it holds on the right, the questions under it. */
+.plan-section {
+  padding-top: var(--section);
+  scroll-margin-top: 1rem;
+
+  > .lede {
+    max-width: 38rem;
+    margin-top: 1rem;
+  }
+}
+.plan {
+  display: grid;
+  margin-top: clamp(1.75rem, 4vw, 3rem);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-large);
+  background: var(--surface);
+
+  h3 {
+    font: 600 var(--text-body) / 1.5 var(--sans);
+    letter-spacing: 0;
+  }
+  > div {
+    padding: clamp(1.375rem, 4vw, 2.5rem);
+  }
+  @media (min-width: 52rem) {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  }
+}
+.plan-offer {
+  border-bottom: 1px solid var(--rule);
+
+  @media (min-width: 52rem) {
+    border-right: 1px solid var(--rule);
+    border-bottom: 0;
+  }
+  > .button {
+    margin-block: 1.5rem 0;
+  }
+  > h3 {
+    margin-top: 2rem;
+  }
+}
+.plan-price {
+  font: 400 var(--text-display) / 1.1 var(--serif);
+  font-variant-numeric: lining-nums;
+}
+.plan-included {
+  margin-top: 0.625rem;
+
+  > li {
+    display: flex;
+    align-items: baseline;
+    gap: 0.625rem;
+    padding-block: 0.3125rem;
+  }
+  .icon {
+    flex: none;
+    translate: 0 0.2em;
+    color: var(--accent);
+  }
+}
+.plan-amounts {
+  display: grid;
+  align-content: start;
+  gap: 1.75rem;
+
+  small {
+    display: block;
+    color: var(--ink-soft);
+    font-size: var(--text-note);
+  }
+}
+.plan-questions {
+  display: grid;
+  gap: 1.75rem clamp(1.5rem, 4vw, 3rem);
+  margin-top: 2rem;
+
+  @media (min-width: 52rem) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  h3 {
+    font: 600 var(--text-body) / 1.5 var(--sans);
+    letter-spacing: 0;
+  }
+  p {
+    margin-top: 0.25rem;
     color: var(--ink-soft);
   }
 }

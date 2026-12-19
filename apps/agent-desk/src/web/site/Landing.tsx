@@ -12,6 +12,7 @@ import { Icon } from '../ui/Icon';
 import { Monogram } from '../ui/kit';
 import { Link } from './Link';
 import { EntryFields } from './EntryFields';
+import { CONTACT, PLAN_ID } from './Frame';
 import { guideFor } from './guide';
 
 const CREATE = '/app/new';
@@ -43,14 +44,16 @@ export function Landing() {
           <Link className="button large" href={CREATE}>
             {t('landing.make')}
           </Link>
-          <p className="aside">{t(closed ? 'landing.closed' : 'landing.makeNote')}</p>
+          <p className="aside">
+            {closed ? t('landing.closed') : <a href={`#${PLAN_ID}`}>{t('landing.makeNote')}</a>}
+          </p>
         </div>
         <FrontDesk />
       </section>
       <HowItWorks />
       <Log />
       <Limits />
-      <Cost />
+      <Plan closed={closed} />
       <Questions />
       <section className="end">
         <div className="page">
@@ -307,43 +310,90 @@ function Limits() {
   );
 }
 
-const TARIFF = [
-  ['agents', LIMITS.agentsPerOwner],
-  // What is read and written counts as well, so a day can end before that many.
-  ['answers', LIMITS.agentMessagesPerDay, 'upTo'],
-  ['allAnswers', LIMITS.ownerMessagesPerDay, 'upTo'],
-  ['visitor', LIMITS.visitorMessagesPerDay, 'upTo'],
-  ['conversation', LIMITS.conversationMessages],
-  ['entries', LIMITS.knowledgeEntries],
-  ['chars', LIMITS.knowledgeTotalChars],
+/** What a day holds, and what an account and an agent hold, as the server counts it. */
+const PLAN = [
+  [
+    'day',
+    [
+      // What is read and written counts as well, so a day can end before that many.
+      ['answers', LIMITS.agentMessagesPerDay, 'upTo'],
+      ['allAnswers', LIMITS.ownerMessagesPerDay, 'upTo'],
+      ['visitor', LIMITS.visitorMessagesPerDay, 'upTo', 'visitorNote'],
+    ],
+  ],
+  [
+    'size',
+    [
+      ['agents', LIMITS.agentsPerOwner, 'things'],
+      ['entries', LIMITS.knowledgeEntries, 'things'],
+      ['chars', LIMITS.knowledgeTotalChars, 'letters'],
+      ['kept', LIMITS.conversationDays, 'days'],
+    ],
+  ],
 ] as const;
+const INCLUDED = ['share', 'embed', 'inbox', 'sources', 'tries'] as const;
+const PLAN_QUESTIONS = ['spent', 'more', 'later'] as const;
 
-function Cost() {
+function Plan({ closed }: { closed: boolean }) {
   const { t, number } = useWords();
-  const time = useDayClock(t('landing.cost.dayStart'));
+  const time = useDayClock(t('landing.plan.dayStart'));
   return (
-    <section className="split page">
-      <div>
-        <h2 className="section-title">{t('landing.cost.title')}</h2>
-        <p>{t('landing.cost.lede')}</p>
-      </div>
-      <div>
-        <dl className="tariff">
-          <div>
-            <dt>{t('landing.cost.price')}</dt>
-            <dd>{t('landing.cost.free')}</dd>
-          </div>
-          {TARIFF.map(([name, value, most]) => (
-            <div key={name}>
-              <dt>{t(`landing.cost.${name}`)}</dt>
-              <dd>{most ? t(`landing.cost.${most}`, { count: value }) : number(value)}</dd>
+    <section className="plan-section page" id={PLAN_ID}>
+      <h2 className="section-title">{t('landing.plan.title')}</h2>
+      <p className="lede">{t('landing.plan.lede')}</p>
+      <div className="plan">
+        <div className="plan-offer">
+          <p className="plan-price">{t('landing.plan.price')}</p>
+          <p className="aside">{t('landing.plan.card')}</p>
+          <Link className="button large" href={CREATE}>
+            {t('landing.make')}
+          </Link>
+          {closed && <p className="aside">{t('landing.closed')}</p>}
+          <h3>{t('landing.plan.with')}</h3>
+          <ul className="plan-included">
+            {INCLUDED.map((name) => (
+              <li key={name}>
+                <Icon name="check" />
+                {t(`landing.plan.included.${name}`)}
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="plan-amounts">
+          {PLAN.map(([group, rows]) => (
+            <div key={group}>
+              <h3>{t(`landing.plan.${group}`)}</h3>
+              <dl className="tariff">
+                {rows.map(([name, value, as, note]) => (
+                  <div key={name}>
+                    <dt>
+                      {t(`landing.plan.${name}`)}
+                      {note && <small>{t(`landing.plan.${note}`)}</small>}
+                    </dt>
+                    <dd>{t(`landing.plan.${as}`, { count: number(value) })}</dd>
+                  </div>
+                ))}
+              </dl>
             </div>
           ))}
-        </dl>
-        <p className="aside">
-          {t('landing.cost.sooner')} {t('landing.cost.note', { time })}
-        </p>
+        </div>
       </div>
+      <ul className="plan-questions">
+        {PLAN_QUESTIONS.map((name) => (
+          <li key={name}>
+            <h3>{t(`landing.plan.${name}.title`)}</h3>
+            <p>
+              {t(`landing.plan.${name}.text`, { time })}
+              {name === 'more' && (
+                <>
+                  {' '}
+                  <a href={`mailto:${CONTACT}`}>{CONTACT}</a>
+                </>
+              )}
+            </p>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

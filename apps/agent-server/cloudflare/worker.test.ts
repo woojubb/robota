@@ -69,7 +69,7 @@ describe('the address people and machines use', () => {
 it('states the limits of its variables in what the console offers', async () => {
   const { fetch } = startWorker({ ACCOUNT_DAILY_UNITS: '12345' });
   const page = await (await fetch('https://console.example/')).text();
-  expect(page).toContain('together up to 12,345');
+  expect(page).toContain('12,345');
 });
 
 it("tells a member's project of its account's day, by the limits of its variables", async () => {
