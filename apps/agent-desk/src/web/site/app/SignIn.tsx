@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import type {
   ICodeRequest,
@@ -42,7 +42,8 @@ export function SignIn({ onSignedIn }: { onSignedIn: (user: TUser) => void }) {
   const { pending, failure, setFailure, run } = useRequest();
   useTitle(`${t('signIn.title')} · ${t('common.brand')}`);
 
-  useEffect(() => {
+  // Together with what is on screen, so a reload right after it finds the same.
+  useLayoutEffect(() => {
     keepCodeRequests(entering === undefined ? [] : requestsOf(asked, entering));
   }, [asked, entering]);
 
@@ -145,27 +146,23 @@ function EnterCode(props: IEnterCodeProps) {
   const { email, requests, onOver, onSignedIn, onResend, resendFailure, onChangeAddress } = props;
   const { t } = useWords();
   const [code, setCode] = useState('');
-  const [wait, setWait] = useState(() => secondsToResend(requests));
   const [resent, setResent] = useState(false);
   const { pending, failure, setFailure, run } = useRequest();
   const input = useRef<HTMLInputElement>(null);
   const id = useId();
-  const newest = requests[0]?.requestId;
+  // Read from the requests on every render, so the button is never there for a moment after a new one.
+  const wait = secondsToResend(requests);
+  const waiting = wait > 0;
+  const [, setTick] = useState(0);
 
   useEffect(() => {
     input.current?.focus();
   }, []);
   useEffect(() => {
-    const tick = () => {
-      const left = secondsToResend(requests);
-      setWait(left);
-      if (left === 0) clearInterval(timer);
-    };
-    const timer = setInterval(tick, 1_000);
-    tick();
+    if (!waiting) return undefined;
+    const timer = setInterval(() => setTick((tick) => tick + 1), 1_000);
     return () => clearInterval(timer);
-    // The countdown belongs to the newest request; what became of the others does not change it.
-  }, [newest]);
+  }, [waiting]);
 
   /**
    * A code belongs to one request, and which one its mail was for is not known: the newest may have
