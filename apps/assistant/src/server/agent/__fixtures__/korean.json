@@ -1084,6 +1084,18 @@
     },
     {
       "about": "small talk",
+      "name": "해 준 일에 고맙다는 말",
+      "memories": [{ "text": "커피를 다시 마심", "about": "me" }],
+      "history": [
+        { "who": "person", "text": "이제 커피 다시 마셔" },
+        { "who": "assistant", "text": "커피를 다시 드시는 걸로 고쳐 뒀어요." }
+      ],
+      "say": "고마워",
+      "noCalls": ["add_entry", "remember", "forget", "web_search", "recall"],
+      "longest": 50
+    },
+    {
+      "about": "small talk",
       "name": "고맙다는 말",
       "say": "고마워",
       "noCalls": ["add_entry", "remember", "web_search", "recall"],

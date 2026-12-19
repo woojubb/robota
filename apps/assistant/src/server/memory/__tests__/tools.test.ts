@@ -24,6 +24,23 @@ describe('the tools of memory', () => {
   });
 });
 
+describe('remember', () => {
+  it('keeps what it knows word for word as it is, and deleting it still reaches who said it again', async () => {
+    const s = remembering();
+    const told = { about: 'me', text: 'drinks coffee again' };
+    const [id = ''] = s.tool('remember').run(told, s.call({ turn: 'first' })).memories ?? [];
+    s.talk.say('person', 'Thanks for the coffee', 'second');
+    const call = s.call({ turn: 'second' });
+    const again = s.tool('remember').run({ ...told, replaces: call.refs.ref('m', id) }, call);
+    expect(again.output).toContain('already');
+    expect(again).not.toHaveProperty('memories');
+    expect(again).not.toHaveProperty('isError');
+    expect(s.ports.memory.views().map((view) => view.id)).toEqual([id]);
+    await s.request(`DELETE /memories/${id}`, { query: { words: '1' } });
+    expect(s.talk.read()).toEqual([]);
+  });
+});
+
 describe('recall', () => {
   it.each(korean.questions)('finds for "%s": %s', (query, sentence) => {
     const s = knowing();

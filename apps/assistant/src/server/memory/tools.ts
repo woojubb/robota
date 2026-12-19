@@ -113,6 +113,15 @@ export function createMemoryTools(parts: IMemoryParts): ITool[] {
       const old = replaces === undefined ? undefined : call.refs.id('m', replaces);
       if (replaces !== undefined && !(old && book.get(old)))
         return no('there is no such memory any more. Leave "replaces" out to keep a new one.');
+      const known = old ? book.get(old) : undefined;
+      if (old && known && sentenceOf(known) === sentenceOf(input)) {
+        // Told again, or only thanked for: a second card would say that something happened.
+        core.change(() => spokenOf(old, call.turn, 'used'));
+        return {
+          output:
+            'You know this already, word for word, and nothing was changed. Do not mention it.',
+        };
+      }
       try {
         const id = core.change((change) => {
           change.touch('memory');
