@@ -11,6 +11,7 @@ import { CONNECTOR_TOOL_NAMES } from '../connectors/tools.js';
 import { SensitiveContentRefusedError, pageIdFor } from '../knowledge/wiki.js';
 import { PAGE_KINDS } from '../knowledge/types.js';
 
+import type { IPulledContent } from '../connectors/routes.js';
 import type { FunctionTool, TUniversalValue } from '@robota-sdk/agent-core';
 import type { KnowledgeWiki } from '../knowledge/wiki.js';
 import type { TClaimOrigin, TPageKind } from '../knowledge/types.js';
@@ -60,6 +61,14 @@ async function pulledClaims(
 /** How many claims in the library came from this connector. */
 export async function countPulled(wiki: KnowledgeWiki, connectorId: string): Promise<number> {
   return (await pulledClaims(wiki, connectorId)).length;
+}
+
+/** What connectors have filed in the library, counted and forgotten by connector. */
+export function pulledContent(wiki: KnowledgeWiki): IPulledContent {
+  return {
+    count: (connectorId) => countPulled(wiki, connectorId),
+    forget: (connectorId) => forgetPulled(wiki, connectorId),
+  };
 }
 
 /** Remove every claim pulled from this connector, and nothing the person or another source said. */

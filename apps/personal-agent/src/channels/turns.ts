@@ -4,6 +4,7 @@
  * the person becomes an approval in the feed, announced on their channels, and the turn waits for it.
  */
 import { describeCall } from '../goals/runner.js';
+import type { IActionCalls } from '../goals/runner.js';
 import { UNIT_PAUSED_MESSAGE } from '../base/unit/activity.js';
 
 import type { GoalBook } from '../goals/book.js';
@@ -20,6 +21,8 @@ export interface IChannelTurnsOptions {
   readonly book: GoalBook;
   readonly approvals: IApprovalRegistry;
   readonly openSession: (extra: IExtraSessionOptions) => TChannelSession;
+  /** The tool that acts on a connected service, whose calls are shown by its owner. */
+  readonly action: IActionCalls;
   /**
    * Each message holds a permit from its arrival until its reply, through any wait behind earlier
    * messages and any approval it parks on. While the unit is paused a message is refused, not queued.
@@ -91,7 +94,7 @@ export function createChannelTurns(options: IChannelTurnsOptions): IChannelTurns
       const donePreparing = approvals.preparing();
       track(
         (async () => {
-          const detail = describeCall(event.toolName, event.toolArgs);
+          const detail = describeCall(options.action, event.toolName, event.toolArgs);
           if (detail === undefined) {
             opened.resolvePermission(event.id, false);
             settledEarly.delete(event.id);

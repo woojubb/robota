@@ -20,9 +20,9 @@ import {
 } from './policy.js';
 import { OFFER_SOURCES_MAX, PENDING_DIGEST_MAX } from './stores.js';
 
-import type { ICaseAskedEvent } from '../cases/book.js';
 import type { IFeedItem } from '../goals/types.js';
 import type {
+  IAskedQuestion,
   IDeliveryFeed,
   IDeliveryMessage,
   IDeliverySettings,
@@ -175,7 +175,7 @@ export class QuestionDelivery {
    * A question was asked. It is pushed now, held for the digest or left alone as the person's limits
    * say; a push counts toward today's limit only when a sink took it.
    */
-  onAsked(event: ICaseAskedEvent): Promise<void> {
+  onAsked(event: IAskedQuestion): Promise<void> {
     return this.deliveries(async () => {
       const now = this.now();
       const settings = await this.limits();

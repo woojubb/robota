@@ -10,7 +10,6 @@
  * The runner keeps no state of its own beyond the sessions it has open: the goal book is the record,
  * so after a restart the book's recovery makes interrupted goals due again.
  */
-import { CONNECTOR_TOOL_NAMES, parseConnectorArguments } from '../connectors/tools.js';
 import { GOAL_TOOL_NAMES, goalRunInstructions } from './tools.js';
 import { GoalRefusedError } from './book.js';
 
@@ -19,14 +18,27 @@ import { EMPTY_REPORT } from './run-report.js';
 import type { GoalBook } from './book.js';
 import type { IFeedItem, IGoal, IGoalRun } from './types.js';
 import type { IToolWithEventService } from '@robota-sdk/agent-core';
-import type { IExtraSessionOptions, TPersonalSession } from '../base/sessions/agent.js';
+import type { IExtraSessionOptions } from '../base/sessions/agent.js';
+import type { TRunList, TRunSession } from './run-list.js';
 import type { IApprovalRegistry } from './approvals.js';
 import type { IUnitActivity, IUnitPermit } from '../base/unit/activity.js';
 
-export type TRunSession = Pick<
-  TPersonalSession,
-  'on' | 'off' | 'submit' | 'resolvePermission' | 'shutdown' | 'abort'
->;
+/**
+ * What one kind of goal adds to an ordinary run: the turn on a case, a connector's sync, a task the
+ * person started. The first kind that says a goal is its own answers for it; a goal no kind claims runs
+ * as the person's instruction alone.
+ */
+export interface IRunKind {
+  owns(goal: IGoal): boolean;
+  /** Leave a due goal due while this kind's input is not ready. */
+  mayStart?(goal: IGoal): boolean | Promise<boolean>;
+  /** How the run differs from an ordinary one, or undefined when it does not. */
+  shape(goal: IGoal, run: IGoalRun): Promise<IGoalShape | undefined>;
+  /** A run that went well and is not worth the person's attention: kept in the goal's history only. */
+  quiet?(goal: IGoal): Promise<boolean>;
+  /** A run of this kind has ended and been recorded. */
+  ended?(goal: IGoal): void;
+}
 
 /** How one goal differs from an ordinary one: more to tell the run, and fewer tools it is given. */
 export interface IGoalShape {
@@ -70,7 +82,13 @@ export interface ICaseAction {
 
 export interface IGoalRunnerOptions {
   readonly book: GoalBook;
+  /** What is in progress, shared with whatever asks, waits for, stops or starts a run. */
+  readonly runs: TRunList;
+  /** The kinds of goal that are more than the person's instruction, in the order they claim a goal. */
+  readonly kinds?: readonly IRunKind[];
   readonly openSession: (extra: IExtraSessionOptions) => TRunSession;
+  /** The tool that acts on a connected service, whose calls are shown and read by its owner. */
+  readonly action: IActionCalls;
   /** Where the runs' approvals wait for the person, shared with every other source of approvals. */
   readonly approvals: IApprovalRegistry;
   /**
@@ -85,13 +103,7 @@ export interface IGoalRunnerOptions {
     isRunning: (goalId: string) => boolean,
     recover: (goalId: string, work: () => Promise<unknown>) => Promise<void>,
   ) => Promise<void>;
-  /** A goal that is more than the person's instruction, such as one keeping a connector in sync. */
-  readonly shape?: (goal: IGoal, run: IGoalRun) => Promise<IGoalShape | undefined>;
   readonly ownerId?: string;
-  /** Leave a goal due if its host cannot yet establish that its input is ready. */
-  readonly mayStart?: (goal: IGoal) => boolean | Promise<boolean>;
-  /** A run that went well and is not worth the person's attention: kept in the goal's history only. */
-  readonly quiet?: (goal: IGoal) => Promise<boolean>;
   /**
    * The unit's admission. A tick holds a permit while it works, and a run holds its own from before it
    * is recorded as started until its session has shut down, with its session admitted on that permit.
@@ -115,74 +127,35 @@ export interface IGoalRunner {
 
 const DETAIL_LIMIT = 300;
 
+/** The tool whose calls act on a connected service: how one is shown before it is approved, and read when it is. */
+export interface IActionCalls {
+  readonly tool: string;
+  /**
+   * What an approval shows of a call, or undefined when it cannot be shown completely and safely within
+   * `limit` characters.
+   */
+  describe(args: Readonly<Record<string, unknown>>, limit: number): string | undefined;
+  /** The call as a case action binds it, or undefined when its arguments cannot be read. */
+  read(args: Readonly<Record<string, unknown>>): IApprovedConnectorCall | undefined;
+}
+
 /** What an approval shows the person: the call, briefly, with its address first when it has one. */
 export function describeCall(
+  action: IActionCalls,
   toolName: string,
   args: Readonly<Record<string, unknown>>,
 ): string | undefined {
-  if (toolName === CONNECTOR_TOOL_NAMES.act) {
-    try {
-      const raw = args['argumentsJson'];
-      if (raw !== undefined && typeof raw !== 'string') return undefined;
-      const effective = parseConnectorArguments(raw);
-      const json = JSON.stringify({ ...args, argumentsJson: effective }).replace(
-        /\p{Cf}/gu,
-        (char) => `\\u{${char.codePointAt(0)!.toString(16)}}`,
-      );
-      const detail = `${toolName} ${json}`;
-      return detail.length <= DETAIL_LIMIT ? detail : undefined;
-    } catch {
-      return undefined;
-    }
-  }
+  if (toolName === action.tool) return action.describe(args, DETAIL_LIMIT);
   const method = typeof args['method'] === 'string' ? `${args['method']} ` : '';
   if (typeof args['url'] === 'string') return `${method}${args['url']}`.slice(0, DETAIL_LIMIT);
   const json = JSON.stringify(args);
   return `${toolName} ${json.length > DETAIL_LIMIT ? `${json.slice(0, DETAIL_LIMIT)}…` : json}`;
 }
 
-function approvedConnectorCall(
-  args: Readonly<Record<string, unknown>>,
-): IApprovedConnectorCall | undefined {
-  const connector = args['connector'];
-  const tool = args['tool'];
-  const raw = args['argumentsJson'];
-  if (
-    typeof connector !== 'string' ||
-    typeof tool !== 'string' ||
-    (raw !== undefined && typeof raw !== 'string')
-  )
-    return undefined;
-  try {
-    return { connector, tool, argumentsJson: JSON.stringify(parseConnectorArguments(raw)) };
-  } catch {
-    return undefined;
-  }
-}
-
 export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
-  const { book } = options;
-  const running = new Map<string, Promise<void>>();
-  const controls = new Map<string, { cancelled: boolean }>();
-  const scheduling = new Set<{
-    cancelledAll: boolean;
-    readonly cancelled: Set<string>;
-    done: Promise<number>;
-  }>();
-  const recovering = new Map<string, Set<Promise<unknown>>>();
-  /** A goal is owned from before its persisted claim until its session is registered. */
-  const claiming = new Map<
-    string,
-    {
-      readonly started: Promise<IGoalRun>;
-      readonly completed: Promise<void>;
-      readonly finish: () => void;
-      cancelled: boolean;
-    }
-  >();
-  const owns = (goalId: string): boolean => running.has(goalId) || claiming.has(goalId);
-  /** The runs' sessions, with the goal each belongs to. */
-  const sessions = new Map<TRunSession, string>();
+  const { book, action, runs, kinds = [] } = options;
+  const { running, controls, scheduling, recovering, claiming, sessions, owns } = runs;
+  const kindOf = (goal: IGoal): IRunKind | undefined => kinds.find((kind) => kind.owns(goal));
   const { approvals } = options;
   let stopped = false;
   const finishInterrupted = (run: IGoalRun): Promise<IGoalRun> =>
@@ -218,7 +191,7 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
       });
     let shape: IGoalShape | undefined;
     try {
-      shape = await options.shape?.(goal, run);
+      shape = await kindOf(goal)?.shape(goal, run);
     } catch (error) {
       if (!stopped && !control.cancelled) throw error;
       await finishInterrupted(run);
@@ -230,7 +203,7 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
     }
     if (
       shape?.caseAction !== undefined &&
-      (goal.caseId === undefined || !shape.onlyTools.includes(CONNECTOR_TOOL_NAMES.act))
+      (goal.caseId === undefined || !shape.onlyTools.includes(action.tool))
     )
       throw new Error('A case action requires a case goal and its scoped tool');
     const session = options.openSession({
@@ -275,16 +248,16 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
       toolArgs: Record<string, unknown>;
       executionId?: string;
     }): void => {
-      const detail = describeCall(event.toolName, event.toolArgs);
+      const detail = describeCall(action, event.toolName, event.toolArgs);
       const executionId = event.executionId;
       const caseCall =
-        shape?.caseAction !== undefined && event.toolName === CONNECTOR_TOOL_NAMES.act
-          ? approvedConnectorCall(event.toolArgs)
+        shape?.caseAction !== undefined && event.toolName === action.tool
+          ? action.read(event.toolArgs)
           : undefined;
       if (
         detail === undefined ||
         (shape?.caseAction !== undefined &&
-          event.toolName === CONNECTOR_TOOL_NAMES.act &&
+          event.toolName === action.tool &&
           (caseCall === undefined || executionId === undefined))
       ) {
         session.resolvePermission(event.id, false);
@@ -433,7 +406,7 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
       if (approvals.release(feedId)) await book.setApproval(feedId, 'expired');
     }
     // Judged once, before the report is announced: a host's bookkeeping about the run may depend on it.
-    const quiet = outcome === 'done' && (await options.quiet?.(goal)) === true;
+    const quiet = outcome === 'done' && (await kindOf(goal)?.quiet?.(goal)) === true;
     await book.finishRun(run, outcome, report, {
       quiet,
       ...(outcome === 'interrupted' ? { resumeCaseOwner: options.ownerId ?? 'local' } : {}),
@@ -442,6 +415,11 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
       options.onReport?.(goal, report, { quiet });
     } catch {
       // allow-fallback: telling the person elsewhere must never undo a finished run.
+    }
+    try {
+      kindOf(goal)?.ended?.(goal);
+    } catch {
+      // allow-fallback: what a kind does after a run must never undo a finished run either.
     }
     sessions.delete(session);
     await session.shutdown().catch(() => undefined);
@@ -472,7 +450,8 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
       if (stopped || activity.cancelledAll) break;
       if (activity.cancelled.has(goal.id)) continue;
       if (owns(goal.id)) continue;
-      if (options.mayStart !== undefined && !(await options.mayStart(goal))) continue;
+      const kind = kindOf(goal);
+      if (kind?.mayStart !== undefined && !(await kind.mayStart(goal))) continue;
       // Admitted before anything is recorded: a goal the unit is paused for stays due, untouched.
       const permit = options.activity.admit();
       if (permit === undefined) break;
@@ -568,40 +547,12 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
       : undefined;
   timer?.unref();
 
-  return {
+  const runner: IGoalRunner = {
     runDue,
     isRunning: owns,
     answer: (feedId, approve) => approvals.answer(feedId, approve),
-    async settled(goalId) {
-      if (goalId !== undefined) {
-        while (recovering.has(goalId))
-          await Promise.allSettled([...(recovering.get(goalId) ?? [])]);
-        while (claiming.has(goalId)) await claiming.get(goalId)!.completed;
-        await running.get(goalId);
-        return;
-      }
-      while (scheduling.size > 0 || claiming.size > 0 || running.size > 0)
-        await Promise.allSettled([
-          ...[...scheduling].map((activity) => activity.done),
-          ...[...claiming.values()].map((claim) => claim.completed),
-          ...running.values(),
-        ]);
-    },
-    interrupt(goalId) {
-      for (const activity of scheduling) {
-        if (goalId === undefined) activity.cancelledAll = true;
-        else activity.cancelled.add(goalId);
-      }
-      for (const [id, claim] of claiming) {
-        if (goalId === undefined || id === goalId) claim.cancelled = true;
-      }
-      for (const [id, control] of controls) {
-        if (goalId === undefined || id === goalId) control.cancelled = true;
-      }
-      for (const [session, owner] of sessions) {
-        if (goalId === undefined || owner === goalId) session.abort();
-      }
-    },
+    settled: (goalId) => runs.settled(goalId),
+    interrupt: (goalId) => runs.interrupt(goalId),
     async stop() {
       stopped = true;
       if (timer !== undefined) clearInterval(timer);
@@ -619,4 +570,6 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
       await approvals.settleFailed();
     },
   };
+  runs.listen(() => runner.runDue());
+  return runner;
 }
