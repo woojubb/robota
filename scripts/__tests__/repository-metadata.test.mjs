@@ -3,6 +3,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
+import { checkRepositoryMetadata } from '../harness/check-repository-metadata.mjs';
 
 it('validates checked-in skill and agent profiles from the static gate', () => {
   const root = mkdtempSync(join(tmpdir(), 'repository-metadata-'));
@@ -30,22 +31,18 @@ it('validates checked-in skill and agent profiles from the static gate', () => {
     copyFileSync(new URL('../../.agents/skills/audit-project/SKILL.md', import.meta.url), skill);
     copyFileSync(new URL('../../.claude/agents/pr-review-reviewer.md', import.meta.url), agent);
     const script = new URL('../harness/check-repository-metadata.mjs', import.meta.url).pathname;
-    const check = () =>
-      spawnSync(process.execPath, ['--conditions=source', '--import=tsx', script, root], {
-        cwd: new URL('../../', import.meta.url),
-        encoding: 'utf8',
-      });
-    expect(check()).toMatchObject({ status: 0, stdout: 'Checked 2 repository metadata files\n' });
+    const cli = spawnSync(process.execPath, ['--conditions=source', '--import=tsx', script, root], {
+      cwd: new URL('../../', import.meta.url),
+      encoding: 'utf8',
+    });
+    expect(cli).toMatchObject({ status: 0, stdout: 'Checked 2 repository metadata files\n' });
+    const check = () => checkRepositoryMetadata(root);
     writeFileSync(skill, '---\nname: [invalid\n---\n');
-    const invalid = check();
-    expect(invalid.status).toBe(1);
-    expect(invalid.stderr).toContain('Invalid repository metadata');
+    expect(check).toThrow('Invalid repository metadata');
     copyFileSync(new URL('../../.agents/skills/audit-project/SKILL.md', import.meta.url), skill);
     for (const source of [webSource, ignoredPackageSource, ignoredBlogSource]) {
       writeFileSync(source, 'new BundlePluginLoader();\n');
-      const invalidSource = check();
-      expect(invalidSource.status).toBe(1);
-      expect(invalidSource.stderr).toContain('Bare bundle plugin loader');
+      expect(check).toThrow('Bare bundle plugin loader');
       writeFileSync(source, 'export const ok = true;\n');
     }
     for (const source of [
@@ -59,12 +56,10 @@ it('validates checked-in skill and agent profiles from the static gate', () => {
       'const x = `settings-${1}-tui-requested`;',
     ]) {
       writeFileSync(ignoredPackageSource, `${source}\n`);
-      const invalidSource = check();
-      expect(invalidSource.status).toBe(1);
-      expect(invalidSource.stderr).toContain('Legacy command effect');
+      expect(check).toThrow('Legacy command effect');
     }
     writeFileSync(ignoredPackageSource, 'class X { readonly effects = new Map(); }\n');
-    expect(check().status).toBe(0);
+    expect(check()).toBe(2);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
