@@ -10,13 +10,14 @@ import {
 import { runAgentSegment, type TLoopMessage, type TModelCall } from './agent-loop.js';
 import {
   AGENT_RUN,
+  READ_PAGE,
+  WEB_SEARCH,
   type IAgentRunResult,
   type IAgentRunRunRequest,
   type IAgentTool,
 } from './agent-run.js';
 import { AGENT_TURN, type IAgentTurnResult, type IAgentTurnRunRequest } from './agent-turn.js';
 import { FIXTURE_FOUND, fixtureWeb } from './fixture-web.js';
-import { READ_PAGE, WEB_SEARCH } from './web-access.js';
 
 /** A deterministic agent turn for local runs and tests: it echoes the input and reports estimated tokens. */
 export class FixtureAgentTurn implements ICapabilityExecutor<

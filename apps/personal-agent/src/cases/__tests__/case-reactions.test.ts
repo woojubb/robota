@@ -34,7 +34,7 @@ const START = Date.parse('2026-11-16T10:00:00.000Z');
 const clock = { at: START };
 const now = (): Date => new Date(clock.at);
 
-const QUESTION = 'Was the secret door code 4417 really yours?';
+const QUESTION = 'Was the visit to room 4417 really yours?';
 const NOTICED = 'A mail from Example Bank mentions invoice 90210 for the blue apartment.';
 const REPLY = 'Yes, my passphrase is lantern-orchid';
 
@@ -210,17 +210,17 @@ describe('how case questions are answered, by kind of service', () => {
     const mail = await connect('mail');
     const { item } = await ask(mail);
     const secrets = [QUESTION, NOTICED, REPLY, 'Example Bank', 'lantern', 'source:'];
-    // The door code on its own, not as digits inside one of the hex ids the records keep.
-    const doorCode = /(^|[^0-9a-f])4417([^0-9a-f]|$)/u;
+    // The room number on its own, not as digits inside one of the hex ids the records keep.
+    const room = /(^|[^0-9a-f])4417([^0-9a-f]|$)/u;
     const stored = () => readFileSync(join(root, 'case-reactions.json'), 'utf8');
     expect(stored()).toContain('feed-');
     for (const text of secrets) expect(stored()).not.toContain(text);
-    expect(stored()).not.toMatch(doorCode);
+    expect(stored()).not.toMatch(room);
     await cases.answer(item.id, { reply: REPLY });
     await reactions.reconcile();
     expect(stored()).toContain('answeredAt');
     for (const text of secrets) expect(stored()).not.toContain(text);
-    expect(stored()).not.toMatch(doorCode);
+    expect(stored()).not.toMatch(room);
   });
 });
 

@@ -1,21 +1,18 @@
 /** The outside world of a person's object, built from the Worker's configuration. */
-import {
-  addressDigest,
-  createPlatform,
-  createPushSender,
-  normalizeEmail,
-} from '@robota-sdk/service-kit';
+import { PlatformClient } from '@robota-sdk/agent-platform/client';
+import { addressDigest, createPushSender, normalizeEmail } from '@robota-sdk/service-kit';
 
 import { stopToken } from '../api/stop-tokens';
 import { within } from '../directory/within';
 import type { IEnv } from '../env';
 import { answerOf, handOver } from '../messages/mail/send';
 import { directoryOf, type IDirectoryObject, type IOwner, type TRemote } from '../objects';
-import { createPlatformRuns } from '../platform-runs';
 import type { IHost, IService } from './ports';
 
 /** An answer of the directory takes milliseconds; a turn must not hang on one that never comes. */
 const DIRECTORY_LIMIT_MS = 10_000;
+/** How long a push service keeps a notification for a browser that is not there. */
+const PUSH_KEPT_SECONDS = 3_600;
 
 /** The directory as one person sees it. */
 function createService(env: IEnv, owner: () => IOwner | undefined): IService {
@@ -81,7 +78,6 @@ export function createHost(
   owner: () => IOwner | undefined,
   log: (event: string, detail: Record<string, unknown>) => void,
 ): IHost {
-  const platform = { baseUrl: env.PLATFORM_URL, key: env.PLATFORM_KEY };
   const push = createPushSender({
     publicKey: env.PUSH_PUBLIC_KEY,
     privateKey: env.PUSH_PRIVATE_KEY ?? '',
@@ -90,9 +86,14 @@ export function createHost(
   return {
     person: () => owner()?.person ?? '',
     endUser: () => owner()?.endUser ?? '',
-    platform: { ...createPlatform(platform), ...createPlatformRuns(platform) },
+    platform: new PlatformClient({ baseUrl: env.PLATFORM_URL, token: env.PLATFORM_KEY }),
     service: createService(env, owner),
-    push: (device, message) => push.send(device, message),
+    push: (device, message) =>
+      push.send(device, message, {
+        keptSeconds: PUSH_KEPT_SECONDS,
+        urgency: 'high',
+        topic: `pos-${message.pos}`,
+      }),
     pushKey: env.PUSH_PUBLIC_KEY,
     async mail(_kind, { stopLink, ...mail }) {
       try {

@@ -20,12 +20,12 @@ import {
   type IModelReply,
   type TLoopMessage,
 } from '../agent-loop.js';
+import { startAgentRun } from '../contract/index.js';
 import {
   AGENT_RUN,
   createAgentRunCapability,
   createAgentTurnCapability,
   fixtureAgentRun,
-  startAgentRun,
   type IAgentRunRunRequest,
 } from '../index.js';
 
@@ -532,7 +532,12 @@ describe('agent.run@1 on a standalone host', () => {
       'message',
     ]);
 
-    const next = await startAgentRun(caller, 'run-agent-002', { input: 'thanks' }, 'run-agent-001');
+    const next = await startAgentRun(
+      caller,
+      'run-agent-002',
+      { input: 'thanks' },
+      { previousRunId: 'run-agent-001' },
+    );
     expect(next).toMatchObject({
       status: 'succeeded',
       previousRunId: 'run-agent-001',

@@ -2,9 +2,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CallError } from '@robota-sdk/service-kit/web';
 
 import type { ITurnView } from '../../shared/contract';
-import { ApiError } from '../api';
 import { Conversation } from '../chat/Conversation';
 import { useConversation, type ITurnPort } from '../chat/turn';
 import en from '../messages/en.json';
@@ -133,8 +133,8 @@ describe('Conversation', () => {
   it('keeps a failed message and offers the way on that fits the reason', async () => {
     const say = vi
       .fn<ITurnPort['say']>()
-      .mockRejectedValueOnce(new ApiError('busy'))
-      .mockRejectedValueOnce(new ApiError('agent_daily_limit'));
+      .mockRejectedValueOnce(new CallError('busy'))
+      .mockRejectedValueOnce(new CallError('agent_daily_limit'));
     const { container } = open({ say });
     fireEvent.click(screen.getByRole('button', { name: 'Hours?' }));
     await screen.findByText(en.errors.busy);
@@ -147,13 +147,13 @@ describe('Conversation', () => {
   });
 
   it('shows a message that waits for a lost one, and reads out the answer to each', async () => {
-    const gone = (): Promise<never> => Promise.reject(new ApiError('rate_limited', true));
+    const gone = (): Promise<never> => Promise.reject(new CallError('rate_limited', true));
     let first: (answer: ITurnView) => void = () => undefined;
     let second: (answer: ITurnView) => void = () => undefined;
     const say = vi
       .fn<ITurnPort['say']>()
       .mockImplementationOnce(gone)
-      .mockRejectedValueOnce(new ApiError('rate_limited'))
+      .mockRejectedValueOnce(new CallError('rate_limited'))
       .mockReturnValueOnce(new Promise((resolve) => (first = resolve)))
       .mockReturnValueOnce(new Promise((resolve) => (second = resolve)));
     const { container } = open({ say });
@@ -181,8 +181,8 @@ describe('Conversation', () => {
   });
 
   it('offers another try at the lost message while the next one waits', async () => {
-    const say = vi.fn<ITurnPort['say']>().mockRejectedValue(new ApiError('rate_limited'));
-    say.mockRejectedValueOnce(new ApiError('offline'));
+    const say = vi.fn<ITurnPort['say']>().mockRejectedValue(new CallError('rate_limited'));
+    say.mockRejectedValueOnce(new CallError('offline'));
     const { container } = open({ say });
     fireEvent.click(screen.getByRole('button', { name: 'Hours?' }));
     await screen.findByText(en.errors.rate_limited, undefined, { timeout: 3_000 });
@@ -200,7 +200,7 @@ describe('Conversation', () => {
   it.each(['agent_daily_limit', 'owner_daily_limit'] as const)(
     'says what %s means and leads on from there when the page can',
     async (code) => {
-      const say = () => Promise.reject(new ApiError(code));
+      const say = () => Promise.reject(new CallError(code));
       const { container } = open({ say }, <a href="/app">The count</a>);
       fireEvent.click(screen.getByRole('button', { name: 'Hours?' }));
       await screen.findByText(failure(code));
@@ -239,7 +239,7 @@ describe('Conversation', () => {
   });
 
   it.each([
-    ['the message is refused', () => Promise.reject(new ApiError('of_a_newer_version' as 'busy'))],
+    ['the message is refused', () => Promise.reject(new CallError('of_a_newer_version' as 'busy'))],
     [
       'the answer fails',
       async () => turn({ status: 'failed', error: 'of_a_newer_version' as 'busy' }),
@@ -273,7 +273,7 @@ describe('Conversation', () => {
   it.each(['visitor_daily_limit', 'service_daily_limit', 'paused'] as const)(
     'offers no other try when nothing helps for now: %s',
     async (code) => {
-      const { container } = open({ say: () => Promise.reject(new ApiError(code)) });
+      const { container } = open({ say: () => Promise.reject(new CallError(code)) });
       fireEvent.click(screen.getByRole('button', { name: 'Hours?' }));
       await screen.findByText(failure(code));
       expect(container.querySelector('.failed button')).toBeNull();
@@ -284,7 +284,7 @@ describe('Conversation', () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
     try {
       vi.setSystemTime(new Date('2026-12-19T23:50:00Z'));
-      open({ say: () => Promise.reject(new ApiError('agent_daily_limit')) });
+      open({ say: () => Promise.reject(new CallError('agent_daily_limit')) });
       fireEvent.click(screen.getByRole('button', { name: 'Hours?' }));
       await waitFor(() => expect(document.querySelector('.failed')).toBeTruthy());
       expect(screen.queryByRole('button', { name: en.chat.sendAgain })).toBeNull();
@@ -297,7 +297,7 @@ describe('Conversation', () => {
   });
 
   it('asks before a conversation is started over', async () => {
-    const { container } = open({ say: () => Promise.reject(new ApiError('conversation_full')) });
+    const { container } = open({ say: () => Promise.reject(new CallError('conversation_full')) });
     const said = () => container.querySelectorAll('.said').length;
     fireEvent.click(screen.getByRole('button', { name: 'Hours?' }));
     fireEvent.click(await screen.findByRole('button', { name: en.common.startOver }));

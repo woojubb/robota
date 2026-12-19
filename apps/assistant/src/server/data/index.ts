@@ -3,7 +3,6 @@ import type { IRoutes, IStart, TRouteName } from '../../shared/contract';
 import type { ICore } from '../person/core';
 import { refuse, type IFeature, type IRouteInput } from '../person/feature';
 import type { IHost, IPorts } from '../person/ports';
-import { deleteAllRunsOf } from '../platform-runs';
 import { messagesLeft } from '../turns/amounts';
 
 export function createData(
@@ -67,7 +66,8 @@ export function createData(
     /** Nothing new is sent, what is under way has ended, and the platform holds no run of the person. */
     async leave(): Promise<boolean> {
       await ports.turns.close();
-      return deleteAllRunsOf(host.platform, host.endUser());
+      const { stopping, more } = await host.platform.deleteEndUserRuns(host.endUser());
+      return stopping === 0 && !more;
     },
   };
 }

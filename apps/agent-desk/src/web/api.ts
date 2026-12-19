@@ -1,21 +1,11 @@
-import type { IErrorBody, ITurnView, TErrorCode } from '../shared/contract';
+import { ask, failureOf as codeOf, type IAskOptions } from '@robota-sdk/service-kit/web';
+
+import type { ITurnView, TErrorCode } from '../shared/contract';
 
 /** Why a request did not work: the server's code, or `offline` when it was never answered. */
 export type TFailure = TErrorCode | 'offline';
 
-export class ApiError extends Error {
-  constructor(
-    readonly code: TFailure,
-    /** No answer to go by: the server may or may not have done what it was asked. */
-    readonly lost = code === 'offline',
-  ) {
-    super(code);
-    this.name = 'ApiError';
-  }
-}
-
-export const failureOf = (error: unknown): TFailure =>
-  error instanceof ApiError ? error.code : 'unavailable';
+export const failureOf = codeOf as (error: unknown) => TFailure;
 
 let signedOutListener: (() => void) | undefined;
 /** Tells the page once the server no longer knows the person, whichever request found out. */
@@ -23,45 +13,13 @@ export function onSignedOut(listener: (() => void) | undefined): void {
   signedOutListener = listener;
 }
 
-interface ICallOptions {
-  body?: unknown;
-  signal?: AbortSignal;
-  /** Lets the request finish after the page is left. */
-  keepalive?: boolean;
-}
-
-export async function call<T>(
-  method: string,
-  path: string,
-  options: ICallOptions = {},
-): Promise<T> {
-  const { body, signal, keepalive } = options;
-  let response: Response;
-  let parsed: unknown;
+export async function call<T>(method: string, path: string, options?: IAskOptions): Promise<T> {
   try {
-    response = await fetch(`/api${path}`, {
-      method,
-      signal,
-      keepalive,
-      headers: body === undefined ? {} : { 'content-type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
+    return await ask<T>(method, path, options);
   } catch (error) {
-    if (signal?.aborted) throw error;
-    throw new ApiError('offline');
+    if (failureOf(error) === 'signed_out') signedOutListener?.();
+    throw error;
   }
-  try {
-    parsed = await response.json();
-  } catch (error) {
-    if (signal?.aborted) throw error;
-    // An answer that broke off on its way says nothing about what it answered.
-    if (response.ok) throw new ApiError('offline');
-    // A refusal without our shape came from something in between, not from the service.
-  }
-  if (response.ok) return parsed as T;
-  const code = (parsed as Partial<IErrorBody> | undefined)?.error?.code ?? 'unavailable';
-  if (code === 'signed_out') signedOutListener?.();
-  throw new ApiError(code, response.status >= 500);
 }
 
 /** How long the server may hold a read open while nothing changes. */

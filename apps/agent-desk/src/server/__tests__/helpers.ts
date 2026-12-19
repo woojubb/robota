@@ -1,7 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite';
 
-import { createPlatform, type ILimiter, type IMail, type ISql } from '@robota-sdk/service-kit';
-import { fakePlatform } from '@robota-sdk/service-kit/testing';
+import { PlatformClient } from '@robota-sdk/agent-platform/client';
+import { fakePlatform } from '@robota-sdk/agent-platform-robota/testing';
+import type { ILimiter, IMail, ISql } from '@robota-sdk/service-kit';
 import { nodeSql } from '@robota-sdk/service-kit/testing/node';
 
 import { createApi, type IApiDeps } from '../api';
@@ -77,9 +78,9 @@ export function harness(
   });
   const deps: IApiDeps = {
     store: remoteOf(store),
-    platform: createPlatform({
+    platform: new PlatformClient({
       baseUrl: 'https://platform.test',
-      key: 'test-key',
+      token: 'test-key',
       fetch: platform.fetch,
     }),
     secret: SECRET,

@@ -1,9 +1,8 @@
 /** Dates and times as a run reads them: always with the weekday, in the person's own zone. */
-import { fill } from '@robota-sdk/service-kit';
+import { addDays, fill, weekday, zonedParts } from '@robota-sdk/service-kit';
 
 import { LOCALES, type TLocale } from '../../shared/contract';
 import { words } from '../messages/agent';
-import { addDays, weekday, zonedParts } from '../time/zone';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
 const WEEK = 7;

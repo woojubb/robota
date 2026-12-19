@@ -2,12 +2,11 @@
  * Speaks up at the time. What is told, the item in the conversation and the next time are one step, so an
  * alarm that rings twice, early or hours late tells once.
  */
-import { errorKind } from '@robota-sdk/service-kit';
+import { errorKind, zonedParts } from '@robota-sdk/service-kit';
 
 import type { IItem } from '../../shared/contract';
 import type { ICore } from '../person/core';
 import type { IHost, INewItem, IPorts, TOwnOutcome } from '../person/ports';
-import { zonedParts } from '../time/zone';
 import { awayFrom } from './away';
 import { sayDay } from './day';
 import type { IEntry, TEntries } from './entries';

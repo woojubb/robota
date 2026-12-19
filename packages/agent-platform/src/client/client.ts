@@ -1,6 +1,6 @@
 /**
- * A thin client over the public HTTP contract. It depends on the contract only, so the web console and
- * any other caller reach the server the same way.
+ * The client of the public HTTP contract. It depends on the contract only, so the web console, the
+ * services on this platform and any other caller reach the server the same way.
  */
 import {
   ROUTES,
@@ -38,31 +38,75 @@ export class PlatformApiError extends Error {
   /** When that limit starts over, for one of the day; without it the same call may pass shortly. */
   readonly resetsAt?: string;
 
+  /**
+   * `network`: no answer came, so nobody knows whether the call arrived. `timeout`: a run was waited for
+   * as long as the caller allowed, and goes on.
+   */
   constructor(
-    readonly code: TErrorCode | 'network',
+    readonly code: TErrorCode | 'network' | 'timeout',
     readonly status: number,
     message: string,
-    detail: Pick<IErrorBody['error'], 'reason' | 'resetsAt'> = {},
+    { reason, resetsAt }: Pick<IErrorBody['error'], 'reason' | 'resetsAt'> = {},
   ) {
     super(message);
     this.name = 'PlatformApiError';
-    if (detail.reason !== undefined) this.reason = detail.reason;
-    if (detail.resetsAt !== undefined) this.resetsAt = detail.resetsAt;
+    if (typeof reason === 'string') this.reason = reason;
+    if (typeof resetsAt === 'string') this.resetsAt = resetsAt;
   }
 }
+
+/** Whether nothing is known of what became of a call: no connection, or a server that broke down. */
+export const isUnanswered = (error: unknown): boolean =>
+  error instanceof PlatformApiError && (error.code === 'network' || error.code === 'internal');
 
 export interface IPlatformClientOptions {
   baseUrl: string;
   /** An operator credential for management calls, or a project API key for run calls. */
   token?: string;
   fetch?: typeof fetch;
+  /** Passes the time before a call is made a second time. */
+  pause?: (ms: number) => Promise<void>;
 }
+
+export interface IWaitOptions {
+  timeoutMs?: number;
+  /**
+   * Answers what the run asks (`run.action`), in the shape its capability takes. Without it a run that
+   * asks is given back.
+   */
+  answer?: (run: IRunView) => unknown;
+}
+
+/** For one try. A call that asks the server to wait has that time besides. */
+const CALL_MS = 15_000;
+/** The server asks another one, several times in turn, where to send the person. */
+const SIGN_IN_MS = 60_000;
+const PAUSE_MS = 500;
+const WAIT_SECONDS = 20;
+/** Each takes a few hundred runs. */
+const MOST_DELETIONS = 50;
+
+/**
+ * Beside the reads: what names its run, and for an answer its action, so that a second call finds the
+ * work of the first one done instead of doing it again.
+ */
+const REPEATABLE: ReadonlySet<IRoute> = new Set<IRoute>([
+  ROUTES.runPut,
+  ROUTES.runAnswer,
+  ROUTES.runCancel,
+  ROUTES.runDelete,
+  ROUTES.endUserRunsDelete,
+  ROUTES.projectRunPut,
+  ROUTES.projectRunAnswer,
+]);
 
 export class PlatformClient {
   private readonly doFetch: typeof fetch;
+  private readonly pause: (ms: number) => Promise<void>;
 
   constructor(private readonly options: IPlatformClientOptions) {
     this.doFetch = options.fetch ?? ((input, init) => fetch(input, init));
+    this.pause = options.pause ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   }
 
   withToken(token: string): PlatformClient {
@@ -118,7 +162,7 @@ export class PlatformClient {
   }
   /** Where to send the person to sign a connection in; the browser comes back to the console. */
   signInConnection(projectId: string, name: string): Promise<{ url: string }> {
-    return this.call(ROUTES.connectionSignIn, { projectId, name }, {});
+    return this.call(ROUTES.connectionSignIn, { projectId, name }, {}, '', SIGN_IN_MS);
   }
   getWebhook(projectId: string): Promise<IWebhookView> {
     return this.call(ROUTES.webhookGet, { projectId });
@@ -232,19 +276,18 @@ export class PlatformClient {
     runId: string,
     body: IAnswerRunBody,
   ): Promise<IRunView<TResult>> {
-    return this.call(ROUTES.projectRunAnswer, { projectId, runId }, body);
+    return this.answerOnce(
+      body,
+      () => this.call(ROUTES.projectRunAnswer, { projectId, runId }, body),
+      () => this.getProjectRun<TResult>(projectId, runId),
+    );
   }
   getProjectRun<TResult = unknown>(
     projectId: string,
     runId: string,
     waitSeconds = 0,
   ): Promise<IRunView<TResult>> {
-    return this.call(
-      ROUTES.projectRunGet,
-      { projectId, runId },
-      undefined,
-      waitSeconds > 0 ? `?wait=${waitSeconds}` : '',
-    );
+    return this.read(ROUTES.projectRunGet, { projectId, runId }, waitSeconds);
   }
 
   usage(): Promise<IUsageView> {
@@ -254,13 +297,9 @@ export class PlatformClient {
   putRun<TResult = unknown>(runId: string, body: ISubmitRunBody): Promise<IRunView<TResult>> {
     return this.call(ROUTES.runPut, { runId }, body);
   }
+  /** With `waitSeconds` the server holds the reply until the run changes or that time is over. */
   getRun<TResult = unknown>(runId: string, waitSeconds = 0): Promise<IRunView<TResult>> {
-    return this.call(
-      ROUTES.runGet,
-      { runId },
-      undefined,
-      waitSeconds > 0 ? `?wait=${waitSeconds}` : '',
-    );
+    return this.read(ROUTES.runGet, { runId }, waitSeconds);
   }
   cancelRun<TResult = unknown>(runId: string): Promise<IRunView<TResult>> {
     return this.call(ROUTES.runCancel, { runId });
@@ -270,42 +309,57 @@ export class PlatformClient {
    * segment ends. The id is free again then, and submitting it would start a new run.
    */
   deleteRun(runId: string): Promise<IRunDeletionView> {
-    return this.call(ROUTES.runDelete, { runId });
+    return this.remove(ROUTES.runDelete, { runId });
   }
-  /** Delete the runs of one end user; repeat until `more` is false and `stopping` is 0. */
-  deleteEndUserRuns(endUserId: string): Promise<IRunDeletionView> {
-    return this.call(ROUTES.endUserRunsDelete, { endUserId });
+  /** Delete the runs of one end user. None is left once `stopping` is 0 and `more` is false. */
+  async deleteEndUserRuns(endUserId: string): Promise<IRunDeletionView> {
+    let deleted = 0;
+    for (let calls = 1; ; calls += 1) {
+      const view = await this.remove(ROUTES.endUserRunsDelete, { endUserId });
+      deleted += view.deleted;
+      if (!view.more || calls === MOST_DELETIONS) return { ...view, deleted };
+    }
   }
-  /** Answer the action a run is waiting on; the run then continues on its own. */
+  /**
+   * Answer the action a run is waiting on; the run then continues on its own. An action is answered once:
+   * when it was answered before, or has passed, this gives the run back as it is now.
+   */
   answerRun<TResult = unknown>(runId: string, body: IAnswerRunBody): Promise<IRunView<TResult>> {
-    return this.call(ROUTES.runAnswer, { runId }, body);
+    return this.answerOnce(
+      body,
+      () => this.call(ROUTES.runAnswer, { runId }, body),
+      () => this.getRun<TResult>(runId),
+    );
   }
 
   /**
-   * Submit a run and wait until it settles or asks for an answer (`requires_action`), observing the
-   * original run on every retry. A caller that serves actions answers and calls `waitForRun` again.
+   * Submit a run and wait until it settles or asks something `options` do not answer (`requires_action`),
+   * observing the original run on every retry.
    */
   runToCompletion<TResult = unknown>(
     runId: string,
     body: ISubmitRunBody,
-    options: { timeoutMs?: number } = {},
+    options: IWaitOptions = {},
   ): Promise<IRunView<TResult>> {
     return this.settle(
       () => this.putRun<TResult>(runId, body),
-      () => this.getRun<TResult>(runId, 20),
-      options.timeoutMs,
+      () => this.getRun<TResult>(runId, WAIT_SECONDS),
+      (answer) => this.answerRun<TResult>(runId, answer),
+      options,
     );
   }
 
-  /** Wait for a run already submitted until it settles or asks for an answer. */
+  /** As `runToCompletion`, for a run already submitted. */
   waitForRun<TResult = unknown>(
     runId: string,
-    options: { timeoutMs?: number } = {},
+    options: IWaitOptions = {},
   ): Promise<IRunView<TResult>> {
+    const observe = () => this.getRun<TResult>(runId, WAIT_SECONDS);
     return this.settle(
-      () => this.getRun<TResult>(runId, 20),
-      () => this.getRun<TResult>(runId, 20),
-      options.timeoutMs,
+      () => this.twice(observe),
+      observe,
+      (answer) => this.answerRun<TResult>(runId, answer),
+      options,
     );
   }
 
@@ -314,65 +368,136 @@ export class PlatformClient {
     projectId: string,
     runId: string,
     body: ISubmitRunBody,
-    options: { timeoutMs?: number } = {},
+    options: IWaitOptions = {},
   ): Promise<IRunView<TResult>> {
     return this.settle(
       () => this.putProjectRun<TResult>(projectId, runId, body),
-      () => this.getProjectRun<TResult>(projectId, runId, 20),
-      options.timeoutMs,
+      () => this.getProjectRun<TResult>(projectId, runId, WAIT_SECONDS),
+      (answer) => this.answerProjectRun<TResult>(projectId, runId, answer),
+      options,
     );
   }
 
   private async settle<TResult>(
     submit: () => Promise<IRunView<TResult>>,
     observe: () => Promise<IRunView<TResult>>,
-    timeoutMs = 120_000,
+    send: (body: IAnswerRunBody) => Promise<IRunView<TResult>>,
+    { timeoutMs = 120_000, answer }: IWaitOptions,
   ): Promise<IRunView<TResult>> {
     const deadline = Date.now() + timeoutMs;
     let run = await submit();
-    while (!TERMINAL_RUN_STATUSES.includes(run.status) && run.status !== 'requires_action') {
+    while (!TERMINAL_RUN_STATUSES.includes(run.status)) {
+      const { action } = run;
+      if (run.status === 'requires_action' && !(action && answer)) return run;
       if (Date.now() > deadline)
-        throw new PlatformApiError('network', 0, 'Timed out waiting for the run');
-      run = await observe();
+        throw new PlatformApiError('timeout', 0, 'Timed out waiting for the run');
+      run =
+        action && answer
+          ? await send({ actionId: action.id, answer: await answer(run) })
+          : await this.twice(observe);
     }
     return run;
   }
 
-  private async call<T>(
+  /**
+   * The receipt of an answer can be lost, and another sender can be faster: either way the server refuses
+   * this one. The run tells which it was, since one that was refused for good still waits on the action.
+   */
+  private async answerOnce<TResult>(
+    { actionId }: IAnswerRunBody,
+    send: () => Promise<IRunView<TResult>>,
+    read: () => Promise<IRunView<TResult>>,
+  ): Promise<IRunView<TResult>> {
+    try {
+      return await send();
+    } catch (error) {
+      const unsure =
+        isUnanswered(error) || (error instanceof PlatformApiError && error.code === 'run_conflict');
+      const run = unsure ? await read().catch(() => undefined) : undefined;
+      if (run && run.action?.id !== actionId) return run;
+      throw error;
+    }
+  }
+
+  /** Somebody was promised that this is gone, so only an answer that says so counts. */
+  private async remove(route: IRoute, params: Record<string, string>): Promise<IRunDeletionView> {
+    const view = await this.call<Partial<IRunDeletionView> | undefined>(route, params);
+    const { deleted, stopping, more } = view ?? {};
+    if (typeof deleted === 'number' && typeof stopping === 'number' && typeof more === 'boolean')
+      return { deleted, stopping, more };
+    throw new PlatformApiError('internal', 200, 'The server did not say what it deleted');
+  }
+
+  private read<T>(route: IRoute, params: Record<string, string>, waitSeconds: number): Promise<T> {
+    if (waitSeconds <= 0) return this.call(route, params);
+    // Once: whoever waits for a run asks again anyway, and a second wait is as long as the first.
+    const limit = CALL_MS + waitSeconds * 1_000;
+    return this.attempt(route, params, undefined, `?wait=${waitSeconds}`, limit);
+  }
+
+  private call<T>(
     route: IRoute,
     params: Record<string, string> = {},
     body?: unknown,
     query = '',
+    limitMs = CALL_MS,
   ): Promise<T> {
-    let response: Response;
+    const attempt = () => this.attempt<T>(route, params, body, query, limitMs);
+    return route.method === 'GET' || REPEATABLE.has(route) ? this.twice(attempt) : attempt();
+  }
+
+  private async twice<T>(attempt: () => Promise<T>): Promise<T> {
     try {
-      response = await this.doFetch(new URL(pathFor(route, params) + query, this.options.baseUrl), {
+      return await attempt();
+    } catch (error) {
+      if (!isUnanswered(error)) throw error;
+      await this.pause(PAUSE_MS);
+      return attempt();
+    }
+  }
+
+  private async attempt<T>(
+    route: IRoute,
+    params: Record<string, string>,
+    body: unknown,
+    query: string,
+    limitMs: number,
+  ): Promise<T> {
+    const { token, baseUrl } = this.options;
+    let response: Response;
+    let text: string;
+    try {
+      response = await this.doFetch(new URL(pathFor(route, params) + query, baseUrl), {
         method: route.method,
+        signal: AbortSignal.timeout(limitMs),
         headers: {
-          ...(this.options.token ? { authorization: `Bearer ${this.options.token}` } : {}),
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
           ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
         },
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
       });
+      text = await response.text();
     } catch {
       throw new PlatformApiError('network', 0, 'Could not reach the server');
     }
-    const text = await response.text();
     let parsed: unknown;
     try {
-      parsed = text ? JSON.parse(text) : undefined;
+      parsed = JSON.parse(text);
     } catch {
-      parsed = undefined;
+      if (response.ok)
+        throw new PlatformApiError(
+          'internal',
+          response.status,
+          'The server answered something other than JSON',
+        );
     }
-    if (!response.ok) {
-      const error = (parsed as { error?: Partial<IErrorBody['error']> } | undefined)?.error;
-      throw new PlatformApiError(
-        error?.code ?? 'internal',
-        response.status,
-        error?.message ?? 'Request failed',
-        error,
-      );
-    }
-    return parsed as T;
+    if (response.ok) return parsed as T;
+    const error = (parsed as { error?: Partial<IErrorBody['error']> } | null | undefined)?.error;
+    throw new PlatformApiError(
+      error?.code ?? 'internal',
+      response.status,
+      error?.message ?? `Request failed with status ${response.status}`,
+      error,
+    );
   }
 }

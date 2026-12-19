@@ -1,11 +1,10 @@
 /** Who the person is to the assistant, and how it may speak up. */
-import { validTimeZone, bounded } from '@robota-sdk/service-kit';
+import { bounded, isClock, quietUntil, validTimeZone } from '@robota-sdk/service-kit';
 
 import { LIMITS, LOCALES, type IProfile, type TLocale } from '../../shared/contract';
 import type { ICore } from '../person/core';
 import { refuse, type IFeature } from '../person/feature';
 import type { IHost, IPorts, IProfiles } from '../person/ports';
-import { addDays, isClock, zonedParts, zonedTime } from '../time/zone';
 import { words } from '../messages/thread';
 
 export interface IOpening {
@@ -76,19 +75,9 @@ export function createProfile(core: ICore, ports: IPorts, _host: IHost) {
     openedAt: () => Number(row()['opened_at']),
     quietUntil(now) {
       const kept = row();
-      const [from, to, zone] = [
-        String(kept['quiet_from']),
-        String(kept['quiet_to']),
-        String(kept['zone']),
-      ];
-      if (kept['quiet_on'] !== 1 || from === to) return undefined;
-      const { date, time } = zonedParts(now, zone);
-      const within = from < to ? time >= from && time < to : time >= from || time < to;
-      if (!within) return undefined;
-      const overMidnight = from > to && time >= from;
-      const end = zonedTime(overMidnight ? addDays(date, 1) : date, to, zone);
-      // An hour that comes twice may show a time within them when they are over.
-      return end > now ? end : undefined;
+      if (kept['quiet_on'] !== 1) return undefined;
+      const hours = { from: String(kept['quiet_from']), to: String(kept['quiet_to']) };
+      return quietUntil(hours, now, String(kept['zone']));
     },
   };
 

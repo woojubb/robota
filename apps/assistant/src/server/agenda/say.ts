@@ -2,12 +2,11 @@
  * The words of a reminder, made of the title and the time alone. A title stands before a comma, after a
  * colon or at the end, never before a particle, which in Korean would depend on how the title ends.
  */
-import { fill } from '@robota-sdk/service-kit';
+import { addDays, fill, zonedParts } from '@robota-sdk/service-kit';
 
 import { LIMITS, type IProfile, type TLocale } from '../../shared/contract';
 import { times, voices, type TVoice } from '../messages/reminders';
 import { sayDate, sayTime } from '../messages/times';
-import { addDays, zonedParts } from '../time/zone';
 
 const MINUTE_MS = 60_000;
 const HOUR_MINUTES = 60;

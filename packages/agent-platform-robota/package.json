@@ -29,6 +29,28 @@
         "default": "./dist/capability.cjs"
       }
     },
+    "./contract": {
+      "source": "./src/contract/index.ts",
+      "import": {
+        "types": "./dist/contract/index.d.ts",
+        "default": "./dist/contract/index.js"
+      },
+      "require": {
+        "types": "./dist/contract/index.d.cts",
+        "default": "./dist/contract/index.cjs"
+      }
+    },
+    "./testing": {
+      "source": "./src/testing/index.ts",
+      "import": {
+        "types": "./dist/testing/index.d.ts",
+        "default": "./dist/testing/index.js"
+      },
+      "require": {
+        "types": "./dist/testing/index.d.cts",
+        "default": "./dist/testing/index.cjs"
+      }
+    },
     "./package.json": "./package.json"
   },
   "engines": {

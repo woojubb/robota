@@ -1,3 +1,4 @@
+import { useTyped } from '@robota-sdk/service-kit/web';
 import { useState } from 'react';
 
 import { staticPath } from '../../../shared/static-pages';
@@ -18,16 +19,12 @@ interface ITypedConfirmationProps {
   onConfirm: () => void;
 }
 
-const same = (typed: string, expected: string) =>
-  typed.trim().normalize('NFC').toLowerCase() === expected.trim().normalize('NFC').toLowerCase();
-
 /** For what cannot be brought back: it says what goes, and works only after its name is typed. */
 export function TypedConfirmation(props: ITypedConfirmationProps) {
   const { title, text, prompt, expected, action, pending, failure, onConfirm } = props;
   const { t, locale } = useWords();
   const [open, setOpen] = useState(false);
-  const [typed, setTyped] = useState('');
-  const confirmed = same(typed, expected);
+  const { confirmed, field: typed } = useTyped(expected);
   return (
     <section className="erase">
       <h2>{title}</h2>
@@ -45,18 +42,7 @@ export function TypedConfirmation(props: ITypedConfirmationProps) {
           }}
         >
           <Field label={prompt}>
-            {(field) => (
-              <input
-                {...field}
-                className="input"
-                value={typed}
-                autoFocus
-                autoComplete="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                onChange={(event) => setTyped(event.target.value)}
-              />
-            )}
+            {(field) => <input {...field} {...typed} className="input" autoFocus />}
           </Field>
           {failure && <Problem failure={failure} />}
           <div className="actions">

@@ -138,7 +138,13 @@ describe('an answer that says it did what it did not do', () => {
     runs(t, [{ pause: true }, { output: CLAIM }]);
     await t.say('What became of my flight?');
     const found = { title: 'News', url: 'https://news.example/flight' };
-    t.run().steps.push({ type: 'tool_result', id: 'w', name: 'web_search', sources: [found] });
+    t.run().steps.push({
+      type: 'tool_result',
+      id: 'w',
+      name: 'web_search',
+      output: '',
+      sources: [found],
+    });
     t.s.platform.resume(t.run().id);
     await t.later(MINUTE);
     expect((await t.items()).slice(1)).toMatchObject([

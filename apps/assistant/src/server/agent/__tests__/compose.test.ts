@@ -1,4 +1,4 @@
-import { estimateTokens } from '@robota-sdk/service-kit';
+import { estimateTokens } from '@robota-sdk/agent-platform-robota/contract';
 import { describe, expect, it } from 'vitest';
 
 import type { IEntryView } from '../../../shared/contract';

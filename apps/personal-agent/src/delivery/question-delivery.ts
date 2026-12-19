@@ -9,14 +9,13 @@
  * gets one attempt: a failure, or a sink that does not answer in time, never fails the ask, is never
  * counted as a push, and is not retried; the question stays in the feed.
  */
+import { zonedParts } from '@robota-sdk/service-kit';
+
 import {
   DEFAULT_DELIVERY_SETTINGS,
   applySettingsChange,
   decideDelivery,
   inQuietHours,
-  localDay,
-  localMinutes,
-  minutesOf,
 } from './policy.js';
 import { OFFER_SOURCES_MAX, PENDING_DIGEST_MAX } from './stores.js';
 
@@ -80,8 +79,10 @@ export interface IQuestionDeliveryOptions {
   readonly sinks: readonly IDeliverySink[] | (() => Promise<readonly IDeliverySink[]>);
   /** Where a held question is looked up again, to see whether it still waits for an answer. */
   readonly feed: IDeliveryFeed;
-  /** The time of the machine running the agent; local day and local clock are read from it. */
+  /** The time of the machine running the agent. */
   readonly now?: () => Date;
+  /** The zone whose clock the person's times and the days of the count are read from, asked each time. */
+  readonly zone: () => string;
   /** How long a sink may take before its attempt is given up. */
   readonly sinkTimeoutMs?: number;
   /** Whether a held offer is still offered; one that is not is left out of the digest. */
@@ -116,9 +117,13 @@ export class QuestionDelivery {
     return (await this.options.settings.read()) ?? DEFAULT_DELIVERY_SETTINGS;
   }
 
-  /** The counters for the local day of `at`: a new day starts the count over and keeps what is held. */
+  private clock(at: Date): { date: string; time: string } {
+    return zonedParts(at.getTime(), this.options.zone());
+  }
+
+  /** The counters for the day of `at`: a new day starts the count over and keeps what is held. */
   private async load(at: Date): Promise<IDeliveryState> {
-    const day = localDay(at);
+    const { date: day } = this.clock(at);
     const stored = await this.options.state.read();
     if (stored === undefined) return { day, sent: 0, pendingDigest: [] };
     return stored.day === day ? stored : { ...stored, day, sent: 0 };
@@ -183,6 +188,7 @@ export class QuestionDelivery {
       const decision = decideDelivery({
         urgency: event.urgency,
         now,
+        zone: this.options.zone(),
         settings,
         sentToday: state.sent,
       });
@@ -237,6 +243,7 @@ export class QuestionDelivery {
       const decision = decideDelivery({
         urgency: input.mode === 'notify' && !cooling ? 'now' : 'digest',
         now,
+        zone: this.options.zone(),
         settings,
         sentToday: state.sent,
       });
@@ -276,10 +283,10 @@ export class QuestionDelivery {
       const now = this.now();
       const settings = await this.limits();
       if (!settings.digest.enabled) return;
-      if (localMinutes(now) < minutesOf(settings.digest.at)) return;
-      if (inQuietHours(settings.quietHours, now)) return;
+      const { date: day, time } = this.clock(now);
+      if (time < settings.digest.at) return;
+      if (inQuietHours(settings.quietHours, now, this.options.zone())) return;
       const state = await this.load(now);
-      const day = localDay(now);
       if (state.digestedOn === day) return;
       const open = await this.stillOpen(state.pendingDigest);
       const offered = await this.stillOffered(state.pendingOffers ?? []);
@@ -327,7 +334,8 @@ export class QuestionDelivery {
   async status(): Promise<IDeliveryStatus> {
     const settings = await this.limits();
     const stored = await this.options.state.read();
-    const sent = stored !== undefined && stored.day === localDay(this.now()) ? stored.sent : 0;
+    const sent =
+      stored !== undefined && stored.day === this.clock(this.now()).date ? stored.sent : 0;
     const waiting = stored === undefined ? [] : await this.stillOpen(stored.pendingDigest);
     const offered = await this.stillOffered(stored?.pendingOffers ?? []);
     return {

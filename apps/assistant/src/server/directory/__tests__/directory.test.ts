@@ -1,7 +1,7 @@
 import { nodeSql } from '@robota-sdk/service-kit/testing/node';
+import type { IRunDeletionView } from '@robota-sdk/agent-platform/client';
 import { describe, expect, it } from 'vitest';
 
-import type { IRunsDeleted } from '../../platform-runs';
 import { createBudget } from '../budget';
 import { createDirectory } from '../directory';
 import type { IOutside, IPersonErrands } from '../errands';
@@ -32,7 +32,7 @@ function setting() {
   const calls: string[] = [];
   const outside = {
     erase: [] as (boolean | Error)[],
-    runs: [] as (IRunsDeleted | Error)[],
+    runs: [] as (IRunDeletionView | Error)[],
     sessionEnded: [] as Error[],
   };
   const person = (id: string): IPersonErrands => ({
@@ -53,10 +53,8 @@ function setting() {
   });
   const there: IOutside = {
     person,
-    runs: {
-      deleteRun: () => Promise.reject(new Error('not asked')),
-      cancelRun: () => Promise.reject(new Error('not asked')),
-      deleteRunsOf: (who) => {
+    platform: {
+      deleteEndUserRuns: (who) => {
         calls.push(`platform ${who}`);
         const answer = outside.runs.shift() ?? { deleted: 0, stopping: 0, more: false };
         return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
@@ -132,6 +130,22 @@ describe('a person', () => {
     expect(asks()).toBeDefined();
     s.world.now += 91 * DAY;
     expect(asks()).toBeUndefined();
+  });
+});
+
+describe('a directory that newer code has written to', () => {
+  it('is left alone by older code', () => {
+    const { sql } = setting();
+    sql.run('UPDATE steps SET done = done + 1');
+    const runtime = {
+      now: () => START,
+      newId: () => 'id',
+      setAlarm: () => undefined,
+      log: () => undefined,
+    };
+    expect(() => createDirectory(sql, runtime, { units: 1, searches: 1 })).toThrow(
+      /newer version/u,
+    );
   });
 });
 
@@ -371,7 +385,7 @@ describe('leaving', () => {
     // Begun, and the object went away before anything came back.
     void s.directory.work({
       person: () => ({ erase: () => new Promise(() => undefined) }) as unknown as IPersonErrands,
-      runs: {} as IOutside['runs'],
+      platform: {} as IOutside['platform'],
     });
     s.restart();
     await s.ring();
@@ -393,7 +407,7 @@ describe('leaving', () => {
             return Promise.resolve(true);
           },
         }) as unknown as IPersonErrands,
-      runs: {} as IOutside['runs'],
+      platform: {} as IOutside['platform'],
     });
     expect(late).toBe(false);
     expect(s.calls).toEqual(['erase', 'erase']);

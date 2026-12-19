@@ -1,3 +1,4 @@
+import { hereZone } from '@robota-sdk/service-kit/web';
 import { useState } from 'react';
 
 import { LIMITS, type IAgentView, type ICreateAgentBody } from '../../../shared/contract';
@@ -7,7 +8,6 @@ import { Ask, Field, lengthOf, Problem } from '../../ui/kit';
 import { agentPath, navigate } from '../router';
 import { afterSaving, useDraft } from './drafts';
 import { useRequest, useTitle } from './hooks';
-import { hereZone } from './TimeZone';
 
 const EXAMPLES = ['guests', 'class', 'shop'] as const;
 

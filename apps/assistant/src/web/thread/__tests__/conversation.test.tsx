@@ -213,7 +213,9 @@ describe('what was said', () => {
       ],
     });
     const link = screen.getByRole('link', { name: /Hours tea\.example/u });
-    expect(link.getAttribute('rel')).toBe('noreferrer noopener');
+    expect(link.getAttribute('rel')?.split(' ')).toEqual(
+      expect.arrayContaining(['noreferrer', 'noopener']),
+    );
     expect(link.getAttribute('target')).toBe('_blank');
     expect(screen.getByText(t.fromWeb)).toBeTruthy();
     expect(screen.getByText('Old page').closest('a')).toBeNull();

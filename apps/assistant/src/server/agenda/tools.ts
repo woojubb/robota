@@ -1,16 +1,16 @@
 /** The agenda in the hands of a model. What it reads back is what was stored, or why nothing was. */
+import { isDate, namedMoment, REPEAT_EVERY } from '@robota-sdk/service-kit';
+
 import { LIMITS } from '../../shared/contract';
 import type { ICore } from '../person/core';
 import { Refusal, type ICallContext, type ITool, type IToolOutcome } from '../person/feature';
 import type { IPorts } from '../person/ports';
-import { namedMoment } from '../time/named';
-import { isDate } from '../time/zone';
 import type { TChanges } from './changes';
 import { describe } from './describe';
 import type { IEntry, TEntries } from './entries';
 import type { TLists } from './lists';
 import type { createOffer } from './offer';
-import { EVERY, given, KINDS, Unfit, unfit } from './wish';
+import { given, KINDS, Unfit, unfit } from './wish';
 
 const MOST_LISTED = 50;
 const fields = {
@@ -26,7 +26,7 @@ const ONCE = 'once';
 const repeat = {
   type: 'object',
   properties: {
-    every: { type: 'string', enum: [...EVERY, ONCE] },
+    every: { type: 'string', enum: [...REPEAT_EVERY, ONCE] },
     days: {
       type: 'array',
       items: { type: 'integer', minimum: 1, maximum: 7 },

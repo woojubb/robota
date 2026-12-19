@@ -3,10 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { numberOf, textOf, type ISql } from '../../sql.js';
 import { nodeSql } from '../../testing/node/index.js';
 import type { ISessionLife } from '../cookies.js';
+import { CODE_LIFETIME_MS, CODE_RESEND_MS } from '../code.js';
 import {
   CODES_PER_NETWORK_DAY,
-  CODE_LIFETIME_MS,
-  CODE_RESEND_MS,
   SIGN_IN_SCHEMA,
   createSignInRules,
   type ISignInAccounts,

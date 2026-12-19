@@ -1,5 +1,5 @@
 /** How the outside is waited for: with growing pauses, and knowing which refusal is final. */
-import { PlatformError } from '@robota-sdk/service-kit';
+import { PlatformApiError } from '@robota-sdk/agent-platform/client';
 
 import type { TErrorCode } from '../../shared/contract';
 
@@ -19,7 +19,7 @@ export interface IFault {
 
 /** What to make of a call that failed. Everything that is not certain to fail again is tried again. */
 export function faultOf(error: unknown): IFault {
-  const at = error instanceof PlatformError ? Date.parse(error.resetsAt ?? '') : Number.NaN;
+  const at = error instanceof PlatformApiError ? Date.parse(error.resetsAt ?? '') : Number.NaN;
   if (isRefusal(error, 'quota_exceeded') && !Number.isNaN(at))
     return { final: false, reason: 'service_daily_limit', resetsAt: at };
   return {
@@ -28,5 +28,10 @@ export function faultOf(error: unknown): IFault {
   };
 }
 
-export const isRefusal = (error: unknown, ...codes: string[]): boolean =>
-  error instanceof PlatformError && codes.includes(error.code);
+export const isRefusal = (error: unknown, ...codes: PlatformApiError['code'][]): boolean =>
+  error instanceof PlatformApiError && codes.includes(error.code);
+
+/** For a run that may not have arrived, or that is gone: there is none. */
+export function noneWhenGone(error: unknown): undefined {
+  if (!isRefusal(error, 'not_found')) throw error;
+}

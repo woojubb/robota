@@ -15,13 +15,7 @@ import {
   type IAgentTurnRequest,
   type IAgentTurnResult,
 } from './agent-turn.js';
-import {
-  AGENT_RUN,
-  createAgentRunCapability,
-  type IAgentRunOptions,
-  type IAgentRunRequest,
-  type IAgentRunResult,
-} from './agent-run.js';
+import { createAgentRunCapability, type IAgentRunOptions } from './agent-run.js';
 import { FixtureAgentRun, FixtureAgentTurn } from './fixture-executor.js';
 import { createMcpSignInCapability, createMcpToolsCapability } from './mcp-connection.js';
 import { McpSignInExecutor } from './mcp-sign-in.js';
@@ -79,20 +73,6 @@ export function fixtureAgentRun(delayMs = 0): ICapabilityBinding {
     }),
     new FixtureAgentRun(delayMs),
   );
-}
-
-/** Start an agent run through the public client and wait until it answers or asks for tool results. */
-export function startAgentRun(
-  client: PlatformClient,
-  runId: string,
-  request: IAgentRunRequest,
-  previousRunId?: string,
-) {
-  return client.runToCompletion<IAgentRunResult>(runId, {
-    capability: AGENT_RUN,
-    request,
-    ...(previousRunId ? { previousRunId } : {}),
-  });
 }
 
 /** `mcp.tools@1` with its executor; `mcpEgress` is the same network an agent run reaches MCP servers through. */

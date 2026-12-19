@@ -3,10 +3,11 @@
  * again after a lost answer is the same message. Words that waited long are not sent by themselves:
  * "in an hour" means something else by then.
  */
+import { pauseAfter, sleep } from '@robota-sdk/service-kit/web';
+
 import type { ISayInput, TErrorCode } from '../../shared/contract';
-import { CallError } from './client';
+import { failureOf } from './client';
 import type { IKeeper } from './kept';
-import { pauseAfter, sleep } from './pausing';
 
 const OLD_AFTER_MS = 10 * 60_000;
 
@@ -63,7 +64,7 @@ export function createOutbox(deps: IOutboxDeps): IOutbox {
   const isOld = ({ at }: ISayInput) => Date.now() - Date.parse(at) > OLD_AFTER_MS;
 
   function failed(id: string, error: unknown): void {
-    const code = error instanceof CallError ? error.code : 'offline';
+    const code = failureOf(error);
     if (code === 'signed_out') {
       stopped = true;
       deps.signedOut();

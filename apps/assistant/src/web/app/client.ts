@@ -1,20 +1,18 @@
 /** The page's calls to the server, typed by the contract. */
+import { ask, CallError, failureOf as codeOf } from '@robota-sdk/service-kit/web';
+
 import {
   PERSON_HEADER,
-  type IErrorBody,
   type IRoutes,
   type IStart,
   type TErrorCode,
   type TRouteName,
 } from '../../shared/contract';
 
-/** A refusal by its code; `offline` when no answer came. */
-export class CallError extends Error {
-  constructor(readonly code: TErrorCode | 'offline') {
-    super(code);
-    this.name = 'CallError';
-  }
-}
+export { ask, CallError };
+/** Why a request did not work: the server's code, or `offline` when it was never answered. */
+export type TFailure = TErrorCode | 'offline';
+export const failureOf = codeOf as (error: unknown) => TFailure;
 
 type TInput<K extends TRouteName> = {
   params?: readonly string[];
@@ -28,33 +26,6 @@ export type TCall = <K extends TRouteName>(
   route: K,
   ...input: undefined extends IRoutes[K]['body'] ? [TInput<K>?] : [TInput<K>]
 ) => Promise<IRoutes[K]['answer']>;
-
-/** One request below `/api`. The server's refusals arrive as `CallError`. */
-export async function ask<T>(
-  method: string,
-  path: string,
-  options: { body?: unknown; signal?: AbortSignal; headers?: Record<string, string> } = {},
-): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(`/api${path}`, {
-      method,
-      ...(options.signal ? { signal: options.signal } : {}),
-      headers: {
-        ...options.headers,
-        ...(method === 'GET' ? {} : { 'content-type': 'application/json' }),
-      },
-      // Browsers send an empty body where there is none, and an empty body is no JSON.
-      ...(method === 'GET' ? {} : { body: JSON.stringify(options.body ?? {}) }),
-    });
-  } catch {
-    throw new CallError('offline');
-  }
-  const body: unknown = await response.json().catch(() => undefined);
-  if (!response.ok)
-    throw new CallError((body as IErrorBody | undefined)?.error?.code ?? 'unavailable');
-  return body as T;
-}
 
 /** Everything of the person who is signed in now, and who that is. */
 export const readStart = (): Promise<IStart> => ask('GET', '/me/start');

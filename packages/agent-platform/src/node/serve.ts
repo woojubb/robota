@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 
-import { MAX_BODY_BYTES } from '../adapters/transport/http.js';
+import { MAX_BODY_BYTES } from '../contracts/index.js';
 
 /** Serve a fetch-standard handler on a Node HTTP server. The handlers know nothing about Node. */
 export function serveFetch(

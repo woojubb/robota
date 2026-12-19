@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { CallError } from '@robota-sdk/service-kit/web';
 
 import type { ITurnView } from '../../shared/contract';
-import { ApiError } from '../api';
 import { canRetry, createConversation, randomTurnId, type ITurnPort } from '../chat/turn';
 
 const turn = (part: Partial<ITurnView> = {}): ITurnView => ({
@@ -11,7 +11,7 @@ const turn = (part: Partial<ITurnView> = {}): ITurnView => ({
   steps: [],
   ...part,
 });
-const offline = () => new ApiError('offline');
+const offline = () => new CallError('offline');
 
 /** Each call takes the next prepared answer; an `Error` is thrown. */
 function port(answers: Partial<Record<keyof ITurnPort, (ITurnView | Error)[]>>) {
@@ -40,6 +40,8 @@ const phase = (conversation: ReturnType<typeof start>) => conversation.getState(
 
 beforeEach(() => {
   sleep.mockClear();
+  // The longest of the pauses, which are a little random.
+  vi.spyOn(Math, 'random').mockReturnValue(1);
   clock = 0;
 });
 
@@ -168,7 +170,7 @@ describe('a conversation', () => {
 
   it('keeps the name of a lost message when its repeat is refused', async () => {
     const from = port({
-      say: [offline(), new ApiError('rate_limited'), turn({ status: 'done', reply: 'Hello' })],
+      say: [offline(), new CallError('rate_limited'), turn({ status: 'done', reply: 'Hello' })],
     });
     const conversation = start(from);
     conversation.send('Hi');
@@ -184,7 +186,7 @@ describe('a conversation', () => {
   it('does not waste the visitor’s try on a turn that had failed long ago', async () => {
     const from = port({
       say: [
-        new ApiError('busy'),
+        new CallError('busy'),
         turn({ status: 'failed', error: 'busy' }),
         turn({ id: 'turn-2', status: 'done', reply: 'Hello' }),
       ],
@@ -221,7 +223,7 @@ describe('a conversation', () => {
   });
 
   it('does not repeat by itself what the server refused', async () => {
-    const from = port({ say: [new ApiError('rate_limited'), turn({ status: 'done' })] });
+    const from = port({ say: [new CallError('rate_limited'), turn({ status: 'done' })] });
     const conversation = start(from);
     conversation.send('Hi');
     await vi.waitFor(() =>
@@ -336,7 +338,7 @@ describe('a conversation', () => {
 
     it('is not misled by a refusal that says nothing about the first', async () => {
       const { from, conversation, shown } = await unanswered({
-        say: [new ApiError('rate_limited'), done('1'), done('2')],
+        say: [new CallError('rate_limited'), done('1'), done('2')],
       });
       conversation.send('Second');
       await vi.waitFor(() =>
@@ -348,7 +350,7 @@ describe('a conversation', () => {
     });
 
     it.each([
-      ['refused', new ApiError('agent_daily_limit'), 'agent_daily_limit'],
+      ['refused', new CallError('agent_daily_limit'), 'agent_daily_limit'],
       ['a turn that failed', turn({ status: 'failed', error: 'unavailable' }), 'unavailable'],
     ])('goes on when the first turns out to be %s', async (_, answer, failure) => {
       const { from, conversation, shown } = await unanswered({ say: [answer, done('2')] });
@@ -390,7 +392,7 @@ describe('a conversation', () => {
     });
 
     it('sends the new one at once when the first was refused for certain', async () => {
-      const from = port({ say: [new ApiError('busy'), done('2')] });
+      const from = port({ say: [new CallError('busy'), done('2')] });
       const conversation = start(from);
       conversation.send('First');
       await vi.waitFor(() => expect(conversation.getState().exchanges[0]?.failure).toBe('busy'));
