@@ -19,13 +19,31 @@ const SRC = fileURLToPath(new URL('..', import.meta.url));
 const PACKAGES = fileURLToPath(new URL('../../../../packages/', import.meta.url));
 
 /** Each layer and the layers it builds on, besides itself. */
-const BASE = ['base/kernel', 'base/host', 'base/unit', 'base/sessions', 'base/server'];
+const BASE = [
+  'base/kernel',
+  'base/contract',
+  'wire',
+  'base/host',
+  'base/unit',
+  'base/sessions',
+  'base/server',
+];
 const ALLOWED: Readonly<Record<string, readonly string[]>> = {
   'base/kernel': [],
+  // What the page and the server agree on: the route builders, and every feature's route table.
+  'base/contract': [],
+  wire: ['base/contract'],
   'base/host': ['base/kernel'],
   'base/unit': ['base/kernel', 'base/host'],
   'base/sessions': ['base/kernel', 'base/host', 'base/unit'],
-  'base/server': ['base/kernel', 'base/host', 'base/unit', 'base/sessions'],
+  'base/server': [
+    'base/kernel',
+    'base/contract',
+    'wire',
+    'base/host',
+    'base/unit',
+    'base/sessions',
+  ],
   settings: BASE,
   goals: BASE,
   knowledge: BASE,
@@ -97,32 +115,22 @@ const WRONG_WAY: readonly IEdgeException[] = [
     ['connectors/tools.ts'],
     'connectors hand in how a call is described',
   ),
-  // The router still holds every feature's routes; each feature takes its own.
+  // The router still holds the routes of the features that have not declared their own.
   ...edges(
-    'base/server/router.ts',
+    'base/server/pending-routes.ts',
     [
-      'browser/watched.ts',
       'cases/action.ts',
       'cases/authority.ts',
       'cases/book.ts',
       'cases/reactions.ts',
       'cases/types.ts',
       'connectors/connection.ts',
-      'conversations/forgetting.ts',
-      'conversations/side-chats.ts',
       'delivery/notification-address.ts',
       'delivery/page-outbox.ts',
       'delivery/push-api.ts',
       'delivery/question-delivery.ts',
       'goals/book.ts',
       'goals/runner.ts',
-      'ideas/ideas.ts',
-      'knowledge/types.ts',
-      'knowledge/wiki.ts',
-      'menu/layout.ts',
-      'settings/config.ts',
-      'settings/provider.ts',
-      'spaces/spaces.ts',
       'tasks/routes.ts',
     ],
     'each feature declares its own routes and the router only dispatches',
@@ -161,6 +169,7 @@ const isTest = (file: string): boolean => /(^|\/)(__tests__|testing)\//u.test(fi
 function layerOf(file: string): string {
   if (isTest(file)) return 'tests';
   if (file === 'main.ts' || file === 'compose.ts') return 'root';
+  if (/^([^/]+\/)?contract\.ts$/u.test(file)) return 'wire';
   const [top, second] = file.split('/');
   return top === 'base' ? `base/${second}` : (top ?? '');
 }

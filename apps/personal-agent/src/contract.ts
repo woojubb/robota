@@ -1,0 +1,21 @@
+/**
+ * Every route the page and the server agree on, by feature. The page's client and the server's router
+ * are both built from this table.
+ */
+import { BROWSER_ROUTES } from './browser/contract.js';
+import { CONVERSATION_ROUTES } from './conversations/contract.js';
+import { IDEA_ROUTES } from './ideas/contract.js';
+import { KNOWLEDGE_ROUTES } from './knowledge/contract.js';
+import { MENU_ROUTES } from './menu/contract.js';
+import { SETTINGS_ROUTES } from './settings/contract.js';
+import { SPACE_ROUTES } from './spaces/contract.js';
+
+export const CONTRACT = {
+  knowledge: KNOWLEDGE_ROUTES,
+  ideas: IDEA_ROUTES,
+  spaces: SPACE_ROUTES,
+  menu: MENU_ROUTES,
+  conversations: CONVERSATION_ROUTES,
+  browser: BROWSER_ROUTES,
+  settings: SETTINGS_ROUTES,
+} as const;

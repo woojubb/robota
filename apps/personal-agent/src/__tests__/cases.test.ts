@@ -30,7 +30,7 @@ import { GoalBook } from '../goals/book.js';
 import { createMemoryCaseStore, createFileCaseStore } from '../cases/store.js';
 import { createMemoryGoalStore } from '../testing/goals-memory-store.js';
 
-import { createPersonalApi } from '../base/server/router.js';
+import { createPersonalApi } from '../base/server/pending-routes.js';
 import { createCaseConnectorBindings } from '../cases/authority.js';
 import { createCaseActionScope } from '../connectors/tool-scope.js';
 import { offeredTools, toolResults } from '../testing/scripted-model.js';
@@ -38,7 +38,7 @@ import { createFixtureWebRoot, startHarness } from '../testing/harness.js';
 
 import type { IAskInput } from '../cases/book.js';
 import type { ICase, ICaseStore } from '../cases/types.js';
-import type { IPersonalApiOptions } from '../base/server/router.js';
+import type { IPersonalApiOptions } from '../base/server/pending-routes.js';
 import type { ICaseActionSnapshot } from '../cases/action.js';
 import type { IHarness } from '../testing/harness.js';
 
