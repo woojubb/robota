@@ -1,0 +1,238 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { IStart } from '../../../shared/contract';
+import { words as appWords } from '../../messages/app';
+import { words as threadWords } from '../../messages/thread';
+import { App, localeOf } from '../App';
+import { useDesk } from '../desk';
+import { standInBrowser } from './browser';
+import { changes, item, profile, start } from './person';
+
+vi.mock('../../site', () => ({
+  SignIn: ({ onSignedIn }: { onSignedIn: (isNew: boolean) => void }) => (
+    <button onClick={() => onSignedIn(false)}>sign in here</button>
+  ),
+}));
+vi.mock('../../agenda', () => ({
+  AgendaScreen: () => <p>agenda screen</p>,
+  AgendaPanel: () => <p>agenda panel</p>,
+  EntryCard: () => null,
+  EntryDialog: ({ onClose }: { onClose: () => void }) => (
+    <button onClick={onClose}>close form</button>
+  ),
+}));
+vi.mock('../../memory', () => ({
+  MemoryScreen: () => <p>memory screen</p>,
+  MemoryPanel: () => <a href="/app/memory">see all</a>,
+}));
+vi.mock('../../settings', () => ({
+  SettingsScreen: () => {
+    const { editEntry, signOut } = useDesk();
+    return (
+      <>
+        <button onClick={() => editEntry({ title: 'a' })}>open form</button>
+        <button onClick={() => void signOut()}>sign out</button>
+      </>
+    );
+  },
+}));
+vi.mock('../../actions', () => ({ ActionCard: () => null }));
+vi.mock('../../push', () => ({ PushCard: () => null }));
+
+const t = appWords.en;
+let browser: ReturnType<typeof standInBrowser>;
+
+type TReply = [status: number, body: unknown] | 'offline' | 'quiet';
+/** Answers by method and path; changes are quiet unless a test says something. */
+function service(given: Partial<Record<string, TReply | (() => TReply)>>) {
+  const asked: string[] = [];
+  vi.stubGlobal('fetch', (address: string, { method, signal }: RequestInit) => {
+    const name = `${method} ${address.split('?')[0]}`;
+    asked.push(name);
+    const found = given[name] ?? 'quiet';
+    const reply = typeof found === 'function' ? found() : found;
+    if (reply === 'offline') return Promise.reject(new TypeError('no network'));
+    if (reply === 'quiet')
+      return new Promise((_resolve, reject) =>
+        signal?.addEventListener('abort', () => reject(new Error('aborted'))),
+      );
+    return Promise.resolve(Response.json(reply[1], { status: reply[0] }));
+  });
+  return asked;
+}
+const inside: TReply = [200, { signedIn: true, signUp: true }];
+const signedIn = (given: Partial<IStart> = {}) => ({
+  'GET /api/session': inside,
+  'GET /api/me/start': [
+    200,
+    start({ profile: { ...profile, zone: zoneHere() }, ...given }),
+  ] as TReply,
+});
+const zoneHere = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+async function open() {
+  render(<App />);
+  await settle();
+}
+const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 5)));
+const follow = (name: string) =>
+  act(async () => void fireEvent.click(screen.getByRole('link', { name })));
+
+beforeEach(() => {
+  browser = standInBrowser();
+  localStorage.clear();
+  history.replaceState(null, '', '/app');
+  vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['en-US']);
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('the way into the page', () => {
+  it('asks to sign in without a session, and opens the desk afterwards', async () => {
+    let session: TReply = [200, { signedIn: false, signUp: true }];
+    service({ ...signedIn(), 'GET /api/session': () => session });
+    await open();
+    session = inside;
+    fireEvent.click(screen.getByText('sign in here'));
+    await settle();
+    expect(screen.getByLabelText(threadWords.en.box.label)).toBeTruthy();
+  });
+
+  it('says that there is no connection and opens by itself when it is back', async () => {
+    let session: TReply = 'offline';
+    service({ ...signedIn(), 'GET /api/session': () => session });
+    await open();
+    expect(screen.getByRole('heading').textContent).toBe(t.unreachable.title);
+    session = inside;
+    fireEvent(window, new Event('online'));
+    await settle();
+    expect(screen.getByLabelText(threadWords.en.box.label)).toBeTruthy();
+  });
+
+  it('goes back to signing in when the session has ended', async () => {
+    service({
+      ...signedIn(),
+      'GET /api/me/changes': [401, { error: { code: 'signed_out', message: '' } }],
+    });
+    await open();
+    expect(screen.getByText('sign in here')).toBeTruthy();
+  });
+
+  it('leaves nothing of the person behind when they sign out', async () => {
+    const asked = service({ ...signedIn(), 'DELETE /api/session': [200, {}] });
+    await open();
+    fireEvent.change(screen.getByLabelText(threadWords.en.box.label), {
+      target: { value: 'a secret' },
+    });
+    await follow(t.settings);
+    fireEvent.click(screen.getByText('sign out'));
+    await settle();
+    expect(asked).toContain('DELETE /api/session');
+    expect(screen.getByText('sign in here')).toBeTruthy();
+    expect(JSON.stringify({ ...localStorage })).not.toContain('secret');
+  });
+
+  it('speaks the language of the browser, and that of the person once it knows them', async () => {
+    expect(localeOf(['ko-KR', 'en'])).toBe('ko');
+    expect(localeOf(['fr-FR', 'en-GB'])).toBe('en');
+    expect(localeOf(['fr-FR'])).toBe('en');
+    expect(localeOf([])).toBe('ko');
+    service(signedIn({ profile: { ...profile, locale: 'ko', zone: zoneHere() } }));
+    await open();
+    expect(document.documentElement.lang).toBe('ko');
+    expect(screen.getByRole('link', { name: appWords.ko.settings })).toBeTruthy();
+  });
+});
+
+describe('the screens', () => {
+  it('goes between them by address, and back, without losing the conversation', async () => {
+    service(signedIn({ items: [item(1)] }));
+    await open();
+    expect(document.title).toBe('Conversation · Desk');
+    const box = screen.getByLabelText(threadWords.en.box.label);
+    await follow('see all');
+    expect(location.pathname).toBe('/app/memory');
+    expect(document.title).toBe('Memory · Desk');
+    expect(screen.getByText('memory screen')).toBeTruthy();
+    expect(document.activeElement?.tagName).toBe('MAIN');
+    await act(async () => {
+      history.back();
+      await new Promise((resolve) => addEventListener('popstate', resolve, { once: true }));
+    });
+    expect(screen.queryByText('memory screen')).toBeNull();
+    expect(screen.getByLabelText(threadWords.en.box.label)).toBe(box);
+    expect(document.activeElement).toBe(box);
+  });
+
+  it('has the lists beside the conversation only where there is room', async () => {
+    service(signedIn());
+    await open();
+    expect(screen.getByText('agenda panel')).toBeTruthy();
+    act(() => browser.width('narrow'));
+    expect(screen.queryByText('agenda panel')).toBeNull();
+    await follow(t.agenda);
+    expect(screen.getByText('agenda screen')).toBeTruthy();
+    act(() => browser.width('wide'));
+    // The same list does not stand there twice.
+    expect(screen.queryByText('agenda panel')).toBeNull();
+    expect(screen.getByText('see all')).toBeTruthy();
+  });
+
+  it('opens the form for an entry from any screen', async () => {
+    service(signedIn());
+    await open();
+    await follow(t.settings);
+    fireEvent.click(screen.getByText('open form'));
+    fireEvent.click(screen.getByText('close form'));
+    expect(screen.queryByText('close form')).toBeNull();
+  });
+
+  it('counts in the title and reads out once what came while another screen was open', async () => {
+    const news: TReply[] = [];
+    service({
+      ...signedIn({ items: [item(1)] }),
+      'GET /api/me/changes': () => news.shift() ?? 'quiet',
+    });
+    await open();
+    await follow(t.settings);
+    news.push([200, changes({ items: [item(2, { text: 'It is time' })] })]);
+    fireEvent(window, new Event('focus'));
+    await settle();
+    expect(document.title).toBe('(1) Settings · Desk');
+    const read = screen
+      .getAllByRole('status')
+      .filter(({ textContent }) => textContent === 'It is time');
+    expect(read).toHaveLength(1);
+    await follow('Conversation 1 new');
+    expect(document.title).toBe('Conversation · Desk');
+  });
+});
+
+describe('somebody who travels', () => {
+  const away = () => {
+    const other = zoneHere() === 'Asia/Seoul' ? 'America/New_York' : 'Asia/Seoul';
+    return signedIn({ profile: { ...profile, zone: other } });
+  };
+
+  it('is asked whether the time of the new place should count', async () => {
+    const asked = service({ ...away(), 'PATCH /api/me/profile': [200, {}] });
+    await open();
+    fireEvent.click(screen.getByText(t.zone.change));
+    await settle();
+    expect(asked).toContain('PATCH /api/me/profile');
+  });
+
+  it('is not asked again after they said no', async () => {
+    service(away());
+    await open();
+    fireEvent.click(screen.getByText(t.zone.keep));
+    cleanup();
+    await open();
+    expect(screen.queryByText(t.zone.keep)).toBeNull();
+  });
+});
