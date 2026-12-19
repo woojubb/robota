@@ -9,7 +9,9 @@ import type { IAgent, IComposed, IHistoryEntry, IOwnWork, IPorts } from '../pers
 import { addDays, zonedParts } from '../time/zone';
 import { dated, moment } from './clock';
 import { ENTRIES_SHOWN, instructions, MEMORIES_CHARS } from './instructions';
+import { withheldNames } from './names';
 import { createRefs } from './refs';
+import { TOOL_NOTES } from './rules';
 
 /** What the platform takes: messages and characters of history, and bytes of the whole body in UTF-8. */
 const MAX_HISTORY_MESSAGES = 100;
@@ -17,8 +19,6 @@ const MAX_HISTORY_CHARS = 32_768;
 const MAX_BODY_BYTES = 128 * 1_024;
 /** For what is sent around the request. */
 const ENVELOPE_BYTES = 1_024;
-const MAX_WITHHELD = 100;
-const MAX_WITHHELD_CHARS = 64;
 
 /** Messages that waited together come as one input of at most 8,000 characters. */
 const INPUT_CHARS = 8_000;
@@ -105,15 +105,11 @@ function offered(tools: readonly ITool[], own: boolean) {
   return tools
     .filter(({ doing }) => !own || doing === 'recalling')
     .toSorted((one, other) => takesQuery(one) - takesQuery(other))
-    .map(({ name, description, parameters }) => ({ name, description, parameters }));
-}
-
-/** What must not leave with a web search. */
-function withheld({ email, callMe }: IProfile, names: readonly string[]): string[] {
-  const all = [email, callMe ?? '', ...names]
-    .map((word) => wellFormed(word).trim().slice(0, MAX_WITHHELD_CHARS))
-    .filter((word) => word !== '');
-  return [...new Set(all)].slice(0, MAX_WITHHELD);
+    .map(({ name, description, parameters }) => ({
+      name,
+      description: [description, TOOL_NOTES[name]].filter(Boolean).join(' '),
+      parameters,
+    }));
 }
 
 /** The platform's own estimate, summed over the calls a run of this kind usually makes. */
@@ -161,6 +157,14 @@ export function createCompose(
     const searches = kind.web ? Math.max(0, Math.min(left, SEARCHES)) : 0;
     const input = !own ? words : own.kind === 'look' ? own.title : briefingInput(own, ports, zone);
     const refs = createRefs();
+    const memories = ports.memory.forRun(input, MEMORIES_CHARS);
+    const all = ports.memory.views();
+    const said = ports.thread.history(kind.history);
+    const withhold = () => {
+      const last = new Map(all.map(({ name, at: spokenAt }) => [name, spokenAt]));
+      const read = [input, ...[...memories, ...said].map(({ text }) => text)].join('\n');
+      return withheldNames(profile, ports.memory.names(), (name) => last.get(name) ?? '', read);
+    };
     const request = {
       instructions: instructions({
         profile,
@@ -171,21 +175,16 @@ export function createCompose(
         ...(undone ? { undone } : {}),
         ...(own ? { own } : { words }),
         entries: own ? [] : ports.agenda.open(ENTRIES_SHOWN + 1),
-        memories: ports.memory.forRun(input, MEMORIES_CHARS),
-        memoriesInAll: ports.memory.views().length,
+        memories,
+        memoriesInAll: all.length,
       }),
       input: cut(wellFormed(input), INPUT_CHARS),
       tools: offered(tools(), own !== undefined),
-      ...(searches > 0
-        ? { web: { searches, pages: PAGES, withhold: withheld(profile, ports.memory.names()) } }
-        : {}),
+      ...(searches > 0 ? { web: { searches, pages: PAGES, withhold: withhold() } } : {}),
       maxModelCalls: kind.maxModelCalls,
       maxOutputTokens: kind.maxOutputTokens,
     };
-    const history = newest(
-      timed(ports.thread.history(kind.history), zone),
-      MAX_BODY_BYTES - ENVELOPE_BYTES - bytesOf(request),
-    );
+    const history = newest(timed(said, zone), MAX_BODY_BYTES - ENVELOPE_BYTES - bytesOf(request));
     const whole = { ...request, ...(history.length > 0 ? { history } : {}) };
     return { request: whole, refs: refs.keep(), units: size(whole, kind), searches };
   };

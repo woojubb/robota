@@ -1,6 +1,6 @@
 /** How the word lists of the message files are compared with what was written, sentence by sentence. */
 export const SENTENCE_END = /(?<=[.!?\u2026])\s+|\n+/u;
-const HANGUL = /\p{Script=Hangul}/u;
+export const HANGUL = /\p{Script=Hangul}/u;
 /** Spaces in Korean are a matter of taste, so they are compared without. */
 const dense = (text: string): string => text.replace(/\s+/gu, '');
 export const normal = (text: string): string =>

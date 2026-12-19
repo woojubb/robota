@@ -4,8 +4,9 @@ import type { IFeature, ITool } from '../person/feature';
 import type { IAgent, IHost, IPorts } from '../person/ports';
 import { readAnswer } from './answer';
 import { createCarryOut } from './carry-out';
+import { claims } from './claims';
 import { createCompose } from './compose';
-import { claims, promises } from './promises';
+import { promises } from './promises';
 import { createRefs } from './refs';
 
 export function createAgent(

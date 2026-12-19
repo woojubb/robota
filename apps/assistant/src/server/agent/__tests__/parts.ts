@@ -51,7 +51,10 @@ export function agentStage(kept: IKeptParts = {}) {
     memory: {
       ...s.ports.memory,
       forRun: () => memories,
-      views: () => Array.from({ length: kept.memoriesInAll ?? memories.length }) as never,
+      views: () =>
+        Array.from({ length: kept.memoriesInAll ?? memories.length }, () => ({
+          about: 'me',
+        })) as never,
       names: () => kept.names ?? [],
     },
     thread: { ...s.ports.thread, history: () => history },

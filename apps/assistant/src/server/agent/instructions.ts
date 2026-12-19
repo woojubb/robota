@@ -150,12 +150,14 @@ function clock({ now, writtenAt, profile, own }: IKnown): string {
   return `${at} They wrote the message you answer at ${moment(writtenAt, profile.zone)}: what it says of time counts from then.`;
 }
 
-/** The dates of the days they name by their week: a wrong one is the worst mistake, so nobody counts. */
+/** The dates of the days they name: a wrong one is the worst mistake, so nobody counts. */
 function named({ words: said = '', writtenAt, now, profile: { zone } }: IKnown): string[] {
   const today = zonedParts(now, zone).date;
-  const found = daysNamedIn(said, writtenAt ?? now, zone).map(({ name, date }) => {
-    const passed = `, which has passed: say so, and ask which day they mean`;
-    return `${JSON.stringify(name)} is ${date}${date < today ? passed : ''}`;
+  const found = daysNamedIn(said, writtenAt ?? now, zone).map(({ name, date, isBare }) => {
+    const day = `${JSON.stringify(name)} is ${date}`;
+    if (date < today) return `${day}, which has passed: say so, and ask which day they mean`;
+    if (!isBare) return day;
+    return `${day}, ${date === today ? 'today, or a week later when that hour is over' : 'the next one to come'}`;
   });
   return found.length > 0 ? [`In their message ${found.join('; ')}.`] : [];
 }
