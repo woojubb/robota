@@ -1,15 +1,12 @@
 import { ExecutionError } from '@robota-sdk/agent-platform';
 
-import type { IAgentTool } from './agent-run.js';
+import { READ_PAGE, WEB_SEARCH, type IAgentTool, type IWebSource } from './agent-run.js';
 import { openableAddress, pageAddress } from './page-address.js';
 import {
-  READ_PAGE,
-  WEB_SEARCH,
   WebSearchError,
   type IWebAccess,
   type IWebPage,
   type IWebResult,
-  type IWebSource,
   type TPageRefusal,
   type TWebCharge,
 } from './web-access.js';

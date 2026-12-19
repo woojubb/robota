@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The server of Robota Front Desk: anyone makes an AI agent that answers for them from knowledge they give it, and shares it by link or embeds it. Every answer is a run on the hosted Robota platform, reached only through its public HTTP API with a project key, as any outside customer would. The service holds the people, their agents and what visitors say; the platform holds the model.
+The server of Robota Front Desk: anyone makes an AI agent that answers for them from knowledge they give it, and shares it by link or embeds it. Every answer is a run on the hosted Robota platform, reached only through its public HTTP API with a project key, by the client the platform gives every customer. The service holds the people, their agents and what visitors say; the platform holds the model.
 
 ## Contract
 

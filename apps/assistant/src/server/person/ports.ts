@@ -1,5 +1,6 @@
 /** What the parts of a person's object ask of each other, and what the object asks of the world. */
-import type { IPlatform } from '@robota-sdk/service-kit';
+import type { PlatformClient } from '@robota-sdk/agent-platform/client';
+import type { IAgentRunRequest } from '@robota-sdk/agent-platform-robota/contract';
 
 import type {
   IActionView,
@@ -17,7 +18,6 @@ import type {
   TLocale,
 } from '../../shared/contract';
 import type { IPost } from '../messages/post/mails';
-import type { IPlatformRuns } from '../platform-runs';
 import type { ICallContext, IManyChange, IRefs, TToolDoing } from './feature';
 
 export type TCardRef =
@@ -119,7 +119,7 @@ export interface IOwn {
 }
 
 export interface IComposed {
-  request: Record<string, unknown>;
+  request: IAgentRunRequest;
   /** To be kept with the turn: `IAgent.refs` makes them usable again. */
   refs: string;
   /** Rough size, to reserve. */
@@ -284,7 +284,10 @@ export interface IHost {
   person(): string;
   /** The random id the platform knows this person by (`endUserId` of every run); it says nothing here. */
   endUser(): string;
-  platform: IPlatform & IPlatformRuns;
+  platform: Pick<
+    PlatformClient,
+    'putRun' | 'getRun' | 'answerRun' | 'cancelRun' | 'deleteRun' | 'deleteEndUserRuns'
+  >;
   service: IService;
   push(device: IDeviceInput, message: IPushMessage): Promise<TPushAnswer>;
   pushKey: string;

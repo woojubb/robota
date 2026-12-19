@@ -4,9 +4,7 @@
  * stops when its signal aborts, and may throw; a failure is told to the agent and never ends its run.
  */
 
-/** The tools' names, as the agent calls them and the steps show them. */
-export const WEB_SEARCH = 'web_search';
-export const READ_PAGE = 'read_page';
+export type { IWebSource } from './contract/agent-run.js';
 
 export interface IWebResult {
   title: string;
@@ -63,10 +61,4 @@ export type TWebPageReader = (
 export interface IWebAccess {
   search: TWebSearch;
   readPage: TWebPageReader;
-}
-
-/** A page a step's result came from, for the caller to show. */
-export interface IWebSource {
-  title: string;
-  url: string;
 }

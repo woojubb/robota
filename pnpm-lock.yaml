@@ -239,6 +239,12 @@ importers:
 
   apps/agent-desk:
     dependencies:
+      '@robota-sdk/agent-platform':
+        specifier: workspace:^
+        version: link:../../packages/agent-platform
+      '@robota-sdk/agent-platform-robota':
+        specifier: workspace:^
+        version: link:../../packages/agent-platform-robota
       '@robota-sdk/service-kit':
         specifier: workspace:^
         version: link:../../packages/service-kit
@@ -441,6 +447,12 @@ importers:
 
   apps/assistant:
     dependencies:
+      '@robota-sdk/agent-platform':
+        specifier: workspace:^
+        version: link:../../packages/agent-platform
+      '@robota-sdk/agent-platform-robota':
+        specifier: workspace:^
+        version: link:../../packages/agent-platform-robota
       '@robota-sdk/knowledge-wiki':
         specifier: workspace:^
         version: link:../../packages/knowledge-wiki

@@ -4,24 +4,26 @@
  * A turn is advanced by whoever reads it, so one whose reader went away still finishes correctly when
  * it is read later, and two readers racing end up in the same place.
  */
+import { PlatformApiError, type PlatformClient } from '@robota-sdk/agent-platform/client';
 import {
-  ANSWER_BYTES,
-  PlatformError,
-  bounded,
-  cut,
+  AGENT_RUN,
+  answerWith,
+  askedOf,
   estimateTokens,
-  fitResults,
-  type IPlatform,
-  type IPlatformRun,
-  type IToolCall,
-  type IToolResult,
-} from '@robota-sdk/service-kit';
+  isOver,
+  stepsOf,
+  useOf,
+  type IAgentRunRequest,
+  type IAgentToolCall,
+  type IAgentToolOutput,
+  type TAgentRun,
+} from '@robota-sdk/agent-platform-robota/contract';
+import { bounded, cut } from '@robota-sdk/service-kit';
 
 import type { IDecisionBody, ITurnView, TErrorCode, TLocale } from '../shared/contract';
 import { LIMITS } from '../shared/contract';
 import {
   ALREADY_ANSWER,
-  CAPABILITY,
   ALREADY_READ,
   SEARCH_CHARS_PAST_SHARES,
   SEARCH_CHARS_PER_ANSWER,
@@ -55,9 +57,12 @@ export const BUSY_PAUSES_MS = [1_000, 1_500, 1_500];
 export const MAX_WAIT_SECONDS = 20;
 export const MAX_REPLY_CHARS = 20_000;
 
+/** What the service asks of the platform it is a customer of. */
+export type TPlatform = Pick<PlatformClient, 'putRun' | 'getRun' | 'answerRun' | 'usage'>;
+
 export interface IChatDeps {
   store: TRemoteStore;
-  platform: IPlatform;
+  platform: TPlatform;
   now(): number;
   sleep(ms: number): Promise<void>;
   /** An unguessable identifier. */
@@ -110,14 +115,10 @@ export function view(turn: ITurnRecord): ITurnView {
 async function dailyLimitReached(deps: IChatDeps): Promise<boolean> {
   try {
     const usage = await deps.platform.usage();
-    return (usage.capabilities[CAPABILITY]?.units ?? 0) >= usage.dailyUnitLimit;
+    return (usage.capabilities[AGENT_RUN]?.units ?? 0) >= usage.dailyUnitLimit;
   } catch {
     return false;
   }
-}
-
-async function quotaCode(deps: IChatDeps): Promise<TErrorCode> {
-  return (await dailyLimitReached(deps)) ? 'service_daily_limit' : 'busy';
 }
 
 export type TSay = { ok: true; turn: ITurnView } | { ok: false; code: TErrorCode };
@@ -166,7 +167,7 @@ export async function say(
     const turn = await deps.store.getTurn(turnId);
     return turn ? { ok: true, turn: view(turn) } : { ok: false, code: 'unavailable' };
   }
-  const request = {
+  const request: IAgentRunRequest = {
     input: buildInput(begun.history, input.text),
     instructions: composed,
     tools,
@@ -181,10 +182,10 @@ export async function say(
   };
   for (;;) {
     try {
-      await deps.platform.putRun(turnId, { capability: CAPABILITY, request });
+      await deps.platform.putRun(turnId, { capability: AGENT_RUN, request });
       break;
     } catch (error) {
-      if (!(error instanceof PlatformError)) throw error;
+      if (!(error instanceof PlatformApiError)) throw error;
       // The run exists already, perhaps with another minute in its words (a repeat submitted it in
       // parallel): it is this turn's own, since the id is.
       if (error.code === 'run_conflict') break;
@@ -206,11 +207,15 @@ export async function say(
   return { ok: true, turn: view(turn) };
 }
 
-async function fetchRun(deps: IChatDeps, turn: ITurnRecord, wait: number) {
+async function fetchRun(
+  deps: IChatDeps,
+  turn: ITurnRecord,
+  wait: number,
+): Promise<TAgentRun | undefined> {
   try {
     return await deps.platform.getRun(turn.id, wait);
   } catch (error) {
-    if (error instanceof PlatformError && error.code === 'not_found') {
+    if (error instanceof PlatformApiError && error.code === 'not_found') {
       // A run never submitted is not lost: the page may still repeat the message, which submits it. Given
       // up on, its message is given back.
       const waiting = !turn.submitted && deps.now() - turn.createdAt < STALE_TURN_MS;
@@ -221,7 +226,7 @@ async function fetchRun(deps: IChatDeps, turn: ITurnRecord, wait: number) {
       }
       return undefined;
     }
-    if (error instanceof PlatformError)
+    if (error instanceof PlatformApiError)
       deps.log('platform refusal', { code: error.code, status: error.status });
     throw new Unavailable();
   }
@@ -256,20 +261,20 @@ export async function readTurn(
  * written beside it ("I am sending this on") is false and is left out; a text repeated word for word
  * is said once. Without steps the output is all there is.
  */
-function answerOf(run: IPlatformRun, declined: boolean): string {
-  const output = run.result?.output;
-  const whole = typeof output === 'string' ? output.trim() : '';
-  if (!Array.isArray(run.steps)) return whole;
-  const steps = run.steps as { type?: unknown; text?: unknown; name?: unknown }[];
+function answerOf(run: TAgentRun, declined: boolean): string {
+  const steps = stepsOf(run);
+  if (steps.length === 0) return (run.result?.output ?? '').trim();
   const texts: string[] = [];
   steps.forEach((step, at) => {
-    if (step.type !== 'message' || typeof step.text !== 'string') return;
+    if (step.type !== 'message') return;
     const text = step.text.trim();
     if (text === '' || texts.includes(text)) return;
     if (declined) {
       // Beside the card: calls follow in the same turn of the model, before its next text.
-      for (let next = at + 1; next < steps.length && steps[next]?.type !== 'message'; next += 1)
-        if (steps[next]?.type === 'tool_call' && steps[next]?.name === LEAVE_TOOL) return;
+      for (const next of steps.slice(at + 1)) {
+        if (next.type === 'message') break;
+        if (next.type === 'tool_call' && next.name === LEAVE_TOOL) return;
+      }
     }
     texts.push(text);
   });
@@ -298,7 +303,7 @@ async function failWithoutFault(
   if (noted.tell) deps.notifyOperator({ cause, stops });
 }
 
-async function failRun(deps: IChatDeps, turn: ITurnRecord, run: IPlatformRun): Promise<void> {
+async function failRun(deps: IChatDeps, turn: ITurnRecord, run: TAgentRun): Promise<void> {
   const reason = run.error?.reason ?? '';
   deps.log('run ended', { status: run.status, code: run.error?.code ?? null, reason });
   // The day's allowance of the whole service (or of what is left of it for a run) is used up: a visitor is
@@ -314,8 +319,6 @@ async function failRun(deps: IChatDeps, turn: ITurnRecord, run: IPlatformRun): P
     return;
   }
   if (PAUSING.test(reason)) return failWithoutFault(deps, turn, 'paused', reason, true, 'always');
-  if (run.error?.code === 'quota_exceeded')
-    return failWithoutFault(deps, turn, await quotaCode(deps), 'quota', false, 'always');
   if (/\/model-call-limit$/u.test(reason))
     return void (await deps.store.failTurn(turn.id, 'unavailable', deps.now()));
   return failWithoutFault(deps, turn, 'unavailable', reason || run.error?.code || 'run', false);
@@ -324,18 +327,11 @@ async function failRun(deps: IChatDeps, turn: ITurnRecord, run: IPlatformRun): P
 async function advance(
   deps: IChatDeps,
   turn: ITurnRecord,
-  run: IPlatformRun,
+  run: TAgentRun,
   mayAct: boolean,
 ): Promise<ITurnRecord> {
-  if (['succeeded', 'failed', 'cancelled'].includes(run.status)) {
-    const used = run.usage?.units;
-    // What the platform reports replaces what the turn held back; with no report the hold stands.
-    await deps.store.recordUnits(
-      turn.id,
-      typeof used === 'number' && Number.isFinite(used) && used >= 0 ? used : undefined,
-      deps.now(),
-    );
-  }
+  // What the platform reports replaces what the turn held back; with no report the hold stands.
+  if (isOver(run)) await deps.store.recordUnits(turn.id, useOf(run)?.units, deps.now());
   switch (run.status) {
     case 'succeeded': {
       const whole = answerOf(run, turn.decision?.approve === false);
@@ -367,7 +363,7 @@ async function advance(
   return reload(deps, turn);
 }
 
-function leaveResult(call: IToolCall, decision: IDecision): IToolResult {
+function leaveResult(call: IAgentToolCall, decision: IDecision): IAgentToolOutput<string> {
   const { name, contact, note } = decision;
   return {
     toolCallId: call.id,
@@ -382,14 +378,14 @@ function leaveResult(call: IToolCall, decision: IDecision): IToolResult {
 async function act(
   deps: IChatDeps,
   turn: ITurnRecord,
-  run: IPlatformRun,
+  run: TAgentRun,
   anew = false,
 ): Promise<ITurnRecord> {
-  const action = run.action;
+  const action = askedOf(run);
   if (!action) return reload(deps, turn);
-  const calls = action.request.toolCalls ?? [];
+  const calls = action.toolCalls;
   const entries = await deps.store.knowledgeFor(turn.agentId);
-  const results: IToolResult[] = [];
+  const results: IAgentToolOutput<string>[] = [];
   const steps: TStoredStep[] = [];
   let leaveId: string | undefined;
   // Searches cost the turn: what it did before this action counts, but a call seen again does not.
@@ -515,20 +511,19 @@ async function act(
       return act(deps, turn, run, true);
   }
   await deps.store.addSteps(turn.id, steps, deps.now(), anew);
-  let next: IPlatformRun | undefined;
+  let next: TAgentRun | undefined;
   for (let pauses = 0; next === undefined; pauses += 1) {
     try {
-      next = await deps.platform.answerRun(run.id, action.id, fitResults(results, ANSWER_BYTES));
+      // Another reader may have answered first, or the run have ended: then this is the run as it is now.
+      next = await deps.platform.answerRun(run.id, {
+        actionId: action.id,
+        answer: answerWith(results),
+      });
     } catch (error) {
-      if (
-        error instanceof PlatformError &&
-        (error.code === 'run_conflict' || error.code === 'not_found')
-      ) {
-        // Another reader answered first, or the run ended meanwhile: read it again and go by that.
-        const again = await fetchRun(deps, turn, 0);
-        if (!again) return reload(deps, turn);
-        next = again;
-      } else if (error instanceof PlatformError && error.code === 'quota_exceeded') {
+      if (error instanceof PlatformApiError && error.code === 'not_found') {
+        next = await fetchRun(deps, turn, 0);
+        if (!next) return reload(deps, turn);
+      } else if (error instanceof PlatformApiError && error.code === 'quota_exceeded') {
         // Only the day's end is final. Too many runs at once passes: the run still waits for its answer.
         if (await dailyLimitReached(deps)) {
           await deps.store.failTurn(turn.id, 'service_daily_limit', deps.now(), 'always');
@@ -538,7 +533,7 @@ async function act(
         if (pause === undefined) throw new Unavailable();
         await deps.sleep(pause);
       } else {
-        if (error instanceof PlatformError)
+        if (error instanceof PlatformApiError)
           deps.log('platform refusal', { code: error.code, status: error.status });
         throw new Unavailable();
       }
@@ -570,7 +565,7 @@ export async function decide(
   // the platform gave up on (it waits a limited time) must not leave a message behind.
   const waiting = await fetchRun(deps, turn, 0);
   if (!waiting) return { ok: true, turn: view(await reload(deps, turn)) };
-  const asked = waiting.action?.request.toolCalls?.some((call) => call.id === draft.callId);
+  const asked = askedOf(waiting)?.toolCalls.some((call) => call.id === draft.callId);
   if (waiting.status !== 'requires_action' || !asked)
     return { ok: true, turn: view(await advance(deps, turn, waiting, false)) };
   const name = bounded(body.name ?? draft.name, LIMITS.nameChars, { allowEmpty: true });

@@ -2,21 +2,25 @@
  * The agent as the platform runs it: its instructions, its two tools and what the service answers when
  * the agent calls them. The agent's own words come from the owner; the rules around them are fixed.
  */
-import { cut, multiLine, oneLine, type IToolCall, type IToolResult } from '@robota-sdk/service-kit';
+import {
+  MAX_RUN_INSTRUCTIONS_CHARS,
+  MAX_RUN_OUTPUT_TOKENS,
+  type IAgentToolCall,
+  type IAgentToolOutput,
+} from '@robota-sdk/agent-platform-robota/contract';
+import { cut, multiLine, oneLine } from '@robota-sdk/service-kit';
 
 import { LIMITS, LOCALES } from '../shared/contract';
 import { MAX_RESULT_CHARS, search, type IEntry } from './knowledge';
 import { catalog } from './messages';
 import type { IHistoryEntry, TCardField } from './store';
 
-export const CAPABILITY = 'agent.run@1';
 export const MAX_MODEL_CALLS = 6;
 /**
- * The longest an answer may be: a list of ten places with a line each needs about 700 tokens, twice that
+ * As long as the platform lets an answer be: a list of ten places with a line each needs about 700 tokens, twice that
  * in Korean. Only the call that writes the answer uses it, so a turn costs at most this much more.
  */
-export const MAX_OUTPUT_TOKENS = 4_096;
-export const MAX_INSTRUCTIONS_CHARS = 16_384;
+export const MAX_OUTPUT_TOKENS = MAX_RUN_OUTPUT_TOKENS;
 export const MAX_TITLES = 50;
 export const MAX_SEARCHES = 6;
 export const SEARCH_TOOL = 'search_knowledge';
@@ -116,7 +120,7 @@ export function instructions(agent: {
     .join('\n')}`;
   const fixed = `${head}\n\n\n${tail}`.length;
   let titles = '';
-  let budget = MAX_INSTRUCTIONS_CHARS - fixed - 80;
+  let budget = MAX_RUN_INSTRUCTIONS_CHARS - fixed - 80;
   const shown: string[] = [];
   for (const title of agent.titles.slice(0, MAX_TITLES)) {
     // Quoted: a title is a visitor-independent but not trusted text, and stays one value in the list.
@@ -189,12 +193,12 @@ export interface ISearchStep {
   titles: string[];
   /** Every entry was read, whatever the words matched. */
   all: boolean;
-  result: IToolResult;
+  result: IAgentToolOutput<string>;
 }
 
 /** Answers one `search_knowledge` call. */
 export function answerSearch(
-  call: IToolCall,
+  call: IAgentToolCall,
   entries: readonly IEntry[],
   allowed = true,
   alreadyRead = false,

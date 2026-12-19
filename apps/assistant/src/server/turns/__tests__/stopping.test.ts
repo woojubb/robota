@@ -1,5 +1,5 @@
 /** The person changes their mind: an answer is stopped, or words are taken back. */
-import { PlatformError } from '@robota-sdk/service-kit';
+import { PlatformApiError } from '@robota-sdk/agent-platform/client';
 import { describe, expect, it } from 'vitest';
 
 import { entry, recall, talk } from './talk';
@@ -60,9 +60,10 @@ describe('stopping', () => {
   it('before the platform says no to the run starts nothing anew', async () => {
     const t = talk();
     const { reached, go } = slow(t, 'PUT');
-    const { putRun } = t.s.host.platform;
-    t.s.host.platform.putRun = (id, body) =>
-      putRun(id, body).then(() => Promise.reject(new PlatformError('run_conflict', 409, '')));
+    const { platform } = t.s.host;
+    const putRun = platform.putRun.bind(platform);
+    platform.putRun = (id, body) =>
+      putRun(id, body).then(() => Promise.reject(new PlatformApiError('run_conflict', 409, '')));
     await t.post('Hello');
     await reached;
     await stop(t);

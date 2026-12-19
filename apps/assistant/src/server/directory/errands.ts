@@ -2,10 +2,10 @@
  * What the directory still has to bring about elsewhere. An errand is written together with what makes it
  * necessary and goes away only when it was done, so a restart or a failure in between loses none.
  */
+import type { PlatformClient } from '@robota-sdk/agent-platform/client';
 import { numberOf, textOf, type ISql } from '@robota-sdk/service-kit';
 
 import type { IPersonObject, TRemote } from '../objects';
-import { deleteAllRunsOf, type IPlatformRuns } from '../platform-runs';
 
 export interface IErrand {
   /**
@@ -25,7 +25,7 @@ export type TClaimed = Required<IErrand> & { asked: number };
 export type IPersonErrands = TRemote<Pick<IPersonObject, 'sessionEnded' | 'request' | 'erase'>>;
 export interface IOutside {
   person(id: string): IPersonErrands;
-  runs: IPlatformRuns;
+  platform: Pick<PlatformClient, 'deleteEndUserRuns'>;
 }
 
 export const ERRANDS_AT_ONCE = 20;
@@ -118,8 +118,10 @@ export async function runErrand(errand: IErrand, outside: IOutside): Promise<boo
     }
     case 'empty':
       return outside.person(person).erase();
-    case 'runs':
-      return deleteAllRunsOf(outside.runs, detail);
+    case 'runs': {
+      const { stopping, more } = await outside.platform.deleteEndUserRuns(detail);
+      return stopping === 0 && !more;
+    }
     default:
       return true;
   }

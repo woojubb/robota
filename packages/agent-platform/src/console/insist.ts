@@ -2,12 +2,7 @@
  * A request that got no answer is not a refusal: the run may have been accepted and may be working. So
  * it is sent again, which is safe, since a run id and an action id are each acted on once.
  */
-import { PlatformApiError } from '../client/client.js';
-import type { IRunView } from '../contracts/index.js';
-
-/** Whether nothing is known of what became of the request: no connection, or a server that broke down. */
-export const isUnanswered = (error: unknown): boolean =>
-  error instanceof PlatformApiError && (error.code === 'network' || error.code === 'internal');
+import { isUnanswered } from '../client/client.js';
 
 const LONGEST_PAUSE_MS = 15_000;
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -36,25 +31,5 @@ export async function insist<T>(
       await wait(Math.min(1_000 * 2 ** (tried - 1), LONGEST_PAUSE_MS));
       if (!going()) return undefined;
     }
-  }
-}
-
-/**
- * Answers a run's action. When the reply is lost, or a second try is refused because the first arrived,
- * the run itself tells: if it no longer waits on this action, the answer was taken.
- */
-export async function answerOnce(
-  actionId: string,
-  send: () => Promise<IRunView>,
-  read: () => Promise<IRunView>,
-): Promise<IRunView> {
-  try {
-    return await send();
-  } catch (error) {
-    const unsure =
-      isUnanswered(error) || (error instanceof PlatformApiError && error.code === 'run_conflict');
-    const run = unsure ? await read().catch(() => undefined) : undefined;
-    if (run && run.action?.id !== actionId) return run;
-    throw error;
   }
 }

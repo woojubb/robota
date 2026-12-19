@@ -33,11 +33,12 @@ Composition roots
                             gateway, a Durable Object data host and a container executor
   apps/agent-desk           Robota Front Desk: people make an agent that answers for them and share it.
                             A customer of the hosted server through its public HTTP API alone, as a
-                            Worker with its own data, built on service-kit; no SDK dependency
+                            Worker with its own data, built on service-kit, the client of
+                            agent-platform and the contract of agent-platform-robota
   apps/assistant            Desk: an assistant of one's own for anybody who signs up. A customer of the
                             hosted server through its public HTTP API alone, as a Worker with one data
-                            object for each person, built on service-kit and knowledge-wiki; no SDK
-                            dependency
+                            object for each person, built on service-kit, knowledge-wiki, the client
+                            of agent-platform and the contract of agent-platform-robota
   apps/personal-agent-host  Control plane for isolated personal and headless agents, with project-scoped
                             provisioning and per-instance releases; Node built-ins only, no SDK dependency
   apps/starter-nextjs       Next.js chat starter over agent-framework
@@ -55,7 +56,8 @@ SDK packages (@robota-sdk/*)
                         runtime state; it composes the framework's and session's Node entries to
                         hold approved workspace roots) ·
                         agent-platform-robota (private until released: Robota capabilities for the
-                        hosting kit, starting with agent.turn@1 on a Robota session)
+                        hosting kit, starting with agent.turn@1 on a Robota session; its ./contract
+                        entry is agent.run@1 for its callers, without the SDK)
   Presentation          agent-ui-terminal (React + Ink)
                         agent-ui-web (browser session surface) ·
                         agent-gui-web (private GUI web app)
@@ -96,8 +98,8 @@ SDK packages (@robota-sdk/*)
                         ledger, gateway, executor endpoint, client and console; no @robota-sdk
                         dependency, Node host code behind ./node) ·
                         service-kit (private: what a small hosted service needs whatever it is about:
-                        signing people in by a mailed code, an HTTP and a mail frame, text and page
-                        reading, a client of the hosted server's public API; no @robota-sdk dependency)
+                        signing people in by a mailed code, an HTTP and a mail frame, notifications,
+                        text and page reading; no @robota-sdk dependency)
 
 External workflow library
   @robota-sdk/workflows/command ← agent-cli (/workflows)
@@ -151,6 +153,11 @@ many roots use it. A composition root that npm publishes may stay in `packages/`
 
 - **Strict one-way dependency direction** — No bidirectional production dependencies. A package owns
   its public surface instead of forwarding another package's (see `RE-EXPORT`).
+- **Products stand on Robota** — An app uses what Robota has and never implements it a second time,
+  in the app or beside it; where Robota cannot carry a product yet, it is refactored until it can. A
+  second copy learns what the first one lacks, and neither is ever whole. A customer of the hosted
+  server stays outside it all the same: the client of the public HTTP API is the interface, and
+  nothing of the server runs in the product.
 - **Ports and adapters** — Core packages define port interfaces. Adapters implement them. No direct infrastructure coupling.
 - **SPEC as contract** — Each package's `docs/SPEC.md` records its purpose, contract, invariants and
   design decisions; a change to a contract rewrites the matching SPEC sentence.

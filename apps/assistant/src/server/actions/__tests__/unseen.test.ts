@@ -38,7 +38,13 @@ it('a whole turn leaves none of them behind', async () => {
   ];
   s.platform.state.onAnswer = (id) => {
     const source = { title: marked('A tea house'), url: 'https://tea.example.com/' };
-    const step = { type: 'tool_result', id: 'w1', name: 'web_search', sources: [source] };
+    const step = {
+      type: 'tool_result',
+      id: 'w1',
+      name: 'web_search',
+      output: '',
+      sources: [source],
+    };
     s.platform.runs.get(id)?.steps.push(step);
   };
   const body = { id: 'message-1', text: 'Note it all', at: new Date(NOW).toISOString() };

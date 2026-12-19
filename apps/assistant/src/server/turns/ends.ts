@@ -1,5 +1,6 @@
 /** How a turn ends, each time in one step: its answer, a failure the person learns of, or a stop. */
-import { cut, type IPlatformRun } from '@robota-sdk/service-kit';
+import { useOf, type TAgentRun } from '@robota-sdk/agent-platform-robota/contract';
+import { cut } from '@robota-sdk/service-kit';
 
 import type { TErrorCode } from '../../shared/contract';
 import { voiceFor } from '../messages/thread';
@@ -9,7 +10,7 @@ import { isUsedUp } from './amounts';
 import type { TDrops } from './drops';
 import type { TInput } from './input';
 import { pauseAfter } from './outside';
-import { addressesIn, failureOf, foundBy, readsWeb, sourcesOf, useOf, wasLeftAlone } from './run';
+import { addressesIn, failureOf, foundBy, readsWeb, shownSources, wasLeftAlone } from './run';
 import { answerOf } from './said';
 import type { IMade, ISaid, ITurn, TStore } from './store';
 
@@ -121,7 +122,7 @@ export function createEnds(
   }
 
   /** The only addresses an answer may lead to; whatever it likes when nobody outside had a say in it. */
-  function known(turn: ITurn, run: IPlatformRun): string[] | undefined {
+  function known(turn: ITurn, run: TAgentRun): string[] | undefined {
     if (!readsWeb(run)) return undefined;
     const theirs = turn.work ? [turn.work.title] : input.wordsOf(turn.id).map(({ text }) => text);
     return [...foundBy(run).map(({ url }) => url), ...theirs.flatMap(addressesIn)];
@@ -145,11 +146,11 @@ export function createEnds(
     });
   }
 
-  function succeed(turn: ITurn, run: IPlatformRun): void {
+  function succeed(turn: ITurn, run: TAgentRun): void {
     const refs = ports.agent.refs(turn.refs);
     const { text, used } = ports.agent.read(answerOf(run), refs, known(turn, run));
     const shown = cut(text, ANSWER_CHARS);
-    const sources = sourcesOf(run);
+    const sources = shownSources(run);
     if (turn.work) {
       if (shown === '') return fail(turn, 'unavailable');
       store.end(turn, 'done', core.now());
@@ -188,7 +189,7 @@ export function createEnds(
 
   return {
     /** The run is over. `false`: the turn is not, and waits a little. */
-    over(turn: ITurn, run: IPlatformRun): boolean {
+    over(turn: ITurn, run: TAgentRun): boolean {
       const again = wasLeftAlone(run) && !store.made(turn.run).changed;
       end(turn, () => {
         drops.finished(turn.run, useOf(run));

@@ -1,5 +1,15 @@
 /** The exact request of a run, within what the platform takes whatever the person has. */
-import { cut, estimateTokens, wellFormed } from '@robota-sdk/service-kit';
+import { MAX_BODY_BYTES } from '@robota-sdk/agent-platform/client';
+import {
+  MAX_HISTORY_CHARS,
+  MAX_HISTORY_MESSAGES,
+  MAX_RUN_OUTPUT_TOKENS,
+  estimateTokens,
+  type IAgentRunMessage,
+  type IAgentRunRequest,
+  type IAgentTool,
+} from '@robota-sdk/agent-platform-robota/contract';
+import { cut, wellFormed } from '@robota-sdk/service-kit';
 
 import { LOCALES, type IEntryView } from '../../shared/contract';
 import { words as app } from '../messages/thread';
@@ -13,10 +23,6 @@ import { withheldNames } from './names';
 import { createRefs } from './refs';
 import { TOOL_NOTES } from './rules';
 
-/** What the platform takes: messages and characters of history, and bytes of the whole body in UTF-8. */
-const MAX_HISTORY_MESSAGES = 100;
-const MAX_HISTORY_CHARS = 32_768;
-const MAX_BODY_BYTES = 128 * 1_024;
 /** For what is sent around the request. */
 const ENVELOPE_BYTES = 1_024;
 
@@ -38,7 +44,7 @@ const KINDS = {
     history: { entries: 40, chars: 10_000, eachChars: 1_500 },
     web: true,
     maxModelCalls: 10,
-    maxOutputTokens: 4_096,
+    maxOutputTokens: MAX_RUN_OUTPUT_TOKENS,
     usual: { calls: 2, brings: 500, writes: 200 },
   },
   look: {
@@ -58,11 +64,6 @@ const KINDS = {
 } as const;
 type TKind = (typeof KINDS)[keyof typeof KINDS];
 
-export interface IMessage {
-  role: 'user' | 'assistant';
-  content: string;
-}
-
 const bytesOf = (value: unknown): number => new TextEncoder().encode(JSON.stringify(value)).length;
 
 /** The question the conversation opens with. Once something was said to it, a model only repeats it. */
@@ -73,7 +74,7 @@ const isAnswered = ({ text }: IHistoryEntry, after: readonly IHistoryEntry[]): b
  * What was said before, each with its time where that does not follow from the message before it, and what
  * the app itself reported marked as that.
  */
-function timed(entries: readonly IHistoryEntry[], zone: string): IMessage[] {
+function timed(entries: readonly IHistoryEntry[], zone: string): IAgentRunMessage[] {
   return entries
     .filter((one, at) => one.text.trim() !== '' && !isAnswered(one, entries.slice(at + 1)))
     .map(({ role, text, at, report }, index, all) => {
@@ -87,7 +88,7 @@ function timed(entries: readonly IHistoryEntry[], zone: string): IMessage[] {
 }
 
 /** The newest messages that fit, in the order they were said. */
-function newest(messages: readonly IMessage[], room: number): IMessage[] {
+function newest(messages: readonly IAgentRunMessage[], room: number): IAgentRunMessage[] {
   let [chars, bytes, count] = [0, 0, 0];
   for (const message of [...messages].reverse()) {
     chars += message.content.length;
@@ -99,7 +100,7 @@ function newest(messages: readonly IMessage[], room: number): IMessage[] {
 }
 
 /** Tools as the platform takes them; the one that looks something up by a `query` stands first. */
-function offered(tools: readonly ITool[], own: boolean) {
+function offered(tools: readonly ITool[], own: boolean): IAgentTool[] {
   const takesQuery = ({ parameters }: ITool) =>
     Array.isArray(parameters['required']) && parameters['required'].includes('query') ? 0 : 1;
   return tools
@@ -113,7 +114,7 @@ function offered(tools: readonly ITool[], own: boolean) {
 }
 
 /** The platform's own estimate, summed over the calls a run of this kind usually makes. */
-function size(request: Record<string, unknown>, { usual }: TKind): number {
+function size(request: IAgentRunRequest, { usual }: TKind): number {
   const prompt = estimateTokens(JSON.stringify(request));
   const { calls, brings, writes } = usual;
   return calls * (prompt + writes) + ((calls * (calls - 1)) / 2) * brings;
@@ -165,7 +166,7 @@ export function createCompose(
       const read = [input, ...[...memories, ...said].map(({ text }) => text)].join('\n');
       return withheldNames(profile, ports.memory.names(), (name) => last.get(name) ?? '', read);
     };
-    const request = {
+    const request: IAgentRunRequest = {
       instructions: instructions({
         profile,
         now: core.now(),

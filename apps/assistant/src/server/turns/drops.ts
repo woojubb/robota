@@ -2,20 +2,21 @@
  * What is left to do about a run whose turn has ended: stop it if it still works, report what it used, and
  * take it off the platform. Each step may be repeated, and is until it is known to be done.
  */
-import { PlatformError, numberOf, textOf, type TRow } from '@robota-sdk/service-kit';
+import { PlatformApiError } from '@robota-sdk/agent-platform/client';
+import { isOver, useOf, type IAgentRunUse } from '@robota-sdk/agent-platform-robota/contract';
+import { numberOf, textOf, type TRow } from '@robota-sdk/service-kit';
 
 import type { ICore } from '../person/core';
 import type { IHost } from '../person/ports';
 import { createBeside } from './beside';
-import { isRefusal, pauseAfter } from './outside';
-import { isOver, useOf, type IUse } from './run';
+import { noneWhenGone, pauseAfter } from './outside';
 
 type TStep = 'stop' | 'settle' | 'delete';
 interface IDrop {
   run: string;
   step: TStep;
   /** Absent: nobody can say what it used, and what was reserved for it stands. */
-  use: IUse | undefined;
+  use: IAgentRunUse | undefined;
   tries: number;
 }
 export type TDrops = ReturnType<typeof createDrops>;
@@ -35,12 +36,12 @@ export function createDrops(core: ICore, host: IHost, closed: () => boolean, loo
   /** Runs to see to now. The times in the table are for an object that was lost, and for waiting. */
   const due = new Set<string>();
 
-  function count(use: IUse | undefined): void {
+  function count(use: IAgentRunUse | undefined): void {
     if (use?.units) core.countToday('units', use.units);
     if (use?.searches) core.countToday('searches', use.searches);
   }
 
-  function insert(run: string, step: TStep, use: IUse | undefined): void {
+  function insert(run: string, step: TStep, use: IAgentRunUse | undefined): void {
     sql.run(
       `INSERT INTO drops (run, step, units, searches, try_at) VALUES (?, ?, ?, ?, ?)
        ON CONFLICT (run) DO UPDATE SET step = excluded.step, units = excluded.units,
@@ -55,7 +56,7 @@ export function createDrops(core: ICore, host: IHost, closed: () => boolean, loo
     work.go();
   }
 
-  const next = (run: string, step: TStep, use: IUse | undefined): void =>
+  const next = (run: string, step: TStep, use: IAgentRunUse | undefined): void =>
     sql.run(
       'UPDATE drops SET step = ?, units = ?, searches = ?, tries = 0, try_at = ? WHERE run = ?',
       step,
@@ -67,11 +68,7 @@ export function createDrops(core: ICore, host: IHost, closed: () => boolean, loo
 
   /** Asks it to stop and learns what it used. A run that never arrived keeps the use it was put down with. */
   async function stop(drop: IDrop): Promise<boolean> {
-    await host.platform.cancelRun(drop.run);
-    const run = await host.platform.getRun(drop.run, 0).catch((error: unknown) => {
-      if (isRefusal(error, 'not_found')) return undefined;
-      throw error;
-    });
+    const run = await host.platform.cancelRun(drop.run).catch(noneWhenGone);
     if (run && !isOver(run)) return false;
     const use = run ? useOf(run) : drop.use;
     core.change(() => {
@@ -106,7 +103,7 @@ export function createDrops(core: ICore, host: IHost, closed: () => boolean, loo
     try {
       through = drop !== undefined && (await steps[drop.step](drop));
     } catch (error) {
-      const code = error instanceof PlatformError ? error.code : 'unknown';
+      const code = error instanceof PlatformApiError ? error.code : 'unknown';
       host.log('run not dropped', { step: drop?.step, code });
     }
     if (through) return true;
@@ -128,7 +125,7 @@ export function createDrops(core: ICore, host: IHost, closed: () => boolean, loo
     idle: work.idle,
 
     /** The run is over. Inside the change that ends its turn. */
-    finished(run: string, use: IUse | undefined): void {
+    finished(run: string, use: IAgentRunUse | undefined): void {
       count(use);
       insert(run, 'settle', use);
     },

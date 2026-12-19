@@ -344,7 +344,7 @@ describe('restoring the data', () => {
 describe('when the model cannot answer', () => {
   it('pauses on a spent budget, gives the message back and tells the operator once a day', async () => {
     const { h, agent, say, read, cookie } = await setup();
-    h.platform.state.script = () => [{ fail: 'internal', reason: 'agent.run/model-billing' }];
+    h.platform.state.script = () => [{ fail: 'failed', reason: 'agent.run/model-billing' }];
     h.mails.length = 0;
     for (let i = 0; i < 3; i += 1) {
       const sent = await say(`m${i}`);
@@ -366,18 +366,16 @@ describe('when the model cannot answer', () => {
   it('treats a refused key like a spent budget, and each cause on its own', async () => {
     const { h, say, read } = await setup();
     h.mails.length = 0;
-    h.platform.state.script = () => [
-      { fail: 'internal', reason: 'agent.run/model-authentication' },
-    ];
+    h.platform.state.script = () => [{ fail: 'failed', reason: 'agent.run/model-authentication' }];
     expect((await read((await say('a')).body.id)).body.error).toBe('paused');
-    h.platform.state.script = () => [{ fail: 'internal', reason: 'agent.run/model-billing' }];
+    h.platform.state.script = () => [{ fail: 'failed', reason: 'agent.run/model-billing' }];
     expect((await read((await say('b')).body.id)).body.error).toBe('paused');
     expect(h.mails.filter((mail) => mail.to === 'operator@mail.test')).toHaveLength(2);
   });
 
   it('tells the operator after ten failures in a row of another cause, and gives each message back', async () => {
     const { h, agent, say, read, cookie } = await setup();
-    h.platform.state.script = () => [{ fail: 'internal', reason: 'agent.run/model-server-error' }];
+    h.platform.state.script = () => [{ fail: 'failed', reason: 'agent.run/model-server-error' }];
     h.mails.length = 0;
     for (let i = 0; i < 9; i += 1) await read((await say(`m${i}`)).body.id);
     expect(h.mails.filter((mail) => mail.to === 'operator@mail.test')).toHaveLength(0);
@@ -390,9 +388,7 @@ describe('when the model cannot answer', () => {
     const { h, say, read } = await setup();
     h.mails.length = 0;
     for (let round = 0; round < 3; round += 1) {
-      h.platform.state.script = () => [
-        { fail: 'internal', reason: 'agent.run/model-server-error' },
-      ];
+      h.platform.state.script = () => [{ fail: 'failed', reason: 'agent.run/model-server-error' }];
       for (let i = 0; i < 5; i += 1) await read((await say(`f${round}${i}`)).body.id);
       h.platform.state.script = () => [{ output: 'Fine.' }];
       await read((await say(`ok${round}`)).body.id);
@@ -404,7 +400,7 @@ describe('when the model cannot answer', () => {
 describe('a run that used up its allowance', () => {
   it('is the service’s day for the visitor, given back, and no fault for the operator', async () => {
     const { h, agent, cookie, say, read } = await setup();
-    h.platform.state.script = () => [{ fail: 'unit_limit', reason: 'agent.run/unit-limit' }];
+    h.platform.state.script = () => [{ fail: 'failed', reason: 'agent.run/unit-limit' }];
     h.mails.length = 0;
     for (let i = 0; i < 12; i += 1) {
       const done = await read((await say(`m${i}`)).body.id);
@@ -588,7 +584,7 @@ describe('long answers', () => {
     h.platform.state.script = () => [{ calls: [SEARCH] }, { output: 'At eight.' }];
     const good = await say('when');
     await read(good.body.id);
-    h.platform.state.script = () => [{ fail: 'internal' }];
+    h.platform.state.script = () => [{ fail: 'failed' }];
     const bad = await say('again', good.body.conversationId);
     await read(bad.body.id);
     const detail = await h.call(
