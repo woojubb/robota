@@ -155,6 +155,7 @@ describe('a turn that finds nobody', () => {
     t.s.platform.state.down = false;
     await t.later(HOUR);
     expect(t.s.world.settled).toMatchObject([{ units: 0, searches: 0 }]);
+    expect(t.s.platform.runs.size).toBe(0);
     expect(t.rows('drops')).toEqual([]);
   });
 
@@ -180,6 +181,11 @@ describe('a turn that finds nobody', () => {
     await t.say('Hello');
     expect(t.turn()).toMatchObject({ state: 'failed', reason: 'unavailable' });
     expect(t.seen.bodies).toHaveLength(1);
+    await t.later(HOUR);
+    expect(t.seen.bodies).toHaveLength(1);
+    expect(t.s.world.settled).toMatchObject([{ units: 0, searches: 0 }]);
+    expect(t.s.platform.runs.size).toBe(0);
+    expect(t.rows('drops')).toEqual([]);
   });
 });
 

@@ -47,11 +47,11 @@ describe('stopping', () => {
     await t.post('Hello');
     await reached;
     await stop(t);
-    await expect.poll(() => t.rows('drops')).toEqual([]);
     go();
     await t.s.calm();
     await t.later(MINUTE);
-    expect(t.s.platform.state.putCalls).toBe(1);
+    expect(t.s.platform.state.putCalls).toBeGreaterThan(1);
+    expect(new Set(t.seen.bodies).size).toBe(1);
     expect(t.s.platform.runs.size).toBe(0);
     expect(t.rows('drops')).toEqual([]);
     expect(await t.lines()).toEqual(['person: Hello']);
@@ -87,7 +87,7 @@ describe('stopping', () => {
     expect(await t.lines()).toEqual(['person: Hello']);
   });
 
-  it('before the platform says no to the run starts nothing anew', async () => {
+  it('treats a conflict response as no proof that the run is ours', async () => {
     const t = talk();
     const { reached, go } = slow(t, 'PUT');
     const { platform } = t.s.host;
@@ -100,9 +100,10 @@ describe('stopping', () => {
     go();
     await t.s.calm();
     await t.later(MINUTE);
-    expect(t.s.platform.state.putCalls).toBe(1);
+    expect(t.s.platform.state.putCalls).toBe(2);
     expect(t.rows('turns')).toMatchObject([{ state: 'stopped' }]);
-    expect(t.s.platform.runs.size).toBe(0);
+    expect(t.s.platform.runs.size).toBe(1);
+    expect(t.s.world.settled).toContainEqual({ run: t.rows('turns')[0]?.['run'], units: 0, searches: 0 });
   });
 
   it('while the answer is on its way leaves the words without it', async () => {

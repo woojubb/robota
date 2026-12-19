@@ -5,7 +5,7 @@ import {
   type ILeftover,
   type TLeftoverStep,
 } from '@robota-sdk/agent-platform/caller';
-import type { ISubmitRunBody } from '@robota-sdk/agent-platform/client';
+import { PlatformApiError, type ISubmitRunBody } from '@robota-sdk/agent-platform/client';
 import {
   useOf,
   type IAgentRunUse,
@@ -18,10 +18,10 @@ import type { IHost } from '../person/ports';
 
 export type TDrops = ReturnType<typeof createDrops>;
 
-/** Existing rows encode a reservation to release without deleting the run that owns the id. */
-const FOREIGN = { units: -1, searches: -1 } as const;
-const isForeign = (use: IAgentRunUse | undefined): boolean =>
-  use?.units === FOREIGN.units && use.searches === FOREIGN.searches;
+/** Existing rows encode a reservation to release without deleting an unowned or absent run. */
+const RELEASE_ONLY = { units: -1, searches: -1 } as const;
+const isReleaseOnly = (use: IAgentRunUse | undefined): boolean =>
+  use?.units === RELEASE_ONLY.units && use.searches === RELEASE_ONLY.searches;
 
 const dropOf = (row: TRow): ILeftover<IAgentRunUse> => ({
   run: textOf(row, 'run'),
@@ -86,22 +86,35 @@ export function createDrops(core: ICore, host: IHost, closed: () => boolean, loo
     },
     host: {
       async beforeStop(run) {
-        const kept = sql.all(
-          "SELECT request FROM turns WHERE run = ? AND state IN ('stopped', 'failed')",
+        const turn = sql.all(
+          "SELECT request, state, ended_at FROM turns WHERE run = ? AND state IN ('stopped', 'failed')",
           run,
-        )[0]?.['request'];
+        )[0];
+        const kept = turn?.['request'];
         if (typeof kept !== 'string') {
           // An older ready stop has no kept body to prove ownership; leave its run alone.
           const row = sql.all('SELECT units, searches FROM drops WHERE run = ?', run)[0];
           return row?.['units'] === 0 && row['searches'] === 0
-            ? { kind: 'foreign', use: FOREIGN }
+            ? { kind: 'foreign', use: RELEASE_ONLY }
             : { kind: 'owned' };
+        }
+        if (turn?.['state'] === 'failed') {
+          try {
+            await host.platform.getRun(run);
+          } catch (error) {
+            if (!isRefusal(error, 'not_found')) throw error;
+            // A failed turn must not start a new run merely to clean up. Its last PUT may still be in flight.
+            const endedAt = turn['ended_at'];
+            if (typeof endedAt === 'number' && core.now() - endedAt < lookAgainMs)
+              throw new PlatformApiError('network', 0, 'A submitted run may still arrive');
+            return { kind: 'foreign', use: RELEASE_ONLY };
+          }
         }
         try {
           await host.platform.putRun(run, JSON.parse(kept) as ISubmitRunBody);
           return { kind: 'owned' };
         } catch (error) {
-          if (isRefusal(error, 'run_conflict')) return { kind: 'foreign', use: FOREIGN };
+          if (isRefusal(error, 'run_conflict')) return { kind: 'foreign', use: RELEASE_ONLY };
           throw error;
         }
       },
@@ -117,8 +130,8 @@ export function createDrops(core: ICore, host: IHost, closed: () => boolean, loo
         if (use?.searches) core.countToday('searches', use.searches);
       },
       settle: (run, use) =>
-        host.service.settle(isForeign(use) ? { run, units: 0, searches: 0 } : { run, ...use }),
-      deleteAfterSettle: (use) => !isForeign(use),
+        host.service.settle(isReleaseOnly(use) ? { run, units: 0, searches: 0 } : { run, ...use }),
+      deleteAfterSettle: (use) => !isReleaseOnly(use),
     },
   });
 
@@ -130,7 +143,7 @@ export function createDrops(core: ICore, host: IHost, closed: () => boolean, loo
     },
     /** The platform's id belongs to another request; release only our reservation. */
     taken(run: string): void {
-      leftovers.release(run, FOREIGN);
+      leftovers.release(run, RELEASE_ONLY);
     },
     nextTry: leftovers.nextAt,
   };
