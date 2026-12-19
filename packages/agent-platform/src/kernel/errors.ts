@@ -14,10 +14,17 @@ export const ERROR_CODES = [
 ] as const;
 export type TErrorCode = (typeof ERROR_CODES)[number];
 
+/** What a refusal says beyond its code and message; it travels to the caller with them. */
+export interface IErrorDetail {
+  reason?: string;
+  resetsAt?: string;
+}
+
 export class DomainError extends Error {
   constructor(
     readonly code: TErrorCode,
     message: string,
+    readonly detail: IErrorDetail = {},
   ) {
     super(message);
     this.name = 'DomainError';

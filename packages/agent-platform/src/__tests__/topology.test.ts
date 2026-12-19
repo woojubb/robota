@@ -5,6 +5,8 @@ import { PlatformApiError, PlatformClient } from '../client/client.js';
 import { COMMAND_PROTOCOL_VERSION, EXECUTOR_DISPATCH_PATH } from '../contracts/internal.js';
 import { createExecutorHost } from '../hosts/executor.js';
 import { createDataHost, createGatewayHost } from '../hosts/split.js';
+import { createStandaloneHost } from '../hosts/standalone.js';
+import type { TClock } from '../kernel/clock.js';
 import { CONSOLE_URL, SESSION_SECRET, TEST_KEYRING, capturingMailer, linkIn } from './helpers.js';
 import { sqliteStorage } from './storages.js';
 import {
@@ -17,7 +19,9 @@ import {
   TEXT_ECHO,
   TextEchoExecutor,
   confirmedAdd,
+  confirmedAddBinding,
   textEcho,
+  textEchoBinding,
 } from './toy.js';
 
 const GATEWAY_TOKEN = 'gateway-token-0123456789';
@@ -35,7 +39,7 @@ describe('split deployment', () => {
     await Promise.all(pending.splice(0));
   });
 
-  function build(mailer?: IMailer) {
+  function build(mailer?: IMailer, clock?: TClock) {
     const storage = sqliteStorage();
     const posted: { status: number; body: string }[] = [];
     let receiverStatus = 500;
@@ -48,6 +52,7 @@ describe('split deployment', () => {
       },
       gatewayTokens: [GATEWAY_TOKEN],
       executorTokens: [EXECUTOR_DATA_TOKEN],
+      ...(clock ? { clock } : {}),
     });
     const link = (token: string) => (body: string) =>
       data.fetch(
@@ -120,6 +125,7 @@ describe('split deployment', () => {
       );
     return {
       call,
+      ledger: data.ledger,
       storage,
       posted,
       receiverOk: () => (receiverStatus = 200),
@@ -308,6 +314,128 @@ describe('split deployment', () => {
     expect(((await typed.json()) as { error: { code: string } }).error.code).toBe(
       'invalid_request',
     );
+  });
+
+  it('answers a run and an answer a limit refuses as one process does', async () => {
+    const clock = () => new Date('2026-12-19T10:00:00.000Z');
+    const one = createStandaloneHost({
+      capabilities: [textEchoBinding(), confirmedAddBinding()],
+      operatorTokens: [OPERATOR],
+      clock,
+    });
+    const split = build(undefined, clock);
+    for (const { fetch, ledger } of [one, { ...split.gateway, ledger: split.ledger }]) {
+      const client = new PlatformClient({
+        baseUrl: 'http://gateway.test',
+        token: OPERATOR,
+        fetch: ((input: URL | RequestInfo, init?: RequestInit) =>
+          fetch(new Request(input, init))) as typeof globalThis.fetch,
+      });
+      const { id } = await client.createProject('p', { maxConcurrentRuns: 1, dailyUnitLimit: 1 });
+      const { secret } = await client.issueKey(id, 'k');
+      const asked = await client.withToken(secret).runToCompletion('run-refused-01', {
+        capability: CONFIRMED_ADD,
+        request: { add: 1 },
+      });
+      const send = async (method: string, path: string, body: unknown) => {
+        const response = await fetch(
+          new Request(`http://gateway.test/v1/runs/${path}`, {
+            method,
+            headers: { authorization: `Bearer ${secret}` },
+            body: JSON.stringify(body),
+          }),
+        );
+        return [response.status, await response.json()];
+      };
+      const day = [
+        429,
+        {
+          error: {
+            code: 'quota_exceeded',
+            message: `The daily limit of this project for ${CONFIRMED_ADD} is reached`,
+            reason: 'project-units',
+            resetsAt: '2026-12-20T00:00:00.000Z',
+          },
+        },
+      ];
+      const run = { capability: CONFIRMED_ADD, request: { add: 1 } };
+      expect(await send('PUT', 'run-refused-02', run)).toEqual(day);
+      const answer = { actionId: asked.action?.id, answer: { ok: true } };
+      expect(await send('POST', 'run-refused-01/answer', answer)).toEqual(day);
+      // Admitted and not dispatched, so it stays at work.
+      await ledger.admit({
+        projectId: id,
+        runId: 'run-refused-03',
+        capability: TEXT_ECHO,
+        request: { text: 'x' },
+        requestDigest: 'd',
+      });
+      expect(await send('PUT', 'run-refused-04', run)).toEqual([
+        429,
+        {
+          error: {
+            code: 'quota_exceeded',
+            message: 'Too many runs are active in this project',
+            reason: 'project-runs',
+          },
+        },
+      ]);
+    }
+  });
+
+  it('carries whom a run is for across the data host', async () => {
+    const { client } = build();
+    const project = await client.createProject('served');
+    const runner = client.withToken((await client.issueKey(project.id, 'k')).secret);
+    const body = { capability: TEXT_ECHO, request: { text: 'hello' }, endUserId: 'u_ann' };
+    expect(await runner.runToCompletion('run-split-ann1', body)).toMatchObject({
+      status: 'succeeded',
+      endUserId: 'u_ann',
+    });
+    await expect(
+      runner.putRun('run-split-ann1', { ...body, endUserId: 'u_ben' }),
+    ).rejects.toMatchObject({ code: 'run_conflict' });
+  });
+
+  it('deletes the runs of an end user, one still working when its segment ends', async () => {
+    const { client, ledger } = build();
+    const project = await client.createProject('forgetting', { maxConcurrentRuns: 5 });
+    const runner = client.withToken((await client.issueKey(project.id, 'k')).secret);
+    const echo = (text: string) => ({
+      capability: TEXT_ECHO,
+      request: { text },
+      endUserId: 'u_ann',
+    });
+    await runner.runToCompletion('run-split-gone1', echo('done'));
+    expect(await runner.deleteRun('run-split-gone1')).toEqual({
+      deleted: 1,
+      stopping: 0,
+      more: false,
+    });
+    await runner.runToCompletion('run-split-gone2', echo('done'));
+    // Held by an executor that says nothing until it settles.
+    const ref = { projectId: project.id, runId: 'run-split-gone3' };
+    await ledger.admit({
+      ...ref,
+      capability: TEXT_ECHO,
+      request: { text: 'x' },
+      requestDigest: 'd',
+      endUserId: 'u_ann',
+    });
+    await ledger.claim(ref, 'w', 45_000);
+    expect(await runner.deleteEndUserRuns('u_ann')).toEqual({
+      deleted: 1,
+      stopping: 1,
+      more: false,
+    });
+    const watching = runner.getRun('run-split-gone3', 20);
+    await ledger.settle(ref, 'w', { status: 'succeeded', result: 'late' });
+    await expect(watching).rejects.toMatchObject({ code: 'not_found' });
+    expect((await client.listRuns(project.id)).runs).toEqual([]);
+    expect((await runner.usage()).capabilities[TEXT_ECHO]).toEqual({
+      units: 8,
+      runs: 3,
+    });
   });
 
   it('keeps domain errors recognizable across the command boundary', async () => {

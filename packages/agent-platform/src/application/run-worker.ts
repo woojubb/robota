@@ -6,6 +6,7 @@ import { ExecutionError, type ICapabilityExecutor, type TReportError } from './p
 import type { IRunExecution } from './services.js';
 
 export interface IRunWorkerConfig {
+  /** The executor's name, under which each segment it works on holds its own lease. */
   owner: string;
   /** How long a claim lasts without a heartbeat; an executor that stops beating loses its run. */
   leaseMs: number;
@@ -38,7 +39,10 @@ export class RunWorker {
   }
 
   async runOnce(ref: IRunRef): Promise<void> {
-    const { owner, leaseMs, heartbeatMs } = this.config;
+    const { leaseMs, heartbeatMs } = this.config;
+    // Named for this segment alone: the id of a run deleted meanwhile may start another run here, and
+    // nothing this segment still says may reach that one.
+    const owner = `${this.config.owner}/${crypto.randomUUID()}`;
     const run = await this.execution.claim(ref, owner, leaseMs);
     if (!run) return;
     const executor = this.executors.get(run.capability);
@@ -167,18 +171,18 @@ export class RunWorker {
         usage: settlement.usage ?? UNKNOWN_USAGE,
       };
     }
-    if (!lost) await this.settle(ref, settlement);
+    if (!lost) await this.settle(ref, owner, settlement);
   }
 
   /**
    * Record the outcome, retrying a failed delivery: settling is idempotent (a finished run refuses a
    * second settlement), and giving up would let the lease expire and turn a success into an interruption.
    */
-  private async settle(ref: IRunRef, settlement: ISettlement): Promise<void> {
+  private async settle(ref: IRunRef, owner: string, settlement: ISettlement): Promise<void> {
     const delays = this.config.settleRetryDelaysMs ?? [250, 1_000, 4_000];
     for (let attempt = 0; ; attempt += 1) {
       try {
-        await this.execution.settle(ref, this.config.owner, settlement);
+        await this.execution.settle(ref, owner, settlement);
         return;
       } catch (error) {
         const refused = error instanceof DomainError && error.code !== 'internal';
@@ -187,7 +191,7 @@ export class RunWorker {
           // carry or store, or usage it cannot record); retrying cannot help, so record the run as failed
           // instead of losing it to an interruption, keeping the reported usage when that is recordable.
           this.config.report?.(error, 'settle');
-          return this.settle(ref, {
+          return this.settle(ref, owner, {
             status: 'failed',
             error: {
               code: 'failed',

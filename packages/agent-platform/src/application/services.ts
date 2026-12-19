@@ -9,6 +9,7 @@ import type {
   IEventPage,
   IKeyringView,
   ILimits,
+  IRunDeletionView,
   IUsage,
   IUsageView,
   TAccountRole,
@@ -154,6 +155,7 @@ export interface IAdmitInput {
   requestDigest: string;
   /** A succeeded run of the same capability in the same project that this run continues. */
   previousRunId?: string;
+  endUserId?: string;
 }
 
 /** Admitting and observing runs. */
@@ -172,6 +174,13 @@ export interface IRunIntake {
     options: { limit: number; before?: string },
   ): Promise<{ runs: IRun[]; next?: string }>;
   cancel(projectId: string, runId: string): Promise<IRun | undefined>;
+  /**
+   * Delete a run; its usage and events stay. One that did not end is cancelled first, and one that still
+   * works is deleted when its segment ends, whoever ends it.
+   */
+  discard(projectId: string, runId: string): Promise<IRunDeletionView>;
+  /** Delete the runs of an end user as `discard` does, a bounded number in one call. */
+  discardOfEndUser(projectId: string, endUserId: string): Promise<IRunDeletionView>;
   /**
    * Hand the caller's answer (already validated by the capability) to a waiting run and queue it again.
    * Refused when the run waits for another action, no longer waits, or the project may not run more.
