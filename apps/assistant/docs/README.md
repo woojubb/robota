@@ -54,10 +54,11 @@ it over, in this order:
 5. The commit goes to `main`. Its delivery ends with the visitor service letting go of the hostname, which it
    does only when `https://desk.robota.io/embed.js` leads to `https://frontdesk.robota.io/embed.js`.
 
-**The way back:** from a checkout of `main` as it was before step 5, `pnpm --filter robota-agent-desk build`, then
+**The way back, before step 5:** from a checkout of `main`, `pnpm --filter robota-agent-desk build`, then
 `npx --yes wrangler@4.171.0 triggers deploy --env ''` in `apps/agent-desk`. The visitor service has both hostnames
-again, and the assistant keeps its data and runs on where nobody can open it. After step 5 also undo the
-delivery (**Undo** in [the server's runbook](../../agent-server/docs/README.md)).
+again, and the assistant keeps its data and runs on where nobody can open it. **After step 5** undo the delivery
+and nothing by hand (**Undo** in [the server's runbook](../../agent-server/docs/README.md)): it gives the hostname
+back by itself.
 
 ## Secrets and variables
 

@@ -91,14 +91,10 @@ function repeats({ repeat }: IEntryView): string[] {
 }
 
 /** Of what has a time and no moment to speak at any more, so that nothing is promised a second time. */
-function told({ kind, at, speaksAt, state }: IEntryView): string[] {
-  if (state !== 'open' || !at || speaksAt || kind === 'todo') return [];
-  return [
-    kind === 'appointment'
-      ? 'you will not speak of it again'
-      : 'you have told them, they have not said that it is done',
-  ];
-}
+const told = ({ kind, at, speaksAt, state }: IEntryView): string[] =>
+  state === 'open' && at && !speaksAt && kind !== 'todo'
+    ? ['you will not remind them of it again']
+    : [];
 
 /** `e7: 2026-12-24 Thu 19:00, appointment, every week, told 60 min before: "..."` */
 export function entryLine(entry: IEntryView, ref: string, zone: string): string {

@@ -67,8 +67,8 @@ describe('what a run is told', () => {
         instructions.split('\n').find((line) => line.endsWith(`"title of ${id}"`)),
       ]),
     );
-    expect(lines['gas']).toContain('you have told them');
-    expect(lines['dentist']).toContain('you will not speak of it again');
+    for (const id of ['gas', 'dentist'])
+      expect(lines[id]).toContain('you will not remind them of it again');
     for (const id of ['tax', 'bedding']) expect(lines[id]).not.toContain('you ');
   });
 
