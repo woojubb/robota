@@ -22,7 +22,7 @@ import {
 import { ConnectorRegistry } from './connectors/registry.js';
 import { ConnectorSync, createSyncProgressTool } from './sync/sync.js';
 import { GOAL_INSTRUCTIONS, createGoalTools } from './goals/tools.js';
-import { GoalBook } from './goals/book.js';
+import { GoalBook, GoalRefusedError } from './goals/book.js';
 import { IDEA_INSTRUCTIONS, createIdeaTools } from './ideas/tools.js';
 import { IdeaBook, createFileIdeaStore } from './ideas/ideas.js';
 import { KnowledgeWiki } from './knowledge/wiki.js';
@@ -68,6 +68,7 @@ import type { IApprovalRegistry } from './goals/approvals.js';
 import type { ICaseConnectorBindings } from './cases/authority.js';
 import type { ILaunchRecipe, TCapabilityTools } from './tasks/launch/recipes.js';
 import { createLayoutBook } from './menu/layout.js';
+import { createNodeHost } from './base/host/node/state-files.js';
 import { createNotificationTransport } from './base/host/node/egress.js';
 import { createPushApi } from './delivery/push-api.js';
 import { createPushSink } from './delivery/node/push-sink.js';
@@ -231,7 +232,8 @@ export const PERSONAL_INSTRUCTIONS = [
 export function createPersonalCapabilities(
   options: IPersonalCapabilityOptions,
 ): IPersonalCapabilities {
-  const sideChats = createSideChatBook(join(options.stateDir, 'side-chats'));
+  const host = createNodeHost(options.stateDir);
+  const sideChats = createSideChatBook(host.files('side-chats'));
   // What the library forgets is also removed from the saved conversations that copied it.
   const forgetting = createConversationForgetting({
     stateDir: options.stateDir,
@@ -239,7 +241,7 @@ export function createPersonalCapabilities(
     ...(options.activity !== undefined && { activity: options.activity }),
   });
   const wiki = new KnowledgeWiki({
-    store: createFileKnowledgeStore(join(options.stateDir, 'wiki')),
+    store: createFileKnowledgeStore(host.files('wiki')),
     reach: forgetting.reach,
   });
   const goalStore = createSharedFeedStore(options.stateDir);
@@ -251,6 +253,7 @@ export function createPersonalCapabilities(
     withWriteLock: createSharedLock(
       join(realpathSync(options.stateDir), '.goal-write.lock'),
       'Goals',
+      (reason) => new GoalRefusedError(reason),
     ),
     withRemoveLock: async (id, work) => {
       const goal = await goals.get(id);
@@ -260,9 +263,9 @@ export function createPersonalCapabilities(
     },
   });
   const presence = createAgentPresence(options.stateDir);
-  const ideas = new IdeaBook({ store: createFileIdeaStore(join(options.stateDir, 'ideas')) });
-  const spaces = new SpaceBook({ store: createFileSpaceStore(join(options.stateDir, 'spaces')) });
-  const layout = createLayoutBook(join(options.stateDir, 'layout'));
+  const ideas = new IdeaBook({ store: createFileIdeaStore(host.files('ideas')) });
+  const spaces = new SpaceBook({ store: createFileSpaceStore(host.files('spaces')) });
+  const layout = createLayoutBook(host.files('layout'));
   const caseActions = createCaseActionScope(join(options.stateDir, 'case-action-scope'));
   let caseBindings: ICaseConnectorBindings | undefined;
   const provisioned = createProvisionedConnectorStore(
@@ -313,16 +316,22 @@ export function createPersonalCapabilities(
         });
       }),
   });
-  const provision = createConnectorProvisioning({ store: provisioned, caseActions, mcp });
+  const provision = createConnectorProvisioning({
+    digest: host.digest,
+    store: provisioned,
+    caseActions,
+    mcp,
+  });
   const browserAvailable =
     options.browserAvailable ?? (() => findChromiumExecutable(options.environment) !== undefined);
   // What each task can run on is worked out again whenever the list is shown, from the agent's browser
   // and the person's connectors as they are then.
+  const taskCatalogFiles = host.files('task-catalog');
   const launchRecipes = options.taskLaunch?.recipes ?? LAUNCH_RECIPES;
   const capabilityTools = options.taskLaunch?.capabilityTools ?? CAPABILITY_TOOLS;
   const taskCatalog = createTaskCatalog({
     startable: (definition) => canStart(launchRecipes, definition, capabilityTools),
-    store: createFileTaskCatalogStore({ directory: join(options.stateDir, 'task-catalog') }),
+    store: createFileTaskCatalogStore({ files: taskCatalogFiles }),
     readiness: createReadinessContextSource({
       browserAvailable,
       connectorBindingSpecs: options.connectorBindingSpecs ?? VERIFIED_CONNECTOR_BINDINGS,
@@ -342,7 +351,7 @@ export function createPersonalCapabilities(
   const browser = watchedBrowser.port;
   let runner: IGoalRunner | undefined;
   // A goal cannot be removed while it runs: turning a sync off first ends the run in progress.
-  const syncProgress = createFileSyncProgress(join(options.stateDir, 'connector-sync'));
+  const syncProgress = createFileSyncProgress(host.files('connector-sync'));
   const connectorSync = new ConnectorSync(
     goals,
     async (goalId) => {
@@ -406,7 +415,8 @@ export function createPersonalCapabilities(
       await channels.notify(message.text);
     },
   };
-  const deliveryStores = createFileDeliveryStores(join(options.stateDir, 'delivery'));
+  const deliveryFiles = host.files('delivery');
+  const deliveryStores = createFileDeliveryStores(deliveryFiles);
   // The address the person gave, and the push services of the browsers they subscribed, are reached
   // through the same outbound-request policy the connectors use, so a loopback or private destination is
   // refused unless the owner named its host.
@@ -422,7 +432,7 @@ export function createPersonalCapabilities(
     }),
   });
   const notificationAddress = new NotificationAddress({
-    store: createFileWebhookStore(join(options.stateDir, 'delivery')),
+    store: createFileWebhookStore(deliveryFiles),
     transport: egress,
   });
   // A browser the person subscribed takes a push while its page is closed. The list and the signing key
@@ -549,9 +559,10 @@ export function createPersonalCapabilities(
   // which looks at the installed tasks, the person's connected services, the library and the cases as
   // they are then, and checks the values it suggests as Start would.
   const offers = createOfferService({
+    digest: host.digest,
     catalog: taskCatalog,
-    preferences: createFileOfferPreferences(join(options.stateDir, 'task-catalog')),
-    deliveryLog: createFileDeliveryLog(join(options.stateDir, 'task-catalog')),
+    preferences: createFileOfferPreferences(taskCatalogFiles),
+    deliveryLog: createFileDeliveryLog(taskCatalogFiles),
     // A new offer the person chose to be told of goes through the same delivery as the questions, so
     // one daily count and the quiet hours cover both.
     deliver: (input) => delivery.onOffer(input),
@@ -590,8 +601,9 @@ export function createPersonalCapabilities(
   // goal runs at once instead of at the next tick. A started run reads pages through this browser with
   // each page it returns recorded, which is what its outcome is decided from.
   const launches = createLaunchCoordinator({
+    digest: host.digest,
     browser,
-    store: createFileLaunchStore({ directory: join(options.stateDir, 'task-catalog') }),
+    store: createFileLaunchStore({ files: taskCatalogFiles }),
     catalog: taskCatalog,
     goals,
     recipes: launchRecipes,
@@ -850,7 +862,7 @@ export function createPersonalCapabilities(
           ...(options.activity !== undefined && { activity: options.activity }),
           origins: () => guiOrigins,
           catalog: createConnectorCatalog({
-            stateDir: options.stateDir,
+            files: host.files(),
             ...(options.connectorRegistryUrl !== undefined && {
               registryUrl: options.connectorRegistryUrl,
             }),

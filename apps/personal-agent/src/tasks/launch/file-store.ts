@@ -7,28 +7,27 @@
  * module writes, is not shown and is reported as an issue; the next write first copies the damaged file
  * to `launches.json.damaged`, so repairing it by hand stays possible.
  */
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
-
-import { readRecords, writeAtomically } from '../../base/host/node/json-records.js';
+import { readRecords } from '../catalog/record-file.js';
 import { advanceIn, decideIn, recordIn, reserveInto } from './records.js';
 import { newestFirst } from './store.js';
 import { parseIntent } from './validate.js';
 
+import type { IStateFiles } from '../../base/host/host.js';
 import type { ILaunchStore } from './store.js';
 
 export function createFileLaunchStore(options: {
-  readonly directory: string;
+  readonly files: IStateFiles;
   readonly now?: () => Date;
 }): ILaunchStore {
   const now = options.now ?? (() => new Date());
-  mkdirSync(options.directory, { recursive: true, mode: 0o700 });
-  const path = join(options.directory, 'launches.json');
+  const { files } = options;
+  const name = 'launches.json';
   const read = () =>
-    readRecords(path, 'launches', { one: 'launch', many: 'launches' }, parseIntent);
+    readRecords(files.read(name), 'launches', { one: 'launch', many: 'launches' }, parseIntent);
   const save = (current: ReturnType<typeof read>, intents: readonly unknown[]): void => {
-    if (current.issue !== undefined && existsSync(path)) copyFileSync(path, `${path}.damaged`);
-    writeAtomically(path, { launches: intents });
+    if (current.issue !== undefined && files.read(name) !== undefined)
+      files.copy(name, `${name}.damaged`);
+    files.write(name, `${JSON.stringify({ launches: intents }, null, 2)}\n`);
   };
   return {
     list: async () => newestFirst(read().records),

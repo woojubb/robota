@@ -7,10 +7,6 @@
  * this module writes, is not shown and is reported as an issue instead of failing the page. The next
  * write first copies the damaged file to `<name>.damaged`, so repairing it by hand stays possible.
  */
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
-
-import { readRecords, writeAtomically } from '../../base/host/node/json-records.js';
 import {
   acceptIn,
   putDefinitionInto,
@@ -19,28 +15,30 @@ import {
   readOffer,
   setDecisionIn,
 } from './records.js';
+import { readRecords } from './record-file.js';
 import { parseDefinition } from './validate-definition.js';
 import { parseOffer } from './validate-offer.js';
 
-import type { IRead } from '../../base/host/node/json-records.js';
+import type { IStateFiles } from '../../base/host/host.js';
+import type { IRead } from './record-file.js';
 import type { ITaskCatalogStore } from './store.js';
 import type { IOffer, ITaskDefinition } from './types.js';
 
 export function createFileTaskCatalogStore(options: {
-  readonly directory: string;
+  readonly files: IStateFiles;
   readonly now?: () => Date;
 }): ITaskCatalogStore {
   const now = options.now ?? (() => new Date());
-  mkdirSync(options.directory, { recursive: true, mode: 0o700 });
-  const offersPath = join(options.directory, 'offers.json');
-  const definitionsPath = join(options.directory, 'definitions.json');
+  const { files } = options;
+  const offersName = 'offers.json';
+  const definitionsName = 'definitions.json';
   const readOffers = (): IRead<IOffer> =>
-    readRecords(offersPath, 'offers', { one: 'offer', many: 'offers' }, (entry) =>
+    readRecords(files.read(offersName), 'offers', { one: 'offer', many: 'offers' }, (entry) =>
       parseOffer(entry),
     );
   const readDefinitions = (): IRead<ITaskDefinition> =>
     readRecords(
-      definitionsPath,
+      files.read(definitionsName),
       'definitions',
       { one: 'task definition', many: 'task definitions' },
       parseDefinition,
@@ -49,9 +47,10 @@ export function createFileTaskCatalogStore(options: {
    * Replace a file's records. A damaged file is copied aside first, and stays where it is until the
    * new file replaces it, so a write that fails loses nothing.
    */
-  const save = (path: string, key: string, read: IRead<unknown>, records: readonly unknown[]) => {
-    if (read.issue !== undefined && existsSync(path)) copyFileSync(path, `${path}.damaged`);
-    writeAtomically(path, { [key]: records });
+  const save = (name: string, key: string, read: IRead<unknown>, records: readonly unknown[]) => {
+    if (read.issue !== undefined && files.read(name) !== undefined)
+      files.copy(name, `${name}.damaged`);
+    files.write(name, `${JSON.stringify({ [key]: records }, null, 2)}\n`);
   };
   return {
     listOffers: async () => readOffers().records.map((offer) => readOffer(offer, now())),
@@ -62,7 +61,7 @@ export function createFileTaskCatalogStore(options: {
     putOffer: async (offer) => {
       const current = readOffers();
       const put = putOfferInto(current.records, parseOffer(offer));
-      save(offersPath, 'offers', current, put.offers);
+      save(offersName, 'offers', current, put.offers);
       return readOffer(put.stored, now());
     },
     setOfferDecision: async (id, decision, options = {}) => {
@@ -71,25 +70,25 @@ export function createFileTaskCatalogStore(options: {
         at: now().toISOString(),
         ...(options.snoozedUntil !== undefined && { snoozedUntil: options.snoozedUntil }),
       });
-      save(offersPath, 'offers', current, put.offers);
+      save(offersName, 'offers', current, put.offers);
       return readOffer(put.stored, now());
     },
     acceptOffer: async (id, launchId) => {
       const current = readOffers();
       const put = acceptIn(current.records, id, launchId, now().toISOString());
-      if (put.offers !== current.records) save(offersPath, 'offers', current, put.offers);
+      if (put.offers !== current.records) save(offersName, 'offers', current, put.offers);
       return readOffer(put.stored, now());
     },
     recordReaction: async (ids, reaction) => {
       const current = readOffers();
       const put = reactIn(current.records, ids, reaction, now().toISOString());
-      if (put.changed) save(offersPath, 'offers', current, put.offers);
+      if (put.changed) save(offersName, 'offers', current, put.offers);
     },
     listDefinitions: async () => readDefinitions().records,
     putDefinition: async (definition) => {
       const current = readDefinitions();
       const next = putDefinitionInto(current.records, parseDefinition(definition));
-      save(definitionsPath, 'definitions', current, next);
+      save(definitionsName, 'definitions', current, next);
     },
     issues: async () =>
       [readOffers().issue, readDefinitions().issue].filter(

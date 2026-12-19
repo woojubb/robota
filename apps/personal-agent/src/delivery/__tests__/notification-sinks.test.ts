@@ -22,14 +22,11 @@ import {
 import { QuestionDelivery } from '../question-delivery.js';
 import { createMemoryCaseStore } from '../../cases/store.js';
 import { createMemoryDeliveryStore } from '../stores.js';
+import { createStateFiles } from '../../base/host/node/state-files.js';
 import { createMemoryGoalStore } from '../../testing/goals-memory-store.js';
 
 import type { IDeliverySettings, IDeliveryState } from '../types.js';
-import type {
-  IWebhookRequest,
-  IWebhookTransport,
-  TWebhookAnswer,
-} from '../notification-address.js';
+import type { IWebhookRequest, IWebhookTransport, TWebhookAnswer } from '../../base/host/host.js';
 import type { TCaseUrgency } from '../../cases/types.js';
 
 const dirs: string[] = [];
@@ -166,7 +163,7 @@ describe('the notification address a person gives', () => {
 describe('where the address is kept', () => {
   it('is one owner-only file in an owner-only directory, written whole, holding the address nowhere else', async () => {
     const dir = join(directory(), 'delivery');
-    const store = createFileWebhookStore(dir);
+    const store = createFileWebhookStore(createStateFiles(dir));
     const book = new NotificationAddress({ store, transport: transport() });
     await book.set({ url: ADDRESS, format: 'json' });
     expect(readdirSync(dir)).toEqual(['webhook.json']);
@@ -180,7 +177,7 @@ describe('where the address is kept', () => {
     }
     // Another run finds it again.
     const again = new NotificationAddress({
-      store: createFileWebhookStore(dir),
+      store: createFileWebhookStore(createStateFiles(dir)),
       transport: transport(),
     });
     expect(await again.view()).toEqual({
@@ -195,7 +192,10 @@ describe('where the address is kept', () => {
   it('is no address when the file is not one, so nothing is sent', async () => {
     const dir = directory();
     const fake = transport();
-    const book = new NotificationAddress({ store: createFileWebhookStore(dir), transport: fake });
+    const book = new NotificationAddress({
+      store: createFileWebhookStore(createStateFiles(dir)),
+      transport: fake,
+    });
     for (const content of [
       'not json',
       '{"url":"nonsense","format":"plain"}',

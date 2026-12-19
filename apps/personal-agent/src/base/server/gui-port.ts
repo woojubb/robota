@@ -1,8 +1,8 @@
-import { randomBytes } from 'node:crypto';
-import { linkSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { ensureStateDir } from '../host/node/state-dir.js';
+import { createStateFiles } from '../host/node/state-files.js';
 
 const FILE = 'gui-port';
 
@@ -33,30 +33,13 @@ export function saveGuiPort(stateDir: string, port: number, replace: boolean): n
   if (!Number.isInteger(port) || port < 1 || port > 65535)
     throw new Error('The GUI port is invalid');
   ensureStateDir(stateDir);
-  const path = join(stateDir, FILE);
-  const temporary = join(stateDir, `.gui-port-${randomBytes(12).toString('hex')}.tmp`);
-  try {
-    writeFileSync(temporary, `${port}\n`, { mode: 0o600, flag: 'wx' });
-    if (replace) {
-      renameSync(temporary, path);
-      return port;
-    }
-    try {
-      linkSync(temporary, path);
-      return port;
-    } catch (error) {
-      if (
-        typeof error === 'object' &&
-        error !== null &&
-        'code' in error &&
-        error.code === 'EEXIST'
-      ) {
-        const current = loadGuiPort(stateDir);
-        if (current !== undefined) return current;
-      }
-      throw error;
-    }
-  } finally {
-    rmSync(temporary, { force: true });
+  const files = createStateFiles(stateDir, false);
+  if (replace) {
+    files.write(FILE, `${port}\n`);
+    return port;
   }
+  if (files.create(FILE, `${port}\n`)) return port;
+  const current = loadGuiPort(stateDir);
+  if (current !== undefined) return current;
+  throw new Error('The saved GUI port cannot be read');
 }

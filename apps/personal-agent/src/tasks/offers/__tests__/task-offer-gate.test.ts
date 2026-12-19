@@ -22,6 +22,7 @@ import {
 
 import type { IGateReaders, IProposalContext } from '../gate.js';
 import type { IOffer } from '../../catalog/types.js';
+import { sha256 } from '../../../base/host/node/state-files.js';
 
 const NOW = new Date('2026-11-25T10:00:00Z');
 const PAGE_CHECK = BUILT_IN_DEFINITIONS.find((entry) => entry.id === 'check-fact-on-page')!;
@@ -45,6 +46,7 @@ function readers(change: Partial<IGateReaders> = {}): IGateReaders {
 
 function context(change: Partial<IProposalContext> = {}): IProposalContext {
   return {
+    digest: sha256,
     now: NOW,
     readers: readers(),
     checkInputs: (definition, suggested) =>
@@ -526,11 +528,11 @@ describe('the agent’s reference to an item', () => {
         sourceItemId,
         observedAt: '2026-11-25T09:00:00Z',
       }) as const;
-    const key = agentOfferKey('check-fact-on-page', evidence('msg-7'));
+    const key = agentOfferKey(sha256, 'check-fact-on-page', evidence('msg-7'));
     for (const [, variant] of VARIANTS)
-      expect(agentOfferKey('check-fact-on-page', evidence(variant))).toBe(key);
-    expect(agentOfferKey('check-fact-on-page', evidence('msg-8'))).not.toBe(key);
-    expect(agentOfferKey('prepare-my-week', evidence('msg-7'))).not.toBe(key);
+      expect(agentOfferKey(sha256, 'check-fact-on-page', evidence(variant))).toBe(key);
+    expect(agentOfferKey(sha256, 'check-fact-on-page', evidence('msg-8'))).not.toBe(key);
+    expect(agentOfferKey(sha256, 'prepare-my-week', evidence('msg-7'))).not.toBe(key);
   });
 
   it('folds spaces inside a reference and makes a different reference a different matter', async () => {

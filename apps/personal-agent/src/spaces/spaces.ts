@@ -4,10 +4,11 @@
  * person's first message, because they are the person's words; ideas filed in a space carry its tag.
  * A space also keeps the library pages the person pinned to it, so a chat there starts by reading them.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-
 import { containsSensitiveMemoryContent } from '@robota-sdk/agent-framework';
+
+import type { IStateFiles } from '../base/host/host.js';
+
+import { RefusedError } from '../base/kernel/refused.js';
 
 export interface ISpace {
   readonly id: string;
@@ -29,7 +30,7 @@ export interface ISpaceStore {
   remove(id: string): Promise<void>;
 }
 
-export class SpaceRefusedError extends Error {
+export class SpaceRefusedError extends RefusedError {
   constructor(reason: string) {
     super(reason);
     this.name = 'SpaceRefusedError';
@@ -65,16 +66,13 @@ export function createMemorySpaceStore(): ISpaceStore {
 }
 
 /** Spaces in one owner-only `spaces.json`, rewritten atomically. */
-export function createFileSpaceStore(directory: string): ISpaceStore {
-  mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const path = join(directory, 'spaces.json');
-  const read = (): Record<string, ISpace> =>
-    existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as Record<string, ISpace>) : {};
-  const write = (spaces: Record<string, ISpace>): void => {
-    const temporary = `${path}.${process.pid}.tmp`;
-    writeFileSync(temporary, `${JSON.stringify(spaces, null, 2)}\n`, { mode: 0o600 });
-    renameSync(temporary, path);
+export function createFileSpaceStore(files: IStateFiles): ISpaceStore {
+  const read = (): Record<string, ISpace> => {
+    const text = files.read('spaces.json');
+    return text === undefined ? {} : (JSON.parse(text) as Record<string, ISpace>);
   };
+  const write = (spaces: Record<string, ISpace>): void =>
+    files.write('spaces.json', `${JSON.stringify(spaces, null, 2)}\n`);
   return {
     list: async () => Object.values(read()),
     get: async (id) => {

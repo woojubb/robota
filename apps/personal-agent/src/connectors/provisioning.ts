@@ -1,8 +1,7 @@
-import { createHash } from 'node:crypto';
-
 import { checkConnectorInput, ConnectorRefusedError } from './book.js';
 import { classifyTool } from './registry.js';
 
+import type { TDigest } from '../base/host/host.js';
 import type { IConnector } from './types.js';
 import type { ILoopbackGuiApiResponse } from '@robota-sdk/agent-local-host';
 import type { ICaseActionScope } from './tool-scope.js';
@@ -17,6 +16,7 @@ const TOKEN = /^[\x21-\x7e]{1,4096}$/u;
 const REQUEST_FIELDS = new Set(['title', 'endpoint', 'auth', 'token', 'tokenHeader', 'readTools']);
 
 interface IProvisioningOptions {
+  readonly digest: TDigest;
   readonly store: ReturnType<typeof createProvisionedConnectorStore>;
   readonly caseActions: Pick<ICaseActionScope, 'exclusive'>;
   readonly mcp: Pick<
@@ -25,11 +25,7 @@ interface IProvisioningOptions {
   >;
 }
 
-function hash(text: string): string {
-  return createHash('sha256').update(text).digest('hex');
-}
-
-function parse(body: unknown, id: string) {
+function parse(body: unknown, id: string, digest: TDigest) {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
     throw new ConnectorRefusedError('Connector provisioning needs a JSON object');
   }
@@ -87,7 +83,7 @@ function parse(body: unknown, id: string) {
     createdAt: at,
     updatedAt: at,
   };
-  return { connector, fingerprint: hash(JSON.stringify(intent)), token };
+  return { connector, fingerprint: digest(JSON.stringify(intent)), token };
 }
 
 function view(connectorId: string, record: IProvisionedRecord): ILoopbackGuiApiResponse {
@@ -110,6 +106,7 @@ const conflict = (): ILoopbackGuiApiResponse => ({
 
 /** An install receipt is historical. Later owner actions never restart an install. */
 export function createConnectorProvisioning({
+  digest,
   store,
   caseActions,
   mcp,
@@ -156,7 +153,7 @@ export function createConnectorProvisioning({
     if (key === undefined || !KEY.test(key)) {
       throw new ConnectorRefusedError('Invalid connector provisioning key');
     }
-    const id = `connector-provisioned-${hash(key).slice(0, 40)}`;
+    const id = `connector-provisioned-${digest(key).slice(0, 40)}`;
     if (request.method === 'GET') {
       const record = store.read(id);
       return record === undefined
@@ -164,7 +161,7 @@ export function createConnectorProvisioning({
         : view(id, record);
     }
 
-    const input = parse(request.body, id);
+    const input = parse(request.body, id, digest);
     const prior = await caseActions.exclusive(async () => {
       const record = store.read(id);
       if (record === undefined && (await store.connectors.get(id)) !== undefined) return undefined;

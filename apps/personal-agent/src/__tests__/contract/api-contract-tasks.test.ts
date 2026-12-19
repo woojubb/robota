@@ -16,8 +16,10 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { BUILT_IN_DEFINITIONS } from '../../tasks/catalog/built-in.js';
-import { digestOf } from '../../tasks/launch/digest.js';
+import { sha256 } from '../../base/host/node/state-files.js';
+import { digestWith } from '../../tasks/launch/digest.js';
 import { createFileLaunchStore } from '../../tasks/launch/file-store.js';
+import { createStateFiles } from '../../base/host/node/state-files.js';
 import { expectGolden, startProbe } from '../../testing/api-probe.js';
 import { createFixtureWebRoot, startHarness } from '../../testing/harness.js';
 import { PAGE, QUESTION, keyOf, launchIntent } from '../../testing/launch-world.js';
@@ -26,6 +28,8 @@ import { startStandInConnector, virtualHostFetch } from '../../testing/stand-in-
 import type { IVerifiedConnectorBindingSpec } from '../../tasks/catalog/binding-providers.js';
 import type { ILaunchRecipe } from '../../tasks/launch/recipes.js';
 import type { IApiReply, IHarness } from '../../testing/harness.js';
+
+const digestOf = digestWith(sha256);
 
 let harness: IHarness | undefined;
 const directories: string[] = [];
@@ -533,7 +537,7 @@ describe('the task routes', () => {
     const directory = join(stateDir, 'task-catalog');
     mkdirSync(directory, { recursive: true, mode: 0o700 });
     const stamp = new Date().toISOString();
-    await createFileLaunchStore({ directory }).reserve(
+    await createFileLaunchStore({ files: createStateFiles(directory) }).reserve(
       launchIntent(1, {
         requestDigest: digestOf({
           definitionId: 'check-fact-on-page',

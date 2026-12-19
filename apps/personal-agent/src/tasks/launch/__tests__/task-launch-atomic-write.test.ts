@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createFileLaunchStore } from '../file-store.js';
+import { createStateFiles } from '../../../base/host/node/state-files.js';
 import { launchIntent, outcomeOf, receipt } from '../../../testing/launch-world.js';
 
 const io = vi.hoisted(() => ({ failWrite: false, failRename: false }));
@@ -21,7 +22,8 @@ vi.mock('node:fs', async (importOriginal) => {
     ...actual,
     writeFileSync: (...args: Parameters<typeof actual.writeFileSync>) => {
       const [target, content, options] = args;
-      if (io.failWrite && String(target).endsWith('.tmp')) {
+      // The host writes through the descriptor of the temporary file it opened.
+      if (io.failWrite && typeof target === 'number') {
         io.failWrite = false;
         // Half of the bytes reach the disk, then it is full.
         actual.writeFileSync(target, String(content).slice(0, 20), options);
@@ -54,7 +56,7 @@ describe.each([
 ] as const)('%s', (_name, failure) => {
   it('leaves the launches that were kept and no temporary file, and the next write works', async () => {
     const directory = join(root, failure, 'task-catalog');
-    const store = createFileLaunchStore({ directory });
+    const store = createFileLaunchStore({ files: createStateFiles(directory) });
     await store.reserve(launchIntent(1));
     const before = readFileSync(join(directory, 'launches.json'), 'utf8');
 
@@ -87,7 +89,7 @@ describe.each([
 ] as const)('a read or an outcome kept through %s', (_name, failure) => {
   it('leaves the file as it was, keeps nothing half decided, and the same step works when asked again', async () => {
     const directory = join(root, `outcome-${failure}`, 'task-catalog');
-    const store = createFileLaunchStore({ directory });
+    const store = createFileLaunchStore({ files: createStateFiles(directory) });
     await store.reserve(launchIntent(1));
     await store.advance(launchIntent(1).id, { status: 'launched', goalId: 'goal-1' });
     const before = readFileSync(join(directory, 'launches.json'), 'utf8');

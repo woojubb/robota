@@ -82,21 +82,6 @@ const files = (list: readonly string[], removedBy: string): IFileException[] =>
 /** Imports that point against the table. */
 const WRONG_WAY: readonly IEdgeException[] = [
   ...edges(
-    'base/host/node/directory-lock.ts',
-    ['connectors/book.ts'],
-    'the kernel declares the refusal, so the lock stops importing the book',
-  ),
-  ...edges(
-    'base/host/node/shared-lock.ts',
-    ['goals/book.ts'],
-    'the kernel declares the refusal, so the lock stops importing the book',
-  ),
-  ...edges(
-    'base/host/node/egress.ts',
-    ['delivery/notification-address.ts'],
-    'the host declares the egress port instead of importing the address record',
-  ),
-  ...edges(
     'base/sessions/agent.ts',
     ['cases/tools.ts', 'connectors/tools.ts', 'tasks/offers/tools.ts'],
     'each feature hands in the names of its run-only tools as data',
@@ -137,13 +122,11 @@ const WRONG_WAY: readonly IEdgeException[] = [
       'cases/book.ts',
       'cases/reactions.ts',
       'cases/types.ts',
-      'connectors/book.ts',
       'connectors/connection.ts',
       'conversations/forgetting.ts',
       'conversations/side-chats.ts',
       'delivery/notification-address.ts',
       'delivery/page-outbox.ts',
-      'delivery/policy.ts',
       'delivery/push-api.ts',
       'delivery/question-delivery.ts',
       'goals/book.ts',
@@ -162,54 +145,25 @@ const WRONG_WAY: readonly IEdgeException[] = [
 ];
 
 const HOST_STORAGE = 'it reads and writes through the host port, with ids from the global crypto';
-const HOST_DIGEST = 'it takes the digest from the host port';
 
 /** Files outside the places that may use Node that import a built-in module. */
-const NODE_USERS: readonly IFileException[] = [
-  ...files(
-    [
-      'cases/answering.ts',
-      'cases/approval-record.ts',
-      'cases/authority.ts',
-      'cases/reactions.ts',
-      'cases/store.ts',
-      'connectors/book.ts',
-      'connectors/catalog-source.ts',
-      'connectors/provisioned-store.ts',
-      'connectors/tool-scope.ts',
-      'conversations/forgetting.ts',
-      'conversations/side-chats.ts',
-      'delivery/notification-address.ts',
-      'delivery/stores.ts',
-      'goals/cancellations.ts',
-      'goals/feed-store.ts',
-      'goals/file-store.ts',
-      'ideas/ideas.ts',
-      'knowledge/file-store.ts',
-      'menu/layout.ts',
-      'spaces/spaces.ts',
-      'sync/progress.ts',
-      'tasks/catalog/file-store.ts',
-      'tasks/launch/file-store.ts',
-      'tasks/offers/delivery-log.ts',
-      'tasks/offers/preferences.ts',
-    ],
-    HOST_STORAGE,
-  ),
-  ...files(
-    [
-      'connectors/provisioning.ts',
-      'tasks/launch/digest.ts',
-      'tasks/launch/receipts.ts',
-      'tasks/offers/gate.ts',
-    ],
-    HOST_DIGEST,
-  ),
-  ...files(
-    ['tasks/launch/coordinator.ts', 'tasks/shelf.ts'],
-    'it takes ids from the global crypto',
-  ),
-];
+const NODE_USERS: readonly IFileException[] = files(
+  [
+    'cases/answering.ts',
+    'cases/approval-record.ts',
+    'cases/authority.ts',
+    'cases/reactions.ts',
+    'cases/store.ts',
+    'connectors/book.ts',
+    'connectors/provisioned-store.ts',
+    'connectors/tool-scope.ts',
+    'conversations/forgetting.ts',
+    'goals/cancellations.ts',
+    'goals/feed-store.ts',
+    'goals/file-store.ts',
+  ],
+  HOST_STORAGE,
+);
 
 /** Files outside those places that import only types from an SDK entry point that declares no browser build. */
 const NODE_TYPES: readonly IFileException[] = files(

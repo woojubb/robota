@@ -2,10 +2,11 @@
  * Which chats are side chats, and the chat each was started beside. The conversations themselves are
  * ordinary sessions; this record only lets the menu list side chats apart and reopen them.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-
 import { containsSensitiveMemoryContent } from '@robota-sdk/agent-framework';
+
+import { RefusedError } from '../base/kernel/refused.js';
+
+import type { IStateFiles } from '../base/host/host.js';
 
 export interface ISideChat {
   /** The side chat's session id. */
@@ -37,7 +38,7 @@ const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/u;
 const TITLE_LENGTH = 80;
 const UNTITLED = 'Side chat';
 
-export class SideChatRefusedError extends Error {
+export class SideChatRefusedError extends RefusedError {
   constructor(reason: string) {
     super(reason);
     this.name = 'SideChatRefusedError';
@@ -51,19 +52,19 @@ function title(text: string): string {
   return line.length <= TITLE_LENGTH ? line : `${line.slice(0, TITLE_LENGTH - 1)}…`;
 }
 
+const FILE = 'side-chats.json';
+
 /** Side chats in one owner-only `side-chats.json`, newest first, rewritten atomically. */
 export function createSideChatBook(
-  directory: string,
+  files: IStateFiles,
   now: () => Date = () => new Date(),
 ): ISideChatBook {
-  mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const path = join(directory, 'side-chats.json');
-  const read = (): ISideChat[] =>
-    existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as ISideChat[]) : [];
+  const read = (): ISideChat[] => {
+    const text = files.read(FILE);
+    return text === undefined ? [] : (JSON.parse(text) as ISideChat[]);
+  };
   const write = (chats: readonly ISideChat[]): void => {
-    const temporary = `${path}.${process.pid}.tmp`;
-    writeFileSync(temporary, `${JSON.stringify(chats, null, 2)}\n`, { mode: 0o600 });
-    renameSync(temporary, path);
+    files.write(FILE, `${JSON.stringify(chats, null, 2)}\n`);
   };
   return {
     list: () => read(),

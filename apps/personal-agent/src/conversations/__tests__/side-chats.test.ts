@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { createStateFiles } from '../../base/host/node/state-files.js';
 import { SideChatRefusedError, createSideChatBook } from '../side-chats.js';
 
 const dirs: string[] = [];
@@ -14,7 +15,10 @@ afterEach(() => {
 function book() {
   const dir = mkdtempSync(join(tmpdir(), 'side-chats-'));
   dirs.push(dir);
-  return { dir, sideChats: createSideChatBook(dir, () => new Date('2026-01-02T03:04:05Z')) };
+  return {
+    dir,
+    sideChats: createSideChatBook(createStateFiles(dir), () => new Date('2026-01-02T03:04:05Z')),
+  };
 }
 
 describe('side chat records', () => {

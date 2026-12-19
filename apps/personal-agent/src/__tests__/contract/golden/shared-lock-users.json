@@ -38,8 +38,8 @@
     "lock": ".forget-reach.lock",
     "waitedMs": 5000,
     "thrown": {
-      "name": "GoalRefusedError",
-      "goalRefused": true,
+      "name": "RefusedError",
+      "goalRefused": false,
       "connectorRefused": false,
       "message": "Forgetting is busy; stop all agents and follow the case-request recovery instructions in the Personal Agent guide"
     }
@@ -120,7 +120,7 @@
     "lock": ".agent-presence/startup.lock",
     "waitedMs": 5000,
     "thrown": {
-      "name": "Error",
+      "name": "RefusedError",
       "goalRefused": false,
       "connectorRefused": false,
       "message": "Agent startup is busy; recover the state folder offline"
@@ -130,7 +130,7 @@
     "lock": ".agent-presence/startup.lock",
     "waitedMs": 5000,
     "thrown": {
-      "name": "Error",
+      "name": "RefusedError",
       "goalRefused": false,
       "connectorRefused": false,
       "message": "Agent startup is busy; recover the state folder offline"

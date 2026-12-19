@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { GoalBook } from '../book.js';
+import { GoalBook, GoalRefusedError } from '../book.js';
 import { expect, it, vi } from 'vitest';
 
 import { createApprovalCancellations } from '../cancellations.js';
@@ -10,6 +10,8 @@ import { createApprovalRegistry } from '../approvals.js';
 import { tryDirectoryLock } from '../../base/host/node/directory-lock.js';
 import { createSharedFeedStore } from '../feed-store.js';
 import { startHarness } from '../../testing/harness.js';
+
+const refuse = (reason: string): GoalRefusedError => new GoalRefusedError(reason);
 
 it('refuses an action if its recorded approval was removed before handoff', async () => {
   if (process.platform === 'win32') return;
@@ -88,7 +90,7 @@ it('hands off an approved decision while its durable intent is protected', async
         resolvePermission: (_id, allowed) => {
           if (allowed !== true) return;
           expect(cancellations.list()[0]?.phase).toBe('authorized');
-          const competing = tryDirectoryLock(join(root, '.feed-write.lock'));
+          const competing = tryDirectoryLock(join(root, '.feed-write.lock'), refuse);
           try {
             expect(competing).toBeUndefined();
           } finally {
@@ -144,7 +146,7 @@ it('refuses an answer cancelled while authorization waits for the feed lock', as
     });
     answer = approvals.answer(item.id, true).catch((error: unknown) => error);
     await written;
-    lock = tryDirectoryLock(join(root, '.feed-write.lock'));
+    lock = tryDirectoryLock(join(root, '.feed-write.lock'), refuse);
     expect(lock).toBeDefined();
     release();
     await new Promise<void>((resolve) => setTimeout(resolve, 100));

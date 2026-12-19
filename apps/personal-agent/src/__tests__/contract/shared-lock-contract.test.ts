@@ -26,6 +26,7 @@ import { createConversationForgetting } from '../../conversations/forgetting.js'
 import { createSharedFeedStore } from '../../goals/feed-store.js';
 import { createSharedLock } from '../../base/host/node/shared-lock.js';
 import { createSideChatBook } from '../../conversations/side-chats.js';
+import { createStateFiles } from '../../base/host/node/state-files.js';
 import { describeReply, expectGolden, scrub, stateNames } from '../../testing/api-probe.js';
 import { startHarness } from '../../testing/harness.js';
 
@@ -41,6 +42,9 @@ const WAIT_MS = 100 * WAIT_STEP_MS;
 const CONNECTOR_WAIT_MS = 300 * WAIT_STEP_MS;
 
 const releases: (() => void)[] = [];
+/** The shared lock refuses with the goal refusal class: the one the shared stores' own flows expect. */
+const refuse = (reason: string): GoalRefusedError => new GoalRefusedError(reason);
+
 const directories: string[] = [];
 let harness: IHarness | undefined;
 afterEach(async () => {
@@ -61,7 +65,7 @@ function stateDirectory(): string {
 
 /** Takes a lock the way the agent does and keeps it until released or until the test ends. */
 function hold(path: string): () => void {
-  const held = tryDirectoryLock(path);
+  const held = tryDirectoryLock(path, refuse);
   if (held === undefined) throw new Error(`The lock ${path} was not free`);
   let released = false;
   const release = (): void => {
@@ -183,7 +187,7 @@ async function recordAt(
 describe('the shared lock', () => {
   it('refuses with the goal refusal class after its wait, and passes everything else through', async () => {
     const directory = stateDirectory();
-    const lockOf = (name: string) => createSharedLock(join(directory, name), 'The example');
+    const lockOf = (name: string) => createSharedLock(join(directory, name), 'The example', refuse);
     const results: Record<string, unknown> = {};
 
     hold(join(directory, '.held.lock'));
@@ -245,7 +249,7 @@ describe('the shared lock', () => {
         directory,
       )),
       freeAfterwards: (() => {
-        const again = tryDirectoryLock(join(directory, '.failing.lock'));
+        const again = tryDirectoryLock(join(directory, '.failing.lock'), refuse);
         again?.release();
         return again !== undefined;
       })(),
@@ -323,7 +327,7 @@ describe('the stores that take a lock', () => {
     // Forgetting: the search through the saved conversations, one agent at a time.
     const forgetting = createConversationForgetting({
       stateDir: directory,
-      sideChats: createSideChatBook(join(directory, 'side-chats')),
+      sideChats: createSideChatBook(createStateFiles(join(directory, 'side-chats'))),
     });
     const forgetLock = join(directory, '.forget-reach.lock');
     hold(forgetLock);

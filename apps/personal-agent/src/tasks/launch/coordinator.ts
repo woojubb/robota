@@ -29,14 +29,12 @@
  * person to look at it and confirm exactly what is shown. A request that waited is never started later
  * under authority it was not made on.
  */
-import { randomUUID } from 'node:crypto';
-
 import { containsSensitiveMemoryContent } from '@robota-sdk/agent-framework';
 import { BROWSER_TOOL_NAMES, createBrowserTools } from '../../browser/tools.js';
 
 import { CONNECTOR_ID } from '../catalog/bindings.js';
 import { TaskCatalogRefusedError } from '../catalog/fields.js';
-import { digestOf, canonicalJson } from './digest.js';
+import { digestWith, canonicalJson } from './digest.js';
 import { EVIDENCE_RULES } from './evidence-rules.js';
 import { resolveInputs } from './inputs.js';
 import { decideOutcome } from './outcome.js';
@@ -47,6 +45,7 @@ import { describeStatus, launchView } from './status.js';
 import { LaunchRefusedError } from './types.js';
 import { LAUNCH_LIMITS, launchKey, launchOfferId, rawInputs } from './validate.js';
 
+import type { TDigest } from '../../base/host/host.js';
 import type { GoalBook } from '../../goals/book.js';
 import type { IBrowserPort } from '../../browser/port.js';
 import type { IGoal, IGoalRun } from '../../goals/types.js';
@@ -135,6 +134,8 @@ export interface ILaunchCoordinator {
 }
 
 export interface ILaunchCoordinatorOptions {
+  /** The host's digest: what a request, a definition and a page's text are fingerprinted with. */
+  readonly digest: TDigest;
   readonly store: ILaunchStore;
   readonly catalog: ITaskCatalog;
   readonly goals: Pick<GoalBook, 'create' | 'list' | 'get' | 'remove' | 'runs'>;
@@ -229,7 +230,8 @@ const sameBindings = (a: readonly ILaunchBinding[], b: readonly ILaunchBinding[]
 export function createLaunchCoordinator(options: ILaunchCoordinatorOptions): ILaunchCoordinator {
   const { store, catalog, goals, recipes } = options;
   const now = options.now ?? (() => new Date());
-  const newId = options.newId ?? (() => `launch-${randomUUID()}`);
+  const newId = options.newId ?? (() => `launch-${crypto.randomUUID()}`);
+  const digestOf = digestWith(options.digest);
   const resumeWithinMs = options.resumeWithinMs ?? DEFAULT_RESUME_WITHIN_MS;
   const setupWithinMs = options.setupWithinMs ?? DEFAULT_SETUP_WITHIN_MS;
   const capabilityTools = options.capabilityTools ?? CAPABILITY_TOOLS;
@@ -603,6 +605,7 @@ export function createLaunchCoordinator(options: ILaunchCoordinatorOptions): ILa
       async (receipt) => {
         await store.recordReceipt(intent.id, goal.id, run.id, receipt);
       },
+      options.digest,
       now,
     );
     const tools = createBrowserTools(port).filter(

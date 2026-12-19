@@ -8,6 +8,7 @@ import { mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { createSharedLock } from '../base/host/node/shared-lock.js';
+import { GoalRefusedError } from '../goals/book.js';
 import { writeAtomically } from '../base/host/node/json-records.js';
 
 import type { ICaseAskedEvent } from './book.js';
@@ -120,6 +121,7 @@ export function createCaseReactions(options: {
   const locked = createSharedLock(
     join(realpathSync(options.directory), '.write.lock'),
     'The case reactions',
+    (reason) => new GoalRefusedError(reason),
   );
   const save = (entries: readonly ICaseReaction[]): void =>
     writeAtomically(path, { reactions: bounded(entries) });

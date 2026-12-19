@@ -280,8 +280,10 @@ app's server and the shared access-code server do.
 - The source is one folder per feature, with what several features share in `base`, which may not import a
   feature. A feature's tools, stores and routes then sit together and can be changed without reading the
   others, and a dependency the layer table does not allow fails a test instead of surfacing in review. Node
-  is allowed only in named places. A file that still breaks either rule is listed beside the test with what
-  removes it, and the list can only shrink.
+  is allowed only in named places, so a feature keeps its files through the host's port, which has written
+  every change to the disk before it returns: a crash or a power cut leaves the old file or the new one,
+  never a mix. A file that still breaks either rule is listed beside the test with what removes it, and the
+  list can only shrink.
 - A second request for the same task and values while the first one's goal is still under way gets that
   launch back: a second tab or an impatient second click is the same wish, and the same work is a new
   request only once the first has ended.

@@ -13,6 +13,7 @@
  * take it. Once a question is asked and written the host is told, without being waited for, so a failure
  * to tell the person more loudly never fails the ask.
  */
+import { RefusedError } from '../base/kernel/refused.js';
 import { carriesSecretValue } from '../base/kernel/secret-values.js';
 
 import type { GoalBook } from '../goals/book.js';
@@ -36,7 +37,7 @@ const HISTORY_RESERVED = 2;
 const OPEN_CASES_MAX = 20;
 const LIST_LIMIT = 50;
 
-export class CaseRefusedError extends Error {
+export class CaseRefusedError extends RefusedError {
   constructor(reason: string) {
     super(reason);
     this.name = 'CaseRefusedError';

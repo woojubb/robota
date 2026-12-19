@@ -37,18 +37,18 @@
   "the lock directory is missing": {
     "waitedMs": 0,
     "thrown": {
-      "name": "ConnectorRefusedError",
-      "goalRefused": false,
-      "connectorRefused": true,
+      "name": "GoalRefusedError",
+      "goalRefused": true,
+      "connectorRefused": false,
       "message": "The settings lock cannot be created"
     }
   },
   "the guard is replaced during the work": {
     "waitedMs": 0,
     "thrown": {
-      "name": "ConnectorRefusedError",
-      "goalRefused": false,
-      "connectorRefused": true,
+      "name": "GoalRefusedError",
+      "goalRefused": true,
+      "connectorRefused": false,
       "message": "The settings lock changed"
     }
   }

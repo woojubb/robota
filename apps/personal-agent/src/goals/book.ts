@@ -5,6 +5,8 @@
  */
 import { containsSensitiveMemoryContent } from '@robota-sdk/agent-framework';
 
+import { RefusedError } from '../base/kernel/refused.js';
+
 import type {
   IFeedItem,
   IGoal,
@@ -41,7 +43,7 @@ export interface ICreateGoalInput {
 
 const LAUNCH_ID = /^[a-z0-9][a-z0-9-]{0,79}$/u;
 
-export class GoalRefusedError extends Error {
+export class GoalRefusedError extends RefusedError {
   constructor(reason: string) {
     super(reason);
     this.name = 'GoalRefusedError';
