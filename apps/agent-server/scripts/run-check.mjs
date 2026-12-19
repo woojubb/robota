@@ -16,6 +16,33 @@ const TOOL = {
   },
 };
 
+/** The capability's public reasons only; arbitrary executor detail must never reach an incident. */
+const RUN_REASONS = new Set([
+  'agent.run/connection-missing',
+  'agent.run/connection-needs-consent',
+  'agent.run/connection-signed-out',
+  'agent.run/connection-unavailable',
+  'agent.run/conversation-too-large',
+  'agent.run/mcp-refused',
+  'agent.run/mcp-unavailable',
+  'agent.run/mcp-unsupported',
+  'agent.run/model-aborted',
+  'agent.run/model-authentication',
+  'agent.run/model-billing',
+  'agent.run/model-call-limit',
+  'agent.run/model-error',
+  'agent.run/model-invalid-request',
+  'agent.run/model-network',
+  'agent.run/model-overloaded',
+  'agent.run/model-rate-limit',
+  'agent.run/model-server-error',
+  'agent.run/model-service-unavailable',
+  'agent.run/model-unavailable',
+  'agent.run/output-limit',
+  'agent.run/unit-limit',
+  'agent.run/web-unsupported',
+]);
+
 /** Only numbers and fixed status words from a run or its project may enter an incident notice. */
 function counted(value) {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
@@ -39,11 +66,7 @@ function runUsage(state) {
 
 function reasonOf(state) {
   const reason = state.error?.reason;
-  return typeof reason === 'string' &&
-    reason.length <= 80 &&
-    /^[a-z0-9][a-z0-9./_-]*$/u.test(reason)
-    ? reason
-    : 'unknown';
+  return RUN_REASONS.has(reason) ? reason : 'unknown';
 }
 
 async function projectUsage(call) {

@@ -156,6 +156,14 @@ describe('the check of a run', () => {
     expect((error as Error).message).not.toContain('The model call failed');
   });
 
+  it('never repeats arbitrary token-shaped executor detail in the incident', async () => {
+    const { api, key } = await failing('sk_test_abc123');
+    const error = await checkRun(api, key).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toMatch(/the run ended failed: unknown; id check-/u);
+    expect((error as Error).message).not.toContain('sk_test_abc123');
+  });
+
   it('keeps the run failure when the extra usage read is unavailable', async () => {
     const { api, key } = await failing('agent.run/unit-limit');
     const originalFetch = globalThis.fetch;
