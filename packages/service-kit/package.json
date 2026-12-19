@@ -19,13 +19,19 @@
       "browser": null,
       "default": "./src/testing/node/index.ts"
     },
+    "./delivery": {
+      "source": "./delivery/index.mjs",
+      "browser": null,
+      "default": "./delivery/index.mjs"
+    },
     "./package.json": "./package.json"
   },
   "engines": {
     "node": ">=22.13.0"
   },
   "files": [
-    "src"
+    "src",
+    "delivery"
   ],
   "scripts": {
     "test": "vitest run",

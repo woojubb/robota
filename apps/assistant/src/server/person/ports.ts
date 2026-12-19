@@ -197,6 +197,8 @@ export interface IProfiles {
   /** The person was here. */
   visited(): void;
   lastVisit(): number;
+  /** Since when there is an account. */
+  openedAt(): number;
   /** The end of quiet hours when they hold now. */
   quietUntil(now: number): number | undefined;
 }
@@ -213,7 +215,7 @@ export interface IPorts {
   profile: IProfiles;
 }
 
-/** The counts over everybody, kept by the directory. Every call may be repeated. */
+/** The counts over everybody, kept by the directory. What carries an id may be repeated. */
 export interface IService {
   reserve(input: {
     run: string;
@@ -222,7 +224,7 @@ export interface IService {
     searches: number;
   }): Promise<{ searches: number } | 'day_used'>;
   settle(input: { run: string; units?: number; searches?: number }): Promise<void>;
-  /** One of the day's letters or reminder mails over everybody. */
+  /** One of the day's letters or reminder mails over everybody; each call takes one. */
   take(what: 'letters' | 'mails'): Promise<boolean>;
   /** Addresses that want no letters. */
   stopped(address: string): Promise<boolean>;
@@ -243,6 +245,8 @@ export type TMailAnswer = 'taken' | 'refused' | 'later' | 'unknown';
 export interface IHost {
   /** Who this object belongs to; empty before anybody signed in. */
   person(): string;
+  /** The random id the platform knows this person by (`endUserId` of every run); it says nothing here. */
+  endUser(): string;
   platform: IPlatform;
   service: IService;
   push(device: IDeviceInput, message: IPushMessage): Promise<TPushAnswer>;

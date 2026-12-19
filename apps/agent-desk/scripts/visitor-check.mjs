@@ -1,13 +1,11 @@
-// What a delivery looks at on the live site: that the new version answers, and one visitor's question to the
-// guide agent. While the data object adopts a deployment it may answer an error for a moment, which a
-// visitor's page meets by asking again; so does this.
+// What a delivery asks the live site as a visitor would: one question to the guide agent. While the data
+// object adopts a deployment it may answer an error for a moment, which a visitor's page meets by asking
+// again; so does this.
 import { randomBytes } from 'node:crypto';
 
-import { schemaOfHealth } from './schema.mjs';
+import { askSite } from '@robota-sdk/service-kit/delivery';
 
-const REQUEST_TIMEOUT_MS = 30_000;
 const TURN_TIMEOUT_MS = 180_000;
-const ADOPT_TIMEOUT_MS = 60_000;
 /** Refusals of a service that works and only has no room now, such as a day used up. */
 const NO_ROOM = [
   'agent_daily_limit',
@@ -17,38 +15,6 @@ const NO_ROOM = [
   'rate_limited',
 ];
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-async function ask(site, path, init) {
-  try {
-    const response = await fetch(site + path, {
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      ...init,
-    });
-    return { status: response.status, body: await response.json() };
-  } catch {
-    // No answer, or one that is not the service's own: the same as an error for a moment.
-    return { status: 503, body: {} };
-  }
-}
-
-/**
- * Resolves once the site answers with the schema that was delivered. When a delivery keeps the schema, the
- * version before it may still be the one that answers.
- */
-export async function waitForSchema(
-  site,
-  schema,
-  { every = 2_000, within = ADOPT_TIMEOUT_MS } = {},
-) {
-  const deadline = Date.now() + within;
-  for (;;) {
-    const { body } = await ask(site, '/api/health');
-    if (body?.ok === true && schemaOfHealth(body) === schema) return;
-    if (Date.now() >= deadline)
-      throw new Error(`${site} does not answer with schema ${schema}: ${JSON.stringify(body)}`);
-    await pause(every);
-  }
-}
 
 /** Resolves to `answered`, or to the code of a refusal for want of room; throws when nobody can be answered. */
 export async function askGuide(site, slug, { every = 2_000, within = TURN_TIMEOUT_MS } = {}) {
@@ -71,8 +37,8 @@ export async function askGuide(site, slug, { every = 2_000, within = TURN_TIMEOU
   let errors = 0;
   for (;;) {
     const { status, body } = id
-      ? await ask(site, `/api/turns/${id}?wait=20`)
-      : await ask(site, `/api/public/${slug}/messages`, said);
+      ? await askSite(site, `/api/turns/${id}?wait=20`)
+      : await askSite(site, `/api/public/${slug}/messages`, said);
     id ??= body.id;
     if (status >= 500) errors += 1;
     if (body.status === 'done' && body.reply?.trim())
