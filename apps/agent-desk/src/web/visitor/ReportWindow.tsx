@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { LIMITS, REPORT_REASONS, type IReportBody } from '../../shared/contract';
 import { call, failureOf, type TFailure } from '../api';
 import { useChatWords } from '../words';
-import { Field, Problem, Window } from '../ui/kit';
+import { Ask, Field, Problem, Window } from '../ui/kit';
 
 export function ReportWindow({ slug, onClose }: { slug: string; onClose: () => void }) {
   const { t } = useChatWords();
@@ -11,6 +11,11 @@ export function ReportWindow({ slug, onClose }: { slug: string; onClose: () => v
   const [detail, setDetail] = useState('');
   const [phase, setPhase] = useState<'open' | 'sending' | 'sent'>('open');
   const [failure, setFailure] = useState<TFailure>();
+  const [leaving, setLeaving] = useState(false);
+  const leave = () => {
+    if (phase !== 'sent' && detail.trim() !== '') setLeaving(true);
+    else onClose();
+  };
 
   const send = async () => {
     if (!reason) return;
@@ -27,7 +32,7 @@ export function ReportWindow({ slug, onClose }: { slug: string; onClose: () => v
   };
 
   return (
-    <Window title={t('visitor.reportTitle')} onClose={onClose}>
+    <Window title={t('visitor.reportTitle')} onClose={leave}>
       {phase === 'sent' ? (
         <div className="form" role="status">
           <p>{t('visitor.reportThanks')}</p>
@@ -77,11 +82,21 @@ export function ReportWindow({ slug, onClose }: { slug: string; onClose: () => v
             <button type="submit" className="button" disabled={!reason || phase === 'sending'}>
               {t('visitor.reportSend')}
             </button>
-            <button type="button" className="text-button" onClick={onClose}>
+            <button type="button" className="text-button" onClick={leave}>
               {t('common.cancel')}
             </button>
           </div>
         </form>
+      )}
+      {leaving && (
+        <Ask
+          title={t('visitor.reportLeaveTitle')}
+          text={t('visitor.reportLeaveText')}
+          stay={t('visitor.reportStay')}
+          go={t('visitor.reportLeave')}
+          onStay={() => setLeaving(false)}
+          onGo={onClose}
+        />
       )}
     </Window>
   );

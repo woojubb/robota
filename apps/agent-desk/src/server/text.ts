@@ -76,3 +76,19 @@ export function normalizeEmail(value: unknown): string | undefined {
 export function fill(template: string, values: Record<string, string>): string {
   return template.replace(/\{(\w+)\}/gu, (whole, key: string) => values[key] ?? whole);
 }
+
+/** An IANA time zone name this runtime knows. */
+export function validTimeZone(zone: string): boolean {
+  if (zone.length > 64 || !/^[A-Za-z][A-Za-z0-9_+\-/]*$/u.test(zone)) return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Where an owner is likely to be, when the page says nothing. */
+export function defaultTimeZone(locale: 'en' | 'ko'): string {
+  return locale === 'ko' ? 'Asia/Seoul' : 'UTC';
+}

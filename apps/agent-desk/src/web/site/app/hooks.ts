@@ -68,7 +68,7 @@ export const UNDO_MS = 6_000;
 
 interface IRemoval {
   timer: ReturnType<typeof setTimeout>;
-  commit: () => void;
+  commit: (leaving: boolean) => Promise<void>;
 }
 
 /**
@@ -88,12 +88,12 @@ export function useRemovals(remove: (id: string, leaving: boolean) => Promise<vo
   }, []);
   const start = useCallback(
     (id: string) => {
-      const commit = (leaving = false) => {
+      const commit = async (leaving: boolean) => {
         const entry = pending.current.get(id);
         if (!entry) return;
         clearTimeout(entry.timer);
         pending.current.delete(id);
-        remover.current(id, leaving).then(
+        await remover.current(id, leaving).then(
           () => forget(id),
           (error: unknown) => {
             setFailure(failureOf(error));
@@ -104,8 +104,8 @@ export function useRemovals(remove: (id: string, leaving: boolean) => Promise<vo
       setFailure(undefined);
       setRemoved((ids) => [...ids, id]);
       pending.current.set(id, {
-        timer: setTimeout(commit, UNDO_MS),
-        commit: () => commit(true),
+        timer: setTimeout(() => void commit(false), UNDO_MS),
+        commit,
       });
     },
     [forget],
@@ -117,10 +117,15 @@ export function useRemovals(remove: (id: string, leaving: boolean) => Promise<vo
     },
     [forget],
   );
+  /** Deletes for real what still could be brought back. */
+  const settle = useCallback(
+    () => Promise.all([...pending.current.values()].map(({ commit }) => commit(false))),
+    [],
+  );
   useEffect(() => {
     const entries = pending.current;
     const flush = () => {
-      for (const entry of [...entries.values()]) entry.commit();
+      for (const entry of [...entries.values()]) void entry.commit(true);
     };
     addEventListener('pagehide', flush);
     return () => {
@@ -128,7 +133,7 @@ export function useRemovals(remove: (id: string, leaving: boolean) => Promise<vo
       flush();
     };
   }, []);
-  return { removed, failure, start, undo };
+  return { removed, failure, start, undo, settle };
 }
 
 export function useMedia(query: string): boolean {

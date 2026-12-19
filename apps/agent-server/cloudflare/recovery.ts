@@ -6,6 +6,11 @@ import { DomainError, KeyAuthenticator } from '@robota-sdk/agent-platform';
 
 export const RECOVERY_PATH = '/v1/data/recovery';
 const WINDOW_MS = 30 * 86_400_000;
+/**
+ * The log has no mark yet for a moment just past, and asked for one the runtime restores nothing and says
+ * so to nobody.
+ */
+const UNMARKED_MS = 60_000;
 
 /** What the runtime offers inside a SQLite-backed object. */
 export interface IRestorableStorage {
@@ -41,7 +46,7 @@ function checkTarget(to: unknown, earliest: number, latest: number): string {
   if (time < earliest || time > latest)
     throw new DomainError(
       'invalid_request',
-      `to: between ${new Date(earliest).toISOString()} and now`,
+      `to: between ${new Date(earliest).toISOString()} and ${new Date(latest).toISOString()}, a minute ago`,
     );
   return to as string;
 }
@@ -67,8 +72,8 @@ export async function answerRecovery(
   if ((await keys.authenticate(request)).kind !== 'operator')
     throw new DomainError('unauthenticated', 'A credential is required');
   if (!environment) throw new DomainError('invalid_request', 'ENVIRONMENT is not set here');
-  const latest = Date.now();
-  const earliest = latest - WINDOW_MS;
+  const latest = Date.now() - UNMARKED_MS;
+  const earliest = Date.now() - WINDOW_MS;
   if (request.method === 'GET')
     return Response.json({
       environment,

@@ -4,6 +4,7 @@ import type { IAgentView } from '../../../shared/contract';
 import { call, tryPath, turnPort } from '../../api';
 import { useWords } from '../../words';
 import { Conversation } from '../../chat/Conversation';
+import { useStartOver } from '../../chat/StartOver';
 import { useConversation } from '../../chat/turn';
 import { Icon } from '../../ui/Icon';
 import { Monogram, Problem, Window } from '../../ui/kit';
@@ -16,6 +17,7 @@ import { ProfileTab } from './ProfileTab';
 import { ShareTab } from './ShareTab';
 import { StateMark } from './StateMark';
 import type { ITabProps } from './tab-props';
+import { useDraftNames, useDropDrafts } from './drafts';
 import { useLoad, useMedia, useTitle } from './hooks';
 
 /** Where the try-out no longer fits beside the work; the same width as in `owner.css`. */
@@ -27,6 +29,12 @@ export function AgentPage({ id, tab }: { id: string; tab: TAgentTab }) {
     call<IAgentView>('GET', `/agents/${encodeURIComponent(id)}`, { signal }),
   );
   const agent = loaded.data;
+  // Nothing can be saved to an agent that is gone.
+  const drop = useDropDrafts();
+  const gone = loaded.failure === 'not_found';
+  useEffect(() => {
+    if (gone) drop(`${id}/`);
+  }, [gone, drop, id]);
   useTitle(agent && `${agent.name} · ${t(`agent.${tab}`)} · ${t('common.brand')}`);
   if (!agent)
     return (
@@ -68,17 +76,24 @@ function Workbench({ agent, tab, onChange }: ITabProps & { tab: TAgentTab }) {
   const [trying, setTrying] = useState(false);
   // Held here, so the try-out goes on while the tabs change and while its sheet is closed.
   const tryOut = useConversation(() => turnPort(tryPath(agent.id)));
+  const startOver = useStartOver(tryOut.conversation);
   const restart = tryOut.state.exchanges.length > 0 && (
-    <button
-      type="button"
-      className="icon-button"
-      onClick={() => tryOut.conversation.startOver()}
-      aria-label={t('common.startOver')}
-      title={t('common.startOver')}
-    >
-      <Icon name="restart" />
-    </button>
+    <>
+      <button
+        type="button"
+        className="icon-button"
+        onClick={startOver.ask}
+        aria-label={t('common.startOver')}
+        title={t('common.startOver')}
+      >
+        <Icon name="restart" />
+      </button>
+      {startOver.question}
+    </>
   );
+  const unsaved = useDraftNames(`${agent.id}/`);
+  const unsavedIn = (name: TAgentTab) =>
+    unsaved.some((draft) => draft.startsWith(`${agent.id}/${name}`));
   const chat = (
     <Conversation
       {...tryOut}
@@ -131,6 +146,12 @@ function Workbench({ agent, tab, onChange }: ITabProps & { tab: TAgentTab }) {
               {t(`agent.${name}`)}
               {name === 'messages' && agent.unreadMessages > 0 && (
                 <span className="badge">{number(agent.unreadMessages)}</span>
+              )}
+              {unsavedIn(name) && (
+                <span className="unsaved">
+                  {' '}
+                  <span className="hidden">{t('agent.unsaved')}</span>
+                </span>
               )}
             </Link>
           ))}

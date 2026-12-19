@@ -7,9 +7,15 @@ import ko from '../messages/ko.json';
 
 const ORIGIN = 'https://desk.example';
 const attach = HTMLElement.prototype.attachShadow;
+const NARROW = /max-width: 480px/u;
+const SHORT = /max-height: 480px/u;
 
 /** Runs the script as a tag on somebody's page would, and hands out what it keeps to itself. */
-async function load(language: string, agent: string | undefined = 'abc123', narrow = false) {
+async function load(
+  language: string,
+  agent: string | undefined = 'abc123',
+  screen: false | RegExp = false,
+) {
   document.documentElement.lang = language;
   const tag = document.createElement('script');
   tag.setAttribute('src', `${ORIGIN}/embed.js`);
@@ -23,7 +29,8 @@ async function load(language: string, agent: string | undefined = 'abc123', narr
     return (root = attach.call(this, init));
   });
   // jsdom has no media queries.
-  window.matchMedia = () => ({ matches: narrow }) as MediaQueryList;
+  window.matchMedia = (query) =>
+    ({ matches: screen ? screen.test(query) : false }) as MediaQueryList;
   const globals = Object.keys(window).length;
   new Function(await readEmbedScript())();
   expect(Object.keys(window)).toHaveLength(globals);
@@ -42,6 +49,7 @@ describe('the embed script', () => {
   it('adds one button in the language of the page and loads nothing until it is pressed', async () => {
     const korean = await load('ko-KR');
     expect(korean.button().textContent).toBe(ko.embed.open);
+    document.body.replaceChildren();
     const { button, frame } = await load('fr');
     expect(button().textContent).toBe(en.embed.open);
     expect(button().getAttribute('aria-expanded')).toBe('false');
@@ -85,17 +93,51 @@ describe('the embed script', () => {
       view.dispatchEvent(new Event('resize'));
     };
 
-    const phone = await load('en', 'abc123', true);
+    const phone = await load('en', 'abc123', NARROW);
     phone.button().click();
     become({ height: 360, offsetTop: 280 });
     expect(place(phone.frame())).toEqual(['280px', '360px']);
     become({ scale: 2, height: 180 });
     expect(place(phone.frame())).toEqual(['', '']);
 
+    document.body.replaceChildren();
     const desktop = await load('en');
     desktop.button().click();
     become({ scale: 1, height: 360 });
     expect(place(desktop.frame())).toEqual(['', '']);
+  });
+
+  it.each([
+    ['narrow', NARROW],
+    ['short', SHORT],
+  ])('fills a %s screen, and hides its button only while the page has one', async (_, screen) => {
+    const { root, button, frame } = await load('en', 'abc123', screen);
+    const styles = root()!.querySelector('style')?.textContent ?? '';
+    expect(styles).toMatch(new RegExp(`@media[^{]*${screen.source}`, 'u'));
+    button().click();
+    expect(frame()?.src).toContain('#full');
+    const tell = (robotaDesk: string) =>
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          data: { robotaDesk },
+          origin: ORIGIN,
+          source: frame()!.contentWindow,
+        }),
+      );
+    expect(button().classList).not.toContain('covered');
+    tell('ready');
+    expect(button().classList).toContain('covered');
+    tell('gone');
+    expect(button().classList).not.toContain('covered');
+  });
+
+  it('draws one button however often the page has the script', async () => {
+    const first = await load('en', 'abc123');
+    await load('en', 'abc123');
+    await load('en', 'def456');
+    expect(document.body.childElementCount).toBe(1);
+    first.button().click();
+    expect(first.frame()?.src).toBe(`${ORIGIN}/a/abc123?embed=1`);
   });
 
   it('does nothing without an agent to show', async () => {

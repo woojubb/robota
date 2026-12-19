@@ -6,10 +6,19 @@
  */
 
 export const PASSAGE_CHARS = 700;
-export const MAX_HITS = 5;
-export const MAX_RESULT_CHARS = 4_000;
+/** Passages one search may return, as long as they fit. */
+export const MAX_HITS = 15;
+/**
+ * What one search may return, and the size of knowledge that is read whole. About 3,000 tokens in English
+ * and up to 8,000 in Korean, carried by the model calls that follow in the same turn.
+ */
+export const MAX_RESULT_CHARS = 12_000;
+/** Room kept for the line that says how many passages are left out. */
+const MORE_LINE_CHARS = 40;
 /** The least share of a question's weight a passage must carry to be a candidate. */
 const FLOOR = 0.1;
+/** How much of a question's words (those found nowhere included) a passage must hold to be shown when nothing tells passages apart. */
+const COVERAGE = 0.5;
 const TITLE_BOOST = 2;
 
 export interface IEntry {
@@ -31,6 +40,8 @@ export interface ISearchResult {
   hits: ISearchHit[];
   /** What the agent reads. */
   text: string;
+  /** The knowledge is small enough that the agent read every entry, whatever the words matched. */
+  all: boolean;
 }
 
 const SENTENCE_END = /(?<=[.!?\u3002\uFF01\uFF1F\u2026])\s+|(?<=[\u3002\uFF01\uFF1F])/u;
@@ -159,6 +170,16 @@ export function search(entries: readonly IEntry[], query: string): ISearchResult
   const matches = ranked.filter(
     (candidate) => candidate.discriminating && candidate.share >= FLOOR,
   );
+  // When no word tells passages apart (the agent's own name, the one subject of a page), the best of
+  // them are still the answer: nothing found would be a worse one.
+  const unseen = wanted.length - weights.size;
+  const heaviest = Math.max(0, ...weights.values());
+  const covered = (candidate: (typeof ranked)[number]) =>
+    candidate.score > 0 &&
+    candidate.share >= FLOOR &&
+    (total === 0 ? false : (candidate.share * total) / (total + unseen * heaviest) >= COVERAGE);
+  const loose = ranked.filter((candidate) => candidate.score > 0 && candidate.share >= FLOOR);
+  const best = matches.length > 0 ? matches : ranked.filter(covered);
   const toHit = (candidate: (typeof ranked)[number]): ISearchHit => ({
     title: candidate.passage.title,
     text: candidate.passage.text,
@@ -169,21 +190,27 @@ export function search(entries: readonly IEntry[], query: string): ISearchResult
     // All of it fits, and a miss costs more than an extra passage: the agent reads everything.
     const text = ranked.map((candidate) => block(candidate.passage)).join('\n\n');
     return {
-      hits: matches.map(toHit),
-      text: matches.length > 0 ? text : `${NO_WORD_MATCH}\n\n${text}`,
+      hits: best.map(toHit),
+      text: best.length > 0 ? text : `${NO_WORD_MATCH}\n\n${text}`,
+      all: true,
     };
   }
   const hits: ISearchHit[] = [];
   const blocks: string[] = [];
   let used = 0;
-  for (const candidate of matches.slice(0, MAX_HITS)) {
+  const pool = matches.length > 0 ? matches : loose;
+  for (const candidate of pool.slice(0, MAX_HITS)) {
     const text = block(candidate.passage);
-    if (used + text.length > MAX_RESULT_CHARS) break;
+    if (used + text.length > MAX_RESULT_CHARS - MORE_LINE_CHARS) break;
     used += text.length + 2;
     blocks.push(text);
     hits.push(toHit(candidate));
   }
-  return hits.length === 0 ? none() : { hits, text: blocks.join('\n\n') };
+  if (hits.length === 0) return none();
+  // What is left out is said, so a few passages never read as all of them.
+  const left = pool.length - hits.length;
+  if (left > 0) blocks.push(`${left} more ${left === 1 ? 'passage matches' : 'passages match'}`);
+  return { hits, text: blocks.join('\n\n'), all: false };
 }
 
 export const NO_WORD_MATCH =
@@ -192,5 +219,5 @@ export const NO_WORD_MATCH =
 export const NOTHING_FOUND = 'Nothing in the knowledge matches this question.';
 
 function none(): ISearchResult {
-  return { hits: [], text: NOTHING_FOUND };
+  return { hits: [], text: NOTHING_FOUND, all: false };
 }

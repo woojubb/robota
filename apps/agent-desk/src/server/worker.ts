@@ -3,7 +3,8 @@ import { createApi } from './api';
 import type { IEnv } from './env';
 import { parseGuides, routePage, servePage, type IPublicHead } from './pages';
 import { createPlatform } from './platform';
-import { STORE_METHODS, type TRemoteStore } from './store';
+import { DEFAULT_DAILY_UNITS, STORE_METHODS, type TRemoteStore } from './store';
+import { insecureResponse, withHsts } from './transport';
 
 export { DeskData } from './desk-data';
 
@@ -26,64 +27,73 @@ function unconfigured(): Response {
   );
 }
 
+async function handle(request: Request, env: IEnv, ctx: ExecutionContext): Promise<Response> {
+  const url = new URL(request.url);
+  if (url.pathname.startsWith('/api/')) {
+    if (!env.SESSION_SECRET || env.SESSION_SECRET.length < 32) return unconfigured();
+    const send = env.EMAIL;
+    const api = createApi({
+      store: remoteStore(env),
+      platform: createPlatform({ baseUrl: env.PLATFORM_URL, key: env.PLATFORM_KEY }),
+      secret: env.SESSION_SECRET,
+      now: () => Date.now(),
+      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      fetch: (input, init) => fetch(input, init),
+      limiters: {
+        ...(env.SIGN_IN_LIMITER ? { signIn: env.SIGN_IN_LIMITER } : {}),
+        ...(env.MAIL_LIMITER ? { mail: env.MAIL_LIMITER } : {}),
+        ...(env.CHAT_LIMITER ? { chat: env.CHAT_LIMITER } : {}),
+        ...(env.IMPORT_LIMITER ? { import: env.IMPORT_LIMITER } : {}),
+      },
+      ...(send
+        ? {
+            send: async (mail) => {
+              await send.send({
+                from: mail.from,
+                to: mail.to,
+                subject: mail.subject,
+                text: mail.text,
+                html: mail.html,
+              });
+            },
+          }
+        : {}),
+      background: (work) => ctx.waitUntil(work),
+      mailFrom: env.MAIL_FROM,
+      ...(env.OPERATOR_EMAIL ? { operatorEmail: env.OPERATOR_EMAIL } : {}),
+      ...(env.OPERATOR_TOKEN ? { operatorToken: env.OPERATOR_TOKEN } : {}),
+      publicUrl: env.PUBLIC_URL,
+      signUp: env.SIGN_UP !== 'closed',
+      restore: (target) => env.DATA.get(env.DATA.idFromName('desk')).restore(target),
+      guides: parseGuides(env.GUIDE_AGENTS),
+      dailyUnits: Number(env.DAILY_UNITS) > 0 ? Number(env.DAILY_UNITS) : DEFAULT_DAILY_UNITS,
+      showCodes: env.DEV_SHOW_CODES === '1',
+      show: (code) => console.log(`sign-in code: ${code}`),
+      log,
+    });
+    return api(request);
+  }
+  const route = request.method === 'GET' || request.method === 'HEAD' ? routePage(url) : undefined;
+  if (!route) return env.ASSETS.fetch(request);
+  return servePage(
+    route,
+    request,
+    env.ASSETS,
+    async (slug): Promise<IPublicHead | undefined> => {
+      if (!env.SESSION_SECRET) return undefined;
+      const agent = await remoteStore(env).agentBySlug(slug, Date.now());
+      return agent && agent.published && !agent.suspended
+        ? { name: agent.name, greeting: agent.greeting }
+        : undefined;
+    },
+    parseGuides(env.GUIDE_AGENTS),
+  );
+}
+
 export default {
   async fetch(request, env, ctx) {
-    const url = new URL(request.url);
-    if (url.pathname.startsWith('/api/')) {
-      if (!env.SESSION_SECRET || env.SESSION_SECRET.length < 32) return unconfigured();
-      const send = env.EMAIL;
-      const api = createApi({
-        store: remoteStore(env),
-        platform: createPlatform({ baseUrl: env.PLATFORM_URL, key: env.PLATFORM_KEY }),
-        secret: env.SESSION_SECRET,
-        now: () => Date.now(),
-        sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-        fetch: (input, init) => fetch(input, init),
-        limiters: {
-          ...(env.SIGN_IN_LIMITER ? { signIn: env.SIGN_IN_LIMITER } : {}),
-          ...(env.MAIL_LIMITER ? { mail: env.MAIL_LIMITER } : {}),
-          ...(env.CHAT_LIMITER ? { chat: env.CHAT_LIMITER } : {}),
-          ...(env.IMPORT_LIMITER ? { import: env.IMPORT_LIMITER } : {}),
-        },
-        ...(send
-          ? {
-              send: async (mail) => {
-                await send.send({
-                  from: mail.from,
-                  to: mail.to,
-                  subject: mail.subject,
-                  text: mail.text,
-                  html: mail.html,
-                });
-              },
-            }
-          : {}),
-        background: (work) => ctx.waitUntil(work),
-        mailFrom: env.MAIL_FROM,
-        ...(env.OPERATOR_EMAIL ? { operatorEmail: env.OPERATOR_EMAIL } : {}),
-        ...(env.OPERATOR_TOKEN ? { operatorToken: env.OPERATOR_TOKEN } : {}),
-        publicUrl: env.PUBLIC_URL,
-        showCodes: env.DEV_SHOW_CODES === '1',
-        show: (code) => console.log(`sign-in code: ${code}`),
-        log,
-      });
-      return api(request);
-    }
-    const route =
-      request.method === 'GET' || request.method === 'HEAD' ? routePage(url) : undefined;
-    if (!route) return env.ASSETS.fetch(request);
-    return servePage(
-      route,
-      request,
-      env.ASSETS,
-      async (slug): Promise<IPublicHead | undefined> => {
-        if (!env.SESSION_SECRET) return undefined;
-        const agent = await remoteStore(env).agentBySlug(slug, Date.now());
-        return agent && agent.published && !agent.suspended
-          ? { name: agent.name, greeting: agent.greeting }
-          : undefined;
-      },
-      parseGuides(env.GUIDE_AGENTS),
-    );
+    const insecure = insecureResponse(request);
+    if (insecure) return insecure;
+    return withHsts(await handle(request, env, ctx), new URL(request.url));
   },
 } satisfies ExportedHandler<IEnv>;

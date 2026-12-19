@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { IAgentView } from '../../../shared/contract';
 import { call } from '../../api';
@@ -7,6 +7,7 @@ import { useWords } from '../../words';
 import { Icon } from '../../ui/Icon';
 import { Problem } from '../../ui/kit';
 import { navigate } from '../router';
+import { useDropDrafts } from './drafts';
 import type { ITabProps } from './tab-props';
 import { TypedConfirmation } from './TypedConfirmation';
 import { useRequest } from './hooks';
@@ -14,6 +15,7 @@ import { useRequest } from './hooks';
 export function ShareTab({ agent, onChange }: ITabProps) {
   const { t } = useWords();
   const path = `/agents/${encodeURIComponent(agent.id)}`;
+  const drop = useDropDrafts();
   const publishing = useRequest();
   const erasing = useRequest();
   const url = `${location.origin}/a/${agent.slug}`;
@@ -30,7 +32,9 @@ export function ShareTab({ agent, onChange }: ITabProps) {
       await call('DELETE', path);
       return true;
     });
-    if (done) navigate('/app', { replace: true });
+    if (!done) return;
+    drop(`${agent.id}/`);
+    navigate('/app', { replace: true });
   };
 
   return (
@@ -115,26 +119,29 @@ export function ShareTab({ agent, onChange }: ITabProps) {
 
 function Copyable({ value, children }: { value: string; children?: React.ReactNode }) {
   const { t } = useWords();
-  const [copied, setCopied] = useState(false);
+  const [result, setResult] = useState<'copied' | 'refused'>();
+  const copied = result === 'copied';
+  const shown = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 2_500);
+    const timer = setTimeout(() => setResult(undefined), 2_500);
     return () => clearTimeout(timer);
   }, [copied]);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setResult('copied');
+    } catch {
+      // Not allowed, or no clipboard at all: the person can still do it themselves.
+      if (shown.current) getSelection()?.selectAllChildren(shown.current);
+      setResult('refused');
+    }
+  };
   return (
     <div className="copyable">
-      <code>{value}</code>
+      <code ref={shown}>{value}</code>
       <div className="actions">
-        <button
-          type="button"
-          className="button quiet"
-          onClick={() => {
-            navigator.clipboard.writeText(value).then(
-              () => setCopied(true),
-              () => undefined,
-            );
-          }}
-        >
+        <button type="button" className="button quiet" onClick={() => void copy()}>
           <Icon name={copied ? 'check' : 'copy'} />
           {t(copied ? 'share.copied' : 'share.copy')}
         </button>
@@ -143,6 +150,7 @@ function Copyable({ value, children }: { value: string; children?: React.ReactNo
           {copied && t('share.copied')}
         </span>
       </div>
+      {result === 'refused' && <Problem>{t('share.copyRefused')}</Problem>}
     </div>
   );
 }

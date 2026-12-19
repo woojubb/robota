@@ -52,13 +52,15 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 1rem;
+    flex-wrap: wrap;
+    gap: 0 1rem;
     min-height: 4rem;
   }
 
   nav {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: clamp(0.25rem, 2vw, 1.25rem);
     font-size: var(--text-small);
   }
@@ -106,7 +108,6 @@
     serif;
   letter-spacing: -0.01em;
   text-decoration: none;
-  white-space: nowrap;
 
   &:hover {
     color: var(--ink);
@@ -230,8 +231,13 @@
  * seen only to be replaced. It takes a script to bring the agent, so without one the example is there at
  * once, and should the script or the agent not come, it appears after a while.
  */
-.front-wait {
+.front-wait,
+figure.front > .front-note {
   display: none;
+}
+.front-note {
+  display: grid;
+  gap: 0.25rem;
 }
 
 @media (scripting: enabled) {
@@ -242,6 +248,15 @@
     > .front-wait,
     > .front-desk {
       grid-area: 1 / 1;
+    }
+    > .aside {
+      grid-area: 2 / 1;
+    }
+    > .front-note {
+      display: grid;
+      align-content: start;
+      visibility: hidden;
+      animation: shown var(--patience);
     }
     > .front-wait {
       display: grid;
@@ -265,19 +280,13 @@
       }
     }
     > .front-desk,
-    > .aside {
+    > figcaption {
       animation: unseen var(--patience);
     }
     /* The example can be taller than the agent that is expected, whose size counts until then. */
     > .front-desk {
       overflow: hidden;
       animation-name: unseen, limited;
-    }
-    /* The line under the live one is longer, and breaks on a phone. */
-    > .aside {
-      @media (max-width: 26rem) {
-        min-height: 2lh;
-      }
     }
   }
 }
@@ -499,6 +508,8 @@
 
 /* A price list the way a counter has one: what it is, a dotted line, the number. */
 .tariff {
+  container-type: inline-size;
+
   > div {
     display: flex;
     align-items: baseline;
@@ -531,6 +542,20 @@
   + .aside {
     margin-top: 1.25rem;
     max-width: 34rem;
+  }
+}
+
+/* Very large text leaves no room for a number beside its label. */
+@container (max-width: 15rem) {
+  .tariff > div {
+    flex-wrap: wrap;
+
+    &::before {
+      display: none;
+    }
+  }
+  .tariff dt {
+    flex-basis: 100%;
   }
 }
 

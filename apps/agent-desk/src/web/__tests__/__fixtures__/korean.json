@@ -3,5 +3,9 @@
   "composed": "안녕하세요",
   "linkWithParticle": "지도는 https://example.com/map에서 볼 수 있어요.",
   "linkWithParticleHref": "https://example.com/map",
-  "agentName": "바닷가 작은집"
+  "agentName": "바닷가 작은집",
+  "toldToVisitors": ["비밀번호", "카드 번호", "인증번호", "대화를 볼 수"],
+  "tomorrow": "내일",
+  "sameWifi": "같은 와이파이",
+  "question": "질문"
 }

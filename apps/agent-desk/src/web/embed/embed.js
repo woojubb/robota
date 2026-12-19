@@ -7,6 +7,8 @@
   const script = document.currentScript;
   const slug = script?.dataset.agent;
   if (!slug || !document.body) return;
+  // Two buttons would lie on each other, so the first script on a page is the one that counts.
+  if (document.querySelector('[data-robota-desk]')) return;
   const origin = new URL(script.src).origin;
   const all = __WORDS__;
   const language = (document.documentElement.lang || navigator.language).slice(0, 2).toLowerCase();
@@ -29,7 +31,7 @@
       border: 1px solid rgb(120 110 95 / .4); border-radius: 14px; background: Canvas;
       box-shadow: 0 24px 60px -20px rgb(30 25 20 / .5); }
     iframe[hidden] { display: none; }
-    @media (max-width: 480px) {
+    @media (max-width: 480px), (max-height: 480px) {
       iframe { inset: 0; width: 100%; height: 100dvh; border: 0; border-radius: 0; }
       button[aria-expanded=true] { top: 4px; right: 4px; bottom: auto; height: 44px; min-width: 44px; width: 44px; }
       button.covered[aria-expanded=true] { display: none; }
@@ -38,6 +40,7 @@
   const cross = 'm6 6 12 12M18 6 6 18';
 
   const host = document.createElement('div');
+  host.dataset.robotaDesk = '';
   const root = host.attachShadow({ mode: 'closed' });
   if (root.adoptedStyleSheets && 'replaceSync' in CSSStyleSheet.prototype) {
     const sheet = new CSSStyleSheet();
@@ -60,7 +63,7 @@
   let full;
   // An open phone keyboard shortens what is visible and may move it down. A chat that covers the screen
   // follows, so its close button and the box to write in both stay in sight.
-  const narrow = matchMedia('(max-width: 480px)');
+  const narrow = matchMedia('(max-width: 480px), (max-height: 480px)');
   const view = window.visualViewport;
   const fit = () => {
     if (!frame) return;
@@ -99,6 +102,8 @@
   });
   addEventListener('message', (event) => {
     if (!frame || event.source !== frame.contentWindow || event.origin !== origin) return;
+    // The page says that it is there once it can be closed from within, and when it no longer is.
+    if (event.data?.robotaDesk === 'gone') button.classList.remove('covered');
     if (event.data?.robotaDesk === 'ready') {
       button.classList.toggle('covered', full);
       // The frame had the focus before its page was there; only a new focus reaches into the page.

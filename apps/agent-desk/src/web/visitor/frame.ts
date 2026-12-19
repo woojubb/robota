@@ -1,10 +1,14 @@
 import { useEffect } from 'react';
 
+/** The website's own button is under the page, which therefore has to bring one to close it. */
+export const coversHost = (): boolean => location.hash === '#full';
+
 /**
- * What the page says to the website that embeds it: that it is up, or that the visitor wants it closed.
- * It carries nothing about the conversation, so it may go to any site.
+ * What the page says to the website that embeds it: that it is there and can be closed, that it is no
+ * longer, or that the visitor wants it closed. It carries nothing about the conversation, so it may go to
+ * any site.
  */
-export function tellHost(event: 'ready' | 'close'): void {
+export function tellHost(event: 'ready' | 'gone' | 'close'): void {
   if (window.parent !== window) window.parent.postMessage({ robotaDesk: event }, '*');
 }
 
@@ -22,6 +26,9 @@ export function useVisibleFrame(): void {
       const { style } = document.documentElement;
       style.setProperty('--view-height', `${view.height}px`);
       style.setProperty('--view-top', `${view.offsetTop}px`);
+      // Sideways, a keyboard leaves less than the page needs, which then scrolls.
+      const { activeElement: active } = document;
+      if (active?.matches('input, textarea')) active.scrollIntoView({ block: 'nearest' });
     };
     fit();
     view.addEventListener('resize', fit);

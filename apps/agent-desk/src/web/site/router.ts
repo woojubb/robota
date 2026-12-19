@@ -1,6 +1,7 @@
 import { createContext, use, useSyncExternalStore } from 'react';
 
 import { LOCALES, type TLocale } from '../../shared/contract';
+import { readPart } from '../address';
 
 export const AGENT_TABS = ['knowledge', 'profile', 'messages', 'conversations', 'share'] as const;
 export type TAgentTab = (typeof AGENT_TABS)[number];
@@ -23,7 +24,8 @@ export function readRoute(path: string): TRoute {
   if (second === 'new' && !id) return { page: 'create' };
   if (second === 'agents' && id) {
     const known = AGENT_TABS.find((name) => name === (tab ?? AGENT_TABS[0]));
-    if (known) return { page: 'agent', id: decodeURIComponent(id), tab: known };
+    const agent = readPart(id);
+    if (known && agent) return { page: 'agent', id: agent, tab: known };
   }
   return { page: 'missing' };
 }
@@ -82,6 +84,12 @@ export function navigate(href: string, options: { replace?: boolean; force?: boo
     current += 1;
     history.pushState({ position: current }, '', href);
   }
+  announce();
+}
+
+/** Gives the page another address without leaving it, so there is nothing to ask about. */
+export function readdress(href: string): void {
+  history.replaceState({ position: current }, '', href);
   announce();
 }
 

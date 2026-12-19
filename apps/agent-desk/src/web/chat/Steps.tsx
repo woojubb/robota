@@ -2,8 +2,14 @@ import type { ITurnView } from '../../shared/contract';
 import { useChatWords } from '../words';
 import { Icon } from '../ui/Icon';
 
+interface IStepsProps {
+  turn?: Pick<ITurnView, 'status' | 'steps'>;
+  /** What became of a message for the owner, for somebody other than the visitor who wrote it. */
+  message?: (sent: boolean) => string;
+}
+
 /** What the agent does about a message, line by line, and what it found. */
-export function Steps({ turn }: { turn?: Pick<ITurnView, 'status' | 'steps'> }) {
+export function Steps({ turn, message }: IStepsProps) {
   const { t } = useChatWords();
   const steps = turn?.steps ?? [];
   const working = !turn || turn.status === 'working';
@@ -13,7 +19,7 @@ export function Steps({ turn }: { turn?: Pick<ITurnView, 'status' | 'steps'> }) 
     working && index === steps.length - 1 && steps[index]?.kind === 'search';
   const last = steps.at(-1);
   const pending =
-    working && last?.kind === 'search' && last.titles.length === 0
+    working && last?.kind === 'search' && last.titles.length === 0 && !last.all
       ? undefined
       : steps.length === 0
         ? t('chat.reading')
@@ -25,10 +31,12 @@ export function Steps({ turn }: { turn?: Pick<ITurnView, 'status' | 'steps'> }) 
           return (
             <li key={index}>
               <Icon name={step.sent ? 'check' : 'close'} />
-              <span>{t(step.sent ? 'chat.messageSent' : 'chat.messageNotSent')}</span>
+              <span>
+                {message?.(step.sent) ?? t(step.sent ? 'chat.messageSent' : 'chat.messageNotSent')}
+              </span>
             </li>
           );
-        const open = step.titles.length === 0 && searching(index);
+        const open = step.titles.length === 0 && !step.all && searching(index);
         return (
           <li key={index} className={open ? 'open' : undefined}>
             <Icon name="search" />
@@ -41,8 +49,11 @@ export function Steps({ turn }: { turn?: Pick<ITurnView, 'status' | 'steps'> }) 
                   ))}
                 </span>
               )}
-              {step.titles.length === 0 && !open && (
-                <span className="nothing">{t('chat.foundNothing')}</span>
+              {step.all ? (
+                <span className="nothing">{t('chat.readAll')}</span>
+              ) : (
+                step.titles.length === 0 &&
+                !open && <span className="nothing">{t('chat.foundNothing')}</span>
               )}
             </span>
           </li>

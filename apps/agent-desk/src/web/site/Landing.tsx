@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 
-import { LIMITS, type IPublicAgent, type TLocale } from '../../shared/contract';
+import { LIMITS, type IPublicAgent, type ISessionView, type TLocale } from '../../shared/contract';
 import { call, turnPort, visitorPath } from '../api';
-import { useWords } from '../words';
+import { useDayClock, useWords } from '../words';
 import { Conversation } from '../chat/Conversation';
 import { MessageCard } from '../chat/MessageCard';
 import { Reply } from '../chat/Reply';
@@ -16,8 +16,24 @@ import { guideFor } from './guide';
 
 const CREATE = '/app/new';
 
+/** Whether new accounts are closed for now; the page is written for the usual case, that they are not. */
+function useClosed(): boolean {
+  const [closed, setClosed] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    call<ISessionView>('GET', '/session', { signal: controller.signal }).then(
+      ({ signUp }) => setClosed(signUp === false),
+      // Whoever signs in is told there.
+      () => undefined,
+    );
+    return () => controller.abort();
+  }, []);
+  return closed;
+}
+
 export function Landing() {
   const { t } = useWords();
+  const closed = useClosed();
   return (
     <main id="content" tabIndex={-1} className="landing">
       <section className="hero page">
@@ -27,7 +43,7 @@ export function Landing() {
           <Link className="button large" href={CREATE}>
             {t('landing.make')}
           </Link>
-          <p className="aside">{t('landing.makeNote')}</p>
+          <p className="aside">{t(closed ? 'landing.closed' : 'landing.makeNote')}</p>
         </div>
         <FrontDesk />
       </section>
@@ -43,6 +59,7 @@ export function Landing() {
           <Link className="button large" href={CREATE}>
             {t('landing.make')}
           </Link>
+          {closed && <p className="aside">{t('landing.closed')}</p>}
         </div>
       </section>
     </main>
@@ -89,7 +106,6 @@ function DeskHead({ name }: { name: string }) {
 }
 
 function LiveDesk({ agent }: { agent: IPublicAgent }) {
-  const { t } = useWords();
   const { conversation, state } = useConversation(() => turnPort(visitorPath(agent.slug)));
   return (
     <div className="front">
@@ -97,7 +113,18 @@ function LiveDesk({ agent }: { agent: IPublicAgent }) {
         <DeskHead name={agent.name} />
         <Conversation conversation={conversation} state={state} agent={agent} />
       </div>
-      <p className="aside">{t('landing.live')}</p>
+      <LiveNote />
+    </div>
+  );
+}
+
+/** Under a real agent: what it is, who reads along and what never to write. */
+function LiveNote() {
+  const { t } = useWords();
+  return (
+    <div className="front-note aside">
+      <p>{t('landing.live')}</p>
+      <p>{t('landing.notice')}</p>
     </div>
   );
 }
@@ -129,6 +156,7 @@ function StillDesk({ expecting }: { expecting: boolean }) {
           <div className="composer" />
         </div>
       </div>
+      <LiveNote />
       <div className="front-desk still">
         <DeskHead name={t('landing.example.name')} />
         <div className="thread-inner">
@@ -281,8 +309,10 @@ function Limits() {
 
 const TARIFF = [
   ['agents', LIMITS.agentsPerOwner],
-  ['answers', LIMITS.agentMessagesPerDay],
-  ['allAnswers', LIMITS.ownerMessagesPerDay],
+  // What is read and written counts as well, so a day can end before that many.
+  ['answers', LIMITS.agentMessagesPerDay, 'upTo'],
+  ['allAnswers', LIMITS.ownerMessagesPerDay, 'upTo'],
+  ['visitor', LIMITS.visitorMessagesPerDay, 'upTo'],
   ['conversation', LIMITS.conversationMessages],
   ['entries', LIMITS.knowledgeEntries],
   ['chars', LIMITS.knowledgeTotalChars],
@@ -290,6 +320,7 @@ const TARIFF = [
 
 function Cost() {
   const { t, number } = useWords();
+  const time = useDayClock(t('landing.cost.dayStart'));
   return (
     <section className="split page">
       <div>
@@ -302,14 +333,16 @@ function Cost() {
             <dt>{t('landing.cost.price')}</dt>
             <dd>{t('landing.cost.free')}</dd>
           </div>
-          {TARIFF.map(([name, value]) => (
+          {TARIFF.map(([name, value, most]) => (
             <div key={name}>
               <dt>{t(`landing.cost.${name}`)}</dt>
-              <dd>{number(value)}</dd>
+              <dd>{most ? t(`landing.cost.${most}`, { count: value }) : number(value)}</dd>
             </div>
           ))}
         </dl>
-        <p className="aside">{t('landing.cost.note')}</p>
+        <p className="aside">
+          {t('landing.cost.sooner')} {t('landing.cost.note', { time })}
+        </p>
       </div>
     </section>
   );

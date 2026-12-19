@@ -4,7 +4,7 @@ import { StrictMode } from 'react';
 import { hydrateRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { LOCALES } from '../../shared/contract';
+import { LIMITS, LOCALES } from '../../shared/contract';
 import { STATIC_PAGES, staticPath } from '../../shared/static-pages';
 import shell from '../index.html?raw';
 import en from '../messages/en.json';
@@ -13,6 +13,7 @@ import LegalPage from '../site/LegalPage';
 import { Site } from '../site/Site';
 import { renderPage, renderSitemap } from '../static/render';
 import { fillShell } from '../static/shell';
+import { createWords } from '../words';
 
 const PAGES = STATIC_PAGES.flatMap((page) => LOCALES.map((locale) => ({ page, locale })));
 
@@ -44,7 +45,12 @@ describe('the pages built as complete HTML', () => {
       );
     });
     expect(complaints).toEqual([]);
-    expect(container.innerHTML).toBe(before);
+    // Only the start of the day changes: a file cannot know the reader's clock.
+    const { t, dayClock } = createWords(locale, { en, ko }[locale]);
+    const note = (time: string) => t('landing.cost.note', { time });
+    expect(container.innerHTML.replace(note(dayClock()), note(t('landing.cost.dayStart')))).toBe(
+      before,
+    );
     // The very element that was painted stays; nothing was drawn a second time.
     expect(container.querySelector('h1')).toBe(heading);
   });
@@ -52,6 +58,21 @@ describe('the pages built as complete HTML', () => {
   it.each(PAGES)('$page in $locale holds nothing the content policy blocks', (entry) => {
     const { head, body } = renderPage(entry.page, entry.locale);
     expect(head + body).not.toMatch(/<script|<style|\sstyle=|\son[a-z]+=/u);
+  });
+
+  it('gives what one may ask in a day as the most there is, and says what makes it less', () => {
+    for (const [locale, messages] of [
+      ['en', en],
+      ['ko', ko],
+    ] as const) {
+      const { body } = renderPage('landing', locale);
+      const { agentMessagesPerDay, ownerMessagesPerDay, visitorMessagesPerDay } = LIMITS;
+      for (const count of [agentMessagesPerDay, ownerMessagesPerDay, visitorMessagesPerDay])
+        expect(body).toContain(
+          `<dd>${messages.landing.cost.upTo.replace('{count}', String(count))}</dd>`,
+        );
+      expect(body).toContain(messages.landing.cost.sooner);
+    }
   });
 
   it('says what the page is to search engines and link previews', () => {

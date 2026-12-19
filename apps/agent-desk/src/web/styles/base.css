@@ -12,11 +12,12 @@ html {
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
   scroll-padding-top: 5rem;
+  /* Names, addresses and whole sentences without a space: none of them may widen a page. */
+  overflow-wrap: anywhere;
 }
 
 html:lang(ko) {
   word-break: keep-all;
-  overflow-wrap: anywhere;
 }
 
 body {
@@ -142,7 +143,7 @@ main:focus {
 .skip {
   position: absolute;
   left: var(--gutter);
-  top: -4rem;
+  bottom: 100%;
   z-index: 10;
   background: var(--ink);
   color: var(--paper);
@@ -150,6 +151,7 @@ main:focus {
   border-radius: var(--radius);
 
   &:focus {
+    bottom: auto;
     top: 0.75rem;
     color: var(--paper);
   }

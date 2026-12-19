@@ -447,8 +447,15 @@ export default {
       url.protocol = 'https:';
       return Response.redirect(url.toString(), 301);
     }
-    const answered = await answer(request, env, ctx);
-    const response = new Response(answered.body, answered);
+    // A HEAD asks what a GET would answer, without its body.
+    const head = request.method === 'HEAD';
+    const answered = await answer(
+      head ? new Request(request, { method: 'GET' }) : request,
+      env,
+      ctx,
+    );
+    if (head) await answered.body?.cancel();
+    const response = new Response(head ? null : answered.body, answered);
     response.headers.set('strict-transport-security', HTTPS_ONLY);
     return response;
   },
