@@ -10,6 +10,7 @@ import {
   ALREADY_ANSWER,
   CAPABILITY,
   ALREADY_READ,
+  ENOUGH_READ,
   SEARCH_CHARS_PER_ANSWER,
   ANSWER_BYTES,
   MAX_SEARCHES,
@@ -374,6 +375,7 @@ async function act(deps: IChatDeps, turn: ITurnRecord, run: IPlatformRun): Promi
   const calls = action.request.toolCalls ?? [];
   const entries = await deps.store.knowledgeFor(turn.agentId);
   const results: IToolResult[] = [];
+  const searchIds = new Set<string>();
   const steps: TStoredStep[] = [];
   let leaveId: string | undefined;
   // Searches cost the turn: what it did before this action counts, but a call seen again does not.
@@ -439,6 +441,7 @@ async function act(deps: IChatDeps, turn: ITurnRecord, run: IPlatformRun): Promi
         });
       }
       results.push(answered.result);
+      searchIds.add(call.id);
     } else if (call.name === LEAVE_TOOL && turn.agent.takesMessages) {
       if (leaveId === undefined) leaveId = call.id;
       else results.push({ toolCallId: call.id, output: ALREADY_ANSWER, isError: true });
@@ -465,7 +468,21 @@ async function act(deps: IChatDeps, turn: ITurnRecord, run: IPlatformRun): Promi
   const handed = results
     .filter((result) => result.output !== ALREADY_READ)
     .reduce((sum, result) => sum + estimateTokens(result.output), 0);
-  if (handed > 0) await deps.store.handOver(turn.id, handed, action.id, deps.now());
+  if (handed > 0) {
+    const allowed = await deps.store.handOver(
+      turn.id,
+      handed,
+      action.id,
+      deps.now(),
+      deps.dailyUnits,
+    );
+    // The network or the owner used up its share meanwhile: the passages are not handed over, only the
+    // line that enough was read.
+    if (allowed === 'enough')
+      for (const result of results)
+        if (searchIds.has(result.toolCallId) && result.output !== ALREADY_READ)
+          result.output = ENOUGH_READ;
+  }
   let next: IPlatformRun | undefined;
   for (let pauses = 0; next === undefined; pauses += 1) {
     try {

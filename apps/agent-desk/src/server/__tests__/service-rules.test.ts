@@ -1503,16 +1503,41 @@ describe('units are counted when they are spent, not when somebody reads the end
   }
 
   it('holds back an estimate when a turn begins, so turns begun together cannot all pass', async () => {
-    const { h, say, counted } = await setup();
+    const { h, say, counted } = await setup(40_000);
     h.platform.state.script = () => [{ pause: true }, { output: 'ok', units: 60_000 }];
-    const all = await Promise.all(Array.from({ length: 60 }, () => say('203.0.113.5')));
+    const all = [];
+    for (let i = 0; i < 12; i += 1) all.push(await say(`203.0.113.${i + 1}`));
     const admitted = all.filter((answer) => answer.status === 202).length;
-    expect(admitted).toBeGreaterThan(10);
-    expect(admitted).toBeLessThan(40);
-    expect(counted()).toBeGreaterThan(0);
-    expect(counted()).toBeLessThanOrEqual(1_200_000 * 0.15 + RESERVE_CAP_UNITS);
+    expect(admitted).toBeGreaterThanOrEqual(1);
+    // Each begins from a network of its own; the owner's share of the day stops them together.
+    expect(admitted).toBeLessThan(12);
+    expect(counted('o:')).toBeLessThanOrEqual(40_000 * 0.4 + RESERVE_CAP_UNITS);
     const refused = all.find((answer) => answer.status !== 202);
-    expect(refused?.body.error.code).toBe('visitor_daily_limit');
+    expect(refused?.body.error.code).toBe('agent_daily_limit');
+  });
+
+  it('lets a network have four turns open at once for one agent, and answers busy to a fifth', async () => {
+    const { h, say } = await setup();
+    h.platform.state.script = () => [{ pause: true }];
+    const answers = [];
+    for (let i = 0; i < 6; i += 1) answers.push(await say('203.0.113.5'));
+    expect(answers.map((answer) => answer.status)).toEqual([202, 202, 202, 202, 429, 429]);
+    expect(answers[4]?.body.error.code).toBe('busy');
+    // Another network is not held up by it.
+    expect((await say('203.0.113.6')).status).toBe(202);
+  });
+
+  it('hands the line that enough was read, not the passages, to a turn whose network used up its share', async () => {
+    const { h, agent, say } = await setup(60_000);
+    const search = (query: string) => ({ name: 'search_knowledge', arguments: { query } });
+    h.platform.state.script = () => [{ calls: [search('hours')] }, { output: 'ok', units: 1 }];
+    const first = await say('203.0.113.5');
+    // The network has used its share meanwhile (another turn of it was read to a large end).
+    h.db.prepare("UPDATE unit_days SET units = 100000 WHERE key LIKE 'n:%'").run();
+    await h.call('GET', `/api/turns/${first.body.id}`);
+    const given = h.platform.runs.get(first.body.id)?.answered[0]?.toolResults[0]?.output;
+    expect(given).toBe(ENOUGH_READ);
+    expect(agent.id).toBeDefined();
   });
 
   it('counts a turn nobody reads, and keeps it when the conversation is deleted', async () => {
@@ -1762,6 +1787,7 @@ describe('what the store keeps and settles, as the Worker builds it', () => {
     begin(store, 1);
     store.recordUnits(id(1), 1_234, START);
     db.exec("UPDATE users SET suspended = 1 WHERE id = 'u1'");
+    store.setPublished('u1', 'a1', true, START);
     expect(store.listAgents('u1', START).messagesToday).toBe(1);
     store.deleteAccount('u1', START, 'digest-a');
     const rows = (table: string) => JSON.stringify(db.prepare(`SELECT * FROM ${table}`).all());
@@ -1771,6 +1797,7 @@ describe('what the store keeps and settles, as the Worker builds it', () => {
     expect(rows('unit_days')).not.toContain('o:u1');
     expect(rows('agent_days')).toContain('digest-a');
     expect(rows('owner_holds')).toContain('digest-a');
+    expect(rows('gone_agents')).toContain('"owner_key":"digest-a"');
     // Signing up again with the address starts taken down, with the counts still counted.
     store.issueCode('a@x.com', 'net', 'req', 'hash', START + 1, 'digest-a');
     store.redeemCode('a@x.com', 'req', 'hash', 's', 'u2', START + 1, 'digest-a');
