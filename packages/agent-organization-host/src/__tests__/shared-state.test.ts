@@ -13,7 +13,7 @@ afterEach(() => {
   for (const f of fixtures.splice(0)) f.cleanup();
 });
 
-function setup() {
+function setup(reservationTimeMs = 1000) {
   let now = Date.now();
   const f = fixture({ now: () => now });
   fixtures.push(f);
@@ -39,7 +39,7 @@ function setup() {
     readRoles: ['operator'],
     writeRoles: ['operator'],
     writeRequiresApproval: false,
-    reservation: { tokens: 0, timeMs: 1000, costMicros: 0 },
+    reservation: { tokens: 0, timeMs: reservationTimeMs, costMicros: 0 },
   });
   const broker = f.broker(actions);
   function request(
@@ -174,7 +174,9 @@ describe('signed, durable task state and fencing', () => {
   });
 
   it('retains state/fence on real disk reopen and refuses an unauthenticated or unreserved SDK write', async () => {
-    const f = setup();
+    // Disk flush latency is not the deadline behavior this case exercises.
+    const diskReservationMs = 15_000;
+    const f = setup(diskReservationMs);
     const lease = await f.apply(0, 'state.lease', {
       expectedRevision: 0,
       ttlMs: 1000,
@@ -202,7 +204,7 @@ describe('signed, durable task state and fencing', () => {
         readRoles: ['operator'],
         writeRoles: ['operator'],
         writeRequiresApproval: false,
-        reservation: { tokens: 0, timeMs: 1000, costMicros: 0 },
+        reservation: { tokens: 0, timeMs: diskReservationMs, costMicros: 0 },
       }),
     });
     const read = f.request(0, 'state.read', {});
