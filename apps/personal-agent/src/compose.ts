@@ -131,6 +131,8 @@ import type { IUnitActivity } from './base/unit/activity.js';
 
 export interface IPersonalCapabilities {
   readonly tools: readonly IToolWithEventService[];
+  /** Where every approval waits for the person, whatever raised it. */
+  readonly approvals: IApprovalRegistry;
   readonly instructions: string;
   readonly wiki: KnowledgeWiki;
   readonly browser: IBrowserPort;
@@ -874,6 +876,7 @@ export function createPersonalCapabilities(
       IDEA_INSTRUCTIONS,
       CONNECTOR_INSTRUCTIONS,
     ].join('\n\n'),
+    approvals,
     wiki,
     browser,
     goals,
