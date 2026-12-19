@@ -13,6 +13,7 @@ import {
   type IPutWebhookResult,
   type IWebhookView,
   type ISubmitRunBody,
+  type IAccountStanding,
   type IAccountView,
   type TAccountRole,
   type ICapabilitiesView,
@@ -190,6 +191,14 @@ export class PlatformClient {
   /** An operator deletes an account and its projects. */
   removeAccount(accountId: string): Promise<{ removed: true }> {
     return this.call(ROUTES.accountRemove, { accountId });
+  }
+  /** An operator stops an account, named by its id or its address, and keeps the address from another. */
+  disableAccount(account: string): Promise<IAccountStanding> {
+    return this.call(ROUTES.accountDisable, {}, { account });
+  }
+  /** An operator lets a disabled account or address work again. */
+  enableAccount(account: string): Promise<IAccountStanding> {
+    return this.call(ROUTES.accountEnable, {}, { account });
   }
   /** Delete a project with its keys, connections, webhook, runs and usage. */
   deleteProject(projectId: string): Promise<{ removed: true }> {

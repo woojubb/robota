@@ -11,7 +11,8 @@ import {
 } from '../description.js';
 import { runDiagram } from '../diagram.js';
 import { el, facts, link, table } from '../dom.js';
-import { REQUEST_ERRORS, RUN_ERRORS } from '../format.js';
+import { ANSWER_TIMEOUT_MS } from '../../contracts/defaults.js';
+import { REQUEST_ERRORS, RUN_ERRORS, minutes } from '../format.js';
 import {
   WEBHOOK_CHECK_JAVASCRIPT,
   WEBHOOK_CHECK_PYTHON,
@@ -45,6 +46,9 @@ function sharedSections(): ISection[] {
         runDiagram(),
         words(
           'A run may stop to ask you for something, such as the result of one of your tools. Its `status` is then `requires_action` and its `action` says what it needs. Post an answer to `/v1/runs/{id}/answer` and it goes on. While it waits, it does not count as one of your runs at a time.',
+        ),
+        words(
+          `It waits ${minutes(ANSWER_TIMEOUT_MS)} for the answer, until the \`expiresAt\` of its \`action\`, and then fails as \`expired\`. When a person has to approve something and may take longer, do not let the run wait for them. Answer at once that nothing is decided yet, so the run can end, and start a new run when the decision is there. Where the capability continues runs, name the first one as \`previousRunId\` and the new one knows what was asked.`,
         ),
         words('To stop a run, post to `/v1/runs/{id}/cancel`. What it used until then is counted.'),
         guided
@@ -92,6 +96,9 @@ curl "{{api}}/v1/usage" \\
         words(
           'Sending the same id with the same body again returns the run that already exists, for as long as it is kept. So when a request times out, or you are not sure it arrived, repeat it as it was. The same id with another body is refused as `run_conflict`.',
         ),
+        words(
+          'This command makes a new id and keeps it in `RUN`, where the commands after it find it.',
+        ),
         codeBlock({
           title: 'Submit a run',
           language: 'bash',
@@ -109,7 +116,7 @@ curl "{{api}}/v1/usage" \\
         codeBlock({
           title: 'Read a run',
           language: 'bash',
-          source: `curl "{{api}}/v1/runs/run-0001?wait=20" \\
+          source: `curl "{{api}}/v1/runs/$RUN?wait=20" \\
   -H "Authorization: Bearer {{key}}"`,
         }),
         words(
@@ -125,7 +132,10 @@ curl "{{api}}/v1/usage" \\
           'A project has a number of runs at a time and a daily limit for each capability, counted in that capability’s unit. The day ends at 00:00 UTC. A request over a limit is refused as `quota_exceeded`, and nothing is started.',
         ),
         words(
-          'The daily limit is checked before a run starts, not while it works, so the run that crosses it finishes. What a run used is in its `usage`, also when it fails or is cancelled. `unknown` means nobody could say how much, which counts as zero.',
+          'What the limits leave when a run starts, or goes on after your answer, also bounds its work: a run that reaches it ends as `failed` and says so in `error.reason`. What a run used is in its `usage`, also when it fails or is cancelled. `unknown` means nobody could say how much, which counts as zero.',
+        ),
+        words(
+          'Your account may have limits of its own over all its projects, on what it uses and on how many runs it starts in a day, and the capacity every account shares can run out. `account` says what yours used and started today, and `sharedUsedUp` names the capabilities nobody can run until 00:00 UTC. What a project has left is the least of all of these.',
         ),
         codeBlock({ title: 'GET /v1/usage', language: 'json', source: usageBody(capability) }),
       ],

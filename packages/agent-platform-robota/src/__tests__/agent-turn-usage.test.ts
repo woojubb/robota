@@ -71,7 +71,7 @@ describe('agent.turn@1 usage', () => {
     expect(chat).not.toHaveBeenCalled();
   });
 
-  it('reports unknown usage when no call settled with counts', async () => {
+  it('estimates the usage of a call that settled without counts, and says so', async () => {
     const turn = new RobotaAgentTurn({
       createProvider: () => ({
         ...statesTokens(),
@@ -83,6 +83,8 @@ describe('agent.turn@1 usage', () => {
     const thrown = await turn
       .execute({ input: 'hi', model: 'a' }, new AbortController().signal)
       .catch((error: unknown) => error);
-    expect(thrown).toMatchObject({ usage: { units: 0, status: 'unknown' } });
+    expect(thrown).toMatchObject({
+      usage: { units: 1, detail: { estimatedUnits: 1, unstatedCharges: 1 }, status: 'unknown' },
+    });
   });
 });

@@ -51,5 +51,13 @@ export const usageBody = (capability: string): string => `{
   "dailyUnitLimit": 20000,
   "capabilities": {
     "${capability}": { "units": 1204, "runs": 3 }
-  }
+  },
+  "account": {
+    "dailyUnitLimit": 20000,
+    "dailyRunLimit": 50,
+    "capabilities": {
+      "${capability}": { "units": 5310, "runs": 9 }
+    }
+  },
+  "sharedUsedUp": []
 }`;

@@ -11,11 +11,12 @@ import {
   type IConnectionView,
   type IProjectView,
 } from '../../contracts/index.js';
-import { confirmButton, el, field, instant } from '../dom.js';
+import { confirmButton } from '../confirm.js';
+import { el, field, instant } from '../dom.js';
 import { count } from '../format.js';
 import { inline } from '../code.js';
 import { insist } from '../insist.js';
-import { client, errorText, guard, navigate, say, state } from '../state.js';
+import { client, errorText, goOn, guard, isSessionEnd, onSubmit, say, state } from '../state.js';
 
 const NAME_PATTERN = '[a-z][a-z0-9\\-]{0,31}';
 const SIGN_IN_LABELS = {
@@ -47,6 +48,8 @@ export function connectionKindsOf(capability: ICapabilityView | undefined): stri
     ? kinds.filter((kind): kind is string => typeof kind === 'string')
     : [];
 }
+
+const pageOf = (project: IProjectView): string => `#/projects/${project.id}/connections`;
 
 const summary = (value: unknown): string =>
   Array.isArray(value)
@@ -91,7 +94,8 @@ export async function connections(project: IProjectView): Promise<HTMLElement> {
         { type: 'button', class: 'secondary small' },
         testersOf(connection.kind).length > 1 ? `Test (${tester.id})` : 'Test',
       );
-      test.onclick = () => void runTest(project, tester, connection.name, test, results);
+      test.onclick = () =>
+        void guard(() => runTest(project, tester, connection.name, test, results));
       actions.append(test);
     }
     if (connection.signIn) {
@@ -103,23 +107,28 @@ export async function connections(project: IProjectView): Promise<HTMLElement> {
       signIn.onclick = () =>
         void guard(async () => {
           signIn.disabled = true;
-          const { url } = await client.signInConnection(project.id, connection.name);
-          // The service's own page: the person signs in there and comes back to this tab.
-          location.assign(url);
+          try {
+            const { url } = await client.signInConnection(project.id, connection.name);
+            // The service's own page: the person signs in there and comes back to this tab.
+            if (signIn.isConnected) location.assign(url);
+          } finally {
+            signIn.disabled = false;
+          }
         });
       actions.append(signIn);
     }
     const edit = el('button', { type: 'button', class: 'secondary small' }, 'Edit');
     edit.onclick = () => open(connection);
-    const remove = confirmButton(
-      'Delete',
-      'Delete for good',
-      () =>
-        void guard(async () => {
+    const remove = confirmButton({
+      label: 'Delete',
+      confirmLabel: 'Delete for good',
+      consequence: `Runs can no longer use ${connection.name}, and its credentials are erased.`,
+      action: () =>
+        guard(async () => {
           await client.deleteConnection(project.id, connection.name);
-          navigate(location.hash, `Connection ${connection.name} deleted`);
+          goOn(actions, pageOf(project), `Connection ${connection.name} deleted`);
         }),
-    );
+    });
     actions.append(edit, remove);
     return el(
       'div',
@@ -322,7 +331,7 @@ function form(
   const save = el('button', { type: 'submit' }, existing ? 'Save connection' : 'Create connection');
   const cancel = el('button', { type: 'button', class: 'secondary' }, 'Cancel');
   cancel.onclick = close;
-  const error = el('p', { class: 'form-error' });
+  const error = el('p', { class: 'form-error', attrs: { role: 'alert' } });
   const node = el(
     'form',
     { class: 'stack panel' },
@@ -346,8 +355,7 @@ function form(
     error,
     el('div', { class: 'row' }, save, cancel),
   );
-  node.onsubmit = (event) => {
-    event.preventDefault();
+  onSubmit(node, save, error, async () => {
     const current = kind();
     const config: Record<string, unknown> = {};
     for (const spec of current.fields) {
@@ -370,23 +378,14 @@ function form(
       const value = row.querySelector<HTMLInputElement>('.secret-value')!.value;
       if (key !== '' && value !== '') secrets[key] = value;
     }
-    save.disabled = true;
-    error.textContent = '';
-    client
-      .putConnection(project.id, name.value, {
-        kind: current.kind,
-        config,
-        // Rows replace the stored secrets; none keeps them, unless the owner asked to remove them.
-        ...(Object.keys(secrets).length > 0 || clear.checked ? { secrets } : {}),
-      })
-      .then(
-        (saved) => navigate(location.hash, `Connection ${saved.name} saved`),
-        (failure: unknown) => {
-          error.textContent = errorText(failure);
-          save.disabled = false;
-        },
-      );
-  };
+    const saved = await client.putConnection(project.id, name.value, {
+      kind: current.kind,
+      config,
+      // Rows replace the stored secrets; none keeps them, unless the owner asked to remove them.
+      ...(Object.keys(secrets).length > 0 || clear.checked ? { secrets } : {}),
+    });
+    goOn(node, pageOf(project), `Connection ${saved.name} saved`);
+  });
   return node;
 }
 
@@ -448,6 +447,7 @@ async function runTest(
     );
     say('');
   } catch (error) {
+    if (isSessionEnd(error)) throw error;
     box.replaceChildren(el('p', { class: 'error' }, errorText(error)));
   } finally {
     button.disabled = false;

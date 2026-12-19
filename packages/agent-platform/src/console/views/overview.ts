@@ -6,7 +6,7 @@ import type { IProjectView, IRunView, IUsageView } from '../../contracts/index.j
 import { codeBlock } from '../code.js';
 import { firstCommand, guideOf } from '../description.js';
 import { el, instant, link, poll, table } from '../dom.js';
-import { count, untilReset } from '../format.js';
+import { count, leftToday, runsStarted, untilReset } from '../format.js';
 import { client, guard, state } from '../state.js';
 import { isFinished, runDuration, runUsage, statusBadge, timeline, unitOf } from '../timeline.js';
 import { issueFirstKey, secretLine, starter } from './keys.js';
@@ -21,13 +21,15 @@ export async function overview(project: IProjectView): Promise<HTMLElement> {
   return page.runs.length === 0
     ? firstRun(
         project,
+        usage,
         (await client.listKeys(project.id)).some((key) => !key.revokedAt),
       )
     : dashboard(project, usage, page.runs, page.next);
 }
 
-function firstRun(project: IProjectView, hasKey: boolean): HTMLElement {
+function firstRun(project: IProjectView, usage: IUsageView, hasKey: boolean): HTMLElement {
   const capability = starter();
+  const ended = capability && leftToday(usage, capability.id).ended;
   const command = el('div', {});
   const showCommand = (secret?: string) =>
     command.replaceChildren(
@@ -50,7 +52,7 @@ function firstRun(project: IProjectView, hasKey: boolean): HTMLElement {
   issue.onclick = () =>
     void guard(async () => {
       issue.disabled = true;
-      const secret = await issueFirstKey(project);
+      const secret = await issueFirstKey(project, issue);
       if (!secret) return;
       keyStep.replaceChildren(
         el('p', {}, 'Copy it now and keep it on your server. It is not shown again.'),
@@ -86,6 +88,13 @@ function firstRun(project: IProjectView, hasKey: boolean): HTMLElement {
     'div',
     { class: 'first-run' },
     el('h2', {}, 'Get your first answer'),
+    ended
+      ? el(
+          'p',
+          { class: 'error' },
+          `${ended} A run is refused until 00:00 UTC, in ${untilReset(new Date())}.`,
+        )
+      : null,
     el(
       'ol',
       { class: 'steps' },
@@ -134,7 +143,7 @@ function firstRun(project: IProjectView, hasKey: boolean): HTMLElement {
 }
 
 function meters(project: IProjectView, usage: IUsageView): HTMLElement {
-  const used = usage.capabilities;
+  const { capabilities: used, account } = usage;
   // What a person runs here: the capabilities that explain themselves, and any used today.
   const shown = state.capabilities.filter(
     (capability) => used[capability.id] !== undefined || guideOf(capability) !== undefined,
@@ -149,8 +158,10 @@ function meters(project: IProjectView, usage: IUsageView): HTMLElement {
       { class: 'meters' },
       ...[...ids].map((id) => {
         const { units, runs } = used[id] ?? { units: 0, runs: 0 };
-        const share = Math.min(1, units / usage.dailyUnitLimit);
-        const bar = el('span', { class: share >= 1 ? 'bar full' : 'bar' });
+        const left = leftToday(usage, id);
+        const share = left.ended ? 1 : 1 - left.units / left.of;
+        const bar = el('span', { class: left.ended ? 'bar full' : 'bar' });
+        const everywhere = account?.capabilities[id]?.units ?? 0;
         bar.style.width = `${share * 100}%`;
         return el(
           'li',
@@ -162,10 +173,10 @@ function meters(project: IProjectView, usage: IUsageView): HTMLElement {
               class: 'meter',
               attrs: {
                 role: 'meter',
-                'aria-label': `${id} used today`,
+                'aria-label': `${id} no longer left today`,
                 'aria-valuemin': '0',
-                'aria-valuemax': String(usage.dailyUnitLimit),
-                'aria-valuenow': String(Math.min(units, usage.dailyUnitLimit)),
+                'aria-valuemax': String(left.of),
+                'aria-valuenow': String(left.of - left.units),
               },
             },
             bar,
@@ -176,10 +187,18 @@ function meters(project: IProjectView, usage: IUsageView): HTMLElement {
             el(
               'span',
               {},
-              `${units.toLocaleString('en-US')} of ${count(usage.dailyUnitLimit, unitOf(id))}`,
+              `${left.units.toLocaleString('en-US')} of ${count(left.of, unitOf(id))} left`,
             ),
-            units >= usage.dailyUnitLimit ? el('span', { class: 'error' }, 'Limit reached') : null,
+            el('span', { class: 'muted' }, `${units.toLocaleString('en-US')} used here`),
           ),
+          left.ended ? el('div', { class: 'error' }, left.ended) : null,
+          account?.dailyUnitLimit !== undefined
+            ? el(
+                'div',
+                { class: 'muted' },
+                `Your account used ${everywhere.toLocaleString('en-US')} of ${account.dailyUnitLimit.toLocaleString('en-US')} over all its projects.`,
+              )
+            : null,
         );
       }),
     ),
@@ -187,6 +206,9 @@ function meters(project: IProjectView, usage: IUsageView): HTMLElement {
       'p',
       { class: 'muted' },
       `Resets at 00:00 UTC, in ${untilReset(new Date())}. The project may have ${count(project.limits.maxConcurrentRuns, 'run')} working at a time; runs that wait for you do not count.`,
+      account?.dailyRunLimit !== undefined
+        ? ` Your account started ${runsStarted(account).toLocaleString('en-US')} of ${count(account.dailyRunLimit, 'run')} today.`
+        : null,
     ),
   );
 }
@@ -242,6 +264,7 @@ function dashboard(
     today,
     el('section', {}, el('h2', {}, 'Runs'), list, el('div', { class: 'row' }, older)),
   );
+  let told = JSON.stringify(usage);
   // New runs and changed ones join the list; the older pages a person opened stay.
   const pause = () =>
     runs.some((run) => run.status === 'queued' || run.status === 'running') ? 4_000 : 15_000;
@@ -258,8 +281,12 @@ function dashboard(
       if (!node.contains(document.activeElement) || document.activeElement === older) {
         runs = merged;
         draw();
-        today.replaceChildren(meters(project, nowUsed));
       }
+    }
+    // What is left also changes by what other projects and other people use.
+    if (JSON.stringify(nowUsed) !== told) {
+      told = JSON.stringify(nowUsed);
+      today.replaceChildren(meters(project, nowUsed));
     }
     return pause();
   });

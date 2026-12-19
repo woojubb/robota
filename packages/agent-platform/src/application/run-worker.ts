@@ -1,5 +1,5 @@
-import type { IRunError } from '../contracts/index.js';
-import type { IRunRef } from '../domain/records.js';
+import type { IRunError, IUsage } from '../contracts/index.js';
+import type { IRun, IRunRef } from '../domain/records.js';
 import { UNKNOWN_USAGE, isValidSettlement, type ISettlement } from '../domain/run.js';
 import { DomainError } from '../kernel/errors.js';
 import { ExecutionError, type ICapabilityExecutor, type TReportError } from './ports.js';
@@ -53,20 +53,28 @@ export class RunWorker {
     let lost = false;
     let cancelled = false;
     let stepsRefused = false;
+    /** What the capability noted last, for when it ends without saying what it used. */
+    let noted: IUsage | undefined;
+    const heed = (current: IRun | undefined): void => {
+      if (!current) lost = true;
+      else if (current.cancelRequested) cancelled = true;
+      if (lost || cancelled) controller.abort();
+    };
     const beat = setInterval(() => {
       void this.execution
         .heartbeat(ref, owner, leaseMs)
-        .then((current) => {
-          if (!current) {
-            lost = true;
-            controller.abort();
-          } else if (current.cancelRequested) {
-            cancelled = true;
-            controller.abort();
-          }
-        })
+        .then(heed)
         .catch((error: unknown) => this.config.report?.(error, 'heartbeat'));
     }, heartbeatMs);
+    const spending = async (usage: IUsage): Promise<void> => {
+      noted = usage;
+      try {
+        heed(await this.execution.spending(ref, owner, usage));
+      } catch (error) {
+        // The note is for a worker that vanishes; this one still settles what it used.
+        this.config.report?.(error, 'spending');
+      }
+    };
     const report = async (steps: unknown[]): Promise<boolean> => {
       try {
         const current = await this.execution.progress(ref, owner, steps);
@@ -102,7 +110,9 @@ export class RunWorker {
       const working = executor.execute(run.request as never, controller.signal, {
         ...(run.state !== undefined ? { state: run.state } : {}),
         ...(run.answer !== undefined ? { answer: run.answer } : {}),
+        ...(run.allowance !== undefined ? { allowance: run.allowance } : {}),
         run: ref,
+        spending,
         report,
         connection: (name) => this.execution.connection(ref, owner, name),
         flagConnection: async (name, attention) => {
@@ -135,8 +145,9 @@ export class RunWorker {
       settlement = {
         status: stopped ? 'cancelled' : 'failed',
         ...(stopped ? {} : { error: describe(error) }),
-        // What the executor reports as already spent stays metered; a failure that cannot say is unknown.
-        usage: (error instanceof ExecutionError && error.usage) || UNKNOWN_USAGE,
+        // What the executor reports as already spent stays metered, or else what it noted before its
+        // last step; a failure with neither is unknown.
+        usage: (error instanceof ExecutionError && error.usage) || noted || UNKNOWN_USAGE,
       };
     } finally {
       clearTimeout(deadline);

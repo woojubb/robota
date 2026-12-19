@@ -134,32 +134,6 @@ export const facts = (entries: [string, Child][]): HTMLElement =>
     ...entries.flatMap(([name, value]) => [el('dt', {}, name), el('dd', {}, value)]),
   );
 
-/** Asks once more in place of a dialog, which would stop the page for everyone driving it. */
-export function confirmButton(
-  label: string,
-  confirmLabel: string,
-  action: () => void,
-  className = 'danger small',
-): HTMLButtonElement {
-  const button = el('button', { type: 'button', class: className }, label);
-  let armed = false;
-  const disarm = () => {
-    armed = false;
-    button.textContent = label;
-  };
-  button.onclick = () => {
-    if (armed) {
-      disarm();
-      action();
-      return;
-    }
-    armed = true;
-    button.textContent = confirmLabel;
-  };
-  button.onblur = disarm;
-  return button;
-}
-
 export async function copyText(button: HTMLButtonElement, text: string): Promise<void> {
   const label = button.dataset.label ?? button.textContent ?? 'Copy';
   button.dataset.label = label;

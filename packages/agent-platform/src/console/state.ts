@@ -7,6 +7,7 @@ import type {
   ISessionView,
 } from '../contracts/index.js';
 import { byId } from './dom.js';
+import { forgetDrafts } from './drafts.js';
 
 /** The browser carries the session cookie; the client sends no token of its own. */
 export const client = new PlatformClient({ baseUrl: location.origin });
@@ -38,8 +39,8 @@ export const state: {
   memberLimits?: ILimits | undefined;
   /** A message to show once the next page is drawn, so navigating does not wipe it. */
   flash?: { text: string; error: boolean } | undefined;
-  /** A secret just issued, shown once on the next page and then forgotten. */
-  issuedSecret?: string | undefined;
+  /** A webhook secret just issued, shown once on its project's page and then forgotten. */
+  issuedSecret?: { projectId: string; secret: string } | undefined;
   /** The address last typed on an account page, so the next one does not ask again. */
   email: string;
   /** What this tab asked in each run it submitted; a run's view does not carry its request. */
@@ -78,25 +79,43 @@ export function navigate(hash: string, text?: string, error = false): void {
   else location.hash = hash;
 }
 
+/**
+ * `navigate` once an answer has come to what was done in `from`. A person who went to another page
+ * meanwhile stays there and is only told.
+ */
+export function goOn(from: Node, hash: string, text: string, error = false): void {
+  if (from.isConnected) navigate(hash, text, error);
+  else say(text, error);
+}
+
 export function errorText(error: unknown): string {
   return error instanceof PlatformApiError ? error.message : 'Something went wrong';
 }
 
-/** Runs an action, showing its failure; an ended session sends the person back to sign in. */
+/** Whether the server no longer knows who asks, though this page was signed in. */
+export const isSessionEnd = (error: unknown): boolean =>
+  error instanceof PlatformApiError && error.code === 'unauthenticated' && state.session.signedIn;
+
+/** Asks to sign in at the address `back`, which is therefore where signing in leads. */
+export function endSession(back = location.hash): void {
+  state.session = { ...state.session, signedIn: false, principal: 'anonymous' };
+  navigate(back, 'Your session ended. Sign in again and you are back where you were.', true);
+}
+
+/** What was typed here belongs to whoever typed it, so it goes when they leave for good. */
+export function forgetPerson(): void {
+  forgetDrafts();
+  state.asked.clear();
+  state.issuedSecret = undefined;
+}
+
+/** Runs an action, showing its failure; when the session ended, the page asks to sign in again. */
 export async function guard(action: () => Promise<void>): Promise<void> {
   try {
     await action();
   } catch (error) {
-    if (
-      error instanceof PlatformApiError &&
-      error.code === 'unauthenticated' &&
-      state.session.signedIn
-    ) {
-      state.session = { ...state.session, signedIn: false, principal: 'anonymous' };
-      navigate('#/sign-in', 'Your session ended. Sign in again.', true);
-      return;
-    }
-    say(errorText(error), true);
+    if (isSessionEnd(error)) endSession();
+    else say(errorText(error), true);
   }
 }
 
@@ -118,12 +137,7 @@ export function onSubmit(
       try {
         await send();
       } catch (error) {
-        if (
-          error instanceof PlatformApiError &&
-          error.code === 'unauthenticated' &&
-          state.session.signedIn
-        )
-          throw error;
+        if (isSessionEnd(error)) throw error;
         message.replaceChildren(errorText(error));
       } finally {
         button.disabled = false;

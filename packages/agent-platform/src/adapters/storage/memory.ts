@@ -12,6 +12,7 @@ import type {
 } from '../../domain/records.js';
 import { ACCOUNT_USAGE_PREFIX } from '../../domain/records.js';
 import { isActive } from '../../domain/run.js';
+import { utf8Length } from '../../kernel/body.js';
 import { createSerialQueue } from '../../kernel/serial.js';
 
 interface IState {
@@ -23,6 +24,7 @@ interface IState {
   days: Map<string, IDayTotals>;
   events: IRunEvent[];
   webhooks: Map<string, IWebhook>;
+  banned: Map<string, true>;
 }
 
 /** Tests and trials. Transactions run one at a time; a throw undoes the writes, newest first. */
@@ -36,6 +38,7 @@ export class MemoryStorage implements IRecordStorage {
     days: new Map(),
     events: [],
     webhooks: new Map(),
+    banned: new Map(),
   };
   private readonly serial = createSerialQueue();
 
@@ -52,7 +55,8 @@ export class MemoryStorage implements IRecordStorage {
   }
 
   private tx(undo: (() => void)[]): IRecordTx {
-    const { accounts, projects, keys, connections, runs, days, events, webhooks } = this.state;
+    const { accounts, projects, keys, connections, runs, days, events, webhooks, banned } =
+      this.state;
     const key = (...parts: string[]): string => parts.join('/');
     const write = <V>(map: Map<string, V>, at: string, value: V): void => {
       const had = map.has(at);
@@ -90,6 +94,10 @@ export class MemoryStorage implements IRecordStorage {
           .sort(byCreated)
           .slice(0, limit)
           .map(clone),
+      isBannedAddress: async (digest) => banned.has(digest),
+      setBannedAddress: async (digest, on) =>
+        on ? write(banned, digest, true) : remove(banned, digest),
+      listBannedAddresses: async () => [...banned.keys()],
       getKey: async (projectId, id) => clone(keys.get(key(projectId, id))),
       putKey: async (apiKey) => write(keys, key(apiKey.projectId, apiKey.id), apiKey),
       findKeyByDigest: async (digest) =>
@@ -128,6 +136,11 @@ export class MemoryStorage implements IRecordStorage {
           .sort((a, b) => a.name.localeCompare(b.name))
           .map(clone),
 
+      ownedConnectionBytes: async (ownerId) =>
+        [...connections.values()]
+          .filter((connection) => projects.get(connection.projectId)?.ownerId === ownerId)
+          .reduce((sum, connection) => sum + utf8Length(JSON.stringify(connection)), 0),
+
       getRun: async (projectId, id) => clone(runs.get(key(projectId, id))),
       putRun: async (run) => write(runs, key(run.projectId, run.id), run),
       listRuns: async (projectId, { limit, before }) =>
@@ -150,6 +163,15 @@ export class MemoryStorage implements IRecordStorage {
               at.slice(at.indexOf('/') + 1) === key(day, capability),
           )
           .reduce((sum, [, totals]) => sum + totals.units, 0),
+      countOwnedRuns: async (day) =>
+        [...days.entries()]
+          .filter(([at]) => at.startsWith(ACCOUNT_USAGE_PREFIX) && at.split('/')[1] === day)
+          .reduce((sum, [, totals]) => sum + totals.runs, 0),
+      dropOwnedDaysBefore: async (day) => {
+        for (const at of [...days.keys()])
+          if (at.startsWith(ACCOUNT_USAGE_PREFIX) && (at.split('/')[1] ?? '') < day)
+            remove(days, at);
+      },
       finishedBefore: async (iso, limit) =>
         refs(
           all()

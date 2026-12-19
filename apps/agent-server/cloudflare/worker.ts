@@ -6,7 +6,10 @@
  */
 import { Container, getContainer } from '@cloudflare/containers';
 import {
+  DomainError,
   HttpDispatcher,
+  MEMBER_LIMITS,
+  MEMBER_PROJECTS,
   createGatewayHost,
   MANAGEMENT_ROUTES,
   httpDataLink,
@@ -22,11 +25,21 @@ import {
 } from '@robota-sdk/agent-platform-robota/capability';
 import { DurableObject } from 'cloudflare:workers';
 
-import { count, hostedAdmission, networkOf } from './limits.js';
+import {
+  count,
+  hostedAdmission,
+  hostedLimits,
+  memberCeilings,
+  networkOf,
+  type IHostedLimits,
+  type ILimitVariables,
+} from './limits.js';
+import { offerText } from './offer.js';
+import { RECOVERY_PATH, answerRecovery, restoreStorage, type IRestorable } from './recovery.js';
 
 export { ContainerProxy } from '@cloudflare/containers';
 
-export interface IEnv {
+export interface IEnv extends ILimitVariables {
   DATA: DurableObjectNamespace<PlatformData>;
   EXECUTOR: DurableObjectNamespace<Executor>;
   /** Comma-separated, for rotation. */
@@ -48,17 +61,10 @@ export interface IEnv {
   SIGN_UP?: string;
   /** The keyring sealing connection secrets (`id:base64key`, comma-separated, the last one seals). */
   CONNECTION_KEYS: string;
-  /** Runs queued or running at once across every project; 16 when unset. */
-  MAX_ACTIVE_RUNS?: string;
   /** `fixture` makes the executors answer with deterministic stand-ins, spending no provider budget. */
   EXECUTOR_MODE?: string;
   /** With the fixture executor: how long each stand-in answer takes. */
   FIXTURE_DELAY_MS?: string;
-  /** A member's run is admitted while fewer than this many runs work, so some stay free for operators. */
-  MEMBER_ACTIVE_RUNS?: string;
-  /** Units members together, and one member, may settle in a UTC day, for each capability. */
-  MEMBER_DAILY_UNITS?: string;
-  ACCOUNT_DAILY_UNITS?: string;
   /** Days a finished run is kept. */
   RUN_RETENTION_DAYS?: string;
   /** Sends account mail from `MAIL_FROM`; without it nobody can sign up or recover an account. */
@@ -67,6 +73,8 @@ export interface IEnv {
   /** Attempts to sign up, sign in or recover, per network; and requests that send mail, over everyone. */
   ACCOUNT_LIMITER?: RateLimit;
   MAIL_LIMITER?: RateLimit;
+  /** What this deployment is called, which a restore of its data has to repeat. */
+  ENVIRONMENT?: string;
   /** The hostname that serves machines: the run and management API with bearer credentials only. */
   API_HOST?: string;
   /** The hostname that serves people: the console, sign-in and management. */
@@ -120,20 +128,26 @@ function executorFetch(env: IEnv): typeof fetch {
 }
 const CONSOLE_TITLE = 'Robota Platform';
 /** The service people use shows what can be built here, and publishes the terms of both. */
-const CONSOLE_LINKS = {
+const consoleLinks = (limits: IHostedLimits) => ({
   terms: 'https://desk.robota.io/terms',
   privacy: 'https://desk.robota.io/privacy',
   contact: 'contact@robota.io',
   offer: {
     title: 'Free while in beta',
-    text: 'No card and nothing to pay. An account has up to three projects; each runs one agent at a time and uses up to 20,000 tokens a day of each capability, and your projects together up to 40,000.\n\nEveryone shares one free capacity. On a busy day a new run can be refused until 00:00 UTC; nothing starts then and nothing is counted.',
+    text: offerText({
+      projects: MEMBER_PROJECTS,
+      runs: MEMBER_LIMITS.maxConcurrentRuns,
+      projectUnits: MEMBER_LIMITS.dailyUnitLimit,
+      accountUnits: limits.accountDailyUnits,
+      accountRuns: limits.accountDailyRuns,
+    }),
   },
   showcase: {
     title: 'Robota Desk',
     text: 'People make an agent that answers for them from what they tell it, and share it by link. Every answer is a run on this platform, through the same API you get.',
     url: 'https://desk.robota.io',
   },
-};
+});
 
 /** Without these the gateway refuses to serve, and the cron trigger does not sweep, rather than run half-configured. */
 const REQUIRED = [
@@ -169,11 +183,12 @@ const report = (error: unknown, context: string): void => {
 const dataObject = (env: IEnv): DurableObjectStub<PlatformData> =>
   env.DATA.get(env.DATA.idFromName('primary'));
 
-export class PlatformData extends DurableObject<IEnv> {
+export class PlatformData extends DurableObject<IEnv> implements IRestorable {
   private readonly host: ReturnType<typeof createDurableObjectDataHost>;
 
   constructor(ctx: DurableObjectState, env: IEnv) {
     super(ctx, env);
+    const limits = hostedLimits(env);
     this.host = createDurableObjectDataHost(ctx.storage, {
       gatewayTokens: list(env.GATEWAY_TOKEN),
       executorTokens: list(env.EXECUTOR_TOKEN),
@@ -181,12 +196,8 @@ export class PlatformData extends DurableObject<IEnv> {
       // A Worker's fetch reaches only the public internet, so webhooks need no further guard here.
       webhookFetch: (input, init) => fetch(input, init),
       accounts: { signUp: signUpOpen(env) },
-      admission: hostedAdmission({
-        activeRuns: count('MAX_ACTIVE_RUNS', env.MAX_ACTIVE_RUNS, 16),
-        memberActiveRuns: count('MEMBER_ACTIVE_RUNS', env.MEMBER_ACTIVE_RUNS, 10),
-        memberDailyUnits: count('MEMBER_DAILY_UNITS', env.MEMBER_DAILY_UNITS, 200_000),
-        accountDailyUnits: count('ACCOUNT_DAILY_UNITS', env.ACCOUNT_DAILY_UNITS, 40_000),
-      }),
+      admission: hostedAdmission(limits),
+      memberCeilings: memberCeilings(limits),
       runRetentionDays: count('RUN_RETENTION_DAYS', env.RUN_RETENTION_DAYS, 30),
       report,
     });
@@ -199,6 +210,14 @@ export class PlatformData extends DurableObject<IEnv> {
   /** Bytes the object's database uses, against the platform's per-object storage limit. */
   databaseSize(): number {
     return this.ctx.storage.sql.databaseSize;
+  }
+
+  restoreTo(to: string): Promise<string> {
+    return restoreStorage(this.ctx.storage, to);
+  }
+
+  async restart(): Promise<void> {
+    this.ctx.abort('Restarting as of an earlier time');
   }
 }
 
@@ -372,7 +391,7 @@ function gateway(env: IEnv, ctx: ExecutionContext, role: TRole) {
     operatorTokens: list(env.OPERATOR_TOKENS),
     sessionSecret: env.SESSION_SECRET,
     consoleTitle: CONSOLE_TITLE,
-    consoleLinks: CONSOLE_LINKS,
+    consoleLinks: consoleLinks(hostedLimits(env)),
     ...(env.API_HOST ? { consoleApiUrl: `https://${env.API_HOST}` } : {}),
     // Machines get no console, no sign-in and so no account mail; people get no key-based run API.
     ...(role === 'api' ? { sessions: null, assets: null } : accountMail(env)),
@@ -387,14 +406,51 @@ function gateway(env: IEnv, ctx: ExecutionContext, role: TRole) {
 const refuse = (status: number, code: string, message: string): Promise<Response> =>
   Promise.resolve(Response.json({ error: { code, message } }, { status }));
 
+async function answer(request: Request, env: IEnv, ctx: ExecutionContext): Promise<Response> {
+  if (missingConfig(env).length > 0) return refuse(503, 'internal', 'The server is not configured');
+  const role = roleOf(request, env);
+  if (await tooManyAttempts(request, env))
+    return refuse(429, 'quota_exceeded', 'Too many attempts; wait a minute and try again');
+  if (!role) return refuse(404, 'not_found', 'Unknown host');
+  if (role !== 'console' && new URL(request.url).pathname === RECOVERY_PATH)
+    return recovery(request, env, ctx);
+  return gateway(env, ctx, role).fetch(request);
+}
+
+const REFUSED: Partial<Record<DomainError['code'], number>> = {
+  unauthenticated: 401,
+  not_found: 404,
+};
+
+function recovery(request: Request, env: IEnv, ctx: ExecutionContext): Promise<Response> {
+  return answerRecovery(request, {
+    environment: env.ENVIRONMENT,
+    operatorTokens: list(env.OPERATOR_TOKENS),
+    data: dataObject(env),
+    defer: (work) => ctx.waitUntil(work),
+    log: (line) => console.log(JSON.stringify(line)),
+  }).catch((error: unknown) => {
+    if (!(error instanceof DomainError)) throw error;
+    return refuse(REFUSED[error.code] ?? 400, error.code, error.message);
+  });
+}
+
+/** A year, for this host only: what other hosts of the domain serve is not this Worker's to promise. */
+const HTTPS_ONLY = 'max-age=31536000';
+
 export default {
   fetch: async (request, env, ctx) => {
-    if (missingConfig(env).length > 0)
-      return refuse(503, 'internal', 'The server is not configured');
-    const role = roleOf(request, env);
-    if (await tooManyAttempts(request, env))
-      return refuse(429, 'quota_exceeded', 'Too many attempts; wait a minute and try again');
-    return role ? gateway(env, ctx, role).fetch(request) : refuse(404, 'not_found', 'Unknown host');
+    const url = new URL(request.url);
+    if (url.protocol === 'http:') {
+      if (request.method !== 'GET' && request.method !== 'HEAD')
+        return refuse(403, 'forbidden', 'Call this address over https');
+      url.protocol = 'https:';
+      return Response.redirect(url.toString(), 301);
+    }
+    const answered = await answer(request, env, ctx);
+    const response = new Response(answered.body, answered);
+    response.headers.set('strict-transport-security', HTTPS_ONLY);
+    return response;
   },
   scheduled: (controller, env, ctx) => {
     if (missingConfig(env).length > 0) return;

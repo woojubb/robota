@@ -3,7 +3,7 @@
  * is in `@robota-sdk/agent-platform/node`, and a browser caller needs only `/client`.
  */
 export * from './contracts/index.js';
-export { DEFAULT_LIMITS, MEMBER_LIMITS } from './contracts/defaults.js';
+export { DEFAULT_LIMITS, MEMBER_LIMITS, MEMBER_PROJECTS } from './contracts/defaults.js';
 export {
   COMMAND_PROTOCOL_VERSION,
   EXECUTOR_DISPATCH_PATH,
@@ -50,7 +50,12 @@ export {
 } from './domain/records.js';
 export { UNKNOWN_USAGE, addUsage, type ISettlement } from './domain/run.js';
 
-export { deploymentRunCap, memberDailyCap, projectLimitsPolicy } from './application/admission.js';
+export {
+  deploymentRunCap,
+  memberDailyCap,
+  memberRunCap,
+  projectLimitsPolicy,
+} from './application/admission.js';
 export { KeyAuthenticator, createRouteAuthorizer, isAdmin } from './application/authenticator.js';
 export { Accounts, isWellFormedEmail, normalizeEmail } from './application/accounts.js';
 export {
@@ -63,6 +68,7 @@ export { Directory } from './application/directory.js';
 export { Backup } from './application/backup.js';
 export { Keyring } from './application/keyring.js';
 export { Ledger, type ILedgerOptions } from './application/ledger.js';
+export { Members, type IDayCeiling, type IMemberCeilings } from './application/members.js';
 export {
   ExecutionError,
   ExecutorBusyError,
@@ -103,9 +109,12 @@ export type {
   IAccountState,
   IBackup,
   IAdmitInput,
+  IClaimedRun,
   IDayUsage,
   IDirectory,
   IKeyring,
+  IMembers,
+  IMemberUsage,
   IRunEvents,
   IRunExecution,
   IRunIntake,

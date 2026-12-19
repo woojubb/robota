@@ -4,10 +4,13 @@
  */
 import type {
   IAccountView,
+  IBackupSizeView,
   IBackupView,
   IEventPage,
   IKeyringView,
   ILimits,
+  IUsage,
+  IUsageView,
   TAccountRole,
 } from '../contracts/index.js';
 import type {
@@ -34,7 +37,10 @@ export interface IDirectory {
   issueKey(projectId: string, label: string): Promise<{ key: IApiKey; secret: string }>;
   listKeys(projectId: string): Promise<IApiKey[]>;
   revokeKey(projectId: string, keyId: string): Promise<IApiKey>;
-  /** The project and key behind a presented secret; revoked and unknown secrets are the same answer. */
+  /**
+   * The project and key behind a presented secret; a revoked one, an unknown one and one of a disabled
+   * account are the same answer.
+   */
   resolveKey(secret: string): Promise<{ project: IProject; key: IApiKey } | undefined>;
   /** By name, with their secrets by name only: a credential never reaches a gateway. */
   listConnections(projectId: string): Promise<TConnectionSummary[]>;
@@ -107,6 +113,14 @@ export interface IAccounts {
    * cannot go, and none goes while one of its projects has a run still working (`run_conflict`).
    */
   remove(id: string, password?: string): Promise<void>;
+  /**
+   * Stop an account, or let it work again, by its id or its address; an operator's power. Disabled, it
+   * has no session and gets no mail, its keys do not resolve and its projects are suspended, and no
+   * account can be made at its address, also after it is removed. An address without an account can be
+   * disabled too, and answers undefined. Enabling ends the ban and resumes the projects disabling
+   * suspended, but no session. The last admin who can sign in cannot be disabled.
+   */
+  setDisabled(account: string, disabled: boolean): Promise<IAccountView | undefined>;
   /** Remove accounts still unconfirmed that were created before `before`; how many. */
   dropUnconfirmed(before: string): Promise<number>;
   get(id: string): Promise<IAccountState | undefined>;
@@ -121,6 +135,15 @@ export interface IAccounts {
 export interface IDayUsage {
   day: string;
   capabilities: Record<string, IDayTotals>;
+}
+
+/** What a member's project is told beside its own use: its owner's, and whether the shared day is over. */
+export type IMemberUsage = Required<Pick<IUsageView, 'account' | 'sharedUsedUp'>>;
+
+/** The bounds members have in common, as the members they hold back may see them. */
+export interface IMembers {
+  /** For a project an account owns, over the named capabilities; undefined for one an operator made. */
+  usage(projectId: string, capabilities: string[]): Promise<IMemberUsage | undefined>;
 }
 
 export interface IAdmitInput {
@@ -162,10 +185,18 @@ export interface IRunIntake {
   usage(projectId: string): Promise<IDayUsage>;
 }
 
+/** A run as the executor that claimed it receives it, with what its limits leave for this segment. */
+export interface IClaimedRun extends IRun {
+  /** In units; absent when no limit bounds it. */
+  allowance?: number;
+}
+
 /** What an executor needs: claim a run, keep it, report its steps, finish the segment. */
 export interface IRunExecution {
-  claim(ref: IRunRef, owner: string, leaseMs: number): Promise<IRun | undefined>;
+  claim(ref: IRunRef, owner: string, leaseMs: number): Promise<IClaimedRun | undefined>;
   heartbeat(ref: IRunRef, owner: string, leaseMs: number): Promise<IRun | undefined>;
+  /** Note what the segment will have used, for when nothing settles it; undefined when not held. */
+  spending(ref: IRunRef, owner: string, usage: IUsage): Promise<IRun | undefined>;
   /** Append public steps to a run this owner holds; undefined when it no longer holds it. */
   progress(ref: IRunRef, owner: string, steps: unknown[]): Promise<IRun | undefined>;
   /** A connection of the run's project, for the owner holding the run only. */
@@ -239,6 +270,8 @@ export interface IKeyring {
 /** The directory as one sealed document, for an operator moving or restoring a deployment. */
 export interface IBackup {
   export(): Promise<IBackupView>;
+  /** What an export would take, and the most it may; answered also when it would be refused. */
+  size(): Promise<IBackupSizeView>;
   /** Into an empty deployment only; resolves to what it restored. */
   restore(backup: IBackupView): Promise<IBackupView['counts']>;
 }

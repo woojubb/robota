@@ -133,6 +133,7 @@ describe.each(STORAGES)('directory and ledger rules over %s storage', (_name, ma
   it('lets a deployment replace the admission policy', async () => {
     const closed: IAdmissionPolicy = {
       check: async ({ capability }) => (capability === 'paid@1' ? 'No credit left' : undefined),
+      allowance: async () => undefined,
     };
     const { admit } = await setup({ admission: closed });
     expect((await admit('run-freeplan1')).created).toBe(true);
@@ -495,6 +496,39 @@ describe.each(STORAGES)('directory and ledger rules over %s storage', (_name, ma
         usage: used(10),
       });
       expect(settled).toMatchObject({ status: 'cancelled', usage: { units: 10 } });
+    });
+
+    it('only asks a running run to stop when it is cancelled, and finishes it once', async () => {
+      const { ledger, project, admit, advance } = await setup();
+      const types = async () => (await ledger.readEvents(0, 100)).events.map((e) => e.type);
+      const ref = { projectId: project.id, runId: 'run-stopping1' };
+      await admit(ref.runId);
+      await ledger.claim(ref, 'w', 45_000);
+      expect(await ledger.cancel(project.id, ref.runId)).toMatchObject({
+        status: 'running',
+        cancelRequested: true,
+      });
+      await ledger.cancel(project.id, ref.runId);
+      expect((await ledger.usage(project.id)).capabilities['c@1']).toBeUndefined();
+      expect(await types()).toEqual(['run.admitted', 'run.started']);
+      expect((await ledger.heartbeat(ref, 'w', 45_000))?.cancelRequested).toBe(true);
+      await ledger.settle(ref, 'w', { status: 'cancelled', usage: used(7) });
+      expect((await ledger.usage(project.id)).capabilities['c@1']).toEqual({ units: 7, runs: 1 });
+      expect(await types()).toEqual(['run.admitted', 'run.started', 'run.finished']);
+      expect((await ledger.readEvents(0, 100)).events.at(-1)?.status).toBe('cancelled');
+
+      // One whose executor vanished before it could stop is finished by recovery, also once.
+      const lost = { projectId: project.id, runId: 'run-stopping2' };
+      await admit(lost.runId);
+      await ledger.claim(lost, 'gone', 45_000);
+      await ledger.cancel(project.id, lost.runId);
+      advance(60_000);
+      expect((await ledger.recover(10)).interrupted).toBe(1);
+      const ended = await ledger.get(project.id, lost.runId);
+      expect(ended?.status).toBe('cancelled');
+      expect(ended?.error).toBeUndefined();
+      expect((await ledger.usage(project.id)).capabilities['c@1']).toEqual({ units: 7, runs: 2 });
+      expect((await types()).filter((type) => type === 'run.finished')).toHaveLength(2);
     });
 
     it('refuses a waiting settlement without an action or with an oversized state', async () => {

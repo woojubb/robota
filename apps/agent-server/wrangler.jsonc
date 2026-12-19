@@ -52,12 +52,18 @@
     "MODELS": "anthropic/claude-haiku-5.5",
     "PROVIDER": "vercel-ai-gateway",
     "PROVIDER_BASE_URL": "https://ai-gateway.vercel.sh/v1",
-    // The gateway's own model list states these limits; each of MODELS needs its own.
+    // `routing`: the one company the privacy policy names answers, with no fallback to another, and keeps
+    // nothing. `reasoning`: the length a caller allows is for the answer, and thinking would use it up
+    // unseen. `models`: the gateway's own model list states these limits; each of MODELS needs its own.
     "PROVIDER_OPTIONS": {
+      "routing": { "only": ["anthropic"], "zeroDataRetention": true },
+      "reasoning": { "enabled": false },
       "models": {
         "anthropic/claude-haiku-5.5": { "contextWindow": 1000000, "maxOutput": 128000 },
       },
     },
+    // Repeated by whoever restores the data to an earlier time.
+    "ENVIRONMENT": "production",
     "API_HOST": "api.robota.io",
     "CONSOLE_HOST": "console.robota.io",
     "SIGN_UP": "open",
@@ -66,6 +72,8 @@
     "MEMBER_ACTIVE_RUNS": "10",
     "MEMBER_DAILY_UNITS": "200000",
     "ACCOUNT_DAILY_UNITS": "40000",
+    "MEMBER_DAILY_RUNS": "250",
+    "ACCOUNT_DAILY_RUNS": "50",
     "RUN_RETENTION_DAYS": "30",
   },
   // `--env staging`: its own Worker, data and executors on its own hostnames, configured like production
@@ -107,6 +115,7 @@
         "MODELS": "fixture-echo",
         "EXECUTOR_MODE": "fixture",
         "FIXTURE_DELAY_MS": "3000",
+        "ENVIRONMENT": "staging",
         "API_HOST": "staging-api.robota.io",
         "CONSOLE_HOST": "staging-console.robota.io",
         "SIGN_UP": "open",
@@ -115,6 +124,8 @@
         "MEMBER_ACTIVE_RUNS": "10",
         "MEMBER_DAILY_UNITS": "200000",
         "ACCOUNT_DAILY_UNITS": "40000",
+        "MEMBER_DAILY_RUNS": "250",
+        "ACCOUNT_DAILY_RUNS": "50",
         "RUN_RETENTION_DAYS": "30",
       },
     },

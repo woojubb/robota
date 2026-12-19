@@ -5,6 +5,7 @@ import type {
   IBackup,
   IDirectory,
   IKeyring,
+  IMembers,
   IRunEvents,
   IRunExecution,
   IRunIntake,
@@ -21,6 +22,7 @@ import { backupBody, partialLimits } from '../../contracts/schemas.js';
 export interface ICommandTargets {
   directory: IDirectory;
   accounts: IAccounts;
+  members: IMembers;
   intake: IRunIntake;
   execution: IRunExecution;
   recovery: IRunRecovery;
@@ -35,6 +37,7 @@ export type TFace = keyof ICommandTargets;
 export const GATEWAY_FACES: readonly TFace[] = [
   'directory',
   'accounts',
+  'members',
   'intake',
   'recovery',
   'events',
@@ -131,11 +134,17 @@ export const COMMANDS = {
     kind: z.enum(['link', 'signup']).optional(),
   }),
   'accounts.remove': op('accounts', 'remove', { id, password: label.optional() }),
+  'accounts.setDisabled': op('accounts', 'setDisabled', {
+    account: label,
+    disabled: z.boolean(),
+  }),
   'accounts.dropUnconfirmed': op('accounts', 'dropUnconfirmed', { before: z.string() }),
   'accounts.signUpOpen': op('accounts', 'signUpOpen'),
+  'members.usage': op('members', 'usage', { projectId: id, capabilities: z.array(z.string()) }),
   'keyring.state': op('keyring', 'state'),
   'keyring.reseal': op('keyring', 'reseal'),
   'backup.export': op('backup', 'export'),
+  'backup.size': op('backup', 'size'),
   'backup.restore': op('backup', 'restore', { backup: backupBody }),
   'intake.admit': op('intake', 'admit', {
     input: z
@@ -165,6 +174,8 @@ export const COMMANDS = {
   'intake.usage': op('intake', 'usage', { projectId: id }),
   'execution.claim': op('execution', 'claim', { ref, owner, leaseMs: ms }),
   'execution.heartbeat': op('execution', 'heartbeat', { ref, owner, leaseMs: ms }),
+  // The usage is a ledger rule (`isValidUsage`), like the settlement's.
+  'execution.spending': op('execution', 'spending', { ref, owner, usage: z.unknown() }),
   // Steps are bounded by a ledger rule (`measureProgress`), like the settlement.
   'execution.progress': op('execution', 'progress', { ref, owner, steps: z.array(z.unknown()) }),
   'execution.settle': op('execution', 'settle', { ref, owner, settlement }),

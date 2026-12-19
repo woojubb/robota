@@ -1,0 +1,662 @@
+// @vitest-environment jsdom
+/** The console as a person meets it: its real scripts in a page, against a real host in this process. */
+import { execFile } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { memberRunCap } from '../application/admission.js';
+import {
+  ExecutionError,
+  defineBinding,
+  type ICapabilityBinding,
+  type ICapabilityExecutor,
+  type TExecutionOutcome,
+} from '../application/ports.js';
+import { PlatformClient } from '../client/client.js';
+import { CONSOLE_FILES } from '../console/assets.generated.js';
+import { confirmButton } from '../console/confirm.js';
+import { usageBody } from '../console/samples.js';
+import { createStandaloneHost, type IStandaloneHostOptions } from '../hosts/standalone.js';
+import { capturingMailer, linkIn, SESSION_SECRET, startHarness, TEST_KEYRING } from './helpers.js';
+import { CONFIRMED_ADD, TEXT_ECHO, confirmedAddBinding, textEcho, textEchoBinding } from './toy.js';
+
+const exec = promisify(execFile);
+const EMAIL = 'mina@example.com';
+const PASSWORD = 'a good password';
+
+type TListening = [string, EventListenerOrEventListenerObject];
+let listening: TListening[] = [];
+const leave = () => {
+  for (const [type, listener] of listening) window.removeEventListener(type, listener);
+  listening = [];
+  document.body.replaceChildren();
+};
+
+beforeEach(() => {
+  const add = window.addEventListener.bind(window);
+  vi.spyOn(window, 'addEventListener').mockImplementation(
+    (type: string, listener: EventListenerOrEventListenerObject, options?: unknown) => {
+      listening.push([type, listener]);
+      add(type, listener, options as AddEventListenerOptions);
+    },
+  );
+  vi.stubGlobal('scrollTo', () => undefined);
+  vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => undefined }));
+  Element.prototype.scrollIntoView = () => undefined;
+});
+afterEach(() => {
+  leave();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  history.replaceState(null, '', '/');
+});
+
+/** A page of the console on a host of its own, with the cookie jar and the network of one browser. */
+async function browser(options: Partial<IStandaloneHostOptions> = {}) {
+  const host = createStandaloneHost({
+    capabilities: [textEchoBinding()],
+    operatorTokens: ['operator-token-for-tests'],
+    sessionSecret: SESSION_SECRET,
+    connectionKeys: TEST_KEYRING,
+    webhookFetch: async () => new Response(null, { status: 204 }),
+    ...options,
+  });
+  let cookie = '';
+  const sent: string[] = [];
+  const late: { of: string; until: Promise<void> }[] = [];
+  vi.stubGlobal('fetch', async (input: URL, init: RequestInit) => {
+    const call = `${init.method} ${input.pathname}`;
+    sent.push(call);
+    const response = await host.fetch(
+      new Request(input, {
+        ...init,
+        headers: { ...(init.headers as object), cookie, origin: location.origin },
+      }),
+    );
+    const given = response.headers.get('set-cookie');
+    if (given) cookie = given.split(';')[0] ?? '';
+    await late.find(({ of }) => call.startsWith(of))?.until;
+    return response;
+  });
+  const client = new PlatformClient({ baseUrl: location.origin });
+  const open = async () => {
+    leave();
+    document.body.innerHTML =
+      /<body>([\s\S]*)<\/body>/.exec(CONSOLE_FILES['/']?.body ?? '')?.[1] ?? '';
+    vi.resetModules();
+    await import('../console/app.js');
+  };
+  return {
+    host,
+    client,
+    sent: (call: string) => sent.filter((entry) => entry === call).length,
+    /** The server does its work at once; its answer arrives when the returned function is called. */
+    hold: (of: string): (() => void) => {
+      let release = () => undefined as void;
+      late.unshift({ of, until: new Promise((resolve) => (release = resolve)) });
+      return release;
+    },
+    endSession: () => (cookie = ''),
+    signUp: () => client.signUp(EMAIL, PASSWORD),
+    /** Arrives at an address, or loads the one the page is on once more. */
+    load: async (hash = location.hash) => {
+      if (hash !== location.hash) history.replaceState(null, '', `/${hash}`);
+      await open();
+    },
+  };
+}
+
+const main = (): string => document.getElementById('view')?.textContent ?? '';
+const status = (): string => document.getElementById('status')?.textContent ?? '';
+const seen = <T>(look: () => T) => vi.waitFor(look, { timeout: 5_000, interval: 10 });
+const showing = (text: string | RegExp) => seen(() => expect(main()).toMatch(text));
+const button = (text: string | RegExp): HTMLButtonElement => {
+  const found = [...document.querySelectorAll('button')].find((entry) =>
+    typeof text === 'string' ? entry.textContent === text : text.test(entry.textContent ?? ''),
+  );
+  if (!found) throw new Error(`No button ${text} in: ${main()}`);
+  return found;
+};
+/** The control under a label that starts with `text`. */
+const control = <T extends HTMLElement = HTMLInputElement>(text: string): T => {
+  const label = [...document.querySelectorAll('label')].find((entry) =>
+    entry.textContent?.startsWith(text),
+  );
+  const found =
+    label?.querySelector('input, textarea, select') ??
+    document.getElementById(label?.htmlFor ?? '');
+  if (!found) throw new Error(`No field ${text} in: ${main()}`);
+  return found as T;
+};
+const type = (text: string, value: string) => {
+  const input = control<HTMLInputElement | HTMLTextAreaElement>(text);
+  input.value = value;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+};
+const go = async (hash: string, text: string | RegExp) => {
+  location.hash = hash;
+  await showing(text);
+};
+const signIn = async () => {
+  type('Email', EMAIL);
+  type('Password', PASSWORD);
+  button('Sign in').click();
+  await seen(() => expect(document.querySelector('.auth')).toBeNull());
+};
+
+describe('a button that asks once more', () => {
+  const armed = () => {
+    vi.useFakeTimers();
+    const action = vi.fn(async () => undefined);
+    const node = confirmButton({
+      label: 'Revoke',
+      confirmLabel: 'Revoke for good',
+      consequence: 'It stops working.',
+      action,
+    });
+    document.body.innerHTML = '<p id="status"></p>';
+    document.body.append(node);
+    node.click();
+    return { action, node };
+  };
+  afterEach(() => void vi.useRealTimers());
+
+  it('takes a double click for one click', () => {
+    const { action, node } = armed();
+    vi.advanceTimersByTime(250);
+    node.click();
+    expect(action).not.toHaveBeenCalled();
+    expect(node.textContent).toBe('Revoke for good');
+    vi.advanceTimersByTime(700);
+    node.click();
+    expect(action).toHaveBeenCalledOnce();
+    expect(node.textContent).toBe('Revoke');
+  });
+
+  it('is not confirmed by a held key or a burst of clicks', () => {
+    const { action, node } = armed();
+    for (let at = 0; at < 40; at += 1) {
+      vi.advanceTimersByTime(50);
+      node.click();
+    }
+    expect(action).not.toHaveBeenCalled();
+  });
+});
+
+describe('an impatient person', () => {
+  it('gets one project for two clicks, and stays on a page they went to since', async () => {
+    const page = await browser();
+    await page.signUp();
+    await page.load('#/projects');
+    await showing('Create a project');
+    const answer = page.hold('POST /v1/projects');
+    button('Create project').click();
+    button('Create project').click();
+    await go('#/docs', 'What a run is');
+    answer();
+    expect(await page.client.listProjects()).toHaveLength(1);
+    await seen(() => expect(status()).toMatch(/My first project is created/));
+    expect(location.hash).toBe('#/docs');
+  });
+
+  it('goes on to the new project when still there', async () => {
+    const page = await browser();
+    await page.signUp();
+    await page.load('#/projects');
+    await showing('Create a project');
+    button('Create project').click();
+    await showing('Get your first answer');
+  });
+
+  it('gets one key for two clicks, and sees its secret', async () => {
+    const page = await browser();
+    await page.signUp();
+    const { id } = await page.client.createProject('one');
+    await page.load(`#/projects/${id}/keys`);
+    await showing('No keys yet');
+    const answer = page.hold('POST ');
+    type('Name of the new key', 'backend');
+    button('Issue key').click();
+    button('Issue key').click();
+    answer();
+    await showing('Your new key');
+    expect(await page.client.listKeys(id)).toHaveLength(1);
+  });
+
+  it('is told when a key arrives after they left, since nobody saw its secret', async () => {
+    const page = await browser();
+    await page.signUp();
+    const { id } = await page.client.createProject('one');
+    await page.load(`#/projects/${id}/keys`);
+    await showing('No keys yet');
+    const answer = page.hold('POST ');
+    type('Name of the new key', 'backend');
+    button('Issue key').click();
+    await go('#/docs', 'What a run is');
+    answer();
+    await seen(() => expect(status()).toMatch(/backend .*secret was not shown.*Revoke it/));
+  });
+
+  it('sees the signing secret of a webhook they added with two clicks', async () => {
+    const page = await browser();
+    await page.signUp();
+    const { id } = await page.client.createProject('one');
+    await page.load(`#/projects/${id}/webhook`);
+    await showing('Tell me when');
+    const answer = page.hold('PUT ');
+    type('Address', 'https://example.com/events');
+    button('Add webhook').click();
+    button('Add webhook').click();
+    answer();
+    await showing(/Signing secret.*whsec_/);
+    expect(page.sent(`PUT /v1/projects/${id}/webhook`)).toBe(1);
+  });
+
+  it('finds the signing secret on the page of its own project, however late it came', async () => {
+    const page = await browser();
+    await page.signUp();
+    const one = await page.client.createProject('one');
+    const two = await page.client.createProject('two');
+    await page.load(`#/projects/${one.id}/webhook`);
+    await showing('Tell me when');
+    const answer = page.hold('PUT ');
+    type('Address', 'https://example.com/events');
+    button('Add webhook').click();
+    await go(`#/projects/${two.id}/webhook`, /two.*Tell me when/);
+    answer();
+    await seen(() => expect(status()).toMatch('Webhook of one saved with a new secret'));
+    expect(location.hash).toBe(`#/projects/${two.id}/webhook`);
+    await go(`#/projects/${two.id}/keys`, 'No keys yet');
+    await go(`#/projects/${two.id}/webhook`, /Tell me when/);
+    expect(main()).not.toContain('whsec_');
+    await go(`#/projects/${one.id}/webhook`, /whsec_/);
+  });
+
+  it('reads what a second click will do before it does it', async () => {
+    const page = await browser();
+    await page.signUp();
+    const { id } = await page.client.createProject('one');
+    await page.client.issueKey(id, 'backend');
+    await page.client.putWebhook(id, { url: 'https://example.com/events' });
+    await page.load(`#/projects/${id}/keys`);
+    await showing('backend');
+    button('Revoke').click();
+    expect(button('Revoke for good')).toBeTruthy();
+    expect(status()).toMatch(/backend stops working at once, for good.*once more/);
+    await go(`#/projects/${id}/webhook`, 'Delete webhook');
+    button('Issue a new secret').click();
+    expect(status()).toMatch(/old secret stops working at once/);
+    button('Delete webhook').click();
+    expect(status()).toMatch(/no more events/);
+  });
+});
+
+describe('what a person typed', () => {
+  const playground = async () => {
+    const page = await browser({ capabilities: [textEchoBinding(), confirmedAddBinding()] });
+    await page.signUp();
+    const { id } = await page.client.createProject('one');
+    await page.load(`#/projects/${id}/playground`);
+    await showing('Edit as JSON');
+    return { page, id, address: `#/projects/${id}/playground` };
+  };
+
+  it('is there again after another tab of the project, and apart for each project', async () => {
+    const { page, id, address } = await playground();
+    const other = await page.client.createProject('two');
+    type('Text', 'my own words');
+    await go(`#/projects/${id}/keys`, 'No keys yet');
+    await go(address, 'Edit as JSON');
+    expect(control('Text').value).toBe('my own words');
+    await go(`#/projects/${other.id}/playground`, /two.*Edit as JSON/);
+    expect(control('Text').value).toBe('hello');
+  });
+
+  it('keeps the capability chosen and the request edited as JSON', async () => {
+    const { id, address } = await playground();
+    const select = control<HTMLSelectElement>('Capability');
+    select.value = CONFIRMED_ADD;
+    for (const name of ['input', 'change'])
+      select.dispatchEvent(new Event(name, { bubbles: true }));
+    control('Edit as JSON').click();
+    type('Request (JSON)', '{ "add": 41 }');
+    await go(`#/projects/${id}/keys`, 'No keys yet');
+    await go(address, 'Edit as JSON');
+    expect(control<HTMLSelectElement>('Capability').value).toBe(CONFIRMED_ADD);
+    expect(control('Edit as JSON').checked).toBe(true);
+    expect(control('Request (JSON)').value).toBe('{ "add": 41 }');
+    expect(control('Request (JSON)').closest('label')?.hidden).toBe(false);
+  });
+
+  it('survives a session that ended, and signing in leads back to it', async () => {
+    const { page, address } = await playground();
+    type('Text', 'my own words');
+    page.endSession();
+    button('Run').click();
+    await showing('Sign in');
+    expect(status()).toMatch(/Your session ended.*back/);
+    await signIn();
+    await showing('Edit as JSON');
+    expect(location.hash).toBe(address);
+    expect(control('Text').value).toBe('my own words');
+  });
+
+  it('stays in memory only, and not longer than its owner', async () => {
+    const { page, address } = await playground();
+    type('Text', 'a header with a secret');
+    await go('#/account', 'Sign out');
+    expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }, history.state])).not.toMatch(
+      /header/,
+    );
+    button('Sign out').click();
+    await seen(() => expect(location.hash).toBe('#/'));
+    await page.client.openSession(EMAIL, PASSWORD);
+    location.hash = '#/sign-in';
+    await showing('Password');
+    await signIn();
+    await go(address, 'Edit as JSON');
+    expect(control('Text').value).toBe('hello');
+  });
+
+  it('is there again when a session ended while answering a run', async () => {
+    const { page, id } = await playground();
+    await page.client.putProjectRun(id, 'run-answered', {
+      capability: CONFIRMED_ADD,
+      request: { add: 2 },
+    });
+    await go(`#/projects/${id}/runs/run-answered`, 'Your answer (JSON)');
+    type('Your answer', '{ "ok": true }');
+    page.endSession();
+    button('Send and continue').click();
+    await showing('Sign in');
+    expect(status()).toMatch(/Your session ended.*back/);
+    expect(status() + main()).not.toContain('credential');
+    await signIn();
+    await showing('Your answer (JSON)');
+    expect(control('Your answer').value).toBe('{ "ok": true }');
+    button('Send and continue').click();
+    await showing(/Answer.*2/);
+  });
+
+  it('leads from a run answered in the playground back to that run', async () => {
+    const { page, id } = await playground();
+    const select = control<HTMLSelectElement>('Capability');
+    select.value = CONFIRMED_ADD;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    button('Run').click();
+    await showing('Your answer (JSON)');
+    page.endSession();
+    button('Send and continue').click();
+    await showing('Sign in');
+    await signIn();
+    await showing('Your answer (JSON)');
+    expect(location.hash).toMatch(new RegExp(`^#/projects/${id}/runs/run-`));
+  });
+
+  it('leads back after a detour through the pages of signing in', async () => {
+    const { page, address } = await playground();
+    page.endSession();
+    await page.load();
+    await showing('Sign in');
+    await go('#/sign-up', 'Create your account');
+    await go('#/sign-in', 'No account yet?');
+    await signIn();
+    expect(location.hash).toBe(address);
+  });
+});
+
+describe('the page a mailed link opens', () => {
+  const mailed = async () => {
+    const { mailer, sent } = capturingMailer();
+    const page = await browser({ accountMail: { mailer, publicUrl: 'https://console.example' } });
+    await page.client.signUp(EMAIL);
+    const { token } = await seen(() => linkIn(sent[0]));
+    await page.load(`#/confirm/${token}`);
+    await showing('Choose a password');
+    return { page, token };
+  };
+
+  it('still works after a reload, with the link out of the address', async () => {
+    const { page, token } = await mailed();
+    expect(location.href).not.toContain(token);
+    await page.load();
+    await showing('Choose a password');
+    expect(location.href).not.toContain(token);
+    type('Password', PASSWORD);
+    button('Create account and sign in').click();
+    await showing('Create a project');
+  });
+
+  it('forgets the link once it was used', async () => {
+    const { page, token } = await mailed();
+    type('Password', PASSWORD);
+    button('Create account and sign in').click();
+    await showing('Create a project');
+    history.back();
+    await showing('This link no longer works');
+    expect(JSON.stringify(history.state)).not.toContain(token);
+    expect(page.sent('POST /v1/accounts/confirm')).toBe(1);
+  });
+});
+
+describe('the guide', () => {
+  const guide = async () => {
+    const page = await browser({ capabilities: [textEchoBinding(), confirmedAddBinding()] });
+    await page.load('#/docs');
+    await showing('What a run is');
+    return page;
+  };
+  const commands = (): string[] =>
+    [...document.querySelectorAll('figure.code')].flatMap((figure) =>
+      /^(export|curl|RUN=)/.test(figure.querySelector('pre')?.textContent ?? '')
+        ? [figure.querySelector('pre')?.textContent ?? '']
+        : [],
+    );
+
+  it.skipIf(process.platform === 'win32')(
+    'gives commands that work one after the other as they stand',
+    async () => {
+      await guide();
+      const harness = await startHarness();
+      try {
+        const { directory } = harness.host;
+        const project = await directory.createProject('guide');
+        const { secret } = await directory.issueKey(project.id, 'reader');
+        const shown = commands();
+        expect(shown.length).toBeGreaterThanOrEqual(3);
+        const script = shown
+          .join('\necho\n')
+          .replaceAll(location.origin, harness.baseUrl)
+          .replace('your project key', secret)
+          .replaceAll('curl ', 'curl -s ');
+        const { stdout } = await exec('bash', ['-c', script]);
+        const answers = stdout.split(/\n(?=\{)/).map((line) => JSON.parse(line) as { id?: string });
+        const [, submitted, read] = answers;
+        expect(submitted?.id).toMatch(/^run-/);
+        expect(read).toMatchObject({ id: submitted?.id, capability: TEXT_ECHO });
+      } finally {
+        await harness.close();
+      }
+    },
+  );
+
+  it('says how long a run really waits for an answer, and so does the guide to the hosted one', async () => {
+    const page = await guide();
+    const project = await page.host.directory.createProject('waits');
+    const operator = new PlatformClient({
+      baseUrl: location.origin,
+      token: 'operator-token-for-tests',
+    });
+    const run = await operator.runInProject(project.id, 'run-waiting', {
+      capability: CONFIRMED_ADD,
+      request: { add: 1 },
+    });
+    const minutes = Math.round((Date.parse(run.action?.expiresAt ?? '') - Date.now()) / 60_000);
+    expect(main()).toContain(`waits ${minutes} minutes`);
+    const hosted = readFileSync(
+      resolve(
+        dirname(fileURLToPath(import.meta.url)),
+        '../../../../content/guide/hosted-platform.md',
+      ),
+      'utf8',
+    ).replace(/\s+/g, ' ');
+    expect(hosted).toContain(`waits ${minutes} minutes`);
+  });
+});
+
+describe('how a run ended', () => {
+  /** A page showing a run that said `texts` and then ended as `end` says. */
+  const ended = async (texts: string[], end: () => TExecutionOutcome<unknown>) => {
+    const capability = { ...textEcho, describe: () => ({ continues: true }) };
+    const executor: ICapabilityExecutor<{ text: string }, unknown> = {
+      capability: TEXT_ECHO,
+      isAvailable: () => true,
+      execute: async (_request, _signal, context) => {
+        await context.report(texts.map((text) => ({ type: 'message', text })));
+        return end();
+      },
+    };
+    const page = await browser({
+      capabilities: [defineBinding(capability, executor) as ICapabilityBinding],
+    });
+    await page.signUp();
+    const { id } = await page.client.createProject('one');
+    await page.client.runInProject(id, 'run-ended', {
+      capability: TEXT_ECHO,
+      request: { text: 'hello' },
+    });
+    await page.load(`#/projects/${id}/runs/run-ended`);
+    await seen(() => expect(document.querySelector('.timeline .end')).not.toBeNull());
+    return [...document.querySelectorAll('.timeline > li')].map((entry) => entry.textContent);
+  };
+  const usage = { units: 1, detail: {}, status: 'reported' as const };
+
+  it('shows each text once when the result holds all that was said', async () => {
+    const output = 'Let me look.\n\nIt arrives on Friday.';
+    expect(
+      await ended(['Let me look.', 'It arrives on Friday.\n'], () => ({
+        result: { output },
+        usage,
+      })),
+    ).toEqual(['MessageLet me look.', 'AnswerIt arrives on Friday.\n']);
+  });
+
+  it('says when an answer stops at its length limit', async () => {
+    const shown = await ended(['We open at'], () => ({
+      result: { output: 'We open at', cut: true },
+      usage,
+    }));
+    expect(shown).toHaveLength(1);
+    expect(shown[0]).toMatch(/We open at.*reached its length limit and stops here.*Continue/s);
+    expect(
+      (
+        await ended(['We open at nine.'], () => ({ result: { output: 'We open at nine.' }, usage }))
+      )[0],
+    ).not.toContain('length limit');
+  });
+
+  it('gives the reason of a run that its limits stopped, with the work before it', async () => {
+    const shown = await ended(['Let me look.'], () => {
+      throw new ExecutionError('failed', 'It would use more units than its limits leave.', {
+        reason: 'text.echo/unit-limit',
+        usage,
+      });
+    });
+    expect(shown[0]).toBe('MessageLet me look.');
+    expect(shown[1]).toMatch(/more units than its limits leave.*Reason: text\.echo\/unit-limit/);
+  });
+});
+
+describe('what is left today', () => {
+  /** A member with two projects, where the limits of the deployment are what `memberCeilings` says. */
+  const member = async (memberCeilings: IStandaloneHostOptions['memberCeilings']) => {
+    const page = await browser(memberCeilings ? { memberCeilings } : {});
+    await page.signUp();
+    const one = await page.client.createProject('one');
+    const two = await page.client.createProject('two');
+    const spend = (project: { id: string }, text: string) =>
+      page.client.runInProject(project.id, `run-${crypto.randomUUID()}`, {
+        capability: TEXT_ECHO,
+        request: { text },
+      });
+    return { page, one, two, spend };
+  };
+
+  it('counts what the account used in its other projects', async () => {
+    const { page, one, two, spend } = await member({ account: { units: 12, runs: 50 } });
+    await spend(one, 'abc');
+    await page.load(`#/projects/${one.id}`);
+    await showing('9 of 12 characters left');
+    await spend(two, 'abcdefg');
+    await page.load();
+    await showing('2 of 12 characters left');
+    expect(main()).toContain('Your account used 10 of 12 over all its projects');
+    expect(main()).toContain('Your account started 2 of 50 runs today');
+    await spend(two, 'ab');
+    await page.load();
+    await showing('0 of 12 characters left');
+    expect(main()).toContain('Your account used all it may today');
+  });
+
+  it('is nothing once the account started all its runs, whatever they used', async () => {
+    const page = await browser({
+      memberCeilings: { account: { runs: 1 } },
+      admission: memberRunCap(100, { perAccount: 1 }),
+    });
+    await page.signUp();
+    const { id } = await page.client.createProject('one');
+    await page.load(`#/projects/${id}/playground`);
+    await showing('Edit as JSON');
+    button('Run').click();
+    await showing(/Answer.*hello/);
+    button('Run').click();
+    await showing(
+      /Not started.*Your account started the one run.*limit of the day.*after 00:00 UTC/,
+    );
+    await go(`#/projects/${id}`, '0 of 20,000 characters left');
+    expect(main()).toContain('Your account started all the runs it may today');
+    expect(main()).toContain('Your account started 1 of 1 run today');
+  });
+
+  it('says when the capacity everyone shares is used up, also to a project that ran nothing', async () => {
+    const { page, one, two, spend } = await member({ shared: { units: 5 } });
+    await page.load(`#/projects/${two.id}`);
+    await showing('Get your first answer');
+    expect(main()).not.toContain('used up');
+    await spend(one, 'hello');
+    await page.load(`#/projects/${one.id}`);
+    await showing('0 of 20,000 characters left');
+    expect(main()).toContain('The capacity everyone shares is used up for today');
+    await go(`#/projects/${two.id}`, /Get your first answer/);
+    expect(main()).toMatch(/The capacity everyone shares is used up for today.*00:00 UTC/);
+  });
+
+  it('is the project alone where nothing else bounds it', async () => {
+    const { page, one, spend } = await member(undefined);
+    await spend(one, 'hello');
+    await page.load(`#/projects/${one.id}`);
+    await showing('19,995 of 20,000 characters left');
+    expect(main()).not.toContain('Your account');
+  });
+
+  it('is shown in the guide in the shape of a real answer', async () => {
+    const { page, one, spend } = await member({ account: { units: 12, runs: 50 } });
+    await spend(one, 'hello');
+    const real = await page.client.projectUsage(one.id);
+    const shape = (value: unknown): unknown =>
+      value !== null && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(
+            Object.entries(value)
+              .sort(([a], [b]) => a.localeCompare(b))
+              .map(([key, entry]) => [key, shape(entry)]),
+          )
+        : Array.isArray(value)
+          ? 'list'
+          : typeof value;
+    expect(shape(JSON.parse(usageBody(TEXT_ECHO)))).toEqual(shape(real));
+  });
+});

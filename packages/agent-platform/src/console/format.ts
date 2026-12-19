@@ -1,6 +1,6 @@
 /** Words for numbers, times and states. Nothing here touches the page. */
 import { PlatformApiError } from '../client/client.js';
-import type { TErrorCode, TRunErrorCode, TRunStatus } from '../contracts/index.js';
+import type { IUsageView, TErrorCode, TRunErrorCode, TRunStatus } from '../contracts/index.js';
 
 const DATE = new Intl.DateTimeFormat('en', {
   dateStyle: 'medium',
@@ -31,11 +31,42 @@ export function duration(ms: number): string {
     : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
+/** A bound the contract states, in whole minutes. */
+export const minutes = (ms: number): string => count(Math.round(ms / 60_000), 'minute');
+
 /** How long until the daily limits reset, at the next 00:00 UTC. */
 export function untilReset(now: Date): string {
   const next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
   const minutes = Math.max(1, Math.ceil((next - now.getTime()) / 60_000));
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
+/** The runs an account started today, over every capability and project. */
+export const runsStarted = (account: NonNullable<IUsageView['account']>): number =>
+  Object.values(account.capabilities).reduce((sum, { runs }) => sum + runs, 0);
+
+/**
+ * What a project can still use of a capability today, `of` the limit that leaves it the least: its own
+ * or its account's. `ended` says why when nothing is left, also by the capacity everyone shares.
+ */
+export function leftToday(
+  { dailyUnitLimit, capabilities, account, sharedUsedUp }: IUsageView,
+  capability: string,
+): { units: number; of: number; ended?: string } {
+  const own = dailyUnitLimit - (capabilities[capability]?.units ?? 0);
+  const accountLimit = account?.dailyUnitLimit ?? Infinity;
+  const accounts = accountLimit - (account?.capabilities[capability]?.units ?? 0);
+  const of = accounts < own ? accountLimit : dailyUnitLimit;
+  const ended = sharedUsedUp?.includes(capability)
+    ? 'The capacity everyone shares is used up for today.'
+    : account && runsStarted(account) >= (account.dailyRunLimit ?? Infinity)
+      ? 'Your account started all the runs it may today.'
+      : accounts <= 0
+        ? 'Your account used all it may today, over all its projects.'
+        : own <= 0
+          ? 'The project used all it may today.'
+          : undefined;
+  return ended ? { units: 0, of, ended } : { units: Math.min(own, accounts), of };
 }
 
 export const STATUS_WORDS: Record<TRunStatus, string> = {
@@ -102,8 +133,8 @@ export const REQUEST_ERRORS: Partial<
   payload_too_large: [413, 'The body is too large.', 'Send less in one request.'],
   quota_exceeded: [
     429,
-    'The project, or the capacity everyone shares, is at its limit. Nothing was started.',
-    'Send the same request again when a run has finished, or after 00:00 UTC.',
+    'The project, your account or the capacity everyone shares is at its limit. Nothing was started.',
+    'If too many run at once, send the same request again when one has finished. If a limit of the day is reached, send it after 00:00 UTC.',
   ],
   internal: [500, 'Something failed on our side.', 'Repeat the request with the same id.'],
   capability_unavailable: [

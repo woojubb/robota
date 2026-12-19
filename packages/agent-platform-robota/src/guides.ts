@@ -163,7 +163,7 @@ export function agentRunGuide(bounds: {
     steps: [
       {
         title: 'Ask a question',
-        text: 'Choose an id and put the question under it. The platform accepts the run and answers at once.\n\nThen read the run. `wait=20` holds the request until the run changes, for up to 20 seconds. Read again while `status` is `queued` or `running`.',
+        text: 'Choose an id and put the question under it. The platform accepts the run and answers at once.\n\nThen read the run. `wait=20` holds the request until the run changes, for up to 20 seconds. Read again while `status` is `queued` or `running`.\n\n`output` is everything the agent wrote in the run, in order, also beside its tool calls; each text alone is a `message` step. When the last one reached `maxOutputTokens`, the result also has `"cut": true` and the text stops there.',
         code: [
           submit('agent.run@1', 'Name three uses for a paper clip.'),
           READ,
@@ -264,9 +264,11 @@ JSON`,
         title: 'Limits, failures and safe retries',
         text: `Repeat a request that timed out exactly as it was, with the same id. The same id and body return the run that already exists, so the work is not done twice. Use a new id when you want it done again.
 
-\`quota_exceeded\` means nothing was started. Wait for a run to finish, or for the daily limit to reset at 00:00 UTC, and send the same request again. This holds for an answer too: the run keeps waiting until the \`expiresAt\` of its action.
+\`quota_exceeded\` means nothing was started. Wait for a run to finish, or for the daily limit to reset at 00:00 UTC, and send the same request again. This holds for an answer too: the run keeps waiting until the \`expiresAt\` of its action. Runs you start are counted by the day as well, also those that fail.
 
-A run that ends as \`failed\` names the cause in \`error.reason\`. \`agent.run/model-overloaded\`, \`agent.run/model-rate-limit\`, \`agent.run/model-service-unavailable\` and \`agent.run/model-network\` pass with time, so start again with a new id. \`agent.run/mcp-unavailable\` means a server you named did not answer.
+A model call counts also when it does not finish. Cancelled, it counts its prompt and the most it could have written; lost on the way, its prompt. Such units are an estimate, which \`usage.detail.estimatedUnits\` names.
+
+A run that ends as \`failed\` names the cause in \`error.reason\`. \`agent.run/model-overloaded\`, \`agent.run/model-rate-limit\`, \`agent.run/model-service-unavailable\` and \`agent.run/model-network\` pass with time, so start again with a new id. \`agent.run/mcp-unavailable\` means a server you named did not answer. \`agent.run/unit-limit\` means the next model call would have used more than what was left of a daily limit when the run started or was last answered, so it was not made. The steps show the work so far, and \`usage\` what it used. Start a new run after 00:00 UTC, or give the agent less to read. \`agent.run/output-limit\` means the model reached \`maxOutputTokens\` before it wrote any of its answer: allow more.
 
 An agent makes at most \`maxModelCalls\` model calls, ${bounds.defaultModelCalls} unless you set it and ${bounds.maxModelCalls} at most. The last one is made without tools, so the agent answers with what it has.`,
         code: [
@@ -434,7 +436,7 @@ export const AGENT_TURN_GUIDE: ICapabilityGuide = {
     },
     {
       title: 'Failures and retries',
-      text: 'Repeat a request that timed out with the same id and body: it returns the run that already exists. A run that ends as `failed` names the cause in `error.reason`; start again with a new id.',
+      text: 'Repeat a request that timed out with the same id and body: it returns the run that already exists. A run that ends as `failed` names the cause in `error.reason`; start again with a new id. `agent.turn/unit-limit` means the text alone would use more than what is left of a daily limit: send less, or wait for 00:00 UTC. `agent.turn/output-limit` means the model reached `maxOutputTokens` before it wrote any of its answer: allow more.\n\nWhen the answer reached `maxOutputTokens`, the result also has `"cut": true` and `output` stops there.',
     },
   ],
 };

@@ -6,6 +6,7 @@ import { Backup } from '../application/backup.js';
 import { Directory } from '../application/directory.js';
 import { Keyring } from '../application/keyring.js';
 import { Ledger } from '../application/ledger.js';
+import { Members, type IMemberCeilings } from '../application/members.js';
 import { Webhooks } from '../application/webhooks.js';
 import type {
   IAccountsOptions,
@@ -37,6 +38,8 @@ export interface IDataHostOptions {
   webhookFetch?: typeof fetch;
   accounts?: IAccountsOptions;
   admission?: IAdmissionPolicy;
+  /** The ceilings `admission` keeps on members, told to them in their projects' usage. */
+  memberCeilings?: IMemberCeilings;
   /** Finished runs older than this many days are deleted by the recovery sweep; absent keeps them. */
   runRetentionDays?: number;
   clock?: TClock;
@@ -87,6 +90,7 @@ export function createDataHost(options: IDataHostOptions): {
     {
       directory,
       accounts,
+      members: new Members(options.storage, options.memberCeilings, options.clock, secretBox),
       intake: ledger,
       execution: ledger,
       recovery: ledger,
@@ -116,10 +120,10 @@ export function httpDataLink(
 
 /** The gateway of a split deployment: stateless, it reaches data through commands and runs through a dispatcher. */
 export function createGatewayHost(options: IGatewayOptions & { data: TDataLink }): IGatewayHost {
-  const { directory, intake, recovery, events, accounts, webhooks, keyring, backup } =
+  const { directory, intake, recovery, events, accounts, members, webhooks, keyring, backup } =
     createCommandClients(options.data);
   return assembleGateway(
-    { directory, intake, recovery, events, accounts, webhooks, keyring, backup },
+    { directory, intake, recovery, events, accounts, members, webhooks, keyring, backup },
     options,
   );
 }

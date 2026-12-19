@@ -23,6 +23,7 @@ import {
 import {
   AGENT_RUN,
   createAgentRunCapability,
+  createAgentTurnCapability,
   fixtureAgentRun,
   startAgentRun,
   type IAgentRunRunRequest,
@@ -65,6 +66,27 @@ describe('agent.run@1 capability', () => {
     ];
     for (const raw of bad)
       expect(() => capability.normalize(raw, CTX), JSON.stringify(raw)).toThrow(DomainError);
+  });
+
+  it('names the field it refuses, also one it does not know', () => {
+    const turn = createAgentTurnCapability({ models: ['a'], defaultModel: 'a' });
+    for (const { normalize } of [capability, turn]) {
+      expect(() => normalize({ input: 'x', temprature: 1 }, CTX)).toThrow(
+        /^temprature: unknown field$/,
+      );
+      expect(() => normalize({ input: '' }, CTX)).toThrow(/^input: /);
+      expect(() => normalize('x', CTX)).toThrow(/^request: /);
+    }
+    expect(() =>
+      capability.normalize({ input: 'x', tools: [{ ...weather, strict: true }] }, CTX),
+    ).toThrow(/^tools\.0\.strict: unknown field$/);
+    expect(() => capability.normalizeAnswer!({ toolResults: [], extra: 1 }, {})).toThrow(
+      /^answer\./,
+    );
+    const answer = { toolResults: [{ toolCallId: 'c1', output: 'x' }], results: [] };
+    expect(() => capability.normalizeAnswer!(answer, {})).toThrow(
+      /^answer\.results: unknown field$/,
+    );
   });
 
   it('takes an answer only when it covers every asked tool call exactly once', () => {
@@ -144,6 +166,7 @@ function context(overrides: Partial<IExecutionContext> = {}) {
       saveConnectionSecrets: async () => false,
       claimConnectionRenewal: async () => true,
       flagConnection: async () => undefined,
+      spending: async () => undefined,
       report: async (batch: unknown[]) => (steps.push(...batch), true),
       ...overrides,
     } satisfies IExecutionContext,
@@ -195,7 +218,7 @@ describe('the agent loop', () => {
     });
     const done = await runAgentSegment(request(), second.context, model.call, signal);
     expect(done).toMatchObject({
-      result: { output: 'It is 3°C and sunny in Seoul.', modelCalls: 2 },
+      result: { output: 'Checking.\n\nIt is 3°C and sunny in Seoul.', modelCalls: 2 },
       usage: { units: 15 },
     });
     expect(second.steps).toEqual([
@@ -297,6 +320,54 @@ describe('the agent loop', () => {
     ]);
   });
 
+  it('returns everything it said in the run, also beside its tool calls and before its caller answered', async () => {
+    const asking = (content: string | null, id: string): IModelReply => ({
+      content,
+      toolCalls: [{ id, name: 'get_weather', arguments: '{}' }],
+      usage,
+    });
+    const said = async (replies: IModelReply[]) => {
+      const model = scripted(replies);
+      let state: unknown = {
+        // An earlier run of the same conversation: what it said is not said again.
+        messages: [
+          { role: 'user', content: 'Hello' },
+          { role: 'assistant', content: 'Hi there.' },
+        ],
+        modelCalls: 0,
+      };
+      let answer: unknown;
+      for (;;) {
+        const outcome = await runAgentSegment(
+          request(),
+          context({ state, ...(answer ? { answer } : {}) }).context,
+          model.call,
+          signal,
+        );
+        if (!('action' in outcome)) return outcome.result;
+        const [call] = (outcome.action as { toolCalls: { id: string }[] }).toolCalls;
+        state = outcome.state;
+        answer = { toolResults: [{ toolCallId: call?.id, output: 'sunny' }] };
+      }
+    };
+    const end = (content: string | null): IModelReply => ({ content, toolCalls: [], usage });
+    expect(await said([asking('Let me look.', 'c1'), asking(null, 'c2'), end('Sunny.')])).toEqual({
+      output: 'Let me look.\n\nSunny.',
+      modelCalls: 3,
+    });
+    expect(await said([asking('It is sunny, I noted it down.', 'c1'), end(null)])).toEqual({
+      output: 'It is sunny, I noted it down.',
+      modelCalls: 2,
+    });
+    expect(await said([end(null)])).toEqual({ output: '', modelCalls: 1 });
+    // What it said last is always whole; the earliest makes room where a result could not hold it all.
+    const long = 'x'.repeat(50_000);
+    expect(await said([asking(long, 'c1'), asking('Nearly.', 'c2'), end(long)])).toEqual({
+      output: `Nearly.\n\n${long}`,
+      modelCalls: 3,
+    });
+  });
+
   it('marks usage unknown once any model call could not report tokens', async () => {
     const model = scripted([
       {
@@ -307,7 +378,11 @@ describe('the agent loop', () => {
       { content: 'Done.', toolCalls: [], usage },
     ]);
     const done = await runAgentSegment(request(), context().context, model.call, signal);
-    expect(done).toMatchObject({ usage: { units: 15, status: 'unknown' } });
+    const { units, detail, status } = done.usage;
+    expect(status).toBe('unknown');
+    // The call that stated nothing counts as an estimate, which the usage names.
+    expect(units).toBe(15 + (detail.estimatedUnits ?? 0));
+    expect(detail.estimatedUnits).toBeGreaterThan(0);
   });
 
   it('answers without saving a conversation too long to keep, and stops before asking with one', async () => {
@@ -333,14 +408,14 @@ describe('the agent loop', () => {
     });
   });
 
-  it('counts the charge a failed call did not state, even when the segment made no other', async () => {
+  it('names the charge a failed call did not state, even when the segment made no other', async () => {
     const failing = async (): Promise<IModelReply> => {
       throw new Error('upstream 500');
     };
     await expect(
       runAgentSegment(request(), context().context, failing, signal),
     ).rejects.toMatchObject({
-      usage: { units: 0, detail: { unstatedCharges: 1 }, status: 'unknown' },
+      usage: { detail: { unstatedCharges: 1 }, status: 'unknown' },
     });
   });
 
@@ -368,7 +443,7 @@ describe('the agent loop', () => {
         message: 'The model call failed',
         reason,
         // The call that failed may have been charged, so the run says its sum leaves one out.
-        usage: { units: 15, detail: { unstatedCharges: 1 }, status: 'reported' },
+        usage: { detail: { promptTokens: 10, unstatedCharges: 1 } },
       });
     }
 
@@ -447,7 +522,7 @@ describe('agent.run@1 on a standalone host', () => {
     const done = await caller.waitForRun('run-agent-001');
     expect(done).toMatchObject({
       status: 'succeeded',
-      result: { output: 'lookup says: 3°C', modelCalls: 2 },
+      result: { output: 'Looking that up with lookup.\n\nlookup says: 3°C', modelCalls: 2 },
       usage: { status: 'reported' },
     });
     expect(done.steps?.map((step) => (step as { type: string }).type)).toEqual([

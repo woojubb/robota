@@ -1,4 +1,9 @@
-import { RUN_ID_PATTERN, type IAnswerRunBody, type ISubmitRunBody } from '../contracts/index.js';
+import {
+  RUN_ID_PATTERN,
+  RUN_ID_RULE,
+  type IAnswerRunBody,
+  type ISubmitRunBody,
+} from '../contracts/index.js';
 import type { IProject, IRun } from '../domain/records.js';
 import { DomainError } from '../kernel/errors.js';
 import { sha256Hex, stableStringify } from '../kernel/ids.js';
@@ -33,10 +38,11 @@ export class RunService {
     runId: string,
     body: ISubmitRunBody,
   ): Promise<{ run: IRun; created: boolean }> {
-    if (!RUN_ID_PATTERN.test(runId)) throw new DomainError('invalid_request', 'Invalid run id');
+    if (!RUN_ID_PATTERN.test(runId))
+      throw new DomainError('invalid_request', `runId: ${RUN_ID_RULE}`);
     const capability = this.deps.capabilities.requireAvailable(body.capability);
     if (body.previousRunId !== undefined && !RUN_ID_PATTERN.test(body.previousRunId))
-      throw new DomainError('invalid_request', 'Invalid previousRunId');
+      throw new DomainError('invalid_request', `previousRunId: ${RUN_ID_RULE}`);
     const connections = (await this.deps.connections?.(project.id)) ?? [];
     const request = await capability.normalize(body.request, {
       projectId: project.id,
@@ -88,6 +94,14 @@ export class RunService {
     const run = await this.deps.intake.watch(projectId, runId, waitMs);
     if (!run) throw new DomainError('not_found', 'Run not found');
     return run;
+  }
+
+  /** Cancel what the project has queued or running, which its concurrency limit keeps to a page. */
+  async cancelWorking(projectId: string): Promise<void> {
+    const { runs } = await this.deps.intake.list(projectId, { limit: 100 });
+    for (const run of runs)
+      if (run.status === 'queued' || run.status === 'running')
+        await this.deps.intake.cancel(projectId, run.id);
   }
 
   async cancel(projectId: string, runId: string): Promise<IRun> {
