@@ -5,12 +5,14 @@ import { createBeside, type ICallerGround } from './beside.js';
 import { noneWhenGone, pauseAfter } from './outside.js';
 
 export type TLeftoverStep = 'stop' | 'settle' | 'delete';
+export type TStopVerdict<TUse> = { kind: 'owned' } | { kind: 'foreign'; use: TUse };
 
 export interface ILeftover<TUse> {
   run: string;
   step: TLeftoverStep;
   use: TUse | undefined;
   tries: number;
+  tryAt: number;
 }
 
 export interface ILeftovers<TUse> {
@@ -33,6 +35,8 @@ export interface ILeftoverParts<TUse, R extends IRunView> {
   };
   rows: {
     get(run: string): ILeftover<TUse> | undefined;
+    /** True only while the row still contains the attempt that was read before the outside call. */
+    still(drop: ILeftover<TUse>): boolean;
     put(
       run: string,
       step: TLeftoverStep,
@@ -45,6 +49,10 @@ export interface ILeftoverParts<TUse, R extends IRunView> {
     nextAt(): number | undefined;
   };
   host: {
+    /** Confirm ownership before cancelling an id whose request may still be in flight. */
+    beforeStop?(run: string): Promise<TStopVerdict<TUse>>;
+    /** Runs in the transaction that records the ownership decision and next step. */
+    stopRecorded?(run: string): void;
     useOf(run: R): TUse | undefined;
     count(use: TUse | undefined): void;
     settle(run: string, use: TUse | undefined): Promise<void>;
@@ -71,6 +79,15 @@ export function createLeftovers<TUse, R extends IRunView>({
   async function step(drop: ILeftover<TUse>): Promise<boolean> {
     const { run, use } = drop;
     if (drop.step === 'stop') {
+      const verdict = await host.beforeStop?.(run);
+      if (verdict?.kind === 'foreign') {
+        ground.change(() => {
+          if (!rows.still(drop)) return;
+          rows.put(run, 'settle', verdict.use, 0, ground.now() + lookAgainMs);
+          host.stopRecorded?.(run);
+        });
+        return true;
+      }
       const view = await client.cancelRun(run).catch(noneWhenGone);
       if (
         view &&
@@ -81,21 +98,26 @@ export function createLeftovers<TUse, R extends IRunView>({
         return false;
       const actual = view ? host.useOf(view) : use;
       ground.change(() => {
+        if (!rows.still(drop)) return;
         host.count(actual);
         rows.put(run, 'settle', actual, 0, ground.now() + lookAgainMs);
+        host.stopRecorded?.(run);
       });
       return true;
     }
     if (drop.step === 'settle') {
       await host.settle(run, use);
       ground.change(() => {
+        if (!rows.still(drop)) return;
         if (host.deleteAfterSettle?.(use) === false) rows.remove(run, 'settle');
         else rows.put(run, 'delete', use, 0, ground.now() + lookAgainMs);
       });
       return true;
     }
     if ((await client.deleteRun(run)).stopping > 0) return false;
-    ground.change(() => rows.remove(run, 'delete'));
+    ground.change(() => {
+      if (rows.still(drop)) rows.remove(run, 'delete');
+    });
     return true;
   }
 
@@ -111,11 +133,15 @@ export function createLeftovers<TUse, R extends IRunView>({
       ground.log('run not dropped', { step: drop?.step, code });
     }
     if (through) return true;
-    due.delete(run);
-    if (drop)
-      ground.change(() =>
-        rows.put(run, drop.step, drop.use, drop.tries + 1, ground.now() + pauseAfter(drop.tries)),
-      );
+    const delayed =
+      drop &&
+      ground.change(() => {
+        if (!rows.still(drop)) return false;
+        rows.put(run, drop.step, drop.use, drop.tries + 1, ground.now() + pauseAfter(drop.tries));
+        return true;
+      });
+    // A newer row is due now. Work it before resting, without overwriting what arrived meanwhile.
+    if (delayed || !rows.get(run)) due.delete(run);
     return true;
   }
 

@@ -1,9 +1,11 @@
 /** The person's SQL rows and daily counts for runs left after their turns. */
 import {
   createLeftovers,
+  isRefusal,
   type ILeftover,
   type TLeftoverStep,
 } from '@robota-sdk/agent-platform/caller';
+import type { ISubmitRunBody } from '@robota-sdk/agent-platform/client';
 import {
   useOf,
   type IAgentRunUse,
@@ -29,6 +31,7 @@ const dropOf = (row: TRow): ILeftover<IAgentRunUse> => ({
       ? undefined
       : { units: numberOf(row, 'units'), searches: numberOf(row, 'searches') },
   tries: numberOf(row, 'tries'),
+  tryAt: numberOf(row, 'try_at'),
 });
 
 export function createDrops(core: ICore, host: IHost, closed: () => boolean, lookAgainMs: number) {
@@ -45,6 +48,20 @@ export function createDrops(core: ICore, host: IHost, closed: () => boolean, loo
       get(run) {
         const row = sql.all('SELECT * FROM drops WHERE run = ?', run)[0];
         return row && dropOf(row);
+      },
+      still(drop) {
+        return (
+          sql.all(
+            `SELECT 1 FROM drops WHERE run = ? AND step = ? AND units IS ? AND searches IS ?
+           AND tries = ? AND try_at = ?`,
+            drop.run,
+            drop.step,
+            drop.use?.units ?? null,
+            drop.use?.searches ?? null,
+            drop.tries,
+            drop.tryAt,
+          ).length > 0
+        );
       },
       put(run, step, use, tries, tryAt) {
         sql.run(
@@ -68,6 +85,32 @@ export function createDrops(core: ICore, host: IHost, closed: () => boolean, loo
       },
     },
     host: {
+      async beforeStop(run) {
+        const kept = sql.all(
+          "SELECT request FROM turns WHERE run = ? AND state IN ('stopped', 'failed')",
+          run,
+        )[0]?.['request'];
+        if (typeof kept !== 'string') {
+          // An older ready stop has no kept body to prove ownership; leave its run alone.
+          const row = sql.all('SELECT units, searches FROM drops WHERE run = ?', run)[0];
+          return row?.['units'] === 0 && row['searches'] === 0
+            ? { kind: 'foreign', use: FOREIGN }
+            : { kind: 'owned' };
+        }
+        try {
+          await host.platform.putRun(run, JSON.parse(kept) as ISubmitRunBody);
+          return { kind: 'owned' };
+        } catch (error) {
+          if (isRefusal(error, 'run_conflict')) return { kind: 'foreign', use: FOREIGN };
+          throw error;
+        }
+      },
+      stopRecorded(run) {
+        sql.run(
+          "UPDATE turns SET request = NULL WHERE run = ? AND state IN ('stopped', 'failed')",
+          run,
+        );
+      },
       useOf,
       count(use) {
         if (use?.units) core.countToday('units', use.units);

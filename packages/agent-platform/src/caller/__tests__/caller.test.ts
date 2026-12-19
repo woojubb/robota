@@ -51,6 +51,15 @@ it('recovers a kept request and action after lost receipts against the run servi
       },
       rows: {
         get: (id) => drops.get(id),
+        still: (read) => {
+          const row = drops.get(read.run);
+          return (
+            row?.step === read.step &&
+            row.tries === read.tries &&
+            row.tryAt === read.tryAt &&
+            row.use === read.use
+          );
+        },
         put(id, step, use, tries, tryAt) {
           drops.set(id, { run: id, step, use, tries, tryAt });
         },
@@ -169,4 +178,149 @@ it('recovers a kept request and action after lost receipts against the run servi
   } finally {
     await service.close();
   }
+});
+
+it('keeps a newer cleanup row when an older cancellation fails', async () => {
+  type TUse = { units: number; searches: number };
+  const drops = new Map<string, ILeftover<TUse>>();
+  const settled: (TUse | undefined)[] = [];
+  let attempts = 0;
+  let reached!: () => void;
+  let failFirst!: (error: Error) => void;
+  let failSecond!: (error: Error) => void;
+  const firstEntered = new Promise<void>((resolve) => {
+    reached = resolve;
+  });
+  const first = new Promise<IRunView>((_resolve, reject) => {
+    failFirst = reject;
+  });
+  const second = new Promise<IRunView>((_resolve, reject) => {
+    failSecond = reject;
+  });
+  const ground = {
+    now: () => 1_000,
+    change: <T>(work: () => T): T => work(),
+    beside: (_what: string, work: () => Promise<void>) => {
+      void work();
+    },
+    log: () => undefined,
+  };
+  const left = createLeftovers<TUse, IRunView>({
+    ground,
+    closed: () => false,
+    lookAgainMs: 1_000,
+    client: {
+      cancelRun: () => {
+        attempts += 1;
+        if (attempts === 1) {
+          reached();
+          return first;
+        }
+        return second;
+      },
+      deleteRun: async () => ({ deleted: 1, stopping: 0, more: false }),
+    },
+    rows: {
+      get: (run) => drops.get(run),
+      still(read) {
+        const row = drops.get(read.run);
+        return (
+          row?.step === read.step &&
+          row.tries === read.tries &&
+          row.tryAt === read.tryAt &&
+          row.use?.units === read.use?.units &&
+          row.use?.searches === read.use?.searches
+        );
+      },
+      put(run, step, use, tries, tryAt) {
+        drops.set(run, { run, step, use, tries, tryAt });
+      },
+      remove(run, step) {
+        if (drops.get(run)?.step === step) drops.delete(run);
+      },
+      due: (now) => [...drops.values()].filter((one) => one.tryAt <= now).map((one) => one.run),
+      nextAt: () => drops.get('one')?.tryAt,
+    },
+    host: {
+      useOf: () => undefined,
+      count: () => undefined,
+      settle: async (_run, use) => {
+        settled.push(use);
+      },
+    },
+  });
+
+  left.abandoned('one', { units: 0, searches: 0 });
+  await firstEntered;
+  // The request may have arrived after this stop began; its use is no longer known to be zero.
+  left.abandoned('one');
+  failFirst(new PlatformApiError('network', 0, 'No cancellation receipt'));
+  await expect.poll(() => attempts).toBe(2);
+  expect(drops.get('one')?.use).toBeUndefined();
+  failSecond(new PlatformApiError('not_found', 404, 'Gone'));
+  await left.idle();
+  expect(settled).toEqual([undefined]);
+  expect(drops.size).toBe(0);
+});
+
+it('releases a conflicting id without cancelling or deleting its run', async () => {
+  const drops = new Map<string, ILeftover<number>>();
+  const events: string[] = [];
+  const left = createLeftovers<number, IRunView>({
+    ground: {
+      now: () => 1_000,
+      change: (work) => work(),
+      beside: (_what, work) => {
+        void work();
+      },
+      log: () => undefined,
+    },
+    closed: () => false,
+    lookAgainMs: 1_000,
+    client: {
+      cancelRun: async () => {
+        throw new Error('The foreign run was cancelled');
+      },
+      deleteRun: async () => {
+        throw new Error('The foreign run was deleted');
+      },
+    },
+    rows: {
+      get: (run) => drops.get(run),
+      still(read) {
+        const row = drops.get(read.run);
+        return (
+          row?.step === read.step &&
+          row.use === read.use &&
+          row.tries === read.tries &&
+          row.tryAt === read.tryAt
+        );
+      },
+      put(run, step, use, tries, tryAt) {
+        drops.set(run, { run, step, use, tries, tryAt });
+      },
+      remove(run, step) {
+        if (drops.get(run)?.step === step) drops.delete(run);
+      },
+      due: (now) => [...drops.values()].filter((one) => one.tryAt <= now).map((one) => one.run),
+      nextAt: () => drops.get('taken')?.tryAt,
+    },
+    host: {
+      beforeStop: async () => ({ kind: 'foreign', use: -1 }),
+      stopRecorded: () => {
+        events.push('recorded');
+      },
+      useOf: () => undefined,
+      count: () => undefined,
+      settle: async (_run, use) => {
+        events.push(`settled:${String(use)}`);
+      },
+      deleteAfterSettle: (use) => use !== -1,
+    },
+  });
+
+  left.abandoned('taken', 0);
+  await left.idle();
+  expect(events).toEqual(['recorded', 'settled:-1']);
+  expect(drops.size).toBe(0);
 });
