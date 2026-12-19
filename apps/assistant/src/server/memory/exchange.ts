@@ -39,10 +39,13 @@ function subjectOf(text: string): string {
 const areAlike = (one: string, other: string): boolean =>
   sharesTerm(subjectOf(one), subjectOf(other));
 
-/** A reply that adds nothing to what was asked: "yes", "please do", "what I said before". */
+/** Thumbs up, an OK hand, folded hands, a person who makes a circle, a check mark, a circle, a hundred. */
+const YES_SIGN = /[\u{1F44D}\u{1F44C}\u{1F64F}\u{1F646}\u2705\u2B55\u{1F4AF}]/u;
+
+/** A reply that adds nothing to what was asked: "yes", "please do", "what I said before", a thumb. */
 function saysLittle(text: string): boolean {
   const words = text.match(/[\p{L}\p{N}]+/gu) ?? [];
-  return words.length > 0 && words.every((word) => YES.test(word));
+  return words.length > 0 ? words.every((word) => YES.test(word)) : YES_SIGN.test(text);
 }
 
 interface ITurnSaid {

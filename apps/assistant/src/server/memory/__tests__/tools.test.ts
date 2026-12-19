@@ -12,12 +12,12 @@ function knowing(entries = [entry('entry-1', korean.entry)]) {
 }
 
 describe('the tools of memory', () => {
-  it('begin with the one that takes a query, and change nothing after reading the web', () => {
+  it('begin with the one that takes a query, and delete nothing after reading the web', () => {
     const s = remembering();
     const tools = s.person.features.find(({ name }) => name === 'memory')?.tools ?? [];
     expect(tools.map(({ name, ownWishOnly }) => [name, ownWishOnly])).toEqual([
       ['recall', undefined],
-      ['remember', true],
+      ['remember', undefined],
       ['forget', true],
     ]);
     expect(tools[0]?.parameters).toMatchObject({ required: ['query'] });
@@ -118,6 +118,13 @@ describe('recall', () => {
 });
 
 describe('remember', () => {
+  it('keeps nothing in a run that has read from the web', () => {
+    const s = remembering();
+    const args = { text: 'Likes tea', about: 'me', asked: true };
+    expect(s.tool('remember').run(args, s.call({ web: true }))).toMatchObject({ isError: true });
+    expect(s.texts()).toEqual([]);
+  });
+
   it('keeps a fact with the turn it was said in, and says what was kept', () => {
     const s = remembering();
     const call = s.call();
