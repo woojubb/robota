@@ -125,7 +125,7 @@
     "missingText": "주소가 잘못됐거나 페이지가 옮겨졌을 수 있어요.",
     "missingLink": "첫 화면으로 가기",
     "skip": "본문으로 건너뛰기",
-    "moved": "Robota Desk의 이름이 Robota Front Desk로, 주소가 frontdesk.robota.io로 바뀌었어요. 전에 나눠 준 링크와 홈페이지 버튼은 그대로 쓸 수 있어요. 앞으로는 여기에서 로그인해 주세요."
+    "moved": "Robota Desk의 이름이 Robota Front Desk로, 주소가 frontdesk.robota.io로 바뀌었어요. 전에 나눠 준 링크와 홈페이지 버튼은 그대로 쓸 수 있어요. 홈페이지에서 스크립트와 프레임을 불러올 주소를 제한하고 있다면 frontdesk.robota.io도 허용해 주세요. 앞으로는 여기에서 로그인해 주세요."
   },
   "landing": {
     "title": "자리를 비워도 안내 데스크는 열려 있어요",

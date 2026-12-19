@@ -125,7 +125,7 @@
     "missingText": "The address may be mistyped, or the page has moved.",
     "missingLink": "Go to the front page",
     "skip": "Skip to the content",
-    "moved": "Robota Desk is now Robota Front Desk, at frontdesk.robota.io. The links and website buttons you gave out go on working. Please sign in here from now on."
+    "moved": "Robota Desk is now Robota Front Desk, at frontdesk.robota.io. The links and website buttons you gave out go on working. If your website limits where scripts and frames come from, allow frontdesk.robota.io as well. Please sign in here from now on."
   },
   "landing": {
     "title": "The desk stays open when you step away",

@@ -13,19 +13,19 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import {
-  schemaOfHealth,
-  schemaOfSource,
-  schemaRefusal,
-  waitForSchema,
-} from '@robota-sdk/service-kit/delivery';
+import { schemaOfSource, schemaRefusal, waitForSchema } from '@robota-sdk/service-kit/delivery';
 
+import { readLive } from './live-site.mjs';
 import { askGuide } from './visitor-check.mjs';
 
 const app = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TARGETS = {
   staging: { flags: ['--env', 'staging'], site: 'https://staging-desk.robota.io' },
-  production: { flags: [], site: 'https://frontdesk.robota.io' },
+  production: {
+    flags: [],
+    site: 'https://frontdesk.robota.io',
+    former: 'https://desk.robota.io',
+  },
 };
 const REQUEST_TIMEOUT_MS = 30_000;
 
@@ -35,26 +35,23 @@ const run = (command, args) => execFileSync(command, args, { cwd: app, stdio: 'i
 const name = /^--env=(staging|production)$/.exec(process.argv[2] ?? '')?.[1];
 if (!name || process.argv.length !== 3)
   throw new Error('Name the environment: --env=staging or --env=production');
-const { flags, site } = TARGETS[name];
+const { flags, site, former } = TARGETS[name];
 if (git('status', '--porcelain') !== '') throw new Error('Deliver from a clean checkout');
 const commit = git('rev-parse', 'HEAD');
 
 // A delivery never takes a store back: a commit older than what the live site holds would run on a
-// schema it does not know. A live site that does not answer or names no schema (a first delivery, an
-// older version) does not stop it.
-const live = await fetch(`${site}/api/health`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
-  .then((response) => response.json())
-  .then(schemaOfHealth)
-  .catch(() => undefined);
+// schema it does not know. A live site that names no schema (an older version) or that nobody can reach yet
+// (a first delivery) does not stop it.
+const live = await readLive(site, former);
 const schema = schemaOfSource(readFileSync(join(app, 'src/server/store.ts'), 'utf8'));
-const refusal = schemaRefusal(live, schema);
+const refusal = schemaRefusal(live.schema, schema);
 if (refusal) throw new Error(`${name}: ${refusal}`);
 
 run('npx', ['--yes', 'vite', 'build']);
 run('npx', ['--yes', 'wrangler@4.171.0', 'deploy', ...flags, '--message', `commit ${commit}`]);
 
 // The old version answers too until the data object has adopted the new one.
-await waitForSchema(site, schema);
+await waitForSchema(site, schema, live.wait);
 const page = await (
   await fetch(`${site}/`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
 ).text();
