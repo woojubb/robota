@@ -107,16 +107,54 @@ describe('deleting all memories', () => {
     expect(s.talk.read()).toEqual(['Hello again']);
   });
 
-  it('hides the question that is being answered as well: its run was told all of it', async () => {
+  it('hides what the assistant said by itself as well, also when the alarm has to finish it', async () => {
     const s = told();
-    const read = s.talk.port.find;
-    // A question is no part of what was said before while it waits for its answer.
-    s.ports.thread.find = (words, limit) =>
-      read(words, limit).filter(({ pos }) => s.talk.port.item(pos)?.turn !== 'now');
-    s.ports.turns.view = () => ({ id: 'now', state: 'working' });
-    s.talk.say('person', 'What do I like?', 'now');
+    s.talk.say('assistant', 'You have yoga and green tea today.');
+    s.talk.breakDown();
     await s.request('DELETE /memories', { body: { confirm: true } });
+    expect(s.texts()).toEqual([]);
+    expect(s.talk.read()).not.toEqual([]);
+    await s.until(s.world.now + 60_000);
     expect(s.talk.read()).toEqual([]);
+  });
+});
+
+describe('the messages a memory says it has', () => {
+  const words = (s: ReturnType<typeof told>) => s.ports.memory.views().map((view) => view.words);
+  const gone = (s: ReturnType<typeof told>, ...turns: string[]) =>
+    s.talk.port.remove(s.talk.port.ofTurns(turns).map(({ pos }) => pos));
+
+  it('are those that are left when the person removed some of them', async () => {
+    const s = told();
+    gone(s, 'noted');
+    expect(words(s)).toEqual([true]);
+    const preview = async () =>
+      (await s.request<{ items: IItem[] }>(`GET /memories/${s.id}/words`)).body.items;
+    expect(await preview()).toHaveLength(2);
+    gone(s, 'used');
+    expect(words(s)).toEqual([false]);
+    expect(await preview()).toEqual([]);
+    expect(
+      (await s.request(`PUT /memories/${s.id}`, { body: { text: 'Tea' } })).body,
+    ).toMatchObject({ memory: { words: false } });
+  });
+
+  it('are asked for once, however many memories there are', () => {
+    const s = told();
+    for (let n = 0; n < 200; n += 1) {
+      s.talk.say('person', `Fact ${n}`, `turn-${n}`);
+      s.tool('remember').run({ text: `Fact ${n}`, about: 'other' }, s.call({ turn: `turn-${n}` }));
+    }
+    gone(s, 'turn-7');
+    let asked = 0;
+    const { ofTurns } = s.talk.port;
+    s.ports.thread.ofTurns = (turns) => {
+      asked += 1;
+      return ofTurns(turns);
+    };
+    const views = s.ports.memory.views();
+    expect(views.filter((view) => !view.words).map(({ text }) => text)).toEqual(['Fact 7']);
+    expect(asked).toBeLessThanOrEqual(2);
   });
 });
 

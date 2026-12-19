@@ -45,7 +45,8 @@ export function conversation() {
         broken = false;
         throw new Error('the conversation is out of reach');
       }
-      for (const item of items) if (item.turn && turns.includes(item.turn)) item.hushed = true;
+      for (const item of items)
+        if (turns === 'all' || (item.turn && turns.includes(item.turn))) item.hushed = true;
     },
     ofTurns: (turns) => items.filter(({ turn }) => turn && turns.includes(turn)).map(view),
     refresh: (_kind, id) => void refreshed.push(id),

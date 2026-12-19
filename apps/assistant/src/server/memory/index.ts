@@ -44,12 +44,12 @@ export function createMemory(core: ICore, ports: IPorts, host: IHost) {
 
   function views(): IMemoryView[] {
     const all = book.all();
-    const linked = book.linked(all.map(({ id }) => id));
-    return all.map((memory) => ({ ...memory, words: linked.has(memory.id) }));
+    const said = removal.withWords(all.map(({ id }) => id));
+    return all.map((memory) => ({ ...memory, words: said.has(memory.id) }));
   }
   const view = (id: string): IMemoryView => {
     const memory = book.get(id) ?? refuse('not_found');
-    return { ...memory, words: book.linked([id]).has(id) };
+    return { ...memory, words: removal.withWords([id]).has(id) };
   };
 
   function correct(old: string, input: IMemoryInput, turn?: string): string {
@@ -73,12 +73,14 @@ export function createMemory(core: ICore, ports: IPorts, host: IHost) {
       return ids.flatMap((id) => all.get(id) ?? []).map(named);
     },
     views,
-    names: () => [...new Set(book.all().flatMap(({ name }) => name ?? []))],
+    names: () => [
+      ...new Set(book.all().flatMap(({ about, name }) => (about === 'person' && name) || [])),
+    ],
     link(memories, turn, how) {
       core.change(() => {
-        const there = new Set(book.all().map(({ id }) => id));
-        for (const id of memories) if (there.has(id)) book.link(id, turn, how);
-        if (memories.some((id) => !there.has(id))) removal.late(turn);
+        const there = memories.map(book.current);
+        for (const id of there) if (id !== undefined) book.link(id, turn, how);
+        if (there.includes(undefined)) removal.late(turn);
       });
     },
     applyMany({ does, ids }) {

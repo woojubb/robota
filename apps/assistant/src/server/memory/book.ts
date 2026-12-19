@@ -7,7 +7,7 @@ import {
   type IWikiPage,
   type TPageKind,
 } from '@robota-sdk/knowledge-wiki';
-import { textOf } from '@robota-sdk/service-kit';
+import { numberOf, textOf } from '@robota-sdk/service-kit';
 
 import {
   LIMITS,
@@ -25,6 +25,9 @@ export const BOOK_TABLES = [
   `CREATE TABLE memory_turns (memory TEXT NOT NULL, turn TEXT NOT NULL,
     how TEXT NOT NULL CHECK (how IN ('noted', 'used')), PRIMARY KEY (memory, turn, how)) WITHOUT ROWID`,
   'CREATE INDEX memory_turns_turn ON memory_turns (turn)',
+  // What stands in the place of a corrected one: a run under way still knows the old id.
+  'CREATE TABLE memory_corrected (old TEXT PRIMARY KEY, now TEXT NOT NULL) WITHOUT ROWID',
+  'CREATE INDEX memory_corrected_now ON memory_corrected (now)',
 ];
 
 export type TMemory = Omit<IMemoryView, 'words'>;
@@ -76,12 +79,21 @@ export function createBook(core: ICore) {
     newId: () => core.newId(),
   });
 
+  /** What was read last, and the last entry of the log then: every change of the wiki writes one. */
+  let read: { entry: number; memories: readonly TMemory[] } | undefined;
+
   /** By topic and name, and in the order in which they were made. */
-  const all = (): TMemory[] =>
-    wiki
-      .pages()
-      .flatMap((page) => page.claims.map((claim) => memoryOf(page, claim)))
-      .sort((a, b) => MEMORY_TOPICS.indexOf(a.about) - MEMORY_TOPICS.indexOf(b.about));
+  function all(): readonly TMemory[] {
+    const entry = numberOf(sql.all('SELECT MAX(seq) AS seq FROM wiki_log')[0] ?? {}, 'seq');
+    if (read?.entry !== entry) {
+      const memories = wiki
+        .pages()
+        .flatMap((page) => page.claims.map((claim) => memoryOf(page, claim)))
+        .sort((a, b) => MEMORY_TOPICS.indexOf(a.about) - MEMORY_TOPICS.indexOf(b.about));
+      read = { entry, memories };
+    }
+    return read.memories;
+  }
   const get = (id: string): TMemory | undefined => all().find((memory) => memory.id === id);
 
   function link(memory: string, turn: string, how: 'noted' | 'used'): void {
@@ -101,14 +113,37 @@ export function createBook(core: ICore) {
       claim: input.text,
       source: { origin: 'owner', ...(turn === undefined ? {} : { sessionId: turn }) },
     });
+    // A change that is taken back gives its number in the log to the next one.
+    read = undefined;
     if (turn !== undefined) link(claimId, turn, 'noted');
     return claimId;
   }
+
+  /** Takes statements out with their part of the log and what links them to turns. */
+  function drop(ids: readonly string[]): void {
+    const which = JSON.stringify(ids);
+    wiki.forget({ claimIds: ids });
+    read = undefined;
+    sql.run(`DELETE FROM memory_turns WHERE memory ${AMONG}`, which);
+    sql.run(`DELETE FROM memory_corrected WHERE now ${AMONG}`, which);
+  }
+
+  const links = (rows: ReturnType<typeof sql.all>) =>
+    rows
+      .filter((row) => row['turn'] !== null)
+      .map((row) => ({ memory: textOf(row, 'memory'), turn: textOf(row, 'turn') }));
 
   return {
     all,
     get,
     link,
+    drop,
+    /** The memory behind an id, also when it was corrected since. */
+    current(id: string): string | undefined {
+      if (get(id)) return id;
+      const row = sql.all('SELECT now FROM memory_corrected WHERE old = ?', id)[0];
+      return row && textOf(row, 'now');
+    },
     add(input: IMemoryInput, turn?: string): string {
       if (all().length >= LIMITS.memories) refuse('full');
       return file(input, turn);
@@ -122,13 +157,10 @@ export function createBook(core: ICore) {
         id,
         old,
       );
-      this.drop([old]);
+      sql.run('UPDATE memory_corrected SET now = ? WHERE now = ?', id, old);
+      drop([old]);
+      sql.run('INSERT INTO memory_corrected (old, now) VALUES (?, ?)', old, id);
       return id;
-    },
-    /** Takes statements out with their part of the log and what links them to turns. */
-    drop(ids: readonly string[]): void {
-      wiki.forget({ claimIds: ids });
-      sql.run(`DELETE FROM memory_turns WHERE memory ${AMONG}`, JSON.stringify(ids));
     },
     turnsOf: (ids: readonly string[]): string[] =>
       sql
@@ -137,15 +169,21 @@ export function createBook(core: ICore) {
     unlink(turns: readonly string[]): void {
       sql.run(`DELETE FROM memory_turns WHERE turn ${AMONG}`, JSON.stringify(turns));
     },
-    /** Which of these were said or used in some turn. */
-    linked: (ids: readonly string[]): Set<string> =>
-      new Set(
-        sql
-          .all(
-            'SELECT value FROM json_each(?) WHERE EXISTS (SELECT 1 FROM memory_turns WHERE memory = value)',
-            JSON.stringify(ids),
-          )
-          .map((row) => textOf(row, 'value')),
+    /** One turn of each, whichever it is. */
+    oneTurnOf: (ids: readonly string[]) =>
+      links(
+        sql.all(
+          `SELECT value AS memory, (SELECT turn FROM memory_turns WHERE memory = value LIMIT 1) AS turn
+           FROM json_each(?)`,
+          JSON.stringify(ids),
+        ),
+      ),
+    everyTurnOf: (ids: readonly string[]) =>
+      links(
+        sql.all(
+          `SELECT DISTINCT memory, turn FROM memory_turns WHERE memory ${AMONG}`,
+          JSON.stringify(ids),
+        ),
       ),
   };
 }
