@@ -436,7 +436,9 @@
           "status",
           "title"
         ],
-        "runKeys": []
+        "goalStatus": "active",
+        "runKeys": [],
+        "runOutcomes": []
       },
       "feed": [
         {
@@ -546,12 +548,16 @@
           "status",
           "title"
         ],
+        "goalStatus": "running",
         "runKeys": [
           [
             "actions",
             "id",
             "startedAt"
           ]
+        ],
+        "runOutcomes": [
+          null
         ]
       },
       "feed": [
@@ -670,12 +676,16 @@
           "status",
           "title"
         ],
+        "goalStatus": "running",
         "runKeys": [
           [
             "actions",
             "id",
             "startedAt"
           ]
+        ],
+        "runOutcomes": [
+          null
         ]
       },
       "feed": [
@@ -826,6 +836,7 @@
           "status",
           "title"
         ],
+        "goalStatus": "done",
         "runKeys": [
           [
             "actions",
@@ -843,6 +854,10 @@
             "report",
             "startedAt"
           ]
+        ],
+        "runOutcomes": [
+          "done",
+          "done"
         ]
       },
       "feed": [

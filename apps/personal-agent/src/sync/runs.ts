@@ -13,9 +13,9 @@ import type { GoalBook } from '../goals/book.js';
 import type { IGoal, IGoalRun } from '../goals/types.js';
 import type { ISyncProgressReport, TSyncProgressAnswer } from './sync.js';
 import type { KnowledgeWiki } from '../knowledge/wiki.js';
-import type { IGoalShape } from '../goals/runner.js';
+import type { IRunKind } from '../goals/runner.js';
 import type { ISyncProgressStore } from './progress.js';
-import type { IOfferService } from '../tasks/shelf.js';
+import type { IOfferProposals } from '../tasks/proposals.js';
 
 /** How many of a goal's latest runs are looked through for the last one that confirmed its reading. */
 const RUNS_LOOKED_AT = 100;
@@ -31,8 +31,8 @@ export const SYNC_OVERLAP_MINUTES = 10;
 const FUTURE_SLACK_MINUTES = 5;
 const ISO_TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)$/u;
 
-export interface ISyncRuns {
-  shape(goal: IGoal, run: IGoalRun): Promise<IGoalShape | undefined>;
+/** The runs of the goals that keep connectors in sync. */
+export interface ISyncRuns extends IRunKind {
   quiet(goal: IGoal): Promise<boolean>;
 }
 
@@ -47,7 +47,7 @@ export function createSyncRuns(options: {
   readonly progress: ISyncProgressStore;
   readonly now?: () => Date;
   /** The offers a run may propose: its own tool with the run's bounds, and what the run is told about it. */
-  readonly offers?: Pick<IOfferService, 'runTools' | 'instructions'>;
+  readonly offers?: Pick<IOfferProposals, 'runTools' | 'instructions'>;
 }): ISyncRuns {
   /**
    * What a connector held, which of its cases existed and how its reads stood when its run began, to
@@ -141,6 +141,7 @@ export function createSyncRuns(options: {
     });
 
   return {
+    owns: (goal) => goal.connectorId !== undefined,
     async shape(goal, run) {
       if (goal.connectorId === undefined) return undefined;
       const connector = await options.book.get(goal.connectorId);

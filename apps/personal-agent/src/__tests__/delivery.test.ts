@@ -22,7 +22,7 @@ import type { IConnector } from '../connectors/types.js';
 import type { IFixtureChannel } from '../testing/channel-fixture.js';
 import type { IHarness } from '../testing/harness.js';
 import type { IModelRequest, TModelReply } from '../testing/scripted-model.js';
-import type { TRunSession } from '../goals/runner.js';
+import type { TRunSession } from '../goals/run-list.js';
 
 /** A local time on the sixteenth of November, or on `day`: delivery reads the machine's own clock. */
 const at = (hours: number, minutes = 0, day = 16): Date => new Date(2026, 10, day, hours, minutes);

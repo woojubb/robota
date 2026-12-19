@@ -29,6 +29,7 @@ import { createStateFiles } from '../base/host/node/state-files.js';
 import { ConnectorSync } from '../sync/sync.js';
 
 import { createCaseActionScope } from '../connectors/tool-scope.js';
+import { pulledContent } from '../sync/keep.js';
 import { CONNECTOR_ROUTES } from '../connectors/contract.js';
 import { createConnectorRoutes } from '../connectors/routes.js';
 import type { IConnectorRoutesOptions } from '../connectors/routes.js';
@@ -103,7 +104,6 @@ function createConnectorsApi(options: Omit<IConnectorRoutesOptions, 'provision' 
         },
       }),
     },
-    { origins: () => [] },
   );
   return (request: Parameters<typeof router.answer>[0]) => router.answer(request);
 }
@@ -179,13 +179,16 @@ async function world(
   const origin = new URL(harness.local.gui!.url).origin;
 
   const call: IWorld['call'] = async (method, segments, body, query = {}) => {
-    const answer = await harness.capabilities.api({
-      method,
-      path: `/${segments.join('/')}`,
-      segments,
-      query: new URLSearchParams(query),
-      body,
-    });
+    const answer = await harness.capabilities.api(
+      {
+        method,
+        path: `/${segments.join('/')}`,
+        segments,
+        query: new URLSearchParams(query),
+        body,
+      },
+      [origin],
+    );
     return { status: answer.status, body: answer.body as any };
   };
   const waitForState: IWorld['waitForState'] = async (id, state) => {
@@ -1080,7 +1083,7 @@ describe('using a connected service', () => {
           store: createFileConnectorStore(createStateFiles(join(w.harness.stateDir, 'connectors'))),
         }),
         sync: new ConnectorSync(w.harness.capabilities.goals),
-        wiki: w.harness.capabilities.wiki,
+        pulled: pulledContent(w.harness.capabilities.wiki),
         caseActions: scope,
         catalog: {} as IConnectorCatalog,
       });
@@ -1224,7 +1227,7 @@ describe('using a connected service', () => {
           store: createFileConnectorStore(createStateFiles(join(w.harness.stateDir, 'connectors'))),
         }),
         sync: new ConnectorSync(w.harness.capabilities.goals),
-        wiki: w.harness.capabilities.wiki,
+        pulled: pulledContent(w.harness.capabilities.wiki),
         caseActions: createCaseActionScope(
           createStateFiles(join(w.harness.stateDir, 'case-action-scope')),
         ),
@@ -1454,7 +1457,7 @@ describe('using a connected service', () => {
         store: createFileConnectorStore(createStateFiles(join(w.harness.stateDir, 'connectors'))),
       }),
       sync: new ConnectorSync(w.harness.capabilities.goals),
-      wiki: w.harness.capabilities.wiki,
+      pulled: pulledContent(w.harness.capabilities.wiki),
       caseActions: scope,
       catalog: {} as IConnectorCatalog,
     });
@@ -1480,7 +1483,7 @@ describe('using a connected service', () => {
       registry: w.harness.capabilities.connectors,
       book,
       sync: new ConnectorSync(w.harness.capabilities.goals),
-      wiki: w.harness.capabilities.wiki,
+      pulled: pulledContent(w.harness.capabilities.wiki),
       caseActions: createCaseActionScope(
         createStateFiles(join(w.harness.stateDir, 'case-action-scope')),
       ),

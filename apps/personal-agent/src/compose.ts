@@ -8,6 +8,7 @@ import { BROWSER_INSTRUCTIONS, createBrowserTools } from './browser/tools.js';
 import { BrowserOutbox } from './delivery/page-outbox.js';
 import { CASE_INSTRUCTIONS, CASE_TOOL_NAMES, createCaseTools } from './cases/tools.js';
 import {
+  CONNECTOR_ACTION_CALLS,
   CONNECTOR_TOOL_NAMES,
   CONNECTOR_INSTRUCTIONS,
   createConnectorTools,
@@ -31,7 +32,7 @@ import { SpaceBook, createFileSpaceStore } from './spaces/spaces.js';
 import { WIKI_INSTRUCTIONS, createWikiTools } from './knowledge/tools.js';
 import { createChannelHub } from './channels/hub.js';
 import { OFFER_TOOL_NAMES, createOfferTools } from './tasks/offers/tools.js';
-import { createConnectorKeepTool } from './sync/keep.js';
+import { createConnectorKeepTool, pulledContent } from './sync/keep.js';
 import { createFileCaseStore } from './cases/store.js';
 import { createFileDeliveryStores } from './delivery/stores.js';
 import { createFileKnowledgeStore } from './knowledge/file-store.js';
@@ -42,8 +43,7 @@ import { createApprovalCancellations } from './goals/cancellations.js';
 import { createCaseReactions } from './cases/reactions.js';
 import { createCaseTurns } from './cases/turns.js';
 import type { ICaseReactions } from './cases/reactions.js';
-import type { ICaseTurns } from './cases/turns.js';
-import { createCaseAnswerOutbox } from './cases/answering.js';
+import { createCaseAnswerOutbox, createCaseAnswering } from './cases/answering.js';
 import { callCaseConnector, captureCaseAction, createCaseAction } from './cases/action.js';
 import type { ICaseActionSnapshot } from './cases/action.js';
 import { createCaseApprovalRecorder } from './cases/approval-record.js';
@@ -52,6 +52,10 @@ import { createAgentPresence } from './base/host/node/presence.js';
 import { createCaseActionScope } from './connectors/tool-scope.js';
 import { createChannelTurns } from './channels/turns.js';
 import { createGoalRunner } from './goals/runner.js';
+import { createGoalRecovery } from './goals/recovery.js';
+import { createRunList } from './goals/run-list.js';
+import { createCaseRunKind } from './cases/run-kind.js';
+import { createLaunchRunKind } from './tasks/launch/run-kind.js';
 import { watchBrowser } from './browser/watched.js';
 import { CONSENT_CALLBACK_PATH, createConsentBroker } from './connectors/node/consent.js';
 import { createConnectorCatalog } from './connectors/catalog-source.js';
@@ -63,7 +67,6 @@ import { createFileSyncProgress } from './sync/progress.js';
 import { createSyncRuns } from './sync/runs.js';
 import { createCaseConnectorBindings } from './cases/authority.js';
 import type { IApprovalRegistry } from './goals/approvals.js';
-import type { ICaseConnectorBindings } from './cases/authority.js';
 import type { ILaunchRecipe, TCapabilityTools } from './tasks/launch/recipes.js';
 import { createLayoutBook } from './menu/layout.js';
 import { createNodeHost } from './base/host/node/state-files.js';
@@ -95,7 +98,8 @@ import { CAPABILITY_TOOLS, LAUNCH_RECIPES, canStart, recipeFor } from './tasks/l
 import { normalizedReference } from './tasks/catalog/fields.js';
 import { createFileDeliveryLog } from './tasks/offers/delivery-log.js';
 import { createFileOfferPreferences } from './tasks/offers/preferences.js';
-import { createOfferService } from './tasks/shelf.js';
+import { createOfferShelf } from './tasks/shelf.js';
+import { createOfferProposals } from './tasks/proposals.js';
 import { createReadinessContextSource } from './tasks/catalog/readiness-context.js';
 import { createRouter } from './base/server/router.js';
 import {
@@ -103,6 +107,7 @@ import {
   UNIT_SEALED_MESSAGE,
   createUnitActivity,
 } from './base/unit/activity.js';
+import { createUnitLifecycle } from './base/unit/lifecycle.js';
 
 import type { IToolWithEventService } from '@robota-sdk/agent-core';
 import type { TEgressLookup } from '@robota-sdk/agent-core/node';
@@ -110,7 +115,6 @@ import type { IBrowserPort } from './browser/port.js';
 import type { IChannelHub } from './channels/hub.js';
 import type { IDeliverySink } from './delivery/types.js';
 import type { ILoopbackGuiServerOptions } from '@robota-sdk/agent-local-host';
-import type { IChannelTurns } from './channels/turns.js';
 import type { IPersonalContributions } from './base/sessions/agent.js';
 import type { IHeldConversations } from './base/sessions/live-sessions.js';
 import type { IPersonalAgent } from './base/sessions/agent.js';
@@ -121,11 +125,14 @@ import type { IProviderAuthority } from './settings/routes.js';
 import type { IVerifiedConnectorBindingSpec } from './tasks/catalog/binding-providers.js';
 import type { ITaskCatalog } from './tasks/catalog/catalog.js';
 import type { ILaunchCoordinator } from './tasks/launch/coordinator.js';
-import type { IOfferService } from './tasks/shelf.js';
+import type { IOfferReaders, IOfferShelf } from './tasks/shelf.js';
+import type { IOfferProposals } from './tasks/proposals.js';
 import type { IUnitActivity } from './base/unit/activity.js';
 
 export interface IPersonalCapabilities {
   readonly tools: readonly IToolWithEventService[];
+  /** Where every approval waits for the person, whatever raised it. */
+  readonly approvals: IApprovalRegistry;
   readonly instructions: string;
   readonly wiki: KnowledgeWiki;
   readonly browser: IBrowserPort;
@@ -152,8 +159,10 @@ export interface IPersonalCapabilities {
   readonly taskCatalog: ITaskCatalog;
   /** Starts a task the person chose: one request, one durable launch, at most one goal. */
   readonly launches: ILaunchCoordinator;
-  /** The offers the agent proposes through the host's gate and the person is shown. */
-  readonly offers: IOfferService;
+  /** The offers the person is shown now, and what they decide about them. */
+  readonly shelf: IOfferShelf;
+  /** The offers the agent proposes, each through the host's gate. */
+  readonly offers: IOfferProposals;
   /** The services the person connected, and the one place that decides what each tool may do. */
   readonly connectors: ConnectorRegistry;
   /** The path the person's browser returns to after consenting at a service; hand it to the GUI server. */
@@ -165,22 +174,19 @@ export interface IPersonalCapabilities {
   readonly channels: IChannelHub;
   /** Present once attached to a running agent. */
   readonly runner: () => IGoalRunner | undefined;
-  /** The API the web UI calls for the library, search and settings. */
-  readonly api: TPersonalApi;
   /**
-   * Connect what needs the running agent: the goal runner works due goals in sessions of its own.
-   * `guiOrigins` are the addresses the person's browser reaches the page at; a connector's sign-in
-   * returns to one of them.
+   * The API the web UI calls for the library, search and settings. Each request comes with the addresses
+   * the page is served at; a connector's sign-in returns to one of them.
    */
-  attach(
-    agent: IPersonalAgent,
-    options?: {
-      readonly guiOrigins?: readonly string[];
-      /** The sessions the agent runs, which a forget in the library cleans in memory as well as on disk. */
-      readonly conversations?: IHeldConversations;
-    },
-  ): Promise<void>;
+  readonly api: TPersonalApi;
+  /** Connect what needs the running agent: the goal runner works due goals in sessions of its own. */
+  attach(agent: IPersonalAgent, options?: IPersonalAttachOptions): Promise<void>;
   dispose(): Promise<void>;
+}
+
+export interface IPersonalAttachOptions {
+  /** The sessions the agent runs, which a forget in the library cleans in memory as well as on disk. */
+  readonly conversations?: IHeldConversations;
 }
 
 export interface IPersonalCapabilityOptions {
@@ -274,36 +280,45 @@ export function createPersonalCapabilities(
   });
   const goalStore = createSharedFeedStore(root);
   const supportsDurableApprovals = process.platform !== 'win32';
-  let answerOutbox: ReturnType<typeof createCaseAnswerOutbox> | undefined;
-  let goals: GoalBook;
-  goals = new GoalBook({
+  const presence = createAgentPresence(options.stateDir);
+  // The records open before any feature: the cases, and the answers accepted on them, come before the
+  // goals because removing a case's goal first settles what was answered on that case.
+  const caseStore = createFileCaseStore(host.files('cases'));
+  // Case writes must not resurrect a closed case even when connector settings are unavailable.
+  const caseWrites = createCaseActionScope(host.files('cases'));
+  const answerOutbox = createCaseAnswerOutbox({
+    root,
+    cases: caseStore,
+    ownerId: presence.id,
+    withCaseLock: (work) => caseWrites.exclusive(work),
+  });
+  const goals = new GoalBook({
     store: goalStore,
     withWriteLock: root.lock('.goal-write.lock', 'Goals', (reason) => new GoalRefusedError(reason)),
-    withRemoveLock: async (id, work) => {
-      const goal = await goals.get(id);
-      if (goal?.caseId !== undefined && answerOutbox !== undefined)
-        return answerOutbox.stopCase(goal.caseId, work);
-      return work();
-    },
+    withRemoveLock: answerOutbox.withRemoveLock,
   });
-  const presence = createAgentPresence(options.stateDir);
   const ideas = new IdeaBook({ store: createFileIdeaStore(host.files('ideas')) });
   const spaces = new SpaceBook({ store: createFileSpaceStore(host.files('spaces')) });
   const layout = createLayoutBook(host.files('layout'));
   const caseActions = createCaseActionScope(host.files('case-action-scope'));
-  let caseBindings: ICaseConnectorBindings | undefined;
   const provisioned = createProvisionedConnectorStore(
     host.lazyFiles('connector-provisioning'),
     createFileConnectorStore(host.files('connectors')),
   );
   const connectorStore = provisioned.connectors;
+  // Which connector a case may use rests on the two records alone, so both books can be made with it.
+  const caseBindings = createCaseConnectorBindings({
+    files: host.files('case-connector-bindings'),
+    cases: caseStore,
+    connectors: connectorStore,
+    scope: caseActions,
+    writes: caseWrites,
+  });
   const connectorBook = new ConnectorBook({
     store: {
       ...connectorStore,
       remove: (id) =>
         caseActions.exclusive(async () => {
-          if (caseBindings === undefined)
-            throw new ConnectorRefusedError('Case connector settings are unavailable');
           await caseBindings.removeConnectorLocked(id);
           await connectorStore.remove(id);
         }),
@@ -373,46 +388,29 @@ export function createPersonalCapabilities(
     }),
   );
   const browser = watchedBrowser.port;
-  let runner: IGoalRunner | undefined;
+  // What is in progress is kept apart from the runner, which only starts once the agent is attached.
+  const runs = createRunList();
   // A goal cannot be removed while it runs: turning a sync off first ends the run in progress.
   const syncProgress = createFileSyncProgress(host.files('connector-sync'));
   const connectorSync = new ConnectorSync(
     goals,
     async (goalId) => {
-      runner?.interrupt(goalId);
+      runs.interrupt(goalId);
       // A run that does not end on being interrupted must not hold up taking the access away.
       await Promise.race([
-        runner?.settled(goalId),
+        runs.settled(goalId),
         new Promise<void>((resolve) => setTimeout(resolve, HALT_WAIT_MS).unref()),
       ]);
     },
     // What a sync confirmed it read goes with the sync, on turning it off and on removing the connector.
     (connectorId) => syncProgress.forget(connectorId),
   );
-  let guiOrigins: readonly string[] = [];
-  let channelTurns: IChannelTurns | undefined;
-  const cancellations = supportsDurableApprovals ? createApprovalCancellations(root) : undefined;
-  let approvals: IApprovalRegistry;
-  approvals = createApprovalRegistry(
-    goals,
-    presence.others,
-    async (item) => {
-      const recovered = await presence.whenAlone(async () => {
-        await approvals.restore();
-        if (item.goalId !== undefined && runner?.isRunning(item.goalId) === true)
-          throw new GoalRefusedError('This approval is still being prepared; try again');
-        if (item.goalId !== undefined) await goals.recoverGoal(item.goalId);
-      });
-      if (!recovered)
-        throw new GoalRefusedError('This approval is waiting in another agent; answer it there');
-    },
-    cancellations,
-  );
+  const approvals = createApprovalRegistry(goals, {
+    orphans: { agents: presence, runs },
+    ...(supportsDurableApprovals && { cancellations: createApprovalCancellations(root) }),
+  });
+  // The channels send from the first moment; what the owner sends them becomes a turn once the agent runs.
   const channels = createChannelHub({
-    runTurn: async (key, text) => {
-      if (channelTurns === undefined) throw new Error('The agent is not running yet');
-      return channelTurns.runTurn(key, text);
-    },
     // An answer settles work that was admitted: allowed while the unit is paused, counted while it runs.
     answerApproval: async (approvalId, approve) => {
       const answering = approvals.answer(approvalId, approve);
@@ -476,8 +474,35 @@ export function createPersonalCapabilities(
   // A page the person has open takes a push only while it polls; with none open it refuses, so the push
   // is neither counted nor lost: the question is in the feed.
   const notifications = new BrowserOutbox();
-  // The offers exist after the delivery they are told through; the digest asks them once they do.
-  let offerService: IOfferService | undefined;
+  // What the offers rest on, read again whenever one is shown, started or proposed: the person's
+  // connected services, the library, and the case records as they are then.
+  const offerReaders: IOfferReaders = {
+    connector: async (id) => {
+      if ((await connectorBook.get(id)) === undefined) return 'missing';
+      try {
+        return (await connectors.status(id)).state === 'connected' ? 'connected' : 'not-connected';
+      } catch {
+        // allow-fallback: a service whose state cannot be read is not one an offer can rest on.
+        return 'not-connected';
+      }
+    },
+    connectorTitle: async (id) => (await connectorBook.get(id))?.title,
+    libraryPage: async (id) => (await wiki.read(id)) !== undefined,
+    openCase: async (connectorId, sourceItemId) =>
+      (await caseStore.list()).some(
+        (found) =>
+          found.state === 'open' &&
+          found.origin.connectorId === connectorId &&
+          normalizedReference(found.origin.source) === sourceItemId,
+      ),
+  };
+  const offerPreferences = createFileOfferPreferences(taskCatalogFiles);
+  // What is offered right now, judged whole each time it is looked at.
+  const shelf = createOfferShelf({
+    catalog: taskCatalog,
+    readers: offerReaders,
+    preferences: offerPreferences,
+  });
   const delivery = new QuestionDelivery({
     settings: deliveryStores.settings,
     state: deliveryStores.state,
@@ -491,8 +516,27 @@ export function createPersonalCapabilities(
     feed: goals,
     // An offer held for the digest is named in it only while it is still offered: still open, and still
     // what the person's preferences and the gate allow.
-    offers: { stillOffered: (id) => offerService?.stillOffered(id) ?? false },
+    offers: shelf,
     ...(options.deliveryClock !== undefined && { now: options.deliveryClock }),
+  });
+  // The door the agent's proposals come through. Every proposal goes through the host's gate, which looks
+  // at what the shelf looks at, and checks the values it suggests as Start would.
+  const offers = createOfferProposals({
+    digest: host.digest,
+    catalog: taskCatalog,
+    readers: offerReaders,
+    preferences: offerPreferences,
+    deliveryLog: createFileDeliveryLog(taskCatalogFiles),
+    // A new offer the person chose to be told of goes through the same delivery as the questions, so
+    // one daily count and the quiet hours cover both.
+    deliver: (input) => delivery.onOffer(input),
+    checkInputs: (definition, suggested) =>
+      checkSuggestedInputs(
+        definition,
+        suggested,
+        recipeFor(launchRecipes, definition)?.pages ?? [],
+        new Set(options.browserAllowedHosts ?? []),
+      ),
   });
   // What kind of service each question came from and whether it was answered: counts and times only.
   const reactions = createCaseReactions({
@@ -501,20 +545,8 @@ export function createPersonalCapabilities(
     card: (feedItemId) => goals.feedItem(feedItemId),
     ...(options.deliveryClock !== undefined && { now: options.deliveryClock }),
   });
-  const caseStore = createFileCaseStore(host.files('cases'));
-  // Case writes must not resurrect a closed case even when connector settings are unavailable.
-  const caseWrites = createCaseActionScope(host.files('cases'));
-  let caseTurns: ICaseTurns;
-  answerOutbox = createCaseAnswerOutbox({
-    root,
-    cases: caseStore,
-    goals,
-    ownerId: presence.id,
-    withCaseLock: (work) => caseWrites.exclusive(work),
-    deliver: async (answered, ownerId) => {
-      await caseTurns.onAnswered(answered, ownerId);
-    },
-  });
+  // The person's answer, from the moment it is kept until its turn is queued, is one path of its own.
+  const answering = createCaseAnswering({ goals, outbox: answerOutbox, ownerId: presence.id });
   const cases = new CaseBook({
     withWriteLock: (work) => caseWrites.exclusive(work),
     store: {
@@ -539,7 +571,7 @@ export function createPersonalCapabilities(
       try {
         await caseActions.exclusive(async () => {
           // Failure to clean a setting must not prevent closing the case; closed cases do not expose it.
-          await caseBindings?.closeLocked(item.id).catch(() => undefined);
+          await caseBindings.closeLocked(item.id).catch(() => undefined);
         });
       } catch (error) {
         if (!(error instanceof ConnectorRefusedError)) throw error;
@@ -547,21 +579,7 @@ export function createPersonalCapabilities(
       }
     },
     feed: goals,
-    ...(answerOutbox !== undefined && {
-      answerHooks: {
-        before: async (feedItemId) => {
-          if (answerOutbox.has(feedItemId))
-            throw new CaseRefusedError('This answer is waiting for recovery; try again');
-        },
-        prepare: answerOutbox.prepare,
-        persistCase: answerOutbox.persistCase,
-        committed: async (event, context) => {
-          caseTurns.remember(event.after, context as ICaseActionSnapshot | undefined);
-          await caseTurns.onAnswered(event.after);
-          answerOutbox.complete(event.after.id, event.item.id);
-        },
-      },
-    }),
+    answerHooks: answering.hooks,
     // Not waited for, and it cannot fail the ask: the question is in the feed already.
     onAsked: (event) => {
       // A write in flight keeps the unit from being idle even after the question that caused it is asked.
@@ -570,56 +588,6 @@ export function createPersonalCapabilities(
       return delivery.onAsked(event);
     },
   });
-  caseBindings = createCaseConnectorBindings({
-    files: host.files('case-connector-bindings'),
-    cases,
-    connectors: connectorBook,
-    scope: caseActions,
-    writes: caseWrites,
-  });
-  const bindings = caseBindings;
-  // The offers the agent proposes and the person is shown. Every proposal goes through the host's gate,
-  // which looks at the installed tasks, the person's connected services, the library and the cases as
-  // they are then, and checks the values it suggests as Start would.
-  const offers = createOfferService({
-    digest: host.digest,
-    catalog: taskCatalog,
-    preferences: createFileOfferPreferences(taskCatalogFiles),
-    deliveryLog: createFileDeliveryLog(taskCatalogFiles),
-    // A new offer the person chose to be told of goes through the same delivery as the questions, so
-    // one daily count and the quiet hours cover both.
-    deliver: (input) => delivery.onOffer(input),
-    readers: {
-      connector: async (id) => {
-        if ((await connectorBook.get(id)) === undefined) return 'missing';
-        try {
-          return (await connectors.status(id)).state === 'connected'
-            ? 'connected'
-            : 'not-connected';
-        } catch {
-          // allow-fallback: a service whose state cannot be read is not one an offer can rest on.
-          return 'not-connected';
-        }
-      },
-      connectorTitle: async (id) => (await connectorBook.get(id))?.title,
-      libraryPage: async (id) => (await wiki.read(id)) !== undefined,
-      openCase: async (connectorId, sourceItemId) =>
-        (await cases.list(Number.POSITIVE_INFINITY)).some(
-          (found) =>
-            found.state === 'open' &&
-            found.origin.connectorId === connectorId &&
-            normalizedReference(found.origin.source) === sourceItemId,
-        ),
-    },
-    checkInputs: (definition, suggested) =>
-      checkSuggestedInputs(
-        definition,
-        suggested,
-        recipeFor(launchRecipes, definition)?.pages ?? [],
-        new Set(options.browserAllowedHosts ?? []),
-      ),
-  });
-  offerService = offers;
   // A start is judged again from the same readiness the cards show, kept before its goal exists, and the
   // goal runs at once instead of at the next tick. A started run reads pages through this browser with
   // each page it returns recorded, which is what its outcome is decided from.
@@ -631,11 +599,11 @@ export function createPersonalCapabilities(
     goals,
     recipes: launchRecipes,
     capabilityTools,
-    offers: offers.launch,
+    offers: shelf.launch,
     // The pages the owner named as reachable although local are the ones a task may be given too.
     ...(options.browserAllowedHosts !== undefined && { pageHosts: options.browserAllowedHosts }),
     onGoalReady: () => {
-      void runner?.runDue().catch(() => undefined);
+      void runs.wake().catch(() => undefined);
     },
   });
   const syncRuns = createSyncRuns({
@@ -652,11 +620,11 @@ export function createPersonalCapabilities(
   const actionSchema = connectorTools.find(
     (tool) => tool.getName() === CONNECTOR_TOOL_NAMES.act,
   )!.schema;
-  caseTurns = createCaseTurns({
+  const caseTurns = createCaseTurns({
     goals,
     cases,
     offers,
-    ownerId: presence.id,
+    snapshots: answering.snapshots,
     ...(supportsDurableApprovals && {
       makeAction: (snapshot: ICaseActionSnapshot) =>
         createCaseAction(snapshot, actionSchema, {
@@ -664,13 +632,13 @@ export function createPersonalCapabilities(
           call: (connector, tool, args, admission, signal) =>
             callCaseConnector(connectors, connector, tool, args, admission, signal),
           dispatch: async (chosen, tool, send) => {
-            const result = await bindings.withAuthority(chosen.caseId, (state) =>
+            const result = await caseBindings.withAuthority(chosen.caseId, (state) =>
               caseActions.withDispatch(chosen.connectorId, () => {
                 if (
                   state === undefined ||
                   state.case.lastAnsweredFeedItemId !== chosen.feedItemId ||
                   state.case.question !== undefined ||
-                  answerOutbox?.has(chosen.feedItemId, chosen.caseId) === true ||
+                  answerOutbox.has(chosen.feedItemId, chosen.caseId) ||
                   state.binding.connectorId !== chosen.connectorId ||
                   state.binding.generation !== chosen.bindingGeneration
                 )
@@ -691,9 +659,6 @@ export function createPersonalCapabilities(
         }),
     }),
   });
-  let deliveryTimer: ReturnType<typeof setInterval> | undefined;
-  let shuttingDown = false;
-  let attached = false;
   const pendingWork = new Set<Promise<unknown>>();
   const track = <T>(task: Promise<T>): Promise<T> => {
     void activity.track(task);
@@ -705,153 +670,96 @@ export function createPersonalCapabilities(
     return task;
   };
   /** Every route: each feature declares its own, and the router only dispatches. */
-  const table = createRouter(
-    CONTRACT,
-    {
-      knowledge: createKnowledgeRoutes({ wiki, stays: FORGET_STAYS }),
-      goals: createGoalRoutes({ goals, runner: () => runner }),
-      cases: createCaseRoutes({
-        cases,
-        goals,
-        caseBindings,
-        reactions,
-        // The answer is recorded already; the agent's turn on the case starts behind it and may fail without
-        // touching it.
-        captureCaseAction: (caseId, feedItemId) =>
-          captureCaseAction(caseId, feedItemId, {
-            binding: (id) => bindings.authoritySnapshot(id),
-            scope: (id) => caseActions.exclusive(async () => caseActions.snapshot(id)),
-          }),
-        ...(answerOutbox !== undefined && {
-          recoverCaseAnswer: async (feedItemId) => {
-            let recovered: readonly import('./cases/types.js').ICase[];
-            try {
-              recovered = await answerOutbox.recover(feedItemId);
-            } catch {
-              throw new CaseRefusedError(
-                'This answer needs manual recovery. Stop all agents and follow the Personal Agent guide.',
-              );
-            }
-            if (recovered.length === 0) return undefined;
-            void runner?.runDue().catch(() => undefined);
-            return recovered[0];
-          },
+  const table = createRouter(CONTRACT, {
+    knowledge: createKnowledgeRoutes({ wiki, stays: FORGET_STAYS }),
+    goals: createGoalRoutes({ goals, approvals, runs }),
+    cases: createCaseRoutes({
+      cases,
+      goals,
+      caseBindings,
+      reactions,
+      // The answer is recorded already; the agent's turn on the case starts behind it and may fail without
+      // touching it.
+      captureCaseAction: (caseId, feedItemId) =>
+        captureCaseAction(caseId, feedItemId, {
+          binding: (id) => caseBindings.authoritySnapshot(id),
+          scope: (id) => caseActions.exclusive(async () => caseActions.snapshot(id)),
         }),
-        onCaseAnswered: () => {
-          void runner?.runDue().catch(() => undefined);
-        },
-      }),
-      ideas: createIdeaRoutes({ ideas, goals }),
-      spaces: createSpaceRoutes({ spaces, wiki, layout }),
-      menu: createMenuRoutes(layout),
-      conversations: createConversationRoutes(sideChats),
-      browser: createBrowserRoutes({
-        browser: watchedBrowser,
-        available: browserAvailable,
-        interruptWork: () => {
-          runner?.interrupt();
-          channelTurns?.interrupt();
-        },
-      }),
-      delivery: createDeliveryRoutes({
-        delivery,
-        notificationAddress,
-        notifications,
-        vapid: pushVapid,
-        subscriptions: pushSubscriptions,
-      }),
-      tasks: createTaskRoutes(taskCatalog, launches, offers),
-      settings: createSettingsRoutes({
-        stateDir: options.stateDir,
-        environment: options.environment,
-        ...(options.providerAuthority !== undefined && {
-          providerAuthority: options.providerAuthority,
-        }),
-        browserAvailable,
-      }),
-      connectors: createConnectorRoutes({
-        registry: connectors,
-        book: connectorBook,
-        caseActions,
-        provision,
-        sync: connectorSync,
-        wiki,
-        activity,
-        catalog: createConnectorCatalog({
-          files: host.files(),
-          ...(options.connectorRegistryUrl !== undefined && {
-            registryUrl: options.connectorRegistryUrl,
-          }),
-          ...(options.connectorNetwork?.fetch !== undefined && {
-            fetch: options.connectorNetwork.fetch,
-          }),
-        }),
-      }),
-    },
-    // The addresses the person's browser reaches this agent at are known once the agent is attached.
-    { origins: () => guiOrigins },
-  );
-  const trackApi =
-    (api: TPersonalApi): TPersonalApi =>
-    (request) => {
-      if (shuttingDown)
-        return Promise.resolve({ status: 503, body: { error: 'The agent is stopping' } });
-      // A route that reaches what only a started agent holds waits for it: a forget reaches the sessions
-      // this agent runs, an approval is answered to the turn that waits on it, and a start or an answer
-      // makes work for the runner and is finished before a shutdown.
-      const rules = table.rulesOf(request);
-      if (rules?.needsAgent === true && !attached)
-        return Promise.resolve({ status: 503, body: { error: 'The agent is still starting' } });
-      const task = admitted(request, () => api(request), rules);
-      return rules?.finishBeforeStop === true ? track(task) : task;
-    };
-  /**
-   * A request that changes something holds a permit until it has answered, and is refused while the
-   * unit is paused. Reads are served and counted while they answer. Approving or denying an approval
-   * settles a turn that was already admitted and is the only way to end one parked on it, so it is
-   * allowed and counted instead. Once the state is flushed nothing is let in, reads included, since a
-   * read can write (a connector's token is refreshed, a case's settings are created); one still in flight
-   * is counted, so the stop's last look sees it.
-   */
-  const admitted = (
-    request: Parameters<TPersonalApi>[0],
-    run: () => ReturnType<TPersonalApi>,
-    rules: IRouteRules | undefined,
-  ): ReturnType<TPersonalApi> => {
-    if (activity.sealed) {
-      return Promise.resolve({ status: 503, body: { error: UNIT_SEALED_MESSAGE } });
-    }
-    // A request that names no route is read by its method.
-    const admission = rules?.admission ?? (READ_ONLY_METHODS.has(request.method) ? 'read' : 'work');
-    if (admission === 'read' || admission === 'settles') return activity.track(run());
-    const leave = activity.enter();
-    if (leave === undefined) {
-      return Promise.resolve({ status: 503, body: { error: UNIT_PAUSED_MESSAGE } });
-    }
-    return run().finally(leave);
-  };
-  const cleanStoppedOwners = async (): Promise<void> => {
-    await caseWrites.exclusive(async () => {
-      const owners = presence.stoppedOwners();
-      const pending = new Set(
-        (await goals.list()).flatMap((goal) =>
-          [goal.pendingCaseAnswer?.ownerId, goal.activeCaseRun?.ownerId].filter(
-            (owner): owner is string => owner !== undefined,
-          ),
-        ),
-      );
-      for (const owner of owners) {
-        if (!pending.has(owner) && answerOutbox?.hasOwner(owner) !== true) {
-          try {
-            presence.forgetStopped(owner);
-          } catch {
-            /* Leave it for a later cleanup. */
-          }
+      recoverCaseAnswer: async (feedItemId) => {
+        let recovered: readonly import('./cases/types.js').ICase[];
+        try {
+          recovered = await answering.recover(feedItemId);
+        } catch {
+          throw new CaseRefusedError(
+            'This answer needs manual recovery. Stop all agents and follow the Personal Agent guide.',
+          );
         }
-      }
-    });
-  };
-  const capabilities: IPersonalCapabilities = {
+        if (recovered.length === 0) return undefined;
+        void runs.wake().catch(() => undefined);
+        return recovered[0];
+      },
+      onCaseAnswered: () => {
+        void runs.wake().catch(() => undefined);
+      },
+    }),
+    ideas: createIdeaRoutes({ ideas, goals }),
+    spaces: createSpaceRoutes({ spaces, wiki, layout }),
+    menu: createMenuRoutes(layout),
+    conversations: createConversationRoutes(sideChats),
+    browser: createBrowserRoutes({
+      browser: watchedBrowser,
+      available: browserAvailable,
+      interruptWork: () => {
+        runs.interrupt();
+        channels.interrupt();
+      },
+    }),
+    delivery: createDeliveryRoutes({
+      delivery,
+      notificationAddress,
+      notifications,
+      vapid: pushVapid,
+      subscriptions: pushSubscriptions,
+    }),
+    tasks: createTaskRoutes(taskCatalog, launches, shelf),
+    settings: createSettingsRoutes({
+      stateDir: options.stateDir,
+      environment: options.environment,
+      ...(options.providerAuthority !== undefined && {
+        providerAuthority: options.providerAuthority,
+      }),
+      browserAvailable,
+    }),
+    connectors: createConnectorRoutes({
+      registry: connectors,
+      book: connectorBook,
+      caseActions,
+      provision,
+      sync: connectorSync,
+      pulled: pulledContent(wiki),
+      activity,
+      catalog: createConnectorCatalog({
+        files: host.files(),
+        ...(options.connectorRegistryUrl !== undefined && {
+          registryUrl: options.connectorRegistryUrl,
+        }),
+        ...(options.connectorNetwork?.fetch !== undefined && {
+          fetch: options.connectorNetwork.fetch,
+        }),
+      }),
+    }),
+  });
+  const recovery = createGoalRecovery({
+    goals,
+    approvals,
+    owners: presence,
+    answers: {
+      recover: () => answering.recover(),
+      hasOwner: (owner) => answerOutbox.hasOwner(owner),
+      exclusive: (work) => caseWrites.exclusive(work),
+    },
+  });
+  const capabilities: Omit<IPersonalCapabilities, 'runner' | 'api' | 'attach' | 'dispose'> = {
     tools: [
       ...createWikiTools(wiki),
       ...createBrowserTools(browser),
@@ -878,6 +786,7 @@ export function createPersonalCapabilities(
       IDEA_INSTRUCTIONS,
       CONNECTOR_INSTRUCTIONS,
     ].join('\n\n'),
+    approvals,
     wiki,
     browser,
     goals,
@@ -890,158 +799,92 @@ export function createPersonalCapabilities(
     spaces,
     taskCatalog,
     launches,
+    shelf,
     offers,
     connectors,
     landing: { path: CONSENT_CALLBACK_PATH, handle: (query) => consent.land(query) },
     channels,
-    runner: () => runner,
-    api: trackApi((request) => table.answer(request)),
-    attach: async (agent, attachOptions) => {
-      guiOrigins = attachOptions?.guiOrigins ?? [];
+  };
+  // What exists only once the agent is attached (the goal runner, the channel turns, the digest's tick) is
+  // what the start hands over and the stop ends; whatever asks whether the agent runs asks the lifecycle.
+  const lifecycle = createUnitLifecycle({
+    start: async (agent: IPersonalAgent, attachOptions?: IPersonalAttachOptions) => {
       if (attachOptions?.conversations !== undefined) forgetting.bind(attachOptions.conversations);
-      let recoveredAnswers = false;
       await presence.enter(async () => {
         await approvals.restore();
         await goals.recover();
       });
-      recoveredAnswers = answerOutbox !== undefined && (await answerOutbox.recover()).length > 0;
-      channelTurns = createChannelTurns({
+      const recoveredAnswers = (await answering.recover()).length > 0;
+      const channelTurns = createChannelTurns({
         book: goals,
         approvals,
+        action: CONNECTOR_ACTION_CALLS,
         openSession: (extra) => agent.openSession(extra),
         activity,
         managed,
       });
-      runner = createGoalRunner({
+      channels.receive(channelTurns);
+      const runner = createGoalRunner({
         book: goals,
         approvals,
+        action: CONNECTOR_ACTION_CALLS,
+        runs,
+        // A started task, a turn on a case and a connector's sync each have only the tools of their own.
+        kinds: [
+          createLaunchRunKind(launches, (work) => void track(work)),
+          createCaseRunKind({
+            turns: caseTurns,
+            answerPending: answering.pending,
+            runs,
+            keep: (work) => void track(work),
+          }),
+          syncRuns,
+        ],
         ownerId: presence.id,
         activity,
-        mayStart: (goal) => {
-          if (goal.launch !== undefined) return launches.mayStart(goal);
-          if (goal.activeCaseRun !== undefined) return false;
-          const answerId = goal.pendingCaseAnswer?.feedItemId ?? goal.lastCaseAnswerId;
-          if (goal.caseId === undefined || answerId === undefined || answerOutbox === undefined)
-            return true;
-          try {
-            return !answerOutbox.has(answerId, goal.caseId);
-          } catch {
-            return false;
-          }
-        },
         onReport: (goal, report, { quiet }) => {
-          // A started task's outcome is decided from what was recorded, now that its run is over.
-          if (goal.launch !== undefined) void track(launches.settle(goal).catch(() => undefined));
           // A quiet run is kept in the goal's history only, so it is not pushed either: pushing it would
           // let the runs the agent starts on its own reach the person outside their limits. A run that is
           // not quiet is the person's own goal output, not a question the agent chose to raise, so it
           // does not count toward the day's limit.
           if (!quiet) void channels.notify(`${goal.title}: ${report}`).catch(() => undefined);
-          if (goal.caseId === undefined) return;
-          // An answer that came while a case turn ran started nothing: give it its turn. The goal still
-          // counts as running until its run is over, so what is due runs once it has ended.
-          void track(
-            caseTurns
-              .ended(goal)
-              .then(async (again) => {
-                if (!again) return;
-                await runner?.settled(goal.id);
-                await runner?.runDue();
-              })
-              .catch(() => undefined),
-          );
         },
         openSession: (extra) => agent.openSession(extra),
         tickMs: options.goalTickMs ?? DEFAULT_GOAL_TICK_MS,
-        beforeRunDue: async (isRunning, recover) => {
-          await answerOutbox?.recover();
-          for (const goal of await goals.list()) {
-            const runOwner = goal.activeCaseRun?.ownerId;
-            if (
-              runOwner !== undefined &&
-              ((runOwner === presence.id && !isRunning(goal.id)) || presence.ownerExited(runOwner))
-            ) {
-              try {
-                await goals.recoverCaseOwner(
-                  goal.id,
-                  runOwner,
-                  presence.id,
-                  goal.activeCaseRun!.runId,
-                );
-              } catch {
-                // Keep this run closed while other goals continue.
-              }
-            }
-            const owner = goal.pendingCaseAnswer?.ownerId;
-            if (owner !== undefined && presence.ownerExited(owner))
-              await goals.adoptCaseAnswer(goal.id, owner, presence.id);
-          }
-          await presence.whenAlone(async () => {
-            await approvals.restore();
-            for (const goal of await goals.list()) {
-              if (!isRunning(goal.id)) {
-                if (goal.activeCaseRun !== undefined) {
-                  try {
-                    await recover(goal.id, () =>
-                      goals.recoverCaseOwner(
-                        goal.id,
-                        goal.activeCaseRun!.ownerId,
-                        presence.id,
-                        goal.activeCaseRun!.runId,
-                      ),
-                    );
-                  } catch {
-                    // An unreadable run stays closed while other goals continue.
-                  }
-                  continue;
-                }
-                await recover(goal.id, () =>
-                  goals.recoverGoal(goal.id, { adoptOwner: presence.id }),
-                );
-              }
-            }
-          });
-          await cleanStoppedOwners().catch(() => undefined);
-        },
-        // A sync run reads one connector and adds to the library; a case turn reads and keeps the case; a
-        // started task has only the tools of the access its request was judged on. Each has only the tools to do that.
-        shape: (goal, run) =>
-          goal.launch !== undefined
-            ? launches.shape(goal, run)
-            : goal.caseId !== undefined
-              ? caseTurns.shape(goal, run)
-              : syncRuns.shape(goal, run),
-        // A sync that is reachable, read cleanly and added nothing has nothing to tell the person; a case
-        // turn that left a note, a question or its closing on the case has told them already.
-        quiet: (goal) => (goal.caseId !== undefined ? caseTurns.quiet(goal) : syncRuns.quiet(goal)),
+        beforeRunDue: recovery.beforeRunDue,
       });
-      if (recoveredAnswers) void runner.runDue().catch(() => undefined);
-      // A start a stopped host left half way is settled here, once, and only by an agent no other agent shares the state with.
-      await presence.whenAlone(() => launches.recover());
+      // A start that fails from here on leaves nothing running: what it made is stopped before it says why,
+      // since a stop asked later is handed nothing from a start that never finished.
+      try {
+        if (recoveredAnswers) void runs.wake().catch(() => undefined);
+        // A start a stopped host left half way is settled here, once, and only by an agent no other agent
+        // shares the state with.
+        await presence.whenAlone(() => launches.recover());
+      } catch (error) {
+        await Promise.allSettled([runner.stop(), channelTurns.stop()]);
+        throw error;
+      }
       // The daily digest goes out from here: once now, for a digest that came due while the agent was
       // off, and then every minute. A failure waits for the next minute; the question is in the feed.
       const deliveryTickMs = options.deliveryTickMs ?? DEFAULT_DELIVERY_TICK_MS;
-      if (deliveryTickMs > 0) {
-        const tick = (): void => {
-          // Paused, the tick does nothing and the digest stays due for the next one.
-          const leave = activity.enter();
-          if (leave === undefined) return;
-          void Promise.allSettled([delivery.tick(), reactions.reconcile()]).finally(leave);
-        };
-        tick();
-        deliveryTimer = setInterval(tick, deliveryTickMs);
-        deliveryTimer.unref();
-      }
-      attached = true;
+      const tick = (): void => {
+        // Paused, the tick does nothing and the digest stays due for the next one.
+        const leave = activity.enter();
+        if (leave === undefined) return;
+        void Promise.allSettled([delivery.tick(), reactions.reconcile()]).finally(leave);
+      };
+      if (deliveryTickMs > 0) tick();
+      const deliveryTimer =
+        deliveryTickMs > 0 ? setInterval(tick, deliveryTickMs).unref() : undefined;
+      return { runner, channelTurns, deliveryTimer };
     },
-    dispose: async () => {
-      shuttingDown = true;
-      clearInterval(deliveryTimer);
+    stop: async (started) => {
+      clearInterval(started?.deliveryTimer);
       forgetting.dispose();
       const stopping = Promise.allSettled([
         approvals.shutdown(),
-        runner?.stop(),
-        channelTurns?.stop(),
+        started?.runner.stop(),
+        started?.channelTurns.stop(),
       ]);
       while (pendingWork.size > 0) await Promise.allSettled([...pendingWork]);
       const stopped = await stopping;
@@ -1053,12 +896,54 @@ export function createPersonalCapabilities(
       const failure = [...stopped, ...closed].find((result) => result.status === 'rejected');
       if (failure?.status === 'rejected') throw failure.reason;
       presence.close(true);
-      await cleanStoppedOwners().catch(() => undefined);
+      await recovery.forgetStoppedOwners().catch(() => undefined);
     },
+  });
+  /**
+   * A request that changes something holds a permit until it has answered, and is refused while the
+   * unit is paused. Reads are served and counted while they answer. Approving or denying an approval
+   * settles a turn that was already admitted and is the only way to end one parked on it, so it is
+   * allowed and counted instead. Once the state is flushed nothing is let in, reads included, since a
+   * read can write (a connector's token is refreshed, a case's settings are created); one still in flight
+   * is counted, so the stop's last look sees it.
+   */
+  const admitted = (
+    request: Parameters<TPersonalApi>[0],
+    run: () => ReturnType<TPersonalApi>,
+    rules: IRouteRules | undefined,
+  ): ReturnType<TPersonalApi> => {
+    if (activity.sealed) {
+      return Promise.resolve({ status: 503, body: { error: UNIT_SEALED_MESSAGE } });
+    }
+    // A request that names no route is read by its method.
+    const admission = rules?.admission ?? (READ_ONLY_METHODS.has(request.method) ? 'read' : 'work');
+    if (admission === 'read' || admission === 'settles') return activity.track(run());
+    const leave = activity.enter();
+    if (leave === undefined) {
+      return Promise.resolve({ status: 503, body: { error: UNIT_PAUSED_MESSAGE } });
+    }
+    return run().finally(leave);
   };
-  // Attaching recovers and starts work: a unit that is paused meanwhile is not idle until it is done.
+  const trackApi =
+    (api: TPersonalApi): TPersonalApi =>
+    (request, origins) => {
+      if (lifecycle.phase === 'stopping')
+        return Promise.resolve({ status: 503, body: { error: 'The agent is stopping' } });
+      // A route that reaches what only a started agent holds waits for it: a forget reaches the sessions
+      // this agent runs, an approval is answered to the turn that waits on it, and a start or an answer
+      // makes work for the runner and is finished before a shutdown.
+      const rules = table.rulesOf(request);
+      if (rules?.needsAgent === true && lifecycle.phase !== 'running')
+        return Promise.resolve({ status: 503, body: { error: 'The agent is still starting' } });
+      const task = admitted(request, () => api(request, origins), rules);
+      return rules?.finishBeforeStop === true ? track(task) : task;
+    };
   return {
     ...capabilities,
-    attach: (agent, attachOptions) => activity.track(capabilities.attach(agent, attachOptions)),
+    runner: () => lifecycle.started?.runner,
+    api: trackApi((request, origins) => table.answer(request, origins)),
+    // Attaching recovers and starts work: a unit that is paused meanwhile is not idle until it is done.
+    attach: (agent, attachOptions) => activity.track(lifecycle.start(agent, attachOptions)),
+    dispose: () => lifecycle.stop(),
   };
 }

@@ -5,14 +5,12 @@
  * beside the goals and the feed the question is shown in.
  */
 
+import type { TUrgency } from '../delivery/types.js';
+
 export type TCaseState = 'open' | 'closed';
 export type TCaseEventKind = 'observed' | 'noted' | 'asked' | 'answered' | 'closed';
-/**
- * How soon the agent suggests a question be put to the person: `now` for what needs them soon, `digest`
- * for what can wait for a daily summary, `feed` for the rest. It is only a suggestion: what actually
- * reaches the person is decided by their own delivery limits.
- */
-export type TCaseUrgency = 'now' | 'digest' | 'feed';
+/** The urgency a case's question carries, which delivery weighs against the person's limits. */
+export type TCaseUrgency = TUrgency;
 
 /** Where a case came from: the service that showed it and the agent's own stable reference to the item. */
 export interface ICaseOrigin {

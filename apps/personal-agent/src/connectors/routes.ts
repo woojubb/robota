@@ -9,7 +9,6 @@
  */
 import { ConnectorRefusedError } from './book.js';
 import { classifyTool } from './registry.js';
-import { countPulled, forgetPulled } from '../sync/keep.js';
 import { defaultAttention } from './attention.js';
 import { RefusedError } from '../base/kernel/refused.js';
 
@@ -21,11 +20,10 @@ import type { ICaseActionScope } from './tool-scope.js';
 import type { IUnitActivity } from '../base/unit/activity.js';
 import type { ConnectorBook } from './book.js';
 import type { ConnectorRegistry, IConnectorView as IConnectorRegistryView } from './registry.js';
-import type { ConnectorSync, IConnectorSyncStatus } from '../sync/sync.js';
 import type { IConnector, TConnectorAuth, TConnectorKind, TToolDecision } from './types.js';
-import type { KnowledgeWiki } from '../knowledge/wiki.js';
 import type {
   CONNECTOR_ROUTES,
+  IConnectorSyncView,
   IConnectorView,
   IDisconnectAnswer,
   TCaseActionChange,
@@ -37,13 +35,25 @@ export type TProvisionRoutes = Pick<
   'provisionedWithoutKey' | 'provisionWithoutKey' | 'provisioned' | 'provision'
 >;
 
+/** What a sync filed from a connector into the library: counted, and forgotten on request. */
+export interface IPulledContent {
+  count(connectorId: string): Promise<number>;
+  forget(connectorId: string): Promise<number>;
+}
+
+/** The goals that keep connectors in sync, one for each. */
+export interface IConnectorSyncing {
+  status(connectorId: string): Promise<IConnectorSyncView | undefined>;
+  enable(connector: IConnector, everyMinutes: number): Promise<unknown>;
+  disable(connectorId: string): Promise<unknown>;
+}
+
 export interface IConnectorRoutesOptions {
   readonly registry: ConnectorRegistry;
   readonly book: ConnectorBook;
-  /** The goals that keep connectors in sync. */
-  readonly sync: ConnectorSync;
-  /** The library, where what a sync keeps is counted and, on request, forgotten. */
-  readonly wiki: KnowledgeWiki;
+  readonly sync: IConnectorSyncing;
+  /** What the syncs have filed in the library. */
+  readonly pulled: IPulledContent;
   /** The services the add form can suggest. */
   readonly catalog: IConnectorCatalog;
   readonly caseActions: ICaseActionScope;
@@ -86,7 +96,7 @@ interface ICaseScopeView {
 function present(
   view: IConnectorRegistryView,
   caseScope: ICaseScopeView,
-  sync?: IConnectorSyncStatus,
+  sync?: IConnectorSyncView,
 ): IConnectorView {
   const { connector, status, tools } = view;
   return {
@@ -188,7 +198,7 @@ function authorizationParamsOf(body: Record<string, unknown>): Record<string, st
 export function createConnectorRoutes(
   options: IConnectorRoutesOptions,
 ): THandlers<typeof CONNECTOR_ROUTES> {
-  const { registry, book, sync, wiki, catalog, caseActions } = options;
+  const { registry, book, sync, pulled, catalog, caseActions } = options;
   let changes: Promise<void> = Promise.resolve();
   /** Connector records and case scopes share one cross-process mutation boundary. */
   const change = <T>(work: () => Promise<T>): Promise<T> => {
@@ -363,12 +373,12 @@ export function createConnectorRoutes(
       result = await take();
     } catch (error) {
       await sync.disable(id);
-      if (forget) await forgetPulled(wiki, id);
+      if (forget) await pulled.forget(id);
       throw error;
     }
     const { outcome, secured } = result;
     await sync.disable(id);
-    const forgotten = forget ? await forgetPulled(wiki, id) : undefined;
+    const forgotten = forget ? await pulled.forget(id) : undefined;
     if (!(await secured))
       throw new RefusedError(
         'The connector was disconnected, but its case settings could not be secured.',
@@ -521,7 +531,7 @@ export function createConnectorRoutes(
     pulled: {
       async run({ params }) {
         await exists(params.connectorId);
-        return { count: await countPulled(wiki, params.connectorId) };
+        return { count: await pulled.count(params.connectorId) };
       },
     },
     // What the person wants to be asked about: their words replace the default, and empty text brings it back.
@@ -676,7 +686,7 @@ export function createConnectorRoutes(
           detached = await disconnect(id);
         } catch (error) {
           await sync.disable(id);
-          if (forget) await forgetPulled(wiki, id);
+          if (forget) await pulled.forget(id);
           throw error;
         }
         const { outcome: disconnected, secured } = detached;
@@ -701,7 +711,7 @@ export function createConnectorRoutes(
         let forgotten: number | undefined;
         try {
           await sync.disable(id);
-          if (forget) forgotten = await forgetPulled(wiki, id);
+          if (forget) forgotten = await pulled.forget(id);
         } catch {
           followupFailed = true;
         }

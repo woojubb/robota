@@ -9,13 +9,15 @@ import { RefusedError } from '../base/kernel/refused.js';
 import type { THandlers } from '../base/contract/route.js';
 import type { GoalBook } from './book.js';
 import type { GOAL_ROUTES, IFeedItemView, IGoalRunView, IGoalView } from './contract.js';
-import type { IGoalRunner } from './runner.js';
+import type { IApprovalRegistry } from './approvals.js';
+import type { TRuns } from './run-list.js';
 import type { IFeedItem, IGoal, IGoalRun } from './types.js';
 
 export interface IGoalRoutesOptions {
   readonly goals: GoalBook;
-  /** The goal runner, once the agent is running; approvals and "run now" need it. */
-  readonly runner: () => IGoalRunner | undefined;
+  readonly approvals: Pick<IApprovalRegistry, 'answer'>;
+  /** "Run now" asks for the due goals to be started. */
+  readonly runs: Pick<TRuns, 'wake'>;
 }
 
 export function toGoalView(goal: IGoal): IGoalView {
@@ -73,7 +75,8 @@ export function toFeedItemView(item: IFeedItem, launchId?: string): IFeedItemVie
 
 export function createGoalRoutes({
   goals,
-  runner,
+  approvals,
+  runs,
 }: IGoalRoutesOptions): THandlers<typeof GOAL_ROUTES> {
   const found = async (id: string): Promise<IGoal> => {
     const goal = await goals.get(id);
@@ -82,10 +85,7 @@ export function createGoalRoutes({
   };
   const settle = (approve: boolean) => ({
     async run({ params }: { readonly params: { readonly itemId: string } }) {
-      const running = runner();
-      // Until the agent has started there is nothing to answer an approval; the route waits for it.
-      if (running === undefined) throw new RefusedError('The agent is still starting', 503);
-      return { item: toFeedItemView(await running.answer(params.itemId, approve)) };
+      return { item: toFeedItemView(await approvals.answer(params.itemId, approve)) };
     },
   });
   return {
@@ -134,7 +134,7 @@ export function createGoalRoutes({
       async run({ params }) {
         const goal = await found(params.goalId);
         const resumed = await goals.resume(goal.id);
-        await runner()?.runDue();
+        await runs.wake();
         return { goal: toGoalView((await goals.get(goal.id)) ?? resumed) };
       },
     },

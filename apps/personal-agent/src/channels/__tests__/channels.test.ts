@@ -38,14 +38,17 @@ function hub() {
   const answers: { approvalId: string; approve: boolean }[] = [];
   const refused: string[] = [];
   const instance = createChannelHub({
-    runTurn: async (key, text) => {
-      turns.push({ ...key, text });
-      return `Reply to: ${text}`;
-    },
     answerApproval: async (approvalId, approve) => {
       answers.push({ approvalId, approve });
     },
     onRefused: (channel, sender) => refused.push(`${channel}:${sender}`),
+  });
+  instance.receive({
+    runTurn: async (key, text) => {
+      turns.push({ ...key, text });
+      return `Reply to: ${text}`;
+    },
+    interrupt: () => undefined,
   });
   return { instance, turns, answers, refused };
 }
@@ -164,12 +167,15 @@ describe.each(implementations)('channel hub over the %s', (_name, build) => {
 
   it('tells the owner briefly when a turn or an answer fails, and never passes the failure to the adapter', async () => {
     const instance = createChannelHub({
-      runTurn: async () => {
-        throw new Error('model unavailable');
-      },
       answerApproval: async () => {
         throw new Error('no longer waiting');
       },
+    });
+    instance.receive({
+      runTurn: async () => {
+        throw new Error('model unavailable');
+      },
+      interrupt: () => undefined,
     });
     const channel = await make();
     await instance.connect({
@@ -208,12 +214,13 @@ describe('splitting for a channel', () => {
 describe('the loopback adapter as a platform would meet it', () => {
   it('turns a message with a wrong signature into nothing, and sends an approval as structured actions', async () => {
     const turns: string[] = [];
-    const instance = createChannelHub({
+    const instance = createChannelHub({ answerApproval: async () => undefined });
+    instance.receive({
       runTurn: async (_key, text) => {
         turns.push(text);
         return 'ok';
       },
-      answerApproval: async () => undefined,
+      interrupt: () => undefined,
     });
     const channel = await createLoopbackChannel();
     try {

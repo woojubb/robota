@@ -177,6 +177,7 @@
           "status",
           "title"
         ],
+        "goalStatus": "active",
         "runKeys": [
           [
             "actions",
@@ -186,6 +187,9 @@
             "report",
             "startedAt"
           ]
+        ],
+        "runOutcomes": [
+          "interrupted"
         ]
       }
     }

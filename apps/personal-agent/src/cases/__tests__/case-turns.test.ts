@@ -22,15 +22,19 @@ import { createOfferTools } from '../../tasks/offers/tools.js';
 
 import { createApprovalRegistry } from '../../goals/approvals.js';
 import { createCaseTurns } from '../turns.js';
+import { createCaseAnswerSnapshots, queueCaseTurn } from '../answering.js';
 import { createGoalRunner } from '../../goals/runner.js';
 import { offeredTools } from '../../testing/scripted-model.js';
 import { startHarness } from '../../testing/harness.js';
 
+import { CONNECTOR_ACTION_CALLS } from '../../connectors/tools.js';
+import { createRunList } from '../../goals/run-list.js';
+import type { IRunKind } from '../../goals/runner.js';
 import type { ConnectorRegistry } from '../../connectors/registry.js';
 import type { ICase } from '../types.js';
 import type { IGoal } from '../../goals/types.js';
 import type { IExtraSessionOptions, TPersonalSession } from '../../base/sessions/agent.js';
-import type { TRunSession } from '../../goals/runner.js';
+import type { TRunSession } from '../../goals/run-list.js';
 import type { IHarness } from '../../testing/harness.js';
 import { createUnitActivity } from '../../base/unit/activity.js';
 
@@ -42,6 +46,24 @@ const SIGN_IN = {
 const QUESTION = { question: 'Did you sign in just now?', options: ['Yes, it was me', 'No'] };
 /** The framework's two goal-signal tools are stateless acknowledgements that change nothing. */
 const ACKNOWLEDGEMENTS = ['report_goal_status', 'report_loop_decision'];
+
+/**
+ * The turns on cases with the part of the answer path they rest on: an answer is queued as the case's
+ * turn and its authority is kept for that turn, by the agent that accepted it.
+ */
+function caseTurns(
+  options: Omit<Parameters<typeof createCaseTurns>[0], 'snapshots'> & {
+    readonly ownerId?: string;
+  },
+) {
+  const { ownerId = 'local', ...rest } = options;
+  const snapshots = createCaseAnswerSnapshots();
+  return {
+    ...createCaseTurns({ ...rest, snapshots }),
+    remember: snapshots.remember,
+    onAnswered: (answered: ICase) => queueCaseTurn(options.goals, answered, ownerId),
+  };
+}
 
 let harness: IHarness | undefined;
 afterEach(async () => {
@@ -103,6 +125,11 @@ const systemOf = (started: IHarness, request = 0): string =>
   String(
     started.model.requests[request]!.messages.find((message) => message.role === 'system')?.content,
   );
+
+/** One kind that claims every goal, to give each run of the test the shape it asks for. */
+const everyGoal = (kind: Omit<IRunKind, 'owns'>): readonly IRunKind[] => [
+  { owns: () => true, ...kind },
+];
 
 describe('the agent takes a turn on a case once its question is answered', () => {
   it('recovers an answer when saving its feed card fails', async () => {
@@ -1045,15 +1072,16 @@ function stubSessions() {
 async function pieces() {
   const goals = new GoalBook({ store: createMemoryGoalStore() });
   const cases = new CaseBook({ store: createMemoryCaseStore(), feed: goals });
-  const turns = createCaseTurns({ goals, cases });
+  const turns = caseTurns({ goals, cases });
   const sessions = stubSessions();
   const runner = createGoalRunner({
+    action: CONNECTOR_ACTION_CALLS,
+    runs: createRunList(),
     activity: createUnitActivity(),
     book: goals,
     approvals: createApprovalRegistry(goals),
     openSession: sessions.openSession,
-    shape: turns.shape,
-    quiet: turns.quiet,
+    kinds: everyGoal({ shape: turns.shape, quiet: turns.quiet }),
   });
   /** A case whose question the person answered. */
   async function answered(source = SIGN_IN.source): Promise<ICase> {
@@ -1071,8 +1099,8 @@ describe('how a case turn is started and run', () => {
     const cases = new CaseBook({ store: createMemoryCaseStore(), feed: goals });
     const tools = createOfferTools({ propose: async () => ({ status: 'rejected', reason: 'x' }) });
     const runTools = vi.fn(() => tools);
-    const turns = createCaseTurns({ goals, cases, offers: { runTools } });
-    const bare = createCaseTurns({ goals, cases });
+    const turns = caseTurns({ goals, cases, offers: { runTools } });
+    const bare = caseTurns({ goals, cases });
     const { case: opened } = await cases.open(SIGN_IN);
     const asked = await cases.ask(opened.id, QUESTION);
     const answered = (await cases.answer(asked.item.id, { choice: 'No' })).case;
@@ -1090,8 +1118,8 @@ describe('how a case turn is started and run', () => {
   it('does not claim a newer answer before its owner queues it', async () => {
     const goals = new GoalBook({ store: createMemoryGoalStore() });
     const cases = new CaseBook({ store: createMemoryCaseStore(), feed: goals });
-    const first = createCaseTurns({ goals, cases, ownerId: 'first' });
-    const second = createCaseTurns({ goals, cases, ownerId: 'second' });
+    const first = caseTurns({ goals, cases, ownerId: 'first' });
+    const second = caseTurns({ goals, cases, ownerId: 'second' });
     const { case: opened } = await cases.open(SIGN_IN);
     const initial = await cases.ask(opened.id, QUESTION);
     const answer1 = (await cases.answer(initial.item.id, { choice: 'No' })).case;
@@ -1114,11 +1142,11 @@ describe('how a case turn is started and run', () => {
   it('prevents an older turn from changing a case after a newer answer', async () => {
     const goals = new GoalBook({ store: createMemoryGoalStore() });
     const cases = new CaseBook({ store: createMemoryCaseStore(), feed: goals });
-    const first = createCaseTurns({ goals, cases, ownerId: 'first' });
+    const first = caseTurns({ goals, cases, ownerId: 'first' });
     const tool = createConnectorTools({} as ConnectorRegistry).find(
       (candidate) => candidate.getName() === CONNECTOR_TOOL_NAMES.act,
     )!;
-    const second = createCaseTurns({
+    const second = caseTurns({
       goals,
       cases,
       ownerId: 'second',
@@ -1169,13 +1197,13 @@ describe('how a case turn is started and run', () => {
     const tool = createConnectorTools({} as ConnectorRegistry).find(
       (candidate) => candidate.getName() === CONNECTOR_TOOL_NAMES.act,
     )!;
-    const firstTurns = createCaseTurns({
+    const firstTurns = caseTurns({
       goals: firstGoals,
       cases,
       ownerId: 'first',
       makeAction: () => ({ tool, approved: () => undefined }),
     });
-    const secondTurns = createCaseTurns({
+    const secondTurns = caseTurns({
       goals: secondGoals,
       cases,
       ownerId: 'second',
@@ -1184,20 +1212,24 @@ describe('how a case turn is started and run', () => {
     const firstSessions = stubSessions();
     const secondSessions = stubSessions();
     const first = createGoalRunner({
+      action: CONNECTOR_ACTION_CALLS,
+      runs: createRunList(),
       activity: createUnitActivity(),
       book: firstGoals,
       approvals: createApprovalRegistry(firstGoals),
       ownerId: 'first',
       openSession: firstSessions.openSession,
-      shape: firstTurns.shape,
+      kinds: everyGoal({ shape: firstTurns.shape }),
     });
     const second = createGoalRunner({
+      action: CONNECTOR_ACTION_CALLS,
+      runs: createRunList(),
       activity: createUnitActivity(),
       book: secondGoals,
       approvals: createApprovalRegistry(secondGoals),
       ownerId: 'second',
       openSession: secondSessions.openSession,
-      shape: secondTurns.shape,
+      kinds: everyGoal({ shape: secondTurns.shape }),
     });
     const { case: opened } = await cases.open(SIGN_IN);
     const { item } = await cases.ask(opened.id, QUESTION);
@@ -1227,16 +1259,18 @@ describe('how a case turn is started and run', () => {
     const store = createMemoryGoalStore();
     const goals = new GoalBook({ store });
     const cases = new CaseBook({ store: createMemoryCaseStore(), feed: goals });
-    const first = createCaseTurns({ goals, cases, ownerId: 'first' });
+    const first = caseTurns({ goals, cases, ownerId: 'first' });
     const sessions = stubSessions();
-    const second = createCaseTurns({ goals, cases, ownerId: 'second' });
+    const second = caseTurns({ goals, cases, ownerId: 'second' });
     const runner = createGoalRunner({
+      action: CONNECTOR_ACTION_CALLS,
+      runs: createRunList(),
       activity: createUnitActivity(),
       book: goals,
       approvals: createApprovalRegistry(goals),
       ownerId: 'second',
       openSession: sessions.openSession,
-      shape: second.shape,
+      kinds: everyGoal({ shape: second.shape }),
     });
     const { case: opened } = await cases.open(SIGN_IN);
     const { item } = await cases.ask(opened.id, QUESTION);
@@ -1260,7 +1294,7 @@ describe('how a case turn is started and run', () => {
     const tool = createConnectorTools({} as ConnectorRegistry).find(
       (candidate) => candidate.getName() === CONNECTOR_TOOL_NAMES.act,
     )!;
-    const turns = createCaseTurns({
+    const turns = caseTurns({
       goals,
       cases,
       makeAction: () => ({ tool, approved: () => undefined }),
@@ -1285,7 +1319,7 @@ describe('how a case turn is started and run', () => {
     expect(acting?.onlyTools).toContain(CONNECTOR_TOOL_NAMES.act);
     expect(acting?.instructions).toContain('Each call waits for the person to approve');
     expect((await turns.shape(goal))?.onlyTools).toEqual(caseTurnTools());
-    const restarted = createCaseTurns({
+    const restarted = caseTurns({
       goals,
       cases,
       makeAction: () => ({ tool, approved: () => undefined }),
@@ -1369,14 +1403,18 @@ describe('how a case turn is started and run', () => {
       caseId: 'case-fixture',
     });
     const runner = createGoalRunner({
+      action: CONNECTOR_ACTION_CALLS,
+      runs: createRunList(),
       activity: createUnitActivity(),
       book: goals,
       approvals: createApprovalRegistry(goals),
       openSession: sessions.openSession,
-      shape: async () => ({
-        instructions: 'Case context.',
-        onlyTools: [CONNECTOR_TOOL_NAMES.act],
-        caseAction: { tool: action, approved: () => undefined },
+      kinds: everyGoal({
+        shape: async () => ({
+          instructions: 'Case context.',
+          onlyTools: [CONNECTOR_TOOL_NAMES.act],
+          caseAction: { tool: action, approved: () => undefined },
+        }),
       }),
     });
     expect(await runner.runDue()).toBe(1);
