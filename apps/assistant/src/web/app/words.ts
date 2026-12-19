@@ -3,15 +3,12 @@ import { createContext, useContext } from 'react';
 
 import type { TLocale } from '../../shared/contract';
 
+export { fill } from '@robota-sdk/service-kit/web';
+
 export const LocaleContext = createContext<TLocale>('ko');
 export const useLocale = (): TLocale => useContext(LocaleContext);
 
 export type TWords<T> = Readonly<Record<TLocale, T>>;
 export function useWords<T>(words: TWords<T>): T {
   return words[useLocale()];
-}
-
-/** Fills `{name}` placeholders. */
-export function fill(text: string, values: Readonly<Record<string, string | number>>): string {
-  return text.replace(/\{(\w+)\}/gu, (whole, name: string) => String(values[name] ?? whole));
 }

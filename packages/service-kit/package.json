@@ -10,6 +10,10 @@
       "source": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./web": {
+      "source": "./src/web/index.ts",
+      "default": "./src/web/index.ts"
+    },
     "./testing": {
       "source": "./src/testing/index.ts",
       "default": "./src/testing/index.ts"
@@ -41,11 +45,25 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsgo --noEmit",
-    "lint": "eslint src/ --ext .ts"
+    "lint": "eslint src/ --ext .ts,.tsx"
+  },
+  "peerDependencies": {
+    "react": ">=19"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
   },
   "devDependencies": {
+    "@testing-library/react": "^16.3.2",
     "@types/node": "^22.0.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
     "esbuild": "0.28.2",
+    "jsdom": "^25.0.1",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
     "vitest": "^4.1.12"
   },
   "license": "AGPL-3.0-only OR LicenseRef-Commercial",

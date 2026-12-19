@@ -90,11 +90,6 @@ export function normalizeEmail(value: unknown): string | undefined {
   return email;
 }
 
-/** Fills `{name}` placeholders. */
-export function fill(template: string, values: Record<string, string>): string {
-  return template.replace(/\{(\w+)\}/gu, (whole, key: string) => values[key] ?? whole);
-}
-
 /** An IANA time zone name this runtime knows. */
 export function validTimeZone(zone: string | undefined): zone is string {
   if (zone === undefined || zone.length > 64 || !/^[A-Za-z][A-Za-z0-9_+\-/]*$/u.test(zone))

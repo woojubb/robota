@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import en from '../messages/en.json';
-import { keepCodeRequests, keptCodeRequests } from '../site/app/code-request';
+import { CODE_REQUESTS } from '../site/leaving';
 import { SignIn } from '../site/app/SignIn';
 import { createWords, WordsContext } from '../words';
 
@@ -50,14 +50,19 @@ const codeBox = () => screen.findByLabelText(en.signIn.code);
 const enterCode = async () => fireEvent.change(await codeBox(), { target: { value: '123456' } });
 /** Requests of so long ago each, named `old-0`, `old-1` and so on. */
 const keep = (...ago: number[]) =>
-  keepCodeRequests(
-    ago.map((ms, index) => ({
-      email: EMAIL,
-      requestId: `old-${index}`,
-      askedAt: Date.now() - ms,
-    })),
+  sessionStorage.setItem(
+    CODE_REQUESTS,
+    JSON.stringify(
+      ago.map((ms, index) => ({
+        email: EMAIL,
+        requestId: `old-${index}`,
+        askedAt: Date.now() - ms,
+      })),
+    ),
   );
-const kept = () => keptCodeRequests().map(({ requestId }) => requestId);
+const inTab = () =>
+  JSON.parse(sessionStorage.getItem(CODE_REQUESTS) ?? '[]') as { requestId: string }[];
+const kept = () => inTab().map(({ requestId }) => requestId);
 const tried = (opened: IOpened[]) => opened.map(({ requestId }) => requestId);
 
 describe('SignIn', () => {
@@ -83,7 +88,7 @@ describe('SignIn', () => {
     const onSignedIn = show();
     askFor(EMAIL);
     await codeBox();
-    expect(keptCodeRequests()).toMatchObject([{ email: EMAIL, requestId: 'request-1' }]);
+    expect(inTab()).toMatchObject([{ email: EMAIL, requestId: 'request-1' }]);
     await enterCode();
     await waitFor(() => expect(onSignedIn).toHaveBeenCalledWith({ email: EMAIL }));
     expect(opened).toEqual([{ email: EMAIL, code: '123456', requestId: 'request-1' }]);

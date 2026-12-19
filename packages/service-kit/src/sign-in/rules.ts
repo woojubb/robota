@@ -6,12 +6,11 @@
  */
 import { dayOf, numberOf, textOf, type ISql, type TRow } from '../sql.js';
 
+import { CODE_LIFETIME_MS, CODE_RESEND_MS } from './code.js';
 import type { ISessionLife } from './cookies.js';
 import type { TIssueCode, TRedeem } from './store-port.js';
 
 const DAY_MS = 86_400_000;
-export const CODE_LIFETIME_MS = 10 * 60_000;
-export const CODE_RESEND_MS = 60_000;
 /** Per address and requesting network. */
 export const CODES_PER_DAY = 5;
 export const CODES_PER_ADDRESS_DAY = 20;

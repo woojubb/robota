@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import type { IProfile, TProfileChange } from '../../shared/contract';
-import { CallError } from '../app/client';
+import { failureOf } from '../app/client';
 import { useDesk } from '../app/desk';
 import { fill, useWords } from '../app/words';
 import { useProblemWords, type TProblem } from '../actions/attempt';
@@ -47,7 +47,7 @@ export function useSetting(): ISetting {
       if (number === latest.current) setSaved(true);
       desk.refresh();
     } catch (error) {
-      const code = error instanceof CallError ? error.code : 'unavailable';
+      const code = failureOf(error);
       if (code === 'signed_out') desk.signedOut();
       if (number !== latest.current) return;
       setMine(undefined);

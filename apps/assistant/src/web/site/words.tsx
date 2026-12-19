@@ -1,7 +1,7 @@
 /** The words of the pages outside, and how a link gets into the middle of a sentence. */
 import { Fragment, type ReactNode } from 'react';
 
-import { CallError } from '../app/client';
+import { failureOf } from '../app/client';
 import { useWords, type TWords } from '../app/words';
 import en from '../messages/site/en.json';
 import ko from '../messages/site/ko.json';
@@ -27,6 +27,6 @@ export function Filled({ text, parts }: { text: string; parts: Record<string, Re
 /** What can be said to be wrong while signing in. A refusal without words of its own is a fault of ours. */
 export type TWrong = keyof typeof ko.signIn.wrong;
 export function wrongOf(error: unknown): TWrong {
-  const code = error instanceof CallError ? error.code : 'unavailable';
+  const code = failureOf(error);
   return code in ko.signIn.wrong ? (code as TWrong) : 'unavailable';
 }

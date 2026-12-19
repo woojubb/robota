@@ -1,3 +1,4 @@
+import { fill as fillIn } from '@robota-sdk/service-kit/web';
 import { createContext, use, useSyncExternalStore } from 'react';
 
 import type { TLocale } from '../shared/contract';
@@ -66,11 +67,15 @@ export function createWords<T extends string = TKey>(
     return typeof node === 'string' ? node : undefined;
   };
   const fill = (text: string, values?: TValues) =>
-    text.replace(/\{(\w+)\}/gu, (whole, name: string) => {
-      const value = values?.[name];
-      if (value === undefined) return whole;
-      return typeof value === 'number' ? numbers.format(value) : value;
-    });
+    fillIn(
+      text,
+      Object.fromEntries(
+        Object.entries(values ?? {}).map(([name, value]) => [
+          name,
+          typeof value === 'number' ? numbers.format(value) : value,
+        ]),
+      ),
+    );
   const clockOf = (start: number) => {
     const show = (options: Intl.DateTimeFormatOptions) =>
       new Date(start).toLocaleTimeString(locale, { ...options, timeZone: zone });
