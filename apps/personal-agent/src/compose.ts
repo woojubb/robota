@@ -66,7 +66,6 @@ import { createConnectorProvisioning } from './connectors/provisioning.js';
 import { createFileSyncProgress } from './sync/progress.js';
 import { createSyncRuns } from './sync/runs.js';
 import { createCaseConnectorBindings } from './cases/authority.js';
-import type { ICaseConnectorBindings } from './cases/authority.js';
 import type { IApprovalRegistry } from './goals/approvals.js';
 import type { ILaunchRecipe, TCapabilityTools } from './tasks/launch/recipes.js';
 import { createLayoutBook } from './menu/layout.js';
