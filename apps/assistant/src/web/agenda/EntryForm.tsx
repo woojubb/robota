@@ -115,7 +115,7 @@ export function EntryForm({
         value={draft.title}
         maxLength={LIMITS.titleChars}
         autoComplete="off"
-        autoFocus
+        data-first=""
         onChange={(event) => set({ title: event.target.value })}
         {...at('title')}
       />

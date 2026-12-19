@@ -54,8 +54,6 @@ export function SignOut() {
   const { busy, problem, attempt } = useAttempt();
   const leave = () =>
     attempt(async () => {
-      // The service forgets this browser with the session; here it must not go on showing anything.
-      await unsubscribe().catch(() => undefined);
       await signOut();
       return {};
     });

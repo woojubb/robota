@@ -61,7 +61,7 @@ describe('the desk of a person', () => {
       {
         'GET /changes': once(changes({ lists: { agenda: 2, memory: 1, profile: 2 } })),
         'GET /agenda': () => ({ entries: [entry] }),
-        'GET /start': () => start({ profile: { ...profile, callMe: 'Jiwoo' } }),
+        'GET /profile': () => ({ profile: { ...profile, callMe: 'Jiwoo' } }),
       },
     );
     await settle();

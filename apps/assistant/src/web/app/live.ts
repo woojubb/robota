@@ -1,5 +1,6 @@
 /** The desk of one signed-in person: what the page knows, kept up to date, and what one can do. */
 import type { IStart } from '../../shared/contract';
+import { unsubscribe } from '../push/browser';
 import { ask, CallError, type TCall } from './client';
 import type { IDesk, IDeskActions } from './desk';
 import { openKept } from './kept';
@@ -103,7 +104,7 @@ export function createLive(start: IStart, deps: { call: TCall; signedOut(): void
     const readers = {
       agenda: async () => ({ entries: (await deps.call('GET /agenda', { signal })).entries }),
       memory: async () => ({ memories: (await deps.call('GET /memories', { signal })).memories }),
-      profile: async () => ({ profile: (await deps.call('GET /start', { signal })).profile }),
+      profile: async () => ({ profile: (await deps.call('GET /profile', { signal })).profile }),
     };
     const names = Object.keys(readers) as (keyof typeof readers)[];
     const now = wanted;
@@ -184,6 +185,8 @@ export function createLive(start: IStart, deps: { call: TCall; signedOut(): void
       refresh: () => reader.wake(),
       signedOut: deps.signedOut,
       async signOut() {
+        // First here, so that the browser shows nothing of the person whatever else fails.
+        await unsubscribe().catch(() => undefined);
         await ask('DELETE', '/session');
         outbox.stop();
         kept.clear();

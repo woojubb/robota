@@ -24,8 +24,8 @@ function useRoom(chars: number): { text?: string; full: boolean } {
   const named = useWords(words);
   const locale = useLocale();
   const now = useNow();
-  const { items, unsent, profile } = useDesk();
-  const today = leftToday(items, unsent, now);
+  const { items, unsent, profile, messagesLeft } = useDesk();
+  const today = leftToday(messagesLeft, unsent);
   if (today === 0) {
     const when = whenWords(nextDay(now), now, profile.zone, locale, named);
     return { text: fill(t.dayFull, { limit: LIMITS.messagesPerDay, when }), full: true };

@@ -30,8 +30,14 @@
     "askShort": "Please write the email \"{subject}\" to {to} again as a new card."
   },
   "many": {
-    "entries": { "remove": "Delete {n} agenda entries?", "change": "Change {n} agenda entries?" },
-    "memories": { "remove": "Delete {n} memories?", "change": "Change {n} memories?" },
+    "entries": {
+      "remove": "Delete {n} agenda entries?",
+      "change": "Change {n} agenda entries?"
+    },
+    "memories": {
+      "remove": "Delete {n} memories?",
+      "change": "Change {n} memories?"
+    },
     "remove": "Delete",
     "change": "Change",
     "keep": "Leave them",

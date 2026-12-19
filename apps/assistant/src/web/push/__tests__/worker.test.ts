@@ -52,7 +52,18 @@ function start(options: { pages?: ReturnType<typeof page>[]; language?: string }
   };
 }
 function page(url: string, navigate: () => Promise<unknown> = async () => undefined) {
-  return { url, focus: vi.fn(async () => undefined), navigate: vi.fn(navigate) };
+  return {
+    url,
+    focus: vi.fn(async () => undefined),
+    navigate: vi.fn(navigate),
+    postMessage: vi.fn((_message: unknown, _ports: readonly MessagePort[]) => undefined),
+  };
+}
+/** A page whose program listens: it goes there by itself and says that it did. */
+function listening(url: string) {
+  const open = page(url);
+  open.postMessage.mockImplementation((_message, [port]) => port?.postMessage('gone there'));
+  return open;
 }
 const message = (change: object = {}) =>
   JSON.stringify({ title: 'Desk · 9:00 AM', body: 'Time for the tax papers.', pos: 12, ...change });
@@ -117,7 +128,17 @@ describe('a notification', () => {
 });
 
 describe('a press on a notification', () => {
-  it('brings the open page to the message', async () => {
+  it('lets the open page go to the message by itself, with everything it holds', async () => {
+    const open = listening(`${ORIGIN}/app/settings`);
+    const worker = start({ pages: [open] });
+    await worker.press({ pos: 12 });
+    expect(open.focus).toHaveBeenCalled();
+    expect(open.postMessage.mock.calls[0]?.[0]).toEqual({ open: '/app?at=12' });
+    expect(open.navigate).not.toHaveBeenCalled();
+    expect(worker.scope.clients.openWindow).not.toHaveBeenCalled();
+  });
+
+  it('loads the open page anew at the message when nobody there listens', async () => {
     const [other, open] = [page('https://elsewhere.example/app'), page(`${ORIGIN}/app/settings`)];
     const worker = start({ pages: [other, open] });
     const close = await worker.press({ pos: 12 });

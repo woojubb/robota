@@ -25,7 +25,7 @@
   "cut": "The answer got long, so I stopped here. Ask me to go on and I will.",
   "notOnAgenda": "This is not on your agenda yet.",
   "putOnAgenda": "Put it on the agenda",
-  "undelivered": "I wanted to mail you this as well, but today's mails are used up.",
+  "undelivered": "I wanted to mail you this as well, but the mail could not be sent.",
   "doing": {
     "thinking": "Thinking",
     "recalling": "Looking in what I remember",
@@ -44,8 +44,7 @@
   "failed": {
     "person_daily_limit": "You have used all of today's amount, so there is no answer. You can try again {when}.",
     "service_daily_limit": "I have given all the answers I can for today, so there is no answer. You can try again {when}.",
-    "unavailable": "I waited a long time and could not answer. Shall I try again?",
-    "other": "I stopped in the middle of the answer. Shall I start over?"
+    "other": "I could not answer this time. Shall I try again?"
   },
   "again": "Try again",
   "actFailed": "That did not work. Please press it again.",
@@ -54,7 +53,7 @@
   "held": {
     "old": "Not sent yet",
     "full": "Not sent yet, because many messages are waiting",
-    "person_daily_limit": "Not sent yet, because today's messages are used up",
+    "person_daily_limit": "Not sent yet, because today's amount is used up",
     "refused": "This could not be sent"
   },
   "sendNow": "Send",
@@ -62,5 +61,16 @@
   "older": "Loading earlier conversation",
   "olderFailed": "The earlier conversation could not be loaded.",
   "down": "To the end",
-  "downNew": "There is something new"
+  "downNew": "There is something new",
+  "takeBack": {
+    "offer": "Delete",
+    "offerOne": "Delete: {text}",
+    "title": "Delete these words?",
+    "text": "These words and the answer to them leave the conversation, and I will not read them again. What is in memory or on the agenda stays. This cannot be undone.",
+    "letter": "The mail that has not been sent goes with them and will not be sent.",
+    "confirm": "Delete",
+    "keep": "Cancel",
+    "answering": "I am answering them right now. Please press again once the answer is there.",
+    "more": "{count} of your messages go together."
+  }
 }

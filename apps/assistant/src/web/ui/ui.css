@@ -61,7 +61,7 @@
   display: grid;
   gap: 0.375rem;
 }
-.field > span:first-child {
+.field > label {
   font-size: var(--text-small);
   font-weight: 500;
 }

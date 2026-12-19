@@ -20,35 +20,47 @@ export function Button({
   kind = 'plain',
   type = 'button',
   ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & { kind?: TButtonKind }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & { kind?: TButtonKind; 'data-first'?: '' }) {
   return <button {...rest} type={type} className="button" data-kind={kind} />;
 }
 
 interface IFieldProps {
+  /** Where the keyboard begins in a dialog. */
+  'data-first'?: '';
   label: string;
   note?: string;
   /** What is wrong with what was typed. */
   wrong?: string;
 }
 
+/** The note stands beside the label and not in it, where it would become a part of the field's name. */
 function Field({
   label,
   note,
   wrong,
+  id,
   children,
-}: IFieldProps & { children: (describedBy: string | undefined) => ReactNode }) {
-  const id = useId();
+}: IFieldProps & {
+  id: string | undefined;
+  children: (control: { id: string; 'aria-describedby': string | undefined }) => ReactNode;
+}) {
+  const own = useId();
+  const control = id ?? own;
   const said = wrong ?? note;
   return (
-    <label className="field">
-      <span>{label}</span>
-      {children(said ? id : undefined)}
+    <div className="field">
+      <label htmlFor={control}>{label}</label>
+      {children({ id: control, 'aria-describedby': said ? `${own}-said` : undefined })}
       {said ? (
-        <small id={id} role={wrong ? 'alert' : undefined} data-wrong={wrong ? '' : undefined}>
+        <small
+          id={`${own}-said`}
+          role={wrong ? 'alert' : undefined}
+          data-wrong={wrong ? '' : undefined}
+        >
           {said}
         </small>
       ) : null}
-    </label>
+    </div>
   );
 }
 
@@ -56,17 +68,13 @@ export function TextField({
   label,
   note,
   wrong,
+  id,
   ...rest
 }: IFieldProps & InputHTMLAttributes<HTMLInputElement>) {
   return (
-    <Field label={label} {...(note ? { note } : {})} {...(wrong ? { wrong } : {})}>
-      {(describedBy) => (
-        <input
-          {...rest}
-          className="input"
-          aria-invalid={wrong ? true : undefined}
-          aria-describedby={describedBy}
-        />
+    <Field label={label} note={note} wrong={wrong} id={id}>
+      {(control) => (
+        <input {...rest} {...control} className="input" aria-invalid={wrong ? true : undefined} />
       )}
     </Field>
   );
@@ -76,16 +84,17 @@ export function TextArea({
   label,
   note,
   wrong,
+  id,
   ...rest
 }: IFieldProps & TextareaHTMLAttributes<HTMLTextAreaElement>) {
   return (
-    <Field label={label} {...(note ? { note } : {})} {...(wrong ? { wrong } : {})}>
-      {(describedBy) => (
+    <Field label={label} note={note} wrong={wrong} id={id}>
+      {(control) => (
         <textarea
           {...rest}
+          {...control}
           className="input"
           aria-invalid={wrong ? true : undefined}
-          aria-describedby={describedBy}
         />
       )}
     </Field>
@@ -117,7 +126,7 @@ export function Switch({
   );
 }
 
-/** Opens as long as it is mounted; Escape and the buttons inside close it. */
+/** Opens as long as it is mounted; Escape and the buttons inside close it. The keyboard begins at `data-first`. */
 export function Dialog({
   title,
   onClose,
@@ -132,6 +141,7 @@ export function Dialog({
   useEffect(() => {
     const element = dialog.current;
     if (element && !element.open) element.showModal();
+    element?.querySelector<HTMLElement>('[data-first]')?.focus();
     return () => element?.close();
   }, []);
   return (

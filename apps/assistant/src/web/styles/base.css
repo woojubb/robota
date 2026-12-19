@@ -34,7 +34,7 @@ textarea {
   color: inherit;
 }
 :focus-visible {
-  outline: 3px solid var(--now);
+  outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
 .hidden-words {

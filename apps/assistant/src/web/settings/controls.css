@@ -47,7 +47,7 @@
   color: var(--on-action);
 }
 .choice-options input:focus-visible + span {
-  outline: 3px solid var(--now);
+  outline: 3px solid var(--focus);
   outline-offset: -3px;
   border-radius: var(--radius);
 }

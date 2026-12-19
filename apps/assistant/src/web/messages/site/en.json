@@ -56,8 +56,14 @@
       "answer": "You have yoga on Thursday at 7. And you don’t drink coffee: shall I look for a good tea place for Friday?",
       "list": "Memory",
       "facts": [
-        { "text": "Yoga on Thursdays at 7 pm", "from": "Said on December 19" },
-        { "text": "Doesn’t drink coffee", "from": "Said on December 19" }
+        {
+          "text": "Yoga on Thursdays at 7 pm",
+          "from": "Said on December 19"
+        },
+        {
+          "text": "Doesn’t drink coffee",
+          "from": "Said on December 19"
+        }
       ]
     },
     "looks": {
@@ -98,8 +104,14 @@
     "note": "With very long conversations, or when many people are here at once, it can run out a little earlier.",
     "filled": "Today’s amount is ready",
     "amounts": {
-      "messages": { "what": "Messages", "amount": "{messagesPerDay}" },
-      "searches": { "what": "Web lookups", "amount": "{searchesPerDay}" },
+      "messages": {
+        "what": "Messages",
+        "amount": "{messagesPerDay}"
+      },
+      "searches": {
+        "what": "Web lookups",
+        "amount": "{searchesPerDay}"
+      },
       "letters": {
         "what": "Mails you send",
         "amount": "{lettersPerDay}",

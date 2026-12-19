@@ -67,5 +67,3 @@ export function whenWords(
 /** The amounts of a day are counted from midnight to midnight of UTC. */
 export const nextDay = (now: number): string =>
   new Date((Math.floor(now / DAY_MS) + 1) * DAY_MS).toISOString();
-export const isToday = (at: string, now: number): boolean =>
-  Math.floor(Date.parse(at) / DAY_MS) === Math.floor(now / DAY_MS);

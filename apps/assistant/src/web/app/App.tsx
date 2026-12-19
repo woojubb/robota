@@ -3,6 +3,7 @@ import { Component, useCallback, useEffect, useState, type ReactNode } from 'rea
 
 import { LOCALES, type ISessionView, type IStart, type TLocale } from '../../shared/contract';
 import { words } from '../messages/app';
+import { settle } from '../push/browser';
 import { SignIn } from '../site';
 import { Button } from '../ui';
 import './app.css';
@@ -87,8 +88,15 @@ function Stages() {
   const t = useWords(words);
   const [stage, setStage] = useState<TStage>({ name: 'asking' });
   const signedOut = useCallback(() => setStage({ name: 'signedOut' }), []);
-  const open = useCallback(() => void findStage().then(setStage), []);
-  useEffect(open, [open]);
+  const open = useCallback(async () => {
+    const found = await findStage();
+    setStage(found);
+    if (found.name !== 'desk') return;
+    const { person, pushKey } = found.start;
+    // Notifications that cannot be put in order now are looked at again with the next start.
+    await settle({ person, pushKey, call }).catch(() => undefined);
+  }, []);
+  useEffect(() => void open(), [open]);
   useEffect(() => {
     if (stage.name === 'desk') return undefined;
     document.title = fill(t.title, { screen: t.signIn, name: t.name });

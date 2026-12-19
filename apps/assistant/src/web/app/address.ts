@@ -33,6 +33,19 @@ function announce(): void {
   for (const listener of listeners) listener();
 }
 
+/** A press on a notification, told by the service worker: it loads the page anew when nobody answers. */
+export function followNotifications(): () => void {
+  const worker = 'serviceWorker' in navigator ? navigator.serviceWorker : undefined;
+  const onMessage = ({ data, ports }: MessageEvent) => {
+    const href = (data as { open?: unknown } | null)?.open;
+    if (typeof href !== 'string' || !/^\/app(?:[/?]|$)/u.test(href)) return;
+    ports[0]?.postMessage('gone there');
+    go(href);
+  };
+  worker?.addEventListener('message', onMessage);
+  return () => worker?.removeEventListener('message', onMessage);
+}
+
 export function go(href: string): void {
   history.pushState(null, '', href);
   announce();

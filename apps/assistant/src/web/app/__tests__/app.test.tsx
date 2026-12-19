@@ -38,6 +38,11 @@ vi.mock('../../settings', () => ({
     );
   },
 }));
+const notifications = vi.hoisted(() => ({
+  settle: vi.fn(async (_who: object) => undefined),
+  unsubscribe: vi.fn(async () => undefined),
+}));
+vi.mock('../../push/browser', () => notifications);
 vi.mock('../../actions', () => ({ ActionCard: () => null }));
 vi.mock('../../push', () => ({ PushCard: () => null }));
 
@@ -88,6 +93,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.clearAllMocks();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -125,6 +131,10 @@ describe('the way into the page', () => {
 
   it('leaves nothing of the person behind when they sign out', async () => {
     const asked = service({ ...signedIn(), 'DELETE /api/session': [200, {}] });
+    let sessionAtUnsubscribe = '';
+    notifications.unsubscribe.mockImplementationOnce(async () => {
+      sessionAtUnsubscribe = asked.includes('DELETE /api/session') ? 'gone' : 'still there';
+    });
     await open();
     fireEvent.change(screen.getByLabelText(threadWords.en.box.label), {
       target: { value: 'a secret' },
@@ -133,6 +143,8 @@ describe('the way into the page', () => {
     fireEvent.click(screen.getByText('sign out'));
     await settle();
     expect(asked).toContain('DELETE /api/session');
+    expect(notifications.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(sessionAtUnsubscribe).toBe('still there');
     expect(screen.getByText('sign in here')).toBeTruthy();
     expect(JSON.stringify({ ...localStorage })).not.toContain('secret');
   });
@@ -146,6 +158,40 @@ describe('the way into the page', () => {
     await open();
     expect(document.documentElement.lang).toBe('ko');
     expect(screen.getByRole('link', { name: appWords.ko.settings })).toBeTruthy();
+  });
+});
+
+describe('notifications of this browser', () => {
+  it('are put in order once for the person who is there', async () => {
+    service(signedIn());
+    await open();
+    expect(notifications.settle).toHaveBeenCalledTimes(1);
+    expect(notifications.settle).toHaveBeenCalledWith(
+      expect.objectContaining({ person: 'p1', pushKey: 'key' }),
+    );
+  });
+
+  it('lead to their item without loading the page again', async () => {
+    const worker = new EventTarget();
+    vi.stubGlobal('navigator', Object.create(navigator, { serviceWorker: { value: worker } }));
+    service(signedIn({ items: [item(1), item(2)] }));
+    await open();
+    await follow(t.settings);
+    const port = { postMessage: vi.fn() };
+    const message = (data: unknown) =>
+      act(async () => {
+        const event = new MessageEvent('message', { data });
+        Object.defineProperty(event, 'ports', { value: [port] });
+        worker.dispatchEvent(event);
+      });
+    await message({ open: 'https://elsewhere.example/app' });
+    await message('anything');
+    expect(location.pathname).toBe('/app/settings');
+    expect(port.postMessage).not.toHaveBeenCalled();
+    await message({ open: '/app?at=1' });
+    expect(port.postMessage).toHaveBeenCalledTimes(1);
+    expect(location.pathname + location.search).toBe('/app?at=1');
+    expect(document.activeElement?.textContent).toContain('words 1');
   });
 });
 

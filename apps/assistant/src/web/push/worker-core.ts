@@ -17,6 +17,7 @@ export interface IPage {
   readonly url: string;
   focus(): Promise<unknown>;
   navigate(url: string): Promise<unknown>;
+  postMessage(message: unknown, ports: readonly MessagePort[]): void;
 }
 /** What is used of the worker's global scope; the page's own types describe a window. */
 export interface IWorkerScope {
@@ -46,6 +47,8 @@ export interface IWorkerScope {
 const TITLE_CHARS = 100;
 const BODY_CHARS = 500;
 const AGAIN_MS = 2_000;
+/** How long a page has to say that it went to the message by itself. */
+const HEARD_MS = 800;
 const SERVER_FAILED = 500;
 
 export interface IShown {
@@ -130,6 +133,21 @@ async function report(scope: IWorkerScope, pos: number): Promise<boolean> {
   }
 }
 
+/** Asks an open page to go there by itself, which keeps all it holds; whether it said that it did. */
+function goneThere(page: IPage, url: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    const end = (heard: boolean) => {
+      clearTimeout(timer);
+      port1.close();
+      resolve(heard);
+    };
+    const timer = setTimeout(() => end(false), HEARD_MS);
+    port1.onmessage = () => end(true);
+    page.postMessage({ open: url }, [port2]);
+  });
+}
+
 /** Brings an open page to the message, or opens one. */
 async function openAt(scope: IWorkerScope, data: unknown): Promise<void> {
   const pos = (data as { pos?: unknown } | null)?.pos;
@@ -143,7 +161,7 @@ async function openAt(scope: IWorkerScope, data: unknown): Promise<void> {
     try {
       // Focus first: a browser allows it only right after the press.
       await open.focus();
-      await open.navigate(url);
+      if (!(await goneThere(open, url))) await open.navigate(url);
       return;
     } catch {
       // allow-fallback: a page that cannot be moved is left alone and another one opened.

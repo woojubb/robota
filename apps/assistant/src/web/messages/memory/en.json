@@ -16,7 +16,10 @@
     "other": "Other"
   },
   "named": "{name}, {text}",
-  "from": { "talk": "From the conversation of {date}", "written": "Written by you" },
+  "from": {
+    "talk": "From the conversation of {date}",
+    "written": "Written by you"
+  },
   "edit": "Correct",
   "editOne": "Correct: {text}",
   "remove": "Delete",
@@ -28,7 +31,10 @@
   "form": {
     "title": "Write a memory",
     "about": "What is it about?",
-    "names": { "person": "Who?", "place": "Where?" },
+    "names": {
+      "person": "Who?",
+      "place": "Where?"
+    },
     "textNote": "No passwords or card numbers, please. Up to {n} characters."
   },
   "removal": {

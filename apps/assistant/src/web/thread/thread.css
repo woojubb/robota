@@ -125,6 +125,56 @@
   color: var(--on-me);
   white-space: pre-wrap;
 }
+/* Left of one's own words, for who points at them or comes by with the keyboard. */
+.at:has(> .take-back) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.25rem;
+}
+.at:has(> .take-back) > .mine {
+  margin-left: 0;
+}
+.take-back {
+  flex: none;
+  min-height: 2rem;
+  padding: 0.25rem 0.5rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--ink-soft);
+  font-size: var(--text-note);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms var(--ease);
+}
+.at:hover > .take-back,
+.take-back:focus-visible {
+  opacity: 1;
+}
+.take-back:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--rule-strong);
+  text-underline-offset: 0.25em;
+}
+.taking-back {
+  display: grid;
+  gap: 0.875rem;
+  margin-top: 0.75rem;
+}
+.taking-back blockquote {
+  max-height: 10rem;
+  padding: 0.625rem 0.875rem;
+  overflow-y: auto;
+  border-radius: var(--radius);
+  background: var(--sunk);
+  white-space: pre-wrap;
+}
+.taking-back > p:not(.problem) {
+  color: var(--ink-soft);
+  font-size: var(--text-small);
+}
 .said {
   display: grid;
   gap: 0.5rem;

@@ -74,7 +74,7 @@ export function RemoveMemory({ memory, onClose }: { memory: IMemoryView; onClose
           >
             {t.confirm}
           </Button>
-          <Button kind="quiet" onClick={onClose}>
+          <Button kind="quiet" data-first="" onClick={onClose}>
             {cancel}
           </Button>
         </div>

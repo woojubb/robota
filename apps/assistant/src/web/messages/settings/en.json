@@ -21,7 +21,10 @@
   "speech": {
     "title": "How I speak",
     "speech": "Talk to me like this",
-    "kinds": { "polite": "Polite", "casual": "Casual" },
+    "kinds": {
+      "polite": "Polite",
+      "casual": "Casual"
+    },
     "examples": {
       "polite": "“I will let you know tomorrow at 9.”",
       "casual": "“Got it, tomorrow at 9.”"

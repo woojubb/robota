@@ -12,6 +12,7 @@ import type {
 } from '../../shared/contract';
 import { CallError, type TCall } from '../app/client';
 import { DeskContext, type IDesk, type IDeskActions } from '../app/desk';
+import { openKept } from '../app/kept';
 import { LocaleContext } from '../app/words';
 import fixtures from './__fixtures__/screens.json';
 
@@ -147,6 +148,10 @@ export function sampleDesk(
     },
     items: [],
     more: false,
+    from: 0,
+    older: 'idle',
+    unsent: [],
+    unread: 0,
     entries: Object.values(sampleEntries(locale)),
     memories: Object.values(sampleMemories(locale)),
     pushKey: 'BA',
@@ -156,6 +161,13 @@ export function sampleDesk(
     editEntry: () => undefined,
     signOut: () => Promise.resolve(),
     signedOut: () => undefined,
+    say: () => undefined,
+    sendNow: () => undefined,
+    discard: () => undefined,
+    loadOlder: () => undefined,
+    shown: () => undefined,
+    seen: () => undefined,
+    kept: openKept('p1'),
     ...change,
   };
   return { desk, calls };

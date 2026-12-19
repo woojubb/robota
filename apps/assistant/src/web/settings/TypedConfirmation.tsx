@@ -34,7 +34,7 @@ export function TypedConfirmation(props: {
         <TextField
           label={props.prompt}
           value={typed}
-          autoFocus
+          data-first=""
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}

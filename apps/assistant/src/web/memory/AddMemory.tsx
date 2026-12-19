@@ -60,7 +60,7 @@ export function AddMemory({ onClose }: { onClose: () => void }) {
         <TextArea
           label={t.text}
           rows={3}
-          autoFocus
+          data-first=""
           value={text}
           maxLength={LIMITS.memoryChars}
           note={fill(t.form.textNote, { n: LIMITS.memoryChars })}

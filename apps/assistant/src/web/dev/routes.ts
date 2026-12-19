@@ -158,6 +158,7 @@ export const HANDLERS: THandlers = {
     );
     return { action };
   },
+  'GET /profile': (world) => ({ profile: world.profile }),
   'PATCH /profile'(world, { body }) {
     world.profile = { ...world.profile, ...body };
     world.locale = world.profile.locale;

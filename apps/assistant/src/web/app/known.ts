@@ -4,6 +4,8 @@ import type { IChanges, IItem, IStart } from '../../shared/contract';
 export interface IKnown extends IStart {
   /** Everything from this position on is loaded. */
   from: number;
+  /** Messages the person can still send today. */
+  messagesLeft?: number;
 }
 
 const lowest = (items: readonly IItem[], otherwise: number) =>
@@ -35,6 +37,7 @@ export function withChanges(known: IKnown, changes: IChanges): IKnown {
     items: here.length > 0 ? put(known.items, here) : known.items,
     turn: changes.turn,
     next: changes.next,
+    messagesLeft: (changes as Pick<IKnown, 'messagesLeft'>).messagesLeft,
   };
 }
 

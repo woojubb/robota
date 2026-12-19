@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
 import type { IEntryInput, IEntryView, IStart } from '../../shared/contract';
 import { EntryDialog } from '../agenda';
+import { followNotifications } from './address';
 import { call } from './client';
 import { DeskContext } from './desk';
 import { createLive } from './live';
@@ -14,6 +15,7 @@ export function SignedIn({ start, onSignedOut }: { start: IStart; onSignedOut: (
   const [editing, setEditing] = useState<IEntryView | Partial<IEntryInput>>();
   const desk = useSyncExternalStore(live.subscribe, live.desk);
   useEffect(() => live.begin(), [live]);
+  useEffect(followNotifications, []);
   const value = useMemo(
     () => ({ ...desk, ...live.actions, editEntry: setEditing }),
     [desk, live, setEditing],

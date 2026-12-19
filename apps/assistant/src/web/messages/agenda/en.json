@@ -34,7 +34,11 @@
     "change": "Change the time",
     "setTime": "Set a time",
     "remove": "Delete",
-    "answers": { "done": "Done", "hour": "In an hour", "tomorrow": "Tomorrow" },
+    "answers": {
+      "done": "Done",
+      "hour": "In an hour",
+      "tomorrow": "Tomorrow"
+    },
     "again": "I will tell you again: {when}.",
     "next": "I will tell you next: {when}.",
     "finished": "Finished.",

@@ -87,7 +87,7 @@
 }
 .code-field input:focus + span i[data-next] {
   border-color: var(--ink);
-  outline: 3px solid var(--now);
+  outline: 3px solid var(--focus);
   outline-offset: 1px;
 }
 .code-field input:read-only + span {

@@ -33,11 +33,12 @@ export async function ask<T>(
     response = await fetch(`/api${path}`, {
       method,
       ...(options.signal ? { signal: options.signal } : {}),
-      ...(options.body === undefined
+      // Browsers send an empty body where there is none, and an empty body is no JSON.
+      ...(method === 'GET'
         ? {}
         : {
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify(options.body),
+            body: JSON.stringify(options.body ?? {}),
           }),
     });
   } catch {

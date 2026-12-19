@@ -26,6 +26,10 @@
 .entry-answers > .entry-outcome {
   margin: 0;
 }
+/* Only a word about it is left: it stands as close as any remark. */
+.entry-answers:has(> .entry-outcome:first-child) {
+  margin-top: 0.25rem;
+}
 .entry-answers > .actions:empty {
   display: none;
 }

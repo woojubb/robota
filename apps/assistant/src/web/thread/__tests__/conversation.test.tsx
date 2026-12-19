@@ -11,6 +11,7 @@ import { CallError } from '../../app/client';
 import { DeskContext } from '../../app/desk';
 import { createLive, type ILive } from '../../app/live';
 import { LocaleContext } from '../../app/words';
+import { dialogGaps } from '../../dev/render';
 import { words } from '../../messages/thread';
 import korean from './__fixtures__/korean.json';
 
@@ -56,7 +57,14 @@ const press = (name: string | RegExp) =>
 const mine = (pos: number, given: Partial<IItem> = {}) =>
   item(pos, { who: 'person', cause: 'said', at: new Date().toISOString(), ...given });
 
+const letterCard = (state: 'waiting' | 'done') =>
+  ({
+    kind: 'action',
+    action: { id: 'a', kind: 'letter', state, createdAt: '', expiresAt: '' },
+  }) as const;
+
 beforeEach(() => {
+  dialogGaps();
   browser = standInBrowser();
   localStorage.clear();
   history.replaceState(null, '', '/app');
@@ -117,17 +125,30 @@ describe('the box', () => {
   });
 
   it('says when the messages of the day come to an end, and when they begin again', async () => {
-    const said = (count: number) =>
-      Array.from({ length: count }, (_, i) => mine(i + 1, { turn: 't' }));
-    await open({ items: said(LIMITS.messagesPerDay - 3) });
+    const left = (messagesLeft: number) => ({ messagesLeft }) as Partial<IStart>;
+    await open({ items: [mine(1)], ...left(3) });
     expect(screen.getByText('3 more messages today')).toBeTruthy();
     end();
     cleanup();
-    const { type, enter, bodies } = await open({ items: said(LIMITS.messagesPerDay) });
+    const { type, enter, bodies } = await open(left(0));
     type('one more');
     enter();
     expect(bodies('POST /messages')).toEqual([]);
     expect(screen.getByText(/You can go on (today|tomorrow) 9:00/u)).toBeTruthy();
+  });
+
+  it('counts what is on its way, and warns of nothing the server did not count', async () => {
+    const { type, enter } = await open({ messagesLeft: 11 } as Partial<IStart>, {
+      'POST /messages': () => new Promise(() => undefined),
+    });
+    expect(screen.queryByText(/more messages today/u)).toBeNull();
+    type('one');
+    enter();
+    expect(screen.getByText('10 more messages today')).toBeTruthy();
+    end();
+    cleanup();
+    await open({ items: Array.from({ length: 99 }, (_, i) => mine(i + 1, { turn: 't' })) });
+    expect(screen.queryByText(/messages today/u)).toBeNull();
   });
 
   it('says when as many messages wait as may wait', async () => {
@@ -265,6 +286,51 @@ describe('what was said', () => {
   });
 });
 
+describe("taking back one's own words", () => {
+  const said = [
+    mine(1, { text: 'a secret', turn: 't1' }),
+    item(2, { text: 'noted', turn: 't1', cards: [letterCard('waiting')] }),
+    mine(3, { text: 'just now', turn: 't2' }),
+    mine(4, { text: 'not answered yet' }),
+  ];
+  const takeBack = (text: string) => ({ name: `Delete: ${text}` });
+
+  it('says what goes, and removes the words with their answer', async () => {
+    const { of } = await open({ items: said }, { 'DELETE /turns/:id/words': () => ({ rev: 12 }) });
+    await act(async () => void fireEvent.click(screen.getByRole('button', takeBack('a secret'))));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.textContent).toContain('a secret');
+    expect(dialog.textContent).toContain(t.takeBack.letter);
+    expect(of('DELETE /turns/:id/words')).toHaveLength(0);
+    await press(t.takeBack.confirm);
+    expect(of('DELETE /turns/:id/words')[0]?.[1]?.params).toEqual(['t1']);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByLabelText(t.box.label));
+  });
+
+  it('is offered only for words that are not being answered', async () => {
+    await open({ items: said, turn: { id: 't2', state: 'working' } });
+    expect(screen.getByRole('button', takeBack('a secret'))).toBeTruthy();
+    expect(screen.queryByRole('button', takeBack('just now'))).toBeNull();
+    expect(screen.queryByRole('button', takeBack('not answered yet'))).toBeNull();
+  });
+
+  it('leaves them when the person thinks again, and says when it did not work', async () => {
+    const { of } = await open(
+      { items: said },
+      { 'DELETE /turns/:id/words': () => Promise.reject(new CallError('offline')) },
+    );
+    const button = () => screen.getByRole('button', takeBack('a secret'));
+    await act(async () => void fireEvent.click(button()));
+    await press(t.takeBack.keep);
+    expect(of('DELETE /turns/:id/words')).toHaveLength(0);
+    await act(async () => void fireEvent.click(button()));
+    await press(t.takeBack.confirm);
+    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+});
+
 describe('the answer on its way', () => {
   it('says in words what it does, and can be stopped', async () => {
     const { of } = await open(
@@ -294,7 +360,7 @@ describe('the answer on its way', () => {
         },
       },
     );
-    expect(screen.getByText(t.failed.unavailable)).toBeTruthy();
+    expect(screen.getByText(t.failed.other)).toBeTruthy();
     await press(t.again);
     expect(screen.getByRole('alert').textContent).toBe(t.actFailed);
     failing = false;

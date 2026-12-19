@@ -15,6 +15,7 @@ import { asksPerson, daysOf, whenWords, type ILine } from './line';
 import { useReading } from './place';
 import { useShown } from './shown';
 import './thread.css';
+import { TakeBack } from './TakeBack';
 import { TurnLine } from './TurnLine';
 import { Unsent } from './Unsent';
 
@@ -44,7 +45,8 @@ function Line({ line, children }: { line: ILine; children: React.ReactNode }) {
 
 function Days({ onActed }: { onActed: () => void }) {
   const locale = useLocale();
-  const { items, unsent, profile, editEntry } = useDesk();
+  const { items, unsent, profile, turn, editEntry } = useDesk();
+  const answering = turn && turn.state !== 'failed' ? turn.id : undefined;
   const days = useMemo(() => daysOf(items, unsent, profile.zone), [items, unsent, profile.zone]);
   return days.map(({ date, lines }) => (
     <section key={date} aria-label={longDate(date, locale)}>
@@ -52,6 +54,9 @@ function Days({ onActed }: { onActed: () => void }) {
       <ol>
         {lines.map((line) => (
           <Line key={line.key} line={line}>
+            {line.item?.who === 'person' && line.item.turn && line.item.turn !== answering ? (
+              <TakeBack turn={line.item.turn} text={line.item.text} onActed={onActed} />
+            ) : null}
             {line.item ? (
               <Item
                 item={line.item}
