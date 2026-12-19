@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import answers from '../__fixtures__/answers.json';
+import done from '../__fixtures__/claims.json';
 import sentences from '../__fixtures__/promises.json';
 import { readAnswer } from '../answer';
-import { promises } from '../promises';
+import { claims, promises } from '../promises';
 import { createRefs } from '../refs';
 
 const given = () => {
@@ -35,6 +36,27 @@ describe('the marks of an answer', () => {
 describe('markup the model wrote all the same', () => {
   it.each(answers.markup)('becomes text one can read: $shown', (one) => {
     expect(readAnswer(one.wrote, given()).text).toBe(one.shown);
+  });
+});
+
+describe('hours the model copied from a clock that counts to 24', () => {
+  it.each(answers.hours)('are said as people say them: $shown', (one) => {
+    expect(readAnswer(one.wrote, given()).text).toBe(one.shown);
+  });
+});
+
+describe('the name of the person and the end of an answer', () => {
+  it.each(answers.manner)('are as people write them: $shown', (one) => {
+    expect(readAnswer(one.wrote, given(), undefined, one.name).text).toBe(one.shown);
+  });
+});
+
+describe('an answer that says something was done or will be told', () => {
+  it.each(done.claims)('is heard in: %s', (text) => {
+    expect(claims(text)).toBe(true);
+  });
+  it.each(done.others)('is not heard in: %s', (text) => {
+    expect(claims(text)).toBe(false);
   });
 });
 

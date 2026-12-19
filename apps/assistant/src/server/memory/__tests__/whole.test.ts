@@ -26,6 +26,7 @@ const call = (name: string, args: Record<string, unknown>, output: string): TPla
 function talking() {
   const s = stage();
   const runs: IRun[] = [];
+  let web = false;
   // Runs are deleted as soon as they ended, so each is kept here when it comes in.
   const keep = s.platform.runs.set.bind(s.platform.runs);
   s.platform.runs.set = (id, run) => {
@@ -33,6 +34,8 @@ function talking() {
       request: run.request as unknown as IRequest,
       outputs: () => JSON.stringify(run.answered),
     });
+    const sources = [{ title: 'A page', url: 'https://example.test/page' }];
+    if (web) run.steps.push({ type: 'tool_result', id: 'w', name: 'web_search', sources });
     return keep(id, run);
   };
   let said = 0;
@@ -44,8 +47,9 @@ function talking() {
         body: { id: `message-${(said += 1)}`, text, at: new Date(s.world.now).toISOString() },
       }),
     /** Says it and gives the run that answered. */
-    async say(text: string, plan: TPlan): Promise<IRun> {
+    async say(text: string, plan: TPlan, readsWeb = false): Promise<IRun> {
       s.platform.state.script = () => plan;
+      web = readsWeb;
       expect((await this.post(text)).status).toBe(200);
       await s.calm();
       await s.until(s.world.now + 60_000);
@@ -117,6 +121,63 @@ describe('a memory from being told to being forgotten', () => {
     expect(t.runs.at(-1)?.request.input).toBe(whole.other);
     expect(holds(JSON.stringify(t.runs.at(-1)?.request))).toEqual([]);
     expect(holds(JSON.stringify(await t.items()))).toEqual([]);
+  });
+});
+
+describe('what was said one turn before it was kept or deleted', () => {
+  const { health, forgetting, web, unspoken } = whole;
+  /** Deletes the one memory on its page, and gives what a later run and its search still know. */
+  async function afterDeleting(t: ReturnType<typeof talking>, query: string): Promise<string> {
+    const [memory] = await t.memories();
+    const preview = await t.s.request<{ items: IItem[] }>(`GET /memories/${memory?.id}/words`);
+    expect(preview.body.items.filter(({ who }) => who === 'person')).toHaveLength(2);
+    await t.s.request(`DELETE /memories/${memory?.id}`);
+    const next = await t.say(whole.other, call('recall', { query }, whole.weather));
+    return JSON.stringify(next.request) + next.outputs();
+  }
+  const remember = (text: string, asked?: true) => ({ text, about: 'me', ...(asked && { asked }) });
+
+  it('goes with a fact that was first refused, then allowed', async () => {
+    const t = talking();
+    await t.say(health.told, call('remember', remember(health.kept), health.asks));
+    expect(await t.memories()).toEqual([]);
+    await t.say(health.yes, call('remember', remember(health.kept, true), 'OK.'));
+    expect(await afterDeleting(t, health.word)).not.toContain(health.told);
+  });
+
+  it('goes with one that shares no word with it, when it was refused there', async () => {
+    const t = talking();
+    await t.say(unspoken.told, call('remember', remember(unspoken.kept), unspoken.answer));
+    await t.say(unspoken.insists, call('remember', remember(unspoken.kept, true), 'OK.'));
+    expect(await afterDeleting(t, unspoken.told)).not.toContain(unspoken.told);
+  });
+
+  it('goes with one that could not be kept after reading the web', async () => {
+    const t = talking();
+    const first = await t.say(web.told, call('remember', remember(whole.kept), web.found), true);
+    expect(first.outputs()).toContain('Not done');
+    await t.say(web.yes, call('remember', remember(whole.kept), 'OK.'));
+    expect(holds(await afterDeleting(t, whole.kept))).toEqual([]);
+  });
+
+  it('goes with what they asked to forget and then confirmed', async () => {
+    const t = talking();
+    await t.say(whole.told, call('remember', remember(whole.kept), 'OK.'));
+    await t.say(forgetting.asks, [{ output: forgetting.checks }]);
+    await t.say(forgetting.yes, call('forget', { refs: ['m1'] }, 'OK.'));
+    const next = await t.say(whole.other, [{ output: whole.weather }]);
+    expect(holds(JSON.stringify(next.request))).toEqual([]);
+  });
+
+  it('stays when it has nothing to do with it', async () => {
+    const t = talking();
+    await t.say(whole.other, [{ output: whole.weather }]);
+    await t.say(whole.told, call('remember', remember(whole.kept), 'OK.'));
+    const [memory] = await t.memories();
+    await t.s.request(`DELETE /memories/${memory?.id}`);
+    const next = await t.say(whole.last, [{ output: '.' }]);
+    expect(holds(JSON.stringify(next.request))).toEqual([]);
+    expect(JSON.stringify(next.request.history)).toContain(whole.other);
   });
 });
 

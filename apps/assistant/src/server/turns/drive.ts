@@ -65,9 +65,14 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
   /**
    * `false`, as every round that has nothing more to do before the next alarm. `resetsAt`: the day is used
    * up until then. It is tried before that too, since what others reserved may come back; but the person
-   * is told that it goes on when the day starts over, so their patience is counted from there.
+   * is told that it goes on when the day starts over, so their patience is counted from there. Only a second
+   * run is not worth a day: the turn ends with what its first one leaves to say.
    */
-  function pause(turn: ITurn, reason: TErrorCode, resetsAt?: number): false {
+  function pause(turn: ITurn, reason: TErrorCode, resetsAt?: number): boolean {
+    if (turn.undone && resetsAt !== undefined) {
+      ends.giveUp(turn, reason);
+      return true;
+    }
     const now = core.now();
     const isTheirs = turn.lane === 'asked' && resetsAt !== undefined;
     const giveUpAt = isTheirs ? Math.max(turn.giveUpAt, resetsAt + PATIENCE_MS) : turn.giveUpAt;
@@ -254,9 +259,9 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
       return await follow(turn.id, await host.platform.getRun(turn.run, WAIT_SECONDS));
     } catch (error) {
       if (closed()) return false;
-      // The turn as the round left it: it may have come a state further before it failed.
-      const left = store.byId(turn.id);
-      return left && store.still(left) && left.run === turn.run ? held(left, error) : true;
+      // The turn may have come a state further before it failed, or have been stopped meanwhile.
+      const left = store.open(lane);
+      return left?.run === turn.run ? held(left, error) : true;
     }
   }
 

@@ -189,11 +189,11 @@ export function createThread(core: ICore, ports: IPorts, _host: IHost) {
       const kept = [];
       let room = chars;
       for (const row of rows) {
-        const { role, text, at } = saidOf(row);
-        const short = cut(text, eachChars);
+        const { pos: _pos, ...said } = saidOf(row);
+        const short = cut(said.text, eachChars);
         room -= short.length;
         if (room < 0) break;
-        kept.unshift({ role, text: short, at });
+        kept.unshift({ ...said, text: short });
       }
       return kept;
     },

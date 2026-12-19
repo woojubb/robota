@@ -21,7 +21,7 @@ import {
 import { LATE_MS, sayNotLooked, sayPaused, sayReminder, voiceOf } from './say';
 import { eventAfter, following, newestDue, prepareAt } from './timing';
 
-/** How long a look that is still being worked on is waited for. */
+/** How long a look is waited for that is still being worked on, or has to wait for another one. */
 const PATIENCE_MS = 20 * 60_000;
 /** An entry that cannot be told is tried again after this, and keeps no other one waiting. */
 const STUMBLE_MS = 60_000;
@@ -115,6 +115,12 @@ export function createTelling(
     const { at, of } = newestDue(entry, now, zone());
     const moment = { id: occurrenceId(entry, at), entry: entry.id, dueAt: at, eventAt: of };
     const found = occurrences.get(moment.id);
+    // Others are looked up first: it stays due for that, and is told when it was or when patience ends.
+    const isToBegin = entry.kind === 'look' && entry.prepareAt !== null && !found;
+    if (isToBegin && now < at + PATIENCE_MS) {
+      entries.save({ ...entry, speaksAt: at, speaksOf: of });
+      return entries.putOff(entry.id, at + PATIENCE_MS);
+    }
     const silent = isToBeSilent(entry, at, now);
     occurrences.missPrepared(entry.id, silent ? undefined : moment.id);
     const moved = { ...entry, ...following(entry, of, now, zone()), againAt: null, againOf: null };
@@ -199,7 +205,12 @@ export function createTelling(
       if (!entry?.speaksAt || occurrenceId(entry, entry.speaksAt) !== id) return;
       const moment = { id, entry: entry.id, dueAt: entry.speaksAt, eventAt: entry.speaksOf ?? 0 };
       const sight = entry.kind === 'briefing' ? lists.sight(moment.dueAt) : null;
-      core.change(() => occurrences.startPreparing(moment, { sight, memory: core.revs().memory }));
+      core.change(() => {
+        occurrences.startPreparing(moment, { sight, memory: core.revs().memory });
+        // Its time came while it waited to begin: from now on its result is waited for.
+        const begun = entries.get(entry.id);
+        if (entry.kind === 'look' && moment.dueAt <= core.now() && begun) tell(begun, core.now());
+      });
     },
 
     /** Keeps the result until its time, or tells it when that has come already. */

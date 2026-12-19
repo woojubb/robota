@@ -2,7 +2,7 @@
 import { PlatformError } from '@robota-sdk/service-kit';
 import { describe, expect, it } from 'vitest';
 
-import { entry, talk } from './talk';
+import { entry, recall, talk } from './talk';
 
 const MINUTE = 60_000;
 
@@ -85,6 +85,39 @@ describe('stopping', () => {
     go();
     await t.s.calm();
     expect(await t.lines()).toEqual(['person: Hello']);
+  });
+
+  it('stays stopped when the question about the run is refused or lost only then', async () => {
+    for (const method of ['GET', 'POST'])
+      for (const code of ['not_found', 'internal']) {
+        const t = talk();
+        t.s.platform.state.script = () =>
+          method === 'GET' ? [{ pause: true }] : [{ calls: [recall] }, { output: 'Too late.' }];
+        const { fetch } = t.s;
+        let refuse = (): void => undefined;
+        const held = new Promise<void>((resolve) => {
+          t.s.fetch = async (input, init) => {
+            if (init?.method !== method) return fetch(input, init);
+            t.s.fetch = fetch;
+            resolve();
+            await new Promise<void>((go) => (refuse = go));
+            return Response.json({ error: { code, message: '' } }, { status: 404 });
+          };
+        });
+        await t.post('Hello');
+        await held;
+        await stop(t);
+        refuse();
+        await t.s.calm();
+        await t.later(MINUTE);
+        const where = `${method} ${code}`;
+        expect(
+          t.rows('turns').map(({ state }) => state),
+          where,
+        ).toEqual(['stopped']);
+        expect(await t.lines(), where).toEqual(['person: Hello']);
+        expect(t.turn(), where).toBeUndefined();
+      }
   });
 
   it('shows what was saved before', async () => {

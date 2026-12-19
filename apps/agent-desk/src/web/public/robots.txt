@@ -2,4 +2,4 @@ User-agent: *
 Disallow: /api/
 Disallow: /app
 
-Sitemap: https://desk.robota.io/sitemap.xml
+Sitemap: https://frontdesk.robota.io/sitemap.xml

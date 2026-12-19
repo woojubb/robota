@@ -1,0 +1,156 @@
+{
+  "query": "성수동 전시 2026년 12월",
+  "first": {
+    "content": [
+      {
+        "type": "tool-call",
+        "toolCallId": "call_1",
+        "toolName": "parallel_search",
+        "input": "{\"objective\": \"성수동 전시 2026년 12월\", \"search_queries\": [\"성수동 전시 2026년 12월\"]}",
+        "providerExecuted": true
+      },
+      {
+        "type": "tool-result",
+        "toolCallId": "call_1",
+        "toolName": "parallel_search",
+        "result": {
+          "search_id": "search_1",
+          "results": [
+            {
+              "url": "https://popga.example/content/magazine/580",
+              "title": "12월 서울 전시회 추천 2026",
+              "publish_date": "2026-11-19",
+              "excerpts": [
+                "성수 더서울라이티움에서 열리는 특별전입니다.",
+                "관람 시간은 10시부터 19시까지입니다."
+              ]
+            },
+            {
+              "url": "https://i121.example/guide",
+              "title": null,
+              "publish_date": null,
+              "excerpts": ["요금 고객센터 안내입니다."]
+            },
+            {
+              "url": "http://old.example/page",
+              "title": "옛 주소",
+              "publish_date": null,
+              "excerpts": ["https로 열리지 않는 곳입니다."]
+            },
+            {
+              "url": "not an address",
+              "title": "?",
+              "publish_date": null,
+              "excerpts": []
+            }
+          ]
+        }
+      },
+      {
+        "type": "text",
+        "text": "The search returned a list."
+      }
+    ],
+    "finishReason": {
+      "unified": "length",
+      "raw": "max_tokens"
+    },
+    "usage": {
+      "inputTokens": {
+        "total": 20424,
+        "noCache": 20424,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "outputTokens": {
+        "total": 462,
+        "text": 462,
+        "reasoning": 0
+      }
+    },
+    "providerMetadata": {
+      "gateway": {
+        "cost": "0.0022734",
+        "generationId": "gen_01ARZ3NDEKTSV4RRFFQ69G5FAV"
+      }
+    },
+    "warnings": []
+  },
+  "second": {
+    "content": [
+      {
+        "type": "tool-call",
+        "toolCallId": "call_1",
+        "toolName": "perplexity_search",
+        "input": "{\"query\": \"성수동 전시 2026년 12월\"}",
+        "providerExecuted": true
+      },
+      {
+        "type": "tool-result",
+        "toolCallId": "call_1",
+        "toolName": "perplexity_search",
+        "result": {
+          "id": "p_1",
+          "results": [
+            {
+              "title": "성수 팝업 : 네이버블로그",
+              "url": "https://nid.naver.com/nidlogin.logout?returl=https://blog.naver.com/PostView.naver?blogId=someone&logNo=224",
+              "snippet": "성수동에서 열리는 전시를 모았습니다.",
+              "date": "2026-12-01",
+              "lastUpdated": "2026-12-02"
+            },
+            {
+              "title": "감싼 주소",
+              "url": "https://nid.naver.com/nidlogin.logout?returl=https%3A%2F%2Fblog.naver.com%2Fsomeone%2F225",
+              "snippet": "주소가 한 번 더 감싸여 있습니다."
+            },
+            {
+              "title": "열지 않는 주소",
+              "url": "https://nid.naver.com/nidlogin.logout?returl=http://blog.naver.com/someone/226",
+              "snippet": "https가 아닙니다."
+            },
+            {
+              "title": "돌아갈 곳이 없는 주소",
+              "url": "https://nid.naver.com/nidlogin.logout",
+              "snippet": "주소가 없습니다."
+            },
+            {
+              "title": "전시 안내",
+              "url": "https://news.example/2026/12/17",
+              "snippet": "오늘 개막했습니다.",
+              "date": "2026-12-17"
+            }
+          ]
+        }
+      },
+      {
+        "type": "text",
+        "text": "The search returned a list."
+      }
+    ],
+    "finishReason": {
+      "unified": "length",
+      "raw": "max_tokens"
+    },
+    "usage": {
+      "inputTokens": {
+        "total": 6142,
+        "noCache": 6142,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "outputTokens": {
+        "total": 352,
+        "text": 352,
+        "reasoning": 0
+      }
+    },
+    "providerMetadata": {
+      "gateway": {
+        "cost": "0.0057902",
+        "generationId": "gen_01ARZ3NDEKTSV4RRFFQ69G5FAV"
+      }
+    },
+    "warnings": []
+  }
+}

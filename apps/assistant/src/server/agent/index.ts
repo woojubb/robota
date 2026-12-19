@@ -5,7 +5,7 @@ import type { IAgent, IHost, IPorts } from '../person/ports';
 import { readAnswer } from './answer';
 import { createCarryOut } from './carry-out';
 import { createCompose } from './compose';
-import { promises } from './promises';
+import { claims, promises } from './promises';
 import { createRefs } from './refs';
 
 export function createAgent(
@@ -19,8 +19,9 @@ export function createAgent(
     refs: createRefs,
     carryOut: createCarryOut(core, ports, host, tools),
     doing: (name) => tools().find((tool) => tool.name === name)?.doing,
-    read: readAnswer,
+    read: (text, refs, known) => readAnswer(text, refs, known, ports.profile.get().callMe),
     promises,
+    claims,
   };
   const feature: IFeature = { name: 'agent' };
   return { port, feature };

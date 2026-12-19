@@ -1,5 +1,5 @@
-import type { TErrorCode } from '../../contracts/index.js';
-import { DomainError } from '../../kernel/errors.js';
+import type { IErrorBody, TErrorCode } from '../../contracts/index.js';
+import { DomainError, type IErrorDetail } from '../../kernel/errors.js';
 
 const STATUS: Record<TErrorCode, number> = {
   invalid_request: 400,
@@ -28,12 +28,13 @@ export function json(status: number, body: unknown): Response {
   });
 }
 
-export function failure(code: TErrorCode, message: string): Response {
-  return json(STATUS[code], { error: { code, message } });
+export function failure(code: TErrorCode, message: string, detail: IErrorDetail = {}): Response {
+  const body: IErrorBody = { error: { code, message, ...detail } };
+  return json(STATUS[code], body);
 }
 
 export function failureFrom(error: unknown, report?: (error: unknown) => void): Response {
-  if (error instanceof DomainError) return failure(error.code, error.message);
+  if (error instanceof DomainError) return failure(error.code, error.message, error.detail);
   // Anything else is ours: report the cause, show the caller nothing about it.
   report?.(error);
   return failure('internal', 'The server could not complete the request');

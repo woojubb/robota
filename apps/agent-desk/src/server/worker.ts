@@ -3,7 +3,15 @@ import { createPlatform, insecureResponse, withHsts } from '@robota-sdk/service-
 
 import { createApi } from './api';
 import type { IEnv } from './env';
-import { parseGuides, routePage, servePage, type IPublicHead } from './pages';
+import { catalog } from './messages';
+import {
+  leadFromFormerAddress,
+  parseGuides,
+  routePage,
+  serveEmbedScript,
+  servePage,
+  type IPublicHead,
+} from './pages';
 import { DEFAULT_DAILY_UNITS, STORE_METHODS, type TRemoteStore } from './store';
 
 export { DeskData } from './desk-data';
@@ -49,7 +57,7 @@ async function handle(request: Request, env: IEnv, ctx: ExecutionContext): Promi
         ? {
             send: async (mail) => {
               await send.send({
-                from: mail.from,
+                from: { email: mail.from, name: catalog('en').mail.sender },
                 to: mail.to,
                 subject: mail.subject,
                 text: mail.text,
@@ -74,7 +82,11 @@ async function handle(request: Request, env: IEnv, ctx: ExecutionContext): Promi
     return api(request);
   }
   const route = request.method === 'GET' || request.method === 'HEAD' ? routePage(url) : undefined;
+  if (url.pathname === '/embed.js') return serveEmbedScript(request, env.ASSETS, env.PUBLIC_URL);
   if (!route) return env.ASSETS.fetch(request);
+  const elsewhere =
+    url.hostname === env.FORMER_HOST && leadFromFormerAddress(route, url, env.PUBLIC_URL);
+  if (elsewhere) return elsewhere;
   return servePage(
     route,
     request,

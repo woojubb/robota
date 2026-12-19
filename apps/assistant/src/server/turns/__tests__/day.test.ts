@@ -246,6 +246,60 @@ describe('the first day of a person', () => {
   });
 });
 
+describe('a wish of which the model only says that it is done', () => {
+  it('stands on the agenda after all, and is told at its time', async () => {
+    const life = living();
+    const { s } = life;
+    const wish = 'Tax papers tomorrow at nine, please.';
+    const entry = { kind: 'remind', title: 'Tax papers', date: '2026-12-20', time: '09:00' };
+    let runs = 0;
+    s.platform.state.script = () =>
+      (runs += 1) === 1
+        ? [{ output: 'I have put it on your agenda for Sunday at 9 a.m.' }]
+        : [{ calls: [{ name: 'add_entry', arguments: entry }] }, { output: 'Saved for Sunday.' }];
+    await life.say('message-wish', wish);
+    s.restart();
+    const answers = (await life.items()).filter(({ cause }) => cause === 'answer');
+    expect(answers.map(({ text, cards }) => [text, cards?.length])).toEqual([
+      ['Saved for Sunday.', 1],
+    ]);
+    expect(runs).toBe(2);
+    await life.until(NINE);
+    expect((await life.items()).at(-1)).toMatchObject({ cause: 'reminder' });
+    const read = s.ports.thread.history({ entries: 9, chars: 9_000, eachChars: 900 });
+    expect(read.at(-1)).toMatchObject({ text: expect.stringContaining('Tax'), report: true });
+    expect(life.kept()).not.toContain('I have put it on your agenda');
+  });
+});
+
+describe('several looks for the same minute', () => {
+  it('are made one after another and all told, also when the first takes past their time', async () => {
+    const life = living();
+    const { s, answer } = life;
+    const names = ['Insurance', 'Weather', 'Trains'];
+    for (const title of names)
+      await answer('POST /agenda', {
+        body: { kind: 'look', title, date: '2026-12-20', time: '09:00' },
+      });
+    let begun = 0;
+    s.platform.state.script = ({ input }) =>
+      (begun += 1) === 1
+        ? [{ pause: true }, { output: `Found: ${input}` }]
+        : [{ output: `Found: ${input}` }];
+    await life.until(NINE + 5 * MINUTE);
+    expect(begun).toBe(1);
+    expect((await life.items()).filter(({ cause }) => cause === 'look')).toEqual([]);
+    s.platform.resume([...s.platform.runs.keys()][0] ?? '');
+    await life.until(NINE + 7 * MINUTE);
+    const told = (await life.items()).filter(({ cause }) => cause === 'look');
+    expect(told.map(({ text }) => text).sort()).toEqual(
+      names.map((name) => `Found: ${name}`).sort(),
+    );
+    expect(s.ports.agenda.open(9)).toEqual([]);
+    expect(s.world.logs).toEqual([]);
+  });
+});
+
 describe('an answer that arrives when the page was just closed', () => {
   it('is told by a notification, and is not when a page goes on to read it', async () => {
     for (const isClosed of [true, false]) {

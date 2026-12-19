@@ -10,7 +10,8 @@
     "pages": "vite",
     "test": "vitest run",
     "typecheck": "tsgo --noEmit -p tsconfig.server.json && tsgo --noEmit -p tsconfig.web.json",
-    "lint": "eslint src/ --ext .ts,.tsx"
+    "lint": "eslint src/ --ext .ts,.tsx",
+    "deliver": "node scripts/deliver.mjs"
   },
   "dependencies": {
     "@robota-sdk/knowledge-wiki": "workspace:^",

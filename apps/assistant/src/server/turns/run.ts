@@ -1,5 +1,5 @@
 /** Reads a run as the platform shows it: what it said, where it looked, what it is doing, what it used. */
-import { cut, oneLine, type IPlatformRun, type TRunStatus } from '@robota-sdk/service-kit';
+import { cut, oneLine, visible, type IPlatformRun, type TRunStatus } from '@robota-sdk/service-kit';
 
 import type { TDoing, TErrorCode } from '../../shared/contract';
 import type { TToolDoing } from '../person/feature';
@@ -40,12 +40,21 @@ export function stepsOf(run: IPlatformRun): IStep[] {
 
 const ofWeb = (step: IStep): boolean => step.name === SEARCH || step.name === READ;
 
-/** Everything it wrote, in order, also beside its tool calls; a text it repeated word for word once. */
+const textsOf = (steps: readonly IStep[]): string =>
+  steps
+    .flatMap(({ type, text }) =>
+      type === 'message' && typeof text === 'string' && text.trim() !== '' ? [text.trim()] : [],
+    )
+    .join('\n\n');
+
+/**
+ * What it wrote once its tools were done. Models announce what they are about to do and then say it again
+ * as done; what stands beside the calls counts only when nothing follows them.
+ */
 export function answerOf(run: IPlatformRun): string {
-  const texts = stepsOf(run).flatMap(({ type, text }) =>
-    type === 'message' && typeof text === 'string' && text.trim() !== '' ? [text.trim()] : [],
-  );
-  return [...new Set(texts)].join('\n\n');
+  const steps = stepsOf(run);
+  const lastUse = steps.findLastIndex(({ type }) => type === 'tool_call' || type === 'tool_result');
+  return textsOf(steps.slice(lastUse + 1)) || textsOf(steps);
 }
 
 function sourceOf(value: unknown): ISource | undefined {
@@ -53,7 +62,7 @@ function sourceOf(value: unknown): ISource | undefined {
   if (typeof url !== 'string' || url.length > URL_CHARS || !URL.canParse(url)) return undefined;
   const { protocol, hostname } = new URL(url);
   if (protocol !== 'https:' && protocol !== 'http:') return undefined;
-  const name = typeof title === 'string' ? cut(oneLine(title), TITLE_CHARS) : '';
+  const name = typeof title === 'string' ? cut(oneLine(visible(title)), TITLE_CHARS) : '';
   return { title: name || hostname, url };
 }
 

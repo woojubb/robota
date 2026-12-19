@@ -52,6 +52,11 @@ describe('Desk', () => {
     expect(reached()).toBeNull();
   });
 
+  it('tells owners that the service moved', async () => {
+    await open({ agents, messagesToday: 41 });
+    expect(screen.getByText(en.site.moved)).toBeTruthy();
+  });
+
   it('explains a total above the rows, and why visitors are refused once it is used up', async () => {
     const total = await open({ agents, messagesToday: LIMITS.ownerMessagesPerDay });
     expect(total.textContent).toContain(en.desk.totalDeleted);

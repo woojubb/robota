@@ -257,7 +257,7 @@ describe('the answer to a reminder', () => {
     await s.remove(id);
     await s.change(id, { state: 'open' });
     await s.until('2026-12-21T00:00:00Z');
-    expect(s.texts()).toEqual(['Your reminder for 9 a.m.: Papers.']);
+    expect(s.texts()).toEqual(['Once more, as you asked: Papers.']);
   });
 
   it('can be spoken too: a new time counts from where it was put off to', async () => {

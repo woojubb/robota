@@ -17,7 +17,7 @@ import {
 } from '@robota-sdk/agent-platform-robota';
 
 import type { IServerConfig } from './config.js';
-import { bindings, composeExecutor, mcpEgress } from './executor.js';
+import { bindings, composeExecutor, mcpEgress, webOffer } from './executor.js';
 import { report, serve, type IComposed } from './serve.js';
 
 const CONSOLE_TITLE = 'Robota Platform';
@@ -68,7 +68,10 @@ function compose(config: IServerConfig): IComposed {
         dispatcher: new HttpDispatcher(config.executorUrl, config.dispatchTokens[0] ?? ''),
         // The executor holds the credential; a run it cannot serve settles as `unavailable`.
         capabilities: [
-          agentRunOffer({ models: config.models, defaultModel: config.defaultModel }, () => true),
+          agentRunOffer(
+            { models: config.models, defaultModel: config.defaultModel, ...webOffer(config) },
+            () => true,
+          ),
           agentTurnOffer({ models: config.models, defaultModel: config.defaultModel }, () => true),
           mcpToolsOffer(() => true),
           mcpSignInOffer(() => true),

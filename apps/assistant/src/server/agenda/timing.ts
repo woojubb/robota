@@ -7,8 +7,11 @@ import { unfit, type IWish } from './wish';
 const MINUTE_MS = 60_000;
 /** How long before an appointment it is mentioned when its own time to speak has passed. */
 const SHORT_LEAD_MINUTES = 10;
-/** Looks and briefings begin to be prepared 10 to 25 minutes ahead, so that not all runs start at once. */
-const PREPARE_AHEAD_MS = 10 * MINUTE_MS;
+/**
+ * How long before its time something begins to be prepared, and over how long that is spread, so that not all
+ * runs start at once. Looks of one person are made one after another, and several may be due together.
+ */
+const PREPARE_AHEAD_MS = { look: 20 * MINUTE_MS, briefing: 10 * MINUTE_MS } as const;
 const SPREAD_MS = 15 * MINUTE_MS;
 
 export type TMoments = Pick<IEntry, 'happensAt' | 'speaksAt' | 'speaksOf'>;
@@ -100,5 +103,5 @@ export function prepareAt(
   now: number,
 ): number | null {
   if ((entry.kind !== 'look' && entry.kind !== 'briefing') || entry.speaksAt === null) return null;
-  return Math.max(now, entry.speaksAt - PREPARE_AHEAD_MS - spreadOf(entry.id));
+  return Math.max(now, entry.speaksAt - PREPARE_AHEAD_MS[entry.kind] - spreadOf(entry.id));
 }

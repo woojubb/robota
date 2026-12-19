@@ -20,6 +20,7 @@ import {
   type ICodeRequestKept,
 } from './code-request';
 import { useRequest, useTitle } from './hooks';
+import { Moved } from './Moved';
 
 /** Who the code comes from, for a person looking through a spam folder. */
 const MAIL_SENDER = 'desk@mail.robota.io';
@@ -94,6 +95,7 @@ export function SignIn({ onSignedIn, left, closed }: ISignInProps) {
     <main id="content" tabIndex={-1} className="page narrow sign-in">
       <h1>{t('signIn.title')}</h1>
       <p className="lede">{t('signIn.lede')}</p>
+      <Moved />
       {(left === 'ended' || left === 'elsewhere') && (
         <p className="notice">{t(`signIn.${left}`)}</p>
       )}

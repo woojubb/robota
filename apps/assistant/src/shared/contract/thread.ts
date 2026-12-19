@@ -43,6 +43,8 @@ export interface IItem {
   cut?: true;
   /** It promises something the agenda does not hold. */
   notOnAgenda?: true;
+  /** It sounds as if something was saved, changed or removed, and nothing was. The page says so beside it. */
+  unchanged?: true;
   /** It should have reached the person by mail, and did not: a limit of the day, or a mail that was refused. */
   undelivered?: true;
 }

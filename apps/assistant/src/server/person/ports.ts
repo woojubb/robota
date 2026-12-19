@@ -41,6 +41,8 @@ export interface INewItem {
   cards?: TCardRef[];
   cut?: true;
   notOnAgenda?: true;
+  /** It sounds as if something was saved, changed or removed, and nothing was. */
+  unchanged?: true;
   /** Tell the person also when they are not looking. `at` is the time it was set for. */
   deliver?: { urgency: TUrgency; at?: number };
 }
@@ -55,6 +57,8 @@ export interface IHistoryEntry {
   role: 'user' | 'assistant';
   text: string;
   at: number;
+  /** The app's own words about what really happened, such as that a letter went out. */
+  report?: true;
 }
 
 export interface IThread {
@@ -125,7 +129,14 @@ export interface IComposed {
 
 export interface IAgent {
   /** `at`: when the words were written, which may be hours before they are answered. */
-  compose(input: { words: string; at?: number; own?: IOwnWork; searches: number }): IComposed;
+  compose(input: {
+    words: string;
+    at?: number;
+    own?: IOwnWork;
+    searches: number;
+    /** What it answered to these words before, saying that it did something, and had done nothing. */
+    undone?: string;
+  }): IComposed;
   refs(kept: string): IRefs & { keep(): string };
   /** Carries out the calls of one reply, in their order. */
   carryOut(
@@ -141,6 +152,8 @@ export interface IAgent {
   read(text: string, refs: IRefs, known?: readonly string[]): { text: string; used: string[] };
   /** Whether the words promise to speak up later. */
   promises(text: string): boolean;
+  /** Whether the words say that something was kept, changed, removed or drafted just now, or will be told. */
+  claims(text: string): boolean;
 }
 export interface ICarriedOut {
   toolCallId: string;

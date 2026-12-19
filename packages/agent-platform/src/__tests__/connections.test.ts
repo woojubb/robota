@@ -3,11 +3,18 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Directory } from '../application/directory.js';
 import { Ledger } from '../application/ledger.js';
 import { PlatformApiError } from '../client/client.js';
+import type { ICapabilityContext } from '../domain/capability.js';
 import { DomainError } from '../kernel/errors.js';
 import { createSecretBox } from '../kernel/secret-box.js';
 import { startHarness, TEST_KEYRING, type IHarness } from './helpers.js';
 import { STORAGES } from './storages.js';
-import { CONNECTION_READ, connectionReadBinding, demoConnectionKind } from './toy.js';
+import {
+  CONNECTION_READ,
+  TEXT_ECHO,
+  connectionReadBinding,
+  demoConnectionKind,
+  textEchoBinding,
+} from './toy.js';
 
 const demo = {
   kind: 'demo',
@@ -218,5 +225,32 @@ describe.each(STORAGES)('connection rules over %s storage', (_name, make) => {
       'zeta',
     ]);
     expect(await code(directory.listConnections('p_missing'))).toBe('not_found');
+  });
+});
+
+describe('what a capability knows of the project that asks', () => {
+  it('is its owner, where it has one, whoever submits the run', async () => {
+    const seen: ICapabilityContext[] = [];
+    const binding = textEchoBinding();
+    const capability: typeof binding.capability = {
+      ...binding.capability,
+      normalize: (raw, context) => {
+        seen.push(context);
+        return binding.capability.normalize(raw, context);
+      },
+    };
+    const h = await startHarness({ capabilities: [{ ...binding, capability }] });
+    const { id: owner } = await h.host.accounts.create('ada@example.com', 'correct horse battery');
+    const owned = await h.host.directory.createProject('owned', {}, owner);
+    const operated = await h.host.directory.createProject('operated');
+    for (const { id } of [owned, operated]) {
+      const run = { capability: TEXT_ECHO, request: { text: 'hi' } };
+      await h.client.runInProject(id, `run-owner-${id}`, run);
+    }
+    expect(seen).toEqual([
+      { projectId: owned.id, ownerId: owner, connections: [] },
+      { projectId: operated.id, connections: [] },
+    ]);
+    await h.close();
   });
 });

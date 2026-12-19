@@ -1,6 +1,6 @@
 /** What the model can do with memories: look, keep one, delete some. */
 import { WikiRefusedError } from '@robota-sdk/knowledge-wiki';
-import { bounded } from '@robota-sdk/service-kit';
+import { bounded, visible } from '@robota-sdk/service-kit';
 
 import { LIMITS, MEMORY_TOPICS, type IMemoryInput } from '../../shared/contract';
 import type { ICore } from '../person/core';
@@ -9,18 +9,31 @@ import type { IPorts } from '../person/ports';
 import { isNamed, sentenceOf, type TBook } from './book';
 import { recalled } from './choose';
 import { isPrivate } from './judge';
+import type { TExchange } from './exchange';
 import type { TRemoval } from './removal';
 
 const QUERY_CHARS = 200;
 const no = (output: string): IToolOutcome => ({ output: `Not done: ${output}`, isError: true });
 
-export function createMemoryTools(
-  core: ICore,
-  ports: IPorts,
-  book: TBook,
-  removal: TRemoval,
-  correct: (old: string, input: IMemoryInput, turn: string) => string,
-): ITool[] {
+export interface IMemoryParts {
+  core: ICore;
+  ports: IPorts;
+  book: TBook;
+  removal: TRemoval;
+  exchange: TExchange;
+  correct: (old: string, input: IMemoryInput, turn: string) => string;
+}
+
+export function createMemoryTools(parts: IMemoryParts): ITool[] {
+  const { core, ports, book, removal, exchange, correct } = parts;
+
+  /** The memory was spoken of here, and in what led here. */
+  function spokenOf(id: string, turn: string, how: 'noted' | 'used'): void {
+    const memory = book.get(id);
+    if (!memory) return;
+    for (const one of exchange.turnsOf(sentenceOf(memory), turn)) book.link(id, one, how);
+  }
+
   const recall: ITool = {
     name: 'recall',
     description:
@@ -47,18 +60,20 @@ export function createMemoryTools(
   };
 
   /** What the model wants kept, or what is wrong with it. */
-  function read(args: Record<string, unknown>): IMemoryInput | IToolOutcome {
-    const text = bounded(args['text'], LIMITS.memoryChars);
+  function read(args: Record<string, unknown>, turn: string): IMemoryInput | IToolOutcome {
+    const text = bounded(visible(args['text']), LIMITS.memoryChars);
     const about = MEMORY_TOPICS.find((topic) => topic === args['about']);
     if (!text)
       return no(`the text has to be one fact of at most ${LIMITS.memoryChars} characters.`);
     if (!about) return no(`"about" has to be one of ${MEMORY_TOPICS.join(', ')}.`);
-    const name = isNamed(about) ? bounded(args['name'], LIMITS.nameChars) : undefined;
+    const name = isNamed(about) ? bounded(visible(args['name']), LIMITS.nameChars) : undefined;
     if (isNamed(about) && !name) return no(`give the name of the ${about} it is about.`);
-    if (args['asked'] !== true && isPrivate(`${name ?? ''} ${text}`))
+    if (args['asked'] !== true && isPrivate(`${name ?? ''} ${text}`)) {
+      exchange.refusedIn(turn);
       return no(
         'this is about health, faith, politics or the like, which is kept only when they ask for it. Ask them whether you should remember it.',
       );
+    }
     return { text, about, ...(name ? { name } : {}) };
   }
 
@@ -84,7 +99,7 @@ export function createMemoryTools(
         return no(
           'they deleted a memory while you were at work, and you may still know it. Nothing more is kept in this reply; they can say it again.',
         );
-      const input = read(args);
+      const input = read(args, call.turn);
       if ('output' in input) return input;
       const replaces = args['replaces'];
       const old = replaces === undefined ? undefined : call.refs.id('m', replaces);
@@ -93,12 +108,15 @@ export function createMemoryTools(
       try {
         const id = core.change((change) => {
           change.touch('memory');
-          return old ? correct(old, input, call.turn) : book.add(input, call.turn);
+          const kept = old ? correct(old, input, call.turn) : book.add(input, call.turn);
+          spokenOf(kept, call.turn, 'noted');
+          return kept;
         });
         const kept = JSON.stringify(sentenceOf(input));
         return { output: `Kept as ${call.refs.ref('m', id)}: ${kept}.`, memories: [id] };
       } catch (error) {
         if (!(error instanceof WikiRefusedError)) throw error;
+        exchange.refusedIn(call.turn);
         return no(
           'this holds a password, a key, or a card or identity number, and those are never kept. Tell them so; what it is for can be kept without the value.',
         );
@@ -127,12 +145,13 @@ export function createMemoryTools(
     many(args, call) {
       const ids = targets(args, call);
       // They may go days later, by a card: what was said here to ask for it has to go with them then.
-      core.change(() => ids.forEach((id) => book.link(id, call.turn, 'used')));
+      core.change(() => ids.forEach((id) => spokenOf(id, call.turn, 'used')));
       return ids.length > 0 ? { what: 'memories', does: 'remove', ids } : undefined;
     },
     run(args, call) {
       const ids = targets(args, call);
       if (ids.length === 0) return no('there is no such memory. Look for it with recall.');
+      for (const id of ids) spokenOf(id, call.turn, 'used');
       removal.remove(ids, { call });
       return {
         output: `Deleted: ${ids.map((id) => call.refs.ref('m', id)).join(', ')}. They still see the messages it came from, and you will not read them again. What stands on the agenda because of it stays. Do not repeat what it said.`,

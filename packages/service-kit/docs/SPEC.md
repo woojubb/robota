@@ -6,7 +6,7 @@ What a small hosted service needs whatever it is about, so that a second service
 
 ## Contract
 
-- A service built on the kit is an outside customer of the platform: the client speaks the public HTTP API with a project key and nothing else. A write is safe to repeat, so a failure of a moment is tried again once, and what still fails is told apart as the platform's refusal or as a platform that could not be reached.
+- A service built on the kit is an outside customer of the platform: the client speaks the public HTTP API with a project key and nothing else. A write is safe to repeat, so a failure of a moment is tried again once, and what still fails is told apart as the platform's refusal or as a platform that could not be reached. A refusal for a limit says which limit it was and when it starts over, as far as the platform said so.
 - The results handed back to a run are kept under what the platform takes, and every call that was asked gets an answer, however much the results hold together.
 - Codes, ids and tokens are unguessable and drawn without bias. Whatever a service stores or counts them, an address or a network by is a digest made with the service's own secret.
 - A code belongs to the request that asked for it and opens a session only together with it, so nobody can guess at somebody else's code or use it up. What an address and a network may ask for is bounded, an address over all networks together too, and a code counts even when its recipient refused the mail. No answer tells whether an address is known.

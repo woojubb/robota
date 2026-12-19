@@ -1,6 +1,13 @@
 /** What an agent remembers about one person, as pages of sourced claims. See docs/SPEC.md. */
 export type { ILintReport } from './check.js';
-export { rankByPairs, rankByWords, searchTerms, type IRankable, type TRank } from './rank.js';
+export {
+  probes,
+  rankByPairs,
+  rankByWords,
+  sharesTerm,
+  type IRankable,
+  type TRank,
+} from './rank.js';
 export { oneLine, renderPageForModel, renderPageMarkdown } from './render.js';
 export {
   WikiRefusedError,

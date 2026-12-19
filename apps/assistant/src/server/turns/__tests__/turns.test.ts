@@ -166,7 +166,7 @@ describe('messages while one is answered', () => {
 });
 
 describe('an answer', () => {
-  it('holds everything the run wrote, names its memories, and shows what it made', async () => {
+  it('holds what the run wrote in the end, names its memories, and shows what it made', async () => {
     const t = talk();
     t.s.platform.state.script = () => [
       { text: 'I look.', calls: [recall] },
@@ -176,7 +176,7 @@ describe('an answer', () => {
     await t.say('Tax tomorrow');
     const answer = (await t.items()).at(-1);
     expect(answer).toMatchObject({
-      text: 'I look.\n\nYou drink no coffee. I will tell you.',
+      text: 'You drink no coffee. I will tell you.',
       used: [{ id: 'm3', text: 'about m3' }],
       noted: [{ id: 'memory-tea' }],
       cards: [{ kind: 'entry', entry: { id: 'entry-tax' } }],

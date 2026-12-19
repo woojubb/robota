@@ -179,6 +179,11 @@ export class MemoryStorage implements IRecordStorage {
             .sort((a, b) => (a.finishedAt ?? '').localeCompare(b.finishedAt ?? '')),
           limit,
         ),
+      endUserRuns: async (projectId, endUserId, limit) =>
+        refs(
+          all().filter((run) => run.projectId === projectId && run.endUserId === endUserId),
+          limit,
+        ),
       deleteRun: async (projectId, runId) => remove(runs, key(projectId, runId)),
       queuedBefore: async (iso, limit) =>
         refs(
