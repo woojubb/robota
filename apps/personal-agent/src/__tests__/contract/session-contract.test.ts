@@ -18,6 +18,7 @@ import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { ConnectorBook, createFileConnectorStore } from '../../connectors/book.js';
+import { createStateFiles } from '../../base/host/node/state-files.js';
 import { createFixtureChannel } from '../../testing/channel-fixture.js';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -146,7 +147,7 @@ async function turnEnded(started: IHarness, caseId: string): Promise<void> {
  */
 async function allowCaseAction(started: IHarness, caseId: string): Promise<void> {
   const book = new ConnectorBook({
-    store: createFileConnectorStore(join(started.stateDir, 'connectors')),
+    store: createFileConnectorStore(createStateFiles(join(started.stateDir, 'connectors'))),
   });
   const connector = await book.create({
     title: 'Notes',
@@ -161,7 +162,7 @@ async function allowCaseAction(started: IHarness, caseId: string): Promise<void>
     await scope.set(connector.id, 'create_note', true);
   });
   const bindings = createCaseConnectorBindings({
-    directory: join(started.stateDir, 'case-connector-bindings'),
+    files: createStateFiles(join(started.stateDir, 'case-connector-bindings')),
     cases: started.capabilities.cases,
     connectors: book,
     scope,

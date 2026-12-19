@@ -43,7 +43,7 @@ function disk() {
     clock,
     boot: (options: IWorldOptions = {}): TWorld =>
       startWorld({
-        goalStore: createFileGoalStore(join(root, 'goals')),
+        goalStore: createFileGoalStore(createStateFiles(join(root, 'goals'))),
         launchStore: createFileLaunchStore({
           files: createStateFiles(join(root, 'task-catalog')),
           now: () => clock.now,

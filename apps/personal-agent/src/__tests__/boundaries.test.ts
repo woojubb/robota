@@ -144,25 +144,10 @@ const WRONG_WAY: readonly IEdgeException[] = [
   ),
 ];
 
-const HOST_STORAGE = 'it reads and writes through the host port, with ids from the global crypto';
-
 /** Files outside the places that may use Node that import a built-in module. */
 const NODE_USERS: readonly IFileException[] = files(
-  [
-    'cases/answering.ts',
-    'cases/approval-record.ts',
-    'cases/authority.ts',
-    'cases/reactions.ts',
-    'cases/store.ts',
-    'connectors/book.ts',
-    'connectors/provisioned-store.ts',
-    'connectors/tool-scope.ts',
-    'conversations/forgetting.ts',
-    'goals/cancellations.ts',
-    'goals/feed-store.ts',
-    'goals/file-store.ts',
-  ],
-  HOST_STORAGE,
+  ['connectors/tool-scope.ts'],
+  'its markers and locks beside the settings go through the host port',
 );
 
 /** Files outside those places that import only types from an SDK entry point that declares no browser build. */

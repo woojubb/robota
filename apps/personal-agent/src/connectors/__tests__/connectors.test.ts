@@ -20,6 +20,7 @@ import {
   createFileConnectorStore,
   createMemoryConnectorStore,
 } from '../book.js';
+import { createStateFiles } from '../../base/host/node/state-files.js';
 import { ConnectorRegistry, classifyTool } from '../registry.js';
 
 import type { TToolParameters } from '@robota-sdk/agent-core';
@@ -266,7 +267,7 @@ describe('the connector book', () => {
   it('keeps connectors in an owner-only file', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'connector-book-'));
     try {
-      const store = createFileConnectorStore(directory);
+      const store = createFileConnectorStore(createStateFiles(directory));
       const book = new ConnectorBook({ store });
       const connector = await book.create({
         title: 'Notes',
@@ -274,7 +275,9 @@ describe('the connector book', () => {
         protocol: 'mcp',
         endpoint: ENDPOINT,
       });
-      expect(await createFileConnectorStore(directory).get(connector.id)).toEqual(connector);
+      expect(await createFileConnectorStore(createStateFiles(directory)).get(connector.id)).toEqual(
+        connector,
+      );
       if (process.platform !== 'win32') {
         expect(statSync(join(directory, 'connectors.json')).mode & 0o077).toBe(0);
       }

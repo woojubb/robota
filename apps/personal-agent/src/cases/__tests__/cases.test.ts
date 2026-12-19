@@ -14,6 +14,7 @@ import { CaseBook, CaseRefusedError } from '../book.js';
 import { GoalBook, GoalRefusedError } from '../../goals/book.js';
 import { createFileCaseStore, createMemoryCaseStore } from '../store.js';
 import { createFileGoalStore } from '../../goals/file-store.js';
+import { createStateFiles } from '../../base/host/node/state-files.js';
 import { createMemoryGoalStore } from '../../testing/goals-memory-store.js';
 
 import type { TToolParameters } from '@robota-sdk/agent-core';
@@ -98,7 +99,14 @@ const SECRET_VALUES = [
 
 describe.each([
   ['memory', () => world(createMemoryCaseStore(), createMemoryGoalStore())],
-  ['file', () => world(createFileCaseStore(directory()), createFileGoalStore(directory()))],
+  [
+    'file',
+    () =>
+      world(
+        createFileCaseStore(createStateFiles(directory())),
+        createFileGoalStore(createStateFiles(directory())),
+      ),
+  ],
 ])('case book over a %s store', (_name, makeWorld) => {
   it('opens one case per source, and gives a source that was settled the case back instead of a new one', async () => {
     const { book } = makeWorld();
@@ -719,7 +727,10 @@ describe('cases in an owner-only file', () => {
   it('keeps the card that carried the last answer across a restart, so a close after the restart still shows its resolution there', async () => {
     const caseDir = directory();
     const feedDir = directory();
-    const before = world(createFileCaseStore(caseDir), createFileGoalStore(feedDir));
+    const before = world(
+      createFileCaseStore(createStateFiles(caseDir)),
+      createFileGoalStore(createStateFiles(feedDir)),
+    );
     const { case: opened } = await before.book.open(SIGN_IN);
     const { item } = await before.book.ask(opened.id, {
       question: 'Did you sign in just now?',
@@ -729,11 +740,17 @@ describe('cases in an owner-only file', () => {
     const stored = JSON.parse(readFileSync(join(caseDir, 'cases.json'), 'utf8'));
     expect(stored[opened.id].lastAnsweredFeedItemId).toBe(item.id);
 
-    const after = world(createFileCaseStore(caseDir), createFileGoalStore(feedDir));
+    const after = world(
+      createFileCaseStore(createStateFiles(caseDir)),
+      createFileGoalStore(createStateFiles(feedDir)),
+    );
     expect((await after.book.get(opened.id))?.lastAnsweredFeedItemId).toBe(item.id);
     await after.book.close(opened.id, 'Go to the service directly.');
 
-    const again = world(createFileCaseStore(caseDir), createFileGoalStore(feedDir));
+    const again = world(
+      createFileCaseStore(createStateFiles(caseDir)),
+      createFileGoalStore(createStateFiles(feedDir)),
+    );
     expect((await again.goals.feedItem(item.id))?.question).toEqual(
       expect.objectContaining({ state: 'answered', resolution: 'Go to the service directly.' }),
     );
@@ -742,7 +759,10 @@ describe('cases in an owner-only file', () => {
   it('loads a case written before the card was recorded on it and closes it, with nothing to show the resolution on', async () => {
     const caseDir = directory();
     const feedDir = directory();
-    const before = world(createFileCaseStore(caseDir), createFileGoalStore(feedDir));
+    const before = world(
+      createFileCaseStore(createStateFiles(caseDir)),
+      createFileGoalStore(createStateFiles(feedDir)),
+    );
     const { case: opened } = await before.book.open(SIGN_IN);
     const { item } = await before.book.ask(opened.id, { question: 'Sure?', options: ['No'] });
     await before.book.answer(item.id, { choice: 'No' });
@@ -753,7 +773,10 @@ describe('cases in an owner-only file', () => {
     delete stored[opened.id].lastAnsweredFeedItemId;
     writeFileSync(path, JSON.stringify(stored));
 
-    const after = world(createFileCaseStore(caseDir), createFileGoalStore(feedDir));
+    const after = world(
+      createFileCaseStore(createStateFiles(caseDir)),
+      createFileGoalStore(createStateFiles(feedDir)),
+    );
     const found = (await after.book.get(opened.id))!;
     expect(found.lastAnsweredFeedItemId).toBeUndefined();
     expect((await after.book.close(opened.id, 'Settled.')).state).toBe('closed');
@@ -765,7 +788,10 @@ describe('cases in an owner-only file', () => {
   it('keeps a case, its question and its history across a restart, and the answer after it continues the case', async () => {
     const caseDir = directory();
     const feedDir = directory();
-    const before = world(createFileCaseStore(caseDir), createFileGoalStore(feedDir));
+    const before = world(
+      createFileCaseStore(createStateFiles(caseDir)),
+      createFileGoalStore(createStateFiles(feedDir)),
+    );
     const { case: opened } = await before.book.open(SIGN_IN);
     await before.book.note(opened.id, 'Looked at the address.');
     const { item } = await before.book.ask(opened.id, {
@@ -773,7 +799,10 @@ describe('cases in an owner-only file', () => {
       options: ['Yes, it was me', 'No'],
     });
 
-    const after = world(createFileCaseStore(caseDir), createFileGoalStore(feedDir));
+    const after = world(
+      createFileCaseStore(createStateFiles(caseDir)),
+      createFileGoalStore(createStateFiles(feedDir)),
+    );
     const reopened = (await after.book.get(opened.id))!;
     expect(reopened.question).toEqual(expect.objectContaining({ feedItemId: item.id }));
     expect(reopened.history.map((event) => event.kind)).toEqual(['observed', 'noted', 'asked']);
@@ -787,7 +816,10 @@ describe('cases in an owner-only file', () => {
       'asked',
       'answered',
     ]);
-    const again = world(createFileCaseStore(caseDir), createFileGoalStore(feedDir));
+    const again = world(
+      createFileCaseStore(createStateFiles(caseDir)),
+      createFileGoalStore(createStateFiles(feedDir)),
+    );
     expect((await again.book.get(opened.id))?.history.at(-1)).toEqual(
       expect.objectContaining({ kind: 'answered', text: 'No' }),
     );
@@ -795,7 +827,7 @@ describe('cases in an owner-only file', () => {
 
   it('writes cases.json readable by the owner alone', async () => {
     const dir = directory();
-    const { book } = world(createFileCaseStore(dir), createMemoryGoalStore());
+    const { book } = world(createFileCaseStore(createStateFiles(dir)), createMemoryGoalStore());
     const { case: opened } = await book.open(SIGN_IN);
     expect(JSON.parse(readFileSync(join(dir, 'cases.json'), 'utf8'))[opened.id].title).toBe(
       SIGN_IN.title,
@@ -807,7 +839,7 @@ describe('cases in an owner-only file', () => {
   });
 
   it('keeps every open case and only the newest closed ones, and refuses an id that is not a case id', async () => {
-    const store = createFileCaseStore(directory());
+    const store = createFileCaseStore(createStateFiles(directory()));
     const base = {
       title: 't',
       origin: { source: 's' },
@@ -844,7 +876,7 @@ describe('cases in an owner-only file', () => {
   it(
     'never drops a question that waits in the feed, however many reports follow it',
     async () => {
-      const feed = createFileGoalStore(directory());
+      const feed = createFileGoalStore(createStateFiles(directory()));
       const { book } = world(createMemoryCaseStore(), feed);
       const { case: opened } = await book.open(SIGN_IN);
       const { item } = await book.ask(opened.id, { question: 'Sure?', options: ['Yes'] });
@@ -1093,7 +1125,7 @@ describe('the urgency of a question', () => {
   it('is read from a case file written before it existed', async () => {
     const dir = directory();
     const feed = createMemoryGoalStore();
-    const first = world(createFileCaseStore(dir), feed);
+    const first = world(createFileCaseStore(createStateFiles(dir)), feed);
     const { case: opened } = await first.book.open(SIGN_IN);
     const { item } = await first.book.ask(opened.id, QUESTION);
     const path = join(dir, 'cases.json');
@@ -1101,7 +1133,7 @@ describe('the urgency of a question', () => {
     delete stored[opened.id].question.urgency;
     writeFileSync(path, JSON.stringify(stored));
 
-    const after = world(createFileCaseStore(dir), feed);
+    const after = world(createFileCaseStore(createStateFiles(dir)), feed);
     const loaded = await after.book.get(opened.id);
     expect(loaded?.question?.text).toBe(QUESTION.question);
     expect(loaded?.question?.urgency).toBeUndefined();

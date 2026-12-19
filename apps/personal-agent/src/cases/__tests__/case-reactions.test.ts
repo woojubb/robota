@@ -13,6 +13,7 @@ import { ConnectorBook, createMemoryConnectorStore } from '../../connectors/book
 import { GoalBook } from '../../goals/book.js';
 import { createMemoryCaseStore } from '../store.js';
 import { createMemoryGoalStore } from '../../testing/goals-memory-store.js';
+import { createStateFiles } from '../../base/host/node/state-files.js';
 
 import { OPEN_WINDOW_MS, REACTION_LIMIT, createCaseReactions } from '../reactions.js';
 import { createFixtureWebRoot, startHarness } from '../../testing/harness.js';
@@ -49,7 +50,7 @@ async function setup(root = directory()) {
   const connectors = new ConnectorBook({ store: createMemoryConnectorStore(), now });
   const make = () =>
     createCaseReactions({
-      directory: root,
+      files: createStateFiles(root),
       kindOf: async (id) => (await connectors.get(id))?.kind,
       card: (id) => goals.feedItem(id),
       now,

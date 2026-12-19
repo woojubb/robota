@@ -1,20 +1,7 @@
 /** An owner's explicit choice of connector for a case, kept apart from model-written case text. */
-import { randomUUID } from 'node:crypto';
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
-import { join } from 'node:path';
-
 import { ConnectorRefusedError } from '../connectors/book.js';
 
+import type { IStateFiles } from '../base/host/host.js';
 import type { CaseBook } from './book.js';
 import type { ConnectorBook } from '../connectors/book.js';
 import type { ICase } from './types.js';
@@ -80,7 +67,7 @@ const CONNECTOR_ID = /^connector-[a-z0-9-]{1,60}$/u;
 const REVISION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
 export function createCaseConnectorBindings(options: {
-  readonly directory: string;
+  readonly files: IStateFiles;
   readonly cases: CaseBook;
   readonly connectors: ConnectorBook;
   /** The same filesystem-backed lock that protects connector scope changes and removals. */
@@ -88,68 +75,47 @@ export function createCaseConnectorBindings(options: {
   /** The lock that protects case writes, including closure in another process. */
   readonly writes: ICaseActionScope;
 }): ICaseConnectorBindings {
-  mkdirSync(options.directory, { recursive: true, mode: 0o700 });
-  const pathOf = (caseId: string): string => {
+  const { files } = options;
+  const nameOf = (caseId: string): string => {
     if (!CASE_ID.test(caseId)) throw new ConnectorRefusedError('Invalid case id');
-    return join(options.directory, `${caseId}.json`);
-  };
-  // Preserve unexpected directories during explicit recovery instead of deleting their contents.
-  const retireDirectory = (path: string): void => {
-    try {
-      if (lstatSync(path).isDirectory()) renameSync(path, `${path}.damaged-${randomUUID()}`);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    }
+    return `${caseId}.json`;
   };
   const write = (caseId: string, value: ISavedBinding, recovering = false): void => {
-    const path = pathOf(caseId);
-    const temporary = `${path}.${randomUUID()}.tmp`;
+    const name = nameOf(caseId);
     try {
-      writeFileSync(temporary, `${JSON.stringify(value)}\n`, { mode: 0o600 });
-      if (recovering) retireDirectory(path);
-      renameSync(temporary, path);
+      // Preserve an unexpected folder during explicit recovery instead of deleting its contents.
+      files.write(name, `${JSON.stringify(value)}\n`, { retireFolder: recovering });
     } catch {
       throw new ConnectorRefusedError('The case connector setting could not be saved');
-    } finally {
-      rmSync(temporary, { force: true });
     }
   };
-  const recoveryPath = (caseId: string): string => `${pathOf(caseId)}.recovery`;
+  const recoveryName = (caseId: string): string => `${nameOf(caseId)}.recovery`;
   const clearRecovery = (caseId: string): void => {
     try {
-      retireDirectory(recoveryPath(caseId));
-      rmSync(recoveryPath(caseId), { force: true });
+      files.retireFolder(recoveryName(caseId));
+      files.remove(recoveryName(caseId));
     } catch {
       throw new ConnectorRefusedError('The case connector recovery setting could not be saved');
     }
   };
   const hasRecovery = (caseId: string): boolean => {
     try {
-      statSync(recoveryPath(caseId));
-      return true;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+      return files.inspect(recoveryName(caseId)) !== undefined;
+    } catch {
       throw new ConnectorRefusedError('The case connector recovery setting cannot be read');
     }
   };
   const recoveryRevision = (caseId: string): string => {
-    const path = recoveryPath(caseId);
+    const name = recoveryName(caseId);
     try {
       try {
-        const token = readFileSync(path, 'utf8').trim();
-        if (REVISION.test(token)) return `broken:${token}`;
+        const token = files.read(name)?.trim();
+        if (token !== undefined && REVISION.test(token)) return `broken:${token}`;
       } catch {
         /* Rotating the token also invalidates an unreadable recovery request. */
       }
-      const token = randomUUID();
-      const temporary = `${path}.${token}.tmp`;
-      try {
-        writeFileSync(temporary, `${token}\n`, { mode: 0o600 });
-        retireDirectory(path);
-        renameSync(temporary, path);
-      } finally {
-        rmSync(temporary, { force: true });
-      }
+      const token = crypto.randomUUID();
+      files.write(name, `${token}\n`, { retireFolder: true });
       return `broken:${token}`;
     } catch {
       throw new ConnectorRefusedError('The case connector recovery setting cannot be read');
@@ -157,7 +123,9 @@ export function createCaseConnectorBindings(options: {
   };
   const read = (caseId: string): ISavedBinding | undefined => {
     try {
-      const value: unknown = JSON.parse(readFileSync(pathOf(caseId), 'utf8'));
+      const text = files.read(nameOf(caseId));
+      if (text === undefined) return undefined;
+      const value: unknown = JSON.parse(text);
       if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error();
       const entry = value as { revision?: unknown; generation?: unknown; connectorId?: unknown };
       if (
@@ -190,8 +158,8 @@ export function createCaseConnectorBindings(options: {
     if (found !== undefined && !hasRecovery(caseId)) return found;
     const refreshed: ISavedBinding = {
       ...found,
-      revision: randomUUID(),
-      generation: randomUUID(),
+      revision: crypto.randomUUID(),
+      generation: crypto.randomUUID(),
     };
     write(caseId, refreshed);
     clearRecovery(caseId);
@@ -206,15 +174,15 @@ export function createCaseConnectorBindings(options: {
     const retained = new Set(
       (await options.cases.list(Number.POSITIVE_INFINITY)).map((item) => `${item.id}.json`),
     );
-    for (const name of readdirSync(options.directory)) {
-      const match = /^(case-[a-z0-9]{1,40}\.json)(?:\.recovery)?(?:\.[0-9a-f-]+\.tmp)?$/u.exec(
-        name,
-      );
+    for (const name of files.list()) {
+      const match =
+        /^(case-[a-z0-9]{1,40}\.json)(?:\.recovery)?(?:(?:\.[0-9]+)?\.[0-9a-f-]+\.tmp)?$/u.exec(
+          name,
+        );
       if (match !== null && (!retained.has(match[1]!) || name.endsWith('.tmp'))) {
         try {
-          const path = join(options.directory, name);
-          retireDirectory(path);
-          rmSync(path, { force: true });
+          files.retireFolder(name);
+          files.remove(name);
         } catch {
           // allow-fallback: an inaccessible orphan must not prevent a different case from being used.
         }
@@ -285,15 +253,15 @@ export function createCaseConnectorBindings(options: {
           if (found.state !== 'open') throw new ConnectorRefusedError('This case is closed');
         }
         const next: ISavedBinding = {
-          revision: randomUUID(),
-          generation: randomUUID(),
+          revision: crypto.randomUUID(),
+          generation: crypto.randomUUID(),
           ...(connectorId !== null && { connectorId }),
         };
         await prune();
         write(caseId, next, current.error === true);
         clearRecovery(caseId);
         if (connectorId !== null && (await options.cases.get(caseId))?.state !== 'open') {
-          write(caseId, { revision: randomUUID(), generation: randomUUID() });
+          write(caseId, { revision: crypto.randomUUID(), generation: crypto.randomUUID() });
           throw new ConnectorRefusedError('This case is closed');
         }
         return visible(next);
@@ -311,22 +279,22 @@ export function createCaseConnectorBindings(options: {
         }
         const next =
           current.error === true || found.state === 'closed'
-            ? { revision: randomUUID(), generation: randomUUID() }
-            : { ...current, revision: randomUUID() };
+            ? { revision: crypto.randomUUID(), generation: crypto.randomUUID() }
+            : { ...current, revision: crypto.randomUUID() };
         write(caseId, next, current.error === true);
         clearRecovery(caseId);
         return visible(next);
       }),
     closeLocked: async (caseId) => {
-      if (!existsSync(pathOf(caseId)) && !existsSync(recoveryPath(caseId))) return;
-      write(caseId, { revision: randomUUID(), generation: randomUUID() }, true);
+      if (!files.exists(nameOf(caseId)) && !files.exists(recoveryName(caseId))) return;
+      write(caseId, { revision: crypto.randomUUID(), generation: crypto.randomUUID() }, true);
       clearRecovery(caseId);
     },
     removeConnectorLocked: async (connectorId) => {
       const retained = new Set(
         (await options.cases.list(Number.POSITIVE_INFINITY)).map((item) => item.id),
       );
-      for (const name of readdirSync(options.directory)) {
+      for (const name of files.list()) {
         const match = /^(case-[a-z0-9]{1,40})\.json$/u.exec(name);
         if (match === null) continue;
         const caseId = match[1]!;
@@ -339,7 +307,7 @@ export function createCaseConnectorBindings(options: {
           clear = true;
         }
         if (clear) {
-          write(caseId, { revision: randomUUID(), generation: randomUUID() }, true);
+          write(caseId, { revision: crypto.randomUUID(), generation: crypto.randomUUID() }, true);
           clearRecovery(caseId);
         }
       }

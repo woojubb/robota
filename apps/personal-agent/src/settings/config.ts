@@ -46,7 +46,10 @@ export function loadConfig(stateDir: string): IPersonalAgentConfig {
 /** Write atomically, owner-only and to the disk: a crash leaves the old file or the new one. */
 export function saveConfig(stateDir: string, config: IPersonalAgentConfig): void {
   ensureStateDir(stateDir);
-  createStateFiles(stateDir, false).write(CONFIG_FILE, `${JSON.stringify(config, null, 2)}\n`);
+  createStateFiles(stateDir, { tighten: false }).write(
+    CONFIG_FILE,
+    `${JSON.stringify(config, null, 2)}\n`,
+  );
 }
 
 function isConfig(value: unknown): value is IPersonalAgentConfig {

@@ -2,7 +2,6 @@
  * The personal capabilities this root composes into its session. Each capability family arrives
  * here as tools plus a lifecycle; the root only lends it a state directory and the live session.
  */
-import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { BROWSER_INSTRUCTIONS, createBrowserTools } from './browser/tools.js';
@@ -49,7 +48,6 @@ import { callCaseConnector, captureCaseAction, createCaseAction } from './cases/
 import type { ICaseActionSnapshot } from './cases/action.js';
 import { createCaseApprovalRecorder } from './cases/approval-record.js';
 import { createSharedFeedStore } from './goals/feed-store.js';
-import { createSharedLock } from './base/host/node/shared-lock.js';
 import { createAgentPresence } from './base/host/node/presence.js';
 import { createCaseActionScope } from './connectors/tool-scope.js';
 import { createChannelTurns } from './channels/turns.js';
@@ -233,10 +231,12 @@ export function createPersonalCapabilities(
   options: IPersonalCapabilityOptions,
 ): IPersonalCapabilities {
   const host = createNodeHost(options.stateDir);
+  const root = host.files();
   const sideChats = createSideChatBook(host.files('side-chats'));
   // What the library forgets is also removed from the saved conversations that copied it.
   const forgetting = createConversationForgetting({
     stateDir: options.stateDir,
+    root,
     sideChats,
     ...(options.activity !== undefined && { activity: options.activity }),
   });
@@ -244,17 +244,13 @@ export function createPersonalCapabilities(
     store: createFileKnowledgeStore(host.files('wiki')),
     reach: forgetting.reach,
   });
-  const goalStore = createSharedFeedStore(options.stateDir);
+  const goalStore = createSharedFeedStore(root);
   const supportsDurableApprovals = process.platform !== 'win32';
   let answerOutbox: ReturnType<typeof createCaseAnswerOutbox> | undefined;
   let goals: GoalBook;
   goals = new GoalBook({
     store: goalStore,
-    withWriteLock: createSharedLock(
-      join(realpathSync(options.stateDir), '.goal-write.lock'),
-      'Goals',
-      (reason) => new GoalRefusedError(reason),
-    ),
+    withWriteLock: root.lock('.goal-write.lock', 'Goals', (reason) => new GoalRefusedError(reason)),
     withRemoveLock: async (id, work) => {
       const goal = await goals.get(id);
       if (goal?.caseId !== undefined && answerOutbox !== undefined)
@@ -269,8 +265,8 @@ export function createPersonalCapabilities(
   const caseActions = createCaseActionScope(join(options.stateDir, 'case-action-scope'));
   let caseBindings: ICaseConnectorBindings | undefined;
   const provisioned = createProvisionedConnectorStore(
-    join(options.stateDir, 'connector-provisioning'),
-    createFileConnectorStore(join(options.stateDir, 'connectors')),
+    host.lazyFiles('connector-provisioning'),
+    createFileConnectorStore(host.files('connectors')),
   );
   const connectorStore = provisioned.connectors;
   const connectorBook = new ConnectorBook({
@@ -367,9 +363,7 @@ export function createPersonalCapabilities(
   );
   let guiOrigins: readonly string[] = [];
   let channelTurns: IChannelTurns | undefined;
-  const cancellations = supportsDurableApprovals
-    ? createApprovalCancellations(options.stateDir)
-    : undefined;
+  const cancellations = supportsDurableApprovals ? createApprovalCancellations(root) : undefined;
   let approvals: IApprovalRegistry;
   approvals = createApprovalRegistry(
     goals,
@@ -473,17 +467,17 @@ export function createPersonalCapabilities(
   });
   // What kind of service each question came from and whether it was answered: counts and times only.
   const reactions = createCaseReactions({
-    directory: join(options.stateDir, 'case-reactions'),
+    files: host.files('case-reactions'),
     kindOf: async (id) => (await connectorBook.get(id))?.kind,
     card: (feedItemId) => goals.feedItem(feedItemId),
     ...(options.deliveryClock !== undefined && { now: options.deliveryClock }),
   });
-  const caseStore = createFileCaseStore(join(options.stateDir, 'cases'));
+  const caseStore = createFileCaseStore(host.files('cases'));
   // Case writes must not resurrect a closed case even when connector settings are unavailable.
   const caseWrites = createCaseActionScope(join(options.stateDir, 'cases'));
   let caseTurns: ICaseTurns;
   answerOutbox = createCaseAnswerOutbox({
-    stateDir: options.stateDir,
+    root,
     cases: caseStore,
     goals,
     ownerId: presence.id,
@@ -548,7 +542,7 @@ export function createPersonalCapabilities(
     },
   });
   caseBindings = createCaseConnectorBindings({
-    directory: join(options.stateDir, 'case-connector-bindings'),
+    files: host.files('case-connector-bindings'),
     cases,
     connectors: connectorBook,
     scope: caseActions,
@@ -625,7 +619,7 @@ export function createPersonalCapabilities(
     offers,
   });
   const connectorTools = createConnectorTools(connectors);
-  const recordCaseApproval = createCaseApprovalRecorder(join(options.stateDir, 'case-approvals'));
+  const recordCaseApproval = createCaseApprovalRecorder(host.lazyFiles('case-approvals'));
   const actionSchema = connectorTools.find(
     (tool) => tool.getName() === CONNECTOR_TOOL_NAMES.act,
   )!.schema;

@@ -1,23 +1,8 @@
 /** Durable cancellation intents survive a feed lock or an interrupted shutdown. */
-import { randomUUID } from 'node:crypto';
-import {
-  closeSync,
-  fsyncSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  readdirSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { dirname, join } from 'node:path';
-
 import { GoalRefusedError } from './book.js';
 import { createFileGoalStore } from './file-store.js';
 
-import { createSharedLock } from '../base/host/node/shared-lock.js';
+import type { IStateFiles } from '../base/host/host.js';
 
 export interface IApprovalIdentity {
   readonly id: string;
@@ -45,15 +30,6 @@ export interface IApprovalIntent extends IApprovalIdentity {
 
 const FEED_ID = /^feed-[a-z0-9]{1,40}$/u;
 
-function syncDirectory(path: string): void {
-  const fd = openSync(path, 'r');
-  try {
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-}
-
 function parse(value: unknown): IApprovalIntent {
   if (typeof value !== 'object' || value === null || Array.isArray(value))
     throw new Error('Invalid cancellation');
@@ -78,23 +54,24 @@ function parse(value: unknown): IApprovalIntent {
   };
 }
 
-export function createApprovalCancellations(stateDir: string): IApprovalCancellations {
-  const directory = join(stateDir, 'approval-cancellations');
-  const withFeedLock = createSharedLock(
-    join(realpathSync(stateDir), '.feed-write.lock'),
+export function createApprovalCancellations(root: IStateFiles): IApprovalCancellations {
+  const records = root.folder('approval-cancellations', { lazy: true });
+  const withFeedLock = root.lock(
+    '.feed-write.lock',
     'The feed',
     (reason) => new GoalRefusedError(reason),
   );
-  const feed = createFileGoalStore(join(stateDir, 'goals'));
-  const pathOf = (id: string): string => {
+  const goals = root.folder('goals');
+  const feed = createFileGoalStore(goals);
+  const nameOf = (id: string): string => {
     if (!FEED_ID.test(id)) throw new Error('Invalid approval id');
-    return join(directory, `${id}.json`);
+    return `${id}.json`;
   };
-  const read = (path: string): IApprovalIntent | undefined => {
+  const read = (name: string): IApprovalIntent | undefined => {
     try {
-      return parse(JSON.parse(readFileSync(path, 'utf8')));
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+      const text = records.read(name);
+      return text === undefined ? undefined : parse(JSON.parse(text));
+    } catch {
       throw new Error('An approval cancellation cannot be read');
     }
   };
@@ -105,50 +82,23 @@ export function createApprovalCancellations(stateDir: string): IApprovalCancella
     a.tool === b.tool &&
     a.detail === b.detail;
   const write = (expected: IApprovalIdentity, phase: IApprovalIntent['phase']): void => {
-    const path = pathOf(expected.id);
-    const temporary = join(directory, `${randomUUID()}.tmp`);
-    let created = false;
-    try {
-      const fd = openSync(temporary, 'wx', 0o600);
-      created = true;
-      try {
-        writeFileSync(fd, `${JSON.stringify({ ...expected, phase })}\n`);
-        fsyncSync(fd);
-      } finally {
-        closeSync(fd);
-      }
-      renameSync(temporary, path);
-      syncDirectory(directory);
-    } finally {
-      if (created) rmSync(temporary, { force: true });
-    }
+    records.write(nameOf(expected.id), `${JSON.stringify({ ...expected, phase })}\n`);
   };
   const syncFeed = (): void => {
-    const feed = join(stateDir, 'goals', 'feed.json');
-    try {
-      const fd = openSync(feed, 'r');
-      try {
-        fsyncSync(fd);
-      } finally {
-        closeSync(fd);
-      }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    }
-    syncDirectory(join(stateDir, 'goals'));
+    if (goals.exists('feed.json')) goals.flush('feed.json');
+    else goals.flush();
   };
   return {
     mark(expected) {
-      mkdirSync(directory, { recursive: true, mode: 0o700 });
-      syncDirectory(dirname(directory));
-      const existing = read(pathOf(expected.id));
+      records.ensure();
+      const existing = read(nameOf(expected.id));
       if (existing !== undefined && !same(existing, expected))
         throw new Error('The approval cancellation changed');
       if (existing?.phase !== 'pending') write(expected, 'pending');
     },
     async authorize(expected, state, stillWaiting, handoff) {
       await withFeedLock(async () => {
-        const existing = read(pathOf(expected.id));
+        const existing = read(nameOf(expected.id));
         if (!stillWaiting()) throw new Error('The approval was cancelled');
         if (existing === undefined || !same(existing, expected) || existing.phase !== 'pending')
           throw new Error('The approval intent changed');
@@ -171,29 +121,28 @@ export function createApprovalCancellations(stateDir: string): IApprovalCancella
     },
     list() {
       try {
-        return readdirSync(directory)
+        return records
+          .list()
           .filter((name) => name.endsWith('.json'))
           .map((name) => {
-            const item = read(join(directory, name));
+            const item = read(name);
             if (item === undefined || name !== `${item.id}.json`)
               throw new Error('Invalid cancellation');
             return item;
           });
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      } catch {
         throw new Error('Approval cancellations cannot be read');
       }
     },
     async finish(expected) {
       await withFeedLock(async () => {
-        const path = pathOf(expected.id);
-        const existing = read(path);
+        const name = nameOf(expected.id);
+        const existing = read(name);
         if (existing === undefined) return;
         if (!same(existing, expected)) throw new Error('The approval cancellation changed');
         await feed.listFeed(0);
         syncFeed();
-        rmSync(path);
-        syncDirectory(directory);
+        records.remove(name);
       });
     },
   };
