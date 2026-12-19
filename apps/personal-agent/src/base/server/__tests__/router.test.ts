@@ -78,14 +78,20 @@ describe('the router', () => {
     expect(await via('cases/mine/connector')).toEqual({ via: 'fixed' });
   });
 
-  it('names no route when a segment is missing or left over, or when the method is not the route’s', () => {
+  it('names no route when a segment is missing or left over, or when the method is not the route’s', async () => {
     const router = build();
-    expect(router.answer(request('GET', 'cases/abc/connector/extra'))).toBeUndefined();
-    expect(router.answer(request('GET', 'cases/reactions/extra'))).toBeUndefined();
-    expect(router.answer(request('GET', ''))).toBeUndefined();
-    expect(router.answer(request('GET', 'elsewhere'))).toBeUndefined();
-    expect(router.answer(request('DELETE', 'cases'))).toBeUndefined();
-    expect(router.answer(request('POST', 'cases'))).toBeUndefined();
+    const unnamed = async (method: string, path: string) =>
+      (await router.answer(request(method, path))).status;
+    expect(await unnamed('GET', 'cases/abc/connector/extra')).toBe(404);
+    expect(await unnamed('GET', 'cases/reactions/extra')).toBe(404);
+    expect(await unnamed('GET', '')).toBe(404);
+    expect(await unnamed('GET', 'elsewhere')).toBe(404);
+    expect(await unnamed('DELETE', 'cases')).toBe(404);
+    expect(await unnamed('POST', 'cases')).toBe(404);
+    expect(await router.answer(request('GET', 'elsewhere'))).toEqual({
+      status: 404,
+      body: { error: 'not found' },
+    });
     expect(router.rulesOf(request('GET', 'cases/abc/connector/extra'))).toBeUndefined();
   });
 

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { Button } from '../shell/ui.js';
 
-import type { IBrowserScreenshotView, IBrowserWatchView, IPersonalApi } from '../shell/client.js';
+import type { IPersonalApi } from '../shell/client.js';
+import type { IBrowserScreenshotView, IBrowserWatchView } from '../../src/browser/contract.js';
 
 /** How often an open panel looks again while the agent works. */
 const REFRESH_MS = 2000;

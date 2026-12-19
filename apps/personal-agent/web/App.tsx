@@ -21,7 +21,10 @@ import { SearchView } from './knowledge/Search.js';
 import { SettingsView } from './settings/Settings.js';
 
 import type { IWebProductIdentity } from '@robota-sdk/agent-ui-web/client';
-import type { IFeedItemView, IPersonalApi, ISideChatView, ISpaceView } from './shell/client.js';
+import type { IPersonalApi } from './shell/client.js';
+import type { ISideChatView } from '../src/conversations/contract.js';
+import type { IFeedItemView } from '../src/goals/contract.js';
+import type { ISpaceView } from '../src/spaces/contract.js';
 import type { TTab } from './shell/menu.js';
 
 /** The personal agent's identity for the shared surface: its name, and the browser storage it owns. */
@@ -370,9 +373,11 @@ function Shell({
         <div className={view === 'chat' ? 'relative flex h-full min-h-0' : 'hidden'}>
           <div className="relative min-w-0 flex-1">
             <SessionSurface
-              state={hosted && !chatReady && chat.status === 'connected'
-                ? { ...chat, status: 'connecting' }
-                : chat}
+              state={
+                hosted && !chatReady && chat.status === 'connected'
+                  ? { ...chat, status: 'connecting' }
+                  : chat
+              }
               surface="web"
               draftMode="persistent"
               onOpenModelSettings={() => show('settings')}

@@ -9,7 +9,9 @@ import { OFFERS_IN_FEED, OFFERS_REFRESH_MS } from '../../tasks/OfferFeed.js';
 import { offer, offersWorld } from '../../testing/offers-world.js';
 
 import type { IOffersWorld } from '../../testing/offers-world.js';
-import type { IFeedItemView, IPersonalApi, ITaskOfferView } from '../../shell/client.js';
+import type { IPersonalApi } from '../../shell/client.js';
+import type { IFeedItemView } from '../../../src/goals/contract.js';
+import type { ITaskOfferView } from '../../../src/tasks/contract.js';
 
 afterEach(() => {
   cleanup();

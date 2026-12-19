@@ -1,11 +1,12 @@
 import { checkConnectorInput, ConnectorRefusedError } from './book.js';
 import { classifyTool } from './registry.js';
+import { RefusedError } from '../base/kernel/refused.js';
 
 import type { TDigest } from '../base/host/host.js';
 import type { IConnector } from './types.js';
-import type { ILoopbackGuiApiResponse } from '@robota-sdk/agent-local-host';
 import type { ICaseActionScope } from './tool-scope.js';
-import type { TConnectorsApi } from './connection.js';
+import type { IProvisionAnswer, IProvisionRequest } from './contract.js';
+import type { TProvisionRoutes } from './routes.js';
 import type { IMcpConnectorProtocol } from './node/mcp-protocol.js';
 import type { createProvisionedConnectorStore, IProvisionedRecord } from './provisioned-store.js';
 
@@ -25,7 +26,8 @@ interface IProvisioningOptions {
   >;
 }
 
-function parse(body: unknown, id: string, digest: TDigest) {
+/** What the request asks for, checked and in the words it will be kept in. */
+function check(body: unknown): IProvisionRequest {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
     throw new ConnectorRefusedError('Connector provisioning needs a JSON object');
   }
@@ -66,12 +68,25 @@ function parse(body: unknown, id: string, digest: TDigest) {
     protocol: 'mcp',
     ...(tokenHeader !== undefined && { tokenHeader: tokenHeader.toLowerCase() }),
   });
-  const intent = {
+  return {
     title: checked.title,
     endpoint: checked.endpoint,
     auth,
+    ...(token !== undefined && { token }),
     ...(checked.tokenHeader !== undefined && { tokenHeader: checked.tokenHeader }),
-    readOnlyTools: [...new Set(readTools)].sort(),
+    readTools: [...new Set(readTools)].sort(),
+  };
+}
+
+/** The connector a request would install, and the fingerprint that tells a retry from a different request. */
+function plan(request: IProvisionRequest, id: string, digest: TDigest) {
+  // The order of these fields is part of the fingerprint a stored receipt was made with.
+  const intent = {
+    title: request.title,
+    endpoint: request.endpoint,
+    auth: request.auth,
+    ...(request.tokenHeader !== undefined && { tokenHeader: request.tokenHeader }),
+    readOnlyTools: request.readTools,
   } satisfies Pick<IConnector, 'title' | 'endpoint' | 'auth' | 'tokenHeader' | 'readOnlyTools'>;
   const at = new Date().toISOString();
   const connector: IConnector = {
@@ -83,26 +98,30 @@ function parse(body: unknown, id: string, digest: TDigest) {
     createdAt: at,
     updatedAt: at,
   };
-  return { connector, fingerprint: digest(JSON.stringify(intent)), token };
+  return { connector, fingerprint: digest(JSON.stringify(intent)), token: request.token };
 }
 
-function view(connectorId: string, record: IProvisionedRecord): ILoopbackGuiApiResponse {
+function view(connectorId: string, record: IProvisionedRecord): IProvisionAnswer {
   return {
-    status: 200,
-    body: {
-      operation: {
-        connectorId,
-        state: record.state,
-        ...(record.state === 'failed' && { reason: record.reason }),
-      },
+    operation: {
+      connectorId,
+      state: record.state,
+      ...(record.state === 'failed' && { reason: record.reason }),
     },
   };
 }
 
-const conflict = (): ILoopbackGuiApiResponse => ({
-  status: 409,
-  body: { error: 'The provisioning key is already reserved for different settings' },
-});
+const conflict = (): RefusedError =>
+  new RefusedError('The provisioning key is already reserved for different settings', 409);
+
+const invalidKey = (): ConnectorRefusedError =>
+  new ConnectorRefusedError('Invalid connector provisioning key');
+
+/** The id a provisioning key names; a key is one word of letters, digits and a few marks. */
+function keyed(key: string, digest: TDigest): string {
+  if (!KEY.test(key)) throw invalidKey();
+  return `connector-provisioned-${digest(key).slice(0, 40)}`;
+}
 
 /** An install receipt is historical. Later owner actions never restart an install. */
 export function createConnectorProvisioning({
@@ -110,13 +129,10 @@ export function createConnectorProvisioning({
   store,
   caseActions,
   mcp,
-}: IProvisioningOptions): TConnectorsApi {
-  const inProgress = new Map<string, Promise<ILoopbackGuiApiResponse>>();
+}: IProvisioningOptions): TProvisionRoutes {
+  const inProgress = new Map<string, Promise<IProvisionAnswer>>();
 
-  async function finish(
-    id: string,
-    input: ReturnType<typeof parse>,
-  ): Promise<ILoopbackGuiApiResponse> {
+  async function finish(id: string, input: ReturnType<typeof plan>): Promise<IProvisionAnswer> {
     const { connector, fingerprint, token } = input;
     const probe = await mcp.probe(connector, token);
     const hasReadTools =
@@ -128,7 +144,7 @@ export function createConnectorProvisioning({
 
     return caseActions.exclusive(async () => {
       const prior = store.read(id);
-      if (prior === undefined || prior.fingerprint !== fingerprint) return conflict();
+      if (prior === undefined || prior.fingerprint !== fingerprint) throw conflict();
       if (prior.state !== 'pending') return view(id, prior);
       const record: IProvisionedRecord = hasReadTools
         ? { fingerprint, state: 'installed', connector }
@@ -146,52 +162,66 @@ export function createConnectorProvisioning({
     });
   }
 
-  return async (request) => {
-    const [area, action, key, ...extra] = request.segments;
-    if (area !== 'connectors' || action !== 'provision' || extra.length > 0) return undefined;
-    if (request.method !== 'PUT' && request.method !== 'GET') return undefined;
-    if (key === undefined || !KEY.test(key)) {
-      throw new ConnectorRefusedError('Invalid connector provisioning key');
-    }
-    const id = `connector-provisioned-${digest(key).slice(0, 40)}`;
-    if (request.method === 'GET') {
-      const record = store.read(id);
-      return record === undefined
-        ? { status: 404, body: { error: 'No connector provisioning request' } }
-        : view(id, record);
-    }
+  /** A path that stops before its key is refused like a key that cannot be one. */
+  const withoutKey = async (): Promise<never> => {
+    throw invalidKey();
+  };
 
-    const input = parse(request.body, id, digest);
-    const prior = await caseActions.exclusive(async () => {
-      const record = store.read(id);
-      if (record === undefined && (await store.connectors.get(id)) !== undefined) return undefined;
-      if (
-        record !== undefined &&
-        (record.state !== 'pending' || record.fingerprint !== input.fingerprint)
-      ) {
-        return record;
-      }
-      if (input.connector.auth === 'token' && input.token === undefined) {
-        throw new ConnectorRefusedError('A token is required before the connector is installed');
-      }
-      if (record !== undefined) {
-        if (input.connector.auth === 'token') mcp.dropProvisionedToken(id);
-        return record;
-      }
-      const pending = { fingerprint: input.fingerprint, state: 'pending' } as const;
-      store.write(id, pending);
-      return pending;
-    });
-    if (prior === undefined || prior.fingerprint !== input.fingerprint) return conflict();
-    if (prior.state !== 'pending') return view(id, prior);
-    const existing = inProgress.get(id);
-    if (existing !== undefined) return existing;
-    const work = finish(id, input);
-    inProgress.set(id, work);
-    try {
-      return await work;
-    } finally {
-      inProgress.delete(id);
-    }
+  return {
+    provisionedWithoutKey: { run: withoutKey },
+    provisionWithoutKey: { run: withoutKey },
+    provisioned: {
+      async run({ params }) {
+        const id = keyed(params.key, digest);
+        const record = store.read(id);
+        if (record === undefined) throw new RefusedError('No connector provisioning request', 404);
+        return view(id, record);
+      },
+    },
+    provision: {
+      // The key is read before the body is, so a key that cannot be one is refused first.
+      input(raw, params) {
+        keyed(params.key, digest);
+        return check(raw);
+      },
+      async run({ params, input: request }) {
+        const id = keyed(params.key, digest);
+        const input = plan(request, id, digest);
+        const prior = await caseActions.exclusive(async () => {
+          const record = store.read(id);
+          if (record === undefined && (await store.connectors.get(id)) !== undefined)
+            return undefined;
+          if (
+            record !== undefined &&
+            (record.state !== 'pending' || record.fingerprint !== input.fingerprint)
+          ) {
+            return record;
+          }
+          if (input.connector.auth === 'token' && input.token === undefined) {
+            throw new ConnectorRefusedError(
+              'A token is required before the connector is installed',
+            );
+          }
+          if (record !== undefined) {
+            if (input.connector.auth === 'token') mcp.dropProvisionedToken(id);
+            return record;
+          }
+          const pending = { fingerprint: input.fingerprint, state: 'pending' } as const;
+          store.write(id, pending);
+          return pending;
+        });
+        if (prior === undefined || prior.fingerprint !== input.fingerprint) throw conflict();
+        if (prior.state !== 'pending') return view(id, prior);
+        const existing = inProgress.get(id);
+        if (existing !== undefined) return existing;
+        const work = finish(id, input);
+        inProgress.set(id, work);
+        try {
+          return await work;
+        } finally {
+          inProgress.delete(id);
+        }
+      },
+    },
   };
 }

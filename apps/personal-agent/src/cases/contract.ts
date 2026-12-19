@@ -32,7 +32,13 @@ export interface ICaseView {
 }
 
 /** One of the offered choices, or a reply in the person's own words. */
-export type TQuestionAnswer = { readonly choice?: string; readonly reply?: string };
+export type TQuestionAnswer = { readonly choice: string } | { readonly reply: string };
+
+/** An answer as the server reads it, before it knows which of the two it was given. */
+export interface IQuestionAnswerBody {
+  readonly choice?: string;
+  readonly reply?: string;
+}
 
 /** The owner's explicit choice of a service a case may use. */
 export interface ICaseConnectorBinding {
@@ -76,7 +82,7 @@ export const CASE_ROUTES = {
   answer: post(
     'feed/:itemId/answer',
     answers<{ readonly item: IFeedItemView; readonly case: ICaseView }>(),
-    takes<TQuestionAnswer>(),
+    takes<IQuestionAnswerBody>(),
     { needsAgent: true, finishBeforeStop: true },
   ),
 };

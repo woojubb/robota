@@ -8,9 +8,9 @@ import { vi } from 'vitest';
 import { sourceKey, topicKey } from '../tasks/offer-mute.js';
 
 import type { Mock } from 'vitest';
+import type { IPersonalApi } from '../shell/client.js';
 import type {
   IOfferPreferencesView,
-  IPersonalApi,
   ITaskDefinitionView,
   ITaskLaunchStatusView,
   ITaskOfferDecisionView,
@@ -18,7 +18,7 @@ import type {
   ITaskOffersView,
   ITaskStartAnswer,
   TTaskOfferDecisionRequest,
-} from '../shell/client.js';
+} from '../../src/tasks/contract.js';
 
 export const DEFAULT_PREFERENCES: IOfferPreferencesView = {
   enabled: true,

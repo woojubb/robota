@@ -8,13 +8,10 @@ import { CaseConnector } from '../CaseConnector.js';
 import { CaseThread } from '../CaseThread.js';
 import { FeedView } from '../../feed/Feed.js';
 
-import type {
-  ICaseConnectorBinding,
-  ICaseView,
-  IConnectorView,
-  IFeedItemView,
-  IPersonalApi,
-} from '../../shell/client.js';
+import type { IPersonalApi } from '../../shell/client.js';
+import type { ICaseConnectorBinding, ICaseView } from '../../../src/cases/contract.js';
+import type { IConnectorView } from '../../../src/connectors/contract.js';
+import type { IFeedItemView } from '../../../src/goals/contract.js';
 
 afterEach(() => {
   cleanup();

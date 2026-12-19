@@ -7,14 +7,14 @@ import { BrowseView } from '../Browse.js';
 import { FeedView } from '../../feed/Feed.js';
 import { LAUNCH_REFRESH_MS } from '../LaunchStatus.js';
 
+import type { IPersonalApi } from '../../shell/client.js';
+import type { IFeedItemView } from '../../../src/goals/contract.js';
 import type {
-  IFeedItemView,
-  IPersonalApi,
   ITaskDefinitionView,
   ITaskEvidenceView,
   ITaskLaunchStatusView,
   ITaskStartAnswer,
-} from '../../shell/client.js';
+} from '../../../src/tasks/contract.js';
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });

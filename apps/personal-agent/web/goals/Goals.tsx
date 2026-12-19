@@ -3,7 +3,8 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { Button, Notice, ViewFrame, errorText, inputClass, interval, when } from '../shell/ui.js';
 
-import type { IGoalRunView, IGoalView, IPersonalApi } from '../shell/client.js';
+import type { IPersonalApi } from '../shell/client.js';
+import type { IGoalRunView, IGoalView } from '../../src/goals/contract.js';
 
 const REFRESH_MS = 3_000;
 

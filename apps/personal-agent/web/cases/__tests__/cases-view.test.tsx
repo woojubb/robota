@@ -6,12 +6,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../shell/client.js';
 import { FeedView } from '../../feed/Feed.js';
 
-import type {
-  ICaseView,
-  IFeedItemView,
-  IFeedQuestionView,
-  IPersonalApi,
-} from '../../shell/client.js';
+import type { IPersonalApi } from '../../shell/client.js';
+import type { ICaseView } from '../../../src/cases/contract.js';
+import type { IFeedItemView, IFeedQuestionView } from '../../../src/goals/contract.js';
 
 afterEach(cleanup);
 

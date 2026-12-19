@@ -3,7 +3,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { IdeaText } from '../ideas/IdeaText.js';
 import { Button, Notice, ViewFrame, errorText, inputClass } from '../shell/ui.js';
 
-import type { IIdeaView, IPageSummary, IPersonalApi, ISpaceView } from '../shell/client.js';
+import type { IPersonalApi } from '../shell/client.js';
+import type { IIdeaView } from '../../src/ideas/contract.js';
+import type { IPageSummary } from '../../src/knowledge/contract.js';
+import type { ISpaceView } from '../../src/spaces/contract.js';
 
 /**
  * One space, as its own tab: an area of the person's life with their instructions, the library pages
@@ -66,7 +69,11 @@ export function SpaceView({
       title={space.name}
       actions={
         <>
-          <Button tone="primary" disabled={!canStartChat} onClick={() => onStartChat(space.opening)}>
+          <Button
+            tone="primary"
+            disabled={!canStartChat}
+            onClick={() => onStartChat(space.opening)}
+          >
             New chat in this space
           </Button>
           <Button onClick={() => setEditing(true)}>Edit</Button>

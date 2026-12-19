@@ -2,7 +2,8 @@ import { useEffect, useId, useState } from 'react';
 
 import { Button, errorText, inputClass } from '../shell/ui.js';
 
-import type { IDeliverySettingsView, IDeliveryStatusView, IPersonalApi } from '../shell/client.js';
+import type { IPersonalApi } from '../shell/client.js';
+import type { IDeliverySettingsView, IDeliveryStatusView } from '../../src/delivery/contract.js';
 
 interface IForm {
   /** What the person typed, so a blank or a half-typed number is sent as it is and refused by the agent. */

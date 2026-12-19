@@ -4,7 +4,8 @@ import { ApiError } from '../shell/client.js';
 import { Button, inputClass } from '../shell/ui.js';
 
 import type { FormEvent } from 'react';
-import type { IPersonalApi, ITaskDefinitionView, ITaskInputView } from '../shell/client.js';
+import type { IPersonalApi } from '../shell/client.js';
+import type { ITaskDefinitionView, ITaskInputView } from '../../src/tasks/contract.js';
 
 /**
  * A key for one request to start a task: the agent answers the same key with the same launch, so the

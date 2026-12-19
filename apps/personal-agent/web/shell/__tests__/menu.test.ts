@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { FIXED_TABS, initialTab, moveTab, orderTabs } from '../menu.js';
 
-import type { ISpaceView } from '../client.js';
+import type { ISpaceView } from '../../../src/spaces/contract.js';
 
 const space = (id: string): ISpaceView => ({
   id,

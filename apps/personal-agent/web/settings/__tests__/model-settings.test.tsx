@@ -6,7 +6,7 @@ import { createPersonalApi } from '../../shell/client.js';
 import { SettingsView } from '../Settings.js';
 import { DEFAULT_PREFERENCES } from '../../testing/offers-world.js';
 
-import type { ISettings } from '../../shell/client.js';
+import type { ISettings } from '../../../src/settings/contract.js';
 
 afterEach(cleanup);
 

@@ -2,7 +2,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 
 import { Button, errorText, inputClass } from '../shell/ui.js';
 
-import type { IPersonalApi, IWebhookView, TWebhookFormat } from '../shell/client.js';
+import type { IPersonalApi } from '../shell/client.js';
+import type { IWebhookView, TWebhookFormat } from '../../src/delivery/contract.js';
 
 /**
  * The address the agent sends each notification to, such as the topic address of a push-to-phone service

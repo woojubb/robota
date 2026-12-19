@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '../../App.js';
 
-import type { IPersonalApi, ISpaceView } from '../../shell/client.js';
+import type { IPersonalApi } from '../../shell/client.js';
+import type { ISpaceView } from '../../../src/spaces/contract.js';
 
 const useWsSession = vi.hoisted(() => vi.fn());
 vi.mock('@robota-sdk/agent-ui-web/client', () => ({
@@ -101,7 +102,12 @@ describe('hosted Space chat openings', () => {
 
   it('sends only after the selected destination is bound and ready', async () => {
     const app = await beginOpening();
-    app.update({ sessionReady: false, transcriptReady: false, boundSessionId: 'new-chat', messages: [] });
+    app.update({
+      sessionReady: false,
+      transcriptReady: false,
+      boundSessionId: 'new-chat',
+      messages: [],
+    });
     await act(async () => app.acknowledge('new-chat'));
     expect(app.send).not.toHaveBeenCalled();
     app.update({ sessionReady: true, sessionStatus: { sessionId: 'new-chat' } });
@@ -131,23 +137,26 @@ describe('hosted Space chat openings', () => {
     expect(app.send).not.toHaveBeenCalled();
   });
 
-  it.each(['refusal', 'epoch change', 'moved destination'])('discards the prompt after %s', async (interruption) => {
-    const app = await beginOpening();
-    if (interruption === 'refusal') {
-      await act(async () => app.reject(new Error('The host refused to create a chat.')));
-    } else {
-      app.update({ sessionReady: false, boundSessionId: 'new-chat' });
-      await act(async () => app.acknowledge('new-chat'));
-      if (interruption === 'epoch change') app.update({ connectionEpoch: 2 });
-      else app.update({ boundSessionId: 'another-chat' });
-    }
+  it.each(['refusal', 'epoch change', 'moved destination'])(
+    'discards the prompt after %s',
+    async (interruption) => {
+      const app = await beginOpening();
+      if (interruption === 'refusal') {
+        await act(async () => app.reject(new Error('The host refused to create a chat.')));
+      } else {
+        app.update({ sessionReady: false, boundSessionId: 'new-chat' });
+        await act(async () => app.acknowledge('new-chat'));
+        if (interruption === 'epoch change') app.update({ connectionEpoch: 2 });
+        else app.update({ boundSessionId: 'another-chat' });
+      }
 
-    app.update({
-      sessionReady: true,
-      boundSessionId: 'new-chat',
-      sessionStatus: { sessionId: 'new-chat' },
-      messages: [],
-    });
-    expect(app.send).not.toHaveBeenCalled();
-  });
+      app.update({
+        sessionReady: true,
+        boundSessionId: 'new-chat',
+        sessionStatus: { sessionId: 'new-chat' },
+        messages: [],
+      });
+      expect(app.send).not.toHaveBeenCalled();
+    },
+  );
 });

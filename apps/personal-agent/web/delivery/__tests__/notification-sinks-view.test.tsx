@@ -10,12 +10,9 @@ import { NotificationAddress } from '../NotificationAddress.js';
 import { SettingsView } from '../../settings/Settings.js';
 import { DEFAULT_PREFERENCES } from '../../testing/offers-world.js';
 
-import type {
-  IBrowserNotificationView,
-  IFeedItemView,
-  IPersonalApi,
-  IWebhookView,
-} from '../../shell/client.js';
+import type { IPersonalApi } from '../../shell/client.js';
+import type { IBrowserNotificationView, IWebhookView } from '../../../src/delivery/contract.js';
+import type { IFeedItemView } from '../../../src/goals/contract.js';
 
 afterEach(() => {
   cleanup();

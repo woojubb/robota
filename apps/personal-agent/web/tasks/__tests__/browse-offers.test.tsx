@@ -21,7 +21,7 @@ import type {
   ITaskDefinitionView,
   ITaskLaunchStatusView,
   ITaskStartAnswer,
-} from '../../shell/client.js';
+} from '../../../src/tasks/contract.js';
 
 afterEach(cleanup);
 

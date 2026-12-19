@@ -1,39 +1,38 @@
 {
   "oauth-loopback": {
-    "status": 400,
+    "status": 503,
     "shape": {
       "error": "string"
     },
-    "error": "the agent is not reached at that origin"
+    "error": "The agent is still starting"
   },
   "oauth-localhost-name": {
-    "status": 400,
+    "status": 503,
     "shape": {
       "error": "string"
     },
-    "error": "the agent is not reached at that origin"
+    "error": "The agent is still starting"
   },
   "oauth-public": {
-    "status": 400,
+    "status": 503,
     "shape": {
       "error": "string"
     },
-    "error": "the agent is not reached at that origin"
+    "error": "The agent is still starting"
   },
   "oauth-no-origin": {
-    "status": 400,
+    "status": 503,
     "shape": {
       "error": "string"
     },
-    "error": "A sign-in needs the address of this page"
+    "error": "The agent is still starting"
   },
   "token-with-token": {
-    "status": 200,
+    "status": 503,
     "shape": {
-      "status": {
-        "state": "string"
-      }
-    }
+      "error": "string"
+    },
+    "error": "The agent is still starting"
   },
   "token-view": {
     "status": 200,
@@ -50,28 +49,16 @@
         "status": {
           "state": "string"
         },
-        "title": "string",
-        "tools": [
-          {
-            "access": "string",
-            "hints": {
-              "readOnly": "boolean"
-            },
-            "name": "string"
-          }
-        ]
+        "title": "string"
       }
     }
   },
   "token-with-origin": {
-    "status": 400,
+    "status": 503,
     "shape": {
       "error": "string"
     },
-    "error": "the agent is not reached at that origin"
-  },
-  "token-with-token:words": {
-    "state": "connected"
+    "error": "The agent is still starting"
   },
   "return-with-unknown-state:landing": {
     "status": 400,

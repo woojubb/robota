@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { API_WRITE_HEADER, ApiError, createPersonalApi } from '../client.js';
 import { originLabel } from '../../knowledge/Library.js';
 
-import type { IClaimView } from '../client.js';
+import type { IClaimView } from '../../../src/knowledge/contract.js';
 
 function recorder(answer: { status: number; body: unknown }) {
   const calls: { url: string; init: RequestInit | undefined }[] = [];
