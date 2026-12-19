@@ -29,6 +29,17 @@
         "default": "./dist/client/index.cjs"
       }
     },
+    "./caller": {
+      "source": "./src/caller/index.ts",
+      "import": {
+        "types": "./dist/caller/index.d.ts",
+        "default": "./dist/caller/index.js"
+      },
+      "require": {
+        "types": "./dist/caller/index.d.cts",
+        "default": "./dist/caller/index.cjs"
+      }
+    },
     "./cloudflare": {
       "source": "./src/cloudflare/index.ts",
       "import": {

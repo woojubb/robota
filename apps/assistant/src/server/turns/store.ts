@@ -185,6 +185,7 @@ export function createStore(sql: ISql) {
         action,
       );
       if (rows.length === 0) return undefined;
+      if (rows[0]?.['n'] === -1) return [];
       return rows.map((row) => ({
         toolCallId: textOf(row, 'call'),
         output: textOf(row, 'output'),
@@ -197,6 +198,24 @@ export function createStore(sql: ISql) {
       action: string,
       results: readonly (ICarriedOut & Pick<IMade, 'changed' | 'refused'>)[],
     ): void {
+      // An empty action still needs a receipt: a lost answer must find that it was handled.
+      if (results.length === 0)
+        sql.run(
+          'INSERT INTO calls (run, action, n, call, output, error, made) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          run,
+          action,
+          -1,
+          '',
+          '',
+          0,
+          JSON.stringify({
+            changed: false,
+            refused: false,
+            entries: [],
+            memories: [],
+            actions: [],
+          } satisfies IMade),
+        );
       results.forEach(({ toolCallId, output, isError, ...made }, n) =>
         sql.run(
           'INSERT INTO calls (run, action, n, call, output, error, made) VALUES (?, ?, ?, ?, ?, ?, ?)',

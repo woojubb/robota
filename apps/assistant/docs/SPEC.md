@@ -29,7 +29,7 @@ anything that is hard to undo. It runs on the hosted platform as any customer wo
 - One object for each person holds all of their data, and one directory holds who there is and the counts over
   everybody. An object nobody signed in to stays empty.
 - The object talks to the outside only beside what it writes: a slow service never holds back the next reminder.
-- Every run is stored with its exact request before it is sent, and has an id of its own.
+- Every run is stored with its exact request before it is sent, and has an id of its own. A tool's effect and answer are kept together; a lost answer reuses them. Every run it started is settled and deleted.
 
 ## Non-goals
 

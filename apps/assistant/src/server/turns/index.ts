@@ -164,7 +164,7 @@ export function createTurns(core: ICore, ports: IPorts, host: IHost) {
       },
       'POST /turns/:id/stop': ({ params: [id] }) => {
         const turn = asked(id);
-        if (isOpen(turn)) ends.stop(turn);
+        if (isOpen(turn)) drives.asked.stop(turn.id);
         port.kick();
         return rev();
       },
