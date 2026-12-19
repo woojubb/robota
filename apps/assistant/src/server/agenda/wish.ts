@@ -9,6 +9,8 @@ export const KINDS = ['remind', 'appointment', 'look', 'todo'] as const;
 export const EVERY = ['day', 'weekday', 'week', 'month', 'year'] as const;
 /** An appointment is mentioned an hour before, unless somebody says otherwise. */
 const USUAL_LEAD_MINUTES = 60;
+/** Monday to Friday, as days of a week. */
+const WORKING_DAYS = '12345';
 const FIRST_YEAR = 1900;
 const LAST_YEAR = 2100;
 
@@ -25,7 +27,7 @@ export function unfit(why: string, code: TErrorCode = 'invalid'): never {
   throw new Unfit(code, why);
 }
 
-/** Only what was given. `repeat: null` ends a repeat. */
+/** Only what was given. `repeat: null` ends a repeat: so a page says it, and a tool translates to it. */
 export interface IGiven {
   kind?: TEntryKind;
   title?: string;
@@ -53,17 +55,32 @@ function readRepeat(value: unknown): IRepeat {
   const rhythm =
     EVERY.find((one) => one === every) ?? unfit(`every is one of ${EVERY.join(', ')}.`);
   if (!Array.isArray(days) || days.length === 0) return { every: rhythm };
-  if (rhythm !== 'week') unfit('days go with every: week only.');
   const right = days.every((day) => Number.isInteger(day) && day >= 1 && day <= 7);
   if (!right) unfit('days are numbers from 1 (Monday) to 7 (Sunday).');
-  return { every: rhythm, days: [...new Set(days as number[])].sort((a, b) => a - b) };
+  const which = [...new Set(days as number[])].sort((a, b) => a - b);
+  if (rhythm === 'weekday' && which.join('') === WORKING_DAYS) return { every: rhythm };
+  if (rhythm !== 'week') unfit('days go with every: week only.');
+  return { every: rhythm, days: which };
 }
 
-function readDate(value: unknown): string {
-  const year = typeof value === 'string' ? Number(value.slice(0, 4)) : 0;
-  if (typeof value !== 'string' || !isDate(value) || year < FIRST_YEAR || year > LAST_YEAR)
+/** Also with seconds, or with one digit for the hour. */
+function clockOf(value: unknown): string | undefined {
+  const [, hour = '', minutes = ''] = /^(\d{1,2})(:\d{2})(?::\d{2})?$/u.exec(String(value)) ?? [];
+  const clock = `${hour.padStart(2, '0')}${minutes}`;
+  return isClock(clock) ? clock : undefined;
+}
+
+const readClock = (value: unknown): string =>
+  clockOf(value) ?? unfit('There is no such time. Give it as HH:MM, 24 hours.');
+
+/** A date, and the clock that models put behind it. Midnight there is only their way to write a day. */
+function readDate(value: unknown): Pick<IGiven, 'date' | 'time'> {
+  const [date = '', behind = '00:00'] = typeof value === 'string' ? value.split('T') : [];
+  const time = clockOf(behind);
+  const year = Number(date.slice(0, 4));
+  if (!isDate(date) || !time || year < FIRST_YEAR || year > LAST_YEAR)
     unfit('There is no such date. Give it as YYYY-MM-DD.');
-  return value as string;
+  return { date, ...(time === '00:00' ? {} : { time }) };
 }
 
 export function given(raw: Readonly<Record<string, unknown>>): IGiven {
@@ -79,15 +96,8 @@ export function given(raw: Readonly<Record<string, unknown>>): IGiven {
             unfit(`A title has 1 to ${LIMITS.titleChars} characters.`),
         }
       : {}),
-    ...(isGiven(date) ? { date: readDate(date) } : {}),
-    ...(isGiven(time)
-      ? {
-          time:
-            typeof time === 'string' && isClock(time)
-              ? time
-              : unfit('There is no such time. Give it as HH:MM, 24 hours.'),
-        }
-      : {}),
+    ...(isGiven(date) ? readDate(date) : {}),
+    ...(isGiven(time) ? { time: readClock(time) } : {}),
     ...(repeat === null ? { repeat: null } : isGiven(repeat) ? { repeat: readRepeat(repeat) } : {}),
     ...(isGiven(lead)
       ? {

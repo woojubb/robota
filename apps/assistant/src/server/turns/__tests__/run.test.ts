@@ -2,7 +2,8 @@ import type { IPlatformRun } from '@robota-sdk/service-kit';
 import { describe, expect, it } from 'vitest';
 
 import { faultOf, pauseAfter } from '../outside';
-import { addressesIn, answerOf, doingOf, readsWeb, sourcesOf, useOf } from '../run';
+import { addressesIn, doingOf, readsWeb, sourcesOf, useOf } from '../run';
+import { answerOf } from '../said';
 
 const run = (steps: unknown, more: Partial<IPlatformRun> = {}): IPlatformRun => ({
   id: 'run',
@@ -21,16 +22,6 @@ const result = (id: string, name: string, more = {}) => ({
   id,
   name,
   ...more,
-});
-
-describe('the answer', () => {
-  const says = (text: string) => ({ type: 'message', text });
-  it('is what was written after the last tool, not what was announced before it', () => {
-    const steps = [says('I will save it.'), result('a', 'add_entry', {}), says('It is saved.')];
-    expect(answerOf(run(steps))).toBe('It is saved.');
-    expect(answerOf(run(steps.slice(0, 2)))).toBe('I will save it.');
-    expect(answerOf(run([says('One.'), says('Two.')]))).toBe('One.\n\nTwo.');
-  });
 });
 
 describe('the sources of an answer', () => {

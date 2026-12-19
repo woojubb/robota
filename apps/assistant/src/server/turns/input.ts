@@ -40,9 +40,13 @@ export function createInput(core: ICore, ports: IPorts, store: TStore) {
       .filter(({ who }) => who === 'person')
       .map(({ pos, text, at }) => ({ pos, text, at: Date.parse(at) }));
 
-  /** The words the turn has, and those that came since while there is room, each of them whole. */
-  function gather(turn: string): IWaitingWords[] {
+  /**
+   * The words the turn has, and those that came since while there is room, each of them whole. A second run
+   * takes no new ones: when it brings nothing, the answer to the first ones is shown, and these would be lost.
+   */
+  function gather({ id: turn, undone }: ITurn): IWaitingWords[] {
     const words = wordsOf(turn);
+    if (undone) return words;
     const size = ({ text }: IWaitingWords) => codePoints(text) + BETWEEN.length;
     let room = INPUT_CHARS - words.reduce((sum, one) => sum + size(one), 0);
     const more: IWaitingWords[] = [];
@@ -71,7 +75,7 @@ export function createInput(core: ICore, ports: IPorts, store: TStore) {
       const searches = Math.max(0, Math.min(left, atMost));
       if (turn.work)
         return ports.agent.compose({ words: turn.work.title, own: turn.work, searches });
-      const words = core.change(() => gather(turn.id));
+      const words = core.change(() => gather(turn));
       const [first] = words;
       const { undone } = turn;
       return (

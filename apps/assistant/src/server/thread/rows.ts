@@ -32,6 +32,7 @@ export interface IExtra {
   cards?: TCardRef[];
   cut?: true;
   notOnAgenda?: true;
+  unchanged?: true;
   undelivered?: true;
 }
 

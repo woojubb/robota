@@ -1,4 +1,4 @@
-/** The model says that it did something, and called no tool for it: the person never reads that. */
+/** The model says that it did something, and called no tool for it: the person never reads that as it stands. */
 import { describe, expect, it } from 'vitest';
 
 import { LIMITS } from '../../../shared/contract';
@@ -87,12 +87,14 @@ describe('an answer that says it did what it did not do', () => {
       text: 'I will tell you tomorrow at nine.',
       notOnAgenda: true,
     });
+    expect((await t.items()).at(-1)).not.toHaveProperty('unchanged');
 
     const alone = talk();
     runs(alone, [{ output: CLAIM }], [{ fail: 'expired' }], [{ output: 'It is saved now.' }]);
     await alone.say('Tax tomorrow');
     await alone.later(MINUTE);
     expect(await alone.lines()).toEqual(['person: Tax tomorrow', 'assistant: It is saved now.']);
+    expect((await alone.items()).at(-1)).toMatchObject({ unchanged: true });
     expect(alone.seen.composed.at(-1)?.undone).toBe(CLAIM);
 
     const busy = talk();
@@ -108,6 +110,71 @@ describe('an answer that says it did what it did not do', () => {
     expect(await busy.lines()).toHaveLength(1);
     await busy.later(5 * MINUTE);
     expect(await busy.lines()).toContain('assistant: Now it is on your agenda.');
+  });
+
+  it('gets no second run when it read from the web, and is shown at once with a mark', async () => {
+    const t = talk();
+    runs(t, [{ pause: true }, { output: CLAIM }]);
+    await t.say('What became of my flight?');
+    const found = { title: 'News', url: 'https://news.example/flight' };
+    t.run().steps.push({ type: 'tool_result', id: 'w', name: 'web_search', sources: [found] });
+    t.s.platform.resume(t.run().id);
+    await t.later(MINUTE);
+    expect((await t.items()).slice(1)).toMatchObject([
+      { text: CLAIM, unchanged: true, sources: [found] },
+    ]);
+    expect(t.s.platform.state.putCalls).toBe(1);
+    expect(t.turn()).toBeUndefined();
+  });
+
+  it('leaves words that came meanwhile to the next turn, whatever becomes of the second run', async () => {
+    const WAYS: [TPlan, string[]][] = [
+      [[{ fail: 'failed' }], [CLAIM]],
+      [done, ['Now it is on your agenda.']],
+    ];
+    for (const [second, shown] of WAYS) {
+      const t = talk();
+      runs(t, [{ pause: true }, { output: CLAIM }], second, [{ output: 'It is Lima.' }]);
+      await t.say('Tax tomorrow');
+      await t.say('And the capital of Peru?');
+      t.s.platform.resume(t.run().id);
+      await t.later(MINUTE);
+      expect(await t.lines()).toEqual([
+        'person: Tax tomorrow',
+        'person: And the capital of Peru?',
+        ...shown.map((text) => `assistant: ${text}`),
+        'assistant: It is Lima.',
+      ]);
+      expect([...new Set(t.seen.composed.map(({ words }) => words))]).toEqual([
+        'Tax tomorrow',
+        'And the capital of Peru?',
+      ]);
+      const [first, second_, ...answers] = (await t.items()).map(({ turn }) => turn);
+      expect(answers).toEqual([first, second_]);
+    }
+  });
+
+  it('waits only minutes for its second run, since there is an answer already', async () => {
+    const away = talk();
+    runs(away, [{ output: CLAIM }]);
+    const { fetch } = away.s;
+    let submitted = 0;
+    away.s.fetch = (input, init) => {
+      if (init?.method === 'PUT' && (submitted += 1) === 2) away.s.platform.state.down = true;
+      return fetch(input, init);
+    };
+    await away.say('Tax tomorrow');
+    expect(away.turn()).toMatchObject({ state: 'waiting', reason: 'unavailable' });
+    await away.later(5 * MINUTE);
+    expect(away.turn()).toBeUndefined();
+    expect((await away.items()).slice(1)).toMatchObject([{ text: CLAIM, unchanged: true }]);
+
+    const slow = talk();
+    runs(slow, [{ output: CLAIM }], [{ pause: true }]);
+    await slow.say('Tax tomorrow');
+    await slow.later(6 * MINUTE);
+    expect((await slow.items()).slice(1)).toMatchObject([{ text: CLAIM, unchanged: true }]);
+    expect(slow.s.platform.runs.size).toBe(0);
   });
 
   it('is nothing to the lane of the assistant itself, which can only read', async () => {
@@ -156,11 +223,10 @@ describe('an answer that says it did what it did not do', () => {
 
 describe('a second run that brings no answer', () => {
   /** Ways in which there is no room for it, or nothing comes of it. */
-  const WAYS: [name: string, set: (t: TTalk, first: string) => void, reason: string][] = [
+  const WAYS: [name: string, set: (t: TTalk, first: string) => void][] = [
     [
       "the person's amount is used up",
       (t, output) => runs(t, [{ output, units: LIMITS.unitsPerDay }]),
-      'person_daily_limit',
     ],
     [
       "the service's day is used up",
@@ -171,7 +237,6 @@ describe('a second run that brings no answer', () => {
         t.s.host.service.reserve = (input) =>
           (asked += 1) === 1 ? reserve(input) : Promise.resolve('day_used');
       },
-      'service_daily_limit',
     ],
     [
       "the platform's day is used up",
@@ -186,9 +251,9 @@ describe('a second run that brings no answer', () => {
           return fetch(input, init);
         };
       },
-      'service_daily_limit',
     ],
-    ['it fails', (t, output) => runs(t, [{ output }], [{ fail: 'failed' }]), 'unavailable'],
+    ['it fails', (t, output) => runs(t, [{ output }], [{ fail: 'failed' }])],
+    ['it has nothing to say', (t, output) => runs(t, [{ output }], [{ output: '' }])],
   ];
 
   it.each(WAYS)('when %s: a promise is shown as one nobody keeps yet', async (_name, set) => {
@@ -209,25 +274,29 @@ describe('a second run that brings no answer', () => {
   });
 
   it.each(WAYS)(
-    'when %s: a claim is not shown, and can be asked again',
-    async (_name, set, reason) => {
+    'when %s: what was said is shown, marked as having changed nothing',
+    async (_name, set) => {
       const t = talk();
       set(t, CLAIM);
-      await t.say('Tax tomorrow');
-      expect(t.turn()).toMatchObject({ state: 'failed', reason });
-      expect((await t.items()).map(({ cause }) => cause)).toEqual(['said', 'notice']);
-      expect(JSON.stringify([await t.items(), t.rows('turns')])).not.toContain(CLAIM);
-
-      t.s.world.now += 24 * HOUR;
-      t.s.platform.state.refuseQuota = 0;
-      t.s.host.service.reserve = () => Promise.resolve({ searches: 0 });
-      // Asked again it is a turn of its own, with its own second chance.
-      runs(t, [{ output: CLAIM }], done);
-      expect((await t.s.request(`POST /turns/${t.turn()?.id}/again`)).status).toBe(200);
-      await t.s.calm();
-      expect((await t.items()).at(-1)?.text).toBe('Now it is on your agenda.');
+      await t.say('Is the tax on my agenda?');
+      const shown = (await t.items()).slice(1);
+      // It may have been true and only sounded like that, so it is never lost.
+      expect(shown).toMatchObject([{ cause: 'answer', text: CLAIM, unchanged: true }]);
+      expect(shown[0]).not.toHaveProperty('notOnAgenda');
+      expect(t.turn()).toBeUndefined();
+      await t.later(MINUTE);
+      expect(t.rows('drops')).toEqual([]);
     },
   );
+
+  it('but an answer that says nothing of the kind is shown as it is', async () => {
+    const t = talk();
+    runs(t, [{ output: CLAIM }], [{ output: 'It stands there since Monday.' }]);
+    await t.say('Is the tax on my agenda?');
+    const shown = (await t.items()).at(-1);
+    expect(shown).toMatchObject({ text: 'It stands there since Monday.' });
+    expect(shown).not.toHaveProperty('unchanged');
+  });
 
   it('but did something first says what was saved', async () => {
     const t = talk({ locale: 'en' });
@@ -237,6 +306,7 @@ describe('a second run that brings no answer', () => {
     expect(answer).toMatchObject({ cause: 'answer', cards: [{ kind: 'entry' }] });
     expect(answer?.text).not.toContain('tell you');
     expect(answer).not.toHaveProperty('notOnAgenda');
+    expect(answer).not.toHaveProperty('unchanged');
   });
 });
 

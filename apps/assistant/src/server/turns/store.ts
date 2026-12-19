@@ -28,7 +28,7 @@ export interface ITurn {
   work?: IOwnWork;
   /**
    * What its first run answered, saying that it did something it had not done. The turn has its second and
-   * last run then. `memoryRev`: the change number of the memories when it was said.
+   * last run then, and falls back to this. `memoryRev`: the change number of the memories when it was said.
    */
   undone?: ISaid & { memoryRev: number };
   composedAt: number;
