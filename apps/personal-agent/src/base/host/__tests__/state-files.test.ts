@@ -295,23 +295,27 @@ describe('the operations a recovery relies on', () => {
     expect(files.list().some((name) => name.endsWith('.tmp'))).toBe(false);
   });
 
-  it('runs the work of a lock one at a time and lets go of it afterwards', async () => {
-    const files = createStateFiles(join(root, 'locked'));
-    const locked = files.lock('.write.lock', 'The example', (reason) => new RefusedError(reason));
-    const order: string[] = [];
-    await Promise.all([
-      locked(async () => {
-        order.push('first in');
-        await new Promise((resolve) => setTimeout(resolve, 50));
-        order.push('first out');
-      }),
-      locked(async () => {
-        order.push('second in');
-      }),
-    ]);
-    expect(order).toEqual(['first in', 'first out', 'second in']);
-    expect(files.exists('.write.lock')).toBe(false);
-  });
+  // The directory lock itself is not available on Windows: its own suites fail there before and after.
+  it.skipIf(!posix)(
+    'runs the work of a lock one at a time and lets go of it afterwards',
+    async () => {
+      const files = createStateFiles(join(root, 'locked'));
+      const locked = files.lock('.write.lock', 'The example', (reason) => new RefusedError(reason));
+      const order: string[] = [];
+      await Promise.all([
+        locked(async () => {
+          order.push('first in');
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          order.push('first out');
+        }),
+        locked(async () => {
+          order.push('second in');
+        }),
+      ]);
+      expect(order).toEqual(['first in', 'first out', 'second in']);
+      expect(files.exists('.write.lock')).toBe(false);
+    },
+  );
 });
 
 describe('this machine as the host', () => {
