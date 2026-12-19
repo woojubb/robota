@@ -11,18 +11,23 @@ import {
   existsSync,
   fsyncSync,
   linkSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   renameSync,
   rmSync,
+  rmdirSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
-import type { IHost, IStateFiles, TDigest } from '../host.js';
+import { createSharedLock } from './shared-lock.js';
+
+import type { IFileFacts, IHost, IStateFiles, TDigest } from '../host.js';
 
 function syncDirectory(path: string): void {
   if (process.platform === 'win32') return;
@@ -46,17 +51,74 @@ function plain(name: string): string {
   return name;
 }
 
+function isPrivate(metadata: { readonly uid: number; readonly mode: number }): boolean {
+  return (
+    process.platform === 'win32' ||
+    ((metadata.mode & 0o077) === 0 &&
+      (process.getuid === undefined || metadata.uid === process.getuid()))
+  );
+}
+
+const codeOf = (error: unknown): string | undefined => (error as NodeJS.ErrnoException).code;
+
+export interface IStateFilesOptions {
+  /** Make the folder only when something is first written to it. */
+  readonly lazy?: boolean;
+  /**
+   * Tighten a folder that already exists to owner-only. On by default, and off for a lazy folder and for
+   * the state directory itself, whose mode the start-up check decides.
+   */
+  readonly tighten?: boolean;
+}
+
 /**
- * The files of one folder, created owner-only when it does not exist. A folder that already existed is
- * tightened to owner-only too, except the state directory itself, whose mode the start-up check decides.
+ * The files of one folder, made owner-only when it does not exist, with every folder it had to make
+ * flushed into its parent.
  */
-export function createStateFiles(path: string, tighten = true): IStateFiles {
-  mkdirSync(path, { recursive: true, mode: 0o700 });
-  if (tighten && process.platform !== 'win32') chmodSync(path, 0o700);
+export function createStateFiles(path: string, options: IStateFilesOptions = {}): IStateFiles {
+  const lazy = options.lazy ?? false;
+  const tighten = options.tighten ?? !lazy;
+  const ensure = (): void => {
+    const made: string[] = [];
+    for (let at = path; !existsSync(at); at = dirname(at)) made.push(at);
+    mkdirSync(path, { recursive: true, mode: 0o700 });
+    for (const folder of made) syncDirectory(dirname(folder));
+    if (tighten && process.platform !== 'win32') chmodSync(path, 0o700);
+  };
+  if (!lazy) ensure();
+  const prepare = lazy ? ensure : (): void => undefined;
   const at = (name: string): string => join(path, plain(name));
+  const flushFile = (file: string): void => {
+    const descriptor = openSync(file, process.platform === 'win32' ? 'r+' : 'r');
+    try {
+      fsyncSync(descriptor);
+    } finally {
+      closeSync(descriptor);
+    }
+  };
+  const retire = (name: string): void => {
+    try {
+      if (!lstatSync(at(name)).isDirectory()) return;
+      renameSync(at(name), `${at(name)}.damaged-${randomUUID()}`);
+      syncDirectory(path);
+    } catch (error) {
+      if (codeOf(error) !== 'ENOENT') throw error;
+    }
+  };
+  const temporaryOf = (target: string): string => `${target}.${process.pid}.${randomUUID()}.tmp`;
+  const writeWhole = (temporary: string, text: string): void => {
+    const file = openSync(temporary, 'wx', 0o600);
+    try {
+      writeFileSync(file, text);
+      fsyncSync(file);
+    } finally {
+      closeSync(file);
+    }
+  };
   return {
     path,
     pathOf: at,
+    ensure,
     read: (name, limitBytes) => {
       if (!existsSync(at(name))) return undefined;
       if (limitBytes !== undefined) {
@@ -65,17 +127,26 @@ export function createStateFiles(path: string, tighten = true): IStateFiles {
       }
       return readFileSync(at(name), 'utf8');
     },
-    write: (name, text) => {
-      const target = at(name);
-      const temporary = `${target}.${process.pid}.${randomUUID()}.tmp`;
+    exists: (name) => existsSync(at(name)),
+    inspect: (name): IFileFacts | undefined => {
       try {
-        const file = openSync(temporary, 'wx', 0o600);
-        try {
-          writeFileSync(file, text);
-          fsyncSync(file);
-        } finally {
-          closeSync(file);
-        }
+        const metadata = lstatSync(name === undefined ? path : at(name));
+        return {
+          kind: metadata.isFile() ? 'file' : metadata.isDirectory() ? 'folder' : 'other',
+          ownerOnly: isPrivate(metadata),
+        };
+      } catch (error) {
+        if (codeOf(error) === 'ENOENT') return undefined;
+        throw error;
+      }
+    },
+    write: (name, text, writeOptions) => {
+      prepare();
+      const target = at(name);
+      const temporary = temporaryOf(target);
+      try {
+        writeWhole(temporary, text);
+        if (writeOptions?.retireFolder === true) retire(name);
         renameSync(temporary, target);
         syncDirectory(path);
       } finally {
@@ -83,20 +154,15 @@ export function createStateFiles(path: string, tighten = true): IStateFiles {
       }
     },
     create: (name, text) => {
+      prepare();
       const target = at(name);
-      const temporary = `${target}.${process.pid}.${randomUUID()}.tmp`;
+      const temporary = temporaryOf(target);
       try {
-        const file = openSync(temporary, 'wx', 0o600);
-        try {
-          writeFileSync(file, text);
-          fsyncSync(file);
-        } finally {
-          closeSync(file);
-        }
+        writeWhole(temporary, text);
         try {
           linkSync(temporary, target);
         } catch (error) {
-          if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false;
+          if (codeOf(error) === 'EEXIST') return false;
           throw error;
         }
         syncDirectory(path);
@@ -106,6 +172,7 @@ export function createStateFiles(path: string, tighten = true): IStateFiles {
       }
     },
     append: (name, text) => {
+      prepare();
       const made = !existsSync(at(name));
       const file = openSync(at(name), 'a', 0o600);
       try {
@@ -122,11 +189,20 @@ export function createStateFiles(path: string, tighten = true): IStateFiles {
       rmSync(at(name), { force: true });
       syncDirectory(path);
     },
-    list: () => readdirSync(path),
-    folder: (name) => createStateFiles(at(name)),
+    list: () => {
+      try {
+        return readdirSync(path);
+      } catch (error) {
+        if (codeOf(error) === 'ENOENT') return [];
+        throw error;
+      }
+    },
+    folder: (name, folderOptions) =>
+      createStateFiles(at(name), folderOptions?.lazy === true ? { lazy: true } : {}),
     copy: (from, to) => {
+      prepare();
       const target = at(to);
-      const temporary = `${target}.${process.pid}.${randomUUID()}.tmp`;
+      const temporary = temporaryOf(target);
       try {
         copyFileSync(at(from), temporary);
         chmodSync(temporary, 0o600);
@@ -142,6 +218,26 @@ export function createStateFiles(path: string, tighten = true): IStateFiles {
         rmSync(temporary, { force: true });
       }
     },
+    rename: (from, to) => {
+      renameSync(at(from), at(to));
+      syncDirectory(path);
+    },
+    flush: (name) => {
+      if (name !== undefined) flushFile(at(name));
+      syncDirectory(path);
+    },
+    removeEmptyFolder: (name) => {
+      try {
+        rmdirSync(at(name));
+        syncDirectory(path);
+      } catch (error) {
+        const code = codeOf(error);
+        if (code !== 'ENOENT' && code !== 'ENOTEMPTY' && code !== 'EEXIST') throw error;
+      }
+    },
+    retireFolder: retire,
+    lock: (name, subject, refuse) =>
+      createSharedLock(join(realpathSync(path), plain(name)), subject, refuse),
   };
 }
 
@@ -151,7 +247,8 @@ export const sha256: TDigest = (text) => createHash('sha256').update(text).diges
 export function createNodeHost(stateDirectory: string): IHost {
   return {
     files: (...segments) =>
-      createStateFiles(join(stateDirectory, ...segments), segments.length > 0),
+      createStateFiles(join(stateDirectory, ...segments), { tighten: segments.length > 0 }),
+    lazyFiles: (...segments) => createStateFiles(join(stateDirectory, ...segments), { lazy: true }),
     digest: sha256,
   };
 }

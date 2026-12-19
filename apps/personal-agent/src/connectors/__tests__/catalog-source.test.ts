@@ -26,7 +26,7 @@ function stateDir(entries?: unknown, raw?: string): IStateFiles {
   else if (entries !== undefined) {
     writeFileSync(join(directory, 'connector-catalog.json'), JSON.stringify(entries));
   }
-  return createStateFiles(directory, false);
+  return createStateFiles(directory, { tighten: false });
 }
 
 const remote = (name: string, url: string, description = '') => ({

@@ -33,7 +33,7 @@ export function saveGuiPort(stateDir: string, port: number, replace: boolean): n
   if (!Number.isInteger(port) || port < 1 || port > 65535)
     throw new Error('The GUI port is invalid');
   ensureStateDir(stateDir);
-  const files = createStateFiles(stateDir, false);
+  const files = createStateFiles(stateDir, { tighten: false });
   if (replace) {
     files.write(FILE, `${port}\n`);
     return port;

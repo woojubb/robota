@@ -1,9 +1,18 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { RefusedError } from '../../kernel/refused.js';
 import { createNodeHost, createStateFiles } from '../node/state-files.js';
 
 // Every change must reach the disk before it returns: count the flushes the real file system is asked for.
@@ -40,12 +49,14 @@ describe('the files of a state folder', () => {
 
   it('has written a file to the disk when the write returns: the file, then the folder', () => {
     const files = createStateFiles(join(root, 'ideas'));
+    flushed.calls = 0;
     files.write('ideas.json', '{}\n');
     expect(flushed.calls).toBe(posix ? 2 : 1);
   });
 
   it('makes a file only when there is none, and leaves the one that is there alone', () => {
     const files = createStateFiles(join(root, 'port'));
+    flushed.calls = 0;
     expect(files.create('gui-port', '4000\n')).toBe(true);
     expect(flushed.calls).toBe(posix ? 2 : 1);
     expect(files.create('gui-port', '5000\n')).toBe(false);
@@ -60,6 +71,7 @@ describe('the files of a state folder', () => {
 
   it('has written an appended line to the disk when the append returns', () => {
     const files = createStateFiles(join(root, 'wiki'));
+    flushed.calls = 0;
     files.append('log.txt', 'one\n');
     files.append('log.txt', 'two\n');
     expect(files.read('log.txt')).toBe('one\ntwo\n');
@@ -68,6 +80,7 @@ describe('the files of a state folder', () => {
 
   it('has flushed the folder when an append made the file, and not when it only added to it', () => {
     const files = createStateFiles(join(root, 'wiki'));
+    flushed.calls = 0;
     files.append('log.txt', 'one\n');
     expect(flushed.calls).toBe(posix ? 2 : 1);
     files.append('log.txt', 'two\n');
@@ -167,6 +180,137 @@ describe('the files of a state folder', () => {
     for (const name of ['', '.', '..', '../escape.json', 'a/b.json', 'a\\b.json'])
       expect(() => files.write(name, 'x')).toThrow('Invalid state file name');
     expect(() => files.read('../escape.json')).toThrow('Invalid state file name');
+  });
+});
+
+describe('what the folder knows of its names', () => {
+  it('says whether a name is there, and what it is', () => {
+    const files = createStateFiles(join(root, 'facts'));
+    files.write('a.json', '{}');
+    mkdirSync(join(root, 'facts', 'inside'));
+    expect(files.exists('a.json')).toBe(true);
+    expect(files.exists('missing')).toBe(false);
+    expect(files.inspect('a.json')).toEqual({ kind: 'file', ownerOnly: true });
+    expect(files.inspect('inside')?.kind).toBe('folder');
+    expect(files.inspect('missing')).toBeUndefined();
+    expect(files.inspect()?.kind).toBe('folder');
+  });
+
+  it('sees a file another user could read as not owner-only', () => {
+    if (!posix) return;
+    const files = createStateFiles(join(root, 'facts'));
+    files.write('a.json', '{}');
+    chmodSync(join(root, 'facts', 'a.json'), 0o644);
+    expect(files.inspect('a.json')).toEqual({ kind: 'file', ownerOnly: false });
+  });
+});
+
+describe('a folder made when it is first written to', () => {
+  it('is not there until a write, reads as empty before it, and is left as it is', () => {
+    if (!posix) return;
+    mkdirSync(join(root, 'old'), { mode: 0o755 });
+    chmodSync(join(root, 'old'), 0o755);
+    const lazy = createStateFiles(join(root, 'lazy', 'inner'), { lazy: true });
+    expect(existsSync(join(root, 'lazy'))).toBe(false);
+    expect(lazy.list()).toEqual([]);
+    expect(lazy.read('a.json')).toBeUndefined();
+    expect(lazy.exists('a.json')).toBe(false);
+    expect(lazy.inspect()).toBeUndefined();
+    lazy.write('a.json', '{}');
+    expect(lazy.read('a.json')).toBe('{}');
+    expect(statSync(join(root, 'lazy', 'inner')).mode & 0o777).toBe(0o700);
+    createStateFiles(join(root, 'old'), { lazy: true }).write('a.json', '{}');
+    expect(statSync(join(root, 'old')).mode & 0o777).toBe(0o755);
+  });
+
+  it('is made by the host as a lazy folder, and by ensure without waiting for a write', () => {
+    const host = createNodeHost(root);
+    const lazy = host.lazyFiles('cases', 'outbox');
+    expect(existsSync(join(root, 'cases'))).toBe(false);
+    lazy.ensure();
+    expect(existsSync(join(root, 'cases', 'outbox'))).toBe(true);
+  });
+
+  it('has flushed every folder it made into its parent', () => {
+    createStateFiles(join(root, 'a', 'b', 'c'));
+    expect(flushed.calls).toBe(posix ? 3 : 0);
+  });
+});
+
+describe('the operations a recovery relies on', () => {
+  it('renames and flushes the folder, so the new name is what a crash leaves', () => {
+    const files = createStateFiles(join(root, 'marks'));
+    files.write('recovery.json', '{}');
+    flushed.calls = 0;
+    files.rename('recovery.json', 'commit.json');
+    expect(files.exists('recovery.json')).toBe(false);
+    expect(files.read('commit.json')).toBe('{}');
+    expect(flushed.calls).toBe(posix ? 1 : 0);
+  });
+
+  it('writes a file and the folder to the disk again, and the folder alone without a name', () => {
+    const files = createStateFiles(join(root, 'again'));
+    files.write('a.json', '{}');
+    flushed.calls = 0;
+    files.flush('a.json');
+    expect(flushed.calls).toBe(posix ? 2 : 1);
+    flushed.calls = 0;
+    files.flush();
+    expect(flushed.calls).toBe(posix ? 1 : 0);
+    expect(() => files.flush('missing.json')).toThrow();
+  });
+
+  it('removes a folder only when it is empty, and leaves an absent or a full one alone', () => {
+    const files = createStateFiles(join(root, 'tree'));
+    mkdirSync(join(root, 'tree', 'empty'));
+    mkdirSync(join(root, 'tree', 'full'));
+    writeFileSync(join(root, 'tree', 'full', 'a.json'), '{}');
+    files.removeEmptyFolder('empty');
+    files.removeEmptyFolder('full');
+    files.removeEmptyFolder('absent');
+    expect(files.exists('empty')).toBe(false);
+    expect(files.exists('full')).toBe(true);
+  });
+
+  it('moves a folder that stands where a file belongs aside, with its contents', () => {
+    const files = createStateFiles(join(root, 'damaged'));
+    mkdirSync(join(root, 'damaged', 'binding.json'));
+    writeFileSync(join(root, 'damaged', 'binding.json', 'inside'), 'x');
+    files.retireFolder('binding.json');
+    files.retireFolder('binding.json');
+    files.write('plain.json', '{}');
+    files.retireFolder('plain.json');
+    expect(files.read('plain.json')).toBe('{}');
+    expect(files.list().filter((name) => name.startsWith('binding.json.damaged-'))).toHaveLength(1);
+    expect(files.exists('binding.json')).toBe(false);
+  });
+
+  it('writes over a folder in the way only when asked to move it aside', () => {
+    const files = createStateFiles(join(root, 'damaged'));
+    mkdirSync(join(root, 'damaged', 'binding.json'));
+    expect(() => files.write('binding.json', '{}')).toThrow();
+    files.write('binding.json', '{}', { retireFolder: true });
+    expect(files.read('binding.json')).toBe('{}');
+    expect(files.list().some((name) => name.startsWith('binding.json.damaged-'))).toBe(true);
+    expect(files.list().some((name) => name.endsWith('.tmp'))).toBe(false);
+  });
+
+  it('runs the work of a lock one at a time and lets go of it afterwards', async () => {
+    const files = createStateFiles(join(root, 'locked'));
+    const locked = files.lock('.write.lock', 'The example', (reason) => new RefusedError(reason));
+    const order: string[] = [];
+    await Promise.all([
+      locked(async () => {
+        order.push('first in');
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        order.push('first out');
+      }),
+      locked(async () => {
+        order.push('second in');
+      }),
+    ]);
+    expect(order).toEqual(['first in', 'first out', 'second in']);
+    expect(files.exists('.write.lock')).toBe(false);
   });
 });
 
