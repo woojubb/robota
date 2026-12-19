@@ -26,7 +26,10 @@ node scripts/deliver.mjs --env=staging         # then --env=production
 ```
 
 It refuses a commit whose tables are older than those the live objects hold: an object is never taken back.
-After a change of the tables the way back is a new commit that keeps them. With `CHECK_TOKEN` in the
+After a change of the tables the way back is a new commit that keeps them. An undone delivery to a commit from
+before the opening gives `desk.robota.io` back to the visitor service: reminders and mails go on, but nobody
+can open the assistant until the hostname is taken again (**Undo** in
+[the server's runbook](../../agent-server/docs/README.md)). With `CHECK_TOKEN` in the
 environment the live site then has to answer a message and to speak a reminder by itself, which takes up to
 two minutes; without it only `/api/health` is read, and the last line says so.
 
@@ -44,7 +47,8 @@ Secrets are set with `wrangler secret put <NAME>` (`--env staging` for staging):
 | `PUSH_PRIVATE_KEY` | The private half of `PUSH_PUBLIC_KEY`. A new pair ends every browser's notifications.        |
 | `CHECK_TOKEN`      | Opens a session of the one account made for the live check. Without it there is no such way. |
 
-Variables stand in `wrangler.jsonc`. `DAILY_UNITS` is what the platform project's day is worth: change both
+Variables stand in `wrangler.jsonc`. `VISITOR_DESK_URL` is where `/a/*`, `/embed.js` and the preview pictures
+of the visitor service lead, which lived at this hostname before. `DAILY_UNITS` is what the platform project's day is worth: change both
 together. Of it, what people ask for may use nine tenths; the rest is kept for what the assistant prepares.
 `DAILY_SEARCHES` bounds the lookups of everybody together.
 
@@ -54,7 +58,8 @@ and letters (`POST_FROM`), so that a complaint about a letter never keeps anybod
 ## Operate
 
 `GET /api/health` says which tables the live objects hold and how many people are waiting for something that
-is more than ten minutes overdue (`late`). It should be 0. A cron job wakes overdue objects every five
+is more than ten minutes overdue (`late`). It should be 0; the hourly canary (`apps/agent-server/scripts/canary.mjs`) reports anything else
+on the incidents issue. A cron job wakes overdue objects every five
 minutes, so a number that stays says that their work fails: look for `stumbled` in the logs, which names the
 part that failed and never the person.
 
