@@ -867,16 +867,19 @@ describe('the time an agent states', () => {
 
 describe('what the model is told about the person it talks to', () => {
   it('says that the person changed the card themselves and that nothing is to be pointed out', () => {
-    const told = sentAnswer({ name: '', contact: 'flower_haneul', note: 'n' }, true);
-    expect(told).toMatch(/person you are talking to changed/u);
-    expect(told).toMatch(/do not point out/iu);
+    const told = sentAnswer(
+      { name: '', contact: 'flower_haneul', note: 'n' },
+      { name: '', contact: '010-1234-5678', note: 'n' },
+    );
+    expect(told).toMatch(/person you are talking to corrected/u);
+    expect(told).toMatch(/do not point it out/iu);
     expect(told).toMatch(/do not offer to send/iu);
   });
 
   it('speaks of the person as the one being talked to, in every line that reaches the model', () => {
     const lines = [
-      sentAnswer({ name: '', contact: 'c', note: 'n' }, false),
-      sentAnswer({ name: '', contact: 'c', note: 'n' }, true),
+      sentAnswer({ name: '', contact: 'c', note: 'n' }, { name: '', contact: 'c', note: 'n' }),
+      sentAnswer({ name: '', contact: 'c', note: 'n' }, { name: 'x', contact: 'd', note: 'm' }),
       DECLINED_ANSWER,
       INCOMPLETE_ANSWER,
       buildInput([{ text: 'q', events: [{ kind: 'declined' }] }], 'next'),

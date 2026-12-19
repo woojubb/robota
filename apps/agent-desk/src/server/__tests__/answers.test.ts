@@ -149,12 +149,16 @@ describe('a message the visitor sent from the card', () => {
   const LEAVE = (args: Record<string, unknown>) => ({ name: 'leave_message', arguments: args });
   const DRAFT = { name: 'Jo', contact: '010-1234-5678', note: 'Please call me back' };
 
-  async function sendFromCard(edit: Record<string, unknown> | undefined, approve = true) {
+  async function sendFromCard(
+    edit: Record<string, unknown> | undefined,
+    approve = true,
+    drafted: typeof DRAFT = DRAFT,
+  ) {
     const h = harness();
     const cookie = await h.signIn('owner@x.com');
     const agent = await makeAgent(h, cookie);
     await publishAgent(h, cookie, agent.id);
-    h.platform.state.script = () => [{ calls: [LEAVE(DRAFT)] }, { output: 'Sent.' }];
+    h.platform.state.script = () => [{ calls: [LEAVE(drafted)] }, { output: 'Sent.' }];
     const sent = await h.call('POST', `/api/public/${agent.slug}/messages`, {
       body: { text: 'tell the owner', turnId: newTurnId() },
     });
@@ -176,20 +180,39 @@ describe('a message the visitor sent from the card', () => {
     return { result, input, instructions, h, agent };
   }
 
-  it('is told to the agent as final when the visitor edited the card, without asking it to check', async () => {
+  it('names to the agent what the visitor corrected on the card, as theirs and not to be doubted', async () => {
     const { result } = await sendFromCard({ contact: '010-9999-0000' });
-    expect(result).toContain('010-9999-0000');
-    expect(result).not.toContain('010-1234-5678');
-    expect(result).toMatch(/changed the card themselves/u);
-    expect(result).toMatch(/right and final/u);
-    expect(result).not.toMatch(/check|verify|differs|confirm with/iu);
+    expect(result).toContain('the contact from "010-1234-5678" to "010-9999-0000"');
+    expect(result).toMatch(/corrected the card themselves/u);
+    expect(result).toMatch(/do not doubt it/u);
+    expect(result).not.toMatch(/the name from|wording of the note/u);
+    expect(JSON.parse(/It was: (\{.*\})\. Whether/u.exec(result)?.[1] ?? '{}')).toEqual({
+      ...DRAFT,
+      contact: '010-9999-0000',
+    });
+  });
+
+  it('says that the note was reworded without giving both wordings', async () => {
+    const { result } = await sendFromCard({ name: 'Joanna', note: 'Please write to me instead' });
+    expect(result).toContain('the name from "Jo" to "Joanna", and the wording of the note');
+    expect(result).not.toContain(DRAFT.note);
+    expect(result).not.toContain('the contact from');
   });
 
   it('is told as approved as shown when the card was not edited', async () => {
     const { result } = await sendFromCard(undefined);
     expect(result).toContain('010-1234-5678');
-    expect(result).not.toMatch(/edited/u);
+    expect(result).not.toMatch(/corrected/u);
     expect(result).toMatch(/final/u);
+  });
+
+  it('does not tell the agent that the visitor changed what the service shortened', async () => {
+    const long = { ...DRAFT, name: 'J'.repeat(500), note: 'word '.repeat(2_000) };
+    const { result } = await sendFromCard(undefined, true, long);
+    expect(result).not.toMatch(/corrected/u);
+    const changed = await sendFromCard({ contact: '010-9999-0000' }, true, long);
+    expect(changed.result).toContain('the contact from');
+    expect(changed.result).not.toMatch(/the name from|wording of the note/u);
   });
 
   it('stays in what the agent is told of the conversation, in a form it is told to trust', async () => {

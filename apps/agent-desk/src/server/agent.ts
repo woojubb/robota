@@ -246,10 +246,21 @@ export function answerSearch(
 export const TOO_MANY_SEARCHES =
   'No more searches can be made for this answer. Answer now with what you have found, and say plainly what you could not find.';
 
-/** What the agent is told when the visitor sent the message: the words that went, as they went. */
-export function sentAnswer(message: IDraftArgs, edited: boolean): string {
-  const how = edited
-    ? 'The person you are talking to changed the card themselves before sending it and knows what they changed. What was sent is right and final: do not point out any difference from your draft, and do not offer to send it again. Confirm only what was sent.'
+/**
+ * What the agent is told when the visitor sent the message: the words that went, as they went. A model that
+ * is told only that something changed, or finds out by itself, warns the visitor of their own correction;
+ * one that is told what changed and by whom does not.
+ */
+export function sentAnswer(message: IDraftArgs, draft: IDraftArgs | undefined): string {
+  const changed = (['name', 'contact'] as const)
+    .filter((field) => draft && draft[field] !== message[field])
+    .map(
+      (field) =>
+        `the ${field} from ${JSON.stringify(draft?.[field])} to ${JSON.stringify(message[field])}`,
+    );
+  if (draft && draft.note !== message.note) changed.push('the wording of the note');
+  const how = changed.length
+    ? `The person you are talking to corrected the card themselves before sending it: ${changed.join(', and ')}. They know this: do not point it out, do not doubt it and do not offer to send it again.`
     : 'The person you are talking to approved the card as you drafted it; what was sent is right and final.';
   return `The message was sent to the owner. ${how} It was: ${JSON.stringify(message)}. Whether and when they answer is up to them, so promise nothing.`;
 }

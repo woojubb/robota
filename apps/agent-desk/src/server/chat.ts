@@ -29,7 +29,13 @@ import {
   parseDraft,
   toolsFor,
 } from './agent';
-import { PlatformError, type IPlatform, type IPlatformRun, type IToolResult } from './platform';
+import {
+  PlatformError,
+  type IPlatform,
+  type IPlatformRun,
+  type IToolCall,
+  type IToolResult,
+} from './platform';
 import {
   STALE_TURN_MS,
   type IDecision,
@@ -357,12 +363,13 @@ async function advance(
   return reload(deps, turn);
 }
 
-function leaveResult(callId: string, decision: IDecision): IToolResult {
+function leaveResult(call: IToolCall, decision: IDecision): IToolResult {
   const { name, contact, note } = decision;
   return {
-    toolCallId: callId,
+    toolCallId: call.id,
+    // The card showed what `parseDraft` made of the call; what differs from that, the visitor changed.
     output: decision.approve
-      ? sentAnswer({ name, contact, note }, decision.edited === true)
+      ? sentAnswer({ name, contact, note }, parseDraft(call.arguments))
       : DECLINED_ANSWER,
   };
 }
@@ -458,7 +465,7 @@ async function act(deps: IChatDeps, turn: ITurnRecord, run: IPlatformRun): Promi
   const leave = calls.find((call) => call.id === leaveId);
   if (leave) {
     if (turn.decision?.callId === leave.id) {
-      results.push(leaveResult(leave.id, turn.decision));
+      results.push(leaveResult(leave, turn.decision));
     } else {
       const draft = parseDraft(leave.arguments);
       if (!draft) {
@@ -538,14 +545,10 @@ export async function decide(
   const note = bounded(body.note ?? draft.note, LIMITS.noteChars, { multiline: true });
   if (body.approve && (name === undefined || !contact || !note || !validContact(contact)))
     return { ok: false, code: 'invalid' };
-  const edited =
-    body.approve &&
-    ((name ?? '') !== draft.name || contact !== draft.contact || note !== draft.note);
   const decision: IDecision = body.approve
     ? {
         callId: draft.callId,
         approve: true,
-        edited,
         name: name ?? '',
         contact: contact ?? '',
         note: note ?? '',

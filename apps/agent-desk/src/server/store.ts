@@ -231,8 +231,6 @@ export interface IDraft {
 export interface IDecision {
   callId: string;
   approve: boolean;
-  /** The visitor changed the card before sending it. */
-  edited?: boolean;
   name: string;
   contact: string;
   note: string;
