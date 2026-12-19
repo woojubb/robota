@@ -22,10 +22,11 @@ const fields = {
   time: { type: 'string', description: 'HH:MM, 24 hours' },
   leadMinutes: { type: 'integer', minimum: 0, maximum: LIMITS.leadMinutes },
 };
+const ONCE = 'once';
 const repeat = {
   type: 'object',
   properties: {
-    every: { type: 'string', enum: EVERY },
+    every: { type: 'string', enum: [...EVERY, ONCE] },
     days: {
       type: 'array',
       items: { type: 'integer', minimum: 1, maximum: 7 },
@@ -34,6 +35,13 @@ const repeat = {
   },
   required: ['every'],
 };
+/** What a model means. It writes `null` for what it leaves out, so a repeat ends with a word of its own. */
+function meant({ repeat: rhythm, ...args }: Record<string, unknown>): Record<string, unknown> {
+  if (rhythm === undefined || rhythm === null) return args;
+  const ends = (rhythm as { every?: unknown }).every === ONCE;
+  return { ...args, repeat: ends ? null : rhythm };
+}
+
 const refs = { type: 'array', items: { type: 'string' }, description: 'Such as e7.' };
 
 export function createTools(
@@ -53,7 +61,7 @@ export function createTools(
   function fitting(args: Record<string, unknown>): Record<string, unknown> | undefined {
     const done = typeof args['done'] === 'boolean' ? { done: args['done'] } : {};
     try {
-      const change = { ...given(args), ...done };
+      const change = { ...given(meant(args)), ...done };
       return Object.keys(change).length > 0 ? change : undefined;
     } catch (error) {
       if (error instanceof Refusal) return undefined;
@@ -112,7 +120,7 @@ export function createTools(
       },
       run: (args, call) =>
         attempt(() => {
-          const { entry, isNew } = changes.add(given(args));
+          const { entry, isNew } = changes.add(given(meant(args)));
           if (isNew) offer.after(entry, 'asked');
           const said = isNew ? 'Saved' : 'This stands on the agenda already, nothing was added:';
           return {
@@ -124,7 +132,7 @@ export function createTools(
     {
       name: 'change_entries',
       description:
-        'Change entries by ref; only what you give changes. repeat: null ends a repeat. done: true when they did it, false to take that back.',
+        'Change entries by ref; only what you give changes. repeat with every: once ends a repeat. done: true when they did it, false to take that back.',
       doing: 'planning',
       ownWishOnly: true,
       parameters: {
@@ -133,7 +141,7 @@ export function createTools(
           refs,
           kind: { type: 'string', enum: KINDS },
           ...fields,
-          repeat: { anyOf: [repeat, { type: 'null' }] },
+          repeat,
           done: { type: 'boolean' },
         },
         required: ['refs'],
@@ -148,9 +156,10 @@ export function createTools(
       run: (args, call) =>
         attempt(() => {
           const done = typeof args['done'] === 'boolean' ? args['done'] : undefined;
-          if (done === undefined && Object.keys(given(args)).length === 0)
+          const wanted = meant(args);
+          if (done === undefined && Object.keys(given(wanted)).length === 0)
             unfit('Say what is to change.');
-          const changed = found(args, call).map((entry) => changes.edit(entry, args, done));
+          const changed = found(args, call).map((entry) => changes.edit(entry, wanted, done));
           const over = changed.filter(({ state }) => state === 'done');
           const open = changed.filter(({ state }) => state === 'open');
           return {

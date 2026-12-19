@@ -79,17 +79,12 @@ export function agentStage(kept: IKeptParts = {}) {
           title: { type: 'string' },
           leadMinutes: { type: 'integer', minimum: 0, maximum: 60 },
           repeat: {
-            anyOf: [
-              {
-                type: 'object',
-                properties: {
-                  every: { type: 'string', enum: ['day', 'week'] },
-                  days: { type: 'array', items: { type: 'integer', minimum: 1, maximum: 7 } },
-                },
-                required: ['every'],
-              },
-              { type: 'null' },
-            ],
+            type: 'object',
+            properties: {
+              every: { type: 'string', enum: ['day', 'week'] },
+              days: { type: 'array', items: { type: 'integer', minimum: 1, maximum: 7 } },
+            },
+            required: ['every'],
           },
         },
         required: ['kind', 'title'],
