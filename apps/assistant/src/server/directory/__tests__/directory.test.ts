@@ -2,6 +2,7 @@ import { nodeSql } from '@robota-sdk/service-kit/testing/node';
 import { describe, expect, it } from 'vitest';
 
 import type { IRunsDeleted } from '../../platform-runs';
+import { createBudget } from '../budget';
 import { createDirectory } from '../directory';
 import type { IOutside, IPersonErrands } from '../errands';
 import { CHECK_ADDRESS } from '../people';
@@ -206,6 +207,12 @@ describe('the budget of the day', () => {
     // The report of yesterday's run does not touch today.
     s.directory.settle({ run: 'a', units: 0 });
     expect(s.directory.reserve(run('c', 1))).toBe('day_used');
+  });
+
+  it('is none at all when the service was not told how much there is', () => {
+    const budget = createBudget(setting().sql, { units: Number.NaN, searches: Number.NaN });
+    expect(budget.reserve(run('a', 1, 'own', 1), START)).toBe('day_used');
+    expect(budget.reserve(run('b', 0, 'own', 1), START)).toEqual({ searches: 0 });
   });
 
   it('holds a hundred letters and five hundred mails', () => {

@@ -106,7 +106,7 @@ describe('leaving', () => {
   it('ends what is under way first and then asks until the platform holds nothing more', async () => {
     const s = setting([{ deleted: 200, stopping: 0, more: true }]);
     expect(await s.data.leave()).toBe(true);
-    expect(s.asked).toEqual(['1:person-1', '1:person-1']);
+    expect(s.asked).toEqual(['1:end-user-1', '1:end-user-1']);
   });
 
   it('is not done while a run is still stopping or the platform does not answer', async () => {

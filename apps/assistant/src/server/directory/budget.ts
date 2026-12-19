@@ -12,7 +12,9 @@ type TSettle = Parameters<IService['settle']>[0];
 
 const amount = (value: number) => (Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0);
 
-export function createBudget(sql: ISql, limits: { units: number; searches: number }) {
+export function createBudget(sql: ISql, configured: { units: number; searches: number }) {
+  // A limit that is missing or no number is none at all, and not one without an end.
+  const limits = { units: amount(configured.units), searches: amount(configured.searches) };
   const used = (day: string, what: string) =>
     numberOf(sql.all('SELECT n FROM days WHERE day = ? AND what = ?', day, what)[0] ?? {}, 'n');
   const count = (day: string, what: string, n: number) =>

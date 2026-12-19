@@ -7,7 +7,7 @@ import { createUnderWay } from '../data/under-way';
 import type { IEnv } from '../env';
 import type { IOpening } from '../profile';
 import { createPerson, type IPersonParts } from './compose';
-import { createHost, type IOwner } from './host';
+import { createAlarm, createHost, type IOwner } from './host';
 import { refusalBody, type IPersonAnswer, type IPersonRequest } from './routes';
 
 const ENDING_LIMIT_MS = 30_000;
@@ -33,12 +33,16 @@ export class Person extends DurableObject<IEnv> {
         now: () => Date.now(),
         newId: () => randomId(),
         keep,
-        setAlarm: (at) => {
-          // Storage holds it until it rang; the directory notices when it does not.
-          if (at === null) void storage.deleteAlarm();
-          else void storage.setAlarm(Math.max(at, Date.now()));
-          keep(host.service.expect(at).catch(() => log('failed', { what: 'expect' })));
-        },
+        setAlarm: createAlarm({
+          now: () => Date.now(),
+          set: (at) => {
+            if (at === null) void storage.deleteAlarm();
+            else void storage.setAlarm(Math.max(at, Date.now()));
+          },
+          expect: (at) => host.service.expect(at),
+          keep,
+          log,
+        }),
         log,
       },
       host,

@@ -52,6 +52,34 @@ function createService(env: IEnv, owner: () => IOwner | undefined): IService {
   };
 }
 
+const TELL_AGAIN_MS = 60_000;
+
+/**
+ * Sets the object's alarm and tells the directory of it, which notices when it does not ring. When the
+ * directory did not hear it, the object wakes a minute later, or at its own time if that is sooner, and
+ * waking says it again.
+ */
+export function createAlarm(world: {
+  now(): number;
+  set(at: number | null): void;
+  expect(at: number | null): Promise<void>;
+  keep(work: Promise<void>): void;
+  log(event: string, detail: Record<string, unknown>): void;
+}): (at: number | null) => void {
+  let next: number | null = null;
+  return (at) => {
+    next = at;
+    world.set(at);
+    world.keep(
+      world.expect(at).catch(() => {
+        world.log('failed', { what: 'expect' });
+        const again = world.now() + TELL_AGAIN_MS;
+        if (next === null || next > again) world.set(again);
+      }),
+    );
+  };
+}
+
 export function createHost(
   env: IEnv,
   owner: () => IOwner | undefined,

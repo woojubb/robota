@@ -65,7 +65,7 @@ export function createData(
     /** Nothing new is sent, what is under way has ended, and the platform holds no run of the person. */
     async leave(): Promise<boolean> {
       await ports.turns.close();
-      return deleteAllRunsOf(runsOn(host.platform), host.person());
+      return deleteAllRunsOf(runsOn(host.platform), host.endUser());
     },
   };
 }
