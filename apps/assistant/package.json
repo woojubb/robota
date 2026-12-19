@@ -9,7 +9,8 @@
     "dev": "vite build && wrangler dev --port 8798 --local-upstream localhost:8798",
     "test": "vitest run",
     "typecheck": "tsgo --noEmit -p tsconfig.server.json && tsgo --noEmit -p tsconfig.web.json",
-    "lint": "eslint src/ --ext .ts,.tsx"
+    "lint": "eslint src/ --ext .ts,.tsx",
+    "deliver": "node scripts/deliver.mjs"
   },
   "dependencies": {
     "@robota-sdk/service-kit": "workspace:^",
