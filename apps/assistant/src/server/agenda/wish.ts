@@ -1,12 +1,10 @@
 /** What somebody wants on the agenda, as a page or a model says it: checked, and made whole. */
-import { bounded, visible } from '@robota-sdk/service-kit';
+import { bounded, isClock, isDate, REPEAT_EVERY, visible } from '@robota-sdk/service-kit';
 
 import { LIMITS, type IRepeat, type TEntryKind, type TErrorCode } from '../../shared/contract';
 import { Refusal } from '../person/feature';
-import { isClock, isDate } from '../time/zone';
 
 export const KINDS = ['remind', 'appointment', 'look', 'todo'] as const;
-export const EVERY = ['day', 'weekday', 'week', 'month', 'year'] as const;
 /** An appointment is mentioned an hour before, unless somebody says otherwise. */
 const USUAL_LEAD_MINUTES = 60;
 /** Monday to Friday, as days of a week. */
@@ -53,7 +51,8 @@ const isGiven = (value: unknown) => value !== undefined && value !== null && val
 function readRepeat(value: unknown): IRepeat {
   const { every, days } = (typeof value === 'object' ? value : {}) as Record<string, unknown>;
   const rhythm =
-    EVERY.find((one) => one === every) ?? unfit(`every is one of ${EVERY.join(', ')}.`);
+    REPEAT_EVERY.find((one) => one === every) ??
+    unfit(`every is one of ${REPEAT_EVERY.join(', ')}.`);
   if (!Array.isArray(days) || days.length === 0) return { every: rhythm };
   const right = days.every((day) => Number.isInteger(day) && day >= 1 && day <= 7);
   if (!right) unfit('days are numbers from 1 (Monday) to 7 (Sunday).');

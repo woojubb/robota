@@ -2,8 +2,9 @@
  * Keeps the page up to date: one long request after the other while the page is visible, pauses after
  * failures, and none while it is hidden, except for a short look now and then when an answer is under way.
  */
-import { CallError } from './client';
-import { pauseAfter, sleep } from './pausing';
+import { pauseAfter, sleep } from '@robota-sdk/service-kit/web';
+
+import { failureOf } from './client';
 
 const WAIT_SECONDS = 25;
 /** A connection that died with a closed lid never says so. */
@@ -67,7 +68,7 @@ export function createReader(deps: IReaderDeps): IReader {
         await readOnce(signal);
       } catch (error) {
         if (signal.aborted) continue;
-        if (error instanceof CallError && error.code === 'signed_out') {
+        if (failureOf(error) === 'signed_out') {
           running = 0;
           return deps.signedOut();
         }

@@ -1,4 +1,5 @@
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { isComposing } from '@robota-sdk/service-kit/web';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { LIMITS } from '../../shared/contract';
 import { useChatWords } from '../words';
@@ -7,12 +8,6 @@ import { Icon } from '../ui/Icon';
 
 /** The remaining length appears only once it matters. */
 const COUNT_FROM = 200;
-/** What browsers report for a key that an input method is still using, also right after it finished. */
-const INPUT_METHOD_KEY = 229;
-
-/** An Enter that picks a syllable or a candidate belongs to the input method, not to the page. */
-const isComposing = (event: KeyboardEvent) =>
-  event.nativeEvent.isComposing || event.keyCode === INPUT_METHOD_KEY;
 
 interface IComposerProps {
   /** Takes the text and returns whether it was sent; a message that was not stays in the box. */

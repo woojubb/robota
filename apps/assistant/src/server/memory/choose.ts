@@ -1,10 +1,10 @@
 /** Which memories a run is told, and what a search of everything known finds. */
 import { probes, rankByPairs } from '@robota-sdk/knowledge-wiki';
+import { zonedParts } from '@robota-sdk/service-kit';
 
 import { LIMITS, type IEntryView } from '../../shared/contract';
 import type { IRefs } from '../person/feature';
 import type { IHistoryEntry, IPorts } from '../person/ports';
-import { zonedParts } from '../time/zone';
 import { sentenceOf, type TMemory } from './book';
 
 const ranked = (memories: readonly TMemory[], words: string) =>

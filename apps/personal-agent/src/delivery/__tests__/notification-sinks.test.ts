@@ -7,6 +7,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { machineZone } from '@robota-sdk/service-kit';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { BROWSER_LISTENING_MS, BROWSER_OUTBOX_CAPACITY, BrowserOutbox } from '../page-outbox.js';
@@ -473,6 +474,7 @@ function deliveryWorld(
     sinks,
     feed: goals,
     now: () => clock.now,
+    zone: machineZone,
   });
   const book = new CaseBook({
     store: createMemoryCaseStore(),

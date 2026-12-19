@@ -19,6 +19,14 @@ describe("a person's object", () => {
   });
 });
 
+describe('an object that newer code has written to', () => {
+  it('is left alone by older code: nothing of it is started', () => {
+    const s = stage();
+    s.sql.run("UPDATE steps SET done = done + 1 WHERE part = 'agenda'");
+    expect(() => s.restart()).toThrow(/newer version/u);
+  });
+});
+
 describe('the profile', () => {
   it('takes what is given, the whole of it or nothing', async () => {
     const s = stage();

@@ -10,6 +10,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { machineZone } from '@robota-sdk/service-kit';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { CaseBook } from '../../cases/book.js';
@@ -195,7 +196,9 @@ describe('what becomes of a question', () => {
   ];
 
   it.each(cases)('%s', (_name, urgency, now, settings, sentToday, expected) => {
-    expect(decideDelivery({ urgency, now, settings, sentToday })).toBe(expected);
+    expect(decideDelivery({ urgency, now, zone: machineZone(), settings, sentToday })).toBe(
+      expected,
+    );
   });
 
   it('takes the person’s limits to the letter: seconds do not move a boundary', () => {
@@ -204,6 +207,7 @@ describe('what becomes of a question', () => {
       decideDelivery({
         urgency: 'now',
         now: just(59),
+        zone: machineZone(),
         settings: DEFAULT_DELIVERY_SETTINGS,
         sentToday: 0,
       }),
@@ -212,10 +216,48 @@ describe('what becomes of a question', () => {
       decideDelivery({
         urgency: 'now',
         now: new Date(2026, 10, 16, 22, 0, 0),
+        zone: machineZone(),
         settings: DEFAULT_DELIVERY_SETTINGS,
         sentToday: 0,
       }),
     ).toBe('digest');
+  });
+});
+
+describe('the clock the limits are read from', () => {
+  const inSeoul = (moment: string) => ({ zone: 'Asia/Seoul', start: new Date(moment) });
+
+  it('is that of the zone it is given, wherever the machine is', async () => {
+    const limits = { settings: withSettings({ digest: { enabled: false } }) };
+    for (const [moment, pushed] of [
+      ['2026-11-16T12:59:00Z', 1],
+      ['2026-11-16T13:00:00Z', 0],
+      ['2026-11-16T23:00:00Z', 1],
+    ] as const) {
+      const only = sink('only');
+      await world({ sinks: [only], ...limits, ...inSeoul(moment) }).ask('now');
+      expect(only.received).toHaveLength(pushed);
+    }
+  });
+
+  it('also says when a day begins and when the digest is due', async () => {
+    const only = sink('only');
+    const { ask, delivery, clock } = world({
+      sinks: [only],
+      settings: withSettings({ dailyLimit: 1, quietHours: { enabled: false } }),
+      ...inSeoul('2026-11-16T14:50:00Z'),
+    });
+    await ask('now', 'Late in the evening');
+    await ask('now', 'Still the same day');
+    expect((await delivery.status()).today.sent).toBe(1);
+    clock.now = new Date('2026-11-16T15:00:00Z');
+    expect((await delivery.status()).today.sent).toBe(0);
+    clock.now = new Date('2026-11-16T22:59:00Z');
+    await delivery.tick();
+    expect(only.received).toHaveLength(1);
+    clock.now = new Date('2026-11-16T23:00:00Z');
+    await delivery.tick();
+    expect(only.received.at(-1)?.kind).toBe('digest');
   });
 });
 
@@ -328,6 +370,8 @@ function world(
       state: IDeliveryStore<IDeliveryState>;
     };
     sinkTimeoutMs?: number;
+    /** Where the person is; with the machine when absent. */
+    zone?: string;
     stillOffered?: (offerId: string) => boolean;
   } = {},
 ): IWorld {
@@ -343,6 +387,7 @@ function world(
     sinks: options.sinks ?? [],
     feed: goals,
     now: () => clock.now,
+    zone: () => options.zone ?? machineZone(),
     ...(options.stillOffered !== undefined && {
       offers: { stillOffered: options.stillOffered },
     }),

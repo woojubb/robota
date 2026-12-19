@@ -2,10 +2,9 @@
  * How a sentence says a date and a time: as people say them and not as a clock shows them, in one way
  * wherever the app speaks. The page shows clock times beside its entries; that is not a sentence.
  */
-import { fill } from '@robota-sdk/service-kit';
+import { fill, zonedParts } from '@robota-sdk/service-kit';
 
 import type { TLocale } from '../../../shared/contract';
-import { zonedParts } from '../../time/zone';
 import type { TWords } from '../catalog';
 import en from './en.json';
 import ko from './ko.json';

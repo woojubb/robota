@@ -3,12 +3,11 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-import { createPlatform } from '@robota-sdk/service-kit';
+import { createPlatform, isClock, isDate } from '@robota-sdk/service-kit';
 import { fakePlatform, type IStage } from '@robota-sdk/service-kit/testing';
 import { describe, expect, it } from 'vitest';
 
 import { judge, matches, openDesk, runSet } from '../../../../scripts/korean-check.mjs';
-import { isClock, isDate } from '../../time/zone';
 import set from '../__fixtures__/korean.json';
 import { agentStage } from './parts';
 

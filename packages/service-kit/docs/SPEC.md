@@ -2,7 +2,7 @@
 
 ## Purpose
 
-What a small hosted service needs whatever it is about, so that a second service stands on the same parts instead of a copy of them: signing people in by a mailed code and holding their session, the frame of an HTTP API that is served over https only, building and serving its public pages, a mail and its sending, notifications to browsers, cleaning the text people send and reading the text of a page, a client of the hosted platform's public API, and what the tests and the delivery of such a service need.
+What a small hosted service needs whatever it is about, so that a second service stands on the same parts instead of a copy of them: signing people in by a mailed code and holding their session, the frame of an HTTP API that is served over https only, building and serving its public pages, a mail and its sending, notifications to browsers, cleaning the text people send and reading the text of a page, telling a person's wall clock from the moment it means, the core of an object with a database of its own, a client of the hosted platform's public API, and what the tests and the delivery of such a service need.
 
 ## Contract
 
@@ -21,17 +21,21 @@ What a small hosted service needs whatever it is about, so that a second service
 - What a service signs for one purpose is not taken for another, so a link in a mail proves only what it was made for.
 - A public page is complete before any script runs, in every language of the service, and loads its own files only. What else a page may do, the service says.
 - A notification can be read only by the browser it is for. It goes to the push service that browser chose, only at a public address over https, and is signed so that nobody else can send there in the service's name. A host with its own rules for what may leave it gets the request made and sends it itself; whether the address may be reached is then for that host to judge. That a push service took it never counts as somebody having seen it.
+- A time of day is read by the clock of a zone that is always named. What repeats is counted in dates, so it keeps its time of day when the clocks change; a time the clocks skip still comes, and one they show twice counts once. Quiet hours end by the same clock.
+- A change of an object is one transaction with a number of its own, and is taken back whole when it fails. What talks to the outside starts only once the change is written, and whoever waits for something newer learns of it then.
+- An object has one alarm, set for the part that has to act first. A part that fails is asked again later and later, and never keeps the others from their time.
+- The tables of a store are brought up step by step, each step once and whole. Code that is older than the tables refuses them instead of writing to them.
 - Reading a page costs a bounded amount of work however the page is built, and says when it stopped before the end.
 - A delivery takes one clean commit to one environment. It never takes the live store back to an older schema, changes nothing when what the service asks for first does not hold, and is over only when the new version answers and the service's own check of the live site has passed. A rehearsal goes the same way and delivers nothing.
 - The stand-in platform refuses what the platform refuses, so a test that passes on it says something about the real one.
 
 ## Invariants
 
-- Nothing here depends on another package at run time, and importing it does nothing, so a service's bundle holds only what the service uses.
+- Nothing here depends on another package at run time, and importing it does nothing, so a service's bundle holds only what the service uses. The web entry alone needs React, the one of the app: it holds what the pages of such services do alike, without a word for people and without a look, and the app hands it the storage it keeps something in.
 - The main entry and the stand-in platform run wherever a Worker runs. What needs Node, for tests, a build or a delivery, is an entry that a Worker's bundle fails on instead of taking in.
 - No text, limit or rule here belongs to one product.
 - The rules of signing in are synchronous and no code, token or network reaches them, only digests, so inside a Durable Object each is one uninterrupted step.
-- The tables of signing in belong to the store of each service that has them: changing them is a new schema version, with a migration, in every one.
+- The tables of signing in, of an object's core and of the counts of a day belong to the store of each service that has them: changing them is a new schema version, with a migration, in every one.
 
 ## Non-goals
 
