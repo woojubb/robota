@@ -26,6 +26,7 @@ import { createGoalRunner } from '../../goals/runner.js';
 import { offeredTools } from '../../testing/scripted-model.js';
 import { startHarness } from '../../testing/harness.js';
 
+import { CONNECTOR_ACTION_CALLS } from '../../connectors/tools.js';
 import type { ConnectorRegistry } from '../../connectors/registry.js';
 import type { ICase } from '../types.js';
 import type { IGoal } from '../../goals/types.js';
@@ -1048,6 +1049,7 @@ async function pieces() {
   const turns = createCaseTurns({ goals, cases });
   const sessions = stubSessions();
   const runner = createGoalRunner({
+    action: CONNECTOR_ACTION_CALLS,
     activity: createUnitActivity(),
     book: goals,
     approvals: createApprovalRegistry(goals),
@@ -1184,6 +1186,7 @@ describe('how a case turn is started and run', () => {
     const firstSessions = stubSessions();
     const secondSessions = stubSessions();
     const first = createGoalRunner({
+      action: CONNECTOR_ACTION_CALLS,
       activity: createUnitActivity(),
       book: firstGoals,
       approvals: createApprovalRegistry(firstGoals),
@@ -1192,6 +1195,7 @@ describe('how a case turn is started and run', () => {
       shape: firstTurns.shape,
     });
     const second = createGoalRunner({
+      action: CONNECTOR_ACTION_CALLS,
       activity: createUnitActivity(),
       book: secondGoals,
       approvals: createApprovalRegistry(secondGoals),
@@ -1231,6 +1235,7 @@ describe('how a case turn is started and run', () => {
     const sessions = stubSessions();
     const second = createCaseTurns({ goals, cases, ownerId: 'second' });
     const runner = createGoalRunner({
+      action: CONNECTOR_ACTION_CALLS,
       activity: createUnitActivity(),
       book: goals,
       approvals: createApprovalRegistry(goals),
@@ -1369,6 +1374,7 @@ describe('how a case turn is started and run', () => {
       caseId: 'case-fixture',
     });
     const runner = createGoalRunner({
+      action: CONNECTOR_ACTION_CALLS,
       activity: createUnitActivity(),
       book: goals,
       approvals: createApprovalRegistry(goals),

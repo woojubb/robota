@@ -5,6 +5,19 @@
  */
 import type { IFeedItem } from '../goals/types.js';
 
+/**
+ * How soon the agent suggests a question be put to the person: `now` for what needs them soon, `digest`
+ * for what can wait for a daily summary, `feed` for the rest. It is only a suggestion: what actually
+ * reaches the person is decided by their own delivery limits.
+ */
+export type TUrgency = 'now' | 'digest' | 'feed';
+
+/** A question that was asked: the card that shows it and the urgency the agent suggested. */
+export interface IAskedQuestion {
+  readonly item: IFeedItem;
+  readonly urgency: TUrgency;
+}
+
 /** Times are `HH:MM` on a 24-hour clock, in the local time of the machine that runs the agent. */
 export interface IQuietHours {
   readonly enabled: boolean;

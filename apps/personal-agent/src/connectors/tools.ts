@@ -86,6 +86,49 @@ export function parseConnectorArguments(text: string | undefined): Record<string
   return value as Record<string, unknown>;
 }
 
+/**
+ * How a call of the action tool is shown before it is approved, and read when it is: the call must be
+ * complete and legible to the person, so one that is not is refused rather than shortened.
+ */
+export const CONNECTOR_ACTION_CALLS = {
+  tool: CONNECTOR_TOOL_NAMES.act,
+  describe(args: Readonly<Record<string, unknown>>, limit: number): string | undefined {
+    try {
+      const raw = args['argumentsJson'];
+      if (raw !== undefined && typeof raw !== 'string') return undefined;
+      const effective = parseConnectorArguments(raw);
+      const json = JSON.stringify({ ...args, argumentsJson: effective }).replace(
+        /\p{Cf}/gu,
+        (char) => `\\u{${char.codePointAt(0)!.toString(16)}}`,
+      );
+      const detail = `${CONNECTOR_TOOL_NAMES.act} ${json}`;
+      return detail.length <= limit ? detail : undefined;
+    } catch {
+      return undefined;
+    }
+  },
+  read(
+    args: Readonly<Record<string, unknown>>,
+  ):
+    | { readonly connector: string; readonly tool: string; readonly argumentsJson: string }
+    | undefined {
+    const connector = args['connector'];
+    const tool = args['tool'];
+    const raw = args['argumentsJson'];
+    if (
+      typeof connector !== 'string' ||
+      typeof tool !== 'string' ||
+      (raw !== undefined && typeof raw !== 'string')
+    )
+      return undefined;
+    try {
+      return { connector, tool, argumentsJson: JSON.stringify(parseConnectorArguments(raw)) };
+    } catch {
+      return undefined;
+    }
+  },
+};
+
 const argumentsSchema = z
   .string()
   .optional()

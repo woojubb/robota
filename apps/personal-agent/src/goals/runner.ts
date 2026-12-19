@@ -10,7 +10,6 @@
  * The runner keeps no state of its own beyond the sessions it has open: the goal book is the record,
  * so after a restart the book's recovery makes interrupted goals due again.
  */
-import { CONNECTOR_TOOL_NAMES, parseConnectorArguments } from '../connectors/tools.js';
 import { GOAL_TOOL_NAMES, goalRunInstructions } from './tools.js';
 import { GoalRefusedError } from './book.js';
 
@@ -71,6 +70,8 @@ export interface ICaseAction {
 export interface IGoalRunnerOptions {
   readonly book: GoalBook;
   readonly openSession: (extra: IExtraSessionOptions) => TRunSession;
+  /** The tool that acts on a connected service, whose calls are shown and read by its owner. */
+  readonly action: IActionCalls;
   /** Where the runs' approvals wait for the person, shared with every other source of approvals. */
   readonly approvals: IApprovalRegistry;
   /**
@@ -115,53 +116,33 @@ export interface IGoalRunner {
 
 const DETAIL_LIMIT = 300;
 
+/** The tool whose calls act on a connected service: how one is shown before it is approved, and read when it is. */
+export interface IActionCalls {
+  readonly tool: string;
+  /**
+   * What an approval shows of a call, or undefined when it cannot be shown completely and safely within
+   * `limit` characters.
+   */
+  describe(args: Readonly<Record<string, unknown>>, limit: number): string | undefined;
+  /** The call as a case action binds it, or undefined when its arguments cannot be read. */
+  read(args: Readonly<Record<string, unknown>>): IApprovedConnectorCall | undefined;
+}
+
 /** What an approval shows the person: the call, briefly, with its address first when it has one. */
 export function describeCall(
+  action: IActionCalls,
   toolName: string,
   args: Readonly<Record<string, unknown>>,
 ): string | undefined {
-  if (toolName === CONNECTOR_TOOL_NAMES.act) {
-    try {
-      const raw = args['argumentsJson'];
-      if (raw !== undefined && typeof raw !== 'string') return undefined;
-      const effective = parseConnectorArguments(raw);
-      const json = JSON.stringify({ ...args, argumentsJson: effective }).replace(
-        /\p{Cf}/gu,
-        (char) => `\\u{${char.codePointAt(0)!.toString(16)}}`,
-      );
-      const detail = `${toolName} ${json}`;
-      return detail.length <= DETAIL_LIMIT ? detail : undefined;
-    } catch {
-      return undefined;
-    }
-  }
+  if (toolName === action.tool) return action.describe(args, DETAIL_LIMIT);
   const method = typeof args['method'] === 'string' ? `${args['method']} ` : '';
   if (typeof args['url'] === 'string') return `${method}${args['url']}`.slice(0, DETAIL_LIMIT);
   const json = JSON.stringify(args);
   return `${toolName} ${json.length > DETAIL_LIMIT ? `${json.slice(0, DETAIL_LIMIT)}…` : json}`;
 }
 
-function approvedConnectorCall(
-  args: Readonly<Record<string, unknown>>,
-): IApprovedConnectorCall | undefined {
-  const connector = args['connector'];
-  const tool = args['tool'];
-  const raw = args['argumentsJson'];
-  if (
-    typeof connector !== 'string' ||
-    typeof tool !== 'string' ||
-    (raw !== undefined && typeof raw !== 'string')
-  )
-    return undefined;
-  try {
-    return { connector, tool, argumentsJson: JSON.stringify(parseConnectorArguments(raw)) };
-  } catch {
-    return undefined;
-  }
-}
-
 export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
-  const { book } = options;
+  const { book, action } = options;
   const running = new Map<string, Promise<void>>();
   const controls = new Map<string, { cancelled: boolean }>();
   const scheduling = new Set<{
@@ -230,7 +211,7 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
     }
     if (
       shape?.caseAction !== undefined &&
-      (goal.caseId === undefined || !shape.onlyTools.includes(CONNECTOR_TOOL_NAMES.act))
+      (goal.caseId === undefined || !shape.onlyTools.includes(action.tool))
     )
       throw new Error('A case action requires a case goal and its scoped tool');
     const session = options.openSession({
@@ -275,16 +256,16 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
       toolArgs: Record<string, unknown>;
       executionId?: string;
     }): void => {
-      const detail = describeCall(event.toolName, event.toolArgs);
+      const detail = describeCall(action, event.toolName, event.toolArgs);
       const executionId = event.executionId;
       const caseCall =
-        shape?.caseAction !== undefined && event.toolName === CONNECTOR_TOOL_NAMES.act
-          ? approvedConnectorCall(event.toolArgs)
+        shape?.caseAction !== undefined && event.toolName === action.tool
+          ? action.read(event.toolArgs)
           : undefined;
       if (
         detail === undefined ||
         (shape?.caseAction !== undefined &&
-          event.toolName === CONNECTOR_TOOL_NAMES.act &&
+          event.toolName === action.tool &&
           (caseCall === undefined || executionId === undefined))
       ) {
         session.resolvePermission(event.id, false);

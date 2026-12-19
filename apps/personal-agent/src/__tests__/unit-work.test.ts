@@ -14,6 +14,7 @@ import { createGoalRunner } from '../goals/runner.js';
 import { UNIT_PAUSED_MESSAGE } from '../base/unit/activity.js';
 import { testUnit } from '../testing/unit-kit.js';
 
+import { CONNECTOR_ACTION_CALLS } from '../connectors/tools.js';
 import type { ISessionActivity } from '@robota-sdk/agent-framework';
 import type { IExtraSessionOptions } from '../base/sessions/agent.js';
 import type { TRunSession } from '../goals/runner.js';
@@ -90,6 +91,7 @@ function runnerOn(
   const opened: { extra: IExtraSessionOptions; scripted: ReturnType<typeof scriptedSession> }[] =
     [];
   const runner = createGoalRunner({
+    action: CONNECTOR_ACTION_CALLS,
     book,
     approvals: createApprovalRegistry(book),
     activity: unit.activity,
@@ -214,6 +216,7 @@ describe('the goal runner while the unit is paused', () => {
     const gate = deferred<void>();
     const book = new GoalBook({ store: createMemoryGoalStore() });
     const runner = createGoalRunner({
+      action: CONNECTOR_ACTION_CALLS,
       book,
       approvals: createApprovalRegistry(book),
       activity: unit.activity,
@@ -240,6 +243,7 @@ function channelOn(
   const book = new GoalBook({ store: createMemoryGoalStore() });
   const opened: IExtraSessionOptions[] = [];
   const channel = createChannelTurns({
+    action: CONNECTOR_ACTION_CALLS,
     managed,
     book,
     approvals: createApprovalRegistry(book),

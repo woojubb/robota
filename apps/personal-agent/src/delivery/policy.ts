@@ -5,8 +5,7 @@
  */
 import { RefusedError } from '../base/kernel/refused.js';
 
-import type { TCaseUrgency } from '../cases/types.js';
-import type { IDeliverySettings, IQuietHours, TDelivery } from './types.js';
+import type { IDeliverySettings, IQuietHours, TDelivery, TUrgency } from './types.js';
 
 export const DAILY_LIMIT_MAX = 20;
 
@@ -53,7 +52,7 @@ export function inQuietHours(quiet: IQuietHours, at: Date): boolean {
 }
 
 export interface IDecideDeliveryInput {
-  readonly urgency: TCaseUrgency;
+  readonly urgency: TUrgency;
   readonly now: Date;
   readonly settings: IDeliverySettings;
   /** How many questions were already pushed immediately on the local day of `now`. */

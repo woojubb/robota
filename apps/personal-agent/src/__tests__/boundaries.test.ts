@@ -3,9 +3,7 @@
  *
  * Every folder under `src` is a layer. A file may import from its own layer and from the layers its
  * layer builds on (the table below), and only some places may use Node: a built-in module, a
- * Node-only package or an SDK entry point that declares no browser build. A rule that today's code
- * still breaks is listed once, as the edge or file and what removes it; a listed rule that nothing
- * breaks any more fails the test, so the lists only shrink.
+ * Node-only package or an SDK entry point that declares no browser build.
  */
 import { builtinModules } from 'node:module';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -80,46 +78,6 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
 /** Layers that may use Node anywhere; every other layer may only inside a `node/` folder. */
 const NODE_LAYERS = new Set(['root', 'settings', 'base/unit', 'base/sessions', 'base/server']);
 const NODE_PACKAGES = ['playwright', 'web-push', '@hono/node-server'];
-
-interface IEdgeException {
-  /** Relative to `src`. */
-  readonly from: string;
-  readonly to: string;
-  readonly removedBy: string;
-}
-interface IFileException {
-  readonly file: string;
-  readonly removedBy: string;
-}
-
-const edges = (from: string, to: readonly string[], removedBy: string): IEdgeException[] =>
-  to.map((target) => ({ from, to: target, removedBy }));
-
-/** Imports that point against the table. */
-const WRONG_WAY: readonly IEdgeException[] = [
-  ...edges(
-    'connectors/routes.ts',
-    ['knowledge/wiki.ts', 'sync/keep.ts', 'sync/sync.ts'],
-    'connectors declare the content they hand over instead of importing who files it',
-  ),
-  ...edges('delivery/policy.ts', ['cases/types.ts'], 'delivery declares the urgency it is given'),
-  ...edges(
-    'delivery/question-delivery.ts',
-    ['cases/book.ts'],
-    'delivery declares the input it takes',
-  ),
-  ...edges(
-    'goals/runner.ts',
-    ['connectors/tools.ts'],
-    'connectors hand in how a call is described',
-  ),
-];
-
-/** Files outside the places that may use Node that import a built-in module. */
-const NODE_USERS: readonly IFileException[] = [];
-
-/** Files outside those places that import only types from an SDK entry point that declares no browser build. */
-const NODE_TYPES: readonly IFileException[] = [];
 
 interface IImport {
   readonly specifier: string;
@@ -242,7 +200,7 @@ describe('the personal agent’s folder rules', () => {
     expect(cycle).toEqual([]);
   });
 
-  it('imports only from the layers a layer builds on, apart from the listed exceptions', () => {
+  it('imports only from the layers a layer builds on', () => {
     const found = new Set<string>();
     for (const file of PRODUCT) {
       const from = layerOf(file);
@@ -255,14 +213,10 @@ describe('the personal agent’s folder rules', () => {
         found.add(`${file} -> ${target}`);
       }
     }
-    const listed = new Set(WRONG_WAY.map((entry) => `${entry.from} -> ${entry.to}`));
-    expect({
-      unlisted: [...found].filter((edge) => !listed.has(edge)).sort(),
-      listedButNotBroken: [...listed].filter((edge) => !found.has(edge)).sort(),
-    }).toEqual({ unlisted: [], listedButNotBroken: [] });
+    expect([...found].sort()).toEqual([]);
   });
 
-  it('uses Node only where Node is allowed, apart from the listed exceptions', () => {
+  it('uses Node only where Node is allowed, in values and in types', () => {
     const users = new Set<string>();
     const types = new Set<string>();
     for (const file of PRODUCT) {
@@ -273,15 +227,9 @@ describe('the personal agent’s folder rules', () => {
       if (nodeImports.some(({ typeOnly }) => !typeOnly)) users.add(file);
       if (nodeImports.some(({ typeOnly }) => typeOnly)) types.add(file);
     }
-    const listed = (entries: readonly IFileException[]): Set<string> =>
-      new Set(entries.map((entry) => entry.file));
-    expect({
-      unlisted: [...users].filter((file) => !listed(NODE_USERS).has(file)).sort(),
-      listedButNotBroken: [...listed(NODE_USERS)].filter((file) => !users.has(file)).sort(),
-    }).toEqual({ unlisted: [], listedButNotBroken: [] });
-    expect({
-      unlisted: [...types].filter((file) => !listed(NODE_TYPES).has(file)).sort(),
-      listedButNotBroken: [...listed(NODE_TYPES)].filter((file) => !types.has(file)).sort(),
-    }).toEqual({ unlisted: [], listedButNotBroken: [] });
+    expect({ users: [...users].sort(), types: [...types].sort() }).toEqual({
+      users: [],
+      types: [],
+    });
   });
 });
