@@ -1,0 +1,193 @@
+.agenda-screen {
+  width: 100%;
+  max-width: 41.25rem;
+  margin-inline: auto;
+  padding: 1rem 1.125rem 3rem 0;
+}
+.agenda-intro {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0 0 0.75rem var(--rail);
+  color: var(--ink-soft);
+  font-size: var(--text-small);
+}
+.agenda-intro .button {
+  flex: none;
+}
+.agenda-screen > .problem {
+  padding: 0 0 0.75rem var(--rail);
+}
+
+/* Each row draws the line from its own dot to the next one, so nothing has to cover the line. */
+.agenda-line {
+  --at: calc(var(--rail) - 0.875rem);
+  --dot: 0.75rem;
+  --first: 0.8rem;
+}
+.agenda-line ul,
+ul.agenda-line {
+  padding: 0;
+  list-style: none;
+}
+.agenda-line h2,
+.agenda-line li {
+  position: relative;
+  padding-left: var(--rail);
+}
+.agenda-line h2::before,
+.agenda-line li::before {
+  content: '';
+  position: absolute;
+  top: var(--first);
+  bottom: calc(-1 * var(--first));
+  left: calc(var(--at) - 1px);
+  border-left: 2px dashed var(--line);
+}
+.agenda-line li::before {
+  top: calc(var(--first) + var(--dot));
+}
+.agenda-line > section:first-child h2::before {
+  top: 0;
+}
+.agenda-line > section:last-child li:last-child::before,
+ul.agenda-line > li:last-child::before {
+  bottom: 0;
+}
+.agenda-line h2 {
+  padding-block: 1.125rem 0.375rem;
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+.agenda-line li {
+  display: flex;
+  align-items: start;
+  gap: 0 0.75rem;
+  padding-block: 0.4rem;
+}
+.agenda-line li::after {
+  content: '';
+  position: absolute;
+  top: var(--first);
+  left: calc(var(--at) - var(--dot) / 2);
+  width: var(--dot);
+  height: var(--dot);
+  border: 2px solid var(--line);
+  border-radius: 50%;
+}
+.agenda-line time {
+  position: absolute;
+  left: 0;
+  width: calc(var(--at) - 0.75rem);
+  color: var(--ink-soft);
+  font-size: var(--text-note);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.75rem;
+  text-align: right;
+}
+/* What was left waits for the person, so it has the color of now and stands on what has been. */
+.agenda-line [data-kind='left'] h2::before,
+.agenda-line li[data-left]::before {
+  border-left-style: solid;
+}
+.agenda-line li[data-left]::after {
+  border-color: var(--now);
+  background: var(--now);
+}
+.agenda-line li[data-left] time {
+  color: var(--now);
+  font-weight: 600;
+}
+.agenda-what {
+  flex: 1;
+  min-width: 0;
+}
+.agenda-what > button {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.agenda-what > button:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--rule-strong);
+  text-underline-offset: 0.25em;
+}
+.agenda-what > small {
+  display: block;
+  color: var(--ink-soft);
+  font-size: var(--text-note);
+}
+.agenda-often {
+  flex: none;
+  color: var(--ink-soft);
+  font-size: var(--text-note);
+  line-height: 1.75rem;
+}
+.agenda-line .button {
+  min-height: 1.75rem;
+  padding: 0 0.5rem;
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--rule-strong);
+  text-underline-offset: 0.25em;
+}
+.agenda-ended {
+  margin: 1.75rem 0 0 var(--rail);
+  color: var(--ink-soft);
+  font-size: var(--text-note);
+}
+.agenda-ended h2 {
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+.agenda-ended ul {
+  margin-top: 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+.agenda-ended li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  border-top: 1px solid var(--rule);
+}
+.agenda-ended li > span {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-small);
+}
+
+.agenda-panel > header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.125rem 0.75rem;
+  border-bottom: 1px solid var(--rule);
+}
+.agenda-panel h2 {
+  font-size: var(--text-body);
+  font-weight: 600;
+}
+.agenda-panel > header a {
+  color: var(--ink-soft);
+  font-size: var(--text-small);
+  text-decoration: none;
+}
+.agenda-panel > header a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+.agenda-panel > p {
+  padding: 0.75rem 1.125rem;
+  color: var(--ink-soft);
+  font-size: var(--text-small);
+}
+.agenda-panel > .agenda-line {
+  padding: 0.375rem 1.125rem 0.375rem 0;
+}

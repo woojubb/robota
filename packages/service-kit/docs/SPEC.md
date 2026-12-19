@@ -2,7 +2,7 @@
 
 ## Purpose
 
-What a small hosted service needs whatever it is about, so that a second service stands on the same parts instead of a copy of them: signing people in by a mailed code and holding their session, the frame of an HTTP API that is served over https only, a mail, cleaning the text people send and reading the text of a page, a client of the hosted platform's public API, and what the tests and the delivery of such a service need.
+What a small hosted service needs whatever it is about, so that a second service stands on the same parts instead of a copy of them: signing people in by a mailed code and holding their session, the frame of an HTTP API that is served over https only, a mail, notifications to browsers, cleaning the text people send and reading the text of a page, a client of the hosted platform's public API, and what the tests and the delivery of such a service need.
 
 ## Contract
 
@@ -17,6 +17,7 @@ What a small hosted service needs whatever it is about, so that a second service
 - A service names its own codes of refusal. An error nobody expected is answered as `unavailable` and logged by its kind, never by its message.
 - A session cookie cannot be read by scripts and is bound to the host that set it. Each service names its own; only on a loopback address is it a plain one, because a browser drops a secure one there.
 - Text from people is measured in code points and never cut inside one. What goes into html is escaped, and a header of a mail is one line.
+- A notification can be read only by the browser it is for. It goes to the push service that browser chose, only at a public address over https, and is signed so that nobody else can send there in the service's name. That a push service took it never counts as somebody having seen it.
 - Reading a page costs a bounded amount of work however the page is built, and says when it stopped before the end.
 - A delivery can tell whether a commit would take the live store back to an older schema, and when the new version answers.
 - The stand-in platform refuses what the platform refuses, so a test that passes on it says something about the real one.

@@ -11,6 +11,8 @@ import {
 
 import './ui.css';
 
+export { Icon } from './Icon';
+
 /** `main`: the one step that leads on. `now`: answers something the assistant asked. */
 export type TButtonKind = 'plain' | 'main' | 'now' | 'quiet' | 'danger';
 

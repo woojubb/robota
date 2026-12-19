@@ -32,6 +32,7 @@ describe('the profile', () => {
         quiet: { on: true, from: '22:00', to: '08:00' },
       },
     });
+    expect((await s.request('GET /profile')).body).toEqual(good.body);
     for (const body of [
       { speech: 'rude' },
       { zone: 'Mars/Base' },

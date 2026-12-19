@@ -1,0 +1,9 @@
+.push-card {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.625rem;
+}
+.push-state {
+  color: var(--ink-soft);
+  font-size: var(--text-small);
+}

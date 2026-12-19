@@ -235,14 +235,27 @@ describe('objects that should have spoken', () => {
   const round = (
     s: ReturnType<typeof setting>,
     wake: (person: string) => Promise<void>,
+    fails: () => boolean = () => false,
   ): Promise<void> =>
     knockAtOverdue({
-      directory: {
-        overdue: () => Promise.resolve(s.directory.overdue()),
-        knockFailed: (person) => Promise.resolve(s.directory.knockFailed(person)),
+      // Another object: after an exception its stub is of no use any more.
+      directory: () => {
+        let broken = false;
+        const ask = <T>(answer: () => T): Promise<T> => {
+          broken ||= fails();
+          return broken ? Promise.reject(new Error('reset')) : Promise.resolve(answer());
+        };
+        return {
+          overdue: () => ask(() => s.directory.overdue()),
+          knockFailed: (person) => ask(() => s.directory.knockFailed(person)),
+        };
       },
       wake,
       now: () => s.world.now,
+      pause: (ms) => {
+        s.world.now += ms;
+        return Promise.resolve();
+      },
       log: (event) => void s.world.logs.push(event),
     });
 
@@ -282,6 +295,25 @@ describe('objects that should have spoken', () => {
     }
     expect(knocked.filter((person) => person === broken)).toHaveLength(3);
     expect(s.directory.late()).toBe(1);
+  });
+
+  it('are knocked at although the directory fails in between, unless it does not come back', async () => {
+    const s = setting();
+    const [broken = '', ...others] = people(s, 25);
+    const knocked: string[] = [];
+    let asked = 0;
+    const wake = (person: string) => {
+      knocked.push(person);
+      if (person === broken) return Promise.reject(new Error('broken'));
+      s.directory.expect(person, null);
+      return Promise.resolve();
+    };
+    // The first question, and then the word that a knock failed.
+    await round(s, wake, () => [1, 3].includes((asked += 1)));
+    expect(knocked).toEqual([broken, ...others]);
+    s.directory.expect(broken, START - DAY);
+    await round(s, wake, () => true);
+    expect(knocked).toHaveLength(25);
   });
 
   it('are left alone while their own alarm may still ring, or when they expect nothing', () => {
@@ -344,6 +376,52 @@ describe('leaving', () => {
     s.restart();
     await s.ring();
     expect(s.calls).toHaveLength(1);
+  });
+
+  it('empties the object once more when it was opened too late, also while it is being emptied', async () => {
+    const s = setting();
+    const id = s.signUp('a@example.org');
+    s.directory.leave(id);
+    let late: boolean | undefined;
+    await s.directory.work({
+      person: () =>
+        ({
+          erase: () => {
+            s.calls.push('erase');
+            // Emptied, and the opening that was still on its way arrives before the answer is back.
+            late ??= s.directory.opened(id);
+            return Promise.resolve(true);
+          },
+        }) as unknown as IPersonErrands,
+      runs: {} as IOutside['runs'],
+    });
+    expect(late).toBe(false);
+    expect(s.calls).toEqual(['erase', 'erase']);
+  });
+
+  it('keeps the pause of a try that failed, however often the object speaks up meanwhile', async () => {
+    const s = setting();
+    const id = s.signUp('a@example.org');
+    s.outside.erase.push(false, false, false);
+    s.directory.leave(id);
+    await s.ring();
+    s.directory.expect(id, null);
+    await s.work();
+    expect(s.calls).toHaveLength(1);
+    expect(s.world.alarm).toBe(START + 5_000);
+  });
+
+  it('empties an object that says when it acts next although its person has left', async () => {
+    const s = setting();
+    const id = s.signUp('a@example.org');
+    s.directory.leave(id);
+    await s.ring();
+    s.calls.length = 0;
+    // Whoever opened it was lost before they could say so.
+    s.directory.expect(id, null);
+    s.directory.expect('nobody', null);
+    await s.work();
+    expect(s.calls).toEqual([`${id} erase`]);
   });
 
   it('keeps what the platform knew the person by for thirty days', async () => {

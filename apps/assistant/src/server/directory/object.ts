@@ -3,19 +3,15 @@ import { DurableObject } from 'cloudflare:workers';
 
 import { durableSql, randomId } from '@robota-sdk/service-kit';
 
-import type { TLocale } from '../../shared/contract';
 import type { IEnv } from '../env';
-import type { IService } from '../person/ports';
+import { personOf, type IDirectoryObject } from '../objects';
 import { createPlatformRuns } from '../platform-runs';
-import { createDirectory, type TDirectory } from './directory';
-import type { IPerson } from './people';
+import { createDirectory, type IDirectory } from './directory';
 
-type TInput<K extends keyof TDirectory> = TDirectory[K] extends (...input: infer I) => unknown
-  ? I
-  : never;
+type TInput<K extends keyof IDirectoryObject> = Parameters<IDirectoryObject[K]>;
 
-export class Directory extends DurableObject<IEnv> {
-  private readonly directory: TDirectory;
+export class Directory extends DurableObject<IEnv> implements IDirectoryObject {
+  private readonly directory: IDirectory;
 
   constructor(ctx: DurableObjectState, env: IEnv) {
     super(ctx, env);
@@ -45,30 +41,30 @@ export class Directory extends DurableObject<IEnv> {
   redeemCode(...input: TInput<'redeemCode'>) {
     return this.directory.redeemCode(...input);
   }
-  getSession(session: string, now: number): IPerson | undefined {
-    return this.directory.getSession(session, now);
+  getSession(...input: TInput<'getSession'>) {
+    return this.directory.getSession(...input);
   }
   endSession(session: string): void {
     this.directory.endSession(session);
   }
-  checkSession(session: string): IPerson {
+  checkSession(session: string) {
     return this.directory.checkSession(session);
   }
-  remember(person: string, opening: { locale: TLocale; zone: string }): IPerson {
-    return this.directory.remember(person, opening);
+  remember(...input: TInput<'remember'>) {
+    return this.directory.remember(...input);
   }
-  opened(person: string): void {
-    this.directory.opened(person);
+  opened(person: string): boolean {
+    return this.directory.opened(person);
   }
   leave(person: string): void {
     this.directory.leave(person);
   }
 
-  reserve(input: Parameters<IService['reserve']>[0]) {
-    return this.directory.reserve(input);
+  reserve(...input: TInput<'reserve'>) {
+    return this.directory.reserve(...input);
   }
-  settle(input: Parameters<IService['settle']>[0]): void {
-    this.directory.settle(input);
+  settle(...input: TInput<'settle'>): void {
+    this.directory.settle(...input);
   }
   take(what: 'letters' | 'mails'): boolean {
     return this.directory.take(what);
@@ -97,9 +93,9 @@ export class Directory extends DurableObject<IEnv> {
   }
 
   override async alarm(): Promise<void> {
-    const { PERSON, PLATFORM_URL, PLATFORM_KEY } = this.env;
+    const { PLATFORM_URL, PLATFORM_KEY } = this.env;
     await this.directory.work({
-      person: (id) => PERSON.get(PERSON.idFromName(id)),
+      person: (id) => personOf(this.env, id),
       runs: createPlatformRuns({ baseUrl: PLATFORM_URL, key: PLATFORM_KEY }),
     });
   }

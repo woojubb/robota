@@ -13,7 +13,7 @@ export function clock(at: string, zone: string): string {
     hourCycle: 'h23',
   })
     .format(new Date(at))
-    .replace(/^0/u, '');
+    .replace(/^0(?=\d)/u, '');
 }
 
 /** YYYY-MM-DD in the person's zone. */

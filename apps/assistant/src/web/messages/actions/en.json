@@ -1,0 +1,79 @@
+{
+  "letter": {
+    "asks": "Please check before it is sent",
+    "from": "From",
+    "fromNamed": "{name}, {email}",
+    "fromNote": "Desk sends it for you. The mail states this name and address, and replies come to this address.",
+    "fromNoteUnnamed": "Desk sends it for you. The mail states this address, and replies come to it.",
+    "to": "To",
+    "subject": "Subject",
+    "body": "Text",
+    "unfamiliar": "You never gave me this address yourself. Please check that it is right.",
+    "until": "Nothing is sent before you press. I will wait until {date}.",
+    "send": "Send",
+    "edit": "Change",
+    "original": "Undo changes",
+    "decline": "Do not send",
+    "again": "Write it again as a new email",
+    "againSent": "I asked for a new email. It will be in the conversation soon.",
+    "words": "What was sent",
+    "wordsUnsent": "The email",
+    "states": {
+      "doing": "Sending.",
+      "done": "Sent. If the address is wrong, it will not arrive.",
+      "declined": "Not sent.",
+      "expired": "The time ran out, so it was not sent.",
+      "refused": "It could not be sent. The conversation says why.",
+      "unknown": "It is not certain whether this was sent. It may have gone out, so I did not send it again. Please ask the recipient first."
+    },
+    "ask": "Please write this email again as a new card.\nTo: {to}\nSubject: {subject}\n\n{body}",
+    "askShort": "Please write the email \"{subject}\" to {to} again as a new card."
+  },
+  "many": {
+    "entries": { "remove": "Delete {n} agenda entries?", "change": "Change {n} agenda entries?" },
+    "memories": { "remove": "Delete {n} memories?", "change": "Change {n} memories?" },
+    "remove": "Delete",
+    "change": "Change",
+    "keep": "Leave them",
+    "more": "Show {n} more",
+    "becomes": "All of them will become",
+    "done": "Finished",
+    "notDone": "Not finished",
+    "fields": {
+      "kind": "Kind",
+      "title": "What",
+      "date": "Day",
+      "time": "Time",
+      "repeat": "Repeat",
+      "leadMinutes": "Reminder",
+      "done": "State"
+    },
+    "states": {
+      "remove": "Deleted.",
+      "change": "Changed.",
+      "doing": "Working on it.",
+      "declined": "Left as they were.",
+      "expired": "The time ran out, so they were left as they were.",
+      "refused": "They changed in the meantime, so they were left as they are.",
+      "unknown": "It is not certain that all of it was done. Please look at the list."
+    }
+  },
+  "problems": {
+    "address": "Please check the email address.",
+    "subject": "Write a subject.",
+    "body": "Write the text.",
+    "offline": "The connection broke. You can press again, it will not go out twice.",
+    "person_daily_limit": "Up to {day} emails a day, {first} on the first day. Press again tomorrow.",
+    "service_daily_limit": "No more emails can be sent today. Press again tomorrow.",
+    "invalid": "This address or text cannot be sent. Change it and press again.",
+    "conflict": "This was already decided in another window."
+  },
+  "common": {
+    "offline": "The connection broke. Please try again in a moment.",
+    "rate_limited": "That was too fast. Please try again in a moment.",
+    "not_found": "It is no longer there.",
+    "conflict": "It was changed in another window in the meantime. Please check again.",
+    "signed_out": "You are signed out. Please sign in again.",
+    "other": "That did not work just now. Please try again in a moment."
+  }
+}

@@ -47,6 +47,16 @@
   border-color: var(--danger);
   color: var(--danger);
 }
+.icon {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 .field {
   display: grid;
   gap: 0.375rem;
