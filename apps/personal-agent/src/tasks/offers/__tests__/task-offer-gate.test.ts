@@ -327,6 +327,11 @@ describe('a proposal the gate refuses', () => {
       { basis: 'The mail says password=hunter2' },
       /basis looks like it carries a secret/u,
     ],
+    [
+      'the basis says a code in prose',
+      { basis: 'The mail says the PIN is 4821' },
+      /basis looks like it carries a secret/u,
+    ],
     ['the basis is empty', { basis: '   ' }, /basis must not be empty/u],
     ['the reason is too long', { why: 'x'.repeat(301) }, /why must be at most 300 characters/u],
     [

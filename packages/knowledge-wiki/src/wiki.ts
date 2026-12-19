@@ -11,7 +11,7 @@
  * - **Lint** reports contradictions, stale claims, orphan pages and unlinked mentions.
  */
 import { checked, type ILintReport } from './check.js';
-import { rankByWords, type TRank } from './rank.js';
+import { rankByPairs } from './rank.js';
 import { oneLine, renderPageForModel } from './render.js';
 import {
   WikiRefusedError,
@@ -47,8 +47,6 @@ export interface IKnowledgeWikiOptions {
   readonly refuses: (text: string) => boolean;
   /** The error the host's own flow expects for a refusal; otherwise a `WikiRefusedError`. */
   readonly refusal?: (kind: TWikiRefusal, reason: string) => Error;
-  /** How a search finds pages. Default: by whole words. */
-  readonly rank?: TRank;
   readonly now?: () => Date;
   /** Claims on time-sensitive pages older than this are stale. Default 180 days. */
   readonly staleAfterMs?: number;
@@ -143,8 +141,7 @@ export class KnowledgeWiki {
           .map((claim) => claim.text)
           .join(' '),
       }));
-    const rank = this.options.rank ?? rankByWords;
-    return rank(pages, query)
+    return rankByPairs(pages, query)
       .slice(0, limit)
       .map(({ thing, score }) => ({ page: thing.page, score }));
   }

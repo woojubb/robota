@@ -3,88 +3,71 @@
  * and agents write about their affairs is full of the vocabulary of secrets ("password", "token", "key": a
  * sign-in notice is the usual example), and nothing is wrong with keeping it.
  */
+import en from './locales/en.json';
 import ko from './locales/ko.json';
+import { holdsSecretShape } from './secret-shapes.js';
 
-const VOCABULARY: readonly RegExp[] = [
-  // Letter boundaries rather than \b, so `aws_secret_access_key=` and `API_KEY=` still match.
-  /(?<![a-z])(api[_-]?key|secret|token|password|private key)(?![a-z])/i,
-  new RegExp(ko.secretWords.join('|'), 'u'),
-];
-const CREDENTIAL =
-  /\b(?:sk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{22,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|xox[abprs]-[A-Za-z0-9-]{10,}|glpat-[A-Za-z0-9_-]{20,}|npm_[A-Za-z0-9]{36}|[rs]k_live_[A-Za-z0-9]{16,})/;
-const SIGNED_TOKEN = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/;
-const CARD_NUMBER = /\b\d{4}[- ]?\d{4}[- ]?\d{4}[- ]?\d{4}\b/;
-const SOCIAL_SECURITY_NUMBER = /\b\d{3}-\d{2}-\d{4}\b/;
-const RESIDENT_NUMBER = /\b\d{6}-[1-8]\d{6}\b/;
-const KEY_BLOCK = /-----BEGIN [A-Z ]*-----/;
-const SHAPES = [CREDENTIAL, SIGNED_TOKEN, CARD_NUMBER, SOCIAL_SECURITY_NUMBER];
+const anyOf = (words: readonly string[]): string => `(?:${words.join('|')})`;
+const DASH = '[-\\u2010-\\u2015]';
 
-/**
- * Long runs that mix upper case, lower case and several digits look like generated secrets, not words.
- * Runs split at path, dot and hyphen separators so file paths, model names and kebab-case identifiers
- * are judged segment by segment.
- */
-const MIXED_MIN_LENGTH = 24;
-const MIXED_MIN_DIGITS = 3;
-const isMixedRun = ([run]: RegExpExecArray): boolean =>
-  run.length >= MIXED_MIN_LENGTH &&
-  /[a-z]/.test(run) &&
-  /[A-Z]/.test(run) &&
-  (run.match(/[0-9]/g)?.length ?? 0) >= MIXED_MIN_DIGITS;
+/** Sixteen digits in fours, or fifteen as some cards have them, however they are set apart. */
+const CARD =
+  /(?<!\d)(?:\d{4}([\s.\-\u2010-\u2015]{0,3}\d{4}){3}|3[47]\d{2}[\s.\-\u2010-\u2015]{0,3}\d{6}[\s.\-\u2010-\u2015]{0,3}\d{5})(?!\d)/gu;
+/** Six digits that are a day of birth, and seven more; also without the hyphen. */
+const RESIDENT_NUMBER =
+  /(?<!\d)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])[- ]?[1-8]\d{6}(?!\d)/u;
 
-const namesSecret = (text: string): boolean => VOCABULARY.some((word) => word.test(text));
-const isShapedLikeSecret = (text: string): boolean =>
-  SHAPES.some((shape) => shape.test(text)) ||
-  [...text.matchAll(/[A-Za-z0-9+_=]+/g)].some(isMixedRun);
-
-/** Longer than any plain word and shorter than every value recognised by its shape. */
-const WORD_MAX_LENGTH = 16;
-/** A word, or the phrase "private key", with a `:` or `=` and the first character of a value after it. */
-const WORD_AND_VALUE = /(private key|[\p{L}\p{M}_-]+)(\s*[:=]\s*\S)?/giu;
-/**
- * The parts of a name joined by hyphens, such as `token-refusal-test`. An identifier joined by
- * underscores, such as the name of a credential variable, stays one part and keeps its vocabulary.
- */
-const COMPOUND_PART = /[^-]+/gu;
-
-const isVocabulary = (word: string): boolean => word.length < WORD_MAX_LENGTH && namesSecret(word);
-
-/**
- * A set-aside part, letter for letter in the same case, so the shape check still reads the compound it
- * belongs to (a credential prefix with its body) while the vocabulary is gone. A letter outside ASCII is
- * in no shape, so a space stands for it.
- */
-function blankedOut(part: string): string {
-  return part.replace(/[^_]/gu, (letter) =>
-    /[a-z]/u.test(letter) ? 'x' : /[A-Z]/u.test(letter) ? 'X' : ' ',
-  );
+/** The last digit of a card follows from the others. An order or a parcel number has no such rule. */
+function isCard(number: string): boolean {
+  const digits = number.replace(/\D/gu, '');
+  const sum = [...digits].reverse().reduce((total, digit, at) => {
+    const value = Number(digit) * (at % 2 === 1 ? 2 : 1);
+    return total + (value > 9 ? value - 9 : value);
+  }, 0);
+  return sum % 10 === 0;
 }
 
+/** Numbers that say when, how long, how many or whom to call, with the sign that may stand before them. */
+const HARMLESS = new RegExp(
+  `[:=]?\\s*(?<![\\w.])(?:${[
+    '\\d{4}[-./]\\d{1,2}[-./]\\d{1,2}',
+    `\\d{1,2}:\\d{2}(?:\\s*(?:~|${DASH})\\s*\\d{1,2}:\\d{2})?`,
+    '\\d{1,2}/\\d{1,2}',
+    `(?:0\\d{1,2}|1[568]\\d{2})${DASH}(?:\\d{3,4}${DASH})?\\d{4}`,
+    `(?:\\d{1,2}\\s*(?:~|${DASH})\\s*)?${anyOf([...ko.amounts, ...en.amounts])}`,
+  ].join('|')})(?!\\d)`,
+  'giu',
+);
+
 /**
- * A word that only names a secret is set aside before the text is looked at, which still finds credential
- * prefixes, key blocks, tokens and card or identity numbers by their shape. A name too long for that is
- * set aside part by part. A set-aside word followed by `:` or `=` and a value is a secret written out.
- *
- * Accepted residual risk: a short, low-entropy value written as plain prose ("my password is hunter2")
- * has no shape to recognise. The realistic accidental pastes (keys, tokens, card and identity numbers) do.
+ * A secret said the way people say it: its name and soon after it the value ("the password is abcd1234"),
+ * with a particle or how many digits it has in between. A value has a digit, because without one it reads
+ * like "the password is wrong"; and one that is a word with something kept in it is the name of a place.
  */
-export function carriesSecretValue(text: string): boolean {
-  let assigned = false;
-  const rest = text.replace(WORD_AND_VALUE, (match, word: string, value: string | undefined) => {
-    const kept = isVocabulary(word)
-      ? ' '
-      : word.length < WORD_MAX_LENGTH
-        ? word
-        : word.replace(COMPOUND_PART, (part) => (isVocabulary(part) ? blankedOut(part) : part));
-    if (kept === word) return match;
-    if (value !== undefined) assigned = true;
-    return kept;
-  });
+const SAID = new RegExp(
+  `(?:${anyOf(ko.secretNames)}|(?<![a-z])${anyOf(en.secretNames)}(?![a-z]))` +
+    `\\s*${anyOf(ko.secretLinks)}?(?:\\s*${ko.howLong}${anyOf(ko.secretLinks)}?)?` +
+    `(?:\\s+${anyOf(en.secretLinks)}(?![a-z]))*\\s*[:=]?\\s*([!-~]{4,})(?![!-~])(${ko.keptIn})?`,
+  'giu',
+);
+const CARD_CHECK = new RegExp(
+  `(?<![a-z])(?:cvc|cvv|cvn)(?![a-z])(?:\\s*${ko.number}|\\s+(?:code|number))?` +
+    `\\s*${anyOf(ko.secretLinks)}?(?:\\s+${anyOf(en.secretLinks)})?[^\\p{L}\\p{N}]{0,3}\\d{3,4}(?!\\d)`,
+  'iu',
+);
+
+const isSaid = ([, value = '', keptIn]: RegExpExecArray): boolean =>
+  /\d/u.test(value) && !(keptIn && /[a-z]/iu.test(value));
+
+/** To change a password may be remembered; what it is may not. */
+export function carriesSecretValue(raw: string): boolean {
+  const text = raw.normalize('NFKC').replace(HARMLESS, ' ');
+  const withoutOthers = text.replace(CARD, (number) => (isCard(number) ? number : ' '));
   return (
-    assigned ||
-    KEY_BLOCK.test(text) ||
-    RESIDENT_NUMBER.test(text) ||
-    namesSecret(rest) ||
-    isShapedLikeSecret(rest)
+    [...text.matchAll(CARD)].some(([number]) => isCard(number)) ||
+    RESIDENT_NUMBER.test(withoutOthers) ||
+    CARD_CHECK.test(text) ||
+    [...text.matchAll(SAID)].some(isSaid) ||
+    holdsSecretShape(withoutOthers)
   );
 }

@@ -9,6 +9,7 @@ import { createFileKnowledgeStore } from '../file-store.js';
 import { createStateFiles } from '../../base/host/node/state-files.js';
 import { createMemoryKnowledgeStore } from '../../testing/knowledge-memory-store.js';
 import { WIKI_INSTRUCTIONS, createWikiTools } from '../tools.js';
+import korean from './__fixtures__/korean.json';
 
 import type { IForgetReach, IForgottenText, IKnowledgeStore } from '@robota-sdk/knowledge-wiki';
 
@@ -44,6 +45,13 @@ describe.each([
     expect(recalled).toContain('owner said');
     const page = await wiki.read('mina');
     expect(page?.claims[0]?.source).toMatchObject({ origin: 'owner', sessionId: 'session-1' });
+  });
+
+  it('finds a noun with a particle attached', async () => {
+    const wiki = new KnowledgeWiki({ store: makeStore(), now: clock });
+    const { title, claim, question } = korean;
+    await wiki.remember({ pageTitle: title, claim, source: { origin: 'owner' } });
+    expect(await wiki.recall(question)).toContain(claim);
   });
 
   it('retires a superseded claim with an interval instead of overwriting it', async () => {

@@ -24,7 +24,7 @@ export class SensitiveContentRefusedError extends RefusedError {
 const CONNECTOR_ORIGINS: ReadonlySet<TClaimOrigin> = new Set(['mail', 'peer', 'tool']);
 
 export class KnowledgeWiki extends Wiki {
-  constructor(options: Omit<IKnowledgeWikiOptions, 'refuses' | 'refusal' | 'rank'>) {
+  constructor(options: Omit<IKnowledgeWikiOptions, 'refuses' | 'refusal'>) {
     super({
       ...options,
       refuses: containsSensitiveMemoryContent,
