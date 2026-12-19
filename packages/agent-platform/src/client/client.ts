@@ -20,6 +20,8 @@ import {
   type ICapabilitiesView,
   type IEventPage,
   type IRunDeletionView,
+  type IRetireRunBody,
+  type IRetireRunView,
   type IRunPage,
   type IIssuedKey,
   type IKeyView,
@@ -271,6 +273,18 @@ export class PlatformClient {
    */
   deleteRun(runId: string): Promise<IRunDeletionView> {
     return this.call(ROUTES.runDelete, { runId });
+  }
+  /** Permanently fence this id before cleanup; a delayed submission cannot recreate it. */
+  async retireRun(runId: string, body: ISubmitRunBody | IRetireRunBody): Promise<IRetireRunView> {
+    const request = 'legacy' in body || 'submission' in body ? body : { submission: body };
+    const result = await this.call<Partial<IRetireRunView> | undefined>(
+      ROUTES.runRetire,
+      { runId },
+      request,
+    );
+    if (typeof result?.present !== 'boolean')
+      throw new PlatformApiError('internal', 200, 'The server did not say what it fenced');
+    return { present: result.present };
   }
   /** Delete the runs of one end user; repeat until `more` is false and `stopping` is 0. */
   deleteEndUserRuns(endUserId: string): Promise<IRunDeletionView> {

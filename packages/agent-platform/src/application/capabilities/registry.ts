@@ -16,14 +16,21 @@ export class CapabilityRegistry {
 
   /** The capability behind an id if it can run now; an unknown id and an unavailable one are distinct refusals. */
   requireAvailable(id: string): ICapability {
+    const capability = this.requireKnown(id);
     const offer = this.byId.get(id);
-    if (!offer) throw new DomainError('invalid_request', `Unknown capability ${id}`);
-    if (!offer.isAvailable()) {
+    if (!offer?.isAvailable()) {
       throw new DomainError(
         'capability_unavailable',
         `Capability ${id} cannot run on this server now`,
       );
     }
+    return capability;
+  }
+
+  /** Its normalizer remains usable for ownership proof while execution is unavailable. */
+  requireKnown(id: string): ICapability {
+    const offer = this.byId.get(id);
+    if (!offer) throw new DomainError('invalid_request', `Unknown capability ${id}`);
     return offer.capability;
   }
 

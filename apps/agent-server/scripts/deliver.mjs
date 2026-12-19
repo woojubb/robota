@@ -15,6 +15,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { checkDelivered } from './run-check.mjs';
+import { canDeliverStorage } from './storage-schema.mjs';
 
 const app = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TARGETS = {
@@ -22,6 +23,7 @@ const TARGETS = {
   production: { flags: [], api: 'https://api.robota.io' },
 };
 const PROTOCOL_FILE = 'packages/agent-platform/src/contracts/internal.ts';
+const STORAGE_FILE = 'packages/agent-platform/src/adapters/storage/sqlite.ts';
 
 const git = (...args) => execFileSync('git', args, { cwd: app, encoding: 'utf8' }).trim();
 /** Runs the wrangler version production is deployed with; `capture` returns its output instead of showing it. */
@@ -32,7 +34,7 @@ const wrangler = (args, capture = false) =>
     stdio: ['ignore', capture ? 'pipe' : 'inherit', 'inherit'],
   });
 
-function protocolAt(commit) {
+function sourceAt(commit, file) {
   try {
     git('cat-file', '-e', `${commit}^{commit}`);
   } catch {
@@ -40,9 +42,10 @@ function protocolAt(commit) {
       `${commit} is not in this checkout's history; check the live commit and state it with --live=<sha>`,
     );
   }
-  const source = git('show', `${commit}:${PROTOCOL_FILE}`);
-  return /COMMAND_PROTOCOL_VERSION = (\d+)/.exec(source)?.[1];
+  return git('show', `${commit}:${file}`);
 }
+const protocolAt = (commit) =>
+  /COMMAND_PROTOCOL_VERSION = (\d+)/.exec(sourceAt(commit, PROTOCOL_FILE))?.[1];
 
 /** The commit the environment runs: the newest deployment naming one (a secret change names none). */
 function liveCommit(target) {
@@ -84,9 +87,13 @@ const live =
   /^--live=([0-9a-f]{40})$/.exec(args.find((arg) => arg.startsWith('--live=')) ?? '')?.[1] ??
   liveCommit(target);
 console.log(`${name}: live ${live ?? 'unknown'}, delivering ${commit}`);
-if (!quiesced && !live)
+if (!live)
   throw new Error(
     `${name}: no deployment names the live commit; check it and rerun with --live=<sha>`,
+  );
+if (!canDeliverStorage(sourceAt(live, STORAGE_FILE), sourceAt(commit, STORAGE_FILE)))
+  throw new Error(
+    `${name}: the live storage schema is newer than this commit; an older binary cannot open it. Deliver a forward fix instead of rolling back (docs/README.md)`,
   );
 if (!quiesced && protocolAt(live) !== protocolAt(commit))
   throw new Error(

@@ -6,7 +6,7 @@ name: Platform delivery
 # staging, so a server change that breaks the service on top stops there.
 # The assistant's staging (apps/assistant/scripts/deliver.mjs) runs on the production server, whose agents
 # really answer, so it follows that one and holds nobody back.
-# Dispatched with a commit, it delivers that earlier commit of main again, which is how a delivery is undone.
+# Dispatched with a storage-compatible commit, it delivers that earlier commit of main again.
 # Then the server does not wait for Front Desk, which refuses a commit older than its stored data: a server
 # that has to go back must not be held by it.
 on:
@@ -39,6 +39,33 @@ jobs:
           persist-credentials: false
       # Only a commit of main holds the deploy credential; nothing from the checkout has run yet.
       - run: git merge-base --is-ancestor HEAD origin/main
+      # The target commit's delivery script may predate a storage migration. Check against the current
+      # main schema before executing any target code, even when the live deployment is unknown.
+      - name: Check storage compatibility before undo
+        if: ${{ inputs.commit }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          storage_file=packages/agent-platform/src/adapters/storage/sqlite.ts
+          version_at() {
+            local source version
+            source="$(git show "$1:$storage_file")"
+            version="$(sed -nE 's/^[[:space:]]*const STORAGE_SCHEMA_VERSION = ([0-9]+);.*/\1/p' <<< "$source")"
+            if [[ -n "$version" ]]; then
+              printf '%s\n' "$version"
+            elif [[ "$source" == *RECORD_SCHEMA_VERSION* ]]; then
+              printf '1\n'
+            else
+              echo "Cannot identify the storage schema at $1" >&2
+              return 1
+            fi
+          }
+          target="$(version_at HEAD)"
+          current="$(version_at origin/main)"
+          if (( target < current )); then
+            echo "Refusing storage schema downgrade from $current to $target; deliver a forward fix" >&2
+            exit 1
+          fi
       - uses: ./.github/actions/ci-setup
         with:
           install: 'false'

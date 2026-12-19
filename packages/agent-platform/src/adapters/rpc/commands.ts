@@ -154,8 +154,20 @@ export const COMMANDS = {
         capability: z.string(),
         request: z.unknown(),
         requestDigest: z.string(),
+        submissionIdentity: z.string().optional(),
         previousRunId: runId.optional(),
         endUserId: id.optional(),
+      })
+      .strict(),
+  }),
+  'intake.retire': op('intake', 'retire', {
+    input: z
+      .object({
+        projectId: id,
+        runId,
+        identity: z.string(),
+        requestDigest: z.string().optional(),
+        legacy: z.object({ capability: z.string(), endUserId: id }).strict().optional(),
       })
       .strict(),
   }),

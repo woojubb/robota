@@ -56,6 +56,8 @@ export interface IRun {
   request?: unknown;
   /** Digest of the normalized request; the same id with another request is a conflict. */
   requestDigest: string;
+  /** Stable digest of the submitted body, retained for retirement after normalization rules change. */
+  submissionIdentity?: string;
   createdAt: string;
   /** When it last entered `queued`: on admission, and again on each answer. */
   queuedAt: string;

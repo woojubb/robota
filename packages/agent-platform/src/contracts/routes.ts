@@ -81,6 +81,7 @@ export const RUN_ROUTES = {
   runPut: route('PUT', '/v1/runs/:runId', 'project'),
   runGet: route('GET', '/v1/runs/:runId', 'project'),
   runDelete: route('DELETE', '/v1/runs/:runId', 'project'),
+  runRetire: route('POST', '/v1/runs/:runId/retire', 'project'),
   runCancel: route('POST', '/v1/runs/:runId/cancel', 'project'),
   runAnswer: route('POST', '/v1/runs/:runId/answer', 'project'),
   endUserRunsDelete: route('DELETE', '/v1/end-users/:endUserId/runs', 'project'),
