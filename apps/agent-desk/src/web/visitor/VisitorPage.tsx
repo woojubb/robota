@@ -1,39 +1,49 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { LOCALES, type IPublicAgent, type TLocale } from '../../shared/contract';
+import { readPart } from '../address';
 import { call, failureOf, turnPort, visitorPath, type TFailure } from '../api';
 import { pickLocale, readStored, writeStored } from '../locale';
 import { createWords, useChatWords, WordsContext, type IWords } from '../words';
 import { Conversation } from '../chat/Conversation';
+import { useStartOver } from '../chat/StartOver';
 import { useConversation } from '../chat/turn';
 import { Icon } from '../ui/Icon';
 import { Monogram, Problem } from '../ui/kit';
 import { ReportWindow } from './ReportWindow';
-import { tellHost, useFrameFocus, useVisibleFrame } from './frame';
+import { coversHost, tellHost, useFrameFocus, useVisibleFrame } from './frame';
 
 /** A visitor's language choice is theirs alone, apart from the one an owner made for the site. */
 const LANGUAGE_KEY = 'desk-visitor-language';
 /** What a message file holds; the visitor's page loads only the sections it shows. */
 export type TMessageFiles = Record<TLocale, { common: { thisLanguage: string } }>;
 
+/** The agent an address names, or nothing when the address is broken. */
+export const readSlug = (path: string): string | undefined =>
+  readPart(/^\/a\/([^/]+)/u.exec(path)?.[1] ?? '') || undefined;
+
 interface IVisitorPageProps {
-  slug: string;
+  slug?: string;
   embedded: boolean;
   messages: TMessageFiles;
 }
 
 type TLoad = { agent: IPublicAgent } | { failure: TFailure } | undefined;
+const NOBODY: TLoad = { failure: 'not_found' };
+const readAgent = (slug: string, signal?: AbortSignal) =>
+  call<IPublicAgent>('GET', `/public/${encodeURIComponent(slug)}`, { signal });
 
 export function VisitorPage({ slug, embedded, messages }: IVisitorPageProps) {
-  const [load, setLoad] = useState<TLoad>();
+  const [load, setLoad] = useState<TLoad>(slug ? undefined : NOBODY);
   const [attempt, setAttempt] = useState(0);
   const [choice, setChoice] = useState(() => readStored('local', LANGUAGE_KEY));
   const agent = load && 'agent' in load ? load.agent : undefined;
 
   useEffect(() => {
+    if (!slug) return;
     const controller = new AbortController();
     const { signal } = controller;
-    call<IPublicAgent>('GET', `/public/${encodeURIComponent(slug)}`, { signal }).then(
+    readAgent(slug, signal).then(
       (found) => setLoad({ agent: found }),
       (error: unknown) => {
         if (!signal.aborted) setLoad({ failure: failureOf(error) });
@@ -41,6 +51,14 @@ export function VisitorPage({ slug, embedded, messages }: IVisitorPageProps) {
     );
     return () => controller.abort();
   }, [slug, attempt]);
+
+  // A conversation that is gone can mean that the agent is, which then has the last word.
+  const lookAgain = useCallback(() => {
+    if (!slug) return;
+    readAgent(slug).catch((error: unknown) => {
+      if (failureOf(error) === 'not_found') setLoad(NOBODY);
+    });
+  }, [slug]);
 
   const locale = pickLocale({
     search: choice ? '' : location.search,
@@ -64,7 +82,10 @@ export function VisitorPage({ slug, embedded, messages }: IVisitorPageProps) {
       if (event.key === 'Escape' && !document.querySelector('dialog[open]')) tellHost('close');
     };
     addEventListener('keydown', onKey);
-    return () => removeEventListener('keydown', onKey);
+    return () => {
+      removeEventListener('keydown', onKey);
+      tellHost('gone');
+    };
   }, [embedded]);
 
   const chooseLanguage = (next: TLocale) => {
@@ -79,11 +100,14 @@ export function VisitorPage({ slug, embedded, messages }: IVisitorPageProps) {
           agent={agent}
           embedded={embedded}
           languages={<Languages current={locale} messages={messages} onChoose={chooseLanguage} />}
+          onGone={lookAgain}
         />
       ) : (
         <main className="closed">
+          <CloseButton embedded={embedded} />
           {load && 'failure' in load ? (
             <Closed
+              embedded={embedded}
               failure={load.failure}
               onRetry={() => {
                 setLoad(undefined);
@@ -99,6 +123,22 @@ export function VisitorPage({ slug, embedded, messages }: IVisitorPageProps) {
   );
 }
 
+/** The way out of a chat that covers somebody's website. Every state of the page has it. */
+function CloseButton({ embedded }: { embedded: boolean }) {
+  const { t } = useChatWords();
+  if (!embedded || !coversHost()) return null;
+  return (
+    <button
+      type="button"
+      className="icon-button close"
+      onClick={() => tellHost('close')}
+      aria-label={t('common.close')}
+    >
+      <Icon name="close" />
+    </button>
+  );
+}
+
 function Opening() {
   const { t } = useChatWords();
   return (
@@ -108,7 +148,13 @@ function Opening() {
   );
 }
 
-function Closed({ failure, onRetry }: { failure: TFailure; onRetry: () => void }) {
+interface IClosedProps {
+  embedded: boolean;
+  failure: TFailure;
+  onRetry: () => void;
+}
+
+function Closed({ embedded, failure, onRetry }: IClosedProps) {
   const { t } = useChatWords();
   if (failure === 'not_found')
     return (
@@ -116,7 +162,10 @@ function Closed({ failure, onRetry }: { failure: TFailure; onRetry: () => void }
         <h1>{t('visitor.missingTitle')}</h1>
         <p>{t('visitor.missingText')}</p>
         <p>
-          <a href="/">{t('visitor.missingLink')}</a>
+          {/* The front page does not let itself be framed. */}
+          <a href="/" {...(embedded && { target: '_blank', rel: 'noopener' })}>
+            {t('visitor.missingLink')}
+          </a>
         </p>
       </>
     );
@@ -152,15 +201,22 @@ interface IDeskProps {
   agent: IPublicAgent;
   embedded: boolean;
   languages: React.ReactNode;
+  /** The server no longer knows the conversation, or the agent. */
+  onGone: () => void;
 }
 
-function Desk({ agent, embedded, languages }: IDeskProps) {
+function Desk({ agent, embedded, languages, onGone }: IDeskProps) {
   const { t, locale } = useChatWords();
   const [reporting, setReporting] = useState(false);
   const { conversation, state } = useConversation(
     () => turnPort(visitorPath(agent.slug)),
     `desk-conversation:${agent.slug}`,
   );
+  const startOver = useStartOver(conversation);
+  const gone = state.current?.failure === 'not_found';
+  useEffect(() => {
+    if (gone) onGone();
+  }, [gone, onGone]);
   useFrameFocus(embedded);
   return (
     <div className="desk">
@@ -174,23 +230,14 @@ function Desk({ agent, embedded, languages }: IDeskProps) {
           <button
             type="button"
             className="head-action"
-            onClick={() => conversation.startOver()}
+            onClick={startOver.ask}
             aria-label={embedded ? t('common.startOver') : undefined}
           >
             <Icon name="restart" />
             {!embedded && <span>{t('common.startOver')}</span>}
           </button>
         )}
-        {embedded && location.hash === '#full' && (
-          <button
-            type="button"
-            className="icon-button"
-            onClick={() => tellHost('close')}
-            aria-label={t('common.close')}
-          >
-            <Icon name="close" />
-          </button>
-        )}
+        <CloseButton embedded={embedded} />
       </header>
       <main>
         <Conversation conversation={conversation} state={state} agent={agent} />
@@ -210,6 +257,7 @@ function Desk({ agent, embedded, languages }: IDeskProps) {
           {languages}
         </div>
       </footer>
+      {startOver.question}
       {reporting && <ReportWindow slug={agent.slug} onClose={() => setReporting(false)} />}
     </div>
   );

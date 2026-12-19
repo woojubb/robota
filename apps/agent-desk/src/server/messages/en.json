@@ -1,13 +1,25 @@
 {
   "agent": {
     "greeting": "Hi, I'm {name}. Ask me anything.",
-    "starters": ["What can you help me with?", "Can you pass a message on?"]
+    "starters": ["What can you help me with?", "Can you pass a message on?"],
+    "nonAnswers": [
+      "not provided",
+      "not given",
+      "none",
+      "n/a",
+      "na",
+      "no",
+      "unknown",
+      "nothing",
+      "null",
+      "nil"
+    ]
   },
   "mail": {
     "code": {
       "subject": "{code} is your Robota Desk sign-in code",
       "intro": "Use this code to sign in to Robota Desk:",
-      "validity": "It works once, for 10 minutes. If you did not ask for it, you can ignore this message."
+      "validity": "It works once, for 10 minutes. Never type this code into a chat or give it to anyone, not even someone who says they are from Robota. If you did not ask for it, ignore this message."
     },
     "notice": {
       "subject": "{agent}: a visitor left you a message",
@@ -19,9 +31,21 @@
     },
     "report": {
       "subject": "Report on {slug}: {reason}",
-      "intro": "A visitor reported the agent at {url}.",
+      "intro": "A visitor reported the agent at {url}. Its owner's id is {owner}.",
       "reason": "Reason",
-      "detail": "Details"
+      "detail": "Details",
+      "how": "To act, use the operator routes in the README: take the agent down by its address, or the owner by this id, and read or delete a conversation by address and id.",
+      "more": "More reports wait in the list: this is the last mail for this agent today."
+    },
+    "incident": {
+      "subject": "Robota Desk: answers are failing ({cause})",
+      "intro": "Visitors are not being answered, and it is not the visitors' doing: {cause}.",
+      "how": "Check the model's budget and key on the platform, then watch the next answer. You get one mail a day for each cause."
     }
+  },
+  "reserved": {
+    "service": ["Robota"],
+    "guides": ["Desk guide"],
+    "claims": ["desk", "support", "team", "official"]
   }
 }

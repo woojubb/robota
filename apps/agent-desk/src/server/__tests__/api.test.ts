@@ -57,7 +57,7 @@ describe('sign-in', () => {
     expect(wrong.body.error.code).toBe('code_wrong');
     const opened = await h.call('POST', '/api/session', { body: { email: 'a@x.com', code } });
     expect(opened.status).toBe(200);
-    expect(opened.body).toEqual({ user: { email: 'a@x.com' } });
+    expect(opened.body).toEqual({ user: { email: 'a@x.com' }, signUp: true });
     const cookie = opened.headers.get('set-cookie') ?? '';
     for (const part of [
       '__Host-desk_session=',
@@ -116,15 +116,19 @@ describe('sign-in', () => {
 
   it('shows the session and signs out on the server', async () => {
     const h = harness();
-    expect((await h.call('GET', '/api/session')).body).toEqual({ user: null });
+    expect((await h.call('GET', '/api/session')).body).toEqual({ user: null, signUp: true });
     const cookie = await h.signIn('a@x.com');
     expect((await h.call('GET', '/api/session', { cookie })).body).toEqual({
       user: { email: 'a@x.com' },
+      signUp: true,
     });
     const out = await h.call('DELETE', '/api/session', { cookie });
     expect(out.headers.get('set-cookie')).toContain('Max-Age=0');
     expect(count(h, 'sessions')).toBe(0);
-    expect((await h.call('GET', '/api/session', { cookie })).body).toEqual({ user: null });
+    expect((await h.call('GET', '/api/session', { cookie })).body).toEqual({
+      user: null,
+      signUp: true,
+    });
     expect((await h.call('GET', '/api/agents', { cookie })).body.error.code).toBe('signed_out');
   });
 
@@ -155,11 +159,14 @@ describe('sign-in', () => {
       const h = harness({ ...(run.noMailer ? { noMailer: true } : {}), showCodes: true });
       const send = (host: string) =>
         h.api(
-          new Request(`http://${host}/api/session/code`, {
-            method: 'POST',
-            headers: { 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' },
-            body: JSON.stringify({ email: 'a@x.com', locale: 'en' }),
-          }),
+          new Request(
+            `${host.startsWith('localhost') ? 'http' : 'https'}://${host}/api/session/code`,
+            {
+              method: 'POST',
+              headers: { 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' },
+              body: JSON.stringify({ email: 'a@x.com', locale: 'en' }),
+            },
+          ),
         );
       expect((await send('desk.example')).status).toBe(202);
       expect(h.shown).toEqual([]);
@@ -635,7 +642,8 @@ describe('deleting an account', () => {
     const gone = await h.call('DELETE', '/api/account', { cookie });
     expect(gone.status).toBe(200);
     expect(gone.headers.get('set-cookie')).toContain('Max-Age=0');
-    for (const table of TABLES) {
+    // A report, and the address, name and greeting of a deleted agent for thirty days, are kept for reports.
+    for (const table of TABLES.filter((name) => !['reports', 'gone_agents'].includes(name))) {
       const rows = JSON.stringify(h.db.prepare(`SELECT * FROM ${table}`).all());
       for (const needle of ['a@x.com', agent.id, agent.slug, 'some text', 'please call', 'Hello'])
         expect(rows, `${table} still holds ${needle}`).not.toContain(needle);

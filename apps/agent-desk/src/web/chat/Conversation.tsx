@@ -1,11 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import type { TFailure } from '../api';
-import { useChatWords } from '../words';
+import { nextDay, useChatWords } from '../words';
 import { Problem } from '../ui/kit';
 import { Composer } from './Composer';
 import { LapsedCard, MessageCard } from './MessageCard';
 import { Reply } from './Reply';
+import { useStartOver } from './StartOver';
 import { Steps } from './Steps';
 import {
   canRetry,
@@ -16,11 +17,21 @@ import {
   type IExchange,
 } from './turn';
 
-/** A new conversation is the way on from these; from a spent day nothing is, until tomorrow. */
+/** A new conversation is the way on from these. */
 const NEEDS_NEW: ReadonlySet<TFailure> = new Set(['conversation_full', 'not_found']);
 /** The limits of the owner's own agents, as their desk counts them. */
 const OWN_LIMITS: ReadonlySet<TFailure> = new Set(['agent_daily_limit', 'owner_daily_limit']);
-const NEEDS_TOMORROW: ReadonlySet<TFailure> = new Set([...OWN_LIMITS, 'service_daily_limit']);
+/** Trying again does not help before the next day starts, or before the service is back. */
+const NEEDS_TIME: ReadonlySet<TFailure> = new Set([
+  ...OWN_LIMITS,
+  'visitor_daily_limit',
+  'service_daily_limit',
+  'paused',
+]);
+const isDaily = (failure: TFailure | undefined) => failure?.endsWith('_daily_limit') ?? false;
+const MINUTE_MS = 60_000;
+/** An answer usually takes less; whoever waits longer is told that nothing is broken. */
+const SLOW_AFTER_MS = 20_000;
 
 interface IConversationProps {
   conversation: IConversation;
@@ -39,6 +50,7 @@ export function Conversation(props: IConversationProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const latest = useRef<HTMLLIElement>(null);
   const { exchanges, current, phase } = state;
+  const startOver = useStartOver(conversation);
 
   // Many controls here disappear once they are used. The focus then stays in the conversation instead of
   // falling back to the top of the page; the thread takes it, so no phone keyboard opens.
@@ -72,8 +84,15 @@ export function Conversation(props: IConversationProps) {
   }, [exchanges.length, current?.key, current?.turn, current?.failure]);
 
   return (
-    <section className="conversation" aria-label={t('chat.conversation', { name: agent.name })}>
-      <div className="thread" ref={scroller} tabIndex={-1}>
+    <section className="conversation">
+      {/* In the order of the keys, so it can be scrolled without a mouse when nothing in it takes one. */}
+      <div
+        className="thread"
+        ref={scroller}
+        tabIndex={0}
+        role="group"
+        aria-label={t('chat.conversation', { name: agent.name })}
+      >
         <div className="thread-inner">
           {intro}
           <Reply text={agent.greeting} />
@@ -96,6 +115,7 @@ export function Conversation(props: IConversationProps) {
                   agentName={agent.name}
                   conversation={conversation}
                   act={act}
+                  onStartOver={startOver.ask}
                   limitNote={limitNote}
                   state={exchange === current ? state : undefined}
                 />
@@ -108,6 +128,7 @@ export function Conversation(props: IConversationProps) {
       <div className="composer-dock">
         <Composer onSend={(text) => conversation.send(text)} busy={phase !== 'idle'} />
       </div>
+      {startOver.question}
     </section>
   );
 }
@@ -118,15 +139,18 @@ interface IExchangeProps {
   conversation: IConversation;
   /** Does something whose control may disappear. */
   act: (action: () => void) => void;
+  onStartOver: () => void;
   limitNote?: ReactNode;
   /** Only for the one exchange that can still change. */
   state?: IConversationState;
 }
 
 function Exchange(props: IExchangeProps) {
-  const { exchange, agentName, conversation, act, limitNote, state } = props;
+  const { exchange, agentName, conversation, act, onStartOver, limitNote, state } = props;
   const { t } = useChatWords();
-  const { turn, failure, text, written, ending, waiting } = exchange;
+  const { turn, failure, failedAt, text, written, ending, waiting } = exchange;
+  useMinutes(isDaily(failure));
+  const dayOver = isDaily(failure) && Date.now() >= nextDay(failedAt ?? 0);
   // The message went out and only the answer after it is missing: no failure to the visitor.
   const delivered = failure !== undefined && !isOpen(turn) && wasSent(turn);
   const confirming = state?.phase === 'confirm' && turn?.draft;
@@ -149,7 +173,9 @@ function Exchange(props: IExchangeProps) {
           onDecide={(decision) => act(() => conversation.decide(decision))}
         />
       )}
+      {state?.phase === 'working' && <Slow onStartOver={onStartOver} />}
       {turn?.status === 'done' && turn.reply && <Reply text={turn.reply} />}
+      {turn?.status === 'done' && turn.cut && <p className="after">{t('chat.cut')}</p>}
       {delivered && <p className="after">{t('chat.sentNoAnswer')}</p>}
       {ending &&
         (ending === 'lapsed' && state && written ? (
@@ -162,21 +188,21 @@ function Exchange(props: IExchangeProps) {
         ))}
       {failure && !delivered && !ending && (
         <div className="failed">
-          <Problem failure={failure} />
+          {failure === 'not_found' ? (
+            <Problem>{t('chat.gone')}</Problem>
+          ) : (
+            <Problem failure={failure} at={failedAt} />
+          )}
           {OWN_LIMITS.has(failure) && limitNote}
           {state && NEEDS_NEW.has(failure) && (
-            <button
-              type="button"
-              className="text-button"
-              onClick={() => act(() => conversation.startOver())}
-            >
+            <button type="button" className="text-button" onClick={onStartOver}>
               {t('common.startOver')}
             </button>
           )}
           {state &&
             canRetry(exchange) &&
             !NEEDS_NEW.has(failure) &&
-            !NEEDS_TOMORROW.has(failure) && (
+            (dayOver || !NEEDS_TIME.has(failure)) && (
               <button
                 type="button"
                 className="text-button"
@@ -188,6 +214,40 @@ function Exchange(props: IExchangeProps) {
         </div>
       )}
     </>
+  );
+}
+
+/** Draws again as time goes by, while what is said depends on it. */
+function useMinutes(running: boolean) {
+  const [, draw] = useState(0);
+  useEffect(() => {
+    if (!running) return;
+    const again = () => draw((count) => count + 1);
+    const timer = setInterval(again, MINUTE_MS);
+    document.addEventListener('visibilitychange', again);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', again);
+    };
+  }, [running]);
+}
+
+/** Says after a while that an answer takes longer than usual. It starts anew with every wait. */
+function Slow({ onStartOver }: { onStartOver: () => void }) {
+  const { t } = useChatWords();
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  if (!slow) return null;
+  return (
+    <div className="slow" role="status">
+      <p className="after">{t('chat.slow')}</p>
+      <button type="button" className="text-button" onClick={onStartOver}>
+        {t('common.startOver')}
+      </button>
+    </div>
   );
 }
 

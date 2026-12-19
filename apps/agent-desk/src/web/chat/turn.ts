@@ -30,6 +30,8 @@ export interface IExchange {
   turn?: ITurnView;
   /** Why this message has no answer. The text stays, so it can be sent again. */
   failure?: TFailure;
+  /** When it failed: a limit of that day is over on the next. */
+  failedAt?: number;
   /** An answer about this turn got lost, so the server may have taken the message without us knowing. */
   unsure?: boolean;
   /** Not sent yet: what became of the message before it has to be known first. */
@@ -216,7 +218,10 @@ export function createConversation(port: ITurnPort, options: IOptions = {}): ICo
   }
 
   function update(key: number, change: Partial<IExchange>) {
-    exchanges = exchanges.map((entry) => (entry.key === key ? { ...entry, ...change } : entry));
+    const failed = change.failure && { failedAt: now() };
+    exchanges = exchanges.map((entry) =>
+      entry.key === key ? { ...entry, ...change, ...failed } : entry,
+    );
     publish();
   }
 

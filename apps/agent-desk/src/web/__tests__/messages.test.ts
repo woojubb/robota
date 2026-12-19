@@ -8,6 +8,7 @@ import en from '../messages/en.json';
 import ko from '../messages/ko.json';
 import legalEn from '../messages/legal/en.json';
 import legalKo from '../messages/legal/ko.json';
+import korean from './__fixtures__/korean.json';
 import { createWords } from '../words';
 
 type TNode = string | { [key: string]: TNode } | TNode[];
@@ -32,6 +33,11 @@ const ERROR_CODES = Object.keys({
   rate_limited: 0,
   agent_daily_limit: 0,
   owner_daily_limit: 0,
+  visitor_daily_limit: 0,
+  codes_daily_limit: 0,
+  agents_daily_limit: 0,
+  paused: 0,
+  name_reserved: 0,
   conversation_full: 0,
   limit_reached: 0,
   service_daily_limit: 0,
@@ -55,10 +61,45 @@ describe('message files', () => {
   });
 
   it('state in the privacy policy how long conversations are really kept', () => {
-    expect(JSON.stringify(legalEn.privacy)).toContain(`: ${LIMITS.conversationDays} days.`);
+    expect(JSON.stringify(legalEn.privacy)).toContain(`: ${LIMITS.conversationDays} days`);
     expect(JSON.stringify(legalKo.privacy)).toMatch(
       new RegExp(`: ${LIMITS.conversationDays}\\D`, 'u'),
     );
+  });
+
+  it('tell a visitor before writing who reads along and what never to write, also in a small frame', () => {
+    for (const notice of [en.visitor.notice, en.visitor.noticeShort])
+      for (const word of [/can read/u, /passwords/u, /codes/u, /card numbers/u])
+        expect(notice).toMatch(word);
+    for (const notice of [ko.visitor.notice, ko.visitor.noticeShort])
+      for (const word of korean.toldToVisitors) expect(notice).toContain(word);
+  });
+
+  it('say of a day’s limit when it starts anew, where the reader is', () => {
+    const limits = ERROR_CODES.filter((code) => code.endsWith('_daily_limit'));
+    expect(limits).toHaveLength(6);
+    for (const { errors, desk, landing } of [en, ko])
+      for (const text of [
+        ...limits.map((code) => errors[code]),
+        desk.totalReached,
+        landing.cost.note,
+      ]) {
+        expect(text).toContain('{time}');
+        expect(text).not.toMatch(/UTC|tomorrow/u);
+        expect(text).not.toContain(korean.tomorrow);
+      }
+  });
+
+  it('do not say that it was the number of questions that ended a day, which reading does too', () => {
+    const { visitor_daily_limit: visitor, owner_daily_limit: owner } = en.errors;
+    for (const text of [visitor, owner]) expect(text).not.toMatch(/questions|as many|number/u);
+    for (const text of [ko.errors.visitor_daily_limit, ko.errors.owner_daily_limit])
+      expect(text).not.toContain(korean.question);
+  });
+
+  it('say that everybody on the same network counts for its limit', () => {
+    expect(en.errors.visitor_daily_limit).toMatch(/Everyone on the same Wi-Fi/u);
+    expect(ko.errors.visitor_daily_limit).toContain(korean.sameWifi);
   });
 
   it('promise no more about deleting than the privacy policy does', () => {
@@ -102,6 +143,46 @@ describe('createWords', () => {
   it('never fills a value into another value', () => {
     const words = createWords('en', en);
     expect(words.t('chat.lookedUp', { query: '{query} $& {name}' })).toContain('{query} $& {name}');
+  });
+
+  it('tells the start of the next day in the time of the reader', () => {
+    const at = (zone: string, now: string, told = now) =>
+      createWords('en', en, { zone, now: () => Date.parse(now) }).dayStart(Date.parse(told));
+    // Around the start of the day, 9 in the morning there.
+    expect(at('Asia/Seoul', '2026-12-18T23:59:00Z')).toBe('9 AM today');
+    expect(at('Asia/Seoul', '2026-12-19T00:00:00Z')).toBe('9 AM tomorrow');
+    expect(at('Asia/Seoul', '2026-12-19T14:59:00Z')).toBe('9 AM tomorrow');
+    // Around midnight there, with what was said the evening before still on the screen.
+    expect(at('Asia/Seoul', '2026-12-19T15:00:00Z', '2026-12-19T14:59:00Z')).toBe('9 AM today');
+    expect(at('Asia/Seoul', '2026-12-20T00:10:00Z', '2026-12-19T14:59:00Z')).toBe('9 AM today');
+    expect(at('Asia/Seoul', '2026-12-21T00:10:00Z', '2026-12-19T14:59:00Z')).toBe('9 AM on Dec 20');
+    // West of Greenwich the day starts in the evening, an hour later by the clock in summer.
+    expect(at('America/New_York', '2026-12-19T23:59:00Z')).toBe('7 PM today');
+    expect(at('America/New_York', '2026-12-20T00:01:00Z')).toBe('7 PM tomorrow');
+    expect(at('America/New_York', '2026-12-20T05:01:00Z')).toBe('7 PM today');
+    expect(at('America/New_York', '2026-07-19T05:00:00Z')).toBe('8 PM today');
+    expect(at('Asia/Kolkata', '2026-12-19T23:59:00Z')).toBe('5:30 AM today');
+    expect(at('UTC', '2026-12-19T12:00:00Z')).toBe('12 AM tomorrow');
+
+    const words = createWords('en', en, {
+      zone: 'Asia/Seoul',
+      now: () => Date.parse('2026-12-19T05:00:00Z'),
+    });
+    expect(words.failure('agent_daily_limit')).toContain('from 9 AM tomorrow.');
+    expect(words.failure('busy')).toBe(en.errors.busy);
+    expect(words.dayClock()).toBe('9 AM');
+  });
+
+  it('has words for a refusal that only a newer version knows, and never shows its code', () => {
+    for (const [locale, messages] of [
+      ['en', en],
+      ['ko', ko],
+    ] as const)
+      for (const code of ['of_a_newer_version', 'toString', '']) {
+        const said = createWords(locale, messages).failure(code as TErrorCode);
+        expect(said).toBe(messages.errors.unknown);
+      }
+    expect(en.errors.unknown).toMatch(/Reload the page/u);
   });
 
   it('has every section the visitor page loads, in both languages', () => {

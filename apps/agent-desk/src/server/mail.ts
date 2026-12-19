@@ -85,8 +85,11 @@ export function composeReport(input: {
   from: string;
   slug: string;
   url: string;
+  ownerId: string;
   reason: string;
   detail: string;
+  /** More reports about the agent wait in the list: this is the last mail of the day for it. */
+  more?: boolean;
 }): IMail {
   const words = catalog('en').mail.report;
   return build(
@@ -94,11 +97,22 @@ export function composeReport(input: {
     input.from,
     fill(words.subject, { slug: input.slug, reason: input.reason }),
     {
-      paragraphs: [fill(words.intro, { url: input.url })],
+      paragraphs: [fill(words.intro, { url: input.url, owner: input.ownerId })],
       fields: [
         { label: words.reason, value: input.reason },
         { label: words.detail, value: input.detail },
       ],
+      after: input.more ? [words.how, words.more] : [words.how],
     },
   );
+}
+
+/** To the operator: answers keep failing for a cause that is not the visitors'. */
+export function composeIncident(input: { to: string; from: string; cause: string }): IMail {
+  const words = catalog('en').mail.incident;
+  const cause = oneLine(input.cause);
+  return build(input.to, input.from, fill(words.subject, { cause }), {
+    paragraphs: [fill(words.intro, { cause })],
+    after: [words.how],
+  });
 }

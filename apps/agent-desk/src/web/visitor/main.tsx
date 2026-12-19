@@ -7,13 +7,12 @@ import '../styles/chat.css';
 import '../styles/visitor.css';
 import en from '../messages/en.json?chat';
 import ko from '../messages/ko.json?chat';
-import { VisitorPage } from './VisitorPage';
+import { readSlug, VisitorPage } from './VisitorPage';
 
-const slug = /^\/a\/([^/]+)/u.exec(location.pathname)?.[1] ?? '';
 const embedded = new URLSearchParams(location.search).get('embed') === '1';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <VisitorPage slug={decodeURIComponent(slug)} embedded={embedded} messages={{ en, ko }} />
+    <VisitorPage slug={readSlug(location.pathname)} embedded={embedded} messages={{ en, ko }} />
   </StrictMode>,
 );

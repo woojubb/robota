@@ -10,7 +10,7 @@ import { StateMark } from './StateMark';
 import { useLoad, useTitle } from './hooks';
 
 export function Desk() {
-  const { t } = useWords();
+  const { t, dayStart } = useWords();
   const { data, failure, reload } = useLoad('agents', (signal) =>
     call<IAgentList>('GET', '/agents', { signal }),
   );
@@ -44,7 +44,9 @@ export function Desk() {
         </p>
       )}
       {data && data.messagesToday >= LIMITS.ownerMessagesPerDay && (
-        <p className="notice">{t('desk.totalReached', { limit: LIMITS.ownerMessagesPerDay })}</p>
+        <p className="notice">
+          {t('desk.totalReached', { limit: LIMITS.ownerMessagesPerDay, time: dayStart() })}
+        </p>
       )}
       {data && agents && (
         <>
@@ -60,6 +62,7 @@ export function Desk() {
             ))}
             <TotalRow list={data} />
           </div>
+          <p className="aside">{t('desk.sooner')}</p>
           {full && <p className="aside">{t('desk.full', { limit: LIMITS.agentsPerOwner })}</p>}
         </>
       )}

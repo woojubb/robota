@@ -51,9 +51,17 @@ export type TAny = ReturnType<typeof JSON.parse>;
 export const START = Date.UTC(2026, 11, 19, 12, 0, 0);
 
 export interface IStage {
+  /** What the platform reports for the run once it ends. */
+  units?: number;
+  /** Written beside the calls of this stage. */
+  text?: string;
   calls?: { name: string; arguments: Record<string, unknown> }[];
   output?: string;
+  /** The answer reached its longest length. */
+  cut?: boolean;
   fail?: string;
+  /** The kind of failure, as the run's `error.reason`. */
+  reason?: string;
   /** Stay running until `resume`. */
   pause?: boolean;
 }
@@ -68,7 +76,10 @@ interface IFakeRun {
     request: { toolCalls: { id: string; name: string; arguments: Record<string, unknown> }[] };
   };
   output?: string;
-  error?: { code: string };
+  units?: number;
+  steps: unknown[];
+  cut?: boolean;
+  error?: { code: string; reason?: string };
   answered: {
     actionId: string;
     toolResults: { toolCallId: string; output?: string; isError?: boolean }[];
@@ -82,6 +93,8 @@ export function fakePlatform(options: { dailyUnitLimit?: number; units?: number 
     refuseQuota: 0,
     down: false,
     fail5xx: 0,
+    tooLarge: 0,
+    answerBytes: [] as number[],
     failAnswers: 0,
     refuseAnswerQuota: false,
     refuseAnswerQuotaTimes: 0,
@@ -117,12 +130,16 @@ export function fakePlatform(options: { dailyUnitLimit?: number; units?: number 
       run.status = 'running';
       return;
     }
+    if (stage.units !== undefined) run.units = stage.units;
     if (stage.fail) {
       run.status = 'failed';
-      run.error = { code: stage.fail };
+      run.error = { code: stage.fail, ...(stage.reason ? { reason: stage.reason } : {}) };
       return;
     }
     if (stage.calls) {
+      if (stage.text) run.steps.push({ type: 'message', text: stage.text });
+      for (const call of stage.calls)
+        run.steps.push({ type: 'tool_call', name: call.name, arguments: call.arguments });
       actions += 1;
       run.status = 'requires_action';
       run.action = {
@@ -138,14 +155,25 @@ export function fakePlatform(options: { dailyUnitLimit?: number; units?: number 
       return;
     }
     run.status = 'succeeded';
-    run.output = stage.output ?? '';
+    if (stage.output) run.steps.push({ type: 'message', text: stage.output });
+    run.output = run.steps
+      .filter((step) => (step as { type: string }).type === 'message')
+      .map((step) => (step as { text: string }).text)
+      .join('\n\n');
+    if (stage.cut) run.cut = true;
   }
 
   const view = (run: IFakeRun) => ({
     id: run.id,
     status: run.status,
-    ...(run.status === 'succeeded' ? { result: { output: run.output } } : {}),
+    ...(run.status === 'succeeded'
+      ? { result: { output: run.output, ...(run.cut ? { cut: true } : {}) } }
+      : {}),
     ...(run.error ? { error: run.error } : {}),
+    ...(run.steps.length > 0 ? { steps: run.steps } : {}),
+    ...(['succeeded', 'failed', 'cancelled'].includes(run.status)
+      ? { usage: { units: run.units ?? 100, detail: {}, status: 'measured' } }
+      : {}),
     ...(run.action ? { action: run.action } : {}),
   });
 
@@ -201,6 +229,7 @@ export function fakePlatform(options: { dailyUnitLimit?: number; units?: number 
         request,
         body: String(init?.body),
         plan: state.script({ input: String(request.input), id }),
+        steps: [],
         answered: [],
       };
       runs.set(id, run);
@@ -222,6 +251,12 @@ export function fakePlatform(options: { dailyUnitLimit?: number; units?: number 
       return reply(200, view(run));
     }
     if (method === 'POST' && match[2]) {
+      // The platform takes a body of this size and no more.
+      if (new TextEncoder().encode(String(init?.body)).length > 128 * 1024) {
+        state.tooLarge += 1;
+        return refusal(413, 'payload_too_large', 'Request body too large');
+      }
+      state.answerBytes.push(new TextEncoder().encode(String(init?.body)).length);
       if (state.failAnswers > 0) {
         state.failAnswers -= 1;
         return refusal(503, 'unavailable', 'deploying');
@@ -343,6 +378,9 @@ export function harness(
     operatorEmail: 'operator@mail.test',
     operatorToken: 'operator-token-value',
     publicUrl: 'https://desk.test',
+    signUp: true,
+    // The shares of the platform's day are tested on their own; other tests are not stopped by them.
+    dailyUnits: 100_000_000_000,
     showCodes: false,
     show: (code) => void shown.push(code),
     log: (event, detail) => void logs.push({ event, detail }),

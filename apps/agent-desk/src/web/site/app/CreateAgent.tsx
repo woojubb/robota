@@ -3,25 +3,50 @@ import { useState } from 'react';
 import { LIMITS, type IAgentView, type ICreateAgentBody } from '../../../shared/contract';
 import { call } from '../../api';
 import { useWords } from '../../words';
-import { Field, lengthOf, Problem } from '../../ui/kit';
+import { Ask, Field, lengthOf, Problem } from '../../ui/kit';
 import { agentPath, navigate } from '../router';
+import { afterSaving, useDraft } from './drafts';
 import { useRequest, useTitle } from './hooks';
+import { hereZone } from './TimeZone';
 
 const EXAMPLES = ['guests', 'class', 'shop'] as const;
 
 export function CreateAgent({ first = false }: { first?: boolean }) {
   const { t, locale } = useWords();
-  const [name, setName] = useState('');
-  const [purpose, setPurpose] = useState('');
+  const [draft, setDraft] = useDraft<{ name: string; purpose: string }>('new');
+  const { name, purpose } = draft ?? { name: '', purpose: '' };
+  const write = (part: { name?: string; purpose?: string }) => {
+    const next = { name, purpose, ...part };
+    setDraft(next.name || next.purpose ? next : undefined);
+  };
+  /** An example that was chosen while there were other words in its place. */
+  const [waiting, setWaiting] = useState<string>();
   const { pending, failure, run } = useRequest();
   const over = lengthOf(purpose) - LIMITS.purposeChars;
   const ready = name.trim() !== '' && purpose.trim() !== '' && over <= 0;
   useTitle(`${t('create.title')} · ${t('common.brand')}`);
 
   const make = async () => {
-    const body: ICreateAgentBody = { name: name.trim(), purpose: purpose.trim(), locale };
+    const body: ICreateAgentBody = {
+      name: name.trim(),
+      purpose: purpose.trim(),
+      locale,
+      timeZone: hereZone(),
+    };
     const agent = await run(() => call<IAgentView>('POST', '/agents', { body }));
-    if (agent) navigate(agentPath(agent.id), { replace: !first });
+    if (!agent) return;
+    setDraft(afterSaving(draft));
+    navigate(agentPath(agent.id), { replace: !first });
+  };
+
+  const examples = EXAMPLES.map((example) => ({
+    label: t(`create.${example}.label`),
+    text: t(`create.${example}.text`),
+  }));
+  const choose = (text: string) => {
+    const own = purpose.trim() !== '' && examples.every((example) => example.text !== purpose);
+    if (own) setWaiting(text);
+    else write({ purpose: text });
   };
 
   return (
@@ -44,7 +69,7 @@ export function CreateAgent({ first = false }: { first?: boolean }) {
               maxLength={LIMITS.nameChars}
               placeholder={t('create.namePlaceholder')}
               autoComplete="off"
-              onChange={(event) => setName(event.target.value)}
+              onChange={(event) => write({ name: event.target.value })}
             />
           )}
         </Field>
@@ -60,26 +85,23 @@ export function CreateAgent({ first = false }: { first?: boolean }) {
                 className="input"
                 rows={5}
                 value={purpose}
-                onChange={(event) => setPurpose(event.target.value)}
+                onChange={(event) => write({ purpose: event.target.value })}
               />
             )}
           </Field>
           <div className="examples" role="group" aria-label={t('create.examples')}>
             <span aria-hidden="true">{t('create.examples')}</span>
-            {EXAMPLES.map((example) => {
-              const text = t(`create.${example}.text`);
-              return (
-                <button
-                  key={example}
-                  type="button"
-                  className="choice"
-                  aria-pressed={purpose === text}
-                  onClick={() => setPurpose(text)}
-                >
-                  {t(`create.${example}.label`)}
-                </button>
-              );
-            })}
+            {examples.map(({ label, text }) => (
+              <button
+                key={label}
+                type="button"
+                className="choice"
+                aria-pressed={purpose === text}
+                onClick={() => choose(text)}
+              >
+                {label}
+              </button>
+            ))}
           </div>
         </div>
         {failure && <Problem failure={failure} />}
@@ -89,6 +111,19 @@ export function CreateAgent({ first = false }: { first?: boolean }) {
           </button>
         </div>
       </form>
+      {waiting && (
+        <Ask
+          title={t('create.replaceTitle')}
+          text={t('create.replaceText')}
+          stay={t('create.replaceKeep')}
+          go={t('create.replaceGo')}
+          onStay={() => setWaiting(undefined)}
+          onGo={() => {
+            write({ purpose: waiting });
+            setWaiting(undefined);
+          }}
+        />
+      )}
     </main>
   );
 }

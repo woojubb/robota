@@ -28,6 +28,7 @@ const fields = {
   locale: 'en' as const,
   accent: 'ink' as const,
   takesMessages: true,
+  timeZone: 'UTC',
 };
 
 function setup() {
@@ -37,7 +38,7 @@ function setup() {
 }
 
 function userWithAgent(store: IDeskStore, email = 'o@x.com', suffix = '1') {
-  store.issueCode(email, NET, `req${suffix}`, 'h', START);
+  store.issueCode(email, NET, `req${suffix}`, 'h', START, `address-${suffix}`);
   const redeemed = store.redeemCode(email, `req${suffix}`, 'h', `s${suffix}`, `u${suffix}`, START);
   if (redeemed.kind !== 'ok') throw new Error('no user');
   const created = store.createAgent(
@@ -119,6 +120,8 @@ describe('sign-in codes', () => {
     store.issueCode('a@x.com', NET, 'old', 'old-code', START);
     store.redeemCode('a@x.com', 'old', 'bad', 's', 'u', START);
     store.issueCode('a@x.com', NET, 'new', 'new-code', START + CODE_RESEND_MS);
+    // The earlier code stays valid until the mail of the new one has gone out.
+    store.confirmCode('new');
     expect(
       store.redeemCode('a@x.com', 'old', 'old-code', 's', 'u', START + CODE_RESEND_MS).kind,
     ).toBe('expired');
@@ -234,7 +237,9 @@ describe('a turn', () => {
     expect(store.getAgent('u1', agentId, START)?.messagesToday).toBe(1);
     store.completeTurn('t1', 'reply', START + 2);
     const second = begin(store, agentId, START + 3, { conversationId: first.conversationId });
-    expect(second.kind === 'ok' && second.history).toEqual([{ text: 'message 1', reply: 'reply' }]);
+    expect(second.kind === 'ok' && second.history).toEqual([
+      { text: 'message 1', reply: 'reply', events: [] },
+    ]);
   });
 
   it('gives up on a turn nobody has touched for a while', () => {
@@ -422,7 +427,7 @@ describe('retention', () => {
     expect(store.getConversation(userId, agentId, old.conversationId, START)).toBeUndefined();
     expect(store.getTurn(oldTurn)).toBeUndefined();
     expect(store.getConversation(userId, agentId, fresh.conversationId, START)).toBeDefined();
-    const left = store.listMessages(userId, agentId, START);
+    const left = store.listMessages(userId, agentId, undefined, START)?.messages;
     expect(left).toHaveLength(1);
     expect(left?.[0]?.conversationId).toBe(old.conversationId);
   });
@@ -457,10 +462,13 @@ describe('deleting an account', () => {
       'm',
       START,
     );
-    store.reportSlot(agentId, START);
+    store.setPublished(userId, agentId, true, START);
+    store.addReport('slug1', 'other', 'detail', 'report1', START);
     const keep = userWithAgent(store, 'keep@x.com', '2');
     store.deleteAccount(userId);
-    for (const table of TABLES) {
+    // A report keeps the agent as it was, for the operator, for a year.
+    expect(db.prepare('SELECT agent_name FROM reports').all()).toHaveLength(1);
+    for (const table of TABLES.filter((name) => !['reports', 'gone_agents'].includes(name))) {
       const rows = db.prepare(`SELECT * FROM ${table}`).all();
       expect(JSON.stringify(rows), table).not.toContain('o@x.com');
       expect(JSON.stringify(rows), table).not.toContain(`"${agentId}"`);

@@ -5,6 +5,7 @@ import '../styles/tokens.css';
 import '../styles/base.css';
 import '../styles/chat.css';
 import '../styles/site.css';
+import './leaving';
 import { openingLocale, savedLocale, Site } from './Site';
 
 const root = document.getElementById('root')!;

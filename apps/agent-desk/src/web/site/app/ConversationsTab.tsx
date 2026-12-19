@@ -1,20 +1,34 @@
-import { Reply } from '../../chat/Reply';
-import { LIMITS, type IConversationDetail, type IConversationPage } from '../../../shared/contract';
+import { useState } from 'react';
+
+import {
+  LIMITS,
+  type IAgentView,
+  type IConversationDetail,
+  type IConversationPage,
+  type IConversationTurn,
+  type TErrorCode,
+} from '../../../shared/contract';
 import { call } from '../../api';
+import { Reply } from '../../chat/Reply';
+import { Steps } from '../../chat/Steps';
 import { useWords } from '../../words';
 import { Icon } from '../../ui/Icon';
-import { Problem } from '../../ui/kit';
+import { Ask, Problem } from '../../ui/kit';
 import { Link } from '../Link';
-import { agentPath, useAddress } from '../router';
+import { agentPath, navigate, useAddress } from '../router';
 import type { ITabProps } from './tab-props';
 import { useLoad, useRequest } from './hooks';
 
-export function ConversationsTab({ agent }: ITabProps) {
+export function ConversationsTab({ agent, onChange }: ITabProps) {
   const { search } = useAddress();
   const chosen = new URLSearchParams(search).get('c');
   const path = `/agents/${encodeURIComponent(agent.id)}/conversations`;
   return chosen ? (
-    <Transcript agentId={agent.id} path={`${path}/${encodeURIComponent(chosen)}`} />
+    <Transcript
+      agentId={agent.id}
+      path={`${path}/${encodeURIComponent(chosen)}`}
+      onChange={onChange}
+    />
   ) : (
     <List agentId={agent.id} path={path} />
   );
@@ -86,11 +100,32 @@ function List({ agentId, path }: { agentId: string; path: string }) {
   );
 }
 
-function Transcript({ agentId, path }: { agentId: string; path: string }) {
-  const { t, when } = useWords();
+interface ITranscriptProps {
+  agentId: string;
+  path: string;
+  onChange: ITabProps['onChange'];
+}
+
+function Transcript({ agentId, path, onChange }: ITranscriptProps) {
+  const { t } = useWords();
   const { data, failure } = useLoad(path, (signal) =>
     call<IConversationDetail>('GET', path, { signal }),
   );
+  const [asking, setAsking] = useState(false);
+  const erasing = useRequest();
+  const erase = async () => {
+    const done = await erasing.run(async () => {
+      await call('DELETE', path);
+      return true;
+    });
+    if (!done) return;
+    navigate(agentPath(agentId, 'conversations'), { replace: true });
+    // The messages left in it went with it, so the number of new ones may be another.
+    call<IAgentView>('GET', `/agents/${encodeURIComponent(agentId)}`).then(
+      ({ unreadMessages }) => onChange({ unreadMessages }),
+      () => undefined,
+    );
+  };
   return (
     <section className="tab">
       <p>
@@ -106,23 +141,66 @@ function Transcript({ agentId, path }: { agentId: string; path: string }) {
         </p>
       )}
       {data && (
-        <ol className="transcript">
-          {data.turns.map((turn, index) => (
-            <li key={index}>
-              <p className="said">
-                <span className="hidden">{t('conversations.visitor')}: </span>
-                {turn.text}
-              </p>
-              <time dateTime={turn.at}>{when(turn.at)}</time>
-              {turn.reply ? (
-                <Reply text={turn.reply} />
-              ) : (
-                <p className="soft">{t('conversations.noReply')}</p>
-              )}
-            </li>
-          ))}
-        </ol>
+        <>
+          <ol className="transcript">
+            {data.turns.map((turn, index) => (
+              <li key={index}>
+                <Turn turn={turn} />
+              </li>
+            ))}
+          </ol>
+          <p>
+            <button type="button" className="text-button danger" onClick={() => setAsking(true)}>
+              {t('conversations.delete')}
+            </button>
+          </p>
+        </>
+      )}
+      {asking && (
+        <Ask
+          title={t('conversations.deleteTitle')}
+          text={
+            <>
+              {t('conversations.deleteText')} {t('agent.deleteCopies')}
+            </>
+          }
+          stay={t('conversations.deleteKeep')}
+          go={t('conversations.deleteGo')}
+          pending={erasing.pending}
+          failure={erasing.failure}
+          onStay={() => setAsking(false)}
+          onGo={() => void erase()}
+        />
       )}
     </section>
+  );
+}
+
+/** Why a question got no answer, told to the owner long after; anything else went wrong with us. */
+const REASONS = ['busy', 'service_daily_limit', 'paused'] as const;
+const reasonOf = (error: TErrorCode) => REASONS.find((code) => code === error) ?? 'unavailable';
+
+function Turn({ turn }: { turn: IConversationTurn }) {
+  const { t, when } = useWords();
+  const { text, reply, cut, steps, error, at } = turn;
+  return (
+    <>
+      <p className="said">
+        <span className="hidden">{t('conversations.visitor')}: </span>
+        {text}
+      </p>
+      <time dateTime={at}>{when(at)}</time>
+      <Steps
+        turn={{ status: 'done', steps }}
+        message={(sent) => t(sent ? 'conversations.messageSent' : 'conversations.messageNotSent')}
+      />
+      {reply && <Reply text={reply} />}
+      {cut && <p className="soft">{t('conversations.cut')}</p>}
+      {!reply && (
+        <p className="soft">
+          {t('conversations.noReply')} {error && t(`conversations.errors.${reasonOf(error)}`)}
+        </p>
+      )}
+    </>
   );
 }

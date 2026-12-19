@@ -9,7 +9,10 @@
     "cancel": "Cancel",
     "startOver": "Start over",
     "terms": "Terms",
-    "privacy": "Privacy"
+    "privacy": "Privacy",
+    "today": "{time} today",
+    "tomorrow": "{time} tomorrow",
+    "onDay": "{time} on {day}"
   },
   "errors": {
     "invalid": "Something in the form is not right. Check it and try again.",
@@ -19,14 +22,20 @@
     "code_wrong": "That code is not right. Check the newest email from us and type it again.",
     "code_expired": "That code no longer works. Ask for a new one.",
     "rate_limited": "That was a lot in a short time. Wait a minute, then try again.",
-    "agent_daily_limit": "This agent has given all its answers for today. Please come back tomorrow.",
-    "owner_daily_limit": "All your agents together have given their answers for today. They start again at 00:00 UTC.",
+    "agent_daily_limit": "This agent has given all the answers it can in a day. It answers again from {time}.",
+    "owner_daily_limit": "All your agents together have used up their answers for the day. They answer again from {time}.",
+    "visitor_daily_limit": "The answers for your network are used up for the day. Everyone on the same Wi-Fi counts together, so it may not have been you. You can ask again from {time}.",
+    "codes_daily_limit": "Your network has asked for all the sign-in codes it can get in a day. Everyone on the same Wi-Fi counts together. You can ask for one again from {time}.",
+    "agents_daily_limit": "You have made all the agents you can make in a day. You can make another one from {time}.",
     "conversation_full": "This conversation is as long as it can get. Start over to keep asking.",
     "limit_reached": "You have reached the limit. Delete something you no longer need, then try again.",
-    "service_daily_limit": "Robota Desk has given all its answers for today. Please come back tomorrow.",
+    "service_daily_limit": "Robota Desk has given all the answers it can in a day. It answers again from {time}.",
+    "paused": "Robota Desk cannot answer anyone at the moment, and trying again soon will not help. We know about it. This message was not counted.",
     "busy": "Many people are asking right now. Try again in a moment.",
+    "name_reserved": "This name would look like Robota Desk itself. Choose another one.",
     "import_failed": "We could not read that page. Check the address, or copy the text and paste it instead.",
     "unavailable": "Something went wrong on our side. Try again in a moment.",
+    "unknown": "Something went wrong. Reload the page and try again.",
     "offline": "We could not reach the desk. Check your connection and try again."
   },
   "chat": {
@@ -46,7 +55,7 @@
     "foundNothing": "Nothing about this was found",
     "waiting": "Not sent yet. It goes out once the message above has its answer.",
     "messageSent": "Your message was sent to the owner",
-    "messageNotSent": "The message was not sent",
+    "messageNotSent": "No message was sent. The owner can still read this conversation.",
     "sendAgain": "Send it again",
     "cardTitle": "A message for the owner",
     "cardTo": "Whoever runs {name} finds this on their desk, and usually gets it by email too. Check it before you send it.",
@@ -61,11 +70,20 @@
     "lapsedTitle": "This card waited too long",
     "lapsedText": "Nothing was sent. What you wrote is still here.",
     "askAgain": "Ask again with this message",
-    "passOn": "Please pass this on to the owner:\n{note}\n\n{from}"
+    "passOn": "Please pass this on to the owner:\n{note}\n\n{from}",
+    "readAll": "It read everything it was given",
+    "cut": "The answer got too long and stops here. To get the rest, write “Please go on.”",
+    "gone": "This conversation is not here any more. Start over to keep asking.",
+    "slow": "This takes longer than usual. You can wait, or start over.",
+    "startOverTitle": "Start over?",
+    "startOverText": "This conversation leaves your screen, and you cannot open it again.",
+    "startOverStay": "Keep it",
+    "cardNeedsNote": "Write the message before you send it.",
+    "cardNeedsContact": "Add an email or phone number, so the owner can answer you."
   },
   "visitor": {
-    "notice": "This is an AI agent. Its owner made it with Robota Desk, and its answers can be wrong.",
-    "noticeShort": "AI agent made with Robota Desk. Answers can be wrong.",
+    "notice": "An AI agent answers here, and it can be wrong. The person who made it can read this conversation. Never write codes, passwords or card numbers.",
+    "noticeShort": "AI answers can be wrong. The agent’s maker can read this chat. Never write codes, passwords or card numbers.",
     "report": "Report",
     "missingTitle": "Nobody is at this desk",
     "missingText": "The agent may have been unpublished, or the address may be mistyped. Check the link with the person who gave it to you.",
@@ -83,7 +101,11 @@
     "reportDetail": "What happened?",
     "reportDetailHint": "What you asked and what it answered helps us most.",
     "reportSend": "Send the report",
-    "reportThanks": "Thank you. We will look at this agent."
+    "reportThanks": "Thank you. We will look at this agent.",
+    "reportLeaveTitle": "Leave without sending?",
+    "reportLeaveText": "What you wrote was not sent and will be gone.",
+    "reportStay": "Keep writing",
+    "reportLeave": "Leave"
   },
   "embed": {
     "open": "Ask a question",
@@ -108,6 +130,7 @@
     "lede": "Tell an AI agent what you know, and it answers your visitors from a link or your website, and takes a message when it can’t.",
     "make": "Make your agent",
     "makeNote": "Free while in beta. An email address is all you need.",
+    "closed": "New accounts are closed for now. If you already have one, it works as before.",
     "live": "Ask it anything about Robota Desk. This is a real agent.",
     "still": "An example conversation",
     "waiting": "Connecting you to the agent",
@@ -200,10 +223,14 @@
       "agents": "Agents for each account",
       "answers": "Answers an agent gives in a day",
       "allAnswers": "Answers all your agents give in a day together",
+      "visitor": "Questions from one network to an agent in a day",
       "conversation": "Questions in one conversation",
       "entries": "Pieces of knowledge for each agent",
       "chars": "Characters of knowledge for each agent",
-      "note": "The day starts over at 00:00 UTC. An agent that has used up its answers says so and is back the next day."
+      "note": "One that has used up its answers says so, and answers again when the day starts over at {time}.",
+      "dayStart": "00:00 UTC",
+      "upTo": "up to {count}",
+      "sooner": "An agent with a lot of knowledge or long answers reaches the end of its day sooner."
     },
     "faq": {
       "title": "Before you start",
@@ -217,7 +244,7 @@
       },
       "site": {
         "q": "Can it be on my own website?",
-        "a": "Yes. You paste one line of code and a button appears in the corner of your pages. It works anywhere you can add a script."
+        "a": "Yes. You paste one line of code and a button appears in the corner of your pages. It works on websites with an address that starts with https://, wherever you can add a script."
       },
       "language": {
         "q": "Which languages does it speak?",
@@ -235,7 +262,8 @@
     "end": {
       "title": "What did people ask you this week?",
       "text": "Start with those answers."
-    }
+    },
+    "notice": "An AI agent answers here, and it can be wrong. We can read this conversation. Never write codes, passwords or card numbers."
   },
   "signIn": {
     "title": "Sign in with your email",
@@ -253,7 +281,10 @@
     "resend": "Send another code",
     "noMail": "No email yet? Check that {email} is spelled right, and look in your spam folder for a message from {sender}.",
     "resent": "You asked for another code. If no new email comes, use the newest one you have.",
-    "change": "Use a different address"
+    "change": "Use a different address",
+    "ended": "You were signed out. Sign in again and you are back where you were, with the text you had not saved.",
+    "closed": "New accounts are closed for now. If you already have one, sign in as usual.",
+    "elsewhere": "You signed out in another tab. Text you had not saved is gone here too."
   },
   "state": {
     "draft": "Draft",
@@ -266,13 +297,14 @@
     "agent": "Agent",
     "state": "State",
     "today": "Answers today",
-    "todayOf": "{count} of {limit}",
+    "todayOf": "{count} of up to {limit}",
     "unread": "New messages",
     "none": "None",
     "full": "An account can have {limit} agents. Delete one to make another.",
     "total": "All agents together",
     "totalDeleted": "Agents you deleted today count too.",
-    "totalReached": "Your agents have given all {limit} answers for today. That is why visitors are asked to come back tomorrow, also by agents that have some of their own left. The count starts over at 00:00 UTC."
+    "totalReached": "Your agents have given all {limit} answers for today. That is why visitors are asked to come back later, also by agents that have some of their own left. The count starts over at {time}.",
+    "sooner": "An agent with a lot of knowledge or long answers reaches the end of its day sooner."
   },
   "create": {
     "first": "Make your first agent",
@@ -297,7 +329,11 @@
       "text": "Answer questions about opening hours, products, delivery and returns. If someone asks about their own order, offer to take a message."
     },
     "submit": "Make the agent",
-    "making": "Making it"
+    "making": "Making it",
+    "replaceTitle": "Replace what you wrote?",
+    "replaceText": "The example would take the place of your own words.",
+    "replaceKeep": "Keep my words",
+    "replaceGo": "Use the example"
   },
   "agent": {
     "tabs": "Parts of this agent",
@@ -314,7 +350,8 @@
     "save": "Save",
     "saving": "Saving",
     "deleteCopies": "Copies in the platform’s run records are gone within 30 days.",
-    "deleteCopiesLink": "What is kept, and for how long"
+    "deleteCopiesLink": "What is kept, and for how long",
+    "unsaved": "not saved"
   },
   "tryOut": {
     "title": "Try it",
@@ -342,7 +379,7 @@
     "fileEmpty": "There is no text in this file. Choose another one.",
     "fileTooLong": "This file is longer than {limit} characters. Split it into smaller ones.",
     "pageLabel": "Address of the page",
-    "pageHint": "We read the text of this one page. If the page changes, import it again.",
+    "pageHint": "We read the text of this one page. When the page changes, import it again, and its entry here is brought up to date.",
     "pageWrong": "Type the whole address, starting with https://",
     "import": "Import",
     "importing": "Reading the page",
@@ -350,7 +387,7 @@
       "one": "{count} entry",
       "other": "{count} entries"
     },
-    "entriesFull": "An agent can have {limit} entries. Delete one to add another.",
+    "entriesFull": "This agent has all {limit} entries it can have. A page that is already here can still be imported again. Anything new needs room, so delete an entry first.",
     "empty": "Nothing here yet. Start with the questions you answered this week.",
     "size": "{count} characters",
     "from": "from {host}",
@@ -358,7 +395,24 @@
     "editing": "Edit this entry",
     "deleted": "“{title}” was deleted.",
     "over": "{count} characters too long",
-    "added": "“{title}” was added. The agent knows it from its next answer on."
+    "added": "“{title}” was added. The agent knows it from its next answer on.",
+    "pageBefore": "“{title}” came from this page and was last changed {when}. Importing it again replaces that entry, also what you changed in it.",
+    "addedAgain": "“{title}” was imported again and took the place of its earlier entry. The agent knows it from its next answer on.",
+    "changed": "last changed {when}",
+    "cut": "The page was longer than {limit} characters, so its end is missing here. Add what is missing as another entry.",
+    "discard": "Discard",
+    "replaceTitle": "Replace what you wrote?",
+    "replaceText": "There is text here that you have not added yet. The file would take its place.",
+    "keep": "Keep my text",
+    "replace": "Use the file",
+    "conflict": "This entry was changed elsewhere ({when}) after you began to write. Both texts are here. Choose the one to go on with.",
+    "savedNow": "What is saved now",
+    "mine": "What you wrote",
+    "keepMine": "Go on with mine",
+    "takeSaved": "Take the saved one",
+    "lost": "This entry was deleted elsewhere. What you had changed in it is still here.",
+    "addLost": "Add it as a new entry",
+    "drop": "Drop it"
   },
   "profile": {
     "title": "How it introduces itself",
@@ -388,9 +442,11 @@
     "unsaved": "You have changes that are not saved.",
     "saved": "Saved. Visitors see it from now on.",
     "leaveTitle": "Leave without saving?",
-    "leaveText": "Your changes to the profile will be lost.",
+    "leaveText": "Visitors do not see your changes yet. They stay in this browser tab until you save or discard them.",
     "leave": "Leave",
-    "stay": "Stay here"
+    "stay": "Stay here",
+    "timeZone": "Time zone",
+    "timeZoneHint": "The agent takes “today” and “now” from the time zone you choose. It is {time} there now."
   },
   "messages": {
     "title": "Messages for you",
@@ -403,7 +459,8 @@
     "noContact": "No contact given",
     "markRead": "Mark as read",
     "conversation": "See the conversation",
-    "deleted": "The message from {name} was deleted."
+    "deleted": "The message from {name} was deleted.",
+    "more": "Show earlier ones"
   },
   "conversations": {
     "title": "What people asked",
@@ -416,7 +473,21 @@
     "more": "Show earlier ones",
     "back": "All conversations",
     "visitor": "Visitor",
-    "noReply": "This question got no answer."
+    "noReply": "This question got no answer.",
+    "cut": "The answer got too long and stopped here.",
+    "messageSent": "The visitor sent you a message",
+    "messageNotSent": "The visitor decided not to send a message",
+    "errors": {
+      "busy": "Too many questions were being answered at once.",
+      "service_daily_limit": "Robota Desk had given all the answers it can in a day.",
+      "paused": "Robota Desk could not answer anyone at that time.",
+      "unavailable": "Something went wrong on our side."
+    },
+    "delete": "Delete this conversation",
+    "deleteTitle": "Delete this conversation?",
+    "deleteText": "The conversation and any messages left in it are erased. It cannot be undone.",
+    "deleteKeep": "Keep it",
+    "deleteGo": "Delete it"
   },
   "share": {
     "title": "Let people in",
@@ -433,12 +504,13 @@
     "qrAlt": "QR code for {url}",
     "qrSave": "Save the image",
     "embed": "Button on your website",
-    "embedText": "Paste this line into your pages, just before </body>. A button appears in the bottom corner.",
+    "embedText": "Paste this line into your pages, just before </body>. A button appears in the bottom corner. It works on websites with an address that starts with https://.",
     "deleteTitle": "Delete this agent",
     "deleteText": "This erases its knowledge, its conversations and its messages. The link stops working. It cannot be undone.",
     "deleteButton": "Delete the agent",
     "deleteConfirm": "Type {name} to confirm",
-    "deleting": "Deleting"
+    "deleting": "Deleting",
+    "copyRefused": "Your browser did not let us copy. The text is selected, so you can copy it yourself."
   },
   "account": {
     "title": "Account",
@@ -447,6 +519,11 @@
     "deleteTitle": "Delete your account",
     "deleteText": "This erases your email address, all your agents with what they know, every conversation people had with them, and every message left for you. Their links stop working. It cannot be undone.",
     "deleteButton": "Delete the account",
-    "deleteConfirm": "Type {email} to confirm"
+    "deleteConfirm": "Type {email} to confirm",
+    "signOutTitle": "Sign out with unsaved text?",
+    "signOutText": "What you wrote and did not save is deleted from this browser.",
+    "signOutStay": "Stay signed in",
+    "deletedTitle": "Your account is deleted",
+    "deletedText": "Your agents, their conversations and your messages are gone from Robota Desk, and the links no longer work."
   }
 }

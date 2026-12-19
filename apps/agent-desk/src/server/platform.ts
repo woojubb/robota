@@ -15,8 +15,14 @@ export interface IToolCall {
 export interface IPlatformRun {
   id: string;
   status: TRunStatus;
-  result?: { output?: unknown };
-  error?: { code: string };
+  /** `cut`: the answer reached its longest length and stops before its end. */
+  result?: { output?: unknown; cut?: boolean };
+  /** What the run did in order: `message` texts and `tool_call`s among them. */
+  steps?: unknown;
+  /** What the run used, as the platform measured it. */
+  usage?: { units?: unknown };
+  /** `reason` names the kind of failure, such as `agent.run/model-billing`: never the provider's own words. */
+  error?: { code: string; reason?: string };
   action?: { id: string; request: { toolCalls?: IToolCall[] } };
 }
 

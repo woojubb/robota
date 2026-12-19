@@ -27,8 +27,11 @@ export const LIMITS = {
   agentMessagesPerDay: 100,
   /** The same for all agents of one owner together, deleted ones included. */
   ownerMessagesPerDay: 200,
+  /** What one network may ask one agent in a UTC day, so nobody can use up an agent alone. */
+  visitorMessagesPerDay: 40,
   contactChars: 120,
-  noteChars: 1_000,
+  /** As long as a visitor's message, so whatever they wrote can be passed on whole. */
+  noteChars: 2_000,
   /** How long a conversation is kept after its last message. */
   conversationDays: 90,
 } as const;
@@ -45,14 +48,27 @@ export type TErrorCode =
   | 'agent_daily_limit'
   /** Told to the owner only: all of their agents together answered as many as they may today. */
   | 'owner_daily_limit'
+  /** This visitor's network asked this agent as much as it may today; others are still answered. */
+  | 'visitor_daily_limit'
+  /** This network asked for as many sign-in codes as it may today, whoever they were for. */
+  | 'codes_daily_limit'
+  /** The owner made as many agents as they may in a day, also counting those deleted since. */
+  | 'agents_daily_limit'
   /** The conversation is as long as it may get; a new one can start. */
   | 'conversation_full'
   /** The owner already has as many agents, entries or characters as allowed. */
   | 'limit_reached'
   /** Everyone's free capacity for today is used up. */
   | 'service_daily_limit'
+  /**
+   * Nobody is answered for now and trying again shortly does not help; the operator has been told. The
+   * message is not counted.
+   */
+  | 'paused'
   /** Too many are being answered right now; trying again shortly works. */
   | 'busy'
+  /** The name would pass for the service itself. */
+  | 'name_reserved'
   | 'import_failed'
   | 'unavailable';
 
@@ -64,6 +80,8 @@ export interface IErrorBody {
 
 export interface ISessionView {
   user: { email: string } | null;
+  /** Whether someone new may sign in; who has an account always may. */
+  signUp: boolean;
 }
 /** POST /api/session/code → ICodeRequest (202), the same kind of answer for every well-formed address. */
 export interface IRequestCodeBody {
@@ -99,6 +117,8 @@ export interface IAgentSettings {
   accent: TAccent;
   /** Whether the agent may offer to pass a message to the owner. */
   takesMessages: boolean;
+  /** An IANA name, such as `Asia/Seoul`: what day and hour it is where the owner is. */
+  timeZone: string;
 }
 export const ACCENTS = ['ink', 'moss', 'clay', 'ocean', 'plum'] as const;
 export type TAccent = (typeof ACCENTS)[number];
@@ -135,6 +155,8 @@ export interface IKnowledgeView {
   chars: number;
   /** The page it was imported from. */
   sourceUrl?: string;
+  /** The page was longer than an entry may be, so its end is missing. */
+  cut?: true;
   updatedAt: string;
 }
 export interface IKnowledgeDetail extends IKnowledgeView {
@@ -143,22 +165,26 @@ export interface IKnowledgeDetail extends IKnowledgeView {
 
 /**
  * GET /api/agents → IAgentList
- * POST /api/agents { name, purpose, locale } → IAgentView (201)
+ * POST /api/agents { name, purpose, locale, timeZone? } → IAgentView (201)
  * GET /api/agents/:id → IAgentView · PATCH (any of IAgentSettings) → IAgentView · DELETE → {}
  * PUT /api/agents/:id/published { published } → IAgentView
- * POST /api/agents/:id/knowledge IAddKnowledgeBody → IKnowledgeView (201)
+ * POST /api/agents/:id/knowledge IAddKnowledgeBody → IKnowledgeView (201); a page that was imported before
+ *   takes the place of its earlier entry and keeps its id
  * GET /api/agents/:id/knowledge/:entryId → IKnowledgeDetail
  * PUT /api/agents/:id/knowledge/:entryId { title, text } → IKnowledgeView · DELETE → {}
- * GET /api/agents/:id/messages → { messages: ILeftMessage[] }, newest first
+ * GET /api/agents/:id/messages?before=<cursor> → IMessagePage, newest first
  * PUT /api/agents/:id/messages/:messageId/read {} → {} · DELETE → {}
  * GET /api/agents/:id/conversations?before=<cursor> → IConversationPage
  * GET /api/agents/:id/conversations/:conversationId → IConversationDetail
+ * DELETE /api/agents/:id/conversations/:conversationId → {}: the conversation and what was left in it
  * POST /api/agents/:id/try ISayBody → ITurnView (202): talks to the agent as it is now, published or not
  */
 export interface ICreateAgentBody {
   name: string;
   purpose: string;
   locale: TLocale;
+  /** The browser's; `Asia/Seoul` or `UTC` by the locale when it names none. */
+  timeZone?: string;
 }
 export type IAddKnowledgeBody = { title: string; text: string } | { url: string };
 
@@ -173,6 +199,11 @@ export interface ILeftMessage {
   createdAt: string;
 }
 
+export interface IMessagePage {
+  messages: ILeftMessage[];
+  next?: string;
+}
+
 export interface IConversationSummary {
   id: string;
   /** The visitor's first message, shortened. */
@@ -185,8 +216,17 @@ export interface IConversationPage {
   conversations: IConversationSummary[];
   next?: string;
 }
+/** With each answer, what the agent looked up for it and what went wrong. */
+export interface IConversationTurn {
+  text: string;
+  reply?: string;
+  cut?: true;
+  steps: TTurnStep[];
+  error?: TErrorCode;
+  at: string;
+}
 export interface IConversationDetail extends IConversationSummary {
-  turns: { text: string; reply?: string; at: string }[];
+  turns: IConversationTurn[];
 }
 
 // A visitor's side. No sign-in: an unguessable conversation id and turn id are what a visitor holds.
@@ -213,7 +253,10 @@ export interface ISayBody {
   conversationId?: string;
 }
 
-/** POST /api/public/:slug/reports { reason, detail } → {} (202). */
+/**
+ * POST /api/public/:slug/reports { reason, detail } → {} (202). Reports are kept for the operator, also
+ * about an agent that was published and no longer is; what one network sends beyond a few a day is not.
+ */
 export const REPORT_REASONS = ['deceptive', 'harmful', 'personal_data', 'other'] as const;
 export interface IReportBody {
   reason: (typeof REPORT_REASONS)[number];
@@ -238,10 +281,14 @@ export interface ITurnView {
   steps: TTurnStep[];
   draft?: { name: string; contact: string; note: string };
   reply?: string;
+  /** The reply reached its longest length and stops before its end. */
+  cut?: true;
   error?: TErrorCode;
 }
+/** `all`: the knowledge is small enough that the agent read every entry, whatever the words matched. */
 export type TTurnStep =
-  { kind: 'search'; query: string; titles: string[] } | { kind: 'message'; sent: boolean };
+  | { kind: 'search'; query: string; titles: string[]; all?: true }
+  | { kind: 'message'; sent: boolean };
 
 export interface IDecisionBody {
   approve: boolean;

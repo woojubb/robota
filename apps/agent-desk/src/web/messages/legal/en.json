@@ -42,7 +42,7 @@
       {
         "heading": "Taking agents and accounts down",
         "paragraphs": [
-          "Every published agent can be reported. We may unpublish an agent, or suspend a project or an account, that breaks these terms or puts others at risk. Where we can, we tell you why. You can delete your agents, projects and account yourself at any time."
+          "Every published agent can be reported. We may unpublish an agent, or suspend a project or an account, that breaks these terms or puts others at risk. Where we can, we tell you why, and you can ask us to look again by writing to contact@robota.io. You can delete your agents, projects and account yourself at any time."
         ]
       },
       {
@@ -54,7 +54,7 @@
       {
         "heading": "Changes and contact",
         "paragraphs": [
-          "If we change these terms in a way that matters to you, we will announce it in the service before it applies. Robota runs both services. Questions and reports: contact@robota.io."
+          "If we change these terms in a way that matters to you, the new text stands here, with the day it starts, before it applies. Robota runs both services. Questions and reports: contact@robota.io."
         ]
       }
     ]
@@ -69,31 +69,31 @@
           "Your email address, to sign you in and to send messages you need: sign-in codes, confirmation and password links, and notices about your agents.",
           "On Robota Platform, a one-way hash of your password. We cannot read the password itself. API keys are stored as a hash too.",
           "What you create: projects, connections, agents, the knowledge you add and their settings. Credentials of connections are encrypted and never shown again.",
-          "How much you use each day, to apply the limits."
+          "How much you use each day, to apply the limits. When you delete your account, the day's count stays for up to four days under a code made from your address, so that a new account does not start the day again."
         ]
       },
       {
         "heading": "If you talk to an agent on Robota Desk",
         "items": [
           "You do not need an account and we do not ask who you are.",
-          "The conversation is kept so that the agent can follow it, and its owner can read it.",
-          "If you choose to send the owner a message, your name, contact and message go to that owner, also by email. Nothing is sent until you confirm it.",
+          "The conversation is kept so that the agent can follow it. The person who made the agent can read all of it, also when you decide not to send them a message.",
+          "If you choose to send the owner a message, your name, contact and message go to that owner, also by email. No message goes out until you confirm it.",
           "Please do not write sensitive details, such as identity numbers, health information or passwords."
         ]
       },
       {
         "heading": "Network addresses and cookies",
         "paragraphs": [
-          "Your network address is used for a short time to limit abuse and appears in our hosting provider's operational logs. The only cookie is the one that keeps you signed in. The conversation a visitor sees is remembered in the browser tab and disappears from it when the tab closes; how long our copy is kept is said below. While you sign in, the tab also remembers the email address you typed."
+          "Your network address is used to limit abuse: we count what comes from one network in a day, under a code made from the address, and drop it four days later at the latest. It also appears in our hosting provider's operational logs. The cookie we set keeps you signed in; connecting a tool server in the console sets a second one until that sign-in is done. Robota Desk remembers the language you chose in your browser. The conversation a visitor sees is remembered in the browser tab and disappears from it when the tab closes; how long our copy is kept is said below. While you sign in, the tab also remembers the email address you typed. Text you have not saved is remembered in the tab until you save it or sign out, and while you are signed in the browser keeps a random mark that does not say who you are."
         ]
       },
       {
         "heading": "How long we keep it",
         "items": [
           "Account, projects, agents and knowledge: until you delete them.",
-          "Conversations on Robota Desk: 90 days. Messages left for an owner: until the owner deletes them. Each answer is also a run on Robota Platform, so a copy of what was said in it stays there for up to 30 days, also when the conversation, the agent or the account is deleted before.",
-          "Runs on Robota Platform, with their requests and answers: 30 days after they finish, or until the project is deleted.",
-          "Sign-ups that were never confirmed: 7 days.",
+          "Conversations on Robota Desk: 90 days, or until the agent's owner deletes them. Messages left for an owner: until the owner deletes them. Each answer is also a run on Robota Platform, so a copy of what was said in it stays there for up to 30 days, also when the conversation, the agent or the account is deleted before.",
+          "Runs on Robota Platform, with their requests and answers: 30 days after they finish, or until the project is deleted. A conversation that a developer continues is carried along in each new run, so its first words stay as long as it goes on.",
+          "Sign-ups that were never confirmed: 7 days. Reports about an agent, with its name, its greeting and who made it at that time: one year, also when the agent is deleted. The address, name, greeting and maker of a deleted agent: 30 days, so that it can still be reported. If we ban someone, a code made from their address for as long as the ban lasts.",
           "Records of how much was used, without any content, may be kept longer.",
           "After deletion, backups can hold a copy for up to 30 more days."
         ]
@@ -105,19 +105,19 @@
         ],
         "items": [
           "Cloudflare: hosting, storage and email delivery.",
-          "Vercel (AI Gateway) and the model provider behind it, currently Anthropic: the text of a conversation, the agent's instructions and the passages it looked up, to write the answer."
+          "Vercel (AI Gateway) and, behind it, Anthropic as the only model provider: the text of a conversation, the agent's instructions and the passages it looked up, to write the answer. We send it with the setting that they do not keep it afterwards."
         ]
       },
       {
         "heading": "Your choices",
         "paragraphs": [
-          "You can see, correct and delete your data in the product. Deleting your account erases your projects, agents, knowledge, conversations and messages; the copies named above go when their time is up. You can also ask us for a copy, a correction, a deletion or to stop processing by writing to contact@robota.io. If you visited an agent and want a conversation or message removed, write to its owner or to us with the agent's address and the time."
+          "You can see, correct and delete what you made in the product; to use another email address, make a new account. The two services have separate accounts: deleting the one on Robota Platform erases its projects and runs, deleting the one on Robota Desk erases its agents, knowledge, conversations and messages. The copies named above go when their time is up. You can also ask us for a copy, a correction, a deletion or to stop processing by writing to contact@robota.io. If you visited an agent and want a conversation or message removed, write to its owner or to us with the agent's address and the time. If you used a product that a developer built on Robota Platform, ask that developer first: they decide what is sent to us, and they hold your conversation."
         ]
       },
       {
         "heading": "Changes and contact",
         "paragraphs": [
-          "We will announce changes that matter in the service before they apply. Robota runs both services, and the contact for privacy questions is contact@robota.io."
+          "Before a change that matters applies, the new text stands here with the day it starts. Robota runs both services, and the contact for privacy questions is contact@robota.io."
         ]
       }
     ]

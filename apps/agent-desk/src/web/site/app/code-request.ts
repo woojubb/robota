@@ -1,4 +1,5 @@
 import { readStored, writeStored } from '../../locale';
+import { CODE_REQUESTS as KEY } from '../leaving';
 
 /** A code that was asked for: it opens a session only together with the request it was mailed for. */
 export interface ICodeRequestKept {
@@ -9,7 +10,6 @@ export interface ICodeRequestKept {
   over?: boolean;
 }
 
-const KEY = 'desk-sign-in';
 /** How long a mailed code works. */
 export const CODE_LIFETIME_MS = 10 * 60_000;
 /** The server mails one code a minute to an address; another request before that brings none. */

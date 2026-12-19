@@ -44,6 +44,22 @@ describe('the page over what is visible', () => {
     expect(frame()).toEqual(['0px', '700px']);
   });
 
+  it('keeps what is being written in sight when the keyboard takes most of the height', () => {
+    const view = new FakeView();
+    vi.stubGlobal('visualViewport', view);
+    renderHook(() => useVisibleFrame());
+    const box = document.body.appendChild(document.createElement('textarea'));
+    const seen = vi.fn(() => frame()[1]);
+    box.scrollIntoView = seen;
+    view.become({ height: 400 }, 'resize');
+    expect(seen).not.toHaveBeenCalled();
+    box.focus();
+    view.become({ height: 170 }, 'resize');
+    // After the page took its new size.
+    expect(seen).toHaveReturnedWith('170px');
+    box.remove();
+  });
+
   it('leaves a page the visitor zoomed alone', () => {
     const view = new FakeView();
     vi.stubGlobal('visualViewport', view);
