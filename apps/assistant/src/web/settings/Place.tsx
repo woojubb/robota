@@ -73,15 +73,20 @@ export function Zone() {
           value={zone}
           onChange={(event) => change({ zone: event.target.value })}
         >
-          {regions.map(([region, zones]) => (
-            <optgroup key={region} label={region || zones[0]}>
-              {zones.map((one) => (
-                <option key={one} value={one}>
-                  {placeOf(one)}
-                </option>
-              ))}
-            </optgroup>
-          ))}
+          {regions.map(([region, zones]) => {
+            const options = zones.map((one) => (
+              <option key={one} value={one}>
+                {placeOf(one)}
+              </option>
+            ));
+            return region ? (
+              <optgroup key={region} label={region}>
+                {options}
+              </optgroup>
+            ) : (
+              options
+            );
+          })}
         </Select>
       )}
     </Row>
