@@ -31,6 +31,12 @@ export interface IPlatformUsage {
   capabilities: Record<string, { units: number; runs: number }>;
 }
 
+export interface IRunDeletion {
+  deleted: number;
+  stopping: number;
+  more: boolean;
+}
+
 /** What the platform says of a limit that refused. */
 export interface ILimitDetail {
   /** Which limit it was. */
@@ -74,6 +80,8 @@ export interface IPlatform {
   /** With `waitSeconds`, the platform holds the reply until the run changes or the wait ends. */
   getRun(id: string, waitSeconds: number): Promise<IPlatformRun>;
   answerRun(id: string, actionId: string, toolResults: IToolResult[]): Promise<IPlatformRun>;
+  /** Idempotent: an active run is stopped and removed when its execution ends. */
+  deleteRun(id: string): Promise<IRunDeletion>;
   usage(): Promise<IPlatformUsage>;
 }
 
@@ -146,6 +154,7 @@ export function createPlatform(options: {
       repeatable(() =>
         call('POST', `${runPath(id)}/answer`, { actionId, answer: { toolResults } }),
       ),
+    deleteRun: (id) => repeatable(() => call('DELETE', runPath(id))),
     usage: () => call('GET', '/v1/usage'),
   };
 }

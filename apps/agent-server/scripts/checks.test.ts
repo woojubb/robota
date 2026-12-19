@@ -7,7 +7,7 @@ import {
   type IStandaloneHostOptions,
 } from '@robota-sdk/agent-platform';
 import { serveFetch } from '@robota-sdk/agent-platform/node';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { readConfig } from '../src/config.js';
 import { bindings } from '../src/executor.js';
@@ -134,12 +134,50 @@ describe('the check of a run', () => {
     expect(warning).toMatch(/^::warning .*budget/);
     expect(warning).toContain('until the operator ends the cause at the provider');
     await expect(checkDelivered('staging', api, key)).rejects.toThrow(/model-billing/);
+    await expect(checkDelivered('production', api, key, { requireRun: true })).rejects.toThrow(
+      /model-billing/,
+    );
     const broken = await failing('agent.run/model-network');
     await expect(checkDelivered('production', broken.api, broken.key)).rejects.toThrow(
       /model-network/,
     );
     const well = await platform();
     expect(await checkDelivered('production', well.api, well.key)).toBe('a run succeeded');
+  });
+
+  it('names a failed run and its numeric allowance without exposing its failure message', async () => {
+    const { api, key } = await failing('agent.run/unit-limit');
+    const error = await checkRun(api, key).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toMatch(
+      /the run ended failed: agent\.run\/unit-limit; id check-[a-z0-9]+; run usage \d+ \((reported|unknown)\); project units \d+\/\d+/u,
+    );
+    expect((error as Error).message).not.toContain('The model call failed');
+  });
+
+  it('never repeats arbitrary token-shaped executor detail in the incident', async () => {
+    const { api, key } = await failing('sk_test_abc123');
+    const error = await checkRun(api, key).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toMatch(/the run ended failed: unknown; id check-/u);
+    expect((error as Error).message).not.toContain('sk_test_abc123');
+  });
+
+  it('keeps the run failure when the extra usage read is unavailable', async () => {
+    const { api, key } = await failing('agent.run/unit-limit');
+    const originalFetch = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: string, init?: RequestInit) => {
+      if (String(input).endsWith('/v1/usage'))
+        return Promise.reject(new Error('usage unavailable'));
+      return originalFetch(input, init);
+    });
+    try {
+      await expect(checkRun(api, key)).rejects.toThrow(
+        /the run ended failed: agent\.run\/unit-limit;.*project usage unavailable/u,
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('reads how much of its room a backup takes, with no operating power', async () => {

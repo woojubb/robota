@@ -109,10 +109,11 @@ describe('message files', () => {
   });
 
   it('promise no more about deleting than the privacy policy does', () => {
-    expect(JSON.stringify(legalEn.privacy)).toContain('up to 30 days, also when');
-    expect(JSON.stringify(legalKo.privacy)).toMatch(/30\S+/u);
+    expect(JSON.stringify(legalEn.privacy)).toContain('keep trying');
+    expect(JSON.stringify(legalKo.privacy)).toContain('\ub2e4\uc2dc \uc2dc\ub3c4');
     for (const { agent, landing } of [en, ko])
-      for (const text of [agent.deleteCopies, landing.faq.kept.a]) expect(text).toContain('30');
+      for (const text of [agent.deleteCopies, landing.faq.kept.a])
+        expect(text).toMatch(/(trying|\uc2dc\ub3c4)/u);
   });
 
   it('keep to the tone: no exclamation marks, no em dashes', () => {
