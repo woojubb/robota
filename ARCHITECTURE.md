@@ -95,7 +95,7 @@ SDK packages (@robota-sdk/*)
                         agent-roundtable (no @robota-sdk dependency) ·
                         agent-platform (private until released: the hosting kit for a multi-tenant
                         service of capabilities: projects, keys, limits, an at-most-once run
-                        ledger, gateway, executor endpoint, client and console; no @robota-sdk
+                        ledger, gateway, executor endpoint, client, durable caller and console; no @robota-sdk
                         dependency, Node host code behind ./node) ·
                         service-kit (private: what a small hosted service needs whatever it is about:
                         signing people in by a mailed code, an HTTP and a mail frame, notifications,

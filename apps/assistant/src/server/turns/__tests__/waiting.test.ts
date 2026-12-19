@@ -158,7 +158,7 @@ describe('a turn that finds nobody', () => {
     expect(t.rows('drops')).toEqual([]);
   });
 
-  it('takes a run with another request under its id for a stranger, and asks under a new one', async () => {
+  it('leaves another request under its id alone, and asks under a new one', async () => {
     const t = talk();
     const { fetch } = t.s;
     t.s.fetch = async (input, init) => {
@@ -171,7 +171,7 @@ describe('a turn that finds nobody', () => {
     await t.later(MINUTE);
     expect(await t.lines()).toEqual(['person: Hello', 'assistant: Hello.']);
     expect(new Set(t.s.world.settled.map(({ run }) => run)).size).toBe(2);
-    expect(t.s.platform.runs.size).toBe(0);
+    expect(t.s.platform.runs.size).toBe(1);
   });
 
   it('is not repeated when the platform says that the request is wrong', async () => {

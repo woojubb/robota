@@ -1,5 +1,6 @@
 /** How a turn ends, each time in one step: its answer, a failure the person learns of, or a stop. */
 import { useOf, type TAgentRun } from '@robota-sdk/agent-platform-robota/contract';
+import { pauseAfter } from '@robota-sdk/agent-platform/caller';
 import { cut } from '@robota-sdk/service-kit';
 
 import type { TErrorCode } from '../../shared/contract';
@@ -9,7 +10,6 @@ import type { INewItem, IPorts, TCardRef } from '../person/ports';
 import { isUsedUp } from './amounts';
 import type { TDrops } from './drops';
 import type { TInput } from './input';
-import { pauseAfter } from './outside';
 import { addressesIn, failureOf, foundBy, readsWeb, shownSources, wasLeftAlone } from './run';
 import { answerOf } from './said';
 import type { IMade, ISaid, ITurn, TStore } from './store';
@@ -203,7 +203,7 @@ export function createEnds(
     /** The platform has another request under this id, so what that run asks is not for this turn. */
     replace(turn: ITurn): void {
       end(turn, () => {
-        drops.abandoned(turn.run, true);
+        drops.taken(turn.run);
         renew(turn);
       });
     },

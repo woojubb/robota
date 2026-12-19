@@ -1,5 +1,6 @@
 /** The object is lost in the middle of an answer, at every call it makes, and goes on from what it kept. */
 import { describe, expect, it } from 'vitest';
+import { PlatformApiError } from '@robota-sdk/agent-platform/client';
 
 import { entry, recall, talk } from './talk';
 
@@ -46,6 +47,26 @@ describe.each(POINTS)('an object lost at %s', (_name, at) => {
 });
 
 describe('an object lost while the answer is written', () => {
+  it('releases its reservation without cancelling another request under the same id', async () => {
+    const t = talk();
+    const { platform } = t.s.host;
+    const put = platform.putRun.bind(platform);
+    let taken = '';
+    platform.putRun = (id, body) => {
+      if (taken) return put(id, body);
+      taken = id;
+      return put(id, {
+        ...body,
+        request: { ...(body.request as Record<string, unknown>), input: 'Another request' },
+      }).then(() => Promise.reject(new PlatformApiError('run_conflict', 409, 'Another request')));
+    };
+    await t.say('Hello');
+    expect(t.s.platform.runs.has(taken)).toBe(true);
+    expect(t.s.world.settled).toContainEqual({ run: taken, units: 0, searches: 0 });
+    await t.later(MINUTE);
+    expect(await t.lines()).toEqual(['person: Hello', 'assistant: Hello.']);
+  });
+
   it('finds the answer when its alarm rings, and at once when somebody writes', async () => {
     for (const wake of ['alarm', 'message']) {
       const t = talk();
@@ -85,6 +106,16 @@ describe('an object lost while the answer is written', () => {
 });
 
 describe('a tool', () => {
+  it('keeps an empty action as answered after the reply is lost', async () => {
+    const t = talk();
+    t.s.platform.state.script = () => [{ calls: [] }, { output: 'Nothing to do.' }];
+    await t.sayAndLose('Hello', /^POST .*answer$/u, false);
+    await t.later(MINUTE);
+    expect(await t.lines()).toEqual(['person: Hello', 'assistant: Nothing to do.']);
+    expect(t.s.platform.runs.size).toBe(0);
+    expect(t.rows('calls')).toEqual([]);
+  });
+
   it('that fails in the middle leaves neither its effect nor a note, and is tried again', async () => {
     let failing = true;
     const t = talk();
