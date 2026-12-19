@@ -16,6 +16,71 @@ const TOOL = {
   },
 };
 
+/** The capability's public reasons only; arbitrary executor detail must never reach an incident. */
+const RUN_REASONS = new Set([
+  'agent.run/connection-missing',
+  'agent.run/connection-needs-consent',
+  'agent.run/connection-signed-out',
+  'agent.run/connection-unavailable',
+  'agent.run/conversation-too-large',
+  'agent.run/mcp-refused',
+  'agent.run/mcp-unavailable',
+  'agent.run/mcp-unsupported',
+  'agent.run/model-aborted',
+  'agent.run/model-authentication',
+  'agent.run/model-billing',
+  'agent.run/model-call-limit',
+  'agent.run/model-error',
+  'agent.run/model-invalid-request',
+  'agent.run/model-network',
+  'agent.run/model-overloaded',
+  'agent.run/model-rate-limit',
+  'agent.run/model-server-error',
+  'agent.run/model-service-unavailable',
+  'agent.run/model-unavailable',
+  'agent.run/output-limit',
+  'agent.run/unit-limit',
+  'agent.run/web-unsupported',
+]);
+
+/** Only numbers and fixed status words from a run or its project may enter an incident notice. */
+function counted(value) {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
+function statusOf(value) {
+  return ['queued', 'running', 'requires_action', 'succeeded', 'failed', 'cancelled'].includes(
+    value,
+  )
+    ? value
+    : 'unavailable';
+}
+
+function runUsage(state) {
+  const units = counted(state.usage?.units);
+  const status = ['reported', 'unknown'].includes(state.usage?.status)
+    ? state.usage.status
+    : 'unavailable';
+  return `run usage ${units ?? 'unavailable'} (${status})`;
+}
+
+function reasonOf(state) {
+  const reason = state.error?.reason;
+  return RUN_REASONS.has(reason) ? reason : 'unknown';
+}
+
+async function projectUsage(call) {
+  try {
+    const usage = await call('GET', '/v1/usage');
+    const limit = counted(usage.dailyUnitLimit);
+    const used = counted(usage.capabilities?.['agent.run@1']?.units);
+    if (limit !== undefined && used !== undefined) return `; project units ${used}/${limit}`;
+  } catch {
+    // The original run failure is still the incident when this extra read is unavailable.
+  }
+  return '; project usage unavailable';
+}
+
 /** A JSON call with a bearer token that throws on any refusal, naming the route and the answer. */
 function caller(api, token) {
   return async (method, path, body) => {
@@ -44,16 +109,15 @@ export async function checkBackup(api, key) {
 }
 
 /**
- * The check after a delivery. A run that got as far as a model provider whose budget is spent shows that
- * the code delivered works, so in production, the one environment that spends, it does not fail the
- * delivery: no code could be delivered until the operator ends the cause at the provider.
+ * The check after a delivery. On an unchanged executor, a production run that reached a model provider
+ * with a spent budget leaves a warning. A changed executor must answer the run to prove its delivery.
  */
-export async function checkDelivered(environment, api, key) {
+export async function checkDelivered(environment, api, key, { requireRun = false } = {}) {
   try {
     await checkRun(api, key);
     return 'a run succeeded';
   } catch (error) {
-    if (environment !== 'production' || !isSpentBudget(error)) throw error;
+    if (requireRun || environment !== 'production' || !isSpentBudget(error)) throw error;
     return `::warning title=No run can call a model::The budget at the model provider is spent, so what was delivered could be checked only up to the model call (${error.message}). Nobody gets an answer until the operator ends the cause at the provider.`;
   }
 }
@@ -71,6 +135,7 @@ export async function checkRun(api, key) {
   if (ready !== 200) throw new Error(`${api} is not ready (${ready})`);
   const call = caller(api, key);
   const run = `/v1/runs/check-${Date.now().toString(36)}`;
+  const runId = run.slice('/v1/runs/'.length);
   // Made up here, so an answer that has it can only have come through the tool.
   const word = `word-${Math.random().toString(36).slice(2, 10)}`;
   let state = await call('PUT', run, {
@@ -104,9 +169,14 @@ export async function checkRun(api, key) {
     } else if (['queued', 'running'].includes(state.status)) {
       state = await call('GET', `${run}?wait=20`);
     } else {
-      const why = [state.error?.reason, state.error?.message].filter(Boolean).join(', ');
-      throw new Error(`the run ended ${state.status}: ${why}`);
+      const reason = reasonOf(state);
+      const project = reason === 'agent.run/unit-limit' ? await projectUsage(call) : '';
+      throw new Error(
+        `the run ended ${statusOf(state.status)}: ${reason}; id ${runId}; ${runUsage(state)}${project}`,
+      );
     }
   }
-  throw new Error(`the run did not finish in ${RUN_TIMEOUT_MS / 1000} s`);
+  throw new Error(
+    `the run ${runId} did not finish in ${RUN_TIMEOUT_MS / 1000} s; status ${statusOf(state.status)}; ${runUsage(state)}`,
+  );
 }
