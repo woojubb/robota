@@ -63,8 +63,8 @@ export function GoalsView({
       }
     >
       {error !== undefined && <Notice tone="error">{error}</Notice>}
-      <div className="flex h-full min-h-0">
-        <ul className="w-72 flex-shrink-0 overflow-y-auto border-r border-border p-2">
+      <div className="flex h-full min-h-0 flex-col md:flex-row">
+        <ul className="max-h-48 w-full flex-shrink-0 overflow-y-auto border-b border-border p-2 md:max-h-none md:w-72 md:border-b-0 md:border-r">
           {goals !== undefined && goals.length === 0 && (
             <Notice>No goals yet. Ask your agent to keep an eye on something, or add one.</Notice>
           )}
@@ -86,7 +86,7 @@ export function GoalsView({
             </li>
           ))}
         </ul>
-        <div className="min-w-0 flex-1 overflow-y-auto">
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
           {creating ? (
             <NewGoal
               api={api}
