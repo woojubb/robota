@@ -333,7 +333,7 @@ describe('a network trying out many agents', () => {
       agents.push(`a${n}`);
     }
     let refused = -1;
-    for (let i = 0; i < 205; i += 1) {
+    for (let i = 0; i < TRYOUTS_PER_NETWORK_DAY + 5; i += 1) {
       const result = store.beginTurn({
         agentId: agents[i % agents.length] ?? '',
         newConversationId: `c${i}`,
@@ -345,7 +345,7 @@ describe('a network trying out many agents', () => {
       });
       if (result.kind !== 'ok' && refused < 0) refused = i;
     }
-    expect(refused).toBe(200);
+    expect(refused).toBe(TRYOUTS_PER_NETWORK_DAY);
     const other = store.beginTurn({
       agentId: 'a1',
       newConversationId: 'c-other',
@@ -1940,6 +1940,10 @@ describe('units are counted when they are spent, not when somebody reads the end
   it('counts a share of one network at fifteen of a hundred and of one owner at forty', () => {
     expect(NETWORK_UNIT_SHARE).toBe(0.15);
     expect(OWNER_UNIT_SHARE).toBe(0.4);
+  });
+
+  it('lets an owner at one network try an agent as often as it may answer', () => {
+    expect(TRYOUTS_PER_NETWORK_DAY).toBeGreaterThanOrEqual(LIMITS.agentMessagesPerDay);
   });
 
   it('has room in the share of an owner for all the answers the pages promise', () => {

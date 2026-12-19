@@ -3,7 +3,7 @@
 const NEEDS_THE_OWNER = [
   [
     /\/model-billing\b/,
-    'The budget at the model provider is spent: no run can call a model until its cap is raised or resets.',
+    'The budget at the model provider is spent: no run can call a model until the operator ends the cause at the provider.',
   ],
   [
     /\/model-authentication\b/,
