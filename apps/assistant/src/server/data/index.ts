@@ -51,7 +51,7 @@ export function createData(
     };
   }
 
-  const feature: IFeature = {
+  const feature = {
     name: 'data',
     routes: {
       'GET /start': ({ session }) => start(session),
@@ -60,7 +60,7 @@ export function createData(
         ...Object.assign({}, ...features().map((part) => part.export?.() ?? {})),
       }),
     },
-  };
+  } satisfies IFeature;
   return {
     feature,
     /** Nothing new is sent, what is under way has ended, and the platform holds no run of the person. */

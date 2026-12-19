@@ -73,7 +73,7 @@ export function createDelivery(core: ICore, ports: IPorts, host: IHost) {
     pushOwn(own);
   }
 
-  const feature: IFeature = {
+  const feature = {
     name: 'delivery',
     tables: [[DEVICE_TABLE, ...PENDING_TABLES]],
     routes: {
@@ -97,6 +97,6 @@ export function createDelivery(core: ICore, ports: IPorts, host: IHost) {
     wakeAt: pending.nextAt,
     onWake: () => core.change(() => goOn(pending.due(core.now()))),
     export: () => ({ devices: devices.export() }),
-  };
+  } satisfies IFeature;
   return { port, feature };
 }

@@ -12,6 +12,7 @@ What a small hosted service needs whatever it is about, so that a second service
 - How long a session lasts, and whether using it starts that time again, is one choice of the service that the store and the cookie share. Whatever ends sessions says which ones, so a service can drop what hung on them.
 - A service may do something of its own between a right code and the cookie. Only when that has succeeded is anybody signed in, or the session they came with ended; when it fails the next code starts over.
 - A write is taken only from the service's own pages, unless its route names what stands in for that: a bearer token that the handler checks, or a token in the path, whose request then arrives without the body a stranger sent.
+- A service's page and server read the same route declaration. Every declared route needs a handler, and two declarations may not answer the same request. The service checks what arrives and owns its rules for refusals and unmatched methods.
 - A service names its own codes of refusal. An error nobody expected is answered as `unavailable` and logged by its kind, never by its message.
 - A session cookie cannot be read by scripts and is bound to the host that set it. Each service names its own; only on a loopback address is it a plain one, because a browser drops a secure one there.
 - Text from people is measured in code points and never cut inside one. What goes into html is escaped, and a header of a mail is one line.

@@ -114,7 +114,7 @@ export function createProfile(core: ICore, ports: IPorts, _host: IHost) {
     });
   }
 
-  const feature: IFeature = {
+  const feature = {
     name: 'profile',
     tables: TABLES,
     routes: {
@@ -162,7 +162,7 @@ export function createProfile(core: ICore, ports: IPorts, _host: IHost) {
       },
     ],
     export: () => ({ profile: port.get() }),
-  };
+  } satisfies IFeature;
 
   return {
     port,

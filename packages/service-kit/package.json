@@ -14,6 +14,10 @@
       "source": "./src/web/index.ts",
       "default": "./src/web/index.ts"
     },
+    "./contract": {
+      "source": "./src/contract/index.ts",
+      "default": "./src/contract/index.ts"
+    },
     "./testing/node": {
       "source": "./src/testing/node/index.ts",
       "browser": null,

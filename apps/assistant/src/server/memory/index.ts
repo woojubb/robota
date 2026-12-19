@@ -92,7 +92,7 @@ export function createMemory(core: ICore, ports: IPorts, host: IHost) {
     },
   };
 
-  const feature: IFeature = {
+  const feature = {
     name: 'memory',
     tables: [[...BOOK_TABLES, ...REMOVAL_TABLES, ...EXCHANGE_TABLES]],
     routes: {
@@ -123,6 +123,6 @@ export function createMemory(core: ICore, ports: IPorts, host: IHost) {
     wakeAt: removal.dueAt,
     onWake: () => void removal.finish(),
     export: () => ({ memories: book.all().map(({ id: _id, ...memory }) => memory) }),
-  };
+  } satisfies IFeature;
   return { port, feature };
 }
