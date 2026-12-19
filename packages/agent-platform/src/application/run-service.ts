@@ -39,8 +39,10 @@ export interface IRunServiceDeps {
 export class RunService {
   constructor(private readonly deps: IRunServiceDeps) {}
 
-  private async normalized(project: IProject, body: ISubmitRunBody) {
-    const capability = this.deps.capabilities.requireAvailable(body.capability);
+  private async normalized(project: IProject, body: ISubmitRunBody, forRetirement = false) {
+    const capability = forRetirement
+      ? this.deps.capabilities.requireKnown(body.capability)
+      : this.deps.capabilities.requireAvailable(body.capability);
     if (body.previousRunId !== undefined && !RUN_ID_PATTERN.test(body.previousRunId))
       throw new DomainError('invalid_request', `previousRunId: ${RUN_ID_RULE}`);
     if (body.endUserId !== undefined) checkEndUserId(body.endUserId);
@@ -72,6 +74,7 @@ export class RunService {
       throw new DomainError('invalid_request', `runId: ${RUN_ID_RULE}`);
     const { capability, request, requestDigest, context, previous, endUserId } =
       await this.normalized(project, body);
+    const submissionIdentity = await sha256Hex(stableStringify(['submission', body]));
     try {
       capability.check?.(request, context);
     } catch (error) {
@@ -86,6 +89,7 @@ export class RunService {
       capability: capability.id,
       request,
       requestDigest,
+      submissionIdentity,
       ...(previous ? { previousRunId: previous } : {}),
       ...(endUserId ? { endUserId } : {}),
     });
@@ -109,14 +113,16 @@ export class RunService {
     const identity = await sha256Hex(stableStringify(['submission', body.submission]));
     let requestDigest: string | undefined;
     try {
-      requestDigest = (await this.normalized(project, parseSubmitRun(body.submission)))
+      requestDigest = (await this.normalized(project, parseSubmitRun(body.submission), true))
         .requestDigest;
     } catch (error) {
       if (
         !(error instanceof DomainError) ||
         (error.code !== 'invalid_request' && error.code !== 'capability_unavailable')
-      )
-        throw error;
+      ) {
+        const present = await this.deps.intake.get(project.id, runId);
+        if (present?.submissionIdentity !== identity) throw error;
+      }
       // A definitively refused request may still be fenced when the id is absent.
     }
     return this.deps.intake.retire({

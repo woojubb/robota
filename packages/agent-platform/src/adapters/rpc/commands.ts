@@ -154,6 +154,7 @@ export const COMMANDS = {
         capability: z.string(),
         request: z.unknown(),
         requestDigest: z.string(),
+        submissionIdentity: z.string().optional(),
         previousRunId: runId.optional(),
         endUserId: id.optional(),
       })

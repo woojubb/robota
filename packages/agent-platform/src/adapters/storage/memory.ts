@@ -157,6 +157,10 @@ export class MemoryStorage implements IRecordStorage {
 
       getRun: async (projectId, id) => clone(runs.get(key(projectId, id))),
       getRetiredRun: async (projectId, id) => retiredRuns.get(key(projectId, id)),
+      countRetiredRuns: async (projectId) =>
+        projectId === undefined
+          ? retiredRuns.size
+          : [...retiredRuns.keys()].filter((at) => at.startsWith(`${projectId}/`)).length,
       putRetiredRun: async (projectId, id, identity) =>
         write(retiredRuns, key(projectId, id), identity),
       putRun: async (run) => write(runs, key(run.projectId, run.id), run),

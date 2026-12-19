@@ -153,6 +153,7 @@ export interface IAdmitInput {
   capability: string;
   request: unknown;
   requestDigest: string;
+  submissionIdentity?: string;
   /** A succeeded run of the same capability in the same project that this run continues. */
   previousRunId?: string;
   endUserId?: string;
