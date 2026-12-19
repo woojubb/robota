@@ -477,9 +477,25 @@ describe('an answer whose length bound was used up before it began', () => {
       await expect(run()).rejects.toMatchObject({
         code: 'failed',
         reason: `${name}/output-limit`,
-        message: expect.stringMatching(/maxOutputTokens/),
+        message: expect.stringMatching(
+          /maxOutputTokens.*thinks before it answers counts against it too/,
+        ),
         usage: { units: expect.any(Number), status: 'reported' },
       });
+    },
+  );
+
+  it.each(['agent.run', 'agent.turn'])(
+    'is not the bound %s sets when its request names none',
+    async (name) => {
+      const stub = provider('ok');
+      const chat = vi.spyOn(stub, 'chat');
+      const config = { createProvider: () => stub };
+      if (name === 'agent.run')
+        await new RobotaAgentRun(config).execute(request(), signal, context().value);
+      else await new RobotaAgentTurn(config).execute({ input: 'hi', model: 'a' }, signal);
+      // Thinking alone was seen to take more than 600.
+      expect(chat.mock.calls[0]?.[1]?.maxTokens).toBeGreaterThanOrEqual(2_000);
     },
   );
 

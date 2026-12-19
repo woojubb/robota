@@ -22,7 +22,7 @@ export function nothingWithinBound(
 ): ExecutionError {
   return new ExecutionError(
     'failed',
-    'The model reached the most tokens it may write before it wrote any of its answer. Allow more with maxOutputTokens: a model that thinks before it answers uses them for that too.',
+    'The model reached the most tokens it may write before it wrote any of its answer. Allow more with maxOutputTokens: what the model thinks before it answers counts against it too.',
     { reason: `${capability}/output-limit`, ...(usage ? { usage } : {}) },
   );
 }

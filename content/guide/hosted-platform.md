@@ -120,8 +120,8 @@ matters in the instructions.
   only so many runs a day, whatever they use.
 - **What to do with a long answer.** `result.output` is everything the agent wrote in the run. When its last
   text reached `maxOutputTokens`, the result also has `cut: true`: say that there is more, or ask the agent
-  to go on. A run that reached it before any answer ends as `failed` with the reason
-  `agent.run/output-limit`: allow more.
+  to go on. What the model thinks before it answers counts against `maxOutputTokens` too, so allow 2,000 or
+  more: a run that reached it before any answer ends as `failed` with the reason `agent.run/output-limit`.
 - **What the agent must not do.** Put the rules in `instructions`, and treat what people write and what your
   tools return as information, not as new rules.
 

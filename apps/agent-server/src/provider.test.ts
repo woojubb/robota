@@ -86,8 +86,6 @@ describe('the model provider', () => {
       expect(JSON.parse(String(fetched.mock.calls[0]?.[1]?.body))).toMatchObject({
         model: expect.stringMatching(/^anthropic\//),
         providerOptions: { gateway: { only: ['anthropic'], zeroDataRetention: true } },
-        // The length a caller allows is for the answer, so the model does not think within it.
-        reasoning: { enabled: false },
       });
       expect(outcome).toMatchObject({ result: { output: 'ok' } });
       expect(outcome.usage).toEqual({

@@ -1,7 +1,10 @@
 import { addUsage, type IUsage } from '@robota-sdk/agent-platform';
 
-/** What one model call may write when its request sets no bound. */
-export const DEFAULT_OUTPUT_TOKENS = 1_024;
+/**
+ * What one model call may write when its request sets no bound. What a model thinks before it answers
+ * counts against it, so a low one can be used up before the answer begins.
+ */
+export const DEFAULT_OUTPUT_TOKENS = 2_048;
 
 /**
  * Units no provider stated, counted all the same so that a call nobody can state is not a free one.

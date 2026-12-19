@@ -77,10 +77,7 @@ Each provider adds a few options and behaviors of its own:
   bring-your-own-key call is not the gateway's debit and stays unknown. It refuses `durableOperations` and native web search by name.
   `routing` limits who may serve a call, and is sent on every request: `only` lists the companies it may be
   sent to, with no fallback to another, and `zeroDataRetention` asks for ones that keep nothing. Without it
-  the service chooses. `reasoning: { enabled: false }` has a model answer without thinking first: what it
-  thinks counts against `maxTokens`, so a short bound can be used up before the answer begins. Without it
-  the model's own default holds, and a call that names an `effort` is not told to think less. A misspelled
-  field of either is refused.
+  the service chooses. A misspelled field is refused.
 - **Qwen:** turning on `builtInWebTools.webSearch` or `builtInWebTools.webFetch` switches requests to
   DashScope's Responses endpoint with its server-side web search and web extractor tools;
   `builtInWebTools.enableThinking` is sent as `enable_thinking` on those requests. `responsesBaseURL`

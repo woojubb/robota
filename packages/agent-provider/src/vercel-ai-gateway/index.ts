@@ -7,4 +7,4 @@ export {
   DEFAULT_VERCEL_AI_GATEWAY_PROVIDER_BASE_URL,
 } from './defaults';
 export type { IVercelAIGatewayProviderOptions } from './provider';
-export type { IVercelAIGatewayReasoning, IVercelAIGatewayRouting } from './request-options';
+export type { IVercelAIGatewayRouting } from './routing';

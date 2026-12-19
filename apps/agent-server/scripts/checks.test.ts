@@ -56,6 +56,33 @@ describe('the check of a run', () => {
     expect(events.map((event) => event.type)).toContain('run.answered');
   });
 
+  it('leaves its agent room to think before it answers', async () => {
+    const usage = { units: 1, detail: {}, status: 'reported' as const };
+    let asked: { maxOutputTokens?: number } | undefined;
+    const config = readConfig({
+      ROBOTA_SERVER_OPERATOR_TOKENS: OPERATOR,
+      ROBOTA_SERVER_EXECUTOR: 'fixture',
+    });
+    const { key, api } = await platform({
+      capabilities: [
+        {
+          capability: bindings(config)[0]!.capability,
+          executor: {
+            capability: 'agent.run@1',
+            isAvailable: () => true,
+            execute: async (request: never) => {
+              asked = request;
+              return { result: { output: 'done', modelCalls: 1 }, usage };
+            },
+          },
+        },
+      ],
+    });
+    await checkRun(api, key).catch(() => undefined);
+    expect(asked).toBeDefined();
+    expect(asked?.maxOutputTokens ?? 2_000).toBeGreaterThanOrEqual(2_000);
+  });
+
   it('fails when the agent answers without its tool', async () => {
     const [run] = bindings(
       readConfig({

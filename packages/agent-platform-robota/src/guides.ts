@@ -268,7 +268,7 @@ JSON`,
 
 A model call counts also when it does not finish. Cancelled, it counts its prompt and the most it could have written; lost on the way, its prompt. Such units are an estimate, which \`usage.detail.estimatedUnits\` names.
 
-A run that ends as \`failed\` names the cause in \`error.reason\`. \`agent.run/model-overloaded\`, \`agent.run/model-rate-limit\`, \`agent.run/model-service-unavailable\` and \`agent.run/model-network\` pass with time, so start again with a new id. \`agent.run/mcp-unavailable\` means a server you named did not answer. \`agent.run/unit-limit\` means the next model call would have used more than what was left of a daily limit when the run started or was last answered, so it was not made. The steps show the work so far, and \`usage\` what it used. Start a new run after 00:00 UTC, or give the agent less to read. \`agent.run/output-limit\` means the model reached \`maxOutputTokens\` before it wrote any of its answer: allow more.
+A run that ends as \`failed\` names the cause in \`error.reason\`. \`agent.run/model-overloaded\`, \`agent.run/model-rate-limit\`, \`agent.run/model-service-unavailable\` and \`agent.run/model-network\` pass with time, so start again with a new id. \`agent.run/mcp-unavailable\` means a server you named did not answer. \`agent.run/unit-limit\` means the next model call would have used more than what was left of a daily limit when the run started or was last answered, so it was not made. The steps show the work so far, and \`usage\` what it used. Start a new run after 00:00 UTC, or give the agent less to read. \`agent.run/output-limit\` means the model reached \`maxOutputTokens\` before it wrote any of its answer. What it thinks before it answers counts against that too, so allow 2,000 or more.
 
 An agent makes at most \`maxModelCalls\` model calls, ${bounds.defaultModelCalls} unless you set it and ${bounds.maxModelCalls} at most. The last one is made without tools, so the agent answers with what it has.`,
         code: [
@@ -436,7 +436,7 @@ export const AGENT_TURN_GUIDE: ICapabilityGuide = {
     },
     {
       title: 'Failures and retries',
-      text: 'Repeat a request that timed out with the same id and body: it returns the run that already exists. A run that ends as `failed` names the cause in `error.reason`; start again with a new id. `agent.turn/unit-limit` means the text alone would use more than what is left of a daily limit: send less, or wait for 00:00 UTC. `agent.turn/output-limit` means the model reached `maxOutputTokens` before it wrote any of its answer: allow more.\n\nWhen the answer reached `maxOutputTokens`, the result also has `"cut": true` and `output` stops there.',
+      text: 'Repeat a request that timed out with the same id and body: it returns the run that already exists. A run that ends as `failed` names the cause in `error.reason`; start again with a new id. `agent.turn/unit-limit` means the text alone would use more than what is left of a daily limit: send less, or wait for 00:00 UTC. `agent.turn/output-limit` means the model reached `maxOutputTokens` before it wrote any of its answer. What it thinks before it answers counts against that too, so allow 2,000 or more.\n\nWhen the answer reached `maxOutputTokens`, the result also has `"cut": true` and `output` stops there.',
     },
   ],
 };

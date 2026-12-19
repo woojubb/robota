@@ -79,7 +79,8 @@ export async function checkRun(api, key) {
       input: `Call ${TOOL.name} once, then reply with exactly the word it returned and nothing else.`,
       tools: [TOOL],
       maxModelCalls: 3,
-      maxOutputTokens: 200,
+      // What the model thinks before it answers counts against this too.
+      maxOutputTokens: 2_000,
     },
   });
   let answered = false;

@@ -13,7 +13,8 @@ export const CAPABILITY = 'agent.run@1';
 export const MAX_MESSAGE_CHARS = 2_000;
 /** Bounds one run's cost: a few rounds of tool use and a short answer. */
 const MAX_MODEL_CALLS = 8;
-const MAX_OUTPUT_TOKENS = 800;
+/** With room for what the model thinks before it answers, which counts against it too. */
+const MAX_OUTPUT_TOKENS = 2_000;
 export const RUN_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
 
 export function instructions(today: Date): string {
