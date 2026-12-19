@@ -103,6 +103,20 @@ describe('SignIn', () => {
     expect(sessionStorage).toHaveLength(0);
   });
 
+  it('counts down to the next code and then offers it', async () => {
+    server();
+    show();
+    askFor(EMAIL);
+    await codeBox();
+    expect(screen.getByText(/another code in 60 s/u)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: en.signIn.resend })).toBeNull();
+    const start = Date.now();
+    vi.mocked(Date.now).mockReturnValue(start + 48_000);
+    await screen.findByText(/another code in 12 s/u, undefined, { timeout: 5_000 });
+    vi.mocked(Date.now).mockReturnValue(start + MINUTE);
+    await screen.findByRole('button', { name: en.signIn.resend }, { timeout: 5_000 });
+  });
+
   it('uses the newest request after sending another code', async () => {
     const { asked, opened } = server();
     keep(2 * MINUTE);
