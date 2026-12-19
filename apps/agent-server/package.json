@@ -19,6 +19,7 @@
     "@robota-sdk/agent-platform": "workspace:^",
     "@robota-sdk/agent-platform-robota": "workspace:^",
     "@robota-sdk/agent-provider": "workspace:^",
+    "@robota-sdk/service-kit": "workspace:^",
     "ai": "7.1.15",
     "openai": "^6.0.0"
   },

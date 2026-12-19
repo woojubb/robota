@@ -328,6 +328,9 @@ importers:
       '@robota-sdk/agent-provider':
         specifier: workspace:^
         version: link:../../packages/agent-provider
+      '@robota-sdk/service-kit':
+        specifier: workspace:^
+        version: link:../../packages/service-kit
       ai:
         specifier: 7.1.15
         version: 7.1.15(zod@4.6.7)
