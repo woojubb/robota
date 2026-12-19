@@ -1,0 +1,150 @@
+{
+  "updated": "In effect from December 20, 2026.",
+  "other": "See also",
+  "terms": {
+    "title": "Terms of service",
+    "intro": "What you and we hold to while you use Desk. Desk is a personal AI assistant run by Robota.",
+    "sections": [
+      {
+        "heading": "It’s free",
+        "paragraphs": [
+          "We take no money. In a day you can use up to {messagesPerDay} messages, {searchesPerDay} web lookups and {lettersPerDay} mails, and on a busy day it can run out earlier. These amounts can change. If there is ever a price, we will not charge you without asking first."
+        ]
+      },
+      {
+        "heading": "Your account",
+        "paragraphs": [
+          "You need an email address you use yourself. Keep the sign-in digits we mail you to yourself: what is done with them counts as done by you. Tell us right away if you think somebody else got in. You must be at least 14 years old."
+        ]
+      },
+      {
+        "heading": "What you write",
+        "paragraphs": [
+          "What you write stays yours. We store and process it only as far as Desk needs it to work. Nobody trains an AI with it."
+        ]
+      },
+      {
+        "heading": "Answers can be wrong",
+        "paragraphs": [
+          "An AI writes the answers. They can be wrong, incomplete or out of date, so check the source when it matters. Do not leave decisions about health, law or money to Desk, and do not rely on it in an emergency."
+        ]
+      },
+      {
+        "heading": "Reminders",
+        "paragraphs": [
+          "We use browser notifications and mail to reach you at the time you set. Still, a mail can be late and the service can be down. For things you must not miss, such as medicine or a flight, set another alarm as well."
+        ]
+      },
+      {
+        "heading": "Mails in your name",
+        "paragraphs": [
+          "A mail goes out only after you have seen it and pressed send. The person who gets it sees your name and email address, and their reply comes to your inbox. You decide what goes to whom, and you are responsible for it. Write only to people who have a reason to hear from you. Advertising, and the same text to many people, are not allowed. When somebody asks to get no more, we send nothing more to that address."
+        ]
+      },
+      {
+        "heading": "What you may not do",
+        "items": [
+          "Deceive people, pretend to be somebody else, or collect passwords, payment details or identity numbers.",
+          "Break the law, or harass, threaten or endanger people.",
+          "Make or spread sexual content involving minors, or malware.",
+          "Spread other people’s personal data without a right to do so.",
+          "Get around the daily amounts, for example with several accounts, or disturb the service."
+        ]
+      },
+      {
+        "heading": "Stopping",
+        "paragraphs": [
+          "You can delete your account and everything in it at any time in the settings. We can stop an account that breaks these terms or puts others at risk. Where we can, we say why, and you can ask us to look again by writing to contact@robota.io."
+        ]
+      },
+      {
+        "heading": "No guarantees",
+        "paragraphs": [
+          "This is a young service, offered as it is. It can be slow, unavailable or change, and data can be lost: download what matters in the settings and keep your own copy. As far as the law allows, we are not liable for indirect loss or for loss caused by what the AI wrote. Rights the law gives you that cannot be limited stay as they are."
+        ]
+      },
+      {
+        "heading": "Changes and contact",
+        "paragraphs": [
+          "If we change something that matters to you, the new text stands here, with the day it starts, before it applies. Desk is run by Robota. Questions and reports: contact@robota.io."
+        ]
+      }
+    ]
+  },
+  "privacy": {
+    "title": "Privacy policy",
+    "intro": "What Desk keeps, why, for how long, and how to delete it. We do not sell personal data, show ads, or use tracking cookies.",
+    "sections": [
+      {
+        "heading": "What we keep",
+        "items": [
+          "Your email address, to mail you sign-in digits and reminders. A mail you approve names it as the sender’s address.",
+          "The conversation: what you wrote, the answers and their sources, so that it can go on.",
+          "Memories: what came up in the conversation and what you wrote down yourself. What the memory page shows is all there is.",
+          "The agenda: reminders, appointments, things to do, and their times.",
+          "Mails that came before you for approval: recipient, subject, text, and what became of them.",
+          "Browsers with notifications turned on: the address and keys to send them to, and the browser’s name.",
+          "Your settings and the day’s count: what to call you, language, time zone, tone, quiet hours, and the numbers that measure the daily amounts."
+        ],
+        "after": "It is better not to write down sensitive things such as identity numbers, passwords or details about your health."
+      },
+      {
+        "heading": "Who can see it",
+        "paragraphs": [
+          "Only you, signed in. We have not built ourselves a page to look at conversations. Because we manage the storage we could technically open it, but we do so only to repair a fault or when the law requires it, and only as far as needed.",
+          "Nobody trains an AI with what we keep: not we, and not the companies named below."
+        ]
+      },
+      {
+        "heading": "Who processes it for us",
+        "paragraphs": [
+          "We use them only to run the service. They may process data outside your country, including in the United States."
+        ],
+        "items": [
+          "Cloudflare stores everything and delivers sign-in digits, reminders and the mails you approve.",
+          "Robota Platform, a service we run as well, is where the AI that writes the answers works. It gets only the parts of the conversation, memories and agenda that one answer needs.",
+          "Vercel (AI Gateway) and, behind it, the model company Anthropic process the same parts to write the answer. We send them with the setting that they are not kept afterwards.",
+          "Parallel or Perplexity get the words to look for, through the same gateway, when something is looked up on the web. Your email address and the names Desk knows are left out.",
+          "The maker of your browser, which is Google, Mozilla, Microsoft or Apple, delivers the notifications. We encrypt the text, so they cannot read it."
+        ]
+      },
+      {
+        "heading": "How long we keep it",
+        "items": [
+          "Conversation, memories, agenda, mails and settings: until you delete them.",
+          "What went to Robota Platform: deleted as soon as the answer is stored here.",
+          "Sign-in digits: ten minutes. Staying signed in: {sessionDays} days from the last day you used Desk.",
+          "How many sign-in mails went out in a day: under a code that does not show the address, for four days at most.",
+          "After you delete your account: one random number that does not say who you were, for 30 days. With it we check that everything is gone elsewhere too.",
+          "Backups: a copy can remain for up to 30 days after something is deleted."
+        ]
+      },
+      {
+        "heading": "Network addresses and cookies",
+        "paragraphs": [
+          "We use your network address to limit abuse. We turn it into a code that does not show the address, count the day’s requests under it, and drop it after four days at the latest. It also appears in our hosting provider’s operational logs.",
+          "There is one cookie, and it keeps you signed in. Text you have not sent yet is only in this browser. While you sign in, the tab remembers the email address you typed for up to ten minutes."
+        ]
+      },
+      {
+        "heading": "See, correct, delete",
+        "paragraphs": [
+          "You can see and delete the conversation, the memories and the agenda on their pages, and correct memories and agenda entries. In the settings you can download everything as a file, turn off notifications and reminder mails, and delete your account with everything in it.",
+          "You can also write to contact@robota.io for a copy, a correction or a deletion, or to have us stop processing. If we learn that we hold data of somebody under 14, we delete it."
+        ]
+      },
+      {
+        "heading": "If you received a mail from Desk",
+        "paragraphs": [
+          "The person named in the mail saw it and approved it. Your address and the text are in that person’s records and go when they delete them. With the link at the end of the mail you get no more mails from Desk at that address. To keep that promise we store a code made from the address that does not show it."
+        ]
+      },
+      {
+        "heading": "Changes and contact",
+        "paragraphs": [
+          "Before a change that matters applies, the new text stands here with the day it starts. Desk is run by Robota, and privacy questions go to contact@robota.io."
+        ]
+      }
+    ]
+  }
+}
