@@ -23,8 +23,15 @@ export interface IGoalBookOptions {
   readonly now?: () => Date;
   /** Serialize goal and run mutations across hosts sharing the store. */
   readonly withWriteLock?: <T>(work: () => Promise<T>) => Promise<T>;
-  /** Coordinate removing a goal with the host's pending work for it. */
-  readonly withRemoveLock?: (id: string, work: () => Promise<void>) => Promise<void>;
+  /**
+   * Coordinate removing a goal with the host's pending work for it. The book hands itself over: what
+   * settles that work is opened before the book exists, and settles it into this book.
+   */
+  readonly withRemoveLock?: (
+    id: string,
+    work: () => Promise<void>,
+    goals: GoalBook,
+  ) => Promise<void>;
 }
 
 export interface ICreateGoalInput {
@@ -408,7 +415,7 @@ export class GoalBook {
 
   remove(id: string): Promise<void> {
     const work = (): Promise<void> => this.exclusive(() => this.removeUnlocked(id));
-    return this.withRemoveLock === undefined ? work() : this.withRemoveLock(id, work);
+    return this.withRemoveLock === undefined ? work() : this.withRemoveLock(id, work, this);
   }
 
   private async removeUnlocked(id: string): Promise<void> {
