@@ -53,7 +53,8 @@ export interface IHostedTools {
 const TIMEOUTS = { startupMs: 10_000, perCallMs: 30_000 };
 const MAX_TOOLS_PER_SERVER = 64;
 const MAX_DESCRIPTION_CHARS = 1_024;
-const MAX_NOTE_CHARS = 300;
+/** Of the places a note names; the others it counts. */
+const MAX_NAMED_CHARS = 230;
 /** Of one server tool's schema, which goes to the model with every call. */
 const MAX_SCHEMA_CHARS = 65_536;
 const MAX_ARGUMENT_CHARS = 64;
@@ -201,7 +202,12 @@ function serverParameters(schema: Record<string, unknown>): ReturnType<typeof of
     ...(Array.isArray(required) ? { required: required.filter((name) => names.has(name)) } : {}),
   });
   const reason = `they are longer than ${MAX_SCHEMA_CHARS} characters`;
-  return { parameters, refused: [{ path: '', reason, leftOut: 'all but their names' }] };
+  const shown = Object.keys(parameters.properties ?? {}).length;
+  const leftOut =
+    shown < Object.keys(properties ?? {}).length
+      ? `all but the names of the first ${shown}`
+      : 'all but their names';
+  return { parameters, refused: [{ path: '', reason, leftOut }] };
 }
 
 /**
@@ -212,9 +218,17 @@ function notShown(refused: readonly IParameterRefusal[]): string {
   const left = refused.flatMap(({ leftOut }) =>
     leftOut === undefined ? [] : [leftOut || 'the whole'],
   );
-  if (left.length === 0) return '';
-  const note = `\n\nSchema note: not shown of its arguments: ${left.join(', ')}`;
-  return `${note.slice(0, MAX_NOTE_CHARS)}.`;
+  const [first, ...others] = left;
+  if (first === undefined) return '';
+  let named = first;
+  let unnamed = others.length;
+  for (const place of others) {
+    if (named.length + place.length > MAX_NAMED_CHARS) break;
+    named += `, ${place}`;
+    unnamed -= 1;
+  }
+  const more = unnamed > 0 ? `, and ${unnamed} more` : '';
+  return `\n\nSchema note: not shown of its arguments: ${named}${more}.`;
 }
 
 /** What a tool returned, as the agent reads it: its text parts, or its structured result as JSON. */

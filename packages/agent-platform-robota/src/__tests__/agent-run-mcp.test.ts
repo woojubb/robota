@@ -258,6 +258,29 @@ describe('connecting to MCP servers', () => {
           required: ['city'],
         },
       },
+      {
+        name: 'faulty',
+        description: 'Faulty.',
+        inputSchema: {
+          type: 'object',
+          properties: Object.fromEntries(
+            Array.from({ length: 40 }, (_, i) => [`list${i}`, { type: 'array', items: [city] }]),
+          ),
+        },
+      },
+      {
+        name: 'crowded',
+        description: 'Crowded.',
+        inputSchema: {
+          type: 'object',
+          properties: Object.fromEntries(
+            Array.from({ length: 400 }, (_, i) => [
+              `field${i}`,
+              { type: 'string', description: 'd'.repeat(200) },
+            ]),
+          ),
+        },
+      },
       { name: 'plain', description: 'Plain.', inputSchema: { type: 'object', properties: {} } },
     ];
     const hosted = await connectMcpServers(
@@ -267,7 +290,7 @@ describe('connecting to MCP servers', () => {
       RUN,
     );
     await hosted.close();
-    const [search, vast, plain] = hosted.tools;
+    const [search, vast, faulty, crowded, plain] = hosted.tools;
     // What is at fault is left out and named; the rest stands with its descriptions.
     expect(search?.parameters).toEqual({
       type: 'object',
@@ -288,6 +311,17 @@ describe('connecting to MCP servers', () => {
     expect(JSON.stringify(vast?.parameters).length).toBeLessThan(1_000);
     expect(vast?.description).toHaveLength(1_024);
     expect(vast?.description).toMatch(/not shown of its arguments: all but their names\.$/);
+    // A long list ends with how many it does not name.
+    const [, listed = '', more] =
+      /arguments: (.*) and (\d+) more\.$/.exec(faulty?.description ?? '') ?? [];
+    expect(listed.split(', ').filter(Boolean).length + Number(more)).toBe(40);
+    expect(listed).toMatch(/^properties\.list0\.items, .*\.items,$/);
+    expect(faulty?.description.length).toBeLessThan(330);
+    const shown = Object.keys(crowded?.parameters.properties as object).length;
+    expect(shown).toBeLessThan(400);
+    expect(crowded?.description).toMatch(
+      new RegExp(`arguments: all but the names of the first ${shown}\\.$`),
+    );
     expect(plain).toMatchObject({
       description: 'Plain.',
       parameters: { type: 'object', properties: {} },
