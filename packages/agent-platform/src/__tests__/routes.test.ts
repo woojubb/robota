@@ -13,13 +13,10 @@ describe('route table', () => {
   });
 
   it('names an end user in the path, and takes a project key for it', () => {
-    const path = pathFor(ROUTES.endUserUsage, { endUserId: 'u_1' });
-    expect(path).toBe('/v1/end-users/u_1/usage');
-    expect(matchRoute(ROUTES.endUserUsage, 'GET', path)).toEqual({ endUserId: 'u_1' });
-    expect(matchRoute(ROUTES.endUserRunsDelete, 'DELETE', '/v1/end-users/u_1/runs')).toEqual({
-      endUserId: 'u_1',
-    });
-    for (const route of [ROUTES.endUserUsage, ROUTES.endUserRunsDelete, ROUTES.runDelete])
+    const path = pathFor(ROUTES.endUserRunsDelete, { endUserId: 'u_1' });
+    expect(path).toBe('/v1/end-users/u_1/runs');
+    expect(matchRoute(ROUTES.endUserRunsDelete, 'DELETE', path)).toEqual({ endUserId: 'u_1' });
+    for (const route of [ROUTES.endUserRunsDelete, ROUTES.runDelete])
       expect(route.auth).toBe('project');
   });
 

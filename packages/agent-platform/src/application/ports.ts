@@ -48,8 +48,7 @@ export interface IDirectoryRecords {
   listConnections(projectId: string): Promise<IConnection[]>;
   /**
    * Remove the project and every row that belongs to it: its keys, connections, webhook, runs and day
-   * usage, its end users' too. The run event log is not touched; it holds ids and usage only. Unknown
-   * ids are ignored.
+   * usage. The run event log is not touched; it holds ids and usage only. Unknown ids are ignored.
    */
   deleteProject(id: string): Promise<void>;
   /** Whether one of the project's runs is `running`, so an executor still holds it. */
@@ -87,8 +86,8 @@ export interface IRunRecords {
   sumOwnedDay(day: string, capability: string): Promise<number>;
   /** The runs admitted on `day` over every account's usage rows, whatever the capability. */
   countOwnedRuns(day: string): Promise<number>;
-  /** Removes the usage rows of accounts and end users of the days before `day`; those of projects stay. */
-  dropPersonalDaysBefore(day: string): Promise<void>;
+  /** Removes every account's usage rows of the days before `day`; those of projects stay. */
+  dropOwnedDaysBefore(day: string): Promise<void>;
   /** Queued runs created before `iso`, oldest first. */
   queuedBefore(iso: string, limit: number): Promise<IRunRef[]>;
   /** Running runs whose lease expired before `iso`. */

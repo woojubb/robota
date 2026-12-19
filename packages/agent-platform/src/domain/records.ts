@@ -191,18 +191,12 @@ export const webhookBinding = (projectId: string): string => `webhook:${projectI
  */
 export const accountUsageKey = (mark: string): string => `${ACCOUNT_USAGE_PREFIX}${mark}`;
 export const ACCOUNT_USAGE_PREFIX = 'account:';
+/** The first key after every account's, so a store reads their rows as one range. */
+export const ACCOUNT_USAGE_END = 'account;';
 
-/**
- * The day-usage key of one end user of a project. Project ids hold no `:`, so no project's keys begin
- * with another's; an empty `endUserId` gives the prefix all of a project's share.
- */
-export const endUserUsageKey = (projectId: string, endUserId: string): string =>
-  `${END_USER_USAGE_PREFIX}${projectId}:${endUserId}`;
-export const END_USER_USAGE_PREFIX = 'enduser:';
-
-/** One capability's totals for one project, account or end user on one UTC day. */
+/** One capability's totals for one project on one UTC day. */
 export interface IDayTotals {
   units: number;
-  /** The runs that finished; on an account, the runs its projects were admitted. */
+  /** On a project, the runs that finished; on an account, the runs its projects were admitted. */
   runs: number;
 }

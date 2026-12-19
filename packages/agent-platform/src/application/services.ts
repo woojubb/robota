@@ -192,7 +192,6 @@ export interface IRunIntake {
     answer: unknown,
   ): Promise<IRun | undefined>;
   usage(projectId: string): Promise<IDayUsage>;
-  endUserUsage(projectId: string, endUserId: string): Promise<IDayUsage>;
 }
 
 /** A run as the executor that claimed it receives it, with what its limits leave for this segment. */

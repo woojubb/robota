@@ -291,14 +291,6 @@ export interface IUsageView {
   sharedUsedUp?: string[];
 }
 
-/** What a project used for one of its end users today; earlier days are not kept to be read. */
-export interface IEndUserUsageView {
-  projectId: string;
-  endUserId: string;
-  day: string;
-  capabilities: Record<string, { units: number; runs: number }>;
-}
-
 export interface ICapabilityView {
   id: string;
   /** What one unit of this capability's usage is, such as `token`. */

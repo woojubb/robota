@@ -10,11 +10,7 @@ import type {
   IRunRef,
   IWebhook,
 } from '../../domain/records.js';
-import {
-  ACCOUNT_USAGE_PREFIX,
-  END_USER_USAGE_PREFIX,
-  endUserUsageKey,
-} from '../../domain/records.js';
+import { ACCOUNT_USAGE_PREFIX } from '../../domain/records.js';
 import { isActive } from '../../domain/run.js';
 import { utf8Length } from '../../kernel/body.js';
 import { createSerialQueue } from '../../kernel/serial.js';
@@ -120,8 +116,7 @@ export class MemoryStorage implements IRecordStorage {
         for (const [at, connection] of [...connections])
           if (connection.projectId === id) remove(connections, at);
         for (const [at, run] of [...runs]) if (run.projectId === id) remove(runs, at);
-        for (const at of [...days.keys()])
-          if (at.startsWith(`${id}/`) || at.startsWith(endUserUsageKey(id, ''))) remove(days, at);
+        for (const at of [...days.keys()]) if (at.startsWith(`${id}/`)) remove(days, at);
         remove(webhooks, id);
       },
 
@@ -172,12 +167,9 @@ export class MemoryStorage implements IRecordStorage {
         [...days.entries()]
           .filter(([at]) => at.startsWith(ACCOUNT_USAGE_PREFIX) && at.split('/')[1] === day)
           .reduce((sum, [, totals]) => sum + totals.runs, 0),
-      dropPersonalDaysBefore: async (day) => {
+      dropOwnedDaysBefore: async (day) => {
         for (const at of [...days.keys()])
-          if (
-            (at.startsWith(ACCOUNT_USAGE_PREFIX) || at.startsWith(END_USER_USAGE_PREFIX)) &&
-            (at.split('/')[1] ?? '') < day
-          )
+          if (at.startsWith(ACCOUNT_USAGE_PREFIX) && (at.split('/')[1] ?? '') < day)
             remove(days, at);
       },
       finishedBefore: async (iso, limit) =>

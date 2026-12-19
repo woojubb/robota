@@ -383,7 +383,7 @@ describe('split deployment', () => {
     }
   });
 
-  it('carries whom a run is for, and tells what they used, across the data host', async () => {
+  it('carries whom a run is for across the data host', async () => {
     const { client } = build();
     const project = await client.createProject('served');
     const runner = client.withToken((await client.issueKey(project.id, 'k')).secret);
@@ -392,10 +392,9 @@ describe('split deployment', () => {
       status: 'succeeded',
       endUserId: 'u_ann',
     });
-    expect((await runner.endUserUsage('u_ann')).capabilities).toEqual({
-      [TEXT_ECHO]: { units: 5, runs: 1 },
-    });
-    expect((await runner.endUserUsage('u_ben')).capabilities).toEqual({});
+    await expect(
+      runner.putRun('run-split-ann1', { ...body, endUserId: 'u_ben' }),
+    ).rejects.toMatchObject({ code: 'run_conflict' });
   });
 
   it('deletes the runs of an end user, one still working when its segment ends', async () => {
@@ -433,7 +432,7 @@ describe('split deployment', () => {
     await ledger.settle(ref, 'w', { status: 'succeeded', result: 'late' });
     await expect(watching).rejects.toMatchObject({ code: 'not_found' });
     expect((await client.listRuns(project.id)).runs).toEqual([]);
-    expect((await runner.endUserUsage('u_ann')).capabilities[TEXT_ECHO]).toEqual({
+    expect((await runner.usage()).capabilities[TEXT_ECHO]).toEqual({
       units: 8,
       runs: 3,
     });

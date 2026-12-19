@@ -175,7 +175,6 @@ export const COMMANDS = {
     answer: z.unknown(),
   }),
   'intake.usage': op('intake', 'usage', { projectId: id }),
-  'intake.endUserUsage': op('intake', 'endUserUsage', { projectId: id, endUserId: id }),
   'execution.claim': op('execution', 'claim', { ref, owner, leaseMs: ms }),
   'execution.heartbeat': op('execution', 'heartbeat', { ref, owner, leaseMs: ms }),
   // The usage is a ledger rule (`isValidUsage`), like the settlement's.

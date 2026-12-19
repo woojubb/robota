@@ -83,7 +83,6 @@ export const RUN_ROUTES = {
   runDelete: route('DELETE', '/v1/runs/:runId', 'project'),
   runCancel: route('POST', '/v1/runs/:runId/cancel', 'project'),
   runAnswer: route('POST', '/v1/runs/:runId/answer', 'project'),
-  endUserUsage: route('GET', '/v1/end-users/:endUserId/usage', 'project'),
   endUserRunsDelete: route('DELETE', '/v1/end-users/:endUserId/runs', 'project'),
 } as const satisfies Record<string, IRoute>;
 

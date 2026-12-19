@@ -36,7 +36,6 @@ import {
   matchRoute,
   type IAccountStanding,
   type ICapabilitiesView,
-  type IEndUserUsageView,
   type IEventPage,
   type IRoute,
   type IRunPage,
@@ -824,16 +823,6 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
           ),
         ),
       ),
-    endUserUsage: async (ctx) => {
-      const projectId = project(ctx).id;
-      const endUserId = ctx.params.endUserId ?? '';
-      const view: IEndUserUsageView = {
-        projectId,
-        endUserId,
-        ...(await deps.runs.endUserUsage(projectId, endUserId)),
-      };
-      return json(200, view);
-    },
     endUserRunsDelete: async (ctx) => {
       deps.sweeper?.sweepIfDue();
       return json(

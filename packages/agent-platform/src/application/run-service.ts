@@ -17,7 +17,7 @@ import {
   type TDefer,
   type TReportError,
 } from './ports.js';
-import type { IDayUsage, IRunIntake } from './services.js';
+import type { IRunIntake } from './services.js';
 
 export interface IRunServiceDeps {
   intake: IRunIntake;
@@ -127,12 +127,6 @@ export class RunService {
   async discardOfEndUser(projectId: string, endUserId: string): Promise<IRunDeletionView> {
     checkEndUserId(endUserId);
     return this.deps.intake.discardOfEndUser(projectId, endUserId);
-  }
-
-  /** What the project used for one of its end users today. */
-  async endUserUsage(projectId: string, endUserId: string): Promise<IDayUsage> {
-    checkEndUserId(endUserId);
-    return this.deps.intake.endUserUsage(projectId, endUserId);
   }
 }
 

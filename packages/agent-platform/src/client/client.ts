@@ -8,7 +8,6 @@ import {
   pathFor,
   type IAnswerRunBody,
   type IConnectionView,
-  type IEndUserUsageView,
   type IErrorBody,
   type IPutConnectionBody,
   type IPutWebhookBody,
@@ -250,10 +249,6 @@ export class PlatformClient {
 
   usage(): Promise<IUsageView> {
     return this.call(ROUTES.usage);
-  }
-  /** What was used today for one of the project's own end users. */
-  endUserUsage(endUserId: string): Promise<IEndUserUsageView> {
-    return this.call(ROUTES.endUserUsage, { endUserId });
   }
   /** Idempotent: repeating the call with the same id and body returns the original run. */
   putRun<TResult = unknown>(runId: string, body: ISubmitRunBody): Promise<IRunView<TResult>> {
