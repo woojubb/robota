@@ -68,7 +68,7 @@ export interface INamedDay {
 const dense = (text: string): string => text.replace(/\s+/gu, '').toLowerCase();
 /** Where a date stands behind a weekday, that says which day is meant. */
 const DATE_BEHIND =
-  /^\(?\d+[\/.]\d|^,?(?:the)?\d+(?:st|nd|rd|th)|^,?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/u;
+  /^\(?\d+[/.]\d|^,?(?:the)?\d+(?:st|nd|rd|th)|^,?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/u;
 
 /** Whether a weekday is one that has been, or has its date beside it. */
 function isPlaced(before: string, behind: string, locale: TLocale): boolean {

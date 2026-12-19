@@ -1,7 +1,7 @@
 /** The exact request of a run, within what the platform takes whatever the person has. */
 import { cut, estimateTokens, wellFormed } from '@robota-sdk/service-kit';
 
-import { LOCALES, type IEntryView, type IProfile } from '../../shared/contract';
+import { LOCALES, type IEntryView } from '../../shared/contract';
 import { words as app } from '../messages/thread';
 import type { ICore } from '../person/core';
 import type { ITool } from '../person/feature';
