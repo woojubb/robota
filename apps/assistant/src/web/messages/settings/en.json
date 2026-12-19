@@ -1,0 +1,64 @@
+{
+  "title": "Settings",
+  "saved": "Saved",
+  "undone": "Not saved, so it is as it was. {why}",
+  "first": {
+    "title": "When I speak first",
+    "mail": "Get missed notifications by mail",
+    "mailNote": "When a notification is not seen within minutes, I write to {email}.",
+    "mailOffNote": "When this is off, you see what you missed only on this page.",
+    "briefing": "Morning briefing",
+    "briefingOff": "Once each morning I tell you what the day holds.",
+    "briefingAt": "Time of the briefing",
+    "daily": "Daily at {at}",
+    "quiet": "Quiet hours",
+    "quietOff": "When this is on, I will not speak up by myself at night.",
+    "quietFrom": "From",
+    "quietTo": "To",
+    "quietHours": "From {from} to {to}",
+    "quietNote": "What you set a time for still rings."
+  },
+  "speech": {
+    "title": "How I speak",
+    "speech": "Talk to me like this",
+    "kinds": {
+      "polite": "Polite",
+      "casual": "Casual"
+    },
+    "examples": {
+      "polite": "“I will let you know tomorrow at 9.”",
+      "casual": "“Got it, tomorrow at 9.”"
+    },
+    "callMe": "Call me",
+    "callMeNote": "Leave it empty and I will not use a name.",
+    "save": "Save"
+  },
+  "place": {
+    "title": "Language and time",
+    "language": "Language",
+    "zone": "Time zone",
+    "zoneNote": "It is {time} there now. Reminders follow this zone.",
+    "elsewhere": "This computer is on {zone} time. Reminders that repeat would move to that time.",
+    "take": "Change to {zone} time"
+  },
+  "mine": {
+    "title": "Your data",
+    "download": "Download",
+    "downloadNote": "Conversation, memories and agenda",
+    "downloadAction": "Download",
+    "file": "desk-{date}.json",
+    "signOut": "Sign out",
+    "signOutNote": "Signed in as {email}. Notifications of this browser end too.",
+    "signOutAction": "Sign out",
+    "leave": "Delete the account and everything in it",
+    "leaveNote": "This cannot be undone",
+    "leaveAction": "Delete"
+  },
+  "leaving": {
+    "title": "Delete the account and everything in it?",
+    "text": "The conversation, memories, agenda and settings are deleted and the account ends. Reminders that were set will not ring. This cannot be undone, so download your data first if you need it.",
+    "prompt": "To delete it, type {email}.",
+    "confirm": "Delete everything and leave",
+    "cancel": "Cancel"
+  }
+}

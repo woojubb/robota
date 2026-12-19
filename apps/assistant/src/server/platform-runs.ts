@@ -1,5 +1,5 @@
 /** Stops runs on the platform and takes them off it again, by its public API. */
-import { PlatformError, type IPlatform } from '@robota-sdk/service-kit';
+import { PlatformError } from '@robota-sdk/service-kit';
 
 export interface IRunsDeleted {
   /** Gone now. */
@@ -80,12 +80,4 @@ export async function deleteAllRunsOf(runs: IPlatformRuns, endUserId: string): P
     if (!more) return stopping === 0;
   }
   return false;
-}
-
-/**
- * These calls on the platform a person's object is given. The host brings them along with the kit's client;
- * the port names only the client.
- */
-export function runsOn(platform: IPlatform): IPlatformRuns {
-  return platform as IPlatform & IPlatformRuns;
 }

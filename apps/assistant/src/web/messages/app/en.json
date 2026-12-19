@@ -1,0 +1,36 @@
+{
+  "name": "Desk",
+  "title": "{screen} · {name}",
+  "titleWaiting": "({count}) {screen} · {name}",
+  "skip": "Go to the message box",
+  "nav": "Screens",
+  "talk": "Conversation",
+  "agenda": "Agenda",
+  "memory": "Memory",
+  "settings": "Settings",
+  "signIn": "Sign in",
+  "unread": "{count} new",
+  "beside": "Agenda and memory",
+  "loading": "Loading",
+  "offline": "The connection is gone. This page goes on as soon as it is back.",
+  "unreachable": {
+    "title": "There is no connection right now",
+    "text": "Please check your internet connection. The page opens as soon as it is back.",
+    "again": "Try again"
+  },
+  "broken": {
+    "title": "This page could not be shown",
+    "text": "What you wrote is still there. Open the page again to go on.",
+    "again": "Open again"
+  },
+  "zone": {
+    "text": "It is {here} where you are, but I keep your reminders on {kept}. Change to the time here?",
+    "change": "Use the time here",
+    "keep": "Leave it",
+    "failed": "That did not work. Please press it again."
+  },
+  "unavailable": {
+    "title": "This page cannot be opened right now",
+    "text": "Please try again in a moment. It opens by itself as soon as it can."
+  }
+}

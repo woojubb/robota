@@ -7,6 +7,7 @@ export * from './mail.js';
 export { extractHtml, extractPlain, type IExtracted } from './page/extract.js';
 export * from './platform.js';
 export * from './platform-answer.js';
+export * from './push/sender.js';
 export * from './sign-in/cookies.js';
 export * from './sign-in/digests.js';
 export * from './sign-in/routes.js';

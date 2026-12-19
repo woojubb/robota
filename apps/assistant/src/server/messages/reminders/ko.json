@@ -1,1 +1,49 @@
-{}
+{
+  "when": {
+    "today": "{time}",
+    "tomorrow": "내일 {time}",
+    "yesterday": "어제 {time}",
+    "other": "{date} {time}"
+  },
+  "span": {
+    "minute": "1분",
+    "minutes": "{minutes}분",
+    "hours": ["한 시간", "두 시간", "세 시간", "네 시간", "다섯 시간", "여섯 시간"],
+    "mixed": "{hours}시간 {minutes}분"
+  },
+  "briefing": "아침 브리핑",
+  "polite": {
+    "due": "{time} 알림이에요. {title}, 잊지 마세요.",
+    "again": "미뤄 두신 일이에요. {title}, 잊지 마세요.",
+    "soon": "{title}, {span} 뒤 {time}에 있어요.",
+    "ahead": "{title}, {when}에 있어요.",
+    "sorry": "늦게 알려 드려서 죄송해요.",
+    "wasDue": "{title}, {when}에 말씀드리기로 한 일이에요.",
+    "wasAt": "{title}, {when}에 있었어요.",
+    "notLooked": "{title}, 이번엔 못 찾아봤어요. 지금 다시 찾아볼까요?",
+    "paused": "한동안 못 봬서 아침 브리핑은 잠시 쉴게요. 다시 들르시면 이어서 할게요. 시간을 정해 두신 알림은 그대로 알려 드려요.",
+    "notify": "이 화면을 닫아도 받으시려면 알림을 켜 주세요.",
+    "day": "{date}이에요. 오늘은 이런 일이 있어요.",
+    "freeDay": "{date}이에요. 오늘은 정해 두신 일이 없어요.",
+    "overdue": "날짜가 지난 할 일도 있어요.",
+    "more": "그 밖에 {count}개",
+    "waiting": "확인해 주실 일이 {count}개 있어요."
+  },
+  "casual": {
+    "due": "{time} 알림이야. {title}, 잊지 마.",
+    "again": "미뤄 둔 일이야. {title}, 잊지 마.",
+    "soon": "{title}, {span} 뒤 {time}에 있어.",
+    "ahead": "{title}, {when}에 있어.",
+    "sorry": "늦게 알려 줘서 미안해.",
+    "wasDue": "{title}, {when}에 말하기로 한 일이야.",
+    "wasAt": "{title}, {when}에 있었어.",
+    "notLooked": "{title}, 이번엔 못 찾아봤어. 지금 다시 찾아볼까?",
+    "paused": "한동안 못 봐서 아침 브리핑은 잠시 쉴게. 다시 들르면 이어서 할게. 시간을 정해 둔 알림은 그대로 알려 줄게.",
+    "notify": "이 화면을 닫아도 받으려면 알림을 켜 줘.",
+    "day": "{date}이야. 오늘은 이런 일이 있어.",
+    "freeDay": "{date}이야. 오늘은 정해 둔 일이 없어.",
+    "overdue": "날짜가 지난 할 일도 있어.",
+    "more": "그 밖에 {count}개",
+    "waiting": "확인해 줄 일이 {count}개 있어."
+  }
+}

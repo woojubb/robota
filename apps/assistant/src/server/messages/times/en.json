@@ -1,0 +1,13 @@
+{
+  "parts": [
+    { "from": 0, "name": "a.m." },
+    { "from": 12, "name": "p.m." }
+  ],
+  "exact": { "00:00": "midnight", "12:00": "noon" },
+  "whole": "{hour} {part}",
+  "half": "{hour}:30 {part}",
+  "other": "{hour}:{padded} {part}",
+  "moment": "{date} at {time}",
+  "weekday": "day",
+  "day": "{month}/{day}"
+}

@@ -16,7 +16,7 @@ import {
   type TRoute,
 } from '@robota-sdk/service-kit';
 
-import { LOCALES, type ISessionView, type TErrorCode } from '../../shared/contract';
+import { LOCALES, PERSON_HEADER, type ISessionView, type TErrorCode } from '../../shared/contract';
 import { SESSION_LIFE, type IPerson } from '../directory/people';
 import { composeCode } from '../messages/mail/code';
 import { STATUS } from '../person/routes';
@@ -89,11 +89,16 @@ export function createApi(deps: IApiDeps): (request: Request) => Promise<Respons
     log,
   });
 
-  /** Who a request comes from. Nothing else in it has a say in whose object is asked. */
+  /**
+   * Who a request comes from. Nothing else in it has a say in whose object is asked; a page that was opened
+   * for somebody else, who was signed in here before, is told that their session is over.
+   */
   async function whoAsks(request: Request, url: URL) {
     const token = cookies.read(request, url) ?? refuse('signed_out');
     const session = await hashToken(secret, token);
     const who = (await directory.getSession(session, now())) ?? refuse('signed_out');
+    const tellsWho = url.pathname === '/api/me/start';
+    if (!tellsWho && request.headers.get(PERSON_HEADER) !== who.userId) return refuse('signed_out');
     return { who, session };
   }
 
@@ -102,7 +107,8 @@ export function createApi(deps: IApiDeps): (request: Request) => Promise<Respons
     const path = url.pathname.replace(PERSON_PATH, '');
     const route = `${request.method} ${path}`;
     if (route === 'POST /messages') await frame.limited(limiters.say, who.userId);
-    const body = request.body === null ? {} : await readBody(request);
+    // The runtime gives a request without a body an empty one; only what says its type has something to read.
+    const body = request.headers.has('content-type') ? await readBody(request) : {};
     await open(who);
     const answer = await deps.person(who.userId).request({
       method: request.method,
@@ -121,6 +127,12 @@ export function createApi(deps: IApiDeps): (request: Request) => Promise<Respons
     const kept = signedIn ? cookies.renew(request, url) : undefined;
     const view: ISessionView = { signedIn, signUp: deps.signUp };
     return json(view, 200, kept ? { 'set-cookie': kept } : {});
+  };
+
+  const signOut: THandler = async ({ request, url }) => {
+    const { session } = await whoAsks(request, url);
+    await directory.endSession(session);
+    return json({}, 200, { 'set-cookie': cookies.clear(url) });
   };
 
   const leave: THandler = async ({ request, url }) => {
@@ -146,8 +158,9 @@ export function createApi(deps: IApiDeps): (request: Request) => Promise<Respons
 
   const serve = frame.serve([
     ['GET', /^\/api\/health$/u, health],
-    // Tried before the kit's own, which says more than the pages ask.
+    // Tried before the kit's own: one says more than the pages ask, the other ends anybody's session.
     ['GET', /^\/api\/session$/u, sessionView],
+    ['DELETE', /^\/api\/session$/u, signOut],
     ...signIn.routes,
     ['POST', /^\/api\/check\/session$/u, check, { bearer: true }],
     ['DELETE', /^\/api\/account$/u, leave],

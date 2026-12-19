@@ -43,7 +43,9 @@ export interface IItem {
   cut?: true;
   /** It promises something the agenda does not hold. */
   notOnAgenda?: true;
-  /** It should have been sent by mail, and the day's limit did not allow it. */
+  /** It sounds as if something was saved, changed or removed, and nothing was. The page says so beside it. */
+  unchanged?: true;
+  /** It should have reached the person by mail, and did not: a limit of the day, or a mail that was refused. */
   undelivered?: true;
 }
 
@@ -67,6 +69,8 @@ export interface IChanges {
   turn?: ITurnView;
   /** The line under the input box. */
   next?: { title: string; at: string };
+  /** How many more messages the person may send today. */
+  messagesLeft: number;
   /** Change numbers of the lists; the page reads a list again when its number moved. */
   lists: { agenda: number; memory: number; profile: number };
 }
@@ -84,7 +88,10 @@ export interface IStart extends IChanges {
 }
 
 export interface ISayInput {
-  /** Made by the page: the same id again is the same message. */
+  /**
+   * Made by the page: the same id again is the same message. One that begins with `letter-` was composed by
+   * the page from a letter, so an address in it does not count as given by the person themself.
+   */
   id: string;
   text: string;
   /** When it was written. */

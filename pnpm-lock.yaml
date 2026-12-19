@@ -441,6 +441,9 @@ importers:
 
   apps/assistant:
     dependencies:
+      '@robota-sdk/knowledge-wiki':
+        specifier: workspace:^
+        version: link:../../packages/knowledge-wiki
       '@robota-sdk/service-kit':
         specifier: workspace:^
         version: link:../../packages/service-kit

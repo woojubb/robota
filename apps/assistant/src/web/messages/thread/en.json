@@ -1,0 +1,77 @@
+{
+  "label": "Conversation",
+  "mine": "You:",
+  "box": {
+    "label": "Message",
+    "placeholder": "Tell me anything",
+    "send": "Send",
+    "left": "{count} characters left",
+    "over": "{count} characters too long to send",
+    "dayLeft": "{count} more messages today",
+    "dayFull": "You have sent today's {limit} messages. You can go on {when}",
+    "waitingFull": "{limit} messages are waiting for an answer. You can send more once one is answered"
+  },
+  "now": "Now",
+  "next": "Next",
+  "noNext": "Nothing is planned yet",
+  "today": "today",
+  "tomorrow": "tomorrow",
+  "empty": "Nothing has been said yet. Start with something you must not forget.",
+  "fromMemory": "From memory",
+  "fromWeb": "I looked this up on the web",
+  "noted": "I will remember",
+  "sources": "Sources",
+  "moreSources": "Show {count} more sources",
+  "cut": "The answer got long, so I stopped here. Ask me to go on and I will.",
+  "notOnAgenda": "This is not on your agenda yet.",
+  "putOnAgenda": "Put it on the agenda",
+  "unchanged": "Nothing was saved or changed with this answer.",
+  "undelivered": "I wanted to mail you this as well, but the mail could not be sent.",
+  "doing": {
+    "thinking": "Thinking",
+    "recalling": "Looking in what I remember",
+    "searching": "Looking up “{query}”",
+    "searchingAny": "Looking it up on the web",
+    "reading": "Reading what I found",
+    "noting": "Making a note to remember",
+    "planning": "Looking after your agenda"
+  },
+  "stop": "Stop",
+  "stopWaiting": "Do not wait",
+  "waiting": {
+    "service_daily_limit": "I have given all the answers I can for today. I will go on by myself {when}. You may close this page.",
+    "other": "My connection is not working well right now. I will go on by myself as soon as I can. You may close this page."
+  },
+  "failed": {
+    "person_daily_limit": "You have used all of today's amount, so there is no answer. You can try again {when}.",
+    "service_daily_limit": "I have given all the answers I can for today, so there is no answer. You can try again {when}.",
+    "other": "I could not answer this time. Shall I try again?"
+  },
+  "again": "Try again",
+  "actFailed": "That did not work. Please press it again.",
+  "sending": "Sending",
+  "offlineWords": "This goes out as soon as the connection is back",
+  "held": {
+    "old": "Not sent yet",
+    "full": "Not sent yet, because many messages are waiting",
+    "person_daily_limit": "Not sent yet, because today's amount is used up",
+    "refused": "This could not be sent"
+  },
+  "sendNow": "Send",
+  "discard": "Discard",
+  "older": "Loading earlier conversation",
+  "olderFailed": "The earlier conversation could not be loaded.",
+  "down": "To the end",
+  "downNew": "There is something new",
+  "takeBack": {
+    "offer": "Delete",
+    "offerOne": "Delete: {text}",
+    "title": "Delete these words?",
+    "text": "These words and the answer to them leave the conversation, and I will not read them again. What is in memory or on the agenda stays. This cannot be undone.",
+    "letter": "The mail that has not been sent goes with them and will not be sent.",
+    "confirm": "Delete",
+    "keep": "Cancel",
+    "answering": "I am answering them right now. Please press again once the answer is there.",
+    "more": "{count} of your messages go together."
+  }
+}

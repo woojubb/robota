@@ -1,0 +1,115 @@
+/** One thing that was said, with what belongs to it. */
+import { memo, useState } from 'react';
+
+import type { IEntryInput, IItem, INamedMemory } from '../../shared/contract';
+import { LIMITS } from '../../shared/contract';
+import { ActionCard } from '../actions';
+import { EntryCard } from '../agenda';
+import { addressOf } from '../app/address';
+import { fill, useWords } from '../app/words';
+import { words } from '../messages/thread';
+import { PushCard } from '../push';
+import { Button } from '../ui';
+import { OutLink, Said } from './Said';
+
+const SOURCES_FIRST = 4;
+
+function Memories({ label, memories }: { label: string; memories: readonly INamedMemory[] }) {
+  return (
+    <p className="did">
+      {label}
+      {memories.map(({ id, text }) => (
+        <a key={id} href={addressOf('memory')} title={text}>
+          <bdi>{text}</bdi>
+        </a>
+      ))}
+    </p>
+  );
+}
+
+function Sources({ sources }: { sources: NonNullable<IItem['sources']> }) {
+  const t = useWords(words);
+  const [all, setAll] = useState(false);
+  const shown = all ? sources : sources.slice(0, SOURCES_FIRST);
+  const left = sources.length - shown.length;
+  return (
+    <>
+      <ul className="sources" aria-label={t.sources}>
+        {shown.map(({ title, url }, index) => (
+          <li key={`${index} ${url}`}>
+            <OutLink href={url} name={title || url} />
+          </li>
+        ))}
+      </ul>
+      {left > 0 ? (
+        <Button kind="quiet" onClick={() => setAll(true)}>
+          {fill(t.moreSources, { count: left })}
+        </Button>
+      ) : null}
+    </>
+  );
+}
+
+function Cards({ cards }: { cards: NonNullable<IItem['cards']> }) {
+  return cards.map((card) => {
+    if (card.kind === 'entry')
+      return <EntryCard key={`${card.entry.id} ${card.occurrence ?? ''}`} card={card} />;
+    if (card.kind === 'action') return <ActionCard key={card.action.id} card={card} />;
+    return card.kind === 'push' ? <PushCard key="push" /> : null;
+  });
+}
+
+/** The words that asked for it, as the title of an entry the person can finish. */
+function entryFrom(asked: string): Partial<IEntryInput> {
+  const title = [...asked.replace(/\s+/gu, ' ').trim()].slice(0, LIMITS.titleChars).join('');
+  return { kind: 'remind', title };
+}
+
+interface IItemProps {
+  item: IItem;
+  /** What the person had said before it, when it promises something the agenda does not hold. */
+  asked?: string;
+  onPutOnAgenda: (entry: Partial<IEntryInput>) => void;
+}
+
+function Assistant({ item, asked = '', onPutOnAgenda }: IItemProps) {
+  const t = useWords(words);
+  const { text, noted = [], sources = [], cards = [] } = item;
+  // What was just made stands below as new.
+  const used = (item.used ?? []).filter(({ id }) => !noted.some((one) => one.id === id));
+  return (
+    <>
+      {used.length > 0 ? <Memories label={t.fromMemory} memories={used} /> : null}
+      {sources.length > 0 ? <p className="did">{t.fromWeb}</p> : null}
+      {text ? <Said text={text} /> : null}
+      {sources.length > 0 ? <Sources sources={sources} /> : null}
+      {item.cut ? <p className="remark">{t.cut}</p> : null}
+      <Cards cards={cards} />
+      {noted.length > 0 ? <Memories label={t.noted} memories={noted} /> : null}
+      {item.notOnAgenda ? (
+        <p className="remark">
+          {t.notOnAgenda}
+          <Button kind="quiet" onClick={() => onPutOnAgenda(entryFrom(asked))}>
+            {t.putOnAgenda}
+          </Button>
+        </p>
+      ) : null}
+      {item.unchanged ? <p className="remark">{t.unchanged}</p> : null}
+      {item.undelivered ? <p className="remark">{t.undelivered}</p> : null}
+    </>
+  );
+}
+
+export function Mine({ text }: { text: string }) {
+  const t = useWords(words);
+  return (
+    <p className="mine">
+      <span className="hidden-words">{t.mine} </span>
+      {text}
+    </p>
+  );
+}
+
+export const Item = memo(function Item(props: IItemProps) {
+  return props.item.who === 'person' ? <Mine text={props.item.text} /> : <Assistant {...props} />;
+});

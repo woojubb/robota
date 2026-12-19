@@ -1,0 +1,377 @@
+import { estimateTokens } from '@robota-sdk/service-kit';
+import { describe, expect, it } from 'vitest';
+
+import type { IEntryView } from '../../../shared/contract';
+import ko from '../../messages/thread/ko.json';
+import weeks from '../__fixtures__/calendar.json';
+import { agentStage, tool } from './parts';
+import { stage } from '../../__tests__/stage';
+
+const entry = (id: string, rest: Partial<IEntryView> = {}): IEntryView => ({
+  id,
+  kind: 'remind',
+  title: `title of ${id}`,
+  state: 'open',
+  updatedAt: '2026-12-19T00:00:00Z',
+  ...rest,
+});
+const yoga = entry('yoga', {
+  kind: 'appointment',
+  date: '2026-12-24',
+  time: '19:00',
+  at: '2026-12-24T10:00:00Z',
+  repeat: { every: 'week', days: [4] },
+  leadMinutes: 60,
+});
+interface IRequest {
+  instructions: string;
+  input: string;
+  history?: { role: string; content: string }[];
+  tools: { name: string }[];
+  web?: { searches: number; pages: number; withhold: string[] };
+  maxModelCalls: number;
+  maxOutputTokens: number;
+}
+const ask = (kept: Parameters<typeof agentStage>[0] = {}, searches = 5, words = 'Hello.') => {
+  const { agent } = agentStage(kept);
+  const composed = agent.compose({ words, searches });
+  return { ...composed, request: composed.request as unknown as IRequest, agent };
+};
+const own = (
+  kind: 'look' | 'briefing',
+  kept: Parameters<typeof agentStage>[0] = {},
+  searches = 5,
+) => {
+  const work = { occurrence: 'o1', kind, title: 'Compare three insurers' };
+  const tellAt = Date.parse('2026-12-19T23:00:00Z');
+  const { agent } = agentStage(kept);
+  return agent.compose({ words: '', own: { ...work, tellAt }, searches })
+    .request as unknown as IRequest;
+};
+
+describe('what a run is told', () => {
+  it('holds the rules, the way of speaking, the person, their entries and memories, the calendar, the clock, and last that only a tool does anything', () => {
+    const { request, refs, agent } = ask({
+      entries: [
+        entry('tax', { date: '2026-12-20', time: '09:00' }),
+        yoga,
+        entry('bedding', { kind: 'todo' }),
+      ],
+      memories: [{ id: 'coffee', text: 'drinks no coffee' }],
+    });
+    const text = request.instructions;
+    const order = [
+      'Rules',
+      'How you speak',
+      'The person',
+      'e1: 2026-12-20 Sun 09:00, remind: "title of tax"',
+      'e2: 2026-12-24 Thu 19:00, appointment, every week (Thu), told 60 min before: "title of yoga"',
+      'e3: no date, todo: "title of bedding"',
+      'm1: "drinks no coffee"',
+      'Calendar',
+      ...Object.entries(weeks.saturday).map(([label, date]) => `${label} = ${date}`),
+    ].map((part) => text.indexOf(part));
+    expect(order).not.toContain(-1);
+    expect(order).toEqual([...order].sort((one, other) => one - other));
+    const [clock, last] = text.split('\n\n').slice(-2);
+    expect(clock).toBe('Now it is 2026-12-19 Sat 09:41 (Asia/Seoul).');
+    expect(last).toContain('only by a tool call in this run');
+    const later = agent.compose({
+      words: 'In an hour, please.',
+      at: Date.parse('2026-12-18T23:40:00Z'),
+      searches: 0,
+    });
+    expect(String(later.request['instructions'])).toMatch(
+      /Now it is 2026-12-19 Sat 09:41 \(Asia\/Seoul\)\. They wrote .* 2026-12-19 Sat 08:40: what it says/u,
+    );
+    const again = agent.refs(refs);
+    expect([again.id('e', 'e2'), again.id('m', '[m1]'), again.id('m', 'e1')]).toEqual([
+      'yoga',
+      'coffee',
+      undefined,
+    ]);
+  });
+
+  it.each(weeks.named)('tells the date of a day that is named: $say', ({ say, days }) => {
+    const { instructions } = ask({}, 5, say).request;
+    const line = instructions.split('\n').find((one) => one.startsWith('In their message')) ?? '';
+    const told = [...line.matchAll(/"([^"]+)"[^"]*?(\d{4}-\d\d-\d\d)/gu)].map(([, name, date]) => [
+      name,
+      date,
+    ]);
+    expect(Object.fromEntries(told)).toEqual(days);
+    const [name = '', date = ''] = weeks.over;
+    expect(line.includes('has passed')).toBe(say.includes(name));
+    // A day that is over stands nowhere else, where it would be taken for the next one of its name.
+    expect(instructions.split('In their message')[0]).not.toContain(`= ${date}`);
+  });
+
+  it('names the days from when the words were written, and begins a week on Monday', () => {
+    const { agent, s } = agentStage();
+    const told = (at?: number) =>
+      String(
+        agent.compose({ words: weeks.named[0]?.say ?? '', at, searches: 0 } as never).request[
+          'instructions'
+        ],
+      );
+    s.world.now = Date.parse('2026-12-20T15:30:00Z');
+    expect(told()).toContain('is 2027-01-05');
+    expect(told(Date.parse('2026-12-20T14:30:00Z'))).toContain('is 2026-12-29');
+    s.world.now = Date.parse('2026-12-20T01:00:00Z');
+    for (const [label, date] of Object.entries(weeks.sunday)) {
+      expect(told()).toContain(label);
+      expect(told()).toContain(`= ${date}`);
+    }
+  });
+
+  it('says when there is more on the agenda or in memory than it shows', () => {
+    const entries = Array.from({ length: 41 }, (_, at) => entry(`e${at}`));
+    const memories = [{ id: 'coffee', text: 'drinks no coffee' }];
+    const text = ask({ entries, memories, memoriesInAll: 2 }).request.instructions;
+    expect(text).toContain('There is more on the agenda');
+    expect(text).toContain('You remember more');
+    const all = ask({ entries: entries.slice(1), memories }).request.instructions;
+    expect(all).not.toContain('There is more on the agenda');
+    expect(all).not.toContain('You remember more');
+  });
+
+  it('speaks the way and the language the person chose', async () => {
+    const s = stage();
+    const speech = () =>
+      String(s.ports.agent.compose({ words: 'Hi', searches: 0 }).request['instructions']);
+    const polite = speech();
+    await s.request('PATCH /profile', { body: { speech: 'casual', callMe: 'Jiwoo' } });
+    const casual = speech();
+    await s.request('PATCH /profile', { body: { locale: 'en' } });
+    expect(new Set([polite, casual, speech()]).size).toBe(3);
+    expect(casual).toContain('They want to be called "Jiwoo".');
+    expect(speech()).toContain('They read English.');
+  });
+
+  it('looks up at most twice, keeps names and the address from leaving, and has no web without searches', () => {
+    const { request, searches } = ask({ names: ['Minsu', 'Minsu', ' ', 'x'.repeat(90)] });
+    expect(searches).toBe(2);
+    expect(request.web).toEqual({
+      searches: 2,
+      pages: 2,
+      withhold: ['jiwoo@example.com', 'Minsu', 'x'.repeat(64)],
+    });
+    const none = ask({}, 0);
+    expect(none.searches).toBe(0);
+    expect(none.request.web).toBeUndefined();
+    expect(none.request.instructions).toContain('searches for today are used up');
+    expect(ask({}, 1).request.web?.searches).toBe(1);
+  });
+
+  it('says with the agenda tool that it only reminds, and what a title is', () => {
+    const { tools } = ask().request as unknown as {
+      tools: { name: string; description: string }[];
+    };
+    const add = tools.find(({ name }) => name === 'add_entry')?.description ?? '';
+    expect(add).toContain('Does add_entry.');
+    expect(add).toContain('a few words');
+    expect(add).toContain('you cannot');
+  });
+
+  it('offers the tool that takes a query first', () => {
+    expect(ask().request.tools.map(({ name }) => name)[0]).toBe('recall');
+  });
+
+  it('hands over what was said before with the time of everything that did not follow at once', () => {
+    const at = (time: string) => Date.parse(`2026-12-19T${time}:00Z`);
+    const { request } = ask({
+      history: [
+        { role: 'assistant', text: 'Good morning.', at: at('00:00') },
+        { role: 'user', text: 'Dentist at 3', at: at('00:10') },
+        { role: 'assistant', text: 'Saved.', at: at('00:11') },
+        { role: 'assistant', text: 'Dentist in an hour.', at: at('05:00') },
+        { role: 'user', text: ' ', at: at('05:01') },
+      ],
+    });
+    expect(request.history).toEqual([
+      { role: 'assistant', content: '[2026-12-19 Sat 09:00] Good morning.' },
+      { role: 'user', content: '[2026-12-19 Sat 09:10] Dentist at 3' },
+      { role: 'assistant', content: 'Saved.' },
+      { role: 'assistant', content: '[2026-12-19 Sat 14:00] Dentist in an hour.' },
+    ]);
+  });
+
+  it('marks what the app itself reported, which is true, and hands the opening question over only once', () => {
+    const at = (time: string) => Date.parse(`2026-12-19T${time}:00Z`);
+    const first = { role: 'assistant' as const, text: ko.first, at: at('00:00') };
+    const sent = { role: 'assistant' as const, text: 'The mail was sent.', at: at('00:12') };
+    const asked = { role: 'user' as const, text: 'Write to Minsu', at: at('00:11') };
+    const said = (history: Parameters<typeof agentStage>[0]) =>
+      ask(history).request.history?.map(({ content }) => content);
+    expect(said({ history: [first] })).toEqual([`[2026-12-19 Sat 09:00] ${ko.first}`]);
+    expect(said({ history: [first, asked, { ...sent, report: true }] })).toEqual([
+      '[2026-12-19 Sat 09:11] Write to Minsu',
+      '[2026-12-19 Sat 09:12, report of the app] The mail was sent.',
+    ]);
+  });
+
+  it('tells of an answer that said it did what it had not done', () => {
+    const { agent } = agentStage();
+    const told = (undone?: string) =>
+      String(
+        agent.compose({ words: 'Hi', searches: 0, ...(undone ? { undone } : {}) }).request[
+          'instructions'
+        ],
+      );
+    const [before, last] = told('Saved "it".\nGood.'.padEnd(5_000, 'x')).split('\n\n').slice(-2);
+    expect(before).toContain('"Saved \\"it\\". Good.');
+    expect(before).toContain('you had called no tool');
+    expect(before?.length).toBeLessThan(1_200);
+    expect(last).toContain('only by a tool call in this run');
+    expect(told()).not.toContain('you had called no tool');
+  });
+
+  it('guesses its size over the calls it usually makes', () => {
+    const { request, units } = ask();
+    const once = estimateTokens(JSON.stringify(request));
+    expect(units).toBeGreaterThan(once);
+    expect(units).toBeLessThan(4 * once);
+  });
+});
+
+describe("the assistant's own runs", () => {
+  const changing = ['add_entry', 'remove_entries', 'change_entries'];
+
+  it('look something up with the title as the task, and change nothing', () => {
+    const request = own('look', { entries: [yoga] });
+    expect(request.input).toBe('Compare three insurers');
+    expect(request.web).toMatchObject({ searches: 2, pages: 2 });
+    expect(request.tools.map(({ name }) => name)).toEqual(['recall']);
+    expect(request.instructions).toContain('2026-12-20 Sun 08:00: write as of then');
+    for (const name of changing) expect(JSON.stringify(request.tools)).not.toContain(name);
+  });
+
+  it('say that they could not look when no search is left, and a briefing does not need to', () => {
+    const told = 'Say that you could not look this up today';
+    expect(own('look', {}, 0).instructions).toContain(told);
+    expect(own('look', {}, 0).web).toBeUndefined();
+    expect(own('look').instructions).not.toContain(told);
+    expect(own('briefing', {}, 0).instructions).not.toContain('look this up today');
+  });
+
+  it("write a briefing from the day's entries and what waits, without the web", () => {
+    const request = own('briefing', {
+      entries: [
+        entry('tax', { date: '2026-12-20', time: '09:00' }),
+        entry('own', { kind: 'briefing', date: '2026-12-20', time: '08:00' }),
+        entry('late', { date: '2026-12-21', time: '10:00' }),
+        entry('bedding', { kind: 'todo' }),
+      ],
+      waiting: 2,
+    });
+    expect(request.input).toBe(
+      [
+        'The day: 2026-12-20 Sun',
+        '- 09:00: "title of tax"',
+        'The day after:',
+        '- 10:00: "title of late"',
+        'To do, without a date:',
+        '- "title of bedding"',
+        'Waiting for their decision on a card: 2',
+      ].join('\n'),
+    );
+    expect(request.web).toBeUndefined();
+    expect(request.tools.map(({ name }) => name)).toEqual(['recall']);
+    expect(request.instructions).not.toContain('used up');
+    expect(own('briefing').input).toContain('Nothing is on the agenda that day.');
+    // Told at eight: what was at seven has been told by then.
+    const early = entry('early', {
+      date: '2026-12-20',
+      time: '07:00',
+      at: '2026-12-19T22:00:00Z',
+    });
+    expect(own('briefing', { entries: [early] }).input).not.toContain('title of early');
+    for (const kind of ['briefing', 'look'] as const)
+      expect(own(kind).instructions).toContain('such as [m3]');
+  });
+});
+
+describe('whatever the person has', () => {
+  // A character of three bytes, as Korean has them.
+  const wide = '\u3042';
+  const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
+
+  it('fits what the platform takes, and gives way in memories, entries and history only', () => {
+    const { request } = ask(
+      {
+        entries: Array.from({ length: 300 }, (_, at) =>
+          entry(`e${at}`, { title: wide.repeat(120) }),
+        ),
+        memories: Array.from({ length: 500 }, (_, at) => ({
+          id: `m${at}`,
+          text: `"${wide.repeat(298)}\\`,
+        })),
+        names: Array.from({ length: 300 }, (_, at) => `name ${at}`),
+        history: Array.from({ length: 300 }, (_, at) => ({
+          role: at % 2 ? ('assistant' as const) : ('user' as const),
+          text: wide.repeat(2_000),
+          at,
+        })),
+        tools: Array.from({ length: 12 }, (_, at) =>
+          tool(`tool_${at}`, { description: 'x'.repeat(600) }),
+        ),
+      },
+      5,
+      wide.repeat(40_000),
+    );
+    const { instructions, history = [], input, web } = request;
+    expect(instructions.length).toBeLessThanOrEqual(16_384);
+    expect(instructions).toContain('e1: ');
+    expect(instructions).toContain('m1: ');
+    expect(instructions).toContain('your tools find the rest');
+    expect(instructions).toContain('Never make up what you do not know');
+    expect(instructions).toContain('(Asia/Seoul).');
+    expect(instructions.endsWith(ask().request.instructions.split('\n\n').at(-1) ?? '')).toBe(true);
+    expect(input.length).toBeLessThanOrEqual(32_768);
+    expect(history.length).toBeGreaterThan(0);
+    expect(history.length).toBeLessThanOrEqual(100);
+    expect(history.reduce((sum, { content }) => sum + content.length, 0)).toBeLessThanOrEqual(
+      32_768,
+    );
+    expect(web?.withhold.length).toBeLessThanOrEqual(600);
+    expect(
+      bytes({ capability: 'agent.run@1', endUserId: 'x'.repeat(64), request }),
+    ).toBeLessThanOrEqual(128 * 1_024);
+  });
+
+  it('keeps the newest of what was said when not all of it fits', () => {
+    const { request } = ask({
+      history: Array.from({ length: 150 }, (_, at) => ({
+        role: 'user' as const,
+        text: `word ${at}`,
+        at,
+      })),
+    });
+    expect(request.history).toHaveLength(100);
+    expect(request.history?.at(-1)?.content).toContain('word 149');
+  });
+
+  it('offers only tools the platform takes', () => {
+    const s = stage();
+    const { tools } = s.ports.agent.compose({ words: 'Hi', searches: 0 }).request as {
+      tools: { name: string; description: string; parameters: { type?: string } }[];
+    };
+    expect(tools.length).toBeLessThanOrEqual(32);
+    for (const { name, description, parameters } of tools) {
+      expect(name).toMatch(/^(?!.*__)[A-Za-z][A-Za-z0-9_-]{0,63}$/u);
+      expect(description.length).toBeLessThanOrEqual(1_024);
+      expect(parameters.type).toBe('object');
+      expect(JSON.stringify(parameters).length).toBeLessThanOrEqual(16_384);
+    }
+  });
+});
+
+it('an answer is read by the name the person goes by', async () => {
+  const s = stage({ locale: 'en' });
+  const { agent } = s.ports;
+  await s.request('PATCH /profile', { body: { callMe: 'Jiwoo' } });
+  const read = () => agent.read('Jiwoo, it is at 7 p.m.', agent.refs('{}')).text;
+  expect(read()).toBe('It is at 7 p.m.');
+  await s.request('PATCH /profile', { body: { callMe: '' } });
+  expect(read()).toBe('Jiwoo, it is at 7 p.m.');
+});

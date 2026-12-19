@@ -1,1 +1,32 @@
-{}
+{
+  "when": {
+    "today": "at {time}",
+    "tomorrow": "tomorrow at {time}",
+    "yesterday": "yesterday at {time}",
+    "other": "on {date} at {time}"
+  },
+  "span": {
+    "minute": "a minute",
+    "minutes": "{minutes} minutes",
+    "hours": ["an hour", "two hours", "three hours", "four hours", "five hours", "six hours"],
+    "mixed": "{hours} h {minutes} min"
+  },
+  "briefing": "Morning briefing",
+  "plain": {
+    "due": "Your reminder for {time}: {title}.",
+    "again": "Once more, as you asked: {title}.",
+    "soon": "In {span}, at {time}: {title}.",
+    "ahead": "Coming up {when}: {title}.",
+    "sorry": "Sorry, this comes late.",
+    "wasDue": "You wanted to hear this {when}: {title}.",
+    "wasAt": "This was {when}: {title}.",
+    "notLooked": "I could not look this up: {title}. Shall I try again now?",
+    "paused": "I have not seen you for {days} days, so I am pausing the morning briefing. It goes on when you come back. Reminders you set still come.",
+    "notify": "Turn on notifications to hear from me when this page is closed.",
+    "day": "It is {date}. Here is what today holds.",
+    "freeDay": "It is {date}. Nothing is set for today.",
+    "overdue": "These to-dos are past their date.",
+    "more": "and {count} more",
+    "waiting": "Waiting for your answer: {count}."
+  }
+}

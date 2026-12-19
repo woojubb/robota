@@ -21,6 +21,7 @@
   --on-action: #ffffff;
   --on-state: #2b6b57;
   --danger: #b42318;
+  --focus: #2f6690;
   --shadow: 0 1px 2px rgb(23 33 43 / 0.06), 0 16px 36px -26px rgb(23 33 43 / 0.4);
 
   --sans: 'IBM Plex Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
@@ -35,6 +36,8 @@
   --radius-large: 14px;
   /* Where the line of time stands, from the left edge of what it runs beside. */
   --rail: 4.25rem;
+  /* The heads of the columns end on one line. */
+  --head: 3.6875rem;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
@@ -57,6 +60,7 @@
     --on-action: #11181f;
     --on-state: #7cc7ad;
     --danger: #ff9b8f;
+    --focus: #8fbfe6;
     --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 16px 36px -26px rgb(0 0 0 / 0.8);
   }
 }

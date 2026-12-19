@@ -7,6 +7,7 @@ import { knockAtOverdue } from './directory/watchman';
 import type { IEnv } from './env';
 import { handOver } from './messages/mail/send';
 import { directoryOf, personOf } from './objects';
+import { servePage } from './pages';
 import { refusalBody } from './person/routes';
 
 export { Directory } from './directory';
@@ -46,13 +47,11 @@ function api(request: Request, env: IEnv): Promise<Response> | Response {
   })(request);
 }
 
-const page = (request: Request, env: IEnv): Promise<Response> => env.ASSETS.fetch(request);
-
 async function handle(request: Request, env: IEnv): Promise<Response> {
   const url = new URL(request.url);
   const visitor = visitorLink(url, env.VISITOR_DESK_URL);
   if (visitor) return visitor;
-  return url.pathname.startsWith('/api/') ? api(request, env) : page(request, env);
+  return url.pathname.startsWith('/api/') ? api(request, env) : servePage(request, env, url);
 }
 
 export default {

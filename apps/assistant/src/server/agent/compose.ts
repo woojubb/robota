@@ -1,0 +1,191 @@
+/** The exact request of a run, within what the platform takes whatever the person has. */
+import { cut, estimateTokens, wellFormed } from '@robota-sdk/service-kit';
+
+import { LOCALES, type IEntryView } from '../../shared/contract';
+import { words as app } from '../messages/thread';
+import type { ICore } from '../person/core';
+import type { ITool } from '../person/feature';
+import type { IAgent, IComposed, IHistoryEntry, IOwnWork, IPorts } from '../person/ports';
+import { addDays, zonedParts } from '../time/zone';
+import { dated, moment } from './clock';
+import { ENTRIES_SHOWN, instructions, MEMORIES_CHARS } from './instructions';
+import { withheldNames } from './names';
+import { createRefs } from './refs';
+import { TOOL_NOTES } from './rules';
+
+/** What the platform takes: messages and characters of history, and bytes of the whole body in UTF-8. */
+const MAX_HISTORY_MESSAGES = 100;
+const MAX_HISTORY_CHARS = 32_768;
+const MAX_BODY_BYTES = 128 * 1_024;
+/** For what is sent around the request. */
+const ENVELOPE_BYTES = 1_024;
+
+/** Messages that waited together come as one input of at most 8,000 characters. */
+const INPUT_CHARS = 8_000;
+/** An answer is written at once; only what comes later than this was said by itself. */
+const AT_ONCE_MS = 5 * 60_000;
+const PAGES = 2;
+const SEARCHES = 2;
+
+/**
+ * For each kind of run: how much is said before it, how far it may go, and for the guess of its size how
+ * many calls it usually makes and how many tokens its tools bring back between two of them. A person's
+ * day holds about a hundred messages, so what was said before is kept short; `recall` finds the rest.
+ * What the person asks may end in a mail, which the model writes as part of a call: hence the long answer.
+ */
+const KINDS = {
+  asked: {
+    history: { entries: 40, chars: 10_000, eachChars: 1_500 },
+    web: true,
+    maxModelCalls: 10,
+    maxOutputTokens: 4_096,
+    usual: { calls: 2, brings: 500, writes: 200 },
+  },
+  look: {
+    history: { entries: 12, chars: 4_000, eachChars: 800 },
+    web: true,
+    maxModelCalls: 10,
+    maxOutputTokens: 2_500,
+    usual: { calls: 4, brings: 4_000, writes: 300 },
+  },
+  briefing: {
+    history: { entries: 12, chars: 4_000, eachChars: 800 },
+    web: false,
+    maxModelCalls: 4,
+    maxOutputTokens: 800,
+    usual: { calls: 1, brings: 0, writes: 300 },
+  },
+} as const;
+type TKind = (typeof KINDS)[keyof typeof KINDS];
+
+export interface IMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+const bytesOf = (value: unknown): number => new TextEncoder().encode(JSON.stringify(value)).length;
+
+/** The question the conversation opens with. Once something was said to it, a model only repeats it. */
+const isAnswered = ({ text }: IHistoryEntry, after: readonly IHistoryEntry[]): boolean =>
+  LOCALES.some((locale) => app[locale].first === text) && after.some(({ role }) => role === 'user');
+
+/**
+ * What was said before, each with its time where that does not follow from the message before it, and what
+ * the app itself reported marked as that.
+ */
+function timed(entries: readonly IHistoryEntry[], zone: string): IMessage[] {
+  return entries
+    .filter((one, at) => one.text.trim() !== '' && !isAnswered(one, entries.slice(at + 1)))
+    .map(({ role, text, at, report }, index, all) => {
+      const before = all[index - 1];
+      const answers = before?.role === 'user' && at - before.at <= AT_ONCE_MS;
+      const content = wellFormed(text);
+      const mark = `${moment(at, zone)}${report ? ', report of the app' : ''}`;
+      const isPlain = role === 'assistant' && answers && !report;
+      return { role, content: isPlain ? content : `[${mark}] ${content}` };
+    });
+}
+
+/** The newest messages that fit, in the order they were said. */
+function newest(messages: readonly IMessage[], room: number): IMessage[] {
+  let [chars, bytes, count] = [0, 0, 0];
+  for (const message of [...messages].reverse()) {
+    chars += message.content.length;
+    bytes += bytesOf(message) + 1;
+    if (count === MAX_HISTORY_MESSAGES || chars > MAX_HISTORY_CHARS || bytes > room) break;
+    count += 1;
+  }
+  return messages.slice(messages.length - count);
+}
+
+/** Tools as the platform takes them; the one that looks something up by a `query` stands first. */
+function offered(tools: readonly ITool[], own: boolean) {
+  const takesQuery = ({ parameters }: ITool) =>
+    Array.isArray(parameters['required']) && parameters['required'].includes('query') ? 0 : 1;
+  return tools
+    .filter(({ doing }) => !own || doing === 'recalling')
+    .toSorted((one, other) => takesQuery(one) - takesQuery(other))
+    .map(({ name, description, parameters }) => ({
+      name,
+      description: [description, TOOL_NOTES[name]].filter(Boolean).join(' '),
+      parameters,
+    }));
+}
+
+/** The platform's own estimate, summed over the calls a run of this kind usually makes. */
+function size(request: Record<string, unknown>, { usual }: TKind): number {
+  const prompt = estimateTokens(JSON.stringify(request));
+  const { calls, brings, writes } = usual;
+  return calls * (prompt + writes) + ((calls * (calls - 1)) / 2) * brings;
+}
+
+function briefingInput(work: IOwnWork, ports: IPorts, zone: string): string {
+  const { date } = zonedParts(work.tellAt, zone);
+  const title = (entry: IEntryView) => JSON.stringify(entry.title);
+  const today = ports.agenda
+    .between(date, date)
+    .filter(({ kind, at }) => kind !== 'briefing' && !(at && Date.parse(at) < work.tellAt));
+  const tomorrow = ports.agenda
+    .between(addDays(date, 1), addDays(date, 1))
+    .filter(({ kind }) => kind !== 'briefing');
+  const undated = ports.agenda.open(ENTRIES_SHOWN).filter(({ kind }) => kind === 'todo');
+  const timeOf = (entry: IEntryView) =>
+    entry.at ? zonedParts(Date.parse(entry.at), zone).time : (entry.time ?? 'any time');
+  const lines = (entries: IEntryView[]) =>
+    entries.slice(0, 20).map((entry) => `- ${timeOf(entry)}: ${title(entry)}`);
+  const waiting = ports.actions.waiting();
+  return [
+    `The day: ${dated(date)}`,
+    ...(today.length > 0 ? lines(today) : ['Nothing is on the agenda that day.']),
+    ...(tomorrow.length > 0 ? ['The day after:', ...lines(tomorrow).slice(0, 3)] : []),
+    ...(undated.length > 0
+      ? ['To do, without a date:', ...undated.slice(0, 5).map((entry) => `- ${title(entry)}`)]
+      : []),
+    ...(waiting > 0 ? [`Waiting for their decision on a card: ${waiting}`] : []),
+  ].join('\n');
+}
+
+export function createCompose(
+  core: ICore,
+  ports: IPorts,
+  tools: () => readonly ITool[],
+): IAgent['compose'] {
+  return ({ words, at, own, searches: left, undone }): IComposed => {
+    const kind = KINDS[own?.kind ?? 'asked'];
+    const profile = ports.profile.get();
+    const { zone } = profile;
+    const searches = kind.web ? Math.max(0, Math.min(left, SEARCHES)) : 0;
+    const input = !own ? words : own.kind === 'look' ? own.title : briefingInput(own, ports, zone);
+    const refs = createRefs();
+    const memories = ports.memory.forRun(input, MEMORIES_CHARS);
+    const all = ports.memory.views();
+    const said = ports.thread.history(kind.history);
+    const withhold = () => {
+      const last = new Map(all.map(({ name, at: spokenAt }) => [name, spokenAt]));
+      const read = [input, ...[...memories, ...said].map(({ text }) => text)].join('\n');
+      return withheldNames(profile, ports.memory.names(), (name) => last.get(name) ?? '', read);
+    };
+    const request = {
+      instructions: instructions({
+        profile,
+        now: core.now(),
+        ...(at !== undefined && core.now() - at > AT_ONCE_MS ? { writtenAt: at } : {}),
+        refs,
+        web: searches > 0,
+        ...(undone ? { undone } : {}),
+        ...(own ? { own } : { words }),
+        entries: own ? [] : ports.agenda.open(ENTRIES_SHOWN + 1),
+        memories,
+        memoriesInAll: all.length,
+      }),
+      input: cut(wellFormed(input), INPUT_CHARS),
+      tools: offered(tools(), own !== undefined),
+      ...(searches > 0 ? { web: { searches, pages: PAGES, withhold: withhold() } } : {}),
+      maxModelCalls: kind.maxModelCalls,
+      maxOutputTokens: kind.maxOutputTokens,
+    };
+    const history = newest(timed(said, zone), MAX_BODY_BYTES - ENVELOPE_BYTES - bytesOf(request));
+    const whole = { ...request, ...(history.length > 0 ? { history } : {}) };
+    return { request: whole, refs: refs.keep(), units: size(whole, kind), searches };
+  };
+}

@@ -1,0 +1,4 @@
+/* The browser loads only the slices it needs, and shows the fallback of `--sans` until they are there. */
+@import '@fontsource/ibm-plex-sans-kr/400.css';
+@import '@fontsource/ibm-plex-sans-kr/500.css';
+@import '@fontsource/ibm-plex-sans-kr/600.css';

@@ -1,0 +1,224 @@
+/* The line of time and, hung on it, pieces of the application's screens. */
+.line {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  list-style: none;
+}
+.line::before,
+.line::after,
+.moment::before {
+  content: '';
+  border-left: 2px solid var(--line);
+}
+.line::before,
+.line::after {
+  flex: 1;
+  margin-left: var(--rail);
+}
+.moment {
+  position: relative;
+  padding: 0.75rem 0 0.75rem calc(var(--rail) + 1.5rem);
+}
+.moment::before {
+  position: absolute;
+  left: var(--rail);
+  top: 0;
+  bottom: 0;
+}
+.moment-time {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  top: 0.8125rem;
+  width: calc(var(--rail) - 0.875rem);
+  /* A long word stands out to the left instead of breaking. */
+  display: flex;
+  justify-content: flex-end;
+  white-space: nowrap;
+  color: var(--ink-soft);
+  font-size: var(--text-small);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.moment-time:empty {
+  height: 1.6em;
+}
+.moment-time::after {
+  content: '';
+  position: absolute;
+  left: calc(var(--rail) - 4px);
+  top: 0.4375rem;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--line);
+  box-shadow: 0 0 0 4px var(--ground, var(--paper));
+}
+.moment[data-state='due'] > .moment-time,
+.moment[data-state='now'] > .moment-time {
+  color: var(--now);
+  font-weight: 600;
+}
+.moment[data-state='due'] > .moment-time::after,
+.moment[data-state='now'] > .moment-time::after {
+  background: var(--now);
+}
+.moment[data-state='now'] > .moment-time::after {
+  left: calc(var(--rail) - 7px);
+  top: 0.25rem;
+  width: 16px;
+  height: 16px;
+  box-shadow: 0 0 0 5px var(--now-tint);
+}
+.moment[data-state='next'] {
+  color: var(--ink-soft);
+}
+.moment[data-state='next']::before,
+.line:has(> [data-state='next'])::after {
+  border-left-style: dashed;
+}
+/* Each piece begins and ends with a dash: a gap between two keeps them from joining into a longer one. */
+.moment[data-state='next']::before {
+  top: 4px;
+}
+.line:has(> [data-state='next'])::after {
+  margin-top: 4px;
+}
+/* Below now begins what is still to come. */
+.moment[data-state='now']::before {
+  bottom: calc(100% - 1.75rem);
+}
+.moment[data-state='now']::after {
+  content: '';
+  position: absolute;
+  left: var(--rail);
+  top: 1.75rem;
+  bottom: 0;
+  border-left: 2px dashed var(--line);
+}
+.moment[data-state='next'] > .moment-time::after {
+  border: 2px solid var(--line);
+  background: var(--ground, var(--paper));
+}
+.said {
+  width: fit-content;
+  max-width: 92%;
+  margin-left: auto;
+  padding: 0.625rem 1rem;
+  border-radius: 16px 16px 4px;
+  background: var(--me);
+  color: var(--on-me);
+}
+.moment-body > * + * {
+  margin-top: 0.75rem;
+}
+.moment-body > .note + p {
+  margin-top: 0.25rem;
+}
+
+/* pieces of the application's screens */
+.drawn,
+.drawn:hover:not(:disabled) {
+  cursor: default;
+  border-color: var(--rule-strong);
+}
+.drawn[data-kind='main'] {
+  border-color: var(--action);
+}
+.drawn[data-kind='now'] {
+  border-color: var(--now);
+}
+.drawn[data-kind='quiet'],
+.drawn[data-kind='quiet']:hover:not(:disabled) {
+  border-color: transparent;
+  background: none;
+}
+.moment u {
+  text-decoration-color: var(--rule-strong);
+  text-underline-offset: 0.2em;
+}
+.note u {
+  margin-left: 0.375rem;
+}
+.push {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  width: min(100%, 24rem);
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-large);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  font-size: var(--text-small);
+}
+.push b {
+  font-weight: 600;
+}
+.push span {
+  color: var(--ink-soft);
+}
+.push p {
+  grid-column: 1 / -1;
+}
+.facts > p {
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+.facts ul {
+  padding: 0;
+  list-style: none;
+}
+.facts li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-block: 0.625rem;
+}
+.facts li + li {
+  border-top: 1px solid var(--rule);
+}
+.facts li:last-child {
+  padding-bottom: 0;
+}
+.facts small {
+  display: block;
+  font-size: var(--text-note);
+}
+.facts .note {
+  flex: none;
+  display: flex;
+  gap: 0.875rem;
+}
+.found {
+  display: grid;
+  gap: 0.75rem;
+  padding-left: 1.25rem;
+}
+.found u {
+  display: block;
+  color: var(--ink-soft);
+  font-size: var(--text-small);
+}
+.letter > p:first-child {
+  color: var(--now);
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+.letter dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.25rem 1rem;
+  margin-block: 0.625rem 0.75rem;
+}
+.letter dt {
+  color: var(--ink-soft);
+}
+.letter dd {
+  margin: 0;
+}
+.letter dl + p {
+  padding-block: 0.75rem 1rem;
+  border-top: 1px solid var(--rule);
+}

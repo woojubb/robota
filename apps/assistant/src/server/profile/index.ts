@@ -118,7 +118,10 @@ export function createProfile(core: ICore, ports: IPorts, _host: IHost) {
   const feature: IFeature = {
     name: 'profile',
     tables: TABLES,
-    routes: { 'PATCH /profile': ({ body }) => ({ profile: apply(body) }) },
+    routes: {
+      'GET /profile': () => ({ profile: port.get() }),
+      'PATCH /profile': ({ body }) => ({ profile: apply(body) }),
+    },
     tools: [
       {
         name: 'set_preference',
@@ -130,7 +133,12 @@ export function createProfile(core: ICore, ports: IPorts, _host: IHost) {
           type: 'object',
           properties: {
             callMe: { type: 'string' },
-            speech: { enum: speeches },
+            speech: {
+              type: 'string',
+              enum: speeches,
+              description:
+                'Only when they say how you should speak to them. That they speak casually themselves is no such wish.',
+            },
             zone: { type: 'string', description: 'IANA name, such as Asia/Seoul.' },
             briefing: {
               type: 'object',

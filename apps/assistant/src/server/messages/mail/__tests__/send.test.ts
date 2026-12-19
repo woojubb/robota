@@ -51,11 +51,11 @@ describe('handing a mail over', () => {
     const post = binding();
     await handOver(post, mail);
     const headers = { 'List-Unsubscribe': '<https://desk.test/stop>' };
-    await handOver(post, { ...mail, replyTo: 'b@example.org', headers });
+    await handOver(post, { ...mail, replyTo: 'b@example.org', senderName: 'Jiwoo', headers });
     const from = { email: 'desk@post.test', name: 'Desk' };
     expect(post.sent).toEqual([
       { ...mail, from },
-      { ...mail, from, replyTo: 'b@example.org', headers },
+      { ...mail, from: { ...from, name: 'Jiwoo' }, replyTo: 'b@example.org', headers },
     ]);
   });
 

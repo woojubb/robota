@@ -13,7 +13,7 @@ export function clock(at: string, zone: string): string {
     hourCycle: 'h23',
   })
     .format(new Date(at))
-    .replace(/^0/u, '');
+    .replace(/^0(?=\d)/u, '');
 }
 
 /** YYYY-MM-DD in the person's zone. */
@@ -44,3 +44,7 @@ export function longTime(time: string, locale: TLocale): string {
     minute: '2-digit',
   }).format(new Date(`2026-01-01T${time}:00Z`));
 }
+
+/** The amounts of a day are counted from midnight to midnight of UTC. */
+export const nextDay = (now: number): string =>
+  new Date((Math.floor(now / DAY_MS) + 1) * DAY_MS).toISOString();

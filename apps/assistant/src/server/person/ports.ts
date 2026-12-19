@@ -1,5 +1,5 @@
 /** What the parts of a person's object ask of each other, and what the object asks of the world. */
-import type { IMail, IPlatform } from '@robota-sdk/service-kit';
+import type { IPlatform } from '@robota-sdk/service-kit';
 
 import type {
   IActionView,
@@ -16,7 +16,9 @@ import type {
   TErrorCode,
   TLocale,
 } from '../../shared/contract';
-import type { ICallContext, IManyChange, IRefs } from './feature';
+import type { IPost } from '../messages/post/mails';
+import type { IPlatformRuns } from '../platform-runs';
+import type { ICallContext, IManyChange, IRefs, TToolDoing } from './feature';
 
 export type TCardRef =
   | { kind: 'entry'; id: string; occurrence?: string }
@@ -39,6 +41,8 @@ export interface INewItem {
   cards?: TCardRef[];
   cut?: true;
   notOnAgenda?: true;
+  /** It sounds as if something was saved, changed or removed, and nothing was. */
+  unchanged?: true;
   /** Tell the person also when they are not looking. `at` is the time it was set for. */
   deliver?: { urgency: TUrgency; at?: number };
 }
@@ -53,6 +57,8 @@ export interface IHistoryEntry {
   role: 'user' | 'assistant';
   text: string;
   at: number;
+  /** The app's own words about what really happened, such as that a letter went out. */
+  report?: true;
 }
 
 export interface IThread {
@@ -62,8 +68,11 @@ export interface IThread {
   item(pos: number): IItem | undefined;
   /** Removes the words for good; the pages drop the items. Returns how many there were. */
   remove(positions: readonly number[]): number;
-  /** The person still sees these turns; no run and no search reads them again. */
-  hush(turns: readonly string[]): void;
+  /**
+   * The person still sees these turns, and what is added to them later; no run and no search reads them
+   * again. `all`: everything that was said up to now.
+   */
+  hush(turns: readonly string[] | 'all'): void;
   ofTurns(turns: readonly string[]): IItem[];
   /** Shows items again whose card or memory changed. */
   refresh(kind: 'entry' | 'action' | 'memory', id: string): void;
@@ -71,7 +80,7 @@ export interface IThread {
   waiting(): IWaitingWords[];
   /** These words belong to the turn now. */
   take(positions: readonly number[], turn: string): void;
-  /** What was said before, the oldest first, as much as fits. */
+  /** What was said before, the oldest first, as much as fits; not the words a turn answers now. */
   history(bounds: { entries: number; chars: number; eachChars: number }): IHistoryEntry[];
   /** Items that contain one of the words, the newest first. */
   find(words: readonly string[], limit: number): (IHistoryEntry & { pos: number })[];
@@ -95,7 +104,14 @@ export interface IOwnWork {
   tellAt: number;
 }
 export type TOwnOutcome =
-  { text: string; sources?: { title: string; url: string }[] } | { failed: TErrorCode };
+  | {
+      text: string;
+      sources?: { title: string; url: string }[];
+      /** The turn it was prepared in and the memories it rests on, so that deleting one reaches it. */
+      turn: string;
+      used?: string[];
+    }
+  | { failed: TErrorCode };
 
 /** The assistant's own runs: what to prepare, and what comes of it. */
 export interface IOwn {
@@ -112,17 +128,35 @@ export interface IComposed {
 }
 
 export interface IAgent {
-  compose(input: { words: string; own?: IOwnWork; searches: number }): IComposed;
+  /** `at`: when the words were written, which may be hours before they are answered. */
+  compose(input: {
+    words: string;
+    at?: number;
+    own?: IOwnWork;
+    searches: number;
+    /** What it answered to these words before, saying that it did something, and had done nothing. */
+    undone?: string;
+  }): IComposed;
   refs(kept: string): IRefs & { keep(): string };
   /** Carries out the calls of one reply, in their order. */
   carryOut(
     calls: readonly { id: string; name: string; arguments: Record<string, unknown> }[],
     context: ICallContext,
   ): ICarriedOut[];
-  /** The answer as the page shows it, and the memories it names. */
-  read(text: string, refs: IRefs): { text: string; used: string[] };
+  /** What a tool is doing, for the page while it waits. */
+  doing(tool: string): TToolDoing | undefined;
+  /**
+   * The answer as the page shows it, and the memories it names. `known`: the only addresses it may lead to,
+   * given when the run has read from the web.
+   */
+  read(text: string, refs: IRefs, known?: readonly string[]): { text: string; used: string[] };
   /** Whether the words promise to speak up later. */
   promises(text: string): boolean;
+  /**
+   * Whether the words of a run that changed nothing say that something was kept, changed, removed or drafted
+   * just now, or will be told. `refused`: a call of it that would have changed something was refused.
+   */
+  claims(text: string, run: { refused: boolean }): boolean;
 }
 export interface ICarriedOut {
   toolCallId: string;
@@ -166,7 +200,7 @@ export interface IMemory {
   forRun(words: string, chars: number): INamedMemory[];
   named(ids: readonly string[]): INamedMemory[];
   views(): IMemoryView[];
-  /** Names and places that must not leave with a web search. */
+  /** Names of people that must not leave with a web search. */
   names(): string[];
   /** Remembers in which turns a memory was said or used, for its deletion. */
   link(memories: readonly string[], turn: string, how: 'noted' | 'used'): void;
@@ -175,9 +209,12 @@ export interface IMemory {
 
 export interface IActions {
   view(id: string): IActionView | undefined;
+  /** Both give the id of what now waits for the person. */
   proposeLetter(letter: ILetter, call: ICallContext & { call: string }): string;
   proposeMany(many: IManyChange, call: ICallContext): string;
   waiting(): number;
+  /** The messages they stood in were removed: their words go too, except of a letter being sent. */
+  forget(ids: readonly string[]): void;
 }
 
 export interface IDelivery {
@@ -247,11 +284,11 @@ export interface IHost {
   person(): string;
   /** The random id the platform knows this person by (`endUserId` of every run); it says nothing here. */
   endUser(): string;
-  platform: IPlatform;
+  platform: IPlatform & IPlatformRuns;
   service: IService;
   push(device: IDeviceInput, message: IPushMessage): Promise<TPushAnswer>;
   pushKey: string;
-  mail(kind: 'reminder' | 'letter', mail: Omit<IMail, 'from'>): Promise<TMailAnswer>;
+  mail(kind: 'reminder' | 'letter', mail: IPost): Promise<TMailAnswer>;
   /** Links that stop reminder mails, or letters to an address, without signing in. */
   stopLink(kind: 'reminders' | 'letters', address: string): Promise<string>;
   publicUrl: string;

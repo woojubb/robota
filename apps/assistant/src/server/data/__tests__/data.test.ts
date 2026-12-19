@@ -58,7 +58,10 @@ function setting(answers: (IRunsDeleted | Error)[] = []) {
       return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
     },
   };
-  const data = createData(core, ports, { ...s.host, platform }, () => [...features, lists]);
+  const data = createData(core, ports, { ...s.host, platform }, () => [
+    ...features.filter(({ name }) => !['thread', 'agenda', 'memory'].includes(name)),
+    lists,
+  ]);
   const route = async <T>(name: 'GET /start' | 'GET /export') =>
     (await data.feature.routes?.[name]?.({
       params: [],

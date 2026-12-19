@@ -1,10 +1,15 @@
 /** The outside world of a person's object, built from the Worker's configuration. */
-import { addressDigest, createPlatform, normalizeEmail } from '@robota-sdk/service-kit';
+import {
+  addressDigest,
+  createPlatform,
+  createPushSender,
+  normalizeEmail,
+} from '@robota-sdk/service-kit';
 
 import { stopToken } from '../api/stop-tokens';
 import { within } from '../directory/within';
 import type { IEnv } from '../env';
-import { answerOf, handOver, type IOutgoing } from '../messages/mail/send';
+import { answerOf, handOver } from '../messages/mail/send';
 import { directoryOf, type IDirectoryObject, type IOwner, type TRemote } from '../objects';
 import { createPlatformRuns } from '../platform-runs';
 import type { IHost, IService } from './ports';
@@ -77,16 +82,26 @@ export function createHost(
   log: (event: string, detail: Record<string, unknown>) => void,
 ): IHost {
   const platform = { baseUrl: env.PLATFORM_URL, key: env.PLATFORM_KEY };
+  const push = createPushSender({
+    publicKey: env.PUSH_PUBLIC_KEY,
+    privateKey: env.PUSH_PRIVATE_KEY ?? '',
+    subject: env.PUBLIC_URL,
+  });
   return {
     person: () => owner()?.person ?? '',
     endUser: () => owner()?.endUser ?? '',
     platform: { ...createPlatform(platform), ...createPlatformRuns(platform) },
     service: createService(env, owner),
-    push: () => Promise.resolve('refused'),
+    push: (device, message) => push.send(device, message),
     pushKey: env.PUSH_PUBLIC_KEY,
-    async mail(_kind, mail: Omit<IOutgoing, 'from'>) {
+    async mail(_kind, { stopLink, ...mail }) {
       try {
-        await handOver(env.POST, { ...mail, from: env.POST_FROM });
+        // With these two a mail program offers to stop such mails by itself.
+        const headers = {
+          'List-Unsubscribe': `<${stopLink}>`,
+          'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+        };
+        await handOver(env.POST, { ...mail, headers, from: env.POST_FROM });
         return 'taken';
       } catch (error) {
         const answer = answerOf(error);

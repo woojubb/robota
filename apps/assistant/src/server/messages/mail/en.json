@@ -3,18 +3,18 @@
   "code": {
     "subject": "{code} is your Desk sign-in code",
     "intro": "Enter this number on the sign-in page:",
-    "validity": "It works once, for 10 minutes. Give it to nobody, whoever asks. If you did not ask for it, ignore this mail."
+    "validity": "It works once, within 10 minutes. Give it to nobody, whoever asks. If you did not ask for it, leave this mail alone."
   },
   "stop": {
     "title": "Stop these mails",
     "button": "Stop",
     "reminders": {
-      "ask": "Stop sending reminders by mail?",
-      "done": "Reminders no longer come by mail. You can turn them on again in the settings of Desk."
+      "ask": "Stop getting reminders by mail?",
+      "done": "Reminders will no longer come by mail. You can turn them on again in the settings of Desk."
     },
     "letters": {
-      "ask": "Stop mails from people who use Desk?",
-      "done": "Nobody can send a mail to this address with Desk any more."
+      "ask": "Stop getting mail from people who use Desk?",
+      "done": "Nobody can write to this address with Desk any more."
     },
     "broken": {
       "title": "This link does not work",

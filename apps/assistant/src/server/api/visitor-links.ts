@@ -1,8 +1,8 @@
 /**
- * The visitor service used to live on this hostname. Links to its agents and the script on other people's
- * websites were given out with it, so they lead to where it lives now.
+ * The visitor service used to live on this hostname. Links to its agents, the script on other people's websites
+ * and the pictures in previews of its pages were given out with it, so they lead to where it lives now.
  */
-const GIVEN_OUT = /^\/(?:a\/|embed(?:\.js$|\/))/u;
+const GIVEN_OUT = /^\/(?:a\/|embed(?:\.js$|\/)|og-(?:en|ko)\.png$)/u;
 
 export function visitorLink(url: URL, visitorDesk: string): Response | undefined {
   if (!GIVEN_OUT.test(url.pathname)) return undefined;
