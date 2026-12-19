@@ -129,6 +129,7 @@ describe('executor rollout evidence', () => {
         instances: async () => [
           { name: 'old-stopped', state: 'stopped', version: 1 },
           { name: 'old-failed', state: 'failed', version: 1 },
+          { name: 'old-inactive', state: 'inactive', version: 1 },
           { name: 'current', state: 'running', version: 2 },
         ],
         timeoutMs: 0,
