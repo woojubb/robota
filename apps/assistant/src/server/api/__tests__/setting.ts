@@ -1,7 +1,8 @@
 /** The API over a real directory and real people's objects, each on a database of its own. */
-import type { IMail } from '@robota-sdk/service-kit';
+import { hashToken, type IMail } from '@robota-sdk/service-kit';
 import { nodeSql } from '@robota-sdk/service-kit/testing/node';
 
+import { PERSON_HEADER } from '../../../shared/contract';
 import { createApi } from '..';
 import { stage } from '../../__tests__/stage';
 import { createDirectory, type IDirectory } from '../../directory/directory';
@@ -122,11 +123,19 @@ export function setting(options: { signUp?: boolean; check?: boolean } = {}) {
   function browser(network = '203.0.113.7') {
     const self = {
       cookie: '',
+      async person() {
+        const token = self.cookie.split('=')[1] ?? '';
+        return directory.getSession(await hashToken(SECRET, token), world.now)?.userId;
+      },
       async ask(
         route: string,
         input: { body?: unknown; headers?: Record<string, string>; raw?: string } = {},
       ) {
         const [method = '', path = ''] = route.split(' ');
+        // What the pages learn from `/start` and send along from then on.
+        const isOfPerson =
+          /^(?:(?!GET \/api\/me\/start$)\S+ \/api\/me\/|DELETE \/api\/(?:account|session)$)/u;
+        const named = isOfPerson.test(route) ? await self.person() : undefined;
         const body =
           input.raw ?? (input.body === undefined ? undefined : JSON.stringify(input.body));
         const response = await api(
@@ -137,6 +146,7 @@ export function setting(options: { signUp?: boolean; check?: boolean } = {}) {
               'sec-fetch-site': 'same-origin',
               ...(self.cookie ? { cookie: self.cookie } : {}),
               ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+              ...(named ? { [PERSON_HEADER]: named } : {}),
               ...input.headers,
             },
             ...(body === undefined ? {} : { body }),

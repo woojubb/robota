@@ -1,5 +1,5 @@
 /** One memory: the sentence, where it came from, and correcting it where it stands. */
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { LIMITS } from '../../shared/contract';
 import type { IMemoryView } from '../../shared/contract';
@@ -34,13 +34,22 @@ export function Fact({ memory, onRemove }: { memory: IMemoryView; onRemove: () =
   const t = useWords(words);
   const sentence = useSentence()(memory);
   const [editing, setEditing] = useState(false);
+  const edit = useRef<HTMLButtonElement>(null);
+  const edited = useRef(false);
+  useEffect(() => {
+    if (edited.current && !editing) edit.current?.focus();
+    edited.current = editing;
+  }, [editing]);
   if (editing) return <CorrectFact memory={memory} onClose={() => setEditing(false)} />;
   return (
     <li className="fact">
-      <p>{sentence}</p>
+      <p>
+        <bdi>{sentence}</bdi>
+      </p>
       <Origin memory={memory} />
       <div>
         <button
+          ref={edit}
           type="button"
           aria-label={fill(t.editOne, { text: sentence })}
           onClick={() => setEditing(true)}

@@ -20,7 +20,7 @@ function Memories({ label, memories }: { label: string; memories: readonly IName
       {label}
       {memories.map(({ id, text }) => (
         <a key={id} href={addressOf('memory')} title={text}>
-          {text}
+          <bdi>{text}</bdi>
         </a>
       ))}
     </p>
@@ -94,6 +94,7 @@ function Assistant({ item, asked = '', onPutOnAgenda }: IItemProps) {
           </Button>
         </p>
       ) : null}
+      {item.unchanged ? <p className="remark">{t.unchanged}</p> : null}
       {item.undelivered ? <p className="remark">{t.undelivered}</p> : null}
     </>
   );

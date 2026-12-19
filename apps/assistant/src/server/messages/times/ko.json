@@ -12,5 +12,7 @@
   "whole": "{part} {hour}시",
   "half": "{part} {hour}시 반",
   "other": "{part} {hour}시 {minute}분",
-  "moment": "{date} {time}"
+  "moment": "{date} {time}",
+  "weekday": "요일",
+  "day": "{month}월 {day}일"
 }

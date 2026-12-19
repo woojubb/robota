@@ -108,7 +108,9 @@ function Titles({ titles }: { titles: readonly string[] }) {
     <>
       <ul>
         {shown.map((title, index) => (
-          <li key={index}>{title}</li>
+          <li key={index}>
+            <bdi>{title}</bdi>
+          </li>
         ))}
       </ul>
       {all ? null : (

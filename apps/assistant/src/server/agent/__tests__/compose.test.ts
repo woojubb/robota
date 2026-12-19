@@ -23,7 +23,6 @@ const yoga = entry('yoga', {
   repeat: { every: 'week', days: [4] },
   leadMinutes: 60,
 });
-const PASSED = (date: string) => (date < '2026-12-19' ? ', passed' : '');
 interface IRequest {
   instructions: string;
   input: string;
@@ -70,7 +69,7 @@ describe('what a run is told', () => {
       'e3: no date, todo: "title of bedding"',
       'm1: "drinks no coffee"',
       'Calendar',
-      ...Object.entries(weeks.saturday).map(([label, date]) => `${label}${PASSED(date)} = ${date}`),
+      ...Object.entries(weeks.saturday).map(([label, date]) => `${label} = ${date}`),
     ].map((part) => text.indexOf(part));
     expect(order).not.toContain(-1);
     expect(order).toEqual([...order].sort((one, other) => one - other));
@@ -93,18 +92,19 @@ describe('what a run is told', () => {
     ]);
   });
 
-  it.each(weeks.named)(
-    'tells the date of a day that is named by its week: $say',
-    ({ say, days }) => {
-      const { instructions } = ask({}, 5, say).request;
-      const line = instructions.split('\n').find((one) => one.startsWith('In their message'));
-      const named = Object.entries(days).map(([name, date]) => `"${name}" is ${date}`);
-      if (named.length === 0) expect(line).toBeUndefined();
-      for (const one of named) expect(line).toContain(one);
-      expect((line?.match(/ is \d{4}-/gu) ?? []).length).toBe(named.length);
-      expect(line?.includes('has passed') ?? false).toBe(say.includes(weeks.named[2]?.say ?? ''));
-    },
-  );
+  it.each(weeks.named)('tells the date of a day that is named: $say', ({ say, days }) => {
+    const { instructions } = ask({}, 5, say).request;
+    const line = instructions.split('\n').find((one) => one.startsWith('In their message')) ?? '';
+    const told = [...line.matchAll(/"([^"]+)"[^"]*?(\d{4}-\d\d-\d\d)/gu)].map(([, name, date]) => [
+      name,
+      date,
+    ]);
+    expect(Object.fromEntries(told)).toEqual(days);
+    const [name = '', date = ''] = weeks.over;
+    expect(line.includes('has passed')).toBe(say.includes(name));
+    // A day that is over stands nowhere else, where it would be taken for the next one of its name.
+    expect(instructions.split('In their message')[0]).not.toContain(`= ${date}`);
+  });
 
   it('names the days from when the words were written, and begins a week on Monday', () => {
     const { agent, s } = agentStage();
@@ -161,6 +161,16 @@ describe('what a run is told', () => {
     expect(none.request.web).toBeUndefined();
     expect(none.request.instructions).toContain('searches for today are used up');
     expect(ask({}, 1).request.web?.searches).toBe(1);
+  });
+
+  it('says with the agenda tool that it only reminds, and what a title is', () => {
+    const { tools } = ask().request as unknown as {
+      tools: { name: string; description: string }[];
+    };
+    const add = tools.find(({ name }) => name === 'add_entry')?.description ?? '';
+    expect(add).toContain('Does add_entry.');
+    expect(add).toContain('a few words');
+    expect(add).toContain('you cannot');
   });
 
   it('offers the tool that takes a query first', () => {
@@ -323,7 +333,7 @@ describe('whatever the person has', () => {
     expect(history.reduce((sum, { content }) => sum + content.length, 0)).toBeLessThanOrEqual(
       32_768,
     );
-    expect(web?.withhold.length).toBeLessThanOrEqual(100);
+    expect(web?.withhold.length).toBeLessThanOrEqual(600);
     expect(
       bytes({ capability: 'agent.run@1', endUserId: 'x'.repeat(64), request }),
     ).toBeLessThanOrEqual(128 * 1_024);

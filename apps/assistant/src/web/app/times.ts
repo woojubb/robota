@@ -44,3 +44,7 @@ export function longTime(time: string, locale: TLocale): string {
     minute: '2-digit',
   }).format(new Date(`2026-01-01T${time}:00Z`));
 }
+
+/** The amounts of a day are counted from midnight to midnight of UTC. */
+export const nextDay = (now: number): string =>
+  new Date((Math.floor(now / DAY_MS) + 1) * DAY_MS).toISOString();

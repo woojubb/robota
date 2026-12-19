@@ -44,19 +44,48 @@ function days(now: number, zone: string, locale: TLocale): IDay[] {
   );
 }
 
-/** One line for each day, under the name they use for it, so that a model looks a date up and never counts. */
+/**
+ * One line for each day from today on, under the name they use for it, so that a model looks a date up and
+ * never counts. A day that is over is left out: it would be taken for the next one of its name.
+ */
 export function calendar(now: number, zone: string, locale: TLocale): string[] {
   const { near } = words[locale].calendar;
-  return days(now, zone, locale).map(({ date, ahead, names }) => {
-    const label = [names[0], near[ahead + 1], ahead < 0 ? 'passed' : ''].filter(Boolean).join(', ');
-    return `${label} = ${date}`;
-  });
+  return days(now, zone, locale)
+    .filter(({ ahead }) => ahead >= 0)
+    .map(
+      ({ date, ahead, names }) =>
+        `${[names[0], near[ahead + 1]].filter(Boolean).join(', ')} = ${date}`,
+    );
+}
+
+export interface INamedDay {
+  name: string;
+  date: string;
+  /** Named without its week: the next one to come, or today. */
+  isBare?: true;
 }
 
 const dense = (text: string): string => text.replace(/\s+/gu, '').toLowerCase();
+/** Where a date stands behind a weekday, that says which day is meant. */
+const DATE_BEHIND =
+  /^\(?\d+[/.]\d|^,?(?:the)?\d+(?:st|nd|rd|th)|^,?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/u;
 
-/** The days a text names by their week, with their dates, counted from when it was written. */
-export function daysNamedIn(text: string, writtenAt: number, zone: string) {
+/** Whether a weekday is one that has been, or has its date beside it. */
+function isPlaced(before: string, behind: string, locale: TLocale): boolean {
+  const { past, date } = words[locale].calendar;
+  const signs = date.join('|');
+  return (
+    past.some((word) => before.endsWith(dense(word))) ||
+    /\d(?:st|nd|rd|th)?[,(]?$/u.test(before) ||
+    DATE_BEHIND.test(behind) ||
+    (signs !== '' &&
+      (new RegExp(`\\d(?:${signs})[,(]?$`, 'u').test(before) ||
+        new RegExp(`^\\(?\\d+(?:${signs})`, 'u').test(behind)))
+  );
+}
+
+/** The days a text names by a week or by the weekday alone, counted from when it was written. */
+export function daysNamedIn(text: string, writtenAt: number, zone: string): INamedDay[] {
   const all = LOCALES.flatMap((locale) =>
     days(writtenAt, zone, locale).flatMap(({ date, names }) =>
       names.map((name) => ({ name, date, sought: dense(name) })),
@@ -64,11 +93,24 @@ export function daysNamedIn(text: string, writtenAt: number, zone: string) {
   );
   let left = dense(text);
   // The longest first: the name of one week can stand inside that of another.
-  return all
+  const named = all
     .toSorted((one, other) => other.sought.length - one.sought.length)
     .filter(({ sought }) => {
       const isNamed = left.includes(sought);
       left = left.replaceAll(sought, '|');
       return isNamed;
-    });
+    })
+    .map(({ name, date }) => ({ name, date }));
+  const today = zonedParts(writtenAt, zone).date;
+  const bare = LOCALES.flatMap((locale) =>
+    words[locale].calendar.days.flatMap((name, at): INamedDay[] => {
+      const isMeant = [...left.matchAll(new RegExp(dense(name), 'gu'))].some(
+        ({ index, 0: found }) =>
+          !isPlaced(left.slice(0, index), left.slice(index + found.length), locale),
+      );
+      const ahead = (at + 1 - weekday(today) + WEEK) % WEEK;
+      return isMeant ? [{ name, date: addDays(today, ahead), isBare: true }] : [];
+    }),
+  );
+  return [...named, ...bare];
 }

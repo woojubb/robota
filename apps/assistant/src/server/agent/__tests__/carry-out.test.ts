@@ -36,13 +36,17 @@ describe('the arguments of a call', () => {
     expect(ran).toEqual([]);
   });
 
-  it('lose what the tool does not know, and null where it means left out', () => {
+  it('lose what the tool does not know, and null everywhere, which means left out', () => {
     const { carry, ran } = ready();
-    carry([
-      'add_entry',
-      { kind: 'todo', title: 'x', leadMinutes: null, repeat: null, say: 'boo', constructor: 1 },
-    ]);
-    expect(ran[0]?.args).toEqual({ kind: 'todo', title: 'x', repeat: null });
+    const todo = { kind: 'todo', title: 'x' };
+    carry(
+      ['add_entry', { ...todo, leadMinutes: null, repeat: null, say: 'boo', constructor: 1 }],
+      ['add_entry', { ...todo, repeat: { every: 'day', days: null } }],
+    );
+    expect(ran.map(({ args }) => args)).toEqual([todo, { ...todo, repeat: { every: 'day' } }]);
+    expect(carry(['add_entry', { ...todo, title: null }])[0]?.output).toContain(
+      '"title" is missing',
+    );
   });
 
   it('say so when there is no such tool', () => {

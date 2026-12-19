@@ -11,7 +11,7 @@ import { Mine } from './Item';
 /** Sending takes a moment; words about it would only flicker. */
 const SAY_SENDING_AFTER_MS = 3_000;
 
-function heldWords(t: typeof words.ko.held, why: IUnsent['why']): string {
+export function heldWords(t: typeof words.ko.held, why: IUnsent['why']): string {
   return why === 'old' || why === 'full' || why === 'person_daily_limit' ? t[why] : t.refused;
 }
 

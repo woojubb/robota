@@ -170,6 +170,13 @@ export function createBook(core: ICore) {
       sql
         .all(`SELECT DISTINCT turn FROM memory_turns WHERE memory ${AMONG}`, JSON.stringify(ids))
         .map((row) => textOf(row, 'turn')),
+    /** Whether another memory was kept in that very turn: its messages are that one's. */
+    keptAnother: (turn: string, memory: string): boolean =>
+      sql.all(
+        "SELECT 1 FROM memory_turns WHERE turn = ? AND how = 'noted' AND memory <> ? LIMIT 1",
+        turn,
+        memory,
+      ).length > 0,
     unlink(turns: readonly string[]): void {
       sql.run(`DELETE FROM memory_turns WHERE turn ${AMONG}`, JSON.stringify(turns));
     },

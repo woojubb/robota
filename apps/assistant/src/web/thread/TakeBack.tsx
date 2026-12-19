@@ -18,8 +18,6 @@ const holdsLetter = ({ cards = [] }: IItem): boolean =>
 interface ITakeBackProps {
   turn: string;
   text: string;
-  /** The words are gone, and the button with them: the keyboard needs another place. */
-  onActed: () => void;
 }
 
 export function TakeBack(props: ITakeBackProps) {
@@ -40,7 +38,7 @@ export function TakeBack(props: ITakeBackProps) {
   );
 }
 
-function AskFirst({ turn, text, onActed, onClose }: ITakeBackProps & { onClose: () => void }) {
+function AskFirst({ turn, text, onClose }: ITakeBackProps & { onClose: () => void }) {
   const { items, call, refresh } = useDesk();
   const { takeBack: t } = useWords(words);
   const explain = useProblemWords();
@@ -53,7 +51,6 @@ function AskFirst({ turn, text, onActed, onClose }: ITakeBackProps & { onClose: 
     if (!removed) return;
     refresh();
     onClose();
-    onActed();
   }
   return (
     <Dialog title={t.title} onClose={onClose}>

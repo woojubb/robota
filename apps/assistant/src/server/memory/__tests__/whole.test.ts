@@ -160,6 +160,16 @@ describe('what was said one turn before it was kept or deleted', () => {
     expect(holds(await afterDeleting(t, whole.kept))).toEqual([]);
   });
 
+  it('goes with one that was refused for the web and shares no word with it', async () => {
+    const t = talking();
+    const keep = () => call('remember', remember(unspoken.kept, true), unspoken.answer);
+    const first = await t.say(unspoken.told, keep(), true);
+    expect(first.outputs()).toContain('Not done');
+    expect(await t.memories()).toEqual([]);
+    await t.say(unspoken.insists, keep());
+    expect(await afterDeleting(t, unspoken.told)).not.toContain(unspoken.told);
+  });
+
   it('goes with what they asked to forget and then confirmed', async () => {
     const t = talking();
     await t.say(whole.told, call('remember', remember(whole.kept), 'OK.'));
@@ -167,6 +177,54 @@ describe('what was said one turn before it was kept or deleted', () => {
     await t.say(forgetting.yes, call('forget', { refs: ['m1'] }, 'OK.'));
     const next = await t.say(whole.other, [{ output: whole.weather }]);
     expect(holds(JSON.stringify(next.request))).toEqual([]);
+  });
+
+  it('goes with a fact that was kept only after they had spoken of something else', async () => {
+    const t = talking();
+    const { told, kept, answer, insists, word } = whole.between;
+    await t.say(told, call('remember', remember(kept), answer));
+    await t.say(whole.other, [{ output: whole.weather }]);
+    await t.say(insists, call('remember', remember(kept, true), 'OK.'));
+    const left = await afterDeleting(t, word);
+    expect(left).not.toContain(word);
+    expect(left).toContain(whole.weather);
+  });
+
+  it('stays when it was refused too and speaks of something else', async () => {
+    const t = talking();
+    const [pills, church] = whole.twoRefused;
+    for (const { told, kept } of whole.twoRefused)
+      await t.say(told, call('remember', remember(kept), 'OK.'));
+    await t.say(whole.asksAgain, call('remember', remember(church?.kept ?? '', true), 'OK.'));
+    const left = await afterDeleting(t, church?.kept ?? '');
+    expect(left).not.toContain(church?.told);
+    expect(left).toContain(pills?.told);
+  });
+
+  it('stays when it belongs to another memory, or shares only a word that says little', async () => {
+    const t = talking();
+    const { likes, unkept } = whole;
+    await t.say(unkept.told, [{ output: unkept.answer }]);
+    for (const { told, kept } of likes) await t.say(told, call('remember', remember(kept), 'OK.'));
+    const jazz = (await t.memories()).find(({ text }) => text === likes[2]?.kept);
+    const gone = await t.s.request(`DELETE /memories/${jazz?.id}`, { query: { words: '1' } });
+    expect(gone.body).toEqual({ removed: 2 });
+    const seen = (await t.items()).map(({ text }) => text);
+    expect(seen).toEqual(
+      expect.arrayContaining([unkept.told, likes[0]?.told ?? '', likes[1]?.told ?? '']),
+    );
+    expect(seen).not.toContain(likes[2]?.told);
+  });
+
+  it('stays when it ended in a polite question and the reply says something by itself', async () => {
+    const t = talking();
+    const { answer, told, kept } = whole.polite;
+    await t.say(whole.other, [{ output: answer }]);
+    await t.say(told, call('remember', remember(kept), 'OK.'));
+    const [memory] = await t.memories();
+    const gone = await t.s.request(`DELETE /memories/${memory?.id}`, { query: { words: '1' } });
+    expect(gone.body).toEqual({ removed: 2 });
+    expect((await t.items()).map(({ text }) => text)).toContain(whole.other);
   });
 
   it('stays when it has nothing to do with it', async () => {

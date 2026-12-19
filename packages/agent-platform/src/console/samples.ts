@@ -1,4 +1,5 @@
 /** Programs the API guide shows for parts of the contract that belong to no capability. */
+import { MEMBER_LIMITS } from '../contracts/defaults.js';
 
 /** Checks a delivery as the platform signs it; a test holds both to the kit's own verifier. */
 export const WEBHOOK_CHECK_JAVASCRIPT = `// header: the robota-signature header. body: the text received, before any parsing.
@@ -48,13 +49,13 @@ export const webhookBody = (capability: string): string => `{
 export const usageBody = (capability: string): string => `{
   "projectId": "p_4f1c",
   "day": "2026-12-19",
-  "dailyUnitLimit": 20000,
+  "dailyUnitLimit": ${MEMBER_LIMITS.dailyUnitLimit},
   "capabilities": {
     "${capability}": { "units": 1204, "runs": 3 }
   },
   "account": {
-    "dailyUnitLimit": 20000,
-    "dailyRunLimit": 50,
+    "dailyUnitLimit": ${MEMBER_LIMITS.dailyUnitLimit},
+    "dailyRunLimit": 100,
     "capabilities": {
       "${capability}": { "units": 5310, "runs": 9 }
     }

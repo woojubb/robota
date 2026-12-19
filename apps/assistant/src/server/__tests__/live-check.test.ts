@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 // Plain JavaScript, as the delivery runs it.
 import { checkLive, reminderMoment, wallClock } from '../../../scripts/live-check.mjs';
+import { PERSON_HEADER } from '../../shared/contract';
 
 type TItems = Record<string, unknown>[];
 const servers: ReturnType<typeof createServer>[] = [];
@@ -37,7 +38,9 @@ async function site(changes: { items?: TItems; turn?: unknown; status?: number }
     }
     if (request.headers.cookie !== 'session=abc')
       return say(401, { error: { code: 'signed_out' } });
-    if (path === '/api/me/start') return say(200, { rev: 4, profile: { zone: 'Asia/Seoul' } });
+    if (path === '/api/me/start')
+      return say(200, { person: 'p1', rev: 4, profile: { zone: 'Asia/Seoul' } });
+    if (request.headers[PERSON_HEADER] !== 'p1') return say(401, { error: { code: 'signed_out' } });
     if (path === '/api/me/agenda') {
       entry = { id: 'e1', ...body };
       return say(200, { entry });

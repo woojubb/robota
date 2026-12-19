@@ -4,7 +4,8 @@ import answers from '../__fixtures__/answers.json';
 import done from '../__fixtures__/claims.json';
 import sentences from '../__fixtures__/promises.json';
 import { readAnswer } from '../answer';
-import { claims, promises } from '../promises';
+import { claims } from '../claims';
+import { promises } from '../promises';
 import { createRefs } from '../refs';
 
 const given = () => {
@@ -57,6 +58,22 @@ describe('an answer that says something was done or will be told', () => {
   });
   it.each(done.others)('is not heard in: %s', (text) => {
     expect(claims(text)).toBe(false);
+  });
+
+  it.each(done.known.claims)('is heard where it names what they have: $text', (one) => {
+    expect(claims(one.text, one)).toBe(true);
+    expect(claims(one.text, { entries: ['Tennis'], memories: [] })).toBe(false);
+  });
+  it.each(done.known.others)('is not heard for that alone: $text', (one) => {
+    expect(claims(one.text, one)).toBe(false);
+  });
+
+  it.each(done.refused.claims)('is heard once a change was refused: %s', (text) => {
+    expect(claims(text)).toBe(false);
+    expect(claims(text, { refused: true })).toBe(true);
+  });
+  it.each(done.refused.others)('is not heard where the refusal is told: %s', (text) => {
+    expect(claims(text, { refused: true })).toBe(false);
   });
 });
 

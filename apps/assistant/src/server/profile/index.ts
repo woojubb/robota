@@ -133,7 +133,12 @@ export function createProfile(core: ICore, ports: IPorts, _host: IHost) {
           type: 'object',
           properties: {
             callMe: { type: 'string' },
-            speech: { type: 'string', enum: speeches },
+            speech: {
+              type: 'string',
+              enum: speeches,
+              description:
+                'Only when they say how you should speak to them. That they speak casually themselves is no such wish.',
+            },
             zone: { type: 'string', description: 'IANA name, such as Asia/Seoul.' },
             briefing: {
               type: 'object',

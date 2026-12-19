@@ -1,4 +1,4 @@
-/** The app's own words in the conversation. */
+/** The app's own words in the conversation. `announces`: how a sentence says what is about to be done. */
 import type { IProfile } from '../../../shared/contract';
 import { voicesOf, type TWords } from '../catalog';
 import en from './en.json';

@@ -1,6 +1,6 @@
 /**
  * What stays on this browser: words that were not sent yet, the draft in the box, and which reminders
- * were reported as seen. It belongs to one person; whoever comes next does not find it.
+ * were reported as seen. Each person has a place of their own: two can be signed in here in turn.
  */
 import type { ISayInput } from '../../shared/contract';
 
@@ -11,6 +11,8 @@ export interface IKept {
   shown: readonly number[];
   /** The browser's time zone the person did not want to change to. */
   zoneLeft?: string;
+  /** The offer of notifications was put off. */
+  pushLater?: true;
 }
 export interface IKeeper {
   read(): IKept;
@@ -19,7 +21,7 @@ export interface IKeeper {
   clear(): void;
 }
 
-const KEY = 'assistant';
+const keyOf = (person: string) => `assistant:${person}`;
 const NOTHING: IKept = { words: [], draft: '', shown: [] };
 
 const isWords = (value: unknown): value is ISayInput =>
@@ -31,14 +33,18 @@ const isWords = (value: unknown): value is ISayInput =>
 
 function read(person: string): IKept | undefined {
   try {
-    const kept = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Record<string, unknown> | null;
-    if (kept?.['person'] !== person) return undefined;
-    const { words, draft, shown, zoneLeft } = kept;
+    const kept = JSON.parse(localStorage.getItem(keyOf(person)) ?? 'null') as Record<
+      string,
+      unknown
+    > | null;
+    if (!kept) return undefined;
+    const { words, draft, shown, zoneLeft, pushLater } = kept;
     return {
       words: Array.isArray(words) ? words.filter(isWords) : [],
       draft: typeof draft === 'string' ? draft : '',
       shown: Array.isArray(shown) ? shown.filter((pos) => typeof pos === 'number') : [],
       ...(typeof zoneLeft === 'string' ? { zoneLeft } : {}),
+      ...(pushLater === true ? { pushLater } : {}),
     };
   } catch {
     return undefined;
@@ -48,25 +54,25 @@ function read(person: string): IKept | undefined {
 /** Every change starts from what is there now: another tab of the same person writes here too. */
 export function openKept(person: string): IKeeper {
   let last = read(person) ?? NOTHING;
-  /** The browser refused to keep it, so it lives as long as the page. */
-  let refused = false;
-  const now = () => (refused ? last : (last = read(person) ?? NOTHING));
-  const write = (kept: IKept) => {
-    last = kept;
-    try {
-      localStorage.setItem(KEY, JSON.stringify({ person, ...kept }));
-    } catch {
-      refused = true;
-    }
-  };
-  write(last);
+  /** It lives only as long as the page: the browser refused to keep it, or the person signed out. */
+  let onlyHere = false;
+  const now = () => (onlyHere ? last : (last = read(person) ?? NOTHING));
   return {
     read: now,
-    change: (how) => write(how(now())),
+    change(how) {
+      last = how(now());
+      if (onlyHere) return;
+      try {
+        localStorage.setItem(keyOf(person), JSON.stringify(last));
+      } catch {
+        onlyHere = true;
+      }
+    },
     clear() {
       last = NOTHING;
+      onlyHere = true;
       try {
-        localStorage.removeItem(KEY);
+        localStorage.removeItem(keyOf(person));
       } catch {
         // Nothing was kept either.
       }

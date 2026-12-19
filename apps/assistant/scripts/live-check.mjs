@@ -55,6 +55,8 @@ export async function checkLive(site, token, { every = 1_000 } = {}) {
   if (!token) return 'healthy; without a check token nothing was said';
 
   const cookie = await openSession(site, token);
+  // Every request after the first names whose page is asking.
+  let person;
   const ask = async (method, path, body) => {
     const answer = await askSite(site, `/api/me${path}`, {
       method,
@@ -63,6 +65,7 @@ export async function checkLive(site, token, { every = 1_000 } = {}) {
         // A browser sends the origin of its own page; this stands in for one.
         origin: site,
         'sec-fetch-site': 'same-origin',
+        ...(person ? { 'x-assistant-person': person } : {}),
         ...(body ? { 'content-type': 'application/json' } : {}),
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
@@ -88,6 +91,7 @@ export async function checkLive(site, token, { every = 1_000 } = {}) {
   const start = await ask('GET', '/start');
   if (start.status >= 400) throw new Error(`the conversation does not open: ${start.status}`);
   const { profile, rev } = start.body;
+  person = start.body.person;
   const name = randomBytes(6).toString('hex');
 
   const at = reminderMoment(Date.now());

@@ -34,7 +34,10 @@ const agents = [
   agent({ messagesToday: 37 }),
   agent({ id: 'a2', name: 'Kiln Street', messagesToday: 4 }),
 ];
-const reached = () => screen.queryByText(/have given all 200 answers for today/u);
+const reached = () =>
+  screen.queryByText(
+    new RegExp(`have given all ${LIMITS.ownerMessagesPerDay} answers for today`, 'u'),
+  );
 
 describe('Desk', () => {
   afterEach(() => {
@@ -45,7 +48,7 @@ describe('Desk', () => {
   it('shows what all agents answered today beside each one', async () => {
     const total = await open({ agents, messagesToday: 41 });
     expect(total.textContent).toContain(`41 of up to ${LIMITS.ownerMessagesPerDay}`);
-    expect(screen.getByText('37 of up to 100')).toBeTruthy();
+    expect(screen.getByText(`37 of up to ${LIMITS.agentMessagesPerDay}`)).toBeTruthy();
     // The day can end before that many.
     expect(screen.getByText(en.desk.sooner)).toBeTruthy();
     expect(screen.queryByText(en.desk.totalDeleted)).toBeNull();

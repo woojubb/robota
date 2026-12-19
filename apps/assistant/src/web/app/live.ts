@@ -2,7 +2,7 @@
 import type { IStart } from '../../shared/contract';
 import { unsubscribe } from '../push/browser';
 import { startOver } from './address';
-import { ask, CallError, type TCall } from './client';
+import { ask, CallError, namedAs, type TCall } from './client';
 import type { IDesk, IDeskActions } from './desk';
 import { openKept } from './kept';
 import { fromStart, withChanges, withOlder } from './known';
@@ -23,6 +23,8 @@ export interface ILive {
   begin(): () => void;
 }
 
+const isSignedOut = (error: unknown) => error instanceof CallError && error.code === 'signed_out';
+
 export function createLive(start: IStart, deps: { call: TCall; signedOut(): void }): ILive {
   const kept = openKept(start.person);
   const listeners = new Set<() => void>();
@@ -38,10 +40,11 @@ export function createLive(start: IStart, deps: { call: TCall; signedOut(): void
     try {
       return await deps.call(...input);
     } catch (error) {
-      if (error instanceof CallError && error.code === 'signed_out') deps.signedOut();
+      if (isSignedOut(error)) deps.signedOut();
       throw error;
     }
   }) as TCall;
+  const headers = namedAs(start.person);
 
   let desk: IDesk;
   const compose = (): IDesk => ({
@@ -156,6 +159,14 @@ export function createLive(start: IStart, deps: { call: TCall; signedOut(): void
     reporting = false;
   }
 
+  /** For the next person at this browser. */
+  function leaveNothing(): void {
+    outbox.stop();
+    kept.clear();
+    startOver();
+    deps.signedOut();
+  }
+
   const wake = () => {
     reader.wake();
     outbox.wake();
@@ -187,12 +198,20 @@ export function createLive(start: IStart, deps: { call: TCall; signedOut(): void
       signedOut: deps.signedOut,
       async signOut() {
         // First here, so that the browser shows nothing of the person whatever else fails.
-        await unsubscribe().catch(() => undefined);
-        await ask('DELETE', '/session');
-        outbox.stop();
-        kept.clear();
-        startOver();
-        deps.signedOut();
+        await unsubscribe(start.person).catch(() => undefined);
+        try {
+          await ask('DELETE', '/session', { headers });
+        } catch (error) {
+          // It had ended already, or somebody else is signed in here by now.
+          if (!isSignedOut(error)) throw error;
+        }
+        leaveNothing();
+      },
+      async leave(confirm) {
+        // Here the service may still refuse, and then everything stays as it was.
+        await ask('DELETE', '/account', { body: { confirm }, headers });
+        await unsubscribe(start.person).catch(() => undefined);
+        leaveNothing();
       },
       say: (text) => outbox.add(text),
       sendNow: (id) => outbox.sendNow(id),

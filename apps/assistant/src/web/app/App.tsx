@@ -8,7 +8,7 @@ import { SignIn } from '../site';
 import { Button } from '../ui';
 import './app.css';
 import { startOver } from './address';
-import { ask, call, CallError } from './client';
+import { ask, callAs, CallError, readStart } from './client';
 import { SignedIn } from './SignedIn';
 import { fill, LocaleContext, useWords } from './words';
 
@@ -30,7 +30,7 @@ type TStage =
 async function findStage(): Promise<TStage> {
   try {
     const { signedIn } = await ask<ISessionView>('GET', '/session');
-    return signedIn ? { name: 'desk', start: await call('GET /start') } : { name: 'signedOut' };
+    return signedIn ? { name: 'desk', start: await readStart() } : { name: 'signedOut' };
   } catch (error) {
     const code = error instanceof CallError ? error.code : 'unavailable';
     return code === 'signed_out'
@@ -95,7 +95,7 @@ function Stages() {
     if (found.name !== 'desk') return;
     const { person, pushKey } = found.start;
     // Notifications that cannot be put in order now are looked at again with the next start.
-    await settle({ person, pushKey, call }).catch(() => undefined);
+    await settle({ person, pushKey, call: callAs(person) }).catch(() => undefined);
   }, []);
   useEffect(() => void open(), [open]);
   useEffect(() => {

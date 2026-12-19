@@ -121,7 +121,7 @@ describe('a mail that waits', () => {
   });
 
   it.each([
-    ['person_daily_limit', /^Up to 3 emails a day, 1 on the first day/u],
+    ['person_daily_limit', /^Up to 3 emails a day, and 1 in the first 24 hours/u],
     ['offline', /it will not go out twice/u],
     ['conflict', /already decided in another window/u],
   ] as const)('explains a refusal and stays (%s)', async (code, said) => {
@@ -162,7 +162,9 @@ describe('what became of a mail', () => {
     press('Write it again as a new email');
     expect(await screen.findByText(/I asked for a new email/u)).toBeTruthy();
     expect(calls).toHaveLength(1);
-    const { text } = calls[0]?.body as { text: string };
+    const { id, text } = calls[0]?.body as { id: string; text: string };
+    // By this the server knows that the person did not type the address in it.
+    expect(id).toMatch(/^letter-[\da-f-]{36}$/u);
     for (const part of [letter.to, letter.subject, letter.body]) expect(text).toContain(part);
   });
 });

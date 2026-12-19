@@ -83,7 +83,7 @@ function Topic({
   const heading = useId();
   if (memories.length === 0) return null;
   return (
-    <section aria-labelledby={heading}>
+    <section aria-labelledby={heading} data-place="" tabIndex={-1}>
       <h2 id={heading}>{title}</h2>
       <ul>
         {memories.map((memory) => (

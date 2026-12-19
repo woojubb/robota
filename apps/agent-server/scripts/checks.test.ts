@@ -131,7 +131,9 @@ describe('the check of a run', () => {
 
   it('lets a delivery to production stand when only the provider budget is spent, and says it loudly', async () => {
     const { api, key } = await failing('agent.run/model-billing');
-    expect(await checkDelivered('production', api, key)).toMatch(/^::warning .*budget/);
+    const warning = await checkDelivered('production', api, key);
+    expect(warning).toMatch(/^::warning .*budget/);
+    expect(warning).toContain('until the operator ends the cause at the provider');
     await expect(checkDelivered('staging', api, key)).rejects.toThrow(/model-billing/);
     const broken = await failing('agent.run/model-network');
     await expect(checkDelivered('production', broken.api, broken.key)).rejects.toThrow(
@@ -279,6 +281,7 @@ describe('what an incident says', () => {
       { what: 'The guide agent', error: new Error('its turn ended failed unavailable') },
     ]);
     expect(spent).toMatch(/budget at the model provider is spent/);
+    expect(spent).toContain('until the operator ends the cause at the provider');
     expect(spent).toContain('agent.run/model-billing');
     expect(spent).toContain('The guide agent');
     const refused = incidentOf([

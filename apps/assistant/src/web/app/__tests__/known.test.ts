@@ -29,6 +29,24 @@ describe('what the page knows', () => {
     expect(whole.more).toBe(false);
   });
 
+  it('keeps a change to an item that is only being loaded, and a removal too', () => {
+    const before = fromStart(start({ items: [item(50)], more: true }));
+    const meanwhile = withChanges(
+      before,
+      changes({ items: [item(48, { text: 'changed' }), item(47, { who: 'gone' }), item(3)] }),
+    );
+    const older = { items: [item(47), item(48, { text: 'as it was' }), item(49)], more: true };
+    const after = withOlder(meanwhile, older);
+    expect(after.items.map(({ pos, text }) => [pos, text])).toEqual([
+      [48, 'changed'],
+      [49, 'words 49'],
+      [50, 'words 50'],
+    ]);
+    expect(positions(withOlder(after, { items: [item(2)], more: false }))).toEqual([
+      2, 3, 48, 49, 50,
+    ]);
+  });
+
   it('forgets the turn and what comes next when the server no longer names them', () => {
     const before = fromStart(
       start({ turn: { id: 't', state: 'working' }, next: { title: 'a', at: 'b' } }),

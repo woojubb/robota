@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LIMITS, type IItem, type IStart } from '../../../shared/contract';
@@ -13,6 +13,7 @@ import { createLive, type ILive } from '../../app/live';
 import { LocaleContext } from '../../app/words';
 import { dialogGaps } from '../../dev/render';
 import { words } from '../../messages/thread';
+import { keepFocus } from '../../ui/focus';
 import korean from './__fixtures__/korean.json';
 
 vi.mock('../../agenda', () => ({ EntryCard: () => <p>entry card</p> }));
@@ -25,6 +26,7 @@ let browser: ReturnType<typeof standInBrowser>;
 let end: () => void;
 
 function Around({ live }: { live: ILive }) {
+  useEffect(keepFocus, []);
   const desk = useSyncExternalStore(live.subscribe, live.desk);
   return (
     <LocaleContext value="en">
@@ -158,10 +160,7 @@ describe('words that are not sent yet', () => {
   it('asks what to do with old ones, and does it', async () => {
     const at = new Date(Date.now() - 20 * 60_000).toISOString();
     const words = ['one', 'two'].map((text) => ({ id: text, text, at }));
-    localStorage.setItem(
-      'assistant',
-      JSON.stringify({ person: 'p1', words, draft: '', shown: [] }),
-    );
+    localStorage.setItem('assistant:p1', JSON.stringify({ words, draft: '', shown: [] }));
     const { bodies } = await open();
     expect(bodies('POST /messages')).toEqual([]);
     expect(screen.getAllByText(t.held.old)).toHaveLength(2);
@@ -220,6 +219,25 @@ describe('what was said', () => {
     expect(screen.getByText('Old page').closest('a')).toBeNull();
   });
 
+  it('keeps a name from outside from turning the words around it, such as the site of a link', async () => {
+    const title = 'bank.example \u202egro.live';
+    const { container } = await open({
+      items: [
+        item(1, {
+          text: `see [${title}](https://evil.example/x)`,
+          sources: [{ title, url: 'https://evil.example/x' }],
+          used: [{ id: 'a', text: title }],
+        }),
+      ],
+    });
+    const apart = [...container.querySelectorAll('bdi')].map(({ textContent }) => textContent);
+    expect(apart.filter((text) => text === title)).toHaveLength(3);
+    for (const site of container.querySelectorAll('.site')) {
+      expect(site.querySelector('bdi')?.textContent).toBe('evil.example');
+      expect(site.closest('bdi')).toBeNull();
+    }
+  });
+
   it('shows the first of many sources and the others on request', async () => {
     const sources = Array.from({ length: 6 }, (_, i) => ({
       title: `Page ${i}`,
@@ -248,6 +266,15 @@ describe('what was said', () => {
       kind: 'remind',
       title: 'tell me again this evening',
     });
+  });
+
+  it('says under an answer that sounds otherwise that nothing was changed, with nothing to press', async () => {
+    await open({ items: [item(1, { unchanged: true })] });
+    const line = screen.getByText(t.unchanged);
+    expect(line.closest('[data-pos]')?.querySelector('button')).toBeNull();
+    cleanup();
+    await open({ items: [item(1)] });
+    expect(screen.queryByText(t.unchanged)).toBeNull();
   });
 
   it('says what could not be mailed', async () => {
@@ -280,7 +307,7 @@ describe('what was said', () => {
       { next: { title: 'Yoga', at: new Date(Date.now() + 86_400_000).toISOString() } },
       {},
     );
-    expect(screen.getByText(/^tomorrow .* Yoga$/u)).toBeTruthy();
+    expect(screen.getByText('Yoga').parentElement?.textContent).toMatch(/^tomorrow .* Yoga$/u);
     expect(live.desk().next?.title).toBe('Yoga');
     end();
     cleanup();

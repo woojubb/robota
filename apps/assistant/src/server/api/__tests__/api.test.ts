@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { PERSON_HEADER } from '../../../shared/contract';
 import { CHECK_ADDRESS } from '../../directory/people';
 import { CHECK_TOKEN, setting, SITE } from './setting';
 
@@ -113,7 +114,7 @@ describe('a request of a person', () => {
     await a.signIn('a@example.org');
     const request = new Request(`${SITE}/api/me/memories/none?words=1`, {
       method: 'DELETE',
-      headers: { cookie: a.cookie, origin: SITE },
+      headers: { cookie: a.cookie, origin: SITE, [PERSON_HEADER]: (await a.person()) ?? '' },
       body: new Uint8Array(),
     });
     expect(request.body).not.toBeNull();
@@ -155,6 +156,43 @@ describe('a request of a person', () => {
     for (const input of [{ body: big }, { raw: '[1]' }, { raw: 'no json' }])
       expect((await a.ask('POST /api/me/messages', input)).status).toBe(400);
     expect(only(s.objects.values()).asked).toHaveLength(1);
+  });
+
+  it('answers a page that was opened for somebody else as signed out, and changes nothing', async () => {
+    const s = setting();
+    const shared = s.browser();
+    await shared.signIn('a@example.org');
+    const before = (await shared.ask('GET /api/me/start')).json['person'] as string;
+    await shared.signIn('b@example.org');
+    const cookie = shared.cookie;
+    const [, second] = [...s.objects.values()];
+    const asked = second?.asked.length;
+    for (const named of [before, '', 'nobody'])
+      for (const route of [
+        'GET /api/me/changes?after=0&wait=0',
+        'GET /api/me/export',
+        'POST /api/me/messages',
+      ]) {
+        const answer = await shared.ask(route, {
+          headers: { [PERSON_HEADER]: named },
+          ...(route.startsWith('POST') ? { body: { id: 'words-of-a', text: 'mine', at: '' } } : {}),
+        });
+        expect(answer).toMatchObject({ status: 401, json: { error: { code: 'signed_out' } } });
+        expect(answer.headers.has('set-cookie')).toBe(false);
+      }
+    expect(second?.asked).toHaveLength(asked ?? -1);
+    // Nor does signing out there, or leaving, end anything of the other person.
+    for (const [route, body] of [
+      ['DELETE /api/session', {}],
+      ['DELETE /api/account', { confirm: 'b@example.org' }],
+    ] as const) {
+      const answer = await shared.ask(route, { headers: { [PERSON_HEADER]: before }, body });
+      expect(answer).toMatchObject({ status: 401, json: { error: { code: 'signed_out' } } });
+      expect(answer.headers.has('set-cookie')).toBe(false);
+    }
+    // The person who is there goes on undisturbed.
+    expect(shared.cookie).toBe(cookie);
+    expect((await shared.ask('GET /api/me/agenda')).status).toBe(200);
   });
 
   it('that writes is taken only from the pages of the service', async () => {
@@ -206,6 +244,19 @@ describe('a request of a person', () => {
     );
     expect(file.text).toContain('\n  "profile": {\n');
   });
+});
+
+it('signing out ends the session in this browser only', async () => {
+  const s = setting();
+  const [a, phone] = [s.browser(), s.browser()];
+  await a.signIn('a@example.org');
+  await phone.signIn('a@example.org');
+  const { cookie } = a;
+  expect((await a.ask('DELETE /api/session', { body: {} })).status).toBe(200);
+  expect(a.cookie).toBe('');
+  a.cookie = cookie;
+  expect((await a.ask('GET /api/me/start')).status).toBe(401);
+  expect((await phone.ask('GET /api/me/start')).status).toBe(200);
 });
 
 describe('leaving', () => {

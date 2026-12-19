@@ -7,5 +7,7 @@
   "whole": "{hour} {part}",
   "half": "{hour}:30 {part}",
   "other": "{hour}:{padded} {part}",
-  "moment": "{date} at {time}"
+  "moment": "{date} at {time}",
+  "weekday": "day",
+  "day": "{month}/{day}"
 }

@@ -182,11 +182,14 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
         refs,
       });
       const doing = new Map(calls.map(({ id, name }) => [id, ports.agent.doing(name)]));
-      const isChange = (call: string) => doing.get(call) !== 'recalling';
       store.keepResults(
         turn.run,
         action,
-        done.map((one) => ({ ...one, changed: !one.isError && isChange(one.toolCallId) })),
+        done.map((one) => {
+          const isChange = doing.get(one.toolCallId) !== 'recalling';
+          const isRefused = one.isError === true;
+          return { ...one, changed: isChange && !isRefused, refused: isChange && isRefused };
+        }),
       );
       store.set(turn.id, {
         refs: refs.keep(),

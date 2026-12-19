@@ -27,11 +27,13 @@ export interface IMemoryParts {
 export function createMemoryTools(parts: IMemoryParts): ITool[] {
   const { core, ports, book, removal, exchange, correct } = parts;
 
-  /** The memory was spoken of here, and in what led here. */
+  /** The memory was spoken of here, and in what led here, where it was not kept yet. */
   function spokenOf(id: string, turn: string, how: 'noted' | 'used'): void {
     const memory = book.get(id);
     if (!memory) return;
-    for (const one of exchange.turnsOf(sentenceOf(memory), turn)) book.link(id, one, how);
+    book.link(id, turn, how);
+    for (const earlier of exchange.before(id, sentenceOf(memory), turn))
+      book.link(id, earlier, 'used');
   }
 
   const recall: ITool = {
@@ -82,7 +84,6 @@ export function createMemoryTools(parts: IMemoryParts): ITool[] {
     description:
       'Keep one lasting fact about the person, in their language, short and without a subject. Not for dates or tasks (use add_entry), nor for passwords, card or identity numbers. Health, faith, politics and the like only when they asked you to remember it.',
     doing: 'noting',
-    ownWishOnly: true,
     parameters: {
       type: 'object',
       properties: {
@@ -95,6 +96,13 @@ export function createMemoryTools(parts: IMemoryParts): ITool[] {
       required: ['text', 'about'],
     },
     run(args, call) {
+      // Refused here and not by `ownWishOnly`, because it has to be noted: they may insist in a later turn.
+      if (call.web) {
+        exchange.refusedIn(call.turn);
+        return no(
+          'you have read from the web in this run, so nothing is kept from it. Ask them whether you should remember it.',
+        );
+      }
       if (removal.outdates(call))
         return no(
           'they deleted a memory while you were at work, and you may still know it. Nothing more is kept in this reply; they can say it again.',

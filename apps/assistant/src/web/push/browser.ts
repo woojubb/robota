@@ -3,11 +3,10 @@
  * without a question to the person; the browser's question comes only from `subscribe`, on a press.
  */
 import type { TCall } from '../app/client';
+import { clearOwner, readOwner, writeOwner } from './owner';
 
 const WORKER = '/worker.js';
 const SCOPE = '/app';
-/** Who turned them on here: the next person at this browser must not get them. */
-const OWNER = 'notifications-of';
 const READY_MS = 10_000;
 const LABEL_CHARS = 80;
 
@@ -46,7 +45,7 @@ export async function standing({ person, pushKey }: ISubscriber): Promise<TStand
   if (Notification.permission === 'denied') return 'refused';
   const subscription = await existing();
   if (!subscription) return 'off';
-  if (localStorage.getItem(OWNER) !== person) return 'other';
+  if ((await readOwner()) !== person) return 'other';
   return Notification.permission === 'granted' && madeWith(subscription, pushKey) ? 'on' : 'off';
 }
 
@@ -90,10 +89,7 @@ async function ready(): Promise<ServiceWorkerRegistration> {
 export async function subscribe({ person, pushKey, call }: ISubscriber): Promise<void> {
   const { pushManager } = await ready();
   let subscription = await pushManager.getSubscription();
-  if (
-    subscription &&
-    (!madeWith(subscription, pushKey) || localStorage.getItem(OWNER) !== person)
-  ) {
+  if (subscription && (!madeWith(subscription, pushKey) || (await readOwner()) !== person)) {
     await subscription.unsubscribe();
     subscription = null;
   }
@@ -103,21 +99,28 @@ export async function subscribe({ person, pushKey, call }: ISubscriber): Promise
   });
   try {
     await tell(call, subscription);
-    localStorage.setItem(OWNER, person);
+    await writeOwner(person);
   } catch (error) {
     await subscription.unsubscribe().catch(() => false);
     throw error;
   }
 }
 
-/** Ends them in the browser first: what the service still sends then reaches nobody. */
-export async function unsubscribe(call?: TCall): Promise<void> {
-  if (!supported()) return;
+/** Ends what this person turned on here; a page they left open does not touch those of the next. */
+export async function unsubscribe(person: string, call?: TCall): Promise<void> {
+  if (supported() && (await readOwner()) === person) await end(call);
+}
+
+/** In the browser first: what the service still sends then reaches nobody. */
+async function end(call?: TCall): Promise<void> {
   const subscription = await existing();
-  localStorage.removeItem(OWNER);
+  await clearOwner();
   if (!subscription) return;
   const { endpoint } = subscription;
   await subscription.unsubscribe();
+  // What is still on the screen was for this person too.
+  const registration = await navigator.serviceWorker.getRegistration(SCOPE);
+  for (const shown of (await registration?.getNotifications()) ?? []) shown.close();
   await call?.('DELETE /devices', { body: { endpoint } });
 }
 
@@ -127,7 +130,7 @@ export async function unsubscribe(call?: TCall): Promise<void> {
  */
 export async function settle(who: ISubscriber): Promise<void> {
   const now = await standing(who);
-  if (now === 'other') return unsubscribe();
+  if (now === 'other') return end();
   const subscription = now === 'on' ? await existing() : null;
   if (subscription) await tell(who.call, subscription);
 }

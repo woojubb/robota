@@ -1,7 +1,10 @@
 /**
- * Korean hours counted to 24, which a model copies from its tools and nobody says, as people say them.
+ * Korean hours counted to 24 and dates with a stroke, which a model copies from its tools and nobody says,
+ * as people say them.
  * The signs around a number are those of the app's own way to say a time, read the other way round.
  */
+import { fill } from '@robota-sdk/service-kit';
+
 import { sayTime } from '../messages/times';
 import ko from '../messages/times/ko.json';
 
@@ -19,7 +22,17 @@ const COUNTED = new RegExp(
   'gu',
 );
 
+/** Only in brackets behind a weekday, since a stroke between two numbers is as often a fraction. */
+const DATE = new RegExp(
+  `(?<=${ko.weekday}\\s?\\()(1[0-2]|0?[1-9])/(3[01]|[12]\\d|0?[1-9])(?=\\))`,
+  'gu',
+);
+
 export const withSpokenHours = (text: string): string =>
-  text.replace(COUNTED, (_whole, hour: string, minute?: string, half?: string) =>
-    sayTime(`${hour}:${half ? '30' : (minute ?? '0').padStart(2, '0')}`, 'ko'),
-  );
+  text
+    .replace(COUNTED, (_whole, hour: string, minute?: string, half?: string) =>
+      sayTime(`${hour}:${half ? '30' : (minute ?? '0').padStart(2, '0')}`, 'ko'),
+    )
+    .replace(DATE, (_whole, month: string, day: string) =>
+      fill(ko.day, { month: String(Number(month)), day: String(Number(day)) }),
+    );

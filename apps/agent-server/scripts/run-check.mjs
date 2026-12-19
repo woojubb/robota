@@ -46,7 +46,7 @@ export async function checkBackup(api, key) {
 /**
  * The check after a delivery. A run that got as far as a model provider whose budget is spent shows that
  * the code delivered works, so in production, the one environment that spends, it does not fail the
- * delivery: no code could be delivered until the budget resets.
+ * delivery: no code could be delivered until the operator ends the cause at the provider.
  */
 export async function checkDelivered(environment, api, key) {
   try {
@@ -54,7 +54,7 @@ export async function checkDelivered(environment, api, key) {
     return 'a run succeeded';
   } catch (error) {
     if (environment !== 'production' || !isSpentBudget(error)) throw error;
-    return `::warning title=No run can call a model::The budget at the model provider is spent, so what was delivered could be checked only up to the model call (${error.message}). Nobody gets an answer until the budget is raised or resets.`;
+    return `::warning title=No run can call a model::The budget at the model provider is spent, so what was delivered could be checked only up to the model call (${error.message}). Nobody gets an answer until the operator ends the cause at the provider.`;
   }
 }
 

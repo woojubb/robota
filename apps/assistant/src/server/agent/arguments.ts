@@ -10,15 +10,11 @@ const NAMES: Readonly<Record<string, string>> = {
   boolean: 'true or false',
   array: 'a list',
   object: 'an object',
-  null: 'null',
 };
 
 const asSchema = (value: unknown): TSchema => (value ?? {}) as TSchema;
-const listOf = (value: unknown): unknown[] =>
-  Array.isArray(value) ? value : value === undefined ? [] : [value];
 
 function isOf(type: unknown, value: unknown): boolean {
-  if (type === 'null') return value === null;
   if (type === 'array') return Array.isArray(value);
   if (type === 'object')
     return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -42,12 +38,6 @@ function fault(schema: TSchema, value: unknown): string | undefined {
 }
 
 function clean(schema: TSchema, value: unknown, path: string, faults: string[]): unknown {
-  const ways = listOf(schema['anyOf']).map(asSchema);
-  if (ways.length > 0) {
-    // The first way of which at least the kind fits says what is wrong inside.
-    const way = ways.find((one) => fault(one, value) === undefined) ?? ways[0];
-    return clean(asSchema(way), value, path, faults);
-  }
   const wrong = fault(schema, value);
   if (wrong) {
     faults.push(`"${path}" ${wrong}`);
@@ -69,14 +59,11 @@ function fields(
   path: string,
   faults: string[],
 ): Record<string, unknown> {
-  const required = listOf(schema['required']);
+  const required = (schema['required'] ?? []) as unknown[];
   const kept: [string, unknown][] = [];
   for (const [name, part] of Object.entries(asSchema(schema['properties']))) {
     const value = Object.hasOwn(given, name) ? given[name] : undefined;
-    const takesNull = [part, ...listOf(asSchema(part)['anyOf'])].some(
-      (one) => asSchema(one)['type'] === 'null',
-    );
-    if (value === undefined || (value === null && !takesNull)) {
+    if (value === undefined || value === null) {
       if (required.includes(name)) faults.push(`"${path}${name}" is missing`);
     } else kept.push([name, clean(asSchema(part), value, `${path}${name}`, faults)]);
   }

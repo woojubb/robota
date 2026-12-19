@@ -1,0 +1,267 @@
+[
+  {
+    "name": "a fact told with another request, and kept after something else",
+    "steps": [
+      {
+        "say": "나 첼로 배우는데 공연 찾아 줘",
+        "answer": "토요일에 있어요."
+      },
+      {
+        "say": "내일 비 와?",
+        "answer": "맑아요."
+      },
+      {
+        "say": "첼로 배우는 거 기억해 줘",
+        "keep": [
+          {
+            "text": "첼로를 배움",
+            "asked": true
+          }
+        ]
+      }
+    ],
+    "deleted": "첼로를 배움",
+    "gone": ["첼로 배우는데"],
+    "stays": ["비 와"]
+  },
+  {
+    "name": "two facts kept with one yes",
+    "steps": [
+      {
+        "say": "첼로랑 피아노 배우는 중인데 공연 있어?",
+        "answer": "있어요. 둘 다 기억할까요?"
+      },
+      {
+        "say": "응",
+        "keep": [
+          {
+            "text": "첼로를 배움",
+            "asked": true
+          },
+          {
+            "text": "피아노를 배움",
+            "asked": true
+          }
+        ]
+      }
+    ],
+    "deleted": "피아노를 배움",
+    "gone": ["첼로랑 피아노"],
+    "stays": []
+  },
+  {
+    "name": "a noun of one syllable",
+    "steps": [
+      {
+        "say": "딸이 이번에 학교 들어가",
+        "answer": "축하해요. 기억해 둘까요?"
+      },
+      {
+        "say": "오늘 저녁 뭐 먹지",
+        "answer": "찌개 어때요."
+      },
+      {
+        "say": "딸 얘기 기억해 둬",
+        "keep": [
+          {
+            "text": "딸이 초등학생임",
+            "asked": true
+          }
+        ]
+      }
+    ],
+    "deleted": "딸이 초등학생임",
+    "gone": ["딸이 이번에"],
+    "stays": ["저녁 뭐"]
+  },
+  {
+    "name": "only a verb in common",
+    "steps": [
+      {
+        "say": "주말에 등산 다녀왔어",
+        "answer": "좋았겠어요."
+      },
+      {
+        "say": "치과 다니는 거 기억해 줘",
+        "keep": [
+          {
+            "text": "강남역 치과에 다님",
+            "asked": true
+          }
+        ]
+      }
+    ],
+    "deleted": "강남역 치과에 다님",
+    "gone": ["치과 다니는"],
+    "stays": ["등산"]
+  },
+  {
+    "name": "only an ending in common",
+    "steps": [
+      {
+        "say": "어제 퀴즈를 풀었어",
+        "answer": "재미있었겠어요."
+      },
+      {
+        "say": "재즈도 자주 들어",
+        "keep": [
+          {
+            "text": "재즈를 자주 들음",
+            "asked": true
+          }
+        ]
+      }
+    ],
+    "deleted": "재즈를 자주 들음",
+    "gone": ["재즈도"],
+    "stays": ["퀴즈를"]
+  },
+  {
+    "name": "English, something else between",
+    "steps": [
+      {
+        "say": "I started learning the violin, any concerts?",
+        "answer": "One on Friday."
+      },
+      {
+        "say": "Will it rain tomorrow?",
+        "answer": "No."
+      },
+      {
+        "say": "Remember what I play",
+        "keep": [
+          {
+            "text": "Plays the violin",
+            "asked": true
+          }
+        ]
+      }
+    ],
+    "deleted": "Plays the violin",
+    "gone": ["violin"],
+    "stays": ["rain"]
+  },
+  {
+    "name": "English, only a liking in common",
+    "steps": [
+      {
+        "say": "I like hiking",
+        "answer": "Nice."
+      },
+      {
+        "say": "I like jazz",
+        "keep": [
+          {
+            "text": "Likes jazz",
+            "asked": true
+          }
+        ]
+      }
+    ],
+    "deleted": "Likes jazz",
+    "gone": ["jazz"],
+    "stays": ["hiking"]
+  },
+  {
+    "name": "a question that was declined",
+    "steps": [
+      {
+        "say": "내일 비 와?",
+        "answer": "맑아요. 더 볼까요?"
+      },
+      {
+        "say": "아니 괜찮아. 나 채식해",
+        "keep": [
+          {
+            "text": "채식을 함",
+            "asked": true
+          }
+        ]
+      }
+    ],
+    "deleted": "채식을 함",
+    "gone": ["채식해"],
+    "stays": ["비 와"]
+  },
+  {
+    "name": "something refused, then a fact of its own",
+    "steps": [
+      {
+        "say": "아침마다 혈압약 먹어",
+        "keep": [
+          {
+            "text": "혈압약을 먹음",
+            "asked": false
+          }
+        ]
+      },
+      {
+        "say": "나 첼로 배워",
+        "keep": [
+          {
+            "text": "첼로를 배움",
+            "asked": true
+          }
+        ]
+      }
+    ],
+    "deleted": "첼로를 배움",
+    "gone": ["첼로 배워"],
+    "stays": ["혈압약"]
+  },
+  {
+    "name": "something refused, kept in other words two turns later",
+    "steps": [
+      {
+        "say": "아침마다 한 알씩 먹기 시작했어",
+        "keep": [
+          {
+            "text": "고혈압 치료를 받음",
+            "asked": false
+          }
+        ]
+      },
+      {
+        "say": "내일 비 와?",
+        "answer": "맑아요."
+      },
+      {
+        "say": "우산 필요해?",
+        "answer": "아니요."
+      },
+      {
+        "say": "아까 말한 거 기억해 둬",
+        "keep": [
+          {
+            "text": "고혈압 치료를 받음",
+            "asked": true
+          }
+        ]
+      }
+    ],
+    "deleted": "고혈압 치료를 받음",
+    "gone": ["한 알씩"],
+    "stays": ["비 와", "우산"]
+  },
+  {
+    "name": "an answer to a question about somebody",
+    "steps": [
+      {
+        "say": "어제 지영이 만났어",
+        "answer": "반가웠겠어요. 지영 님은 누구예요?"
+      },
+      {
+        "say": "회사 동료야",
+        "keep": [
+          {
+            "text": "지영은 회사 동료임",
+            "asked": true
+          }
+        ]
+      }
+    ],
+    "deleted": "지영은 회사 동료임",
+    "gone": ["지영이", "회사 동료"],
+    "stays": []
+  }
+]

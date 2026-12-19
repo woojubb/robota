@@ -1,5 +1,15 @@
 {
   "first": "Hello, I am Desk. If there is one thing you must not forget tomorrow, what is it?",
+  "announces": [
+    "i'll",
+    "i will",
+    "let me",
+    "one moment",
+    "i'm checking",
+    "i am checking",
+    "i'm looking",
+    "i am looking"
+  ],
   "plain": {
     "failed": "I could not answer what you said earlier. Please say it once more.",
     "saved": "I could not finish my answer. What you see below is saved, the rest is not done yet. Tell me again if something is missing.",

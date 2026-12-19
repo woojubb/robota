@@ -2,12 +2,10 @@
 import { useState } from 'react';
 
 import { Problem, useAttempt, useProblemWords, type TProblem } from '../actions/attempt';
-import { ask } from '../app/client';
 import { useDesk } from '../app/desk';
 import { dateOf } from '../app/times';
 import { fill, useWords } from '../app/words';
 import { words } from '../messages/settings';
-import { unsubscribe } from '../push/browser';
 import { Button } from '../ui';
 import { Row } from './Row';
 import { TypedConfirmation } from './TypedConfirmation';
@@ -90,17 +88,15 @@ export function Leave() {
 }
 
 function Leaving({ onClose }: { onClose: () => void }) {
-  const { profile, signedOut } = useDesk();
+  const { profile, leave: leaveForGood } = useDesk();
   const { leaving: t } = useWords(words);
   const trouble = useTrouble();
   const { busy, problem, attempt } = useAttempt();
   async function leave(): Promise<void> {
-    const left = await attempt(() =>
-      ask<object>('DELETE', '/account', { body: { confirm: profile.email } }),
-    );
-    if (!left) return;
-    await unsubscribe().catch(() => undefined);
-    signedOut();
+    await attempt(async () => {
+      await leaveForGood(profile.email);
+      return {};
+    });
   }
   return (
     <TypedConfirmation

@@ -51,7 +51,7 @@ export function createThread(core: ICore, ports: IPorts, _host: IHost) {
       const id = item.id ?? core.newId();
       const known = sql.all('SELECT pos FROM thread WHERE id = ?', id)[0];
       if (known) return numberOf(known, 'pos');
-      const { used, noted, sources, cards, cut: short, notOnAgenda } = item;
+      const { used, noted, sources, cards, cut: short, notOnAgenda, unchanged } = item;
       const extra: IExtra = {
         ...(used?.length ? { used } : {}),
         ...(noted?.length ? { noted } : {}),
@@ -59,6 +59,7 @@ export function createThread(core: ICore, ports: IPorts, _host: IHost) {
         ...(cards?.length ? { cards } : {}),
         ...(short ? { cut: short } : {}),
         ...(notOnAgenda ? { notOnAgenda } : {}),
+        ...(unchanged ? { unchanged } : {}),
       };
       const turn = item.turn ?? null;
       return core.change(({ rev }) => {

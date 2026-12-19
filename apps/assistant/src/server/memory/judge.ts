@@ -47,7 +47,11 @@ const SAID = new RegExp(
     `(?:\\s+${anyOf(en.secretLinks)}(?![a-z]))*\\s*[:=]?\\s*([!-~]{4,})(?![!-~])(${ko.keptIn})?`,
   'giu',
 );
-const CARD_CHECK = /(?<![a-z])(?:cvc|cvv|cvn)(?![a-z])[^\p{L}\p{N}]{0,3}\d{3,4}(?!\d)/iu;
+const CARD_CHECK = new RegExp(
+  `(?<![a-z])(?:cvc|cvv|cvn)(?![a-z])(?:\\s*${ko.number}|\\s+(?:code|number))?` +
+    `\\s*${anyOf(ko.secretLinks)}?(?:\\s+${anyOf(en.secretLinks)})?[^\\p{L}\\p{N}]{0,3}\\d{3,4}(?!\\d)`,
+  'iu',
+);
 
 const isSaid = ([, value = '', keptIn]: RegExpExecArray): boolean =>
   /\d/u.test(value) && !(keptIn && /[a-z]/iu.test(value));
