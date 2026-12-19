@@ -72,33 +72,87 @@ it('states the limits of its variables in what the console offers', async () => 
   expect(page).toContain('12,345');
 });
 
-it("tells a member's project of its account's day, by the limits of its variables", async () => {
-  const { fetch, mails } = startWorker({ ACCOUNT_DAILY_UNITS: '12345' });
-  const site = 'https://console.example';
+const SITE = 'https://console.example';
+
+/** The headers of a person who signed up and is signed in. */
+async function signedUp({ fetch, mails }: ReturnType<typeof startWorker>) {
   const json = { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' };
-  await fetch(`${site}/v1/accounts`, {
+  await fetch(`${SITE}/v1/accounts`, {
     method: 'POST',
     headers: json,
     body: JSON.stringify({ email: 'ada@example.com' }),
   });
   const token = /#\/confirm\/(\S+)/.exec(mails[0]?.text ?? '')?.[1];
-  const signedIn = await fetch(`${site}/v1/accounts/confirm`, {
+  const signedIn = await fetch(`${SITE}/v1/accounts/confirm`, {
     method: 'POST',
     headers: json,
     body: JSON.stringify({ token, password: 'correct horse battery' }),
   });
-  const headers = {
-    ...json,
-    cookie: (signedIn.headers.get('set-cookie') ?? '').split(';')[0] ?? '',
-  };
-  const made = await fetch(`${site}/v1/projects`, {
+  const cookie = (signedIn.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+  return { ...json, cookie };
+}
+
+it("tells a member's project of its account's day, by the limits of its variables", async () => {
+  const server = startWorker({ ACCOUNT_DAILY_UNITS: '12345' });
+  const { fetch } = server;
+  const headers = await signedUp(server);
+  const made = await fetch(`${SITE}/v1/projects`, {
     method: 'POST',
     headers,
     body: JSON.stringify({ name: 'one' }),
   });
   const { id } = (await made.json()) as { id: string };
-  const usage = await (await fetch(`${site}/v1/projects/${id}/usage`, { headers })).json();
+  const usage = await (await fetch(`${SITE}/v1/projects/${id}/usage`, { headers })).json();
   expect(usage).toMatchObject({ account: { dailyUnitLimit: 12_345 }, sharedUsedUp: [] });
+});
+
+describe('looking things up on the web', () => {
+  const API = 'https://api.example';
+  const operator = { authorization: `Bearer ${OPERATOR}`, 'content-type': 'application/json' };
+
+  /** What a run that asks for web is answered, with a key of a project its maker just made. */
+  async function askFor(
+    server: ReturnType<typeof startWorker>,
+    site: string,
+    headers: Record<string, string>,
+    request: object,
+  ) {
+    const post = async (path: string, body: object) =>
+      (
+        await server.fetch(`${site}${path}`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(body),
+        })
+      ).json();
+    const { id } = (await post('/v1/projects', { name: 'one' })) as { id: string };
+    const { secret } = (await post(`/v1/projects/${id}/keys`, { label: 'k' })) as {
+      secret: string;
+    };
+    const answer = await server.fetch(`${API}/v1/runs/run-12345678`, {
+      method: 'PUT',
+      headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ capability: 'agent.run@1', request: { input: 'hi', ...request } }),
+    });
+    return { status: answer.status, body: await answer.json() };
+  }
+  const WEB = { web: { searches: 1, pages: 1 } };
+
+  it('is for the projects an operator made, and refused to those of members', async () => {
+    const server = startWorker({ WEB_SEARCH: 'vercel-ai-gateway' });
+    expect((await askFor(server, API, operator, WEB)).status).toBeLessThan(300);
+    const member = await signedUp(server);
+    const refused = await askFor(server, SITE, member, WEB);
+    expect(refused.status).toBe(400);
+    expect(refused.body.error.message).toContain('web');
+    expect((await askFor(server, SITE, member, {})).status).toBeLessThan(300);
+  });
+
+  it('is offered to nobody when nothing is set to search', async () => {
+    const refused = await askFor(startWorker(), API, operator, WEB);
+    expect(refused.status).toBe(400);
+    expect(refused.body.error.message).toContain('web');
+  });
 });
 
 describe('taking the data back to an earlier time', () => {

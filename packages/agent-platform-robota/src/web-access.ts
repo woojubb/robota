@@ -16,10 +16,32 @@ export interface IWebResult {
   publishedAt?: string;
 }
 
+/** What a search was charged, as the usage of a run states it for its model calls. */
+export type TWebCharge = {
+  /** What the services themselves stated they debited, in millionths of a dollar, never an estimate. */
+  chargeMicroUsd?: number;
+  /** How many calls that sum leaves out, because they stated no charge. */
+  unstatedCharges?: number;
+};
+
+/** A search that did not work, for one that can say what it was charged all the same. */
+export class WebSearchError extends Error {
+  constructor(
+    message: string,
+    readonly charge: TWebCharge,
+  ) {
+    super(message);
+  }
+}
+
+/**
+ * The charge is absent where a search costs nothing. One that throws anything but a `WebSearchError`
+ * counts as a charge nobody stated.
+ */
 export type TWebSearch = (
   query: string,
   options: { limit: number; signal: AbortSignal },
-) => Promise<{ results: IWebResult[] }>;
+) => Promise<{ results: IWebResult[]; charge?: TWebCharge }>;
 
 /** Why a page was not read; `not-allowed` is an address, or a redirect, the host may not reach. */
 export type TPageRefusal = 'not-allowed' | 'unreachable' | 'not-text' | 'too-large' | 'empty';
