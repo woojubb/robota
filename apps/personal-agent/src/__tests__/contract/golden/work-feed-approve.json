@@ -11,11 +11,9 @@
           },
           "at": "string",
           "body": "string",
-          "dismissed": "boolean",
           "goalId": "string",
           "id": "string",
           "kind": "string",
-          "runId": "string",
           "title": "string"
         }
       ]
@@ -26,7 +24,6 @@
       "kind": "approval",
       "title": "Send the update",
       "body": "Your agent wants to use ConnectorAct while working on this goal.",
-      "dismissed": false,
       "approval": [
         "ConnectorAct",
         "pending"
@@ -35,11 +32,9 @@
         "approval",
         "at",
         "body",
-        "dismissed",
         "goalId",
         "id",
         "kind",
-        "runId",
         "title"
       ]
     }
@@ -54,8 +49,7 @@
         "lastRunAt": "string",
         "readOnly": "boolean",
         "status": "string",
-        "title": "string",
-        "updatedAt": "string"
+        "title": "string"
       },
       "runs": [
         {
@@ -67,7 +61,6 @@
               "tool": "string"
             }
           ],
-          "goalId": "string",
           "id": "string",
           "startedAt": "string"
         }
@@ -87,14 +80,12 @@
       "lastRunAt",
       "readOnly",
       "status",
-      "title",
-      "updatedAt"
+      "title"
     ],
     "runs": [
       {
         "runKeys": [
           "actions",
-          "goalId",
           "id",
           "startedAt"
         ],
@@ -139,11 +130,9 @@
         },
         "at": "string",
         "body": "string",
-        "dismissed": "boolean",
         "goalId": "string",
         "id": "string",
         "kind": "string",
-        "runId": "string",
         "title": "string"
       }
     }
@@ -174,11 +163,9 @@
           },
           "at": "string",
           "body": "string",
-          "dismissed": "boolean",
           "goalId": "string",
           "id": "string",
           "kind": "string",
-          "runId": "string",
           "title": "string"
         }
       ]
@@ -189,7 +176,6 @@
       "kind": "approval",
       "title": "Send the update",
       "body": "Your agent wants to use ConnectorAct while working on this goal.",
-      "dismissed": false,
       "approval": [
         "ConnectorAct",
         "approved"
@@ -198,11 +184,9 @@
         "approval",
         "at",
         "body",
-        "dismissed",
         "goalId",
         "id",
         "kind",
-        "runId",
         "title"
       ]
     },
@@ -210,16 +194,13 @@
       "kind": "report",
       "title": "Send the update",
       "body": "The update went out.",
-      "dismissed": false,
       "approval": null,
       "itemKeys": [
         "at",
         "body",
-        "dismissed",
         "goalId",
         "id",
         "kind",
-        "runId",
         "title"
       ]
     }
@@ -234,8 +215,7 @@
         "lastRunAt": "string",
         "readOnly": "boolean",
         "status": "string",
-        "title": "string",
-        "updatedAt": "string"
+        "title": "string"
       },
       "runs": [
         {
@@ -248,7 +228,6 @@
             }
           ],
           "endedAt": "string",
-          "goalId": "string",
           "id": "string",
           "outcome": "string",
           "report": "string",
@@ -270,8 +249,7 @@
       "lastRunAt",
       "readOnly",
       "status",
-      "title",
-      "updatedAt"
+      "title"
     ],
     "runs": [
       {
@@ -280,7 +258,6 @@
         "runKeys": [
           "actions",
           "endedAt",
-          "goalId",
           "id",
           "outcome",
           "report",
@@ -316,11 +293,9 @@
         {
           "at": "string",
           "body": "string",
-          "dismissed": "boolean",
           "goalId": "string",
           "id": "string",
           "kind": "string",
-          "runId": "string",
           "title": "string"
         }
       ]

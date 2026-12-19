@@ -1,17 +1,17 @@
 {
   "approve an item that is not there": {
-    "status": 409,
+    "status": 503,
     "shape": {
       "error": "string"
     },
-    "error": "the agent is not running goals"
+    "error": "The agent is still starting"
   },
   "deny an item that is not there": {
-    "status": 409,
+    "status": 503,
     "shape": {
       "error": "string"
     },
-    "error": "the agent is not running goals"
+    "error": "The agent is still starting"
   },
   "dismiss an item that is not there": {
     "status": 400,

@@ -472,13 +472,9 @@
           "id": "string",
           "instructions": "string",
           "lastRunAt": "string",
-          "launch": {
-            "id": "string"
-          },
           "readOnly": "boolean",
           "status": "string",
-          "title": "string",
-          "updatedAt": "string"
+          "title": "string"
         }
       ]
     },
@@ -486,8 +482,7 @@
       "goals": [
         {
           "status": "done",
-          "readOnly": true,
-          "launched": true
+          "readOnly": true
         }
       ]
     }

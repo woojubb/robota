@@ -94,7 +94,10 @@ describe('starting a task over the API', () => {
       title: 'Check a fact on a page',
       readOnly: true,
       status: 'done',
-      launch: { id: first.body.launch.id },
+    });
+    // The launch mark is the agent's bookkeeping, which the API does not show.
+    expect((await target.capabilities.goals.get(first.body.goalId))?.launch).toEqual({
+      id: first.body.launch.id,
     });
     expect((await api.send('GET', 'goals')).body.goals).toHaveLength(1);
     const feed = (await api.send('GET', 'feed')).body.items as any[];

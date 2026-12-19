@@ -2,6 +2,8 @@
 import { badRequest, record, text } from '../base/kernel/fields.js';
 import { RefusedError } from '../base/kernel/refused.js';
 
+import { toGoalView } from '../goals/routes.js';
+
 import type { THandlers } from '../base/contract/route.js';
 import type { GoalBook } from '../goals/book.js';
 import type { IDEA_ROUTES } from './contract.js';
@@ -81,7 +83,7 @@ export function createIdeaRoutes({
           title: firstLine.length > 60 ? `${firstLine.slice(0, 57)}...` : firstLine,
           instructions: idea.text,
         });
-        return { idea: await ideas.takeUp(idea.id, `goal:${goal.id}`), goal };
+        return { idea: await ideas.takeUp(idea.id, `goal:${goal.id}`), goal: toGoalView(goal) };
       },
     },
   };

@@ -116,7 +116,8 @@ function caseFacts(found: TBody): unknown {
     history: (found.history as TBody[]).map((event) => event.kind),
     notes: (found.notes as TBody[]).length,
     waitingForAnswer: found.question !== undefined,
-    answered: found.lastAnsweredFeedItemId !== undefined,
+    // A case that was answered says so in its history; the card it kept for it is the agent's own bookkeeping.
+    answered: (found.history as TBody[]).some((event) => event.kind === 'answered'),
   };
 }
 
@@ -323,7 +324,8 @@ describe('the answer to a question in the feed', () => {
       case: caseFacts(bodyOf(answered).case),
       itemIsTheQuestion: bodyOf(answered).item.id === item.id,
       caseIsTheQuestions: bodyOf(answered).case.id === opened.id,
-      caseNamesTheAnsweredCard: bodyOf(answered).case.lastAnsweredFeedItemId === item.id,
+      caseNamesTheAnsweredCard:
+        (await started.capabilities.cases.get(opened.id))?.lastAnsweredFeedItemId === item.id,
     };
     await taken(started, opened.id);
     values['case-answered'] = caseFacts(
@@ -545,6 +547,11 @@ function runLedger(runs: TBody[], names: ReadonlyMap<string, string>): unknown {
   }));
 }
 
+/** The fields each run of a goal's read shows. */
+function runKeysOf(runs: TBody[]): unknown {
+  return runs.map((run) => Object.keys(run).sort());
+}
+
 /** Gives an id the next name of its kind, the first time it is met: the same id keeps its name across reads. */
 function nameOnce(names: Map<string, string>, id: unknown, kind: string): void {
   if (typeof id !== 'string' || names.has(id)) return;
@@ -604,14 +611,22 @@ describe('the goal that gives the agent a turn on a case', () => {
     const goalId = (await goals.list()).find((goal) => goal.caseId === opened.id)!.id;
     names.set(goalId, '<goal>');
     const record = async (stage: string): Promise<void> => {
+      // The API shows a goal as the person sees it; the bookkeeping of a case turn is read from the book.
       const list = bodyOf(await call(`goals-${stage}`, 'GET', 'goals'));
       const one = bodyOf(await call(`goal-${stage}`, 'GET', `goals/${goalId}`));
       const feed = bodyOf(await call(`feed-${stage}`, 'GET', 'feed'));
-      learn(names, one.goal, one.runs, feed);
+      const kept = (await goals.get(goalId)) as TBody;
+      const keptRuns = (await goals.runs(goalId)) as TBody[];
+      learn(names, kept, keptRuns, feed);
       values[stage] = {
-        goals: (list.goals as TBody[]).map((goal) => goalLedger(goal, names)),
-        goal: goalLedger(one.goal, names),
-        runs: runLedger(one.runs, names),
+        goals: await Promise.all(
+          (list.goals as TBody[]).map(async (goal) =>
+            goalLedger((await goals.get(goal.id)) as TBody, names),
+          ),
+        ),
+        goal: goalLedger(kept, names),
+        runs: runLedger(keptRuns, names),
+        shown: { goalKeys: Object.keys(one.goal).sort(), runKeys: runKeysOf(one.runs) },
         feed: feedLedger(feed, names),
       };
     };
@@ -669,10 +684,13 @@ describe('the goal that gives the agent a turn on a case', () => {
     await runner.stop();
     gate.open();
     const one = bodyOf(await call('goal-after-stop', 'GET', `goals/${goalId}`));
-    learn(names, one.goal, one.runs, { items: [] });
+    const kept = (await goals.get(goalId)) as TBody;
+    const keptRuns = (await goals.runs(goalId)) as TBody[];
+    learn(names, kept, keptRuns, { items: [] });
     values['after-stop'] = {
-      goal: goalLedger(one.goal, names),
-      runs: runLedger(one.runs, names),
+      goal: goalLedger(kept, names),
+      runs: runLedger(keptRuns, names),
+      shown: { goalKeys: Object.keys(one.goal).sort(), runKeys: runKeysOf(one.runs) },
     };
     await call('goals-after-stop', 'GET', 'goals');
     await call('feed-after-stop', 'GET', 'feed');

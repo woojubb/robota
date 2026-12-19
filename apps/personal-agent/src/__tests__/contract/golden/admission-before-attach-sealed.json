@@ -17,12 +17,12 @@
   "POST feed/:itemId/approve": {
     "admission": "settles",
     "status": 503,
-    "error": "The agent is stopping and changes nothing more."
+    "error": "The agent is still starting"
   },
   "POST feed/:itemId/deny": {
     "admission": "settles",
     "status": 503,
-    "error": "The agent is stopping and changes nothing more."
+    "error": "The agent is still starting"
   },
   "POST connectors/:connectorId/connect": {
     "admission": "work",

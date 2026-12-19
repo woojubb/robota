@@ -15,8 +15,7 @@
         "nextRunAt": "string",
         "readOnly": "boolean",
         "status": "string",
-        "title": "string",
-        "updatedAt": "string"
+        "title": "string"
       }
     }
   },
@@ -238,7 +237,7 @@
     "shape": {
       "error": "string"
     },
-    "error": "no such goal"
+    "error": "not found"
   },
   "goal read with a trailing segment": {
     "status": 404,
@@ -248,55 +247,32 @@
     "error": "not found"
   },
   "goal pause with a trailing segment": {
-    "status": 200,
+    "status": 404,
     "shape": {
-      "goal": {
-        "createdAt": "string",
-        "id": "string",
-        "instructions": "string",
-        "readOnly": "boolean",
-        "status": "string",
-        "title": "string",
-        "updatedAt": "string"
-      }
-    }
+      "error": "string"
+    },
+    "error": "not found"
   },
   "goal resume with a trailing segment": {
-    "status": 200,
+    "status": 404,
     "shape": {
-      "goal": {
-        "createdAt": "string",
-        "id": "string",
-        "instructions": "string",
-        "nextRunAt": "string",
-        "readOnly": "boolean",
-        "status": "string",
-        "title": "string",
-        "updatedAt": "string"
-      }
-    }
+      "error": "string"
+    },
+    "error": "not found"
   },
   "goals collection with a trailing segment": {
     "status": 404,
     "shape": {
       "error": "string"
     },
-    "error": "no such goal"
+    "error": "not found"
   },
   "goal run with a trailing segment": {
-    "status": 200,
+    "status": 404,
     "shape": {
-      "goal": {
-        "createdAt": "string",
-        "id": "string",
-        "instructions": "string",
-        "lastRunAt": "string",
-        "readOnly": "boolean",
-        "status": "string",
-        "title": "string",
-        "updatedAt": "string"
-      }
-    }
+      "error": "string"
+    },
+    "error": "not found"
   },
   "feed with a trailing segment": {
     "status": 404,
@@ -306,53 +282,32 @@
     "error": "not found"
   },
   "feed dismiss with a trailing segment": {
-    "status": 200,
-    "shape": {
-      "dismissed": "string"
-    }
-  },
-  "feed approve with a trailing segment": {
-    "status": 200,
-    "shape": {
-      "item": {
-        "approval": {
-          "detail": "string",
-          "state": "string",
-          "tool": "string"
-        },
-        "at": "string",
-        "body": "string",
-        "dismissed": "boolean",
-        "id": "string",
-        "kind": "string",
-        "title": "string"
-      }
-    }
-  },
-  "feed deny with a trailing segment": {
-    "status": 200,
-    "shape": {
-      "item": {
-        "approval": {
-          "detail": "string",
-          "state": "string",
-          "tool": "string"
-        },
-        "at": "string",
-        "body": "string",
-        "dismissed": "boolean",
-        "id": "string",
-        "kind": "string",
-        "title": "string"
-      }
-    }
-  },
-  "feed answer with a trailing segment": {
-    "status": 400,
+    "status": 404,
     "shape": {
       "error": "string"
     },
-    "error": "choice must be a string"
+    "error": "not found"
+  },
+  "feed approve with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "feed deny with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "feed answer with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
   },
   "case list with a trailing segment": {
     "status": 404,
@@ -383,19 +338,18 @@
     "error": "not found"
   },
   "case binding with a trailing segment": {
-    "status": 200,
-    "shape": {
-      "binding": {
-        "revision": "string"
-      }
-    }
-  },
-  "case binding change with a trailing segment": {
-    "status": 400,
+    "status": 404,
     "shape": {
       "error": "string"
     },
-    "error": "connectorId must be a connector id or null"
+    "error": "not found"
+  },
+  "case binding change with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
   },
   "ideas list with a trailing segment": {
     "status": 404,
@@ -891,15 +845,26 @@
     }
   },
   "goal stop with a trailing segment": {
-    "status": 200,
+    "status": 404,
     "shape": {
-      "stopped": "string"
-    }
+      "error": "string"
+    },
+    "error": "not found"
   },
   "goals after the trailing-segment calls": {
     "status": 200,
     "shape": {
-      "goals": []
+      "goals": [
+        {
+          "createdAt": "string",
+          "id": "string",
+          "instructions": "string",
+          "nextRunAt": "string",
+          "readOnly": "boolean",
+          "status": "string",
+          "title": "string"
+        }
+      ]
     }
   },
   "ideas after the trailing-segment calls": {
@@ -984,8 +949,6 @@
           },
           "at": "string",
           "body": "string",
-          "dismissed": "boolean",
-          "goalId?": "string",
           "id": "string",
           "kind": "string",
           "question?": {
@@ -997,7 +960,6 @@
             "state": "string",
             "text": "string"
           },
-          "runId?": "string",
           "title": "string"
         }
       ]
