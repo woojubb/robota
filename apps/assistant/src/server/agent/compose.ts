@@ -98,6 +98,33 @@ function newest(messages: readonly IMessage[], room: number): IMessage[] {
   return messages.slice(messages.length - count);
 }
 
+/** A changing tool rejects invented fields at every object depth. */
+function closed(node: Record<string, unknown>): Record<string, unknown> {
+  const properties = node['properties'];
+  const items = node['items'];
+  const anyOf = node['anyOf'];
+  const object = (value: unknown): value is Record<string, unknown> =>
+    value !== null && typeof value === 'object' && !Array.isArray(value);
+  return {
+    ...node,
+    ...(node['type'] === 'object' ? { additionalProperties: false } : {}),
+    ...(object(properties)
+      ? {
+          properties: Object.fromEntries(
+            Object.entries(properties).map(([name, part]) => [
+              name,
+              object(part) ? closed(part) : part,
+            ]),
+          ),
+        }
+      : {}),
+    ...(object(items) ? { items: closed(items) } : {}),
+    ...(Array.isArray(anyOf)
+      ? { anyOf: anyOf.map((part) => (object(part) ? closed(part) : part)) }
+      : {}),
+  };
+}
+
 /** Tools as the platform takes them; the one that looks something up by a `query` stands first. */
 function offered(tools: readonly ITool[], own: boolean) {
   const takesQuery = ({ parameters }: ITool) =>
@@ -105,10 +132,11 @@ function offered(tools: readonly ITool[], own: boolean) {
   return tools
     .filter(({ doing }) => !own || doing === 'recalling')
     .toSorted((one, other) => takesQuery(one) - takesQuery(other))
-    .map(({ name, description, parameters }) => ({
+    .map(({ name, description, parameters, doing }) => ({
       name,
       description: [description, TOOL_NOTES[name]].filter(Boolean).join(' '),
-      parameters,
+      parameters:
+        doing === 'recalling' ? { ...parameters, additionalProperties: true } : closed(parameters),
     }));
 }
 

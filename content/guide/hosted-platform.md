@@ -40,9 +40,11 @@ You describe functions; the agent decides when to call them. The run then stops 
 server does the work and answers, and the run goes on. The platform never reaches into your system. Describe
 the arguments with a JSON Schema in which each part has a `type`, an `enum` or an `anyOf`: a schema the model
 could not be told of is refused as `invalid_request`, with the tool, the place and what to write instead.
-What reaches your function fits that schema: the platform answers a wrong call itself, so that the agent puts
-it right, and leaves out fields you did not declare and those it wrote as `null` without need. Still check what
-a schema cannot say, such as whether the order is this person's.
+The platform answers a wrong call itself so the agent can put it right; that attempt still counts as a model
+call. An optional field written as `null` is left out unless the schema allows null. An undeclared field is kept when allowed, refused by `additionalProperties: false`, or validated without
+removal by a schema-valued `additionalProperties`. The platform
+does not judge `$ref`, `oneOf`, `allOf`, `pattern` or calls too large to check, so validate those and business rules
+such as whether the order belongs to this person before acting.
 This is a whole program for Node.js 22. Save it as `agent.mjs` and run it with `ROBOTA_API_KEY` set:
 
 ```javascript
