@@ -19,6 +19,12 @@ const page = (over: Partial<IWebPage> = {}): IWebPage => ({
   ...over,
 });
 
+const setupAccess = () => {
+  const readPage = vi.fn<IWebAccess['readPage']>(async () => page());
+  const access: IWebAccess = { search: async () => ({ results: [] }), readPage };
+  return { access, readPage };
+};
+
 function setup(
   options: {
     results?: IWebResult[];
@@ -96,6 +102,7 @@ describe('web_search', () => {
     expect(web.use).toEqual({
       searches: 1,
       pages: 0,
+      refused: 0,
       found: ['https://shop.example.com/mug', 'http://news.example.com/a'],
     });
   });
@@ -128,6 +135,24 @@ describe('web_search', () => {
     expect(outcome.sources).toHaveLength(1);
     expect(outcome.sources?.[0]?.title).toHaveLength(200);
     expect(web.use.found).toEqual(['https://shop.example.com/mug']);
+  });
+
+  it('drops a result whose address names no http scheme, and shows the good one beside it', async () => {
+    for (const url of [
+      'example.com/x',
+      '//example.com/x',
+      'example.com:443/x',
+      'a.b:443/x',
+      'https:example.com/x',
+      'http//example.com/x',
+    ]) {
+      const { look, web } = setup({ results: [result({ url }), result()] });
+      expect(await look(), url).toMatchObject({
+        isError: false,
+        sources: [{ title: 'A mug', url: 'https://shop.example.com/mug' }],
+      });
+      expect(web.use.found, url).toEqual(['https://shop.example.com/mug']);
+    }
   });
 
   it('takes no more results than it asked for, and names a source without a title by its host', async () => {
@@ -240,12 +265,44 @@ describe('read_page', () => {
     expect(web.use.pages).toBe(1);
   });
 
+  it('closes after ten refused addresses, also across a wait, without looking for another', async () => {
+    const said = vi.fn(() => ['Read example.com/a']);
+    const { access, readPage } = setupAccess();
+    const tools = (use?: IWebUse) =>
+      createWebTools(access, {
+        bounds: { searches: 1, pages: 5 },
+        withhold: [],
+        said,
+        use,
+        spending: async () => undefined,
+      });
+    const first = tools();
+    const open = (web: typeof first, url: string) => web.call('read_page', { url }, signal);
+    for (let i = 0; i < 9; i += 1)
+      expect((await open(first, `https://evil.test/${i}`)).text).toMatch(/^This address was not/);
+    expect((await open(first, 'https://example.com/a')).isError).toBe(false);
+    expect((await open(first, 'https://evil.test/9')).text).toMatch(/^This address was not/);
+    const looked = said.mock.calls.length;
+    const second = tools(JSON.parse(JSON.stringify(first.use)) as IWebUse);
+    for (const url of ['https://evil.test/10', 'https://example.com/a'])
+      expect(await open(second, url)).toEqual({
+        text: expect.stringMatching(/closed/),
+        isError: true,
+      });
+    expect(said).toHaveBeenCalledTimes(looked);
+    expect(readPage).toHaveBeenCalledTimes(1);
+  });
+
   it('names where the page was read after a redirect, unless that is an address never shown', async () => {
     const asked = 'https://shop.example.com/mug';
     for (const [url, shown] of [
       ['https://www.example.com/mugs/1', 'https://www.example.com/mugs/1'],
       [`https://www.example.com/${'a'.repeat(1_024)}`, asked],
       ['javascript:alert(1)', asked],
+      ['www.example.com/mugs/1', asked],
+      ['//www.example.com/mugs/1', asked],
+      ['www.example.com:443/mugs/1', asked],
+      ['', asked],
     ] as const) {
       const outcome = await setup({ said: [asked], read: page({ url }) }).open(asked);
       expect(outcome.sources).toEqual([{ title: 'A mug', url: shown }]);
