@@ -88,7 +88,10 @@ export interface IStart extends IChanges {
 }
 
 export interface ISayInput {
-  /** Made by the page: the same id again is the same message. */
+  /**
+   * Made by the page: the same id again is the same message. One that begins with `letter-` was composed by
+   * the page from a letter, so an address in it does not count as given by the person themself.
+   */
   id: string;
   text: string;
   /** When it was written. */

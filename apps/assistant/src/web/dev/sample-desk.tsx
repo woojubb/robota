@@ -161,6 +161,7 @@ export function sampleDesk(
     refresh: () => undefined,
     editEntry: () => undefined,
     signOut: () => Promise.resolve(),
+    leave: () => Promise.resolve(),
     signedOut: () => undefined,
     say: () => undefined,
     sendNow: () => undefined,

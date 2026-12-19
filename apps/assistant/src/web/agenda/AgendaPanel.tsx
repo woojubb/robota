@@ -21,7 +21,7 @@ export function AgendaPanel() {
     .flatMap(({ kind, entries }) => entries.map((placed) => ({ ...placed, left: kind === 'left' })))
     .slice(0, SHOWN);
   return (
-    <section className="agenda-panel" aria-labelledby={heading}>
+    <section className="agenda-panel" aria-labelledby={heading} data-place="" tabIndex={-1}>
       <header>
         <h2 id={heading}>{t.title}</h2>
         <a href="/app/agenda">{t.all}</a>
@@ -33,7 +33,7 @@ export function AgendaPanel() {
             <EntryTime wall={wall} />
             <div className="agenda-what">
               <button type="button" onClick={() => desk.editEntry(entry)}>
-                {entry.title}
+                <bdi>{entry.title}</bdi>
               </button>
             </div>
             <span className="agenda-often">

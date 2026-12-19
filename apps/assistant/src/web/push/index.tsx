@@ -11,9 +11,6 @@ import { useNotifications, type TNotifications } from './use-notifications';
 
 import './push.css';
 
-/** Put off on this browser by this person; the settings still offer them. */
-const laterKey = (person: string) => `notifications-later-${person}`;
-
 function useStateWords(): (state: TNotifications) => string {
   const { states } = useWords(words);
   const { mailReminders } = useDesk().profile;
@@ -27,12 +24,12 @@ function useTrouble(): (problem: TProblem | undefined) => string | undefined {
 }
 
 export function PushCard() {
-  const { person } = useDesk();
+  const { kept } = useDesk();
   const t = useWords(words);
   const say = useStateWords();
   const trouble = useTrouble();
   const { state, problem, turnOn } = useNotifications();
-  const [later, setLater] = useState(() => localStorage.getItem(laterKey(person)) !== null);
+  const [later, setLater] = useState(() => kept.read().pushLater === true);
   const offers = state === 'off' || state === 'other' || state === 'asking' || state === 'turning';
   if (state === 'checking') return null;
   if (!offers || later)
@@ -57,7 +54,7 @@ export function PushCard() {
           kind="quiet"
           disabled={busy}
           onClick={() => {
-            localStorage.setItem(laterKey(person), '1');
+            kept.change((was) => ({ ...was, pushLater: true }));
             setLater(true);
           }}
         >

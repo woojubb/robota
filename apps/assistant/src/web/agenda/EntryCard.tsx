@@ -138,7 +138,9 @@ function KeptEntry({ card }: { card: TEntryCard }) {
         {wall ? times.when(wall) : t.undated}
         {repeat ? <span>{times.often(entry)}</span> : null}
       </p>
-      <p className="entry-what">{title}</p>
+      <p className="entry-what">
+        <bdi>{title}</bdi>
+      </p>
       {ends ? (
         <p className="entry-outcome" role="status">
           {state === 'gone' ? t.card.removed : t.card.finished}

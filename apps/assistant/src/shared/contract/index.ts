@@ -14,6 +14,13 @@ import type { IDeviceInput, IProfile, TProfileChange } from './profile';
 import type { IChanges, IItem, ISayInput, IStart } from './thread';
 
 /**
+ * Names the person a page was opened for, as `GET /start` told it, on every other request below `/api/me`
+ * and on signing out and leaving. A tab outlives its session: without this, one left open would act for
+ * whoever signs in next.
+ */
+export const PERSON_HEADER = 'x-assistant-person';
+
+/**
  * Every route of a signed-in person, as `METHOD /path` under `/api/me`: what it takes and gives.
  * `:id` stands for one path segment. The server's table and the page's client are typed by it.
  */

@@ -6,15 +6,16 @@ import { CallError } from '../../app/client';
 import type { IDesk, IDeskActions } from '../../app/desk';
 import { renderOnDesk } from '../../dev/render';
 import { sampleDesk } from '../../dev/sample-desk';
-import { settle } from '../browser';
+import { settle, unsubscribe } from '../browser';
+import { readOwner, writeOwner } from '../owner';
 import { PushCard, PushRow } from '..';
+import { standInCaches } from './caches';
 
 const KEY = 'AQID';
-const OWNER = 'notifications-of';
 const bytes = (...values: number[]) => Uint8Array.from(values).buffer;
 
 /** A browser that can be notified: what it was asked, and the one subscription it holds. */
-function browser(
+async function browser(
   options: {
     permission?: NotificationPermission;
     answers?: NotificationPermission;
@@ -36,7 +37,9 @@ function browser(
   let subscription = options.subscribed
     ? held(options.subscribed, 'https://push.example/old')
     : null;
+  const onScreen = [{ close: () => log.push('close') }];
   const registration = {
+    getNotifications: async () => onScreen,
     pushManager: {
       getSubscription: async () => subscription,
       subscribe: async ({ applicationServerKey }: { applicationServerKey: Uint8Array }) => {
@@ -57,6 +60,7 @@ function browser(
   };
   vi.stubGlobal('isSecureContext', true);
   vi.stubGlobal('PushManager', class {});
+  vi.stubGlobal('caches', standInCaches());
   vi.stubGlobal('Notification', notification);
   Object.defineProperty(navigator, 'serviceWorker', {
     configurable: true,
@@ -70,7 +74,7 @@ function browser(
       ready: Promise.resolve(registration),
     },
   });
-  if (options.owner) localStorage.setItem(OWNER, options.owner);
+  if (options.owner) await writeOwner(options.owner);
   return { log, notification, held: () => subscription };
 }
 const answers = {
@@ -92,7 +96,7 @@ afterEach(() => {
 
 describe('notifications of this browser', () => {
   it('are asked for on a press only, then subscribed and told to the service', async () => {
-    const { log } = browser();
+    const { log } = await browser();
     const { calls } = row();
     expect(await said(/^While they are off, I tell you by mail/u)).toBeTruthy();
     expect(log).toEqual([]);
@@ -109,7 +113,7 @@ describe('notifications of this browser', () => {
   });
 
   it('say how to allow them when the browser refused, and leave nothing registered', async () => {
-    const { log } = browser({ answers: 'denied' });
+    const { log } = await browser({ answers: 'denied' });
     row();
     await said(/^While they are off/u);
     flip();
@@ -119,7 +123,7 @@ describe('notifications of this browser', () => {
   });
 
   it('notice when they were allowed in the settings of the browser', async () => {
-    const { notification } = browser({ permission: 'denied' });
+    const { notification } = await browser({ permission: 'denied' });
     row();
     await said(/^The browser blocks notifications/u);
     notification.permission = 'default';
@@ -134,14 +138,14 @@ describe('notifications of this browser', () => {
   });
 
   it('say what is left when mail is off too', async () => {
-    browser();
+    await browser();
     const { profile } = sampleDesk('en').desk;
     row({ profile: { ...profile, mailReminders: false } });
     expect(await said(/^Notifications and mail are both off/u)).toBeTruthy();
   });
 
   it('are subscribed again for another key of the service', async () => {
-    const { log } = browser({ subscribed: bytes(9, 9), owner: 'p1' });
+    const { log } = await browser({ subscribed: bytes(9, 9), owner: 'p1' });
     row();
     await said(/^While they are off/u);
     flip();
@@ -150,18 +154,18 @@ describe('notifications of this browser', () => {
   });
 
   it('of another person are named as such, and taken over on a press', async () => {
-    const { log } = browser({ subscribed: bytes(1, 2, 3), owner: 'somebody' });
+    const { log } = await browser({ subscribed: bytes(1, 2, 3), owner: 'somebody' });
     row();
     expect(await said(/^This browser has notifications of another person/u)).toBeTruthy();
     expect(isOn()).toBe(false);
     flip();
     await said(/^On\./u);
     expect(log.slice(-2)).toEqual(['unsubscribe', 'subscribe']);
-    expect(localStorage.getItem(OWNER)).toBe('p1');
+    expect(await readOwner()).toBe('p1');
   });
 
   it('are off again when the service did not take them', async () => {
-    const { held } = browser();
+    const { held } = await browser();
     const refused = () => {
       throw new CallError('offline');
     };
@@ -174,7 +178,7 @@ describe('notifications of this browser', () => {
   });
 
   it('end in the browser and at the service when turned off', async () => {
-    const { held } = browser({ subscribed: bytes(1, 2, 3), owner: 'p1' });
+    const { held } = await browser({ subscribed: bytes(1, 2, 3), owner: 'p1' });
     const { calls } = row();
     await said(/^On\./u);
     flip();
@@ -188,7 +192,7 @@ describe('notifications of this browser', () => {
 
 describe('the card that offers them', () => {
   it('turns them on', async () => {
-    browser();
+    await browser();
     renderOnDesk(<PushCard />, { pushKey: KEY }, answers);
     fireEvent.click(await screen.findByRole('button', { name: 'Turn on notifications' }));
     expect(await said(/^On\./u)).toBeTruthy();
@@ -196,7 +200,7 @@ describe('the card that offers them', () => {
   });
 
   it('is put off for good on this browser, and says where they are found later', async () => {
-    browser();
+    await browser();
     const { unmount } = renderOnDesk(<PushCard />, { pushKey: KEY });
     fireEvent.click(await screen.findByRole('button', { name: 'Later' }));
     expect(await said(/in the settings at any time/u)).toBeTruthy();
@@ -208,14 +212,29 @@ describe('the card that offers them', () => {
 
 describe('at the start of the page', () => {
   it("tells the service of one's own again, and ends another person's", async () => {
-    const own = browser({ subscribed: bytes(1, 2, 3), owner: 'p1' });
+    const own = await browser({ subscribed: bytes(1, 2, 3), owner: 'p1' });
     const { desk, calls } = sampleDesk('en', { pushKey: KEY }, answers);
     await settle(desk);
     expect(calls.map(({ route }) => route)).toEqual(['PUT /devices']);
     expect(own.held()).not.toBeNull();
-    const foreign = browser({ subscribed: bytes(1, 2, 3), owner: 'somebody' });
+    const foreign = await browser({ subscribed: bytes(1, 2, 3), owner: 'somebody' });
     await settle(desk);
     expect(foreign.held()).toBeNull();
     expect(calls).toHaveLength(1);
+  });
+
+  it('leaves nothing on the screen for the next person once they ended', async () => {
+    const { log } = await browser({ subscribed: bytes(1, 2, 3), owner: 'p1' });
+    await unsubscribe('p1');
+    expect(log).toEqual(['unsubscribe', 'close']);
+    expect(await readOwner()).toBeUndefined();
+  });
+
+  it('leaves those of the next person alone when a page left open ends its own', async () => {
+    const { log, held } = await browser({ subscribed: bytes(1, 2, 3), owner: 'somebody' });
+    await unsubscribe('p1');
+    expect(log).toEqual([]);
+    expect(held()).not.toBeNull();
+    expect(await readOwner()).toBe('somebody');
   });
 });

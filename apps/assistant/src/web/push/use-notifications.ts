@@ -37,7 +37,7 @@ export function useNotifications() {
   }
   async function turnOff(): Promise<void> {
     await attempt(async () => {
-      await unsubscribe(call);
+      await unsubscribe(person, call);
       return {};
     });
     await check();

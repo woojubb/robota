@@ -1,6 +1,6 @@
 /** The small parts every screen is made of. */
 import {
-  useEffect,
+  useLayoutEffect,
   useId,
   useRef,
   type ButtonHTMLAttributes,
@@ -9,6 +9,7 @@ import {
   type TextareaHTMLAttributes,
 } from 'react';
 
+import { rememberPlace } from './focus';
 import './ui.css';
 
 export { Icon } from './Icon';
@@ -138,11 +139,16 @@ export function Dialog({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
-  useEffect(() => {
+  // Before the dialog leaves the page, while the browser still knows what it was opened over.
+  useLayoutEffect(() => {
     const element = dialog.current;
+    const goBack = rememberPlace();
     if (element && !element.open) element.showModal();
     element?.querySelector<HTMLElement>('[data-first]')?.focus();
-    return () => element?.close();
+    return () => {
+      element?.close();
+      goBack();
+    };
   }, []);
   return (
     <dialog

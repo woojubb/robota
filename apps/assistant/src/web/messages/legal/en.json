@@ -115,7 +115,7 @@
           "What went to Robota Platform: deleted as soon as the answer is stored here.",
           "Sign-in digits: ten minutes. Staying signed in: {sessionDays} days from the last day you used Desk.",
           "How many sign-in mails went out in a day: under a code that does not show the address, for four days at most.",
-          "After you delete your account: one random number that does not say who you were, for 30 days. With it we check that everything is gone elsewhere too.",
+          "After you delete your account: two random numbers that do not say who you were, for 30 days. With them we check that everything is gone elsewhere too.",
           "Backups: a copy can remain for up to 30 days after something is deleted."
         ]
       },

@@ -20,7 +20,7 @@ function Memories({ label, memories }: { label: string; memories: readonly IName
       {label}
       {memories.map(({ id, text }) => (
         <a key={id} href={addressOf('memory')} title={text}>
-          {text}
+          <bdi>{text}</bdi>
         </a>
       ))}
     </p>

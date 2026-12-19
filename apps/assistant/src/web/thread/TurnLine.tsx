@@ -3,10 +3,11 @@ import { useState } from 'react';
 
 import type { ITurnView, TErrorCode } from '../../shared/contract';
 import { useDesk } from '../app/desk';
+import { nextDay } from '../app/times';
 import { fill, useLocale, useWords } from '../app/words';
 import { words } from '../messages/thread';
 import { Button } from '../ui';
-import { nextDay, whenWords } from './line';
+import { whenWords } from './line';
 
 type TThreadWords = typeof words.ko;
 

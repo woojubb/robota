@@ -12,7 +12,7 @@
     "briefingAt": "Time of the briefing",
     "daily": "Daily at {at}",
     "quiet": "Quiet hours",
-    "quietOff": "I will not speak up by myself at night.",
+    "quietOff": "When this is on, I will not speak up by myself at night.",
     "quietFrom": "From",
     "quietTo": "To",
     "quietHours": "From {from} to {to}",

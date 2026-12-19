@@ -58,7 +58,9 @@ export function RemoveMemory({ memory, onClose }: { memory: IMemoryView; onClose
   return (
     <Dialog title={t.title} onClose={onClose}>
       <div className="memory-form">
-        <blockquote>{sentence}</blockquote>
+        <blockquote>
+          <bdi>{sentence}</bdi>
+        </blockquote>
         {found.state === 'reading' ? <p role="status">{t.reading}</p> : null}
         {found.state === 'unread' ? <p role="alert">{t.unread}</p> : null}
         {items.length > 0 ? <KeepOrNot items={items} keep={keep} onKeep={setKeep} /> : null}

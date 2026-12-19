@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { item } from '../../app/__tests__/person';
 import type { IUnsent } from '../../app/outbox';
-import { asksPerson, daysOf, nextDay, whenWords } from '../line';
+import { nextDay } from '../../app/times';
+import { asksPerson, daysOf, whenWords } from '../line';
 
 const zone = 'Asia/Seoul';
 const at = (pos: number, time: string) => item(pos, { at: new Date(time).toISOString() });

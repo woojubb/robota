@@ -6,11 +6,17 @@ import { readBlocks, safeAddress, siteOf, type TInline } from './reading';
 /** Opens beside this page and tells the other site nothing about where it was opened from. */
 export function OutLink({ href, name }: { href: string; name?: string }) {
   const url = safeAddress(href);
-  if (!url) return <span>{name ?? href}</span>;
+  // Each apart, so that no mark in a name can turn the address beside it.
+  if (!url) return <bdi>{name ?? href}</bdi>;
   return (
     <a href={href} target="_blank" rel="noreferrer noopener">
-      {name ?? href}
-      {name ? <span className="site"> {siteOf(url)}</span> : null}
+      <bdi>{name ?? href}</bdi>
+      {name ? (
+        <span className="site">
+          {' '}
+          <bdi>{siteOf(url)}</bdi>
+        </span>
+      ) : null}
     </a>
   );
 }

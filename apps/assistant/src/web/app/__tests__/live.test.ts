@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { IStart } from '../../../shared/contract';
 import { CallError } from '../client';
+import { PERSON_HEADER } from '../../../shared/contract';
 import { createLive } from '../live';
 import { changes, item, profile, server, start } from './person';
 
@@ -29,6 +30,11 @@ function hide(state: 'hidden' | 'visible') {
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
   document.dispatchEvent(new Event('visibilitychange'));
 }
+
+const notifications = vi.hoisted(() => ({
+  unsubscribe: vi.fn(async (_person: string) => undefined),
+}));
+vi.mock('../../push/browser', () => notifications);
 
 describe('the desk of a person', () => {
   beforeEach(() => {
@@ -124,10 +130,7 @@ describe('the desk of a person', () => {
   it('does not show words twice that were taken just before a reload', async () => {
     const at = new Date().toISOString();
     const words = [{ id: 'a', text: 'hello', at }];
-    localStorage.setItem(
-      'assistant',
-      JSON.stringify({ person: 'p1', words, draft: '', shown: [] }),
-    );
+    localStorage.setItem('assistant:p1', JSON.stringify({ words, draft: '', shown: [] }));
     const { live, of } = open({ items: [item(3, { id: 'a', who: 'person' })] }, {});
     await settle();
     expect(live.desk().unsent).toEqual([]);
@@ -223,6 +226,51 @@ describe('the desk of a person', () => {
     failing = false;
     await vi.advanceTimersByTimeAsync(1_500);
     expect(of('POST /shown')).toHaveLength(2);
+  });
+
+  it('is signed out for itself when somebody else is signed in here by now', async () => {
+    const asked = vi.fn(async (_path: string, _init: RequestInit) =>
+      Response.json({ error: { code: 'signed_out', message: '' } }, { status: 401 }),
+    );
+    vi.stubGlobal('fetch', asked);
+    const { live, out } = open({}, {});
+    live.actions.kept.change((kept) => ({ ...kept, draft: 'a secret' }));
+    await live.actions.signOut();
+    const [path, init] = asked.mock.calls[0] ?? [];
+    expect([path, init?.method]).toEqual(['/api/session', 'DELETE']);
+    expect(new Headers(init?.headers).get(PERSON_HEADER)).toBe('p1');
+    expect(notifications.unsubscribe).toHaveBeenCalledWith('p1');
+    expect(Object.keys(localStorage)).toEqual([]);
+    expect(out).toHaveBeenCalledTimes(1);
+    notifications.unsubscribe.mockClear();
+    vi.unstubAllGlobals();
+  });
+
+  it('clears this browser when the person leaves for good, and only once the service agreed', async () => {
+    history.replaceState(null, '', '/app/settings');
+    let refuses = true;
+    const asked = vi.fn(async (_path: string, _init: RequestInit) =>
+      refuses
+        ? Response.json({ error: { code: 'invalid', message: '' } }, { status: 400 })
+        : Response.json({}),
+    );
+    vi.stubGlobal('fetch', asked);
+    const { live, out } = open({}, {});
+    live.actions.kept.change((kept) => ({ ...kept, draft: 'a secret' }));
+    await expect(live.actions.leave('wrong')).rejects.toThrow('invalid');
+    expect([out.mock.calls.length, live.actions.kept.read().draft]).toEqual([0, 'a secret']);
+    expect(notifications.unsubscribe).not.toHaveBeenCalled();
+    refuses = false;
+    await live.actions.leave('jiwoo@example.com');
+    expect(asked.mock.calls.at(-1)).toMatchObject([
+      '/api/account',
+      { method: 'DELETE', body: '{"confirm":"jiwoo@example.com"}' },
+    ]);
+    expect(notifications.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(Object.keys(localStorage)).toEqual([]);
+    expect(location.pathname).toBe('/app');
+    expect(out).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
   });
 
   it('leads to signing in when any request finds the session gone', async () => {

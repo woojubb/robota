@@ -5,7 +5,7 @@ import { LIMITS } from '../../shared/contract';
 import type { IActionView, ILetter } from '../../shared/contract';
 import { useTimes } from '../agenda/times';
 import { useDesk } from '../app/desk';
-import { dateOf } from '../app/times';
+import { dateOf, nextDay } from '../app/times';
 import { fill, useWords } from '../app/words';
 import { words } from '../messages/actions';
 import { Button, TextArea, TextField } from '../ui';
@@ -61,8 +61,11 @@ function WaitingLetter({ action, letter, onDecided }: ILetterCardProps) {
     letter.unfamiliar && draft.to === letter.to ? (
       <p className="action-mark">{t.letter.unfamiliar}</p>
     ) : null;
-  const { offline, invalid, conflict, service_daily_limit } = t.problems;
+  const { offline, invalid, conflict } = t.problems;
+  const when = times.soon(nextDay(times.now));
+  const service_daily_limit = fill(t.problems.service_daily_limit, { when });
   const person_daily_limit = fill(t.problems.person_daily_limit, {
+    when,
     day: LIMITS.lettersPerDay,
     first: LIMITS.lettersFirstDay,
   });
@@ -130,7 +133,9 @@ function Sender() {
   return (
     <>
       <dt>{t.from}</dt>
-      <dd>{name ? fill(t.fromNamed, { name, email }) : email}</dd>
+      <dd>
+        <bdi>{name ? fill(t.fromNamed, { name, email }) : email}</bdi>
+      </dd>
     </>
   );
 }
@@ -142,9 +147,13 @@ function LetterWords({ letter, mark }: { letter: ILetter; mark: ReactNode }) {
       <dl>
         <Sender />
         <dt>{t.letter.to}</dt>
-        <dd>{letter.to}</dd>
+        <dd>
+          <bdi>{letter.to}</bdi>
+        </dd>
         <dt>{t.letter.subject}</dt>
-        <dd>{letter.subject}</dd>
+        <dd>
+          <bdi>{letter.subject}</bdi>
+        </dd>
       </dl>
       {mark}
       <p className="action-words">{letter.body}</p>
@@ -210,9 +219,13 @@ function EndedLetter({ action, letter }: ILetterCardProps) {
       </p>
       <dl>
         <dt>{t.letter.to}</dt>
-        <dd>{letter.to}</dd>
+        <dd>
+          <bdi>{letter.to}</bdi>
+        </dd>
         <dt>{t.letter.subject}</dt>
-        <dd>{letter.subject}</dd>
+        <dd>
+          <bdi>{letter.subject}</bdi>
+        </dd>
       </dl>
       <details>
         <summary>{went ? t.letter.words : t.letter.wordsUnsent}</summary>
@@ -232,7 +245,7 @@ function WriteAgain({ letter }: { letter: ILetter }) {
   const [message] = useState(() => {
     const whole = fill(t.letter.ask, { ...exact(letter) });
     return {
-      id: crypto.randomUUID(),
+      id: `letter-${crypto.randomUUID()}`,
       text:
         whole.length <= LIMITS.messageChars ? whole : fill(t.letter.askShort, exactShort(letter)),
     };
