@@ -207,7 +207,7 @@ describe('the first day of a person', () => {
       // The second answer: no page of theirs was open, and by then there was a browser to tell.
       'Desk',
       'Desk · 8 a.m.',
-      'Desk · 9:00 AM',
+      'Desk · 9 a.m.',
     ]);
     // Nobody reported the reminder as shown.
     expect(world.mailed).toHaveLength(1);

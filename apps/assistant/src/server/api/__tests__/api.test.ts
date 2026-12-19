@@ -107,6 +107,19 @@ describe('a request of a person', () => {
     expect(s.objects.size).toBe(0);
   });
 
+  it('may have no body, which the runtime hands on as an empty one', async () => {
+    const s = setting();
+    const a = s.browser();
+    await a.signIn('a@example.org');
+    const request = new Request(`${SITE}/api/me/memories/none?words=1`, {
+      method: 'DELETE',
+      headers: { cookie: a.cookie, origin: SITE },
+      body: new Uint8Array(),
+    });
+    expect(request.body).not.toBeNull();
+    expect((await s.api(request)).status).toBe(404);
+  });
+
   it('reaches the object of its session, whatever else it says', async () => {
     const s = setting();
     const [a, b] = [s.browser(), s.browser()];
