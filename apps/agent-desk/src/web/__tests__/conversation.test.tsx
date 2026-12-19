@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ITurnView } from '../../shared/contract';
 import { ApiError } from '../api';
@@ -9,7 +9,9 @@ import { Conversation } from '../chat/Conversation';
 import { useConversation, type ITurnPort } from '../chat/turn';
 import en from '../messages/en.json';
 import { createWords, WordsContext } from '../words';
+import { browserGaps } from './fake-api';
 
+const { failure } = createWords('en', en);
 const turn = (part: Partial<ITurnView>): ITurnView => ({
   id: 'turn-1',
   conversationId: 'talk-1',
@@ -44,6 +46,7 @@ function open(port: Partial<ITurnPort>, limitNote?: ReactNode) {
 }
 
 describe('Conversation', () => {
+  beforeEach(browserGaps);
   afterEach(cleanup);
 
   it('asks a starter question, shows what was looked up, and announces the answer once', async () => {
@@ -137,7 +140,7 @@ describe('Conversation', () => {
     await screen.findByText(en.errors.busy);
     expect(container.querySelector('.said')?.textContent).toContain('Hours?');
     fireEvent.click(screen.getByRole('button', { name: en.chat.sendAgain }));
-    await screen.findByText(en.errors.agent_daily_limit);
+    await screen.findByText(failure('agent_daily_limit'));
     // Nothing helps before tomorrow, so nothing is offered.
     expect(container.querySelector('.failed button')).toBeNull();
     expect(say).toHaveBeenCalledTimes(2);
@@ -200,9 +203,114 @@ describe('Conversation', () => {
       const say = () => Promise.reject(new ApiError(code));
       const { container } = open({ say }, <a href="/app">The count</a>);
       fireEvent.click(screen.getByRole('button', { name: 'Hours?' }));
-      await screen.findByText(en.errors[code]);
+      await screen.findByText(failure(code));
       expect(container.querySelector('.failed a')?.textContent).toBe('The count');
       expect(container.querySelector('.failed button')).toBeNull();
     },
   );
+
+  describe('says what the agent did', () => {
+    const answer = async (part: Partial<ITurnView>) => {
+      const { container } = open({ say: async () => turn({ reply: 'From nine.', ...part }) });
+      fireEvent.click(screen.getByRole('button', { name: 'Hours?' }));
+      await waitFor(() => expect(container.querySelector('.exchanges .reply')).toBeTruthy());
+      return container.querySelector('.exchanges')!.textContent;
+    };
+
+    it('when it read everything it was given', async () => {
+      const search = { kind: 'search' as const, query: 'hours', titles: [], all: true as const };
+      const text = await answer({ steps: [search] });
+      expect(text).toContain(en.chat.readAll);
+      expect(text).not.toContain(en.chat.foundNothing);
+    });
+
+    it('when the answer stops before its end, and how to get the rest', async () => {
+      expect(await answer({ cut: true })).toContain(en.chat.cut);
+      cleanup();
+      expect(await answer({})).not.toContain(en.chat.cut);
+    });
+
+    it('when the visitor kept a message to themselves, and who reads the conversation', async () => {
+      expect(await answer({ steps: [{ kind: 'message', sent: false }] })).toContain(
+        en.chat.messageNotSent,
+      );
+      expect(en.chat.messageNotSent).toMatch(/No message was sent.*can still read/u);
+    });
+  });
+
+  it('says what is missing while a message cannot be sent', async () => {
+    const empty = { name: '', contact: '', note: '' };
+    open({ say: async () => turn({ status: 'confirm', draft: empty }) });
+    fireEvent.click(screen.getByRole('button', { name: 'Hours?' }));
+    const send = await screen.findByRole<HTMLButtonElement>('button', { name: en.chat.cardSend });
+    const missing = () => {
+      const note = document.getElementById(send.getAttribute('aria-describedby') ?? '');
+      return note?.textContent;
+    };
+    expect(missing()).toBe(en.chat.cardNeedsNote);
+    const write = (label: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    write(en.chat.cardNote, 'Call me');
+    expect(missing()).toBe(en.chat.cardNeedsContact);
+    write(en.chat.cardContact, 'dana@example.com');
+    expect(missing()).toBeUndefined();
+    expect(send.disabled).toBe(false);
+  });
+
+  it.each(['visitor_daily_limit', 'service_daily_limit', 'paused'] as const)(
+    'offers no other try when nothing helps for now: %s',
+    async (code) => {
+      const { container } = open({ say: () => Promise.reject(new ApiError(code)) });
+      fireEvent.click(screen.getByRole('button', { name: 'Hours?' }));
+      await screen.findByText(failure(code));
+      expect(container.querySelector('.failed button')).toBeNull();
+    },
+  );
+
+  it('offers another try once the day of a limit is over', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    try {
+      vi.setSystemTime(new Date('2026-12-19T23:50:00Z'));
+      open({ say: () => Promise.reject(new ApiError('agent_daily_limit')) });
+      fireEvent.click(screen.getByRole('button', { name: 'Hours?' }));
+      await waitFor(() => expect(document.querySelector('.failed')).toBeTruthy());
+      expect(screen.queryByRole('button', { name: en.chat.sendAgain })).toBeNull();
+      vi.setSystemTime(new Date('2026-12-20T00:01:00Z'));
+      act(() => void vi.advanceTimersByTime(60_000));
+      expect(screen.getByRole('button', { name: en.chat.sendAgain })).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('asks before a conversation is started over', async () => {
+    const { container } = open({ say: () => Promise.reject(new ApiError('conversation_full')) });
+    const said = () => container.querySelectorAll('.said').length;
+    fireEvent.click(screen.getByRole('button', { name: 'Hours?' }));
+    fireEvent.click(await screen.findByRole('button', { name: en.common.startOver }));
+    expect(screen.getByText(en.chat.startOverText)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: en.chat.startOverStay }));
+    expect(said()).toBe(1);
+    fireEvent.click(screen.getByRole('button', { name: en.common.startOver }));
+    const window = within(screen.getByRole('dialog'));
+    fireEvent.click(window.getByRole('button', { name: en.common.startOver }));
+    expect(said()).toBe(0);
+  });
+
+  it('says that an answer takes longer than usual, with the way out beside it', async () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = open({ say: () => new Promise(() => undefined) });
+      fireEvent.click(screen.getByRole('button', { name: 'Hours?' }));
+      act(() => void vi.advanceTimersByTime(19_000));
+      expect(screen.queryByText(en.chat.slow)).toBeNull();
+      // Until then it takes no room either: the message and what the agent does.
+      expect(container.querySelector('.exchanges > li')?.children).toHaveLength(2);
+      act(() => void vi.advanceTimersByTime(2_000));
+      expect(screen.getByText(en.chat.slow)).toBeTruthy();
+      expect(screen.getByRole('button', { name: en.common.startOver })).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

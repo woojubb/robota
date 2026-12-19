@@ -31,7 +31,18 @@ type TUser = NonNullable<ISessionView['user']>;
 const secondsToResend = ([newest]: readonly ICodeRequestKept[]) =>
   newest ? Math.max(0, Math.ceil((newest.askedAt + RESEND_MS - Date.now()) / 1_000)) : 0;
 
-export function SignIn({ onSignedIn }: { onSignedIn: (user: TUser) => void }) {
+interface ISignInProps {
+  onSignedIn: (user: TUser) => void;
+  /**
+   * Why a person who was here has to sign in: the session ended under their hands, or left something
+   * unsaved in this tab; or they signed out in another one.
+   */
+  left?: 'ended' | 'elsewhere' | 'erased';
+  /** No new accounts are made for now. */
+  closed?: boolean;
+}
+
+export function SignIn({ onSignedIn, left, closed }: ISignInProps) {
   const { t, locale } = useWords();
   /** Newest first, and of every address: whoever mistypes theirs and comes back has a code under way. */
   const [asked, setAsked] = useState<readonly ICodeRequestKept[]>(keptCodeRequests);
@@ -83,6 +94,10 @@ export function SignIn({ onSignedIn }: { onSignedIn: (user: TUser) => void }) {
     <main id="content" tabIndex={-1} className="page narrow sign-in">
       <h1>{t('signIn.title')}</h1>
       <p className="lede">{t('signIn.lede')}</p>
+      {(left === 'ended' || left === 'elsewhere') && (
+        <p className="notice">{t(`signIn.${left}`)}</p>
+      )}
+      {closed && <p className="notice">{t('signIn.closed')}</p>}
       <form
         className="form"
         noValidate

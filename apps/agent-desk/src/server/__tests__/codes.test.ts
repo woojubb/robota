@@ -63,8 +63,12 @@ describe('codes kept per request', () => {
     store.issueCode(MAIL, 'owner', 'owner-req', 'owner-code', START);
     store.issueCode(MAIL, 'stranger', 'first', 'c1', START);
     store.issueCode(MAIL, 'stranger', 'second', 'c2', START + CODE_RESEND_MS);
-    expect(open(store, 'first', 'c1', START + CODE_RESEND_MS).kind).toBe('expired');
-    expect(open(store, 'owner-req', 'owner-code', START + CODE_RESEND_MS).kind).toBe('ok');
+    // Until a mail has gone out, the earlier code of the network stays valid.
+    expect(open(store, 'first', 'wrong', START + CODE_RESEND_MS).kind).toBe('wrong');
+    store.issueCode(MAIL, 'stranger', 'third', 'c3', START + 2 * CODE_RESEND_MS);
+    store.confirmCode('third');
+    expect(open(store, 'first', 'wrong', START + 2 * CODE_RESEND_MS).kind).toBe('expired');
+    expect(open(store, 'owner-req', 'owner-code', START + 2 * CODE_RESEND_MS).kind).toBe('ok');
   });
 
   it('are guessed at only through their own request: the networks of a whole day cannot reach each other', () => {
@@ -128,18 +132,20 @@ describe('codes kept per request', () => {
     store.issueCode(MAIL, 'a', 'req', 'code', START);
     const rows = (table: string) =>
       (db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
-    expect(rows('code_days')).toBe(2);
+    expect(rows('code_days')).toBe(3);
     store.sweep(START + DAY + 1);
-    expect(rows('code_days')).toBe(2);
+    expect(rows('code_days')).toBe(3);
     store.sweep(START + 3 * DAY);
     expect(rows('code_days')).toBe(0);
     expect(rows('codes')).toBe(0);
-    store.issueCode(MAIL, 'a', 'req2', 'code', START + 3 * DAY);
+    store.issueCode(MAIL, 'a', 'req2', 'code', START + 3 * DAY, 'address-digest');
     const user = open(store, 'req2', 'code', START + 3 * DAY);
     if (user.kind !== 'ok') throw new Error('no user');
-    store.issueCode(MAIL, 'b', 'req3', 'code', START + 3 * DAY);
+    store.issueCode(MAIL, 'b', 'req3', 'code', START + 3 * DAY, 'address-digest');
     store.deleteAccount(user.userId);
-    for (const table of ['codes', 'code_days']) expect(rows(table), table).toBe(0);
+    // The codes go with the account; what is counted under the digest of the address stays for its day.
+    expect(rows('codes')).toBe(0);
+    expect(rows('code_days')).toBe(5);
     expect(TABLES).not.toContain('guess_days');
   });
 });

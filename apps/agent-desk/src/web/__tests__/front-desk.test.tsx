@@ -6,6 +6,7 @@ import type { IPublicAgent } from '../../shared/contract';
 import en from '../messages/en.json';
 import { Landing } from '../site/Landing';
 import { createWords, WordsContext } from '../words';
+import { fakeApi, held, refusal } from './fake-api';
 
 const agent: IPublicAgent = {
   slug: 'guide',
@@ -21,16 +22,15 @@ function open() {
   const meta = document.head.appendChild(document.createElement('meta'));
   meta.name = 'desk-guide';
   meta.content = 'en:guide';
-  let answer: (response: Response) => void = () => undefined;
-  const fetched = vi.fn(() => new Promise<Response>((resolve) => (answer = resolve)));
-  vi.stubGlobal('fetch', fetched);
+  const guide = held<Response>();
+  fakeApi({ 'GET /public/guide': () => guide.promise });
   const { container } = render(
     <WordsContext value={createWords('en', en)}>
       <Landing />
     </WordsContext>,
   );
   const front = () => container.querySelector('.front')!;
-  return { front, fetched, answer: (response: Response) => answer(response) };
+  return { front, answer: guide.settle };
 }
 
 describe('the desk on the front page', () => {
@@ -49,11 +49,12 @@ describe('the desk on the front page', () => {
     expect(screen.queryByText(en.landing.waiting)).toBeNull();
     expect(screen.queryByText(en.landing.still)).toBeNull();
     expect(screen.getByText(en.landing.live)).toBeTruthy();
+    expect(screen.getByText(en.landing.notice)).toBeTruthy();
   });
 
   it('shows the example as soon as it is known that no agent comes', async () => {
     const { front, answer } = open();
-    answer(Response.json({ error: { code: 'not_found', message: '' } }, { status: 404 }));
+    answer(refusal('not_found', 404));
     await waitFor(() => expect(front().classList).not.toContain('expecting'));
     expect(front().textContent).toContain(en.landing.example.answer2);
     expect(front().textContent).toContain(en.landing.still);

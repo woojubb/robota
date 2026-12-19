@@ -9,13 +9,19 @@ import { LIMITS } from '../shared/contract';
 import {
   ALREADY_ANSWER,
   CAPABILITY,
+  ALREADY_READ,
+  SEARCH_CHARS_PER_ANSWER,
+  ANSWER_BYTES,
+  MAX_SEARCHES,
+  fitResults,
   DECLINED_ANSWER,
   INCOMPLETE_ANSWER,
   LEAVE_TOOL,
   MAX_MODEL_CALLS,
   MAX_OUTPUT_TOKENS,
   SEARCH_TOOL,
-  SENT_ANSWER,
+  sentAnswer,
+  validContact,
   UNKNOWN_ANSWER,
   answerSearch,
   buildInput,
@@ -32,11 +38,12 @@ import {
   type TStoredStep,
 } from './store';
 import { bounded, cut } from './text';
+import { estimateTokens } from './tokens';
 
 /** The pauses between the tries when the platform has too many runs at once. */
 export const BUSY_PAUSES_MS = [1_000, 1_500, 1_500];
 export const MAX_WAIT_SECONDS = 20;
-const MAX_REPLY_CHARS = 8_000;
+export const MAX_REPLY_CHARS = 20_000;
 
 export interface IChatDeps {
   store: TRemoteStore;
@@ -45,8 +52,12 @@ export interface IChatDeps {
   sleep(ms: number): Promise<void>;
   /** An unguessable identifier. */
   newId(): string;
+  /** What the platform project's day is worth in units. */
+  dailyUnits?: number;
   /** Codes only: never a visitor's words, a key or the platform's own message. */
   log(event: string, detail: Record<string, unknown>): void;
+  /** Tell the operator that turns fail for a cause, once a day for each (see the store). */
+  notifyOperator(input: { cause: string; stops: boolean }): void;
   /** Tell the owner about a message the visitor chose to send. */
   notifyOwner(input: {
     agent: ITurnRecord['agent'];
@@ -66,6 +77,9 @@ export interface IChatAgent {
   purpose: string;
   takesMessages: boolean;
   locale: TLocale;
+  timeZone: string;
+  /** The owner named the zone. */
+  zoneChosen: boolean;
 }
 
 export function view(turn: ITurnRecord): ITurnView {
@@ -78,6 +92,7 @@ export function view(turn: ITurnRecord): ITurnView {
       ? { draft: { name: turn.draft.name, contact: turn.draft.contact, note: turn.draft.note } }
       : {}),
     ...(turn.reply !== undefined ? { reply: turn.reply } : {}),
+    ...(turn.cut ? { cut: true as const } : {}),
     ...(turn.error ? { error: turn.error } : {}),
   };
 }
@@ -105,9 +120,19 @@ export type TSay = { ok: true; turn: ITurnView } | { ok: false; code: TErrorCode
 export async function say(
   deps: IChatDeps,
   agent: IChatAgent,
-  input: { turnId: string; text: string; conversationId?: string; tryout: boolean },
+  input: {
+    turnId: string;
+    text: string;
+    conversationId?: string;
+    tryout: boolean;
+    /** The digest of the visitor's network. */
+    net?: string;
+  },
 ): Promise<TSay> {
   const { turnId } = input;
+  const titles = (await deps.store.knowledgeFor(agent.id)).map((entry) => entry.title);
+  const composed = instructions({ ...agent, titles, now: deps.now() });
+  const tools = toolsFor(agent.takesMessages);
   const begun = await deps.store.beginTurn({
     agentId: agent.id,
     ...(input.conversationId ? { conversationId: input.conversationId } : {}),
@@ -115,6 +140,10 @@ export async function say(
     turnId,
     text: input.text,
     tryout: input.tryout,
+    ...(input.net ? { net: input.net } : {}),
+    ...(deps.dailyUnits ? { dailyUnits: deps.dailyUnits } : {}),
+    promptTokens: estimateTokens(JSON.stringify([composed, tools])),
+    searches: titles.length > 0,
     now: deps.now(),
   });
   if (begun.kind !== 'ok') {
@@ -127,11 +156,10 @@ export async function say(
     const turn = await deps.store.getTurn(turnId);
     return turn ? { ok: true, turn: view(turn) } : { ok: false, code: 'unavailable' };
   }
-  const titles = (await deps.store.knowledgeFor(agent.id)).map((entry) => entry.title);
   const request = {
     input: buildInput(begun.history, input.text),
-    instructions: instructions({ ...agent, titles, now: deps.now() }),
-    tools: toolsFor(agent.takesMessages),
+    instructions: composed,
+    tools,
     maxModelCalls: MAX_MODEL_CALLS,
     maxOutputTokens: MAX_OUTPUT_TOKENS,
   };
@@ -175,7 +203,11 @@ async function fetchRun(deps: IChatDeps, turn: ITurnRecord, wait: number) {
       // A run never submitted is not lost: the page may still repeat the message, which submits it. Given
       // up on, its message is given back.
       const waiting = !turn.submitted && deps.now() - turn.createdAt < STALE_TURN_MS;
-      if (!waiting) await deps.store.failTurn(turn.id, 'unavailable', deps.now(), !turn.submitted);
+      if (!waiting) {
+        // A run that is lost keeps what the turn held back when it began.
+        await deps.store.recordUnits(turn.id, undefined);
+        await deps.store.failTurn(turn.id, 'unavailable', deps.now(), true);
+      }
       return undefined;
     }
     if (error instanceof PlatformError)
@@ -207,9 +239,75 @@ export async function readTurn(
   return view(await advance(deps, turn, run, !waiting));
 }
 
-async function failureCode(deps: IChatDeps, run: IPlatformRun): Promise<TErrorCode> {
-  deps.log('run ended', { status: run.status, code: run.error?.code ?? null });
-  return run.error?.code === 'quota_exceeded' ? quotaCode(deps) : 'unavailable';
+/**
+ * What the visitor reads of a finished run. The run's output holds every text it wrote, also those
+ * beside its tool calls; the steps tell them apart. When the visitor declined the card, what was
+ * written beside it ("I am sending this on") is false and is left out; a text repeated word for word
+ * is said once. Without steps the output is all there is.
+ */
+function answerOf(run: IPlatformRun, declined: boolean): string {
+  const output = run.result?.output;
+  const whole = typeof output === 'string' ? output.trim() : '';
+  if (!Array.isArray(run.steps)) return whole;
+  const steps = run.steps as { type?: unknown; text?: unknown; name?: unknown }[];
+  const texts: string[] = [];
+  steps.forEach((step, at) => {
+    if (step.type !== 'message' || typeof step.text !== 'string') return;
+    const text = step.text.trim();
+    if (text === '' || texts.includes(text)) return;
+    if (declined) {
+      // Beside the card: calls follow in the same turn of the model, before its next text.
+      for (let next = at + 1; next < steps.length && steps[next]?.type !== 'message'; next += 1)
+        if (steps[next]?.type === 'tool_call' && steps[next]?.name === LEAVE_TOOL) return;
+    }
+    texts.push(text);
+  });
+  return texts.join('\n\n');
+}
+
+/** The failures that stop everyone, not one turn: the budget is spent or the provider refuses the key. */
+const PAUSING = /\/model-(billing|authentication|unavailable)$/u;
+
+/**
+ * Ends a turn the visitor did not cause: its message is given back, and the operator is told when the
+ * cause is new today or keeps coming. Only a visitor's own asking (the agent running out of steps) keeps
+ * its count.
+ */
+async function failWithoutFault(
+  deps: IChatDeps,
+  turn: ITurnRecord,
+  code: TErrorCode,
+  cause: string,
+  stops: boolean,
+  refund = true,
+): Promise<void> {
+  // A turn another reader ended already is not a new failure: it is told of once.
+  if (!(await deps.store.failTurn(turn.id, code, deps.now(), refund))) return;
+  const noted = await deps.store.noteFailure(cause, stops, deps.now());
+  if (noted.tell) deps.notifyOperator({ cause, stops });
+}
+
+async function failRun(deps: IChatDeps, turn: ITurnRecord, run: IPlatformRun): Promise<void> {
+  const reason = run.error?.reason ?? '';
+  deps.log('run ended', { status: run.status, code: run.error?.code ?? null, reason });
+  // The day's allowance of the whole service (or of what is left of it for a run) is used up: a visitor is
+  // told so, the message is given back, and it is no fault for the operator to hear of.
+  if (/\/unit-limit$/u.test(reason)) {
+    await deps.store.failTurn(turn.id, 'service_daily_limit', deps.now(), true);
+    return;
+  }
+  // A card the visitor left to lapse, or a run they or the owner cancelled, is nobody's failure and is
+  // not given back.
+  if (run.status === 'cancelled' || run.error?.code === 'expired') {
+    await deps.store.failTurn(turn.id, 'unavailable', deps.now(), false);
+    return;
+  }
+  if (PAUSING.test(reason)) return failWithoutFault(deps, turn, 'paused', reason, true);
+  if (run.error?.code === 'quota_exceeded')
+    return failWithoutFault(deps, turn, await quotaCode(deps), 'quota', false);
+  if (/\/model-call-limit$/u.test(reason))
+    return void (await deps.store.failTurn(turn.id, 'unavailable', deps.now()));
+  return failWithoutFault(deps, turn, 'unavailable', reason || run.error?.code || 'run', false);
 }
 
 async function advance(
@@ -218,17 +316,36 @@ async function advance(
   run: IPlatformRun,
   mayAct: boolean,
 ): Promise<ITurnRecord> {
+  if (['succeeded', 'failed', 'cancelled'].includes(run.status)) {
+    const used = run.usage?.units;
+    // What the platform reports replaces what the turn held back; with no report the hold stands.
+    await deps.store.recordUnits(
+      turn.id,
+      typeof used === 'number' && Number.isFinite(used) && used >= 0 ? used : undefined,
+      deps.now(),
+    );
+  }
   switch (run.status) {
     case 'succeeded': {
-      const output = run.result?.output;
-      const reply = typeof output === 'string' ? cut(output.trim(), MAX_REPLY_CHARS) : '';
-      if (reply === '') await deps.store.failTurn(turn.id, 'unavailable', deps.now());
-      else await deps.store.completeTurn(turn.id, reply, deps.now());
+      const whole = answerOf(run, turn.decision?.approve === false);
+      const reply = cut(whole, MAX_REPLY_CHARS);
+      // An answer the desk shortens is marked cut, as one the model cut is.
+      const shortened = reply.length < whole.length;
+      // An empty answer is told of, but it is not given back: nothing stops asking for one.
+      if (reply === '')
+        await failWithoutFault(deps, turn, 'unavailable', 'empty-answer', false, false);
+      else
+        await deps.store.completeTurn(
+          turn.id,
+          reply,
+          deps.now(),
+          run.result?.cut === true || shortened,
+        );
       break;
     }
     case 'failed':
     case 'cancelled':
-      await deps.store.failTurn(turn.id, await failureCode(deps, run), deps.now());
+      await failRun(deps, turn, run);
       break;
     case 'requires_action':
       if (mayAct) return act(deps, turn, run);
@@ -240,7 +357,13 @@ async function advance(
 }
 
 function leaveResult(callId: string, decision: IDecision): IToolResult {
-  return { toolCallId: callId, output: decision.approve ? SENT_ANSWER : DECLINED_ANSWER };
+  const { name, contact, note } = decision;
+  return {
+    toolCallId: callId,
+    output: decision.approve
+      ? sentAnswer({ name, contact, note }, decision.edited === true)
+      : DECLINED_ANSWER,
+  };
 }
 
 /** Answers what a waiting run asked, or holds the turn when a message for the owner needs the visitor. */
@@ -252,13 +375,68 @@ async function act(deps: IChatDeps, turn: ITurnRecord, run: IPlatformRun): Promi
   const results: IToolResult[] = [];
   const steps: TStoredStep[] = [];
   let leaveId: string | undefined;
+  // Searches cost the turn: what it did before this action counts, but a call seen again does not.
+  const earlier = turn.steps.filter(
+    (entry) =>
+      entry.step.kind === 'search' && !calls.some((call) => entry.key === `call:${call.id}`),
+  );
+  let searched = earlier.length;
+  // What the answer has read so far, over all its searches.
+  let read = earlier.reduce((sum, entry) => sum + (entry.chars ?? 0), 0);
+  // A knowledge read whole is given once in a turn: later searches are told it is already there.
+  let readWhole = earlier.some((entry) => entry.step.kind === 'search' && entry.step.all === true);
+  // Searches asked for at once share what is left of the answer's room evenly: what one does not need
+  // goes to the others. Each is first sized as if it had all the room.
+  const wanted: { id: string; chars: number }[] = [];
+  {
+    let tried = searched;
+    let whole = readWhole;
+    for (const call of calls) {
+      if (call.name !== SEARCH_TOOL) continue;
+      const allowed = whole || tried < MAX_SEARCHES;
+      const sized = answerSearch(call, entries, allowed, whole, Number.POSITIVE_INFINITY);
+      if (allowed && sized.all) whole = true;
+      if (allowed) tried += 1;
+      wanted.push({ id: call.id, chars: sized.chars });
+    }
+  }
+  const shares = new Map<string, number>();
+  {
+    let left = SEARCH_CHARS_PER_ANSWER - read;
+    const ordered = [...wanted].sort((x, y) => x.chars - y.chars);
+    ordered.forEach((entry, at) => {
+      const share = Math.max(0, Math.floor(left / (ordered.length - at)));
+      const given = Math.min(entry.chars, share);
+      shares.set(entry.id, entry.chars <= share ? Math.max(entry.chars, 0) : share);
+      left -= given;
+    });
+  }
   for (const call of calls) {
     if (call.name === SEARCH_TOOL) {
-      const answered = answerSearch(call, entries);
-      steps.push({
-        key: `call:${call.id}`,
-        step: { kind: 'search', query: answered.query, titles: answered.titles },
-      });
+      // Once the whole knowledge was given, a search only gets the short line, which costs nothing.
+      const allowed = readWhole || searched < MAX_SEARCHES;
+      const answered = answerSearch(
+        call,
+        entries,
+        allowed,
+        readWhole,
+        shares.get(call.id) ?? SEARCH_CHARS_PER_ANSWER - read,
+      );
+      read += answered.chars;
+      if (allowed && answered.all) readWhole = true;
+      if (allowed) {
+        searched += 1;
+        steps.push({
+          chars: answered.chars,
+          key: `call:${call.id}`,
+          step: {
+            kind: 'search',
+            query: answered.query,
+            titles: answered.titles,
+            ...(answered.all ? { all: true as const } : {}),
+          },
+        });
+      }
       results.push(answered.result);
     } else if (call.name === LEAVE_TOOL && turn.agent.takesMessages) {
       if (leaveId === undefined) leaveId = call.id;
@@ -282,10 +460,15 @@ async function act(deps: IChatDeps, turn: ITurnRecord, run: IPlatformRun): Promi
     }
   }
   await deps.store.addSteps(turn.id, steps, deps.now());
+  // The next model call reads what is handed over, with everything before: that counts as it goes.
+  const handed = results
+    .filter((result) => result.output !== ALREADY_READ)
+    .reduce((sum, result) => sum + estimateTokens(result.output), 0);
+  if (handed > 0) await deps.store.handOver(turn.id, handed, deps.now());
   let next: IPlatformRun | undefined;
   for (let pauses = 0; next === undefined; pauses += 1) {
     try {
-      next = await deps.platform.answerRun(run.id, action.id, results);
+      next = await deps.platform.answerRun(run.id, action.id, fitResults(results, ANSWER_BYTES));
     } catch (error) {
       if (
         error instanceof PlatformError &&
@@ -298,7 +481,7 @@ async function act(deps: IChatDeps, turn: ITurnRecord, run: IPlatformRun): Promi
       } else if (error instanceof PlatformError && error.code === 'quota_exceeded') {
         // Only the day's end is final. Too many runs at once passes: the run still waits for its answer.
         if (await dailyLimitReached(deps)) {
-          await deps.store.failTurn(turn.id, 'service_daily_limit', deps.now());
+          await deps.store.failTurn(turn.id, 'service_daily_limit', deps.now(), true);
           return reload(deps, turn);
         }
         const pause = BUSY_PAUSES_MS[pauses];
@@ -343,23 +526,22 @@ export async function decide(
   const name = bounded(body.name ?? draft.name, LIMITS.nameChars, { allowEmpty: true });
   const contact = bounded(body.contact ?? draft.contact, LIMITS.contactChars);
   const note = bounded(body.note ?? draft.note, LIMITS.noteChars, { multiline: true });
-  if (body.approve && (name === undefined || !contact || !note))
+  if (body.approve && (name === undefined || !contact || !note || !validContact(contact)))
     return { ok: false, code: 'invalid' };
+  const edited =
+    body.approve &&
+    ((name ?? '') !== draft.name || contact !== draft.contact || note !== draft.note);
   const decision: IDecision = body.approve
     ? {
         callId: draft.callId,
         approve: true,
+        edited,
         name: name ?? '',
         contact: contact ?? '',
         note: note ?? '',
       }
-    : {
-        callId: draft.callId,
-        approve: false,
-        name: draft.name,
-        contact: draft.contact,
-        note: draft.note,
-      };
+    : // A message not sent is not kept: nothing of the draft stays with the turn.
+      { callId: draft.callId, approve: false, name: '', contact: '', note: '' };
   const claim = await deps.store.claimDecision(turn.id, decision, deps.newId(), deps.now());
   if (claim.kind === 'not_waiting') {
     const now = await reload(deps, turn);
@@ -377,4 +559,23 @@ export async function decide(
     });
   }
   return { ok: true, turn: view(await advance(deps, await reload(deps, turn), waiting, true)) };
+}
+
+/**
+ * Settles the turns nobody reads: those handed to the platform whose end was never asked for are read
+ * now, so what they used is counted and the owner's view is complete.
+ */
+export async function settleOpen(
+  deps: IChatDeps,
+  olderThanMs = 120_000,
+  limit = 10,
+): Promise<void> {
+  const open = await deps.store.openTurns(deps.now(), olderThanMs, limit);
+  for (const id of open) {
+    try {
+      await readTurn(deps, id, 0);
+    } catch {
+      // The platform could not be asked just now: the next request tries again.
+    }
+  }
 }

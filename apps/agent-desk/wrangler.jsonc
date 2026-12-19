@@ -21,6 +21,7 @@
       "/en",
       "/terms",
       "/privacy",
+      "/embed.js",
       "/*.html",
     ],
   },
@@ -41,8 +42,12 @@
     "MAIL_FROM": "desk@mail.robota.io",
     "OPERATOR_EMAIL": "contact@robota.io",
     "GUIDE_AGENTS": "en:ggfwg3r4f6 ko:dnvdwfrfjp",
+    "SIGN_UP": "open",
+    // What the platform project's day is worth in units: change it together with the project's limit.
+    "DAILY_UNITS": "1200000",
   },
-  "observability": { "enabled": true },
+  // Logs of what the Worker prints, not of every request: an address of a conversation is a secret of its visitor.
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
   // `--env staging`: its own data on its own hostname, on the staging platform, whose executors answer
   // with stand-ins, so a rehearsal spends no model budget.
   "env": {
@@ -70,6 +75,8 @@
         "MAIL_FROM": "desk@mail.robota.io",
         "OPERATOR_EMAIL": "contact@robota.io",
         "GUIDE_AGENTS": "en:car33u8wwf ko:ur8g5trjym",
+        "SIGN_UP": "open",
+        "DAILY_UNITS": "1200000",
       },
     },
   },

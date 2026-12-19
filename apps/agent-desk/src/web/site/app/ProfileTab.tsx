@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import {
   ACCENTS,
@@ -11,38 +11,49 @@ import {
 import { call } from '../../api';
 import { useWords } from '../../words';
 import { Icon } from '../../ui/Icon';
-import { Field, lengthOf, Problem, Window } from '../../ui/kit';
+import { Ask, Field, lengthOf, Problem } from '../../ui/kit';
 import { useSite } from '../context';
 import { setLeaveGuard } from '../router';
 import type { ITabProps } from './tab-props';
+import { useDraft } from './drafts';
 import { useRequest } from './hooks';
+import { TimeZone } from './TimeZone';
 
-const settingsOf = (agent: IAgentView): IAgentSettings => ({
-  name: agent.name,
-  purpose: agent.purpose,
-  greeting: agent.greeting,
-  starters: agent.starters,
-  locale: agent.locale,
-  accent: agent.accent,
-  takesMessages: agent.takesMessages,
-});
+/** Only what the owner touched. The rest shows what is saved, also when another tab saved it. */
+type TChanges = Partial<IAgentSettings>;
+
+const same = (one: unknown, other: unknown) => JSON.stringify(one) === JSON.stringify(other);
+const without = (changes: TChanges, drop: (field: keyof IAgentSettings) => boolean) => {
+  const kept = Object.entries(changes).filter(([field]) => !drop(field as keyof IAgentSettings));
+  return kept.length > 0 ? (Object.fromEntries(kept) as TChanges) : undefined;
+};
+/** As it is sent: an empty question is a place to type in, not a question. */
+const clean = (changes: TChanges) =>
+  Object.fromEntries(
+    Object.entries(changes).map(([field, value]) => [
+      field,
+      Array.isArray(value)
+        ? value.map((line) => line.trim()).filter(Boolean)
+        : typeof value === 'string'
+          ? value.trim()
+          : value,
+    ]),
+  ) as TChanges;
 
 export function ProfileTab({ agent, onChange }: ITabProps) {
   const { t } = useWords();
   const { languageNames } = useSite();
-  const saved = useMemo(() => settingsOf(agent), [agent]);
-  const [draft, setDraft] = useState(saved);
+  const [changes = {}, setChanges] = useDraft<TChanges>(`${agent.id}/profile`);
+  /** What stands in the fields as it was typed, also where it comes to the same as what is saved. */
+  const [typed, setTyped] = useState<TChanges>({});
+  const draft: IAgentSettings = { ...agent, ...changes, ...typed };
   const [justSaved, setJustSaved] = useState(false);
   const [leave, setLeave] = useState<() => void>();
   const { pending, failure, run } = useRequest();
   const list = useRef<HTMLDivElement>(null);
 
-  // An empty question is a place to type in, not a question.
-  const clean: IAgentSettings = {
-    ...draft,
-    starters: draft.starters.map((starter) => starter.trim()).filter(Boolean),
-  };
-  const dirty = JSON.stringify(clean) !== JSON.stringify(saved);
+  const unsaved = without(clean(changes), (field) => same(clean(changes)[field], agent[field]));
+  const dirty = unsaved !== undefined;
   const purposeOver = lengthOf(draft.purpose) - LIMITS.purposeChars;
   const greetingOver = lengthOf(draft.greeting) - LIMITS.greetingChars;
   const complete =
@@ -52,29 +63,31 @@ export function ProfileTab({ agent, onChange }: ITabProps) {
     purposeOver <= 0 &&
     greetingOver <= 0;
 
-  const change = (part: Partial<IAgentSettings>) => {
-    setDraft((now) => ({ ...now, ...part }));
+  const change = (part: TChanges) => {
+    setTyped((now) => ({ ...now, ...part }));
+    setChanges((now) => {
+      const next = { ...now, ...part };
+      // While a save is under way, what is saved is about to change, and going back to it is a change too.
+      return without(next, (field) => !pending && same(clean(next)[field], agent[field]));
+    });
     setJustSaved(false);
   };
 
   useEffect(() => {
     if (!dirty) return;
     setLeaveGuard((go) => setLeave(() => go));
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    addEventListener('beforeunload', warn);
-    return () => {
-      setLeaveGuard(undefined);
-      removeEventListener('beforeunload', warn);
-    };
+    return () => setLeaveGuard(undefined);
   }, [dirty]);
 
   const save = async () => {
     const view = await run(() =>
-      call<IAgentView>('PATCH', `/agents/${encodeURIComponent(agent.id)}`, { body: clean }),
+      call<IAgentView>('PATCH', `/agents/${encodeURIComponent(agent.id)}`, { body: unsaved }),
     );
     if (!view) return;
     onChange(view);
-    setDraft(settingsOf(view));
+    // What was typed meanwhile is not saved yet.
+    setChanges((now) => without(now ?? {}, (field) => same(now?.[field], changes[field])));
+    setTyped({});
     setJustSaved(true);
   };
 
@@ -223,6 +236,7 @@ export function ProfileTab({ agent, onChange }: ITabProps) {
             </div>
           )}
         </Field>
+        <TimeZone value={draft.timeZone} onChange={(timeZone) => change({ timeZone })} />
         <label className="switch-row">
           <span>
             <span className="label">{t('profile.takesMessages')}</span>
@@ -243,7 +257,14 @@ export function ProfileTab({ agent, onChange }: ITabProps) {
           <p role="status">{dirty ? t('profile.unsaved') : justSaved ? t('profile.saved') : ''}</p>
           {dirty && (
             <div className="actions">
-              <button type="button" className="text-button" onClick={() => setDraft(saved)}>
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => {
+                  setChanges(undefined);
+                  setTyped({});
+                }}
+              >
                 {t('profile.discard')}
               </button>
               <button type="submit" className="button" disabled={!complete || pending}>
@@ -254,26 +275,17 @@ export function ProfileTab({ agent, onChange }: ITabProps) {
         </div>
       </form>
       {leave && (
-        <Window title={t('profile.leaveTitle')} onClose={() => setLeave(undefined)}>
-          <div className="form">
-            <p>{t('profile.leaveText')}</p>
-            <div className="actions">
-              <button type="button" className="button" onClick={() => setLeave(undefined)}>
-                {t('profile.stay')}
-              </button>
-              <button
-                type="button"
-                className="button danger"
-                onClick={() => {
-                  setLeave(undefined);
-                  leave();
-                }}
-              >
-                {t('profile.leave')}
-              </button>
-            </div>
-          </div>
-        </Window>
+        <Ask
+          title={t('profile.leaveTitle')}
+          text={t('profile.leaveText')}
+          stay={t('profile.stay')}
+          go={t('profile.leave')}
+          onStay={() => setLeave(undefined)}
+          onGo={() => {
+            setLeave(undefined);
+            leave();
+          }}
+        />
       )}
     </section>
   );

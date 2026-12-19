@@ -11,6 +11,7 @@ import {
   type IAgentSummary,
   type IAgentView,
   type ICodeRequest,
+  type IConversationTurn,
   type ICreateAgentBody,
   type IConversationDetail,
   type IDecisionBody,
@@ -32,16 +33,30 @@ import {
  * Sign in with any address and the code 123456; an address that starts with `new` has no agents yet.
  * An address that starts with `full` has used up the day's answers, partly with an agent since deleted.
  * A message with `lost` in it arrives, but its first two answers do not; `lost6` loses the first six.
- * `DESK_GUIDE=off` leaves out the agent on the front page.
+ * The other words of `WORDS` in a message bring the rarer answers. An agent called like the service is
+ * refused. `DESK_GUIDE=off` leaves out the agent on the front page, `DESK_SIGN_UP=closed` takes no new accounts.
  */
 const CODE = '123456';
+/** A word in a message, and what it brings. */
+const WORDS: Record<string, Partial<IScript> & { refuse?: TErrorCode; wait?: number }> = {
+  paused: { refuse: 'paused' },
+  yesterday: { refuse: 'visitor_daily_limit' },
+  everything: { all: true, reply: 'That is all there is about it.' },
+  endless: { cut: true, reply: 'First of all, and then the next thing, and after that' },
+  patience: { wait: 25_000 },
+};
 const CODE_RESEND_MS = 60_000;
+const PAGE_SIZE = Number(process.env.DESK_PAGE ?? 20);
 const CODE_LIFETIME_MS = 10 * 60_000;
 const STEP_MS = Number(process.env.DESK_STEP_MS ?? 900);
 /** How long a drafted message can be sent; shorter by `DESK_CARD_MS` to see one that waited too long. */
 const CARD_MS = Number(process.env.DESK_CARD_MS ?? 15 * 60_000);
 
 interface IScript {
+  /** The whole knowledge was read for it. */
+  all?: boolean;
+  /** The reply stops before its end. */
+  cut?: boolean;
   match?: string[];
   searches?: { query: string; titles: string[] }[];
   draft?: NonNullable<ITurnView['draft']>;
@@ -65,9 +80,14 @@ interface IAgentFixture extends ITalker {
   takesMessages: boolean;
   published: boolean;
   messagesToday: number;
-  knowledge: { title: string; text: string; size: number; sourceUrl?: string }[];
+  knowledge: { title: string; text: string; size: number; sourceUrl?: string; cut?: true }[];
   messages: { name: string; contact: string; note: string; minutesAgo: number; read: boolean }[];
-  conversations: { minutesAgo: number; turns: { text: string; reply?: string }[] }[];
+  conversations: {
+    minutesAgo: number;
+    turns: (Pick<IConversationTurn, 'text' | 'reply' | 'cut' | 'error'> & {
+      steps?: IConversationTurn['steps'];
+    })[];
+  }[];
 }
 interface IFixture {
   guide: ITalker;
@@ -110,6 +130,16 @@ const newId = () => randomBytes(8).toString('hex');
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const named = (name: string) => {
+  if (/robota/iu.test(name)) throw new Refusal(422, 'name_reserved');
+};
+/** A part of a list, and where the next one starts. */
+function page<T>(name: string, list: readonly T[], query: URLSearchParams) {
+  const from = Number(query.get('before') ?? 0);
+  const to = from + PAGE_SIZE;
+  return { [name]: list.slice(from, to), ...(to < list.length && { next: String(to) }) };
+}
+
 function createDesk() {
   const agents = new Map<string, IAgentRecord>();
   const turns = new Map<string, ITurnRecord>();
@@ -122,10 +152,10 @@ function createDesk() {
 
   function add(owner: string, locale: TLocale, from: IAgentFixture) {
     const texts = new Map<string, string>();
-    const knowledge = from.knowledge.map(({ title, text, size, sourceUrl }, index) => {
+    const knowledge = from.knowledge.map(({ title, text, size, sourceUrl, cut }, index) => {
       const id = newId();
       texts.set(id, text);
-      return { id, title, chars: size, sourceUrl, updatedAt: minutesAgo(index * 900 + 60) };
+      return { id, title, chars: size, sourceUrl, cut, updatedAt: minutesAgo(index * 900 + 60) };
     });
     const id = newId();
     const conversations = from.conversations.map(({ minutesAgo: ago, turns: said }) => ({
@@ -134,7 +164,11 @@ function createDesk() {
       messages: said.length,
       startedAt: minutesAgo(ago + said.length),
       lastAt: minutesAgo(ago),
-      turns: said.map((turn, index) => ({ ...turn, at: minutesAgo(ago + said.length - index) })),
+      turns: said.map((turn, index) => ({
+        steps: [],
+        ...turn,
+        at: minutesAgo(ago + said.length - index),
+      })),
     }));
     const record: IAgentRecord = {
       owner,
@@ -160,6 +194,7 @@ function createDesk() {
         accent: from.accent as TAccent,
         locale,
         takesMessages: from.takesMessages,
+        timeZone: locale === 'ko' ? 'Asia/Seoul' : 'UTC',
         published: from.published,
         suspended: false,
         messagesToday: from.messagesToday,
@@ -232,9 +267,14 @@ function createDesk() {
     if (total(record.owner) >= LIMITS.ownerMessagesPerDay)
       throw new Refusal(429, own ? 'owner_daily_limit' : 'agent_daily_limit');
     const words = text.toLowerCase();
-    const script =
-      record.script.exchanges.find(({ match }) => match?.some((word) => words.includes(word))) ??
-      record.script.fallback;
+    const special = Object.entries(WORDS).find(([word]) => words.includes(word))?.[1];
+    if (special?.refuse) throw new Refusal(429, special.refuse);
+    const script = {
+      ...(record.script.exchanges.find(({ match }) =>
+        match?.some((word) => words.includes(word)),
+      ) ?? record.script.fallback),
+      ...special,
+    };
     record.view.messagesToday += 1;
     const view: ITurnView = {
       id: turnId,
@@ -247,18 +287,32 @@ function createDesk() {
       (turn) => ({
         ...turn,
         steps: turn.steps.map((step, index) =>
-          index === turn.steps.length - 1 && step.kind === 'search' ? { ...step, ...search } : step,
+          index === turn.steps.length - 1 && step.kind === 'search'
+            ? { ...step, ...search, ...(script.all && { titles: [], all: true as const }) }
+            : step,
         ),
       }),
     ]);
     queue.push((turn) => {
       if (script.error) return { ...turn, status: 'failed', error: script.error };
       if (script.draft) return { ...turn, status: 'confirm', draft: script.draft };
-      return { ...turn, status: 'done', reply: script.reply };
+      return {
+        ...turn,
+        status: 'done',
+        reply: script.reply,
+        ...(script.cut && { cut: true as const }),
+      };
     });
     const lost = /lost(\d*)/u.exec(words);
     const lose = lost ? Number(lost[1] || 2) - 1 : 0;
-    turns.set(view.id, { view, text, lose, script, queue, changeAt: Date.now() + STEP_MS });
+    turns.set(view.id, {
+      view,
+      text,
+      lose,
+      script,
+      queue,
+      changeAt: Date.now() + (special?.wait ?? STEP_MS),
+    });
     if (lost) throw new Refusal(503, 'unavailable');
     return view;
   }
@@ -350,7 +404,8 @@ function createDesk() {
       return { status: 202, body: answer };
     }
     if (area === 'session') {
-      if (method === 'GET') return { body: { user: email ? { email } : null } };
+      const signUp = process.env.DESK_SIGN_UP !== 'closed';
+      if (method === 'GET') return { body: { user: email ? { email } : null, signUp } };
       if (method === 'DELETE') return { body: {}, session: null };
       const asked = body as IOpenSessionBody;
       const latest = codeRequests.get(asked.email);
@@ -361,7 +416,7 @@ function createDesk() {
       const token = newId();
       sessions.set(token, asked.email);
       open(asked.email, 'en');
-      return { body: { user: { email: asked.email } }, session: token };
+      return { body: { user: { email: asked.email }, signUp }, session: token };
     }
     if (area === 'public' && first) {
       const { view, ...record } = bySlug(first);
@@ -390,7 +445,8 @@ function createDesk() {
           body: { agents: own.map(summary), messagesToday: total(email) } satisfies IAgentList,
         };
       if (own.length >= LIMITS.agentsPerOwner) throw new Refusal(409, 'limit_reached');
-      const { name, purpose, locale } = body as ICreateAgentBody;
+      const { name, purpose, locale, timeZone } = body as ICreateAgentBody;
+      named(name);
       const example = fixture(locale).agents[1]!;
       const { view } = add(email, locale, {
         ...example,
@@ -400,6 +456,7 @@ function createDesk() {
         accent: ACCENTS[1],
         messagesToday: 0,
       });
+      if (timeZone) view.timeZone = timeZone;
       return { status: 201, body: view };
     }
     const record = own.find(({ view }) => view.id === first);
@@ -414,13 +471,16 @@ function createDesk() {
         agents.delete(first);
         deleted.set(email, (deleted.get(email) ?? 0) + view.messagesToday);
       }
-      return { body: method === 'PATCH' ? touch(body as Partial<IAgentView>) : view };
+      if (method !== 'PATCH') return { body: view };
+      const change = body as Partial<IAgentView>;
+      named(change.name ?? '');
+      return { body: touch(change) };
     }
     if (second === 'try') return { status: 202, body: say(record, body as ISayBody, true) };
     if (second === 'published') return { body: touch(body as { published: boolean }) };
     if (second === 'messages') {
       const unread = () => record.messages.filter(({ read: seen }) => !seen).length;
-      if (!third) return { body: { messages: record.messages } };
+      if (!third) return { body: page('messages', record.messages, query) };
       if (fourth === 'read')
         record.messages = record.messages.map((message) =>
           message.id === third ? { ...message, read: true } : message,
@@ -433,33 +493,39 @@ function createDesk() {
       if (third) {
         const found = record.conversations.find(({ id }) => id === third);
         if (!found) throw new Refusal(404, 'not_found');
-        return { body: found };
+        if (method !== 'DELETE') return { body: found };
+        record.conversations = record.conversations.filter((other) => other !== found);
+        record.messages = record.messages.filter(({ conversationId }) => conversationId !== third);
+        touch({ unreadMessages: record.messages.filter(({ read: seen }) => !seen).length });
+        return { body: {} };
       }
-      return {
-        body: { conversations: record.conversations.map(({ turns: _, ...rest }) => rest) },
-      };
+      const list = record.conversations.map(({ turns: _, ...rest }) => rest);
+      return { body: page('conversations', list, query) };
     }
     if (second !== 'knowledge') throw new Refusal(404, 'not_found');
 
     const set = (knowledge: IAgentView['knowledge']) =>
       touch({ knowledge, knowledgeEntries: knowledge.length });
     if (!third) {
-      if (view.knowledge.length >= LIMITS.knowledgeEntries) throw new Refusal(409, 'limit_reached');
       const given = body as { title?: string; text?: string; url?: string };
+      const earlier = given.url && view.knowledge.find(({ sourceUrl }) => sourceUrl === given.url);
+      if (!earlier && view.knowledge.length >= LIMITS.knowledgeEntries)
+        throw new Refusal(409, 'limit_reached');
       if (given.url) {
         await wait(1_200);
         if (given.url.includes('broken')) throw new Refusal(422, 'import_failed');
       }
       const text = given.text ?? view.purpose.repeat(8);
       const entry = {
-        id: newId(),
+        id: earlier ? earlier.id : newId(),
         title: given.title ?? new URL(given.url!).pathname.split('/').at(-1) ?? given.url!,
         chars: [...text].length,
         sourceUrl: given.url,
+        ...(given.url?.includes('long') && { cut: true as const }),
         updatedAt: new Date().toISOString(),
       };
       record.texts.set(entry.id, text);
-      set([entry, ...view.knowledge]);
+      set([entry, ...view.knowledge.filter(({ id }) => id !== entry.id)]);
       return { status: 201, body: entry };
     }
     const entry = view.knowledge.find(({ id }) => id === third);
@@ -471,7 +537,12 @@ function createDesk() {
     if (method === 'PUT') {
       const { title, text } = body as { title: string; text: string };
       record.texts.set(third, text);
-      const saved = { ...entry, title, chars: [...text].length };
+      const saved = {
+        ...entry,
+        title,
+        chars: [...text].length,
+        updatedAt: new Date().toISOString(),
+      };
       set(view.knowledge.map((other) => (other.id === third ? saved : other)));
       return { body: saved };
     }

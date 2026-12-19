@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 
-import type { ILeftMessage } from '../../../shared/contract';
+import type { ILeftMessage, IMessagePage } from '../../../shared/contract';
 import { call } from '../../api';
 import { useWords } from '../../words';
 import { Problem } from '../../ui/kit';
@@ -10,19 +10,36 @@ import type { ITabProps } from './tab-props';
 import { contactLink } from './contact-link';
 import { useLoad, useRemovals, useRequest } from './hooks';
 
+const unreadIn = (messages: readonly ILeftMessage[]) => messages.filter(({ read }) => !read).length;
+
 export function MessagesTab({ agent, onChange }: ITabProps) {
   const { t } = useWords();
   const path = `/agents/${encodeURIComponent(agent.id)}/messages`;
-  const { data, failure, reload, set } = useLoad(path, (signal) =>
-    call<{ messages: ILeftMessage[] }>('GET', path, { signal }),
-  );
+  /** A page of messages after `known` unread ones were counted; how many more are on later pages. */
+  const beyond = (page: IMessagePage, known: number) =>
+    page.next ? Math.max(0, known - unreadIn(page.messages)) : 0;
+  const { data, failure, reload, set } = useLoad(path, async (signal) => {
+    const page = await call<IMessagePage>('GET', path, { signal });
+    return { ...page, later: beyond(page, agent.unreadMessages) };
+  });
+  const more = useRequest();
+  const showMore = (before: string) =>
+    more.run(async () => {
+      const page = await call<IMessagePage>('GET', `${path}?before=${encodeURIComponent(before)}`);
+      set((now) => ({
+        messages: [...now.messages, ...page.messages],
+        next: page.next,
+        later: beyond(page, now.later),
+      }));
+    });
   const marking = useRequest();
   const removals = useRemovals(async (id, leaving) => {
     await call('DELETE', `${path}/${encodeURIComponent(id)}`, { keepalive: leaving });
-    set((now) => ({ messages: now.messages.filter((message) => message.id !== id) }));
+    set((now) => ({ ...now, messages: now.messages.filter((message) => message.id !== id) }));
   });
   const messages = data?.messages;
-  const unread = messages?.filter(({ read, id }) => !read && !removals.removed.includes(id)).length;
+  const unread =
+    data && unreadIn(data.messages.filter(({ id }) => !removals.removed.includes(id))) + data.later;
 
   // The number beside the tab follows this list, which is newer than the agent.
   const report = useRef(onChange);
@@ -35,6 +52,7 @@ export function MessagesTab({ agent, onChange }: ITabProps) {
     marking.run(async () => {
       await call('PUT', `${path}/${encodeURIComponent(id)}/read`, { body: {} });
       set((now) => ({
+        ...now,
         messages: now.messages.map((other) => (other.id === id ? { ...other, read: true } : other)),
       }));
     });
@@ -93,6 +111,17 @@ export function MessagesTab({ agent, onChange }: ITabProps) {
               <ul className="rows">{list.map(row)}</ul>
             </div>
           ),
+      )}
+      {more.failure && <Problem failure={more.failure} />}
+      {data?.next && (
+        <button
+          type="button"
+          className="button quiet"
+          disabled={more.pending}
+          onClick={() => void showMore(data.next!)}
+        >
+          {t('messages.more')}
+        </button>
       )}
     </section>
   );

@@ -1,3 +1,5 @@
+import { useId } from 'react';
+
 import { LIMITS, type IDecisionBody } from '../../shared/contract';
 import type { TFailure } from '../api';
 import { useChatWords } from '../words';
@@ -24,7 +26,14 @@ export function MessageCard(props: IMessageCardProps) {
   const { name, contact, note } = draft;
   const over = lengthOf(note) - LIMITS.noteChars;
   // Without a way to answer, a message is of no use to the owner, and the server refuses it.
-  const sendable = contact.trim() !== '' && note.trim() !== '' && over <= 0 && !sending;
+  const missing =
+    note.trim() === ''
+      ? t('chat.cardNeedsNote')
+      : contact.trim() === ''
+        ? t('chat.cardNeedsContact')
+        : undefined;
+  const sendable = !missing && over <= 0 && !sending;
+  const id = useId();
   return (
     <form
       className="slip"
@@ -77,7 +86,12 @@ export function MessageCard(props: IMessageCardProps) {
       </Field>
       {failure && <Problem failure={failure} />}
       <footer>
-        <button type="submit" className="button" disabled={!sendable}>
+        <button
+          type="submit"
+          className="button"
+          disabled={!sendable}
+          aria-describedby={missing && id}
+        >
           {t(sending ? 'chat.cardSending' : 'chat.cardSend')}
         </button>
         <button
@@ -88,6 +102,7 @@ export function MessageCard(props: IMessageCardProps) {
         >
           {t('chat.cardDecline')}
         </button>
+        {missing && <p id={id}>{missing}</p>}
       </footer>
     </form>
   );
@@ -108,6 +123,9 @@ export function LapsedCard({ written, onAskAgain }: ILapsedCardProps) {
     [t('chat.cardNote'), note],
   ] as const;
   const from = [name, contact].map((part) => part.trim()).filter(Boolean);
+  const whole = t('chat.passOn', { note: note.trim(), from: from.join(', ') }).trim();
+  // The longest message leaves no room for the words around it; the agent then asks who it is from.
+  const again = lengthOf(whole) <= LIMITS.messageChars ? whole : note.trim();
   return (
     <section className="slip lapsed">
       <header>
@@ -126,13 +144,7 @@ export function LapsedCard({ written, onAskAgain }: ILapsedCardProps) {
         )}
       </dl>
       <footer>
-        <button
-          type="button"
-          className="button"
-          onClick={() =>
-            onAskAgain(t('chat.passOn', { note: note.trim(), from: from.join(', ') }).trim())
-          }
-        >
+        <button type="button" className="button" onClick={() => onAskAgain(again)}>
           {t('chat.askAgain')}
         </button>
       </footer>

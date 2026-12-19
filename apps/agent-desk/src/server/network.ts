@@ -1,6 +1,6 @@
 /**
- * What to count a visitor by: an IPv4 address, or the /64 an IPv6 address is in, because one connection
- * usually holds all of it and could otherwise take a fresh allowance with every address.
+ * What to count a visitor by: an IPv4 address, or the /56 an IPv6 address is in (a connection is often
+ * given a /56 or /64 and could otherwise take a fresh allowance with every address in it).
  */
 export function networkOf(address: string): string {
   if (!address.includes(':')) return address;
@@ -11,8 +11,7 @@ export function networkOf(address: string): string {
   const right = tail ? tail.split(':') : [];
   const gap = Array<string>(Math.max(0, 8 - left.length - right.length)).fill('0');
   const groups = tail === undefined ? left : [...left, ...gap, ...right];
-  return `${groups
-    .slice(0, 4)
-    .map((group) => Number.parseInt(group, 16).toString(16))
-    .join(':')}::/64`;
+  const parsed = groups.map((group) => Number.parseInt(group, 16) || 0);
+  // The /56 keeps the first three groups and the first byte of the fourth.
+  return `${[...parsed.slice(0, 3), (parsed[3] ?? 0) & 0xff00].map((group) => group.toString(16)).join(':')}::/56`;
 }

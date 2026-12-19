@@ -20,7 +20,7 @@ import { Landing } from './Landing';
 import { Link } from './Link';
 import { SiteContext } from './context';
 import { Footer, Header } from './Frame';
-import { navigate, readRoute, useAddress, type TRoute } from './router';
+import { readdress, readRoute, useAddress, type TRoute } from './router';
 
 type TLegalPage = ComponentType<{ name: 'terms' | 'privacy' }>;
 
@@ -55,10 +55,10 @@ export function Site({ LegalPage = LazyLegalPage }: ISiteProps) {
       const { page } = readRoute(location.pathname);
       // A public page has an address for each language, so the one that is shared says which.
       if (page === 'landing' || page === 'terms' || page === 'privacy')
-        return navigate(staticPath(page, next), { replace: true });
+        return readdress(staticPath(page, next));
       const asked = new URLSearchParams(location.search);
       asked.delete('lang');
-      navigate(`${location.pathname}${asked.size > 0 ? `?${asked}` : ''}`, { replace: true });
+      readdress(`${location.pathname}${asked.size > 0 ? `?${asked}` : ''}`);
     },
     [setSaved],
   );

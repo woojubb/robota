@@ -1,6 +1,7 @@
-import { createContext, use } from 'react';
+import { createContext, use, useSyncExternalStore } from 'react';
 
 import type { TLocale } from '../shared/contract';
+import type { TFailure } from './api';
 import type { CHAT_SECTIONS } from './message-sections';
 import type en from './messages/en.json';
 
@@ -32,11 +33,31 @@ export interface IWords<T extends string = TKey> {
   number(value: number): string;
   /** A day and time, short: today's shows the time only. */
   when(iso: string): string;
+  /** The time at which the day that limits count in starts anew, by the reader's clock. */
+  dayClock(): string;
+  /** The same with its day, for what was told at `told`: it may stand on the screen for a while. */
+  dayStart(told?: number): string;
+  /** What went wrong, in a sentence that says what to do. */
+  failure(code: TFailure, told?: number): string;
 }
 
 const TIME_ZONE_SAFE: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit' };
 
-export function createWords<T extends string = TKey>(locale: TLocale, messages: object): IWords<T> {
+interface IClock {
+  /** The reader's time zone, unless the browser says it. */
+  zone?: string;
+  now?: () => number;
+}
+
+const DAY_MS = 24 * 60 * 60_000;
+/** When the day after this moment starts, for everything that is counted by the day. */
+export const nextDay = (moment: number): number => (Math.floor(moment / DAY_MS) + 1) * DAY_MS;
+
+export function createWords<T extends string = TKey>(
+  locale: TLocale,
+  messages: object,
+  { zone, now: clock = Date.now }: IClock = {},
+): IWords<T> {
   const numbers = new Intl.NumberFormat(locale);
   const plurals = new Intl.PluralRules(locale);
   const read = (key: string): string | undefined => {
@@ -50,8 +71,39 @@ export function createWords<T extends string = TKey>(locale: TLocale, messages: 
       if (value === undefined) return whole;
       return typeof value === 'number' ? numbers.format(value) : value;
     });
+  const clockOf = (start: number) => {
+    const show = (options: Intl.DateTimeFormatOptions) =>
+      new Date(start).toLocaleTimeString(locale, { ...options, timeZone: zone });
+    return /^0+$/u.test(show({ minute: 'numeric' }))
+      ? show({ hour: 'numeric' })
+      : show(TIME_ZONE_SAFE);
+  };
+  const dayStart = (told = clock()) => {
+    const start = nextDay(told);
+    const now = clock();
+    const dateOf = (moment: number) =>
+      new Date(moment).toLocaleDateString('en-CA', { timeZone: zone });
+    // Less than a day ahead, so what is not today is tomorrow; behind, it can be any day.
+    const day =
+      dateOf(start) === dateOf(now)
+        ? 'common.today'
+        : start > now
+          ? 'common.tomorrow'
+          : 'common.onDay';
+    return fill(read(day) ?? '{time}', {
+      time: clockOf(start),
+      day: new Date(start).toLocaleDateString(locale, {
+        month: 'short',
+        day: 'numeric',
+        timeZone: zone,
+      }),
+    });
+  };
   return {
     locale,
+    dayClock: () => clockOf(nextDay(clock())),
+    dayStart,
+    failure: (code, told) => fill(read(`errors.${code}`) ?? code, { time: dayStart(told) }),
     t: (key, values) => fill(read(key) ?? key, values),
     many: (key, count, values) => {
       const form = plurals.select(count);
@@ -79,6 +131,13 @@ export function useWords(): IWords {
   const words = use(WordsContext);
   if (!words) throw new Error('No words: render inside WordsContext');
   return words;
+}
+
+const never = () => () => undefined;
+/** `dayClock` for a page that is also drawn where nobody knows the reader's clock: there it is `given`. */
+export function useDayClock(given: string): string {
+  const { dayClock } = useWords();
+  return useSyncExternalStore(never, dayClock, () => given);
 }
 
 /** For code the visitor's page shares: only the texts that page loads type-check. */

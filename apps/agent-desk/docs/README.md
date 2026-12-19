@@ -37,26 +37,56 @@ Secrets are set with `wrangler secret put <NAME> [--env staging]`:
 | ---------------- | ---------------------------------------------------------------------------- |
 | `PLATFORM_KEY`   | A project key of the hosted platform; the only credential the service holds. |
 | `SESSION_SECRET` | At least 32 characters; signs sign-in codes and session tokens.              |
-| `OPERATOR_TOKEN` | Optional; lets the operator take an agent down. Without it the route is off. |
+| `OPERATOR_TOKEN` | Optional; enables the operator routes below. Without it they do not exist.   |
 
-Variables in `wrangler.jsonc`: `PLATFORM_URL`, `PUBLIC_URL`, `MAIL_FROM` (must be an allowed sender of the mail binding), `OPERATOR_EMAIL` (where abuse reports go), and `GUIDE_AGENTS`, the agents the landing page talks to as space-separated `locale:slug` pairs (empty for none). Without a valid `SESSION_SECRET` every API route answers 503 and logs that it is not configured.
+Variables in `wrangler.jsonc`: `PLATFORM_URL`, `PUBLIC_URL`, `MAIL_FROM` (must be an allowed sender of the mail binding), `OPERATOR_EMAIL` (where abuse reports go), `GUIDE_AGENTS`, the agents the landing page talks to as space-separated `locale:slug` pairs (empty for none), `SIGN_UP` (`open` or `closed`), and `DAILY_UNITS`, what the platform project's day is worth in units (`1200000`, set in each environment). Without a valid `SESSION_SECRET` every API route answers 503 and logs that it is not configured.
 
 ## Operate
 
-Take an agent down (it stays visible to its owner as suspended, and visitors get a not-found page):
+Every commit on `main` delivers the service. A change made by hand (a restore, a takedown by a request to the operator routes does not count) lasts only until the next delivery, which puts the committed code and configuration back: do a lasting change in a commit, and expect a hand-made one to be undone.
+
+All operator routes need `authorization: Bearer $OPERATOR_TOKEN` and do not exist without the secret. In the examples `H` stands for `-H "authorization: Bearer $OPERATOR_TOKEN" -H "content-type: application/json"` and `D` for `https://desk.robota.io`.
+
+| Route                                                                   | What                                                                                            |
+| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `POST /api/operator/agents/<slug>` `{"suspended": true}`                | Takes an agent down; `false` brings it back.                                                    |
+| `POST /api/operator/agents/<slug>` `{"suspended": true, "owner": true}` | Takes down every agent of that agent's owner and any published later.                           |
+| `POST /api/operator/owners/<ownerId>` `{"suspended": true}`             | The same by the owner's id, also when the agent is already deleted.                             |
+| `GET /api/operator/reports?agent=<slug>&before=<cursor>`                | Reports, newest first, fifty a page, of one agent when named; `next` is the cursor of the next. |
+| `GET /api/operator/agents/<slug>/conversations?from=<time>&to=<time>`   | The conversations of an agent in a time (ISO times), at most fifty.                             |
+| `GET /api/operator/agents/<slug>/conversations/<id>`                    | One conversation in full.                                                                       |
+| `DELETE /api/operator/agents/<slug>/conversations/<id>`                 | Deletes it, with what was left in it.                                                           |
+| `POST /api/operator/restore` `{"to": "<ISO time>", "confirm": "..."}`   | Puts all data back as it was at a time (below).                                                 |
+| `POST /api/operator/restore` `{"undo": "<bookmark>", "confirm": "..."}` | Takes a restore back by the bookmark it answered with (below).                                  |
 
 ```bash
-curl -X POST https://desk.robota.io/api/operator/agents/<slug> \
-  -H "authorization: Bearer $OPERATOR_TOKEN" -H "content-type: application/json" \
-  -d '{"suspended": true}'
+curl -X POST $D/api/operator/agents/<slug> $H -d '{"suspended": true}'
+curl -X POST $D/api/operator/owners/<ownerId> $H -d '{"suspended": true}'
+curl $D/api/operator/reports $H
+curl "$D/api/operator/agents/<slug>/conversations?from=2026-12-19T10:00:00Z&to=2026-12-19T11:00:00Z" $H
+curl -X DELETE $D/api/operator/agents/<slug>/conversations/<id> $H
 ```
 
-Send `{"suspended": false}` to bring it back. The slug is the last part of the agent's public address.
+A taken-down agent stays visible to its owner as suspended, and visitors get a not-found page. A taken-down owner cannot use the try-out either. An agent taken down by itself stays down until lifted by itself. Taking an owner down outlives their account: it is kept under the digest of the address, so deleting the account and signing up again does not lift it; lift it with the owner's id (`POST /api/operator/owners/<ownerId>` with `"suspended": false`).
 
-To take down every agent of that agent's owner, and any they publish later, add `"owner": true`: `{"suspended": true, "owner": true}`. It is lifted the same way, with `{"suspended": false, "owner": true}`; an agent taken down by itself stays down until lifted by itself. Taking an owner down lasts as long as their account: deleting the account and signing up again starts anew, so a returning abuser has to be taken down again.
+### Acting on a report
 
-Abuse reports arrive as mail at `OPERATOR_EMAIL`, at most ten a day for each agent.
+A report is kept for a year as it was made, with the agent's name, greeting, address and the owner's id, whatever happens to the agent afterwards; mail about it goes to `OPERATOR_EMAIL`, at most ten a day for each agent, and names the owner's id. To act: read it (`GET /api/operator/reports`), look at the agent's page, take the agent down by its address or the owner by the id, and for a visitor's request to read or delete what they said, find the conversation by address and time and read or delete it. A report is accepted for an agent that is public or stopped being public (unpublished, taken down or deleted) in the last thirty days; for a deleted agent its address, name, greeting and owner's id are kept those thirty days, so it can still be reported and its owner taken down. One network may keep three reports a day for an agent and twenty over all agents, and only the first of them for an agent is mailed; the last mail of the day for an agent says that more wait in the list (`GET /api/operator/reports?agent=<slug>`).
 
-Data lives in one Durable Object (`DeskData`) in the Cloudflare account. A daily alarm deletes conversations past `LIMITS.conversationDays`, expired codes and sessions, and old counters. Messages left for an owner stay until the owner deletes them. Deleting an account removes everything the service holds from it in one step; the platform keeps its own copy of each run for as long as it keeps runs.
+### When the budget changes
 
-Logs name what happened by code only; they never hold an address, a visitor's words, a code or a key.
+The service refuses a network once the turns it caused used 15 % of `DAILY_UNITS` in a day, and the agents of one owner together once they used 40 %, so it takes three networks to silence one owner. A turn counts when it is spent, not when somebody reads its end: it holds back an estimate when it begins (at most 8,000 units), adds what the next model call reads each time search results are handed over, and at the end the units the platform reports replace the sum, also downwards. A turn nobody reads keeps its hold and is settled when the next request wakes the service (at most once a minute, for turns two minutes old). Raising the project's daily limit on the platform therefore needs one more edit, in `wrangler.jsonc` for each environment: `DAILY_UNITS` to the same number. One answer also reads at most 24,000 characters of search results over all its searches (`SEARCH_CHARS_PER_ANSWER`), and the shares are `NETWORK_UNIT_SHARE` and `OWNER_UNIT_SHARE` in the store; change those in a commit if the shares should differ.
+
+### Closing sign-up
+
+Set `SIGN_UP` to `closed` (in `wrangler.jsonc`, in a commit) to stop new accounts: whoever has an account signs in as before, an address without one is answered the same but gets no code, and `GET /api/session` says `signUp: false` so the pages can say so. `open` or nothing opens it again.
+
+### Restoring the data
+
+`DeskData` is the only copy of the data, and a point-in-time restore is the way back from a mistake: the platform keeps thirty days. The route asks twice, so a slip does nothing: sent with only `to`, it answers with the exact `confirm` words and changes nothing; sent again with them it restores all data to that time and answers with `undo`, the bookmark that goes back to the state just before. The time must be in the past, at least a minute ago and within thirty days. The restore takes hold when the object restarts a moment after the answer; counts, sessions and conversations are as they were then, so everyone signed in after that time is signed out. Keep the `undo` bookmark: it is the only way to take the restore back, with the same two steps (`{"undo": "<bookmark>"}` answers the exact `confirm` words, then the request again with them restores). A restore also lifts every takedown made after that time and brings back what was deleted after it (agents, accounts, conversations), so take down again what must stay down and tell whoever deleted something to do it again.
+
+### Data and logs
+
+Data lives in one Durable Object (`DeskData`) in the Cloudflare account. A daily alarm deletes conversations past `LIMITS.conversationDays`, expired codes and sessions, reports after a year, and every count kept per network or under a digest of an address after two days. Messages left for an owner stay until the owner deletes them. Deleting an account removes everything the service holds from it in one step except the counts of the day under the digest of the address (so signing up again starts nothing anew) reports, which keep the agent as it was, and for thirty days the address, name, greeting and owner of a deleted agent; the platform keeps its own copy of each run for as long as it keeps runs.
+
+What the code logs names what happened by code only: never an address, a visitor's words, a code or a key. Cloudflare's own request log, which the code cannot shape, holds each request's address and path, and a path holds a conversation's or a turn's id; the configuration turns off invocation logs (`observability.logs.invocation_logs`) so the request log is not kept. Turn it on again only for a search for a fault, and turn it off after.

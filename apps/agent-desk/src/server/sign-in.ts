@@ -60,6 +60,11 @@ export function hashCode(secret: string, email: string, code: string): Promise<s
   return hmac(secret, `code\n${email}\n${code}`);
 }
 
+/** What an address is counted under where the address itself is not kept: a keyed digest. */
+export function addressDigest(secret: string, email: string): Promise<string> {
+  return hmac(secret, `address\n${email}`);
+}
+
 /** What a request for a code is kept as: the code belongs to it, and it is only ever shown to the page. */
 export function requestDigest(secret: string, request: string): Promise<string> {
   return hmac(secret, `request\n${request}`);

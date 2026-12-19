@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import {
   LIMITS,
@@ -8,23 +8,51 @@ import {
 } from '../../../shared/contract';
 import { call } from '../../api';
 import { useWords } from '../../words';
-import { Field, Problem } from '../../ui/kit';
+import { Ask, Field, Problem } from '../../ui/kit';
 import { EntryFields, entryFits } from '../EntryFields';
 import type { ITabProps } from './tab-props';
+import { afterSaving, useDraft, useDraftNames } from './drafts';
 import { pageAddress } from './page-address';
 import { readTextFile, type TFileProblem } from './read-text-file';
 import { useLoad, useRemovals, useRequest } from './hooks';
 
 const WAYS = ['write', 'file', 'page'] as const;
 type TWay = (typeof WAYS)[number];
-const EMPTY = { title: '', text: '' };
+interface IEntry {
+  title: string;
+  text: string;
+}
+/** An entry that is being written, whichever way; the page's address is part of it. */
+interface INewEntry extends IEntry {
+  way: TWay;
+  url: string;
+}
+/** An entry that is being changed, and which saved one the person began with. */
+interface IChangedEntry extends IEntry {
+  since: string;
+}
+const EMPTY = { title: '', text: '', url: '' };
+/** The words of a line and the lines of a text, as they are kept: spaces around them and empty lines aside. */
+const wordsOf = (text: string) =>
+  text
+    .split(/[\r\n\u2028\u2029]+/u)
+    .map((line) => line.replace(/\s+/gu, ' ').trim())
+    .filter(Boolean)
+    .join('\n');
+const sameEntry = (one: IEntry, other: IEntry) =>
+  wordsOf(one.title) === wordsOf(other.title) && wordsOf(one.text) === wordsOf(other.text);
+const viewOf = ({ text: _, ...view }: IKnowledgeDetail): IKnowledgeView => view;
+/** The drafts of an agent's knowledge: the new entry's, and one for each entry that is being changed. */
+const draftOf = (agentId: string, entryId = 'new') => `${agentId}/knowledge/${entryId}`;
 
 export function KnowledgeTab({ agent, onChange }: ITabProps) {
-  const { t, many } = useWords();
+  const { t, many, when } = useWords();
   const path = `/agents/${encodeURIComponent(agent.id)}/knowledge`;
   const { knowledge } = agent;
-  const [editing, setEditing] = useState<string>();
-  const [added, setAdded] = useState<IKnowledgeView>();
+  // An entry with unsaved changes stays open beside any other, also when one comes back to the page.
+  const [opened, setOpened] = useState<readonly string[]>([]);
+  const drafts = useDraftNames(draftOf(agent.id, ''));
+  const [added, setAdded] = useState<{ title: string; again: boolean }>();
   const set = (entries: IKnowledgeView[]) =>
     onChange({ knowledge: entries, knowledgeEntries: entries.length });
   // A deletion commits later, when the list may have changed since it was asked for.
@@ -36,6 +64,15 @@ export function KnowledgeTab({ agent, onChange }: ITabProps) {
   });
   const chars = knowledge.reduce((total, entry) => total + entry.chars, 0);
   const full = knowledge.length >= LIMITS.knowledgeEntries;
+  const lost = drafts.filter(
+    (name) =>
+      name !== draftOf(agent.id) && !knowledge.some(({ id }) => name === draftOf(agent.id, id)),
+  );
+  const onAdded = (entry: IKnowledgeView) => {
+    const others = now.current.filter(({ id }) => id !== entry.id);
+    setAdded({ title: entry.title, again: others.length < now.current.length });
+    set([entry, ...others]);
+  };
 
   return (
     <section className="tab">
@@ -46,18 +83,19 @@ export function KnowledgeTab({ agent, onChange }: ITabProps) {
       {full ? (
         <p className="notice">{t('knowledge.entriesFull', { limit: LIMITS.knowledgeEntries })}</p>
       ) : (
-        <AddKnowledge
-          path={path}
-          onAdded={(entry) => {
-            set([entry, ...now.current]);
-            setAdded(entry);
-          }}
-        />
+        <AddKnowledge agentId={agent.id} knowledge={knowledge} onAdded={onAdded} />
       )}
       <div role="status">
-        {added && <p className="notice">{t('knowledge.added', { title: added.title })}</p>}
+        {added && (
+          <p className="notice">
+            {t(added.again ? 'knowledge.addedAgain' : 'knowledge.added', { title: added.title })}
+          </p>
+        )}
       </div>
       {removals.failure && <Problem failure={removals.failure} />}
+      {lost.map((name) => (
+        <LostEntry key={name} draft={name} path={path} onAdded={onAdded} />
+      ))}
       {knowledge.length === 0 ? (
         <p className="empty">{t('knowledge.empty')}</p>
       ) : (
@@ -81,15 +119,20 @@ export function KnowledgeTab({ agent, onChange }: ITabProps) {
                     </button>
                   </li>
                 );
-              if (editing === entry.id)
+              const draft = draftOf(agent.id, entry.id);
+              const close = () => setOpened((ids) => ids.filter((id) => id !== entry.id));
+              if (opened.includes(entry.id) || drafts.includes(draft))
                 return (
                   <li key={entry.id} className="editing">
                     <EditEntry
                       path={`${path}/${encodeURIComponent(entry.id)}`}
-                      onClose={() => setEditing(undefined)}
+                      updatedAt={entry.updatedAt}
+                      draft={draft}
+                      onClose={close}
+                      onGone={() => set(now.current.filter(({ id }) => id !== entry.id))}
                       onSaved={(saved) => {
                         set(now.current.map((other) => (other.id === saved.id ? saved : other)));
-                        setEditing(undefined);
+                        close();
                       }}
                     />
                   </li>
@@ -100,15 +143,21 @@ export function KnowledgeTab({ agent, onChange }: ITabProps) {
                     <h3>{entry.title}</h3>
                     <p>
                       <span>{t('knowledge.size', { count: entry.chars })}</span>
-                      {entry.sourceUrl && <Source url={entry.sourceUrl} />}
+                      {entry.sourceUrl && (
+                        <>
+                          <Source url={entry.sourceUrl} />
+                          <span>{t('knowledge.changed', { when: when(entry.updatedAt) })}</span>
+                        </>
+                      )}
                     </p>
+                    {entry.cut && <p>{t('knowledge.cut', { limit: LIMITS.knowledgeChars })}</p>}
                   </div>
                   <div className="row-actions">
                     <button
                       type="button"
                       className="text-button"
                       aria-label={`${t('knowledge.edit')}: ${entry.title}`}
-                      onClick={() => setEditing(entry.id)}
+                      onClick={() => setOpened((ids) => [...ids, entry.id])}
                     >
                       {t('knowledge.edit')}
                     </button>
@@ -142,15 +191,33 @@ function Source({ url }: { url: string }) {
 }
 
 interface IAddKnowledgeProps {
-  path: string;
+  agentId: string;
+  knowledge: readonly IKnowledgeView[];
   onAdded: (entry: IKnowledgeView) => void;
 }
 
-function AddKnowledge({ path, onAdded }: IAddKnowledgeProps) {
-  const { t } = useWords();
-  const [way, setWay] = useState<TWay>('write');
-  const [entry, setEntry] = useState(EMPTY);
-  const [url, setUrl] = useState('');
+const sameAddress = (one: string | undefined, other: string | undefined) =>
+  one !== undefined &&
+  other !== undefined &&
+  URL.canParse(one) &&
+  URL.canParse(other) &&
+  new URL(one).href === new URL(other).href;
+
+function AddKnowledge({ agentId, knowledge, onAdded }: IAddKnowledgeProps) {
+  const { t, when } = useWords();
+  const path = `/agents/${encodeURIComponent(agentId)}/knowledge`;
+  const [draft, setDraft] = useDraft<INewEntry>(draftOf(agentId));
+  const [way, setWay] = useState<TWay>(draft?.way ?? 'write');
+  const { title, text, url } = draft ?? EMPTY;
+  const entry = { title, text };
+  /** A file that was read while there was text in its place. */
+  const [waiting, setWaiting] = useState<IEntry>();
+  const write = (part: Partial<INewEntry>) =>
+    setDraft((now) => {
+      const next = { way, ...EMPTY, ...now, ...part };
+      return next.title || next.text || next.url ? next : undefined;
+    });
+  const imported = knowledge.find(({ sourceUrl }) => sameAddress(sourceUrl, pageAddress(url)));
   const [problem, setProblem] = useState<ReactNode>();
   const { pending, failure, setFailure, run } = useRequest();
 
@@ -158,12 +225,12 @@ function AddKnowledge({ path, onAdded }: IAddKnowledgeProps) {
     setProblem(undefined);
     const view = await run(() => call<IKnowledgeView>('POST', path, { body }));
     if (!view) return;
-    setEntry(EMPTY);
-    setUrl('');
+    setDraft(afterSaving(draft));
     onAdded(view);
   };
   const choose = (next: TWay) => {
     setWay(next);
+    setDraft((now) => now && { ...now, way: next });
     setProblem(undefined);
     setFailure(undefined);
   };
@@ -179,8 +246,9 @@ function AddKnowledge({ path, onAdded }: IAddKnowledgeProps) {
       return;
     }
     // The file becomes an entry to look over, as if it had been pasted.
-    setEntry(result);
     choose('write');
+    if (title.trim() || text.trim()) setWaiting(result);
+    else write({ ...result, way: 'write' });
   };
 
   return (
@@ -212,7 +280,7 @@ function AddKnowledge({ path, onAdded }: IAddKnowledgeProps) {
           </label>
         ))}
       </div>
-      {way === 'write' && <EntryFields {...entry} disabled={pending} onChange={setEntry} />}
+      {way === 'write' && <EntryFields {...entry} disabled={pending} onChange={write} />}
       {way === 'file' && (
         <Field label={t('knowledge.fileLabel')} hint={t('knowledge.fileHint')}>
           {(props) => (
@@ -230,7 +298,20 @@ function AddKnowledge({ path, onAdded }: IAddKnowledgeProps) {
         </Field>
       )}
       {way === 'page' && (
-        <Field label={t('knowledge.pageLabel')} hint={t('knowledge.pageHint')}>
+        <Field
+          label={t('knowledge.pageLabel')}
+          hint={t('knowledge.pageHint')}
+          note={
+            imported && (
+              <p className="aside">
+                {t('knowledge.pageBefore', {
+                  title: imported.title,
+                  when: when(imported.updatedAt),
+                })}
+              </p>
+            )
+          }
+        >
           {(props) => (
             <input
               {...props}
@@ -242,7 +323,7 @@ function AddKnowledge({ path, onAdded }: IAddKnowledgeProps) {
               placeholder="https://"
               value={url}
               disabled={pending}
-              onChange={(event) => setUrl(event.target.value)}
+              onChange={(event) => write({ url: event.target.value })}
             />
           )}
         </Field>
@@ -260,7 +341,29 @@ function AddKnowledge({ path, onAdded }: IAddKnowledgeProps) {
               ? t(pending ? 'knowledge.adding' : 'knowledge.add')
               : t(pending ? 'knowledge.importing' : 'knowledge.import')}
           </button>
+          {(way === 'write' ? title || text : url) && !pending && (
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => write(way === 'write' ? { title: '', text: '' } : { url: '' })}
+            >
+              {t('knowledge.discard')}
+            </button>
+          )}
         </div>
+      )}
+      {waiting && (
+        <Ask
+          title={t('knowledge.replaceTitle')}
+          text={t('knowledge.replaceText')}
+          stay={t('knowledge.keep')}
+          go={t('knowledge.replace')}
+          onStay={() => setWaiting(undefined)}
+          onGo={() => {
+            write(waiting);
+            setWaiting(undefined);
+          }}
+        />
       )}
     </form>
   );
@@ -268,53 +371,198 @@ function AddKnowledge({ path, onAdded }: IAddKnowledgeProps) {
 
 interface IEditEntryProps {
   path: string;
+  /** Of the entry in the list; another tab, or importing its page again, may have made it newer. */
+  updatedAt: string;
+  /** The name of its draft. */
+  draft: string;
   onClose: () => void;
   onSaved: (entry: IKnowledgeView) => void;
+  /** The entry was deleted while there are changes to it here. */
+  onGone: () => void;
 }
 
-function EditEntry({ path, onClose, onSaved }: IEditEntryProps) {
-  const { t } = useWords();
-  const loaded = useLoad(path, (signal) => call<IKnowledgeDetail>('GET', path, { signal }));
-  const [changed, setChanged] = useState<{ title: string; text: string }>();
+function EditEntry(props: IEditEntryProps) {
+  const { path, updatedAt, draft, onClose, onSaved, onGone } = props;
+  const { t, when } = useWords();
+  const loaded = useLoad(`${path} ${updatedAt}`, (signal) =>
+    call<IKnowledgeDetail>('GET', path, { signal }),
+  );
+  const [changed, setChanged] = useDraft<IChangedEntry>(draft);
   const { pending, failure, run } = useRequest();
-  const entry = changed ?? loaded.data;
+  const saved = loaded.data;
+  /** What is saved is newer than what these changes were made to. */
+  const later = changed && saved && saved.updatedAt !== changed.since ? saved : undefined;
+  /** It says the same, so these changes are what was saved, and only the answer did not arrive. */
+  const own = changed && later && sameEntry(changed, later) ? later : undefined;
+  const newer = own ? undefined : later;
+  /** What this page sent last, which may have been saved without it knowing. */
+  const sent = useRef<IEntry>(undefined);
+  const gone = changed && [loaded.failure, failure].includes('not_found');
+  const finish = (view: IKnowledgeView) => {
+    setChanged(afterSaving(changed));
+    onSaved(view);
+  };
+  const told = useRef({ onGone, finish });
+  told.current = { onGone, finish };
+  useEffect(() => {
+    if (gone) told.current.onGone();
+  }, [gone]);
+  useEffect(() => {
+    if (own) told.current.finish(viewOf(own));
+  }, [own]);
+  const entry = changed ?? saved;
   const save = async () => {
     if (!changed) return onClose();
-    const body = { title: changed.title.trim(), text: changed.text.trim() };
-    const saved = await run(() => call<IKnowledgeView>('PUT', path, { body }));
-    if (saved) onSaved(saved);
+    const view = await run(async () => {
+      // Another tab may have saved since this text was begun.
+      const now = await call<IKnowledgeDetail>('GET', path);
+      const body = { title: changed.title.trim(), text: changed.text.trim() };
+      if (now.updatedAt !== changed.since) {
+        if (sameEntry(now, body)) return viewOf(now);
+        if (!sent.current || !sameEntry(now, sent.current)) {
+          loaded.set(() => now);
+          return undefined;
+        }
+      }
+      sent.current = body;
+      return call<IKnowledgeView>('PUT', path, { body });
+    });
+    if (view) finish(view);
   };
   return (
     <form
       className="form"
       onSubmit={(event) => {
         event.preventDefault();
-        void save();
+        if (!newer) void save();
       }}
     >
       <h3>{t('knowledge.editing')}</h3>
+      {newer && (
+        <>
+          <p className="notice" role="alert">
+            {t('knowledge.conflict', { when: when(newer.updatedAt) })}
+          </p>
+          <section className="saved-entry">
+            <h4>{t('knowledge.savedNow')}</h4>
+            <p>
+              <strong>{newer.title}</strong>
+            </p>
+            {/* A long one scrolls, also without a mouse. */}
+            <p className="saved-text" tabIndex={0}>
+              {newer.text}
+            </p>
+          </section>
+          <h4>{t('knowledge.mine')}</h4>
+        </>
+      )}
       {entry ? (
         <EntryFields
           title={entry.title}
           text={entry.text}
           disabled={pending}
-          onChange={setChanged}
+          onChange={(next) =>
+            setChanged((now) => ({ ...next, since: now?.since ?? saved?.updatedAt ?? updatedAt }))
+          }
         />
       ) : (
         !loaded.failure && <p role="status">{t('common.loading')}</p>
       )}
-      {loaded.failure && <Problem failure={loaded.failure} />}
+      {loaded.failure && (
+        <div className="failed">
+          <Problem failure={loaded.failure} />
+          <button type="button" className="text-button" onClick={loaded.reload}>
+            {t('common.tryAgain')}
+          </button>
+        </div>
+      )}
       {failure && <Problem failure={failure} />}
       <div className="actions">
-        <button
-          type="submit"
-          className="button"
-          disabled={pending || !changed || !entryFits(changed)}
-        >
-          {t(pending ? 'agent.saving' : 'agent.save')}
+        {/* Keyed, or the button that was clicked would turn into the one that saves, and save. */}
+        {newer ? (
+          <Fragment key="choose">
+            <button
+              type="button"
+              className="button"
+              onClick={() => setChanged(changed && { ...changed, since: newer.updatedAt })}
+            >
+              {t('knowledge.keepMine')}
+            </button>
+            <button
+              type="button"
+              className="button quiet"
+              onClick={() => {
+                setChanged(undefined);
+                onSaved(viewOf(newer));
+              }}
+            >
+              {t('knowledge.takeSaved')}
+            </button>
+          </Fragment>
+        ) : (
+          <Fragment key="save">
+            <button
+              type="submit"
+              className="button"
+              disabled={pending || !saved || !changed || !entryFits(changed)}
+            >
+              {t(pending ? 'agent.saving' : 'agent.save')}
+            </button>
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => {
+                setChanged(undefined);
+                onClose();
+              }}
+            >
+              {t(changed ? 'profile.discard' : 'common.cancel')}
+            </button>
+          </Fragment>
+        )}
+      </div>
+    </form>
+  );
+}
+
+interface ILostEntryProps {
+  path: string;
+  /** The name of its draft. */
+  draft: string;
+  onAdded: (entry: IKnowledgeView) => void;
+}
+
+/** What was written to an entry that somebody deleted meanwhile: it can become a new one, or go. */
+function LostEntry({ path, draft, onAdded }: ILostEntryProps) {
+  const { t } = useWords();
+  const [entry, setEntry] = useDraft<IEntry>(draft);
+  const { pending, failure, run } = useRequest();
+  if (!entry) return null;
+  const { title, text } = entry;
+  const add = async () => {
+    const body: IAddKnowledgeBody = { title: title.trim(), text: text.trim() };
+    const view = await run(() => call<IKnowledgeView>('POST', path, { body }));
+    if (!view) return;
+    setEntry(afterSaving(entry));
+    onAdded(view);
+  };
+  return (
+    <form
+      className="form lost"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (entryFits(entry)) void add();
+      }}
+    >
+      <p className="notice">{t('knowledge.lost')}</p>
+      <EntryFields title={title} text={text} disabled={pending} onChange={setEntry} />
+      {failure && <Problem failure={failure} />}
+      <div className="actions">
+        <button type="submit" className="button" disabled={pending || !entryFits(entry)}>
+          {t(pending ? 'knowledge.adding' : 'knowledge.addLost')}
         </button>
-        <button type="button" className="text-button" onClick={onClose}>
-          {t('common.cancel')}
+        <button type="button" className="text-button" onClick={() => setEntry(undefined)}>
+          {t('knowledge.drop')}
         </button>
       </div>
     </form>

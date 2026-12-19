@@ -66,7 +66,8 @@
           "title": "Getting here from the airport",
           "text": "Bus 40 stops at the harbor. The last one leaves at 23:15. A taxi is about $28.",
           "size": 3120,
-          "sourceUrl": "https://harborhouse.example/getting-here"
+          "sourceUrl": "https://harborhouse.example/getting-here",
+          "cut": true
         },
         {
           "title": "Breakfast, parking and the laundry room",
@@ -103,11 +104,24 @@
           "turns": [
             {
               "text": "The heater in room 3 won’t turn on.",
-              "reply": "Hold the round button for three seconds until the light is green. If it stays red, I can take a message for the owner."
+              "reply": "Hold the round button for three seconds until the light is green. If it stays red, I can take a message for the owner.",
+              "steps": [
+                {
+                  "kind": "search",
+                  "query": "heater red light",
+                  "titles": ["House rules"]
+                }
+              ]
             },
             {
               "text": "Still red. Please tell them, room 3, Marta, marta@example.com",
-              "reply": "Your message is with the owner now. There are extra blankets in the wooden chest at the end of the hall."
+              "reply": "Your message is with the owner now. There are extra blankets in the wooden chest at the end of the hall.",
+              "steps": [
+                {
+                  "kind": "message",
+                  "sent": true
+                }
+              ]
             }
           ]
         },
@@ -116,14 +130,31 @@
           "turns": [
             {
               "text": "We land at eleven tonight. Can we still check in?",
-              "reply": "Yes. After 22:00 you let yourselves in with the key box next to the blue door. The code is in your booking email."
+              "reply": "Yes. After 22:00 you let yourselves in with the key box next to the blue door. The code is in your booking email.",
+              "steps": [
+                {
+                  "kind": "search",
+                  "query": "late check-in",
+                  "titles": ["Check-in and keys"]
+                }
+              ]
             },
             {
               "text": "Is there somewhere to eat that late?",
-              "reply": "The noodle place on the corner serves until one. After that, only the shop at the station is open."
+              "reply": "The noodle place on the corner serves until one. After that, only the shop at the station is open.",
+              "steps": [
+                {
+                  "kind": "search",
+                  "query": "eating at night",
+                  "titles": [],
+                  "all": true
+                }
+              ],
+              "cut": true
             },
             {
-              "text": "Do you have a cot for a baby?"
+              "text": "Do you have a cot for a baby?",
+              "error": "busy"
             }
           ]
         },

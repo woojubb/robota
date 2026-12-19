@@ -22,6 +22,10 @@ export interface IEnv {
   OPERATOR_TOKEN?: string;
   /** `locale:slug` pairs, space-separated: the agents the landing page talks to. */
   GUIDE_AGENTS?: string;
+  /** `closed`: nobody new may sign in; whoever has an account still may. Anything else is open. */
+  SIGN_UP?: string;
+  /** What the platform project's day is worth in units (the number the project has). */
+  DAILY_UNITS?: string;
   /** `"1"` prints sign-in codes on loopback instead of mailing them. */
   DEV_SHOW_CODES?: string;
 }

@@ -29,7 +29,14 @@ describe('readRoute', () => {
     expect(readRoute('/app')).toEqual({ page: 'desk' });
     expect(readRoute('/app/agents/a1')).toEqual({ page: 'agent', id: 'a1', tab: 'knowledge' });
     expect(readRoute('/app/agents/a1/share')).toEqual({ page: 'agent', id: 'a1', tab: 'share' });
-    for (const path of ['/nope', '/ko/app', '/app/agents', '/app/agents/a1/nope', '/terms/x'])
+    for (const path of [
+      '/nope',
+      '/ko/app',
+      '/app/agents',
+      '/app/agents/a1/nope',
+      '/terms/x',
+      '/app/agents/%E0%A4%A',
+    ])
       expect(readRoute(path)).toEqual({ page: 'missing' });
   });
 });

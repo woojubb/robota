@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   NO_WORD_MATCH,
+  MAX_HITS,
   MAX_RESULT_CHARS,
   NOTHING_FOUND,
   search,
@@ -123,7 +124,7 @@ describe('search over a knowledge larger than the cap', () => {
     ] as const) {
       const result = search(big, question);
       expect(result.hits.map((hit) => hit.title)).toContain(title);
-      expect(result.hits.length).toBeLessThanOrEqual(5);
+      expect(result.hits.length).toBeLessThanOrEqual(MAX_HITS);
       expect(result.text.length).toBeLessThanOrEqual(MAX_RESULT_CHARS);
     }
   });
@@ -160,7 +161,7 @@ describe('Korean', () => {
 
   it('finds the right entry among several of thousands of characters', () => {
     const filler = ko.filler.join(' ');
-    const large = ko.entries.map((e) => entry(e.title, `${e.text}\n${`${filler}\n`.repeat(12)}`));
+    const large = ko.entries.map((e) => entry(e.title, `${e.text}\n${`${filler}\n`.repeat(40)}`));
     expect(large.reduce((sum, e) => sum + e.text.length, 0)).toBeGreaterThan(MAX_RESULT_CHARS * 2);
     for (const { ask, title } of ko.questions) {
       const result = search(large, ask);
@@ -168,8 +169,65 @@ describe('Korean', () => {
         result.hits.map((hit) => hit.title),
         ask,
       ).toContain(title);
-      expect(result.hits.length).toBeLessThanOrEqual(5);
+      expect(result.hits.length).toBeLessThanOrEqual(MAX_HITS);
       expect(result.text.length).toBeLessThanOrEqual(MAX_RESULT_CHARS);
     }
+  });
+});
+
+describe('a word that is in most passages', () => {
+  const tea = 'The room is warm and there is tea for everybody who comes by after work. ';
+  const courses = Array.from(
+    { length: 12 },
+    (_, i) =>
+      `Course ${i + 1}: the weaving course number ${i + 1} costs ${200 + i} dollars and takes six evenings. ${tea.repeat(7)}`,
+  ).join('\n');
+
+  it('still finds the page whose one subject it is', () => {
+    const one = [entry('Courses', courses)];
+    for (const question of [
+      'weaving course price',
+      'weaving',
+      'how much does a weaving course cost',
+    ]) {
+      const result = search(one, question);
+      expect(result.text, question).not.toBe(NOTHING_FOUND);
+      expect(result.hits.length, question).toBeGreaterThan(0);
+    }
+  });
+
+  it('finds an agent by its own name, which every title holds', () => {
+    const many = Array.from({ length: 12 }, (_, i) =>
+      entry(`Seongsu Yoga: part ${i}`, `${tea.repeat(6)} Detail ${i}.`, `e${i}`),
+    );
+    for (const question of ['Seongsu Yoga', 'yoga', 'tell me about Seongsu Yoga']) {
+      const result = search(many, question);
+      expect(result.text, question).not.toBe(NOTHING_FOUND);
+      expect(result.hits.length, question).toBeGreaterThan(0);
+    }
+  });
+
+  it('still says nothing for words found nowhere', () => {
+    const result = search([entry('Courses', courses)], 'zeppelin hangar');
+    expect(result.hits).toEqual([]);
+    expect(result.text.startsWith(NO_WORD_MATCH)).toBe(true);
+  });
+});
+
+describe('what a search says about itself', () => {
+  it('marks a search that read everything', () => {
+    expect(search(english, 'parking').all).toBe(true);
+    expect(search(english, 'when do you shut').all).toBe(true);
+    expect(search(bigEnglish(), 'parking').all).toBe(false);
+  });
+
+  it('reads everything up to the size a turn can carry', () => {
+    const text = 'A sentence about bread and its baking, and then another one. '.repeat(15);
+    const five = Array.from({ length: 5 }, (_, i) => entry(`Entry ${i}`, text, `e${i}`));
+    const total = five.reduce((sum, e) => sum + e.text.length, 0);
+    expect(total).toBeGreaterThan(4_000);
+    expect(total).toBeLessThan(MAX_RESULT_CHARS);
+    expect(search(five, 'bread').all).toBe(true);
+    expect(MAX_RESULT_CHARS).toBe(12_000);
   });
 });

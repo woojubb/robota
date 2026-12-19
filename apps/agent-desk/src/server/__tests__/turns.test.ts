@@ -347,7 +347,7 @@ describe('a submit that finds its run already there', () => {
   });
 });
 
-describe('a database of the first version', () => {
+describe('an older database', () => {
   const V1 = [
     'CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)',
     'CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL)',
@@ -396,7 +396,7 @@ describe('a database of the first version', () => {
     const store = createStore(sql);
     expect(
       (db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as TAny).value,
-    ).toBe('3');
+    ).toBe('6');
     const agent = store.getAgent('u1', 'a1', START);
     expect(agent).toMatchObject({
       name: 'Mina',
@@ -406,7 +406,7 @@ describe('a database of the first version', () => {
     });
     expect(store.listKnowledge('u1', 'a1', START)).toHaveLength(1);
     expect(store.getSession('s1', START)?.email).toBe('owner@x.com');
-    expect(store.listMessages('u1', 'a1', START)).toHaveLength(1);
+    expect(store.listMessages('u1', 'a1', undefined, START)?.messages).toHaveLength(1);
     expect(store.getTurn('t1')).toMatchObject({ status: 'working', submitted: true });
     expect(store.listAgents('u1', START).messagesToday).toBe(1);
     expect((db.prepare('SELECT COUNT(*) AS n FROM codes').get() as TAny).n).toBe(0);
@@ -475,7 +475,7 @@ describe('a database of the first version', () => {
     const store = createStore(sql);
     expect(
       (db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as TAny).value,
-    ).toBe('3');
+    ).toBe('6');
     expect(store.getAgent('u1', 'a1', START)).toMatchObject({ name: 'Mina', suspended: true });
     expect(store.getTurn('t1')).toMatchObject({ status: 'working', submitted: false });
     expect(store.getSession('s1', START)?.email).toBe('owner@x.com');
@@ -485,20 +485,144 @@ describe('a database of the first version', () => {
     expect(store.redeemCode('owner@x.com', 'request', 'h', 's2', 'u2', START).kind).toBe('ok');
   });
 
+  it('also migrates a database of the third version, keeping its data', () => {
+    const { sql, db } = nodeSql();
+    const third = V1.map((statement) => {
+      if (statement.startsWith('CREATE TABLE users'))
+        return statement.replace(
+          'created_at INTEGER NOT NULL)',
+          'created_at INTEGER NOT NULL, suspended INTEGER NOT NULL DEFAULT 0)',
+        );
+      if (statement.startsWith('CREATE TABLE codes'))
+        return 'CREATE TABLE codes (request TEXT PRIMARY KEY, email TEXT NOT NULL, net TEXT NOT NULL, hash TEXT NOT NULL, issued_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, tries INTEGER NOT NULL, spent INTEGER NOT NULL)';
+      if (statement.startsWith('CREATE TABLE code_days'))
+        return 'CREATE TABLE code_days (email TEXT NOT NULL, net TEXT NOT NULL, day TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (email, net, day))';
+      if (statement.startsWith('CREATE TABLE turns'))
+        return statement.replace(
+          'updated_at INTEGER NOT NULL)',
+          'updated_at INTEGER NOT NULL, submitted INTEGER NOT NULL DEFAULT 1)',
+        );
+      return statement;
+    });
+    for (const statement of third) sql.run(statement);
+    sql.run("INSERT INTO meta VALUES ('schema_version', '3')");
+    sql.run("INSERT INTO users VALUES ('u1', 'owner@x.com', 1, 0)");
+    sql.run("INSERT INTO sessions VALUES ('s1', 'u1', 1, ?)", START + 1_000_000);
+    sql.run("INSERT INTO codes VALUES ('request', 'owner@x.com', 'n', 'h', 1, 2, 0, 0)");
+    sql.run("INSERT INTO code_days VALUES ('owner@x.com', 'n', '2026-12-19', 1)");
+    sql.run(
+      "INSERT INTO agents VALUES ('a1', 'u1', 'abcdefghjk', 'Mina', 'Bakery', 'Hi', '[]', 'ko', 'ink', 1, 1, 0, 1, 5)",
+    );
+    sql.run(
+      "INSERT INTO agents VALUES ('a2', 'u1', 'bcdefghjkm', 'Eve', 'Pub', 'Hi', '[]', 'en', 'ink', 1, 0, 0, 1, 5)",
+    );
+    sql.run("INSERT INTO knowledge VALUES ('k1', 'a1', 'Hours', 'Open at eight.', 14, NULL, 1, 1)");
+    sql.run("INSERT INTO conversations VALUES ('c1', 'a1', 0, 'Hello', 1, ?, ?)", START, START);
+    sql.run(
+      "INSERT INTO turns VALUES ('t1', 'c1', 'a1', 'done', 'Hello', 'Hi there', NULL, '[]', NULL, NULL, ?, ?, 1)",
+      START,
+      START,
+    );
+    sql.run(
+      "INSERT INTO left_messages VALUES ('m1', 'a1', 'c1', 't1', 'call', 'Jo', 'jo', 'note', 0, 1)",
+    );
+    sql.run("INSERT INTO owner_daily VALUES ('u1', '2026-12-19', 3)");
+    sql.run("INSERT INTO daily VALUES ('a1', '2026-12-19', 3, 0, 0)");
+    const store = createStore(sql);
+    expect(
+      (db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as TAny).value,
+    ).toBe('6');
+    // What was there is there, with the new columns filled in from what is known.
+    expect(store.getAgent('u1', 'a1', START)).toMatchObject({
+      name: 'Mina',
+      timeZone: 'Asia/Seoul',
+      published: true,
+      publishedAt: 5,
+    });
+    expect(store.getAgent('u1', 'a2', START)).toMatchObject({ timeZone: 'UTC', published: false });
+    expect(store.getTurn('t1')).toMatchObject({ status: 'done', reply: 'Hi there', cut: false });
+    expect(store.listKnowledge('u1', 'a1', START)?.[0]).toMatchObject({
+      title: 'Hours',
+      cut: false,
+    });
+    expect(store.listMessages('u1', 'a1', undefined, START)?.messages).toHaveLength(1);
+    expect(store.getSession('s1', START)?.email).toBe('owner@x.com');
+    expect(store.listAgents('u1', START).messagesToday).toBe(3);
+    // The new tables work: the day's counts per address, a network and a report.
+    expect(store.issueCode('owner@x.com', 'n', 'again', 'h', START, 'digest')).toBe('ok');
+    expect(
+      store.beginTurn({
+        agentId: 'a1',
+        newConversationId: 'c2',
+        turnId: 't2',
+        text: 'More',
+        tryout: false,
+        net: 'net-digest',
+        now: START,
+      }).kind,
+    ).toBe('ok');
+    expect(store.addReport('abcdefghjk', 'other', 'x', 'r1', START).kind).toBe('ok');
+    expect(store.listReports(undefined).reports).toHaveLength(1);
+  });
+
+  it('also migrates a database of the fourth version, keeping its data', () => {
+    const { sql, db } = nodeSql();
+    createStore(sql);
+    // Turn it back into a store of the fourth version: what the fifth added is taken away.
+    sql.run('ALTER TABLE agents DROP COLUMN zone_chosen');
+    sql.run('ALTER TABLE turns DROP COLUMN units');
+    sql.run('ALTER TABLE turns DROP COLUMN settled');
+    sql.run('ALTER TABLE turns DROP COLUMN held');
+    sql.run('ALTER TABLE reports DROP COLUMN net');
+    for (const table of [
+      'gone_agents',
+      'owner_holds',
+      'report_days',
+      'refund_days',
+      'tryout_net_daily',
+      'agent_days',
+      'unit_days',
+    ])
+      sql.run(`DROP TABLE ${table}`);
+    sql.run("UPDATE meta SET value = '4' WHERE key = 'schema_version'");
+    sql.run("INSERT INTO users (id, email, created_at, key) VALUES ('u1', 'owner@x.com', 1, 'k1')");
+    sql.run(
+      "INSERT INTO agents (id, owner_id, slug, name, purpose, greeting, starters, locale, accent, takes_messages, published, suspended, created_at, updated_at, time_zone, published_at) VALUES ('a1', 'u1', 'abcdefghjk', 'Mina', 'Bakery', 'Hi', '[]', 'en', 'ink', 1, 1, 0, 1, 5, 'Europe/Berlin', 5)",
+    );
+    sql.run(
+      "INSERT INTO reports (id, agent_id, slug, agent_name, greeting, owner_id, reason, detail, created_at) VALUES ('r1', 'a1', 'abcdefghjk', 'Mina', 'Hi', 'u1', 'other', 'x', ?)",
+      START,
+    );
+    const store = createStore(sql);
+    expect(
+      (db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as TAny).value,
+    ).toBe('6');
+    expect(store.getAgent('u1', 'a1', START)).toMatchObject({
+      name: 'Mina',
+      timeZone: 'Europe/Berlin',
+      zoneChosen: false,
+      published: true,
+    });
+    expect(store.listReports(undefined).reports.map((report) => report.id)).toEqual(['r1']);
+    // The tables of the new version work: a deleted agent is remembered, a network's reports counted.
+    expect(store.deleteAgent('u1', 'a1', START)).toBe(true);
+    expect(store.addReport('abcdefghjk', 'other', 'y', 'r2', START, 'net-1').kind).toBe('ok');
+  });
+
   it('is migrated once and opens again unchanged', () => {
     const { sql, db } = versionOne();
     createStore(sql);
     createStore(sql);
     expect(
       (db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as TAny).value,
-    ).toBe('3');
+    ).toBe('6');
     expect(createStore(sql).getAgent('u1', 'a1', START)?.name).toBe('Mina');
   });
 
   it('refuses a store written by a newer version', () => {
     const { sql } = nodeSql();
     createStore(sql);
-    sql.run("UPDATE meta SET value = '4' WHERE key = 'schema_version'");
+    sql.run("UPDATE meta SET value = '7' WHERE key = 'schema_version'");
     expect(() => createStore(sql)).toThrow(/newer version/u);
   });
 });

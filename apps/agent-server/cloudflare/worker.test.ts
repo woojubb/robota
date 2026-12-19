@@ -34,6 +34,22 @@ describe('the address people and machines use', () => {
     expect((await listed.json()).projects).toEqual([]);
   });
 
+  it('answers a HEAD as it would a GET, without the body', async () => {
+    const { fetch } = startWorker();
+    for (const url of [
+      'https://console.example/',
+      'https://api.example/healthz',
+      'https://api.example/nothing',
+    ]) {
+      const asked = await fetch(url, { method: 'HEAD' });
+      const read = await fetch(url);
+      expect(asked.status).toBe(read.status);
+      expect(asked.headers.get('content-type')).toBe(read.headers.get('content-type'));
+      expect(await asked.text()).toBe('');
+    }
+    expect((await fetch('https://console.example/', { method: 'HEAD' })).status).toBe(200);
+  });
+
   it('tells browsers to come back over https on every answer, refusals included', async () => {
     const { fetch } = startWorker();
     for (const url of [

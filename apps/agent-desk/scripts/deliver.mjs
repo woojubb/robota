@@ -21,7 +21,14 @@ const TARGETS = {
   staging: { flags: ['--env', 'staging'], site: 'https://staging-desk.robota.io' },
   production: { flags: [], site: 'https://desk.robota.io' },
 };
-const NO_ROOM = ['agent_daily_limit', 'service_daily_limit', 'busy', 'rate_limited'];
+const NO_ROOM = [
+  'agent_daily_limit',
+  'visitor_daily_limit',
+  'paused',
+  'service_daily_limit',
+  'busy',
+  'rate_limited',
+];
 const TURN_TIMEOUT_MS = 180_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 

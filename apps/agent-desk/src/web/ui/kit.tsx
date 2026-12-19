@@ -14,13 +14,20 @@ export function Monogram({ name, accent }: { name: string; accent?: TAccent }) {
   );
 }
 
+interface IProblemProps {
+  failure?: TFailure;
+  /** When it was refused, for one that ends by itself. */
+  at?: number;
+  children?: ReactNode;
+}
+
 /** A refusal in plain words, with what to do next; announced when it appears. */
-export function Problem({ failure, children }: { failure?: TFailure; children?: ReactNode }) {
-  const { t } = useChatWords();
+export function Problem({ failure, at, children }: IProblemProps) {
+  const words = useChatWords();
   return (
     <p className="problem" role="alert">
       <Icon name="alert" />
-      <span>{failure ? t(`errors.${failure}`) : children}</span>
+      <span>{failure ? words.failure(failure, at) : children}</span>
     </p>
   );
 }
@@ -34,7 +41,10 @@ interface IWindowProps {
   action?: ReactNode;
 }
 
-/** A window over the page: the browser keeps the focus inside, closes it on Escape and gives the focus back. */
+/**
+ * A window over the page: the browser keeps the focus inside and gives it back. Only the page closes it.
+ * React hands what happens in a window to the one around it, so each looks at its own.
+ */
 export function Window({ title, onClose, children, className, action }: IWindowProps) {
   const { t } = useChatWords();
   const ref = useRef<HTMLDialogElement>(null);
@@ -49,8 +59,22 @@ export function Window({ title, onClose, children, className, action }: IWindowP
       ref={ref}
       className={className}
       aria-labelledby={heading}
-      onCancel={(event) => {
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return;
+        // The browser's own answer can be refused only once; after that it closes the window by itself.
         event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }}
+      onCancel={(event) => {
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        onClose();
+      }}
+      onClose={(event) => {
+        // Some other way back, such as a phone's own, closed it without asking.
+        if (event.target !== event.currentTarget || event.currentTarget.open) return;
+        event.currentTarget.showModal();
         onClose();
       }}
       onMouseDown={(event) => {
@@ -74,6 +98,37 @@ export function Window({ title, onClose, children, className, action }: IWindowP
       </div>
       {children}
     </dialog>
+  );
+}
+
+interface IAskProps {
+  title: string;
+  text: ReactNode;
+  stay: string;
+  go: string;
+  onStay: () => void;
+  onGo: () => void;
+  pending?: boolean;
+  failure?: TFailure;
+}
+
+/** Asks before something is lost; staying is the first choice. */
+export function Ask({ title, text, stay, go, onStay, onGo, pending, failure }: IAskProps) {
+  return (
+    <Window title={title} onClose={onStay}>
+      <div className="form">
+        <p>{text}</p>
+        {failure && <Problem failure={failure} />}
+        <div className="actions">
+          <button type="button" className="button" onClick={onStay}>
+            {stay}
+          </button>
+          <button type="button" className="button danger" disabled={pending} onClick={onGo}>
+            {go}
+          </button>
+        </div>
+      </div>
+    </Window>
   );
 }
 

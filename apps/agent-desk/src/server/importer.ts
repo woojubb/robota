@@ -41,6 +41,8 @@ export interface IImported {
   title: string;
   text: string;
   sourceUrl: string;
+  /** The page was longer than an entry may be: its end is missing. */
+  cut: boolean;
 }
 
 export class ImportFailed extends Error {}
@@ -117,13 +119,17 @@ export async function importPage(
       if (!TYPES.includes(type)) throw new ImportFailed('not a text page');
       const source = decode(await readCapped(response, MAX_BYTES), contentType);
       const extracted =
-        type === 'text/html' ? extractHtml(source) : extractPlain(source, type === 'text/markdown');
+        type === 'text/html'
+          ? extractHtml(source, LIMITS.knowledgeChars)
+          : extractPlain(source, type === 'text/markdown');
       const text = cut(extracted.text, LIMITS.knowledgeChars);
+      const longer =
+        extracted.truncated === true || codePoints(extracted.text) > LIMITS.knowledgeChars;
       if (codePoints(text) < MIN_TEXT_CHARS) throw new ImportFailed('too little text');
       const title =
         cut(oneLine(extracted.title), LIMITS.knowledgeTitleChars) ||
         cut(url.hostname + (url.pathname === '/' ? '' : url.pathname), LIMITS.knowledgeTitleChars);
-      return { title, text, sourceUrl: cut(url.toString(), 2_000) };
+      return { title, text, sourceUrl: cut(url.toString(), 2_000), cut: longer };
     }
   } catch (error) {
     if (error instanceof ImportFailed) throw error;
