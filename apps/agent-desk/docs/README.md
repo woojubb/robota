@@ -34,7 +34,7 @@ It needs a clean checkout and a wrangler login (or `CLOUDFLARE_API_TOKEN`). Befo
 Attach first, deliver after:
 
 1. In one commit, put the new hostname first in `routes`, keep the former one beside it, and set `PUBLIC_URL`, `FORMER_HOST` and the production entry of `scripts/deliver.mjs`.
-2. Before that commit is delivered, attach the hostname to the Worker that is live, from a checkout of the commit: `npx --yes wrangler@4.171.0 triggers deploy` in `apps/agent-desk`. It applies the routes alone; the live code and variables stay as they are.
+2. Before that commit is delivered, attach the hostname to the Worker that is live, from a checkout of the commit: `pnpm --filter robota-agent-desk build`, because wrangler refuses to run without the built pages, then `npx --yes wrangler@4.171.0 triggers deploy` in `apps/agent-desk`. It applies the routes alone; the live code and variables stay as they are.
 3. When `https://<new hostname>/api/health` answers, let the commit be delivered, and no other one in between: the configuration before it does not list the new hostname and may detach it again.
 
 The other way round, the former address leads people to a name that does not exist yet, and a network that has once been told so may remember it for half an hour. The delivery also reads the live schema at the new address: when nothing answers there and the former address does, it stops before it changes anything.
