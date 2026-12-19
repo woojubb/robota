@@ -31,6 +31,7 @@ const ERROR_CODES = Object.keys({
   code_expired: 0,
   rate_limited: 0,
   agent_daily_limit: 0,
+  owner_daily_limit: 0,
   conversation_full: 0,
   limit_reached: 0,
   service_daily_limit: 0,

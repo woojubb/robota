@@ -9,7 +9,7 @@ const ORIGIN = 'https://desk.example';
 const attach = HTMLElement.prototype.attachShadow;
 
 /** Runs the script as a tag on somebody's page would, and hands out what it keeps to itself. */
-async function load(language: string, agent: string | undefined = 'abc123') {
+async function load(language: string, agent: string | undefined = 'abc123', narrow = false) {
   document.documentElement.lang = language;
   const tag = document.createElement('script');
   tag.setAttribute('src', `${ORIGIN}/embed.js`);
@@ -22,8 +22,8 @@ async function load(language: string, agent: string | undefined = 'abc123') {
   ) {
     return (root = attach.call(this, init));
   });
-  // jsdom has no media queries; this is a wide screen.
-  window.matchMedia = () => ({ matches: false }) as MediaQueryList;
+  // jsdom has no media queries.
+  window.matchMedia = () => ({ matches: narrow }) as MediaQueryList;
   const globals = Object.keys(window).length;
   new Function(await readEmbedScript())();
   expect(Object.keys(window)).toHaveLength(globals);
@@ -34,7 +34,10 @@ async function load(language: string, agent: string | undefined = 'abc123') {
 
 describe('the embed script', () => {
   beforeEach(() => document.body.replaceChildren());
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
 
   it('adds one button in the language of the page and loads nothing until it is pressed', async () => {
     const korean = await load('ko-KR');
@@ -71,6 +74,28 @@ describe('the embed script', () => {
     expect(frame()?.hidden).toBe(false);
     say(ORIGIN, frame()!.contentWindow);
     expect(frame()?.hidden).toBe(true);
+  });
+
+  it('keeps a chat that covers a phone over what its keyboard leaves visible', async () => {
+    const view = Object.assign(new EventTarget(), { height: 700, offsetTop: 0, scale: 1 });
+    vi.stubGlobal('visualViewport', view);
+    const place = (frame: HTMLIFrameElement | null) => [frame?.style.top, frame?.style.height];
+    const become = (change: Partial<typeof view>) => {
+      Object.assign(view, change);
+      view.dispatchEvent(new Event('resize'));
+    };
+
+    const phone = await load('en', 'abc123', true);
+    phone.button().click();
+    become({ height: 360, offsetTop: 280 });
+    expect(place(phone.frame())).toEqual(['280px', '360px']);
+    become({ scale: 2, height: 180 });
+    expect(place(phone.frame())).toEqual(['', '']);
+
+    const desktop = await load('en');
+    desktop.button().click();
+    become({ scale: 1, height: 360 });
+    expect(place(desktop.frame())).toEqual(['', '']);
   });
 
   it('does nothing without an agent to show', async () => {

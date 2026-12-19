@@ -24,7 +24,7 @@ export interface ISql {
 }
 
 /** 3: a code belongs to its request; 2 added turns that say whether their run was submitted and owner suspension. */
-const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 3;
 const DAY_MS = 86_400_000;
 export const CODE_LIFETIME_MS = 10 * 60_000;
 export const CODE_RESEND_MS = 60_000;
@@ -190,7 +190,15 @@ export type TBegin =
       /** Present when the turn existed already: nothing was counted. */
       existing?: { status: TTurnState; submitted: boolean };
     }
-  | { kind: 'not_found' | 'busy' | 'conversation_full' | 'agent_daily_limit' | 'invalid' };
+  | {
+      kind:
+        | 'not_found'
+        | 'busy'
+        | 'conversation_full'
+        | 'agent_daily_limit'
+        | 'owner_daily_limit'
+        | 'invalid';
+    };
 export type TClaim =
   | { kind: 'claimed'; decision: IDecision; notify: boolean; messageId?: string }
   | { kind: 'taken'; decision: IDecision }
@@ -404,9 +412,10 @@ export function createStore(sql: ISql) {
   };
 
   return {
-    ping(): true {
-      sql.all('SELECT 1 AS ok');
-      return true;
+    /** Touches the store and says which schema it holds, so a delivery can refuse to take it back. */
+    ping(): number {
+      const row = sql.all("SELECT value FROM meta WHERE key = 'schema_version'")[0];
+      return Number(row?.value ?? SCHEMA_VERSION);
     },
 
     // Sign-in
@@ -992,7 +1001,7 @@ export function createStore(sql: ISql) {
           )[0] ?? {},
           'messages',
         );
-        if (ownerToday >= LIMITS.ownerMessagesPerDay) return { kind: 'agent_daily_limit' } as const;
+        if (ownerToday >= LIMITS.ownerMessagesPerDay) return { kind: 'owner_daily_limit' } as const;
         bumpDaily(input.agentId, day, 'messages');
         sql.run(
           'INSERT INTO owner_daily (owner_id, day, messages) VALUES (?, ?, 1) ON CONFLICT(owner_id, day) DO UPDATE SET messages = messages + 1',

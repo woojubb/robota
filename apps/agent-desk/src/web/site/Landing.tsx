@@ -50,12 +50,13 @@ export function Landing() {
 }
 
 /**
- * An example to read, which is in the page before any script runs, and in its place a real agent once
- * one that is published for this site has answered.
+ * A real agent where one is published for this site, and an example to read where there is none, where it
+ * does not answer, or where no script runs. The page arrives with the example in it; its styles show a
+ * desk that waits for the agent instead while one is on its way.
  */
 function FrontDesk() {
   const { locale } = useWords();
-  const [found, setFound] = useState<{ locale: TLocale; agent: IPublicAgent }>();
+  const [found, setFound] = useState<{ locale: TLocale; agent?: IPublicAgent }>();
   useEffect(() => {
     const slug = guideFor(locale);
     if (!slug) return;
@@ -63,16 +64,15 @@ function FrontDesk() {
     const { signal } = controller;
     call<IPublicAgent>('GET', `/public/${encodeURIComponent(slug)}`, { signal }).then(
       (agent) => setFound({ locale, agent }),
-      // The example is already there and stays.
-      () => undefined,
+      () => {
+        if (!signal.aborted) setFound({ locale });
+      },
     );
     return () => controller.abort();
   }, [locale]);
-  return found?.locale === locale ? (
-    <LiveDesk key={found.agent.slug} agent={found.agent} />
-  ) : (
-    <StillDesk />
-  );
+  const answer = found?.locale === locale ? found : undefined;
+  if (answer?.agent) return <LiveDesk key={answer.agent.slug} agent={answer.agent} />;
+  return <StillDesk expecting={!answer} />;
 }
 
 function DeskHead({ name }: { name: string }) {
@@ -102,10 +102,33 @@ function LiveDesk({ agent }: { agent: IPublicAgent }) {
   );
 }
 
-function StillDesk() {
+/** `expecting`: nobody knows yet whether a real agent takes this place. */
+function StillDesk({ expecting }: { expecting: boolean }) {
   const { t } = useWords();
   return (
-    <figure className="front">
+    <figure className={expecting ? 'front expecting' : 'front'}>
+      <div className="front-wait">
+        <div className="front-head">
+          <span className="monogram" />
+          <div>
+            <p className="front-name">
+              <span className="front-blank" />
+            </p>
+            <p>{t('chat.aiAgent')}</p>
+          </div>
+        </div>
+        <p className="steps">
+          <span className="dots" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+          </span>{' '}
+          {t('landing.waiting')}
+        </p>
+        <div className="composer-dock">
+          <div className="composer" />
+        </div>
+      </div>
       <div className="front-desk still">
         <DeskHead name={t('landing.example.name')} />
         <div className="thread-inner">
