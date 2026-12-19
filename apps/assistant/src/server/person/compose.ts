@@ -1,5 +1,11 @@
 /** A person's object without its runtime: the parts, put together over one database. */
-import type { ISql } from '@robota-sdk/service-kit';
+import {
+  bringObjectUp,
+  createObjectCore,
+  hasObjectTables,
+  type IObjectRuntime,
+  type ISql,
+} from '@robota-sdk/service-kit';
 
 import { createActions } from '../actions';
 import { createAgenda } from '../agenda';
@@ -11,11 +17,10 @@ import { createOwn } from '../own';
 import { createProfile, type IOpening } from '../profile';
 import { createThread } from '../thread';
 import { createTurns } from '../turns';
-import { createCore, type ICoreHandle, type IRuntime } from './core';
+import { LISTS, type ICoreHandle } from './core';
 import type { IFeature } from './feature';
 import type { IHost, IPorts } from './ports';
 import { createRouter, refusalBody, type IPersonAnswer, type IPersonRequest } from './routes';
-import { bringUp, hasTables } from './schema';
 
 export interface IPerson {
   /** Makes the tables and what stands in them at first; again it changes nothing. */
@@ -34,8 +39,8 @@ export interface IPersonParts extends IPerson {
   features: readonly IFeature[];
 }
 
-export function createPerson(sql: ISql, runtime: IRuntime, host: IHost): IPersonParts {
-  const core = createCore(sql, runtime);
+export function createPerson(sql: ISql, runtime: IObjectRuntime, host: IHost): IPersonParts {
+  const core = createObjectCore(sql, LISTS, runtime);
   // The parts ask each other only when something happens, so each finds the others filled in by then.
   const ports = {} as IPorts;
   const thread = createThread(core, ports, host);
@@ -73,27 +78,28 @@ export function createPerson(sql: ISql, runtime: IRuntime, host: IHost): IPerson
   } satisfies IPorts);
   core.attach(features);
   const route = createRouter(features, runtime.log);
-  if (hasTables(sql)) bringUp(sql, features);
+  const isOpened = () => hasObjectTables(sql);
+  const bringUp = () => bringObjectUp(sql, LISTS, features);
+  if (isOpened()) bringUp();
 
   return {
     core,
     ports,
     features,
     open(opening) {
-      bringUp(sql, features);
+      bringUp();
       return core.change(() => profile.open(opening));
     },
     request(request) {
-      if (!hasTables(sql))
-        return Promise.resolve({ status: 503, body: refusalBody('unavailable') });
+      if (!isOpened()) return Promise.resolve({ status: 503, body: refusalBody('unavailable') });
       return route(request);
     },
     wake() {
-      if (hasTables(sql)) core.wake();
+      if (isOpened()) core.wake();
     },
     sessionEnded(session) {
-      if (hasTables(sql)) delivery.port.sessionEnded(session);
+      if (isOpened()) delivery.port.sessionEnded(session);
     },
-    leave: () => (hasTables(sql) ? data.leave() : Promise.resolve(true)),
+    leave: () => (isOpened() ? data.leave() : Promise.resolve(true)),
   };
 }

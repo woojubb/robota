@@ -1,7 +1,7 @@
 /** Entries as the pages and the other parts see them. */
+import { weekDays, zonedParts } from '@robota-sdk/service-kit';
+
 import type { IEntryView, IRepeat } from '../../shared/contract';
-import { weekDays } from '../time/repeat';
-import { zonedParts } from '../time/zone';
 import type { IEntry } from './entries';
 import type { IWish } from './wish';
 
