@@ -1,0 +1,41 @@
+{
+  "moment": "{date}, {time}",
+  "push": {
+    "title": "Desk",
+    "timed": "Desk · {time}",
+    "more": "{text}\nAnd {count} more."
+  },
+  "reminder": {
+    "subject": "[Desk] {time} · {text}",
+    "set": "This was set for {moment}.",
+    "why": "It was not seen in your browser, so here it is by mail.",
+    "open": "Open Desk: {link}",
+    "stop": "To stop these mails, go here: {link}"
+  },
+  "letter": {
+    "sender": "{name} (Desk)",
+    "from": "{name} ({address}) sent you this mail with Desk. Your reply goes straight to them.",
+    "fromAddress": "{address} sent you this mail with Desk. Your reply goes straight to them.",
+    "stop": "To get no more mails sent with Desk, go here: {link}"
+  },
+  "receipt": {
+    "letter": {
+      "done": "The mail to {to} is on its way. If the address is wrong, it will not arrive. A reply comes straight to your own mailbox.",
+      "declined": "All right, I will not send it.",
+      "refused": "The mail to {to} could not be sent. Check the address and ask me again.",
+      "stopped": "The mail to {to} was not sent: they asked to get no mails from Desk. Please write to them yourself.",
+      "full": "Desk has sent all the mails it can for today, so the one to {to} did not go out. Ask me again tomorrow.",
+      "later": "I tried several times, but the mail to {to} did not go out. Ask me again later.",
+      "unknown": "I could not find out whether the mail to {to} went out. I did not send it again, so that it does not arrive twice. Please ask them whether they got it."
+    },
+    "many": {
+      "removed": "Removed: {count}.",
+      "changed": "Changed: {count}.",
+      "left": "These had changed in the meantime, so I left them: {titles}",
+      "leftMore": "These had changed in the meantime, so I left them: {titles} and {count} more",
+      "leftCount": "Changed in the meantime and left alone: {count}.",
+      "none": "All of them had changed in the meantime, so I left them. Look at them now and tell me again.",
+      "declined": "All right, I will leave them."
+    }
+  }
+}
