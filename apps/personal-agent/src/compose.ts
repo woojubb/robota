@@ -76,6 +76,8 @@ import { createSideChatBook } from './conversations/side-chats.js';
 import { FORGET_STAYS, createConversationForgetting } from './conversations/forgetting.js';
 import { createConversationRoutes } from './conversations/routes.js';
 import { createBrowserRoutes } from './browser/routes.js';
+import { createGoalRoutes } from './goals/routes.js';
+import { createCaseRoutes } from './cases/routes.js';
 import { createIdeaRoutes } from './ideas/routes.js';
 import { createKnowledgeRoutes } from './knowledge/routes.js';
 import { createMenuRoutes } from './menu/routes.js';
@@ -399,10 +401,11 @@ export function createPersonalCapabilities(
       const recovered = await presence.whenAlone(async () => {
         await approvals.restore();
         if (item.goalId !== undefined && runner?.isRunning(item.goalId) === true)
-          throw new Error('This approval is still being prepared; try again');
+          throw new GoalRefusedError('This approval is still being prepared; try again');
         if (item.goalId !== undefined) await goals.recoverGoal(item.goalId);
       });
-      if (!recovered) throw new Error('This approval is waiting in another agent; answer it there');
+      if (!recovered)
+        throw new GoalRefusedError('This approval is waiting in another agent; answer it there');
     },
     cancellations,
   );
@@ -705,6 +708,38 @@ export function createPersonalCapabilities(
   /** The routes the features declare for themselves; the rest are still answered by `pending`. */
   const table = createRouter(CONTRACT, {
     knowledge: createKnowledgeRoutes({ wiki, stays: FORGET_STAYS }),
+    goals: createGoalRoutes({ goals, runner: () => runner }),
+    cases: createCaseRoutes({
+      cases,
+      goals,
+      caseBindings,
+      reactions,
+      // The answer is recorded already; the agent's turn on the case starts behind it and may fail without
+      // touching it.
+      captureCaseAction: (caseId, feedItemId) =>
+        captureCaseAction(caseId, feedItemId, {
+          binding: (id) => bindings.authoritySnapshot(id),
+          scope: (id) => caseActions.exclusive(async () => caseActions.snapshot(id)),
+        }),
+      ...(answerOutbox !== undefined && {
+        recoverCaseAnswer: async (feedItemId) => {
+          let recovered: readonly import('./cases/types.js').ICase[];
+          try {
+            recovered = await answerOutbox.recover(feedItemId);
+          } catch {
+            throw new CaseRefusedError(
+              'This answer needs manual recovery. Stop all agents and follow the Personal Agent guide.',
+            );
+          }
+          if (recovered.length === 0) return undefined;
+          void runner?.runDue().catch(() => undefined);
+          return recovered[0];
+        },
+      }),
+      onCaseAnswered: () => {
+        void runner?.runDue().catch(() => undefined);
+      },
+    }),
     ideas: createIdeaRoutes({ ideas, goals }),
     spaces: createSpaceRoutes({ spaces, wiki, layout }),
     menu: createMenuRoutes(layout),
@@ -736,36 +771,6 @@ export function createPersonalCapabilities(
   });
   /** What no feature has declared yet. */
   const pending = createPersonalApi({
-    goals,
-    cases,
-    caseBindings,
-    reactions,
-    // The answer is recorded already; the agent's turn on the case starts behind it and may fail without
-    // touching it.
-    captureCaseAction: (caseId, feedItemId) =>
-      captureCaseAction(caseId, feedItemId, {
-        binding: (id) => bindings.authoritySnapshot(id),
-        scope: (id) => caseActions.exclusive(async () => caseActions.snapshot(id)),
-      }),
-    ...(answerOutbox !== undefined && {
-      recoverCaseAnswer: async (feedItemId) => {
-        let recovered: readonly import('./cases/types.js').ICase[];
-        try {
-          recovered = await answerOutbox.recover(feedItemId);
-        } catch {
-          throw new CaseRefusedError(
-            'This answer needs manual recovery. Stop all agents and follow the Personal Agent guide.',
-          );
-        }
-        if (recovered.length === 0) return undefined;
-        void runner?.runDue().catch(() => undefined);
-        return recovered[0];
-      },
-    }),
-    onCaseAnswered: () => {
-      void runner?.runDue().catch(() => undefined);
-    },
-    runner: () => runner,
     connectors: createConnectorsApi({
       registry: connectors,
       book: connectorBook,
@@ -791,17 +796,14 @@ export function createPersonalCapabilities(
     (request) => {
       if (shuttingDown)
         return Promise.resolve({ status: 503, body: { error: 'The agent is stopping' } });
-      const isCaseAnswer =
-        request.method === 'POST' &&
-        request.segments[0] === 'feed' &&
-        request.segments[2] === 'answer';
       // A route that reaches what only a started agent holds waits for it: a forget reaches the sessions
-      // this agent runs, and a start makes a goal for its runner and is finished before a shutdown.
+      // this agent runs, an approval is answered to the turn that waits on it, and a start or an answer
+      // makes work for the runner and is finished before a shutdown.
       const rules = table.rulesOf(request);
-      if ((isCaseAnswer || rules?.needsAgent === true) && !attached)
+      if (rules?.needsAgent === true && !attached)
         return Promise.resolve({ status: 503, body: { error: 'The agent is still starting' } });
       const task = admitted(request, () => api(request), rules);
-      return isCaseAnswer || rules?.finishBeforeStop === true ? track(task) : task;
+      return rules?.finishBeforeStop === true ? track(task) : task;
     };
   /**
    * A request that changes something holds a permit until it has answered, and is refused while the
@@ -819,16 +821,8 @@ export function createPersonalCapabilities(
     if (activity.sealed) {
       return Promise.resolve({ status: 503, body: { error: UNIT_SEALED_MESSAGE } });
     }
-    // A route that is not declared yet is read by its method and, for the feed, by what it settles.
-    const admission =
-      rules?.admission ??
-      (READ_ONLY_METHODS.has(request.method)
-        ? 'read'
-        : request.method === 'POST' &&
-            request.segments[0] === 'feed' &&
-            (request.segments[2] === 'approve' || request.segments[2] === 'deny')
-          ? 'settles'
-          : 'work');
+    // A route that is not declared yet is read by its method.
+    const admission = rules?.admission ?? (READ_ONLY_METHODS.has(request.method) ? 'read' : 'work');
     if (admission === 'read' || admission === 'settles') return activity.track(run());
     const leave = activity.enter();
     if (leave === undefined) {

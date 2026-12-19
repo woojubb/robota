@@ -1,5 +1,6 @@
 /** The ideas' routes: what the person jots down and what becomes of it. */
 import { answers, get, post, takes } from '../base/contract/route.js';
+import type { IGoalView } from '../goals/contract.js';
 
 export interface IIdeaView {
   readonly id: string;
@@ -22,13 +23,6 @@ export interface IIdeaFilter {
   readonly includeArchived: boolean;
 }
 
-/** The goal an idea became; its shape is the goals' own. */
-export interface IIdeaGoalView {
-  readonly id: string;
-  readonly title: string;
-  readonly instructions: string;
-}
-
 export const IDEA_ROUTES = {
   list: get('ideas', answers<{ readonly ideas: readonly IIdeaView[] }>(), takes<IIdeaFilter>()),
   add: post('ideas', answers<{ readonly idea: IIdeaView }>(), takes<INewIdea>()),
@@ -36,6 +30,6 @@ export const IDEA_ROUTES = {
   remove: post('ideas/:ideaId/remove', answers<{ readonly removed: string }>()),
   makeGoal: post(
     'ideas/:ideaId/make-goal',
-    answers<{ readonly idea: IIdeaView; readonly goal: IIdeaGoalView }>(),
+    answers<{ readonly idea: IIdeaView; readonly goal: IGoalView }>(),
   ),
 };

@@ -113,11 +113,7 @@ function wordsOf(body: unknown): Record<string, unknown> | undefined {
     ['launches', body['launches'], launch],
     ['offers', body['offers'], offer],
     ['setAside', body['setAside'], offer],
-    [
-      'goals',
-      body['goals'],
-      (goal) => ({ ...pick(goal, ['status', 'readOnly']), launched: goal['launch'] !== undefined }),
-    ],
+    ['goals', body['goals'], (goal) => pick(goal, ['status', 'readOnly'])],
   ];
   for (const [name, list, describe] of lists) {
     const described = each(list, describe);
@@ -1081,6 +1077,10 @@ describe('the routes of a request that waits for setup', () => {
     await call('launch after the run', 'GET', base);
     await call('start retry after the run', 'POST', MAIL_START, mailBody());
     await call('goals', 'GET', 'goals');
+    // The goal made for the launch carries the launch as typed data; the API does not show it.
+    expect(
+      (await target.capabilities.goals.list()).map((goal) => goal.launch !== undefined),
+    ).toEqual([true]);
     await call('definitions after the start', 'GET', 'tasks/definitions');
     await probe.record('tasks-setup-review-confirmed');
   });
@@ -1119,6 +1119,10 @@ describe('the routes of a request that waits for setup', () => {
     await call('account again', 'POST', `${base}/account`, { connectorId: work });
     await call('launch after the run', 'GET', base);
     await call('goals', 'GET', 'goals');
+    // The goal made for the launch carries the launch as typed data; the API does not show it.
+    expect(
+      (await target.capabilities.goals.list()).map((goal) => goal.launch !== undefined),
+    ).toEqual([true]);
     expect([bodyOf(chosen).launch.status]).toEqual(['launched']);
     await probe.record('tasks-setup-account-chosen');
   });

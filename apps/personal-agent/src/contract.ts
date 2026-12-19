@@ -3,8 +3,10 @@
  * are both built from this table.
  */
 import { BROWSER_ROUTES } from './browser/contract.js';
+import { CASE_ROUTES } from './cases/contract.js';
 import { CONVERSATION_ROUTES } from './conversations/contract.js';
 import { DELIVERY_ROUTES } from './delivery/contract.js';
+import { GOAL_ROUTES } from './goals/contract.js';
 import { IDEA_ROUTES } from './ideas/contract.js';
 import { KNOWLEDGE_ROUTES } from './knowledge/contract.js';
 import { MENU_ROUTES } from './menu/contract.js';
@@ -14,6 +16,8 @@ import { TASK_ROUTES } from './tasks/contract.js';
 
 export const CONTRACT = {
   knowledge: KNOWLEDGE_ROUTES,
+  goals: GOAL_ROUTES,
+  cases: CASE_ROUTES,
   ideas: IDEA_ROUTES,
   spaces: SPACE_ROUTES,
   menu: MENU_ROUTES,

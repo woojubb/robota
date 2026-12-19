@@ -12,11 +12,9 @@
         {
           "at": "string",
           "body": "string",
-          "dismissed": "boolean",
           "goalId": "string",
           "id": "string",
           "kind": "string",
-          "runId": "string",
           "title": "string"
         }
       ]
@@ -27,16 +25,13 @@
       "kind": "report",
       "title": "Morning briefing",
       "body": "Nothing is on today.",
-      "dismissed": false,
       "approval": null,
       "itemKeys": [
         "at",
         "body",
-        "dismissed",
         "goalId",
         "id",
         "kind",
-        "runId",
         "title"
       ]
     }

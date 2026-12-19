@@ -59,7 +59,6 @@
         },
         "at": "string",
         "body": "string",
-        "dismissed": "boolean",
         "id": "string",
         "kind": "string",
         "title": "string"
@@ -84,7 +83,6 @@
         },
         "at": "string",
         "body": "string",
-        "dismissed": "boolean",
         "id": "string",
         "kind": "string",
         "title": "string"
@@ -124,7 +122,6 @@
           },
           "at": "string",
           "body": "string",
-          "dismissed": "boolean",
           "id": "string",
           "kind": "string",
           "title": "string"

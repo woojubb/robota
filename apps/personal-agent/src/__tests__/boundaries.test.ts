@@ -115,19 +115,10 @@ const WRONG_WAY: readonly IEdgeException[] = [
     ['connectors/tools.ts'],
     'connectors hand in how a call is described',
   ),
-  // The router still holds the routes of the features that have not declared their own.
+  // The connectors' routes are still answered where they were, until the connectors declare their own.
   ...edges(
     'base/server/pending-routes.ts',
-    [
-      'cases/action.ts',
-      'cases/authority.ts',
-      'cases/book.ts',
-      'cases/reactions.ts',
-      'cases/types.ts',
-      'connectors/connection.ts',
-      'goals/book.ts',
-      'goals/runner.ts',
-    ],
+    ['connectors/connection.ts'],
     'each feature declares its own routes and the router only dispatches',
   ),
 ];

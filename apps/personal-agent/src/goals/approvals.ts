@@ -3,6 +3,8 @@
  * message from a channel. Each waits on one session's prompt and shows in the feed; the person's
  * answer, from the page or as a channel's structured action, resolves exactly that prompt.
  */
+import { GoalRefusedError } from './book.js';
+
 import type { GoalBook } from './book.js';
 import type { IFeedItem } from './types.js';
 import type { IApprovalCancellations, IApprovalIdentity } from './cancellations.js';
@@ -136,29 +138,33 @@ export function createApprovalRegistry(
     },
     waitingFor: (goalId) => [...pending.values()].some(({ entry }) => entry.goalId === goalId),
     async answer(feedId, approve) {
-      if (closing) throw new Error('The agent is stopping');
+      if (closing) throw new GoalRefusedError('The agent is stopping');
       const found = pending.get(feedId);
       if (found === undefined) {
-        if (answering.has(feedId)) throw new Error('This approval is being answered; try again');
+        if (answering.has(feedId))
+          throw new GoalRefusedError('This approval is being answered; try again');
         const item = await book.feedItem(feedId);
         if (item?.approval?.state === 'pending') {
-          if (posting > 0) throw new Error('This approval is still being prepared; try again');
+          if (posting > 0)
+            throw new GoalRefusedError('This approval is still being prepared; try again');
           if (otherAgents())
-            throw new Error('This approval is waiting in another agent; answer it there');
+            throw new GoalRefusedError(
+              'This approval is waiting in another agent; answer it there',
+            );
           await recoverOrphan?.(item);
           const current = await book.feedItem(feedId);
           return current?.approval?.state === 'pending'
             ? book.setApproval(feedId, 'expired')
             : (current ?? item);
         }
-        throw new Error('This approval is no longer waiting');
+        throw new GoalRefusedError('This approval is no longer waiting');
       }
       const { entry: waiting, expected } = found;
       pending.delete(feedId);
       if (stoppingSessions.has(waiting.session)) {
         waiting.session.resolvePermission(waiting.promptId, false);
         expireFailed(expected);
-        throw new Error('The approval is no longer waiting');
+        throw new GoalRefusedError('The approval is no longer waiting');
       }
       let finish!: () => void;
       const done = new Promise<void>((resolve) => {
@@ -171,14 +177,14 @@ export function createApprovalRegistry(
         // Recovery can distinguish an answer still being recorded from an authorized handoff.
         cancellations?.mark(expected);
         const recorded = await waiting.recordAnswer(approve);
-        if (flight.cancelled || closing) throw new Error('The approval was cancelled');
+        if (flight.cancelled || closing) throw new GoalRefusedError('The approval was cancelled');
         if (
           !matches(recorded, expected) ||
           recorded.approval?.state !== (approve ? 'approved' : 'denied')
         )
-          throw new Error('The recorded approval differs from the displayed action');
+          throw new GoalRefusedError('The recorded approval differs from the displayed action');
         const handoff = (): void => {
-          if (flight.cancelled || closing) throw new Error('The approval was cancelled');
+          if (flight.cancelled || closing) throw new GoalRefusedError('The approval was cancelled');
           answering.delete(feedId);
           handedOff = true;
           waiting.session.resolvePermission(waiting.promptId, approve);

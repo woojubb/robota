@@ -747,8 +747,8 @@ describe('what the approval routes answer to a mistake', () => {
   });
 });
 
-describe('what the approval routes answer before the agent runs goals', () => {
-  it('says the agent is not running goals, whatever the item is', async () => {
+describe('what the approval routes answer before the agent has started', () => {
+  it('says the agent is still starting, whatever the item is', async () => {
     const stateDir = mkdtempSync(join(tmpdir(), 'refusals-detached-'));
     directories.push(stateDir);
     const profile = {

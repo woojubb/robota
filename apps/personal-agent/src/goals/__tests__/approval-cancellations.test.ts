@@ -10,6 +10,7 @@ import { createApprovalRegistry } from '../approvals.js';
 import { tryDirectoryLock } from '../../base/host/node/directory-lock.js';
 import { createStateFiles } from '../../base/host/node/state-files.js';
 import { createSharedFeedStore } from '../feed-store.js';
+import { createMemoryGoalStore } from '../../testing/goals-memory-store.js';
 import { startHarness } from '../../testing/harness.js';
 
 const refuse = (reason: string): GoalRefusedError => new GoalRefusedError(reason);
@@ -62,7 +63,11 @@ it('refuses an action if its recorded approval was removed before handoff', asyn
         return recorded;
       },
     });
-    await expect(approvals.answer(item.id, true)).rejects.toThrow(/no longer in the feed/u);
+    // A request the approval cannot honour is a refusal, which the API answers as a bad request.
+    await expect(approvals.answer(item.id, true)).rejects.toThrow(GoalRefusedError);
+    await expect(approvals.answer(item.id, true)).rejects.toThrow(
+      /no longer waiting|no longer in the feed/u,
+    );
     await approvals.settleFailed();
     expect(resolvePermission).toHaveBeenCalledWith('prompt', false);
     expect(resolvePermission).not.toHaveBeenCalledWith('prompt', true);
@@ -336,3 +341,12 @@ it('recovers a cancellation that could not update the feed during shutdown', asy
     rmSync(root, { recursive: true, force: true });
   }
 }, 15_000);
+
+it('refuses an approval that nothing waits on as a refusal, and leaves a failure to be a failure', async () => {
+  const book = new GoalBook({ store: createMemoryGoalStore() });
+  const approvals = createApprovalRegistry(book);
+  await expect(approvals.answer('feed-nothing', true)).rejects.toBeInstanceOf(GoalRefusedError);
+  await expect(approvals.answer('feed-nothing', false)).rejects.toThrow(
+    'This approval is no longer waiting',
+  );
+});

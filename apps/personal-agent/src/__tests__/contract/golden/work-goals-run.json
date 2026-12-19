@@ -9,8 +9,7 @@
         "lastRunAt": "string",
         "readOnly": "boolean",
         "status": "string",
-        "title": "string",
-        "updatedAt": "string"
+        "title": "string"
       }
     }
   },
@@ -24,13 +23,11 @@
         "lastRunAt": "string",
         "readOnly": "boolean",
         "status": "string",
-        "title": "string",
-        "updatedAt": "string"
+        "title": "string"
       },
       "runs": [
         {
           "actions": [],
-          "goalId": "string",
           "id": "string",
           "startedAt": "string"
         }
@@ -50,14 +47,12 @@
       "lastRunAt",
       "readOnly",
       "status",
-      "title",
-      "updatedAt"
+      "title"
     ],
     "runs": [
       {
         "runKeys": [
           "actions",
-          "goalId",
           "id",
           "startedAt"
         ],
@@ -75,8 +70,7 @@
         "lastRunAt": "string",
         "readOnly": "boolean",
         "status": "string",
-        "title": "string",
-        "updatedAt": "string"
+        "title": "string"
       }
     }
   },
@@ -110,14 +104,12 @@
         "lastRunAt": "string",
         "readOnly": "boolean",
         "status": "string",
-        "title": "string",
-        "updatedAt": "string"
+        "title": "string"
       },
       "runs": [
         {
           "actions": [],
           "endedAt": "string",
-          "goalId": "string",
           "id": "string",
           "outcome": "string",
           "report": "string",
@@ -136,14 +128,12 @@
         "lastRunAt": "string",
         "readOnly": "boolean",
         "status": "string",
-        "title": "string",
-        "updatedAt": "string"
+        "title": "string"
       },
       "runs": [
         {
           "actions": [],
           "endedAt": "string",
-          "goalId": "string",
           "id": "string",
           "outcome": "string",
           "report": "string",
@@ -166,8 +156,7 @@
         "lastRunAt",
         "readOnly",
         "status",
-        "title",
-        "updatedAt"
+        "title"
       ],
       "runs": [
         {
@@ -176,7 +165,6 @@
           "runKeys": [
             "actions",
             "endedAt",
-            "goalId",
             "id",
             "outcome",
             "report",
@@ -199,8 +187,7 @@
         "lastRunAt",
         "readOnly",
         "status",
-        "title",
-        "updatedAt"
+        "title"
       ],
       "runs": [
         {
@@ -209,7 +196,6 @@
           "runKeys": [
             "actions",
             "endedAt",
-            "goalId",
             "id",
             "outcome",
             "report",
@@ -227,11 +213,9 @@
         {
           "at": "string",
           "body": "string",
-          "dismissed": "boolean",
           "goalId": "string",
           "id": "string",
           "kind": "string",
-          "runId": "string",
           "title": "string"
         }
       ]
@@ -242,16 +226,13 @@
       "kind": "report",
       "title": "Evening briefing",
       "body": "Nothing is on today.",
-      "dismissed": false,
       "approval": null,
       "itemKeys": [
         "at",
         "body",
-        "dismissed",
         "goalId",
         "id",
         "kind",
-        "runId",
         "title"
       ]
     },
@@ -259,16 +240,13 @@
       "kind": "report",
       "title": "Morning briefing",
       "body": "Nothing is on today.",
-      "dismissed": false,
       "approval": null,
       "itemKeys": [
         "at",
         "body",
-        "dismissed",
         "goalId",
         "id",
         "kind",
-        "runId",
         "title"
       ]
     }
@@ -284,8 +262,7 @@
         "lastRunAt": "string",
         "readOnly": "boolean",
         "status": "string",
-        "title": "string",
-        "updatedAt": "string"
+        "title": "string"
       }
     }
   },
@@ -301,14 +278,12 @@
         "nextRunAt": "string",
         "readOnly": "boolean",
         "status": "string",
-        "title": "string",
-        "updatedAt": "string"
+        "title": "string"
       },
       "runs": [
         {
           "actions": [],
           "endedAt": "string",
-          "goalId": "string",
           "id": "string",
           "outcome": "string",
           "report": "string",
@@ -332,8 +307,7 @@
       "nextRunAt",
       "readOnly",
       "status",
-      "title",
-      "updatedAt"
+      "title"
     ],
     "runs": [
       {
@@ -342,7 +316,6 @@
         "runKeys": [
           "actions",
           "endedAt",
-          "goalId",
           "id",
           "outcome",
           "report",
@@ -362,8 +335,7 @@
         "lastRunAt": "string",
         "readOnly": "boolean",
         "status": "string",
-        "title": "string",
-        "updatedAt": "string"
+        "title": "string"
       }
     }
   },
@@ -377,14 +349,12 @@
         "lastRunAt": "string",
         "readOnly": "boolean",
         "status": "string",
-        "title": "string",
-        "updatedAt": "string"
+        "title": "string"
       },
       "runs": [
         {
           "actions": [],
           "endedAt": "string",
-          "goalId": "string",
           "id": "string",
           "outcome": "string",
           "report": "string",
@@ -406,8 +376,7 @@
       "lastRunAt",
       "readOnly",
       "status",
-      "title",
-      "updatedAt"
+      "title"
     ],
     "runs": [
       {
@@ -416,7 +385,6 @@
         "runKeys": [
           "actions",
           "endedAt",
-          "goalId",
           "id",
           "outcome",
           "report",
@@ -430,7 +398,6 @@
         "runKeys": [
           "actions",
           "endedAt",
-          "goalId",
           "id",
           "outcome",
           "report",

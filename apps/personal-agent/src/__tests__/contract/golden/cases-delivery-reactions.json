@@ -27,7 +27,6 @@
           }
         ],
         "id": "string",
-        "lastAnsweredFeedItemId": "string",
         "notes": [
           {
             "at": "string",
@@ -45,7 +44,6 @@
       "item": {
         "at": "string",
         "body": "string",
-        "dismissed": "boolean",
         "id": "string",
         "kind": "string",
         "question": {
@@ -78,7 +76,6 @@
           }
         ],
         "id": "string",
-        "lastAnsweredFeedItemId": "string",
         "notes": [
           {
             "at": "string",
@@ -96,7 +93,6 @@
       "item": {
         "at": "string",
         "body": "string",
-        "dismissed": "boolean",
         "id": "string",
         "kind": "string",
         "question": {
