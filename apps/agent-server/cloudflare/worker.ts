@@ -40,6 +40,7 @@ import { RECOVERY_PATH, answerRecovery, restoreStorage, type IRestorable } from 
 export { ContainerProxy } from '@cloudflare/containers';
 
 export interface IEnv extends ILimitVariables {
+  CF_VERSION_METADATA: { id: string };
   DATA: DurableObjectNamespace<PlatformData>;
   EXECUTOR: DurableObjectNamespace<Executor>;
   /** Comma-separated, for rotation. */
@@ -226,6 +227,7 @@ export class PlatformData extends DurableObject<IEnv> implements IRestorable {
 }
 
 export class Executor extends Container<IEnv> {
+  private readonly workerVersion: string;
   override defaultPort = 8080;
   // Longer than a segment may run (ten minutes), because a running segment's heartbeats go out through
   // the outbound handler and do not count as activity: an idle stop must never cut one short.
@@ -233,24 +235,8 @@ export class Executor extends Container<IEnv> {
 
   constructor(ctx: ConstructorParameters<typeof Container<IEnv>>[0], env: IEnv) {
     super(ctx, env);
-    const values: Record<string, string | undefined> = {
-      ROBOTA_SERVER_ROLE: 'executor',
-      ROBOTA_SERVER_DATA_URL: DATA_URL,
-      ROBOTA_SERVER_DATA_TOKEN: first(env.EXECUTOR_TOKEN),
-      ROBOTA_SERVER_DISPATCH_TOKENS: env.DISPATCH_TOKEN,
-      ROBOTA_SERVER_MODELS: env.MODELS,
-      ROBOTA_SERVER_PROVIDER_API_KEY: env.PROVIDER_API_KEY,
-      ROBOTA_SERVER_PROVIDER: env.PROVIDER,
-      ROBOTA_SERVER_PROVIDER_BASE_URL: env.PROVIDER_BASE_URL,
-      ROBOTA_SERVER_PROVIDER_OPTIONS: env.PROVIDER_OPTIONS && JSON.stringify(env.PROVIDER_OPTIONS),
-      ROBOTA_SERVER_WEB_SEARCH: env.WEB_SEARCH,
-      ROBOTA_SERVER_EXECUTOR: env.EXECUTOR_MODE,
-      ROBOTA_SERVER_FIXTURE_DELAY_MS: env.FIXTURE_DELAY_MS,
-    };
-    // A value an environment does not set, such as the provider key on staging, is left out.
-    this.envVars = Object.fromEntries(
-      Object.entries(values).filter((entry): entry is [string, string] => entry[1] !== undefined),
-    );
+    this.workerVersion = env.CF_VERSION_METADATA.id;
+    this.envVars = executorVariables(env);
   }
 
   // The container reads its values only when it starts, so the object keeps a digest of what it started
@@ -272,6 +258,12 @@ export class Executor extends Container<IEnv> {
     return started === (await digest(this.envVars)) ? 'fresh' : 'stale';
   }
 
+  /** A newer Worker never mistakes an older object's view of its environment for an attestation. */
+  async attestedConfigState(version: string): Promise<TExecutorConfig> {
+    if (this.workerVersion !== version) return 'stale';
+    return this.configState();
+  }
+
   /** Signals the container to drain and exit; the next dispatch starts it with this version's values. */
   async restart(): Promise<void> {
     await this.ctx.storage.put(RESTARTING, true);
@@ -285,11 +277,68 @@ const RESTARTING = 'executor.restarting';
 /** A draining executor refuses new dispatches until its segments end and it exits. */
 type TExecutorConfig = 'fresh' | 'stale' | 'draining' | 'stopped';
 
+function executorVariables(env: IEnv): Record<string, string> {
+  const values: Record<string, string | undefined> = {
+    ROBOTA_SERVER_ROLE: 'executor',
+    ROBOTA_SERVER_DATA_URL: DATA_URL,
+    ROBOTA_SERVER_DATA_TOKEN: first(env.EXECUTOR_TOKEN),
+    ROBOTA_SERVER_DISPATCH_TOKENS: env.DISPATCH_TOKEN,
+    ROBOTA_SERVER_MODELS: env.MODELS,
+    ROBOTA_SERVER_PROVIDER_API_KEY: env.PROVIDER_API_KEY,
+    ROBOTA_SERVER_PROVIDER: env.PROVIDER,
+    ROBOTA_SERVER_PROVIDER_BASE_URL: env.PROVIDER_BASE_URL,
+    ROBOTA_SERVER_PROVIDER_OPTIONS: env.PROVIDER_OPTIONS && JSON.stringify(env.PROVIDER_OPTIONS),
+    ROBOTA_SERVER_WEB_SEARCH: env.WEB_SEARCH,
+    ROBOTA_SERVER_EXECUTOR: env.EXECUTOR_MODE,
+    ROBOTA_SERVER_FIXTURE_DELAY_MS: env.FIXTURE_DELAY_MS,
+  };
+  // A value an environment does not set, such as the provider key on staging, is left out.
+  return Object.fromEntries(
+    Object.entries(values).filter((entry): entry is [string, string] => entry[1] !== undefined),
+  );
+}
+
 async function digest(values: Record<string, string> | undefined): Promise<string> {
   const bytes = new TextEncoder().encode(JSON.stringify(values ?? {}));
-  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
-    .map((byte) => byte.toString(16).padStart(2, '0'))
-    .join('');
+  return hex(await crypto.subtle.digest('SHA-256', bytes));
+}
+
+const hex = (bytes: ArrayBuffer): string =>
+  [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+
+/** A public fingerprint cannot be used to guess a container's secret values. */
+async function executorConfiguration(env: IEnv): Promise<string> {
+  const bytes = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw',
+    bytes.encode(env.SESSION_SECRET),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  return hex(
+    await crypto.subtle.sign('HMAC', key, bytes.encode(JSON.stringify(executorVariables(env)))),
+  );
+}
+
+/** The delivery waits for each running executor to have both the new Worker values and image. */
+async function executorAttestation(env: IEnv): Promise<Response> {
+  const version = env.CF_VERSION_METADATA.id;
+  const states = await Promise.all(
+    Array.from({ length: EXECUTORS }, async (_, index) => {
+      try {
+        return await getContainer(env.EXECUTOR, `executor-${index}`).attestedConfigState(version);
+      } catch {
+        // A Durable Object still running the earlier Worker does not have this method.
+        return 'stale';
+      }
+    }),
+  );
+  return Response.json({
+    version,
+    configuration: await executorConfiguration(env),
+    ready: states.every((state) => state === 'fresh' || state === 'stopped'),
+  });
 }
 
 /**
@@ -426,6 +475,12 @@ async function answer(request: Request, env: IEnv, ctx: ExecutionContext): Promi
   if (await tooManyAttempts(request, env))
     return refuse(429, 'quota_exceeded', 'Too many attempts; wait a minute and try again');
   if (!role) return refuse(404, 'not_found', 'Unknown host');
+  if (
+    role !== 'console' &&
+    request.method === 'GET' &&
+    new URL(request.url).pathname === '/readyz/executors'
+  )
+    return executorAttestation(env);
   if (role !== 'console' && new URL(request.url).pathname === RECOVERY_PATH)
     return recovery(request, env, ctx);
   return gateway(env, ctx, role).fetch(request);
