@@ -19,6 +19,7 @@ export interface IStage {
 interface IFakeRun {
   id: string;
   status: string;
+  discard?: boolean;
   request: Record<string, unknown>;
   body: string;
   plan: IStage[];
@@ -152,6 +153,16 @@ export function fakePlatform(options: { dailyUnitLimit?: number; units?: number 
     const match = /^\/v1\/runs\/([^/]+)(\/answer)?$/u.exec(url.pathname);
     if (!match) return refusal(404, 'not_found', 'no such path');
     const id = decodeURIComponent(match[1] ?? '');
+    if (method === 'DELETE' && !match[2]) {
+      const run = runs.get(id);
+      if (!run) return reply(200, { deleted: 0, stopping: 0, more: false });
+      if (run.status === 'running') {
+        run.discard = true;
+        return reply(200, { deleted: 0, stopping: 1, more: false });
+      }
+      runs.delete(id);
+      return reply(200, { deleted: 1, stopping: 0, more: false });
+    }
     if (method === 'PUT' && !match[2]) {
       state.putCalls += 1;
       const body = JSON.parse(String(init?.body)) as {
@@ -246,7 +257,10 @@ export function fakePlatform(options: { dailyUnitLimit?: number; units?: number 
     /** Lets a paused run go on to its next stage. */
     resume: (id: string) => {
       const run = runs.get(id);
-      if (run) advance(run);
+      if (run) {
+        advance(run);
+        if (run.discard && run.status !== 'running') runs.delete(id);
+      }
     },
   };
 }
