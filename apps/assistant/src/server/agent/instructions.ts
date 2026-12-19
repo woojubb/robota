@@ -1,0 +1,152 @@
+/**
+ * The instructions of a run: the rules and the way of speaking first, what is known about the person in
+ * the middle, the clock last. The middle gives way when it would not fit, never the rest.
+ */
+import type { IEntryView, INamedMemory, IProfile } from '../../shared/contract';
+import { words } from '../messages/agent';
+import type { IKeptRefs } from './refs';
+import { calendar, dated, dayName, moment } from './clock';
+import { RULES, NO_WEB } from './rules';
+import type { IOwnWork } from '../person/ports';
+
+/** The longest the platform takes. */
+export const MAX_INSTRUCTIONS_CHARS = 16_384;
+export const ENTRIES_SHOWN = 40;
+const ENTRIES_CHARS = 3_000;
+export const MEMORIES_CHARS = 4_500;
+
+export interface IKnown {
+  profile: IProfile;
+  now: number;
+  refs: IKeptRefs;
+  own?: IOwnWork;
+  web: boolean;
+  /** Open entries, the soonest first; one more than is shown says that there are more. */
+  entries: readonly IEntryView[];
+  memories: readonly INamedMemory[];
+  memoriesInAll: number;
+}
+
+interface IList {
+  title: string;
+  none: string;
+  lines: string[];
+  /** There is more than the lines. */
+  unseen: boolean;
+  more: string;
+  most: number;
+}
+
+const bullets = (lines: readonly string[]): string => lines.map((line) => `- ${line}`).join('\n');
+const block = (title: string, body: string): string => `${title}\n${body}`;
+
+function speech({ locale, speech: way }: IProfile): string {
+  const { rules, examples } = words[locale].speech[way];
+  return [
+    block('How you speak', bullets(rules)),
+    block(
+      "The tone, from conversations with other people. Take only the way of speaking from them, never a fact, a date or a wish; write each time's answer anew.",
+      examples.map(({ they, you }) => `They: ${they}\nYou: ${you}`).join('\n'),
+    ),
+  ].join('\n\n');
+}
+
+function person(profile: IProfile): string {
+  const { callMe, briefing, quiet } = profile;
+  return bullets([
+    callMe
+      ? `They want to be called ${JSON.stringify(callMe)}.`
+      : 'You do not know yet what to call them.',
+    `They read ${words[profile.locale].language}. Answer in that language unless they write to you in another.`,
+    `Morning briefing: ${briefing.on ? `every day at ${briefing.at}` : 'off'}. Quiet hours: ${
+      quiet.on
+        ? `${quiet.from} to ${quiet.to}; what they set a time for is told all the same`
+        : 'off'
+    }.`,
+  ]);
+}
+
+function repeats({ repeat }: IEntryView): string[] {
+  if (!repeat) return [];
+  const days = (repeat.days ?? []).map(dayName).join(', ');
+  return [`every ${repeat.every}${days ? ` (${days})` : ''}`];
+}
+
+/** `e7: 2026-12-24 Thu 19:00, appointment, every week, told 60 min before: "..."` */
+export function entryLine(entry: IEntryView, ref: string, zone: string): string {
+  const when = entry.at
+    ? moment(Date.parse(entry.at), zone)
+    : entry.date
+      ? [dated(entry.date), entry.time].filter(Boolean).join(' ')
+      : 'no date';
+  const lead = entry.leadMinutes ? [`told ${entry.leadMinutes} min before`] : [];
+  const about = [when, entry.kind, ...repeats(entry), ...lead].join(', ');
+  return `${ref}: ${about}: ${JSON.stringify(entry.title)}`;
+}
+
+/** As many lines as fit into both the list's own bound and the room left. */
+function fitted({ title, none, lines, unseen, more, most }: IList, room: number): string {
+  if (lines.length === 0) return none;
+  const shown: string[] = [];
+  let left = Math.min(most, room - title.length - more.length - 2);
+  for (const line of lines) {
+    left -= line.length + 1;
+    if (left < 0) break;
+    shown.push(line);
+  }
+  const cut = unseen || shown.length < lines.length;
+  return [title, ...shown, ...(cut ? [more] : [])].join('\n');
+}
+
+function entryList({ entries, refs, profile }: IKnown): IList {
+  const own = entries.filter(({ kind }) => kind !== 'briefing');
+  const lines = own
+    .slice(0, ENTRIES_SHOWN)
+    .map((entry) => entryLine(entry, refs.ref('e', entry.id), profile.zone));
+  return {
+    title: 'On their agenda, the soonest first:',
+    none: 'Nothing is on their agenda.',
+    lines,
+    unseen: own.length > lines.length,
+    more: 'There is more on the agenda than shown here; your tools find the rest.',
+    most: ENTRIES_CHARS,
+  };
+}
+
+function memoryList({ memories, memoriesInAll, refs }: IKnown): IList {
+  return {
+    title: 'What you remember about them:',
+    none: 'You remember nothing about them yet.',
+    lines: memories.map(({ id, text }) => `${refs.ref('m', id)}: ${JSON.stringify(text)}`),
+    unseen: memoriesInAll > memories.length,
+    more: 'You remember more than is shown here; your tools find the rest.',
+    most: MEMORIES_CHARS + memories.length * 10,
+  };
+}
+
+function clock({ now, profile, own }: IKnown): string {
+  const at = `Now it is ${moment(now, profile.zone)} (${profile.zone}).`;
+  return own
+    ? `${at} They read your message at ${moment(own.tellAt, profile.zone)}: write as of then.`
+    : at;
+}
+
+export function instructions(known: IKnown): string {
+  const { profile, own, web } = known;
+  const head = [
+    `You are ${words[profile.locale].name}, the personal assistant of one person. You remember them, keep their agenda and speak up at the times they set. They read you in a browser, as a conversation without an end.`,
+    block('Rules', bullets(RULES[own?.kind ?? 'asked'])),
+    ...(own || web ? [] : [NO_WEB]),
+    speech(profile),
+    block('The person', person(profile)),
+  ].join('\n\n');
+  const tail = [
+    block('Calendar, weeks beginning on Monday:', calendar(known.now, profile.zone).join('\n')),
+    clock(known),
+  ].join('\n\n');
+  let whole = head;
+  // An own run is told its task in the input; the agenda beside it would only invite it to say more.
+  for (const list of own ? [memoryList(known)] : [entryList(known), memoryList(known)])
+    whole += `\n\n${fitted(list, MAX_INSTRUCTIONS_CHARS - whole.length - tail.length - 4)}`;
+  return `${whole}\n\n${tail}`;
+}
