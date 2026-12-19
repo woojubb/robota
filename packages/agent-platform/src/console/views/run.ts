@@ -3,8 +3,15 @@ import type { IProjectView, IRunView } from '../../contracts/index.js';
 import { copyButton, el, facts, instant, link, poll } from '../dom.js';
 import { asWords } from '../format.js';
 import { answerOnce } from '../insist.js';
-import { client, guard, state } from '../state.js';
-import { isFinished, runDuration, runUsage, statusBadge, timeline } from '../timeline.js';
+import { client, guard } from '../state.js';
+import {
+  continues,
+  isFinished,
+  runDuration,
+  runUsage,
+  statusBadge,
+  timeline,
+} from '../timeline.js';
 
 export async function runPage(project: IProjectView, runId: string): Promise<HTMLElement> {
   let run = await client.getProjectRun(project.id, runId);
@@ -19,8 +26,6 @@ export async function runPage(project: IProjectView, runId: string): Promise<HTM
     follow();
   };
   const draw = () => {
-    const continues = state.capabilities.find((entry) => entry.id === run.capability)?.detail
-      .continues;
     node.replaceChildren(
       el(
         'div',
@@ -31,7 +36,7 @@ export async function runPage(project: IProjectView, runId: string): Promise<HTM
       ),
       facts(details(project, run)),
       timeline(run, { answer }),
-      run.status === 'succeeded' && continues === true
+      run.status === 'succeeded' && continues(run.capability)
         ? el(
             'div',
             { class: 'row' },

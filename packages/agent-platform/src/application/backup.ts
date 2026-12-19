@@ -1,4 +1,4 @@
-import type { IBackupView } from '../contracts/index.js';
+import type { IBackupSizeView, IBackupView } from '../contracts/index.js';
 import { MAX_BACKUP_BYTES } from '../contracts/internal.js';
 import {
   RECORD_SCHEMA_VERSION,
@@ -23,6 +23,8 @@ interface IDirectoryDocument {
     IWebhook,
     'projectId' | 'url' | 'events' | 'sealedSecret' | 'createdAt' | 'updatedAt'
   >[];
+  /** Digests; absent from a backup made before addresses could be banned. */
+  bannedAddresses?: string[];
 }
 
 const BINDING = 'backup:directory';
@@ -41,13 +43,26 @@ export class Backup implements IBackup {
   ) {}
 
   async export(): Promise<IBackupView> {
+    const backup = await this.seal();
+    // Refused now rather than when it is needed: a restore could not take it.
+    if (sizeOf(backup) > MAX_BACKUP_BYTES)
+      throw new DomainError('payload_too_large', 'The directory is larger than a restore accepts');
+    return backup;
+  }
+
+  async size(): Promise<IBackupSizeView> {
+    return { bytes: sizeOf(await this.seal()), limit: MAX_BACKUP_BYTES };
+  }
+
+  private async seal(): Promise<IBackupView> {
     const box = this.box();
     const document = await this.storage.transaction(async (tx): Promise<IDirectoryDocument> => {
       const projects = await tx.listProjects();
       const keys: IApiKey[] = [];
       const connections: IDirectoryDocument['connections'] = [];
       for (const project of projects) {
-        keys.push(...(await tx.listKeys(project.id)));
+        // A revoked key opens nothing, here or where it is restored.
+        keys.push(...(await tx.listKeys(project.id)).filter((key) => key.revokedAt === undefined));
         // A renewal in flight belongs to a run, which a backup does not hold.
         for (const { renewal: _held, ...connection } of await tx.listConnections(project.id))
           connections.push(connection);
@@ -62,17 +77,21 @@ export class Backup implements IBackup {
           updatedAt,
         }),
       );
-      return { accounts: await tx.listAccounts(), projects, keys, connections, webhooks };
+      return {
+        // An address nobody confirmed owns nothing, and anyone can add them without end.
+        accounts: (await tx.listAccounts()).filter((account) => account.status !== 'unconfirmed'),
+        projects,
+        keys,
+        connections,
+        webhooks,
+        bannedAddresses: await tx.listBannedAddresses(),
+      };
     });
-    const backup = {
+    return {
       format: FORMAT,
       counts: countsOf(document),
       sealed: await box.seal({ directory: JSON.stringify(document) }, BINDING),
     };
-    // Refused now rather than when it is needed: a restore could not take it.
-    if (JSON.stringify(backup).length > MAX_BACKUP_BYTES)
-      throw new DomainError('payload_too_large', 'The directory is larger than a restore accepts');
-    return backup;
   }
 
   async restore(backup: IBackupView): Promise<IBackupView['counts']> {
@@ -95,6 +114,7 @@ export class Backup implements IBackup {
       for (const connection of document.connections) await tx.putConnection(connection);
       for (const webhook of document.webhooks)
         await tx.putWebhook({ ...webhook, after, failures: 0 });
+      for (const digest of document.bannedAddresses ?? []) await tx.setBannedAddress(digest, true);
     });
     return countsOf(document);
   }
@@ -105,6 +125,8 @@ export class Backup implements IBackup {
     return this.secretBox;
   }
 }
+
+const sizeOf = (backup: IBackupView): number => JSON.stringify(backup).length;
 
 function countsOf(document: IDirectoryDocument): IBackupView['counts'] {
   return {

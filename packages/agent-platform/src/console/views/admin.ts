@@ -1,8 +1,9 @@
 /** What an admin sees of the whole deployment: every account and every project. */
 import type { IAccountView } from '../../contracts/index.js';
-import { confirmButton, el, instant, link, table } from '../dom.js';
+import { confirmButton } from '../confirm.js';
+import { el, instant, link, table } from '../dom.js';
 import { count } from '../format.js';
-import { client, guard, navigate, state } from '../state.js';
+import { client, goOn, guard, state } from '../state.js';
 
 const STATUS = { active: 'Active', unconfirmed: 'Not confirmed', disabled: 'Disabled' } as const;
 
@@ -15,28 +16,34 @@ export async function adminPage(): Promise<HTMLElement> {
     if (account.id === state.session.account?.id)
       return el('span', { class: 'muted' }, 'This is you');
     const role = account.role === 'admin' ? 'member' : 'admin';
-    const change = confirmButton(
-      role === 'admin' ? 'Make admin' : 'Make member',
-      role === 'admin' ? 'Give every power' : 'Take the powers back',
-      () =>
-        void guard(async () => {
+    const change = confirmButton({
+      label: role === 'admin' ? 'Make admin' : 'Make member',
+      confirmLabel: role === 'admin' ? 'Give every power' : 'Take the powers back',
+      consequence:
+        role === 'admin'
+          ? `${account.email} can then see and change everything here.`
+          : `${account.email} then sees only their own projects.`,
+      action: () =>
+        guard(async () => {
           await client.setAccountRole(account.id, role);
-          navigate(
+          goOn(
+            change,
             '#/admin',
             `${account.email} is now ${role === 'admin' ? 'an admin' : 'a member'}`,
           );
         }),
-      'secondary small',
-    );
-    const remove = confirmButton(
-      'Remove',
-      `Erase it and ${count(owned(account), 'project')}`,
-      () =>
-        void guard(async () => {
+      class: 'secondary small',
+    });
+    const remove = confirmButton({
+      label: 'Remove',
+      confirmLabel: 'Erase for good',
+      consequence: `${account.email} and ${count(owned(account), 'project')} are erased with all they hold.`,
+      action: () =>
+        guard(async () => {
           await client.removeAccount(account.id);
-          navigate('#/admin', `${account.email} is removed`);
+          goOn(remove, '#/admin', `${account.email} is removed`);
         }),
-    );
+    });
     return el('div', { class: 'row tight' }, change, remove);
   };
   return el(

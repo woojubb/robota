@@ -62,6 +62,7 @@ function executionContext(found: IConnectionSecret | undefined): IExecutionConte
     saveConnectionSecrets: async () => false,
     claimConnectionRenewal: async () => true,
     flagConnection: async () => undefined,
+    spending: async () => undefined,
     report: async () => true,
   };
 }

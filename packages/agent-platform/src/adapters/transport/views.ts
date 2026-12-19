@@ -1,4 +1,4 @@
-import type { IAccountState, IDayUsage } from '../../application/services.js';
+import type { IAccountState, IDayUsage, IMemberUsage } from '../../application/services.js';
 import type { ICapabilityOffer } from '../../application/ports.js';
 import type {
   IAccountView,
@@ -61,11 +61,16 @@ export const runView = (run: IRun): IRunView => ({
   // `state` and `answer` are the executor's private continuation and never leave the data host this way.
 });
 
-export const usageView = (project: IProject, usage: IDayUsage): IUsageView => ({
+export const usageView = (
+  project: IProject,
+  usage: IDayUsage,
+  member: IMemberUsage | undefined,
+): IUsageView => ({
   projectId: project.id,
   day: usage.day,
   dailyUnitLimit: project.limits.dailyUnitLimit,
   capabilities: usage.capabilities,
+  ...member,
 });
 
 export const capabilityView = (offer: ICapabilityOffer): ICapabilityView => ({

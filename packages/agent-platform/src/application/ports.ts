@@ -58,12 +58,16 @@ export interface IDirectoryRecords {
 export interface IRunRecords {
   /** Admission reads the project's status and limits in the same transaction as the run it admits. */
   getProject(id: string): Promise<IProject | undefined>;
+  /** The project's owner, whose day is counted by their address. */
+  getAccount(id: string): Promise<IAccount | undefined>;
   /**
    * An executor reads the connections of the run it holds, and saves secrets it refreshed, checked
    * against its lease in one transaction.
    */
   getConnection(projectId: string, name: string): Promise<IConnection | undefined>;
   putConnection(connection: IConnection): Promise<void>;
+  /** The bytes every connection of an account's projects takes as stored. */
+  ownedConnectionBytes(ownerId: string): Promise<number>;
   getRun(projectId: string, runId: string): Promise<IRun | undefined>;
   putRun(run: IRun): Promise<void>;
   /** Newest first by `createdAt`, then by id; `before` is an exclusive bound on that order. */
@@ -80,6 +84,10 @@ export interface IRunRecords {
    * counted, and deleting a project or an account takes nothing off the sum.
    */
   sumOwnedDay(day: string, capability: string): Promise<number>;
+  /** The runs admitted on `day` over every account's usage rows, whatever the capability. */
+  countOwnedRuns(day: string): Promise<number>;
+  /** Removes every account's usage rows of the days before `day`; those of projects stay. */
+  dropOwnedDaysBefore(day: string): Promise<void>;
   /** Queued runs created before `iso`, oldest first. */
   queuedBefore(iso: string, limit: number): Promise<IRunRef[]>;
   /** Running runs whose lease expired before `iso`. */
@@ -122,6 +130,13 @@ export interface IAccountRecords {
   deleteAccount(id: string): Promise<void>;
   /** Unconfirmed accounts created before `iso`, oldest first, at most `limit`. */
   listUnconfirmedBefore(iso: string, limit: number): Promise<IAccount[]>;
+  /**
+   * The addresses that may have no account here, each kept only as a digest, so a ban outlives the
+   * account it was made on without keeping whose it was.
+   */
+  isBannedAddress(digest: string): Promise<boolean>;
+  setBannedAddress(digest: string, banned: boolean): Promise<void>;
+  listBannedAddresses(): Promise<string[]>;
 }
 
 export interface IWebhookRecords {
@@ -144,10 +159,19 @@ export type IRecordStorage = ITransactional<IRecordTx>;
 export interface IAdmissionInput {
   project: IProject;
   capability: string;
+  /** The key of the day rows that count the project's owner; absent for a project an operator made. */
+  accountKey?: string;
+  /** Whether a run is being submitted, rather than a further segment of one already admitted. */
+  newRun: boolean;
   now: string;
   records: Pick<
     IRunRecords,
-    'countActiveRuns' | 'countAllActiveRuns' | 'sumOwnedDay' | 'getDay' | 'listDay'
+    | 'countActiveRuns'
+    | 'countAllActiveRuns'
+    | 'sumOwnedDay'
+    | 'countOwnedRuns'
+    | 'getDay'
+    | 'listDay'
   >;
 }
 
@@ -158,6 +182,11 @@ export interface IAdmissionPolicy {
    * store holds every other transaction while it waits.
    */
   check(input: IAdmissionInput): Promise<string | undefined>;
+  /**
+   * The units the segment about to start may use before it would pass a limit this policy keeps;
+   * undefined when it keeps none on units. It runs inside the transaction that claims the segment.
+   */
+  allowance(input: IAdmissionInput): Promise<number | undefined>;
 }
 
 // Dispatch.
@@ -239,6 +268,11 @@ export interface IExecutionContext {
   /** The caller's answer to the action the previous segment asked; absent on a run's first segment. */
   answer?: unknown;
   /**
+   * The most units this segment may use; absent when no limit bounds it. The kit cannot take back what
+   * was spent, so a capability stops before a step that would go past it and fails with a reason.
+   */
+  allowance?: number;
+  /**
    * A connection of the run's project, with its secrets, such as an MCP server's credential headers;
    * undefined when the project has none by that name. Only the executor holding the run can read it.
    */
@@ -263,6 +297,13 @@ export interface IExecutionContext {
     secrets: Record<string, string>,
     since: string,
   ): Promise<boolean>;
+  /**
+   * Note what this segment will have used once the paid step it is about to take is charged, all of the
+   * segment so far included. It is counted only when the segment ends without saying what it used, as
+   * when its executor vanishes in the middle of the step. Await it before the step: when the run was
+   * cancelled or lost meanwhile, the signal is aborted by then.
+   */
+  spending(usage: IUsage): Promise<void>;
   /**
    * Append public steps, visible to callers at once. It resolves false when the run is no longer this
    * executor's (cancelled or lost), so the executor can stop early; a failed delivery is reported, not thrown.

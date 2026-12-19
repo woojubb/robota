@@ -114,13 +114,18 @@ export const KEY_PLACEHOLDER = '$ROBOTA_API_KEY';
 export const fill = (source: string, api: string, key: string = KEY_PLACEHOLDER): string =>
   source.replaceAll('{{api}}', () => api).replaceAll('{{key}}', () => key);
 
-/** The command that submits a request, for a shell: what the playground sends, or an example. */
+/**
+ * The command that submits a request, for a shell: what the playground sends, or an example. It leaves
+ * the id it made in `RUN`, as a capability's own commands do, for the command that reads the run.
+ */
 export const submitCommand = (body: {
   capability: string;
   request: unknown;
   previousRunId?: string;
 }): string =>
-  `curl -X PUT "{{api}}/v1/runs/run-$(date +%s)" \\
+  `RUN="run-$(date +%s)"
+
+curl -X PUT "{{api}}/v1/runs/$RUN" \\
   -H "Authorization: Bearer {{key}}" \\
   -H "Content-Type: application/json" \\
   -d ${shellQuote(JSON.stringify(body, null, 2))}`;

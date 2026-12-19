@@ -78,6 +78,7 @@ describe('run worker', () => {
     const flaky = {
       claim: ledger.claim.bind(ledger),
       heartbeat: ledger.heartbeat.bind(ledger),
+      spending: ledger.spending.bind(ledger),
       progress: ledger.progress.bind(ledger),
       connection: ledger.connection.bind(ledger),
       flagConnection: ledger.flagConnection.bind(ledger),
@@ -143,6 +144,7 @@ describe('run worker', () => {
     const counting = {
       claim: ledger.claim.bind(ledger),
       heartbeat: ledger.heartbeat.bind(ledger),
+      spending: ledger.spending.bind(ledger),
       progress: ledger.progress.bind(ledger),
       connection: ledger.connection.bind(ledger),
       flagConnection: ledger.flagConnection.bind(ledger),
@@ -181,6 +183,7 @@ describe('run worker', () => {
     const face = {
       claim: ledger.claim.bind(ledger),
       heartbeat: ledger.heartbeat.bind(ledger),
+      spending: ledger.spending.bind(ledger),
       progress: ledger.progress.bind(ledger),
       connection: ledger.connection.bind(ledger),
       flagConnection: ledger.flagConnection.bind(ledger),

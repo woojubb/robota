@@ -5,6 +5,7 @@ import { Backup } from '../application/backup.js';
 import { Directory } from '../application/directory.js';
 import { Keyring } from '../application/keyring.js';
 import { Ledger } from '../application/ledger.js';
+import { Members, type IMemberCeilings } from '../application/members.js';
 import {
   assertBinding,
   offerOf,
@@ -40,6 +41,8 @@ export interface IStandaloneHostOptions extends Omit<
   webhookFetch?: typeof fetch;
   accounts?: IAccountsOptions;
   admission?: IAdmissionPolicy;
+  /** The ceilings `admission` keeps on members, told to them in their projects' usage. */
+  memberCeilings?: IMemberCeilings;
   /** Finished runs older than this many days are deleted by the recovery sweep; absent keeps them. */
   runRetentionDays?: number;
   leaseMs?: number;
@@ -98,6 +101,7 @@ export function createStandaloneHost(options: IStandaloneHostOptions): IGatewayH
       recovery: ledger,
       events: ledger,
       accounts,
+      members: new Members(storage, options.memberCeilings, options.clock, secretBox),
       webhooks,
       keyring: new Keyring(storage, secretBox),
       backup: new Backup(storage, secretBox),

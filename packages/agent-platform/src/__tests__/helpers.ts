@@ -9,6 +9,7 @@ import type {
   TDefer,
   TReportError,
 } from '../application/ports.js';
+import type { IMemberCeilings } from '../application/members.js';
 import type { IConnectionKind } from '../domain/capability.js';
 import { PlatformClient } from '../client/client.js';
 import { createStandaloneHost } from '../hosts/standalone.js';
@@ -44,6 +45,7 @@ export async function startHarness(
     defer?: TDefer;
     report?: TReportError;
     runRetentionDays?: number;
+    memberCeilings?: IMemberCeilings;
   } = {},
 ): Promise<IHarness> {
   const host = createStandaloneHost({
@@ -60,6 +62,7 @@ export async function startHarness(
     ...(options.defer ? { defer: options.defer } : {}),
     ...(options.report ? { report: options.report } : {}),
     ...(options.runRetentionDays ? { runRetentionDays: options.runRetentionDays } : {}),
+    ...(options.memberCeilings ? { memberCeilings: options.memberCeilings } : {}),
     ...(options.signUp === false ? { accounts: { signUp: false } } : {}),
     ...(options.storage ? { storage: options.storage } : {}),
     ...(options.clock ? { clock: options.clock } : {}),

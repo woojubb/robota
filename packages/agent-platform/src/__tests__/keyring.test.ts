@@ -65,6 +65,7 @@ describe('keyring reseal', () => {
     // The reseal opens the connection's value, then a person saves new secrets before it writes.
     const slow: ISecretBox = {
       sealingKey: both.sealingKey,
+      mark: (text) => both.mark(text),
       seal: (secrets, binding) => both.seal(secrets, binding),
       open: async (sealed, binding) => {
         const opened = await both.open(sealed, binding);

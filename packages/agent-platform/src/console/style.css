@@ -259,6 +259,10 @@ footer a:hover {
 .status:empty {
   display: none;
 }
+/* A notice may lie over the button it speaks of, and lets the click through. */
+.status:not(.error) {
+  pointer-events: none;
+}
 
 /* Controls */
 input,
@@ -310,6 +314,14 @@ button,
   text-align: center;
   text-decoration: none;
   white-space: nowrap;
+}
+/* The label a button changes to takes its width from the start, so the button stays in its place. */
+button[data-other]::after {
+  content: attr(data-other);
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
 }
 button:hover,
 .button:hover {

@@ -75,6 +75,9 @@ Each provider adds a few options and behaviors of its own:
   request. The charge is taken only from a call the gateway's own endpoint answered, whose response or
   stream carries one consistent generation ID and token counts for the requested model; a
   bring-your-own-key call is not the gateway's debit and stays unknown. It refuses `durableOperations` and native web search by name.
+  `routing` limits who may serve a call, and is sent on every request: `only` lists the companies it may be
+  sent to, with no fallback to another, and `zeroDataRetention` asks for ones that keep nothing. Without it
+  the service chooses. A misspelled field is refused.
 - **Qwen:** turning on `builtInWebTools.webSearch` or `builtInWebTools.webFetch` switches requests to
   DashScope's Responses endpoint with its server-side web search and web extractor tools;
   `builtInWebTools.enableThinking` is sent as `enable_thinking` on those requests. `responsesBaseURL`

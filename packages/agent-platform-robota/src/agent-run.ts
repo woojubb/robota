@@ -11,6 +11,7 @@ import {
   isHttpsUrl,
   type IAgentMcpServer,
 } from './mcp-connection.js';
+import { refuse } from './refuse.js';
 
 /**
  * An agent run: the model reasons, calls tools, reads their results and goes on until it answers. Two
@@ -119,9 +120,15 @@ export type TAgentStep =
     };
 
 export interface IAgentRunResult {
+  /**
+   * Everything the agent said in this run, in order, a blank line between texts: also what it wrote
+   * beside its tool calls. Each text alone is a `message` step.
+   */
   output: string;
   /** Model calls this run made. */
   modelCalls: number;
+  /** True when the last text reached `maxOutputTokens` and stops there; absent when it is whole. */
+  cut?: boolean;
 }
 
 export const MAX_DECLINE_REASON_CHARS = 500;
@@ -238,13 +245,6 @@ export function outputText(value: unknown): string {
   }
 }
 
-function refuse(issue: z.core.$ZodIssue | undefined, root: string): never {
-  throw new DomainError(
-    'invalid_request',
-    `${[root, ...(issue?.path ?? [])].filter((part) => part !== '').join('.')}: ${issue?.message ?? 'invalid'}`,
-  );
-}
-
 export interface IAgentRunOptions {
   models: string[];
   defaultModel: string;
@@ -261,7 +261,7 @@ export function createAgentRunCapability(
     unit: 'token',
     normalize(raw: unknown, context): IAgentRunRunRequest {
       const parsed = requestSchema.safeParse(raw);
-      if (!parsed.success) refuse(parsed.error.issues[0], '');
+      if (!parsed.success) refuse(parsed.error.issues[0]);
       const mcpServers = parsed.data.mcpServers ?? [];
       const connections = parsed.data.connections ?? [];
       mcpServers.forEach((server, index) => {

@@ -1,11 +1,24 @@
-import type { IAIProvider, TProviderCallObservation } from '@robota-sdk/agent-core';
+import type {
+  IAIProvider,
+  TProviderCallObservation,
+  TUniversalMessage,
+} from '@robota-sdk/agent-core';
 import { assembleProduct } from '@robota-sdk/agent-product';
 
-import { ExecutionError, type ICapabilityExecutor, type IUsage } from '@robota-sdk/agent-platform';
+import {
+  ExecutionError,
+  addUsage,
+  type ICapabilityExecutor,
+  type IExecutionContext,
+  type IUsage,
+} from '@robota-sdk/agent-platform';
 
 import { AGENT_TURN, type IAgentTurnResult, type IAgentTurnRunRequest } from './agent-turn.js';
+import { nothingWithinBound, observeCalls, reachedLengthBound } from './length-bound.js';
 import { modelFailure } from './model-failure.js';
 import { callsUsage } from './model-usage.js';
+import { checkAllowance, estimateTokens } from './unit-limit.js';
+import { DEFAULT_OUTPUT_TOKENS, estimatedUse, failedCallUnits } from './unstated-use.js';
 
 export interface IRobotaAgentTurnConfig {
   /**
@@ -18,7 +31,6 @@ export interface IRobotaAgentTurnConfig {
 
 const DEFAULT_INSTRUCTIONS = 'You are a helpful assistant. Answer directly and briefly.';
 const MAX_TURNS = 4;
-const DEFAULT_OUTPUT_TOKENS = 1024;
 
 /** One agent turn on a Robota session with no local tools: the credential stays here, the caller supplies text. */
 export class RobotaAgentTurn implements ICapabilityExecutor<
@@ -36,9 +48,30 @@ export class RobotaAgentTurn implements ICapabilityExecutor<
   async execute(
     request: IAgentTurnRunRequest,
     signal: AbortSignal,
+    context: Partial<Pick<IExecutionContext, 'allowance' | 'spending'>> = {},
   ): Promise<{ result: IAgentTurnResult; usage: IUsage }> {
-    const provider = this.config.createProvider?.(request.model);
-    if (!provider) throw new ExecutionError('unavailable', 'No provider credential is configured');
+    const created = this.config.createProvider?.(request.model);
+    if (!created) throw new ExecutionError('unavailable', 'No provider credential is configured');
+    const prompt = estimateTokens(`${request.instructions ?? ''}${request.input}`);
+    const maxOutput = request.maxOutputTokens ?? DEFAULT_OUTPUT_TOKENS;
+    checkAllowance('agent.turn', context.allowance, prompt);
+    await context.spending?.(estimatedUse(prompt));
+    let lastReply: TUniversalMessage | undefined;
+    /** What each call counts as unless it states its use; one still under way counts as stopped. */
+    const estimates: number[] = [];
+    const provider = observeCalls(created, () => {
+      const at = estimates.length;
+      const ended = (error: unknown, stopped: boolean) =>
+        failedCallUnits(error, { prompt, maxOutput, stopped });
+      estimates.push(ended(undefined, true));
+      return {
+        replied: (reply) => {
+          lastReply = reply;
+          estimates[at] = prompt + estimateTokens(JSON.stringify(reply.content));
+        },
+        failed: (error) => (estimates[at] = ended(error, signal.aborted)),
+      };
+    });
     const product = assembleProduct({
       id: 'hosted-run',
       providerDefinitions: [],
@@ -58,14 +91,22 @@ export class RobotaAgentTurn implements ICapabilityExecutor<
         bare: true,
         defaultTools: [],
         maxTurns: MAX_TURNS,
-        maxOutputTokens: request.maxOutputTokens ?? DEFAULT_OUTPUT_TOKENS,
+        maxOutputTokens: maxOutput,
         systemPrompt: request.instructions ?? DEFAULT_INSTRUCTIONS,
         deniedTools: ['report_goal_status', 'report_loop_decision', 'peer_send_file'],
         allowedTools: [],
       },
     });
     session.on('permission_request', ({ id }) => session.resolvePermission(id, false));
-    const spent = (): IUsage => callsUsage(calls);
+    const spent = (): IUsage => {
+      const stated = callsUsage(calls);
+      // The session makes its calls one after another, so an observation is of the call at its place.
+      const uses = calls.flatMap((call) => ('usage' in call ? [call.usage.provenance] : []));
+      const units = estimates
+        .filter((_units, at) => uses[at] !== 'complete')
+        .reduce((sum, estimate) => sum + estimate, 0);
+      return units > 0 ? addUsage(stated, estimatedUse(units)) : stated;
+    };
     let failed = false;
     session.on('error', () => {
       failed = true;
@@ -74,6 +115,8 @@ export class RobotaAgentTurn implements ICapabilityExecutor<
     signal.addEventListener('abort', onAbort, { once: true });
     try {
       await session.whenInitialized();
+      if (signal.aborted)
+        throw new ExecutionError('cancelled', 'The run was cancelled', { usage: spent() });
       const turn = await session.submit(request.input);
       const result = await turn.completed.catch((error: unknown) => {
         if (signal.aborted)
@@ -99,7 +142,17 @@ export class RobotaAgentTurn implements ICapabilityExecutor<
           usage: spent(),
         });
       }
-      return { result: { output: result.response }, usage: spent() };
+      const cut = reachedLengthBound(lastReply);
+      // Where the model wrote nothing, the session answers with a notice of its own, which is no answer.
+      const wrote = typeof lastReply?.content === 'string' && lastReply.content.trim() !== '';
+      if (cut && !wrote) throw nothingWithinBound('agent.turn', spent());
+      return {
+        result: {
+          output: wrote ? result.response : '',
+          ...(cut ? { cut: true } : {}),
+        },
+        usage: spent(),
+      };
     } finally {
       signal.removeEventListener('abort', onAbort);
       await session.shutdown();

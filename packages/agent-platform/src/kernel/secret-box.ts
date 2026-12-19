@@ -15,6 +15,12 @@ export interface ISecretBox {
   readonly sealingKey: string;
   seal(secrets: Record<string, string>, binding: string): Promise<string>;
   open(sealed: string, binding: string): Promise<Record<string, string>>;
+  /**
+   * The same short name for the same text, which tells nothing of it and which only a holder of the
+   * sealing key can make or check: for counting by something without keeping it. Another sealing key
+   * makes other names.
+   */
+  mark(text: string): Promise<string>;
 }
 
 /** The id of the key that sealed a value. */
@@ -69,8 +75,26 @@ export function createSecretBox(keyring: string): ISecretBox {
     }
     return key;
   };
+  let marking: Promise<CryptoKey> | undefined;
+  // A key of its own, derived from the sealing key, since one key should not serve two algorithms.
+  const markingKey = (): Promise<CryptoKey> =>
+    (marking ??= crypto.subtle
+      .importKey('raw', raws.get(current)!, 'HKDF', false, ['deriveKey'])
+      .then((base) =>
+        crypto.subtle.deriveKey(
+          { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(), info: encoder.encode('mark') },
+          base,
+          { name: 'HMAC', hash: 'SHA-256', length: 256 },
+          false,
+          ['sign'],
+        ),
+      ));
   return {
     sealingKey: current,
+    async mark(text) {
+      const mac = await crypto.subtle.sign('HMAC', await markingKey(), encoder.encode(text));
+      return toBase64Url(new Uint8Array(mac));
+    },
     async seal(secrets, binding) {
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const cipher = await crypto.subtle.encrypt(
@@ -113,5 +137,6 @@ export function derivedSecretBox(material: string): ISecretBox {
     sealingKey: 'derived',
     seal: async (secrets, binding) => (await ready()).seal(secrets, binding),
     open: async (sealed, binding) => (await ready()).open(sealed, binding),
+    mark: async (text) => (await ready()).mark(text),
   };
 }

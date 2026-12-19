@@ -6,7 +6,17 @@
 import type { ISessionView } from '../contracts/index.js';
 import { memberLimitsOf } from './description.js';
 import { byId, el, external, link } from './dom.js';
-import { client, guard, isAdmin, links, navigate, say, state } from './state.js';
+import {
+  client,
+  forgetPerson,
+  goOn,
+  guard,
+  isAdmin,
+  links,
+  navigate,
+  say,
+  state,
+} from './state.js';
 import { accountPage } from './views/account.js';
 import { adminPage } from './views/admin.js';
 import { guide, showSection } from './views/guide.js';
@@ -54,25 +64,35 @@ function renderFrame(): void {
 }
 
 const NEEDS_ACCOUNT = ['projects', 'account', 'admin'];
+const HOME = '#/projects';
 
-function signedIn(session: ISessionView): void {
+/** The page that asked to sign in, which a detour such as a forgotten password does not lose. */
+let wanted = HOME;
+
+function enter(session: ISessionView, from: Node, hash = HOME): void {
   state.session = session;
-  const [page = ''] = pathOf(location.hash);
-  // A person sent to sign in on the way to a page goes on to it.
-  navigate(NEEDS_ACCOUNT.includes(page) ? location.hash : '#/projects');
+  wanted = HOME;
+  renderFrame();
+  goOn(from, hash, 'Signed in');
 }
+const goBack = (session: ISessionView, from: Node): void => enter(session, from, wanted);
 
 const signOut = (): void =>
   void guard(async () => {
     state.session = await client.closeSession();
+    forgetPerson();
     navigate('#/', 'Signed out');
   });
 
 const pathOf = (hash: string): string[] => hash.replace(/^#\/?/, '').split('/').filter(Boolean);
 
-/** The token of a mailed link, taken out of the address at once so it stays in no history or screenshot. */
+/**
+ * The token of a mailed link. It leaves the address at once, so it stays in no list of visited pages or
+ * screenshot, and stays with this entry of this tab, where a reload finds it, until it is used.
+ */
 function takeToken(purpose: string, token: string | undefined): string | undefined {
-  if (token) history.replaceState(null, '', `${location.pathname}#/${purpose}`);
+  if (!token) return (history.state as { token?: string } | null)?.token;
+  history.replaceState({ token }, '', `${location.pathname}#/${purpose}`);
   return token;
 }
 
@@ -82,15 +102,16 @@ async function view(path: string[]): Promise<HTMLElement> {
   const { session } = state;
   if (page === 'docs') return guide();
   if (page === 'confirm' || page === 'reset')
-    return choosePassword(page, takeToken(page, id), signedIn);
+    return choosePassword(page, takeToken(page, id), page === 'reset' ? goBack : enter);
   if (!session.signedIn) {
     if (session.signUp) {
-      if (page === 'check-email') return state.email ? checkEmail() : signUp(signedIn);
-      if (page === 'sign-up') return signUp(signedIn);
+      if (page === 'check-email') return state.email ? checkEmail() : signUp(enter);
+      if (page === 'sign-up') return signUp(enter);
     }
     if (page === 'forgot' && session.recovery) return forgot();
+    if (session.signIn && NEEDS_ACCOUNT.includes(page)) wanted = location.hash;
     if (session.signIn && (page === 'sign-in' || NEEDS_ACCOUNT.includes(page)))
-      return signIn(signedIn);
+      return signIn(goBack);
     return landing(title);
   }
   if (page === 'account') return accountPage(signOut);

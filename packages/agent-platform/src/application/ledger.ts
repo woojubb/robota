@@ -1,10 +1,11 @@
-import { TERMINAL_RUN_STATUSES, type IRunEvent } from '../contracts/index.js';
+import { ANSWER_TIMEOUT_MS } from '../contracts/defaults.js';
+import { TERMINAL_RUN_STATUSES, type IRunEvent, type IUsage } from '../contracts/index.js';
 import {
-  accountUsageKey,
   connectionBinding,
   nextConnectionUpdate,
   type IConnectionAttention,
   type IConnectionSecret,
+  type IProject,
   type IRun,
   type IRunRef,
 } from '../domain/records.js';
@@ -17,6 +18,8 @@ import {
   interrupt,
   measureProgress,
   isValidSettlement,
+  isValidUsage,
+  noteSpending,
   progress,
   requestCancel,
   settle,
@@ -26,10 +29,13 @@ import { addMs, systemClock, utcDay, type TClock } from '../kernel/clock.js';
 import { DomainError } from '../kernel/errors.js';
 import { newActionId } from '../kernel/ids.js';
 import type { ISecretBox } from '../kernel/secret-box.js';
+import { accountDayKey } from './account-day.js';
 import { projectLimitsPolicy } from './admission.js';
-import type { IAdmissionPolicy, IRunRecords, ITransactional } from './ports.js';
+import { checkConnectionRoom } from './connection-room.js';
+import type { IAdmissionInput, IAdmissionPolicy, IRunRecords, ITransactional } from './ports.js';
 import type {
   IAdmitInput,
+  IClaimedRun,
   IDayUsage,
   IRunEvents,
   IRunExecution,
@@ -41,6 +47,8 @@ const MAX_LEASE_MS = 3_600_000;
 const MAX_PAGE = 100;
 /** The most finished runs one sweep deletes, so it never holds the store long. */
 const RETENTION_BATCH = 200;
+/** How long after its day a member's count is kept, so a deleted account leaves it no longer either. */
+const ACCOUNT_DAYS_KEPT = 2;
 /** The longest a watch holds; below the request timeouts of the hosts that carry it. */
 export const MAX_WATCH_MS = 25_000;
 
@@ -65,7 +73,10 @@ export interface ILedgerOptions {
   /** How long a run waits for its caller's answer before it fails as `expired`. */
   actionTimeoutMs?: number;
   admission?: IAdmissionPolicy;
-  /** Opens the connection secrets the directory sealed, for the executor holding a run. */
+  /**
+   * Opens the connection secrets the directory sealed, for the executor holding a run, and marks the
+   * mailbox a member's day is counted under.
+   */
   secretBox?: ISecretBox;
   /** Finished runs older than this many days are deleted during recovery; absent keeps them. */
   runRetentionDays?: number;
@@ -98,7 +109,7 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
     this.queueTimeoutMs = options.queueTimeoutMs ?? 30 * 60_000;
     if (this.queueTimeoutMs <= this.redispatchAfterMs)
       throw new Error('queueTimeoutMs must exceed redispatchAfterMs');
-    this.actionTimeoutMs = options.actionTimeoutMs ?? 15 * 60_000;
+    this.actionTimeoutMs = options.actionTimeoutMs ?? ANSWER_TIMEOUT_MS;
     this.admission = options.admission ?? projectLimitsPolicy;
     this.secretBox = options.secretBox;
     this.onEvents = options.onEvents;
@@ -162,12 +173,8 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
             'previousRunId: only a succeeded run that saved its state can be continued',
           );
       }
-      const refusal = await this.admission.check({
-        project,
-        capability: input.capability,
-        now,
-        records: tx,
-      });
+      const asked = await this.admissionInput(tx, project, input.capability, true, now);
+      const refusal = await this.admission.check(asked);
       if (refusal !== undefined) throw new DomainError('quota_exceeded', refusal);
       const run: IRun = {
         id: input.runId,
@@ -182,6 +189,8 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
         ...(previous ? { previousRunId: previous.id, state: previous.state } : {}),
       };
       await tx.putRun(run);
+      // Counted on the account when it is admitted, so a limit on runs holds whatever becomes of them.
+      if (asked.accountKey !== undefined) await this.count(tx, asked.accountKey, run, now, 0, 1);
       await tx.appendEvent(event('run.admitted', run, now));
       return { run, created: true };
     });
@@ -233,9 +242,10 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
         if (next === run) return run;
         // A run that already ran a segment (waiting, or queued again after an answer) ends as a run;
         // one that never started is not counted.
-        if (run.status === 'requires_action' || run.startedAt !== undefined)
+        if (next.status === 'cancelled' && run.startedAt !== undefined)
           return this.finish(tx, next, now, 0);
         await tx.putRun(next);
+        // A running run is only asked to stop: its executor, or recovery, finishes it.
         if (next.status === 'cancelled') await tx.appendEvent(event('run.finished', next, now));
         return next;
       }),
@@ -266,12 +276,9 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
         if (!project || project.status !== 'active')
           throw new DomainError('project_suspended', 'This project is suspended');
         // The next segment spends like a new run, so the project's limits apply to it again.
-        const refusal = await this.admission.check({
-          project,
-          capability: run.capability,
-          now,
-          records: tx,
-        });
+        const refusal = await this.admission.check(
+          await this.admissionInput(tx, project, run.capability, false, now),
+        );
         if (refusal !== undefined) throw new DomainError('quota_exceeded', refusal);
         await tx.putRun(next);
         await tx.appendEvent(event('run.answered', next, now));
@@ -288,7 +295,7 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
     }));
   }
 
-  async claim(ref: IRunRef, owner: string, leaseMs: number): Promise<IRun | undefined> {
+  async claim(ref: IRunRef, owner: string, leaseMs: number): Promise<IClaimedRun | undefined> {
     guardLease(owner, leaseMs);
     const now = this.clock().toISOString();
     return this.transact(async (tx) => {
@@ -297,6 +304,22 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
       if (!next) return undefined;
       await tx.putRun(next);
       await tx.appendEvent(event('run.started', next, now));
+      const project = await tx.getProject(next.projectId);
+      const allowance =
+        project &&
+        (await this.admission.allowance(
+          await this.admissionInput(tx, project, next.capability, false, now),
+        ));
+      return { ...next, ...(allowance !== undefined ? { allowance } : {}) };
+    });
+  }
+
+  async spending(ref: IRunRef, owner: string, usage: IUsage): Promise<IRun | undefined> {
+    if (!isValidUsage(usage)) throw new DomainError('invalid_request', 'Invalid usage');
+    return this.transact(async (tx) => {
+      const run = await tx.getRun(ref.projectId, ref.runId);
+      const next = run && noteSpending(run, owner, usage);
+      if (next) await tx.putRun(next);
       return next;
     });
   }
@@ -433,12 +456,15 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
       const current = await tx.getConnection(run.projectId, name);
       if (!current || current.updatedAt !== since) return false;
       const { renewal: _done, ...rest } = current;
-      await tx.putConnection({
+      const renewed = {
         ...rest,
         secretNames: Object.keys(secrets).sort(),
         sealedSecrets: sealed,
         updatedAt: nextConnectionUpdate(now, current.updatedAt),
-      });
+      };
+      const project = await tx.getProject(run.projectId);
+      if (project) await checkConnectionRoom(tx, project, current, renewed);
+      await tx.putConnection(renewed);
       return true;
     });
   }
@@ -502,7 +528,7 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
         for (const ref of await tx.leaseExpiredBefore(now, limit)) {
           const run = await tx.getRun(ref.projectId, ref.runId);
           const next = run && interrupt(run, now);
-          if (next) interrupted.push(await this.finish(tx, next, now, 0));
+          if (next) interrupted.push(await this.finish(tx, next, now, run.spending?.units ?? 0));
         }
         const expired: IRun[] = [];
         for (const ref of await tx.actionExpiredBefore(now, limit)) {
@@ -510,6 +536,7 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
           const next = run && expire(run, now);
           if (next) expired.push(await this.finish(tx, next, now, 0));
         }
+        await tx.dropOwnedDaysBefore(utcDay(addMs(now, -ACCOUNT_DAYS_KEPT * 86_400_000)));
         // Only finished runs: nothing queued, running or waiting is ever deleted.
         let dropped = 0;
         if (this.retentionMs !== undefined) {
@@ -564,18 +591,51 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
   }
 
   private async meter(tx: IRunRecords, run: IRun, now: string, units: number, runs: number) {
-    const day = utcDay(now);
-    const add = async (key: string) => {
-      const totals = await tx.getDay(key, day, run.capability);
-      await tx.putDay(key, day, run.capability, {
-        units: totals.units + units,
-        runs: totals.runs + runs,
-      });
+    await this.count(tx, run.projectId, run, now, units, runs);
+    // A member's usage is also kept on their mailbox, so it outlives the project and the account.
+    const key = await this.accountKey(tx, await tx.getProject(run.projectId));
+    if (key !== undefined) await this.count(tx, key, run, now, units, 0);
+  }
+
+  /** What the owner's day is counted under; undefined for a project an operator made. */
+  private async accountKey(tx: IRunRecords, project: IProject | undefined) {
+    const ownerId = project?.ownerId;
+    return ownerId === undefined ? undefined : accountDayKey(tx, ownerId, this.secretBox);
+  }
+
+  private async admissionInput(
+    tx: IRunRecords,
+    project: IProject,
+    capability: string,
+    newRun: boolean,
+    now: string,
+  ): Promise<IAdmissionInput> {
+    const accountKey = await this.accountKey(tx, project);
+    return {
+      project,
+      capability,
+      newRun,
+      now,
+      records: tx,
+      ...(accountKey !== undefined ? { accountKey } : {}),
     };
-    await add(run.projectId);
-    // A member's usage is also kept on the account, so it outlives the project that spent it.
-    const ownerId = (await tx.getProject(run.projectId))?.ownerId;
-    if (ownerId !== undefined) await add(accountUsageKey(ownerId));
+  }
+
+  /** Add to one day row of a run's capability: a project's, or its owner's. */
+  private async count(
+    tx: IRunRecords,
+    key: string,
+    run: IRun,
+    now: string,
+    units: number,
+    runs: number,
+  ) {
+    const day = utcDay(now);
+    const totals = await tx.getDay(key, day, run.capability);
+    await tx.putDay(key, day, run.capability, {
+      units: totals.units + units,
+      runs: totals.runs + runs,
+    });
   }
 }
 

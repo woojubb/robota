@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { DomainError } from '../kernel/errors.js';
 import {
   RUN_ID_PATTERN,
+  RUN_ID_RULE,
   type IAnswerRunBody,
   type IBackupView,
   type ILimits,
@@ -49,11 +50,12 @@ const tokenPassword = z
   .strict();
 const deleteAccount = z.object({ password: z.string().min(1).max(256) }).strict();
 const setRole = z.object({ role: z.enum(['member', 'admin']) }).strict();
+const nameAccount = z.object({ account: z.string().trim().min(1).max(254) }).strict();
 const submitRun = z
   .object({
     capability: z.string().min(1).max(80),
     request: z.unknown(),
-    previousRunId: z.string().regex(RUN_ID_PATTERN).optional(),
+    previousRunId: z.string().regex(RUN_ID_PATTERN, RUN_ID_RULE).optional(),
   })
   .strict();
 const putConnection = z
@@ -85,9 +87,12 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const result = schema.safeParse(value);
   if (result.success) return result.data;
   const issue = result.error.issues[0];
+  // The validator places an unknown field at the object it is in; what helps is the field itself.
+  const unknown = issue?.code === 'unrecognized_keys' ? issue.keys[0] : undefined;
+  const path = [...(issue?.path ?? []), ...(unknown !== undefined ? [unknown] : [])];
   throw new DomainError(
     'invalid_request',
-    `${issue?.path.join('.') || 'body'}: ${issue?.message ?? 'invalid'}`,
+    `${path.join('.') || 'body'}: ${unknown !== undefined ? 'unknown field' : (issue?.message ?? 'invalid')}`,
   );
 }
 
@@ -109,6 +114,8 @@ export const parseCredentials = (value: unknown): { email: string; password: str
 export const parseChangePassword = (value: unknown): { current: string; next: string } =>
   parse(changePassword, value);
 export const parseSetRole = (value: unknown): { role: 'member' | 'admin' } => parse(setRole, value);
+/** An account named by its id or its address. */
+export const parseNameAccount = (value: unknown): { account: string } => parse(nameAccount, value);
 export const parseEnroll = (value: unknown): { email: string } => parse(enroll, value);
 export const parseRecover = (value: unknown): { email: string } => parse(recover, value);
 export const parseTokenPassword = (value: unknown): { token: string; password: string } =>

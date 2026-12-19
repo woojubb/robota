@@ -6,6 +6,7 @@ import {
   VERCEL_AI_GATEWAY_PROVIDER_NAME,
 } from './defaults';
 import { VercelAIGatewayProvider } from './provider';
+import { parseRouting } from './routing';
 import {
   parseExtraBody,
   parseParallelToolCalls,
@@ -67,6 +68,7 @@ export function createVercelAIGatewayProviderDefinition(): IProviderDefinition {
       }
       const parallelToolCalls = parseParallelToolCalls(config.options?.parallelToolCalls);
       const extraBody = parseExtraBody(config.options?.extraBody);
+      const routing = parseRouting(config.options?.routing);
       const models = readStatedModelsOption(VERCEL_AI_GATEWAY_PROVIDER_NAME, config.options);
       return new VercelAIGatewayProvider({
         apiKey: config.apiKey,
@@ -74,6 +76,7 @@ export function createVercelAIGatewayProviderDefinition(): IProviderDefinition {
         ...(config.timeout !== undefined && { timeout: config.timeout }),
         ...(parallelToolCalls !== undefined && { parallelToolCalls }),
         ...(extraBody !== undefined && { extraBody }),
+        ...(routing !== undefined && { routing }),
         ...(models !== undefined && { models }),
         defaultModel: config.model,
       });

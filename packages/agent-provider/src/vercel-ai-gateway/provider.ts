@@ -6,11 +6,13 @@ import {
   VERCEL_AI_GATEWAY_PROVIDER_NAME,
 } from './defaults';
 import { VERCEL_AI_GATEWAY_GENERATION_CHARGE } from './generation-charge';
+import { parseRouting } from './routing';
 import {
   OPENAI_WIRE_TOOL_SCHEMA_PROFILE,
   OpenAICompatibleProvider,
 } from '../openai-compatible/index.js';
 
+import type { IVercelAIGatewayRouting } from './routing';
 import type { IProviderCapabilities } from '@robota-sdk/agent-core';
 import type {
   IOpenAICompatibleProviderOptions,
@@ -55,11 +57,29 @@ const VERCEL_AI_GATEWAY_SPEC: IOpenAICompatibleProviderSpec = {
   charge: VERCEL_AI_GATEWAY_GENERATION_CHARGE,
 };
 
+export interface IVercelAIGatewayProviderOptions extends IOpenAICompatibleProviderOptions {
+  /** Who may serve a call; without it the service chooses, and falls back to others when one fails. */
+  routing?: IVercelAIGatewayRouting;
+}
+
 export class VercelAIGatewayProvider extends OpenAICompatibleProvider {
   /** The gateway's spec names endpoints, so this is always defined here. */
   declare endpointIsVendorDefault: () => boolean;
 
-  constructor(options: IOpenAICompatibleProviderOptions) {
-    super(VERCEL_AI_GATEWAY_SPEC, options, (init) => new OpenAI(init));
+  constructor({ routing: stated, ...options }: IVercelAIGatewayProviderOptions) {
+    const routing = parseRouting(stated);
+    if (routing && options.extraBody && 'providerOptions' in options.extraBody)
+      throw new Error('extraBody cannot set providerOptions beside routing');
+    super(
+      VERCEL_AI_GATEWAY_SPEC,
+      // A request-body field like any other extra one, so an executor, which carries none, refuses it.
+      routing
+        ? {
+            ...options,
+            extraBody: { ...options.extraBody, providerOptions: { gateway: { ...routing } } },
+          }
+        : options,
+      (init) => new OpenAI(init),
+    );
   }
 }

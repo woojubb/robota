@@ -85,26 +85,27 @@ describe('directory backup', () => {
     expect(webhook).toMatchObject({ url: 'https://receiver.example/hook', failures: 0 });
   });
 
-  it('restores an account whose address is still unconfirmed, with its version', async () => {
+  it('leaves out addresses nobody confirmed, so sign-ups cannot make it too large', async () => {
     const source = await start();
-    await source.host.accounts.enroll('new@example.com');
-    const account = (await source.host.accounts.claimMail('new@example.com'))!;
-    const backup = JSON.parse(
-      await (await call(source, 'GET', '/v1/backup')).text(),
-    ) as IBackupView;
-    expect(backup.counts.accounts).toBe(1);
+    await source.client.createAccount('owner@example.com', 'owner-password-1');
+    for (let i = 0; i < 6_000; i += 1)
+      await source.host.accounts.enroll(`${'x'.repeat(60)}${i}@example.com`);
+    const exported = await call(source, 'GET', '/v1/backup');
+    expect(exported.status).toBe(200);
+    expect(((await exported.json()) as IBackupView).counts.accounts).toBe(1);
+  });
+
+  it('keeps an account disabled and its address banned where it is restored', async () => {
+    const source = await start();
+    const { id } = await source.client.createAccount('banned@example.com', 'owner-password-1');
+    await source.client.disableAccount(id);
+    await source.client.disableAccount('gone@example.com');
+    const backup = await (await call(source, 'GET', '/v1/backup')).json();
     const target = await start();
     expect((await call(target, 'POST', '/v1/backup/restore', backup)).status).toBe(200);
-    expect((await target.host.accounts.get(account.id))?.status).toBe('unconfirmed');
-    expect(
-      await target.host.accounts.confirm(
-        account.id,
-        account.sessionVersion,
-        'correct horse battery',
-      ),
-    ).toMatchObject({
-      status: 'active',
-    });
+    expect((await target.client.listAccounts())[0]).toMatchObject({ id, status: 'disabled' });
+    await target.host.accounts.enroll('gone@example.com');
+    expect(await target.client.listAccounts()).toHaveLength(1);
   });
 
   it('refuses a deployment that holds records, and a backup another keyring sealed', async () => {

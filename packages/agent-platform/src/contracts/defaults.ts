@@ -5,3 +5,8 @@ export const DEFAULT_LIMITS: ILimits = { maxConcurrentRuns: 2, dailyUnitLimit: 2
 
 /** Limits of a project a member creates for themselves, low because anyone may sign up. */
 export const MEMBER_LIMITS: ILimits = { maxConcurrentRuns: 1, dailyUnitLimit: 20_000 };
+/** How many projects one account may own. */
+export const MEMBER_PROJECTS = 3;
+
+/** How long a run waits for its caller's answer before it fails as `expired`. */
+export const ANSWER_TIMEOUT_MS = 15 * 60_000;

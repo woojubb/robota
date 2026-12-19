@@ -8,6 +8,8 @@ export { ERROR_CODES, type TErrorCode };
 export const CONTRACT_VERSION = 'v1';
 
 export const RUN_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
+/** The pattern in words, for whoever broke it. */
+export const RUN_ID_RULE = '8 to 64 characters: letters, digits, _ or -';
 /** A connection's name: what a run's request refers to it by. */
 export const CONNECTION_NAME_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
 /** Project and key ids are opaque to callers; a deployment may choose its own format. */
@@ -109,11 +111,20 @@ export interface IBackupView {
   sealed: string;
 }
 
+/** How large a backup would be, and the most one may be, in bytes. */
+export interface IBackupSizeView {
+  bytes: number;
+  limit: number;
+}
+
 /** What a run consumed. `units` is the one number metered; `detail` is the capability's own breakdown. */
 export interface IUsage {
   units: number;
   detail: Record<string, number>;
-  /** `reported` when the executor could say, `unknown` when it could not. */
+  /**
+   * `reported` when the executor could say, `unknown` when it could not of all or a part, which `units`
+   * then leaves out or holds as an estimate the capability names in `detail`.
+   */
   status: 'reported' | 'unknown';
 }
 
@@ -182,6 +193,17 @@ export interface IAccountView {
   createdAt: string;
 }
 
+/**
+ * Whether an address may have an account here, after an operator disabled or enabled it; `account` is
+ * the one it has, absent when it has none.
+ */
+export interface IAccountStanding {
+  disabled: boolean;
+  account?: IAccountView;
+  /** What disabling did, in words, when there was no account to stop. */
+  message?: string;
+}
+
 export interface IKeyView {
   id: string;
   projectId: string;
@@ -202,6 +224,23 @@ export interface IUsageView {
   dailyUnitLimit: number;
   /** Per capability: units are only comparable within one capability. */
   capabilities: Record<string, { units: number; runs: number }>;
+  /**
+   * For a project an account owns: what that account used today over all its projects. A run is refused
+   * once this reaches its limits, whatever the project itself has left.
+   */
+  account?: {
+    /** Of each capability; absent where the deployment sets none. */
+    dailyUnitLimit?: number;
+    /** Runs started, over every capability; absent where the deployment sets none. */
+    dailyRunLimit?: number;
+    /** `runs` counts the runs started, whatever became of them. */
+    capabilities: Record<string, { units: number; runs: number }>;
+  };
+  /**
+   * For a project an account owns: the capabilities whose free capacity, shared by every account, is used
+   * up, so no member's run of them is admitted until 00:00 UTC. It says nothing of who used it.
+   */
+  sharedUsedUp?: string[];
 }
 
 export interface ICapabilityView {

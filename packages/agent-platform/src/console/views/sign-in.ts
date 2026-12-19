@@ -6,9 +6,10 @@
 import type { ISessionView } from '../../contracts/index.js';
 import { el, external, field, link, passwordField, type Child } from '../dom.js';
 import { isDeadLink } from '../format.js';
-import { client, errorText, links, navigate, onSubmit, state } from '../state.js';
+import { client, errorText, goOn, links, onSubmit, state } from '../state.js';
 
-type TDone = (session: ISessionView) => void;
+/** Told who signed in, and the form they did it in. */
+type TDone = (session: ISessionView, from: Node) => void;
 
 const RESEND_SECONDS = 60;
 
@@ -65,8 +66,8 @@ export function signUp(done: TDone): HTMLElement {
     if (mailed) {
       await client.signUp(state.email);
       sentAt = Date.now();
-      navigate('#/check-email');
-    } else done(await client.signUp(state.email, password.input.value));
+      goOn(form, '#/check-email', 'A message is on its way');
+    } else done(await client.signUp(state.email, password.input.value), form);
   });
   return page(
     'Create your account',
@@ -159,7 +160,7 @@ export function signIn(done: TDone): HTMLElement {
   onSubmit(form, submit, message, async () => {
     state.email = email.value.trim();
     try {
-      done(await client.openSession(state.email, password.input.value));
+      done(await client.openSession(state.email, password.input.value), form);
     } catch (error) {
       // The fuller line takes the place of the short one.
       hint.hidden = !recovery;
@@ -238,6 +239,9 @@ const LINK_PAGES = {
   },
 } as const;
 
+/** The router keeps a link with this entry of the tab; one that was used is of no more use. */
+const forgetLink = (): void => history.replaceState(null, '');
+
 /**
  * The page a mailed link opens. Opening it does nothing: only the password sent from here uses the
  * link, so a mail scanner that follows it cannot.
@@ -276,9 +280,12 @@ export function choosePassword(
   const node = page(words.title, el('p', { class: 'muted' }, words.text), form);
   onSubmit(form, submit, message, async () => {
     try {
-      done(await words.use(token, password.input.value));
+      const session = await words.use(token, password.input.value);
+      forgetLink();
+      done(session, form);
     } catch (error) {
       if (!isDeadLink(error)) throw error;
+      forgetLink();
       node.replaceChildren(...dead().filter((part) => part instanceof Node));
       node.querySelector('h1')?.focus();
     }

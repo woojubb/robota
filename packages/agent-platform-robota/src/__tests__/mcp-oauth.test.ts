@@ -384,7 +384,8 @@ describe('a client issued with a secret', () => {
     const { asked, signIn, pending, outcome } = await returned();
     // An authorization server that names no method takes the secret as basic credentials.
     expect(pending.clientAuth).toBe('client_secret_basic');
-    expect(JSON.stringify(pending)).not.toContain('s3');
+    // As stored or encoded; two letters alone can stand in the random verifier.
+    expect(JSON.stringify(pending)).not.toMatch(/s3[ +%]/);
     expect(asked.some((entry) => entry.url === `${AUTH}/token`)).toBe(false);
     expect(outcome.keepSecrets).toEqual([OAUTH_SECRET.clientSecret]);
     expect(outcome.finish).toEqual({ capability: MCP_SIGN_IN, request: { connection: 'drive' } });

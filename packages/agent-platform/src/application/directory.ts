@@ -1,4 +1,4 @@
-import { DEFAULT_LIMITS, MEMBER_LIMITS } from '../contracts/defaults.js';
+import { DEFAULT_LIMITS, MEMBER_LIMITS, MEMBER_PROJECTS } from '../contracts/defaults.js';
 import { CONNECTION_NAME_PATTERN, type ILimits } from '../contracts/index.js';
 import {
   connectionBinding,
@@ -13,8 +13,19 @@ import { systemClock, type TClock } from '../kernel/clock.js';
 import { DomainError } from '../kernel/errors.js';
 import { newApiKeySecret, newKeyId, newProjectId, sha256Hex } from '../kernel/ids.js';
 import type { ISecretBox } from '../kernel/secret-box.js';
-import type { IDirectoryOptions, IDirectoryRecords, ITransactional } from './ports.js';
+import type {
+  IAccountRecords,
+  IDirectoryOptions,
+  IDirectoryRecords,
+  IRunRecords,
+  ITransactional,
+} from './ports.js';
+import { checkConnectionRoom } from './connection-room.js';
 import type { IDirectory } from './services.js';
+
+/** Keys of one project that open it, and all it ever had: each stays listed after it is revoked. */
+const MAX_ACTIVE_KEYS = 20;
+const MAX_KEYS = 200;
 
 export class Directory implements IDirectory {
   private readonly keyPrefix: string;
@@ -27,14 +38,18 @@ export class Directory implements IDirectory {
   private readonly onProjectRemoved: ((projectId: string) => void) | undefined;
 
   constructor(
-    private readonly storage: ITransactional<IDirectoryRecords>,
+    private readonly storage: ITransactional<
+      IDirectoryRecords &
+        Pick<IAccountRecords, 'getAccount'> &
+        Pick<IRunRecords, 'ownedConnectionBytes'>
+    >,
     private readonly clock: TClock = systemClock,
     options: IDirectoryOptions = {},
   ) {
     this.keyPrefix = options.keyPrefix ?? 'sk_';
     this.defaultLimits = options.defaultLimits ?? DEFAULT_LIMITS;
     this.memberLimits = options.memberLimits ?? MEMBER_LIMITS;
-    this.maxProjectsPerAccount = options.maxProjectsPerAccount ?? 3;
+    this.maxProjectsPerAccount = options.maxProjectsPerAccount ?? MEMBER_PROJECTS;
     this.maxConnectionsPerProject = options.maxConnectionsPerProject ?? 20;
     this.newProjectId = options.newProjectId ?? newProjectId;
     this.secretBox = options.secretBox;
@@ -55,6 +70,8 @@ export class Directory implements IDirectory {
       ...(ownerId ? { ownerId } : {}),
     };
     await this.storage.transaction(async (tx) => {
+      if (ownerId && (await tx.getAccount(ownerId))?.status === 'disabled')
+        throw new DomainError('forbidden', 'This account is disabled');
       // The cap is checked in the same transaction as the write, so parallel creates cannot pass it.
       if (ownerId && (await tx.listProjectsByOwner(ownerId)).length >= this.maxProjectsPerAccount) {
         throw new DomainError(
@@ -106,6 +123,17 @@ export class Directory implements IDirectory {
     };
     await this.storage.transaction(async (tx) => {
       requireProject(await tx.getProject(projectId));
+      const keys = await tx.listKeys(projectId);
+      if (keys.length >= MAX_KEYS)
+        throw new DomainError(
+          'quota_exceeded',
+          `A project can have at most ${MAX_KEYS} keys, revoked ones included; make another project`,
+        );
+      if (keys.filter((one) => one.revokedAt === undefined).length >= MAX_ACTIVE_KEYS)
+        throw new DomainError(
+          'quota_exceeded',
+          `A project can have at most ${MAX_ACTIVE_KEYS} active keys; revoke one that is not used`,
+        );
       await tx.putKey(key);
     });
     return { key, secret };
@@ -135,7 +163,9 @@ export class Directory implements IDirectory {
       const key = await tx.findKeyByDigest(digest);
       if (!key || key.revokedAt !== undefined) return undefined;
       const project = await tx.getProject(key.projectId);
-      return project ? { project, key } : undefined;
+      if (!project) return undefined;
+      const owner = project.ownerId ? await tx.getAccount(project.ownerId) : undefined;
+      return owner?.status === 'disabled' ? undefined : { project, key };
     });
   }
 
@@ -229,7 +259,7 @@ export class Directory implements IDirectory {
     }
     const now = this.clock().toISOString();
     return this.storage.transaction(async (tx) => {
-      requireProject(await tx.getProject(projectId));
+      const project = requireProject(await tx.getProject(projectId));
       const existing = await tx.getConnection(projectId, name);
       if (expected && existing?.updatedAt !== expected.version) return undefined;
       if (
@@ -262,6 +292,7 @@ export class Directory implements IDirectory {
         createdAt: existing?.createdAt ?? now,
         updatedAt: nextConnectionUpdate(now, existing?.updatedAt),
       };
+      await checkConnectionRoom(tx, project, existing, connection);
       await tx.putConnection(connection);
       return summarizeConnection(connection);
     });

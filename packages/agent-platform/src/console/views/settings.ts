@@ -2,7 +2,7 @@
 import type { IProjectView } from '../../contracts/index.js';
 import { copyButton, el, facts, field, instant } from '../dom.js';
 import { count } from '../format.js';
-import { client, guard, isAdmin, navigate, onSubmit } from '../state.js';
+import { client, goOn, guard, isAdmin, onSubmit } from '../state.js';
 
 export function settings(project: IProjectView): HTMLElement {
   return el(
@@ -38,7 +38,8 @@ export function typedDeletion(options: {
   word: string;
   button: string;
   extra?: HTMLElement;
-  remove: () => Promise<void>;
+  /** Given the form, which is gone when the person went elsewhere meanwhile. */
+  remove: (form: Node) => Promise<void>;
 }): HTMLElement {
   const typed = el('input', { required: true, autocomplete: 'off', spellcheck: false });
   const button = el('button', { type: 'submit', class: 'danger' }, options.button);
@@ -56,7 +57,7 @@ export function typedDeletion(options: {
       message.textContent = `Type ${options.word} exactly as it is written here.`;
       return;
     }
-    await options.remove();
+    await options.remove(form);
   });
   return el(
     'section',
@@ -81,13 +82,14 @@ const removal = (project: IProjectView): HTMLElement =>
     ask: `Type the project’s name, ${project.name}`,
     word: project.name,
     button: 'Delete project',
-    remove: async () => {
+    remove: async (form) => {
       await client.deleteProject(project.id);
-      navigate('#/projects', `${project.name} is deleted`);
+      goOn(form, '#/projects', `${project.name} is deleted`);
     },
   });
 
 function operatorControls(project: IProjectView): HTMLElement {
+  const page = `#/projects/${project.id}/settings`;
   const concurrent = el('input', {
     type: 'number',
     min: '1',
@@ -115,7 +117,7 @@ function operatorControls(project: IProjectView): HTMLElement {
         maxConcurrentRuns: Number(concurrent.value),
         dailyUnitLimit: Number(daily.value),
       });
-      navigate(location.hash, 'Limits saved');
+      goOn(form, page, 'Limits saved');
     });
   };
   const active = project.status === 'active';
@@ -128,7 +130,7 @@ function operatorControls(project: IProjectView): HTMLElement {
     void guard(async () => {
       if (active) await client.suspendProject(project.id);
       else await client.resumeProject(project.id);
-      navigate(location.hash, active ? 'Project suspended' : 'Project resumed');
+      goOn(form, page, active ? 'Project suspended' : 'Project resumed');
     });
   return el(
     'section',

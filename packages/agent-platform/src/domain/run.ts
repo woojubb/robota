@@ -69,6 +69,12 @@ export function heartbeat(
   return { ...run, lease: { owner, expiresAt: addMs(now, leaseMs) } };
 }
 
+/** The lease owner notes what its segment will have used; see `IRun.spending`. */
+export function noteSpending(run: IRun, owner: string, usage: IUsage): IRun | undefined {
+  if (run.status !== 'running' || run.lease?.owner !== owner) return undefined;
+  return { ...run, spending: usage };
+}
+
 /** The lease owner appends public steps while it works; `bytes` is their size from `measureProgress`. */
 export function progress(
   run: IRun,
@@ -84,15 +90,33 @@ export function progress(
   };
 }
 
+/** A run at its end, without what only a further segment would read: its request, state and answer. */
+function end(
+  run: IRun,
+  status: 'succeeded' | 'failed' | 'cancelled',
+  now: string,
+  error?: IRunError,
+): IRun {
+  const {
+    request: _request,
+    lease: _lease,
+    action: _action,
+    answer: _answer,
+    state: _state,
+    spending: _spending,
+    cancelRequested: _cancelRequested,
+    ...rest
+  } = run;
+  return { ...rest, status, finishedAt: now, ...(error !== undefined ? { error } : {}) };
+}
+
 /**
  * A queued or waiting run is cancelled at once; a running run is asked to stop at its next heartbeat.
  * Returns the run unchanged when there is nothing to cancel.
  */
 export function requestCancel(run: IRun, now: string): IRun {
-  if (run.status === 'queued' || run.status === 'requires_action') {
-    const { action: _action, answer: _answer, state: _state, ...rest } = run;
-    return { ...rest, status: 'cancelled', finishedAt: now };
-  }
+  if (run.status === 'queued' || run.status === 'requires_action')
+    return end(run, 'cancelled', now);
   if (run.status === 'running') return { ...run, cancelRequested: true };
   return run;
 }
@@ -113,17 +137,11 @@ export function settle(
   if (owner !== undefined && run.lease?.owner !== owner) return undefined;
   if (owner === undefined && run.lease !== undefined && run.lease.expiresAt >= now)
     return undefined;
-  const {
-    lease: _lease,
-    answer: _answer,
-    action: _action,
-    state: _state,
-    cancelRequested,
-    ...rest
-  } = run;
   const usage = addUsage(run.usage, settlement.usage ?? UNKNOWN_USAGE);
-  if (settlement.status === 'requires_action' && cancelRequested !== true) {
+  if (run.cancelRequested === true) return { ...end(run, 'cancelled', now), usage };
+  if (settlement.status === 'requires_action') {
     if (!action) return undefined;
+    const { lease: _lease, answer: _answer, spending: _spending, ...rest } = run;
     return {
       ...rest,
       status: 'requires_action',
@@ -132,22 +150,12 @@ export function settle(
       action: { id: action.id, request: settlement.action, expiresAt: action.expiresAt },
     };
   }
-  const cancelled =
-    cancelRequested === true &&
-    (settlement.status === 'succeeded' || settlement.status === 'requires_action');
-  const status = cancelled
-    ? 'cancelled'
-    : (settlement.status as 'succeeded' | 'failed' | 'cancelled');
-  const ended = settlement.status === 'requires_action' ? undefined : settlement;
-  // A run keeps a state only when it succeeded and saved one; a later run may then continue from it.
-  const keep = status === 'succeeded' && ended?.state !== undefined ? ended.state : undefined;
+  const { status, result, state, error } = settlement;
   return {
-    ...rest,
-    status,
-    finishedAt: now,
-    ...(status === 'succeeded' && ended?.result !== undefined ? { result: ended.result } : {}),
-    ...(ended?.error !== undefined ? { error: ended.error } : {}),
-    ...(keep !== undefined ? { state: keep } : {}),
+    ...end(run, status, now, error),
+    ...(status === 'succeeded' && result !== undefined ? { result } : {}),
+    // A run keeps a state only when it succeeded and saved one; a later run may then continue from it.
+    ...(status === 'succeeded' && state !== undefined ? { state } : {}),
     usage,
   };
 }
@@ -169,32 +177,23 @@ export function answer(run: IRun, actionId: string, value: unknown, now: string)
  */
 export function abandon(run: IRun, now: string): IRun | undefined {
   if (run.status !== 'queued') return undefined;
-  const { answer: _answer, state: _state, ...rest } = run;
-  return {
-    ...rest,
-    status: 'failed',
-    finishedAt: now,
-    error: {
-      code: 'unavailable',
-      message:
-        run.startedAt === undefined
-          ? 'No executor took this run in time; submit a new run to retry'
-          : 'No executor took the next segment of this run in time',
-    },
-  };
+  return end(run, 'failed', now, {
+    code: 'unavailable',
+    message:
+      run.startedAt === undefined
+        ? 'No executor took this run in time; submit a new run to retry'
+        : 'No executor took the next segment of this run in time',
+  });
 }
 
 /** A waiting run whose action was not answered in time fails as `expired`. */
 export function expire(run: IRun, now: string): IRun | undefined {
   if (run.status !== 'requires_action' || !run.action || run.action.expiresAt >= now)
     return undefined;
-  const { action: _action, state: _state, answer: _answer, ...rest } = run;
-  return {
-    ...rest,
-    status: 'failed',
-    finishedAt: now,
-    error: { code: 'expired', message: 'The run waited for an answer that did not come in time' },
-  };
+  return end(run, 'failed', now, {
+    code: 'expired',
+    message: 'The run waited for an answer that did not come in time',
+  });
 }
 
 /** A run whose executor vanished is failed, never started again: a second attempt would be a second paid call. */
@@ -208,6 +207,8 @@ export function interrupt(run: IRun, now: string): IRun | undefined {
         code: 'interrupted',
         message: 'The worker stopped before this run finished; submit a new run to retry',
       },
+      // Its executor can no longer say what it used; what it noted before its last step is the best known.
+      ...(run.spending ? { usage: run.spending } : {}),
     },
     now,
   );
@@ -228,7 +229,8 @@ export function addUsage(total: IUsage | undefined, segment: IUsage): IUsage {
 
 const FINISHED = ['succeeded', 'failed', 'cancelled'];
 
-function validUsage(usage: unknown): usage is IUsage {
+/** Whether usage can be metered: whole and not negative. */
+export function isValidUsage(usage: unknown): usage is IUsage {
   if (usage === null || typeof usage !== 'object') return false;
   const { units, detail, status } = usage as Partial<IUsage>;
   return (
@@ -267,7 +269,7 @@ export function isValidSettlement(settlement: unknown): settlement is ISettlemen
   if (settlement === null || typeof settlement !== 'object') return false;
   const value = settlement as Record<string, unknown>;
   const { status, usage } = value;
-  if (usage !== undefined && !validUsage(usage)) return false;
+  if (usage !== undefined && !isValidUsage(usage)) return false;
   if (status === 'requires_action') {
     return (
       value.action !== undefined &&
