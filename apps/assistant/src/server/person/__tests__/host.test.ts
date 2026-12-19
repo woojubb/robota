@@ -2,6 +2,7 @@ import { createPushKeys } from '@robota-sdk/service-kit';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { readStopToken } from '../../api/stop-tokens';
+import { CHECK_ADDRESS } from '../../directory/people';
 import type { IEnv } from '../../env';
 import { createAlarm, createHost } from '../host';
 
@@ -114,7 +115,9 @@ describe('the world of an object', () => {
     expect(await host.mail('letter', mail)).toBe('unknown');
     expect(state.logs.join()).not.toContain('example.org');
     delete env.POST;
-    expect(await host.mail('letter', mail)).toBe('taken');
+    expect(await host.mail('letter', mail)).toBe('later');
+    expect(await host.mail('reminder', mail)).toBe('later');
+    expect(await host.mail('letter', { ...mail, to: CHECK_ADDRESS })).toBe('taken');
     expect(mails).toHaveLength(1);
   });
 });

@@ -3,6 +3,7 @@ import { PlatformClient } from '@robota-sdk/agent-platform/client';
 import { addressDigest, createPushSender, normalizeEmail } from '@robota-sdk/service-kit';
 
 import { stopToken } from '../api/stop-tokens';
+import { CHECK_ADDRESS } from '../directory/people';
 import { within } from '../directory/within';
 import type { IEnv } from '../env';
 import { answerOf, handOver } from '../messages/mail/send';
@@ -96,6 +97,7 @@ export function createHost(
       }),
     pushKey: env.PUSH_PUBLIC_KEY,
     async mail(_kind, { stopLink, ...mail }) {
+      if (!env.POST && mail.to !== CHECK_ADDRESS) return 'later';
       try {
         // With these two a mail program offers to stop such mails by itself.
         const headers = {

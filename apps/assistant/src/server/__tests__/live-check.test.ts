@@ -23,6 +23,7 @@ const bodyOf = async (request: IncomingMessage) => {
 async function site(changes: { items?: TItems; turn?: unknown; status?: number }[]) {
   const seen: string[] = [];
   let entry: Record<string, string> = {};
+  let said = '';
   const server = createServer(async (request, response) => {
     const path = request.url ?? '';
     seen.push(`${request.method} ${path.split('?')[0]}`);
@@ -45,9 +46,16 @@ async function site(changes: { items?: TItems; turn?: unknown; status?: number }
       entry = { id: 'e1', ...body };
       return say(200, { entry });
     }
+    if (path === '/api/me/messages') {
+      said = body.id ?? '';
+      return say(200, { rev: 5 });
+    }
     if (path.startsWith('/api/me/changes')) {
       const next = changes.shift() ?? {};
-      return say(next.status ?? 200, { rev: 5, items: next.items ?? [], turn: next.turn });
+      const items = (next.items ?? []).map((item) =>
+        item.id === '$check' ? { ...item, id: said } : item,
+      );
+      return say(next.status ?? 200, { rev: 5, items, turn: next.turn });
     }
     return say(200, {});
   });
@@ -60,7 +68,8 @@ async function site(changes: { items?: TItems; turn?: unknown; status?: number }
   };
 }
 
-const answer = { cause: 'answer', who: 'assistant', text: 'Hello.' };
+const check = { id: '$check', cause: 'said', who: 'person', text: 'Reply.', turn: 'check-turn' };
+const answer = { cause: 'answer', who: 'assistant', text: 'Hello.', turn: 'check-turn' };
 const reminder = {
   cause: 'reminder',
   at: new Date(reminderMoment(Date.now()) + 2_000).toISOString(),
@@ -80,8 +89,12 @@ describe('the live check', () => {
   });
 
   it('wants an answer and a reminder that came by itself, and cleans up', async () => {
-    const live = await site([{ status: 503 }, { items: [answer] }, { items: [answer, reminder] }]);
-    expect(await checkLive(live.url, 'token', { every: 1 })).toMatch(
+    const live = await site([
+      { status: 503 },
+      { items: [check, answer] },
+      { items: [answer, reminder] },
+    ]);
+    expect(await checkLive(live.url, 'token', { every: 1, requireAnswer: true })).toMatch(
       /^answered; a reminder came \d+ s after its time$/u,
     );
     expect(live.entry()).toMatchObject({ kind: 'remind' });
@@ -90,7 +103,10 @@ describe('the live check', () => {
 
   it('still wants the reminder when the day has no room for an answer', async () => {
     const live = await site([
-      { turn: { state: 'waiting', reason: 'service_daily_limit' } },
+      {
+        items: [check],
+        turn: { id: 'check-turn', state: 'waiting', reason: 'service_daily_limit' },
+      },
       { items: [reminder] },
     ]);
     expect(await checkLive(live.url, 'token', { every: 1 })).toMatch(
@@ -98,8 +114,40 @@ describe('the live check', () => {
     );
   });
 
+  it('does not count a full day as a live answer, and removes the reminder', async () => {
+    const live = await site([
+      {
+        items: [check],
+        turn: { id: 'check-turn', state: 'waiting', reason: 'service_daily_limit' },
+      },
+      { items: [reminder] },
+    ]);
+    await expect(checkLive(live.url, 'token', { every: 1, requireAnswer: true })).rejects.toThrow(
+      'the live answer did not arrive: service_daily_limit',
+    );
+    expect(live.seen.at(-1)).toBe('DELETE /api/me/agenda/e1');
+  });
+
+  it('does not accept an earlier turn answer for the check message', async () => {
+    const old = { ...answer, turn: 'old-turn' };
+    const live = await site([
+      { items: [old], turn: { id: 'check-turn', state: 'waiting', reason: 'service_daily_limit' } },
+      {
+        items: [check, old],
+        turn: { id: 'check-turn', state: 'waiting', reason: 'service_daily_limit' },
+      },
+      { items: [reminder] },
+    ]);
+    await expect(checkLive(live.url, 'token', { every: 1, requireAnswer: true })).rejects.toThrow(
+      'the live answer did not arrive: service_daily_limit',
+    );
+    expect(live.seen.at(-1)).toBe('DELETE /api/me/agenda/e1');
+  });
+
   it('says what went wrong', async () => {
-    const failed = await site([{ turn: { state: 'failed', reason: 'unavailable' } }]);
+    const failed = await site([
+      { items: [check], turn: { id: 'check-turn', state: 'failed', reason: 'unavailable' } },
+    ]);
     await expect(checkLive(failed.url, 'token')).rejects.toThrow('the answer failed: unavailable');
     const closed = await site([]);
     await expect(checkLive(closed.url, 'wrong')).rejects.toThrow('no check session: 404');
@@ -121,6 +169,14 @@ describe('the live check', () => {
   it('only reads the health when it was given no token', async () => {
     const live = await site([]);
     expect(await checkLive(live.url, undefined)).toContain('nothing was said');
+    expect(live.seen).toEqual(['GET /api/health']);
+  });
+
+  it('does not count health alone as a live answer', async () => {
+    const live = await site([]);
+    await expect(checkLive(live.url, undefined, { requireAnswer: true })).rejects.toThrow(
+      'a check token is required for a live answer',
+    );
     expect(live.seen).toEqual(['GET /api/health']);
   });
 });
