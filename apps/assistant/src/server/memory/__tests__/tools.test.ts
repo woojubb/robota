@@ -39,6 +39,18 @@ describe('remember', () => {
     await s.request(`DELETE /memories/${id}`, { query: { words: '1' } });
     expect(s.talk.read()).toEqual([]);
   });
+
+  it('keeps the same words anew when they are about somebody else', () => {
+    const s = remembering();
+    const told = { about: 'person', name: 'Minsu', text: 'Minsu and Jisu are siblings' };
+    const [id = ''] = s.tool('remember').run(told, s.call({ turn: 'first' })).memories ?? [];
+    const call = s.call({ turn: 'second' });
+    const replaces = call.refs.ref('m', id);
+    expect(s.tool('remember').run({ ...told, name: 'Jisu', replaces }, call).memories).toHaveLength(
+      1,
+    );
+    expect(s.ports.memory.views()).toMatchObject([{ name: 'Jisu' }]);
+  });
 });
 
 describe('recall', () => {

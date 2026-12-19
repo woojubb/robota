@@ -49,7 +49,7 @@ export const RULES = {
  * the call, the more so since it sees its earlier sentences in the conversation and not their calls.
  */
 export const LAST =
-  'Before you answer: telling them something at a time, and keeping, changing, finishing, removing or drafting something, is done only by a tool call in this run. Make the call first, then write the sentence about it; the conversation does not show the calls you made for earlier messages, but you made them: what you said there is done stays done, so neither do it again nor tell it again. Thanks, a greeting or news asks for no call, only for a short sentence of the same kind. When they want you yourself to phone, book or pay, the first words of your answer are that you cannot do that.';
+  'Before you answer: telling them something at a time, and keeping, changing, finishing, removing or drafting something, is done only by a tool call in this run. Make the call first, then write the sentence about it; the conversation does not show the calls you made for earlier messages, but you made them: what you said there is done needs no second call, unless they ask for it again or say that it is not so. Thanks or a greeting alone asks for no call, only for a short sentence of the same kind. When they want you yourself to phone, book or pay, the first words of your answer are that you cannot do that.';
 
 /** Said where a tool is described, because there a model reads it while it decides what to call. */
 export const TOOL_NOTES: Readonly<Record<string, string | undefined>> = {

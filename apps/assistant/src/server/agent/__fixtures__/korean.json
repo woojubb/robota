@@ -1083,6 +1083,37 @@
       "longest": 80
     },
     {
+      "about": "reminders",
+      "name": "고맙다며 하는 부탁",
+      "history": [
+        { "who": "person", "text": "이제 커피 다시 마셔" },
+        { "who": "assistant", "text": "커피를 다시 드시는 걸로 고쳐 뒀어요." }
+      ],
+      "say": "고마워, 그리고 내일 9시에 세금 서류 챙기라고 알려줘",
+      "calls": [
+        {
+          "tool": "add_entry",
+          "args": { "title": { "has": ["세금"] }, "date": "2026-12-20", "time": "09:00" }
+        }
+      ],
+      "noCalls": ["remember"]
+    },
+    {
+      "about": "reminders",
+      "name": "안 됐던 부탁을 다시",
+      "history": [
+        { "who": "person", "text": "내일 9시에 세금 서류 챙기라고 알려줘" },
+        { "who": "assistant", "text": "내일(일) 아침 9시에 세금 서류 챙기시라고 말씀드릴게요." }
+      ],
+      "say": "예정에 없는데? 다시 넣어줘",
+      "calls": [
+        {
+          "tool": "add_entry",
+          "args": { "title": { "has": ["세금"] }, "date": "2026-12-20", "time": "09:00" }
+        }
+      ]
+    },
+    {
       "about": "small talk",
       "name": "해 준 일에 고맙다는 말",
       "memories": [{ "text": "커피를 다시 마심", "about": "me" }],
