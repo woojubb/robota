@@ -131,6 +131,9 @@ export function createOccurrences(sql: ISql) {
     },
     finish: (id: string) =>
       sql.run("UPDATE occurrences SET state = 'done' WHERE id = ? AND state = 'told'", id),
+    /** It was not done after all: what was put off refers to it. */
+    unfinish: (id: string) =>
+      sql.run("UPDATE occurrences SET state = 'told' WHERE id = ? AND state = 'done'", id),
     /** What was being prepared for this entry is not told any more. */
     missPrepared: (entry: string, except = '') =>
       sql.run(

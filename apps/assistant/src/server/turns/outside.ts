@@ -19,9 +19,8 @@ export interface IFault {
 
 /** What to make of a call that failed. Everything that is not certain to fail again is tried again. */
 export function faultOf(error: unknown): IFault {
-  const { code, resetsAt } = (error ?? {}) as { code?: unknown; resetsAt?: unknown };
-  const at = typeof resetsAt === 'string' ? Date.parse(resetsAt) : Number.NaN;
-  if (code === 'quota_exceeded' && !Number.isNaN(at))
+  const at = error instanceof PlatformError ? Date.parse(error.resetsAt ?? '') : Number.NaN;
+  if (isRefusal(error, 'quota_exceeded') && !Number.isNaN(at))
     return { final: false, reason: 'service_daily_limit', resetsAt: at };
   return {
     final: isRefusal(error, 'invalid_request', 'payload_too_large', 'not_found'),

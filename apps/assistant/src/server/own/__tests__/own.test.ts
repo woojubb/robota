@@ -20,12 +20,12 @@ function ends(s: TSetting, text: string | undefined, more: { used?: string[] } =
 }
 
 describe('a look', () => {
-  it('is prepared 10 to 25 minutes ahead, once, and told at its time', async () => {
+  it('is prepared 20 to 35 minutes ahead, once, and told at its time', async () => {
     const s = setting(english);
     await s.add(look);
     const prepareAt = s.ports.agenda.prepareAt() ?? 0;
-    expect(prepareAt).toBeGreaterThanOrEqual(tellAt - 25 * MINUTE);
-    expect(prepareAt).toBeLessThanOrEqual(tellAt - 10 * MINUTE);
+    expect(prepareAt).toBeGreaterThanOrEqual(tellAt - 35 * MINUTE);
+    expect(prepareAt).toBeLessThanOrEqual(tellAt - 20 * MINUTE);
     await s.until(prepareAt);
     s.person.wake();
     expect(s.seen.started).toEqual([
@@ -172,6 +172,67 @@ describe('a look', () => {
     await s.until(s.world.now);
     expect(s.seen.started).toHaveLength(2);
     expect(s.world.logs).toEqual([]);
+  });
+
+  it('that has not begun when its time comes is waited for as long as one under way', async () => {
+    for (const repeat of [undefined, { every: 'day' } as const]) {
+      const s = setting(english);
+      s.seen.isBusy = true;
+      const { id } = await s.add({ ...look, ...(repeat ? { repeat } : {}) });
+      await s.until(tellAt + 5 * MINUTE);
+      expect([s.seen.started, s.texts()]).toEqual([[], []]);
+      s.seen.isBusy = false;
+      s.restart();
+      await s.until(tellAt + 6 * MINUTE);
+      expect(s.seen.started).toMatchObject([{ kind: 'look', tellAt }]);
+      ends(s, 'Three offers.');
+      expect(s.texts()).toEqual(['Three offers.']);
+      await s.until(tellAt + HOUR);
+      expect(s.items).toHaveLength(1);
+      expect(s.ports.agenda.view(id)?.state).toBe(repeat ? 'open' : 'done');
+      const next = s.ports.agenda.prepareAt();
+      if (!repeat) expect(next).toBeUndefined();
+      else expect(tellAt + 24 * HOUR - (next ?? 0)).toBeLessThanOrEqual(35 * MINUTE);
+    }
+  });
+
+  it('that never began says so after twenty minutes, and one that ends too late stays silent', async () => {
+    for (const begins of [false, true]) {
+      const s = setting(english);
+      s.seen.isBusy = true;
+      await s.add(look);
+      await s.until(tellAt + 15 * MINUTE);
+      s.seen.isBusy = !begins;
+      await s.until(tellAt + 20 * MINUTE - 1);
+      expect(s.seen.started).toHaveLength(begins ? 1 : 0);
+      expect(s.texts()).toEqual([]);
+      await s.until(tellAt + 20 * MINUTE);
+      expect(s.texts()).toEqual(['I could not look this up: Insurance. Shall I try again now?']);
+      if (begins) ends(s, 'Too late.');
+      await s.until(tellAt + HOUR);
+      expect(s.items).toHaveLength(1);
+      expect(s.seen.started).toHaveLength(begins ? 1 : 0);
+      expect(s.world.logs).toEqual([]);
+    }
+  });
+
+  it('that has not begun can still be removed, done or renamed', async () => {
+    for (const how of ['remove', 'done', 'name'] as const) {
+      const s = setting(english);
+      s.seen.isBusy = true;
+      const { id } = await s.add(look);
+      await s.until(tellAt + 5 * MINUTE);
+      if (how === 'remove') await s.remove(id);
+      else await s.change(id, how === 'done' ? { state: 'done' } : { title: 'Car insurance' });
+      s.seen.isBusy = false;
+      await s.until(tellAt + 6 * MINUTE);
+      expect(s.seen.started.map(({ title }) => title)).toEqual(
+        how === 'name' ? ['Car insurance'] : [],
+      );
+      if (how === 'name') ends(s, 'Three offers.');
+      await s.until(tellAt + HOUR);
+      expect(s.texts()).toEqual(how === 'name' ? ['Three offers.'] : []);
+    }
   });
 
   it('that repeats goes on, and says that it comes late', async () => {

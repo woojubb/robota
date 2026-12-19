@@ -254,9 +254,9 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
       return await follow(turn.id, await host.platform.getRun(turn.run, WAIT_SECONDS));
     } catch (error) {
       if (closed()) return false;
-      // The turn as the round left it: it may have come a state further before it failed.
-      const left = store.byId(turn.id);
-      return left && store.still(left) && left.run === turn.run ? held(left, error) : true;
+      // The turn may have come a state further before it failed, or have been stopped meanwhile.
+      const left = store.open(lane);
+      return left?.run === turn.run ? held(left, error) : true;
     }
   }
 

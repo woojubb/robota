@@ -57,7 +57,8 @@ export function createAnswers(
       if (answer === 'done' && (entry.state === 'done' || occurrence.state === 'done'))
         return entry;
       if (!canBeAnswered(entry, occurrence)) refuse('conflict');
-      if (answer === 'done') return changes.edit(entry, {}, true);
+      if (answer === 'done')
+        return entry.repeat ? changes.finishTold(entry, id) : changes.edit(entry, {}, true);
       if (answer === 'tomorrow' && entry.repeat) refuse('invalid');
       const againAt = askedFor(answer, occurrence);
       if (!isOfUse(againAt, entry, occurrence)) {

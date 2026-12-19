@@ -246,6 +246,34 @@ describe('the first day of a person', () => {
   });
 });
 
+describe('several looks for the same minute', () => {
+  it('are made one after another and all told, also when the first takes past their time', async () => {
+    const life = living();
+    const { s, answer } = life;
+    const names = ['Insurance', 'Weather', 'Trains'];
+    for (const title of names)
+      await answer('POST /agenda', {
+        body: { kind: 'look', title, date: '2026-12-20', time: '09:00' },
+      });
+    let begun = 0;
+    s.platform.state.script = ({ input }) =>
+      (begun += 1) === 1
+        ? [{ pause: true }, { output: `Found: ${input}` }]
+        : [{ output: `Found: ${input}` }];
+    await life.until(NINE + 5 * MINUTE);
+    expect(begun).toBe(1);
+    expect((await life.items()).filter(({ cause }) => cause === 'look')).toEqual([]);
+    s.platform.resume([...s.platform.runs.keys()][0] ?? '');
+    await life.until(NINE + 7 * MINUTE);
+    const told = (await life.items()).filter(({ cause }) => cause === 'look');
+    expect(told.map(({ text }) => text).sort()).toEqual(
+      names.map((name) => `Found: ${name}`).sort(),
+    );
+    expect(s.ports.agenda.open(9)).toEqual([]);
+    expect(s.world.logs).toEqual([]);
+  });
+});
+
 describe('an answer that arrives when the page was just closed', () => {
   it('is told by a notification, and is not when a page goes on to read it', async () => {
     for (const isClosed of [true, false]) {
