@@ -117,7 +117,12 @@ export async function say(
     tryout: input.tryout,
     now: deps.now(),
   });
-  if (begun.kind !== 'ok') return { ok: false, code: begun.kind };
+  if (begun.kind !== 'ok') {
+    // How many agents an owner has is the owner's business: a visitor only learns this agent is full.
+    const code =
+      begun.kind === 'owner_daily_limit' && !input.tryout ? 'agent_daily_limit' : begun.kind;
+    return { ok: false, code };
+  }
   if (begun.existing && (begun.existing.submitted || begun.existing.status !== 'working')) {
     const turn = await deps.store.getTurn(turnId);
     return turn ? { ok: true, turn: view(turn) } : { ok: false, code: 'unavailable' };

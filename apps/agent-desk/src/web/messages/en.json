@@ -20,6 +20,7 @@
     "code_expired": "That code no longer works. Ask for a new one.",
     "rate_limited": "That was a lot in a short time. Wait a minute, then try again.",
     "agent_daily_limit": "This agent has given all its answers for today. Please come back tomorrow.",
+    "owner_daily_limit": "All your agents together have given their answers for today. They start again at 00:00 UTC.",
     "conversation_full": "This conversation is as long as it can get. Start over to keep asking.",
     "limit_reached": "You have reached the limit. Delete something you no longer need, then try again.",
     "service_daily_limit": "Robota Desk has given all its answers for today. Please come back tomorrow.",
@@ -43,6 +44,7 @@
     "lookingUp": "Looking up “{query}”",
     "lookedUp": "Looked up “{query}”",
     "foundNothing": "Nothing about this was found",
+    "waiting": "Not sent yet. It goes out once the message above has its answer.",
     "messageSent": "Your message was sent to the owner",
     "messageNotSent": "The message was not sent",
     "sendAgain": "Send it again",
@@ -108,6 +110,7 @@
     "makeNote": "Free while in beta. An email address is all you need.",
     "live": "Ask it anything about Robota Desk. This is a real agent.",
     "still": "An example conversation",
+    "waiting": "Connecting you to the agent",
     "example": {
       "name": "Harbor House",
       "question": "We land at eleven tonight. Can we still check in?",
@@ -249,7 +252,7 @@
     "resendIn": "You can ask for another code in {count} s",
     "resend": "Send another code",
     "noMail": "No email yet? Check that {email} is spelled right, and look in your spam folder for a message from {sender}.",
-    "resent": "Another code is on its way. Only the newest one works.",
+    "resent": "You asked for another code. If no new email comes, use the newest one you have.",
     "change": "Use a different address"
   },
   "state": {
@@ -317,8 +320,7 @@
     "title": "Try it",
     "lede": "It answers with what it knows right now. Your questions count toward today’s answers.",
     "open": "Try it",
-    "limit": "It is either this agent’s own limit or the one for all your agents together.",
-    "limitLink": "See today’s answers"
+    "limitLink": "See the count on your desk"
   },
   "knowledge": {
     "title": "What it knows",

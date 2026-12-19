@@ -86,7 +86,7 @@ function Workbench({ agent, tab, onChange }: ITabProps & { tab: TAgentTab }) {
       intro={<p className="try-note">{t('tryOut.lede')}</p>}
       limitNote={
         <p className="aside">
-          {t('tryOut.limit')} <Link href="/app">{t('tryOut.limitLink')}</Link>
+          <Link href="/app">{t('tryOut.limitLink')}</Link>
         </p>
       }
     />

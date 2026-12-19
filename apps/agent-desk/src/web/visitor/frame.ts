@@ -8,19 +8,28 @@ export function tellHost(event: 'ready' | 'close'): void {
   if (window.parent !== window) window.parent.postMessage({ robotaDesk: event }, '*');
 }
 
-/** Keeps the page as tall as what is visible, so an open phone keyboard never covers the composer. */
-export function useViewHeight(): void {
+/**
+ * Keeps the page exactly over what is visible. An open phone keyboard makes that part shorter, and some
+ * browsers also move it down over a page that stays as tall as before, so its height alone is not enough.
+ */
+export function useVisibleFrame(): void {
   useEffect(() => {
     const view = window.visualViewport;
     if (!view) return;
     const fit = () => {
       // A zoomed page has a smaller visual viewport without any keyboard.
       if (view.scale > 1.01) return;
-      document.documentElement.style.setProperty('--view-height', `${view.height}px`);
+      const { style } = document.documentElement;
+      style.setProperty('--view-height', `${view.height}px`);
+      style.setProperty('--view-top', `${view.offsetTop}px`);
     };
     fit();
     view.addEventListener('resize', fit);
-    return () => view.removeEventListener('resize', fit);
+    view.addEventListener('scroll', fit);
+    return () => {
+      view.removeEventListener('resize', fit);
+      view.removeEventListener('scroll', fit);
+    };
   }, []);
 }
 

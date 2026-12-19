@@ -346,14 +346,25 @@ describe('who may talk to an agent', () => {
       });
       if (r.status !== 202) refused = refused ?? r;
     }
-    expect(refused?.body.error.code).toBe('agent_daily_limit');
+    expect(refused?.body.error.code).toBe('owner_daily_limit');
+    expect(refused?.status).toBe(429);
     await h.call('DELETE', `/api/agents/${spare.id}`, { cookie });
     const fresh = await makeAgent(h, cookie, { name: 'Fresh' });
     const again = await h.call('POST', `/api/agents/${fresh.id}/try`, {
       cookie,
       body: { text: 't' },
     });
-    expect(again.body.error.code).toBe('agent_daily_limit');
+    expect(again.body.error.code).toBe('owner_daily_limit');
+    // A visitor is told only that this agent is full: how many agents the owner has is not theirs to know.
+    await publishAgent(h, cookie, fresh.id);
+    const visitor = await h.call('POST', `/api/public/${fresh.slug}/messages`, {
+      body: { text: 'hello' },
+    });
+    expect(visitor.status).toBe(429);
+    expect(visitor.body.error.code).toBe('agent_daily_limit');
+    expect(JSON.stringify(h.db.prepare('SELECT error FROM turns').all())).not.toContain(
+      'owner_daily_limit',
+    );
   });
 });
 

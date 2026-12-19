@@ -96,6 +96,7 @@ const STATUS: Record<TErrorCode, number> = {
   code_expired: 401,
   rate_limited: 429,
   agent_daily_limit: 429,
+  owner_daily_limit: 429,
   conversation_full: 409,
   limit_reached: 409,
   service_daily_limit: 429,
@@ -744,8 +745,8 @@ export function createApi(deps: IApiDeps): (request: Request) => Promise<Respons
   };
 
   const health: THandler = async () => {
-    await deps.store.ping();
-    return json({ ok: true });
+    const schema = await deps.store.ping();
+    return json({ ok: true, schema });
   };
 
   const SEG = '([^/]+)';

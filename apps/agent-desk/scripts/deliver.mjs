@@ -9,9 +9,12 @@
 //
 //   node apps/agent-desk/scripts/deliver.mjs --env=staging|production
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { schemaOfHealth, schemaOfSource, schemaRefusal } from './schema.mjs';
 
 const app = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TARGETS = {
@@ -32,6 +35,19 @@ if (!name || process.argv.length !== 3)
 const { flags, site } = TARGETS[name];
 if (git('status', '--porcelain') !== '') throw new Error('Deliver from a clean checkout');
 const commit = git('rev-parse', 'HEAD');
+
+// A delivery never takes a store back: a commit older than what the live site holds would run on a
+// schema it does not know. A live site that does not answer or names no schema (a first delivery, an
+// older version) does not stop it.
+const live = await fetch(`${site}/api/health`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+  .then((response) => response.json())
+  .then(schemaOfHealth)
+  .catch(() => undefined);
+const refusal = schemaRefusal(
+  live,
+  schemaOfSource(readFileSync(join(app, 'src/server/store.ts'), 'utf8')),
+);
+if (refusal) throw new Error(`${name}: ${refusal}`);
 
 run('npx', ['--yes', 'vite', 'build']);
 run('npx', ['--yes', 'wrangler@4.171.0', 'deploy', ...flags, '--message', `commit ${commit}`]);

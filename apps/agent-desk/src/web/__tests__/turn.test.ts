@@ -251,6 +251,156 @@ describe('a conversation', () => {
     expect(from.say).toHaveBeenCalledTimes(1);
   });
 
+  describe('writing on after a lost message', () => {
+    const lost = Array.from({ length: 4 }, offline);
+    const done = (reply: string) => turn({ status: 'done', reply });
+    const texts = (from: ReturnType<typeof port>) =>
+      from.say.mock.calls.map(([body]) => (body as { text: string }).text);
+    /** A conversation whose first message nobody has answered for. */
+    const unanswered = async (answers: Parameters<typeof port>[0]) => {
+      const from = port({ ...answers, say: [...lost, ...(answers.say ?? [])] });
+      const conversation = start(from);
+      conversation.send('First');
+      await vi.waitFor(() => expect(conversation.getState().exchanges[0]?.failure).toBe('offline'));
+      from.say.mockClear();
+      const shown = () =>
+        conversation.getState().exchanges.map(({ text, turn: at, failure, waiting }) => ({
+          text,
+          reply: at?.reply,
+          failure,
+          waiting,
+        }));
+      return { from, conversation, shown };
+    };
+
+    it('settles that one first, under its own name, and then sends the new one', async () => {
+      const { from, conversation } = await unanswered({
+        say: [turn(), done('Second answer')],
+        read: [done('First answer')],
+      });
+      const seen: string[] = [];
+      conversation.subscribe(() => {
+        const { exchanges, phase: at } = conversation.getState();
+        const [first, second] = exchanges;
+        seen.push(`${at}:${first?.turn?.status}:${second?.waiting}:${second?.turn?.status}`);
+      });
+      expect(conversation.send('Second')).toBe(true);
+      // It is in the thread at once, and no third one fits in while two are under way.
+      expect(conversation.getState().exchanges[1]).toMatchObject({ text: 'Second', waiting: true });
+      expect(conversation.send('Third')).toBe(false);
+      await vi.waitFor(() => expect(phase(conversation)).toBe('idle'));
+      expect(bodies(from)).toEqual([
+        { turnId: 'id-1', text: 'First' },
+        { turnId: 'id-2', text: 'Second', conversationId: 'talk-1' },
+      ]);
+      expect(conversation.getState().exchanges.map((entry) => entry.turn?.reply)).toEqual([
+        'First answer',
+        'Second answer',
+      ]);
+      // The new one left only after the first had its answer.
+      expect([...new Set(seen)]).toEqual([
+        'idle:undefined:true:undefined',
+        'working:undefined:true:undefined',
+        'working:working:true:undefined',
+        'idle:done:true:undefined',
+        'working:done:undefined:undefined',
+        'idle:done:undefined:done',
+      ]);
+    });
+
+    it('keeps both when the first cannot be settled, and goes on from there on request', async () => {
+      const { from, conversation, shown } = await unanswered({
+        say: [...lost, ...lost, done('1'), done('2'), done('3')],
+      });
+      conversation.send('Second');
+      await vi.waitFor(() =>
+        expect(shown()).toMatchObject([
+          { text: 'First', failure: 'offline' },
+          { text: 'Second', waiting: true },
+        ]),
+      );
+      expect(phase(conversation)).toBe('idle');
+      expect(conversation.getState().current?.text).toBe('First');
+      // One more only joins the others, and the first gets another chance.
+      conversation.send('Third');
+      await vi.waitFor(() => expect(phase(conversation)).toBe('idle'));
+      expect(shown()).toMatchObject([{}, { waiting: true }, { text: 'Third', waiting: true }]);
+      expect(new Set(texts(from))).toEqual(new Set(['First']));
+
+      from.say.mockClear();
+      conversation.retry();
+      await vi.waitFor(() => expect(shown()[2]?.reply).toBe('3'));
+      expect(texts(from)).toEqual(['First', 'Second', 'Third']);
+      expect(shown().map(({ reply }) => reply)).toEqual(['1', '2', '3']);
+    });
+
+    it('is not misled by a refusal that says nothing about the first', async () => {
+      const { from, conversation, shown } = await unanswered({
+        say: [new ApiError('rate_limited'), done('1'), done('2')],
+      });
+      conversation.send('Second');
+      await vi.waitFor(() =>
+        expect(shown()).toMatchObject([{ failure: 'rate_limited' }, { waiting: true }]),
+      );
+      conversation.retry();
+      await vi.waitFor(() => expect(shown()[1]?.reply).toBe('2'));
+      expect(texts(from)).toEqual(['First', 'First', 'Second']);
+    });
+
+    it.each([
+      ['refused', new ApiError('agent_daily_limit'), 'agent_daily_limit'],
+      ['a turn that failed', turn({ status: 'failed', error: 'unavailable' }), 'unavailable'],
+    ])('goes on when the first turns out to be %s', async (_, answer, failure) => {
+      const { from, conversation, shown } = await unanswered({ say: [answer, done('2')] });
+      conversation.send('Second');
+      await vi.waitFor(() => expect(shown()).toMatchObject([{ failure }, { reply: '2' }]));
+      // The visitor wrote something else, so the first is not asked anew.
+      expect(texts(from)).toEqual(['First', 'Second']);
+    });
+
+    it('lets the visitor decide about a message the first one drafted before it goes on', async () => {
+      const draft = { name: 'Dana', contact: 'dana@example.com', note: 'Call me' };
+      const steps = [{ kind: 'message', sent: true } as const];
+      const { from, conversation, shown } = await unanswered({
+        say: [turn({ status: 'confirm', draft }), done('2')],
+        decide: [turn({ status: 'done', steps, reply: '1' })],
+      });
+      conversation.send('Second');
+      await vi.waitFor(() => expect(phase(conversation)).toBe('confirm'));
+      expect(shown()[1]?.waiting).toBe(true);
+      expect(texts(from)).toEqual(['First']);
+      conversation.edit({ ...draft, note: 'Call me after six' });
+      expect(conversation.getState().exchanges[0]?.written?.note).toBe('Call me after six');
+      conversation.decide({ approve: true });
+      await vi.waitFor(() => expect(shown()).toMatchObject([{ reply: '1' }, { reply: '2' }]));
+    });
+
+    it('looks for an answer the server still has in hand before the new one is sent', async () => {
+      const from = port({
+        say: [turn(), done('2')],
+        read: [...Array.from({ length: 7 }, offline), done('1')],
+      });
+      const conversation = start(from);
+      conversation.send('First');
+      await vi.waitFor(() => expect(conversation.getState().exchanges[0]?.failure).toBe('offline'));
+      conversation.send('Second');
+      await vi.waitFor(() => expect(conversation.getState().exchanges[1]?.turn?.reply).toBe('2'));
+      expect(conversation.getState().exchanges[0]?.turn?.reply).toBe('1');
+      expect(texts(from)).toEqual(['First', 'Second']);
+    });
+
+    it('sends the new one at once when the first was refused for certain', async () => {
+      const from = port({ say: [new ApiError('busy'), done('2')] });
+      const conversation = start(from);
+      conversation.send('First');
+      await vi.waitFor(() => expect(conversation.getState().exchanges[0]?.failure).toBe('busy'));
+      conversation.send('Second');
+      expect(conversation.getState().exchanges[1]?.waiting).toBeUndefined();
+      await vi.waitFor(() => expect(phase(conversation)).toBe('idle'));
+      expect(texts(from)).toEqual(['First', 'Second']);
+    });
+  });
+
   describe('with a card that waited too long', () => {
     const draft = { name: 'Dana', contact: 'dana@example.com', note: 'Call me' };
     const written = { ...draft, note: 'Call me after six' };

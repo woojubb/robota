@@ -9,7 +9,7 @@ import { useConversation } from '../chat/turn';
 import { Icon } from '../ui/Icon';
 import { Monogram, Problem } from '../ui/kit';
 import { ReportWindow } from './ReportWindow';
-import { tellHost, useFrameFocus, useViewHeight } from './frame';
+import { tellHost, useFrameFocus, useVisibleFrame } from './frame';
 
 /** A visitor's language choice is theirs alone, apart from the one an owner made for the site. */
 const LANGUAGE_KEY = 'desk-visitor-language';
@@ -56,7 +56,7 @@ export function VisitorPage({ slug, embedded, messages }: IVisitorPageProps) {
     document.documentElement.dataset.embed = embedded ? '1' : '';
     if (agent) document.title = agent.name;
   }, [locale, agent, embedded]);
-  useViewHeight();
+  useVisibleFrame();
   useEffect(() => {
     if (!embedded) return;
     tellHost('ready');

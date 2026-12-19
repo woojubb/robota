@@ -27,7 +27,7 @@ The link preview images `src/web/public/og-en.png` and `og-ko.png` show the fron
 node scripts/deliver.mjs --env=staging       # then --env=production
 ```
 
-It needs a clean checkout and a wrangler login (or `CLOUDFLARE_API_TOKEN`). It builds the pages, deploys with the commit in the deployment message, checks `/api/health`, and, when the live page names a guide agent, runs one real visitor turn with it that must end with a reply. Without a guide agent it checks health only and says so. Staging answers with the staging platform, whose executors use stand-ins, so a rehearsal spends no model budget.
+It needs a clean checkout and a wrangler login (or `CLOUDFLARE_API_TOKEN`). Before anything is built it reads the live store's schema version from `/api/health` and refuses a commit whose schema is older, since a delivery never takes a store back; a live site that does not answer or names no schema does not stop it. The check belongs to the commit being delivered, so nothing stops a commit from before it existed: deliver such a commit again only if its `SCHEMA_VERSION` is the live one. It builds the pages, deploys with the commit in the deployment message, checks `/api/health`, and, when the live page names a guide agent, runs one real visitor turn with it that must end with a reply. Without a guide agent it checks health only and says so. Staging answers with the staging platform, whose executors use stand-ins, so a rehearsal spends no model budget.
 
 ## Secrets and variables
 
