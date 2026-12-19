@@ -37,9 +37,13 @@ describe('the profile', () => {
       { zone: 'Mars/Base' },
       { quiet: { from: '25:00' } },
       { callMe: 'ok', mailReminders: 'yes' },
+      { callMe: 'x'.repeat(41) },
+      { callMe: 5 },
     ])
       expect((await s.request('PATCH /profile', { body })).status).toBe(400);
     expect(s.ports.profile.get()).toMatchObject({ callMe: 'Jiwoo', mailReminders: true });
+    await s.request('PATCH /profile', { body: { callMe: '' } });
+    expect(s.ports.profile.get().callMe).toBeUndefined();
   });
 
   it('knows when quiet hours end, over midnight and within a day', async () => {
@@ -56,5 +60,22 @@ describe('the profile', () => {
     expect(until('2026-12-19T04:30:00Z')).toBe('2026-12-19T05:00:00.000Z');
     await s.request('PATCH /profile', { body: { quiet: { on: false } } });
     expect(until('2026-12-19T04:30:00Z')).toBeUndefined();
+  });
+
+  it('ends quiet hours on the right day when the clocks change', async () => {
+    const s = stage({ zone: 'America/New_York' });
+    const until = (moment: string) => {
+      const end = s.ports.profile.quietUntil(Date.parse(moment));
+      return end === undefined ? undefined : new Date(end).toISOString();
+    };
+    // Half past eleven on the evening before the night that is an hour short.
+    expect(until('2026-03-08T04:30:00Z')).toBe('2026-03-08T12:00:00.000Z');
+    await s.request('PATCH /profile', { body: { quiet: { from: '22:00', to: '01:30' } } });
+    // A quarter past one for the second time: they ended before the hour came back.
+    expect(until('2026-11-01T06:15:00Z')).toBeUndefined();
+  });
+
+  it('knows since when there is an account', () => {
+    expect(stage().ports.profile.openedAt()).toBe(Date.parse('2026-12-19T00:41:00Z'));
   });
 });

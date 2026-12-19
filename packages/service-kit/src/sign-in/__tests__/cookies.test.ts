@@ -4,8 +4,8 @@ import { sessionCookies } from '../cookies.js';
 
 describe('the session cookie of two services', () => {
   const url = new URL('https://one.example/api');
-  const one = sessionCookies('one_session', { lifetimeMs: 30 * 86_400_000 });
-  const other = sessionCookies('other_session', { lifetimeMs: 90 * 86_400_000 });
+  const one = sessionCookies('one_session', { lifetimeMs: 30 * 86_400_000, renewed: false });
+  const other = sessionCookies('other_session', { lifetimeMs: 90 * 86_400_000, renewed: true });
   const token = 'a'.repeat(43);
   const bringing = (cookie: string) => new Request(url, { headers: { cookie } });
 
