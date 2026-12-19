@@ -19,6 +19,7 @@ describe('comparing records by value', () => {
     ['an array against an object', [], {}],
     ['arrays of different length', [1, 2], [1]],
     ['arrays in a different order', [1, 2], [2, 1]],
+    ['an empty array against a hole', new Array(1), []],
     ['null against an empty record', null, {}],
     ['undefined against null', undefined, null],
   ];

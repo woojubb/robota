@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -96,6 +97,15 @@ describe('the files of a state folder', () => {
     expect(flushed.calls).toBe(posix ? 1 : 0);
     files.remove('page.json');
     expect(flushed.calls).toBe(posix ? 1 : 0);
+  });
+
+  it('removes a link that points to nothing, as the name it is', () => {
+    if (!posix) return;
+    const files = createStateFiles(join(root, 'links'));
+    symlinkSync(join(root, 'nowhere'), join(root, 'links', 'recovery'));
+    expect(files.inspect('recovery')?.kind).toBe('other');
+    files.remove('recovery');
+    expect(files.inspect('recovery')).toBeUndefined();
   });
 
   it('keeps a copy private to the owner even when its source is not', () => {

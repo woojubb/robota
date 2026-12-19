@@ -185,7 +185,13 @@ export function createStateFiles(path: string, options: IStateFilesOptions = {})
       if (made) syncDirectory(path);
     },
     remove: (name) => {
-      if (!existsSync(at(name))) return;
+      // The name itself, not what a link points to: a link to nothing is still a name to remove.
+      try {
+        lstatSync(at(name));
+      } catch (error) {
+        if (codeOf(error) === 'ENOENT') return;
+        throw error;
+      }
       rmSync(at(name), { force: true });
       syncDirectory(path);
     },
