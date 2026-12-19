@@ -10,7 +10,7 @@ function replaceOnce(html: string, part: string, by: string): string {
 /** The built shell with a page's language, head and content in it. */
 export function fillShell(shell: string, locale: TLocale, page: IRenderedPage): string {
   let html = replaceOnce(shell, '<html lang="en">', `<html lang="${locale}">`);
-  html = replaceOnce(html, '<title>Robota Desk</title>', page.head);
+  html = replaceOnce(html, '<title>Robota Front Desk</title>', page.head);
   html = replaceOnce(html, '<div id="root"></div>', `<div id="root">${page.body}</div>`);
   // It speaks for the parts that need a script; these pages read without one.
   const [notice = ''] = /<noscript[^>]*>.*?<\/noscript\s*>/su.exec(html) ?? [];

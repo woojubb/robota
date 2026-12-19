@@ -9,7 +9,7 @@ import { noticesOf, tell } from './incident.mjs';
 import { checkBackup, checkRun } from './run-check.mjs';
 
 const API = 'https://api.robota.io';
-const SITE = 'https://desk.robota.io';
+const SITE = 'https://frontdesk.robota.io';
 /** Starts took at most a few seconds across the measured deploys; a minute means executors are short. */
 const START_BUDGET_S = 60;
 
@@ -38,7 +38,9 @@ async function attempt(what, check) {
   }
 }
 await attempt('The canary run', run);
-const guide = await attempt('A question to the guide agent of Robota Desk', () => checkGuide(SITE));
+const guide = await attempt('A question to the guide agent of Robota Front Desk', () =>
+  checkGuide(SITE),
+);
 const backup = await attempt('Reading how much of its room a backup takes', () =>
   checkBackup(API, key),
 );

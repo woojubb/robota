@@ -416,7 +416,7 @@ export function createApi(deps: IApiDeps): (request: Request) => Promise<Respons
     if (typeof body.url === 'string') {
       await limited(deps.limiters.import, user.userId);
       try {
-        entry = await importPage(body.url, deps.fetch, `RobotaDesk/1 (+${deps.publicUrl})`);
+        entry = await importPage(body.url, deps.fetch, `RobotaFrontDesk/1 (+${deps.publicUrl})`);
         if (!entry.cut) delete entry.cut;
       } catch (error) {
         if (!(error instanceof ImportFailed)) deps.log('import failed', { kind: errorKind(error) });
@@ -649,7 +649,7 @@ export function createApi(deps: IApiDeps): (request: Request) => Promise<Respons
   const sayPublic: THandler = async ({ request, params }) =>
     speak(request, await publicAgent(params[0]), false);
 
-  const report: THandler = async ({ request, url, params }) => {
+  const report: THandler = async ({ request, params }) => {
     const body = await readBody(request);
     const reason = REPORT_REASONS.find((entry) => entry === body.reason);
     const detail = bounded(body.detail, LIMITS.noteChars, { multiline: true, allowEmpty: true });
@@ -672,7 +672,7 @@ export function createApi(deps: IApiDeps): (request: Request) => Promise<Respons
           to: deps.operatorEmail,
           from: deps.mailFrom,
           slug: kept.report.slug,
-          url: `${url.origin}/a/${kept.report.slug}`,
+          url: `${deps.publicUrl}/a/${kept.report.slug}`,
           ownerId: kept.report.ownerId,
           reason,
           detail,

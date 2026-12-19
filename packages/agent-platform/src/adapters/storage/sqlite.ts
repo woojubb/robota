@@ -35,6 +35,8 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS runs (project_id TEXT NOT NULL, id TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, lease_expires_at TEXT, body TEXT NOT NULL, PRIMARY KEY (project_id, id))',
   'CREATE INDEX IF NOT EXISTS runs_project_created ON runs (project_id, created_at)',
   'CREATE INDEX IF NOT EXISTS runs_status ON runs (status)',
+  // Partial, so a run for no one costs it nothing.
+  "CREATE INDEX IF NOT EXISTS runs_end_user ON runs (project_id, json_extract(body, '$.endUserId')) WHERE json_extract(body, '$.endUserId') IS NOT NULL",
   'CREATE TABLE IF NOT EXISTS usage_days (project_id TEXT NOT NULL, day TEXT NOT NULL, capability TEXT NOT NULL, units INTEGER NOT NULL, runs INTEGER NOT NULL, PRIMARY KEY (project_id, day, capability))',
   'CREATE TABLE IF NOT EXISTS run_events (seq INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, body TEXT NOT NULL)',
@@ -254,6 +256,15 @@ export class SqliteStorage implements IRecordStorage {
             "SELECT project_id, id FROM runs WHERE created_at < ? AND status IN ('succeeded', 'failed', 'cancelled') AND json_extract(body, '$.finishedAt') < ? ORDER BY json_extract(body, '$.finishedAt') LIMIT ?",
             iso,
             iso,
+            limit,
+          ),
+        ),
+      endUserRuns: async (projectId, endUserId, limit) =>
+        refs(
+          sql.all(
+            "SELECT project_id, id FROM runs WHERE project_id = ? AND json_extract(body, '$.endUserId') = ? LIMIT ?",
+            projectId,
+            endUserId,
             limit,
           ),
         ),

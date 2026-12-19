@@ -3,6 +3,8 @@ import { z } from 'zod';
 
 import { DomainError } from '../kernel/errors.js';
 import {
+  END_USER_ID_PATTERN,
+  END_USER_ID_RULE,
   RUN_ID_PATTERN,
   RUN_ID_RULE,
   type IAnswerRunBody,
@@ -56,6 +58,7 @@ const submitRun = z
     capability: z.string().min(1).max(80),
     request: z.unknown(),
     previousRunId: z.string().regex(RUN_ID_PATTERN, RUN_ID_RULE).optional(),
+    endUserId: z.string().regex(END_USER_ID_PATTERN, END_USER_ID_RULE).optional(),
   })
   .strict();
 const putConnection = z

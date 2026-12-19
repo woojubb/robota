@@ -91,16 +91,18 @@ describe('the pages built as complete HTML', () => {
     const front = read(renderPage('landing', 'ko').head);
     expect(front.title).toBe(ko.site.title);
     expect(front.attribute('meta[name=description]', 'content')).toBe(ko.site.description);
-    expect(front.attribute('link[rel=canonical]', 'href')).toBe('https://desk.robota.io/ko');
-    expect(front.attribute('link[hreflang=en]', 'href')).toBe('https://desk.robota.io/en');
-    expect(front.attribute('link[hreflang=x-default]', 'href')).toBe('https://desk.robota.io/');
+    expect(front.attribute('link[rel=canonical]', 'href')).toBe('https://frontdesk.robota.io/ko');
+    expect(front.attribute('link[hreflang=en]', 'href')).toBe('https://frontdesk.robota.io/en');
+    expect(front.attribute('link[hreflang=x-default]', 'href')).toBe(
+      'https://frontdesk.robota.io/',
+    );
     expect(front.attribute('meta[property="og:title"]', 'content')).toBe(ko.landing.title);
     expect(front.attribute('meta[property="og:image"]', 'content')).toBe(
-      'https://desk.robota.io/og-ko.png',
+      'https://frontdesk.robota.io/og-ko.png',
     );
     const terms = read(renderPage('terms', 'en').head);
     expect(terms.attribute('link[rel=canonical]', 'href')).toBe(
-      'https://desk.robota.io/terms?lang=en',
+      'https://frontdesk.robota.io/terms?lang=en',
     );
     expect(terms.attribute('meta[property="og:image"]', 'content')).toBeUndefined();
   });
@@ -119,7 +121,7 @@ describe('the pages built as complete HTML', () => {
     const parsed = new DOMParser().parseFromString(renderSitemap(), 'application/xml');
     expect(parsed.querySelector('parsererror')).toBeNull();
     expect([...parsed.querySelectorAll('loc')].map((node) => node.textContent)).toEqual(
-      PAGES.map(({ page, locale }) => `https://desk.robota.io${staticPath(page, locale)}`),
+      PAGES.map(({ page, locale }) => `https://frontdesk.robota.io${staticPath(page, locale)}`),
     );
   });
 

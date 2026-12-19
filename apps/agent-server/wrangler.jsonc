@@ -60,6 +60,8 @@
         "anthropic/claude-haiku-5.5": { "contextWindow": 1000000, "maxOutput": 128000 },
       },
     },
+    // Searches run on PROVIDER_API_KEY and cost money beside the model; "" turns web off.
+    "WEB_SEARCH": "vercel-ai-gateway",
     // Repeated by whoever restores the data to an earlier time.
     "ENVIRONMENT": "production",
     "API_HOST": "api.robota.io",
@@ -113,6 +115,7 @@
         "MODELS": "fixture-echo",
         "EXECUTOR_MODE": "fixture",
         "FIXTURE_DELAY_MS": "3000",
+        "WEB_SEARCH": "vercel-ai-gateway",
         "ENVIRONMENT": "staging",
         "API_HOST": "staging-api.robota.io",
         "CONSOLE_HOST": "staging-console.robota.io",
