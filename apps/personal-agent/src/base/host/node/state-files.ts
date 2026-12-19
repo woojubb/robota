@@ -5,8 +5,10 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  accessSync,
   chmodSync,
   closeSync,
+  constants,
   copyFileSync,
   existsSync,
   fsyncSync,
@@ -25,6 +27,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
+import { ownerHasExited, removeDirectoryGuard, tryDirectoryLock } from './directory-lock.js';
 import { createSharedLock } from './shared-lock.js';
 
 import type { IFileFacts, IHost, IStateFiles, TDigest } from '../host.js';
@@ -128,9 +131,10 @@ export function createStateFiles(path: string, options: IStateFilesOptions = {})
       return readFileSync(at(name), 'utf8');
     },
     exists: (name) => existsSync(at(name)),
-    inspect: (name): IFileFacts | undefined => {
+    inspect: (name, inspectOptions): IFileFacts | undefined => {
       try {
-        const metadata = lstatSync(name === undefined ? path : at(name));
+        const target = name === undefined ? path : at(name);
+        const metadata = inspectOptions?.follow === true ? statSync(target) : lstatSync(target);
         return {
           kind: metadata.isFile() ? 'file' : metadata.isDirectory() ? 'folder' : 'other',
           ownerOnly: isPrivate(metadata),
@@ -242,8 +246,39 @@ export function createStateFiles(path: string, options: IStateFilesOptions = {})
       }
     },
     retireFolder: retire,
+    checkWritable: () => accessSync(path, constants.W_OK),
+    removeTree: (name) => {
+      try {
+        lstatSync(at(name));
+      } catch (error) {
+        if (codeOf(error) === 'ENOENT') return;
+        throw error;
+      }
+      rmSync(at(name), { recursive: true, force: true });
+      syncDirectory(path);
+    },
+    neighbours: () => {
+      const real = realpathSync(path);
+      return { files: createStateFiles(dirname(real), { tighten: false }), name: basename(real) };
+    },
     lock: (name, subject, refuse) =>
-      createSharedLock(join(realpathSync(path), plain(name)), subject, refuse),
+      createSharedLock(join(realpathSync(path), plain(name)), {
+        busy: `${subject} is busy; stop all agents and follow the case-request recovery instructions in the Personal Agent guide`,
+        unavailable: `${subject} cannot be locked`,
+        refuse,
+        attempts: 100,
+      }),
+    lockWith: (name, lockOptions) =>
+      createSharedLock(join(realpathSync(path), plain(name)), lockOptions),
+    tryLock: (name, refuse) => tryDirectoryLock(join(realpathSync(path), plain(name)), refuse),
+    flushLock: (name) => {
+      flushFile(join(at(name), 'owner.json'));
+      syncDirectory(at(name));
+      syncDirectory(path);
+      syncDirectory(dirname(path));
+    },
+    lockOwnerHasExited: (name) => ownerHasExited(at(name)),
+    removeLock: (name, refuse) => removeDirectoryGuard(at(name), refuse),
   };
 }
 

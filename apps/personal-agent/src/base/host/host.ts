@@ -7,6 +7,13 @@
 import type { TRefuse } from '../kernel/refused.js';
 
 /** What is known of a file or folder without reading it. */
+export interface ILockWording {
+  /** What the person is told when another agent holds the lock for the whole wait. */
+  readonly busy: string;
+  /** What the person is told when the lock cannot be made at all. */
+  readonly unavailable: string;
+}
+
 export interface IFileFacts {
   readonly kind: 'file' | 'folder' | 'other';
   /** Nobody but the owner can read or change it, and the owner is this user. */
@@ -53,8 +60,20 @@ export interface IStateFiles {
   ensure(): void;
   /** Whether a file or folder of that name is there. */
   exists(name: string): boolean;
-  /** What a name is, or `undefined` when there is none; without a name, the folder itself. */
-  inspect(name?: string): IFileFacts | undefined;
+  /**
+   * What a name is, or `undefined` when there is none; without a name, the folder itself. A link is
+   * reported as `other`, unless `follow` asks for what it points to.
+   */
+  inspect(name?: string, options?: { readonly follow?: boolean }): IFileFacts | undefined;
+  /** Throws, with the system's own error, when the owner cannot write in this folder. */
+  checkWritable(): void;
+  /** Remove a name and everything under it; nothing happens when there is none. */
+  removeTree(name: string): void;
+  /**
+   * The folder this one stands in, as its real place on the disk, and the name it has there: for the
+   * markers and locks that must live beside a folder and not inside it.
+   */
+  neighbours(): { readonly files: IStateFiles; readonly name: string };
   /** Give a file another name; the folder is flushed, so the new name is what a crash leaves. */
   rename(from: string, to: string): void;
   /** Write a file that is there to the disk again, and the folder; without a name, only the folder. */
@@ -68,6 +87,23 @@ export interface IStateFiles {
    * Whoever asks gives the refusal that its own flow expects when the lock stays busy or cannot be made.
    */
   lock(name: string, subject: string, refuse: TRefuse): <T>(work: () => Promise<T>) => Promise<T>;
+  /** The same lock with its own words and its own number of tries (50 ms apart). */
+  lockWith(
+    name: string,
+    options: ILockWording & { readonly refuse: TRefuse; readonly attempts: number },
+  ): <T>(work: () => Promise<T>) => Promise<T>;
+  /**
+   * Take the lock of that name if nobody holds it, without waiting; it is let go with `release`. A lock
+   * that exists is never taken from another agent, and one whose agent is known to have exited is only
+   * set aside, never taken over.
+   */
+  tryLock(name: string, refuse: TRefuse): { release(): void } | undefined;
+  /** Write the lock's owner record, the lock, the folder and the folder's parent to the disk. */
+  flushLock(name: string): void;
+  /** Whether the agent that made the lock of that name is known to have exited. */
+  lockOwnerHasExited(name: string): boolean;
+  /** Remove a lock of any holder once it is known to be finished with. */
+  removeLock(name: string, refuse: TRefuse): void;
 }
 
 /** The SHA-256 of a text, as lowercase hexadecimal. */
