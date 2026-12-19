@@ -1,5 +1,5 @@
 /** The two mails that leave from the assistant's own address: a missed reminder, and a letter somebody approved. */
-import { cut, escapeHtml, fill, oneLine, type IMail } from '@robota-sdk/service-kit';
+import { cut, fill, oneLine, renderMail, type IMail } from '@robota-sdk/service-kit';
 
 import type { ILetter, TLocale } from '../../../shared/contract';
 import { sayMoment, sayNear, type IClock } from '../times';
@@ -24,16 +24,12 @@ export function shortened(text: string, max: number): string {
   return short === text ? text : `${cut(short, max - 1).trimEnd()}…`;
 }
 
-/** Plain text, and the same as the html a mail program asks for. */
-function plain(to: string, subject: string, paragraphs: readonly string[]) {
-  const html = paragraphs.map((text) => `<p>${escapeHtml(text).replace(/\n/gu, '<br>')}</p>`);
-  return {
-    to,
-    subject: oneLine(subject),
-    text: paragraphs.join('\n\n'),
-    html: `<!doctype html><html><body style="font-family:sans-serif;line-height:1.5">${html.join('')}</body></html>`,
-  };
-}
+/** A letter as one writes it: an empty line before every paragraph but the first. */
+const plain = (to: string, subject: string, [first, ...after]: [string, ...string[]]) => ({
+  to,
+  subject: oneLine(subject),
+  ...renderMail({ paragraphs: [first], after }),
+});
 
 export function reminderMail(
   input: IClock & {

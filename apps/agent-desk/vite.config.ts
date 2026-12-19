@@ -1,15 +1,16 @@
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
+import { staticPages } from '@robota-sdk/service-kit/page-build';
 import react from '@vitejs/plugin-react';
-import { defineConfig, transformWithEsbuild, type Plugin } from 'vite';
+import { build, defineConfig, transformWithEsbuild, type Plugin } from 'vite';
 
 import { fillEmbedOrigin } from './src/shared/embed-script';
 import { readEmbedScript } from './src/web/embed/build';
 import { apiStandIn } from './src/web/dev/api-stand-in';
 import { CHAT_SECTIONS, NOT_SITE_SECTIONS } from './src/web/message-sections';
-import { staticPages } from './src/web/static/build';
 
+const app = fileURLToPath(new URL('.', import.meta.url));
 const web = (path: string) => fileURLToPath(new URL(`src/web/${path}`, import.meta.url));
 
 /** What each page shows of the one message file of a language, so a visitor does not load the site's text. */
@@ -69,7 +70,13 @@ export default defineConfig({
     messageSections(),
     react(),
     embedScript(),
-    staticPages(() => [messageSections()]),
+    staticPages({
+      app,
+      build,
+      renderer: 'static/render.tsx',
+      shell: 'index.html',
+      plugins: () => [messageSections()],
+    }),
     apiStandIn(),
   ],
   build: {

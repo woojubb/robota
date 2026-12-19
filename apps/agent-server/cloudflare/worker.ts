@@ -23,6 +23,7 @@ import {
   mcpSignInOffer,
   mcpToolsOffer,
 } from '@robota-sdk/agent-platform-robota/capability';
+import { sendMail } from '@robota-sdk/service-kit';
 import { DurableObject } from 'cloudflare:workers';
 
 import {
@@ -343,7 +344,7 @@ function accountMail(env: IEnv): Pick<Parameters<typeof createGatewayHost>[0], '
       mailer: {
         send: async (mail) => {
           try {
-            await email.send({ from: { email: from, name: CONSOLE_TITLE }, ...mail });
+            await sendMail(email, { ...mail, from, senderName: CONSOLE_TITLE });
           } catch (error) {
             // The binding's own message can name the recipient; its code is what the log needs.
             throw new Error(String((error as { code?: unknown } | undefined)?.code ?? 'not sent'));

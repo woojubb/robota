@@ -1,15 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
 import { LIMITS, LOCALES } from '../../../shared/contract';
-import { PUBLIC_PAGES, STATIC_PAGES, staticPath } from '../../../shared/static-pages';
+import { PUBLIC_PAGES, UNLISTED_PAGES, staticPath } from '../../../shared/static-pages';
 import { legalWords } from '../../site/LegalPage';
 import { siteWords } from '../../site/words';
-import { facesFor } from '../fonts';
-import { renderPage, renderSitemap } from '../render';
-import { fillShell } from '../shell';
+import shell from '../../site/site.html?raw';
+import { renderPage, renderSite } from '../render';
 
 const ORIGIN = 'https://assistant.test';
-const pages = STATIC_PAGES.flatMap((page) => LOCALES.map((locale) => ({ page, locale })));
+const pages = [...PUBLIC_PAGES, ...UNLISTED_PAGES].flatMap((page) =>
+  LOCALES.map((locale) => ({ page, locale })),
+);
 
 /** Every text by its path, in the order of the file. */
 const texts = (node: unknown, path = ''): [string, string][] =>
@@ -52,7 +53,6 @@ describe('each page', () => {
       for (const other of LOCALES)
         expect(head).toContain(`hrefLang="${other}" href="${ORIGIN}${staticPath(page, other)}"`);
       expect(head).toContain(`content="${ORIGIN}/preview-${locale}.png"`);
-      expect(renderSitemap(ORIGIN)).toContain(`<loc>${ORIGIN}${staticPath(page, locale)}</loc>`);
     },
   );
 
@@ -62,37 +62,24 @@ describe('each page', () => {
   });
 });
 
-describe('the HTML of the build', () => {
-  const shell =
-    '<html lang="en"><head><!--head--><script type="module" crossorigin src="/a.js"></script><link rel="modulepreload" crossorigin href="/b.js"><link rel="stylesheet" href="/c.css"></head><body><div id="root"></div></body></html>';
-  const drawn = { head: '<title>T</title>', body: '<h1>$&</h1>' };
+describe('the files of the build', () => {
+  const files = new Map(
+    renderSite({ origin: ORIGIN, shell }).map(({ fileName, source }) => [fileName, source]),
+  );
 
-  it('gets the language, the head and the content of the page', () => {
-    const html = fillShell(shell, 'landing', 'ko', drawn);
-    expect(html).toContain('<html lang="ko"><head><title>T</title><script');
-    expect(html).toContain('<div id="root"><h1>$&</h1></div>');
+  it('are every page in both languages, with a script only on the first', () => {
+    for (const { page, locale } of pages) {
+      const html = files.get(`${page}-${locale}.html`) ?? '';
+      expect(html).toContain(`<html lang="${locale}">`);
+      expect(html.includes('<script')).toBe(page === 'landing');
+    }
   });
 
-  it('loads a script only where there is something to do', () => {
-    const html = fillShell(shell, 'terms', 'en', drawn);
-    expect(html).not.toMatch(/script|modulepreload/u);
-    expect(html).toContain('/c.css');
-  });
-});
-
-describe('the typeface', () => {
-  const face = (name: string, range: string) =>
-    `@font-face {\n  src: url(./${name}.woff2) format('woff2'), url(./${name}.woff) format('woff');\n  unicode-range: ${range};\n}`;
-
-  it('comes in the slices the words need', () => {
-    const sheet = [
-      face('latin', 'U+0000-00FF'),
-      face('dash', 'U+2014,U+2026'),
-      face('rest', 'U+d723-d728'),
-    ].join('\n\n');
-    const faces = facesFor(sheet, 'wait\u2026');
-    expect(faces).toContain('latin.woff2');
-    expect(faces).toContain('dash.woff2');
-    expect(faces).not.toMatch(/rest|\.woff\)/u);
+  it('tell search engines what there is to find, and what is not for them', () => {
+    const listed = files.get('sitemap.xml') ?? '';
+    for (const page of PUBLIC_PAGES)
+      expect(listed).toContain(`<loc>${ORIGIN}${staticPath(page, 'ko')}</loc>`);
+    expect(listed).not.toContain('missing');
+    expect(files.get('robots.txt')).toMatch(/Disallow: \/api\/\nDisallow: \/app\n/u);
   });
 });
