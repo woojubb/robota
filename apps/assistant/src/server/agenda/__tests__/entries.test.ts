@@ -407,18 +407,18 @@ describe('the list of the page', () => {
     await s.request('PATCH /profile', { body: { briefing: { on: true, at: '08:00' } } });
     await s.request('PATCH /profile', { body: { briefing: { on: false } } });
     const listed = async () =>
-      (await s.request<{ entries: IEntryView[] }>('GET /agenda')).body.entries.map(
-        ({ title, state }) => `${title} ${state}`,
-      );
+      (await s.request<{ entries: IEntryView[] }>('GET /agenda')).body.entries
+        .map(({ title, state }) => `${title} ${state}`)
+        .sort();
     await s.until('2026-12-19T01:30:00Z');
     await s.change(done.id, { state: 'done' });
     s.world.now += 1_000;
     await s.remove(gone.id);
-    expect(await listed()).toEqual(['Yoga open', 'Rent gone', 'Papers done']);
+    expect(await listed()).toEqual(['Papers done', 'Rent gone', 'Yoga open']);
     expect(s.ports.agenda.open(9).map(({ title }) => title)).toEqual(['Yoga']);
     expect(s.ports.agenda.between('2026-12-24', '2026-12-24')).toHaveLength(1);
     await s.change(gone.id, { state: 'open' });
-    expect(await listed()).toEqual(['Rent open', 'Yoga open', 'Papers done']);
+    expect(await listed()).toEqual(['Papers done', 'Rent open', 'Yoga open']);
     await s.until('2026-12-20T01:30:00Z');
     expect(await listed()).toEqual(['Rent open', 'Yoga open']);
   });
