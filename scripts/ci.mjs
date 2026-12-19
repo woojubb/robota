@@ -160,6 +160,7 @@ export function selectScope({
     let nativeInput = false;
     let docs = false;
     let developerDocs = false;
+    let metadata = false;
     let windows = false;
     for (let index = 0; index < changes.length - 1; index += 2) {
       const status = changes[index];
@@ -173,7 +174,7 @@ export function selectScope({
         continue;
       }
       if (REPOSITORY_METADATA.test(file)) {
-        broad ??= `repository metadata: ${file}`;
+        metadata = true;
         continue;
       }
       if (isDeveloperDocument(file)) {
@@ -224,6 +225,8 @@ export function selectScope({
       const touched = changed.size === 0 ? [] : workspaces(cwd, [...changed].flatMap((dir) => ['--filter', `...{${dir}}`]));
       return full(broad, nativeInput || touched.some((p) => NATIVE_WORKSPACES.has(p.dir)));
     }
+    if (!changed.size && metadata)
+      return { full: false, developerDocs: false, reason: 'repository metadata', checks: [], build: [], docs: false };
     if (!changed.size)
       return {
         full: false,

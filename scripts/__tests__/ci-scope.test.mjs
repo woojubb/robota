@@ -168,10 +168,12 @@ it('runs the static metadata check when a skill document is the only changed fil
   expect(isDeveloperDocument('.agents/skills/example/SKILL.md')).toBe(false);
   const plan = selectScope({ cwd: f.root, event: 'pull_request', base: f.base });
   expect(plan).toMatchObject({
-    full: true,
-    native: false,
+    full: false,
     developerDocs: false,
-    reason: 'repository metadata: .agents/skills/example/SKILL.md',
+    reason: 'repository metadata',
+    checks: [],
+    build: [],
+    docs: false,
   });
 });
 

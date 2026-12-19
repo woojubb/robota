@@ -56,6 +56,7 @@ const COMMON_SYNTAX = [
 const LEGACY_EFFECT_SYNTAX = [
   { selector: "Identifier[name='TCommandEffect']", message: 'The legacy command effect type is gone.' },
   { selector: 'Literal[value=/tui-requested/]', message: 'The legacy TUI request event is gone.' },
+  { selector: 'TemplateElement[value.raw=/tui-requested/]', message: 'The legacy TUI request event is gone.' },
   {
     selector: ":matches(Property, TSPropertySignature, PropertyDefinition)[key.name='effects']",
     message: 'The legacy command effects property is gone.',
