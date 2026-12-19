@@ -547,9 +547,15 @@ function runLedger(runs: TBody[], names: ReadonlyMap<string, string>): unknown {
   }));
 }
 
-/** The fields each run of a goal's read shows. */
-function runKeysOf(runs: TBody[]): unknown {
-  return runs.map((run) => Object.keys(run).sort());
+/** What a goal's read shows the page: the fields of the goal and of each run, and how each stands. */
+function shownOf(body: TBody): unknown {
+  const runs = body.runs as TBody[];
+  return {
+    goalKeys: Object.keys(body.goal as TBody).sort(),
+    goalStatus: (body.goal as TBody).status,
+    runKeys: runs.map((run) => Object.keys(run).sort()),
+    runOutcomes: runs.map((run) => run.outcome ?? null),
+  };
 }
 
 /** Gives an id the next name of its kind, the first time it is met: the same id keeps its name across reads. */
@@ -626,7 +632,7 @@ describe('the goal that gives the agent a turn on a case', () => {
         ),
         goal: goalLedger(kept, names),
         runs: runLedger(keptRuns, names),
-        shown: { goalKeys: Object.keys(one.goal).sort(), runKeys: runKeysOf(one.runs) },
+        shown: shownOf(one),
         feed: feedLedger(feed, names),
       };
     };
@@ -690,7 +696,7 @@ describe('the goal that gives the agent a turn on a case', () => {
     values['after-stop'] = {
       goal: goalLedger(kept, names),
       runs: runLedger(keptRuns, names),
-      shown: { goalKeys: Object.keys(one.goal).sort(), runKeys: runKeysOf(one.runs) },
+      shown: shownOf(one),
     };
     await call('goals-after-stop', 'GET', 'goals');
     await call('feed-after-stop', 'GET', 'feed');

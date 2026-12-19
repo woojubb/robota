@@ -119,9 +119,6 @@ export function createWebTools(access: IWebAccess, options: IWebToolsOptions): I
       return failed(
         `This address was not opened. Only an address that ${WEB_SEARCH} returned in this run, or that the person wrote, can be opened, exactly as it stands there.`,
       );
-    const withheld = privateKindIn(decoded(url.search), withhold);
-    if (withheld)
-      return failed(`This address was not opened: what follows its "?" holds ${withheld}.`);
     stopWhenCancelled(signal);
     use.pages += 1;
     await spending({ webPages: 1 });
@@ -215,20 +212,6 @@ const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
 const shortened = (text: string, most: number): string =>
   text.length > most ? `${text.slice(0, most - 1)}\u2026` : text;
-
-/** The query of an address in plain words, also where it was encoded more than once. */
-function decoded(query: string): string {
-  let text = query.replaceAll('+', ' ');
-  for (let round = 0; round < 3; round += 1)
-    text = text.replace(/(?:%[0-9a-f]{2})+/gi, (escapes) => {
-      try {
-        return decodeURIComponent(escapes);
-      } catch {
-        return escapes;
-      }
-    });
-  return text;
-}
 
 function stopWhenCancelled(signal: AbortSignal): void {
   if (signal.aborted) throw new ExecutionError('cancelled', 'The run was cancelled');

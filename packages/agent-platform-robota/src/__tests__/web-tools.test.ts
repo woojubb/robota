@@ -355,45 +355,43 @@ describe('what must not leave the run', () => {
     expect((await look('blue mugs 2026')).isError).toBe(false);
   });
 
-  it('refuses an address whose query holds it, however it is encoded', async () => {
-    const encoded = (text: string) => encodeURIComponent(text);
-    const everyLetter = (text: string) =>
-      [...new TextEncoder().encode(text)]
-        .map((byte) => `%${byte.toString(16).padStart(2, '0')}`)
-        .join('');
-    const name = withhold[0] ?? '';
-    for (const query of [
-      `q=${name}`,
-      `q=${encoded(name)}`,
-      `q=${everyLetter(name)}`,
-      `q=${encoded(encoded(name))}`,
-      'q=ann+lee',
-      'q=ann%20lee',
-      `q=${everyLetter('ann lee')}`,
-      `q=${everyLetter('Ann\u00a0Lee')}`,
-      'first=ann&to=bob%40example.org',
-      'tel=010-1234-5678',
-      'tel=%30%31%30%31%32%33%34%35%36%37%38',
-    ]) {
-      const address = `https://example.com/find?${query}`;
-      const { open, readPage, web, order } = setup({
-        withhold,
-        said: [address],
-        results: [result({ url: address })],
-      });
-      expect(await open(address), query).toEqual({
-        text: expect.stringMatching(/^This address was not opened: what follows its "\?" holds/),
-        isError: true,
-      });
-      expect(readPage).not.toHaveBeenCalled();
-      expect(web.use.pages).toBe(0);
-      expect(order).toEqual([]);
-    }
+  it('opens an address as it was found or written, whatever number or name stands in it', async () => {
+    const news = 'https://news.example.com/view?oid=001&aid=0014800000';
+    const written = 'https://example.com/find?q=ann+lee&to=bob%40example.org&tel=010-1234-5678';
+    const { look, open, readPage } = setup({
+      withhold,
+      results: [result({ url: news })],
+      said: [`Read ${written}`],
+    });
+    await look();
+    for (const address of [news, written]) expect((await open(address)).isError).toBe(false);
+    expect(readPage.mock.calls.map(([url]) => url.href)).toEqual([news, written]);
   });
 
-  it('reads a page whose query holds nothing of it', async () => {
-    const address = 'https://example.com/ann%20lee?id=42&day=2026-12-19';
-    const { open } = setup({ withhold, said: [address] });
-    expect((await open(address)).isError).toBe(false);
+  it('keeps it out of an address by opening none that the agent changed', async () => {
+    const news = 'https://news.example.com/view?aid=0014800000';
+    const { look, open, readPage, web } = setup({
+      withhold,
+      results: [result({ url: news })],
+      bounds: { searches: 1, pages: 5 },
+    });
+    await look();
+    for (const address of [
+      `${news}&q=ann+lee`,
+      `${news}&q=${encodeURIComponent(withhold[0] ?? '')}`,
+      `${news}&to=bob%40example.org`,
+      news.replace('0014800000', '01012345678'),
+      news.replace('/view', '/ann-lee'),
+      news.replace('news.', 'ann-lee.'),
+    ])
+      expect(await open(address), address).toEqual({
+        text: expect.stringMatching(/^This address was not opened\. Only/),
+        isError: true,
+      });
+    expect(readPage).not.toHaveBeenCalled();
+    // What cannot leave with a request is simply left behind.
+    expect((await open(`${news}#ann-lee`)).isError).toBe(false);
+    expect(readPage.mock.calls.map(([url]) => url.href)).toEqual([news]);
+    expect(web.use.pages).toBe(1);
   });
 });

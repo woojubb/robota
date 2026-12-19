@@ -21,7 +21,7 @@ it('refuses an action if its recorded approval was removed before handoff', asyn
   const store = createSharedFeedStore(createStateFiles(root, { tighten: false }));
   const book = new GoalBook({ store });
   const cancellations = createApprovalCancellations(createStateFiles(root, { tighten: false }));
-  const approvals = createApprovalRegistry(book, undefined, undefined, cancellations);
+  const approvals = createApprovalRegistry(book, { cancellations });
   const resolvePermission = vi.fn();
   try {
     const notices = Object.fromEntries(
@@ -84,7 +84,7 @@ it('hands off an approved decision while its durable intent is protected', async
     store: createSharedFeedStore(createStateFiles(root, { tighten: false })),
   });
   const cancellations = createApprovalCancellations(createStateFiles(root, { tighten: false }));
-  const approvals = createApprovalRegistry(book, undefined, undefined, cancellations);
+  const approvals = createApprovalRegistry(book, { cancellations });
   try {
     const item = await book.post({
       kind: 'approval',
@@ -125,7 +125,7 @@ it('refuses an answer cancelled while authorization waits for the feed lock', as
     store: createSharedFeedStore(createStateFiles(root, { tighten: false })),
   });
   const cancellations = createApprovalCancellations(createStateFiles(root, { tighten: false }));
-  const approvals = createApprovalRegistry(book, undefined, undefined, cancellations);
+  const approvals = createApprovalRegistry(book, { cancellations });
   const resolvePermission = vi.fn();
   let release!: () => void;
   let reached!: () => void;
@@ -183,7 +183,7 @@ it('recovers an answer interrupted after its feed write and before handoff', asy
     store: createSharedFeedStore(createStateFiles(root, { tighten: false })),
   });
   const cancellations = createApprovalCancellations(createStateFiles(root, { tighten: false }));
-  const approvals = createApprovalRegistry(book, undefined, undefined, cancellations);
+  const approvals = createApprovalRegistry(book, { cancellations });
   let release!: () => void;
   let reached!: () => void;
   const gate = new Promise<void>((resolve) => {
@@ -241,7 +241,7 @@ it('preserves an authorized answer when its intent cleanup needs a restart', asy
     store: createSharedFeedStore(createStateFiles(root, { tighten: false })),
   });
   const cancellations = createApprovalCancellations(createStateFiles(root, { tighten: false }));
-  const approvals = createApprovalRegistry(book, undefined, undefined, cancellations);
+  const approvals = createApprovalRegistry(book, { cancellations });
   const resolvePermission = vi.fn();
   let restarted: Awaited<ReturnType<typeof startHarness>> | undefined;
   try {
@@ -281,7 +281,7 @@ it('recovers a cancellation that could not update the feed during shutdown', asy
     store: createSharedFeedStore(createStateFiles(root, { tighten: false })),
   });
   const cancellations = createApprovalCancellations(createStateFiles(root, { tighten: false }));
-  const approvals = createApprovalRegistry(book, undefined, undefined, cancellations);
+  const approvals = createApprovalRegistry(book, { cancellations });
   let release!: () => void;
   let reached!: () => void;
   const gate = new Promise<void>((resolve) => {
