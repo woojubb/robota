@@ -11,6 +11,7 @@ export function createHost(
 ): IHost {
   return {
     person: () => '',
+    endUser: () => '',
     platform: createPlatform({ baseUrl: env.PLATFORM_URL, key: env.PLATFORM_KEY }),
     service: {
       reserve: () => Promise.resolve('day_used'),

@@ -1,14 +1,16 @@
 /** What is Desk's own in signing in and naming: the session cookie's name and the address of an agent. */
-import { randomBytes, sessionCookies } from '@robota-sdk/service-kit';
+import { randomBytes, sessionCookies, type ISessionLife } from '@robota-sdk/service-kit';
 
 export const SESSION_LIFETIME_MS = 30 * 86_400_000;
+export const SESSION: ISessionLife = { lifetimeMs: SESSION_LIFETIME_MS, renewed: false };
 
+export const cookies = sessionCookies('desk_session', SESSION);
 export const {
   name: cookieName,
   issue: sessionCookie,
   clear: clearedCookie,
   read: readSessionToken,
-} = sessionCookies('desk_session', { lifetimeMs: SESSION_LIFETIME_MS });
+} = cookies;
 
 const SLUG_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
 export const SLUG_LENGTH = 10;

@@ -1,10 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite';
 
-import { createPlatform, type IMail, type ISql } from '@robota-sdk/service-kit';
+import { createPlatform, type ILimiter, type IMail, type ISql } from '@robota-sdk/service-kit';
 import { fakePlatform } from '@robota-sdk/service-kit/testing';
 import { nodeSql } from '@robota-sdk/service-kit/testing/node';
 
-import { createApi, type IApiDeps, type ILimiter } from '../api';
+import { createApi, type IApiDeps } from '../api';
 import { createStore, remoteOf, type IDeskStore } from '../store';
 
 let turnCounter = 0;

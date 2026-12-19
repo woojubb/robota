@@ -40,10 +40,10 @@
   ],
   // Per network and Cloudflare location, so approximate; MAIL_LIMITER is over everybody. The daily limits next to the data are exact.
   "ratelimits": [
-    { "name": "SIGN_IN_LIMITER", "namespace_id": "1201", "simple": { "limit": 6, "period": 60 } },
-    { "name": "SAY_LIMITER", "namespace_id": "1202", "simple": { "limit": 20, "period": 60 } },
-    { "name": "API_LIMITER", "namespace_id": "1203", "simple": { "limit": 300, "period": 60 } },
-    { "name": "MAIL_LIMITER", "namespace_id": "1204", "simple": { "limit": 30, "period": 60 } },
+    { "name": "SIGN_IN_LIMITER", "namespace_id": "1301", "simple": { "limit": 6, "period": 60 } },
+    { "name": "SAY_LIMITER", "namespace_id": "1302", "simple": { "limit": 20, "period": 60 } },
+    { "name": "API_LIMITER", "namespace_id": "1303", "simple": { "limit": 300, "period": 60 } },
+    { "name": "MAIL_LIMITER", "namespace_id": "1304", "simple": { "limit": 30, "period": 60 } },
   ],
   // Secrets: PLATFORM_KEY, a project key of the hosted platform; SESSION_SECRET, at least 32 characters;
   // PUSH_PRIVATE_KEY, the private half of PUSH_PUBLIC_KEY; CHECK_TOKEN, for the live check's own account.
@@ -80,16 +80,16 @@
       "ratelimits": [
         {
           "name": "SIGN_IN_LIMITER",
-          "namespace_id": "1211",
+          "namespace_id": "1311",
           "simple": { "limit": 6, "period": 60 },
         },
-        { "name": "SAY_LIMITER", "namespace_id": "1212", "simple": { "limit": 20, "period": 60 } },
+        { "name": "SAY_LIMITER", "namespace_id": "1312", "simple": { "limit": 20, "period": 60 } },
         {
           "name": "API_LIMITER",
-          "namespace_id": "1213",
+          "namespace_id": "1313",
           "simple": { "limit": 300, "period": 60 },
         },
-        { "name": "MAIL_LIMITER", "namespace_id": "1214", "simple": { "limit": 30, "period": 60 } },
+        { "name": "MAIL_LIMITER", "namespace_id": "1314", "simple": { "limit": 30, "period": 60 } },
       ],
       "vars": {
         "PLATFORM_URL": "https://staging-api.robota.io",

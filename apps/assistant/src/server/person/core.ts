@@ -2,7 +2,7 @@
  * What every part of a person's object stands on: one step for each change, a number that says in which
  * order things changed, readers that wait for the next number, the day's counts, and the one alarm.
  */
-import type { ISql } from '@robota-sdk/service-kit';
+import { errorKind, type ISql } from '@robota-sdk/service-kit';
 
 import type { IFeature } from './feature';
 
@@ -19,9 +19,15 @@ export interface ICore {
   readonly sql: ISql;
   now(): number;
   newId(): string;
-  /** Everything inside commits together; inside another change it belongs to that one. */
+  /**
+   * Everything inside commits together. Inside another change it belongs to that one, and is taken back
+   * alone when it throws and the outer one goes on.
+   */
   change<T>(work: (change: IChange) => T): T;
-  /** Starts work that talks to the outside beside what is going on, and keeps the object for it. */
+  /**
+   * Starts work that talks to the outside beside what is going on, and keeps the object for it. Inside a
+   * change it starts once that is written, and never when it is taken back.
+   */
   beside(what: string, work: () => Promise<void>): void;
   revs(): { rev: number } & Record<TList, number>;
   /** Resolves when something newer than `after` is there, or after the time. */
@@ -62,9 +68,16 @@ export interface ICoreHandle extends ICore {
   wakeAt(): number | undefined;
 }
 
+/** What a change has gathered until it is written. */
+interface IOpen {
+  rev: number;
+  touched: Set<TList>;
+  after: (() => void)[];
+}
+
 export function createCore(sql: ISql, runtime: IRuntime): ICoreHandle {
   let features: readonly IFeature[] = [];
-  let open: { rev: number; touched: Set<TList> } | undefined;
+  let open: IOpen | undefined;
   let alarm: number | null | undefined;
   const readers = new Set<() => void>();
   /** Parts whose last turn failed: when to try again, and how long they waited. */
@@ -91,15 +104,31 @@ export function createCore(sql: ISql, runtime: IRuntime): ICoreHandle {
     sql.run('DELETE FROM days WHERE day < ?', dayOf(runtime.now() - DAYS_KEPT * DAY_MS));
   }
 
-  function wakeAt(): number | undefined {
-    let earliest: number | undefined;
-    for (const feature of features) {
+  /** A part that fails, or is due again right after its work, is asked later and later. */
+  function stumble(part: string, why: string): void {
+    const before = stumbled.get(part)?.pause;
+    const pause = before ? Math.min(before * 2, LONGEST_PAUSE_MS) : FIRST_PAUSE_MS;
+    stumbled.set(part, { until: runtime.now() + pause, pause });
+    runtime.log('stumbled', { part, why });
+  }
+
+  /** When a part must act. One that is wrong about it must not take the alarm away from the others. */
+  function dueOf(feature: IFeature): number | undefined {
+    try {
       const at = feature.wakeAt?.();
-      if (at === undefined) continue;
-      const then = Math.max(at, stumbled.get(feature.name)?.until ?? 0);
-      if (earliest === undefined || then < earliest) earliest = then;
+      if (at === undefined) return undefined;
+      if (!Number.isFinite(at)) throw new TypeError('no time');
+      return Math.max(at, stumbled.get(feature.name)?.until ?? 0);
+    } catch (error) {
+      const paused = stumbled.get(feature.name);
+      if (!paused || paused.until <= runtime.now()) stumble(feature.name, errorKind(error));
+      return stumbled.get(feature.name)?.until;
     }
-    return earliest;
+  }
+
+  function wakeAt(): number | undefined {
+    const times = features.map(dueOf).filter((at) => at !== undefined);
+    return times.length > 0 ? Math.min(...times) : undefined;
   }
 
   function settle(): void {
@@ -109,34 +138,53 @@ export function createCore(sql: ISql, runtime: IRuntime): ICoreHandle {
     runtime.setAlarm(next);
   }
 
-  function told(): void {
-    for (const reader of [...readers]) reader();
+  function start(what: string, work: () => Promise<void>): void {
+    // Through a promise, so that work that fails at once fails beside its caller too.
+    const under = Promise.resolve().then(work);
+    runtime.keep(
+      under.catch((error: unknown) => runtime.log('failed', { what, kind: errorKind(error) })),
+    );
+  }
+
+  /** A change inside another is taken back alone when it is refused and somebody catches that. */
+  function within<T>(outer: IOpen, work: (change: IChange) => T): T {
+    const mine: IOpen = { rev: outer.rev, touched: new Set(), after: [] };
+    open = mine;
+    try {
+      const result = sql.transaction(() =>
+        work({ rev: mine.rev, touch: (list) => void mine.touched.add(list) }),
+      );
+      for (const list of mine.touched) outer.touched.add(list);
+      outer.after.push(...mine.after);
+      return result;
+    } finally {
+      open = outer;
+    }
   }
 
   function change<T>(work: (change: IChange) => T): T {
-    if (open) {
-      const current = open;
-      return work({ rev: current.rev, touch: (list) => void current.touched.add(list) });
-    }
+    if (open) return within(open, work);
+    const current: IOpen = { rev: 0, touched: new Set(), after: [] };
+    let result: T;
     try {
-      const result = sql.transaction(() => {
+      result = sql.transaction(() => {
         sql.run('UPDATE core SET rev = rev + 1');
-        const current = {
-          rev: number(sql.all('SELECT rev FROM core')[0], 'rev'),
-          touched: new Set<TList>(),
-        };
+        current.rev = number(sql.all('SELECT rev FROM core')[0], 'rev');
         open = current;
-        const value = work({ rev: current.rev, touch: (list) => void current.touched.add(list) });
+        const value = work({
+          rev: current.rev,
+          touch: (list) => void current.touched.add(list),
+        });
         for (const list of current.touched) sql.run(`UPDATE core SET ${list} = ?`, current.rev);
         return value;
       });
-      open = undefined;
-      settle();
-      told();
-      return result;
     } finally {
       open = undefined;
     }
+    settle();
+    for (const reader of [...readers]) reader();
+    for (const begin of current.after) begin();
+    return result;
   }
 
   return {
@@ -152,11 +200,8 @@ export function createCore(sql: ISql, runtime: IRuntime): ICoreHandle {
       return true;
     },
     beside(what, work) {
-      runtime.keep(
-        work().catch((error: unknown) =>
-          runtime.log('failed', { what, kind: error instanceof Error ? error.name : 'unknown' }),
-        ),
-      );
+      if (open) open.after.push(() => start(what, work));
+      else start(what, work);
     },
     revs() {
       const row = sql.all('SELECT rev, agenda, memory, profile FROM core')[0];
@@ -188,21 +233,22 @@ export function createCore(sql: ISql, runtime: IRuntime): ICoreHandle {
     wake() {
       const now = runtime.now();
       for (const feature of features) {
-        const at = feature.wakeAt?.();
-        const pause = stumbled.get(feature.name);
-        if (at === undefined || at > now || (pause && pause.until > now)) continue;
+        const at = dueOf(feature);
+        if (at === undefined || at > now) continue;
+        const { name } = feature;
         try {
           feature.onWake?.(now);
-          stumbled.delete(feature.name);
         } catch (error) {
           // One part that fails must not keep the others from speaking in time.
-          const next = Math.min(pause ? pause.pause * 2 : FIRST_PAUSE_MS, LONGEST_PAUSE_MS);
-          stumbled.set(feature.name, { until: now + next, pause: next });
-          runtime.log('stumbled', {
-            part: feature.name,
-            kind: error instanceof Error ? error.name : 'unknown',
-          });
+          stumble(name, errorKind(error));
+          continue;
         }
+        const pause = stumbled.get(name);
+        stumbled.delete(name);
+        const next = dueOf(feature);
+        if (next === undefined || next > runtime.now()) continue;
+        if (pause) stumbled.set(name, pause);
+        stumble(name, 'still due');
       }
       // The alarm that rang is gone, whatever was set before.
       alarm = undefined;
