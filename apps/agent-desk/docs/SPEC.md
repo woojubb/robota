@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The server of Robota Desk: anyone makes an AI agent that answers for them from knowledge they give it, and shares it by link or embeds it. Every answer is a run on the hosted Robota platform, reached only through its public HTTP API with a project key, as any outside customer would. The service holds the people, their agents and what visitors say; the platform holds the model.
+The server of Robota Front Desk: anyone makes an AI agent that answers for them from knowledge they give it, and shares it by link or embeds it. Every answer is a run on the hosted Robota platform, reached only through its public HTTP API with a project key, as any outside customer would. The service holds the people, their agents and what visitors say; the platform holds the model.
 
 ## Contract
 
@@ -19,6 +19,8 @@ The server of Robota Desk: anyone makes an AI agent that answers for them from k
 - No one network or person can use up an agent, the service or an owner's day: asking is counted per network (as a digest) for each agent and for the whole service, and per owner in a count that outlives the account because it is kept under a digest of the address.
 - A turn that fails because the service or its model failed is given back to the visitor, a few a day for each network and agent; a card the visitor left to lapse and an empty answer are not. The operator is told once a day for each cause that stops everyone (a spent budget, a refused key) and when failures run on, never for what a visitor caused.
 - Deleting an account deletes everything the service holds that came from it, including what visitors said to its agents. The platform keeps its own copy of each run for as long as it keeps runs and offers no way to delete one, so what was said in a run stays there until the platform lets it go. Conversations go after a fixed time that the pages state, or when their owner deletes them; messages left for an owner stay until the owner deletes them, so a left message can outlive the conversation it came from. Counts per network and per address digest are kept for the day they count and a short while more, the code of a network included wherever it was written down; reports are kept for a long while with the agent as it was. A report is taken for an agent that is public or stopped being public recently, a network may keep only a few of them a day, and the address, name, greeting and owner of a deleted agent are kept for a while so that it can still be reported and its owner taken down. A takedown of an owner outlives their account, kept under the digest of the address.
+
+- What was given out with the address the service had before goes on working: an embedded button, its frame and every open page are answered there as they were. A person who opens a page there is led to the same page at the service's own address, never for good, because another service takes the former address over. Nothing the service writes or shows names the former address as its own.
 
 ## Invariants
 
@@ -47,4 +49,6 @@ The server of Robota Desk: anyone makes an AI agent that answers for them from k
 - The data can be put back as it was at a time, or the restore taken back by its bookmark, behind two steps, because the one Durable Object has no other way back from a mistake. A restore also lifts what was taken down since and brings back what was deleted since, so it is for mistakes, not for undoing one thing.
 - A turn nobody has touched for a while is given up on, so a visitor who vanished cannot wedge a conversation.
 - The public pages are complete HTML in each language, built from the same components the script then takes over, because a search engine, a link preview and a slow phone read them before any script runs. Each language has an address of its own; only an address that names none follows the browser.
+- The embed script is told the address that answered it instead of reading it from its own tag, because a script that was redirected still sees the address it was first asked at, while its frame belongs where the redirect led. It is told the service's own address as well, because a page may keep it until the former address redirects, and the chat it opens there then speaks from the new one.
+- At the former address the frame of an embedded button is answered, not redirected, because a website may allow scripts and frames from that address alone, and a copy of the script from before the move listens only to the address it came from.
 - The mail binding is optional so the service runs locally; a sign-in code can be printed instead of mailed, only on a loopback address and only when asked for.

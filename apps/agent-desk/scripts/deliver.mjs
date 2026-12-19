@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Delivers the checked-out commit to one environment of Robota Desk, staging or production (staging
+// Delivers the checked-out commit to one environment of Robota Front Desk, staging or production (staging
 // first): builds the pages, deploys with the commit as the deployment message, then checks the live site.
 // The check is the health route, and, when the live page names a guide agent (GUIDE_AGENTS), one real
 // visitor turn with it that must end `done` with a non-empty reply. Without a guide agent only health is
@@ -25,7 +25,7 @@ import { askGuide } from './visitor-check.mjs';
 const app = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TARGETS = {
   staging: { flags: ['--env', 'staging'], site: 'https://staging-desk.robota.io' },
-  production: { flags: [], site: 'https://desk.robota.io' },
+  production: { flags: [], site: 'https://frontdesk.robota.io' },
 };
 const REQUEST_TIMEOUT_MS = 30_000;
 

@@ -388,6 +388,9 @@ describe('names', () => {
     'Desk guide',
     'DESK  GUIDE',
     'D\u0435sk guide',
+    'Front Desk guide',
+    'Front Desk \uC548\uB0B4',
+    '\uD504\uB7F0\uD2B8 \uB370\uC2A4\uD06C \uC548\uB0B4',
     '\uB370\uC2A4\uD06C \uC548\uB0B4',
   ])('refuses a copy: %s', (name) => expect(isReservedName(name)).toBe(true));
 
@@ -395,7 +398,7 @@ describe('names', () => {
     const h = harness();
     const cookie = await h.signIn('owner@x.com');
     const agent = await makeAgent(h, cookie, { name: 'Mina' });
-    expect(isReservedName('Desk guide', { allowGuides: true })).toBe(false);
+    expect(isReservedName('Front Desk guide', { allowGuides: true })).toBe(false);
     expect(isReservedName('Robota', { allowGuides: true })).toBe(true);
     // A name that is unchanged is not checked again: an old agent keeps the name it was allowed.
     h.db.prepare("UPDATE agents SET name = 'Robota Legacy' WHERE id = ?").run(agent.id);
@@ -1365,11 +1368,15 @@ describe('the units a network and an owner may use of the service’s day', () =
 describe('names without their spaces', () => {
   it.each([
     'RobotaDesk',
+    'RobotaFrontDesk',
     'Robota\u2122',
     'Robota\u00AE Support',
     'RobotaSupport',
     'OfficialRobota',
     'DeskGuide',
+    'FrontDeskGuide',
+    '\uB85C\uBCF4\uD0C0\uD504\uB7F0\uD2B8\uB370\uC2A4\uD06C',
+    '\uB85C\uBCF4\uD0C0\uD504\uB860\uD2B8\uB370\uC2A4\uD06C',
     '\uB85C\uBCF4\uD0C0\uB370\uC2A4\uD06C',
     '\uB85C\uBCF4\uD0C0\uACE0\uAC1D\uC13C\uD130',
     '\uB370\uC2A4\uD06C\uC548\uB0B4',
@@ -1382,6 +1389,7 @@ describe('names without their spaces', () => {
     '\uB85C\uBCF4\uD0C0\uC6B4',
     'Support Group',
     'Desk Lamps',
+    'Front Desk',
   ])('lets %s through', (name) => expect(isReservedName(name)).toBe(false));
 });
 

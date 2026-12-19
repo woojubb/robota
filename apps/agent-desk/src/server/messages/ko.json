@@ -5,9 +5,10 @@
     "nonAnswers": ["없음", "모름", "해당 없음", "안 알려줌"]
   },
   "mail": {
+    "sender": "Robota Front Desk",
     "code": {
-      "subject": "Robota Desk 로그인 코드: {code}",
-      "intro": "아래 코드로 Robota Desk에 로그인하세요.",
+      "subject": "Robota Front Desk 로그인 코드: {code}",
+      "intro": "아래 코드로 Robota Front Desk에 로그인하세요.",
       "validity": "코드는 10분 동안, 한 번만 쓸 수 있어요. 이 코드는 채팅창에 입력하거나 누구에게도 알려주지 마세요. Robota 직원이라고 해도 마찬가지예요. 요청하지 않았다면 이 메일은 무시하세요."
     },
     "notice": {
@@ -16,7 +17,7 @@
       "name": "이름",
       "contact": "연락처",
       "note": "메시지",
-      "outro": "남긴 메시지는 Robota Desk에서 확인하고 관리할 수 있습니다: {url}"
+      "outro": "남긴 메시지는 Robota Front Desk에서 확인하고 관리할 수 있습니다: {url}"
     },
     "report": {
       "subject": "{slug} 신고: {reason}",
@@ -27,14 +28,14 @@
       "more": "목록에 신고가 더 남아 있어요. 이 에이전트에 대해 오늘 보내는 마지막 메일이에요."
     },
     "incident": {
-      "subject": "Robota Desk: 답변이 실패하고 있어요 ({cause})",
+      "subject": "Robota Front Desk: 답변이 실패하고 있어요 ({cause})",
       "intro": "방문자의 잘못이 아닌 이유로 답변하지 못하고 있어요: {cause}.",
       "how": "플랫폼에서 모델의 예산과 키를 확인한 뒤 다음 답변을 지켜보세요. 같은 이유로는 하루에 한 번만 메일을 보내요."
     }
   },
   "reserved": {
     "service": ["로보타"],
-    "guides": ["데스크 안내"],
-    "claims": ["고객센터", "공식", "운영팀", "데스크"]
+    "guides": ["데스크 안내", "Front Desk 안내", "프런트 데스크 안내"],
+    "claims": ["고객센터", "공식", "운영팀", "데스크", "프런트 데스크", "프론트 데스크"]
   }
 }

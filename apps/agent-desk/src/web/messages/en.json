@@ -1,6 +1,6 @@
 {
   "common": {
-    "brand": "Robota Desk",
+    "brand": "Robota Front Desk",
     "thisLanguage": "English",
     "language": "Language",
     "loading": "Loading",
@@ -29,10 +29,10 @@
     "agents_daily_limit": "You have made all the agents you can make in a day. You can make another one from {time}.",
     "conversation_full": "This conversation is as long as it can get. Start over to keep asking.",
     "limit_reached": "You have reached the limit. Delete something you no longer need, then try again.",
-    "service_daily_limit": "Robota Desk has given all the answers it can in a day. It answers again from {time}.",
-    "paused": "Robota Desk cannot answer anyone at the moment, and trying again soon will not help. We know about it. This message was not counted.",
+    "service_daily_limit": "Robota Front Desk has given all the answers it can in a day. It answers again from {time}.",
+    "paused": "Robota Front Desk cannot answer anyone at the moment, and trying again soon will not help. We know about it. This message was not counted.",
     "busy": "Many people are asking right now. Try again in a moment.",
-    "name_reserved": "This name would look like Robota Desk itself. Choose another one.",
+    "name_reserved": "This name would look like Robota Front Desk itself. Choose another one.",
     "import_failed": "We could not read that page. Check the address, or copy the text and paste it instead.",
     "unavailable": "Something went wrong on our side. Try again in a moment.",
     "unknown": "Something went wrong. Reload the page and try again.",
@@ -87,10 +87,10 @@
     "report": "Report",
     "missingTitle": "Nobody is at this desk",
     "missingText": "The agent may have been unpublished, or the address may be mistyped. Check the link with the person who gave it to you.",
-    "missingLink": "What is Robota Desk?",
+    "missingLink": "What is Robota Front Desk?",
     "failedTitle": "The desk did not open",
     "reportTitle": "Report this agent",
-    "reportIntro": "Your report goes to the people who run Robota Desk, not to the owner of this agent.",
+    "reportIntro": "Your report goes to the people who run Robota Front Desk, not to the owner of this agent.",
     "reportReason": "What is wrong?",
     "reasons": {
       "deceptive": "It misleads people or pretends to be someone else",
@@ -113,9 +113,9 @@
     "title": "Chat"
   },
   "site": {
-    "title": "Robota Desk: an AI agent that answers for you",
+    "title": "Robota Front Desk: an AI agent that answers for you",
     "description": "Make an AI agent that answers your visitors from what you tell it. Share a link or put it on your website. Start on the free plan, no card needed.",
-    "imageAlt": "The desk stays open when you step away. Robota Desk.",
+    "imageAlt": "The desk stays open when you step away. Robota Front Desk.",
     "agents": "Your agents",
     "pricing": "Pricing",
     "account": "Account",
@@ -124,7 +124,8 @@
     "missingTitle": "There is no page here",
     "missingText": "The address may be mistyped, or the page has moved.",
     "missingLink": "Go to the front page",
-    "skip": "Skip to the content"
+    "skip": "Skip to the content",
+    "moved": "Robota Desk is now Robota Front Desk, at frontdesk.robota.io. The links and website buttons you gave out go on working. Please sign in here from now on."
   },
   "landing": {
     "title": "The desk stays open when you step away",
@@ -132,7 +133,7 @@
     "make": "Make your agent",
     "makeNote": "Start on the free plan. No card, just an email address.",
     "closed": "New accounts are closed for now. If you already have one, it works as before.",
-    "live": "Ask it anything about Robota Desk. This is a real agent.",
+    "live": "Ask it anything about Robota Front Desk. This is a real agent.",
     "still": "An example conversation",
     "waiting": "Connecting you to the agent",
     "example": {
@@ -369,7 +370,7 @@
     "share": "Share",
     "open": "Open the page",
     "publish": "Publish",
-    "suspended": "Robota Desk took this agent down, so visitors cannot open it. Write to contact@robota.io to sort it out.",
+    "suspended": "Robota Front Desk took this agent down, so visitors cannot open it. Write to contact@robota.io to sort it out.",
     "undo": "Undo",
     "delete": "Delete",
     "save": "Save",
@@ -506,8 +507,8 @@
       "agent_daily_limit": "Your agents had used up their answers for the day.",
       "visitor_daily_limit": "The visitor's network had used up its answers for the day.",
       "busy": "Too many questions were being answered at once.",
-      "service_daily_limit": "Robota Desk had given all the answers it can in a day.",
-      "paused": "Robota Desk could not answer anyone at that time.",
+      "service_daily_limit": "Robota Front Desk had given all the answers it can in a day.",
+      "paused": "Robota Front Desk could not answer anyone at that time.",
       "unavailable": "Something went wrong on our side."
     },
     "delete": "Delete this conversation",
@@ -551,6 +552,6 @@
     "signOutText": "What you wrote and did not save is deleted from this browser.",
     "signOutStay": "Stay signed in",
     "deletedTitle": "Your account is deleted",
-    "deletedText": "Your agents, their conversations and your messages are gone from Robota Desk, and the links no longer work."
+    "deletedText": "Your agents, their conversations and your messages are gone from Robota Front Desk, and the links no longer work."
   }
 }
