@@ -48,25 +48,35 @@ export class RunService {
       throw new DomainError('invalid_request', `previousRunId: ${RUN_ID_RULE}`);
     if (body.endUserId !== undefined) checkEndUserId(body.endUserId);
     const connections = (await this.deps.connections?.(project.id)) ?? [];
-    const request = await capability.normalize(body.request, {
+    const context = {
       projectId: project.id,
       ...(project.ownerId ? { ownerId: project.ownerId } : {}),
       connections,
-    });
+    };
+    const request = await capability.normalize(body.request, context);
     const { previousRunId: previous, endUserId } = body;
+    const requestDigest = await sha256Hex(
+      stableStringify([
+        capability.id,
+        request,
+        ...(previous ? [previous] : []),
+        ...(endUserId ? [{ endUserId }] : []),
+      ]),
+    );
+    try {
+      capability.check?.(request, context);
+    } catch (error) {
+      // Looked up only here, so a submission that passes costs no second command.
+      const taken = await this.deps.intake.get(project.id, runId);
+      if (taken?.requestDigest === requestDigest) return { run: taken, created: false };
+      throw error;
+    }
     const outcome = await this.deps.intake.admit({
       projectId: project.id,
       runId,
       capability: capability.id,
       request,
-      requestDigest: await sha256Hex(
-        stableStringify([
-          capability.id,
-          request,
-          ...(previous ? [previous] : []),
-          ...(endUserId ? [{ endUserId }] : []),
-        ]),
-      ),
+      requestDigest,
       ...(previous ? { previousRunId: previous } : {}),
       ...(endUserId ? { endUserId } : {}),
     });

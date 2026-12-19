@@ -232,6 +232,7 @@ describe('connecting to MCP servers', () => {
   });
 
   it('offers a tool however its arguments are described, and says what is not shown of them', async () => {
+    const city = { type: 'string', description: 'A city.' };
     const tools = [
       {
         name: 'search',
@@ -241,15 +242,21 @@ describe('connecting to MCP servers', () => {
           properties: {
             kind: { enum: ['mug', 'bowl'] },
             size: { minimum: 1 },
-            where: { type: 'object', properties: { constructor: { type: 'string' } } },
+            pair: { type: 'array', description: 'Two.', items: [city, city] },
+            where: { type: 'object', properties: { city, constructor: { type: 'string' } } },
           },
           required: ['kind'],
+          anyOf: [{ required: ['size'] }, { required: ['pair'] }],
         },
       },
       {
-        name: 'list',
+        name: 'vast',
         description: 'x'.repeat(2_000),
-        inputSchema: { type: 'object', anyOf: [{}] },
+        inputSchema: {
+          type: 'object',
+          properties: { city, code: { type: 'string', pattern: 'a'.repeat(100_000) } },
+          required: ['city'],
+        },
       },
       { name: 'plain', description: 'Plain.', inputSchema: { type: 'object', properties: {} } },
     ];
@@ -260,19 +267,27 @@ describe('connecting to MCP servers', () => {
       RUN,
     );
     await hosted.close();
-    const [search, list, plain] = hosted.tools;
-    expect(search?.description).toBe(
-      'Search the shop.\n\nSchema note: what its arguments hold is not shown at "properties.size", "properties.where.properties.constructor".',
-    );
-    expect(search?.parameters).toMatchObject({
+    const [search, vast, plain] = hosted.tools;
+    // What is at fault is left out and named; the rest stands with its descriptions.
+    expect(search?.parameters).toEqual({
+      type: 'object',
       properties: {
         kind: { type: 'string', enum: ['mug', 'bowl'] },
-        size: { anyOf: [{}, {}, {}, {}, {}, {}] },
+        size: { type: 'number', minimum: 1 },
+        pair: { type: 'array', description: 'Two.' },
+        where: { type: 'object', properties: { city } },
       },
       required: ['kind'],
     });
-    expect(list?.description).toHaveLength(1_024);
-    expect(list?.description).toMatch(/not shown at the whole\.$/);
+    expect(search?.description).toBe(
+      'Search the shop.\n\nSchema note: not shown of its arguments: anyOf, properties.pair.items, properties.where.properties.constructor.',
+    );
+    // Of a schema too large to hand on, the names stay.
+    expect(Object.keys(vast?.parameters.properties as object)).toEqual(['city', 'code']);
+    expect(vast?.parameters.required).toEqual(['city']);
+    expect(JSON.stringify(vast?.parameters).length).toBeLessThan(1_000);
+    expect(vast?.description).toHaveLength(1_024);
+    expect(vast?.description).toMatch(/not shown of its arguments: all but their names\.$/);
     expect(plain).toMatchObject({
       description: 'Plain.',
       parameters: { type: 'object', properties: {} },

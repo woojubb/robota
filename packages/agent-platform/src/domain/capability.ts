@@ -20,6 +20,12 @@ export interface ICapability<TRequest = unknown> {
   readonly unit: string;
   /** Validate and complete a raw request. Throws a `DomainError` the caller can act on. */
   normalize(raw: unknown, context: ICapabilityContext): TRequest | Promise<TRequest>;
+  /**
+   * Refuse a complete request that could not be carried out, with a `DomainError`. Only a new run is
+   * judged: a submission that repeats an existing run is answered with it, so a rule made later never
+   * takes a caller's run away.
+   */
+  check?(request: TRequest, context: ICapabilityContext): void;
   /** The public description; include `example`, a valid request, so a generic console can offer it. */
   describe(): Record<string, unknown>;
   /**

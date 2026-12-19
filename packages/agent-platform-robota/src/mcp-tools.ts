@@ -54,6 +54,9 @@ const TIMEOUTS = { startupMs: 10_000, perCallMs: 30_000 };
 const MAX_TOOLS_PER_SERVER = 64;
 const MAX_DESCRIPTION_CHARS = 1_024;
 const MAX_NOTE_CHARS = 300;
+/** Of one server tool's schema, which goes to the model with every call. */
+const MAX_SCHEMA_CHARS = 65_536;
+const MAX_ARGUMENT_CHARS = 64;
 const PUBLIC_NAME = /[^A-Za-z0-9_-]/g;
 
 /**
@@ -141,10 +144,9 @@ export async function connectMcpServers(
         if (allowed && !allowed.has(tool.name)) continue;
         const name = `${server.name}__${tool.name}`.replace(PUBLIC_NAME, '_').slice(0, 64);
         if (tools.some((entry) => entry.name === name)) continue;
-        const { parameters, refused } = offeredParameters({
-          type: 'object',
-          ...(tool.inputSchema as Record<string, unknown>),
-        });
+        const { parameters, refused } = serverParameters(
+          tool.inputSchema as Record<string, unknown>,
+        );
         const note = notShown(refused);
         const description = tool.description ?? `${tool.name} on ${server.name}`;
         tools.push({
@@ -183,13 +185,35 @@ export async function connectMcpServers(
 }
 
 /**
- * A server's tool cannot be refused for how its arguments are described, so it is offered all the same,
- * and its description says which of them the agent is told nothing of.
+ * The arguments of a server's tool as the agent is told of them. One too large to hand on keeps the names
+ * of its arguments, which a server's answer to a wrong call can explain.
+ */
+function serverParameters(schema: Record<string, unknown>): ReturnType<typeof offeredParameters> {
+  const declared = { ...schema, type: 'object' };
+  if (JSON.stringify(declared).length <= MAX_SCHEMA_CHARS) return offeredParameters(declared);
+  const { properties, required } = schema;
+  const names = new Set(
+    Object.keys(properties ?? {}).filter((name) => name.length <= MAX_ARGUMENT_CHARS),
+  );
+  const { parameters } = offeredParameters({
+    type: 'object',
+    properties: Object.fromEntries([...names].map((name) => [name, true])),
+    ...(Array.isArray(required) ? { required: required.filter((name) => names.has(name)) } : {}),
+  });
+  const reason = `they are longer than ${MAX_SCHEMA_CHARS} characters`;
+  return { parameters, refused: [{ path: '', reason, leftOut: 'all but their names' }] };
+}
+
+/**
+ * A server's tool cannot be refused for how its arguments are described, so it is offered with what can
+ * be told of them, and its description says what is left out.
  */
 function notShown(refused: readonly IParameterRefusal[]): string {
-  if (refused.length === 0) return '';
-  const places = refused.map(({ path }) => (path.length > 0 ? `"${path.join('.')}"` : 'the whole'));
-  const note = `\n\nSchema note: what its arguments hold is not shown at ${places.join(', ')}`;
+  const left = refused.flatMap(({ leftOut }) =>
+    leftOut === undefined ? [] : [leftOut || 'the whole'],
+  );
+  if (left.length === 0) return '';
+  const note = `\n\nSchema note: not shown of its arguments: ${left.join(', ')}`;
   return `${note.slice(0, MAX_NOTE_CHARS)}.`;
 }
 

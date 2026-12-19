@@ -215,16 +215,7 @@ const toolSchema = z
         `at most ${MAX_TOOL_SCHEMA_CHARS} characters`,
       ),
   })
-  .strict()
-  .superRefine(({ name, parameters }, context) => {
-    const [first] = offeredParameters(parameters).refused;
-    if (first)
-      context.addIssue({
-        code: 'custom',
-        path: ['parameters', ...first.path],
-        message: `tool "${name}": ${first.reason}`,
-      });
-  });
+  .strict();
 
 const messageSchema = z
   .object({ role: z.enum(['user', 'assistant']), content: z.string().min(1) })
@@ -398,6 +389,17 @@ export function createAgentRunCapability(
         connections,
         maxModelCalls: parsed.data.maxModelCalls ?? DEFAULT_MODEL_CALLS,
       };
+    },
+    check({ tools }) {
+      tools.forEach(({ name, parameters }, index) => {
+        const [first] = offeredParameters(parameters).refused;
+        if (!first) return;
+        const place = ['tools', index, 'parameters', ...(first.path ? [first.path] : [])];
+        throw new DomainError(
+          'invalid_request',
+          `${place.join('.')}: tool "${name}": ${first.reason}`,
+        );
+      });
     },
     normalizeAnswer(raw: unknown, asked: unknown): IAgentRunAnswer {
       const parsed = answerSchema.safeParse(raw);

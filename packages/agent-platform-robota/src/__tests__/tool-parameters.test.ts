@@ -12,7 +12,7 @@ import {
   type TUniversalMessage,
 } from '@robota-sdk/agent-core';
 import type { IExecutionContext } from '@robota-sdk/agent-platform';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createAgentRunCapability, type IAgentRunRunRequest } from '../agent-run.js';
 import { RobotaAgentRun } from '../robota-agent-run.js';
@@ -76,11 +76,12 @@ const context: IExecutionContext = {
 
 const capability = createAgentRunCapability({ models: ['a'], defaultModel: 'a' });
 const toolOf = (parameters: TNode, name = 'find') => ({ name, description: 'Find.', parameters });
-const submit = (...tools: ReturnType<typeof toolOf>[]) =>
-  capability.normalize(
-    { input: 'x', tools },
-    { projectId: 'p_test', connections: [] },
-  ) as IAgentRunRunRequest;
+const CTX = { projectId: 'p_test', connections: [] };
+const submit = (...tools: ReturnType<typeof toolOf>[]) => {
+  const request = capability.normalize({ input: 'x', tools }, CTX) as IAgentRunRunRequest;
+  capability.check?.(request, CTX);
+  return request;
+};
 const withField = (field: unknown): TNode => ({ type: 'object', properties: { field } });
 
 /** What each kind of provider sends for these tools, from a submission to the wire. */
@@ -208,7 +209,8 @@ const AS_WRITTEN: [string, unknown][] = [
   ['a closed object', { type: 'object', properties: {}, additionalProperties: false }],
   ['a bare container', { type: 'array' }],
   ['further constraints', { type: 'number', exclusiveMinimum: 0, multipleOf: 2, title: 'N' }],
-  ['a reference', { $ref: '#/$defs/place', description: 'Where.' }],
+  ['a reference', { $ref: '#/properties/field/$defs/a~1b', $defs: { 'a/b': { type: 'string' } } }],
+  ['a reference to the whole', { $ref: '#', description: 'Another one.' }],
   ['oneOf and allOf', { oneOf: [{ type: 'string' }, { allOf: [{ type: 'number' }] }] }],
 ];
 
@@ -227,6 +229,23 @@ const REFUSED: [string, unknown, string, RegExp][] = [
   ['an empty list of types', { type: [] }, '', /"type"/],
   ['a list with a type there is not', { type: ['string', 'any'] }, '', /"type" is "any"/],
   ['an empty enum', { enum: [] }, '', /"enum"/],
+  ['an empty enum beside a type', { type: 'string', enum: [] }, '', /"enum" needs a list/],
+  ['an enum that is no list', { type: 'string', enum: 'a' }, '', /"enum" needs a list/],
+  ['required that is no list', { type: 'string', required: true }, '', /"required" needs a list/],
+  [
+    'required that names no names',
+    { type: 'object', required: [1] },
+    '',
+    /"required" needs a list/,
+  ],
+  ['a reference to nothing', { $ref: '#/$defs/gone' }, '', /"\$ref".*"\$defs"/],
+  ['a reference to elsewhere', { $ref: 'https://example.com/a.json' }, '', /"\$ref".*"\$defs"/],
+  [
+    'a reference to nothing in a definition',
+    { type: 'object', $defs: { a: { $ref: '#/$defs/gone' } } },
+    '.$defs.a',
+    /"\$ref"/,
+  ],
   ['an enum of objects', { enum: [{ a: 1 }] }, '', /"enum".*text, numbers, true, false and null/],
   ['an enum no type fits', { type: ['null'], enum: ['a'] }, '', /"enum"/],
   ['an empty union', { anyOf: [] }, '', /"anyOf"/],
@@ -309,6 +328,16 @@ describe('the parameters of a function tool', () => {
     );
   });
 
+  it('are refused in few words, however long the names and deep the place', () => {
+    const name = 'n'.repeat(5_000);
+    const near = refusalOf(toolOf({ type: 'object', properties: { [name]: { minimum: 1 } } }));
+    expect(near).toMatch(/^tools\.0\.parameters\.properties\.n+…: tool "find": "minimum"/);
+    let deep: TNode = { minimum: 1 };
+    for (let i = 0; i < 25; i += 1)
+      deep = { type: 'object', properties: { [`${i}${'n'.repeat(200)}`]: deep } };
+    for (const refusal of [near, refusalOf(toolOf(deep))]) expect(refusal.length).toBeLessThan(400);
+  });
+
   it('are stored as the caller sent them, so the same body is the same run', () => {
     const tools = TAKEN.map(([, field], i) => toolOf(withField(field), `tool_${i}`));
     expect(submit(...tools).tools).toEqual(tools);
@@ -342,6 +371,125 @@ describe('the parameters of a function tool', () => {
     const most = Math.floor((TOOL_SCHEMA_PROJECTION_MAX_NODES - 1) / 7);
     for (const sent of await onTheWire(toolOf(wide(most)))) expect(sent).toHaveLength(1);
     expect(refusalOf(toolOf(wide(most + 1)))).toMatch(/^tools\.0\.parameters: .*parts/);
+  });
+
+  it('are judged with work that follows their size, whatever is said twice in them', () => {
+    const workFor = (schema: TNode): number => {
+      const entries = vi.spyOn(Object, 'entries');
+      offeredParameters(schema);
+      const { length } = entries.mock.calls;
+      entries.mockRestore();
+      return length;
+    };
+    const nested = (type: string[], levels: number): TNode =>
+      levels === 0
+        ? { type: 'string' }
+        : { type, properties: { a: nested(type, levels - 1) }, items: { type: 'string' } };
+    const once = workFor(withField(nested(['object', 'array'], 8)));
+    for (const type of [
+      ['object', 'object', 'object', 'array', 'array'],
+      ['object', 'array', 'string', 'number', 'integer', 'boolean', 'null'],
+    ])
+      expect(workFor(withField(nested(type, 8)))).toBeLessThan(5 * once);
+
+    const wide = (fields: number): TNode => ({
+      type: 'object',
+      properties: Object.fromEntries(Array.from({ length: fields }, (_, i) => [`f${i}`, {}])),
+    });
+    // Past the most parts nothing more is walked, beyond reading what was given.
+    const reading = (fields: number): number => workFor(wide(fields)) - fields;
+    expect(reading(4_000)).toBe(reading(2_000));
+  });
+
+  it('take each type and each keyword once', () => {
+    const offered = (field: TNode) => {
+      const { parameters, refused } = offeredParameters(withField(field));
+      expect(refused).toEqual([]);
+      return (parameters.properties as TNode).field;
+    };
+    expect(offered({ type: ['string', 'string', 'null'], minLength: 1 })).toEqual({
+      anyOf: [{ type: 'string', minLength: 1 }, { type: 'null' }],
+    });
+    // Every integer is a number, so the two are one branch.
+    expect(offered({ type: ['integer', 'number'], minimum: 1, enum: [1, 2.5] })).toEqual({
+      type: 'number',
+      minimum: 1,
+      enum: [1, 2.5],
+    });
+  });
+
+  it('leave out only what is at fault where they cannot be refused', () => {
+    const city = { type: 'string', description: 'A city.' };
+    const left = (field: unknown) => {
+      const { parameters, refused } = offeredParameters(withField(field));
+      const { field: offered } = parameters.properties as TNode;
+      return { offered, leftOut: refused.flatMap(({ leftOut }) => leftOut ?? []) };
+    };
+    const at = (place: string) => [`properties.field${place}`];
+    for (const [field, offered, leftOut] of [
+      [
+        {
+          type: 'object',
+          description: 'Where.',
+          properties: { city, constructor: city },
+          required: ['city', 'constructor'],
+        },
+        { type: 'object', description: 'Where.', properties: { city }, required: ['city'] },
+        at('.properties.constructor'),
+      ],
+      [
+        { type: 'array', description: 'Two.', items: [city], minItems: 2 },
+        { type: 'array', description: 'Two.', minItems: 2 },
+        at('.items'),
+      ],
+      [
+        { type: 'object', properties: { city }, anyOf: [{ required: ['city'] }] },
+        { type: 'object', properties: { city } },
+        at('.anyOf'),
+      ],
+      [
+        { type: 'dict', properties: { city } },
+        { type: 'object', properties: { city } },
+        at('.type'),
+      ],
+      [{ properties: { city } }, { type: 'object', properties: { city } }, []],
+      [{ type: 'string', enum: [] }, { type: 'string' }, at('.enum')],
+      [
+        { type: 'object', properties: { city }, required: true },
+        { type: 'object', properties: { city } },
+        at('.required'),
+      ],
+      [{ $ref: '#/$defs/gone', description: 'D' }, { description: 'D', ...ANY }, at('.$ref')],
+      [
+        { type: 'object', properties: 'a', description: 'D' },
+        { type: 'object', description: 'D' },
+        at('.properties'),
+      ],
+      [
+        { type: 'object', properties: { city, no: false } },
+        { type: 'object', properties: { city } },
+        at('.properties.no'),
+      ],
+      ['text', ANY, at('')],
+    ] as const)
+      expect(left(field), JSON.stringify(field)).toEqual({ offered, leftOut });
+  });
+
+  it('keep what comes first of parameters that are too large, and say so once', () => {
+    const properties = Object.fromEntries(
+      Array.from({ length: 4_000 }, (_, i) => [`f${i}`, { type: 'string' }]),
+    );
+    const { parameters, refused } = offeredParameters({
+      type: 'object',
+      properties,
+      required: ['f0', 'f3999'],
+    });
+    expect(Object.keys(parameters.properties as TNode)).toHaveLength(
+      TOOL_SCHEMA_PROJECTION_MAX_NODES - 1,
+    );
+    expect(parameters.required).toEqual(['f0']);
+    expect(refused).toHaveLength(1);
+    expect(refused[0]?.leftOut).toMatch(/first 2000 parts/);
   });
 
   it('never reach a provider that would leave the tool out, however they are put together', () => {
