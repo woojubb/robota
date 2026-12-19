@@ -69,11 +69,16 @@ export function createCaller<C extends ICall, TEffect, TKept, R extends IRunView
   const found = (call: C): Promise<R | undefined> => client.getRun(call.run).catch(noneWhenGone);
 
   async function put(call: C): Promise<R> {
+    let conflicted = false;
     try {
       return await client.putRun(call.run, JSON.parse(call.body) as ISubmitRunBody);
+    } catch (error) {
+      conflicted = isRefusal(error, 'run_conflict');
+      throw error;
     } finally {
-      // Stopping while the request travelled does not prove that it never arrived.
-      if (!closed() && !rows.still(call)) ground.change(() => host.abandoned(call.run));
+      // An uncertain submission may have arrived; a definitive conflict belongs to another request.
+      if (!conflicted && !closed() && !rows.still(call))
+        ground.change(() => host.abandoned(call.run));
     }
   }
 

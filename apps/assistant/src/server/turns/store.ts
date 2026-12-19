@@ -149,17 +149,27 @@ export function createStore(sql: ISql) {
     },
 
     /** Keeps that it was and how it ended, and nothing of what was said in it. */
-    end(turn: ITurn, state: 'done' | 'failed' | 'stopped', now: number, reason?: TErrorCode): void {
+    end(
+      turn: ITurn,
+      state: 'done' | 'failed' | 'stopped',
+      now: number,
+      reason?: TErrorCode,
+      retainRequest = false,
+    ): void {
       sql.run(
-        `UPDATE turns SET state = ?, reason = ?, ended_at = ?, request = NULL, refs = '{}', work = NULL, undone = NULL,
+        `UPDATE turns SET state = ?, reason = ?, ended_at = ?, request = ?, refs = '{}', work = NULL, undone = NULL,
          doing = NULL, query = NULL, try_at = NULL WHERE id = ?`,
         state,
         reason ?? null,
         now,
+        retainRequest ? turn.request : null,
         turn.id,
       );
       sql.run('DELETE FROM calls WHERE run = ?', turn.run);
-      sql.run('DELETE FROM turns WHERE ended_at < ?', now - KEPT_MS);
+      sql.run(
+        'DELETE FROM turns WHERE ended_at < ? AND NOT EXISTS (SELECT 1 FROM drops WHERE drops.run = turns.run)',
+        now - KEPT_MS,
+      );
     },
 
     forgetCalls: (run: string): void => sql.run('DELETE FROM calls WHERE run = ?', run),

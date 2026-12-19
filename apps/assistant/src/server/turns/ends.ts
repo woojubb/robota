@@ -106,7 +106,7 @@ export function createEnds(
    */
   function fail(turn: ITurn, reason: TErrorCode): void {
     if (turn.work) {
-      store.end(turn, 'failed', core.now(), reason);
+      store.end(turn, 'failed', core.now(), reason, turn.state === 'ready');
       ports.own.ended(turn.work, { failed: reason });
       return;
     }
@@ -117,7 +117,7 @@ export function createEnds(
       return;
     }
     if (turn.undone) return tell(turn, made, turn.undone, true);
-    store.end(turn, 'failed', core.now(), reason);
+    store.end(turn, 'failed', core.now(), reason, turn.state === 'ready');
     say(turn, { cause: 'notice', text: own().failed });
   }
 
@@ -222,7 +222,8 @@ export function createEnds(
         drops.abandoned(turn.run, turn.state === 'sent');
         const made = store.made(turn.run);
         if (made.changed) answer(turn, made, { text: ownOf(made, 'stopped') });
-        store.end(turn, 'stopped', core.now());
+        // A ready request may be in flight. Keep its exact body until cleanup proves run ownership.
+        store.end(turn, 'stopped', core.now(), undefined, turn.state === 'ready');
       });
     },
   };

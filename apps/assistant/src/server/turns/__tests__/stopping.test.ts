@@ -57,6 +57,36 @@ describe('stopping', () => {
     expect(await t.lines()).toEqual(['person: Hello']);
   });
 
+  it('leaves a different run under the same id alone when stopped before submission returns', async () => {
+    const t = talk();
+    t.s.platform.state.script = () => [{ pause: true }];
+    const { platform } = t.s.host;
+    const putRun = platform.putRun.bind(platform);
+    let pending: { id: string; body: Parameters<typeof putRun>[1] } | undefined;
+    platform.putRun = (id, body) => {
+      pending ??= { id, body };
+      return putRun(id, body);
+    };
+    const { reached, go } = slow(t, 'PUT');
+    await t.post('Hello');
+    await reached;
+    if (!pending) throw new Error('The pending run was not captured');
+    const { id, body } = pending;
+    await putRun(id, {
+      ...body,
+      request: { ...(body.request as Record<string, unknown>), input: 'Another request' },
+    });
+    await stop(t);
+    go();
+    await t.s.calm();
+    await t.later(MINUTE);
+    expect(t.s.platform.runs.has(id)).toBe(true);
+    expect(t.s.world.settled).toContainEqual({ run: id, units: 0, searches: 0 });
+    expect(t.rows('drops')).toEqual([]);
+    expect(t.rows('turns')).toMatchObject([{ state: 'stopped' }]);
+    expect(await t.lines()).toEqual(['person: Hello']);
+  });
+
   it('before the platform says no to the run starts nothing anew', async () => {
     const t = talk();
     const { reached, go } = slow(t, 'PUT');
