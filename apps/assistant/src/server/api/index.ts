@@ -102,7 +102,8 @@ export function createApi(deps: IApiDeps): (request: Request) => Promise<Respons
     const path = url.pathname.replace(PERSON_PATH, '');
     const route = `${request.method} ${path}`;
     if (route === 'POST /messages') await frame.limited(limiters.say, who.userId);
-    const body = request.body === null ? {} : await readBody(request);
+    // The runtime gives a request without a body an empty one; only what says its type has something to read.
+    const body = request.headers.has('content-type') ? await readBody(request) : {};
     await open(who);
     const answer = await deps.person(who.userId).request({
       method: request.method,
