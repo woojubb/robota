@@ -41,6 +41,7 @@ function renderFrame(): void {
         ),
       ]
     : [
+        links.offer.title ? link('#/plan', 'Pricing') : null,
         link('#/docs', 'API guide'),
         offered ? link('#/sign-in', 'Sign in') : null,
         open ? link('#/sign-up', 'Get started', 'button small') : null,
@@ -53,6 +54,7 @@ function renderFrame(): void {
   }
   byId('footer').replaceChildren(
     link('#/docs', 'API guide'),
+    ...(links.offer.title ? [link('#/plan', 'Pricing')] : []),
     ...(links.terms ? [external(links.terms, 'Terms', '')] : []),
     ...(links.privacy ? [external(links.privacy, 'Privacy', '')] : []),
     ...(links.contact.startsWith('mailto:')
@@ -101,6 +103,7 @@ async function view(path: string[]): Promise<HTMLElement> {
   const [page = '', id, tab, detail] = path;
   const { session } = state;
   if (page === 'docs') return guide();
+  if (page === 'plan' && links.offer.title) return landing(title);
   if (page === 'confirm' || page === 'reset')
     return choosePassword(page, takeToken(page, id), page === 'reset' ? goBack : enter);
   if (!session.signedIn) {
@@ -146,10 +149,13 @@ async function route(): Promise<void> {
   }
   node.classList.add('flow');
   host.replaceChildren(node);
-  const heading = node.querySelector('h1');
+  // A link to what an account gets leads to its place on the landing page.
+  const plan = path[0] === 'plan' ? node.querySelector('#plan') : null;
+  const heading = plan?.querySelector('h2') ?? node.querySelector('h1');
   const name = heading?.textContent ?? '';
   document.title = node.classList.contains('landing') || !name ? title : `${name} · ${title}`;
   if (path[0] === 'docs') showSection(path[1]);
+  else if (plan) plan.scrollIntoView();
   else scrollTo(0, 0);
   node
     .querySelector('.tabs [aria-current]')

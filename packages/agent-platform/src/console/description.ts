@@ -96,6 +96,29 @@ export const boundsOf = (capability: ICapabilityView): [string, number][] =>
   );
 
 /** The limits a member's project gets, where a view this deployment sent states them. */
+/** One amount a deployment offers, as its page shows it. */
+export interface IOfferItem {
+  label: string;
+  value: string;
+  note?: string;
+}
+
+/** The amounts of a deployment's offer out of the page; nothing where it states none. */
+export function offerItemsOf(written: string): IOfferItem[] {
+  if (!written) return [];
+  return list(JSON.parse(written)).flatMap((item) =>
+    hasText(item, 'label', 'value')
+      ? [
+          {
+            label: item.label,
+            value: item.value,
+            ...(typeof item.note === 'string' ? { note: item.note } : {}),
+          },
+        ]
+      : [],
+  );
+}
+
 export function memberLimitsOf(...views: unknown[]): ILimits | undefined {
   for (const view of views) {
     const limits = isFields(view) ? view.memberLimits : undefined;

@@ -6,6 +6,7 @@ import type {
   ILimits,
   ISessionView,
 } from '../contracts/index.js';
+import { offerItemsOf } from './description.js';
 import { byId } from './dom.js';
 import { forgetDrafts } from './drafts.js';
 
@@ -28,7 +29,11 @@ export const links = {
     text: told('showcase-text'),
     url: told('showcase-url'),
   },
-  offer: { title: told('offer-title'), text: told('offer-text') },
+  offer: {
+    title: told('offer-title'),
+    text: told('offer-text'),
+    items: offerItemsOf(told('offer-items')),
+  },
 };
 
 export const state: {

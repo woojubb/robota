@@ -82,7 +82,7 @@ describe('message files', () => {
       for (const text of [
         ...limits.map((code) => errors[code]),
         desk.totalReached,
-        landing.cost.note,
+        landing.plan.spent.text,
       ]) {
         expect(text).toContain('{time}');
         expect(text).not.toMatch(/UTC|tomorrow/u);

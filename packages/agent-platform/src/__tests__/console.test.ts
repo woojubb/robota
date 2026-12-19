@@ -18,6 +18,7 @@ import {
   guideOf,
   landingOf,
   memberLimitsOf,
+  offerItemsOf,
 } from '../console/description.js';
 import { REQUEST_ERRORS, RUN_ERRORS, duration, isDeadLink, untilReset } from '../console/format.js';
 import { tokenize } from '../console/highlight.js';
@@ -89,6 +90,20 @@ describe('embedded console', () => {
     expect(page).toContain(meta('offer-title', 'Free &#60;now&#62;'));
     expect(page).toContain(meta('offer-text', 'First &#34;part&#34;.\n\nSecond part.'));
     expect(await pageOf({})).toContain(meta('offer-title', ''));
+    expect(page).toContain(meta('offer-items', ''));
+    const items = [
+      { label: 'Runs "a" day', value: '50', note: 'All <together>.' },
+      { label: 'Days', value: '30' },
+    ];
+    const stated = await pageOf({ links: { offer: { ...offer, items } } });
+    const written = /platform-offer-items" content="([^"]*)"/.exec(stated)?.[1] ?? '';
+    expect(written).not.toMatch(/[<>]/);
+    const read = written.replace(/&#(\d+);/g, (_, code: string) =>
+      String.fromCharCode(Number(code)),
+    );
+    expect(offerItemsOf(read)).toEqual(items);
+    expect(offerItemsOf('')).toEqual([]);
+    expect(offerItemsOf('[{"label":"only"},7]')).toEqual([]);
     // The kit promises nothing about price or capacity on its own.
     const script = CONSOLE_FILES['/console/app.js']?.body ?? '';
     expect(script).not.toMatch(/\bbeta\b|nothing to pay|free capacity|no card/i);

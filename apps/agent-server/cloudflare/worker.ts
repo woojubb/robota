@@ -34,7 +34,7 @@ import {
   type IHostedLimits,
   type ILimitVariables,
 } from './limits.js';
-import { offerText } from './offer.js';
+import { offerOf } from './offer.js';
 import { RECOVERY_PATH, answerRecovery, restoreStorage, type IRestorable } from './recovery.js';
 
 export { ContainerProxy } from '@cloudflare/containers';
@@ -128,20 +128,18 @@ function executorFetch(env: IEnv): typeof fetch {
 }
 const CONSOLE_TITLE = 'Robota Platform';
 /** The service people use shows what can be built here, and publishes the terms of both. */
-const consoleLinks = (limits: IHostedLimits) => ({
+const consoleLinks = (limits: IHostedLimits, keptDays: number) => ({
   terms: 'https://desk.robota.io/terms',
   privacy: 'https://desk.robota.io/privacy',
   contact: 'contact@robota.io',
-  offer: {
-    title: 'Free while in beta',
-    text: offerText({
-      projects: MEMBER_PROJECTS,
-      runs: MEMBER_LIMITS.maxConcurrentRuns,
-      projectUnits: MEMBER_LIMITS.dailyUnitLimit,
-      accountUnits: limits.accountDailyUnits,
-      accountRuns: limits.accountDailyRuns,
-    }),
-  },
+  offer: offerOf({
+    projects: MEMBER_PROJECTS,
+    runs: MEMBER_LIMITS.maxConcurrentRuns,
+    projectUnits: MEMBER_LIMITS.dailyUnitLimit,
+    accountUnits: limits.accountDailyUnits,
+    accountRuns: limits.accountDailyRuns,
+    keptDays,
+  }),
   showcase: {
     title: 'Robota Desk',
     text: 'People make an agent that answers for them from what they tell it, and share it by link. Every answer is a run on this platform, through the same API you get.',
@@ -179,6 +177,10 @@ const report = (error: unknown, context: string): void => {
   console.error(`${context} failed:`, error instanceof Error ? error.message : 'unknown error');
 };
 
+/** How long a finished run is kept, for the data host and for what the console says. */
+const retentionDays = (env: IEnv): number =>
+  count('RUN_RETENTION_DAYS', env.RUN_RETENTION_DAYS, 30);
+
 /** One data host holds every record, so admission and limits stay serializable. */
 const dataObject = (env: IEnv): DurableObjectStub<PlatformData> =>
   env.DATA.get(env.DATA.idFromName('primary'));
@@ -198,7 +200,7 @@ export class PlatformData extends DurableObject<IEnv> implements IRestorable {
       accounts: { signUp: signUpOpen(env) },
       admission: hostedAdmission(limits),
       memberCeilings: memberCeilings(limits),
-      runRetentionDays: count('RUN_RETENTION_DAYS', env.RUN_RETENTION_DAYS, 30),
+      runRetentionDays: retentionDays(env),
       report,
     });
   }
@@ -391,7 +393,7 @@ function gateway(env: IEnv, ctx: ExecutionContext, role: TRole) {
     operatorTokens: list(env.OPERATOR_TOKENS),
     sessionSecret: env.SESSION_SECRET,
     consoleTitle: CONSOLE_TITLE,
-    consoleLinks: consoleLinks(hostedLimits(env)),
+    consoleLinks: consoleLinks(hostedLimits(env), retentionDays(env)),
     ...(env.API_HOST ? { consoleApiUrl: `https://${env.API_HOST}` } : {}),
     // Machines get no console, no sign-in and so no account mail; people get no key-based run API.
     ...(role === 'api' ? { sessions: null, assets: null } : accountMail(env)),
