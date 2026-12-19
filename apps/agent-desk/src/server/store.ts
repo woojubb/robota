@@ -63,6 +63,11 @@ export const AGENTS_PER_OWNER_DAY = 20;
 export const DEFAULT_DAILY_UNITS = 1_200_000;
 export const NETWORK_UNIT_SHARE = 0.15;
 export const OWNER_UNIT_SHARE = 0.4;
+/**
+ * How far turns that were let in together may take a share past its end, as a part of the day. Wide enough
+ * for a class that asks at once, and what bounds them when none of them means to stop.
+ */
+export const OVERRUN_UNIT_SHARE = 0.15;
 /** What a turn reserves when it begins: the most, and what a reply and a search are taken to cost. */
 export const RESERVE_CAP_UNITS = 8_000;
 const RESERVE_SEARCH_UNITS = 3_000;
@@ -788,11 +793,12 @@ export function createStore(sql: ISql) {
     if (owner) add(`o:${ownerKeyOf(text(owner, 'owner_id'))}`);
   }
 
-  /** Whose share of the day is used up, the network's or the owner's of a turn, if one is. */
+  /** Whose share of the day is used up (and `beyond` it), the network's or the owner's of a turn, if one is. */
   function shareUsedUp(
     row: TRow,
     dailyUnits: number | undefined,
     now: number,
+    beyond = 0,
   ): TUsedShare | undefined {
     if (dailyUnits === undefined) return undefined;
     const day = dayOf(now);
@@ -805,10 +811,10 @@ export function createStore(sql: ISql) {
     const net = row.net === null || row.net === undefined ? undefined : text(row, 'net');
     if (
       owner !== undefined &&
-      spent(`o:${ownerKeyOf(text(owner, 'owner_id'))}`) >= dailyUnits * OWNER_UNIT_SHARE
+      spent(`o:${ownerKeyOf(text(owner, 'owner_id'))}`) >= dailyUnits * (OWNER_UNIT_SHARE + beyond)
     )
       return 'owner_daily_limit';
-    return net !== undefined && spent(`n:${net}`) >= dailyUnits * NETWORK_UNIT_SHARE
+    return net !== undefined && spent(`n:${net}`) >= dailyUnits * (NETWORK_UNIT_SHARE + beyond)
       ? 'visitor_daily_limit'
       : undefined;
   }
@@ -1778,7 +1784,9 @@ export function createStore(sql: ISql) {
     /**
      * Decides, once for an action, what the turn may still read. Within the shares of the day all of it;
      * past them a smaller first search, then only the line that enough was read, and an agent that goes on
-     * after that line is stopped, because every further step reads everything before it again. The answer
+     * after that line is stopped, because every further step reads everything before it again. Once the
+     * turns let in together have gone past a share by as much as they may, one that has read nothing is
+     * stopped too. The answer
      * is kept with the action, so a search beside a message card, or a retry after the platform did not
      * answer, hands over and records what the first time did.
      */
@@ -1796,7 +1804,10 @@ export function createStore(sql: ISql) {
         if (row.outcome_action === actionId) return READINGS[before] ?? 'all';
         const used = shareUsedUp(row, dailyUnits, now);
         const told = before >= READINGS.indexOf('nothing');
-        const reading: TReading = !used ? 'all' : !searched ? 'less' : told ? used : 'nothing';
+        const past = shareUsedUp(row, dailyUnits, now, OVERRUN_UNIT_SHARE);
+        const first: TReading = past ?? 'less';
+        const next: TReading = told && used ? used : 'nothing';
+        const reading: TReading = !used ? 'all' : searched ? next : first;
         sql.run(
           'UPDATE turns SET outcome_action = ?, outcome_enough = ? WHERE id = ?',
           actionId,

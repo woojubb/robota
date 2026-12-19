@@ -1519,8 +1519,8 @@ describe('units are counted when they are spent, not when somebody reads the end
         ).join('\n\n'),
       },
     });
-    const useUp = (whose: 'n' | 'o') =>
-      made.h.db.prepare(`UPDATE unit_days SET units = 100000 WHERE key LIKE '${whose}:%'`).run();
+    const useUp = (whose: 'n' | 'o', units = 100_000) =>
+      made.h.db.prepare('UPDATE unit_days SET units = ? WHERE key LIKE ?').run(units, `${whose}:%`);
     return { ...made, useUp };
   }
 
@@ -1642,7 +1642,7 @@ describe('units are counted when they are spent, not when somebody reads the end
       ];
       h.db.prepare("UPDATE unit_days SET units = 0 WHERE key LIKE 'n:%'").run();
       const sent = await say('203.0.113.5');
-      useUp('n');
+      useUp('n', 10_000);
       h.platform.resume(sent.body.id);
       for (let i = 0; i < 3; i += 1) await h.call('GET', `/api/turns/${sent.body.id}`);
       return (h.platform.runs.get(sent.body.id)?.answered[0]?.toolResults ?? []).map(
@@ -1656,6 +1656,65 @@ describe('units are counted when they are spent, not when somebody reads the end
     const three = await read(['roses', 'garden', 'passage']);
     expect(three).toHaveLength(3);
     expect(three.join('').length).toBeLessThanOrEqual(12_000 + 3 * (ENOUGH_READ.length + 2));
+  });
+
+  it.each([
+    ['n', 'visitor_daily_limit'],
+    ['o', 'agent_daily_limit'],
+  ] as const)(
+    'stops a turn that has read nothing far past a share (%s), and gives its message back',
+    async (whose, code) => {
+      const { h, say, useUp } = await withGarden();
+      h.platform.state.script = () => [
+        { pause: true },
+        { calls: [search('roses')] },
+        { output: 'ok', units: 1 },
+      ];
+      const asked = () =>
+        h.db
+          .prepare(
+            'SELECT (SELECT SUM(messages) FROM net_daily) AS net, (SELECT SUM(messages) FROM owner_daily) AS owner',
+          )
+          .get();
+      const sent = await say('203.0.113.5');
+      expect(asked()).toEqual({ net: 1, owner: 1 });
+      useUp(whose);
+      h.platform.resume(sent.body.id);
+      const read = await h.call('GET', `/api/turns/${sent.body.id}`);
+      expect(read.body).toMatchObject({ status: 'failed', error: code, steps: [] });
+      expect(h.platform.runs.get(sent.body.id)?.answered).toHaveLength(0);
+      expect(asked()).toEqual({ net: 0, owner: 0 });
+    },
+  );
+
+  it('holds turns that were let in together near the share, whatever each of them still wants', async () => {
+    const day = 600_000;
+    const { h, cookie, agent, say, counted } = await setup(day);
+    // Hangul, where a search hands over about four times as many tokens as in English.
+    for (const title of ['One', 'Two', 'Three'])
+      await h.call('POST', `/api/agents/${agent.id}/knowledge`, {
+        cookie,
+        body: { title, text: '\uAC00\uACA9 \uC548\uB0B4 '.repeat(1_800) },
+      });
+    h.platform.state.script = () => [
+      { pause: true },
+      { calls: [search('\uAC00\uACA9'), search('\uC548\uB0B4')] },
+      { pause: true },
+    ];
+    const begun: string[] = [];
+    for (
+      let answer = await say('203.0.113.5');
+      answer.status === 202;
+      answer = await say('203.0.113.5')
+    )
+      begun.push(answer.body.id);
+    for (const id of begun) h.platform.resume(id);
+    const read = [];
+    for (const id of begun) read.push((await h.call('GET', `/api/turns/${id}`)).body.status);
+    expect(read).toContain('working');
+    expect(read).toContain('failed');
+    // The share, the part it may be passed by, and the one turn that crossed the line.
+    expect(counted()).toBeLessThan(day * (0.15 + 0.15) + 30_000);
   });
 
   it('never ends a turn past the share in place of a card for the visitor', async () => {

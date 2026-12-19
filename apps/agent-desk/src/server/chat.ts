@@ -392,7 +392,8 @@ async function act(deps: IChatDeps, turn: ITurnRecord, run: IPlatformRun): Promi
   );
   let searched = earlier.length;
   // Every admitted turn has its first search (all the calls of its first step that searches), a smaller
-  // one past the shares. What the visitor decided is carried out, and a first card is always shown.
+  // one past a share, until the turns let in together are far past it. What the visitor decided is carried
+  // out, and a first card is always shown.
   const reading = await deps.store.decideReading(
     turn.id,
     action.id,
@@ -412,7 +413,9 @@ async function act(deps: IChatDeps, turn: ITurnRecord, run: IPlatformRun): Promi
   if ((reading === 'visitor_daily_limit' || reading === 'owner_daily_limit') && !card) {
     // The run is left without its answer: it makes no further call, and the platform lets it lapse.
     const code = reading === 'owner_daily_limit' && !turn.tryout ? 'agent_daily_limit' : reading;
-    await deps.store.failTurn(turn.id, code, deps.now(), false, true);
+    // A turn that was let in and then did nothing for the visitor is given back.
+    const refund = turn.steps.length === 0 ? 'always' : false;
+    await deps.store.failTurn(turn.id, code, deps.now(), refund, true);
     return reload(deps, turn);
   }
   // What the answer has read so far, over all its searches.
