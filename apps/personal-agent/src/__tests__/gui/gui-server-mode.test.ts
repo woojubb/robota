@@ -4,7 +4,7 @@ import { connect } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { guiHeadHtml, resolveGuiRoot } from '../../base/server/page.js';
-import { publicWsUrl } from '../../base/sessions/pool.js';
+import { publicWsUrl } from '../../base/server/local-mode.js';
 import { findChromium } from '../../testing/browser-driver.js';
 import { startHarness } from '../../testing/harness.js';
 

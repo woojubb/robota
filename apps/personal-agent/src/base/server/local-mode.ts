@@ -22,21 +22,21 @@ import {
 import { createHttpTransport } from '@robota-sdk/agent-transport/http';
 import { WsTransport } from '@robota-sdk/agent-transport/ws';
 
-import { createPersonalAgent } from './agent.js';
-import { boundGuiPort, loadGuiPort, saveGuiPort } from '../server/gui-port.js';
+import { createPersonalAgent } from '../sessions/agent.js';
+import { boundGuiPort, loadGuiPort, saveGuiPort } from './gui-port.js';
 import { startLoopbackGuiServer } from '@robota-sdk/agent-local-host';
 
-import { GUI_LABELS, guiHeadHtml, resolveGuiRoot } from '../server/page.js';
-import { createOwedRedactions } from './owed-redactions.js';
-import { assertUnsealed } from '../unit/activity.js';
+import { GUI_LABELS, guiHeadHtml, resolveGuiRoot } from './page.js';
+import { createOwedRedactions } from '../sessions/owed-redactions.js';
+import { assertUnsealed, createUnitActivity } from '../unit/activity.js';
 
-import type { IHeldConversations, ILiveConversation } from '../../conversations/forgetting.js';
+import type { IHeldConversations, ILiveConversation } from '../sessions/live-sessions.js';
 import type { IUnitActivity } from '../unit/activity.js';
 
 import type { IAIProvider, IToolWithEventService, TPermissionMode } from '@robota-sdk/agent-core';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { IPersonalAgent } from './agent.js';
+import type { IPersonalAgent, IPersonalContributions } from '../sessions/agent.js';
 import type {
   IRuntimeHostHandle,
   InteractiveSession,
@@ -57,6 +57,8 @@ function once(close: () => Promise<void>): () => Promise<void> {
 }
 
 export interface ILocalModeOptions {
+  /** What the features tell the sessions this agent runs. */
+  readonly contributions: IPersonalContributions;
   readonly stateDir: string;
   readonly provider: IAIProvider;
   /** The model the provider profile names; sessions send it as written. */
@@ -87,7 +89,7 @@ export interface ILocalModeOptions {
   readonly server?: IServerExposure;
   /**
    * The unit's admission: it is the `sessionActivity` of every session this agent runs, and a debt a
-   * forget still owes counts as pending on it. Absent, nothing is gated.
+   * forget still owes counts as pending on it. Absent, the agent has one nobody pauses.
    */
   readonly activity?: IUnitActivity;
 }
@@ -130,16 +132,16 @@ export interface ILocalMode {
 }
 
 export async function startLocalMode(options: ILocalModeOptions): Promise<ILocalMode> {
+  const activity = options.activity ?? createUnitActivity();
   const owed = createOwedRedactions();
   // A debt is held in memory only: a process that exits with one would bring the forgotten text back.
-  options.activity?.count('owed redactions', () => owed.pending());
+  activity.count('owed redactions', () => owed.pending());
   const agent = createPersonalAgent({
+    contributions: options.contributions,
     stateDir: options.stateDir,
     owedRedactions: owed,
-    ...(options.activity !== undefined && {
-      sessionActivity: options.activity,
-      seal: options.activity,
-    }),
+    sessionActivity: activity,
+    seal: activity,
     provider: options.provider,
     model: options.model,
     ...(options.tools !== undefined && { tools: options.tools }),
@@ -166,9 +168,7 @@ export async function startLocalMode(options: ILocalModeOptions): Promise<ILocal
     if (options.gui !== false) {
       const webRoot = options.webRoot ?? resolveGuiRoot();
       if (webRoot === undefined)
-        throw new Error(
-          'The web UI is not built: run `pnpm --filter robota-personal-agent build`',
-        );
+        throw new Error('The web UI is not built: run `pnpm --filter robota-personal-agent build`');
       const remembered = options.server === undefined ? loadGuiPort(options.stateDir) : undefined;
       const port = options.server?.guiPort ?? options.guiPort ?? remembered ?? 0;
       let started: ILoopbackGuiServer;
@@ -252,7 +252,7 @@ export async function startLocalMode(options: ILocalModeOptions): Promise<ILocal
           primary: slot.current,
           build: (resumeSessionId) => {
             // A chat opened or resumed once the stop has flushed the state would write it again.
-            assertUnsealed(options.activity);
+            assertUnsealed(activity);
             return buildRuntimeSession({
               ...agent.chatRecipe(),
               ...(resumeSessionId !== undefined && { resumeSessionId }),

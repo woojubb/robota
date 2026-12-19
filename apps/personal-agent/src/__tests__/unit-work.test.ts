@@ -239,6 +239,7 @@ function channelOn(
   const book = new GoalBook({ store: createMemoryGoalStore() });
   const opened: IExtraSessionOptions[] = [];
   const channel = createChannelTurns({
+    managed: true,
     book,
     approvals: createApprovalRegistry(book),
     activity: unit.activity,

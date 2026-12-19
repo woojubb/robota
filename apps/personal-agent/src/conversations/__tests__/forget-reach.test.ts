@@ -23,7 +23,8 @@ import {
 } from '../../base/sessions/session-stores.js';
 
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-framework';
-import type { ILiveConversation } from '../forgetting.js';
+import type { ILiveConversation } from '../../base/sessions/live-sessions.js';
+import { createUnitActivity } from '../../base/unit/activity.js';
 
 const FACT = 'The vault code is 4471-ZETA';
 const GONE = '[forgotten]';
@@ -156,6 +157,7 @@ function holders(dir: string, needle: string): string[] {
 async function world(dir: string) {
   const sideChats = createSideChatBook(createStateFiles(join(dir, 'side-chats')));
   const forgetting = createConversationForgetting({
+    activity: createUnitActivity(),
     stateDir: dir,
     root: createStateFiles(dir, { tighten: false }),
     sideChats,

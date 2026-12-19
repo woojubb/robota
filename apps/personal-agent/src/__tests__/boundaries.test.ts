@@ -82,21 +82,6 @@ const files = (list: readonly string[], removedBy: string): IFileException[] =>
 /** Imports that point against the table. */
 const WRONG_WAY: readonly IEdgeException[] = [
   ...edges(
-    'base/sessions/agent.ts',
-    ['cases/tools.ts', 'connectors/tools.ts', 'tasks/offers/tools.ts'],
-    'each feature hands in the names of its run-only tools as data',
-  ),
-  ...edges(
-    'base/sessions/pool.ts',
-    ['base/server/gui-port.ts', 'base/server/page.ts'],
-    'the session pool and the listeners are separate files',
-  ),
-  ...edges(
-    'base/sessions/pool.ts',
-    ['conversations/forgetting.ts'],
-    'the live session list belongs to the sessions layer',
-  ),
-  ...edges(
     'connectors/connection.ts',
     ['knowledge/wiki.ts', 'sync/keep.ts', 'sync/sync.ts'],
     'connectors declare the content they hand over instead of importing who files it',

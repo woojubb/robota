@@ -24,7 +24,12 @@ export interface IChannelTurnsOptions {
    * Each message holds a permit from its arrival until its reply, through any wait behind earlier
    * messages and any approval it parks on. While the unit is paused a message is refused, not queued.
    */
-  readonly activity?: IUnitActivity;
+  readonly activity: IUnitActivity;
+  /**
+   * Whether a host manages this unit. Only then is a channel conversation held to "start new work only
+   * while a message is in process": an unmanaged install is never paused, so its sessions are not gated.
+   */
+  readonly managed: boolean;
 }
 
 export interface IChannelTurns {
@@ -67,7 +72,7 @@ export function createChannelTurns(options: IChannelTurnsOptions): IChannelTurns
       permissionMode: 'acceptEdits',
       keepWith: 'chats',
       // A message that was admitted runs to its end even if the unit is paused while it waits its turn.
-      ...(options.activity !== undefined && {
+      ...(options.managed && {
         activity: {
           enter: () => ((admitted.get(key)?.size ?? 0) > 0 ? () => undefined : undefined),
         },
@@ -148,19 +153,16 @@ export function createChannelTurns(options: IChannelTurnsOptions): IChannelTurns
   return {
     runTurn(key, text) {
       if (stopped) return Promise.reject(new Error('Channel turns are stopping'));
-      const permit = options.activity?.admit();
-      if (options.activity !== undefined && permit === undefined) {
+      const permit = options.activity.admit();
+      if (permit === undefined) {
         return Promise.reject(new Error(UNIT_PAUSED_MESSAGE));
       }
       const queueKey = `${key.channel}\u0000${key.conversationId}`;
       const release = (): void => {
-        if (permit === undefined) return;
         admitted.get(queueKey)?.delete(permit);
         permit.release();
       };
-      if (permit !== undefined) {
-        admitted.set(queueKey, (admitted.get(queueKey) ?? new Set()).add(permit));
-      }
+      admitted.set(queueKey, (admitted.get(queueKey) ?? new Set()).add(permit));
       let session: TChannelSession;
       try {
         session = sessionFor(key.channel, key.conversationId);
