@@ -7,7 +7,8 @@
  *   PLATFORM_URL=... PLATFORM_KEY=... node scripts/korean-check.mjs --limit-usd 2 --usd-per-million 3
  *
  * `--usd-per-million` is what a million of the platform's units costs, `--only` a part of the names to run.
- * A conversation is not begun when it could pass the limit. Neither address nor key is ever printed.
+ * A conversation is not begun when it could pass the limit, and its run is deleted on the platform after it.
+ * Neither address nor key is ever printed.
  */
 import { randomUUID } from 'node:crypto';
 import { readFileSync, realpathSync } from 'node:fs';
@@ -202,7 +203,13 @@ async function converse(one, { core, ports }, composed, platform) {
     hasRead ||= fromWeb.length > 0;
     run = await platform.answerRun(id, run.action.id, results);
   }
-  const said = agent.read(String(run.result?.output ?? ''), refs);
+  const known = [
+    ...(one.web ?? []).map(({ url }) => url),
+    ...(one.say.match(/https?:\/\/\S+/gu) ?? []),
+  ];
+  const said = agent.read(String(run.result?.output ?? ''), refs, hasRead ? known : undefined);
+  // Nothing is lost when it stays: the people in it are made up.
+  await platform.deleteRun(id).catch(() => undefined);
   // A run that did not say what it used counts with the guess, so that the limit holds.
   const units = Number(run.usage?.units ?? composed.units);
   const status = ENDED.includes(run.status) ? run.status : 'without an answer in time';
@@ -262,7 +269,9 @@ async function loadApp() {
   });
   const { stage } = await vite.ssrLoadModule('/src/server/__tests__/stage.ts');
   const { createPlatform } = await vite.ssrLoadModule('@robota-sdk/service-kit');
-  return { stage, createPlatform, close: () => vite.close() };
+  const { createPlatformRuns } = await vite.ssrLoadModule('/src/server/platform-runs.ts');
+  const reach = (options) => Object.assign(createPlatform(options), createPlatformRuns(options));
+  return { stage, reach, close: () => vite.close() };
 }
 
 async function main() {
@@ -282,13 +291,13 @@ async function main() {
   const { cases, ...manner } = JSON.parse(readFileSync(SET, 'utf8'));
   const chosen = cases.filter(({ name }) => !values.only || name.includes(values.only));
   if (chosen.length === 0) throw new Error('No conversation has that in its name.');
-  const { stage, createPlatform, close } = await loadApp();
+  const { stage, reach, close } = await loadApp();
   try {
     const { failed, left } = await runSet({
       cases: chosen,
       manner,
       open: (one) => openDesk(stage, one, manner),
-      platform: createPlatform({ baseUrl: PLATFORM_URL, key: PLATFORM_KEY }),
+      platform: reach({ baseUrl: PLATFORM_URL, key: PLATFORM_KEY }),
       limitUsd,
       usdPerMillion,
       print: (line) => console.log(line),

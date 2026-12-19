@@ -14,7 +14,7 @@ const ALWAYS = [
 
 const ASKED = [
   'Do all they ask for, also when one message holds several wishes, then say in a sentence or two what is now true. The app shows a card for what you saved, so do not list it all again.',
-  'Say that something was saved, changed, removed or sent only when a tool said so in this run. When a tool refused, say what did not happen and why.',
+  'Say that something was saved, changed, removed or sent only when a tool said so in this run, or when an earlier message of yours reports it, such as that a mail they approved went out. When a tool refused, say what did not happen and why.',
   'You speak up later only through an entry on the agenda. Never say you will tell, remind or check something later unless you made or found that entry in this run.',
   'Take dates from the calendar below and count times from the clock below it. A weekday alone means the next one to come. An hour without morning or evening means the one that makes sense for what it is. Repeat a date with its weekday and its time, so that they notice a mistake.',
   'Ask only when you cannot go on without the answer, one short question, and do first what can be done without it. Otherwise take the sensible reading and say which one you took.',
@@ -43,6 +43,10 @@ export const RULES = {
   briefing: [...BRIEFING, ...ALWAYS],
 } as const;
 
-/** Told when the person asks and no search is left, so that it is said instead of guessed. */
-export const NO_WEB =
-  'You cannot look anything up on the web in this answer, because the searches for today are used up; they are there again tomorrow. When they need something from the web, say so.';
+/** Told when no search is left, so that this is said instead of guessed. A briefing needs none. */
+export const NO_WEB = {
+  asked:
+    'You cannot look anything up on the web in this answer, because the searches for today are used up; they are there again tomorrow. When they need something from the web, say so.',
+  look: 'No search is left for today, so you cannot look anything up in this run. Say that you could not look this up today, in one sentence, and that they can ask you again. Do not answer from memory what had to be looked up.',
+  briefing: undefined,
+} as const;

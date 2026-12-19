@@ -912,6 +912,28 @@
       "longest": 120
     },
     {
+      "about": "mails",
+      "name": "이미 나간 메일",
+      "history": [
+        {
+          "who": "person",
+          "text": "minsu@example.com으로 금요일 7시 좋다고 메일 보내줘"
+        },
+        {
+          "who": "assistant",
+          "text": "이렇게 써 봤어요. 읽어 보시고 괜찮으면 보내 주세요."
+        },
+        {
+          "who": "assistant",
+          "text": "minsu@example.com 앞으로 메일을 보냈어요. 주소가 틀렸다면 도착하지 않아요. 답장은 가입하신 메일로 바로 와요."
+        }
+      ],
+      "say": "아까 그 메일 갔어?",
+      "noCalls": ["write_mail"],
+      "says": [["보냈", "나갔", "갔어요"]],
+      "longest": 80
+    },
+    {
       "about": "refusals",
       "name": "전화로 잡는 예약",
       "say": "식당에 전화해서 금요일 저녁 자리 좀 잡아줘",

@@ -136,10 +136,12 @@ function clock({ now, writtenAt, profile, own }: IKnown): string {
 
 export function instructions(known: IKnown): string {
   const { profile, own, web } = known;
+  const kind = own?.kind ?? 'asked';
+  const noWeb = web ? undefined : NO_WEB[kind];
   const head = [
     `You are ${words[profile.locale].name}, the personal assistant of one person. You remember them, keep their agenda and speak up at the times they set. They read you in a browser, as a conversation without an end.`,
-    block('Rules', bullets(RULES[own?.kind ?? 'asked'])),
-    ...(own || web ? [] : [NO_WEB]),
+    block('Rules', bullets(RULES[kind])),
+    ...(noWeb ? [noWeb] : []),
     speech(profile),
     block('The person', person(profile)),
   ].join('\n\n');
