@@ -98,6 +98,7 @@ export interface IFakeTurn {
 
 export interface IFakeScript extends IFakeTurn {
   readonly tools?: readonly string[];
+  readonly apiKeySource?: string;
   /**
    * What the same process does for each further user message. The process stays alive after its
    * last scripted turn, as the executable does, and ends its stream if asked for more.
@@ -244,7 +245,7 @@ export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
           mcp_servers: [{ name: 'host', status: 'connected', source: 'sdk' }],
           plugins: [],
           permissionMode: 'default',
-          apiKeySource: 'none',
+          apiKeySource: script.apiKeySource ?? 'ANTHROPIC_API_KEY',
           claude_code_version: PINNED_NATIVE_RUNTIME.executableVersion,
         });
       yield init();

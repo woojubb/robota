@@ -4,7 +4,7 @@
 
 A managed-run adapter that drives one pinned, unmodified local native agent runtime under the
 host's durable execution journal. The adapter is a private workspace package that the CLI can
-bundle, and the user supplies the separately installed runtime and their own subscription.
+bundle, and the user supplies the separately installed runtime and their own model API key.
 
 ## Contract
 
@@ -26,11 +26,11 @@ bundle, and the user supplies the separately installed runtime and their own sub
 - Each native call is bound by its native call identity: the permission request, the tool-server
   call and the admitted frame must carry the same identity and arguments, each call is answered
   exactly once, and only after the host settled it.
-- The credential is a reference in the provider profile, resolved by the host for this provider
-  only. The model service credential is bound to the official API root. A local test destination
-  needs an explicit host grant and its own credential reference. The launcher hands the credential
-  solely to the native process environment. Host tools, their children and native child programs
-  never receive it.
+- The credential is a reference to the user's model API key in the provider profile, resolved by
+  the host for this provider only. The model service credential is bound to the official API root.
+  A local test destination needs an explicit host grant and its own credential reference. The
+  launcher hands the credential solely to the native process environment. Host tools, their
+  children and native child programs never receive it.
 - The native SDK and executable live only in an owner-local install root outside the repository,
   created from this package's committed manifest and lockfile. Before the provider loads anything
   from it, the root must belong to the user and be writable by nobody else, hold exactly that
@@ -63,7 +63,7 @@ bundle, and the user supplies the separately installed runtime and their own sub
   room for by closing another.
 - A transcript is retained only when the host supplies restart storage, in the owning session's
   private journal directory, so deleting the session removes it. The host seal carries its
-  fingerprint and no credential.
+  fingerprint and no credential. A change in authentication method cannot resume that transcript.
 
 ## Non-goals
 

@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { assertExecutableUnchanged, verifyExecutable } from '../native-executable.js';
 import {
@@ -11,6 +11,7 @@ import {
   checkedDestination,
   createNativeLauncher,
   nativeEnvironment,
+  nativeLaunchEnvironment,
   sandboxProfile,
 } from '../native-process.js';
 import {
@@ -147,6 +148,8 @@ describe('native executable verification', () => {
 describe('native process boundary', () => {
   it('builds the native environment from nothing and leaves the credential out of it', () => {
     process.env['NATIVE_BOUNDARY_PROBE'] = 'host-only';
+    vi.stubEnv('ANTHROPIC_API_KEY', 'host-api-key');
+    vi.stubEnv('CLAUDE_CODE_OAUTH_TOKEN', 'host-subscription-token');
     try {
       const environment = nativeEnvironment({
         scratch: '/scratch',
@@ -154,6 +157,7 @@ describe('native process boundary', () => {
       });
       expect(environment).not.toHaveProperty('NATIVE_BOUNDARY_PROBE');
       expect(environment).not.toHaveProperty(NATIVE_CREDENTIAL_VARIABLE);
+      expect(environment).not.toHaveProperty('CLAUDE_CODE_OAUTH_TOKEN');
       expect(environment).toMatchObject({
         HOME: join('/scratch', 'home'),
         CLAUDE_CONFIG_DIR: join('/scratch', 'config'),
@@ -163,7 +167,23 @@ describe('native process boundary', () => {
       });
     } finally {
       delete process.env['NATIVE_BOUNDARY_PROBE'];
+      vi.unstubAllEnvs();
     }
+  });
+
+  it('hands only the model API key to the native process even if the SDK offers other auth variables', () => {
+    const environment = nativeLaunchEnvironment(
+      {
+        HOME: '/scratch/home',
+        ANTHROPIC_API_KEY: 'replaced-key',
+        ANTHROPIC_AUTH_TOKEN: 'other-bearer',
+        CLAUDE_CODE_OAUTH_TOKEN: 'other-subscription',
+        CLAUDE_CODE_OAUTH_REFRESH_TOKEN: 'other-refresh',
+        CLAUDE_CODE_OAUTH_SCOPES: 'other-scope',
+      },
+      'synthetic-api-key',
+    );
+    expect(environment).toEqual({ HOME: '/scratch/home', ANTHROPIC_API_KEY: 'synthetic-api-key' });
   });
 
   it('binds the model service credential to the official HTTPS root', () => {

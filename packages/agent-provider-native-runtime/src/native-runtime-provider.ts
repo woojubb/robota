@@ -46,7 +46,7 @@ export interface INativeRuntimeDependencies {
 export interface INativeRuntimeProviderOptions {
   /** The provider name the host selected; managed turns refuse a mismatch. */
   readonly name: string;
-  /** The subscription token, resolved by the host from a credential reference. */
+  /** The user-owned model API key, resolved by the host from a credential reference. */
   readonly credential: string | undefined;
   /** The owner-local directory the install script put the pinned native runtime in. */
   readonly nativeRoot: string | undefined;
@@ -77,6 +77,8 @@ const DEFAULT_INTERRUPT_GRACE_MS = 10_000;
 const DEFAULT_LATE_INTERRUPT_GRACE_MS = 20_000;
 /** What a cancelled turn may take beyond both stop graces: the host settling the calls it held. */
 const SETTLE_MARGIN_MS = 5_000;
+/** A saved subscription-authenticated transcript must never resume under API-key billing. */
+const AUTHENTICATION_ROUTE = 'model-api-key-v1';
 
 /** What a turn that starts a process, or restarts one, shares before it runs. */
 interface ILaunchPlan {
@@ -145,6 +147,8 @@ export class NativeRuntimeProvider implements IManagedRunProvider {
     options: INativeRuntimeProviderOptions,
     dependencies: Partial<INativeRuntimeDependencies> = {},
   ) {
+    if (/^sk-ant-oat/iu.test(options.credential ?? ''))
+      throw refusal(options.name, 'configure a model API key instead of a subscription token');
     this.name = options.name;
     this.#options = options;
     this.#dependencies = { ...DEFAULT_DEPENDENCIES, ...dependencies };
@@ -284,6 +288,7 @@ export class NativeRuntimeProvider implements IManagedRunProvider {
         runtime.root,
         input.model,
         this.#destination?.href ?? null,
+        AUTHENTICATION_ROUTE,
         this.#options.credentialReference,
       ],
       ...(position === undefined ? {} : { position }),
