@@ -134,6 +134,9 @@ describe('the check of a run', () => {
     expect(warning).toMatch(/^::warning .*budget/);
     expect(warning).toContain('until the operator ends the cause at the provider');
     await expect(checkDelivered('staging', api, key)).rejects.toThrow(/model-billing/);
+    await expect(checkDelivered('production', api, key, { requireRun: true })).rejects.toThrow(
+      /model-billing/,
+    );
     const broken = await failing('agent.run/model-network');
     await expect(checkDelivered('production', broken.api, broken.key)).rejects.toThrow(
       /model-network/,
