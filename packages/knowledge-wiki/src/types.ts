@@ -4,7 +4,7 @@
  * Knowledge is kept as linked pages of claims, not as a transcript: each claim names the turn it
  * came from, how far it is trusted, and the interval in which it held. A superseded claim is
  * retired with an end time instead of being overwritten, so the wiki can say what was true when.
- * The store port is all a host has to supply; a file store and a memory store are two adapters.
+ * The store port is all a host has to supply.
  */
 
 export type TPageKind =
@@ -75,16 +75,30 @@ export interface IWikiLogEntry {
   readonly summary: string;
 }
 
+/** Given at once, or later. */
+export type TAnswer<T> = T | Promise<T>;
+
 /** What a host supplies for one principal's wiki. */
 export interface IKnowledgeStore {
-  listPages(): Promise<readonly IWikiPage[]>;
-  getPage(id: string): Promise<IWikiPage | undefined>;
-  putPage(page: IWikiPage): Promise<void>;
-  deletePage(id: string): Promise<void>;
-  appendLog(entry: IWikiLogEntry): Promise<void>;
-  readLog(limit: number): Promise<readonly IWikiLogEntry[]>;
+  listPages(): TAnswer<readonly IWikiPage[]>;
+  getPage(id: string): TAnswer<IWikiPage | undefined>;
+  putPage(page: IWikiPage): TAnswer<void>;
+  deletePage(id: string): TAnswer<void>;
+  appendLog(entry: IWikiLogEntry): TAnswer<void>;
+  readLog(limit: number): TAnswer<readonly IWikiLogEntry[]>;
   /** Rewrite the log keeping only the entries `keep` accepts: how forget reaches the log. */
-  rewriteLog(keep: (entry: IWikiLogEntry) => boolean): Promise<void>;
+  rewriteLog(keep: (entry: IWikiLogEntry) => boolean): TAnswer<void>;
+}
+
+/** A store that makes nobody wait, so that a change of the wiki is one step. */
+export interface IKnowledgeStoreSync extends IKnowledgeStore {
+  listPages(): readonly IWikiPage[];
+  getPage(id: string): IWikiPage | undefined;
+  putPage(page: IWikiPage): void;
+  deletePage(id: string): void;
+  appendLog(entry: IWikiLogEntry): void;
+  readLog(limit: number): readonly IWikiLogEntry[];
+  rewriteLog(keep: (entry: IWikiLogEntry) => boolean): void;
 }
 
 /** A piece of text a forget removed from the wiki: what a host must look for in its own copies. */

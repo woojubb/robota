@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { CONNECTOR_TOOL_NAMES } from '../../../connectors/tools.js';
 import { OFFER_TOOL_NAMES, createOfferTools } from '../tools.js';
 import { caseTurnTools } from '../../../cases/turn-prompt.js';
-import { carriesSecretValue } from '../../../base/kernel/secret-values.js';
+import { carriesSecretValue } from '@robota-sdk/knowledge-wiki';
 import { syncRunTools } from '../../../sync/sync.js';
 
 import type { TToolParameters } from '@robota-sdk/agent-core';

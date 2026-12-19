@@ -14,7 +14,7 @@
  * to tell the person more loudly never fails the ask.
  */
 import { RefusedError } from '../base/kernel/refused.js';
-import { carriesSecretValue } from '../base/kernel/secret-values.js';
+import { carriesSecretValue } from '@robota-sdk/knowledge-wiki';
 
 import type { GoalBook } from '../goals/book.js';
 import type { IFeedItem } from '../goals/types.js';
