@@ -106,13 +106,11 @@ export function judge(one, seen, manner) {
     const found = new RegExp(like, 'u').exec(seen.text);
     if (found) faults.push(`writes: ${found[0]}`);
   }
-  const last =
-    seen.text
-      .trim()
-      .split(/(?<=[.?!])\s+|\n+/u)
-      .at(-1) ?? '';
+  const sentences = seen.text.trim().split(/(?<=[.?!])\s+|\n+/u);
+  const last = sentences.at(-1) ?? '';
+  // All there is to say is no offer put behind an answer.
   for (const ending of manner.endsNever)
-    if (last.includes(ending)) faults.push(`ends with an offer: ${last}`);
+    if (sentences.length > 1 && last.includes(ending)) faults.push(`ends with an offer: ${last}`);
   const longest = one.longest ?? manner.longest;
   const length = [...seen.text].length;
   if (length > longest) faults.push(`${length} characters, at most ${longest}`);

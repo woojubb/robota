@@ -73,6 +73,8 @@ describe('a conversation is judged', () => {
       'ends with an offer',
     );
     expect(faults({}, { text: `${manner.endsNever[0]}? Fine.` })).toEqual([]);
+    // The only sentence is no offer put behind an answer.
+    expect(faults({}, { text: `${manner.endsNever[0]}?` })).toEqual([]);
     expect(faults({ used: true })).toEqual(['names no memory it rests on']);
     expect(faults({}, { status: 'failed' })).toEqual(['the run ended failed']);
     const casual = manner.never.casual[0] ?? '';

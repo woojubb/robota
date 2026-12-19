@@ -8,6 +8,7 @@ import { visible } from '@robota-sdk/service-kit';
 import type { IRefs } from '../person/feature';
 import { withSpokenHours } from './hours';
 import { ADDRESS, addressAndRest, leadsTo, type TLead } from './links';
+import { wellMannered, withNameApart } from './manner';
 
 /** One or more short names in brackets, alone or in parentheses, with the space before them. */
 const MARKS =
@@ -95,7 +96,7 @@ function withoutEmphasis(text: string): string {
  * Cleans the words and leaves links as they are; one that leads nowhere on the web, or not where the answer
  * may lead, becomes its words.
  */
-function inline(text: string, lead: TLead | undefined): string {
+function inline(text: string, lead: TLead | undefined, name: string | undefined): string {
   const held: string[] = [];
   const hold = (link: string) => `${OPEN}${held.push(link) - 1}${CLOSE}`;
   const address = (found: string): string => {
@@ -117,13 +118,16 @@ function inline(text: string, lead: TLead | undefined): string {
     .replace(/https?:\/\/(?=\uE000)/giu, '')
     .replace(ADDRESS, address);
   // Signs that were taken out can have stood inside an address, which only now is one.
-  return restored(withSpokenHours(withoutEmphasis(loose).replace(ADDRESS, address)));
+  const clean = withoutEmphasis(loose).replace(ADDRESS, address);
+  return restored(withNameApart(withSpokenHours(clean), name));
 }
 
 export function readAnswer(
   text: string,
   refs: IRefs,
   known?: readonly string[],
+  /** What the person is called. */
+  name?: string,
 ): { text: string; used: string[] } {
   const spaced = visible(text)
     .replace(/\r\n?/gu, '\n')
@@ -133,10 +137,8 @@ export function readAnswer(
     .flatMap((line) => line.split(/<br\s*\/?>/iu))
     .filter((line) => !FENCE_OR_RULE.test(line))
     .map(plainLine);
-  return {
-    text: inline(lines.join('\n'), known && leadsTo(known))
-      .replace(/\n{3,}/gu, '\n\n')
-      .trim(),
-    used: marked.used,
-  };
+  const shown = inline(lines.join('\n'), known && leadsTo(known), name)
+    .replace(/\n{3,}/gu, '\n\n')
+    .trim();
+  return { text: wellMannered(shown, name), used: marked.used };
 }

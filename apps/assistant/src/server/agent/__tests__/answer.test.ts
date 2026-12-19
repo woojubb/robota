@@ -45,6 +45,12 @@ describe('hours the model copied from a clock that counts to 24', () => {
   });
 });
 
+describe('the name of the person and the end of an answer', () => {
+  it.each(answers.manner)('are as people write them: $shown', (one) => {
+    expect(readAnswer(one.wrote, given(), undefined, one.name).text).toBe(one.shown);
+  });
+});
+
 describe('an answer that says something was done or will be told', () => {
   it.each(done.claims)('is heard in: %s', (text) => {
     expect(claims(text)).toBe(true);

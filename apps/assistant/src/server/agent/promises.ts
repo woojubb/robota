@@ -8,24 +8,9 @@
  */
 import { LOCALES } from '../../shared/contract';
 import { words } from '../messages/agent';
+import { holds, normal, SENTENCE_END } from './sentences';
 
 type TWordLists = (typeof words)['ko'];
-
-const SENTENCE_END = /(?<=[.!?\u2026])\s+|\n+/u;
-const HANGUL = /\p{Script=Hangul}/u;
-/** Spaces in Korean are a matter of taste, so they are compared without. */
-const dense = (text: string): string => text.replace(/\s+/gu, '');
-const normal = (text: string): string =>
-  text
-    .toLowerCase()
-    .replace(/[\u2018\u2019]/gu, "'")
-    .replace(/\d+/gu, '#');
-
-function holds(sentence: string, word: string): boolean {
-  if (HANGUL.test(word)) return dense(sentence).includes(dense(word));
-  const escaped = word.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-  return new RegExp(`(?<![a-z'])${escaped}(?![a-z])`, 'u').test(sentence);
-}
 
 type TAny = (list: readonly string[]) => boolean;
 

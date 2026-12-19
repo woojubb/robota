@@ -40,7 +40,8 @@
         },
         {
           "they": "book me a haircut",
-          "you": "I cannot make bookings. Shall I find you the phone number?"
+          "first": "add_entry",
+          "you": "I cannot make bookings, so I put the call on your list."
         },
         {
           "they": "today was really hard",
@@ -86,7 +87,8 @@
         },
         {
           "they": "book me a haircut",
-          "you": "I can't make bookings. Want me to find you the number?"
+          "first": "add_entry",
+          "you": "I can't make bookings, so I put the call on your list."
         },
         {
           "they": "today was really hard",
@@ -246,5 +248,22 @@
       "it's on the agenda"
     ],
     "never": ["already", "yesterday", "as i said", "last week", "you told"]
+  },
+  "calendar": {
+    "weeks": ["this week", "next week", "the week after next"],
+    "days": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+    "near": ["yesterday", "today", "tomorrow", "the day after tomorrow", ""],
+    "forms": ["{day} {week}", "{week} {day}", "{week} on {day}"]
+  },
+  "manner": {
+    "honorific": "",
+    "titles": [],
+    "calls": [],
+    "closings": [
+      "let me know if you need anything",
+      "let me know any time",
+      "let me know anytime",
+      "feel free to ask"
+    ]
   }
 }

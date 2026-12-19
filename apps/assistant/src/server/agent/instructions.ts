@@ -7,9 +7,10 @@ import { cut, oneLine } from '@robota-sdk/service-kit';
 import type { IEntryView, INamedMemory, IProfile } from '../../shared/contract';
 import { words } from '../messages/agent';
 import type { IKeptRefs } from './refs';
-import { calendar, dated, dayName, moment } from './clock';
+import { calendar, dated, dayName, daysNamedIn, moment } from './clock';
 import { LAST, NO_WEB, RULES, undoneAnswer } from './rules';
 import type { IOwnWork } from '../person/ports';
+import { zonedParts } from '../time/zone';
 
 /** The longest the platform takes. */
 export const MAX_INSTRUCTIONS_CHARS = 16_384;
@@ -21,6 +22,8 @@ const UNDONE_CHARS = 400;
 export interface IKnown {
   profile: IProfile;
   now: number;
+  /** What they wrote, when it is they who ask. */
+  words?: string;
   /** When the words were written, if that was not just now. */
   writtenAt?: number;
   refs: IKeptRefs;
@@ -147,6 +150,16 @@ function clock({ now, writtenAt, profile, own }: IKnown): string {
   return `${at} They wrote the message you answer at ${moment(writtenAt, profile.zone)}: what it says of time counts from then.`;
 }
 
+/** The dates of the days they name by their week: a wrong one is the worst mistake, so nobody counts. */
+function named({ words: said = '', writtenAt, now, profile: { zone } }: IKnown): string[] {
+  const today = zonedParts(now, zone).date;
+  const found = daysNamedIn(said, writtenAt ?? now, zone).map(({ name, date }) => {
+    const passed = `, which has passed: say so, and ask which day they mean`;
+    return `${JSON.stringify(name)} is ${date}${date < today ? passed : ''}`;
+  });
+  return found.length > 0 ? [`In their message ${found.join('; ')}.`] : [];
+}
+
 export function instructions(known: IKnown): string {
   const { profile, own, web, undone } = known;
   const kind = own?.kind ?? 'asked';
@@ -159,8 +172,12 @@ export function instructions(known: IKnown): string {
     block('The person', person(profile)),
   ].join('\n\n');
   const tail = [
-    block('Calendar, weeks beginning on Monday:', calendar(known.now, profile.zone).join('\n')),
+    block(
+      'Calendar of this week and the two after it. A week begins on Monday.',
+      calendar(known.now, profile.zone, profile.locale).join('\n'),
+    ),
     clock(known),
+    ...named(known),
     ...(undone ? [undoneAnswer(cut(oneLine(undone), UNDONE_CHARS))] : []),
     ...(own ? [] : [LAST]),
   ].join('\n\n');

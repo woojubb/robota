@@ -19,7 +19,7 @@ export function createAgent(
     refs: createRefs,
     carryOut: createCarryOut(core, ports, host, tools),
     doing: (name) => tools().find((tool) => tool.name === name)?.doing,
-    read: readAnswer,
+    read: (text, refs, known) => readAnswer(text, refs, known, ports.profile.get().callMe),
     promises,
     claims,
   };

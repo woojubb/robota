@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { IEntryView } from '../../../shared/contract';
 import ko from '../../messages/thread/ko.json';
+import weeks from '../__fixtures__/calendar.json';
 import { agentStage, tool } from './parts';
 import { stage } from '../../__tests__/stage';
 
@@ -22,6 +23,7 @@ const yoga = entry('yoga', {
   repeat: { every: 'week', days: [4] },
   leadMinutes: 60,
 });
+const PASSED = (date: string) => (date < '2026-12-19' ? ', passed' : '');
 interface IRequest {
   instructions: string;
   input: string;
@@ -68,10 +70,7 @@ describe('what a run is told', () => {
       'e3: no date, todo: "title of bedding"',
       'm1: "drinks no coffee"',
       'Calendar',
-      '2026-12-19 Sat, this week, today',
-      '2026-12-20 Sun, this week, tomorrow',
-      '2026-12-21 Mon, next week, the day after tomorrow',
-      '2026-12-31 Thu, the week after next',
+      ...Object.entries(weeks.saturday).map(([label, date]) => `${label}${PASSED(date)} = ${date}`),
     ].map((part) => text.indexOf(part));
     expect(order).not.toContain(-1);
     expect(order).toEqual([...order].sort((one, other) => one - other));
@@ -92,6 +91,37 @@ describe('what a run is told', () => {
       'coffee',
       undefined,
     ]);
+  });
+
+  it.each(weeks.named)(
+    'tells the date of a day that is named by its week: $say',
+    ({ say, days }) => {
+      const { instructions } = ask({}, 5, say).request;
+      const line = instructions.split('\n').find((one) => one.startsWith('In their message'));
+      const named = Object.entries(days).map(([name, date]) => `"${name}" is ${date}`);
+      if (named.length === 0) expect(line).toBeUndefined();
+      for (const one of named) expect(line).toContain(one);
+      expect((line?.match(/ is \d{4}-/gu) ?? []).length).toBe(named.length);
+      expect(line?.includes('has passed') ?? false).toBe(say.includes(weeks.named[2]?.say ?? ''));
+    },
+  );
+
+  it('names the days from when the words were written, and begins a week on Monday', () => {
+    const { agent, s } = agentStage();
+    const told = (at?: number) =>
+      String(
+        agent.compose({ words: weeks.named[0]?.say ?? '', at, searches: 0 } as never).request[
+          'instructions'
+        ],
+      );
+    s.world.now = Date.parse('2026-12-20T15:30:00Z');
+    expect(told()).toContain('is 2027-01-05');
+    expect(told(Date.parse('2026-12-20T14:30:00Z'))).toContain('is 2026-12-29');
+    s.world.now = Date.parse('2026-12-20T01:00:00Z');
+    for (const [label, date] of Object.entries(weeks.sunday)) {
+      expect(told()).toContain(label);
+      expect(told()).toContain(`= ${date}`);
+    }
   });
 
   it('says when there is more on the agenda or in memory than it shows', () => {
@@ -324,4 +354,14 @@ describe('whatever the person has', () => {
       expect(JSON.stringify(parameters).length).toBeLessThanOrEqual(16_384);
     }
   });
+});
+
+it('an answer is read by the name the person goes by', async () => {
+  const s = stage({ locale: 'en' });
+  const { agent } = s.ports;
+  await s.request('PATCH /profile', { body: { callMe: 'Jiwoo' } });
+  const read = () => agent.read('Jiwoo, it is at 7 p.m.', agent.refs('{}')).text;
+  expect(read()).toBe('It is at 7 p.m.');
+  await s.request('PATCH /profile', { body: { callMe: '' } });
+  expect(read()).toBe('Jiwoo, it is at 7 p.m.');
 });

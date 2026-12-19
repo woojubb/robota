@@ -169,7 +169,7 @@ export function createCompose(
         refs,
         web: searches > 0,
         ...(undone ? { undone } : {}),
-        ...(own ? { own } : {}),
+        ...(own ? { own } : { words }),
         entries: own ? [] : ports.agenda.open(ENTRIES_SHOWN + 1),
         memories: ports.memory.forRun(input, MEMORIES_CHARS),
         memoriesInAll: ports.memory.views().length,
