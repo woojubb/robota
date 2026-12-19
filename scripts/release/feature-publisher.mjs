@@ -416,19 +416,44 @@ export function validateNativeJobs(jobs) {
   );
 }
 
+const publicEvidenceRetryLimitMs = 60_000;
+
+function publicEvidenceRateLimitDelay(response) {
+  if (response.status !== 403 && response.status !== 429) return null;
+  const retryAfter = response.headers?.get('retry-after');
+  const remaining = response.headers?.get('x-ratelimit-remaining');
+  const reset = response.headers?.get('x-ratelimit-reset');
+  const waits = [];
+  if (retryAfter !== null && retryAfter !== undefined) {
+    if (!/^\d+$/.test(retryAfter)) return null;
+    waits.push(Number(retryAfter) * 1000);
+  }
+  if (remaining === '0') {
+    if (reset === null || reset === undefined || !/^\d+$/.test(reset)) return null;
+    waits.push(Number(reset) * 1000 - Date.now() + 1000);
+  }
+  if (waits.length === 0) return null;
+  const delay = Math.max(0, ...waits);
+  return Number.isSafeInteger(delay) && delay <= publicEvidenceRetryLimitMs ? delay : null;
+}
+
 export async function readPublicNativeEvidence(repository, runId) {
   assert.equal(repository, 'woojubb/robota', 'Release repository differs');
   assert.match(String(runId), /^[1-9]\d*$/, 'Invalid native workflow run ID');
   async function get(suffix) {
-    const response = await fetch(
-      `https://api.github.com/repos/${repository}/actions/runs/${runId}${suffix}`,
-      {
-        headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
-        credentials: 'omit',
-        redirect: 'error',
-        signal: AbortSignal.timeout(30_000),
-      },
-    );
+    const url = `https://api.github.com/repos/${repository}/actions/runs/${runId}${suffix}`;
+    const options = () => ({
+      headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
+      credentials: 'omit',
+      redirect: 'error',
+      signal: AbortSignal.timeout(30_000),
+    });
+    let response = await fetch(url, options());
+    const delay = publicEvidenceRateLimitDelay(response);
+    if (delay !== null) {
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      response = await fetch(url, options());
+    }
     assert(
       response.ok,
       `Public native metadata unavailable (${response.status}); refusing publication`,

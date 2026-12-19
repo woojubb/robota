@@ -3,7 +3,10 @@ import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
 import * as publisher from '../feature-publisher.mjs';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 test('reads public native evidence without inheriting tokens or following redirects', async () => {
   const requests = [];
@@ -22,6 +25,81 @@ test('reads public native evidence without inheriting tokens or following redire
     expect(options.headers.Authorization).toBeUndefined();
     expect(options.credentials).toBe('omit');
     expect(options.redirect).toBe('error');
+  }
+});
+
+test('waits for a bounded anonymous primary rate-limit reset before reading native evidence', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout'] });
+  vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+  const requests = [];
+  vi.stubGlobal('fetch', async (url, options) => {
+    requests.push({ url, options });
+    if (requests.length === 1)
+      return {
+        ok: false,
+        status: 403,
+        headers: new Headers({
+          'x-ratelimit-remaining': '0',
+          'x-ratelimit-reset': String(Date.now() / 1000 + 1),
+        }),
+      };
+    return {
+      ok: true,
+      json: async () =>
+        url.includes('/jobs?') ? { total_count: 0, jobs: [] } : { head_sha: 'a'.repeat(40) },
+    };
+  });
+  const evidence = publisher.readPublicNativeEvidence('woojubb/robota', '123');
+  await vi.advanceTimersByTimeAsync(1999);
+  expect(requests).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(await evidence).toMatchObject({ jobs: [] });
+  expect(requests).toHaveLength(3);
+  expect(requests[0].url).toBe(requests[1].url);
+  expect(requests[0].options.signal).not.toBe(requests[1].options.signal);
+  for (const { options } of requests) {
+    expect(options.credentials).toBe('omit');
+    expect(options.headers.Authorization).toBeUndefined();
+    expect(options.redirect).toBe('error');
+  }
+});
+
+test('retries a rate-limited jobs page once after retry-after and refuses other failures', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout'] });
+  vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+  let requests = 0;
+  vi.stubGlobal('fetch', async () => {
+    requests++;
+    if (requests === 1) return { ok: true, json: async () => ({ head_sha: 'a'.repeat(40) }) };
+    if (requests === 2)
+      return { ok: false, status: 429, headers: new Headers({ 'retry-after': '1' }) };
+    return { ok: true, json: async () => ({ total_count: 0, jobs: [] }) };
+  });
+  const evidence = publisher.readPublicNativeEvidence('woojubb/robota', '123');
+  await vi.advanceTimersByTimeAsync(999);
+  expect(requests).toBe(2);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(await evidence).toMatchObject({ jobs: [] });
+  expect(requests).toBe(3);
+
+  for (const response of [
+    { status: 403, headers: new Headers() },
+    { status: 429, headers: new Headers({ 'retry-after': '61' }) },
+    {
+      status: 403,
+      headers: new Headers({
+        'x-ratelimit-remaining': '0',
+        'x-ratelimit-reset': String(Date.now() / 1000 + 61),
+      }),
+    },
+    { status: 500, headers: new Headers({ 'retry-after': '1' }) },
+  ]) {
+    const fetcher = vi.fn(async () => ({ ok: false, ...response }));
+    vi.stubGlobal('fetch', fetcher);
+    await expect(publisher.readPublicNativeEvidence('woojubb/robota', '123')).rejects.toThrow(
+      `(${response.status})`,
+    );
+    expect(fetcher).toHaveBeenCalledTimes(1);
   }
 });
 
@@ -107,7 +185,10 @@ test('Feature prerequisites admit only matching completed release evidence', asy
                 workflow_id === 'publish.yml'
                   ? npm
                     ? sdkPageFirst && page === 1
-                      ? Array.from({ length: 100 }, (_, id) => ({ ...good(id + 3, 'main'), display_title: 'Publish SDK to npm' }))
+                      ? Array.from({ length: 100 }, (_, id) => ({
+                          ...good(id + 3, 'main'),
+                          display_title: 'Publish SDK to npm',
+                        }))
                       : [{ ...good(2, 'main'), ...npmOverride }]
                     : []
                   : native
@@ -147,10 +228,16 @@ test('Feature prerequisites admit only matching completed release evidence', asy
     return output;
   };
   expect(await run()).toMatchObject({ ready: 'true', tag: 'v1.0.0', native_run: 1 });
-  expect(await run({ sdkPageFirst: true })).toMatchObject({ ready: 'true', tag: 'v1.0.0', native_run: 1 });
+  expect(await run({ sdkPageFirst: true })).toMatchObject({
+    ready: 'true',
+    tag: 'v1.0.0',
+    native_run: 1,
+  });
   expect(await run({ native: false })).toEqual({ ready: 'false' });
   expect(await run({ npm: false })).toEqual({ ready: 'false' });
-  expect(await run({ npmOverride: { display_title: 'Publish SDK to npm' } })).toEqual({ ready: 'false' });
+  expect(await run({ npmOverride: { display_title: 'Publish SDK to npm' } })).toEqual({
+    ready: 'false',
+  });
   for (const nativeOverride of [
     { head_sha: 'b'.repeat(40) },
     { head_repository: { full_name: 'other/repo' } },
