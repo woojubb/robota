@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { HSTS, insecureResponse, withHsts } from '../transport';
+import { HSTS, insecureResponse, withHsts } from '@robota-sdk/service-kit';
+
 import { harness } from './helpers';
 
 const request = (url: string, method = 'GET') => new Request(url, { method });

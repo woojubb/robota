@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
+import { extractHtml } from '@robota-sdk/service-kit';
+import { nodeSql } from '@robota-sdk/service-kit/testing/node';
+
 import { LIMITS } from '../../shared/contract';
 import {
   DECLINED_ANSWER,
@@ -14,7 +17,6 @@ import {
   validContact,
 } from '../agent';
 import { MAX_REPLY_CHARS } from '../chat';
-import { extractHtml } from '../extract';
 import { MAX_RESULT_CHARS, search } from '../knowledge';
 import { importPage } from '../importer';
 import { isReservedName } from '../names';
@@ -23,7 +25,6 @@ import {
   harness,
   makeAgent,
   newTurnId,
-  nodeSql,
   publishAgent,
   type IHarness,
   type TAny,

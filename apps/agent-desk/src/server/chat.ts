@@ -4,6 +4,19 @@
  * A turn is advanced by whoever reads it, so one whose reader went away still finishes correctly when
  * it is read later, and two readers racing end up in the same place.
  */
+import {
+  ANSWER_BYTES,
+  PlatformError,
+  bounded,
+  cut,
+  estimateTokens,
+  fitResults,
+  type IPlatform,
+  type IPlatformRun,
+  type IToolCall,
+  type IToolResult,
+} from '@robota-sdk/service-kit';
+
 import type { IDecisionBody, ITurnView, TErrorCode, TLocale } from '../shared/contract';
 import { LIMITS } from '../shared/contract';
 import {
@@ -12,9 +25,7 @@ import {
   ALREADY_READ,
   SEARCH_CHARS_PAST_SHARES,
   SEARCH_CHARS_PER_ANSWER,
-  ANSWER_BYTES,
   MAX_SEARCHES,
-  fitResults,
   DECLINED_ANSWER,
   INCOMPLETE_ANSWER,
   LEAVE_TOOL,
@@ -32,21 +43,12 @@ import {
   toolsFor,
 } from './agent';
 import {
-  PlatformError,
-  type IPlatform,
-  type IPlatformRun,
-  type IToolCall,
-  type IToolResult,
-} from './platform';
-import {
   STALE_TURN_MS,
   type IDecision,
   type ITurnRecord,
   type TRemoteStore,
   type TStoredStep,
 } from './store';
-import { bounded, cut } from './text';
-import { estimateTokens } from './tokens';
 
 /** The pauses between the tries when the platform has too many runs at once. */
 export const BUSY_PAUSES_MS = [1_000, 1_500, 1_500];

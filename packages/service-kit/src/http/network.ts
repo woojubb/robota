@@ -1,5 +1,5 @@
 /**
- * What to count a visitor by: an IPv4 address, or the /56 an IPv6 address is in (a connection is often
+ * What to count a sender by: an IPv4 address, or the /56 an IPv6 address is in (a connection is often
  * given a /56 or /64 and could otherwise take a fresh allowance with every address in it).
  */
 export function networkOf(address: string): string {

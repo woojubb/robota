@@ -4,7 +4,9 @@
  */
 import { DurableObject } from 'cloudflare:workers';
 
-import { STORE_METHODS, createStore, type IDeskStore, type TRow } from './store';
+import type { TRow } from '@robota-sdk/service-kit';
+
+import { STORE_METHODS, createStore, type IDeskStore } from './store';
 
 const DAY_MS = 86_400_000;
 

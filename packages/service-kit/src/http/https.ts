@@ -1,7 +1,10 @@
 /** Everything is served over https only: plain http is sent there, and an https answer says to stay. */
-import { isLoopbackHost } from './sign-in';
 
 export const HSTS = 'max-age=31536000';
+
+export function isLoopbackHost(hostname: string): boolean {
+  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
+}
 
 /** Whether a request came in the clear to a host that is not this machine. */
 export function isInsecure(url: URL): boolean {
