@@ -1,5 +1,5 @@
 /** What somebody wants on the agenda, as a page or a model says it: checked, and made whole. */
-import { bounded } from '@robota-sdk/service-kit';
+import { bounded, visible } from '@robota-sdk/service-kit';
 
 import { LIMITS, type IRepeat, type TEntryKind, type TErrorCode } from '../../shared/contract';
 import { Refusal } from '../person/feature';
@@ -75,7 +75,7 @@ export function given(raw: Readonly<Record<string, unknown>>): IGiven {
     ...(isGiven(title)
       ? {
           title:
-            bounded(title, LIMITS.titleChars) ??
+            bounded(visible(title), LIMITS.titleChars) ??
             unfit(`A title has 1 to ${LIMITS.titleChars} characters.`),
         }
       : {}),

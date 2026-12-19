@@ -1,5 +1,5 @@
 /** Reads a run as the platform shows it: what it said, where it looked, what it is doing, what it used. */
-import { cut, oneLine, type IPlatformRun, type TRunStatus } from '@robota-sdk/service-kit';
+import { cut, oneLine, visible, type IPlatformRun, type TRunStatus } from '@robota-sdk/service-kit';
 
 import type { TDoing, TErrorCode } from '../../shared/contract';
 import type { TToolDoing } from '../person/feature';
@@ -53,7 +53,7 @@ function sourceOf(value: unknown): ISource | undefined {
   if (typeof url !== 'string' || url.length > URL_CHARS || !URL.canParse(url)) return undefined;
   const { protocol, hostname } = new URL(url);
   if (protocol !== 'https:' && protocol !== 'http:') return undefined;
-  const name = typeof title === 'string' ? cut(oneLine(title), TITLE_CHARS) : '';
+  const name = typeof title === 'string' ? cut(oneLine(visible(title)), TITLE_CHARS) : '';
   return { title: name || hostname, url };
 }
 
