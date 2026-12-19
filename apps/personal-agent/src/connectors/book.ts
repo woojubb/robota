@@ -4,7 +4,7 @@
  * read and back up as the person's other state.
  */
 import { RefusedError } from '../base/kernel/refused.js';
-import { carriesSecretValue } from '../base/kernel/secret-values.js';
+import { carriesSecretValue } from '@robota-sdk/knowledge-wiki';
 import { ATTENTION_MAX_CHARACTERS } from './attention.js';
 import { CONNECTOR_AUTHS, CONNECTOR_KINDS } from './types.js';
 

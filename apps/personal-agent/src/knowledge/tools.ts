@@ -6,8 +6,12 @@ import { registerToolPermissionProfile } from '@robota-sdk/agent-core';
 import { createZodFunctionTool } from '@robota-sdk/agent-tools';
 import { z } from 'zod';
 
-import { renderPageForModel } from './render.js';
-import { PAGE_KINDS, type TClaimOrigin, type TPageKind } from './types.js';
+import {
+  PAGE_KINDS,
+  renderPageForModel,
+  type TClaimOrigin,
+  type TPageKind,
+} from '@robota-sdk/knowledge-wiki';
 import { SensitiveContentRefusedError } from './wiki.js';
 
 import type { FunctionTool, TUniversalValue } from '@robota-sdk/agent-core';
