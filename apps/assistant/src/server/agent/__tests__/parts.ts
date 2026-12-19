@@ -75,16 +75,21 @@ export function agentStage(kept: IKeptParts = {}) {
       parameters: {
         type: 'object',
         properties: {
-          kind: { enum: ['remind', 'todo'] },
+          kind: { type: 'string', enum: ['remind', 'todo'] },
           title: { type: 'string' },
           leadMinutes: { type: 'integer', minimum: 0, maximum: 60 },
           repeat: {
-            type: ['object', 'null'],
-            properties: {
-              every: { enum: ['day', 'week'] },
-              days: { type: 'array', items: { type: 'integer', minimum: 1, maximum: 7 } },
-            },
-            required: ['every'],
+            anyOf: [
+              {
+                type: 'object',
+                properties: {
+                  every: { type: 'string', enum: ['day', 'week'] },
+                  days: { type: 'array', items: { type: 'integer', minimum: 1, maximum: 7 } },
+                },
+                required: ['every'],
+              },
+              { type: 'null' },
+            ],
           },
         },
         required: ['kind', 'title'],

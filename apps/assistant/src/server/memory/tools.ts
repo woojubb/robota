@@ -72,7 +72,7 @@ export function createMemoryTools(
       type: 'object',
       properties: {
         text: { type: 'string' },
-        about: { enum: MEMORY_TOPICS },
+        about: { type: 'string', enum: MEMORY_TOPICS },
         name: { type: 'string', description: 'The person or place it is about.' },
         replaces: { type: 'string', description: 'Ref of the memory it corrects, such as m3.' },
         asked: { type: 'boolean', description: 'They asked you to remember it.' },

@@ -25,7 +25,7 @@ const fields = {
 const repeat = {
   type: 'object',
   properties: {
-    every: { enum: EVERY },
+    every: { type: 'string', enum: EVERY },
     days: {
       type: 'array',
       items: { type: 'integer', minimum: 1, maximum: 7 },
@@ -107,7 +107,7 @@ export function createTools(
       doing: 'planning',
       parameters: {
         type: 'object',
-        properties: { kind: { enum: KINDS }, ...fields, repeat },
+        properties: { kind: { type: 'string', enum: KINDS }, ...fields, repeat },
         required: ['kind', 'title'],
       },
       run: (args, call) =>
@@ -131,9 +131,9 @@ export function createTools(
         type: 'object',
         properties: {
           refs,
-          kind: { enum: KINDS },
+          kind: { type: 'string', enum: KINDS },
           ...fields,
-          repeat: { ...repeat, type: ['object', 'null'] },
+          repeat: { anyOf: [repeat, { type: 'null' }] },
           done: { type: 'boolean' },
         },
         required: ['refs'],

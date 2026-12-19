@@ -29,9 +29,8 @@ function isOf(type: unknown, value: unknown): boolean {
 
 /** What is wrong with the value itself, not with what it holds. */
 function fault(schema: TSchema, value: unknown): string | undefined {
-  const types = listOf(schema['type']);
-  if (types.length > 0 && !types.some((type) => isOf(type, value)))
-    return `must be ${types.map((type) => NAMES[String(type)] ?? String(type)).join(' or ')}`;
+  const { type } = schema;
+  if (type !== undefined && !isOf(type, value)) return `must be ${NAMES[String(type)]}`;
   const choices = schema['enum'];
   if (Array.isArray(choices) && !choices.includes(value))
     return `must be one of ${choices.map((choice) => JSON.stringify(choice)).join(', ')}`;
@@ -43,6 +42,12 @@ function fault(schema: TSchema, value: unknown): string | undefined {
 }
 
 function clean(schema: TSchema, value: unknown, path: string, faults: string[]): unknown {
+  const ways = listOf(schema['anyOf']).map(asSchema);
+  if (ways.length > 0) {
+    // The first way of which at least the kind fits says what is wrong inside.
+    const way = ways.find((one) => fault(one, value) === undefined) ?? ways[0];
+    return clean(asSchema(way), value, path, faults);
+  }
   const wrong = fault(schema, value);
   if (wrong) {
     faults.push(`"${path}" ${wrong}`);
@@ -68,7 +73,9 @@ function fields(
   const kept: [string, unknown][] = [];
   for (const [name, part] of Object.entries(asSchema(schema['properties']))) {
     const value = Object.hasOwn(given, name) ? given[name] : undefined;
-    const takesNull = listOf(asSchema(part)['type']).includes('null');
+    const takesNull = [part, ...listOf(asSchema(part)['anyOf'])].some(
+      (one) => asSchema(one)['type'] === 'null',
+    );
     if (value === undefined || (value === null && !takesNull)) {
       if (required.includes(name)) faults.push(`"${path}${name}" is missing`);
     } else kept.push([name, clean(asSchema(part), value, `${path}${name}`, faults)]);
