@@ -282,10 +282,9 @@ export default function InputArea({
         borderColor={borderColor}
         {...(sessionName !== undefined ? { sessionName } : {})}
       />
+      {isAborting && <Text color={palette.text.warning}> Interrupting...</Text>}
       <Box paddingLeft={1}>
-        {isAborting ? (
-          <Text color={palette.text.warning}> Interrupting...</Text>
-        ) : pendingPrompt ? (
+        {pendingPrompt ? (
           <Text color={palette.text.accent}>
             {' '}
             Queued:{' '}

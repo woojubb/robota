@@ -230,6 +230,18 @@ describe('a key typed at a frame', () => {
     await vi.waitFor(() => expect(app.escapes).toHaveLength(1), { timeout: 2_000 });
   });
 
+  it('keeps an interrupting composer visible and submits what is typed while the turn stops', async () => {
+    const app = mount();
+    await vi.waitFor(() => expect(app.screen.last).toContain(PROMPT));
+    await app.show({ aborting: true }, INTERRUPTING);
+    app.type('follow up');
+    await vi.waitFor(() => expect(app.screen.last).toContain('> follow up'));
+    app.type('\r');
+    await vi.waitFor(() => expect(app.onSubmit).toHaveBeenCalledWith('follow up'));
+    await app.show({}, 'Idle');
+    expect(app.onSubmit).toHaveBeenCalledTimes(1);
+  });
+
   it('that is replaced before its keys are handed over reaches that frame or the next, once, never an earlier one', async () => {
     const app = mount();
     await vi.waitFor(() => expect(app.screen.last).toContain(PROMPT));

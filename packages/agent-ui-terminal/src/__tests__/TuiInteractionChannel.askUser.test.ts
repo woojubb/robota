@@ -18,6 +18,7 @@ vi.mock('@robota-sdk/agent-framework', async () => {
     off: vi.fn(),
     cancelQueue: vi.fn(),
     abort: vi.fn(),
+    getPendingCount: vi.fn().mockReturnValue(0),
   });
   return {
     ...actual,
@@ -115,9 +116,17 @@ describe('TuiInteractionChannel.askUser', () => {
   });
 
   it('abort() resolves an in-flight ask as cancelled', async () => {
+    channel.setBusy(true);
     const promise = channel.askUser(SELECT);
     channel.abort();
     expect(await promise).toEqual({ type: 'cancelled' });
+  });
+
+  it('does not leave an interrupt notice when the turn already ended before a stale key callback', () => {
+    channel.setBusy(true);
+    channel.setBusy(false);
+    channel.abort();
+    expect(channel.getSnapshot().isAborting).toBe(false);
   });
 
   it('calls onChange when pendingUserAction changes', () => {
