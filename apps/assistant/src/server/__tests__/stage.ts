@@ -39,6 +39,7 @@ export function stage(options: IStageOptions = {}) {
 
   const host: IHost = {
     person: () => 'person-1',
+    endUser: () => 'end-user-1',
     platform: createPlatform({
       baseUrl: 'https://platform.test',
       key: 'key',

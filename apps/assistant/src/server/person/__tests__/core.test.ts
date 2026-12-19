@@ -8,12 +8,17 @@ import { bringUp, hasTables } from '../schema';
 
 function setting(features: IFeature[] = []) {
   const { sql } = nodeSql();
-  const world = { now: 1_000_000, alarms: [] as (number | null)[], logs: [] as string[] };
+  const world = {
+    now: 1_000_000,
+    alarms: [] as (number | null)[],
+    logs: [] as string[],
+    kept: [] as Promise<void>[],
+  };
   bringUp(sql, features);
   const core = createCore(sql, {
     now: () => world.now,
     newId: () => 'id',
-    keep: () => undefined,
+    keep: (work) => void world.kept.push(work),
     setAlarm: (at) => void world.alarms.push(at),
     log: (event) => void world.logs.push(event),
   });
@@ -71,6 +76,52 @@ describe('a change', () => {
     expect(core.revs().rev).toBe(1);
   });
 
+  it('takes back what a refused change inside it did, when the refusal was caught', () => {
+    const { core, sql } = setting([{ name: 'p', tables: [['CREATE TABLE a (n INTEGER)']] }]);
+    core.change((outer) => {
+      outer.touch('agenda');
+      sql.run('INSERT INTO a VALUES (1)');
+      expect(() =>
+        core.change((inner) => {
+          inner.touch('memory');
+          sql.run('INSERT INTO a VALUES (2)');
+          core.beside('never', () => Promise.reject(new Error('it ran')));
+          refuse('invalid');
+        }),
+      ).toThrow('invalid');
+      sql.run('INSERT INTO a VALUES (3)');
+    });
+    expect(sql.all('SELECT n FROM a')).toEqual([{ n: 1 }, { n: 3 }]);
+    expect(core.revs()).toEqual({ rev: 1, agenda: 1, memory: 0, profile: 0 });
+  });
+
+  it('starts what talks to the outside only once it is written, and not when it is taken back', async () => {
+    const { core, world } = setting();
+    const did: string[] = [];
+    const send = (what: string) => () => {
+      did.push(`${what} at ${core.revs().rev}`);
+      return Promise.resolve();
+    };
+    core.change(() => {
+      core.beside('mail', send('mail'));
+      expect(world.kept).toEqual([]);
+    });
+    await Promise.all(world.kept);
+    expect(did).toEqual(['mail at 1']);
+    expect(() =>
+      core.change(() => {
+        core.beside('mail', send('lost'));
+        throw new Error('no');
+      }),
+    ).toThrow('no');
+    core.beside('broken', () => {
+      throw new TypeError('at once');
+    });
+    await Promise.all(world.kept);
+    expect(world.logs).toEqual(['failed']);
+    expect(did).toEqual(['mail at 1']);
+  });
+
   it('wakes those who wait for something newer', async () => {
     const { core } = setting();
     let told = false;
@@ -123,6 +174,50 @@ describe('the alarm', () => {
     core.wake();
     expect(spoke).toEqual(['whole']);
     expect(world.logs).toEqual(['stumbled']);
+    expect(world.alarms.at(-1)).toBe(1_002_000);
+    world.now = 1_002_000;
+    core.wake();
+    expect(world.alarms.at(-1)).toBe(1_006_000);
+  });
+});
+
+describe('a part that is wrong about its own time', () => {
+  const faults: [string, () => number | undefined][] = [
+    [
+      'throws',
+      () => {
+        throw new TypeError('broken');
+      },
+    ],
+    ['says what is no time', () => NaN],
+    ['says nothing the way a database does', () => null as unknown as number],
+  ];
+  it.each(faults)('%s: the others keep theirs, and a change still ends well', (_how, wakeAt) => {
+    const spoke: string[] = [];
+    let due: number | undefined = 5_000_000;
+    const { core, world } = setting([
+      { name: 'wrong', wakeAt },
+      {
+        name: 'whole',
+        wakeAt: () => due,
+        onWake: () => {
+          spoke.push('whole');
+          due = undefined;
+        },
+      },
+    ]);
+    expect(core.change(() => 'saved')).toBe('saved');
+    expect(core.wakeAt()).toBeLessThanOrEqual(5_000_000);
+    world.now = 5_000_000;
+    core.wake();
+    expect(spoke).toEqual(['whole']);
+  });
+
+  it('is still due after its work: it is asked again later and later, not without end', () => {
+    const { core, world } = setting([
+      { name: 'stuck', wakeAt: () => 1_000_000, onWake: () => undefined },
+    ]);
+    core.wake();
     expect(world.alarms.at(-1)).toBe(1_002_000);
     world.now = 1_002_000;
     core.wake();
