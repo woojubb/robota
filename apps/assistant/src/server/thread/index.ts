@@ -1,22 +1,262 @@
 /** The conversation: one thread without an end, in the order things were said. */
-import type { ICore } from '../person/core';
-import type { IFeature } from '../person/feature';
-import type { IHost, IPorts, IThread } from '../person/ports';
+import { cut, numberOf, textOf, type TRow } from '@robota-sdk/service-kit';
 
-export function createThread(core: ICore, _ports: IPorts, _host: IHost) {
+import type { IChanges, IItem } from '../../shared/contract';
+import type { ICore } from '../person/core';
+import { refuse, type IFeature } from '../person/feature';
+import type { IHost, IPorts, IThread } from '../person/ports';
+import { THREAD_TABLES, extraOf, itemOf, mentions, saidOf, type IExtra } from './rows';
+
+const DAY_MS = 86_400_000;
+/** A page that comes back within this time still learns what was removed. */
+const GONE_KEPT_MS = 30 * DAY_MS;
+const PAGE_ITEMS = 50;
+/** More than this at once is given in parts: the page asks again from the number it got. */
+const CHANGED_ITEMS = 200;
+const LONGEST_WAIT_S = 25;
+/** Between one wait of a page and its next. */
+const BETWEEN_WAITS_MS = 5_000;
+const FIND_WORDS = 20;
+
+/** The many as one parameter: the database takes only so many of them. */
+const AMONG = 'IN (SELECT value FROM json_each(?))';
+
+const whole = (value: unknown): number =>
+  typeof value === 'string' && /^\d{1,15}$/u.test(value) ? Number(value) : refuse('invalid');
+
+export function createThread(core: ICore, ports: IPorts, _host: IHost) {
+  const { sql } = core;
+  const items = (rows: readonly TRow[]): IItem[] =>
+    rows.map((row) => itemOf(row, ports)).sort((one, other) => one.pos - other.pos);
+
+  function index(pos: number, extra: IExtra): void {
+    sql.run('DELETE FROM cards WHERE pos = ?', pos);
+    for (const { kind, ref } of mentions(extra))
+      sql.run('INSERT OR IGNORE INTO cards (kind, ref, pos) VALUES (?, ?, ?)', kind, ref, pos);
+  }
+
+  /** The turn whose words are being answered: they are the question and not what was said before. */
+  function answering(): string {
+    const turn = ports.turns.view();
+    return turn && turn.state !== 'failed' ? turn.id : '';
+  }
+
+  /** What a run or a search may read, without the words that still want their answer. */
+  const READABLE = `who != 'gone' AND hushed = 0 AND text != ''
+    AND NOT (who = 'person' AND (turn IS NULL OR turn = ?))`;
+
   const port: IThread = {
-    add: () => core.change((change) => change.rev),
-    amend: () => undefined,
-    item: () => undefined,
-    remove: () => 0,
-    hush: () => undefined,
-    ofTurns: () => [],
-    refresh: () => undefined,
-    waiting: () => [],
-    take: () => undefined,
-    history: () => [],
-    find: () => [],
+    add(item) {
+      const id = item.id ?? core.newId();
+      const known = sql.all('SELECT pos FROM thread WHERE id = ?', id)[0];
+      if (known) return numberOf(known, 'pos');
+      const { used, noted, sources, cards, cut: short, notOnAgenda } = item;
+      const extra: IExtra = {
+        ...(used?.length ? { used } : {}),
+        ...(noted?.length ? { noted } : {}),
+        ...(sources?.length ? { sources } : {}),
+        ...(cards?.length ? { cards } : {}),
+        ...(short ? { cut: short } : {}),
+        ...(notOnAgenda ? { notOnAgenda } : {}),
+      };
+      const turn = item.turn ?? null;
+      return core.change(({ rev }) => {
+        const [row = {}] = sql.all(
+          `INSERT INTO thread (id, rev, who, cause, text, extra, turn, at, hushed)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, EXISTS (SELECT 1 FROM thread WHERE turn = ? AND hushed = 1))
+           RETURNING pos`,
+          id,
+          rev,
+          item.who,
+          item.cause,
+          item.text,
+          JSON.stringify(extra),
+          turn,
+          item.at ?? core.now(),
+          turn,
+        );
+        const pos = numberOf(row, 'pos');
+        index(pos, extra);
+        if (item.deliver) ports.delivery.announce(pos, item.deliver.urgency, item.deliver.at);
+        return pos;
+      });
+    },
+
+    amend(pos, change) {
+      const row = sql.all("SELECT extra FROM thread WHERE pos = ? AND who != 'gone'", pos)[0];
+      if (!row) return;
+      const extra = { ...extraOf(row), ...change };
+      core.change(({ rev }) => {
+        sql.run(
+          'UPDATE thread SET extra = ?, rev = ? WHERE pos = ?',
+          JSON.stringify(extra),
+          rev,
+          pos,
+        );
+        index(pos, extra);
+      });
+    },
+
+    item: (pos) => items(sql.all("SELECT * FROM thread WHERE pos = ? AND who != 'gone'", pos))[0],
+
+    remove(positions) {
+      const which = JSON.stringify(positions);
+      return core.change(({ rev }) => {
+        const now = core.now();
+        const removed = sql.all(
+          `UPDATE thread SET who = 'gone', text = '', extra = '{}', turn = NULL, rev = ?, gone_at = ?
+           WHERE who != 'gone' AND pos ${AMONG} RETURNING pos`,
+          rev,
+          now,
+          which,
+        );
+        sql.run(`DELETE FROM cards WHERE pos ${AMONG}`, which);
+        sql.run('DELETE FROM thread WHERE gone_at < ?', now - GONE_KEPT_MS);
+        return removed.length;
+      });
+    },
+
+    hush(turns) {
+      core.change(() =>
+        sql.run(`UPDATE thread SET hushed = 1 WHERE turn ${AMONG}`, JSON.stringify(turns)),
+      );
+    },
+
+    ofTurns: (turns) =>
+      items(
+        sql.all(`SELECT * FROM thread WHERE turn ${AMONG} ORDER BY pos`, JSON.stringify(turns)),
+      ),
+
+    refresh(kind, id) {
+      core.change(({ rev }) =>
+        sql.run(
+          'UPDATE thread SET rev = ? WHERE pos IN (SELECT pos FROM cards WHERE kind = ? AND ref = ?)',
+          rev,
+          kind,
+          id,
+        ),
+      );
+    },
+
+    waiting: () =>
+      sql
+        .all("SELECT pos, text, at FROM thread WHERE who = 'person' AND turn IS NULL ORDER BY pos")
+        .map((row) => ({
+          pos: numberOf(row, 'pos'),
+          text: textOf(row, 'text'),
+          at: numberOf(row, 'at'),
+        })),
+
+    take(positions, turn) {
+      core.change(({ rev }) =>
+        sql.run(
+          `UPDATE thread SET turn = ?, rev = ? WHERE who = 'person' AND pos ${AMONG}`,
+          turn,
+          rev,
+          JSON.stringify(positions),
+        ),
+      );
+    },
+
+    history({ entries, chars, eachChars }) {
+      const rows = sql.all(
+        `SELECT * FROM thread WHERE ${READABLE} ORDER BY pos DESC LIMIT ?`,
+        answering(),
+        entries,
+      );
+      const kept = [];
+      let room = chars;
+      for (const row of rows) {
+        const { role, text, at } = saidOf(row);
+        const short = cut(text, eachChars);
+        room -= short.length;
+        if (room < 0) break;
+        kept.unshift({ role, text: short, at });
+      }
+      return kept;
+    },
+
+    find(words, limit) {
+      const sought = words.slice(0, FIND_WORDS).map((word) => word.toLowerCase());
+      if (sought.length === 0) return [];
+      return sql
+        .all(
+          `SELECT * FROM thread WHERE ${READABLE}
+           AND (${sought.map(() => 'instr(lower(text), ?) > 0').join(' OR ')})
+           ORDER BY pos DESC LIMIT ?`,
+          answering(),
+          ...sought,
+          limit,
+        )
+        .map(saidOf);
+    },
   };
-  const feature: IFeature = { name: 'thread' };
+
+  /** Everything that changed after a number, removals included, and the number up to which that is so. */
+  function changedAfter(after: number): { rev: number; items: IItem[] } {
+    const rows = sql.all(
+      'SELECT * FROM thread WHERE rev > ? ORDER BY rev LIMIT ?',
+      after,
+      CHANGED_ITEMS + 1,
+    );
+    const beyond = rows[CHANGED_ITEMS];
+    if (!beyond) return { rev: core.revs().rev, items: items(rows) };
+    // Never in the middle of one change: the rest of it would not be newer than the number given.
+    const next = numberOf(beyond, 'rev');
+    const before = rows.filter((row) => numberOf(row, 'rev') < next);
+    if (before.length > 0) return { rev: numberOf(before.at(-1)!, 'rev'), items: items(before) };
+    return { rev: next, items: items(sql.all('SELECT * FROM thread WHERE rev = ?', next)) };
+  }
+
+  function changes(after: number): IChanges {
+    const { agenda, memory, profile } = core.revs();
+    const turn = ports.turns.view();
+    const next = ports.agenda.next();
+    return {
+      ...changedAfter(after),
+      ...(turn ? { turn } : {}),
+      ...(next ? { next } : {}),
+      lists: { agenda, memory, profile },
+    };
+  }
+
+  /** The items before a position, the oldest first. */
+  function page(before: number): { items: IItem[]; more: boolean } {
+    const rows = sql.all(
+      "SELECT * FROM thread WHERE pos < ? AND who != 'gone' ORDER BY pos DESC LIMIT ?",
+      before,
+      PAGE_ITEMS + 1,
+    );
+    return { items: items(rows.slice(0, PAGE_ITEMS)), more: rows.length > PAGE_ITEMS };
+  }
+
+  const feature: IFeature = {
+    name: 'thread',
+    tables: THREAD_TABLES,
+    routes: {
+      'GET /changes': async ({ query, session }) => {
+        const after = whole(query.after);
+        const waitMs = Math.min(whole(query.wait), LONGEST_WAIT_S) * 1_000;
+        const now = core.now();
+        ports.profile.visited();
+        ports.delivery.looking(
+          session,
+          query.looking === '1' ? now + waitMs + BETWEEN_WAITS_MS : now,
+        );
+        await core.newer(after, waitMs);
+        return changes(after);
+      },
+      'GET /thread': ({ query }) =>
+        page(query.before === undefined ? Number.MAX_SAFE_INTEGER : whole(query.before)),
+    },
+    export: () => ({
+      conversation: sql.all("SELECT * FROM thread WHERE who != 'gone' ORDER BY pos").map((row) => ({
+        who: textOf(row, 'who'),
+        text: textOf(row, 'text'),
+        at: new Date(numberOf(row, 'at')).toISOString(),
+        sources: extraOf(row).sources,
+      })),
+    }),
+  };
   return { port, feature };
 }
