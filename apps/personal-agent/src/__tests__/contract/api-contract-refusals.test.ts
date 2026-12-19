@@ -684,8 +684,7 @@ describe('what the approval routes answer to a mistake', () => {
 
   it('answers an error that is not a refusal like a refusal: a bad request with its raw text', async () => {
     const { started, probe, ids } = await start();
-    const runner = started.capabilities.runner()!;
-    const answer = vi.spyOn(runner, 'answer');
+    const answer = vi.spyOn(started.capabilities.approvals, 'answer');
     const items = {
       approve: await pendingApproval(started, ids, 'https://example.com/form'),
       deny: await pendingApproval(started, ids, 'https://example.com/other'),

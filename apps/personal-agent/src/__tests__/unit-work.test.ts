@@ -15,9 +15,10 @@ import { UNIT_PAUSED_MESSAGE } from '../base/unit/activity.js';
 import { testUnit } from '../testing/unit-kit.js';
 
 import { CONNECTOR_ACTION_CALLS } from '../connectors/tools.js';
+import { createRunList } from '../goals/run-list.js';
 import type { ISessionActivity } from '@robota-sdk/agent-framework';
 import type { IExtraSessionOptions } from '../base/sessions/agent.js';
-import type { TRunSession } from '../goals/runner.js';
+import type { TRunSession } from '../goals/run-list.js';
 
 type THandler = (event: never) => void;
 
@@ -92,6 +93,7 @@ function runnerOn(
     [];
   const runner = createGoalRunner({
     action: CONNECTOR_ACTION_CALLS,
+    runs: createRunList(),
     book,
     approvals: createApprovalRegistry(book),
     activity: unit.activity,
@@ -217,6 +219,7 @@ describe('the goal runner while the unit is paused', () => {
     const book = new GoalBook({ store: createMemoryGoalStore() });
     const runner = createGoalRunner({
       action: CONNECTOR_ACTION_CALLS,
+      runs: createRunList(),
       book,
       approvals: createApprovalRegistry(book),
       activity: unit.activity,

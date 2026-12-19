@@ -53,6 +53,10 @@ import { createAgentPresence } from './base/host/node/presence.js';
 import { createCaseActionScope } from './connectors/tool-scope.js';
 import { createChannelTurns } from './channels/turns.js';
 import { createGoalRunner } from './goals/runner.js';
+import { createGoalRecovery } from './goals/recovery.js';
+import { createRunList } from './goals/run-list.js';
+import { createCaseRunKind } from './cases/run-kind.js';
+import { createLaunchRunKind } from './tasks/launch/run-kind.js';
 import { watchBrowser } from './browser/watched.js';
 import { CONSENT_CALLBACK_PATH, createConsentBroker } from './connectors/node/consent.js';
 import { createConnectorCatalog } from './connectors/catalog-source.js';
@@ -127,6 +131,8 @@ import type { IUnitActivity } from './base/unit/activity.js';
 
 export interface IPersonalCapabilities {
   readonly tools: readonly IToolWithEventService[];
+  /** Where every approval waits for the person, whatever raised it. */
+  readonly approvals: IApprovalRegistry;
   readonly instructions: string;
   readonly wiki: KnowledgeWiki;
   readonly browser: IBrowserPort;
@@ -374,16 +380,18 @@ export function createPersonalCapabilities(
     }),
   );
   const browser = watchedBrowser.port;
+  // What is in progress is kept apart from the runner, which only starts once the agent is attached.
+  const runs = createRunList();
   let runner: IGoalRunner | undefined;
   // A goal cannot be removed while it runs: turning a sync off first ends the run in progress.
   const syncProgress = createFileSyncProgress(host.files('connector-sync'));
   const connectorSync = new ConnectorSync(
     goals,
     async (goalId) => {
-      runner?.interrupt(goalId);
+      runs.interrupt(goalId);
       // A run that does not end on being interrupted must not hold up taking the access away.
       await Promise.race([
-        runner?.settled(goalId),
+        runs.settled(goalId),
         new Promise<void>((resolve) => setTimeout(resolve, HALT_WAIT_MS).unref()),
       ]);
     },
@@ -400,7 +408,7 @@ export function createPersonalCapabilities(
     async (item) => {
       const recovered = await presence.whenAlone(async () => {
         await approvals.restore();
-        if (item.goalId !== undefined && runner?.isRunning(item.goalId) === true)
+        if (item.goalId !== undefined && runs.owns(item.goalId))
           throw new GoalRefusedError('This approval is still being prepared; try again');
         if (item.goalId !== undefined) await goals.recoverGoal(item.goalId);
       });
@@ -636,7 +644,7 @@ export function createPersonalCapabilities(
     // The pages the owner named as reachable although local are the ones a task may be given too.
     ...(options.browserAllowedHosts !== undefined && { pageHosts: options.browserAllowedHosts }),
     onGoalReady: () => {
-      void runner?.runDue().catch(() => undefined);
+      void runs.wake().catch(() => undefined);
     },
   });
   const syncRuns = createSyncRuns({
@@ -710,7 +718,7 @@ export function createPersonalCapabilities(
     CONTRACT,
     {
       knowledge: createKnowledgeRoutes({ wiki, stays: FORGET_STAYS }),
-      goals: createGoalRoutes({ goals, runner: () => runner }),
+      goals: createGoalRoutes({ goals, approvals, runs }),
       cases: createCaseRoutes({
         cases,
         goals,
@@ -734,12 +742,12 @@ export function createPersonalCapabilities(
               );
             }
             if (recovered.length === 0) return undefined;
-            void runner?.runDue().catch(() => undefined);
+            void runs.wake().catch(() => undefined);
             return recovered[0];
           },
         }),
         onCaseAnswered: () => {
-          void runner?.runDue().catch(() => undefined);
+          void runs.wake().catch(() => undefined);
         },
       }),
       ideas: createIdeaRoutes({ ideas, goals }),
@@ -750,7 +758,7 @@ export function createPersonalCapabilities(
         browser: watchedBrowser,
         available: browserAvailable,
         interruptWork: () => {
-          runner?.interrupt();
+          runs.interrupt();
           channelTurns?.interrupt();
         },
       }),
@@ -831,27 +839,16 @@ export function createPersonalCapabilities(
     }
     return run().finally(leave);
   };
-  const cleanStoppedOwners = async (): Promise<void> => {
-    await caseWrites.exclusive(async () => {
-      const owners = presence.stoppedOwners();
-      const pending = new Set(
-        (await goals.list()).flatMap((goal) =>
-          [goal.pendingCaseAnswer?.ownerId, goal.activeCaseRun?.ownerId].filter(
-            (owner): owner is string => owner !== undefined,
-          ),
-        ),
-      );
-      for (const owner of owners) {
-        if (!pending.has(owner) && answerOutbox?.hasOwner(owner) !== true) {
-          try {
-            presence.forgetStopped(owner);
-          } catch {
-            /* Leave it for a later cleanup. */
-          }
-        }
-      }
-    });
-  };
+  const recovery = createGoalRecovery({
+    goals,
+    approvals,
+    owners: presence,
+    answers: {
+      recover: async () => answerOutbox?.recover(),
+      hasOwner: (owner) => answerOutbox?.hasOwner(owner) === true,
+      exclusive: (work) => caseWrites.exclusive(work),
+    },
+  });
   const capabilities: IPersonalCapabilities = {
     tools: [
       ...createWikiTools(wiki),
@@ -879,6 +876,7 @@ export function createPersonalCapabilities(
       IDEA_INSTRUCTIONS,
       CONNECTOR_INSTRUCTIONS,
     ].join('\n\n'),
+    approvals,
     wiki,
     browser,
     goals,
@@ -918,107 +916,38 @@ export function createPersonalCapabilities(
         book: goals,
         approvals,
         action: CONNECTOR_ACTION_CALLS,
+        runs,
+        // A started task, a turn on a case and a connector's sync each have only the tools of their own.
+        kinds: [
+          createLaunchRunKind(launches, (work) => void track(work)),
+          createCaseRunKind({
+            turns: caseTurns,
+            answerPending: (feedItemId, caseId) => {
+              try {
+                return answerOutbox?.has(feedItemId, caseId) === true;
+              } catch {
+                return true;
+              }
+            },
+            runs,
+            keep: (work) => void track(work),
+          }),
+          syncRuns,
+        ],
         ownerId: presence.id,
         activity,
-        mayStart: (goal) => {
-          if (goal.launch !== undefined) return launches.mayStart(goal);
-          if (goal.activeCaseRun !== undefined) return false;
-          const answerId = goal.pendingCaseAnswer?.feedItemId ?? goal.lastCaseAnswerId;
-          if (goal.caseId === undefined || answerId === undefined || answerOutbox === undefined)
-            return true;
-          try {
-            return !answerOutbox.has(answerId, goal.caseId);
-          } catch {
-            return false;
-          }
-        },
         onReport: (goal, report, { quiet }) => {
-          // A started task's outcome is decided from what was recorded, now that its run is over.
-          if (goal.launch !== undefined) void track(launches.settle(goal).catch(() => undefined));
           // A quiet run is kept in the goal's history only, so it is not pushed either: pushing it would
           // let the runs the agent starts on its own reach the person outside their limits. A run that is
           // not quiet is the person's own goal output, not a question the agent chose to raise, so it
           // does not count toward the day's limit.
           if (!quiet) void channels.notify(`${goal.title}: ${report}`).catch(() => undefined);
-          if (goal.caseId === undefined) return;
-          // An answer that came while a case turn ran started nothing: give it its turn. The goal still
-          // counts as running until its run is over, so what is due runs once it has ended.
-          void track(
-            caseTurns
-              .ended(goal)
-              .then(async (again) => {
-                if (!again) return;
-                await runner?.settled(goal.id);
-                await runner?.runDue();
-              })
-              .catch(() => undefined),
-          );
         },
         openSession: (extra) => agent.openSession(extra),
         tickMs: options.goalTickMs ?? DEFAULT_GOAL_TICK_MS,
-        beforeRunDue: async (isRunning, recover) => {
-          await answerOutbox?.recover();
-          for (const goal of await goals.list()) {
-            const runOwner = goal.activeCaseRun?.ownerId;
-            if (
-              runOwner !== undefined &&
-              ((runOwner === presence.id && !isRunning(goal.id)) || presence.ownerExited(runOwner))
-            ) {
-              try {
-                await goals.recoverCaseOwner(
-                  goal.id,
-                  runOwner,
-                  presence.id,
-                  goal.activeCaseRun!.runId,
-                );
-              } catch {
-                // Keep this run closed while other goals continue.
-              }
-            }
-            const owner = goal.pendingCaseAnswer?.ownerId;
-            if (owner !== undefined && presence.ownerExited(owner))
-              await goals.adoptCaseAnswer(goal.id, owner, presence.id);
-          }
-          await presence.whenAlone(async () => {
-            await approvals.restore();
-            for (const goal of await goals.list()) {
-              if (!isRunning(goal.id)) {
-                if (goal.activeCaseRun !== undefined) {
-                  try {
-                    await recover(goal.id, () =>
-                      goals.recoverCaseOwner(
-                        goal.id,
-                        goal.activeCaseRun!.ownerId,
-                        presence.id,
-                        goal.activeCaseRun!.runId,
-                      ),
-                    );
-                  } catch {
-                    // An unreadable run stays closed while other goals continue.
-                  }
-                  continue;
-                }
-                await recover(goal.id, () =>
-                  goals.recoverGoal(goal.id, { adoptOwner: presence.id }),
-                );
-              }
-            }
-          });
-          await cleanStoppedOwners().catch(() => undefined);
-        },
-        // A sync run reads one connector and adds to the library; a case turn reads and keeps the case; a
-        // started task has only the tools of the access its request was judged on. Each has only the tools to do that.
-        shape: (goal, run) =>
-          goal.launch !== undefined
-            ? launches.shape(goal, run)
-            : goal.caseId !== undefined
-              ? caseTurns.shape(goal, run)
-              : syncRuns.shape(goal, run),
-        // A sync that is reachable, read cleanly and added nothing has nothing to tell the person; a case
-        // turn that left a note, a question or its closing on the case has told them already.
-        quiet: (goal) => (goal.caseId !== undefined ? caseTurns.quiet(goal) : syncRuns.quiet(goal)),
+        beforeRunDue: recovery.beforeRunDue,
       });
-      if (recoveredAnswers) void runner.runDue().catch(() => undefined);
+      if (recoveredAnswers) void runs.wake().catch(() => undefined);
       // A start a stopped host left half way is settled here, once, and only by an agent no other agent shares the state with.
       await presence.whenAlone(() => launches.recover());
       // The daily digest goes out from here: once now, for a digest that came due while the agent was
@@ -1056,7 +985,7 @@ export function createPersonalCapabilities(
       const failure = [...stopped, ...closed].find((result) => result.status === 'rejected');
       if (failure?.status === 'rejected') throw failure.reason;
       presence.close(true);
-      await cleanStoppedOwners().catch(() => undefined);
+      await recovery.forgetStoppedOwners().catch(() => undefined);
     },
   };
   // Attaching recovers and starts work: a unit that is paused meanwhile is not idle until it is done.

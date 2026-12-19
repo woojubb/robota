@@ -7,7 +7,9 @@ import { createChannelTurns } from '../../channels/turns.js';
 import { createGoalRunner, describeCall } from '../runner.js';
 
 import { CONNECTOR_ACTION_CALLS } from '../../connectors/tools.js';
-import type { TRunSession } from '../runner.js';
+import { createRunList } from '../run-list.js';
+import type { IRunKind } from '../runner.js';
+import type { TRunSession } from '../run-list.js';
 import type { IToolWithEventService } from '@robota-sdk/agent-core';
 import { createUnitActivity } from '../../base/unit/activity.js';
 
@@ -70,6 +72,11 @@ async function firstFeedItem(book: GoalBook) {
   throw new Error('no feed item');
 }
 
+/** One kind that claims every goal, to give each run of the test the shape it asks for. */
+const everyGoal = (kind: Omit<IRunKind, 'owns'>): readonly IRunKind[] => [
+  { owns: () => true, ...kind },
+];
+
 describe('connector action approvals', () => {
   const oversized = {
     toolName: 'ConnectorAct',
@@ -86,6 +93,7 @@ describe('connector action approvals', () => {
     const stub = promptingSession();
     const runner = createGoalRunner({
       action: CONNECTOR_ACTION_CALLS,
+      runs: createRunList(),
       activity: createUnitActivity(),
       book,
       approvals: createApprovalRegistry(book),
@@ -457,17 +465,20 @@ describe('connector action approvals', () => {
     const accepted: { id: string; call: unknown; recorded: Promise<unknown> }[] = [];
     const runner = createGoalRunner({
       action: CONNECTOR_ACTION_CALLS,
+      runs: createRunList(),
       activity: createUnitActivity(),
       book,
       approvals: createApprovalRegistry(book),
       openSession: () => stub.session,
-      shape: async () => ({
-        instructions: 'Case context.',
-        onlyTools: ['ConnectorAct'],
-        caseAction: {
-          tool: {} as IToolWithEventService,
-          approved: (id, call, recorded) => accepted.push({ id, call, recorded }),
-        },
+      kinds: everyGoal({
+        shape: async () => ({
+          instructions: 'Case context.',
+          onlyTools: ['ConnectorAct'],
+          caseAction: {
+            tool: {} as IToolWithEventService,
+            approved: (id, call, recorded) => accepted.push({ id, call, recorded }),
+          },
+        }),
       }),
     });
     await book.create({
@@ -503,17 +514,20 @@ describe('connector action approvals', () => {
     const accepted: unknown[] = [];
     const runner = createGoalRunner({
       action: CONNECTOR_ACTION_CALLS,
+      runs: createRunList(),
       activity: createUnitActivity(),
       book,
       approvals: createApprovalRegistry(book),
       openSession: () => stub.session,
-      shape: async () => ({
-        instructions: 'Case context.',
-        onlyTools: ['ConnectorAct'],
-        caseAction: {
-          tool: {} as IToolWithEventService,
-          approved: (...args) => accepted.push(args),
-        },
+      kinds: everyGoal({
+        shape: async () => ({
+          instructions: 'Case context.',
+          onlyTools: ['ConnectorAct'],
+          caseAction: {
+            tool: {} as IToolWithEventService,
+            approved: (...args) => accepted.push(args),
+          },
+        }),
       }),
     });
     await book.create({
@@ -589,6 +603,7 @@ describe('connector action approvals', () => {
     });
     const runner = createGoalRunner({
       action: CONNECTOR_ACTION_CALLS,
+      runs: createRunList(),
       activity: createUnitActivity(),
       book,
       approvals: createApprovalRegistry(book),
@@ -613,6 +628,7 @@ describe('connector action approvals', () => {
     const stub = promptingSession(oversized);
     const runner = createGoalRunner({
       action: CONNECTOR_ACTION_CALLS,
+      runs: createRunList(),
       activity: createUnitActivity(),
       book,
       approvals: createApprovalRegistry(book),
@@ -787,16 +803,19 @@ describe('goal runner', () => {
       const openSession = vi.fn(() => promptingSession().session);
       const runner = createGoalRunner({
         action: CONNECTOR_ACTION_CALLS,
+        runs: createRunList(),
         activity: createUnitActivity(),
         book,
         approvals: createApprovalRegistry(book),
         openSession,
-        shape: async () => {
-          reached();
-          await gate;
-          if (preparation === 'fails') throw new Error('The case is unavailable');
-          return undefined;
-        },
+        kinds: everyGoal({
+          shape: async () => {
+            reached();
+            await gate;
+            if (preparation === 'fails') throw new Error('The case is unavailable');
+            return undefined;
+          },
+        }),
       });
       const goal = await book.create({ title: 'Prepare', instructions: 'Look.' });
       try {
@@ -820,6 +839,7 @@ describe('goal runner', () => {
     const stub = promptingSession();
     const runner = createGoalRunner({
       action: CONNECTOR_ACTION_CALLS,
+      runs: createRunList(),
       activity: createUnitActivity(),
       book,
       approvals: createApprovalRegistry(book),
@@ -876,6 +896,7 @@ describe('goal runner', () => {
     });
     const runner = createGoalRunner({
       action: CONNECTOR_ACTION_CALLS,
+      runs: createRunList(),
       activity: createUnitActivity(),
       book,
       approvals: createApprovalRegistry(book),
@@ -917,6 +938,7 @@ describe('goal runner', () => {
     });
     const runner = createGoalRunner({
       action: CONNECTOR_ACTION_CALLS,
+      runs: createRunList(),
       activity: createUnitActivity(),
       book,
       approvals: createApprovalRegistry(book),
@@ -944,6 +966,7 @@ describe('goal runner', () => {
     let stub = promptingSession();
     const runner = createGoalRunner({
       action: CONNECTOR_ACTION_CALLS,
+      runs: createRunList(),
       activity: createUnitActivity(),
       book,
       approvals: createApprovalRegistry(book),
@@ -967,6 +990,7 @@ describe('goal runner', () => {
     const stub = promptingSession();
     const runner = createGoalRunner({
       action: CONNECTOR_ACTION_CALLS,
+      runs: createRunList(),
       activity: createUnitActivity(),
       book,
       approvals: createApprovalRegistry(book),
@@ -992,6 +1016,7 @@ describe('goal runner', () => {
     const stub = promptingSession();
     const runner = createGoalRunner({
       action: CONNECTOR_ACTION_CALLS,
+      runs: createRunList(),
       activity: createUnitActivity(),
       book,
       approvals: createApprovalRegistry(book),
@@ -1011,6 +1036,7 @@ describe('goal runner', () => {
     const stub = promptingSession();
     const runner = createGoalRunner({
       action: CONNECTOR_ACTION_CALLS,
+      runs: createRunList(),
       activity: createUnitActivity(),
       book,
       approvals: createApprovalRegistry(book),
@@ -1049,6 +1075,7 @@ describe('goal runner stopping', () => {
     } as unknown as TRunSession;
     runner = createGoalRunner({
       action: CONNECTOR_ACTION_CALLS,
+      runs: createRunList(),
       activity: createUnitActivity(),
       book,
       approvals: createApprovalRegistry(book),
@@ -1094,15 +1121,19 @@ describe('goal runner reporting', () => {
     const events: string[] = [];
     const runner = createGoalRunner({
       action: CONNECTOR_ACTION_CALLS,
+      runs: createRunList(),
       activity: createUnitActivity(),
       book,
       approvals: createApprovalRegistry(book),
       openSession: () => endingSession(response),
       ...(quiet !== undefined && {
-        quiet: async () => {
-          events.push('asked whether quiet');
-          return quiet;
-        },
+        kinds: everyGoal({
+          shape: async () => undefined,
+          quiet: async () => {
+            events.push('asked whether quiet');
+            return quiet;
+          },
+        }),
       }),
       onReport: (_goal, report, run) =>
         events.push(`told ${run.quiet ? 'quiet' : 'not quiet'}: ${report}`),
