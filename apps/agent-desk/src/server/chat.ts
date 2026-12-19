@@ -377,7 +377,12 @@ function leaveResult(call: IToolCall, decision: IDecision): IToolResult {
 }
 
 /** Answers what a waiting run asked, or holds the turn when a message for the owner needs the visitor. */
-async function act(deps: IChatDeps, turn: ITurnRecord, run: IPlatformRun): Promise<ITurnRecord> {
+async function act(
+  deps: IChatDeps,
+  turn: ITurnRecord,
+  run: IPlatformRun,
+  anew = false,
+): Promise<ITurnRecord> {
   const action = run.action;
   if (!action) return reload(deps, turn);
   const calls = action.request.toolCalls ?? [];
@@ -392,7 +397,8 @@ async function act(deps: IChatDeps, turn: ITurnRecord, run: IPlatformRun): Promi
   );
   let searched = earlier.length;
   // Every admitted turn has its first search (all the calls of its first step that searches), a smaller
-  // one past the shares. What the visitor decided is carried out, and a first card is always shown.
+  // one past a share, until the turns let in together are far past it. What the visitor decided is carried
+  // out, and a first card is always shown.
   const reading = await deps.store.decideReading(
     turn.id,
     action.id,
@@ -412,7 +418,7 @@ async function act(deps: IChatDeps, turn: ITurnRecord, run: IPlatformRun): Promi
   if ((reading === 'visitor_daily_limit' || reading === 'owner_daily_limit') && !card) {
     // The run is left without its answer: it makes no further call, and the platform lets it lapse.
     const code = reading === 'owner_daily_limit' && !turn.tryout ? 'agent_daily_limit' : reading;
-    await deps.store.failTurn(turn.id, code, deps.now(), false, true);
+    await deps.store.failTurn(turn.id, code, deps.now(), 'unused', true);
     return reload(deps, turn);
   }
   // What the answer has read so far, over all its searches.
@@ -497,8 +503,16 @@ async function act(deps: IChatDeps, turn: ITurnRecord, run: IPlatformRun): Promi
   const handed = results
     .filter((result) => result.output !== ALREADY_READ)
     .reduce((sum, result) => sum + estimateTokens(result.output), 0);
-  if (handed > 0) await deps.store.handOver(turn.id, handed, action.id, deps.now());
-  await deps.store.addSteps(turn.id, steps, deps.now());
+  if (handed > 0) {
+    const passages =
+      reading === 'all' || reading === 'less'
+        ? { dailyUnits: deps.dailyUnits, searched: earlier.length > 0 }
+        : undefined;
+    // Decided anew when the far end of a share was passed meanwhile: this time it is no longer passages.
+    if (!(await deps.store.handOver(turn.id, handed, action.id, deps.now(), passages)))
+      return act(deps, turn, run, true);
+  }
+  await deps.store.addSteps(turn.id, steps, deps.now(), anew);
   let next: IPlatformRun | undefined;
   for (let pauses = 0; next === undefined; pauses += 1) {
     try {
