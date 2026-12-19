@@ -1,7 +1,7 @@
 import { validateToolOutput } from './output-validator';
 import {
   getValidationErrors,
-  givenParameters,
+  settleParameters,
   validateToolParameters,
 } from './parameter-validator';
 import { generateSpanId } from '../event-service/event-service';
@@ -88,12 +88,11 @@ export class FunctionTool implements IFunctionTool {
    */
   async execute(sent: TToolParameters, sentContext?: IToolExecutionContext): Promise<IToolResult> {
     const toolName = this.schema.name;
-    const parameters = givenParameters(sent, this.schema.parameters);
+    const { parameters, errors } = settleParameters(sent, this.schema.parameters);
     const context =
       sentContext && parameters !== sent ? { ...sentContext, parameters } : sentContext;
 
     // Validate parameters before execution
-    const errors = getValidationErrors(parameters, this.schema.parameters);
     if (errors.length > 0) {
       throw new ValidationError(`Invalid parameters for tool "${toolName}": ${errors.join(', ')}`);
     }

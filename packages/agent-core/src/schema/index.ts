@@ -38,14 +38,15 @@ export type {
   IZodParseResult,
   ISchemaConversionOptions,
 } from './zod-schema-types';
-export { omitAbsentProperties, type IOmitAbsentOptions } from './omit-absent-properties';
 export {
   normalizeStructuredOutput,
+  settleAgainstJsonSchema,
   validateAgainstJsonSchema,
   parseStructuredResponseText,
 } from './structured-output';
 export type {
   IJsonSchemaOutput,
+  ISettledValue,
   IStructuredOutputSpec,
   TStructuredOutputSchema,
   TStructuredOutputValidation,

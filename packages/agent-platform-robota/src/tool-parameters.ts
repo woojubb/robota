@@ -48,10 +48,6 @@ const FOR_READERS = new Set([
   ...['title', 'description', 'default', 'examples', 'deprecated', 'readOnly', 'writeOnly'],
   ...['$schema', '$id', '$anchor', '$comment', '$defs', 'definitions'],
 ]);
-const OF_A_NODE = new Set(['type', 'enum', 'const', 'anyOf']);
-/** Whether a keyword may say more of a value than is read here, as a reference or `allOf` does. */
-export const speaksOfMore = (keyword: string): boolean =>
-  !SPEAKS_OF.has(keyword) && !FOR_READERS.has(keyword) && !OF_A_NODE.has(keyword);
 /** Keywords that hold values, where nothing is a schema or refers to one. */
 const DATA = new Set(['default', 'examples', 'enum', 'const']);
 /** Keywords that hold a schema for each of some names, which may read like any keyword. */

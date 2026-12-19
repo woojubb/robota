@@ -59,8 +59,9 @@ describe('the arguments a model sends to a function tool', () => {
     expect(judged(entry, { ...todo, repeat: null })).toEqual(todo);
   });
 
-  it('lose what the schema does not know, unless it speaks of such fields', () => {
-    expect(judged(entry, { ...todo, say: 'boo', constructor: 1 })).toEqual(todo);
+  it('keep what the schema says nothing of, and are refused for what it forbids', () => {
+    const made = { ...todo, say: 'boo', constructor: 1, repeat: { every: 'day', until: null } };
+    expect(judged(entry, made)).toEqual(made);
     const says = (additionalProperties: unknown, args: TFields) =>
       judged({ type: 'object', properties: { a: text }, additionalProperties }, args);
     expect(says(true, { a: 'x', say: 'boo' })).toEqual({ a: 'x', say: 'boo' });
@@ -69,7 +70,38 @@ describe('the arguments a model sends to a function tool', () => {
     );
     expect(says(text, { a: 'x', say: 'boo' })).toEqual({ a: 'x', say: 'boo' });
     expect(says(text, { a: 'x', say: 1 })).toContain('arguments.say: expected string');
-    expect(judged({ type: 'object' }, { say: 'boo' })).toEqual({ say: 'boo' });
+    // A schema in words only, and one with nothing but words for what a list holds.
+    for (const bare of [{ type: 'object' }, { type: 'object', properties: {} }])
+      expect(judged(bare, { city: 'Seoul', unit: 'C' })).toEqual({ city: 'Seoul', unit: 'C' });
+    const list = { type: 'array', items: { type: 'object', properties: { a: text } } };
+    expect(field(list, [{ a: 'x', say: 'boo' }])).toEqual({ field: [{ a: 'x', say: 'boo' }] });
+    expect(
+      field({ anyOf: [{ type: 'object', properties: { a: text } }, text] }, { say: 'boo' }),
+    ).toEqual({ field: { say: 'boo' } });
+  });
+
+  it('may be null where the schema says so in the other ways there are', () => {
+    const needs = (schema: TFields, value: unknown) =>
+      judged({ type: 'object', properties: { a: schema }, required: ['a'] }, { a: value });
+    const object = { type: 'object', properties: { b: text }, required: ['b'] };
+    for (const schema of [
+      { type: 'string', nullable: true },
+      { type: 'string', enum: ['x', null] },
+      { type: 'string', enum: ['x', null], nullable: true },
+      { enum: ['x', 'y'], nullable: true },
+      { ...object, nullable: true },
+      { anyOf: [text, { type: 'integer' }], nullable: true },
+      { $ref: '#', nullable: true },
+    ]) {
+      expect(needs(schema, null), JSON.stringify(schema)).toEqual({ a: null });
+      // Not required, it is a value all the same.
+      expect(field(schema, null), JSON.stringify(schema)).toEqual({ field: null });
+    }
+    expect(needs({ type: 'string', nullable: true }, 1)).toContain('expected string, got number');
+    expect(needs({ type: 'string', enum: ['x', null] }, 'z')).toContain('enum values: "x". Put');
+    expect(needs({ ...object, nullable: true }, {})).toContain('arguments.a.b: required');
+    expect(needs({ type: 'string', nullable: false }, null)).toContain('got null');
+    expect(judged({ ...object, nullable: true }, {})).toContain('arguments.b: required');
   });
 
   it('are never refused for a part that cannot be judged, nor lose anything by it', () => {
@@ -98,6 +130,9 @@ describe('the arguments a model sends to a function tool', () => {
     ).toContain('arguments.field.of: expected string');
     expect(field({ $ref: '#' }, odd, { a: text })).toEqual({ field: odd });
     expect(judged({ type: 'object', properties: {}, required: ['a'] }, { a: 1 })).toEqual({ a: 1 });
+    // Forbidding other fields stands beside it, and no part of it is heard.
+    const closed = { type: 'object', additionalProperties: false, allOf: [{}] };
+    expect(field({ ...closed, properties: { of: text } }, odd)).toContain('unexpected additional');
   });
 
   it('are not tried against a pattern, which would run an expression of the project here', () => {
@@ -109,7 +144,22 @@ describe('the arguments a model sends to a function tool', () => {
     expect(field({ type: 'string', pattern: '(?i)a' }, 'A')).toEqual({ field: 'A' });
   });
 
-  it('are handed on unjudged where judging them would take too long', () => {
+  it('are judged however deep they are nested, and end no run however many faults they have', () => {
+    let schema: TFields = { type: 'array', items: { type: 'integer' } };
+    let value: unknown = Array.from({ length: 500 }, () => 'x');
+    for (let level = 0; level < 14; level += 1) {
+      schema = { type: ['object', 'null'], properties: { in: schema } };
+      value = { in: value };
+    }
+    expect(field(schema, value)).toMatch(
+      /\[0\]: expected number, got string.*; and 490 more\. Put/,
+    );
+    const members = Array.from({ length: 350 }, (_, i) => ({ type: 'string', enum: [`c${i}`] }));
+    const list = Array.from({ length: 350 }, () => 1);
+    expect(field({ type: 'array', items: { anyOf: members } }, list)).toEqual({ field: list });
+  });
+
+  it('are handed on unjudged where judging them would take too long, or fails', () => {
     const members = Array.from({ length: 500 }, (_, i) => ({ type: 'string', enum: [`c${i}`] }));
     const many = { type: 'array', items: { anyOf: members } };
     const few = field(many, ['x']);
@@ -117,6 +167,20 @@ describe('the arguments a model sends to a function tool', () => {
     expect(few.length).toBeLessThan(1_500);
     const list = Array.from({ length: 2_000 }, () => 'x');
     expect(field(many, list)).toEqual({ field: list });
+    const broken = Object.defineProperty({}, 'title', {
+      enumerable: true,
+      get: () => {
+        throw new Error('no such value');
+      },
+    });
+    expect(argumentsJudge(entry)(broken)).toEqual({ args: broken });
+  });
+
+  it('are refused in few words, however long the names the model made up are', () => {
+    const names = Array.from({ length: 10 }, (_, i) => `${i}${'n'.repeat(3_000)}`);
+    const made = Object.fromEntries(names.map((name) => [name, 1]));
+    const told = judged({ type: 'object', properties: {}, additionalProperties: false }, made);
+    expect(told.length).toBeLessThan(1_500);
   });
 });
 
@@ -162,7 +226,7 @@ describe('a call with wrong arguments in an agent run', () => {
   it('is answered in the loop, and the project is asked only once it is right', async () => {
     const s = stage(
       [['add_entry', { kind: 'party', title: 'x' }]],
-      [['add_entry', { ...todo, leadMinutes: null, say: 'boo' }]],
+      [['add_entry', { ...todo, leadMinutes: null }]],
     );
     const outcome = await runAgentSegment(request(), s.context, s.call, signal);
     if (!('action' in outcome)) throw new Error('expected an action');

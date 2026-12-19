@@ -1,5 +1,8 @@
-import { omitAbsentProperties } from '../schema/omit-absent-properties.js';
-import { sizeBoundIssues, validateAgainstJsonSchema } from '../schema/structured-output.js';
+import {
+  settleAgainstJsonSchema,
+  sizeBoundIssues,
+  validateAgainstJsonSchema,
+} from '../schema/structured-output.js';
 
 import type { IParameterSchema } from '../interfaces/provider';
 import type { IParameterValidationResult, TToolParameters } from '../interfaces/tool';
@@ -98,51 +101,52 @@ function describeValue(value: TUniversalValue): string {
   return typeof value;
 }
 
-/**
- * The parameters of a call as its tool gets them: without those the model left out by writing `null`.
- * The same object when there are none.
- */
-export function givenParameters(
-  parameters: TToolParameters,
-  schema: IParameterSchema,
-): TToolParameters {
-  // A tool's root is an object node whether or not its schema says so.
-  return omitAbsentProperties({ ...schema, type: 'object' }, parameters) as TToolParameters;
+/** The parameters of a call as its tool gets them, and what is wrong with them. */
+export interface ISettledParameters {
+  /** Without those the model left out by writing `null`; the same object when there are none. */
+  parameters: TToolParameters;
+  errors: string[];
 }
 
-/**
- * Collect all validation errors for the given parameters against a tool's root schema, judged as the
- * tool would get them.
- */
+/** Judge the parameters of a call against a tool's root schema, as the tool would get them. */
+export function settleParameters(
+  sent: TToolParameters,
+  schema: IParameterSchema,
+): ISettledParameters {
+  // A tool's root is an object node whether or not its schema says so.
+  const root: IParameterSchema = { ...schema, type: 'object' };
+  const parameters = settleAgainstJsonSchema(root, sent, '').value as TToolParameters;
+  return { parameters, errors: errorsOf(parameters, schema) };
+}
+
+/** Collect all validation errors for the given parameters against a tool's root schema. */
 export function getValidationErrors(sent: TToolParameters, schema: IParameterSchema): string[] {
-  const parameters = givenParameters(sent, schema);
+  return settleParameters(sent, schema).errors;
+}
+
+function errorsOf(parameters: TToolParameters, schema: IParameterSchema): string[] {
   const { additionalProperties } = schema;
   const schemaProperties = schema.properties ?? {};
   const errors = sizeBoundIssues(schema, parameters, 'Parameters');
 
   // Check required parameters
   for (const field of schema.required ?? []) {
-    if (!(field in parameters)) {
+    if (!Object.hasOwn(parameters, field)) {
       errors.push(`Missing required parameter: ${field}`);
     }
   }
 
   // Check parameter types and constraints
   for (const [key, value] of Object.entries(parameters)) {
-    const paramSchema = schemaProperties[key];
-    if (!paramSchema) {
-      if (additionalProperties === true) {
-        continue;
-      }
-      if (additionalProperties && typeof additionalProperties === 'object') {
-        errors.push(...validateParameterType(key, value, additionalProperties));
-        continue;
-      }
+    const declared = Object.hasOwn(schemaProperties, key) ? schemaProperties[key] : undefined;
+    const paramSchema =
+      declared ?? (typeof additionalProperties === 'object' ? additionalProperties : undefined);
+    if (paramSchema) {
+      // One by one: a spread of very many would not fit a call's arguments.
+      for (const error of validateParameterType(key, value, paramSchema)) errors.push(error);
+    } else if (additionalProperties !== true) {
       errors.push(`Unknown parameter: ${key}`);
-      continue;
     }
-
-    errors.push(...validateParameterType(key, value, paramSchema));
   }
 
   return errors;
