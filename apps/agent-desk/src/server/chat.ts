@@ -10,6 +10,7 @@ import {
   ALREADY_ANSWER,
   CAPABILITY,
   ALREADY_READ,
+  SEARCH_CHARS_PAST_SHARES,
   SEARCH_CHARS_PER_ANSWER,
   ANSWER_BYTES,
   MAX_SEARCHES,
@@ -390,19 +391,38 @@ async function act(deps: IChatDeps, turn: ITurnRecord, run: IPlatformRun): Promi
       entry.step.kind === 'search' && !calls.some((call) => entry.key === `call:${call.id}`),
   );
   let searched = earlier.length;
-  // Every admitted turn has its first search (all the calls of its first step that searches): the shares
-  // apply from the second on. Past them only the line that enough was read is handed over, and what was
-  // decided is kept with the action, so a retry or a card hands over and records the same.
-  const spentUp = await deps.store.decideSearch(
+  // Every admitted turn has its first search (all the calls of its first step that searches), a smaller
+  // one past the shares. A card for the visitor is never what ends a turn.
+  const reading = await deps.store.decideReading(
     turn.id,
     action.id,
-    earlier.length > 0 ? deps.dailyUnits : undefined,
+    deps.dailyUnits,
+    earlier.length > 0,
     deps.now(),
   );
+  const card =
+    turn.agent.takesMessages &&
+    calls.some(
+      (call) =>
+        call.name === LEAVE_TOOL &&
+        (turn.decision?.callId === call.id || parseDraft(call.arguments) !== undefined),
+    );
+  if ((reading === 'visitor_daily_limit' || reading === 'owner_daily_limit') && !card) {
+    // The run is left without its answer: it makes no further call, and the platform lets it lapse.
+    const code = reading === 'owner_daily_limit' && !turn.tryout ? 'agent_daily_limit' : reading;
+    await deps.store.failTurn(turn.id, code, deps.now());
+    return reload(deps, turn);
+  }
   // What the answer has read so far, over all its searches.
   let read = earlier.reduce((sum, entry) => sum + (entry.chars ?? 0), 0);
   // A knowledge read whole is given once in a turn: later searches are told it is already there.
   let readWhole = earlier.some((entry) => entry.step.kind === 'search' && entry.step.all === true);
+  const room =
+    reading === 'all'
+      ? SEARCH_CHARS_PER_ANSWER - read
+      : reading === 'less'
+        ? SEARCH_CHARS_PAST_SHARES
+        : 0;
   // Searches asked for at once share what is left of the answer's room evenly: what one does not need
   // goes to the others. Each is first sized as if it had all the room.
   const wanted: { id: string; chars: number }[] = [];
@@ -420,7 +440,7 @@ async function act(deps: IChatDeps, turn: ITurnRecord, run: IPlatformRun): Promi
   }
   const shares = new Map<string, number>();
   {
-    let left = SEARCH_CHARS_PER_ANSWER - read;
+    let left = room;
     const ordered = [...wanted].sort((x, y) => x.chars - y.chars);
     ordered.forEach((entry, at) => {
       const share = Math.max(0, Math.floor(left / (ordered.length - at)));
@@ -433,13 +453,7 @@ async function act(deps: IChatDeps, turn: ITurnRecord, run: IPlatformRun): Promi
     if (call.name === SEARCH_TOOL) {
       // Once the whole knowledge was given, a search only gets the short line, which costs nothing.
       const allowed = readWhole || searched < MAX_SEARCHES;
-      const answered = answerSearch(
-        call,
-        entries,
-        allowed,
-        readWhole,
-        spentUp ? 0 : (shares.get(call.id) ?? SEARCH_CHARS_PER_ANSWER - read),
-      );
+      const answered = answerSearch(call, entries, allowed, readWhole, shares.get(call.id) ?? room);
       read += answered.chars;
       if (allowed && answered.all) readWhole = true;
       if (allowed) {

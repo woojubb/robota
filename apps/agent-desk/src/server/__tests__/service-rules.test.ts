@@ -1505,6 +1505,25 @@ describe('units are counted when they are spent, not when somebody reads the end
     return { h, cookie, agent, say, counted };
   }
 
+  const search = (query: string) => ({ name: 'search_knowledge', arguments: { query } });
+  /** A knowledge too large to be read whole, so a second search is not told it was all read already. */
+  async function withGarden(dailyUnits = 60_000) {
+    const made = await setup(dailyUnits);
+    await made.h.call('POST', `/api/agents/${made.agent.id}/knowledge`, {
+      cookie: made.cookie,
+      body: {
+        title: 'Garden',
+        text: Array.from(
+          { length: 70 },
+          (_, at) => `Garden passage ${at} about roses. ${'word '.repeat(120)}`,
+        ).join('\n\n'),
+      },
+    });
+    const useUp = (whose: 'n' | 'o') =>
+      made.h.db.prepare(`UPDATE unit_days SET units = 100000 WHERE key LIKE '${whose}:%'`).run();
+    return { ...made, useUp };
+  }
+
   it('holds back an estimate when a turn begins, so turns begun together cannot all pass', async () => {
     const { h, say, counted } = await setup(40_000);
     h.platform.state.script = () => [{ pause: true }, { output: 'ok', units: 60_000 }];
@@ -1565,19 +1584,7 @@ describe('units are counted when they are spent, not when somebody reads the end
   });
 
   it('hands the line that enough was read, and records no source, for a second search past the share', async () => {
-    const { h, cookie, agent, say } = await setup(60_000);
-    // A knowledge too large to be read whole, so a second search is not told it was all read already.
-    await h.call('POST', `/api/agents/${agent.id}/knowledge`, {
-      cookie,
-      body: {
-        title: 'Garden',
-        text: Array.from(
-          { length: 70 },
-          (_, at) => `Garden passage ${at} about roses. ${'word '.repeat(120)}`,
-        ).join('\n\n'),
-      },
-    });
-    const search = (query: string) => ({ name: 'search_knowledge', arguments: { query } });
+    const { h, say } = await withGarden();
     h.platform.state.script = () => [
       { calls: [search('roses')] },
       { calls: [search('garden roses')] },
@@ -1598,20 +1605,84 @@ describe('units are counted when they are spent, not when somebody reads the end
     ]);
   });
 
-  it('keeps what was decided with the action: a card beside a search, and a retry, hand over alike', async () => {
-    const { h, cookie, agent, say } = await setup(60_000);
-    // A knowledge too large to be read whole, so a second search is not told it was all read already.
-    await h.call('POST', `/api/agents/${agent.id}/knowledge`, {
-      cookie,
-      body: {
-        title: 'Garden',
-        text: Array.from(
-          { length: 70 },
-          (_, at) => `Garden passage ${at} about roses. ${'word '.repeat(120)}`,
-        ).join('\n\n'),
-      },
+  it.each([
+    ['n', 'visitor_daily_limit'],
+    ['o', 'agent_daily_limit'],
+  ] as const)(
+    'stops an agent that goes on searching past a share (%s) after it was told to answer',
+    async (whose, code) => {
+      const { h, say, useUp } = await withGarden();
+      h.platform.state.script = () => [
+        { calls: [search('roses')] },
+        { calls: [search('garden')] },
+        { calls: [search('garden roses')] },
+        { calls: [search('passage')] },
+        { output: 'ok', units: 1 },
+      ];
+      const sent = await say('203.0.113.5');
+      await h.call('GET', `/api/turns/${sent.body.id}`);
+      useUp(whose);
+      let read = await h.call('GET', `/api/turns/${sent.body.id}`);
+      for (let i = 0; i < 4; i += 1) read = await h.call('GET', `/api/turns/${sent.body.id}`);
+      expect(read.body).toMatchObject({ status: 'failed', error: code });
+      // The first search and the line that enough was read, then no further call of the model.
+      const answered = h.platform.runs.get(sent.body.id)?.answered ?? [];
+      expect(answered).toHaveLength(2);
+      expect(answered[1]?.toolResults[0]?.output).toBe(ENOUGH_READ);
+    },
+  );
+
+  it('gives a first search past the share the room of one search, however many are asked at once', async () => {
+    const { h, say, useUp } = await withGarden();
+    const read = async (queries: string[]) => {
+      h.platform.state.script = () => [
+        { pause: true },
+        { calls: queries.map(search) },
+        { output: 'ok', units: 1 },
+      ];
+      h.db.prepare("UPDATE unit_days SET units = 0 WHERE key LIKE 'n:%'").run();
+      const sent = await say('203.0.113.5');
+      useUp('n');
+      h.platform.resume(sent.body.id);
+      for (let i = 0; i < 3; i += 1) await h.call('GET', `/api/turns/${sent.body.id}`);
+      return (h.platform.runs.get(sent.body.id)?.answered[0]?.toolResults ?? []).map(
+        (result) => result.output ?? '',
+      );
+    };
+    const one = await read(['roses']);
+    // As much as a search ever returns, and not cut.
+    expect(one[0]?.length).toBeGreaterThan(9_000);
+    expect(one[0]).not.toContain(ENOUGH_READ);
+    const three = await read(['roses', 'garden', 'passage']);
+    expect(three).toHaveLength(3);
+    expect(three.join('').length).toBeLessThanOrEqual(12_000 + 3 * (ENOUGH_READ.length + 2));
+  });
+
+  it('never ends a turn past the share in place of a card for the visitor', async () => {
+    const { h, say, useUp } = await withGarden();
+    const leave = { name: 'leave_message', arguments: { contact: 'c@x.com', note: 'n' } };
+    h.platform.state.script = () => [
+      { calls: [search('roses')] },
+      { calls: [search('garden')] },
+      { calls: [leave] },
+      { output: 'Sent.', units: 1 },
+    ];
+    const sent = await say('203.0.113.5');
+    await h.call('GET', `/api/turns/${sent.body.id}`);
+    useUp('n');
+    let read = await h.call('GET', `/api/turns/${sent.body.id}`);
+    for (let i = 0; i < 2 && read.body.status === 'working'; i += 1)
+      read = await h.call('GET', `/api/turns/${sent.body.id}`);
+    expect(read.body.status).toBe('confirm');
+    await h.call('POST', `/api/turns/${sent.body.id}/decision`, {
+      body: { approve: true, callId: read.body.draft.callId },
     });
-    const search = (query: string) => ({ name: 'search_knowledge', arguments: { query } });
+    read = await h.call('GET', `/api/turns/${sent.body.id}`);
+    expect(read.body).toMatchObject({ status: 'done', reply: 'Sent.' });
+  });
+
+  it('keeps what was decided with the action: a card beside a search, and a retry, hand over alike', async () => {
+    const { h, say } = await withGarden();
     const leave = { name: 'leave_message', arguments: { contact: 'c@x.com', note: 'n' } };
     h.platform.state.script = () => [
       { calls: [search('roses')] },
@@ -1639,19 +1710,7 @@ describe('units are counted when they are spent, not when somebody reads the end
   });
 
   it('answers a retry after the platform did not answer as the first time', async () => {
-    const { h, cookie, agent, say } = await setup(60_000);
-    // A knowledge too large to be read whole, so a second search is not told it was all read already.
-    await h.call('POST', `/api/agents/${agent.id}/knowledge`, {
-      cookie,
-      body: {
-        title: 'Garden',
-        text: Array.from(
-          { length: 70 },
-          (_, at) => `Garden passage ${at} about roses. ${'word '.repeat(120)}`,
-        ).join('\n\n'),
-      },
-    });
-    const search = (query: string) => ({ name: 'search_knowledge', arguments: { query } });
+    const { h, say } = await withGarden();
     h.platform.state.script = () => [
       { calls: [search('roses')] },
       { calls: [search('garden roses')] },
