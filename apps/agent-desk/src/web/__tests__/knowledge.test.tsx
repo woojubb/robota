@@ -283,6 +283,81 @@ describe('KnowledgeTab', () => {
     expect(screen.queryByText('Our page')).toBeNull();
   });
 
+  describe('with as many entries as there may be', () => {
+    const many = [
+      imported,
+      ...Array.from({ length: LIMITS.knowledgeEntries - 1 }, (_, index) =>
+        entry({ id: `n${index}`, title: `Entry ${index}` }),
+      ),
+    ];
+    const rows = () => document.querySelectorAll('.rows > li').length;
+
+    it('still imports a page again, and says that anything new needs room', async () => {
+      const api = fakeApi(answers);
+      open(many);
+      expect(screen.getByText(/already here.*room/u).textContent).toContain('50');
+      // Nothing can be written or uploaded.
+      expect(screen.queryByLabelText(en.knowledge.entryText)).toBeNull();
+      expect(screen.queryByLabelText(en.knowledge.file)).toBeNull();
+      const address = screen.getByLabelText(en.knowledge.pageLabel);
+      write(address, 'example.com/hours');
+      expect(screen.getByText(/“Our page”.*replaces/u)).toBeTruthy();
+      api.answers['POST /agents/a1/knowledge'] = () => ({ ...imported, title: 'New page' });
+      press(en.knowledge.import);
+      await screen.findByText(/“New page”.*again/u);
+      expect(rows()).toBe(LIMITS.knowledgeEntries);
+
+      // Only the server knows where an address leads, so it has the last word about a new one.
+      api.answers['POST /agents/a1/knowledge'] = () => refusal('limit_reached', 409);
+      write(address, 'example.com/new');
+      press(en.knowledge.import);
+      await screen.findByText(en.errors.limit_reached);
+      expect(rows()).toBe(LIMITS.knowledgeEntries);
+    });
+
+    it('leaves a new address where it was typed once there is room', async () => {
+      const api = fakeApi({ ...answers, 'DELETE /agents/a1/knowledge/n0': () => ({}) });
+      open(many);
+      write(screen.getByLabelText(en.knowledge.pageLabel), 'example.com/new');
+      press(`${en.agent.delete}: Entry 0`);
+      fireEvent(window, new Event('pagehide'));
+      await waitFor(() => expect(screen.queryByText(/already here.*room/u)).toBeNull());
+      const address = screen.getByLabelText<HTMLInputElement>(en.knowledge.pageLabel);
+      expect(address.value).toBe('example.com/new');
+      expect(api.sent('POST', '/agents/a1/knowledge')).toEqual([]);
+    });
+
+    it('takes a new page at once when an entry was just deleted for it', async () => {
+      let room = false;
+      const api = fakeApi({
+        ...answers,
+        'DELETE /agents/a1/knowledge/n0': () => {
+          room = true;
+          return {};
+        },
+        'POST /agents/a1/knowledge': () =>
+          room ? entry({ id: 'k9', title: 'New page' }) : refusal('limit_reached', 409),
+      });
+      open(many);
+      press(`${en.agent.delete}: Entry 0`);
+      write(screen.getByLabelText(en.knowledge.pageLabel), 'example.com/new');
+      press(en.knowledge.import);
+      await screen.findByText(/“New page”/u);
+      expect(screen.queryByText(en.errors.limit_reached)).toBeNull();
+      expect(api.sent('DELETE', '/agents/a1/knowledge/n0')).toHaveLength(1);
+      expect(rows()).toBe(LIMITS.knowledgeEntries);
+    });
+
+    it('keeps in sight what was written before the list was full', () => {
+      fakeApi(answers);
+      open();
+      write(add(en.knowledge.entryText), 'Behind the house.');
+      cleanup();
+      open(many);
+      expect(add(en.knowledge.entryText).value).toBe('Behind the house.');
+    });
+  });
+
   it('says what a page that was too long is missing, and when an import was last changed', () => {
     fakeApi(answers);
     open([imported]);

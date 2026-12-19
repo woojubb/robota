@@ -104,7 +104,7 @@ describe('sign-in cannot be stopped for everyone', () => {
     for (const email of ['made-up-1@x.com', 'brand-new@x.com']) {
       const refused = await ask(h, email, { 'cf-connecting-ip': '203.0.113.7' });
       expect(refused.status).toBe(429);
-      expect(refused.body.error.code).toBe('visitor_daily_limit');
+      expect(refused.body.error.code).toBe('codes_daily_limit');
     }
     expect(h.mails).toHaveLength(40);
     expect((await ask(h, 'real@x.com', { 'cf-connecting-ip': '198.51.100.1' })).status).toBe(202);
@@ -1172,7 +1172,7 @@ describe('the store cannot be filled by making and deleting agents', () => {
       body: { name: 'One more', purpose: 'p', locale: 'en' },
     });
     expect(next.status).toBe(429);
-    expect(next.body.error.code).toBe('owner_daily_limit');
+    expect(next.body.error.code).toBe('agents_daily_limit');
     h.clock.now += DAY;
     const later = await h.call('POST', '/api/agents', {
       cookie,
@@ -1582,5 +1582,200 @@ describe('a page is read within a bounded amount of work', () => {
     const read = extractHtml(page, 60_000);
     expect(read.truncated).toBeUndefined();
     expect(read.text.split('\n')).toHaveLength(1 + 31 + 400);
+  });
+});
+
+describe('what a page loses without saying so', () => {
+  const text = (html: string) => extractHtml(`<body>${html}</body>`);
+
+  it('crosses out both lines of a crossing-out over a line break', () => {
+    expect(text('<p><s>Weekdays 10:00-20:00<br>Closed on Sunday</s></p>').text).toBe(
+      '(before: Weekdays 10:00-20:00 Closed on Sunday)',
+    );
+  });
+
+  it('keeps the rest of the page after a stray quote in a tag', () => {
+    expect(text('<p><img alt="12" pizza"> after</p><p>Next</p>').text).toBe('12 after\nNext');
+    expect(text("<p><img alt='Kid's plate'>Plate</p><p>Next</p>").text).toBe('Kid Plate\nNext');
+  });
+
+  it('says that a tag which never ends cut the page', () => {
+    const read = text('<p>Before</p><p class="x');
+    expect(read.text).toBe('Before');
+    expect(read.truncated).toBe(true);
+  });
+
+  it('reads a `<` before a number or a space as text', () => {
+    expect(text('<p>Children <10 years: free. Adults 5 < 6 pay.</p><p>Next</p>').text).toBe(
+      'Children <10 years: free. Adults 5 < 6 pay.\nNext',
+    );
+  });
+
+  it('marks an entry cut when the page went over the byte limit', async () => {
+    const body = `<html><body><p>${'word '.repeat(300_000)}</p><p>The end.</p></body></html>`;
+    const got = await importPage(
+      'https://shop.example.com/long',
+      async () => new Response(body, { headers: { 'content-type': 'text/html' } }),
+      'agent',
+    );
+    expect(got.cut).toBe(true);
+    const short = await importPage(
+      'https://shop.example.com/short',
+      async () =>
+        new Response(`<p>${'word '.repeat(40)}</p>`, { headers: { 'content-type': 'text/html' } }),
+      'agent',
+    );
+    expect(short.cut).toBe(false);
+  });
+});
+
+describe('what the store keeps and settles, as the Worker builds it', () => {
+  function seed() {
+    const { sql, db } = nodeSql();
+    const store = createStore(sql);
+    db.exec("INSERT INTO users (id, email, created_at) VALUES ('u1', 'a@x.com', 1)");
+    store.createAgent(
+      'u1',
+      {
+        id: 'a1',
+        slug: 'abcdefghjk',
+        name: 'n',
+        purpose: 'p',
+        greeting: 'g',
+        starters: [],
+        locale: 'en',
+        accent: 'ink',
+        takesMessages: true,
+        timeZone: 'UTC',
+      },
+      START,
+    );
+    return { store, db };
+  }
+  const id = (i: number) => `t${i}`.padEnd(22, 'x');
+  const begin = (store: ReturnType<typeof seed>['store'], i: number, net = 'net-a') =>
+    store.beginTurn({
+      agentId: 'a1',
+      newConversationId: `c${i}`,
+      turnId: id(i),
+      text: 'x',
+      tryout: false,
+      net,
+      dailyUnits: 1e12,
+      now: START,
+    });
+
+  it('lets one round of settling run in a minute, however many requests overlap', () => {
+    const { store } = seed();
+    expect(store.claimSettle(START, 60_000)).toBe(true);
+    expect(store.claimSettle(START + 1, 60_000)).toBe(false);
+    expect(store.claimSettle(START + 59_000, 60_000)).toBe(false);
+    expect(store.claimSettle(START + 60_000, 60_000)).toBe(true);
+  });
+
+  it('adds the results of one action once, however many readers hand them over', () => {
+    const { store, db } = seed();
+    begin(store, 1);
+    const units = () => (db.prepare('SELECT units FROM turns').get() as TAny).units;
+    store.handOver(id(1), 1_000, 'act_1', START);
+    const once = units();
+    store.handOver(id(1), 1_000, 'act_1', START);
+    expect(units()).toBe(once);
+    store.handOver(id(1), 1_000, 'act_2', START);
+    expect(units()).toBeGreaterThan(once);
+  });
+
+  it('leaves out turns that wait for a card still valid, and takes the others in turn', () => {
+    const { store, db } = seed();
+    for (let i = 0; i < 6; i += 1) {
+      begin(store, i, `net-${i}`);
+      store.markSubmitted(id(i));
+    }
+    // Three wait for a card that is still valid, three are plain open turns.
+    for (let i = 0; i < 3; i += 1)
+      store.setConfirm(id(i), { callId: 'c', name: '', contact: 'x', note: 'n' }, [], START);
+    const later = START + 5 * 60_000;
+    const first = store.openTurns(later, 120_000, 2);
+    const second = store.openTurns(later, 120_000, 2);
+    const third = store.openTurns(later, 120_000, 2);
+    expect([...first, ...second]).not.toContain(id(0));
+    expect(new Set([...first, ...second]).size).toBe(3);
+    expect(third).toHaveLength(2);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM turns').get()).toEqual({ n: 6 });
+  });
+
+  it('gives back what cost nothing always, and a failure after a model call five a day', () => {
+    const { store, db } = seed();
+    const left = () => (db.prepare('SELECT SUM(messages) AS n FROM daily').get() as TAny).n;
+    for (let i = 0; i < 8; i += 1) {
+      begin(store, i);
+      store.failTurn(id(i), 'paused', START, 'always');
+    }
+    expect(left()).toBe(0);
+    for (let i = 10; i < 18; i += 1) {
+      begin(store, i);
+      store.failTurn(id(i), 'unavailable', START, true);
+    }
+    expect(left()).toBe(3);
+  });
+
+  it('lets no network code outlive the counts, at the rhythm of the daily sweep', () => {
+    const { store, db } = seed();
+    const DAYS = 86_400_000;
+    const dayStart = Date.UTC(2026, 11, 19);
+    begin(store, 1, 'net-old');
+    store.addReport('abcdefghjk', 'other', 'x', 'r1', START, 'net-old');
+    store.setPublished('u1', 'a1', true, START);
+    store.addReport('abcdefghjk', 'other', 'x', 'r2', START, 'net-old');
+    store.issueCode('a@x.com', 'net-old', 'req', 'h', START, 'digest');
+    // Whatever the phase of the sweep in its day, nothing names the network four days after its day began.
+    for (const phase of [0, 1, 12 * 3_600_000, DAYS - 1]) {
+      const { store: other, db: otherDb } = seed();
+      other.setPublished('u1', 'a1', true, START);
+      begin(other, 1, 'net-old');
+      other.addReport('abcdefghjk', 'other', 'x', 'r1', START, 'net-old');
+      other.issueCode('a@x.com', 'net-old', 'req', 'h', START, 'digest');
+      for (let sweepAt = dayStart + phase; sweepAt <= dayStart + 4 * DAYS; sweepAt += DAYS)
+        other.sweep(sweepAt);
+      const named = [
+        'SELECT COUNT(*) AS n FROM turns WHERE net IS NOT NULL',
+        'SELECT COUNT(*) AS n FROM reports WHERE net IS NOT NULL',
+        "SELECT COUNT(*) AS n FROM codes WHERE net = 'net-old'",
+        "SELECT COUNT(*) AS n FROM code_days WHERE net = 'net-old'",
+        "SELECT COUNT(*) AS n FROM visitor_daily WHERE net = 'net-old'",
+        "SELECT COUNT(*) AS n FROM net_daily WHERE net = 'net-old'",
+        "SELECT COUNT(*) AS n FROM unit_days WHERE key = 'n:net-old'",
+        "SELECT COUNT(*) AS n FROM report_days WHERE net = 'net-old'",
+      ].map((query) => (otherDb.prepare(query).get() as { n: number }).n);
+      expect(named, `phase ${phase}`).toEqual(named.map(() => 0));
+    }
+    void db;
+    store.sweep(dayStart);
+    // Within the first days the counts are still there.
+    expect(
+      (db.prepare('SELECT COUNT(*) AS n FROM turns WHERE net IS NOT NULL').get() as TAny).n,
+    ).toBe(1);
+  });
+
+  it('moves the counts of an owner from before digests to the digest, and writes the takedown', () => {
+    const { store, db } = seed();
+    begin(store, 1);
+    store.recordUnits(id(1), 1_234, START);
+    db.exec("UPDATE users SET suspended = 1 WHERE id = 'u1'");
+    expect(store.listAgents('u1', START).messagesToday).toBe(1);
+    store.deleteAccount('u1', START, 'digest-a');
+    const rows = (table: string) => JSON.stringify(db.prepare(`SELECT * FROM ${table}`).all());
+    expect(rows('owner_daily')).toContain('digest-a');
+    expect(rows('owner_daily')).not.toContain('"u1"');
+    expect(rows('unit_days')).toContain('o:digest-a');
+    expect(rows('unit_days')).not.toContain('o:u1');
+    expect(rows('agent_days')).toContain('digest-a');
+    expect(rows('owner_holds')).toContain('digest-a');
+    // Signing up again with the address starts taken down, with the counts still counted.
+    store.issueCode('a@x.com', 'net', 'req', 'hash', START + 1, 'digest-a');
+    store.redeemCode('a@x.com', 'req', 'hash', 's', 'u2', START + 1, 'digest-a');
+    expect(
+      (db.prepare("SELECT suspended FROM users WHERE email = 'a@x.com'").get() as TAny).suspended,
+    ).toBe(1);
   });
 });

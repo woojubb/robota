@@ -32,6 +32,7 @@ interface IChangedEntry extends IEntry {
   since: string;
 }
 const EMPTY = { title: '', text: '', url: '' };
+type TAdd = (body: IAddKnowledgeBody) => Promise<IKnowledgeView>;
 /** The words of a line and the lines of a text, as they are kept: spaces around them and empty lines aside. */
 const wordsOf = (text: string) =>
   text
@@ -53,11 +54,13 @@ export function KnowledgeTab({ agent, onChange }: ITabProps) {
   const [opened, setOpened] = useState<readonly string[]>([]);
   const drafts = useDraftNames(draftOf(agent.id, ''));
   const [added, setAdded] = useState<{ title: string; again: boolean }>();
-  const set = (entries: IKnowledgeView[]) =>
-    onChange({ knowledge: entries, knowledgeEntries: entries.length });
   // A deletion commits later, when the list may have changed since it was asked for.
   const now = useRef(knowledge);
   now.current = knowledge;
+  const set = (entries: IKnowledgeView[]) => {
+    now.current = entries;
+    onChange({ knowledge: entries, knowledgeEntries: entries.length });
+  };
   const removals = useRemovals(async (id, leaving) => {
     await call('DELETE', `${path}/${encodeURIComponent(id)}`, { keepalive: leaving });
     set(now.current.filter((entry) => entry.id !== id));
@@ -68,6 +71,11 @@ export function KnowledgeTab({ agent, onChange }: ITabProps) {
     (name) =>
       name !== draftOf(agent.id) && !knowledge.some(({ id }) => name === draftOf(agent.id, id)),
   );
+  const add: TAdd = async (body) => {
+    // What was deleted just now was deleted to make room, so the server has to know of it first.
+    if (full && !('url' in body && replacedBy(body.url, knowledge))) await removals.settle();
+    return call('POST', path, { body });
+  };
   const onAdded = (entry: IKnowledgeView) => {
     const others = now.current.filter(({ id }) => id !== entry.id);
     setAdded({ title: entry.title, again: others.length < now.current.length });
@@ -80,11 +88,16 @@ export function KnowledgeTab({ agent, onChange }: ITabProps) {
         <h2>{t('knowledge.title')}</h2>
         <p>{t('knowledge.lede')}</p>
       </div>
-      {full ? (
+      {full && (
         <p className="notice">{t('knowledge.entriesFull', { limit: LIMITS.knowledgeEntries })}</p>
-      ) : (
-        <AddKnowledge agentId={agent.id} knowledge={knowledge} onAdded={onAdded} />
       )}
+      <AddKnowledge
+        agentId={agent.id}
+        knowledge={knowledge}
+        full={full}
+        add={add}
+        onAdded={onAdded}
+      />
       <div role="status">
         {added && (
           <p className="notice">
@@ -94,7 +107,7 @@ export function KnowledgeTab({ agent, onChange }: ITabProps) {
       </div>
       {removals.failure && <Problem failure={removals.failure} />}
       {lost.map((name) => (
-        <LostEntry key={name} draft={name} path={path} onAdded={onAdded} />
+        <LostEntry key={name} draft={name} add={add} onAdded={onAdded} />
       ))}
       {knowledge.length === 0 ? (
         <p className="empty">{t('knowledge.empty')}</p>
@@ -193,6 +206,9 @@ function Source({ url }: { url: string }) {
 interface IAddKnowledgeProps {
   agentId: string;
   knowledge: readonly IKnowledgeView[];
+  /** There is room for nothing new, but a page can still take the place of its earlier entry. */
+  full: boolean;
+  add: TAdd;
   onAdded: (entry: IKnowledgeView) => void;
 }
 
@@ -202,28 +218,37 @@ const sameAddress = (one: string | undefined, other: string | undefined) =>
   URL.canParse(one) &&
   URL.canParse(other) &&
   new URL(one).href === new URL(other).href;
+/** The entry that came from this page. */
+const replacedBy = (address: string | undefined, knowledge: readonly IKnowledgeView[]) =>
+  knowledge.find(({ sourceUrl }) => sameAddress(sourceUrl, address));
 
-function AddKnowledge({ agentId, knowledge, onAdded }: IAddKnowledgeProps) {
+function AddKnowledge({ agentId, knowledge, full, add, onAdded }: IAddKnowledgeProps) {
   const { t, when } = useWords();
-  const path = `/agents/${encodeURIComponent(agentId)}/knowledge`;
   const [draft, setDraft] = useDraft<INewEntry>(draftOf(agentId));
-  const [way, setWay] = useState<TWay>(draft?.way ?? 'write');
+  const [chosen, setWay] = useState<TWay>(draft?.way ?? 'write');
   const { title, text, url } = draft ?? EMPTY;
+  // What was written before the list was full stays in sight.
+  const ways = !full ? WAYS : title || text ? (['write', 'page'] as const) : (['page'] as const);
+  const way = ways.find((name) => name === chosen) ?? ways[0];
   const entry = { title, text };
   /** A file that was read while there was text in its place. */
   const [waiting, setWaiting] = useState<IEntry>();
-  const write = (part: Partial<INewEntry>) =>
+  const write = (part: Partial<INewEntry>) => {
+    // The way in use may be the only one there was; with room again, the text stays where it is.
+    const next = part.way ?? way;
+    setWay(next);
     setDraft((now) => {
-      const next = { way, ...EMPTY, ...now, ...part };
-      return next.title || next.text || next.url ? next : undefined;
+      const entry = { ...EMPTY, ...now, ...part, way: next };
+      return entry.title || entry.text || entry.url ? entry : undefined;
     });
-  const imported = knowledge.find(({ sourceUrl }) => sameAddress(sourceUrl, pageAddress(url)));
+  };
+  const imported = replacedBy(pageAddress(url), knowledge);
   const [problem, setProblem] = useState<ReactNode>();
   const { pending, failure, setFailure, run } = useRequest();
 
-  const add = async (body: IAddKnowledgeBody) => {
+  const send = async (body: IAddKnowledgeBody) => {
     setProblem(undefined);
-    const view = await run(() => call<IKnowledgeView>('POST', path, { body }));
+    const view = await run(() => add(body));
     if (!view) return;
     setDraft(afterSaving(draft));
     onAdded(view);
@@ -258,28 +283,30 @@ function AddKnowledge({ agentId, knowledge, onAdded }: IAddKnowledgeProps) {
       onSubmit={(event) => {
         event.preventDefault();
         if (way === 'write' && entryFits(entry))
-          void add({ title: entry.title.trim(), text: entry.text.trim() });
+          void send({ title: entry.title.trim(), text: entry.text.trim() });
         if (way === 'page') {
           const address = pageAddress(url);
-          if (address) void add({ url: address });
+          if (address) void send({ url: address });
           else setProblem(t('knowledge.pageWrong'));
         }
       }}
     >
-      <div className="choices" role="radiogroup" aria-label={t('knowledge.ways')}>
-        {WAYS.map((name) => (
-          <label key={name} className="choice">
-            <input
-              type="radio"
-              name="way"
-              checked={way === name}
-              disabled={pending}
-              onChange={() => choose(name)}
-            />
-            {t(`knowledge.${name}`)}
-          </label>
-        ))}
-      </div>
+      {ways.length > 1 && (
+        <div className="choices" role="radiogroup" aria-label={t('knowledge.ways')}>
+          {ways.map((name) => (
+            <label key={name} className="choice">
+              <input
+                type="radio"
+                name="way"
+                checked={way === name}
+                disabled={pending}
+                onChange={() => choose(name)}
+              />
+              {t(`knowledge.${name}`)}
+            </label>
+          ))}
+        </div>
+      )}
       {way === 'write' && <EntryFields {...entry} disabled={pending} onChange={write} />}
       {way === 'file' && (
         <Field label={t('knowledge.fileLabel')} hint={t('knowledge.fileHint')}>
@@ -526,22 +553,21 @@ function EditEntry(props: IEditEntryProps) {
 }
 
 interface ILostEntryProps {
-  path: string;
   /** The name of its draft. */
   draft: string;
+  add: TAdd;
   onAdded: (entry: IKnowledgeView) => void;
 }
 
 /** What was written to an entry that somebody deleted meanwhile: it can become a new one, or go. */
-function LostEntry({ path, draft, onAdded }: ILostEntryProps) {
+function LostEntry({ draft, add, onAdded }: ILostEntryProps) {
   const { t } = useWords();
   const [entry, setEntry] = useDraft<IEntry>(draft);
   const { pending, failure, run } = useRequest();
   if (!entry) return null;
   const { title, text } = entry;
-  const add = async () => {
-    const body: IAddKnowledgeBody = { title: title.trim(), text: text.trim() };
-    const view = await run(() => call<IKnowledgeView>('POST', path, { body }));
+  const send = async () => {
+    const view = await run(() => add({ title: title.trim(), text: text.trim() }));
     if (!view) return;
     setEntry(afterSaving(entry));
     onAdded(view);
@@ -551,7 +577,7 @@ function LostEntry({ path, draft, onAdded }: ILostEntryProps) {
       className="form lost"
       onSubmit={(event) => {
         event.preventDefault();
-        if (entryFits(entry)) void add();
+        if (entryFits(entry)) void send();
       }}
     >
       <p className="notice">{t('knowledge.lost')}</p>

@@ -122,7 +122,7 @@ read -rs OPERATOR_TOKEN
 api() { printf 'authorization: Bearer %s' "$OPERATOR_TOKEN" | curl -sS -H @- -H 'content-type: application/json' "$@"; echo; }
 ```
 
-Which environment answers, and which times it accepts. Choose one after the data first existed; what Cloudflare does with an earlier one is not documented:
+Which environment answers, and which times it accepts: the last minute is not among them. The restore lands on the last mark the log has before the time you name, up to about ten seconds earlier, so name a moment shortly before the damage. Choose one after the data first existed; what Cloudflare does with an earlier one is not documented:
 
 ```bash
 api https://api.robota.io/v1/data/recovery
@@ -158,7 +158,7 @@ It brings back everything the object held then: accounts, projects, keys, connec
 - Tokens that a connection renewed since may be refused, and then need a new sign-in; a connection key retired since is needed again.
 - Event numbers are used a second time, so a reader of the event log and the receivers of webhooks may skip or repeat events.
 
-So it is for data lost or damaged for everyone, soon after it happened, and not for one person's mistake. It does not work on a local machine, so rehearse it on staging before it is needed.
+So it is for data lost or damaged for everyone, soon after it happened, and not for one person's mistake. It does not work on a local machine. On staging it has been rehearsed in both directions; each took about a second.
 
 **The directory, into an empty deployment.** `GET /v1/backup` with an operator token returns the accounts, projects, keys, connections, webhooks and banned addresses, sealed with the connection keyring, with its counts. It holds no runs, events or usage, no revoked key and no address nobody confirmed. `POST /v1/backup/restore` restores it into a deployment that has no accounts or projects and holds the same keyring and the same record schema, which is the way back when the object or the Cloudflare account is gone; it cannot repair a deployment in use. A backup travels whole in one request, so a directory larger than about 1 MB is refused when exported. What one person may add is bounded for that: the keys of a project, and the size of an account's connections together. `GET /v1/backup/size`, with the key of a project the operator made, says how many of the bytes it may have it takes, and the canary reads it.
 

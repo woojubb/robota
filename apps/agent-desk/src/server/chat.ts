@@ -165,7 +165,8 @@ export async function say(
   };
   let pauses = 0;
   const giveUp = async (code: TErrorCode): Promise<TSay> => {
-    await deps.store.failTurn(turnId, code, deps.now(), true);
+    // The run never started: it cost nothing, so the message is always given back.
+    await deps.store.failTurn(turnId, code, deps.now(), 'always');
     return { ok: false, code };
   };
   for (;;) {
@@ -206,7 +207,7 @@ async function fetchRun(deps: IChatDeps, turn: ITurnRecord, wait: number) {
       if (!waiting) {
         // A run that is lost keeps what the turn held back when it began.
         await deps.store.recordUnits(turn.id, undefined);
-        await deps.store.failTurn(turn.id, 'unavailable', deps.now(), true);
+        await deps.store.failTurn(turn.id, 'unavailable', deps.now(), 'always');
       }
       return undefined;
     }
@@ -279,7 +280,7 @@ async function failWithoutFault(
   code: TErrorCode,
   cause: string,
   stops: boolean,
-  refund = true,
+  refund: boolean | 'always' = true,
 ): Promise<void> {
   // A turn another reader ended already is not a new failure: it is told of once.
   if (!(await deps.store.failTurn(turn.id, code, deps.now(), refund))) return;
@@ -293,7 +294,7 @@ async function failRun(deps: IChatDeps, turn: ITurnRecord, run: IPlatformRun): P
   // The day's allowance of the whole service (or of what is left of it for a run) is used up: a visitor is
   // told so, the message is given back, and it is no fault for the operator to hear of.
   if (/\/unit-limit$/u.test(reason)) {
-    await deps.store.failTurn(turn.id, 'service_daily_limit', deps.now(), true);
+    await deps.store.failTurn(turn.id, 'service_daily_limit', deps.now(), 'always');
     return;
   }
   // A card the visitor left to lapse, or a run they or the owner cancelled, is nobody's failure and is
@@ -302,9 +303,9 @@ async function failRun(deps: IChatDeps, turn: ITurnRecord, run: IPlatformRun): P
     await deps.store.failTurn(turn.id, 'unavailable', deps.now(), false);
     return;
   }
-  if (PAUSING.test(reason)) return failWithoutFault(deps, turn, 'paused', reason, true);
+  if (PAUSING.test(reason)) return failWithoutFault(deps, turn, 'paused', reason, true, 'always');
   if (run.error?.code === 'quota_exceeded')
-    return failWithoutFault(deps, turn, await quotaCode(deps), 'quota', false);
+    return failWithoutFault(deps, turn, await quotaCode(deps), 'quota', false, 'always');
   if (/\/model-call-limit$/u.test(reason))
     return void (await deps.store.failTurn(turn.id, 'unavailable', deps.now()));
   return failWithoutFault(deps, turn, 'unavailable', reason || run.error?.code || 'run', false);
@@ -464,7 +465,7 @@ async function act(deps: IChatDeps, turn: ITurnRecord, run: IPlatformRun): Promi
   const handed = results
     .filter((result) => result.output !== ALREADY_READ)
     .reduce((sum, result) => sum + estimateTokens(result.output), 0);
-  if (handed > 0) await deps.store.handOver(turn.id, handed, deps.now());
+  if (handed > 0) await deps.store.handOver(turn.id, handed, action.id, deps.now());
   let next: IPlatformRun | undefined;
   for (let pauses = 0; next === undefined; pauses += 1) {
     try {
@@ -481,7 +482,7 @@ async function act(deps: IChatDeps, turn: ITurnRecord, run: IPlatformRun): Promi
       } else if (error instanceof PlatformError && error.code === 'quota_exceeded') {
         // Only the day's end is final. Too many runs at once passes: the run still waits for its answer.
         if (await dailyLimitReached(deps)) {
-          await deps.store.failTurn(turn.id, 'service_daily_limit', deps.now(), true);
+          await deps.store.failTurn(turn.id, 'service_daily_limit', deps.now(), 'always');
           return reload(deps, turn);
         }
         const pause = BUSY_PAUSES_MS[pauses];

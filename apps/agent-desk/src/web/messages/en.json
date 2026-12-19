@@ -25,6 +25,8 @@
     "agent_daily_limit": "This agent has given all the answers it can in a day. It answers again from {time}.",
     "owner_daily_limit": "All your agents together have used up their answers for the day. They answer again from {time}.",
     "visitor_daily_limit": "The answers for your network are used up for the day. Everyone on the same Wi-Fi counts together, so it may not have been you. You can ask again from {time}.",
+    "codes_daily_limit": "Your network has asked for all the sign-in codes it can get in a day. Everyone on the same Wi-Fi counts together. You can ask for one again from {time}.",
+    "agents_daily_limit": "You have made all the agents you can make in a day. You can make another one from {time}.",
     "conversation_full": "This conversation is as long as it can get. Start over to keep asking.",
     "limit_reached": "You have reached the limit. Delete something you no longer need, then try again.",
     "service_daily_limit": "Robota Desk has given all the answers it can in a day. It answers again from {time}.",
@@ -33,6 +35,7 @@
     "name_reserved": "This name would look like Robota Desk itself. Choose another one.",
     "import_failed": "We could not read that page. Check the address, or copy the text and paste it instead.",
     "unavailable": "Something went wrong on our side. Try again in a moment.",
+    "unknown": "Something went wrong. Reload the page and try again.",
     "offline": "We could not reach the desk. Check your connection and try again."
   },
   "chat": {
@@ -384,7 +387,7 @@
       "one": "{count} entry",
       "other": "{count} entries"
     },
-    "entriesFull": "An agent can have {limit} entries. Delete one to add another.",
+    "entriesFull": "This agent has all {limit} entries it can have. A page that is already here can still be imported again. Anything new needs room, so delete an entry first.",
     "empty": "Nothing here yet. Start with the questions you answered this week.",
     "size": "{count} characters",
     "from": "from {host}",

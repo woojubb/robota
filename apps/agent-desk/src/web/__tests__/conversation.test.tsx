@@ -238,6 +238,19 @@ describe('Conversation', () => {
     });
   });
 
+  it.each([
+    ['the message is refused', () => Promise.reject(new ApiError('of_a_newer_version' as 'busy'))],
+    [
+      'the answer fails',
+      async () => turn({ status: 'failed', error: 'of_a_newer_version' as 'busy' }),
+    ],
+  ])('asks to reload when %s for a reason this page does not know', async (_, say) => {
+    const { container } = open({ say });
+    fireEvent.click(screen.getByRole('button', { name: 'Hours?' }));
+    await screen.findByText(en.errors.unknown);
+    expect(container.textContent).not.toContain('of_a_newer_version');
+  });
+
   it('says what is missing while a message cannot be sent', async () => {
     const empty = { name: '', contact: '', note: '' };
     open({ say: async () => turn({ status: 'confirm', draft: empty }) });

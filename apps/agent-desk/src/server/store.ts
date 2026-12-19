@@ -97,7 +97,7 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY, agent_id TEXT NOT NULL, tryout INTEGER NOT NULL, opening TEXT NOT NULL, messages INTEGER NOT NULL, created_at INTEGER NOT NULL, last_at INTEGER NOT NULL)',
   'CREATE INDEX IF NOT EXISTS conversations_agent ON conversations (agent_id, last_at)',
   'CREATE INDEX IF NOT EXISTS conversations_last ON conversations (last_at)',
-  'CREATE TABLE IF NOT EXISTS turns (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, agent_id TEXT NOT NULL, status TEXT NOT NULL, text TEXT NOT NULL, reply TEXT, error TEXT, steps TEXT NOT NULL, draft TEXT, decision TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, submitted INTEGER NOT NULL DEFAULT 1, net TEXT, cut INTEGER NOT NULL DEFAULT 0, units INTEGER, settled INTEGER NOT NULL DEFAULT 0, held INTEGER NOT NULL DEFAULT 0)',
+  'CREATE TABLE IF NOT EXISTS turns (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, agent_id TEXT NOT NULL, status TEXT NOT NULL, text TEXT NOT NULL, reply TEXT, error TEXT, steps TEXT NOT NULL, draft TEXT, decision TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, submitted INTEGER NOT NULL DEFAULT 1, net TEXT, cut INTEGER NOT NULL DEFAULT 0, units INTEGER, settled INTEGER NOT NULL DEFAULT 0, held INTEGER NOT NULL DEFAULT 0, handed TEXT, tried_at INTEGER NOT NULL DEFAULT 0)',
   'CREATE INDEX IF NOT EXISTS turns_conversation ON turns (conversation_id, created_at)',
   'CREATE TABLE IF NOT EXISTS left_messages (id TEXT PRIMARY KEY, agent_id TEXT NOT NULL, conversation_id TEXT NOT NULL, turn_id TEXT NOT NULL, tool_call_id TEXT NOT NULL, name TEXT NOT NULL, contact TEXT NOT NULL, note TEXT NOT NULL, read INTEGER NOT NULL, created_at INTEGER NOT NULL, UNIQUE (turn_id, tool_call_id))',
   'CREATE INDEX IF NOT EXISTS left_messages_agent ON left_messages (agent_id, created_at)',
@@ -346,6 +346,8 @@ function migrate(sql: ISql, from: number): void {
     sql.run('ALTER TABLE turns ADD COLUMN units INTEGER');
     sql.run('ALTER TABLE turns ADD COLUMN settled INTEGER NOT NULL DEFAULT 0');
     sql.run('ALTER TABLE turns ADD COLUMN held INTEGER NOT NULL DEFAULT 0');
+    sql.run('ALTER TABLE turns ADD COLUMN handed TEXT');
+    sql.run('ALTER TABLE turns ADD COLUMN tried_at INTEGER NOT NULL DEFAULT 0');
   }
 }
 
@@ -491,7 +493,7 @@ export function createStore(sql: ISql) {
    * Gives back the message of a turn the service or its model failed at. For a visitor's network at most a
    * few a day for each agent are given back, so a failing turn is never a way to ask for free.
    */
-  function refundTurn(row: TRow): void {
+  function refundTurn(row: TRow, always = false): void {
     // A run that never started used nothing: what was held back for it is let go.
     if (num(row, 'submitted') === 0 && num(row, 'settled') === 0) {
       addUnits(row, -num(row, 'units'), dayOf(num(row, 'created_at')));
@@ -516,13 +518,16 @@ export function createStore(sql: ISql) {
         )[0] ?? {},
         'count',
       );
-      if (given >= REFUNDS_PER_NETWORK_AGENT_DAY) return;
-      sql.run(
-        'INSERT INTO refund_days (agent_id, net, day, count) VALUES (?, ?, ?, 1) ON CONFLICT(agent_id, net, day) DO UPDATE SET count = count + 1',
-        agentId,
-        net,
-        day,
-      );
+      // What cost nothing (a run that never started, a pause, a platform that did not answer) is always
+      // given back; only a failure after a model call is bounded.
+      if (!always && given >= REFUNDS_PER_NETWORK_AGENT_DAY) return;
+      if (!always)
+        sql.run(
+          'INSERT INTO refund_days (agent_id, net, day, count) VALUES (?, ?, ?, 1) ON CONFLICT(agent_id, net, day) DO UPDATE SET count = count + 1',
+          agentId,
+          net,
+          day,
+        );
     }
     bumpDaily(agentId, day, 'messages', -1);
     const owner = sql.all('SELECT owner_id FROM agents WHERE id = ?', agentId)[0];
@@ -672,6 +677,32 @@ export function createStore(sql: ISql) {
   }
 
   /**
+   * Moves what is counted under one name of an owner to another (the id to the digest of the address):
+   * the day's messages, the agents made and the units used, adding to what the other already holds.
+   */
+  function moveOwnerCounts(from: string, to: string): void {
+    if (from === to) return;
+    sql.run(
+      'INSERT INTO owner_daily (owner_id, day, messages) SELECT ?, day, messages FROM owner_daily WHERE owner_id = ? ON CONFLICT(owner_id, day) DO UPDATE SET messages = owner_daily.messages + excluded.messages',
+      to,
+      from,
+    );
+    sql.run('DELETE FROM owner_daily WHERE owner_id = ?', from);
+    sql.run(
+      'INSERT INTO agent_days (owner, day, count) SELECT ?, day, count FROM agent_days WHERE owner = ? ON CONFLICT(owner, day) DO UPDATE SET count = agent_days.count + excluded.count',
+      to,
+      from,
+    );
+    sql.run('DELETE FROM agent_days WHERE owner = ?', from);
+    sql.run(
+      'INSERT INTO unit_days (key, day, units) SELECT ?, day, units FROM unit_days WHERE key = ? ON CONFLICT(key, day) DO UPDATE SET units = unit_days.units + excluded.units',
+      `o:${to}`,
+      `o:${from}`,
+    );
+    sql.run('DELETE FROM unit_days WHERE key = ?', `o:${from}`);
+  }
+
+  /**
    * Takes an owner down, or lifts it. The hold is kept under the digest of the address, so it outlives
    * the account: whoever signs up with the address again is taken down at once.
    */
@@ -680,7 +711,7 @@ export function createStore(sql: ISql) {
     // An owner who has not signed in since digests were kept gets theirs now, so the hold outlives the account.
     if (user && user.key === null && digest !== undefined) {
       sql.run('UPDATE users SET key = ? WHERE id = ?', digest, ownerId);
-      sql.run('UPDATE OR IGNORE owner_daily SET owner_id = ? WHERE owner_id = ?', digest, ownerId);
+      moveOwnerCounts(ownerId, digest);
     }
     const gone = sql.all(
       'SELECT owner_key FROM gone_agents WHERE owner_id = ? LIMIT 1',
@@ -886,7 +917,7 @@ export function createStore(sql: ISql) {
         if (address && user?.key !== address) {
           // The day's count of the owner moves to the digest, where it outlives the account.
           sql.run('UPDATE users SET key = ? WHERE id = ?', address, id);
-          sql.run('UPDATE OR IGNORE owner_daily SET owner_id = ? WHERE owner_id = ?', address, id);
+          moveOwnerCounts(id, address);
         }
         sql.run(
           'INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)',
@@ -916,10 +947,21 @@ export function createStore(sql: ISql) {
     /** Removes the user and everything that came from them, in one step. */
     deleteAccount(userId: string, now: number = Date.now(), digest?: string): void {
       sql.transaction(() => {
-        // An owner without a digest yet gets it, so what is kept for reports names the address's digest.
-        if (digest !== undefined)
-          sql.run('UPDATE users SET key = ? WHERE id = ? AND key IS NULL', digest, userId);
-        const user = sql.all('SELECT email FROM users WHERE id = ?', userId)[0];
+        // An owner without a digest yet gets it: their counts move to it, and a takedown is written
+        // under it, so both outlive the account.
+        const found = sql.all('SELECT email, key, suspended FROM users WHERE id = ?', userId)[0];
+        if (found && digest !== undefined && found.key === null) {
+          sql.run('UPDATE users SET key = ? WHERE id = ?', digest, userId);
+          moveOwnerCounts(userId, digest);
+        }
+        if (found && digest !== undefined && num(found, 'suspended') === 1)
+          sql.run(
+            'INSERT OR IGNORE INTO owner_holds (key, owner_id, since) VALUES (?, ?, ?)',
+            digest,
+            userId,
+            now,
+          );
+        const user = found;
         for (const agent of sql.all('SELECT id FROM agents WHERE owner_id = ?', userId))
           removeAgentRows(text(agent, 'id'), now);
         sql.run('DELETE FROM sessions WHERE user_id = ?', userId);
@@ -1630,26 +1672,58 @@ export function createStore(sql: ISql) {
      * Search results were handed to the run: the next model call reads them again with everything before,
      * and that counts as it goes, on the day it is added.
      */
-    handOver(turnId: string, tokens: number, now: number = Date.now()): void {
+    handOver(turnId: string, tokens: number, actionId: string, now: number = Date.now()): void {
       sql.transaction(() => {
         const row = sql.all('SELECT * FROM turns WHERE id = ?', turnId)[0];
-        if (!row || num(row, 'settled') === 1) return;
+        // The same action handed over twice (two readers) counts once.
+        if (!row || num(row, 'settled') === 1 || row.handed === actionId) return;
         const held = num(row, 'held') + Math.max(0, Math.floor(tokens));
         const next = Math.min(num(row, 'units') + held, 50_000_000);
         addUnits(row, next - num(row, 'units'), dayOf(now));
-        sql.run('UPDATE turns SET held = ?, units = ? WHERE id = ?', held, next, turnId);
+        sql.run(
+          'UPDATE turns SET held = ?, units = ?, handed = ? WHERE id = ?',
+          held,
+          next,
+          actionId,
+          turnId,
+        );
       });
     },
 
-    /** Turns whose runs were handed to the platform and whose end nobody has read for a while. */
+    /**
+     * Claims the round that settles the turns nobody reads: one request in a window wins it, however
+     * many overlap, so the platform is asked once a minute at most.
+     */
+    claimSettle(now: number, everyMs: number): boolean {
+      return sql.transaction(() => {
+        const row = sql.all("SELECT value FROM meta WHERE key = 'settled_at'")[0];
+        if (row && now - Number(row.value) < everyMs) return false;
+        sql.run(
+          "INSERT INTO meta (key, value) VALUES ('settled_at', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+          String(now),
+        );
+        return true;
+      });
+    },
+
+    /**
+     * Turns whose runs were handed to the platform and whose end nobody has read for a while. A turn that
+     * waits for a card that is still valid is left out, and those tried longest ago come first, so a few
+     * turns that stay open never hold the others up.
+     */
     openTurns(now: number, olderThanMs: number, limit: number): string[] {
-      return sql
-        .all(
-          "SELECT id FROM turns WHERE settled = 0 AND submitted = 1 AND status IN ('working', 'confirm') AND created_at <= ? ORDER BY created_at LIMIT ?",
-          now - olderThanMs,
-          limit,
-        )
-        .map((row) => text(row, 'id'));
+      return sql.transaction(() => {
+        const ids = sql
+          .all(
+            "SELECT id FROM turns WHERE settled = 0 AND submitted = 1 AND status IN ('working', 'confirm') AND created_at <= ? AND NOT (status = 'confirm' AND updated_at > ?) ORDER BY tried_at, created_at LIMIT ?",
+            now - olderThanMs,
+            now - STALE_TURN_MS,
+            limit,
+          )
+          .map((row) => text(row, 'id'));
+        for (const id of ids) sql.run('UPDATE turns SET tried_at = ? WHERE id = ?', now, id);
+        return ids;
+      });
     },
 
     /** The address of an account, for a digest the caller computes. */
@@ -1811,7 +1885,12 @@ export function createStore(sql: ISql) {
     },
 
     /** Ends a turn with an error; with `refund`, the run never started, so its message is not counted. */
-    failTurn(turnId: string, code: TErrorCode, now: number, refund = false): boolean {
+    failTurn(
+      turnId: string,
+      code: TErrorCode,
+      now: number,
+      refund: boolean | 'always' = false,
+    ): boolean {
       return sql.transaction(() => {
         const row = sql.all('SELECT * FROM turns WHERE id = ?', turnId)[0];
         if (!row || !['working', 'confirm'].includes(text(row, 'status'))) return false;
@@ -1821,7 +1900,7 @@ export function createStore(sql: ISql) {
           now,
           turnId,
         );
-        if (refund) refundTurn(row);
+        if (refund) refundTurn(row, refund === 'always');
         return true;
       });
     },
@@ -2072,6 +2151,13 @@ export function createStore(sql: ISql) {
           'unit_days',
         ])
           sql.run(`DELETE FROM ${table} WHERE day < ?`, oldestCode);
+        // The code of a network goes from the records with the counts: nothing says which network asked.
+        const forgotten = Date.parse(`${oldestCode}T00:00:00Z`);
+        sql.run('UPDATE turns SET net = NULL WHERE net IS NOT NULL AND created_at < ?', forgotten);
+        sql.run(
+          'UPDATE reports SET net = NULL WHERE net IS NOT NULL AND created_at < ?',
+          forgotten,
+        );
         sql.run('DELETE FROM reports WHERE created_at < ?', now - REPORT_RETENTION_MS);
         sql.run('DELETE FROM gone_agents WHERE deleted_at < ?', now - GONE_AGENT_MS);
       });
@@ -2113,6 +2199,7 @@ export const STORE_METHODS = [
   'recordUnits',
   'handOver',
   'openTurns',
+  'claimSettle',
   'emailOf',
   'addSteps',
   'setConfirm',

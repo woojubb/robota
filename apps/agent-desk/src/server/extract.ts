@@ -274,12 +274,15 @@ export function decodeEntities(value: string): string {
 /** Reads a tag starting at `<`; attribute values may hold `>`. Returns the end index, or -1. */
 function tagEnd(html: string, start: number): number {
   let quote = '';
+  // The last character that is not a space: a quote opens a value only straight after `=`.
+  let last = '';
   for (let index = start + 1; index < html.length; index += 1) {
-    const char = html[index];
+    const char = html[index] ?? '';
     if (quote) {
       if (char === quote) quote = '';
-    } else if (char === '"' || char === "'") quote = char;
+    } else if ((char === '"' || char === "'") && last === '=') quote = char;
     else if (char === '>') return index;
+    if (!quote && !/\s/u.test(char)) last = char;
   }
   return -1;
 }
@@ -435,7 +438,10 @@ export function extractHtml(html: string, limit = Number.POSITIVE_INFINITY): IEx
       truncated = true;
       break;
     }
-    const open = html.indexOf('<', index);
+    // A `<` is the start of a tag only before a letter, `/`, `!` or `?`: before a number it is text.
+    let open = html.indexOf('<', index);
+    while (open !== -1 && !/[A-Za-z/!?]/u.test(html[open + 1] ?? ''))
+      open = html.indexOf('<', open + 1);
     const stop = open === -1 ? html.length : open;
     if (stop > index) {
       const chunk = html.slice(index, stop);
@@ -454,7 +460,11 @@ export function extractHtml(html: string, limit = Number.POSITIVE_INFINITY): IEx
       continue;
     }
     const end = tagEnd(html, open);
-    if (end === -1) break;
+    if (end === -1) {
+      // A tag that never ends: the rest of the page is not read, and the entry says so.
+      truncated = true;
+      break;
+    }
     budget.left -= end - open + 1;
     // Only the start of a tag is looked at; what follows in a very long one is not read.
     const head = html.slice(open, Math.min(end + 1, open + TAG_CHARS));
@@ -496,6 +506,7 @@ export function extractHtml(html: string, limit = Number.POSITIVE_INFINITY): IEx
       if (words !== '') {
         gap = true;
         append(words);
+        gap = true;
       } else if (current()?.cell) {
         gap = true;
         append('(picture)');
@@ -508,6 +519,10 @@ export function extractHtml(html: string, limit = Number.POSITIVE_INFINITY): IEx
     if (frame && name === frame.name && !VOID.has(name)) {
       frame.depth += closing ? -1 : html[end - 1] === '/' ? 0 : 1;
       if (frame.depth <= 0) endFrame();
+    } else if (frame && !frame.wrapping && name === 'br') {
+      // A line break inside crossed-out text is a space: what follows is crossed out too.
+      struck += ' ';
+      continue;
     } else if (frame && structural) {
       // A block inside crossed-out text keeps the text where it stands; one that closes an unclosed
       // crossing-out ends it.

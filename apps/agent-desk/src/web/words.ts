@@ -103,7 +103,9 @@ export function createWords<T extends string = TKey>(
     locale,
     dayClock: () => clockOf(nextDay(clock())),
     dayStart,
-    failure: (code, told) => fill(read(`errors.${code}`) ?? code, { time: dayStart(told) }),
+    // A page that was open before the service changed can be told a code it does not know.
+    failure: (code, told) =>
+      fill(read(`errors.${code}`) ?? read('errors.unknown') ?? '', { time: dayStart(told) }),
     t: (key, values) => fill(read(key) ?? key, values),
     many: (key, count, values) => {
       const form = plurals.select(count);

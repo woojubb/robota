@@ -159,6 +159,16 @@ describe('making an agent', () => {
   const write = (element: Element, value: string) =>
     fireEvent.change(element, { target: { value } });
 
+  it('says when one can make agents again, and keeps what was written', async () => {
+    open('/app/new', { ...none, 'POST /agents': () => refusal('agents_daily_limit') });
+    write(await screen.findByLabelText(en.create.name), 'Harbor House');
+    write(await purpose(), 'Help our guests.');
+    await press(en.create.submit);
+    const said = await screen.findByText(/all the agents you can make in a day/u);
+    expect(said.textContent).toMatch(/from \d+(?::\d+)?\s[AP]M (?:today|tomorrow)\.$/u);
+    expect((await purpose()).value).toBe('Help our guests.');
+  });
+
   it('asks before an example takes the place of the owner’s own words', async () => {
     open('/app/new', none);
     const { guests, shop } = en.create;

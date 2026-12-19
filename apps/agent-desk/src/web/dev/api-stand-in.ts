@@ -32,6 +32,7 @@ import {
  *
  * Sign in with any address and the code 123456; an address that starts with `new` has no agents yet.
  * An address that starts with `full` has used up the day's answers, partly with an agent since deleted.
+ * One that starts with `wifi` has no codes left for the day, and one that starts with `made` no agents.
  * A message with `lost` in it arrives, but its first two answers do not; `lost6` loses the first six.
  * The other words of `WORDS` in a message bring the rarer answers. An agent called like the service is
  * refused. `DESK_GUIDE=off` leaves out the agent on the front page, `DESK_SIGN_UP=closed` takes no new accounts.
@@ -41,6 +42,8 @@ const CODE = '123456';
 const WORDS: Record<string, Partial<IScript> & { refuse?: TErrorCode; wait?: number }> = {
   paused: { refuse: 'paused' },
   yesterday: { refuse: 'visitor_daily_limit' },
+  // A code that only a newer version of the pages knows.
+  newer: { refuse: 'of_a_newer_version' as TErrorCode },
   everything: { all: true, reply: 'That is all there is about it.' },
   endless: { cut: true, reply: 'First of all, and then the next thing, and after that' },
   patience: { wait: 25_000 },
@@ -394,6 +397,7 @@ function createDesk() {
 
     if (area === 'session' && first === 'code') {
       const asked = body as { email: string; locale: TLocale };
+      if (asked.email.startsWith('wifi')) throw new Refusal(429, 'codes_daily_limit');
       open(asked.email, asked.locale);
       const answer: ICodeRequest = { requestId: newId() };
       const latest = codeRequests.get(asked.email);
@@ -445,6 +449,7 @@ function createDesk() {
           body: { agents: own.map(summary), messagesToday: total(email) } satisfies IAgentList,
         };
       if (own.length >= LIMITS.agentsPerOwner) throw new Refusal(409, 'limit_reached');
+      if (email.startsWith('made')) throw new Refusal(429, 'agents_daily_limit');
       const { name, purpose, locale, timeZone } = body as ICreateAgentBody;
       named(name);
       const example = fixture(locale).agents[1]!;

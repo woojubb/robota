@@ -69,7 +69,7 @@
           "Your email address, to sign you in and to send messages you need: sign-in codes, confirmation and password links, and notices about your agents.",
           "On Robota Platform, a one-way hash of your password. We cannot read the password itself. API keys are stored as a hash too.",
           "What you create: projects, connections, agents, the knowledge you add and their settings. Credentials of connections are encrypted and never shown again.",
-          "How much you use each day, to apply the limits. When you delete your account, the day's count stays for up to three days under a code made from your address, so that a new account does not start the day again."
+          "How much you use each day, to apply the limits. When you delete your account, the day's count stays for up to four days under a code made from your address, so that a new account does not start the day again."
         ]
       },
       {
@@ -84,7 +84,7 @@
       {
         "heading": "Network addresses and cookies",
         "paragraphs": [
-          "Your network address is used to limit abuse: we count what comes from one network in a day, under a code made from the address, and drop it after two days. It also appears in our hosting provider's operational logs. The cookie we set keeps you signed in; connecting a tool server in the console sets a second one until that sign-in is done. Robota Desk remembers the language you chose in your browser. The conversation a visitor sees is remembered in the browser tab and disappears from it when the tab closes; how long our copy is kept is said below. While you sign in, the tab also remembers the email address you typed. Text you have not saved is remembered in the tab until you save it or sign out, and while you are signed in the browser keeps a random mark that does not say who you are."
+          "Your network address is used to limit abuse: we count what comes from one network in a day, under a code made from the address, and drop it four days later at the latest. It also appears in our hosting provider's operational logs. The cookie we set keeps you signed in; connecting a tool server in the console sets a second one until that sign-in is done. Robota Desk remembers the language you chose in your browser. The conversation a visitor sees is remembered in the browser tab and disappears from it when the tab closes; how long our copy is kept is said below. While you sign in, the tab also remembers the email address you typed. Text you have not saved is remembered in the tab until you save it or sign out, and while you are signed in the browser keeps a random mark that does not say who you are."
         ]
       },
       {

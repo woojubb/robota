@@ -50,6 +50,10 @@ export type TErrorCode =
   | 'owner_daily_limit'
   /** This visitor's network asked this agent as much as it may today; others are still answered. */
   | 'visitor_daily_limit'
+  /** This network asked for as many sign-in codes as it may today, whoever they were for. */
+  | 'codes_daily_limit'
+  /** The owner made as many agents as they may in a day, also counting those deleted since. */
+  | 'agents_daily_limit'
   /** The conversation is as long as it may get; a new one can start. */
   | 'conversation_full'
   /** The owner already has as many agents, entries or characters as allowed. */
@@ -250,8 +254,8 @@ export interface ISayBody {
 }
 
 /**
- * POST /api/public/:slug/reports { reason, detail } → {} (202). Every report is kept for the operator, also
- * one about an agent that was published and no longer is.
+ * POST /api/public/:slug/reports { reason, detail } → {} (202). Reports are kept for the operator, also
+ * about an agent that was published and no longer is; what one network sends beyond a few a day is not.
  */
 export const REPORT_REASONS = ['deceptive', 'harmful', 'personal_data', 'other'] as const;
 export interface IReportBody {

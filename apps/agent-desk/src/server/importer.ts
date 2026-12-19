@@ -49,12 +49,16 @@ export class ImportFailed extends Error {}
 
 type TFetch = (input: string, init?: RequestInit) => Promise<Response>;
 
-async function readCapped(response: Response, limit: number): Promise<Uint8Array> {
+async function readCapped(
+  response: Response,
+  limit: number,
+): Promise<{ bytes: Uint8Array; more: boolean }> {
   const reader = response.body?.getReader();
-  if (!reader) return new Uint8Array();
+  if (!reader) return { bytes: new Uint8Array(), more: false };
   const chunks: Uint8Array[] = [];
   let size = 0;
-  while (size < limit) {
+  // One chunk past the limit tells that the page goes on.
+  while (size <= limit) {
     const { done, value } = await reader.read();
     if (done) break;
     chunks.push(value);
@@ -69,7 +73,7 @@ async function readCapped(response: Response, limit: number): Promise<Uint8Array
     at += part.length;
     if (at >= out.length) break;
   }
-  return out;
+  return { bytes: out, more: size > limit };
 }
 
 function decode(bytes: Uint8Array, contentType: string): string {
@@ -117,14 +121,17 @@ export async function importPage(
       const contentType = response.headers.get('content-type') ?? '';
       const type = contentType.split(';')[0]?.trim().toLowerCase() ?? '';
       if (!TYPES.includes(type)) throw new ImportFailed('not a text page');
-      const source = decode(await readCapped(response, MAX_BYTES), contentType);
+      const read = await readCapped(response, MAX_BYTES);
+      const source = decode(read.bytes, contentType);
       const extracted =
         type === 'text/html'
           ? extractHtml(source, LIMITS.knowledgeChars)
           : extractPlain(source, type === 'text/markdown');
       const text = cut(extracted.text, LIMITS.knowledgeChars);
       const longer =
-        extracted.truncated === true || codePoints(extracted.text) > LIMITS.knowledgeChars;
+        read.more ||
+        extracted.truncated === true ||
+        codePoints(extracted.text) > LIMITS.knowledgeChars;
       if (codePoints(text) < MIN_TEXT_CHARS) throw new ImportFailed('too little text');
       const title =
         cut(oneLine(extracted.title), LIMITS.knowledgeTitleChars) ||

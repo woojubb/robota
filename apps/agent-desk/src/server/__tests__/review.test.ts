@@ -707,7 +707,17 @@ describe('an agent’s own time', () => {
     expect((await make({ locale: 'en', timeZone: 'America/Chicago' })).body.timeZone).toBe(
       'America/Chicago',
     );
-    expect((await make({ locale: 'en', timeZone: 'Mars/Base' })).status).toBe(400);
+    // A zone this server does not know falls back to the default of the language.
+    for (const unknown of ['Mars/Base', 'Etc/Unknown', '+09:00']) {
+      await h.call(
+        'DELETE',
+        `/api/agents/${(await h.call('GET', '/api/agents', { cookie })).body.agents[0]?.id}`,
+        { cookie },
+      );
+      const made = await make({ locale: 'en', timeZone: unknown });
+      expect(made.status, unknown).toBe(201);
+      expect(made.body.timeZone, unknown).toBe('UTC');
+    }
   });
 
   it('is changed on the agent, and is what the model is told of the hour', async () => {

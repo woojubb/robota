@@ -103,6 +103,7 @@ it("tells a member's project of its account's day, by the limits of its variable
 
 describe('taking the data back to an earlier time', () => {
   const DAY = 86_400_000;
+  const MINUTE = 60_000;
   const at = (ago: number) => new Date(Date.now() - ago).toISOString();
   const ask = (
     server: ReturnType<typeof startWorker>,
@@ -120,7 +121,8 @@ describe('taking the data back to an earlier time', () => {
     expect(answer.status).toBe(200);
     const told = (await answer.json()) as { environment: string; earliest: string; latest: string };
     expect(told.environment).toBe('test');
-    expect(Date.parse(told.latest) - Date.parse(told.earliest)).toBe(30 * DAY);
+    expect(Date.now() - Date.parse(told.earliest)).toBeLessThan(30 * DAY + MINUTE);
+    expect(Date.now() - Date.parse(told.latest)).toBeGreaterThanOrEqual(MINUTE);
     expect(server.restores).toEqual([]);
     expect(server.restarts()).toBe(0);
   });
@@ -154,7 +156,8 @@ describe('taking the data back to an earlier time', () => {
 
   it('refuses a time out of reach, and anything that names no time', async () => {
     const server = startWorker();
-    for (const to of [at(31 * DAY), at(-DAY), '2026-12-19', 'yesterday', '']) {
+    // The last minute has no mark in the log yet: a restore to it would change nothing.
+    for (const to of [at(31 * DAY), at(-DAY), at(5_000), '2026-12-19', 'yesterday', '']) {
       const answer = await ask(server, {
         method: 'POST',
         body: { to, confirm: `restore test to ${to}` },

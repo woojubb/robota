@@ -123,6 +123,8 @@ const STATUS: Record<TErrorCode, number> = {
   busy: 429,
   import_failed: 422,
   unavailable: 503,
+  codes_daily_limit: 429,
+  agents_daily_limit: 429,
 };
 
 class ApiError extends Error {
@@ -358,7 +360,7 @@ export function createApi(deps: IApiDeps): (request: Request) => Promise<Respons
       deps.signUp,
     );
     // One network asking for too many codes is told so whichever address it names: it says nothing about one.
-    if (issued === 'network_limit') return refuse('visitor_daily_limit');
+    if (issued === 'network_limit') return refuse('codes_daily_limit');
     if (issued === 'ok') {
       const requestKey = await requestDigest(deps.secret, requestId);
       const withdraw = (refund: boolean) =>
@@ -464,8 +466,9 @@ export function createApi(deps: IApiDeps): (request: Request) => Promise<Respons
     const purpose = bounded(body.purpose, LIMITS.purposeChars, { multiline: true });
     if (!name || !purpose || !isLocale(body.locale)) return refuse('invalid');
     if (isReservedName(name)) return refuse('name_reserved');
-    const zone = body.timeZone === undefined ? defaultTimeZone(body.locale) : body.timeZone;
-    if (typeof zone !== 'string' || !validTimeZone(zone)) return refuse('invalid');
+    // A zone this server does not know is as good as none: the default stands, and was not chosen.
+    const named = typeof body.timeZone === 'string' && validTimeZone(body.timeZone);
+    const zone = named ? (body.timeZone as string) : defaultTimeZone(body.locale);
     const words = catalog(body.locale).agent;
     const fields: IAgentFields & { zoneChosen: boolean } = {
       name,
@@ -477,7 +480,7 @@ export function createApi(deps: IApiDeps): (request: Request) => Promise<Respons
       accent: 'ink',
       takesMessages: true,
       timeZone: zone,
-      zoneChosen: body.timeZone !== undefined,
+      zoneChosen: named,
     };
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const created = await deps.store.createAgent(
@@ -488,7 +491,7 @@ export function createApi(deps: IApiDeps): (request: Request) => Promise<Respons
       if (created.kind === 'ok') return json(agentView(created.agent, []), 201);
       if (created.kind === 'limit_reached') return refuse('limit_reached');
       // Many agents made in a day: said openly, it names no address.
-      if (created.kind === 'daily_limit') return refuse('owner_daily_limit');
+      if (created.kind === 'daily_limit') return refuse('agents_daily_limit');
     }
     return refuse('unavailable');
   };
@@ -1066,13 +1069,15 @@ export function createApi(deps: IApiDeps): (request: Request) => Promise<Respons
   ];
 
   // The turns nobody reads are settled when the next request wakes the service, at most once a minute.
-  let lastSettled = 0;
   return async (request) => {
     const url = new URL(request.url);
-    if (deps.now() - lastSettled >= SETTLE_EVERY_MS) {
-      lastSettled = deps.now();
-      deps.background(settleOpen(chatDeps).catch(() => undefined));
-    }
+    // The round is claimed in the store, so requests that overlap, or reach other instances, do it once.
+    deps.background(
+      deps.store
+        .claimSettle(deps.now(), SETTLE_EVERY_MS)
+        .then((claimed) => (claimed ? settleOpen(chatDeps) : undefined))
+        .catch(() => undefined),
+    );
     try {
       for (const [method, pattern, handler, options] of routes) {
         if (request.method !== method) continue;

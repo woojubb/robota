@@ -84,6 +84,21 @@ describe('SignIn', () => {
     expect(kept()).toEqual([]);
   });
 
+  it.each([
+    ['for the first', undefined],
+    ['for another', 2 * MINUTE],
+  ])('says when a network can get codes again, asked %s', async (_, ago) => {
+    vi.stubGlobal('fetch', async () => refusal('codes_daily_limit'));
+    if (ago) keep(ago);
+    show();
+    if (ago) fireEvent.click(await screen.findByRole('button', { name: en.signIn.resend }));
+    else askFor(EMAIL);
+    const said = await screen.findByText(/all the sign-in codes/u);
+    expect(said.textContent).toMatch(/from \d+(?::\d+)?\s[AP]M (?:today|tomorrow)\.$/u);
+    // The code of before may still work.
+    expect(kept()).toEqual(ago ? ['old-0'] : []);
+  });
+
   it('comes back to the code after a reload, without asking for another one', async () => {
     const { asked, opened } = server();
     keep(MINUTE / 2);

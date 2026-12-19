@@ -34,6 +34,8 @@ const ERROR_CODES = Object.keys({
   agent_daily_limit: 0,
   owner_daily_limit: 0,
   visitor_daily_limit: 0,
+  codes_daily_limit: 0,
+  agents_daily_limit: 0,
   paused: 0,
   name_reserved: 0,
   conversation_full: 0,
@@ -75,7 +77,7 @@ describe('message files', () => {
 
   it('say of a day’s limit when it starts anew, where the reader is', () => {
     const limits = ERROR_CODES.filter((code) => code.endsWith('_daily_limit'));
-    expect(limits).toHaveLength(4);
+    expect(limits).toHaveLength(6);
     for (const { errors, desk, landing } of [en, ko])
       for (const text of [
         ...limits.map((code) => errors[code]),
@@ -169,6 +171,18 @@ describe('createWords', () => {
     expect(words.failure('agent_daily_limit')).toContain('from 9 AM tomorrow.');
     expect(words.failure('busy')).toBe(en.errors.busy);
     expect(words.dayClock()).toBe('9 AM');
+  });
+
+  it('has words for a refusal that only a newer version knows, and never shows its code', () => {
+    for (const [locale, messages] of [
+      ['en', en],
+      ['ko', ko],
+    ] as const)
+      for (const code of ['of_a_newer_version', 'toString', '']) {
+        const said = createWords(locale, messages).failure(code as TErrorCode);
+        expect(said).toBe(messages.errors.unknown);
+      }
+    expect(en.errors.unknown).toMatch(/Reload the page/u);
   });
 
   it('has every section the visitor page loads, in both languages', () => {
