@@ -10,34 +10,21 @@ import { badRequest, record, text } from '../kernel/fields.js';
 import type { TPersonalApi } from './router.js';
 
 import type { ILoopbackGuiApiRequest, ILoopbackGuiApiResponse } from '@robota-sdk/agent-local-host';
-import type { BrowserOutbox } from '../../delivery/page-outbox.js';
 import type { CaseBook } from '../../cases/book.js';
 import type { GoalBook } from '../../goals/book.js';
 import type { ICase } from '../../cases/types.js';
-import type { NotificationAddress } from '../../delivery/notification-address.js';
-import type { QuestionDelivery } from '../../delivery/question-delivery.js';
 import type { ICaseReactions } from '../../cases/reactions.js';
 import type { IGoalRunner } from '../../goals/runner.js';
 import type { ICaseConnectorBindings } from '../../cases/authority.js';
 import type { TConnectorsApi } from '../../connectors/connection.js';
-import type { TPushApi } from '../../delivery/push-api.js';
-import type { TTaskCatalogApi } from '../../tasks/routes.js';
 import type { ICaseActionSnapshot } from '../../cases/action.js';
 
 export interface IPersonalApiOptions {
   readonly goals: GoalBook;
   readonly cases: CaseBook;
   readonly caseBindings: ICaseConnectorBindings;
-  /** The person's delivery limits: only their own request, through the routes here, reads or changes them. */
-  readonly delivery: QuestionDelivery;
   /** How the questions were answered, by kind of service; read only. */
   readonly reactions: ICaseReactions;
-  /** The person's notification address: the page sets, clears and tests it, and never reads it back. */
-  readonly notificationAddress: NotificationAddress;
-  /** What the open page fetches to show the person; fetching it is what shows a page is open. */
-  readonly notifications: BrowserOutbox;
-  /** The browsers the person asked to be notified in while the page is closed: only a count is ever returned. */
-  readonly push: TPushApi;
   /**
    * Called with a case once the person's answer is recorded on it. It must not wait for work: an
    * answer is already recorded when this runs, and an error from it never undoes or fails the answer.
@@ -53,8 +40,6 @@ export interface IPersonalApiOptions {
   readonly runner: () => IGoalRunner | undefined;
   /** The connectors' routes: connect, disconnect, what each may do. */
   readonly connectors: TConnectorsApi;
-  /** The task catalog's routes: the definitions the person can browse and the offers made to them. */
-  readonly taskCatalog: TTaskCatalogApi;
 }
 
 const ok = (body: unknown): ILoopbackGuiApiResponse => ({ status: 200, body });
@@ -64,8 +49,7 @@ const fail = (status: number, error: string): ILoopbackGuiApiResponse => ({
 });
 
 export function createPersonalApi(options: IPersonalApiOptions): TPersonalApi {
-  const { goals, cases, delivery } = options;
-  const { notificationAddress, notifications } = options;
+  const { goals, cases } = options;
 
   const routes = async (request: ILoopbackGuiApiRequest): Promise<ILoopbackGuiApiResponse> => {
     const { method, segments } = request;
@@ -224,40 +208,8 @@ export function createPersonalApi(options: IPersonalApiOptions): TPersonalApi {
       }
     }
 
-    if (area === 'delivery' && collection === undefined) {
-      if (method === 'GET') return ok(await delivery.status());
-      if (method === 'PUT') {
-        await delivery.updateSettings(request.body);
-        return ok(await delivery.status());
-      }
-    }
-    // The notification address may carry a token: every answer here is its host and format, never itself.
-    if (area === 'delivery' && collection === 'webhook' && id === undefined) {
-      if (method === 'GET') return ok(await notificationAddress.view());
-      if (method === 'PUT') return ok(await notificationAddress.set(request.body));
-      if (method === 'DELETE') return ok(await notificationAddress.clear());
-    }
-    if (area === 'delivery' && collection === 'webhook' && id === 'test' && method === 'POST') {
-      await notificationAddress.test();
-      return ok({ ok: true });
-    }
-    if (area === 'push') {
-      const answered = await options.push(request);
-      if (answered !== undefined) return answered;
-    }
-    if (area === 'notifications' && collection === undefined && method === 'GET') {
-      const after = request.query.get('after');
-      if (after !== null && !/^\d{1,15}$/u.test(after))
-        throw badRequest('after must be a whole number');
-      return ok(notifications.poll(after === null ? undefined : Number(after)));
-    }
-
     if (area === 'connectors') {
       const answered = await options.connectors(request);
-      if (answered !== undefined) return answered;
-    }
-    if (area === 'tasks') {
-      const answered = await options.taskCatalog(request);
       if (answered !== undefined) return answered;
     }
     return fail(404, 'not found');

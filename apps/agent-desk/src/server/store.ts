@@ -228,11 +228,13 @@ export interface IDraft {
   contact: string;
   note: string;
 }
+/** A field of the card with a message for the owner. */
+export type TCardField = 'name' | 'contact' | 'note';
 export interface IDecision {
   callId: string;
   approve: boolean;
-  /** The visitor changed the card before sending it. */
-  edited?: boolean;
+  /** What the visitor corrected on the card before sending it; what it said before is not kept. */
+  corrected?: TCardField[];
   name: string;
   contact: string;
   note: string;
@@ -275,7 +277,8 @@ export interface ITurnRecord {
 export type TIssueCode = 'ok' | 'too_soon' | 'daily_limit' | 'network_limit' | 'closed';
 export type TRedeem = { kind: 'ok'; userId: string } | { kind: 'wrong' } | { kind: 'expired' };
 export type THistoryEvent =
-  { kind: 'sent'; name: string; contact: string; note: string } | { kind: 'declined' };
+  | { kind: 'sent'; name: string; contact: string; note: string; corrected: TCardField[] }
+  | { kind: 'declined' };
 /** One visitor message of a conversation, what the service recorded of it, and the agent's reply. */
 export interface IHistoryEntry {
   text: string;
@@ -662,7 +665,13 @@ export function createStore(sql: ISql) {
       const events: THistoryEvent[] = decided
         ? [
             decided.approve
-              ? { kind: 'sent', name: decided.name, contact: decided.contact, note: decided.note }
+              ? {
+                  kind: 'sent',
+                  name: decided.name,
+                  contact: decided.contact,
+                  note: decided.note,
+                  corrected: decided.corrected ?? [],
+                }
               : { kind: 'declined' },
           ]
         : [];

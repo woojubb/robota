@@ -4,11 +4,13 @@
  */
 import { BROWSER_ROUTES } from './browser/contract.js';
 import { CONVERSATION_ROUTES } from './conversations/contract.js';
+import { DELIVERY_ROUTES } from './delivery/contract.js';
 import { IDEA_ROUTES } from './ideas/contract.js';
 import { KNOWLEDGE_ROUTES } from './knowledge/contract.js';
 import { MENU_ROUTES } from './menu/contract.js';
 import { SETTINGS_ROUTES } from './settings/contract.js';
 import { SPACE_ROUTES } from './spaces/contract.js';
+import { TASK_ROUTES } from './tasks/contract.js';
 
 export const CONTRACT = {
   knowledge: KNOWLEDGE_ROUTES,
@@ -18,4 +20,6 @@ export const CONTRACT = {
   conversations: CONVERSATION_ROUTES,
   browser: BROWSER_ROUTES,
   settings: SETTINGS_ROUTES,
+  delivery: DELIVERY_ROUTES,
+  tasks: TASK_ROUTES,
 } as const;

@@ -68,7 +68,7 @@ import type { ILaunchRecipe, TCapabilityTools } from './tasks/launch/recipes.js'
 import { createLayoutBook } from './menu/layout.js';
 import { createNodeHost } from './base/host/node/state-files.js';
 import { createNotificationTransport } from './base/host/node/egress.js';
-import { createPushApi } from './delivery/push-api.js';
+import { createDeliveryRoutes } from './delivery/routes.js';
 import { createPushSink } from './delivery/node/push-sink.js';
 import { createPushSubscriptions } from './delivery/node/push-subscriptions.js';
 import { createVapid } from './delivery/node/vapid.js';
@@ -82,7 +82,7 @@ import { createMenuRoutes } from './menu/routes.js';
 import { createSettingsRoutes } from './settings/routes.js';
 import { createSpaceRoutes } from './spaces/routes.js';
 import { CONTRACT } from './contract.js';
-import { createTaskCatalogApi } from './tasks/routes.js';
+import { createTaskRoutes } from './tasks/routes.js';
 import { VERIFIED_CONNECTOR_BINDINGS } from './tasks/catalog/binding-providers.js';
 import { createTaskCatalog } from './tasks/catalog/catalog.js';
 import { createFileTaskCatalogStore } from './tasks/catalog/file-store.js';
@@ -717,6 +717,14 @@ export function createPersonalCapabilities(
         channelTurns?.interrupt();
       },
     }),
+    delivery: createDeliveryRoutes({
+      delivery,
+      notificationAddress,
+      notifications,
+      vapid: pushVapid,
+      subscriptions: pushSubscriptions,
+    }),
+    tasks: createTaskRoutes(taskCatalog, launches, offers),
     settings: createSettingsRoutes({
       stateDir: options.stateDir,
       environment: options.environment,
@@ -731,11 +739,7 @@ export function createPersonalCapabilities(
     goals,
     cases,
     caseBindings,
-    delivery,
     reactions,
-    notificationAddress,
-    notifications,
-    push: createPushApi({ vapid: pushVapid, subscriptions: pushSubscriptions }),
     // The answer is recorded already; the agent's turn on the case starts behind it and may fail without
     // touching it.
     captureCaseAction: (caseId, feedItemId) =>
@@ -761,7 +765,6 @@ export function createPersonalCapabilities(
     onCaseAnswered: () => {
       void runner?.runDue().catch(() => undefined);
     },
-    taskCatalog: createTaskCatalogApi(taskCatalog, launches, offers),
     runner: () => runner,
     connectors: createConnectorsApi({
       registry: connectors,
@@ -792,17 +795,13 @@ export function createPersonalCapabilities(
         request.method === 'POST' &&
         request.segments[0] === 'feed' &&
         request.segments[2] === 'answer';
-      // A start makes a goal for the runner, so it waits for the runner and is finished before shutdown.
-      const isStart =
-        request.method === 'POST' &&
-        request.segments[0] === 'tasks' &&
-        request.segments[3] === 'start';
-      // A route that reaches what only a started agent holds (a forget reaches the sessions it runs) waits for it.
+      // A route that reaches what only a started agent holds waits for it: a forget reaches the sessions
+      // this agent runs, and a start makes a goal for its runner and is finished before a shutdown.
       const rules = table.rulesOf(request);
-      if ((isCaseAnswer || isStart || rules?.needsAgent === true) && !attached)
+      if ((isCaseAnswer || rules?.needsAgent === true) && !attached)
         return Promise.resolve({ status: 503, body: { error: 'The agent is still starting' } });
       const task = admitted(request, () => api(request), rules);
-      return isCaseAnswer || isStart || rules?.finishBeforeStop === true ? track(task) : task;
+      return isCaseAnswer || rules?.finishBeforeStop === true ? track(task) : task;
     };
   /**
    * A request that changes something holds a permit until it has answered, and is refused while the
