@@ -5,6 +5,12 @@ import korean from './__fixtures__/withheld-words.json';
 
 const kind = (text: string) => privateKindIn(text, korean.withhold);
 
+/** Texts in which one withheld word is found, and texts it stands nowhere in. */
+function judges(word: string, { found, passes }: { found: string[]; passes: string[] }): void {
+  for (const text of found) expect(privateKindIn(text, [word]), text).toMatch(/word/);
+  for (const text of passes) expect(privateKindIn(text, [word]), text).toBeUndefined();
+}
+
 describe('what a run withholds from the web', () => {
   it.each(korean.names)('finds a withheld word in "%s"', (text) => {
     expect(kind(text)).toMatch(/word/);
@@ -66,17 +72,83 @@ describe('what a run withholds from the web', () => {
   });
 
   it('finds a number only as a whole number', () => {
-    for (const [number, whole, inside] of [
-      [
-        '77',
-        ['77', 'no 77.', '77b', '\uff17\uff17'],
-        ['1977', '770', '1,077', '77.5', '2.77', '7.7', '7 7'],
+    judges('77', {
+      found: ['77', 'no 77.', '77b', '\uff17\uff17', '77,3rd floor', '77, 78', '77,78', '10.77.1'],
+      passes: ['1977', '770', '1,077', '77,300', '77.5', '2.77', '7.7', '7 7', '1,077,300'],
+    });
+    judges('1988', {
+      found: [
+        ...['1988', 'born 1988-05', '1,988', '1988.05.12', '12.05.1988', '1988,1990', '1990,1988'],
+        ...['1988.05', '05.1988', '1988,300', '1988.'],
       ],
-      ['1988', ['1988', 'born 1988-05', '1,988'], ['19880', '19.88', '19 88', '1988.5']],
-    ] as const) {
-      for (const text of whole) expect(privateKindIn(text, [number]), text).toMatch(/word/);
-      for (const text of inside) expect(privateKindIn(text, [number]), text).toBeUndefined();
+      passes: ['19880', '19.88', '19 88', '1988.5', '11,988', '1,988,000'],
+    });
+  });
+
+  it('finds an address, whatever stands behind its number', () => {
+    judges('Main Street 77', {
+      found: [
+        'main street 77,3rd floor',
+        'main street 77.5',
+        'main street 77,300',
+        'main-street-77',
+      ],
+      passes: ['main street 770', 'main street 7'],
+    });
+  });
+
+  it('finds a long number however it is grouped', () => {
+    judges('19880512', {
+      found: ['19880512', '1988-05-12', '1988. 05. 12', '1988/05/12'],
+      passes: ['1988-05-13'],
+    });
+    // A longer number is another one, which looks like a phone number.
+    for (const text of ['219880512', '1988-05-123'])
+      expect(privateKindIn(text, ['19880512']), text).toMatch(/phone/);
+  });
+
+  it('takes a character nobody sees for nothing and for a break', () => {
+    for (const hidden of ['\u200b', '\u00ad', '\u2060', '\u200d', '\ufeff']) {
+      judges('Anna', {
+        found: ['hello|anna', 'an|na', 'anna|smith', 'x|an|na|smith', 'a|n|n|a'].map((text) =>
+          text.replaceAll('|', hidden),
+        ),
+        passes: [`joan${hidden}nah`],
+      });
+      judges('1988', {
+        found: [`born${hidden}1988`, `19${hidden}88`, `7${hidden}19${hidden}88${hidden}5`],
+        passes: [`19${hidden}89`],
+      });
     }
+  });
+
+  it('does not make a name of the words around it', () => {
+    judges('Isa', {
+      found: ['isa', 'i s a', 'i.s.a'],
+      passes: ['what is a mortgage', 'is-a', 'i sa'],
+    });
+    judges('Ina', { found: ['i n a', 'I.N.A.'], passes: ['museum in a small town', 'i na'] });
+    // A name of several parts is found however they are put together.
+    judges('Isa Bell', {
+      found: ['isa bell', 'isa-bell', 'isabell', 'i s a b e l l', 'isa, bell'],
+      passes: ['isa sells', 'visa bell'],
+    });
+  });
+
+  it('finds a word of Hebrew or Arabic with a short one joined to its front', () => {
+    judges('\u05d3\u05e0\u05d4', {
+      found: ['\u05dc\u05d3\u05e0\u05d4', '\u05d3\u05e0\u05d4'],
+      passes: [],
+    });
+    judges('\u0633\u0644\u0645\u0649', { found: ['\u0648\u0633\u0644\u0645\u0649'], passes: [] });
+  });
+
+  it('finds two withheld words written as one', () => {
+    const both = ['Anna', 'Smith'];
+    for (const text of ['annasmith', 'smithanna', '#SmithAnna'])
+      expect(privateKindIn(text, both), text).toMatch(/word/);
+    for (const text of ['annasmith', 'joannasmith'])
+      expect(privateKindIn(text, ['Anna']), text).toBeUndefined();
   });
 
   it.each(korean.wholeWords as [string, string, boolean][])(
