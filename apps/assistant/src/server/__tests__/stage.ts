@@ -1,13 +1,12 @@
 /** A person's object on Node's SQLite, with a clock and an outside world a test holds in its hands. */
-import { createPlatform } from '@robota-sdk/service-kit';
-import { fakePlatform } from '@robota-sdk/service-kit/testing';
+import { PlatformClient } from '@robota-sdk/agent-platform/client';
+import { fakePlatform } from '@robota-sdk/agent-platform-robota/testing';
 import { nodeSql } from '@robota-sdk/service-kit/testing/node';
 
 import type { IDeviceInput } from '../../shared/contract';
 import { createPerson } from '../person/compose';
 import type { IHost, IPorts, IPushMessage, TMailAnswer, TPushAnswer } from '../person/ports';
 import type { IPersonAnswer } from '../person/routes';
-import { createPlatformRuns } from '../platform-runs';
 
 export interface IStageOptions {
   now?: string;
@@ -19,38 +18,13 @@ export interface IStageOptions {
   locale?: 'ko' | 'en';
 }
 
-/**
- * The kit's stand-in with the two calls it does not know: stopping a run, and deleting it. As on the
- * platform, a run that works is only asked to, and has stopped the next time somebody looks.
- */
-function withDeletion(platform: ReturnType<typeof fakePlatform>): typeof fetch {
-  return async (input, init) => {
-    const { pathname } = new URL(String(input));
-    const [, id = '', cancel] = /^\/v1\/runs\/([^/]+)(\/cancel)?$/u.exec(pathname) ?? [];
-    if (platform.state.down || !(cancel || init?.method === 'DELETE'))
-      return platform.fetch(input, init);
-    const run = platform.runs.get(id);
-    const works = run?.status === 'running';
-    if (run && !['succeeded', 'failed'].includes(run.status)) {
-      run.status = 'cancelled';
-      delete run.action;
-    }
-    if (cancel)
-      return run
-        ? Response.json({ id, status: works ? 'running' : run.status })
-        : Response.json({ error: { code: 'not_found', message: 'no such run' } }, { status: 404 });
-    const deleted = !works && platform.runs.delete(id) ? 1 : 0;
-    return Response.json({ deleted, stopping: works ? 1 : 0, more: false });
-  };
-}
-
 export function stage(options: IStageOptions = {}) {
   const { sql, db } = nodeSql();
   const platform = fakePlatform();
   const reach = {
     baseUrl: 'https://platform.test',
-    key: 'key',
-    fetch: withDeletion(platform),
+    token: 'key',
+    fetch: platform.fetch,
     pause: () => Promise.resolve(),
   };
   const world = {
@@ -72,7 +46,7 @@ export function stage(options: IStageOptions = {}) {
   const host: IHost = {
     person: () => 'person-1',
     endUser: () => 'end-user-1',
-    platform: Object.assign(createPlatform(reach), createPlatformRuns(reach)),
+    platform: new PlatformClient(reach),
     service: {
       reserve: (input) => {
         if (world.dayUsed) return Promise.resolve('day_used');

@@ -1,9 +1,9 @@
 /** The rows of turns and of the tool calls they carried out. Every change happens inside `core.change`. */
+import type { IWebSource } from '@robota-sdk/agent-platform-robota/contract';
 import { numberOf, textOf, type ISql, type TRow, type TSqlValue } from '@robota-sdk/service-kit';
 
 import type { TDoing, TErrorCode } from '../../shared/contract';
 import type { ICarriedOut, IOwnWork } from '../person/ports';
-import type { ISource } from './run';
 
 export type TLane = 'asked' | 'own';
 /** `new`: nothing is composed. `ready`: the exact request is kept, it may have arrived. `sent`: it has. */
@@ -13,7 +13,7 @@ export type TTurnState = 'new' | 'ready' | 'sent' | 'done' | 'failed' | 'stopped
 export interface ISaid {
   text: string;
   used: string[];
-  sources: ISource[];
+  sources: IWebSource[];
   cut?: true;
 }
 

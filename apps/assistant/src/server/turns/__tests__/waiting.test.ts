@@ -1,8 +1,6 @@
 /** The platform is away, busy or used up: the turn waits and goes on by itself, or ends and says so. */
 import { describe, expect, it } from 'vitest';
 
-import { PlatformError } from '@robota-sdk/service-kit';
-
 import { entry, talk } from './talk';
 
 const SECOND = 1_000;
@@ -240,16 +238,13 @@ describe('what is left of a run', () => {
     expect(t.s.platform.runs.size).toBe(1);
     t.s.host.service.settle = settle;
     t.s.restart();
-    const { deleteRun } = t.s.host.platform as unknown as {
-      deleteRun: (id: string) => Promise<unknown>;
-    };
+    const { platform } = t.s.host;
+    const deleteRun = platform.deleteRun.bind(platform);
     let refused = 2;
-    Object.assign(t.s.host.platform, {
-      deleteRun: (id: string) =>
-        (refused -= 1) >= 0
-          ? Promise.resolve({ deleted: 0, stopping: 1, more: false })
-          : deleteRun(id),
-    });
+    platform.deleteRun = (id) =>
+      (refused -= 1) >= 0
+        ? Promise.resolve({ deleted: 0, stopping: 1, more: false })
+        : deleteRun(id);
     await t.later(5 * MINUTE);
     expect(t.s.world.settled).toHaveLength(1);
     expect(t.s.platform.runs.size).toBe(0);

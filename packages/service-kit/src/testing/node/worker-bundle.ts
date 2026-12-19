@@ -1,12 +1,20 @@
+import { readFileSync } from 'node:fs';
 import { isBuiltin } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 
 import { build } from 'esbuild';
 
 const repository = fileURLToPath(new URL('../../../../../', import.meta.url));
 
-/** Bundles a Worker's entry as its delivery does, to see what ends up in it without delivering. */
-export async function workerBundle(entry: string): Promise<{
+/**
+ * Bundles a Worker's entry as its delivery does, to see what ends up in it without delivering. `alias`:
+ * the files that stand for packages.
+ */
+export async function workerBundle(
+  entry: string,
+  alias: Record<string, string> = {},
+): Promise<{
   /** Minified. */
   bytes: number;
   nodeBuiltins: string[];
@@ -16,6 +24,7 @@ export async function workerBundle(entry: string): Promise<{
   const { metafile } = await build({
     absWorkingDir: repository,
     entryPoints: [entry],
+    alias,
     outfile: 'worker.js',
     bundle: true,
     write: false,
@@ -48,4 +57,16 @@ export async function workerBundle(entry: string): Promise<{
       .map(([file]) => file)
       .sort(),
   };
+}
+
+/** The same for the Worker that a `wrangler.jsonc` describes, with the aliases it is delivered with. */
+export function deliveredBundle(config: URL): ReturnType<typeof workerBundle> {
+  // JSON with comments and trailing commas is an expression of JavaScript.
+  const { main, alias = {} } = runInNewContext(`(${readFileSync(config, 'utf8')})`) as {
+    main: string;
+    alias?: Record<string, string>;
+  };
+  const at = (path: string) => fileURLToPath(new URL(path, config));
+  const files = Object.entries(alias).map(([name, path]) => [name, at(path)]);
+  return workerBundle(at(main), Object.fromEntries(files) as Record<string, string>);
 }

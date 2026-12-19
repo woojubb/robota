@@ -29,7 +29,7 @@ async function said(script: TScript, speech: 'polite' | 'casual' = 'polite', loc
 describe('a turn that ends without words of the model', () => {
   it('does not say that something was done while only a card waits', async () => {
     const silent = [write, { output: '' }];
-    const broken = [write, { fail: 'internal' }];
+    const broken = [write, { fail: 'failed' }];
     for (const script of [silent, broken]) {
       expect((await said(script)).last()).toBe(thread.polite.waiting);
       expect((await said(script, 'casual')).last()).toBe(thread.casual.waiting);
@@ -42,7 +42,7 @@ describe('a turn that ends without words of the model', () => {
   it('says what was done when something was, also beside a card', async () => {
     const both = { calls: [...write.calls, add] };
     expect((await said([both, { output: '' }])).last()).toBe(thread.polite.done);
-    expect((await said([both, { fail: 'internal' }], 'casual')).last()).toBe(thread.casual.saved);
+    expect((await said([both, { fail: 'failed' }], 'casual')).last()).toBe(thread.casual.saved);
   });
 });
 

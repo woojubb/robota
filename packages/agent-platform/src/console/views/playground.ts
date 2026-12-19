@@ -3,6 +3,7 @@
  * will do both later. The form comes from what the capability describes: its example, which fields are
  * `required`, its `models`, whether it `continues`, and the connection kinds it takes.
  */
+import { isUnanswered } from '../../client/client.js';
 import {
   TERMINAL_RUN_STATUSES,
   type ICapabilityView,
@@ -14,7 +15,7 @@ import { fill, modelsOf, submitCommand } from '../description.js';
 import { check, copyText, el, field, link } from '../dom.js';
 import { keepDraft, restoreDraft } from '../drafts.js';
 import { asWords } from '../format.js';
-import { answerOnce, insist, isUnanswered } from '../insist.js';
+import { insist } from '../insist.js';
 import { apiUrl, client, endSession, errorText, guard, isSessionEnd, state } from '../state.js';
 import { refusal, runFacts, runPageOf, timeline, unconfirmed } from '../timeline.js';
 import { connectionKindsOf } from './connections.js';
@@ -365,7 +366,6 @@ async function live(
   const id = `run-${crypto.randomUUID()}`;
   state.asked.set(id, asked);
   const going = () => entry.isConnected;
-  const read = (waitSeconds: number) => client.getProjectRun(project.id, id, waitSeconds);
   const draw = (...nodes: Node[]) =>
     entry.replaceChildren(
       ...nodes,
@@ -408,13 +408,7 @@ async function live(
     if (current.status === 'requires_action') {
       run = await new Promise<IRunView>((resolve) => {
         const answer = async (actionId: string, value: unknown) =>
-          resolve(
-            await answerOnce(
-              actionId,
-              () => client.answerProjectRun(project.id, id, { actionId, answer: value }),
-              () => read(0),
-            ),
-          );
+          resolve(await client.answerProjectRun(project.id, id, { actionId, answer: value }));
         draw(timeline(current, { asked, answer }), runFacts(current));
         entry.querySelector<HTMLElement>('form textarea, form select')?.focus();
       });
@@ -422,7 +416,7 @@ async function live(
     }
     show();
     try {
-      run = await insist(() => read(20), {
+      run = await insist(() => client.getProjectRun(project.id, id, 20), {
         lost: () =>
           show('The connection was lost. The run is working all the same; this page keeps trying.'),
         going,

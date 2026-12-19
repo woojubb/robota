@@ -3,14 +3,18 @@
  * learned in one step, so an object that was lost in between goes on where it was: the same request under
  * the same id, the kept results of calls that were carried out, or the end that was not written down.
  */
+import { PlatformApiError, type ISubmitRunBody } from '@robota-sdk/agent-platform/client';
 import {
-  ANSWER_BYTES,
-  PlatformError,
-  fitResults,
-  type IPlatformRun,
-  type IToolCall,
-  type IToolResult,
-} from '@robota-sdk/service-kit';
+  AGENT_RUN,
+  answerWith,
+  askedOf,
+  isOver,
+  stepsOf,
+  type IAgentRunResult,
+  type IAgentToolCall,
+  type IAgentToolOutput,
+  type TAgentRun,
+} from '@robota-sdk/agent-platform-robota/contract';
 
 import type { TErrorCode } from '../../shared/contract';
 import type { ICore } from '../person/core';
@@ -20,11 +24,10 @@ import { createBeside } from './beside';
 import type { TDrops } from './drops';
 import type { TEnds } from './ends';
 import { PATIENCE_MS, type TInput } from './input';
-import { faultOf, isRefusal, pauseAfter } from './outside';
-import { doingOf, isOver, readsWeb, stepsOf } from './run';
+import { faultOf, isRefusal, noneWhenGone, pauseAfter } from './outside';
+import { doingOf, readsWeb } from './run';
 import type { ITurn, TLane, TStore } from './store';
 
-const CAPABILITY = 'agent.run@1';
 /** How long the platform holds a question about a run that has not moved. */
 const WAIT_SECONDS = 20;
 /** Before a run that did not move in that time is asked about again. */
@@ -114,10 +117,10 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
       store.set(turn.id, {
         state: 'ready',
         request: JSON.stringify({
-          capability: CAPABILITY,
+          capability: AGENT_RUN,
           request: composed.request,
           endUserId: host.endUser(),
-        }),
+        } satisfies ISubmitRunBody),
         refs: composed.refs,
         searches: composed.searches,
         composed_at: core.now(),
@@ -127,16 +130,12 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
     return true;
   }
 
-  const found = (turn: ITurn): Promise<IPlatformRun | undefined> =>
-    host.platform.getRun(turn.run, 0).catch((error: unknown) => {
-      if (isRefusal(error, 'not_found')) return undefined;
-      throw error;
-    });
+  const found = (turn: ITurn): Promise<TAgentRun | undefined> =>
+    host.platform.getRun<IAgentRunResult>(turn.run).catch(noneWhenGone);
 
-  async function put(turn: ITurn): Promise<IPlatformRun> {
-    const body = JSON.parse(turn.request) as { capability: string; request: unknown };
+  async function put(turn: ITurn): Promise<TAgentRun> {
     try {
-      return await host.platform.putRun(turn.run, body);
+      return await host.platform.putRun(turn.run, JSON.parse(turn.request) as ISubmitRunBody);
     } finally {
       // Stopped while it was on its way: it was looked for then, and may have come only now.
       if (!closed() && !store.still(turn)) core.change(() => drops.abandoned(turn.run, true));
@@ -146,7 +145,7 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
   /** The same body under the same id, until it has arrived; composed anew only when it never did. */
   async function submit(turn: ITurn): Promise<boolean> {
     const stale = core.now() - turn.composedAt > STALE_MS;
-    let run: IPlatformRun | undefined;
+    let run: TAgentRun | undefined;
     if (stale || core.revs().memory !== turn.memoryRev) {
       run = await found(turn);
       if (!run) {
@@ -168,10 +167,10 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
   /** Each call is carried out in one step with the note of what came of it, so never a second time. */
   function carryOut(
     turn: ITurn,
-    run: IPlatformRun,
+    run: TAgentRun,
     action: string,
-    calls: readonly IToolCall[],
-  ): IToolResult[] {
+    calls: readonly IAgentToolCall[],
+  ): IAgentToolOutput<string>[] {
     return core.change(() => {
       const refs = ports.agent.refs(turn.refs);
       const done = ports.agent.carryOut(calls, {
@@ -201,17 +200,17 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
     });
   }
 
-  async function act(turn: ITurn, run: IPlatformRun): Promise<boolean> {
-    const { id: action, request } = run.action ?? { id: '', request: {} };
-    const results =
-      store.results(turn.run, action) ?? carryOut(turn, run, action, request.toolCalls ?? []);
-    const next = await host.platform.answerRun(turn.run, action, fitResults(results, ANSWER_BYTES));
+  async function act(turn: ITurn, run: TAgentRun): Promise<boolean> {
+    const { id: actionId, toolCalls } = askedOf(run) ?? { id: '', toolCalls: [] };
+    const results = store.results(turn.run, actionId) ?? carryOut(turn, run, actionId, toolCalls);
+    const answer = answerWith(results);
+    const next: TAgentRun = await host.platform.answerRun(turn.run, { actionId, answer });
     write(turn, { tries: 0, reason: null });
     return follow(turn.id, next);
   }
 
   /** What to do about the run as it is now. */
-  async function follow(id: string, run: IPlatformRun): Promise<boolean> {
+  async function follow(id: string, run: TAgentRun): Promise<boolean> {
     const turn = store.byId(id);
     if (closed() || turn?.state !== 'sent') return true;
     if (isOver(run)) {
@@ -240,7 +239,7 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
 
   function held(turn: ITurn, error: unknown): boolean {
     const { final, reason, resetsAt } = faultOf(error);
-    const [code, status] = error instanceof PlatformError ? [error.code, error.status] : [];
+    const [code, status] = error instanceof PlatformApiError ? [error.code, error.status] : [];
     host.log('turn held', { lane, state: turn.state, code: code ?? 'unknown', status });
     if (!final) return pause(turn, reason, resetsAt);
     ends.giveUp(turn, reason);

@@ -4,15 +4,17 @@
  * could not be made and it names nobody to a stranger; so is a name that is only such a word, or that only
  * says what somebody is to the person.
  */
+import {
+  MAX_WITHHELD_WORDS,
+  MAX_WITHHELD_WORD_CHARS,
+} from '@robota-sdk/agent-platform-robota/contract';
 import { cut, wellFormed } from '@robota-sdk/service-kit';
 
 import type { IProfile } from '../../shared/contract';
 import { words } from '../messages/agent';
 import { HANGUL } from './sentences';
 
-/** What the platform takes, and what of the body of a request these may fill. */
-const MAX_WITHHELD = 600;
-const MAX_WITHHELD_CHARS = 64;
+/** What of the body of a request these may fill. */
 const MAX_WITHHELD_BYTES = 16_000;
 
 const LATIN = /^[\p{Script=Latin}\p{M}'\u2019-]+$/u;
@@ -89,10 +91,10 @@ export function withheldNames(
     email,
     ...partsOf(callMe ?? ''),
     ...others.flatMap(({ parts }) => parts),
-  ].map((word) => cut(word, MAX_WITHHELD_CHARS).trim());
+  ].map((word) => cut(word, MAX_WITHHELD_WORD_CHARS).trim());
   let room = MAX_WITHHELD_BYTES;
   return unique(all)
-    .slice(0, MAX_WITHHELD)
+    .slice(0, MAX_WITHHELD_WORDS)
     .filter((word) => {
       room -= new TextEncoder().encode(JSON.stringify(word)).length + 1;
       return word !== '' && room >= 0;

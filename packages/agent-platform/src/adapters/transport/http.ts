@@ -15,8 +15,6 @@ const STATUS: Record<TErrorCode, number> = {
   internal: 500,
 };
 
-export const MAX_BODY_BYTES = 128 * 1024;
-
 export function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
     status,

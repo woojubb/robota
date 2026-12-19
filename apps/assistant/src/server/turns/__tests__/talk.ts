@@ -2,12 +2,11 @@
  * A conversation on the stage, with a stand-in for the agent's words that has one tool with an effect and
  * one without, and a world that can lose the object at any call it makes.
  */
-import { createPlatform } from '@robota-sdk/service-kit';
+import { PlatformClient } from '@robota-sdk/agent-platform/client';
 
 import type { IItem, ITurnView } from '../../../shared/contract';
 import { stage, type IStageOptions } from '../../__tests__/stage';
 import type { IAgent, IOwnWork, IPorts, TOwnOutcome } from '../../person/ports';
-import { createPlatformRuns } from '../../platform-runs';
 import { createLosing } from './losing';
 
 type TStage = ReturnType<typeof stage>;
@@ -45,7 +44,7 @@ export function talk(options: IStageOptions = {}) {
 
   const reach = {
     baseUrl: 'https://platform.test',
-    key: 'key',
+    token: 'key',
     pause: () => Promise.resolve(),
     fetch: ((input: URL, init: RequestInit) => {
       if (init.method === 'PUT') seen.bodies.push(String(init.body));
@@ -142,7 +141,7 @@ export function talk(options: IStageOptions = {}) {
   s = stage({
     ...options,
     ports,
-    host: { platform: Object.assign(createPlatform(reach), createPlatformRuns(reach)) },
+    host: { platform: new PlatformClient(reach) },
   });
   const { reserve, settle } = s.host.service;
   Object.assign(s.host.service, {
