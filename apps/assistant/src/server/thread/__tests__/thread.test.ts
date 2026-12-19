@@ -262,6 +262,40 @@ describe('what a run or a search reads', () => {
   });
 });
 
+describe('hushing', () => {
+  const said = { who: 'person', cause: 'said' } as const;
+
+  it('reaches what is added to a turn later, also when nothing stood in it yet', () => {
+    const { add, texts, thread } = setting();
+    thread().hush(['t1']);
+    add('Told in the morning', { turn: 't1' });
+    add('Another', { turn: 't2' });
+    expect(texts(thread().history(bounds)).slice(1)).toEqual(['Another']);
+  });
+
+  it('of everything takes what was said up to now, with and without a turn, and what is under way', () => {
+    const { s, add, texts, thread } = setting({ turns: { view: () => undefined } });
+    add('You drink tea', { turn: 't1' });
+    add('Time for tea');
+    const waiting = add('More tea', said);
+    s.sql.run(
+      "INSERT INTO turns (id, lane, state, run, give_up_at) VALUES ('t2', 'own', 'sent', 'r', 0)",
+    );
+    thread().hush('all');
+    expect(thread().history(bounds)).toEqual([]);
+    expect(thread().find(['tea'], 9)).toEqual([]);
+    add('Tea this morning', { turn: 't2' });
+    expect(texts(thread().waiting())).toEqual(['More tea']);
+    thread().take([waiting], 't3');
+    add('About your tea', { turn: 't3' });
+    expect(thread().history(bounds)).toEqual([]);
+    add('New words', { ...said, turn: 't4' });
+    add('New answer', { turn: 't4' });
+    expect(texts(thread().history(bounds))).toEqual(['New words', 'New answer']);
+    expect(thread().ofTurns(['t1', 't2', 't3'])).toHaveLength(4);
+  });
+});
+
 describe('the download', () => {
   it('has every word and where it came from', () => {
     const { s, add, thread } = setting();

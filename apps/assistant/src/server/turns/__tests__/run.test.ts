@@ -2,7 +2,7 @@ import type { IPlatformRun } from '@robota-sdk/service-kit';
 import { describe, expect, it } from 'vitest';
 
 import { faultOf, pauseAfter } from '../outside';
-import { answerOf, doingOf, readsWeb, sourcesOf, useOf } from '../run';
+import { addressesIn, answerOf, doingOf, readsWeb, sourcesOf, useOf } from '../run';
 
 const run = (steps: unknown, more: Partial<IPlatformRun> = {}): IPlatformRun => ({
   id: 'run',
@@ -65,19 +65,36 @@ describe('the sources of an answer', () => {
   });
 });
 
+describe('the addresses in what somebody wrote', () => {
+  it('stand there with and without what the sentence puts behind them', () => {
+    expect(addressesIn('See https://a.example/b). and HTTP://C.example?')).toEqual([
+      'https://a.example/b).',
+      'https://a.example/b',
+      'HTTP://C.example?',
+      'HTTP://C.example',
+    ]);
+    const glued = `https://a.example/b${String.fromCodePoint(0xc5d0)}`;
+    expect(addressesIn(glued)).toEqual([glued, 'https://a.example/b']);
+    expect(addressesIn('nothing here')).toEqual([]);
+  });
+});
+
 describe('what a run is doing', () => {
   it('is the first call that has no result yet', () => {
     const search = call('a', 'web_search', { query: 'tea\nhouses' });
-    expect(doingOf(run([]))).toEqual({ doing: 'thinking' });
-    expect(doingOf(run([search, call('b', 'read_page')]))).toEqual({
+    const doing = (steps: unknown[]) =>
+      doingOf(run(steps), (tool) => (tool === 'recall' ? 'recalling' : undefined));
+    expect(doing([])).toEqual({ doing: 'thinking' });
+    expect(doing([search, call('b', 'read_page')])).toEqual({
       doing: 'searching',
       query: 'tea houses',
     });
-    expect(doingOf(run([search, call('b', 'read_page'), result('a', 'web_search')]))).toEqual({
+    expect(doing([search, call('b', 'read_page'), result('a', 'web_search')])).toEqual({
       doing: 'reading',
     });
-    expect(doingOf(run([search, result('a', 'web_search')]))).toEqual({ doing: 'thinking' });
-    expect(doingOf(run([call('c', 'recall')]))).toBeUndefined();
+    expect(doing([search, result('a', 'web_search')])).toEqual({ doing: 'thinking' });
+    expect(doing([call('c', 'recall')])).toEqual({ doing: 'recalling' });
+    expect(doing([call('c', 'recall'), call('d', 'other')])).toEqual({ doing: 'recalling' });
   });
 
   it('is of the web only when something was read there', () => {

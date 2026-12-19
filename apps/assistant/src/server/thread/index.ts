@@ -5,6 +5,7 @@ import type { IChanges, IItem } from '../../shared/contract';
 import type { ICore } from '../person/core';
 import { refuse, type IFeature } from '../person/feature';
 import type { IHost, IPorts, IThread } from '../person/ports';
+import { messagesLeft } from '../turns/amounts';
 import { THREAD_TABLES, extraOf, itemOf, mentions, saidOf, type IExtra } from './rows';
 
 const DAY_MS = 86_400_000;
@@ -63,7 +64,7 @@ export function createThread(core: ICore, ports: IPorts, _host: IHost) {
       return core.change(({ rev }) => {
         const [row = {}] = sql.all(
           `INSERT INTO thread (id, rev, who, cause, text, extra, turn, at, hushed)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, EXISTS (SELECT 1 FROM thread WHERE turn = ? AND hushed = 1))
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, EXISTS (SELECT 1 FROM hushed WHERE turn = ?))
            RETURNING pos`,
           id,
           rev,
@@ -122,9 +123,17 @@ export function createThread(core: ICore, ports: IPorts, _host: IHost) {
     },
 
     hush(turns) {
-      core.change(() =>
-        sql.run(`UPDATE thread SET hushed = 1 WHERE turn ${AMONG}`, JSON.stringify(turns)),
-      );
+      core.change(() => {
+        if (turns === 'all') {
+          sql.run('UPDATE thread SET hushed = 1');
+          // Also those that are answered now, or whose result waits for its time.
+          sql.run('INSERT OR IGNORE INTO hushed (turn) SELECT id FROM turns');
+          return;
+        }
+        const which = JSON.stringify(turns);
+        sql.run(`UPDATE thread SET hushed = 1 WHERE turn ${AMONG}`, which);
+        sql.run('INSERT OR IGNORE INTO hushed (turn) SELECT value FROM json_each(?)', which);
+      });
     },
 
     ofTurns: (turns) =>
@@ -153,14 +162,22 @@ export function createThread(core: ICore, ports: IPorts, _host: IHost) {
         })),
 
     take(positions, turn) {
-      core.change(({ rev }) =>
+      const which = JSON.stringify(positions);
+      core.change(({ rev }) => {
         sql.run(
           `UPDATE thread SET turn = ?, rev = ? WHERE who = 'person' AND pos ${AMONG}`,
           turn,
           rev,
-          JSON.stringify(positions),
-        ),
-      );
+          which,
+        );
+        // What answers words that nobody may read again is not read again either.
+        sql.run(
+          `INSERT OR IGNORE INTO hushed (turn)
+           SELECT ? WHERE EXISTS (SELECT 1 FROM thread WHERE hushed = 1 AND pos ${AMONG})`,
+          turn,
+          which,
+        );
+      });
     },
 
     history({ entries, chars, eachChars }) {
@@ -221,6 +238,7 @@ export function createThread(core: ICore, ports: IPorts, _host: IHost) {
       ...changedAfter(after),
       ...(turn ? { turn } : {}),
       ...(next ? { next } : {}),
+      messagesLeft: messagesLeft(core),
       lists: { agenda, memory, profile },
     };
   }

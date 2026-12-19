@@ -4,6 +4,7 @@ import type { ICore } from '../person/core';
 import { refuse, type IFeature, type IRouteInput } from '../person/feature';
 import type { IHost, IPorts } from '../person/ports';
 import { deleteAllRunsOf } from '../platform-runs';
+import { messagesLeft } from '../turns/amounts';
 
 export function createData(
   core: ICore,
@@ -42,6 +43,7 @@ export function createData(
       ...(turn ? { turn } : {}),
       ...(next ? { next } : {}),
       lists,
+      messagesLeft: messagesLeft(core),
       person: host.person(),
       profile: ports.profile.get(),
       entries,

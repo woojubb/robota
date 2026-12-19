@@ -2,6 +2,7 @@
 import { cut, oneLine, type IPlatformRun, type TRunStatus } from '@robota-sdk/service-kit';
 
 import type { TDoing, TErrorCode } from '../../shared/contract';
+import type { TToolDoing } from '../person/feature';
 
 interface IStep {
   type?: unknown;
@@ -56,8 +57,8 @@ function sourceOf(value: unknown): ISource | undefined {
   return { title: name || hostname, url };
 }
 
-/** Where the answer comes from: the pages it read, then what its searches found, each address once. */
-export function sourcesOf(run: IPlatformRun): ISource[] {
+/** Everything it found on the web: the pages it read, then what its searches gave, each address once. */
+export function foundBy(run: IPlatformRun): ISource[] {
   const found = new Map<string, ISource>();
   for (const tool of [READ, SEARCH])
     for (const step of stepsOf(run)) {
@@ -66,15 +67,29 @@ export function sourcesOf(run: IPlatformRun): ISource[] {
       for (const source of step.sources.flatMap((value) => sourceOf(value) ?? []))
         if (!found.has(source.url)) found.set(source.url, source);
     }
-  return [...found.values()].slice(0, MAX_SOURCES);
+  return [...found.values()];
+}
+
+/** Where the answer comes from, as many as the page shows. */
+export const sourcesOf = (run: IPlatformRun): ISource[] => foundBy(run).slice(0, MAX_SOURCES);
+
+/** The addresses in somebody's words: as they stand there, and without what a sentence puts behind them. */
+export function addressesIn(text: string): string[] {
+  return [...text.matchAll(/https?:\/\/[^\s<>"]+/giu)].flatMap(([whole]) => {
+    const [plain = whole] = /^[\x21-\x7e]+/u.exec(whole) ?? [];
+    return [...new Set([whole, plain].flatMap((one) => [one, one.replace(/[).,;:!?'\]]+$/u, '')]))];
+  });
 }
 
 /** It has read something from the web. */
 export const readsWeb = (run: IPlatformRun): boolean =>
   stepsOf(run).some((step) => step.type === 'tool_result' && ofWeb(step) && step.isError !== true);
 
-/** `undefined`: one of the app's own tools, of which the app knows more. */
-export function doingOf(run: IPlatformRun): { doing: TDoing; query?: string } | undefined {
+/** `own` knows what the app's own tools are doing. */
+export function doingOf(
+  run: IPlatformRun,
+  own: (tool: string) => TToolDoing | undefined,
+): { doing: TDoing; query?: string } {
   const steps = stepsOf(run);
   const answered = new Set(steps.flatMap(({ type, id }) => (type === 'tool_result' ? [id] : [])));
   const open = steps.filter(({ type, id }) => type === 'tool_call' && !answered.has(id));
@@ -87,7 +102,7 @@ export function doingOf(run: IPlatformRun): { doing: TDoing; query?: string } | 
       ...(typeof query === 'string' ? { query: cut(oneLine(query), QUERY_CHARS) } : {}),
     };
   }
-  return open.length > 0 ? undefined : { doing: 'thinking' };
+  return { doing: open.map(({ name }) => own(String(name))).findLast(Boolean) ?? 'thinking' };
 }
 
 const amount = (value: unknown): number | undefined =>

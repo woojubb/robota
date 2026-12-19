@@ -67,6 +67,8 @@ export interface IChanges {
   turn?: ITurnView;
   /** The line under the input box. */
   next?: { title: string; at: string };
+  /** How many more messages the person may send today. */
+  messagesLeft: number;
   /** Change numbers of the lists; the page reads a list again when its number moved. */
   lists: { agenda: number; memory: number; profile: number };
 }

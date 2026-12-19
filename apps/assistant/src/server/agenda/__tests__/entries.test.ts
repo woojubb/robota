@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { LIMITS } from '../../../shared/contract';
+import { LIMITS, type IEntryView } from '../../../shared/contract';
 import { HOUR, setting } from './setting';
 
 const papers = { kind: 'remind', title: 'Tax papers', date: '2026-12-20', time: '09:00' } as const;
@@ -391,5 +391,35 @@ describe('the offer of notifications', () => {
     const s = setting();
     await s.add(papers);
     expect(s.said()).toEqual([]);
+  });
+});
+
+describe('the list of the page', () => {
+  it('also holds what was done or removed within a day, to be taken back, and runs are not told of it', async () => {
+    const s = setting({ locale: 'en' });
+    const day = { kind: 'remind', date: '2026-12-24', time: '09:00' } as const;
+    const [done, gone] = [
+      await s.add({ ...day, title: 'Papers' }),
+      await s.add({ ...day, title: 'Rent' }),
+    ];
+    await s.add({ ...day, title: 'Yoga' });
+    await s.add({ ...day, kind: 'look', title: 'Weather', date: '2026-12-19', time: '10:00' });
+    await s.request('PATCH /profile', { body: { briefing: { on: true, at: '08:00' } } });
+    await s.request('PATCH /profile', { body: { briefing: { on: false } } });
+    const listed = async () =>
+      (await s.request<{ entries: IEntryView[] }>('GET /agenda')).body.entries.map(
+        ({ title, state }) => `${title} ${state}`,
+      );
+    await s.until('2026-12-19T01:30:00Z');
+    await s.change(done.id, { state: 'done' });
+    s.world.now += 1_000;
+    await s.remove(gone.id);
+    expect(await listed()).toEqual(['Yoga open', 'Rent gone', 'Papers done']);
+    expect(s.ports.agenda.open(9).map(({ title }) => title)).toEqual(['Yoga']);
+    expect(s.ports.agenda.between('2026-12-24', '2026-12-24')).toHaveLength(1);
+    await s.change(gone.id, { state: 'open' });
+    expect(await listed()).toEqual(['Rent open', 'Yoga open', 'Papers done']);
+    await s.until('2026-12-20T01:30:00Z');
+    expect(await listed()).toEqual(['Rent open', 'Yoga open']);
   });
 });

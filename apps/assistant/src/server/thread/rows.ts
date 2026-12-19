@@ -20,6 +20,7 @@ export const THREAD_TABLES = [
     `CREATE TABLE cards (kind TEXT NOT NULL, ref TEXT NOT NULL, pos INTEGER NOT NULL,
       PRIMARY KEY (kind, ref, pos)) WITHOUT ROWID`,
     'CREATE INDEX cards_pos ON cards (pos)',
+    'CREATE TABLE hushed (turn TEXT PRIMARY KEY) WITHOUT ROWID',
   ],
 ] as const;
 

@@ -49,6 +49,18 @@ export function createTools(
   const idsOf = (args: Record<string, unknown>, call: ICallContext) =>
     named(args).flatMap((ref) => call.refs.id('e', ref) ?? []);
 
+  /** What a change really would do, or nothing when it would be refused: that is never shown on a card. */
+  function fitting(args: Record<string, unknown>): Record<string, unknown> | undefined {
+    const done = typeof args['done'] === 'boolean' ? { done: args['done'] } : {};
+    try {
+      const change = { ...given(args), ...done };
+      return Object.keys(change).length > 0 ? change : undefined;
+    } catch (error) {
+      if (error instanceof Refusal) return undefined;
+      throw error;
+    }
+  }
+
   /** Every entry that is named, or a refusal that says which one there is not. */
   function found(args: Record<string, unknown>, call: ICallContext): IEntry[] {
     const asked = [...new Set(named(args))];
@@ -128,8 +140,10 @@ export function createTools(
       },
       many(args, call) {
         const ids = idsOf(args, call);
-        const { refs: _refs, ...change } = args;
-        return ids.length > 0 ? { what: 'entries', does: 'change', ids, change } : undefined;
+        const change = fitting(args);
+        return ids.length > 0 && change
+          ? { what: 'entries', does: 'change', ids, change }
+          : undefined;
       },
       run: (args, call) =>
         attempt(() => {
@@ -166,7 +180,8 @@ export function createTools(
     {
       name: 'list_entries',
       description: 'Open entries between two dates, when the list above is not enough.',
-      doing: 'planning',
+      // It only looks: a run that did nothing else has changed nothing.
+      doing: 'recalling',
       parameters: {
         type: 'object',
         properties: { from: fields.date, to: fields.date },

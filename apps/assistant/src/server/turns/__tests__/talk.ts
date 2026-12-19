@@ -31,6 +31,8 @@ export function talk(options: IStageOptions = {}) {
     calls: [] as string[],
     bodies: [] as string[],
     contexts: [] as { web: boolean; startedAt: number }[],
+    /** What the answer was read with: the addresses it may lead to. */
+    known: [] as (readonly string[] | undefined)[],
     links: [] as [string[], string, string][],
     announced: [] as [number, string][],
     ended: [] as [string, TOwnOutcome][],
@@ -84,7 +86,10 @@ export function talk(options: IStageOptions = {}) {
       return calls.map(({ id, name, arguments: args }) => {
         const nothing = { entries: [], memories: [], actions: [] };
         if (name === 'recall') return { toolCallId: id, output: 'Nothing found.', ...nothing };
+        if (args['title'] === undefined)
+          return { toolCallId: id, output: 'No title.', isError: true, ...nothing };
         s.sql.run('INSERT INTO effects (title) VALUES (?)', String(args['title']));
+        if (name === 'set_preference') return { toolCallId: id, output: 'Kept.', ...nothing };
         const made = `${name === 'remember' ? 'memory' : 'entry'}-${String(args['title'])}`;
         return {
           toolCallId: id,
@@ -94,10 +99,15 @@ export function talk(options: IStageOptions = {}) {
         };
       });
     },
-    read: (text) => ({
-      text: text.replace(/ ?\[m\d\]/gu, ''),
-      used: [...text.matchAll(/\[(m\d)\]/gu)].map(([, ref]) => String(ref)),
-    }),
+    doing: (tool) =>
+      tool === 'recall' ? 'recalling' : tool === 'remember' ? 'noting' : 'planning',
+    read(text, _refs, known) {
+      seen.known.push(known);
+      return {
+        text: text.replace(/ ?\[m\d\]/gu, ''),
+        used: [...text.matchAll(/\[(m\d)\]/gu)].map(([, ref]) => String(ref)),
+      };
+    },
     promises: (text) => text.includes(seen.promise),
   };
 
@@ -184,4 +194,5 @@ export function talk(options: IStageOptions = {}) {
 }
 
 export const entry = (title: string) => ({ name: 'add_entry', arguments: { title } });
+export const prefer = { name: 'set_preference', arguments: { title: 'casual' } };
 export const recall = { name: 'recall', arguments: { query: 'x' } };

@@ -9,11 +9,14 @@ const sources = [{ title: 'A page', url: 'https://example.com/' }];
 
 type TSetting = ReturnType<typeof setting>;
 /** The run that was started last ends with this. */
-function ends(s: TSetting, text: string | undefined): void {
+function ends(s: TSetting, text: string | undefined, more: { used?: string[] } = {}): void {
   const work = s.seen.started.at(-1);
   if (!work) throw new Error('nothing was started');
   s.seen.isBusy = false;
-  s.ports.own.ended(work, text === undefined ? { failed: 'unavailable' } : { text, sources });
+  s.ports.own.ended(
+    work,
+    text === undefined ? { failed: 'unavailable' } : { text, sources, turn: 'own-turn', ...more },
+  );
 }
 
 describe('a look', () => {
@@ -224,21 +227,103 @@ describe('the briefing', () => {
     ]);
   });
 
-  it("is the app's own list when the agenda or a memory changed since it was begun", async () => {
-    for (const list of ['agenda', 'memory'] as const) {
-      const s = setting(english);
-      await on(s);
-      await s.until(eight - 9 * MINUTE);
-      if (list === 'agenda') await s.add({ ...look, kind: 'remind', title: 'Papers' });
-      else s.core.change((change) => change.touch('memory'));
-      ends(s, 'Nothing today.');
+  const prepared = async (entry?: Parameters<TSetting['add']>[0]) => {
+    const s = setting(english);
+    const { id } = entry ? await s.add(entry) : { id: '' };
+    await on(s);
+    await s.until(eight - 9 * MINUTE);
+    ends(s, 'As prepared.');
+    return { s, id };
+  };
+  const todo = { kind: 'todo', title: 'Parcel' } as const;
+  const remind = { kind: 'remind', title: 'Papers', date: '2026-12-20' } as const;
+
+  it("is the app's own list when what it speaks of was added, changed, removed or done since", async () => {
+    const changes: [Parameters<TSetting['add']>[0] | undefined, object | 'remove' | 'nothing'][] = [
+      [undefined, { ...remind, time: '10:00' }],
+      [undefined, { ...todo, date: '2026-12-20' }],
+      [{ ...remind, time: '10:00' }, { time: '11:00' }],
+      [{ ...remind, time: '10:00' }, { title: 'Tax papers' }],
+      [{ ...remind, time: '10:00' }, 'remove'],
+      [{ ...remind, time: '10:00' }, { state: 'done' }],
+      [{ ...todo, date: '2026-12-19' }, { state: 'done' }],
+      [{ ...todo, date: '2026-12-20' }, { state: 'done' }],
+      // A run is told of these two as well.
+      [todo, { state: 'done' }],
+      [{ ...remind, date: '2026-12-21', time: '10:00' }, 'remove'],
+      // Done ahead of its time, what repeats is over for that day.
+      [
+        { kind: 'remind', title: 'Yoga', time: '19:00', repeat: { every: 'day' } },
+        { state: 'done' },
+      ],
+    ];
+    for (const [entry, change] of changes) {
+      const { s, id } = await prepared(entry);
+      if (!entry) await s.add(change as object);
+      else if (change === 'remove') await s.remove(id);
+      else await s.change(id, change as object);
       await s.until(eight);
-      expect(s.texts()).toEqual([
-        list === 'agenda'
-          ? 'It is Sunday, December 20. Here is what today holds.\n- 10 a.m. Papers'
-          : ownList,
-      ]);
+      expect(s.texts().at(-1), JSON.stringify(change)).toContain('It is Sunday, December 20.');
+      if (entry?.title === 'Yoga') expect(s.texts().at(-1)).toBe(ownList);
     }
+  });
+
+  it("is the app's own list when a memory changed since", async () => {
+    const { s } = await prepared();
+    s.core.change((change) => change.touch('memory'));
+    await s.until(eight);
+    expect(s.texts()).toEqual([ownList]);
+  });
+
+  it('stays as it was prepared when something is told before it or changes for another day', async () => {
+    const before: Parameters<TSetting['add']>[0][] = [
+      { ...remind, time: '07:55' },
+      { ...look, time: '07:55' },
+      { kind: 'remind', title: 'Pills', time: '07:55', repeat: { every: 'day' } },
+      { kind: 'appointment', title: 'Dentist', date: '2026-12-20', time: '09:00', leadMinutes: 62 },
+      {
+        kind: 'appointment',
+        title: 'Yoga',
+        time: '09:00',
+        leadMinutes: 60,
+        repeat: { every: 'day' },
+      },
+    ];
+    for (const entry of before) {
+      const { s } = await prepared(entry);
+      await s.until(eight);
+      expect(s.items.length).toBeGreaterThan(1);
+      expect(s.texts(), entry.title).toContain('As prepared.');
+    }
+    const { s, id } = await prepared({ ...remind, date: '2026-12-24', time: '09:00' });
+    await s.change(id, { time: '10:00' });
+    await s.add({ ...remind, title: 'Rent', date: '2026-12-31', time: '09:00' });
+    await s.until(eight);
+    expect(s.texts()).toEqual(['As prepared.']);
+  });
+
+  it('keeps the turn it was made in and the memories it rests on, as a look does', async () => {
+    const s = setting(english);
+    const made = await s.request<{ memory: { id: string } }>('POST /memories', {
+      body: { text: 'drinks no coffee', about: 'me' },
+    });
+    const { id } = made.body.memory;
+    const linked = () => s.sql.all('SELECT * FROM memory_turns');
+    await on(s);
+    await s.until(eight - 9 * MINUTE);
+    ends(s, 'Tea this morning.', { used: [id] });
+    expect(linked()).toEqual([]);
+    s.restart();
+    await s.until(eight);
+    expect(s.said()).toMatchObject([
+      { cause: 'briefing', text: 'Tea this morning.', turn: 'own-turn', used: [id] },
+    ]);
+    expect(linked()).toEqual([{ memory: id, turn: 'own-turn', how: 'used' }]);
+    await s.add(look);
+    await s.until(tellAt + 5 * MINUTE);
+    ends(s, 'A tea house.', { used: [id] });
+    expect(s.said()).toMatchObject([{ cause: 'look', turn: 'own-turn', used: [id] }]);
+    expect(JSON.stringify(s.sql.all('SELECT * FROM occurrences'))).not.toContain('tea house');
   });
 
   it('is not spoiled by a reminder of the same minute', async () => {

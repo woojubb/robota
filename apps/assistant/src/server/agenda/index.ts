@@ -91,7 +91,7 @@ export function createAgenda(core: ICore, ports: IPorts, host: IHost) {
     name: 'agenda',
     tables: TABLES,
     routes: {
-      'GET /agenda': () => ({ entries: lists.open(MOST_OPEN) }),
+      'GET /agenda': () => ({ entries: lists.page(MOST_OPEN) }),
       'POST /agenda': ({ body }) =>
         core.change(() => {
           const { entry, isNew } = changes.add(given(body));

@@ -16,12 +16,19 @@ export interface IOccurrence {
   waitUntil: number | null;
   text: string | null;
   sources: { title: string; url: string }[] | null;
-  agendaRev: number | null;
+  /** The turn it was prepared in, and the memories it rests on. */
+  turn: string | null;
+  used: string[] | null;
+  /** What a briefing spoke of when its preparation began. */
+  sight: string | null;
   memoryRev: number | null;
 }
 
 const text = (value: unknown) => (value === null || value === undefined ? null : String(value));
 const number = (value: unknown) => (value === null || value === undefined ? null : Number(value));
+const list = (value: unknown) => (value === null ? null : (JSON.parse(String(value)) as unknown));
+/** What a run brought. It goes as soon as it was told, or will not be. */
+const NOTHING_KEPT = 'text = NULL, sources = NULL, turn = NULL, used = NULL, sight = NULL';
 
 function occurrenceOf(row: TRow): IOccurrence {
   return {
@@ -33,11 +40,10 @@ function occurrenceOf(row: TRow): IOccurrence {
     toldAt: number(row['told_at']),
     waitUntil: number(row['wait_until']),
     text: text(row['text']),
-    sources:
-      row['sources'] === null
-        ? null
-        : (JSON.parse(String(row['sources'])) as IOccurrence['sources']),
-    agendaRev: number(row['agenda_rev']),
+    sources: list(row['sources']) as IOccurrence['sources'],
+    turn: text(row['turn']),
+    used: list(row['used']) as IOccurrence['used'],
+    sight: text(row['sight']),
     memoryRev: number(row['memory_rev']),
   };
 }
@@ -74,31 +80,32 @@ export function createOccurrences(sql: ISql) {
       ).length > 0,
     startPreparing(
       made: { id: string; entry: string; dueAt: number; eventAt: number },
-      revs: { agenda: number; memory: number },
+      from: { sight: string | null; memory: number },
     ): void {
       sql.run(
-        `INSERT INTO occurrences (id, entry, due_at, event_at, state, agenda_rev, memory_rev)
+        `INSERT INTO occurrences (id, entry, due_at, event_at, state, sight, memory_rev)
           VALUES (?, ?, ?, ?, 'preparing', ?, ?) ON CONFLICT (id) DO NOTHING`,
         made.id,
         made.entry,
         made.dueAt,
         made.eventAt,
-        revs.agenda,
-        revs.memory,
+        from.sight,
+        from.memory,
       );
       sql.run('UPDATE agenda SET prepare_at = NULL WHERE id = ?', made.entry);
     },
     /** Keeps what a run brought, or that it brought nothing. False: nobody waits for it any more. */
     keepPrepared(id: string, outcome: TOwnOutcome): boolean {
-      const [words, sources] =
-        'failed' in outcome
-          ? [null, null]
-          : [outcome.text, outcome.sources ? JSON.stringify(outcome.sources) : null];
+      const brought = 'failed' in outcome ? undefined : outcome;
+      const asList = (value: unknown) => (value ? JSON.stringify(value) : null);
       return (
         sql.all(
-          "UPDATE occurrences SET state = 'prepared', text = ?, sources = ? WHERE id = ? AND state = 'preparing' RETURNING id",
-          words,
-          sources,
+          `UPDATE occurrences SET state = 'prepared', text = ?, sources = ?, turn = ?, used = ?
+            WHERE id = ? AND state = 'preparing' RETURNING id`,
+          brought?.text ?? null,
+          asList(brought?.sources),
+          brought?.turn ?? null,
+          asList(brought?.used),
           id,
         ).length === 1
       );
@@ -112,7 +119,7 @@ export function createOccurrences(sql: ISql) {
     markTold(made: Pick<IOccurrence, 'id' | 'entry' | 'dueAt' | 'eventAt'>, now: number): boolean {
       const changed = sql.all(
         `INSERT INTO occurrences (id, entry, due_at, event_at, state, told_at) VALUES (?, ?, ?, ?, 'told', ?)
-          ON CONFLICT (id) DO UPDATE SET state = 'told', told_at = excluded.told_at, wait_until = NULL, text = NULL, sources = NULL
+          ON CONFLICT (id) DO UPDATE SET state = 'told', told_at = excluded.told_at, wait_until = NULL, ${NOTHING_KEPT}
           WHERE state NOT IN ('told', 'done') RETURNING id`,
         made.id,
         made.entry,
@@ -127,7 +134,7 @@ export function createOccurrences(sql: ISql) {
     /** What was being prepared for this entry is not told any more. */
     missPrepared: (entry: string, except = '') =>
       sql.run(
-        `UPDATE occurrences SET state = 'missed', wait_until = NULL, text = NULL, sources = NULL
+        `UPDATE occurrences SET state = 'missed', wait_until = NULL, ${NOTHING_KEPT}
           WHERE entry = ? AND id <> ? AND state IN ('preparing', 'prepared')`,
         entry,
         except,
@@ -135,7 +142,7 @@ export function createOccurrences(sql: ISql) {
     /** The same for what is still to come; one whose time has passed already is told all the same. */
     missUpcoming: (entry: string) =>
       sql.run(
-        `UPDATE occurrences SET state = 'missed', text = NULL, sources = NULL
+        `UPDATE occurrences SET state = 'missed', ${NOTHING_KEPT}
           WHERE entry = ? AND state IN ('preparing', 'prepared') AND wait_until IS NULL`,
         entry,
       ),
