@@ -69,10 +69,14 @@ export function agentRun(
   return defineBinding(createAgentRunCapability(options), new RobotaAgentRun(options.provider));
 }
 
-/** `agent.run@1` answered by the deterministic stand-in: no provider, no cost. */
+/** `agent.run@1` answered by the deterministic stand-in, with a web of its own: no provider, no cost. */
 export function fixtureAgentRun(delayMs = 0): ICapabilityBinding {
   return defineBinding(
-    createAgentRunCapability({ models: ['fixture-echo'], defaultModel: 'fixture-echo' }),
+    createAgentRunCapability({
+      models: ['fixture-echo'],
+      defaultModel: 'fixture-echo',
+      web: 'operator-projects',
+    }),
     new FixtureAgentRun(delayMs),
   );
 }
