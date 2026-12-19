@@ -2,6 +2,7 @@ import { estimateTokens } from '@robota-sdk/service-kit';
 import { describe, expect, it } from 'vitest';
 
 import type { IEntryView } from '../../../shared/contract';
+import ko from '../../messages/thread/ko.json';
 import { agentStage, tool } from './parts';
 import { stage } from '../../__tests__/stage';
 
@@ -48,7 +49,7 @@ const own = (
 };
 
 describe('what a run is told', () => {
-  it('holds the rules, the way of speaking, the person, their entries and memories, the calendar, and the clock last', () => {
+  it('holds the rules, the way of speaking, the person, their entries and memories, the calendar, the clock, and last that only a tool does anything', () => {
     const { request, refs, agent } = ask({
       entries: [
         entry('tax', { date: '2026-12-20', time: '09:00' }),
@@ -74,7 +75,9 @@ describe('what a run is told', () => {
     ].map((part) => text.indexOf(part));
     expect(order).not.toContain(-1);
     expect(order).toEqual([...order].sort((one, other) => one - other));
-    expect(text.endsWith('Now it is 2026-12-19 Sat 09:41 (Asia/Seoul).')).toBe(true);
+    const [clock, last] = text.split('\n\n').slice(-2);
+    expect(clock).toBe('Now it is 2026-12-19 Sat 09:41 (Asia/Seoul).');
+    expect(last).toContain('only by a tool call in this run');
     const later = agent.compose({
       words: 'In an hour, please.',
       at: Date.parse('2026-12-18T23:40:00Z'),
@@ -151,6 +154,36 @@ describe('what a run is told', () => {
       { role: 'assistant', content: 'Saved.' },
       { role: 'assistant', content: '[2026-12-19 Sat 14:00] Dentist in an hour.' },
     ]);
+  });
+
+  it('marks what the app itself reported, which is true, and hands the opening question over only once', () => {
+    const at = (time: string) => Date.parse(`2026-12-19T${time}:00Z`);
+    const first = { role: 'assistant' as const, text: ko.first, at: at('00:00') };
+    const sent = { role: 'assistant' as const, text: 'The mail was sent.', at: at('00:12') };
+    const asked = { role: 'user' as const, text: 'Write to Minsu', at: at('00:11') };
+    const said = (history: Parameters<typeof agentStage>[0]) =>
+      ask(history).request.history?.map(({ content }) => content);
+    expect(said({ history: [first] })).toEqual([`[2026-12-19 Sat 09:00] ${ko.first}`]);
+    expect(said({ history: [first, asked, { ...sent, report: true }] })).toEqual([
+      '[2026-12-19 Sat 09:11] Write to Minsu',
+      '[2026-12-19 Sat 09:12, report of the app] The mail was sent.',
+    ]);
+  });
+
+  it('tells of an answer that said it did what it had not done', () => {
+    const { agent } = agentStage();
+    const told = (undone?: string) =>
+      String(
+        agent.compose({ words: 'Hi', searches: 0, ...(undone ? { undone } : {}) }).request[
+          'instructions'
+        ],
+      );
+    const [before, last] = told('Saved "it".\nGood.'.padEnd(5_000, 'x')).split('\n\n').slice(-2);
+    expect(before).toContain('"Saved \\"it\\". Good.');
+    expect(before).toContain('you had called no tool');
+    expect(before?.length).toBeLessThan(1_200);
+    expect(last).toContain('only by a tool call in this run');
+    expect(told()).not.toContain('you had called no tool');
   });
 
   it('guesses its size over the calls it usually makes', () => {
@@ -252,7 +285,8 @@ describe('whatever the person has', () => {
     expect(instructions).toContain('m1: ');
     expect(instructions).toContain('your tools find the rest');
     expect(instructions).toContain('Never make up what you do not know');
-    expect(instructions.endsWith('(Asia/Seoul).')).toBe(true);
+    expect(instructions).toContain('(Asia/Seoul).');
+    expect(instructions.endsWith(ask().request.instructions.split('\n\n').at(-1) ?? '')).toBe(true);
     expect(input.length).toBeLessThanOrEqual(32_768);
     expect(history.length).toBeGreaterThan(0);
     expect(history.length).toBeLessThanOrEqual(100);

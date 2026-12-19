@@ -1,12 +1,14 @@
 /**
  * The instructions of a run: the rules and the way of speaking first, what is known about the person in
- * the middle, the clock last. The middle gives way when it would not fit, never the rest.
+ * the middle, then the clock and what matters most. The middle gives way when it would not fit, never the rest.
  */
+import { cut, oneLine } from '@robota-sdk/service-kit';
+
 import type { IEntryView, INamedMemory, IProfile } from '../../shared/contract';
 import { words } from '../messages/agent';
 import type { IKeptRefs } from './refs';
 import { calendar, dated, dayName, moment } from './clock';
-import { RULES, NO_WEB } from './rules';
+import { LAST, NO_WEB, RULES, undoneAnswer } from './rules';
 import type { IOwnWork } from '../person/ports';
 
 /** The longest the platform takes. */
@@ -14,6 +16,7 @@ export const MAX_INSTRUCTIONS_CHARS = 16_384;
 export const ENTRIES_SHOWN = 40;
 const ENTRIES_CHARS = 3_000;
 export const MEMORIES_CHARS = 4_500;
+const UNDONE_CHARS = 400;
 
 export interface IKnown {
   profile: IProfile;
@@ -23,6 +26,8 @@ export interface IKnown {
   refs: IKeptRefs;
   own?: IOwnWork;
   web: boolean;
+  /** Its first answer to the same words, which said that it did something and had not. */
+  undone?: string;
   /** Open entries, the soonest first; one more than is shown says that there are more. */
   entries: readonly IEntryView[];
   memories: readonly INamedMemory[];
@@ -42,13 +47,21 @@ interface IList {
 const bullets = (lines: readonly string[]): string => lines.map((line) => `- ${line}`).join('\n');
 const block = (title: string, body: string): string => `${title}\n${body}`;
 
+/** What was called first stands with it: an example without its call would teach to skip the call. */
+const example = ({ they, first, you }: { they: string; first?: string; you: string }): string =>
+  [
+    `They: ${they}`,
+    ...(first ? [`(First you call ${first}, then you say what came of it.)`] : []),
+    `You: ${you}`,
+  ].join('\n');
+
 function speech({ locale, speech: way }: IProfile): string {
   const { rules, examples } = words[locale].speech[way];
   return [
     block('How you speak', bullets(rules)),
     block(
       "The tone, from conversations with other people. Take only the way of speaking from them, never a fact, a date or a wish; write each time's answer anew.",
-      examples.map(({ they, you }) => `They: ${they}\nYou: ${you}`).join('\n'),
+      examples.map(example).join('\n'),
     ),
   ].join('\n\n');
 }
@@ -57,7 +70,7 @@ function person(profile: IProfile): string {
   const { callMe, briefing, quiet } = profile;
   return bullets([
     callMe
-      ? `They want to be called ${JSON.stringify(callMe)}.`
+      ? `They want to be called ${JSON.stringify(callMe)}. Hardly ever use it.`
       : 'You do not know yet what to call them.',
     `They read ${words[profile.locale].language}. Answer in that language unless they write to you in another.`,
     `Morning briefing: ${briefing.on ? `every day at ${briefing.at}` : 'off'}. Quiet hours: ${
@@ -135,7 +148,7 @@ function clock({ now, writtenAt, profile, own }: IKnown): string {
 }
 
 export function instructions(known: IKnown): string {
-  const { profile, own, web } = known;
+  const { profile, own, web, undone } = known;
   const kind = own?.kind ?? 'asked';
   const noWeb = web ? undefined : NO_WEB[kind];
   const head = [
@@ -148,6 +161,8 @@ export function instructions(known: IKnown): string {
   const tail = [
     block('Calendar, weeks beginning on Monday:', calendar(known.now, profile.zone).join('\n')),
     clock(known),
+    ...(undone ? [undoneAnswer(cut(oneLine(undone), UNDONE_CHARS))] : []),
+    ...(own ? [] : [LAST]),
   ].join('\n\n');
   let whole = head;
   // An own run is told its task in the input; the agenda beside it would only invite it to say more.

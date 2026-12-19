@@ -1,7 +1,8 @@
 /** The exact request of a run, within what the platform takes whatever the person has. */
 import { cut, estimateTokens, wellFormed } from '@robota-sdk/service-kit';
 
-import type { IEntryView, IProfile } from '../../shared/contract';
+import { LOCALES, type IEntryView, type IProfile } from '../../shared/contract';
+import { words as app } from '../messages/thread';
 import type { ICore } from '../person/core';
 import type { ITool } from '../person/feature';
 import type { IAgent, IComposed, IHistoryEntry, IOwnWork, IPorts } from '../person/ports';
@@ -64,18 +65,24 @@ export interface IMessage {
 
 const bytesOf = (value: unknown): number => new TextEncoder().encode(JSON.stringify(value)).length;
 
-/** What was said before, each with its time where that does not follow from the message before it. */
+/** The question the conversation opens with. Once something was said to it, a model only repeats it. */
+const isAnswered = ({ text }: IHistoryEntry, after: readonly IHistoryEntry[]): boolean =>
+  LOCALES.some((locale) => app[locale].first === text) && after.some(({ role }) => role === 'user');
+
+/**
+ * What was said before, each with its time where that does not follow from the message before it, and what
+ * the app itself reported marked as that.
+ */
 function timed(entries: readonly IHistoryEntry[], zone: string): IMessage[] {
   return entries
-    .filter(({ text }) => text.trim() !== '')
-    .map(({ role, text, at }, index, all) => {
+    .filter((one, at) => one.text.trim() !== '' && !isAnswered(one, entries.slice(at + 1)))
+    .map(({ role, text, at, report }, index, all) => {
       const before = all[index - 1];
       const answers = before?.role === 'user' && at - before.at <= AT_ONCE_MS;
       const content = wellFormed(text);
-      return {
-        role,
-        content: role === 'assistant' && answers ? content : `[${moment(at, zone)}] ${content}`,
-      };
+      const mark = `${moment(at, zone)}${report ? ', report of the app' : ''}`;
+      const isPlain = role === 'assistant' && answers && !report;
+      return { role, content: isPlain ? content : `[${mark}] ${content}` };
     });
 }
 
@@ -147,7 +154,7 @@ export function createCompose(
   ports: IPorts,
   tools: () => readonly ITool[],
 ): IAgent['compose'] {
-  return ({ words, at, own, searches: left }): IComposed => {
+  return ({ words, at, own, searches: left, undone }): IComposed => {
     const kind = KINDS[own?.kind ?? 'asked'];
     const profile = ports.profile.get();
     const { zone } = profile;
@@ -161,6 +168,7 @@ export function createCompose(
         ...(at !== undefined && core.now() - at > AT_ONCE_MS ? { writtenAt: at } : {}),
         refs,
         web: searches > 0,
+        ...(undone ? { undone } : {}),
         ...(own ? { own } : {}),
         entries: own ? [] : ports.agenda.open(ENTRIES_SHOWN + 1),
         memories: ports.memory.forRun(input, MEMORIES_CHARS),

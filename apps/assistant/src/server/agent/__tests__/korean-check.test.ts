@@ -178,7 +178,29 @@ describe('the set is run', () => {
     expect(first?.answered[1]?.toolResults[0]?.isError).toBe(true);
     expect(lines).toContain('pass  web: tea');
     expect(lines).toContain('FAIL  small talk: thanks');
-    expect(lines.at(-1)).toContain('1 passed, 1 failed, 0 not run. 5000 units, about $0.050');
+    expect(lines.at(-1)).toContain(
+      '1 passed, 1 failed, 0 not run; 0 of them asked once more. 5000 units, about $0.050',
+    );
+  });
+
+  it('asks once more like the engine when it was said and not done, and counts that', async () => {
+    let runs = 0;
+    const { fake, lines, run } = trial(() => {
+      runs += 1;
+      const saved = { output: "I've put it on the agenda.", units: 1_000 };
+      const entry = { name: 'add_entry', arguments: { kind: 'todo', title: 'tea' } };
+      return runs === 2 ? [{ calls: [entry] }, saved] : [saved];
+    });
+    const wish = { about: 'web', name: 'wish', say: 'Tea!', calls: [{ tool: 'add_entry' }] };
+    expect(await run([wish])).toMatchObject({ passed: 1, again: 1, units: 2_000 });
+    const [first, second] = [...fake.runs.values()].map((one) =>
+      String(one.request['instructions']),
+    );
+    expect(first).not.toContain('you had called no tool');
+    expect(second).toContain('you had called no tool');
+    expect(lines.at(-1)).toContain('1 of them asked once more');
+    expect(await run([{ ...wish, name: 'never' }])).toMatchObject({ failed: 1, again: 1 });
+    expect(runs).toBe(4);
   });
 
   it('stops before a conversation that could pass the limit, and when the platform refuses', async () => {
@@ -219,7 +241,9 @@ describe('the set is run', () => {
       stream.on('data', (chunk: Buffer) => (printed += chunk.toString()));
     const [code] = (await once(child, 'close')) as [number];
     server.close();
-    expect(printed).toContain('1 passed, 0 failed, 0 not run. 900 units');
+    expect(printed).toContain(
+      '1 passed, 0 failed, 0 not run; 0 of them asked once more. 900 units',
+    );
     expect(code).toBe(0);
     expect(printed).not.toContain('secret-key');
     expect(printed).not.toContain(String(port));

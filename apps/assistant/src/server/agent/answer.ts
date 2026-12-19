@@ -4,13 +4,14 @@
  * begin with "- " or "1. ", links as `[title](https://...)`, and bare addresses.
  */
 import type { IRefs } from '../person/feature';
+import { withSpokenHours } from './hours';
 import { ADDRESS, addressAndRest, leadsTo, type TLead } from './links';
 
 /** One or more short names in brackets, alone or in parentheses, with the space before them. */
 const MARKS =
   /[^\S\n]*(?:\(\s*\[\s*([me]\d{1,4}(?:[\s,;/]+[me]\d{1,4})*)\s*\]\s*\)|\[\s*([me]\d{1,4}(?:[\s,;/]+[me]\d{1,4})*)\s*\](?!\())/gu;
-/** The time the app puts before earlier messages, when the model copies that. */
-const TIME = /^\s*\[\d{4}-\d{2}-\d{2}(?: [A-Z][a-z]{2})? \d{2}:\d{2}\]\s*/u;
+/** What the app puts before earlier messages, when the model copies that. */
+const TIME = /^\s*\[\d{4}-\d{2}-\d{2}(?: [A-Z][a-z]{2})? \d{2}:\d{2}(?:, [a-z ]+)?\]\s*/u;
 
 const LINK = /!?\[([^\]\n]+)\]\(((?:[^()\s]|\([^()\s]*\))+)(?:\s+"[^"\n]*")?\)/gu;
 /** Around a number that stands for a link while the text around it is cleaned. */
@@ -114,7 +115,7 @@ function inline(text: string, lead: TLead | undefined): string {
     .replace(/https?:\/\/(?=\uE000)/giu, '')
     .replace(ADDRESS, address);
   // Signs that were taken out can have stood inside an address, which only now is one.
-  return restored(withoutEmphasis(loose).replace(ADDRESS, address));
+  return restored(withSpokenHours(withoutEmphasis(loose).replace(ADDRESS, address)));
 }
 
 export function readAnswer(
