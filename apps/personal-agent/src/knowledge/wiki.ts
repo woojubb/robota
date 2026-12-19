@@ -27,7 +27,7 @@ export class KnowledgeWiki extends Wiki {
   constructor(options: Omit<IKnowledgeWikiOptions, 'refuses' | 'refusal'>) {
     super({
       ...options,
-      refuses: containsSensitiveMemoryContent,
+      refuses: (text) => containsSensitiveMemoryContent(text) || carriesSecretValue(text),
       refusal: (kind, reason) =>
         kind === 'secret' ? new SensitiveContentRefusedError(reason) : new RefusedError(reason),
     });

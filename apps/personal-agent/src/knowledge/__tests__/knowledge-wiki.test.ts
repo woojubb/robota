@@ -313,7 +313,13 @@ describe('wiki tools', () => {
       { toolName: 'WikiRemember', parameters: {} },
     );
     expect(dataOf(serviceWords)).toContain('"saved":false');
+    const fullWidthCard = await tools['WikiRemember']!.execute(
+      { page: 'Checkout', claim: 'Card ４１１１ １１１１ １１１１ １１１１', origin: 'owner' },
+      { toolName: 'WikiRemember', parameters: {} },
+    );
+    expect(dataOf(fullWidthCard)).toContain('"saved":false');
     expect(await wiki.read('login')).toBeUndefined();
+    expect(await wiki.read('checkout')).toBeUndefined();
     await tools['WikiForget']!.execute(
       { text: 'green tea' },
       { toolName: 'WikiForget', parameters: {} },
