@@ -6,12 +6,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { API_WRITE_HEADER, ApiError, createPersonalApi } from '../../shell/client.js';
 import { ConnectorsView } from '../Connectors.js';
 
+import type { IPersonalApi } from '../../shell/client.js';
 import type {
   IConnectorCatalogView,
   IConnectorView,
   IConnectorsListing,
-  IPersonalApi,
-} from '../../shell/client.js';
+} from '../../../src/connectors/contract.js';
 
 afterEach(() => {
   cleanup();

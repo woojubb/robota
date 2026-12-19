@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react';
 import { caseRequest } from './case-request.js';
 import { Button, Notice, ViewFrame, errorText, when } from '../shell/ui.js';
 
-import type { ICaseView, IPersonalApi } from '../shell/client.js';
+import type { IPersonalApi } from '../shell/client.js';
+import type { ICaseView } from '../../src/cases/contract.js';
 
 const REFRESH_MS = 3_000;
 

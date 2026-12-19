@@ -8,12 +8,10 @@ import { OfferFeedEntries } from '../tasks/OfferFeed.js';
 import { QuestionCard } from '../cases/QuestionCard.js';
 import { Button, Notice, ViewFrame, errorText, when } from '../shell/ui.js';
 
-import type {
-  IFeedItemView,
-  IPersonalApi,
-  TQuestionAnswer,
-  TTaskProgress,
-} from '../shell/client.js';
+import type { IPersonalApi } from '../shell/client.js';
+import type { TQuestionAnswer } from '../../src/cases/contract.js';
+import type { IFeedItemView } from '../../src/goals/contract.js';
+import type { TTaskProgress } from '../../src/tasks/contract.js';
 
 const REFRESH_MS = 3_000;
 

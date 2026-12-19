@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react';
 import { newestFirst, offerSource, offerTitle } from './offer-text.js';
 import { Button, when } from '../shell/ui.js';
 
-import type { IPersonalApi, ITaskOfferView } from '../shell/client.js';
+import type { IPersonalApi } from '../shell/client.js';
+import type { ITaskOfferView } from '../../src/tasks/contract.js';
 
 /** How many suggestions the Feed shows at once; Browse has the rest. */
 export const OFFERS_IN_FEED = 3;

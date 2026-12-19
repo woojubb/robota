@@ -2,14 +2,14 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { Button, Notice, ViewFrame, errorText, inputClass } from '../shell/ui.js';
 
+import type { IPersonalApi } from '../shell/client.js';
 import type {
   IClaimView,
   ILintReport,
   ILogEntry,
   IPageSummary,
   IPageView,
-  IPersonalApi,
-} from '../shell/client.js';
+} from '../../src/knowledge/contract.js';
 
 export const PAGE_KINDS = [
   'person',

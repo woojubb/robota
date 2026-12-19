@@ -95,7 +95,10 @@ function createPanel(resumeId?: string, hosted = false) {
 describe('the side chat session boundary', () => {
   it('keeps the hosted side draft and transcript while the independent session is restored', async () => {
     const panel = createPanel('saved-side', true);
-    expect(hooks.useWsSession).toHaveBeenCalledWith('ws://localhost/', { restoreSession: false, hosted: true });
+    expect(hooks.useWsSession).toHaveBeenCalledWith('ws://localhost/', {
+      restoreSession: false,
+      hosted: true,
+    });
     await act(async () => panel.starting.resolve('saved-side'));
     panel.update({
       boundSessionId: 'saved-side',
@@ -103,7 +106,9 @@ describe('the side chat session boundary', () => {
       sessionStatus: { sessionId: 'saved-side' },
       messages: [{ id: 'side-answer', role: 'assistant', content: 'Side answer' }],
     });
-    fireEvent.change(screen.getByLabelText('Side draft'), { target: { value: 'Unsent side draft' } });
+    fireEvent.change(screen.getByLabelText('Side draft'), {
+      target: { value: 'Unsent side draft' },
+    });
     panel.update({ status: 'disconnected', boundSessionId: null, sessionReady: false });
     expect(screen.getByDisplayValue('Unsent side draft')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Send follow-up' }));
@@ -130,7 +135,11 @@ describe('the side chat session boundary', () => {
     });
     expect(screen.getByDisplayValue('Unsent side draft')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Send follow-up' }));
-    expect(panel.send).toHaveBeenCalledWith({ type: 'submit', prompt: 'Follow up', sessionId: 'saved-side' });
+    expect(panel.send).toHaveBeenCalledWith({
+      type: 'submit',
+      prompt: 'Follow up',
+      sessionId: 'saved-side',
+    });
   });
 
   it('does not select an existing side chat that the main panel is currently driving', () => {

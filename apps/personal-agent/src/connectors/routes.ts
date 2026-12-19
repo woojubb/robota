@@ -482,6 +482,7 @@ export function createConnectorRoutes(
       },
     },
     fence: {
+      input: () => ({}),
       run: () =>
         change(async () => {
           const completed: string[] = [];
@@ -505,10 +506,10 @@ export function createConnectorRoutes(
     one: {
       async input(raw, params) {
         await exists(params.connectorId);
-        return { refresh: (raw as URLSearchParams).get('refresh') === '1' };
+        return (raw as URLSearchParams).get('refresh') === '1' ? { refresh: '1' as const } : {};
       },
       async run({ params, input }) {
-        return { connector: await show(params.connectorId, input.refresh) };
+        return { connector: await show(params.connectorId, input.refresh === '1') };
       },
     },
     caseActions: {

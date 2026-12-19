@@ -8,12 +8,12 @@ import { BrowseView } from '../Browse.js';
 import { LAUNCH_REFRESH_MS, LAUNCH_WAITING_REFRESH_MS } from '../LaunchStatus.js';
 import { stepKey } from '../TaskReadiness.js';
 
+import type { IPersonalApi } from '../../shell/client.js';
 import type {
-  IPersonalApi,
   ITaskDefinitionView,
   ITaskLaunchStatusView,
   TTaskSetupStepView,
-} from '../../shell/client.js';
+} from '../../../src/tasks/contract.js';
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });

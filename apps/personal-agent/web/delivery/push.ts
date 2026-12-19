@@ -7,7 +7,8 @@
  */
 import { ApiError } from '../shell/client.js';
 import { requestNotificationPermission } from './page-notifications.js';
-import type { IPersonalApi, IPushStatusView } from '../shell/client.js';
+import type { IPersonalApi } from '../shell/client.js';
+import type { IPushStatusView } from '../../src/delivery/contract.js';
 
 /** A stable registration that does not control the authenticated page or another app's pages. */
 export const PUSH_WORKER = '/push-worker.js';

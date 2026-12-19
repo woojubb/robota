@@ -7,7 +7,9 @@
  */
 import { useEffect, useRef, useState } from 'react';
 
-import type { IBrowserNotificationView, IFeedItemView, IPersonalApi } from '../shell/client.js';
+import type { IPersonalApi } from '../shell/client.js';
+import type { IBrowserNotificationView } from '../../src/delivery/contract.js';
+import type { IFeedItemView } from '../../src/goals/contract.js';
 
 export const NOTIFICATION_POLL_MS = 5_000;
 

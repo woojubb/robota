@@ -6,13 +6,13 @@ import { READINESS, Readiness, chip } from './TaskReadiness.js';
 import { TaskStart, newStartKey } from './TaskStart.js';
 import { ViewFrame, errorText } from '../shell/ui.js';
 
+import type { IPersonalApi } from '../shell/client.js';
 import type {
-  IPersonalApi,
   ITaskDefinitionView,
   ITaskInputView,
   ITaskLaunchStatusView,
   ITaskOffersView,
-} from '../shell/client.js';
+} from '../../src/tasks/contract.js';
 
 /** What each operation a task needs means to the person; an operation not listed is spelled out as it is named. */
 const NEEDS: Readonly<Record<string, string>> = {

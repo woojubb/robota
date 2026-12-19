@@ -31,11 +31,16 @@ export function createIdeaRoutes({
         const tag = query.get('tag') ?? undefined;
         return {
           ...(tag !== undefined && tag !== '' && { tag }),
-          includeArchived: query.get('archived') === '1',
+          ...(query.get('archived') === '1' && { archived: '1' as const }),
         };
       },
       async run({ input }) {
-        return { ideas: await ideas.list(input) };
+        return {
+          ideas: await ideas.list({
+            ...(input.tag !== undefined && { tag: input.tag }),
+            includeArchived: input.archived === '1',
+          }),
+        };
       },
     },
     add: {

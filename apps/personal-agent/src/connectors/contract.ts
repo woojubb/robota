@@ -122,13 +122,6 @@ export interface IConnectorsListing {
   readonly connectors: readonly IConnectorView[];
 }
 
-/** The owner's explicit choice of a service a case may use. */
-export interface ICaseConnectorBinding {
-  readonly revision: string;
-  readonly connectorId?: string;
-  readonly error?: boolean;
-}
-
 export type TRevocation = 'revoked' | 'partial' | 'unsupported' | 'failed' | 'not-attempted';
 
 export interface IDisconnectView {
@@ -213,8 +206,9 @@ export interface ICatalogQuery {
   readonly query: string;
 }
 
+/** `1` to ask the service again before answering. */
 export interface IConnectorRefresh {
-  readonly refresh: boolean;
+  readonly refresh?: '1';
 }
 
 export const CONNECTOR_ROUTES = {
@@ -233,6 +227,7 @@ export const CONNECTOR_ROUTES = {
       readonly connectors: readonly IConnectorView[];
       readonly callbackPath: string;
     }>(),
+    takes<Record<string, never>>(),
   ),
   // A key is part of the path; without one the request is refused in words.
   provisionedWithoutKey: get('connectors/provision', answers<IProvisionAnswer>()),

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { Button, Notice, ViewFrame, errorText, inputClass, when } from '../shell/ui.js';
 
+import type { IPersonalApi } from '../shell/client.js';
 import type {
   IConnectorCatalogView,
   IConnectorToolView,
@@ -9,12 +10,11 @@ import type {
   IConnectorsListing,
   IDisconnectAnswer,
   IDisconnectView,
-  IPersonalApi,
   TConnectorAuth,
   TConnectorKind,
   TConnectorState,
   TToolAccess,
-} from '../shell/client.js';
+} from '../../src/connectors/contract.js';
 
 const REFRESH_MS = 3_000;
 const LIST_TIMEOUT_MS = 15_000;

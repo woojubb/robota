@@ -1,4 +1,5 @@
-import type { IPersonalApi, ITaskOfferView } from '../shell/client.js';
+import type { IPersonalApi } from '../shell/client.js';
+import type { ITaskOfferView } from '../../src/tasks/contract.js';
 
 /** A topic as the agent keeps it: one spelling, so a variant of the same word is the same topic. */
 export function topicKey(category: string): string {

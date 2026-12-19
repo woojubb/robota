@@ -7,12 +7,12 @@ import { ApiError } from '../../shell/client.js';
 import { BrowseView } from '../Browse.js';
 import { newStartKey } from '../TaskStart.js';
 
+import type { IPersonalApi } from '../../shell/client.js';
 import type {
-  IPersonalApi,
   ITaskDefinitionView,
   ITaskLaunchStatusView,
   ITaskStartAnswer,
-} from '../../shell/client.js';
+} from '../../../src/tasks/contract.js';
 
 afterEach(cleanup);
 

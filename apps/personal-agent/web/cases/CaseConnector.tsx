@@ -4,7 +4,9 @@ import { ApiError } from '../shell/client.js';
 import { caseRequest } from './case-request.js';
 import { Button, errorText } from '../shell/ui.js';
 
-import type { ICaseConnectorBinding, IConnectorView, IPersonalApi } from '../shell/client.js';
+import type { IPersonalApi } from '../shell/client.js';
+import type { ICaseConnectorBinding } from '../../src/cases/contract.js';
+import type { IConnectorView } from '../../src/connectors/contract.js';
 
 const REFRESH_MS = 3_000;
 /** The owner chooses this independently of any origin written in case content. */

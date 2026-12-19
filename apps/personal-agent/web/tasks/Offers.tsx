@@ -8,14 +8,14 @@ import { READINESS, Readiness, chip } from './TaskReadiness.js';
 import { TaskStart } from './TaskStart.js';
 import { Button, when } from '../shell/ui.js';
 
+import type { IPersonalApi } from '../shell/client.js';
 import type {
-  IPersonalApi,
   ITaskDefinitionView,
   ITaskLaunchStatusView,
   ITaskOfferView,
   ITaskOffersView,
   TTaskOfferDecisionRequest,
-} from '../shell/client.js';
+} from '../../src/tasks/contract.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
