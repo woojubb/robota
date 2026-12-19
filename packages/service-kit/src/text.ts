@@ -95,13 +95,9 @@ export function fill(template: string, values: Record<string, string>): string {
   return template.replace(/\{(\w+)\}/gu, (whole, key: string) => values[key] ?? whole);
 }
 
-/** A named or fixed-offset time zone this runtime knows. */
+/** An IANA time zone name this runtime knows. */
 export function validTimeZone(zone: string | undefined): zone is string {
-  if (
-    zone === undefined ||
-    zone.length > 64 ||
-    !(/^[A-Za-z][A-Za-z0-9_+\-/]*$/u.test(zone) || /^[+-](?:[01]\d|2[0-3]):[0-5]\d$/u.test(zone))
-  )
+  if (zone === undefined || zone.length > 64 || !/^[A-Za-z][A-Za-z0-9_+\-/]*$/u.test(zone))
     return false;
   try {
     new Intl.DateTimeFormat('en-US', { timeZone: zone });

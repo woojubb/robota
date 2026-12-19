@@ -35,6 +35,11 @@ describe('a wall clock', () => {
 });
 
 describe('the zone of the machine', () => {
+  it('does not accept a fixed offset as a named profile zone', () => {
+    expect(validTimeZone('+09:00')).toBe(false);
+    expect(validTimeZone(undefined)).toBe(false);
+  });
+
   it('is the one its own clock shows', () => {
     const zone = machineZone();
     expect(validTimeZone(zone)).toBe(true);

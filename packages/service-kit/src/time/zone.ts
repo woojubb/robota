@@ -48,7 +48,12 @@ export function machineZone(): string {
   const hours = String(Math.floor(Math.abs(east) / 60)).padStart(2, '0');
   const minutes = String(Math.abs(east) % 60).padStart(2, '0');
   const fixed = `${east > 0 ? '+' : '-'}${hours}:${minutes}`;
-  return validTimeZone(fixed) ? fixed : 'UTC';
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: fixed });
+    return fixed;
+  } catch {
+    return 'UTC';
+  }
 }
 
 /** How far the zone's wall clock is ahead of UTC at a moment, in milliseconds. */
