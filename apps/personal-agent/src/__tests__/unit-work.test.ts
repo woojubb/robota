@@ -235,11 +235,12 @@ describe('the goal runner while the unit is paused', () => {
 function channelOn(
   unit: ReturnType<typeof testUnit>,
   scripted: ReturnType<typeof scriptedSession>,
+  managed = true,
 ) {
   const book = new GoalBook({ store: createMemoryGoalStore() });
   const opened: IExtraSessionOptions[] = [];
   const channel = createChannelTurns({
-    managed: true,
+    managed,
     book,
     approvals: createApprovalRegistry(book),
     activity: unit.activity,
@@ -252,6 +253,22 @@ function channelOn(
 }
 
 const KEY = { channel: 'messenger', conversationId: 'owner' } as const;
+
+describe('a channel conversation on an install no host manages', () => {
+  it('is held to no admission of its own, and its messages still count as work while they run', async () => {
+    const unit = testUnit();
+    const hold = deferred<void>();
+    const scripted = scriptedSession({ hold });
+    const { channel, opened } = channelOn(unit, scripted, false);
+    const turn = channel.runTurn(KEY, 'hello');
+    expect(unit.activity.stats().permits).toBe(1);
+    expect(opened[0]!.activity).toBeUndefined();
+    hold.resolve();
+    expect(await turn).toBe('Done.');
+    expect(await unit.activity.idle()).toBe(true);
+    await channel.stop();
+  });
+});
 
 describe('a channel message while the unit is paused', () => {
   it('is refused, opens no conversation, and is answered normally after a resume', async () => {
