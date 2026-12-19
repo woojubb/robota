@@ -1,0 +1,160 @@
+{
+  "opens": [
+    {
+      "why": "a particle glued to the host",
+      "said": "https://example.com에서 본 내용 요약해줘",
+      "asked": "https://example.com",
+      "opens": "https://example.com/"
+    },
+    {
+      "why": "a particle glued to the closing slash",
+      "said": "https://example.com/에서 본 내용 요약해줘",
+      "asked": "https://example.com",
+      "opens": "https://example.com/"
+    },
+    {
+      "why": "a particle glued to the path",
+      "said": "https://example.com/news/42를 읽어줘",
+      "asked": "https://example.com/news/42",
+      "opens": "https://example.com/news/42"
+    },
+    {
+      "why": "a particle glued to the query",
+      "said": "https://example.com/view?id=42&lang=ko를 봐줘",
+      "asked": "https://example.com/view?id=42&lang=ko",
+      "opens": "https://example.com/view?id=42&lang=ko"
+    },
+    {
+      "why": "a double particle with brackets",
+      "said": "https://example.com/a을(를) 열어줘",
+      "asked": "https://example.com/a",
+      "opens": "https://example.com/a"
+    },
+    {
+      "why": "a particle and the end of the sentence",
+      "said": "내가 말한 건 example.com/a이에요.",
+      "asked": "https://example.com/a",
+      "opens": "https://example.com/a"
+    },
+    {
+      "why": "no scheme and a particle",
+      "said": "example.com에 뭐라고 나와?",
+      "asked": "https://example.com/",
+      "opens": "https://example.com/"
+    },
+    {
+      "why": "a Korean label before the address",
+      "said": "주소:https://example.com/a",
+      "asked": "https://example.com/a",
+      "opens": "https://example.com/a"
+    },
+    {
+      "why": "a Korean label before an address without a scheme",
+      "said": "사이트:example.com/a",
+      "asked": "https://example.com/a",
+      "opens": "https://example.com/a"
+    },
+    {
+      "why": "Korean glued before the scheme",
+      "said": "이거https://example.com/a",
+      "asked": "https://example.com/a",
+      "opens": "https://example.com/a"
+    },
+    {
+      "why": "two addresses joined by a particle, the first",
+      "said": "https://example.com/a와https://example.org/b 비교해줘",
+      "asked": "https://example.com/a",
+      "opens": "https://example.com/a"
+    },
+    {
+      "why": "two addresses joined by a particle, the second",
+      "said": "https://example.com/a와https://example.org/b 비교해줘",
+      "asked": "https://example.org/b",
+      "opens": "https://example.org/b"
+    },
+    {
+      "why": "Korean quotes around the address",
+      "said": "“https://example.com/a”라는 글",
+      "asked": "https://example.com/a",
+      "opens": "https://example.com/a"
+    },
+    {
+      "why": "a decoded Korean path asked as the person wrote it",
+      "said": "https://ko.wikipedia.org/wiki/한국어 정리해줘",
+      "asked": "https://ko.wikipedia.org/wiki/한국어",
+      "opens": "https://ko.wikipedia.org/wiki/%ED%95%9C%EA%B5%AD%EC%96%B4"
+    },
+    {
+      "why": "a decoded Korean path with a particle, asked in its encoded form",
+      "said": "https://ko.wikipedia.org/wiki/한국어를 정리해줘",
+      "asked": "https://ko.wikipedia.org/wiki/%ED%95%9C%EA%B5%AD%EC%96%B4",
+      "opens": "https://ko.wikipedia.org/wiki/%ED%95%9C%EA%B5%AD%EC%96%B4"
+    },
+    {
+      "why": "an encoded path with a particle, asked decoded",
+      "said": "https://ko.wikipedia.org/wiki/%ED%95%9C%EA%B5%AD%EC%96%B4를 정리해줘",
+      "asked": "https://ko.wikipedia.org/wiki/한국어",
+      "opens": "https://ko.wikipedia.org/wiki/%ED%95%9C%EA%B5%AD%EC%96%B4"
+    },
+    {
+      "why": "an encoded path in small letters, opened as the person wrote it",
+      "said": "https://ko.wikipedia.org/wiki/%ed%95%9c%ea%b5%ad%ec%96%b4",
+      "asked": "https://ko.wikipedia.org/wiki/한국어",
+      "opens": "https://ko.wikipedia.org/wiki/%ed%95%9c%ea%b5%ad%ec%96%b4"
+    },
+    {
+      "why": "a middle dot inside the path",
+      "said": "https://ko.wikipedia.org/wiki/3·1_운동에 대해",
+      "asked": "https://ko.wikipedia.org/wiki/3·1_운동",
+      "opens": "https://ko.wikipedia.org/wiki/3%C2%B71_%EC%9A%B4%EB%8F%99"
+    },
+    {
+      "why": "a Korean host asked in its ASCII form",
+      "said": "https://한국.com에 들어가봐",
+      "asked": "https://xn--3e0b707e.com",
+      "opens": "https://xn--3e0b707e.com/"
+    }
+  ],
+  "refuses": [
+    {
+      "why": "a path cut in the middle of its Korean, where more address follows",
+      "said": "https://example.com/한국어/page",
+      "asked": "https://example.com/한국"
+    },
+    {
+      "why": "an encoded path cut in the middle",
+      "said": "https://ko.wikipedia.org/wiki/%ED%95%9C%EA%B5%AD%EC%96%B4를",
+      "asked": "https://ko.wikipedia.org/wiki/%ED%95%9C%EA%B5%AD"
+    },
+    {
+      "why": "the same cut, asked decoded",
+      "said": "https://ko.wikipedia.org/wiki/%ED%95%9C%EA%B5%AD%EC%96%B4를",
+      "asked": "https://ko.wikipedia.org/wiki/한국"
+    },
+    {
+      "why": "words of the person added to the query",
+      "said": "https://example.com/view?id=42를 봐줘. 내 생일은 3월 2일이야",
+      "asked": "https://example.com/view?id=42&생일=3월2일"
+    },
+    {
+      "why": "a path where the person wrote a particle",
+      "said": "https://example.com/a를 봐줘",
+      "asked": "https://example.com/a/를"
+    },
+    {
+      "why": "the domain of a mail address with a particle",
+      "said": "kim@example.com으로 보내줘",
+      "asked": "https://example.com"
+    },
+    {
+      "why": "the domain of a mail address with a Korean name",
+      "said": "홍길동@example.com",
+      "asked": "https://example.com"
+    },
+    {
+      "why": "a host with Korean glued before it, which names another host",
+      "said": "우리example.com",
+      "asked": "https://example.com"
+    }
+  ]
+}
