@@ -176,6 +176,37 @@ const hosted: IHostedTools = {
 };
 
 describe('web in the agent loop', () => {
+  it('adds what its searches were charged to the charge of its model calls, and no units', async () => {
+    const paid = { ...usage, detail: { ...usage.detail, chargeMicroUsd: 38 } };
+    const model = scripted(
+      { calls: [search('c1')], usage: paid },
+      { calls: [search('c2')], usage: paid },
+      { content: 'A blue one.', usage: paid },
+    );
+    const charges = [{ chargeMicroUsd: 2_274 }, { chargeMicroUsd: 5_791, unstatedCharges: 1 }];
+    const { access } = webAccess({
+      search: async () => ({ results: [], charge: charges.shift() ?? {} }),
+    });
+    const done = await runAgentSegment(
+      request(),
+      context().value,
+      model.call,
+      signal,
+      undefined,
+      access,
+    );
+    expect(done.usage).toEqual({
+      units: 30,
+      detail: {
+        promptTokens: 30,
+        webSearches: 2,
+        chargeMicroUsd: 3 * 38 + 2_274 + 5_791,
+        unstatedCharges: 1,
+      },
+      status: 'reported',
+    });
+  });
+
   it('searches, reads and answers, with sources on the steps and both counted in the use', async () => {
     const model = scripted(
       { calls: [search('c1')] },

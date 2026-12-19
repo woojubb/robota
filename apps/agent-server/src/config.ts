@@ -43,6 +43,8 @@ export interface IServerConfig {
   };
   models: string[];
   defaultModel: string;
+  /** The service that searches the web for agent runs, with the provider's key; empty: no web. */
+  webSearch: '' | 'vercel-ai-gateway';
 }
 
 type Env = Record<string, string | undefined>;
@@ -82,6 +84,11 @@ export function readConfig(env: Env): IServerConfig {
     executor === 'robota' || executor === 'fixture',
     'ROBOTA_SERVER_EXECUTOR must be robota or fixture',
   );
+  const webSearch = (env.ROBOTA_SERVER_WEB_SEARCH ?? '') as IServerConfig['webSearch'];
+  need(
+    ['', 'vercel-ai-gateway'].includes(webSearch),
+    'ROBOTA_SERVER_WEB_SEARCH must be vercel-ai-gateway or empty',
+  );
   const models = executor === 'fixture' ? ['fixture-echo'] : list(env.ROBOTA_SERVER_MODELS);
   const config: IServerConfig = {
     role,
@@ -118,6 +125,7 @@ export function readConfig(env: Env): IServerConfig {
     },
     models,
     defaultModel: env.ROBOTA_SERVER_DEFAULT_MODEL ?? models[0] ?? '',
+    webSearch,
   };
   need(Number.isInteger(config.port) && config.port > 0 && config.port < 65536, 'Invalid port');
   if (role !== 'data') need(models.length > 0, 'ROBOTA_SERVER_MODELS must list at least one model');
@@ -148,6 +156,11 @@ export function readConfig(env: Env): IServerConfig {
     need(
       config.executorUrl !== '' && config.dispatchTokens.length > 0,
       'The gateway role needs ROBOTA_SERVER_EXECUTOR_URL and ROBOTA_SERVER_DISPATCH_TOKENS',
+    );
+  if (webSearch !== '' && executor === 'robota' && (role === 'standalone' || role === 'executor'))
+    need(
+      config.provider.type === webSearch,
+      'ROBOTA_SERVER_WEB_SEARCH uses the key of the provider, so ROBOTA_SERVER_PROVIDER must be the same service',
     );
   if (role === 'executor')
     need(
