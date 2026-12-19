@@ -206,7 +206,9 @@ export function SideChat({
           ) : (
             <>
               <Notice tone="error">{error}</Notice>
-              {!overlap && <Button onClick={side.retryConnection}>{hosted ? 'Retry' : 'Try again'}</Button>}
+              {!overlap && (
+                <Button onClick={side.retryConnection}>{hosted ? 'Retry' : 'Try again'}</Button>
+              )}
             </>
           )}
         </div>

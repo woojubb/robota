@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { Button, Notice, ViewFrame, errorText, inputClass } from '../shell/ui.js';
 
-import type { IPersonalApi, ISearchResult } from '../shell/client.js';
+import type { IPersonalApi } from '../shell/client.js';
+import type { ISearchResult } from '../../src/knowledge/contract.js';
 
 /**
  * One search over what the agent keeps; a result opens its page in the library. A query typed in the

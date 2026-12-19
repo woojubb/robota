@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react';
 import { SetupSteps, accountLabel } from './TaskReadiness.js';
 import { Button, errorText, when } from '../shell/ui.js';
 
-import type { IPersonalApi, ITaskLaunchStatusView, TTaskProgress } from '../shell/client.js';
+import type { IPersonalApi } from '../shell/client.js';
+import type { ITaskLaunchStatusView, TTaskProgress } from '../../src/tasks/contract.js';
 
 /** How often a launch that is still going is read again; the page stops at the first state that is an end. */
 export const LAUNCH_REFRESH_MS = 3_000;

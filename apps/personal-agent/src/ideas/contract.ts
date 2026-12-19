@@ -17,10 +17,10 @@ export interface INewIdea {
   readonly tags?: readonly string[];
 }
 
-/** What the person asks to see: the ideas of one tag, and whether archived ones are among them. */
+/** What the person asks to see: the ideas of one tag, and `1` for archived ones to be among them. */
 export interface IIdeaFilter {
   readonly tag?: string;
-  readonly includeArchived: boolean;
+  readonly archived?: '1';
 }
 
 export const IDEA_ROUTES = {

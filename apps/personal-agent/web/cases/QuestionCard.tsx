@@ -2,7 +2,8 @@ import { useState } from 'react';
 
 import { Button, errorText, inputClass, when } from '../shell/ui.js';
 
-import type { IFeedItemView, IFeedQuestionView, TQuestionAnswer } from '../shell/client.js';
+import type { TQuestionAnswer } from '../../src/cases/contract.js';
+import type { IFeedItemView, IFeedQuestionView } from '../../src/goals/contract.js';
 
 /** What the card says once the question is no longer waiting. */
 function settled(question: IFeedQuestionView): string {

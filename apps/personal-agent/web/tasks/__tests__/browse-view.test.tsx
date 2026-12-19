@@ -5,13 +5,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { BrowseView } from '../Browse.js';
 
+import type { IPersonalApi } from '../../shell/client.js';
 import type {
-  IPersonalApi,
   ITaskDefinitionView,
   ITaskOfferView,
   ITaskOffersView,
   TTaskReadinessView,
-} from '../../shell/client.js';
+} from '../../../src/tasks/contract.js';
 
 afterEach(cleanup);
 

@@ -1,4 +1,4 @@
-import type { TTaskReadinessView, TTaskSetupStepView } from '../shell/client.js';
+import type { TTaskReadinessView, TTaskSetupStepView } from '../../src/tasks/contract.js';
 
 /** The chip every task and offer card carries beside its title. */
 export const chip =

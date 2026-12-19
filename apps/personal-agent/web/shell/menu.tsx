@@ -14,7 +14,8 @@ import {
 import { useEffect, useRef, useState } from 'react';
 
 import type { LucideIcon } from 'lucide-react';
-import type { ISideChatView, ISpaceView } from './client.js';
+import type { ISideChatView } from '../../src/conversations/contract.js';
+import type { ISpaceView } from '../../src/spaces/contract.js';
 
 /** The tabs every person has; spaces join them as `space:<id>`. */
 export type TFixedTab = 'chat' | 'feed' | 'ideas' | 'goals' | 'library' | 'connectors' | 'browse';

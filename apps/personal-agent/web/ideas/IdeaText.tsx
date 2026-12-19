@@ -1,6 +1,6 @@
 import { MarkdownText } from '@robota-sdk/agent-ui-web/client';
 
-import type { IIdeaView } from '../shell/client.js';
+import type { IIdeaView } from '../../src/ideas/contract.js';
 
 /** An idea's text: formatted when the agent wrote it, exactly as typed when the person did. */
 export function IdeaText({

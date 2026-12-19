@@ -7,7 +7,8 @@ import { PushNotifications } from '../delivery/PushNotifications.js';
 import { SuggestionsSection } from '../tasks/Suggestions.js';
 import { Button, Notice, ViewFrame, errorText, inputClass } from '../shell/ui.js';
 
-import type { IPersonalApi, IProviderSettings, ISettings } from '../shell/client.js';
+import type { IPersonalApi } from '../shell/client.js';
+import type { IProviderSettings, ISettings } from '../../src/settings/contract.js';
 
 /**
  * Settings the person changes from the page. The provider's key never passes through here: the page

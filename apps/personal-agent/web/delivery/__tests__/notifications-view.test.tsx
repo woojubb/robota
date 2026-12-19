@@ -8,7 +8,8 @@ import { NotificationsSection } from '../Notifications.js';
 import { SettingsView } from '../../settings/Settings.js';
 import { DEFAULT_PREFERENCES } from '../../testing/offers-world.js';
 
-import type { IDeliveryStatusView, IPersonalApi } from '../../shell/client.js';
+import type { IPersonalApi } from '../../shell/client.js';
+import type { IDeliveryStatusView } from '../../../src/delivery/contract.js';
 
 afterEach(cleanup);
 

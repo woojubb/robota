@@ -2,7 +2,8 @@ import { useEffect, useId, useState } from 'react';
 
 import { Button, errorText, inputClass } from '../shell/ui.js';
 
-import type { IOfferPreferencesView, IPersonalApi, TOfferDelivery } from '../shell/client.js';
+import type { IPersonalApi } from '../shell/client.js';
+import type { IOfferPreferencesView, TOfferDelivery } from '../../src/tasks/contract.js';
 
 const DELIVERY: readonly { readonly value: TOfferDelivery; readonly label: string }[] = [
   { value: 'feed', label: 'Feed only' },

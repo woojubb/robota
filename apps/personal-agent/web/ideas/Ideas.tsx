@@ -3,7 +3,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { IdeaText } from './IdeaText.js';
 import { Button, Notice, ViewFrame, errorText, inputClass, when } from '../shell/ui.js';
 
-import type { IIdeaView, IPersonalApi } from '../shell/client.js';
+import type { IPersonalApi } from '../shell/client.js';
+import type { IIdeaView } from '../../src/ideas/contract.js';
 
 /**
  * Thoughts kept for later. The agent's own suggestions are marked as such and wait for the person;

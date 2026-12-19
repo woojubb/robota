@@ -8,14 +8,10 @@ import { GoalsView } from '../../goals/Goals.js';
 import { IdeasView } from '../../ideas/Ideas.js';
 import { SpaceView } from '../../spaces/Spaces.js';
 
-import type {
-  IFeedItemView,
-  IGoalRunView,
-  IGoalView,
-  IIdeaView,
-  IPersonalApi,
-  ISpaceView,
-} from '../../shell/client.js';
+import type { IPersonalApi } from '../../shell/client.js';
+import type { IFeedItemView, IGoalRunView, IGoalView } from '../../../src/goals/contract.js';
+import type { IIdeaView } from '../../../src/ideas/contract.js';
+import type { ISpaceView } from '../../../src/spaces/contract.js';
 
 afterEach(cleanup);
 

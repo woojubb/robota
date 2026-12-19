@@ -1,4 +1,4 @@
-import type { ITaskOfferView } from '../shell/client.js';
+import type { ITaskOfferView } from '../../src/tasks/contract.js';
 
 const ORIGIN = {
   'built-in': 'Built in',
