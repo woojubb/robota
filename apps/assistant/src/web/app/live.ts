@@ -1,6 +1,7 @@
 /** The desk of one signed-in person: what the page knows, kept up to date, and what one can do. */
 import type { IStart } from '../../shared/contract';
 import { unsubscribe } from '../push/browser';
+import { startOver } from './address';
 import { ask, CallError, type TCall } from './client';
 import type { IDesk, IDeskActions } from './desk';
 import { openKept } from './kept';
@@ -190,6 +191,7 @@ export function createLive(start: IStart, deps: { call: TCall; signedOut(): void
         await ask('DELETE', '/session');
         outbox.stop();
         kept.clear();
+        startOver();
         deps.signedOut();
       },
       say: (text) => outbox.add(text),

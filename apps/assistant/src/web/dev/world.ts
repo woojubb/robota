@@ -28,6 +28,7 @@ export interface IWorld {
   /** Requests fail while it is set. */
   broken?: boolean;
   profile: IProfile;
+  messagesLeft: number;
   items: (IItem & { rev: number })[];
   turn?: ITurnView;
   entries: IEntryView[];
@@ -73,6 +74,7 @@ export function changesAfter(world: IWorld, after: number): IChanges {
     items: world.items.filter(({ rev }) => rev > after).map(bare),
     ...(world.turn ? { turn: world.turn } : {}),
     ...(next(world) ? { next: next(world) } : {}),
+    messagesLeft: world.messagesLeft,
     lists: world.lists,
   };
 }

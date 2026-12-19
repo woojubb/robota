@@ -7,6 +7,7 @@ import { settle } from '../push/browser';
 import { SignIn } from '../site';
 import { Button } from '../ui';
 import './app.css';
+import { startOver } from './address';
 import { ask, call, CallError } from './client';
 import { SignedIn } from './SignedIn';
 import { fill, LocaleContext, useWords } from './words';
@@ -111,7 +112,13 @@ function Stages() {
 
   if (stage.name === 'asking') return <Loading />;
   if (stage.name === 'desk') return <SignedIn start={stage.start} onSignedOut={signedOut} />;
-  if (stage.name === 'signedOut') return <SignIn onSignedIn={open} />;
+  if (stage.name === 'signedOut') {
+    const signedIn = (isNew: boolean) => {
+      if (isNew) startOver();
+      void open();
+    };
+    return <SignIn onSignedIn={signedIn} />;
+  }
   const said = stage.offline ? t.unreachable : t.unavailable;
   return (
     <Notice title={said.title} text={said.text}>

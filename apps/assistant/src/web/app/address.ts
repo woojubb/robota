@@ -46,6 +46,9 @@ export function followNotifications(): () => void {
   return () => worker?.removeEventListener('message', onMessage);
 }
 
+/** For the next person at this browser: the conversation, and not where the last one was. */
+export const startOver = (): void => history.replaceState(null, '', addressOf('talk'));
+
 export function go(href: string): void {
   history.pushState(null, '', href);
   announce();

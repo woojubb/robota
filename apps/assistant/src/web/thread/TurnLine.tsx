@@ -35,12 +35,19 @@ export function useTurnWords(turn: ITurnView | undefined): string {
   return turnWords(t, turn, whenWords(nextDay(now), now, profile.zone, locale, t));
 }
 
-/** `onActed`: the button that was pressed goes away, and the keyboard needs another place. */
-export function TurnLine({ turn, onActed }: { turn: ITurnView; onActed: () => void }) {
+interface ITurnLineProps {
+  turn: ITurnView;
+  /** The button that was pressed goes away, and the keyboard needs another place. */
+  onActed: () => void;
+}
+
+export function TurnLine({ turn, onActed }: ITurnLineProps) {
   const t = useWords(words);
-  const { call, refresh } = useDesk();
+  const { items, call, refresh } = useDesk();
   const [asked, setAsked] = useState<'no' | 'yes' | 'failed'>('no');
   const said = useTurnWords(turn);
+  // A failure can stand in the conversation as the assistant's own words.
+  const told = items.some(({ cause, turn: of }) => cause === 'notice' && of === turn.id);
 
   async function act(route: 'POST /turns/:id/again' | 'POST /turns/:id/stop') {
     setAsked('yes');
@@ -55,7 +62,7 @@ export function TurnLine({ turn, onActed }: { turn: ITurnView; onActed: () => vo
 
   return (
     <div className="turn" data-state={turn.state}>
-      <p>{said}</p>
+      {told && turn.state === 'failed' ? null : <p>{said}</p>}
       {turn.state === 'failed' ? (
         <Button onClick={() => act('POST /turns/:id/again')} disabled={asked === 'yes'}>
           {t.again}

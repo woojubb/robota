@@ -6,8 +6,8 @@ const onTheirWay = (unsent: readonly IUnsent[]): number =>
   unsent.filter(({ state }) => state !== 'held').length;
 
 /** Messages one can still send today: the server's count, less what is on its way there. */
-export function leftToday(counted: number | undefined, unsent: readonly IUnsent[]): number {
-  return Math.max(0, (counted ?? Infinity) - onTheirWay(unsent));
+export function leftToday(counted: number, unsent: readonly IUnsent[]): number {
+  return Math.max(0, counted - onTheirWay(unsent));
 }
 
 /** No answer took these words yet, and no more of them may wait. */

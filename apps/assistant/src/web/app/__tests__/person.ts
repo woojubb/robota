@@ -37,13 +37,20 @@ export function start(given: Partial<IStart> = {}): IStart {
     entries: [],
     memories: [],
     pushKey: 'key',
+    messagesLeft: 100,
     more: false,
     ...given,
   };
 }
 
 export function changes(given: Partial<IChanges> = {}): IChanges {
-  return { rev: 11, items: [], lists: { agenda: 1, memory: 1, profile: 1 }, ...given };
+  return {
+    rev: 11,
+    messagesLeft: 100,
+    items: [],
+    lists: { agenda: 1, memory: 1, profile: 1 },
+    ...given,
+  };
 }
 
 type TAnswer = (input: {

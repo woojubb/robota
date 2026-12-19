@@ -33,6 +33,7 @@ export function bare(locale: TLocale): IWorld {
       mailReminders: true,
       devices: 0,
     },
+    messagesLeft: 100,
     items: [],
     entries: [],
     memories: [],
@@ -255,6 +256,7 @@ export const SCENES: Readonly<Record<string, (locale: TLocale) => IWorld>> = {
   full: stopped('waiting', 'service_daily_limit'),
   failed: stopped('failed', 'unavailable'),
   empty: bare,
+  last: (locale) => ({ ...day(locale), messagesLeft: 3 }),
   broken: (locale) => ({ ...day(locale), broken: true }),
   abroad: (locale) => {
     const world = day(locale);

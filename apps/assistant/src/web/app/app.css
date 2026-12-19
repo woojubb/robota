@@ -145,7 +145,8 @@
     align-items: center;
     min-height: var(--head);
     padding-block: 0.5rem;
-    border-block: 0 1px solid var(--rule);
+    border-block: 0;
+    border-bottom: 1px solid var(--rule);
   }
   .beside > section + section > header {
     border-top: 1px solid var(--rule);

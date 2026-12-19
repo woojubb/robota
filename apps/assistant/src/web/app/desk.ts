@@ -31,7 +31,7 @@ export interface IDesk {
   /** Words of the assistant that came while the conversation was not looked at. */
   unread: number;
   /** Messages the person can still send today, without those on their way. */
-  messagesLeft?: number;
+  messagesLeft: number;
   turn?: ITurnView;
   next?: { title: string; at: string };
   entries: readonly IEntryView[];

@@ -12,7 +12,10 @@ import { changes, item, profile, start } from './person';
 
 vi.mock('../../site', () => ({
   SignIn: ({ onSignedIn }: { onSignedIn: (isNew: boolean) => void }) => (
-    <button onClick={() => onSignedIn(false)}>sign in here</button>
+    <>
+      <button onClick={() => onSignedIn(false)}>sign in here</button>
+      <button onClick={() => onSignedIn(true)}>sign up here</button>
+    </>
   ),
 }));
 vi.mock('../../agenda', () => ({
@@ -109,6 +112,23 @@ describe('the way into the page', () => {
     expect(screen.getByLabelText(threadWords.en.box.label)).toBeTruthy();
   });
 
+  it('leads somebody back to where they were, and somebody new to the conversation', async () => {
+    for (const [button, address] of [
+      ['sign in here', '/app/settings'],
+      ['sign up here', '/app'],
+    ] as const) {
+      history.replaceState(null, '', '/app/settings');
+      let session: TReply = [200, { signedIn: false, signUp: true }];
+      service({ ...signedIn(), 'GET /api/session': () => session });
+      await open();
+      session = inside;
+      fireEvent.click(screen.getByText(button));
+      await settle();
+      expect(location.pathname).toBe(address);
+      cleanup();
+    }
+  });
+
   it('says that there is no connection and opens by itself when it is back', async () => {
     let session: TReply = 'offline';
     service({ ...signedIn(), 'GET /api/session': () => session });
@@ -145,6 +165,8 @@ describe('the way into the page', () => {
     expect(asked).toContain('DELETE /api/session');
     expect(notifications.unsubscribe).toHaveBeenCalledTimes(1);
     expect(sessionAtUnsubscribe).toBe('still there');
+    // Whoever comes next begins at the conversation and not where this person was.
+    expect(location.pathname).toBe('/app');
     expect(screen.getByText('sign in here')).toBeTruthy();
     expect(JSON.stringify({ ...localStorage })).not.toContain('secret');
   });

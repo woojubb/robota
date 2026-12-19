@@ -78,6 +78,8 @@ export const HANDLERS: THandlers = {
   'POST /messages'(world, { body }) {
     if (world.items.some(({ id }) => id === body.id)) return rev(world);
     if (body.text.length > LIMITS.messageChars) throw new Refused('invalid');
+    if (world.messagesLeft === 0) throw new Refused('person_daily_limit');
+    world.messagesLeft -= 1;
     const turn = newId();
     put(world, { id: body.id, who: 'person', cause: 'said', text: body.text, at: body.at, turn });
     answer(world, turn);

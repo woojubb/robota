@@ -125,30 +125,26 @@ describe('the box', () => {
   });
 
   it('says when the messages of the day come to an end, and when they begin again', async () => {
-    const left = (messagesLeft: number) => ({ messagesLeft }) as Partial<IStart>;
-    await open({ items: [mine(1)], ...left(3) });
+    await open({ items: [mine(1)], messagesLeft: 3 });
     expect(screen.getByText('3 more messages today')).toBeTruthy();
     end();
     cleanup();
-    const { type, enter, bodies } = await open(left(0));
+    const { type, enter, bodies } = await open({ messagesLeft: 0 });
     type('one more');
     enter();
     expect(bodies('POST /messages')).toEqual([]);
     expect(screen.getByText(/You can go on (today|tomorrow) 9:00/u)).toBeTruthy();
   });
 
-  it('counts what is on its way, and warns of nothing the server did not count', async () => {
-    const { type, enter } = await open({ messagesLeft: 11 } as Partial<IStart>, {
-      'POST /messages': () => new Promise(() => undefined),
-    });
+  it('counts what is still on its way to the server', async () => {
+    const { type, enter } = await open(
+      { messagesLeft: 11 },
+      { 'POST /messages': () => new Promise(() => undefined) },
+    );
     expect(screen.queryByText(/more messages today/u)).toBeNull();
     type('one');
     enter();
     expect(screen.getByText('10 more messages today')).toBeTruthy();
-    end();
-    cleanup();
-    await open({ items: Array.from({ length: 99 }, (_, i) => mine(i + 1, { turn: 't' })) });
-    expect(screen.queryByText(/messages today/u)).toBeNull();
   });
 
   it('says when as many messages wait as may wait', async () => {
@@ -197,6 +193,13 @@ describe('what was said', () => {
       expect(screen.getByRole('link', { name }).getAttribute('href')).toBe('/app/memory');
     expect(screen.getByText(t.fromMemory)).toBeTruthy();
     expect(screen.getByText(t.noted)).toBeTruthy();
+  });
+
+  it('names a memory once when the answer made it and rests on it', async () => {
+    const memory = { id: 'a', text: 'Yoga' };
+    await open({ items: [item(1, { used: [memory], noted: [memory] })] });
+    expect(screen.getAllByRole('link', { name: 'Yoga' })).toHaveLength(1);
+    expect(screen.queryByText(t.fromMemory)).toBeNull();
   });
 
   it('links its sources with the name of the site, and tells the site nothing', async () => {
@@ -367,6 +370,17 @@ describe('the answer on its way', () => {
     await press(t.again);
     expect(of('POST /turns/:id/again')).toHaveLength(2);
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('a failure the conversation tells already', () => {
+  it('is not told twice, and can still be tried again', async () => {
+    await open({
+      items: [mine(1, { turn: 't1' }), item(2, { cause: 'notice', text: 'No answer', turn: 't1' })],
+      turn: { id: 't1', state: 'failed' },
+    });
+    expect(screen.queryByText(t.failed.other)).toBeNull();
+    expect(screen.getByRole('button', { name: t.again })).toBeTruthy();
   });
 });
 

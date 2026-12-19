@@ -152,6 +152,7 @@ export function sampleDesk(
     older: 'idle',
     unsent: [],
     unread: 0,
+    messagesLeft: 100,
     entries: Object.values(sampleEntries(locale)),
     memories: Object.values(sampleMemories(locale)),
     pushKey: 'BA',

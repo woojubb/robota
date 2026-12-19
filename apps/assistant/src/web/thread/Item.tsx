@@ -74,7 +74,9 @@ interface IItemProps {
 
 function Assistant({ item, asked = '', onPutOnAgenda }: IItemProps) {
   const t = useWords(words);
-  const { text, used = [], noted = [], sources = [], cards = [] } = item;
+  const { text, noted = [], sources = [], cards = [] } = item;
+  // What was just made stands below as new.
+  const used = (item.used ?? []).filter(({ id }) => !noted.some((one) => one.id === id));
   return (
     <>
       {used.length > 0 ? <Memories label={t.fromMemory} memories={used} /> : null}

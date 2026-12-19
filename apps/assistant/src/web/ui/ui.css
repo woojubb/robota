@@ -124,6 +124,7 @@ textarea.input {
   background: var(--on-state);
 }
 .switch[aria-checked='true']::after {
+  background: var(--on-action);
   translate: 1.125rem 0;
 }
 .dialog {
