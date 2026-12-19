@@ -10,6 +10,9 @@ import { readRoute, useAddress } from './router';
 
 export const CONTACT = 'contact@robota.io';
 const PLATFORM_URL = 'https://console.robota.io';
+/** Where the landing page says what one gets, for the link to it from every public page. */
+export const PLAN_ID = 'plan';
+const planPath = (locale: TLocale) => `${staticPath('landing', locale)}#${PLAN_ID}`;
 
 export function Languages() {
   const { locale, t } = useWords();
@@ -54,14 +57,21 @@ export function Brand() {
 
 /** The bar on every page; what it links to depends on where the person is. */
 export function Header({ children }: { children?: ReactNode }) {
-  const { t } = useWords();
+  const { t, locale } = useWords();
   return (
     <header className="site-head">
       <div className="page">
         <Brand />
         <nav>
           <Languages />
-          {children ?? <Link href="/app">{t('site.agents')}</Link>}
+          {children ?? (
+            <>
+              <a className="wide" href={planPath(locale)}>
+                {t('site.pricing')}
+              </a>
+              <Link href="/app">{t('site.agents')}</Link>
+            </>
+          )}
         </nav>
       </div>
     </header>
@@ -73,6 +83,7 @@ export function Footer() {
   return (
     <footer className="site-foot">
       <div className="page">
+        <a href={planPath(locale)}>{t('site.pricing')}</a>
         <Link href={staticPath('terms', locale)}>{t('common.terms')}</Link>
         <Link href={staticPath('privacy', locale)}>{t('common.privacy')}</Link>
         <a href={`mailto:${CONTACT}`}>{CONTACT}</a>

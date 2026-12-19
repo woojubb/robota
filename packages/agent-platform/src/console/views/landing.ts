@@ -52,19 +52,50 @@ const platformPoints = (capability: string): IPassage[] => [
   },
 ];
 
-/** The deployment's own words, beside the limits its projects get where a view states them. */
+/** Where the landing page says what an account gets, for `#/plan`. */
+const PLAN_ID = 'plan';
+
+/**
+ * The deployment's own words with the amounts it states, or beside the limits its projects get where a
+ * view states only those.
+ */
 function offer(unit: string): HTMLElement | null {
-  const { title, text } = links.offer;
+  const { title, text, items } = links.offer;
   if (!title) return null;
   const limits = state.memberLimits;
+  const { signedIn, signUp } = state.session;
   return el(
     'section',
-    { class: 'plain' },
-    el('h2', {}, title),
+    { class: 'plain', id: PLAN_ID },
     el(
       'div',
       {},
-      limits
+      el('h2', {}, title),
+      ...(text ? plainText(text) : []),
+      el(
+        'div',
+        { class: 'row' },
+        signUp && !signedIn ? link('#/sign-up', 'Get started', 'button') : null,
+        links.contact.startsWith('mailto:')
+          ? link(links.contact, 'Write to us', 'button secondary')
+          : null,
+      ),
+    ),
+    items.length > 0
+      ? el(
+          'dl',
+          { class: 'amounts' },
+          ...items.map(({ label, value, note }) =>
+            el(
+              'div',
+              {},
+              el('dt', {}, label),
+              el('dd', {}, value),
+              note ? el('dd', { class: 'note' }, note) : null,
+            ),
+          ),
+        )
+      : limits
         ? el(
             'dl',
             { class: 'numbers' },
@@ -74,8 +105,6 @@ function offer(unit: string): HTMLElement | null {
             el('dd', {}, `${count(limits.maxConcurrentRuns, 'run')} at a time`),
           )
         : null,
-      ...(text ? plainText(text) : []),
-    ),
   );
 }
 
@@ -117,7 +146,7 @@ export function landing(title: string): HTMLElement {
   const main = described ?? state.capabilities[0];
   const words = (described && landingOf(described)) ?? plain(title);
   const points = [...words.points, ...(main ? platformPoints(main.id) : [])];
-  const { signIn, signUp } = state.session;
+  const { signedIn, signIn, signUp } = state.session;
   const { showcase } = links;
   return el(
     'div',
@@ -133,13 +162,15 @@ export function landing(title: string): HTMLElement {
         el(
           'div',
           { class: 'row' },
-          signUp
-            ? link('#/sign-up', 'Get started', 'button')
-            : signIn
-              ? link('#/sign-in', 'Sign in', 'button')
-              : null,
+          signedIn
+            ? link('#/projects', 'Your projects', 'button')
+            : signUp
+              ? link('#/sign-up', 'Get started', 'button')
+              : signIn
+                ? link('#/sign-in', 'Sign in', 'button')
+                : null,
           link('#/docs', 'Read the guide', 'button secondary'),
-          signUp && links.offer.title ? el('span', { class: 'muted' }, links.offer.title) : null,
+          signUp && links.offer.title ? link('#/plan', links.offer.title, 'muted') : null,
         ),
       ),
       el('div', { class: 'exchange' }, ...codeBlocks(words.exchange)),

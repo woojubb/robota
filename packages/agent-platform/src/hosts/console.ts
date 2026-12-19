@@ -12,10 +12,15 @@ export interface IConsoleLinks {
   /** Something built on the deployment, shown on the landing page. */
   showcase?: { title: string; text: string; url: string };
   /**
-   * What an account gets here, such as a free beta: plain text, a blank line between paragraphs. Shown on
-   * the landing page, its title also beside the sign-up button; the kit itself promises nothing.
+   * What an account gets here, such as a free plan: plain text, a blank line between paragraphs, and the
+   * amounts it holds. Shown on the landing page, its title also beside the sign-up button; the kit itself
+   * promises nothing.
    */
-  offer?: { title: string; text: string };
+  offer?: {
+    title: string;
+    text: string;
+    items?: readonly { label: string; value: string; note?: string }[];
+  };
 }
 
 /**
@@ -40,6 +45,7 @@ export function consoleAssets(
     'showcase-text': showcase?.text,
     'showcase-url': https('showcase', showcase?.url),
     'offer-title': offer?.title,
+    'offer-items': offer?.items && JSON.stringify(offer.items),
     'offer-text': offer?.text,
   };
   const page = (html: string): string =>

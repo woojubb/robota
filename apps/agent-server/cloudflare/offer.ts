@@ -7,21 +7,47 @@ export interface IOfferLimits {
   accountUnits: number;
   /** Runs an account may start in a UTC day, over all its projects and capabilities. */
   accountRuns: number;
+  /** Days a finished run is kept. */
+  keptDays: number;
 }
 
 const number = new Intl.NumberFormat('en-US');
 
-/** What the console tells people an account gets, from the limits the server keeps. */
-export function offerText({
-  projects,
-  runs,
-  projectUnits,
-  accountUnits,
-  accountRuns,
-}: IOfferLimits): string {
-  const agents = runs === 1 ? 'one agent' : `${runs} agents`;
-  return [
-    `No card and nothing to pay. An account has up to ${projects} projects; each runs ${agents} at a time and uses up to ${number.format(projectUnits)} tokens a day of each capability, and your projects together up to ${number.format(accountUnits)} tokens and ${number.format(accountRuns)} runs.`,
-    'Everyone shares one free capacity. On a busy day a new run can be refused until 00:00 UTC; nothing starts then and nothing is counted.',
-  ].join('\n\n');
+/** What the console tells people an account gets, with the limits the server keeps. */
+export function offerOf(limits: IOfferLimits) {
+  return {
+    title: 'Free plan, no card needed',
+    text: [
+      'Everything on this page is included: your own tools, conversations that continue, MCP servers with approval, signed webhooks, and a playground to try it all in the browser.',
+      'At a limit, a new run is refused before anything starts, and it is not counted; a run under way stops where the tokens end. The day starts over at 00:00 UTC. The free plan shares one capacity, so on a busy day a run can be refused earlier.',
+      'We will keep raising these amounts. If you need more now, tell us what you are building.',
+    ].join('\n\n'),
+    items: [
+      {
+        label: 'Projects',
+        value: number.format(limits.projects),
+        note: 'Each with its own keys, MCP servers, webhook and usage.',
+      },
+      {
+        label: 'Runs a day',
+        value: number.format(limits.accountRuns),
+        note: 'All your projects together. A run is one question to an agent, with every step and tool call it takes.',
+      },
+      {
+        label: 'Tokens a day',
+        value: number.format(limits.accountUnits),
+        note: `For each capability, all your projects together; up to ${number.format(limits.projectUnits)} in one project. An agent that looks something up and answers takes about 4,000, so tokens can end a day before runs do.`,
+      },
+      {
+        label: 'Runs at a time',
+        value: number.format(limits.runs),
+        note: 'In each project. A run that waits for your tool or your decision does not count.',
+      },
+      {
+        label: 'Finished runs kept',
+        value: `${number.format(limits.keptDays)} days`,
+        note: 'With their results. A conversation can go on from a run that succeeded.',
+      },
+    ],
+  };
 }
