@@ -30,9 +30,9 @@ Composition roots
                             configured from the environment as a standalone server or as the gateway, data
                             host or executor of a split deployment, and composed for Cloudflare as a Worker
                             gateway, a Durable Object data host and a container executor
-  apps/agent-desk           Robota Desk: people make an agent that answers for them and share it. A
-                            customer of the hosted server through its public HTTP API alone, as a Worker
-                            with its own data, built on service-kit; no SDK dependency
+  apps/agent-desk           Robota Front Desk: people make an agent that answers for them and share it.
+                            A customer of the hosted server through its public HTTP API alone, as a
+                            Worker with its own data, built on service-kit; no SDK dependency
   apps/assistant            Desk: an assistant of one's own for anybody who signs up. A customer of the
                             hosted server through its public HTTP API alone, as a Worker with one data
                             object for each person, built on service-kit; no SDK dependency

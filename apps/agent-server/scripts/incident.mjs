@@ -11,7 +11,7 @@ const NEEDS_THE_OWNER = [
   ],
   [
     /\bpaused\b/,
-    'Robota Desk is paused: nobody gets an answer there. It pauses when the platform cannot call its model, for a spent budget or a refused key, and tries again by itself.',
+    'Robota Front Desk is paused: nobody gets an answer there. It pauses when the platform cannot call its model, for a spent budget or a refused key, and tries again by itself.',
   ],
 ];
 
@@ -36,7 +36,7 @@ export function noticesOf({ guide, backup }) {
   const notices = [];
   if (guide === 'service_daily_limit')
     notices.push(
-      'Robota Desk used up its whole day: visitors are refused until 00:00 UTC. Raise its limits if that is not a flood.',
+      'Robota Front Desk used up its whole day: visitors are refused until 00:00 UTC. Raise its limits if that is not a flood.',
     );
   if (backup > 1)
     notices.push(

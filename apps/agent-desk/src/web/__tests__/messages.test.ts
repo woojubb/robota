@@ -102,6 +102,12 @@ describe('message files', () => {
     expect(ko.errors.visitor_daily_limit).toContain(korean.sameWifi);
   });
 
+  it('tell owners of a website that limits its sources what to allow after the move', () => {
+    expect(en.site.moved).toContain('scripts and frames');
+    for (const { site } of [en, ko])
+      expect(site.moved.match(/frontdesk\.robota\.io/gu)).toHaveLength(2);
+  });
+
   it('promise no more about deleting than the privacy policy does', () => {
     expect(JSON.stringify(legalEn.privacy)).toContain('up to 30 days, also when');
     expect(JSON.stringify(legalKo.privacy)).toMatch(/30\S+/u);

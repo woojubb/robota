@@ -276,7 +276,7 @@ describe('what an incident says', () => {
       return Response.json({}, { status: 201 });
     }) as typeof fetch;
     const failure = { what: 'The canary run', error: new Error('it broke') };
-    const notice = 'Robota Desk used up its whole day.';
+    const notice = 'Robota Front Desk used up its whole day.';
     const now = new Date('2026-12-19T15:17:00.000Z');
     await tell({ failures: [], notices: [notice] }, env, { fetch: github, now });
     await tell({ failures: [], notices: [notice] }, env, { fetch: github, now });

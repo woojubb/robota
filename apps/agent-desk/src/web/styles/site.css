@@ -92,6 +92,12 @@
     nav > a.wide {
       display: none;
     }
+    /* On two lines the name leaves room for the links beside it. */
+    .brand > span {
+      max-width: 5.5em;
+      font-size: 1.0625rem;
+      line-height: 1.1;
+    }
     .page:has(nav > a:not(.wide) + a) .brand > span {
       position: absolute;
       clip-path: inset(50%);
