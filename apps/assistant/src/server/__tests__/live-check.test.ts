@@ -81,7 +81,7 @@ describe('the live check', () => {
 
   it('wants an answer and a reminder that came by itself, and cleans up', async () => {
     const live = await site([{ status: 503 }, { items: [answer] }, { items: [answer, reminder] }]);
-    expect(await checkLive(live.url, 'token', { every: 1 })).toMatch(
+    expect(await checkLive(live.url, 'token', { every: 1, requireAnswer: true })).toMatch(
       /^answered; a reminder came \d+ s after its time$/u,
     );
     expect(live.entry()).toMatchObject({ kind: 'remind' });
@@ -96,6 +96,17 @@ describe('the live check', () => {
     expect(await checkLive(live.url, 'token', { every: 1 })).toMatch(
       /^no room for an answer \(service_daily_limit\); a reminder/u,
     );
+  });
+
+  it('does not count a full day as a live answer, and removes the reminder', async () => {
+    const live = await site([
+      { turn: { state: 'waiting', reason: 'service_daily_limit' } },
+      { items: [reminder] },
+    ]);
+    await expect(checkLive(live.url, 'token', { every: 1, requireAnswer: true })).rejects.toThrow(
+      'the live answer did not arrive: service_daily_limit',
+    );
+    expect(live.seen.at(-1)).toBe('DELETE /api/me/agenda/e1');
   });
 
   it('says what went wrong', async () => {
@@ -121,6 +132,14 @@ describe('the live check', () => {
   it('only reads the health when it was given no token', async () => {
     const live = await site([]);
     expect(await checkLive(live.url, undefined)).toContain('nothing was said');
+    expect(live.seen).toEqual(['GET /api/health']);
+  });
+
+  it('does not count health alone as a live answer', async () => {
+    const live = await site([]);
+    await expect(checkLive(live.url, undefined, { requireAnswer: true })).rejects.toThrow(
+      'a check token is required for a live answer',
+    );
     expect(live.seen).toEqual(['GET /api/health']);
   });
 });
