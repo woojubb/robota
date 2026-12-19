@@ -9,8 +9,8 @@ export interface IConsoleLinks {
   privacy?: string;
   /** An https address, or an email address to write to. */
   contact?: string;
-  /** Something built on the deployment, shown on the landing page. */
-  showcase?: { title: string; text: string; url: string };
+  /** What was built on the deployment, shown on the landing page. */
+  showcases?: readonly { title: string; text: string; url: string }[];
   /**
    * What an account gets here, such as a free plan: plain text, a blank line between paragraphs, and the
    * amounts it holds. Shown on the landing page, its title also beside the sign-up button; the kit itself
@@ -32,7 +32,7 @@ export function consoleAssets(
   options: { title?: string; apiUrl?: string; links?: IConsoleLinks } = {},
 ): TAssets {
   const title = escape(options.title ?? DEFAULT_TITLE);
-  const { terms, privacy, contact, showcase, offer } = options.links ?? {};
+  const { terms, privacy, contact, showcases, offer } = options.links ?? {};
   const told = {
     'api-url': options.apiUrl,
     'terms-url': https('terms', terms),
@@ -41,9 +41,11 @@ export function consoleAssets(
       contact !== undefined && EMAIL.test(contact)
         ? `mailto:${contact}`
         : https('contact', contact),
-    'showcase-title': showcase?.title,
-    'showcase-text': showcase?.text,
-    'showcase-url': https('showcase', showcase?.url),
+    showcases:
+      showcases &&
+      JSON.stringify(
+        showcases.map(({ title, text, url }) => ({ title, text, url: https('showcase', url) })),
+      ),
     'offer-title': offer?.title,
     'offer-items': offer?.items && JSON.stringify(offer.items),
     'offer-text': offer?.text,

@@ -148,6 +148,34 @@ const signIn = async () => {
   await seen(() => expect(document.querySelector('.auth')).toBeNull());
 };
 
+describe('the landing page', () => {
+  it('shows each thing that was built on the deployment, with its own link', async () => {
+    const meta = document.head.appendChild(document.createElement('meta'));
+    meta.name = 'platform-showcases';
+    meta.content = JSON.stringify([
+      { title: 'Front', text: 'Answers visitors.', url: 'https://front.example.com/' },
+      { title: 'Helper', text: 'Reminds people.', url: 'https://helper.example.com/' },
+    ]);
+    try {
+      await (await browser()).load('#/');
+      const built = await vi.waitFor(() => {
+        const heading = [...document.querySelectorAll('h2')].find(
+          (node) => node.textContent === 'Built on it',
+        );
+        expect(heading).toBeTruthy();
+        return heading!.closest('section')!;
+      });
+      expect(built.textContent).toContain('Reminds people.');
+      expect([...built.querySelectorAll('a')].map((node) => node.href)).toEqual([
+        'https://front.example.com/',
+        'https://helper.example.com/',
+      ]);
+    } finally {
+      meta.remove();
+    }
+  });
+});
+
 describe('a button that asks once more', () => {
   const armed = () => {
     vi.useFakeTimers();

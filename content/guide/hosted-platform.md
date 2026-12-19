@@ -7,6 +7,9 @@ language that can send HTTP will do, and you need no account with a model provid
 [Robota Front Desk](https://frontdesk.robota.io) is built this way. People make an agent that answers for
 them and share it; every answer is a run on the platform, through the API described here. Its source is in
 [`apps/agent-desk`](__PROJECT_REPOSITORY_URL__/tree/main/apps/agent-desk).
+[Desk](https://desk.robota.io), a personal assistant that remembers people and reminds them, is another
+service on the same API; its source is in
+[`apps/assistant`](__PROJECT_REPOSITORY_URL__/tree/main/apps/assistant).
 
 ## Start
 

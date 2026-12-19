@@ -129,7 +129,7 @@ function executorFetch(env: IEnv): typeof fetch {
   };
 }
 const CONSOLE_TITLE = 'Robota Platform';
-/** The service people use shows what can be built here, and publishes the terms of both. */
+/** The services people use show what can be built here; the visitor service publishes the platform's terms with its own. */
 const consoleLinks = (limits: IHostedLimits, keptDays: number) => ({
   terms: 'https://frontdesk.robota.io/terms',
   privacy: 'https://frontdesk.robota.io/privacy',
@@ -142,11 +142,18 @@ const consoleLinks = (limits: IHostedLimits, keptDays: number) => ({
     accountRuns: limits.accountDailyRuns,
     keptDays,
   }),
-  showcase: {
-    title: 'Robota Front Desk',
-    text: 'People make an agent that answers for them from what they tell it, and share it by link. Every answer is a run on this platform, through the same API you get.',
-    url: 'https://frontdesk.robota.io',
-  },
+  showcases: [
+    {
+      title: 'Robota Front Desk',
+      text: 'People make an agent that answers for them from what they tell it, and share it by link. Every answer is a run on this platform, through the same API you get.',
+      url: 'https://frontdesk.robota.io',
+    },
+    {
+      title: 'Desk',
+      text: 'A personal assistant that remembers what people tell it, reminds them at the time they ask for, and is built on the same API.',
+      url: 'https://desk.robota.io',
+    },
+  ],
 });
 
 /** Without these the gateway refuses to serve, and the cron trigger does not sweep, rather than run half-configured. */
