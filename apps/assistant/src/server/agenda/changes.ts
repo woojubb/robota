@@ -115,6 +115,9 @@ export function createChanges(
     if (!sameTimes(wanted, before)) {
       fits(wanted, entry.id);
       const { createdAt: _made, ...rest } = made(wanted, entry.id);
+      // What was told before spoke of how it stood then: its card has nothing more to ask.
+      const last = occurrences.lastTold(entry.id);
+      if (last) occurrences.finish(last.id);
       return changed(entry, rest);
     }
     if (wanted.title === entry.title) return entry;
@@ -123,8 +126,12 @@ export function createChanges(
     return renewed(entry, { title: wanted.title });
   }
 
+  /** Kept with what is done or removed, in case that is taken back. */
+  const putOff = ({ againAt, againOf }: IEntry) => ({ againAt, againOf });
+
   function remove(entry: IEntry): IEntry {
-    return entry.state === 'gone' ? entry : changed(entry, { state: 'gone', goneAt: core.now() });
+    if (entry.state === 'gone') return entry;
+    return changed(entry, { state: 'gone', goneAt: core.now(), ...putOff(entry) });
   }
 
   /** The moments of an entry taken up again, without those that were told already. */
@@ -136,6 +143,20 @@ export function createChanges(
     return isTold ? following(entry, moments.speaksOf ?? now, now, zone()) : moments;
   }
 
+  /** The next time it happens, without one that was done ahead of its time. */
+  function comesNext(entry: IEntry): number | null {
+    const next = eventAfter(entry, core.now(), zone());
+    return next === undefined ? null : Math.max(next, entry.happensAt ?? next);
+  }
+
+  /** Of what repeats, only what was told is done; every time to come stays. */
+  function finishTold(entry: IEntry, told: string): IEntry {
+    return core.change(() => {
+      occurrences.finish(told);
+      return changed(entry, { happensAt: comesNext(entry) });
+    });
+  }
+
   /** What comes once is over; of what repeats this time is, also when it was done before its time today. */
   function finish(entry: IEntry): IEntry {
     if (entry.state === 'gone') refuse('conflict');
@@ -143,7 +164,7 @@ export function createChanges(
     if (entry.state === 'done') return entry;
     const last = occurrences.lastTold(entry.id);
     if (last) occurrences.finish(last.id);
-    if (!entry.repeat) return changed(entry, { state: 'done' });
+    if (!entry.repeat) return changed(entry, { state: 'done', ...putOff(entry) });
     const now = core.now();
     const next = entry.speaksOf;
     if (next !== null && zonedParts(next, zone()).date === today())
@@ -151,7 +172,7 @@ export function createChanges(
         ...following(entry, next, now, zone()),
         happensAt: eventAfter(entry, next, zone()) ?? null,
       });
-    return changed(entry, { happensAt: eventAfter(entry, now, zone()) ?? null });
+    return changed(entry, { happensAt: comesNext(entry) });
   }
 
   /** Takes back that something was done or, within a day, that it was removed. */
@@ -161,13 +182,19 @@ export function createChanges(
     if (entry.state === 'gone' && entry.kind !== 'briefing' && now >= (entry.goneAt ?? 0) + DAY_MS)
       refuse('not_found');
     if (entry.kind !== 'briefing') hasRoom();
-    return changed(entry, { state: 'open', ...untold(entry) });
+    const { againAt, againOf } = entry;
+    if (againAt === null || againOf === null || againAt <= now)
+      return changed(entry, { state: 'open', ...untold(entry) });
+    // It stands as it was: what was put off is still to come, and before anything else.
+    occurrences.unfinish(againOf);
+    return changed(entry, { state: 'open', againAt, againOf });
   }
 
   return {
     store,
     add,
     remove,
+    finishTold,
     /** Fields that change, and whether it is done. All of it or, when something is refused, nothing. */
     edit(entry: IEntry, fields: Readonly<Record<string, unknown>>, done?: boolean): IEntry {
       const input = given(fields);
@@ -207,7 +234,10 @@ export function createChanges(
 
     /** What repeats moves with the person's clock; what comes once stays the moment it is. */
     zoneChanged(): void {
+      const now = core.now();
       for (const entry of entries.repeating()) {
+        // Its time has come and the alarm tells it, which then sets the next time by the new clock.
+        if (entry.speaksAt !== null && entry.speaksAt <= now) continue;
         const moments = untold(entry);
         if (moments.speaksAt === entry.speaksAt && moments.happensAt === entry.happensAt) continue;
         occurrences.missUpcoming(entry.id);
