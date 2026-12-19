@@ -8,7 +8,6 @@ import { createStateFiles } from '../../base/host/node/state-files.js';
 import { createCaseAnswerOutbox } from '../answering.js';
 
 import type { IStateFiles } from '../../base/host/host.js';
-import type { GoalBook } from '../../goals/book.js';
 import type { ICaseAnswerEvent } from '../book.js';
 import type { ICaseStore } from '../types.js';
 
@@ -50,10 +49,8 @@ function outbox(files: IStateFiles, ownerId = 'a.live') {
   return createCaseAnswerOutbox({
     root: files,
     cases: {} as ICaseStore,
-    goals: {} as GoalBook,
     ownerId,
     withCaseLock: (work) => work(),
-    deliver: async () => undefined,
   });
 }
 
