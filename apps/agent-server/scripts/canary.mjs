@@ -1,15 +1,18 @@
 #!/usr/bin/env node
 // The hourly canary, with the canary project's key, which holds no operating power: an agent run through
-// the production run API, a question to the guide agent of the service on top, each as the people who
-// depend on it would make it, and how much of its room a backup takes. A failure, or a run that waited past
+// the production run API and a question to the guide agent of the visitor service, each as the people who
+// depend on it would make it; whether anybody waits for the assistant; and how much of its room a backup
+// takes. A failure, or a run that waited past
 // the budget for an executor, is reported on the incidents issue and fails the workflow run, so an agent
 // watching that issue acts on it. A day used up and a backup near its room are told there once a day.
+import { checkAssistant } from './assistant-check.mjs';
 import { checkGuide } from './guide-check.mjs';
 import { noticesOf, tell } from './incident.mjs';
 import { checkBackup, checkRun } from './run-check.mjs';
 
 const API = 'https://api.robota.io';
-const SITE = 'https://frontdesk.robota.io';
+const VISITOR_SERVICE = 'https://frontdesk.robota.io';
+const ASSISTANT = 'https://desk.robota.io';
 /** Starts took at most a few seconds across the measured deploys; a minute means executors are short. */
 const START_BUDGET_S = 60;
 
@@ -39,8 +42,9 @@ async function attempt(what, check) {
 }
 await attempt('The canary run', run);
 const guide = await attempt('A question to the guide agent of Robota Front Desk', () =>
-  checkGuide(SITE),
+  checkGuide(VISITOR_SERVICE),
 );
+await attempt('The check of the assistant Desk', () => checkAssistant(ASSISTANT));
 const backup = await attempt('Reading how much of its room a backup takes', () =>
   checkBackup(API, key),
 );

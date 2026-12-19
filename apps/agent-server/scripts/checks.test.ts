@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { readConfig } from '../src/config.js';
 import { bindings } from '../src/executor.js';
+import { checkAssistant } from './assistant-check.mjs';
 import { checkGuide } from './guide-check.mjs';
 import { incidentOf, noticesOf, tell } from './incident.mjs';
 import { checkBackup, checkDelivered, checkRun } from './run-check.mjs';
@@ -218,6 +219,56 @@ describe('the check of the service on top', () => {
     await expect(checkGuide(failed.site)).rejects.toThrow(/ended failed model/);
     const none = await desk({ page: '<html></html>' });
     await expect(checkGuide(none.site)).rejects.toThrow(/guide/);
+  });
+});
+
+describe('the check of the assistant', () => {
+  /** The assistant's health route, which gives these answers in turn, the last one again and again. */
+  async function assistant(...answers: [number, unknown][]) {
+    const asked: (string | undefined)[] = [];
+    const server = createServer((request, response) => {
+      asked.push(request.url);
+      const [status, body] = answers[Math.min(asked.length, answers.length) - 1] ?? [500, ''];
+      response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    servers.push(server);
+    return { site: addressOf(server), asked };
+  }
+  const check = (site: string) => checkAssistant(site, { every: 1 });
+
+  it('is content when it is well and nobody waits', async () => {
+    const { site, asked } = await assistant([200, { ok: true, schema: 8, late: 0 }]);
+    expect(await check(site)).toMatch(/nobody waits/);
+    expect(asked).toEqual(['/api/health']);
+  });
+
+  it('says how many people wait for something overdue', async () => {
+    const one = await assistant([200, { ok: true, schema: 8, late: 1 }]);
+    await expect(check(one.site)).rejects.toThrow(/^1 person waits for something .* overdue/);
+    const more = await assistant([200, { ok: true, schema: 8, late: 3 }]);
+    await expect(check(more.site)).rejects.toThrow(/^3 people wait for something .* overdue/);
+  });
+
+  it('asks on through an error of a moment, and then says that it is not well', async () => {
+    const adopting = await assistant([503, {}], [200, { ok: true, schema: 8, late: 0 }]);
+    expect(await check(adopting.site)).toMatch(/nobody waits/);
+    const down = await assistant([503, { error: { code: 'unavailable' } }]);
+    await expect(check(down.site)).rejects.toThrow(/not well.*503/);
+    servers.pop()?.close();
+    await expect(check(down.site)).rejects.toThrow(/not well.*no answer/);
+  });
+
+  it('notices when another service has its address', async () => {
+    const { site } = await assistant([200, { ok: true, schema: 6 }]);
+    await expect(check(site)).rejects.toThrow(/another service answers at its address/);
+  });
+
+  it('is told like the other failures', () => {
+    const error = new Error('3 people wait for something that is overdue');
+    expect(incidentOf([{ what: 'The check of the assistant Desk', error }])).toBe(
+      'The check of the assistant Desk failed: 3 people wait for something that is overdue',
+    );
   });
 });
 
