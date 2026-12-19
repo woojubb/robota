@@ -4,11 +4,14 @@
  */
 export class RefusedError extends Error {
   readonly status: number;
+  /** What the answer carries beside the reason, such as the record the refusal is about. */
+  readonly extra: Readonly<Record<string, unknown>>;
 
-  constructor(reason: string, status = 400) {
+  constructor(reason: string, status = 400, extra: Readonly<Record<string, unknown>> = {}) {
     super(reason);
     this.name = 'RefusedError';
     this.status = status;
+    this.extra = extra;
   }
 }
 

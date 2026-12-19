@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { answers, get, post, put, takes } from '../../contract/route.js';
+import { Answered, answers, get, post, put, takes } from '../../contract/route.js';
 import { RefusedError } from '../../kernel/refused.js';
 import { createRouter } from '../router.js';
 
@@ -95,11 +95,13 @@ describe('the router', () => {
       admission: 'read',
       needsAgent: false,
       finishBeforeStop: false,
+      successes: [200],
     });
     expect(router.rulesOf(request('POST', 'cases/a/start'))).toEqual({
       admission: 'work',
       needsAgent: true,
       finishBeforeStop: true,
+      successes: [200],
     });
     expect(router.rulesOf(request('PUT', 'cases/a/say'))?.admission).toBe('work');
   });
@@ -199,6 +201,43 @@ describe('the router', () => {
     );
     await expect(router.answer(request('GET', 'broken'))).rejects.toThrow('disk failure');
     await expect(router.answer(request('POST', 'checked', {}))).rejects.toThrow('bug in the check');
+  });
+
+  it('answers a success with the status its route declares, and puts what a refusal carries beside its reason', async () => {
+    const accept = post(
+      'accept',
+      answers<{ readonly id: string }>(),
+      takes<{ readonly keep: boolean }>(),
+      {
+        successes: [200, 201, 202],
+      },
+    );
+    const router = createRouter(
+      { cases: { accept } },
+      {
+        cases: {
+          accept: {
+            input: (raw) => raw as { readonly keep: boolean },
+            async run({ input }) {
+              if (input.keep === undefined)
+                throw new RefusedError('Another one is waiting', 409, { waiting: 'abc' });
+              return input.keep ? new Answered(201, { id: 'new' }) : new Answered(204, { id: 'x' });
+            },
+          },
+        },
+      },
+    );
+    expect(await router.answer(request('POST', 'accept', { keep: true }))).toEqual({
+      status: 201,
+      body: { id: 'new' },
+    });
+    expect(await router.answer(request('POST', 'accept', {}))).toEqual({
+      status: 409,
+      body: { error: 'Another one is waiting', waiting: 'abc' },
+    });
+    await expect(router.answer(request('POST', 'accept', { keep: false }))).rejects.toThrow(
+      'which it does not declare',
+    );
   });
 
   it('refuses two routes that answer the same request, and a route no handler answers', () => {

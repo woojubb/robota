@@ -27,11 +27,13 @@ describe('the route declarations', () => {
       admission: 'read',
       needsAgent: false,
       finishBeforeStop: false,
+      successes: [200],
     });
     expect(ROUTES.rename.rules).toEqual({
       admission: 'work',
       needsAgent: true,
       finishBeforeStop: true,
+      successes: [200],
     });
   });
 

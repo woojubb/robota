@@ -12,6 +12,7 @@
  * held for the digest or left alone; that decision is recorded apart from what the person did with the
  * offer. What an offer says is text from a source and stays text, and only the task's own title is sent.
  */
+import { RefusedError } from '../base/kernel/refused.js';
 import { createOfferTools } from './offers/tools.js';
 
 import {
@@ -80,12 +81,12 @@ const NOT_OPEN: Readonly<Partial<Record<TOfferDecision, string>>> = {
   superseded: 'A newer offer replaced this one.',
 };
 
-export class OfferRefusedError extends Error {
+export class OfferRefusedError extends RefusedError {
   constructor(
     readonly kind: 'invalid' | 'unknown' | 'conflict',
     message: string,
   ) {
-    super(message);
+    super(message, kind === 'unknown' ? 404 : kind === 'conflict' ? 409 : 400);
     this.name = 'OfferRefusedError';
   }
 }

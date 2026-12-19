@@ -545,11 +545,11 @@
     "error": "not found"
   },
   "delivery webhook test with a trailing segment": {
-    "status": 400,
+    "status": 404,
     "shape": {
       "error": "string"
     },
-    "error": "No notification address is set"
+    "error": "not found"
   },
   "notifications with a trailing segment": {
     "status": 404,
