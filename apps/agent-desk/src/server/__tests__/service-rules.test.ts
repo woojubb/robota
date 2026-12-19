@@ -1941,6 +1941,15 @@ describe('units are counted when they are spent, not when somebody reads the end
     expect(NETWORK_UNIT_SHARE).toBe(0.15);
     expect(OWNER_UNIT_SHARE).toBe(0.4);
   });
+
+  it('has room in the share of an owner for all the answers the pages promise', () => {
+    const config = readFileSync(new URL('../../../wrangler.jsonc', import.meta.url), 'utf8');
+    // The first is production's. An answer that looks something up takes about 5,000 units.
+    const dailyUnits = Number(/"DAILY_UNITS": "(\d+)"/u.exec(config)?.[1]);
+    expect(dailyUnits * OWNER_UNIT_SHARE).toBeGreaterThanOrEqual(
+      LIMITS.ownerMessagesPerDay * 5_000,
+    );
+  });
 });
 
 describe('a page is read within a bounded amount of work', () => {

@@ -20,6 +20,7 @@ import { PlatformClient } from '../client/client.js';
 import { CONSOLE_FILES } from '../console/assets.generated.js';
 import { confirmButton } from '../console/confirm.js';
 import { usageBody } from '../console/samples.js';
+import { MEMBER_LIMITS } from '../contracts/defaults.js';
 import { createStandaloneHost, type IStandaloneHostOptions } from '../hosts/standalone.js';
 import { capturingMailer, linkIn, SESSION_SECRET, startHarness, TEST_KEYRING } from './helpers.js';
 import { CONFIRMED_ADD, TEXT_ECHO, confirmedAddBinding, textEcho, textEchoBinding } from './toy.js';
@@ -572,6 +573,9 @@ describe('how a run ended', () => {
 });
 
 describe('what is left today', () => {
+  const day = (units: number) => units.toLocaleString('en-US');
+  const PROJECT_DAY = day(MEMBER_LIMITS.dailyUnitLimit);
+
   /** A member with two projects, where the limits of the deployment are what `memberCeilings` says. */
   const member = async (memberCeilings: IStandaloneHostOptions['memberCeilings']) => {
     const page = await browser(memberCeilings ? { memberCeilings } : {});
@@ -617,7 +621,7 @@ describe('what is left today', () => {
     await showing(
       /Not started.*Your account started the one run.*limit of the day.*after 00:00 UTC/,
     );
-    await go(`#/projects/${id}`, '0 of 20,000 characters left');
+    await go(`#/projects/${id}`, `0 of ${PROJECT_DAY} characters left`);
     expect(main()).toContain('Your account started all the runs it may today');
     expect(main()).toContain('Your account started 1 of 1 run today');
   });
@@ -629,7 +633,7 @@ describe('what is left today', () => {
     expect(main()).not.toContain('used up');
     await spend(one, 'hello');
     await page.load(`#/projects/${one.id}`);
-    await showing('0 of 20,000 characters left');
+    await showing(`0 of ${PROJECT_DAY} characters left`);
     expect(main()).toContain('The capacity everyone shares is used up for today');
     await go(`#/projects/${two.id}`, /Get your first answer/);
     expect(main()).toMatch(/The capacity everyone shares is used up for today.*00:00 UTC/);
@@ -639,7 +643,7 @@ describe('what is left today', () => {
     const { page, one, spend } = await member(undefined);
     await spend(one, 'hello');
     await page.load(`#/projects/${one.id}`);
-    await showing('19,995 of 20,000 characters left');
+    await showing(`${day(MEMBER_LIMITS.dailyUnitLimit - 5)} of ${PROJECT_DAY} characters left`);
     expect(main()).not.toContain('Your account');
   });
 

@@ -367,10 +367,12 @@ describe('who may talk to an agent', () => {
     await publishAgent(h, cookie, spare2.id);
     const ids = [agent.id, spare.id, spare2.id];
     let refused: TAny;
-    for (let i = 0; i < 201; i += 1) {
+    for (let i = 0; i < LIMITS.ownerMessagesPerDay + 1; i += 1) {
       const r = await h.call('POST', `/api/agents/${ids[i % 3]}/try`, {
         cookie,
         body: { text: 't' },
+        // From several networks: one may try only so often, whoever asks.
+        headers: { 'cf-connecting-ip': `203.0.113.${Math.floor(i / 100)}` },
       });
       if (r.status !== 202) refused = refused ?? r;
     }

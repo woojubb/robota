@@ -13,6 +13,10 @@ export interface IOfferLimits {
 
 const number = new Intl.NumberFormat('en-US');
 
+/** Said only where one project may use less than the account. */
+const inOneProject = ({ projectUnits, accountUnits }: IOfferLimits): string =>
+  projectUnits < accountUnits ? `; up to ${number.format(projectUnits)} in one project` : '';
+
 /** What the console tells people an account gets, with the limits the server keeps. */
 export function offerOf(limits: IOfferLimits) {
   return {
@@ -36,7 +40,7 @@ export function offerOf(limits: IOfferLimits) {
       {
         label: 'Tokens a day',
         value: number.format(limits.accountUnits),
-        note: `For each capability, all your projects together; up to ${number.format(limits.projectUnits)} in one project. An agent that looks something up and answers takes about 4,000, so tokens can end a day before runs do.`,
+        note: `For each capability, all your projects together${inOneProject(limits)}. An agent that looks something up and answers takes about 4,000, so tokens can end a day before runs do.`,
       },
       {
         label: 'Runs at a time',
