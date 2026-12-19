@@ -10,7 +10,7 @@ import {
   waitForSchema,
 } from '@robota-sdk/service-kit/delivery';
 
-import { readLive } from '../../../scripts/live-site.mjs';
+import { checkFormerAddress } from '../../../scripts/former-address.mjs';
 import { askGuide } from '../../../scripts/visitor-check.mjs';
 import { SCHEMA_VERSION } from '../store';
 
@@ -66,35 +66,6 @@ describe('what a delivery looks at on the live site', () => {
   const working = { id: 't1', status: 'working' };
   const done = { id: 't1', status: 'done', reply: 'Hello' };
   const unavailable = { error: { code: 'unavailable', message: 'unavailable' } };
-
-  /** An address where nothing answers. */
-  async function nowhere() {
-    const { url } = await site();
-    const server = servers.pop();
-    await new Promise((resolve) => server?.close(resolve));
-    return url;
-  }
-
-  it('stops before it changes anything when only the former address answers', async () => {
-    const former = await site([200, { ok: true, schema: 6 }]);
-    const address = await nowhere();
-    const stopped = readLive(address, former.url);
-    await expect(stopped).rejects.toThrow(`${address} does not answer and ${former.url} does`);
-    await expect(stopped).rejects.toThrow(/attach/u);
-  });
-
-  it('reads the live schema where the address answers, whatever it says', async () => {
-    const live = await site([200, { ok: true, schema: 6 }]);
-    expect(await readLive(live.url, await nowhere())).toEqual({ schema: 6, wait: {} });
-    const broken = await site([500, 'error code: 1101']);
-    expect(await readLive(broken.url, live.url)).toEqual({ schema: undefined, wait: {} });
-  });
-
-  it('goes on where nothing answers yet, and then gives a new name five minutes', async () => {
-    const first = { schema: undefined, wait: { within: 300_000 } };
-    expect(await readLive(await nowhere())).toEqual(first);
-    expect(await readLive(await nowhere(), await nowhere())).toEqual(first);
-  });
 
   it('waits for the delivered version, while the old one still answers and the new one starts', async () => {
     const live = await site(
@@ -171,5 +142,48 @@ describe('what a delivery looks at on the live site', () => {
       [200, { ...working, status: 'failed', error: 'paused' }],
     );
     await expect(askGuide(during.url, 'e1', QUICK)).rejects.toThrow(/ended failed paused/u);
+  });
+});
+
+describe('the hostname the service had before', () => {
+  const HERE = 'https://front.example';
+  const servers: Server[] = [];
+  afterEach(() => {
+    for (const server of servers.splice(0)) server.close();
+  });
+
+  /** Whoever has the hostname, answering one thing after the other, the last one again and again. */
+  async function holder(...answers: [status: number, location?: string][]) {
+    const asked: (string | undefined)[] = [];
+    const server = createServer((request, response) => {
+      asked.push(request.url);
+      const [status, location] = answers[Math.min(asked.length, answers.length) - 1] ?? [500];
+      response.writeHead(status, location ? { location } : {}).end();
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, asked };
+  }
+  const check = (former: string) => checkFormerAddress(former, HERE, { every: 1 });
+
+  it('may be given up once it leads the embed script here', async () => {
+    const taken = await holder([301, `${HERE}/embed.js`]);
+    await check(taken.url);
+    expect(taken.asked).toEqual(['/embed.js']);
+    const restarting = await holder([503], [301, `${HERE}/embed.js`]);
+    await check(restarting.url);
+  });
+
+  it('is kept as long as nobody leads from there to here, and the reason is said', async () => {
+    // The service itself still answers there, or somebody who knows nothing of what was given out.
+    for (const answer of [[200], [404], [301, 'https://elsewhere.example/embed.js']] as const) {
+      const { url } = await holder(answer as [number, string?]);
+      await expect(check(url)).rejects.toThrow(/nobody would answer there.*assistant first/u);
+    }
+    const { url } = await holder([200]);
+    await expect(check(url)).rejects.toThrow(`${url}/embed.js answers 200`);
+    const gone = servers.pop();
+    await new Promise((resolve) => gone?.close(resolve));
+    await expect(check(url)).rejects.toThrow(`${url}/embed.js does not answer`);
   });
 });

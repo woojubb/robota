@@ -11,10 +11,8 @@ vi.mock('cloudflare:workers', () => ({ DurableObject: class {} }));
 const { default: worker } = await import('../worker');
 
 const NEW = 'https://front.example';
-const FORMER = 'https://former.example';
-const SLUG = 'abcdefghjk';
 const FILES: Record<string, string> = {
-  '/embed.js': 'const origins=__ORIGINS__;',
+  '/embed.js': 'const origin=__ORIGIN__;',
   '/robots.txt': 'robots',
 };
 
@@ -47,7 +45,6 @@ function service(vars: Partial<IEnv> = {}) {
     PLATFORM_KEY: 'key',
     SESSION_SECRET: 'a-test-secret-of-at-least-32-characters!!',
     PUBLIC_URL: NEW,
-    FORMER_HOST: new URL(FORMER).hostname,
     MAIL_FROM: 'desk@mail.example',
     ...vars,
   } as unknown as IEnv;
@@ -57,70 +54,14 @@ function service(vars: Partial<IEnv> = {}) {
   return { ask, mails };
 }
 
-describe('the address the service had before', () => {
-  it.each([
-    '/',
-    '/ko',
-    '/app',
-    '/app/agents/a1/messages?from=mail',
-    '/terms?lang=ko',
-    '/privacy',
-    '/nowhere',
-    `/a/${SLUG}`,
-    `/a/${SLUG}?lang=ko`,
-  ])('leads whoever opens %s to the same page at the new one, for now only', async (path) => {
-    const { ask } = service();
-    for (const method of ['GET', 'HEAD']) {
-      const answer = await ask(FORMER + path, { method });
-      expect(answer.status).toBe(302);
-      expect(answer.headers.get('location')).toBe(NEW + path);
-      // Another service takes the address over, so no browser may remember where it led.
-      expect(answer.headers.get('cache-control')).toBe('no-store');
-    }
-    expect((await ask(NEW + path)).headers.get('location')).toBeNull();
-  });
-
-  it('still answers what websites and open pages ask for', async () => {
-    const { ask } = service();
-    // A website's policy may name the address its button came from, which a redirect would leave.
-    const frame = await ask(`${FORMER}/a/${SLUG}?embed=1`);
-    expect(frame.status).toBe(404);
-    expect(await frame.text()).toBe('/chat.html');
-    expect(frame.headers.get('content-security-policy')).toContain('frame-ancestors https:');
-    expect((await ask(`${FORMER}/embed.js`)).status).toBe(200);
-    expect(await (await ask(`${FORMER}/robots.txt`)).text()).toBe('robots');
-    expect((await ask(`${FORMER}/api/health`)).status).toBe(200);
-    expect(await (await ask(`${FORMER}/api/session`)).json()).toMatchObject({ user: null });
-  });
-
-  it('takes a write from its own open pages, and from no page of the new address', async () => {
-    const { ask } = service();
-    const post = (origin: string) =>
-      ask(`${FORMER}/api/session/code`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', origin },
-        body: JSON.stringify({ email: 'a@x.com', locale: 'en' }),
-      });
-    expect((await post(FORMER)).status).toBe(202);
-    expect((await post(NEW)).status).toBe(403);
-  });
-
-  it('is nothing special where the configuration names none', async () => {
-    const { ask } = service({ FORMER_HOST: undefined });
-    expect((await ask(`${FORMER}/terms`)).status).toBe(200);
-  });
-});
-
 describe('the embed script', () => {
-  it.each([
-    [NEW, [NEW]],
-    // Once the former address leads to the new one, a frame asked for there speaks from the new one.
-    [FORMER, [FORMER, NEW]],
-  ])('is told at %s where it was answered, and where the service is', async (asked, origins) => {
+  it('is told the address that answered it, which a redirect on the way hides from it', async () => {
     const { ask } = service();
-    const answer = await ask(`${asked}/embed.js`);
-    expect(await answer.text()).toBe(`const origins=${JSON.stringify(origins)};`);
-    expect(answer.headers.get('content-type')).toContain('javascript');
+    for (const origin of [NEW, 'https://staging.example']) {
+      const answer = await ask(`${origin}/embed.js`);
+      expect(await answer.text()).toBe(`const origin=${JSON.stringify(origin)};`);
+      expect(answer.headers.get('content-type')).toContain('javascript');
+    }
   });
 
   it('is not sent again to a browser that has it', async () => {
@@ -132,7 +73,7 @@ describe('the embed script', () => {
 });
 
 describe('the configuration', () => {
-  it('serves each environment at its own address, and production also at the one it had', () => {
+  it('serves each environment at its own address alone', () => {
     const jsonc = readFileSync(new URL('../../../wrangler.jsonc', import.meta.url), 'utf8');
     const production = JSON.parse(
       jsonc.replace(/^\s*\/\/.*$/gmu, '').replace(/,(?=\s*[}\]])/gu, ''),
@@ -141,9 +82,8 @@ describe('the configuration', () => {
       routes.map(({ pattern, custom_domain: own }) => own && pattern);
     const { staging } = production.env;
     expect(production.vars.PUBLIC_URL).toBe('https://frontdesk.robota.io');
-    expect(hosts(production)).toEqual(['frontdesk.robota.io', production.vars.FORMER_HOST]);
-    expect(staging.vars.FORMER_HOST).toBeUndefined();
-    expect(hosts(staging)).toEqual([new URL(staging.vars.PUBLIC_URL).hostname]);
+    for (const environment of [production, staging])
+      expect(hosts(environment)).toEqual([new URL(environment.vars.PUBLIC_URL).hostname]);
   });
 });
 

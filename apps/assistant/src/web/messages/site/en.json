@@ -169,6 +169,7 @@
     "terms": "terms",
     "privacy": "privacy policy",
     "script": "To start, please turn on JavaScript in your browser.",
+    "visitors": "Looking for the agent that answers your visitors? It is at {address}.",
     "sent": "We mailed you six digits",
     "sentTo": "Open the inbox of {email}. If the mail is not there, look in the spam folder.",
     "sentClosed": "We are not taking new people for now, so no mail goes to an address that is new here. If you would like to use it, write to {contact}.",

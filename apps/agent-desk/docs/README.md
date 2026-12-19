@@ -27,25 +27,13 @@ The link preview images `src/web/public/og-en.png` and `og-ko.png` show the serv
 node scripts/deliver.mjs --env=staging       # then --env=production
 ```
 
-It needs a clean checkout and a wrangler login (or `CLOUDFLARE_API_TOKEN`). Before anything is built it reads the live store's schema version from `/api/health` and refuses a commit whose schema is older, since a delivery never takes a store back; a live site that names no schema does not stop it, nor does one that does not answer, unless the service answers at its former address (below). The check belongs to the commit being delivered, so nothing stops a commit from before it existed: deliver such a commit again only if its `SCHEMA_VERSION` is the live one. It builds the pages, deploys with the commit in the deployment message, checks `/api/health`, and, when the live page names a guide agent, runs one real visitor turn with it that must end with a reply. Without a guide agent it checks health only and says so. Staging answers with the staging platform, whose executors use stand-ins, so a rehearsal spends no model budget.
-
-## Giving the service a new address
-
-Attach first, deliver after:
-
-1. In one commit, put the new hostname first in `routes`, keep the former one beside it, and set `PUBLIC_URL`, `FORMER_HOST` and the production entry of `scripts/deliver.mjs`.
-2. Before that commit is delivered, attach the hostname to the Worker that is live, from a checkout of the commit: `pnpm --filter robota-agent-desk build`, because wrangler refuses to run without the built pages, then `npx --yes wrangler@4.171.0 triggers deploy` in `apps/agent-desk`. It applies the routes alone; the live code and variables stay as they are.
-3. When `https://<new hostname>/api/health` answers, let the commit be delivered, and no other one in between: the configuration before it does not list the new hostname and may detach it again.
-
-The other way round, the former address leads people to a name that does not exist yet, and a network that has once been told so may remember it for half an hour. The delivery also reads the live schema at the new address: when nothing answers there and the former address does, it stops before it changes anything.
+It needs a clean checkout and a wrangler login (or `CLOUDFLARE_API_TOKEN`). Before anything is built it reads the live store's schema version from `/api/health` and refuses a commit whose schema is older, since a delivery never takes a store back; a live site that does not answer or names no schema does not stop it. The check belongs to the commit being delivered, so nothing stops a commit from before it existed: deliver such a commit again only if its `SCHEMA_VERSION` is the live one. It builds the pages, deploys with the commit in the deployment message, checks `/api/health`, and, when the live page names a guide agent, runs one real visitor turn with it that must end with a reply. Without a guide agent it checks health only and says so. Staging answers with the staging platform, whose executors use stand-ins, so a rehearsal spends no model budget.
 
 ## The former address
 
-The service was called Robota Desk and lived at `desk.robota.io`, a hostname that goes to another service. Until then production answers at both: at the former one the API, `/embed.js`, the built files and the frame of an embedded button (`/a/<slug>?embed=1`) are answered in place, and every other page leads to the same path at `PUBLIC_URL` with a 302 that is not to be remembered.
+The service was called Robota Desk and lived at `desk.robota.io`, which the assistant has now (`apps/assistant`). `/a/*`, `/embed.js`, `/app/agents/*` and the two preview pictures lead from there to here for good, with their query. A delivery to production stops before it changes anything unless `https://desk.robota.io/embed.js` leads here, because it lets go of that hostname, and nobody would answer there. A website whose content security policy names only `desk.robota.io` blocks the script and the chat until it allows `frontdesk.robota.io` in `script-src` and `frame-src`.
 
-Whoever takes the hostname over keeps what was given out working: it redirects `/embed.js` and `/a/*`, with their query, to the same path at `PUBLIC_URL`, and `/og-en.png` and `/og-ko.png`, which link previews name. Browsers ask for the script anew with every page, so leave days between the two steps: a page still open from before the first one holds a script that does not hear a chat at the new address, and its visitor closes the chat with the website's button. A website whose content security policy names `desk.robota.io` needs the new address in `script-src` and `frame-src` before that, or its button goes. Names left in browsers there are not to be used again: the cookie `__Host-desk_session` and the storage keys that begin with `desk-`. Then take the hostname out of `routes` and `FORMER_HOST` out of `vars` here in the same commit, with the `former` site in `scripts/deliver.mjs`, because a delivery takes every hostname in `routes` back from whichever Worker holds it.
-
-To see both locally, run the Worker as above with `--local-protocol https`, without `--local-upstream`, and with a configuration whose `routes` are empty, so that it sees the hostname that was asked for; then `--var PUBLIC_URL:https://frontdesk.localhost:8797 --var FORMER_HOST:desk.localhost`.
+An undone delivery to a commit from before the assistant opened takes that hostname from it again: **Undo** in [the server's runbook](../../agent-server/docs/README.md) says how to give it back.
 
 ## Secrets and variables
 
@@ -57,7 +45,7 @@ Secrets are set with `wrangler secret put <NAME> [--env staging]`:
 | `SESSION_SECRET` | At least 32 characters; signs sign-in codes and session tokens.              |
 | `OPERATOR_TOKEN` | Optional; enables the operator routes below. Without it they do not exist.   |
 
-Variables in `wrangler.jsonc`: `PLATFORM_URL`, `PUBLIC_URL`, `FORMER_HOST` (the hostname the service had before, below), `MAIL_FROM` (must be an allowed sender of the mail binding), `OPERATOR_EMAIL` (where abuse reports go), `GUIDE_AGENTS`, the agents the landing page talks to as space-separated `locale:slug` pairs (empty for none), `SIGN_UP` (`open` or `closed`), and `DAILY_UNITS`, what the platform project's day is worth in units (`7500000` in production, `1200000` in staging). Without a valid `SESSION_SECRET` every API route answers 503 and logs that it is not configured.
+Variables in `wrangler.jsonc`: `PLATFORM_URL`, `PUBLIC_URL`, `MAIL_FROM` (must be an allowed sender of the mail binding), `OPERATOR_EMAIL` (where abuse reports go), `GUIDE_AGENTS`, the agents the landing page talks to as space-separated `locale:slug` pairs (empty for none), `SIGN_UP` (`open` or `closed`), and `DAILY_UNITS`, what the platform project's day is worth in units (`7500000` in production, `1200000` in staging). Without a valid `SESSION_SECRET` every API route answers 503 and logs that it is not configured.
 
 ## Operate
 

@@ -90,6 +90,12 @@ function repeats({ repeat }: IEntryView): string[] {
   return [`every ${repeat.every}${days ? ` (${days})` : ''}`];
 }
 
+/** Of what has a time and no moment to speak at any more, so that nothing is promised a second time. */
+const told = ({ kind, at, speaksAt, state }: IEntryView): string[] =>
+  state === 'open' && at && !speaksAt && kind !== 'todo'
+    ? ['you will not remind them of it again']
+    : [];
+
 /** `e7: 2026-12-24 Thu 19:00, appointment, every week, told 60 min before: "..."` */
 export function entryLine(entry: IEntryView, ref: string, zone: string): string {
   const when = entry.at
@@ -98,7 +104,7 @@ export function entryLine(entry: IEntryView, ref: string, zone: string): string 
       ? [dated(entry.date), entry.time].filter(Boolean).join(' ')
       : 'no date';
   const lead = entry.leadMinutes ? [`told ${entry.leadMinutes} min before`] : [];
-  const about = [when, entry.kind, ...repeats(entry), ...lead].join(', ');
+  const about = [when, entry.kind, ...repeats(entry), ...lead, ...told(entry)].join(', ');
   return `${ref}: ${about}: ${JSON.stringify(entry.title)}`;
 }
 

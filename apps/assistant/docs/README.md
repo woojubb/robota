@@ -25,13 +25,40 @@ Every commit on `main` is delivered. By hand, from a clean checkout with a wrang
 node scripts/deliver.mjs --env=staging         # then --env=production
 ```
 
-It refuses a commit whose tables are older than those the live objects hold: an object is never taken back.
-After a change of the tables the way back is a new commit that keeps them. With `CHECK_TOKEN` in the
+It stops before it changes anything when the Worker lacks a secret, and refuses a commit whose tables are
+older than those the live objects hold: an object is never taken back.
+After a change of the tables the way back is a new commit that keeps them. An undone delivery to a commit from
+before the opening gives `desk.robota.io` back to the visitor service: reminders and mails go on, but nobody
+can open the assistant until the hostname is taken again (**Undo** in
+[the server's runbook](../../agent-server/docs/README.md)). With `CHECK_TOKEN` in the
 environment the live site then has to answer a message and to speak a reminder by itself, which takes up to
 two minutes; without it only `/api/health` is read, and the last line says so.
 
 Staging has its own data on its own hostname and runs on the **production** platform with a small project of
 its own, because the staging platform answers with stand-ins and nobody could try a conversation there.
+
+## Opening
+
+`desk.robota.io` was the visitor service's (`apps/agent-desk`), which lives at `frontdesk.robota.io` now. Taking
+it over, in this order:
+
+1. The visitor service already answers at both hostnames in production: `https://frontdesk.robota.io/api/health`
+   answers, and `https://desk.robota.io/terms` leads there.
+2. The secrets are set, in `apps/assistant`: `npx --yes wrangler@4.171.0 secret put <NAME> --env ''` for each of
+   the table below. The first one offers to make the Worker, which has no hostname yet.
+3. No delivery is running or queued (`gh run list --workflow platform-deliver.yml --limit 5`), and nothing else
+   goes to `main` until step 5 is through: what `main` delivers until then takes the hostname back.
+4. From a clean checkout of the commit that goes to `main`, with `CHECK_TOKEN` in the environment:
+   `node scripts/deliver.mjs --env=production`. Wrangler asks before it takes the hostname from the visitor
+   service. From here on everybody can sign up.
+5. The commit goes to `main`. Its delivery ends with the visitor service letting go of the hostname, which it
+   does only when `https://desk.robota.io/embed.js` leads to `https://frontdesk.robota.io/embed.js`.
+
+**The way back, before step 5:** from a checkout of `main`, `pnpm --filter robota-agent-desk build`, then
+`npx --yes wrangler@4.171.0 triggers deploy --env ''` in `apps/agent-desk`. The visitor service has both hostnames
+again, and the assistant keeps its data and runs on where nobody can open it. **After step 5** undo the delivery
+and nothing by hand (**Undo** in [the server's runbook](../../agent-server/docs/README.md)): it gives the hostname
+back by itself.
 
 ## Secrets and variables
 
@@ -44,7 +71,8 @@ Secrets are set with `wrangler secret put <NAME>` (`--env staging` for staging):
 | `PUSH_PRIVATE_KEY` | The private half of `PUSH_PUBLIC_KEY`. A new pair ends every browser's notifications.        |
 | `CHECK_TOKEN`      | Opens a session of the one account made for the live check. Without it there is no such way. |
 
-Variables stand in `wrangler.jsonc`. `DAILY_UNITS` is what the platform project's day is worth: change both
+Variables stand in `wrangler.jsonc`. `VISITOR_DESK_URL` is where `/a/*`, `/embed.js`, `/app/agents/*` and
+the preview pictures of the visitor service lead, which lived at this hostname before. `DAILY_UNITS` is what the platform project's day is worth: change both
 together. Of it, what people ask for may use nine tenths; the rest is kept for what the assistant prepares.
 `DAILY_SEARCHES` bounds the lookups of everybody together.
 
@@ -54,7 +82,8 @@ and letters (`POST_FROM`), so that a complaint about a letter never keeps anybod
 ## Operate
 
 `GET /api/health` says which tables the live objects hold and how many people are waiting for something that
-is more than ten minutes overdue (`late`). It should be 0. A cron job wakes overdue objects every five
+is more than ten minutes overdue (`late`). It should be 0; the hourly canary (`apps/agent-server/scripts/canary.mjs`) reports anything else
+on the incidents issue. A cron job wakes overdue objects every five
 minutes, so a number that stays says that their work fails: look for `stumbled` in the logs, which names the
 part that failed and never the person.
 

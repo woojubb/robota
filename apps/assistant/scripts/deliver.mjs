@@ -13,19 +13,20 @@ import { fileURLToPath } from 'node:url';
 
 import {
   askSite,
-  schemaOfHealth,
   schemaOfSource,
   schemaRefusal,
   waitForSchema,
 } from '@robota-sdk/service-kit/delivery';
 
 import { checkLive } from './live-check.mjs';
+import { liveSchema, missingSecrets } from './readiness.mjs';
 
 const app = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TARGETS = {
   staging: { flags: ['--env', 'staging'], site: 'https://staging-assistant.robota.io' },
   production: { flags: ['--env', ''], site: 'https://desk.robota.io' },
 };
+const WRANGLER = ['--yes', 'wrangler@4.171.0'];
 /** A hostname made just now is served after its certificate is. */
 const FIRST_ANSWER_MS = 300_000;
 
@@ -40,14 +41,34 @@ if (git('status', '--porcelain') !== '') throw new Error('Deliver from a clean c
 const commit = git('rev-parse', 'HEAD');
 
 // A delivery never takes the objects back: a commit older than what they hold would run on tables it does
-// not know. A live site that does not answer or names no schema (a first delivery) does not stop it.
-const live = schemaOfHealth((await askSite(site, '/api/health')).body);
+// not know. A site where nobody or another service answers (a first delivery) does not stop it.
+const live = liveSchema((await askSite(site, '/api/health')).body);
 const schema = schemaOfSource(readFileSync(join(app, 'src/server/schema-version.ts'), 'utf8'));
 const refusal = schemaRefusal(live, schema);
 if (refusal) throw new Error(`${name}: ${refusal}`);
 
+// A Worker that lacks one would take the hostname and then fail the people who come.
+const checked = Boolean(process.env.CHECK_TOKEN);
+let listed;
+try {
+  listed = execFileSync('npx', [...WRANGLER, 'secret', 'list', ...flags], {
+    cwd: app,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+} catch {
+  throw new Error(
+    `${name}: the Worker's secrets cannot be read. A new Worker gets them before its first delivery (docs/README.md, "Opening")`,
+  );
+}
+const missing = missingSecrets(listed, checked);
+if (missing.length > 0)
+  throw new Error(
+    `${name}: the Worker lacks ${missing.join(', ')} (docs/README.md, "Secrets and variables")`,
+  );
+
 run('npx', ['--yes', 'vite', 'build']);
-run('npx', ['--yes', 'wrangler@4.171.0', 'deploy', ...flags, '--message', `commit ${commit}`]);
+run('npx', [...WRANGLER, 'deploy', ...flags, '--message', `commit ${commit}`]);
 
 // The old version answers too until the directory has adopted the new one.
 await waitForSchema(site, schema, live === undefined ? { within: FIRST_ANSWER_MS } : {});

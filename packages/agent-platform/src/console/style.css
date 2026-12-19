@@ -779,6 +779,10 @@ section.plain > * {
 .numbers + p {
   margin-top: 12px;
 }
+.showcases {
+  display: grid;
+  gap: 28px;
+}
 .numbers {
   display: grid;
   gap: 14px;

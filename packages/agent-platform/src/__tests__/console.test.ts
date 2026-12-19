@@ -19,6 +19,7 @@ import {
   landingOf,
   memberLimitsOf,
   offerItemsOf,
+  showcasesOf,
 } from '../console/description.js';
 import { REQUEST_ERRORS, RUN_ERRORS, duration, isDeadLink, untilReset } from '../console/format.js';
 import { tokenize } from '../console/highlight.js';
@@ -74,14 +75,31 @@ describe('embedded console', () => {
     const page = await pageOf({
       links: {
         terms: 'https://example.com/terms?a=1&b="2"',
-        showcase: { title: 'Desk <1>', text: 'Say "hi"', url: 'https://desk.example.com/' },
       },
     });
     expect(page).toContain(meta('terms-url', 'https://example.com/terms?a=1&#38;b=&#34;2&#34;'));
     expect(page).toContain(meta('privacy-url', ''));
-    expect(page).toContain(meta('showcase-title', 'Desk &#60;1&#62;'));
-    expect(page).toContain(meta('showcase-text', 'Say &#34;hi&#34;'));
-    expect(page).toContain(meta('showcase-url', 'https://desk.example.com/'));
+  });
+
+  it('carries what was built on the deployment into the page, and refuses an address that is not https', async () => {
+    const showcases = [
+      { title: 'Desk <1>', text: 'Say "hi"', url: 'https://desk.example.com/' },
+      { title: 'Second', text: 'Another.', url: 'https://second.example.com/' },
+    ];
+    const page = await pageOf({ links: { showcases } });
+    const written = /platform-showcases" content="([^"]*)"/.exec(page)?.[1] ?? '';
+    expect(written).not.toMatch(/[<>]/);
+    const read = written.replace(/&#(\d+);/g, (_, code: string) =>
+      String.fromCharCode(Number(code)),
+    );
+    expect(showcasesOf(read)).toEqual(showcases);
+    expect(await pageOf({})).toContain(meta('showcases', ''));
+    for (const nothing of ['', '[{"title":"only"},7]', 'not written by a host'])
+      expect(showcasesOf(nothing)).toEqual([]);
+    const insecure = [{ title: 'Third', text: 'Plain.', url: 'http://third.example.com/' }];
+    await expect(async () => pageOf({ links: { showcases: insecure } })).rejects.toThrow(
+      /showcase.*https/,
+    );
   });
 
   it('makes an offer only in the words of the deployment', async () => {

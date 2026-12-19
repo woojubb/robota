@@ -13,9 +13,15 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { schemaOfSource, schemaRefusal, waitForSchema } from '@robota-sdk/service-kit/delivery';
+import {
+  askSite,
+  schemaOfHealth,
+  schemaOfSource,
+  schemaRefusal,
+  waitForSchema,
+} from '@robota-sdk/service-kit/delivery';
 
-import { readLive } from './live-site.mjs';
+import { checkFormerAddress } from './former-address.mjs';
 import { askGuide } from './visitor-check.mjs';
 
 const app = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -40,18 +46,18 @@ if (git('status', '--porcelain') !== '') throw new Error('Deliver from a clean c
 const commit = git('rev-parse', 'HEAD');
 
 // A delivery never takes a store back: a commit older than what the live site holds would run on a
-// schema it does not know. A live site that names no schema (an older version) or that nobody can reach yet
-// (a first delivery) does not stop it.
-const live = await readLive(site, former);
+// schema it does not know. A live site that does not answer or names no schema does not stop it.
+const live = schemaOfHealth((await askSite(site, '/api/health')).body);
 const schema = schemaOfSource(readFileSync(join(app, 'src/server/store.ts'), 'utf8'));
-const refusal = schemaRefusal(live.schema, schema);
+const refusal = schemaRefusal(live, schema);
 if (refusal) throw new Error(`${name}: ${refusal}`);
+if (former) await checkFormerAddress(former, site);
 
 run('npx', ['--yes', 'vite', 'build']);
 run('npx', ['--yes', 'wrangler@4.171.0', 'deploy', ...flags, '--message', `commit ${commit}`]);
 
 // The old version answers too until the data object has adopted the new one.
-await waitForSchema(site, schema, live.wait);
+await waitForSchema(site, schema);
 const page = await (
   await fetch(`${site}/`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
 ).text();

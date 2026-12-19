@@ -105,6 +105,19 @@ describe('the live check', () => {
     await expect(checkLive(closed.url, 'wrong')).rejects.toThrow('no check session: 404');
   });
 
+  it('fails when another service answers at the address', async () => {
+    const server = createServer((_, response) => {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ ok: true, schema: 1 }));
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => void server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    await expect(checkLive(`http://127.0.0.1:${port}`, undefined)).rejects.toThrow(
+      /another service answers/u,
+    );
+  });
+
   it('only reads the health when it was given no token', async () => {
     const live = await site([]);
     expect(await checkLive(live.url, undefined)).toContain('nothing was said');

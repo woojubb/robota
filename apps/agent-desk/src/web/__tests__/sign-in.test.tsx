@@ -72,7 +72,7 @@ describe('SignIn', () => {
     vi.unstubAllGlobals();
   });
 
-  it('says under its new name why whoever was signed in at the former address has to sign in', () => {
+  it('says what became of the name and the address an owner knew', () => {
     show();
     for (const word of ['Robota Desk', en.common.brand, 'frontdesk.robota.io'])
       expect(screen.getByText(en.site.moved).textContent).toContain(word);
