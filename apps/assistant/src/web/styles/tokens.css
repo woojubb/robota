@@ -1,0 +1,62 @@
+/*
+ * Colors, sizes and the typeface of the whole service. The accent stands only for now and for what the
+ * person has to answer. The line of time is solid where it has been and dashed where it is still to come.
+ */
+:root {
+  color-scheme: light dark;
+  --paper: #f3f5f7;
+  --surface: #ffffff;
+  --sunk: #e9edf1;
+  --ink: #17212b;
+  --ink-soft: #55636f;
+  --rule: #d9e0e6;
+  --rule-strong: #8f9ca8;
+  --line: #b7c2cc;
+  --me: #1f3a52;
+  --on-me: #f6fafc;
+  --now: #c8420e;
+  --on-now: #ffffff;
+  --now-tint: #fdeee6;
+  --action: #17212b;
+  --on-action: #ffffff;
+  --on-state: #2b6b57;
+  --danger: #b42318;
+  --shadow: 0 1px 2px rgb(23 33 43 / 0.06), 0 16px 36px -26px rgb(23 33 43 / 0.4);
+
+  --sans: 'IBM Plex Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+  --text-display: clamp(2.5rem, 1.6rem + 3vw, 4rem);
+  --text-title: 1.625rem;
+  --text-heading: 1.1875rem;
+  --text-body: 1.0625rem;
+  --text-small: 0.9375rem;
+  --text-note: 0.8125rem;
+
+  --radius: 9px;
+  --radius-large: 14px;
+  /* Where the line of time stands, from the left edge of what it runs beside. */
+  --rail: 4.25rem;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #11181f;
+    --surface: #18212a;
+    --sunk: #0c1217;
+    --ink: #e8edf1;
+    --ink-soft: #a3b0bb;
+    --rule: #2a3641;
+    --rule-strong: #6d7c89;
+    --line: #435362;
+    --me: #2b4a66;
+    --on-me: #f2f7fa;
+    --now: #ff8a5b;
+    --on-now: #1b0d06;
+    --now-tint: #3a2318;
+    --action: #e8edf1;
+    --on-action: #11181f;
+    --on-state: #7cc7ad;
+    --danger: #ff9b8f;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 16px 36px -26px rgb(0 0 0 / 0.8);
+  }
+}

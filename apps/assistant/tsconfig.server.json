@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "lib": ["ES2023"],
+    "types": ["@cloudflare/workers-types"],
+    "resolveJsonModule": true,
+    "customConditions": ["source"]
+  },
+  "include": ["src/server", "src/shared"],
+  "exclude": ["src/**/*.test.ts", "src/**/__tests__"]
+}

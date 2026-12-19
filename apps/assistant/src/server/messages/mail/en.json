@@ -1,0 +1,24 @@
+{
+  "sender": "Desk",
+  "code": {
+    "subject": "{code} is your Desk sign-in code",
+    "intro": "Enter this number on the sign-in page:",
+    "validity": "It works once, for 10 minutes. Give it to nobody, whoever asks. If you did not ask for it, ignore this mail."
+  },
+  "stop": {
+    "title": "Stop these mails",
+    "button": "Stop",
+    "reminders": {
+      "ask": "Stop sending reminders by mail?",
+      "done": "Reminders no longer come by mail. You can turn them on again in the settings of Desk."
+    },
+    "letters": {
+      "ask": "Stop mails from people who use Desk?",
+      "done": "Nobody can send a mail to this address with Desk any more."
+    },
+    "broken": {
+      "title": "This link does not work",
+      "text": "Open the link in the mail again."
+    }
+  }
+}
