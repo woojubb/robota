@@ -254,12 +254,97 @@ it('keeps a newer cleanup row when an older cancellation fails', async () => {
   await firstEntered;
   // The request may have arrived after this stop began; its use is no longer known to be zero.
   left.abandoned('one');
+  left.abandoned('one', { units: 0, searches: 0 });
+  expect(drops.get('one')?.use).toBeUndefined();
   failFirst(new PlatformApiError('network', 0, 'No cancellation receipt'));
   await expect.poll(() => attempts).toBe(2);
   expect(drops.get('one')?.use).toBeUndefined();
   failSecond(new PlatformApiError('not_found', 404, 'Gone'));
   await left.idle();
   expect(settled).toEqual([undefined]);
+  expect(drops.size).toBe(0);
+});
+
+it('does not restart a run after its settlement has begun', async () => {
+  const drops = new Map<string, ILeftover<number>>();
+  let counted = 0;
+  let settlements = 0;
+  let cancellations = 0;
+  let deletions = 0;
+  let reached!: () => void;
+  let finish!: () => void;
+  const settling = new Promise<void>((resolve) => {
+    reached = resolve;
+  });
+  const finishSettling = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const left = createLeftovers<number, IRunView>({
+    ground: {
+      now: () => 1_000,
+      change: (work) => work(),
+      beside: (_what, work) => {
+        void work();
+      },
+      log: () => undefined,
+    },
+    closed: () => false,
+    lookAgainMs: 1_000,
+    client: {
+      cancelRun: async () => {
+        cancellations += 1;
+        throw new Error('A settled run was stopped again');
+      },
+      deleteRun: async () => {
+        deletions += 1;
+        return { deleted: 1, stopping: 0, more: false };
+      },
+    },
+    rows: {
+      get: (run) => drops.get(run),
+      still(read) {
+        const row = drops.get(read.run);
+        return (
+          row?.step === read.step &&
+          row.use === read.use &&
+          row.tries === read.tries &&
+          row.tryAt === read.tryAt
+        );
+      },
+      put(run, step, use, tries, tryAt) {
+        drops.set(run, { run, step, use, tries, tryAt });
+      },
+      remove(run, step) {
+        if (drops.get(run)?.step === step) drops.delete(run);
+      },
+      due: (now) => [...drops.values()].filter((one) => one.tryAt <= now).map((one) => one.run),
+      nextAt: () => drops.get('one')?.tryAt,
+    },
+    host: {
+      useOf: () => 5,
+      count: (use) => {
+        counted += use ?? 0;
+      },
+      settle: async () => {
+        settlements += 1;
+        reached();
+        await finishSettling;
+      },
+    },
+  });
+
+  left.finished('one', 5);
+  await settling;
+  left.abandoned('one');
+  expect(drops.get('one')).toMatchObject({ step: 'settle', use: 5 });
+  finish();
+  await left.idle();
+  expect({ counted, settlements, cancellations, deletions }).toEqual({
+    counted: 5,
+    settlements: 1,
+    cancellations: 0,
+    deletions: 1,
+  });
   expect(drops.size).toBe(0);
 });
 

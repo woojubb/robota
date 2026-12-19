@@ -152,7 +152,21 @@ export function createLeftovers<TUse, R extends IRunView>({
       host.count(use);
       put(run, 'settle', use);
     },
-    abandoned: (run, use) => put(run, 'stop', use),
+    abandoned(run, use): void {
+      const changed = ground.change(() => {
+        const row = rows.get(run);
+        // A later receipt cannot turn settlement or deletion back into a stop.
+        if (row && (row.step !== 'stop' || row.use === undefined || use !== undefined))
+          return false;
+        // While stopping, an unknown use supersedes zero: the request may have arrived.
+        rows.put(run, 'stop', use, 0, ground.now() + lookAgainMs);
+        return true;
+      });
+      if (changed) {
+        due.add(run);
+        work.go();
+      }
+    },
     release: (run, use) => put(run, 'settle', use),
     nextAt: rows.nextAt,
     wake(now): void {
