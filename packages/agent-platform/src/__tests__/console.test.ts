@@ -154,7 +154,7 @@ describe('what the console says about the contract', () => {
     }
   });
 
-  it('shows a webhook body and a usage view in the shape of the real ones', async () => {
+  it('shows a webhook body in the shape of a real one', async () => {
     const harness = await startHarness();
     try {
       const project = await harness.client.createProject('samples');
@@ -166,12 +166,6 @@ describe('what the console says about the contract', () => {
       const shown = JSON.parse(webhookBody(TEXT_ECHO)) as { events: object[] };
       const finished = events.find((event) => event.type === 'run.finished');
       expect(Object.keys(shown.events[0]!).sort()).toEqual(Object.keys(finished!).sort());
-      const usage = JSON.parse(usageBody(TEXT_ECHO)) as { capabilities: Record<string, object> };
-      const real = await harness.client.projectUsage(project.id);
-      expect(Object.keys(usage).sort()).toEqual(Object.keys(real).sort());
-      expect(Object.keys(usage.capabilities[TEXT_ECHO]!).sort()).toEqual(
-        Object.keys(real.capabilities[TEXT_ECHO]!).sort(),
-      );
     } finally {
       await harness.close();
     }

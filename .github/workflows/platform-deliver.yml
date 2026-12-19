@@ -1,9 +1,12 @@
 name: Platform delivery
 
 # Every commit on main is delivered to the hosted server: staging first, then production, each followed by
-# a model turn through it (apps/agent-server/scripts/deliver.mjs). A failure stops before production.
-# Robota Desk, which runs on that server, follows it in each environment (apps/agent-desk/scripts/deliver.mjs).
+# an agent run through it (apps/agent-server/scripts/deliver.mjs). Robota Desk, which runs on that server,
+# follows it in each environment (apps/agent-desk/scripts/deliver.mjs). Production waits for both in staging,
+# so a server change that breaks the service on top stops there.
 # Dispatched with a commit, it delivers that earlier commit of main again, which is how a delivery is undone.
+# Then the server does not wait for Desk, which refuses a commit older than its stored data: a server that
+# has to go back must not be held by it.
 on:
   push:
     branches: [main]
@@ -45,7 +48,10 @@ jobs:
           DELIVERY_KEY: ${{ secrets.DELIVERY_KEY }}
 
   production:
-    needs: staging
+    needs: [staging, desk-staging]
+    if: >-
+      ${{ !cancelled() && needs.staging.result == 'success' &&
+      (needs.desk-staging.result == 'success' || inputs.commit) }}
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 30

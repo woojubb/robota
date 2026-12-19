@@ -1,6 +1,6 @@
 /** The signed-in account's settings. */
 import { el, facts, instant, passwordField } from '../dom.js';
-import { client, navigate, onSubmit, say, state } from '../state.js';
+import { client, forgetPerson, navigate, onSubmit, say, state } from '../state.js';
 import { typedDeletion } from './settings.js';
 
 export async function accountPage(signOut: () => void): Promise<HTMLElement> {
@@ -83,6 +83,7 @@ function deletion(email: string, projects: string[]): HTMLElement {
     remove: async () => {
       state.session = await client.deleteAccount(password.value);
       state.email = '';
+      forgetPerson();
       navigate('#/', 'Your account is deleted');
     },
   });

@@ -2,6 +2,7 @@ import { DomainError, type ICapability, type ICapabilityOffer } from '@robota-sd
 import { z } from 'zod';
 
 import { AGENT_TURN_GUIDE } from './guides.js';
+import { refuse } from './refuse.js';
 
 /** One agent turn over text, on a model the operator offers. A unit is one token. */
 export const AGENT_TURN = 'agent.turn@1';
@@ -23,6 +24,8 @@ export interface IAgentTurnRunRequest extends IAgentTurnRequest {
 
 export interface IAgentTurnResult {
   output: string;
+  /** True when the output reached `maxOutputTokens` and stops there; absent when it is whole. */
+  cut?: boolean;
 }
 
 const requestSchema: z.ZodType<IAgentTurnRequest> = z
@@ -50,13 +53,7 @@ export function createAgentTurnCapability(
     unit: 'token',
     normalize(raw: unknown): IAgentTurnRunRequest {
       const parsed = requestSchema.safeParse(raw);
-      if (!parsed.success) {
-        const issue = parsed.error.issues[0];
-        throw new DomainError(
-          'invalid_request',
-          `${issue?.path.join('.') || 'request'}: ${issue?.message ?? 'invalid'}`,
-        );
-      }
+      if (!parsed.success) refuse(parsed.error.issues[0]);
       const model = parsed.data.model ?? options.defaultModel;
       if (!options.models.includes(model)) {
         throw new DomainError('invalid_request', `model: ${model} is not offered`);

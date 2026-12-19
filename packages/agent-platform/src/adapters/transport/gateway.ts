@@ -3,7 +3,7 @@ import { isWellFormedEmail } from '../../application/accounts.js';
 import { createRouteAuthorizer, isAdmin, readCookie } from '../../application/authenticator.js';
 import type { CapabilityRegistry } from '../../application/capabilities/registry.js';
 import type { IConnectionKind, ISignInOutcome } from '../../domain/capability.js';
-import type { TConnectionSummary } from '../../domain/records.js';
+import type { IProject, TConnectionSummary } from '../../domain/records.js';
 import { derivedSecretBox, type ISecretBox } from '../../kernel/secret-box.js';
 import type { IAccountState } from '../../application/services.js';
 import type {
@@ -21,6 +21,7 @@ import type {
   IBackup,
   IDirectory,
   IKeyring,
+  IMembers,
   IRunEvents,
   IRunIntake,
   IWebhooks,
@@ -33,10 +34,12 @@ import {
   RUN_ROUTES,
   SYSTEM_ROUTES,
   matchRoute,
+  type IAccountStanding,
   type ICapabilitiesView,
   type IEventPage,
   type IRoute,
   type IRunPage,
+  type IUsageView,
   type TRouteName,
 } from '../../contracts/index.js';
 import { MAX_BACKUP_BYTES } from '../../contracts/internal.js';
@@ -50,6 +53,7 @@ import {
   parseTokenPassword,
   parseSetRole,
   parseIssueKey,
+  parseNameAccount,
   parseBackup,
   parseLimits,
   parseAnswerRun,
@@ -82,6 +86,8 @@ export interface IGatewayDeps {
   capabilities: CapabilityRegistry;
   /** The kinds of connection projects may define here; none when absent. */
   connectionKinds?: readonly IConnectionKind[];
+  /** What members share; without it a usage view tells only of the project. */
+  members?: IMembers;
   /** Projects' webhooks; without them the webhook routes say the deployment does not deliver any. */
   webhooks?: IWebhooks;
   /** The values the keyring sealed, for an operator rotating keys. */
@@ -190,6 +196,14 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
     if (ctx.principal.kind !== 'project')
       throw new DomainError('forbidden', 'This route is for project keys');
     return ctx.principal.project;
+  };
+  const usageOf = async (found: IProject): Promise<IUsageView> => {
+    const capabilities = deps.capabilities.list().map((offer) => offer.capability.id);
+    const [own, member] = await Promise.all([
+      deps.intake.usage(found.id),
+      found.ownerId === undefined ? undefined : deps.members?.usage(found.id, capabilities),
+    ]);
+    return usageView(found, own, member);
   };
   const number = (url: URL, name: string, fallback: number): number => {
     const value = Number(url.searchParams.get(name) ?? fallback);
@@ -325,6 +339,22 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
     if (site !== null && site !== 'same-origin' && site !== 'none')
       throw new DomainError('forbidden', 'Sign in from this site');
   };
+  const setDisabled = async (ctx: IContext, disabled: boolean): Promise<Response> => {
+    const { account } = parseNameAccount(await body(ctx));
+    const found = await accounts().setDisabled(account, disabled);
+    // Nothing new is admitted any more; what its projects still run is stopped.
+    if (disabled && found)
+      for (const project of await deps.directory.listProjects(found.id))
+        await deps.runs.cancelWorking(project.id);
+    const standing: IAccountStanding = {
+      disabled,
+      ...(found ? { account: accountView(found) } : {}),
+      ...(disabled && !found
+        ? { message: 'No account has this address; nobody can sign up with it now' }
+        : {}),
+    };
+    return json(200, standing);
+  };
   const signedInAccount = (ctx: IContext) => {
     if (ctx.principal.kind !== 'account')
       throw new DomainError('forbidden', 'This route is for a signed-in account');
@@ -440,6 +470,8 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
       await accounts().remove(target);
       return json(200, { removed: true });
     },
+    accountDisable: (ctx) => setDisabled(ctx, true),
+    accountEnable: (ctx) => setDisabled(ctx, false),
     projectDelete: async (ctx) => {
       await deps.directory.removeProject(id(ctx, 'projectId'));
       return json(200, { removed: true });
@@ -616,12 +648,18 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
         deps.report?.(error, 'connection sign-in');
         return back(projectId, 'failed', name);
       }
-      await deps.directory.putConnection(projectId, name, {
-        kind: found.kind,
-        config: found.config,
-        secrets: outcome.secrets,
-        ...(outcome.keepSecrets ? { keepSecrets: outcome.keepSecrets } : {}),
-      });
+      try {
+        await deps.directory.putConnection(projectId, name, {
+          kind: found.kind,
+          config: found.config,
+          secrets: outcome.secrets,
+          ...(outcome.keepSecrets ? { keepSecrets: outcome.keepSecrets } : {}),
+        });
+      } catch (error) {
+        // Such as tokens larger than the account has room for.
+        if (!(error instanceof DomainError)) throw error;
+        return back(projectId, 'failed', name);
+      }
       if (outcome.finish) {
         // The gateway may not read a stored secret, so a step that needs one runs on an executor.
         try {
@@ -677,8 +715,7 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
     keyRevoke: async (ctx) =>
       json(200, keyView(await deps.directory.revokeKey(id(ctx, 'projectId'), id(ctx, 'keyId')))),
     projectUsage: async (ctx) => {
-      const found = await deps.directory.getProject(id(ctx, 'projectId'));
-      return json(200, usageView(found, await deps.intake.usage(found.id)));
+      return json(200, await usageOf(await deps.directory.getProject(id(ctx, 'projectId'))));
     },
     projectRuns: async (ctx) => {
       const found = await deps.directory.getProject(id(ctx, 'projectId'));
@@ -723,6 +760,11 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
     keyringGet: async () => json(200, await keyring().state()),
     keyringReseal: async () => json(200, await keyring().reseal()),
     backupExport: async () => json(200, await backup().export()),
+    backupSize: async (ctx) => {
+      if (project(ctx).ownerId !== undefined)
+        throw new DomainError('forbidden', 'This route is for the projects of the operator');
+      return json(200, await backup().size());
+    },
     // A backup may exceed an ordinary request.
     backupRestore: async (ctx) =>
       json(200, {
@@ -745,10 +787,7 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
   };
 
   const runs: Record<keyof typeof RUN_ROUTES, THandler> = {
-    usage: async (ctx) => {
-      const own = project(ctx);
-      return json(200, usageView(own, await deps.intake.usage(own.id)));
-    },
+    usage: async (ctx) => json(200, await usageOf(project(ctx))),
     runPut: async (ctx) => {
       deps.sweeper?.sweepIfDue();
       const { run, created } = await deps.runs.submit(

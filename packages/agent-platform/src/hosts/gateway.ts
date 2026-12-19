@@ -20,6 +20,7 @@ import type {
   IBackup,
   IDirectory,
   IKeyring,
+  IMembers,
   IRunEvents,
   IRunIntake,
   IRunRecovery,
@@ -85,6 +86,7 @@ export function assembleGateway(
     recovery: IRunRecovery;
     events: IRunEvents;
     accounts?: IAccounts;
+    members?: IMembers;
     webhooks?: IWebhooks;
     keyring?: IKeyring;
     backup?: IBackup;
@@ -131,6 +133,7 @@ export function assembleGateway(
     directory: services.directory,
     intake: services.intake,
     events: services.events,
+    ...(services.members ? { members: services.members } : {}),
     ...(services.webhooks ? { webhooks: services.webhooks } : {}),
     ...(services.keyring ? { keyring: services.keyring } : {}),
     ...(services.backup ? { backup: services.backup } : {}),

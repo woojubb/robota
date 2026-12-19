@@ -185,7 +185,7 @@ describe('what the agent capabilities say about themselves', () => {
   });
 
   it('names only failure reasons the code can give', () => {
-    const sources = ['model-failure', 'mcp-tools', 'agent-loop']
+    const sources = ['model-failure', 'mcp-tools', 'agent-loop', 'length-bound']
       .map((name) => readFileSync(new URL(`../${name}.ts`, import.meta.url), 'utf8'))
       .join('\n');
     const named = new Set(JSON.stringify(guide).match(/(?<=agent\.run\/)[a-z-]+/g));

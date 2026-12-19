@@ -1,0 +1,282 @@
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+
+import {
+  ExecutionError,
+  createStandaloneHost,
+  type IStandaloneHostOptions,
+} from '@robota-sdk/agent-platform';
+import { serveFetch } from '@robota-sdk/agent-platform/node';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { readConfig } from '../src/config.js';
+import { bindings } from '../src/executor.js';
+import { checkGuide } from './guide-check.mjs';
+import { incidentOf, noticesOf, tell } from './incident.mjs';
+import { checkBackup, checkDelivered, checkRun } from './run-check.mjs';
+
+const OPERATOR = 'operator-token-0123456789';
+const servers: Server[] = [];
+afterEach(() => {
+  for (const server of servers.splice(0)) {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+const addressOf = (server: Server) => `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+/** The hosted server as staging composes it: its own capabilities, answered by the stand-ins. */
+async function platform(overrides: Partial<IStandaloneHostOptions> = {}) {
+  const host = createStandaloneHost({
+    capabilities: bindings(
+      readConfig({
+        ROBOTA_SERVER_OPERATOR_TOKENS: OPERATOR,
+        ROBOTA_SERVER_EXECUTOR: 'fixture',
+      }),
+    ),
+    operatorTokens: [OPERATOR],
+    ...overrides,
+  });
+  const server = await serveFetch(host.fetch, { port: 0, bind: '127.0.0.1' });
+  servers.push(server);
+  const project = await host.directory.createProject('check');
+  const { secret } = await host.directory.issueKey(project.id, 'check');
+  return { host, project, key: secret, api: addressOf(server) };
+}
+
+describe('the check of a run', () => {
+  it('has an agent call a tool, answers the call, and reads the answer back from it', async () => {
+    const { host, project, key, api } = await platform();
+    const waited = await checkRun(api, key);
+    expect(waited).toBeGreaterThanOrEqual(0);
+    const { runs } = await host.ledger.list(project.id, { limit: 10 });
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({ capability: 'agent.run@1', status: 'succeeded' });
+    const { events } = await host.ledger.readEvents(0, 100);
+    expect(events.map((event) => event.type)).toContain('run.answered');
+  });
+
+  it('leaves its agent room to think before it answers', async () => {
+    const usage = { units: 1, detail: {}, status: 'reported' as const };
+    let asked: { maxOutputTokens?: number } | undefined;
+    const config = readConfig({
+      ROBOTA_SERVER_OPERATOR_TOKENS: OPERATOR,
+      ROBOTA_SERVER_EXECUTOR: 'fixture',
+    });
+    const { key, api } = await platform({
+      capabilities: [
+        {
+          capability: bindings(config)[0]!.capability,
+          executor: {
+            capability: 'agent.run@1',
+            isAvailable: () => true,
+            execute: async (request: never) => {
+              asked = request;
+              return { result: { output: 'done', modelCalls: 1 }, usage };
+            },
+          },
+        },
+      ],
+    });
+    await checkRun(api, key).catch(() => undefined);
+    expect(asked).toBeDefined();
+    expect(asked?.maxOutputTokens ?? 2_000).toBeGreaterThanOrEqual(2_000);
+  });
+
+  it('fails when the agent answers without its tool', async () => {
+    const [run] = bindings(
+      readConfig({
+        ROBOTA_SERVER_OPERATOR_TOKENS: OPERATOR,
+        ROBOTA_SERVER_EXECUTOR: 'fixture',
+      }),
+    );
+    const usage = { units: 1, detail: {}, status: 'reported' as const };
+    const { key, api } = await platform({
+      capabilities: [
+        {
+          capability: run!.capability,
+          executor: {
+            capability: 'agent.run@1',
+            isAvailable: () => true,
+            execute: async () => ({ result: { output: 'done', modelCalls: 1 }, usage }),
+          },
+        },
+      ],
+    });
+    await expect(checkRun(api, key)).rejects.toThrow(/without calling its tool/);
+  });
+
+  /** A server whose agent always fails with this reason. */
+  async function failing(reason: string) {
+    const config = readConfig({
+      ROBOTA_SERVER_OPERATOR_TOKENS: OPERATOR,
+      ROBOTA_SERVER_EXECUTOR: 'fixture',
+    });
+    return platform({
+      capabilities: [
+        {
+          capability: bindings(config)[0]!.capability,
+          executor: {
+            capability: 'agent.run@1',
+            isAvailable: () => true,
+            execute: async () => {
+              throw new ExecutionError('failed', 'The model call failed', { reason });
+            },
+          },
+        },
+      ],
+    });
+  }
+
+  it('lets a delivery to production stand when only the provider budget is spent, and says it loudly', async () => {
+    const { api, key } = await failing('agent.run/model-billing');
+    expect(await checkDelivered('production', api, key)).toMatch(/^::warning .*budget/);
+    await expect(checkDelivered('staging', api, key)).rejects.toThrow(/model-billing/);
+    const broken = await failing('agent.run/model-network');
+    await expect(checkDelivered('production', broken.api, broken.key)).rejects.toThrow(
+      /model-network/,
+    );
+    const well = await platform();
+    expect(await checkDelivered('production', well.api, well.key)).toBe('a run succeeded');
+  });
+
+  it('reads how much of its room a backup takes, with no operating power', async () => {
+    const { api, key } = await platform({ connectionKeys: `k1:${btoa('a'.repeat(32))}` });
+    const part = await checkBackup(api, key);
+    expect(part).toBeGreaterThan(0);
+    expect(part).toBeLessThan(0.1);
+  });
+});
+
+/** The service on top, as a visitor's browser meets it. */
+async function desk(answers: {
+  page?: string;
+  said?: [number, unknown];
+  turns?: unknown[];
+}): Promise<{ site: string; asked: { method?: string; url?: string; origin?: string }[] }> {
+  const asked: { method?: string; url?: string; origin?: string }[] = [];
+  const turns = [...(answers.turns ?? [])];
+  const server = createServer((request: IncomingMessage, response: ServerResponse) => {
+    request.resume().on('end', () => {
+      asked.push({ method: request.method, url: request.url, origin: request.headers.origin });
+      if (request.url === '/')
+        return void response.end(
+          answers.page ?? '<meta name="desk-guide" content="ko:k1 en:e1" />',
+        );
+      const [status, body] =
+        request.method === 'POST'
+          ? (answers.said ?? [200, { id: 't1', status: 'working' }])
+          : [200, turns.shift()];
+      response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  servers.push(server);
+  return { site: addressOf(server), asked };
+}
+
+describe('the check of the service on top', () => {
+  it('asks its guide agent a question as a visitor does, and waits for the answer', async () => {
+    const { site, asked } = await desk({
+      turns: [
+        { id: 't1', status: 'working' },
+        { id: 't1', status: 'done', reply: 'Hello' },
+      ],
+    });
+    expect(await checkGuide(site)).toBe('answered');
+    expect(asked[1]).toEqual({ method: 'POST', url: '/api/public/e1/messages', origin: site });
+    expect(asked.at(-1)?.url).toBe('/api/turns/t1?wait=20');
+  });
+
+  it('takes a refusal for want of room as the service working, and says so', async () => {
+    const { site } = await desk({ said: [429, { error: { code: 'service_daily_limit' } }] });
+    expect(await checkGuide(site)).toBe('service_daily_limit');
+    const visitor = await desk({ said: [429, { error: { code: 'visitor_daily_limit' } }] });
+    expect(await checkGuide(visitor.site)).toBe('visitor_daily_limit');
+    // The day can also end while the question is being answered.
+    const during = await desk({
+      turns: [{ id: 't1', status: 'failed', error: 'service_daily_limit' }],
+    });
+    expect(await checkGuide(during.site)).toBe('service_daily_limit');
+  });
+
+  it('fails on any other refusal, an unanswered question, and a page that names no guide', async () => {
+    const refused = await desk({ said: [500, { error: { code: 'internal' } }] });
+    await expect(checkGuide(refused.site)).rejects.toThrow(/internal/);
+    const failed = await desk({ turns: [{ id: 't1', status: 'failed', error: 'model' }] });
+    await expect(checkGuide(failed.site)).rejects.toThrow(/ended failed model/);
+    const none = await desk({ page: '<html></html>' });
+    await expect(checkGuide(none.site)).rejects.toThrow(/guide/);
+  });
+});
+
+describe('what an incident says', () => {
+  it('names a spent or refused provider account apart from every other failure', () => {
+    const spent = incidentOf([
+      { what: 'The canary run', error: new Error('the run ended failed: agent.run/model-billing') },
+      { what: 'The guide agent', error: new Error('its turn ended failed unavailable') },
+    ]);
+    expect(spent).toMatch(/budget at the model provider is spent/);
+    expect(spent).toContain('agent.run/model-billing');
+    expect(spent).toContain('The guide agent');
+    const refused = incidentOf([
+      { what: 'The canary run', error: new Error('ended failed: agent.run/model-authentication') },
+    ]);
+    expect(refused).toMatch(/refused its key/);
+    const other = incidentOf([
+      { what: 'The canary run', error: new Error('ended failed: agent.run/model-network') },
+    ]);
+    expect(other).not.toMatch(/budget|key/);
+    expect(incidentOf([])).toBeUndefined();
+  });
+
+  it('says in its own words that nobody is answered while the service on top is paused', () => {
+    for (const message of ['it refused: 503 paused', 'its turn ended failed paused'])
+      expect(incidentOf([{ what: 'The guide agent', error: new Error(message) }])).toMatch(
+        /nobody gets an answer.*budget.*key/s,
+      );
+  });
+
+  it('gives notice of a spent day and of a backup that runs out of room', () => {
+    expect(noticesOf({ guide: 'answered', backup: 0.5 })).toEqual([]);
+    expect(noticesOf({ guide: 'visitor_daily_limit', backup: undefined })).toEqual([]);
+    const [day, backup] = noticesOf({ guide: 'service_daily_limit', backup: 0.85 });
+    expect(day).toMatch(/used up its whole day/);
+    expect(backup).toMatch(/85 %/);
+    expect(noticesOf({ guide: 'answered', backup: 1.2 })[0]).toMatch(/can no longer be exported/);
+  });
+
+  it('tells a failure every time and a notice once a day', async () => {
+    const env = {
+      GITHUB_TOKEN: 't',
+      GITHUB_REPOSITORY: 'o/r',
+      GITHUB_SERVER_URL: 'https://code.example',
+      GITHUB_RUN_ID: '7',
+      INCIDENTS_ISSUE: '5',
+    };
+    const comments: { body: string }[] = [];
+    const listed: string[] = [];
+    const github = (async (url: string, init?: RequestInit) => {
+      if (init?.method !== 'POST') {
+        listed.push(url);
+        return Response.json(comments);
+      }
+      comments.push(JSON.parse(String(init.body)) as { body: string });
+      return Response.json({}, { status: 201 });
+    }) as typeof fetch;
+    const failure = { what: 'The canary run', error: new Error('it broke') };
+    const notice = 'Robota Desk used up its whole day.';
+    const now = new Date('2026-12-19T15:17:00.000Z');
+    await tell({ failures: [], notices: [notice] }, env, { fetch: github, now });
+    await tell({ failures: [], notices: [notice] }, env, { fetch: github, now });
+    expect(comments).toHaveLength(1);
+    expect(listed[0]).toContain('since=2026-12-19T00:00:00.000Z');
+    await tell({ failures: [failure], notices: [notice] }, env, { fetch: github, now });
+    await tell({ failures: [failure], notices: [] }, env, { fetch: github, now });
+    expect(comments).toHaveLength(3);
+    expect(comments[1]?.body).toContain('it broke');
+    expect(comments[1]?.body).not.toContain(notice);
+    await tell({ failures: [], notices: [] }, env, { fetch: github, now });
+    expect(comments).toHaveLength(3);
+  });
+});

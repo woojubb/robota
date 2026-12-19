@@ -10,13 +10,13 @@ import {
   type IProjectView,
   type IRunView,
 } from '../../contracts/index.js';
-import { PlatformApiError } from '../../client/client.js';
 import { fill, modelsOf, submitCommand } from '../description.js';
 import { check, copyText, el, field, link } from '../dom.js';
+import { keepDraft, restoreDraft } from '../drafts.js';
 import { asWords } from '../format.js';
 import { answerOnce, insist, isUnanswered } from '../insist.js';
-import { apiUrl, client, errorText, guard, state } from '../state.js';
-import { refusal, runFacts, timeline, unconfirmed } from '../timeline.js';
+import { apiUrl, client, endSession, errorText, guard, isSessionEnd, state } from '../state.js';
+import { refusal, runFacts, runPageOf, timeline, unconfirmed } from '../timeline.js';
 import { connectionKindsOf } from './connections.js';
 
 const sampleOf = (capability: ICapabilityView | undefined): Record<string, unknown> => {
@@ -47,6 +47,8 @@ function requestForm(
   const required = new Set(
     Array.isArray(told) ? told.filter((key) => typeof key === 'string') : keys.slice(0, 1),
   );
+  /** Names a control for its draft, apart from the same field of another capability. */
+  const name = (part: string) => `${capability?.id}/${part}`;
   const readers: ((into: Record<string, unknown>) => void)[] = [];
   const open: HTMLElement[] = [];
   const folded: HTMLElement[] = [];
@@ -62,7 +64,7 @@ function requestForm(
     if (key === 'connection' && usable.length > 0) {
       const pick = el(
         'select',
-        {},
+        { name: name(`field/${key}`) },
         ...usable.map((entry) => el('option', { value: entry.name }, entry.name)),
       );
       readers.push((into) => (into[key] = pick.value));
@@ -71,6 +73,7 @@ function requestForm(
     }
     const text = typeof value === 'string';
     const area = el('textarea', {
+      name: name(`field/${key}`),
       rows: text ? (required.has(key) ? 4 : 2) : 10,
       spellcheck: text,
       required: required.has(key),
@@ -100,7 +103,11 @@ function requestForm(
 
   const models = modelsOf(capability);
   if (models.length > 1) {
-    const model = el('select', {}, ...models.map((name) => el('option', { value: name }, name)));
+    const model = el(
+      'select',
+      { name: name('model') },
+      ...models.map((id) => el('option', { value: id }, id)),
+    );
     if (typeof capability?.detail.defaultModel === 'string')
       model.value = capability.detail.defaultModel;
     readers.push((into) => (into.model = model.value));
@@ -109,7 +116,13 @@ function requestForm(
   }
 
   if (kinds.length > 0 && !('connection' in sample)) {
-    const boxes = usable.map((entry) => el('input', { type: 'checkbox', value: entry.name }));
+    const boxes = usable.map((entry) =>
+      el('input', {
+        type: 'checkbox',
+        name: name(`connection/${entry.name}`),
+        value: entry.name,
+      }),
+    );
     readers.push((into) => {
       const picked = boxes.filter((box) => box.checked).map((box) => box.value);
       if (picked.length > 0) into.connections = picked;
@@ -171,9 +184,10 @@ export async function playground(
   const last = new Map<string, string>();
   if (earlier?.status === 'succeeded') last.set(earlier.capability, earlier.id);
 
+  const draft = `playground/${project.id}`;
   const select = el(
     'select',
-    {},
+    { name: 'capability' },
     ...state.capabilities.map((capability) =>
       el(
         'option',
@@ -182,7 +196,6 @@ export async function playground(
       ),
     ),
   );
-  if (earlier) select.value = earlier.capability;
   const capability = () => state.capabilities.find((entry) => entry.id === select.value);
   const fields = el('div', { class: 'stack' });
   const json = el('textarea', { rows: 12, spellcheck: false, class: 'mono' });
@@ -201,18 +214,26 @@ export async function playground(
     const from = last.get(select.value);
     carryRow.hidden = from === undefined || capability()?.detail.continues !== true;
     carryText.textContent = `Continue from ${from ?? ''}`;
+    carry.name = `${select.value}/continue/${from ?? ''}`;
+  };
+  const drawMode = () => {
+    jsonField.hidden = !asJson.checked;
+    fields.hidden = asJson.checked;
+    // Hidden fields must not block sending what the JSON says.
+    for (const area of fields.querySelectorAll('textarea')) area.disabled = asJson.checked;
   };
   const draw = () => {
     form = requestForm(capability(), project, connections);
     fields.replaceChildren(...form.nodes);
+    json.name = `${select.value}/json`;
+    asJson.name = `${select.value}/as-json`;
     asJson.checked = false;
-    jsonField.hidden = true;
-    fields.hidden = false;
     unavailable.hidden = capability()?.available !== false;
     drawCarry();
     carry.checked = !carryRow.hidden;
+    restoreDraft(draft, node);
+    drawMode();
   };
-  select.onchange = draw;
   asJson.onchange = () => {
     message.textContent = '';
     if (asJson.checked) {
@@ -224,12 +245,8 @@ export async function playground(
         return;
       }
     }
-    jsonField.hidden = !asJson.checked;
-    fields.hidden = asJson.checked;
-    // Hidden fields must not block sending what the JSON says.
-    for (const area of fields.querySelectorAll('textarea')) area.disabled = asJson.checked;
+    drawMode();
   };
-  draw();
 
   /** What would be sent now, or undefined with the reason shown. */
   const read = () => {
@@ -305,6 +322,15 @@ export async function playground(
       ),
     ),
   );
+  const keep = keepDraft(draft, node);
+  restoreDraft(draft, node);
+  if (earlier) select.value = earlier.capability;
+  keep();
+  draw();
+  select.onchange = () => {
+    keep();
+    draw();
+  };
   node.onkeydown = (event) => {
     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
@@ -346,7 +372,7 @@ async function live(
       el(
         'p',
         { class: 'small' },
-        link(`#/projects/${project.id}/runs/${id}`, 'Open the run', 'text-link'),
+        link(runPageOf({ projectId: project.id, id }), 'Open the run', 'text-link'),
       ),
     );
   let run: IRunView | undefined;
@@ -363,7 +389,7 @@ async function live(
       tries: SUBMIT_TRIES,
     });
   } catch (error) {
-    if (isSignedOut(error)) throw error;
+    if (isSessionEnd(error)) throw error;
     if (isUnanswered(error))
       draw(unconfirmed(asked, 'The server did not answer. The run may have started all the same.'));
     else entry.replaceChildren(refusal(asked, error));
@@ -402,13 +428,14 @@ async function live(
         going,
       });
     } catch (error) {
-      if (isSignedOut(error)) throw error;
+      if (isSessionEnd(error)) {
+        // The run goes on; its own page shows it, where this one would start empty.
+        endSession(going() ? runPageOf(current) : undefined);
+        return undefined;
+      }
       show(`The run can no longer be read here: ${errorText(error)}.`);
       return undefined;
     }
   }
   return undefined;
 }
-
-const isSignedOut = (error: unknown): boolean =>
-  error instanceof PlatformApiError && error.code === 'unauthenticated';

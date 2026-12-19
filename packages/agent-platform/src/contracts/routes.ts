@@ -37,6 +37,9 @@ export const MANAGEMENT_ROUTES = {
   accountList: route('GET', '/v1/accounts', 'operator'),
   accountSetRole: route('PUT', '/v1/accounts/:accountId/role', 'operator'),
   accountRemove: route('DELETE', '/v1/accounts/:accountId', 'operator'),
+  // Named in the body, since an address in a path would end up in logs.
+  accountDisable: route('POST', '/v1/accounts/disable', 'operator'),
+  accountEnable: route('POST', '/v1/accounts/enable', 'operator'),
   projectList: route('GET', '/v1/projects', 'account'),
   projectCreate: route('POST', '/v1/projects', 'account'),
   projectGet: route('GET', '/v1/projects/:projectId', 'account'),
@@ -67,6 +70,8 @@ export const MANAGEMENT_ROUTES = {
   keyringGet: route('GET', '/v1/keyring', 'operator'),
   keyringReseal: route('POST', '/v1/keyring/reseal', 'operator'),
   backupExport: route('GET', '/v1/backup', 'operator'),
+  // For a key without operating power, so that what watches a deployment need not hold any.
+  backupSize: route('GET', '/v1/backup/size', 'project'),
   backupRestore: route('POST', '/v1/backup/restore', 'operator'),
 } as const satisfies Record<string, IRoute>;
 

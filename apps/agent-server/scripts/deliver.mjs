@@ -1,20 +1,20 @@
 #!/usr/bin/env node
 // Delivers the checked-out commit to one environment of the hosted server, staging or production (staging
-// first), and runs a model turn through it. Each deployment carries the commit in its message, so the
+// first), and has an agent run through it answer with a tool. Each deployment carries the commit in its message, so the
 // commit live before is known and is what to deliver again to undo. A change of the command protocol
 // between the live commit and this one stops the delivery, because executors still running the old
 // protocol could not settle the runs they hold; such a change needs a quiesced deploy (docs/README.md).
 //
 // Needs: a clean checkout, the owner's wrangler login or CLOUDFLARE_API_TOKEN, a Docker engine that builds
 // linux/amd64 images (DOCKER_CONTEXT), and a key of the environment's delivery project in DELIVERY_KEY:
-// the turn runs as that project, so a delivery holds no operating power.
+// the run is that project's, so a delivery holds no operating power.
 //
 //   node apps/agent-server/scripts/deliver.mjs --env=staging|production [--protocol-change] [--live=<sha>]
 import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { checkRun } from './run-check.mjs';
+import { checkDelivered } from './run-check.mjs';
 
 const app = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TARGETS = {
@@ -93,5 +93,7 @@ if (!quiesced && protocolAt(live) !== protocolAt(commit))
     `${name}: the command protocol changed since ${live}; deliver it quiesced (docs/README.md)`,
   );
 wrangler(['deploy', ...target.flags, '--message', `commit ${commit}`]);
-await checkRun(target.api, key);
-console.log(`${name}: ${commit} delivered, a run succeeded`);
+const checked = await checkDelivered(name, target.api, key);
+console.log(`${name}: ${commit} delivered`);
+// On a line of its own, where the workflow shows a warning as one.
+console.log(checked);

@@ -110,6 +110,26 @@ describe('gateway over the public contract', () => {
     expect((await runner.runToCompletion('run-0000000c', echo('x'))).status).toBe('succeeded');
   });
 
+  it('names the rule a run id breaks, and a field it does not know', async () => {
+    const h = await startHarness();
+    const project = await h.client.createProject('p');
+    const caller = h.client.withToken((await h.client.issueKey(project.id, 'k')).secret);
+    const body = { capability: TEXT_ECHO, request: { text: 'x' } };
+    const rule = /8 to 64 characters: letters, digits, _ or -/;
+    await expect(caller.putRun('short', body)).rejects.toThrow(rule);
+    await expect(caller.putRun('run with spaces', body)).rejects.toThrow(/^runId: /);
+    await expect(
+      caller.putRun('run-12345678', { ...body, previousRunId: 'short' }),
+    ).rejects.toThrow(rule);
+    await expect(caller.putRun('run-12345678', { ...body, webhook: 'x' } as never)).rejects.toThrow(
+      /^webhook: /,
+    );
+    await expect(h.client.createProject('q', { dailyLimit: 1 } as never)).rejects.toThrow(
+      /^limits\.dailyLimit: /,
+    );
+    await h.close();
+  });
+
   it('settles a failing run as failed with an error code and unknown usage', async () => {
     const { runner } = await projectWithKey();
     const run = await runner.runToCompletion('run-0000000d', echo('fail'));

@@ -4,15 +4,19 @@
  * `arguments`, a result with an `output`) and shows any other as JSON.
  */
 import { PlatformApiError } from '../client/client.js';
-import { TERMINAL_RUN_STATUSES, type IRunView } from '../contracts/index.js';
+import { TERMINAL_RUN_STATUSES, type IRunAction, type IRunView } from '../contracts/index.js';
 import { highlighted } from './code.js';
 import { el, field, check, type Child } from './dom.js';
 import { REQUEST_ERRORS, RUN_ERRORS, STATUS_WORDS, count, duration, timeOfDay } from './format.js';
-import { errorText, state } from './state.js';
+import { keepDraft, restoreDraft } from './drafts.js';
+import { endSession, errorText, isSessionEnd, state } from './state.js';
 
 type TFields = Record<string, unknown>;
 const fieldsOf = (value: unknown): TFields =>
   value !== null && typeof value === 'object' ? (value as TFields) : {};
+
+export const runPageOf = (run: Pick<IRunView, 'id' | 'projectId'>): string =>
+  `#/projects/${run.projectId}/runs/${run.id}`;
 
 export const isFinished = (run: IRunView): boolean => TERMINAL_RUN_STATUSES.includes(run.status);
 
@@ -32,12 +36,16 @@ export function runDuration(run: IRunView): string {
 export const unitOf = (capability: string): string =>
   state.capabilities.find((entry) => entry.id === capability)?.unit ?? 'unit';
 
+/** Whether a run of this capability can start from an earlier one. */
+export const continues = (capability: string): boolean =>
+  state.capabilities.find((entry) => entry.id === capability)?.detail.continues === true;
+
 export const runUsage = (run: IRunView): string =>
   !run.usage
     ? ''
     : run.usage.status === 'unknown'
       ? run.usage.units > 0
-        ? `at least ${count(run.usage.units, unitOf(run.capability))}`
+        ? `${run.usage.detail?.estimatedUnits ? 'about' : 'at least'} ${count(run.usage.units, unitOf(run.capability))}`
         : 'not reported'
       : count(run.usage.units, unitOf(run.capability));
 
@@ -84,6 +92,21 @@ function resultText(result: unknown): unknown {
   if (typeof fields.output === 'string') return fields.output;
   const values = Object.values(fields);
   return values.length === 1 && typeof values[0] === 'string' ? values[0] : result;
+}
+
+/**
+ * What a run ended with. A result may hold everything that was said, of which only the last text is new
+ * here: the timeline shows the others where they were said.
+ */
+function answerOf(run: IRunView): unknown {
+  const result = resultText(run.result);
+  const last = fieldsOf(run.steps?.at(-1)).text;
+  return typeof result === 'string' &&
+    typeof last === 'string' &&
+    last.trim() !== '' &&
+    result.trimEnd().endsWith(last.trim())
+    ? last
+    : result;
 }
 
 /** The steps as list items: a tool's result sits inside the call it answers. */
@@ -135,7 +158,18 @@ export const advice = (meaning: string, next: string): HTMLElement =>
 
 function ending(run: IRunView): HTMLLIElement {
   if (run.status === 'succeeded')
-    return item('end succeeded', 'Answer', foldable(resultText(run.result)));
+    return item(
+      'end succeeded',
+      'Answer',
+      foldable(answerOf(run)),
+      fieldsOf(run.result).cut === true
+        ? el(
+            'p',
+            { class: 'muted' },
+            `The answer reached its length limit and stops here.${continues(run.capability) ? ' Continue from this run to ask for the rest.' : ''}`,
+          )
+        : null,
+    );
   if (run.status === 'cancelled')
     return item('end cancelled', 'Cancelled', run.error ? el('p', {}, run.error.message) : null);
   const [meaning, next] = RUN_ERRORS[run.error?.code ?? 'failed'];
@@ -167,7 +201,7 @@ export function timeline(
     behind?: string;
   } = {},
 ): HTMLElement {
-  const answerText = run.status === 'succeeded' ? resultText(run.result) : undefined;
+  const answerText = run.status === 'succeeded' ? answerOf(run) : undefined;
   const asked = options.asked ?? state.asked.get(run.id);
   const pending = new Set(
     options.answer ? (callsOf(run.action?.request) ?? []).map((call) => call.id) : [],
@@ -189,9 +223,7 @@ export function timeline(
       ? item(
           'waiting',
           'Waiting for you',
-          options.answer
-            ? answerForm(run.action.request, (value) => options.answer!(run.action!.id, value))
-            : shown(run.action.request),
+          options.answer ? answerForm(run, run.action, options.answer) : shown(run.action.request),
           el(
             'p',
             { class: 'muted' },
@@ -262,11 +294,15 @@ function callFields(call: IAsked): { node: HTMLElement; read: () => unknown } {
   if (call.server !== undefined) {
     const choice = el(
       'select',
-      {},
+      { name: `${call.id}/decision` },
       el('option', { value: 'no' }, 'Decline'),
       el('option', { value: 'yes' }, 'Approve'),
     );
-    const reason = el('input', { maxLength: 500, placeholder: 'Ask a person first.' });
+    const reason = el('input', {
+      name: `${call.id}/reason`,
+      maxLength: 500,
+      placeholder: 'Ask a person first.',
+    });
     const reasonField = field('Reason the agent reads (optional)', reason);
     choice.onchange = () => (reasonField.hidden = choice.value === 'yes');
     return {
@@ -285,8 +321,13 @@ function callFields(call: IAsked): { node: HTMLElement; read: () => unknown } {
       }),
     };
   }
-  const output = el('textarea', { rows: 3, required: true, spellcheck: false });
-  const failed = el('input', { type: 'checkbox' });
+  const output = el('textarea', {
+    name: `${call.id}/output`,
+    rows: 3,
+    required: true,
+    spellcheck: false,
+  });
+  const failed = el('input', { type: 'checkbox', name: `${call.id}/failed` });
   return {
     node: el(
       'fieldset',
@@ -308,10 +349,10 @@ function callFields(call: IAsked): { node: HTMLElement; read: () => unknown } {
  * What the run asks, as a small form: you stand in for the program that will answer later. It stays
  * until the server accepts an answer, so a refused one can be corrected.
  */
-function answerForm(request: unknown, send: (answer: unknown) => Promise<void>): HTMLElement {
+function answerForm(run: IRunView, action: IRunAction, send: TAnswer): HTMLElement {
   const error = el('p', { class: 'form-error', attrs: { role: 'alert' } });
   const button = el('button', { type: 'submit' }, 'Send and continue');
-  const calls = callsOf(request);
+  const calls = callsOf(action.request);
   let content: HTMLElement[];
   let read: () => unknown;
   if (calls) {
@@ -319,11 +360,15 @@ function answerForm(request: unknown, send: (answer: unknown) => Promise<void>):
     content = entries.map((entry) => entry.node);
     read = () => ({ toolResults: entries.map((entry) => entry.read()) });
   } else {
-    const area = el('textarea', { rows: 6, spellcheck: false, value: '{}' });
-    content = [shown(request), field('Your answer (JSON)', area)];
+    const area = el('textarea', { name: 'answer', rows: 6, spellcheck: false, value: '{}' });
+    content = [shown(action.request), field('Your answer (JSON)', area)];
     read = () => JSON.parse(area.value) as unknown;
   }
   const form = el('form', { class: 'stack answer' }, ...content, error, el('div', {}, button));
+  restoreDraft(action.id, form);
+  // What depends on a decision follows the one put back.
+  for (const choice of form.querySelectorAll('select')) choice.dispatchEvent(new Event('change'));
+  keepDraft(action.id, form);
   form.onkeydown = (event) => {
     if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return;
     event.preventDefault();
@@ -342,7 +387,12 @@ function answerForm(request: unknown, send: (answer: unknown) => Promise<void>):
     }
     button.disabled = true;
     error.textContent = '';
-    send(answer).catch((failure: unknown) => {
+    send(action.id, answer).catch((failure: unknown) => {
+      if (isSessionEnd(failure)) {
+        // The run still waits, on the page that shows it with this form.
+        endSession(form.isConnected ? runPageOf(run) : undefined);
+        return;
+      }
       error.textContent = errorText(failure);
       button.disabled = false;
     });

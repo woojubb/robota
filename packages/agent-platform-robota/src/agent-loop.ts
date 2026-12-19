@@ -17,8 +17,16 @@ import {
   type IAgentToolCall,
   type TAgentStep,
 } from './agent-run.js';
+import { nothingWithinBound } from './length-bound.js';
 import type { IHostedTools } from './mcp-tools.js';
 import { modelFailure } from './model-failure.js';
+import { checkAllowance, estimateTokens } from './unit-limit.js';
+import {
+  DEFAULT_OUTPUT_TOKENS,
+  estimatedUse,
+  failedCallUnits,
+  unstatedCall,
+} from './unstated-use.js';
 
 /** The conversation as the loop keeps it between segments and runs: plain JSON, no provider objects. */
 export type TLoopMessage =
@@ -37,6 +45,8 @@ export interface IModelReply {
   content: string | null;
   toolCalls: ILoopToolCall[];
   usage: IUsage;
+  /** The reply ended because it reached the most tokens it may write. */
+  cut?: boolean;
 }
 
 /** One model call: the conversation so far, and the tools offered on this call (none on the last). */
@@ -66,8 +76,12 @@ interface IPendingResult {
 type TOffer = { kind: 'function' } | { kind: 'mcp'; server: string; approval: boolean };
 
 const STEP_OUTPUT_CHARS = 4_000;
+/** Of the same output as JSON writes it, where one character can take six bytes. */
+const STEP_OUTPUT_BYTES = 8 * 1024;
 /** Below the platform's bound on a run's saved state, with room for the JSON around the messages. */
 export const MAX_CONVERSATION_CHARS = 480 * 1024;
+/** Below the platform's bound on a run's result, even at three bytes a character. */
+const MAX_OUTPUT_CHARS = 80_000;
 
 const tooLarge = (state: IAgentRunState): boolean =>
   JSON.stringify(state).length > MAX_CONVERSATION_CHARS;
@@ -102,6 +116,7 @@ export async function runAgentSegment(
     })),
   ];
 
+  /** What the calls stated, and an estimate where one stated nothing: both count. */
   let usage: IUsage | undefined;
   let modelCalls: number;
   try {
@@ -130,15 +145,22 @@ export async function runAgentSegment(
           reason: 'agent.run/model-call-limit',
         });
       }
+      // However the last call's results came, from a server or from the caller, they count here.
+      if (modelCalls > 0 && tooLarge({ messages, modelCalls })) throw conversationTooLarge();
       // The last allowed call is made without tools, so the agent answers with what it has.
       const lastCall = modelCalls === request.maxModelCalls - 1;
+      const tools = lastCall ? [] : offered;
+      const prompt = estimateTokens(JSON.stringify([request.instructions ?? '', messages, tools]));
+      checkAllowance('agent.run', context.allowance, (usage?.units ?? 0) + prompt);
+      await context.spending(addUsage(usage, estimatedUse(prompt)));
+      if (signal.aborted) throw new ExecutionError('cancelled', 'The run was cancelled');
       let reply: IModelReply;
       try {
-        reply = await callModel(messages, { tools: lastCall ? [] : offered, signal });
+        reply = await callModel(messages, { tools, signal });
       } catch (error) {
-        // A call that failed may still have been charged, and nothing stated how much.
-        const status = usage ? 'reported' : 'unknown';
-        usage = addUsage(usage, { units: 0, detail: { unstatedCharges: 1 }, status });
+        const maxOutput = request.maxOutputTokens ?? DEFAULT_OUTPUT_TOKENS;
+        const call = { prompt, maxOutput, stopped: signal.aborted };
+        usage = addUsage(usage, unstatedCall(failedCallUnits(error, call)));
         if (error instanceof ExecutionError || signal.aborted) throw error;
         // Named here, at the call, so no other throw in the loop is mistaken for the model's.
         throw new ExecutionError('failed', 'The model call failed', {
@@ -147,6 +169,10 @@ export async function runAgentSegment(
       }
       modelCalls += 1;
       usage = addUsage(usage, reply.usage);
+      if (reply.usage.status === 'unknown') {
+        const written = estimateTokens(JSON.stringify([reply.content, reply.toolCalls]));
+        usage = addUsage(usage, estimatedUse(prompt + written));
+      }
       const toolCalls = lastCall ? [] : reply.toolCalls;
       messages.push({
         role: 'assistant',
@@ -158,10 +184,12 @@ export async function runAgentSegment(
 
       if (toolCalls.length === 0) {
         if (steps.length > 0) await context.report(steps);
+        const output = saidIn(messages);
+        if (output === '' && reply.cut) throw nothingWithinBound('agent.run');
         const state: IAgentRunState = { messages, modelCalls: 0 };
         // A conversation too long to save still delivers its answer; it just cannot be continued.
         return {
-          result: { output: reply.content ?? '', modelCalls },
+          result: { output, modelCalls, ...(reply.cut ? { cut: true } : {}) },
           usage: usage ?? UNKNOWN_USAGE,
           ...(tooLarge(state) ? {} : { state }),
         };
@@ -214,11 +242,7 @@ export async function runAgentSegment(
       if (asked.length > 0) {
         const action: IAgentRunAction = { toolCalls: asked };
         const state: IAgentRunState = { messages, modelCalls, pending };
-        if (tooLarge(state)) {
-          throw new ExecutionError('failed', 'The conversation grew too long to continue', {
-            reason: 'agent.run/conversation-too-large',
-          });
-        }
+        if (tooLarge(state)) throw conversationTooLarge();
         return { action, state, usage: usage ?? UNKNOWN_USAGE };
       }
       for (const call of toolCalls) {
@@ -239,6 +263,29 @@ export async function runAgentSegment(
       });
     throw new ExecutionError('failed', 'The agent run failed', { usage: usage ?? UNKNOWN_USAGE });
   }
+}
+
+const conversationTooLarge = (): ExecutionError =>
+  new ExecutionError('failed', 'The conversation grew too long to continue', {
+    reason: 'agent.run/conversation-too-large',
+  });
+
+/**
+ * What the agent said in this run, in order: every text since the run's own question, the last `user`
+ * message. Its last text is always whole; the earliest are left out when a result could not hold all.
+ */
+function saidIn(messages: TLoopMessage[]): string {
+  const question = messages.findLastIndex((message) => message.role === 'user');
+  const texts: string[] = [];
+  let length = 0;
+  for (const message of messages.slice(question + 1).reverse()) {
+    const text = message.role === 'assistant' ? (message.content ?? '').trim() : '';
+    if (text === '') continue;
+    length += text.length;
+    if (texts.length > 0 && length > MAX_OUTPUT_CHARS) break;
+    texts.unshift(text);
+  }
+  return texts.join('\n\n');
 }
 
 /**
@@ -317,18 +364,27 @@ function declined(reason?: string): { content: string; text: string; isError: bo
   return { content: `Error: ${text}`, text, isError: true };
 }
 
+/** The start of what a tool returned, as its step keeps it; the agent reads the whole. */
+function stepOutput(text: string): string {
+  let shown = text.slice(0, STEP_OUTPUT_CHARS);
+  for (;;) {
+    const bytes = new TextEncoder().encode(JSON.stringify(shown)).byteLength;
+    if (bytes <= STEP_OUTPUT_BYTES) return shown.length < text.length ? `${shown}…` : text;
+    shown = shown.slice(0, Math.floor((shown.length * STEP_OUTPUT_BYTES) / bytes));
+  }
+}
+
 function resultStep(
   result: IPendingResult,
   isError: boolean,
   server?: string,
   text?: string,
 ): TAgentStep {
-  const output = text ?? result.content;
   return {
     type: 'tool_result',
     id: result.toolCallId,
     name: result.name,
-    output: output.length > STEP_OUTPUT_CHARS ? `${output.slice(0, STEP_OUTPUT_CHARS)}…` : output,
+    output: stepOutput(text ?? result.content),
     ...(isError ? { isError: true } : {}),
     ...(server ? { server } : {}),
   };

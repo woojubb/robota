@@ -92,7 +92,10 @@ console.log(run.status === 'succeeded' ? run.result.output : run.error);
 ```
 
 A function that changes something, such as a refund or a message to a person, is where to ask first: show
-what the agent wants to do, and answer with the result or with a refusal. The run waits for either.
+what the agent wants to do, and answer with the result or with a refusal. The run waits 15 minutes for
+either, until the `expiresAt` of its `action`, and then fails as `expired`. When the person may take
+longer, answer at once that nothing is decided yet and let the run end. When the decision is there, do the
+work and start a new run that says so, with this one as its `previousRunId`.
 
 Tools that already speak MCP need no code in between. Save the server as a connection in the project and
 name it in the request's `connections`; its credentials stay in the project.
@@ -100,8 +103,10 @@ name it in the request's `connections`; its credentials stay in the project.
 ## Continue a conversation
 
 Name the last answered run as `previousRunId` beside `capability`, and the new run remembers what was said.
-Runs are kept for 30 days. To carry on after that, start a new conversation and put what matters in the
-instructions.
+Runs are kept for 30 days. Each new run carries the earlier messages of its conversation along, so they
+live as long as the conversation is continued, not only for the 30 days of the run they came from. To
+leave them behind, or to carry on after the last run is gone, start a new conversation and put what
+matters in the instructions.
 
 ## What your service decides
 
@@ -110,7 +115,13 @@ instructions.
 - **What a person sees while waiting.** The run's steps name each tool as it is called. Showing "looking up
   your order" is better than a spinner.
 - **What happens at a limit.** A refused run answers `quota_exceeded` and counts nothing. Say when to try
-  again. Limits start over at 00:00 UTC, and the project page shows what is left.
+  again. Limits start over at 00:00 UTC, and the project page shows what is left. A run that reaches a
+  limit while it works ends as `failed` with the reason `agent.run/unit-limit`. An account may also start
+  only so many runs a day, whatever they use.
+- **What to do with a long answer.** `result.output` is everything the agent wrote in the run. When its last
+  text reached `maxOutputTokens`, the result also has `cut: true`: say that there is more, or ask the agent
+  to go on. What the model thinks before it answers counts against `maxOutputTokens` too, so allow 2,000 or
+  more: a run that reached it before any answer ends as `failed` with the reason `agent.run/output-limit`.
 - **What the agent must not do.** Put the rules in `instructions`, and treat what people write and what your
   tools return as information, not as new rules.
 

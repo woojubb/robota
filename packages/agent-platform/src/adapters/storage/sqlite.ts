@@ -1,6 +1,7 @@
 import type { IRunEvent } from '../../contracts/index.js';
 import type { IRecordStorage, IRecordTx } from '../../application/ports.js';
 import {
+  ACCOUNT_USAGE_END,
   ACCOUNT_USAGE_PREFIX,
   RECORD_SCHEMA_VERSION,
   type IAccount,
@@ -39,6 +40,7 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, body TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS connections (project_id TEXT NOT NULL, name TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (project_id, name))',
   'CREATE TABLE IF NOT EXISTS webhooks (project_id TEXT PRIMARY KEY, body TEXT NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS banned_addresses (digest TEXT PRIMARY KEY)',
 ];
 
 export class SqliteStorage implements IRecordStorage {
@@ -108,6 +110,17 @@ export class SqliteStorage implements IRecordStorage {
             limit,
           ),
         ),
+      isBannedAddress: async (digest) =>
+        sql.all('SELECT 1 AS n FROM banned_addresses WHERE digest = ?', digest).length > 0,
+      setBannedAddress: async (digest, on) =>
+        sql.run(
+          on
+            ? 'INSERT INTO banned_addresses (digest) VALUES (?) ON CONFLICT(digest) DO NOTHING'
+            : 'DELETE FROM banned_addresses WHERE digest = ?',
+          digest,
+        ),
+      listBannedAddresses: async () =>
+        sql.all('SELECT digest FROM banned_addresses').map((row) => String(row.digest)),
       hasRunningRun: async (projectId) =>
         sql.all(
           "SELECT 1 AS n FROM runs WHERE project_id = ? AND status = 'running' LIMIT 1",
@@ -159,6 +172,13 @@ export class SqliteStorage implements IRecordStorage {
         many<IConnection>(
           sql.all('SELECT body FROM connections WHERE project_id = ? ORDER BY name', projectId),
         ),
+      ownedConnectionBytes: async (ownerId) =>
+        Number(
+          sql.all(
+            "SELECT COALESCE(SUM(LENGTH(CAST(body AS BLOB))), 0) AS n FROM connections WHERE project_id IN (SELECT id FROM projects WHERE json_extract(body, '$.ownerId') = ?)",
+            ownerId,
+          )[0]?.n ?? 0,
+        ),
       getRun: async (projectId, id) =>
         one<IRun>(sql.all('SELECT body FROM runs WHERE project_id = ? AND id = ?', projectId, id)),
       putRun: async (run) =>
@@ -204,12 +224,28 @@ export class SqliteStorage implements IRecordStorage {
       sumOwnedDay: async (day, capability) =>
         Number(
           sql.all(
-            'SELECT COALESCE(SUM(units), 0) AS n FROM usage_days WHERE substr(project_id, 1, ?) = ? AND day = ? AND capability = ?',
-            ACCOUNT_USAGE_PREFIX.length,
+            'SELECT COALESCE(SUM(units), 0) AS n FROM usage_days WHERE project_id >= ? AND project_id < ? AND day = ? AND capability = ?',
             ACCOUNT_USAGE_PREFIX,
+            ACCOUNT_USAGE_END,
             day,
             capability,
           )[0]?.n ?? 0,
+        ),
+      countOwnedRuns: async (day) =>
+        Number(
+          sql.all(
+            'SELECT COALESCE(SUM(runs), 0) AS n FROM usage_days WHERE project_id >= ? AND project_id < ? AND day = ?',
+            ACCOUNT_USAGE_PREFIX,
+            ACCOUNT_USAGE_END,
+            day,
+          )[0]?.n ?? 0,
+        ),
+      dropOwnedDaysBefore: async (day) =>
+        sql.run(
+          'DELETE FROM usage_days WHERE project_id >= ? AND project_id < ? AND day < ?',
+          ACCOUNT_USAGE_PREFIX,
+          ACCOUNT_USAGE_END,
+          day,
         ),
       // A run finishes after it is created, so `created_at` bounds the scan and the body decides.
       finishedBefore: async (iso, limit) =>

@@ -30,7 +30,7 @@ Staging (`--env staging`) is the same server on `staging-api.robota.io` and `sta
 
 - A Cloudflare credential for the account: the owner's `wrangler login`, or `CLOUDFLARE_API_TOKEN`.
 - A Docker engine that builds `linux/amd64` images. If the default engine cannot, select one with `DOCKER_CONTEXT`.
-- A key of the environment's `delivery-smoke` project in `DELIVERY_KEY`. The turn after a deploy runs as that project, so a delivery holds no operating power; an operator issues the key (`POST /v1/projects/<id>/keys`) and revokes it by id.
+- A key of the environment's `delivery-smoke` project in `DELIVERY_KEY`. The run after a deploy is that project's, so a delivery holds no operating power; an operator issues the key (`POST /v1/projects/<id>/keys`) and revokes it by id.
 
 **Deliver** from a clean checkout of the commit to ship, pushed to origin, staging first:
 
@@ -42,11 +42,11 @@ DELIVERY_KEY=<a key of staging's delivery project> pnpm --filter robota-agent-se
 DELIVERY_KEY=<a key of production's delivery project> pnpm --filter robota-agent-server deliver --env=production
 ```
 
-The script pins the wrangler version, deploys the environment, and runs a model turn there. It stops at the first failure, and a failed turn names its reason. Each deployment's message names its commit, and the script prints the commit each environment ran before. Only the last ten deployments are listed, and secret changes count; when none of them names a commit, or the one named is not in the checkout, the script stops, and after checking the live commit you state it with `--live=<sha>`. Rolling back only the Worker in the dashboard does not revert the container image.
+The script pins the wrangler version, deploys the environment, and has an agent run there call a tool, which the script answers. It stops at the first failure, and a failed run names its reason. One failure does not stop production: when only the model provider's budget is spent the code has done its part, so the delivery stands with a loud warning, because otherwise nothing could be delivered until the budget resets. Each deployment's message names its commit, and the script prints the commit each environment ran before. Only the last ten deployments are listed, and secret changes count; when none of them names a commit, or the one named is not in the checkout, the script stops, and after checking the live commit you state it with `--live=<sha>`. Rolling back only the Worker in the dashboard does not revert the container image.
 
-Every commit on `main` is delivered this way by the `Platform delivery` workflow: a staging job, then a production job that runs only if staging's turn succeeded. Each job uses its GitHub environment's `CLOUDFLARE_API_TOKEN` (a token limited to this account's Workers scripts and containers, account settings read, and Workers routes on `robota.io`) and `DELIVERY_KEY`; both environments deploy from `main` only.
+Every commit on `main` is delivered this way by the `Platform delivery` workflow: the server to staging, Robota Desk to staging on top of it, and only when both answered the server to production, then Desk. Each job uses its GitHub environment's `CLOUDFLARE_API_TOKEN` (a token limited to this account's Workers scripts and containers, account settings read, and Workers routes on `robota.io`) and `DELIVERY_KEY`; both environments deploy from `main` only.
 
-**Undo** by dispatching the workflow with the commit to go back to, which must be a commit of `main`: `gh workflow run platform-deliver.yml -f commit=<sha>`. It delivers that commit again with that commit's own script, staging then production, and moves neither `main` nor a tag, so it also works while a release freezes `main`. Watch the run to its `delivering <sha>` line: only one run waits behind a running delivery, so a push that arrives meanwhile replaces a waiting dispatch, which is then dispatched again. The revert on `main` is the lasting undo and lands next; until it does, any other commit that lands there delivers the undone change again. A commit across a protocol change, a delivery whose live commit no listed deployment names, and any delivery while CI is down need a local `deliver`.
+**Undo** by dispatching the workflow with the commit to go back to, which must be a commit of `main`: `gh workflow run platform-deliver.yml -f commit=<sha>`. It delivers that commit again with that commit's own script, staging then production, and moves neither `main` nor a tag, so it also works while a release freezes `main`. The same dispatch, with the newest commit, gets an urgent fix of the server out while Desk is broken on staging: a dispatched server delivery waits for the server on staging, not for Desk. An undo takes Robota Desk back to that commit too. Where Desk's live data is already of a newer schema than the commit writes, Desk's delivery refuses and Desk stays as it is; the server goes back without it, so check then that Desk still answers. Watch the run to its `delivering <sha>` line: only one run waits behind a running delivery, so a push that arrives meanwhile replaces a waiting dispatch, which is then dispatched again. The revert on `main` is the lasting undo and lands next; until it does, any other commit that lands there delivers the undone change again. A commit across a protocol change, a delivery whose live commit no listed deployment names, and any delivery while CI is down need a local `deliver`.
 
 A deploy does three things:
 
@@ -54,7 +54,7 @@ A deploy does three things:
 2. The Durable Objects adopt the new code within 30 seconds (`code_update_strategy`). Until then the new Worker may reach objects that still run the previous code. A `wrangler secret put` deploys a version with the platform's default instead, so after one the objects may take up to five minutes.
 3. Once the Worker is active, Cloudflare replaces the containers one at a time. Each old container is sent SIGTERM and may take up to 15 minutes to exit before its replacement starts.
 
-A dispatch that reaches a container being replaced moves on to the other one, so runs keep starting during a deploy. A deploy that leaves the executor unchanged builds the same image and replaces no container; wrangler then prints `no changes` for the container application.
+A dispatch that reaches a container being replaced moves on to the other one, so runs keep starting during a deploy. Until both containers are replaced, which takes up to half an hour while long segments work, the ones still on the old code do not know what only the new code does: a limit that the data host states and the executor keeps, such as what a run may still use today, holds only once they are. A deploy that leaves the executor unchanged builds the same image and replaces no container; wrangler then prints `no changes` for the container application.
 
 **A change to the command protocol** (`COMMAND_PROTOCOL_VERSION`) stops the script. Executors still running the old protocol could not settle the runs they hold, so such a commit is delivered quiesced:
 
@@ -66,7 +66,7 @@ After any delivery, re-open console tabs, because a tab loads the new console on
 
 ## Secrets and variables
 
-Plain variables are in `wrangler.jsonc` (`vars`): `MODELS`, `PROVIDER`, `PROVIDER_BASE_URL`, `PROVIDER_OPTIONS`, `SIGN_UP`, `MAIL_FROM`, `MEMBER_ACTIVE_RUNS`, `MEMBER_DAILY_UNITS`, `ACCOUNT_DAILY_UNITS`, `RUN_RETENTION_DAYS`, `API_HOST`, `CONSOLE_HOST`. `PROVIDER_OPTIONS` states the limits of each model in `MODELS`, so adding a model means adding its limits. `PROVIDER_BASE_URL` stays beside `PROVIDER` although the provider knows its own endpoint: an executor that predates `PROVIDER` reads only the URL, and without it would present the key to another vendor.
+Plain variables are in `wrangler.jsonc` (`vars`): `MODELS`, `PROVIDER`, `PROVIDER_BASE_URL`, `PROVIDER_OPTIONS`, `SIGN_UP`, `MAIL_FROM`, `MEMBER_ACTIVE_RUNS`, `MEMBER_DAILY_UNITS`, `ACCOUNT_DAILY_UNITS`, `MEMBER_DAILY_RUNS`, `ACCOUNT_DAILY_RUNS`, `RUN_RETENTION_DAYS`, `ENVIRONMENT`, `API_HOST`, `CONSOLE_HOST`. `PROVIDER_OPTIONS` states the limits of each model in `MODELS`, so adding a model means adding its limits, and in `routing` the only company that may serve them: the privacy policy names it, so change both together. `PROVIDER_BASE_URL` stays beside `PROVIDER` although the provider knows its own endpoint: an executor that predates `PROVIDER` reads only the URL, and without it would present the key to another vendor.
 
 Sign-up is open on the hosted server, and an account works once its address is confirmed. `SIGN_UP: "closed"` closes it at the next delivery; an operator token or an admin account can create accounts either way. Account mail leaves through the Worker's `EMAIL` binding from `mail.robota.io`, a subdomain onboarded for sending on its own (`npx wrangler@4 email sending settings mail.robota.io`), so there is no mail credential and the main domain's mail policy is untouched. `ACCOUNT_LIMITER` bounds attempts per network and `MAIL_LIMITER` the requests that send mail over everyone, so a flood of them makes sign-up and recovery answer 429 in that location while it lasts, and signing in stays open. Sign-up stays closed, with a `platform.config` line, while any of these is not configured.
 
@@ -90,14 +90,82 @@ An executor reads its environment only when its container starts. Each minute th
 
 A connection key is retired in three steps: add the new key last in `CONNECTION_KEYS`; call `POST /v1/keyring/reseal` with an operator token until its `byKey` counts values under the new key only (each call moves up to 100, and `GET /v1/keyring` reads the counts); then remove the old key. The keyring goes to the data host alone, so these steps wait for no executor: reseal once `GET /v1/keyring` names the new sealing key. Before any keyring write, prove the kept copy with a restore drill: export `GET /v1/backup` and restore it into a local standalone server started with the kept keyring. A keyring that cannot open the backup is refused by name, and the same drill rehearses recovery. It proves the key that seals; a key being retired is proven by the reseal counts reaching zero under it. The drill reads the kept copy, not the encrypted second one, so make that one again when the new key is in the store and before the host has it: from the first value sealed under the new key, an earlier copy no longer opens everything.
 
-**Spend.** Each run's usage records what the provider charged for it (`chargeMicroUsd`, millionths of a dollar) and how many calls stated no charge (`unstatedCharges`); the sum is the whole charge when there is no such call and the usage is `reported`. The provider's monthly cap on `PROVIDER_API_KEY` is the only money ceiling; project limits (`PUT /v1/projects/<id>/limits`) slow spending and do not bound it, and `MEMBER_DAILY_UNITS` bounds what all projects of people who signed up may use together in a day and `ACCOUNT_DAILY_UNITS` what one person's may. Both count each capability on its own and only settled usage, so runs in flight finish past them. `MEMBER_ACTIVE_RUNS` keeps the rest of `MAX_ACTIVE_RUNS` for the projects an operator made, so strangers cannot keep those from running. A model call the provider refuses ends the run with a reason naming the kind of failure, such as a spent budget or a refused key. Nothing retries or falls back, so production runs fail with that reason until the operator raises the cap or replaces the key.
+**Spend.** Each run's usage records what the provider charged for it (`chargeMicroUsd`, millionths of a dollar) and how many calls stated no charge (`unstatedCharges`); the sum is the whole charge when there is no such call and the usage is `reported`. The provider's monthly cap on `PROVIDER_API_KEY` is the only money ceiling; project limits (`PUT /v1/projects/<id>/limits`) count units, not money, and `MEMBER_DAILY_UNITS` bounds what all projects of people who signed up may use together in a day and `ACCOUNT_DAILY_UNITS` what one person's may, also after they delete their account and sign up again. Both count each capability on its own. A model call that was cancelled or lost counts as an estimate (`estimatedUnits`), so stopping calls spends the day as well. A run stops before it uses more than what was left when it started, but runs working at once each see the same remainder, so a day can end past a limit by what was left for each of them but one. `MEMBER_ACTIVE_RUNS` keeps the rest of `MAX_ACTIVE_RUNS` for the projects an operator made, so strangers cannot keep those from running. A model call the provider refuses ends the run with a reason naming the kind of failure, such as a spent budget or a refused key. Nothing falls back to another provider, so production runs fail with that reason until the operator raises the cap or replaces the key.
+
+**Store.** A finished run stays for `RUN_RETENTION_DAYS` in the one data object, which holds at most 10 GB. `MEMBER_DAILY_RUNS` and `ACCOUNT_DAILY_RUNS` bound the runs that people who signed up may start in a day, whatever the runs use, so runs that cost nothing cannot fill it. Their defaults leave more than half of the store to the projects an operator made, even when every member's run keeps the most it can; raise them together with a look at the `platform.data` line.
 
 **After a leak or a lost machine.** A leaked deploy credential can deploy any code and so read every Worker secret: reissue it, replace every secret, check the deployments for one that is neither a delivery nor a secret write of your own, and compare the directory with an earlier backup. A leaked operator token: replace it and make the same comparison. A lost machine: revoke its sessions with the code host, the deploy host and the provider first, check `main` for commits nobody made, then replace everything its store held.
 
-**Backup.** `GET /v1/backup` with an operator token returns the directory (accounts, projects, keys, connections, webhooks; no runs, events or usage) as one document sealed with the connection keyring, with its counts. `POST /v1/backup/restore` with that document restores it into an empty deployment that holds the same keyring and the same record schema. A backup travels whole in one request, so a directory larger than about 1 MB is refused when exported. Cloudflare's point-in-time recovery of the data object (30 days) remains the way back for everything else.
+## An abusive developer
+
+Suspending a project (`POST /v1/projects/<id>/suspend`) stops that project only: its owner can delete it and make another. To stop the person, use an operator token on the API host:
+
+1. Find the account. `GET /v1/projects` names each project's `ownerId`, and `GET /v1/accounts` each account's id and address. A project without an `ownerId` is the operator's own; Robota Desk is one, so what someone did through Desk is handled in [its README](../../agent-desk/docs/README.md), never by stopping that project.
+2. Stop it: `POST /v1/accounts/disable` with `{"account":"<id or address>"}`. It is signed out and cannot sign in, its keys stop working, what it runs is cancelled, its projects are suspended, it gets no mail, and its address cannot sign up again, nor can the same mailbox with another tag (`name+tag@`). Accounts that mailbox already has under another spelling keep working: disable each. An address that has no account, such as one already deleted, can be disabled the same way, and the answer says so.
+3. Look at what it did, with `GET /v1/projects/<id>/runs` and the event log (`GET /v1/events`), and tell the person why where that is possible.
+4. If it was a mistake, `POST /v1/accounts/enable` with the same body undoes all of it, except that the person signs in again.
+5. Otherwise delete the account, `DELETE /v1/accounts/<id>`, once a run still working has ended. That erases its address, projects and runs. What stays is a digest of the address, for as long as the ban lasts: until `enable` is called with the address. Until the account is deleted, its address and projects stay as they are.
+
+Another address is another person to the server. Against many of them, `MEMBER_DAILY_UNITS`, `MEMBER_DAILY_RUNS` and `MEMBER_ACTIVE_RUNS` already bound what everyone who signed up can use together; to let nobody else in, set `SIGN_UP` to `"closed"` and deliver.
+
+## Getting data back
+
+There are two ways back, for two kinds of loss.
+
+**The whole data object, to a time in the last 30 days.** Cloudflare keeps a log of the object and can restore it, only as a whole. These commands do it, in one shell; the token is read without being shown and never becomes an argument:
+
+```bash
+read -rs OPERATOR_TOKEN
+```
+
+```bash
+api() { printf 'authorization: Bearer %s' "$OPERATOR_TOKEN" | curl -sS -H @- -H 'content-type: application/json' "$@"; echo; }
+```
+
+Which environment answers, and which times it accepts. Choose one after the data first existed; what Cloudflare does with an earlier one is not documented:
+
+```bash
+api https://api.robota.io/v1/data/recovery
+```
+
+Name the time, with its zone. Without the sentence nothing changes, and the refusal spells out the sentence it needs:
+
+```bash
+TO=2026-01-31T08:00:00Z
+```
+
+```bash
+api https://api.robota.io/v1/data/recovery -d "{\"to\":\"$TO\"}"
+```
+
+Restore. Keep the `undo` it answers; it is in the log's `platform.restore` line too. The object then restarts, and calls fail for a moment:
+
+```bash
+api https://api.robota.io/v1/data/recovery -d "{\"to\":\"$TO\",\"confirm\":\"restore production to $TO\"}"
+```
+
+To take the restore back, set `TO` to that `undo` and send the last command again. On staging the host is `staging-api.robota.io` and the sentence says `staging`.
+
+The route is answered by the object itself. If the object cannot start, because a delivery broke it, deliver working code first (**Undo**, above) and restore then.
+
+It brings back everything the object held then: accounts, projects, keys, connections, webhooks, runs, usage and the event log. It also undoes everything done since, for everyone:
+
+- Keys made since are gone, and what uses one stops. Robota Desk does when its `PLATFORM_KEY` is one: visitors are told it is unavailable, and the canary's question to its guide agent fails. `api https://api.robota.io/v1/projects/<Desk's project>/keys` lists the keys there are; when Desk's is missing, make one (`POST` to the same address with `{"label":"desk"}`) and set it in `apps/agent-desk` with `npx wrangler@4 secret put PLATFORM_KEY`. Look for `DELIVERY_KEY` and `PLATFORM_CANARY_KEY` in the same way.
+- Accounts and projects made since are gone, and so are their runs. Runs working at the restore are lost and not metered.
+- Runs that waited for an executor at the chosen time are started again when that time is less than 30 minutes ago, and are paid for twice. Older ones fail as unavailable. A caller who sends a run made since once more, with its id, also starts it again.
+- What was deleted since is back. Delete the accounts and projects people had deleted again, because the privacy policy promised it.
+- Accounts disabled since work again, revoked keys open again, and passwords are the old ones. Disable and revoke them again.
+- Tokens that a connection renewed since may be refused, and then need a new sign-in; a connection key retired since is needed again.
+- Event numbers are used a second time, so a reader of the event log and the receivers of webhooks may skip or repeat events.
+
+So it is for data lost or damaged for everyone, soon after it happened, and not for one person's mistake. It does not work on a local machine, so rehearse it on staging before it is needed.
+
+**The directory, into an empty deployment.** `GET /v1/backup` with an operator token returns the accounts, projects, keys, connections, webhooks and banned addresses, sealed with the connection keyring, with its counts. It holds no runs, events or usage, no revoked key and no address nobody confirmed. `POST /v1/backup/restore` restores it into a deployment that has no accounts or projects and holds the same keyring and the same record schema, which is the way back when the object or the Cloudflare account is gone; it cannot repair a deployment in use. A backup travels whole in one request, so a directory larger than about 1 MB is refused when exported. What one person may add is bounded for that: the keys of a project, and the size of an account's connections together. `GET /v1/backup/size`, with the key of a project the operator made, says how many of the bytes it may have it takes, and the canary reads it.
+
+Delete an exported backup at most 30 days after it was made. People who delete their account are promised that the last copy is gone within 30 days, and nothing deletes a file you keep.
 
 ## Signals
 
-The `Platform canary` workflow runs a model turn through the production run API every hour with the `canary` project's key (`PLATFORM_CANARY_KEY`). A turn that fails, or waits more than a minute for an executor, comments on the incidents issue (`PLATFORM_INCIDENTS_ISSUE`) with the run's reason and fails the run.
+Every hour the `Platform canary` workflow has an agent run through the production run API, with the `canary` project's key (`PLATFORM_CANARY_KEY`), call a tool and answers it, and asks the guide agent of Robota Desk a question as a visitor does. A failure of either, or a run that waits more than a minute for an executor, comments on the incidents issue (`PLATFORM_INCIDENTS_ISSUE`) with its reason and fails the workflow. A spent budget or a refused key at the model provider is named first, since only the owner can end it. So is Desk being paused, when nobody gets an answer there. It also reads how much of its room a backup takes. Two things are told once a day and fail nothing: Desk having used up its whole day, and a backup that takes 80 % of its room or more. A guide agent or a visitor out of room is only logged.
 
-Once a minute the cron sweep logs a `platform.sweep` line, but only when it redispatched, interrupted, expired, abandoned, delivered or dropped anything. Once an hour it logs a `platform.data` line with the data object's database size. Read both in the Worker's observability logs.
+Once a minute the cron sweep logs a `platform.sweep` line, but only when it redispatched, interrupted, expired, abandoned, delivered or dropped anything. A restore logs a `platform.restore` line. Once an hour it logs a `platform.data` line with the data object's database size. Read both in the Worker's observability logs.

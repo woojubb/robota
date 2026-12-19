@@ -16,6 +16,7 @@ const context: IExecutionContext = {
   saveConnectionSecrets: async () => false,
   claimConnectionRenewal: async () => true,
   flagConnection: async () => undefined,
+  spending: async () => undefined,
   report: async () => true,
 };
 
@@ -99,13 +100,13 @@ describe('RobotaAgentRun model calls', () => {
     });
   });
 
-  it('reports unknown units for a reply whose provider stated no counts', async () => {
-    const outcome = await run(counting('none'));
-    expect(outcome).toMatchObject({ usage: { units: 0, status: 'unknown' } });
-  });
-
-  it('reports unknown units for counts the provider stated as incomplete', async () => {
-    const outcome = await run(counting('partial'));
-    expect(outcome).toMatchObject({ usage: { units: 0, status: 'unknown' } });
-  });
+  it.each(['none', 'partial'] as const)(
+    'estimates the units of a reply whose provider stated its counts as %s, and says so',
+    async (stated) => {
+      const { usage } = await run(counting(stated));
+      expect(usage.status).toBe('unknown');
+      expect(usage.units).toBeGreaterThan(0);
+      expect(usage.detail.estimatedUnits).toBe(usage.units);
+    },
+  );
 });

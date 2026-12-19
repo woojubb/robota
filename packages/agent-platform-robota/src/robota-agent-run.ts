@@ -20,13 +20,14 @@ import { resolveMcpConnections } from './mcp-connection.js';
 import { watchConsent } from './consent.js';
 import { egressFetch } from './egress-fetch.js';
 import { connectMcpServers } from './mcp-tools.js';
+import { reachedLengthBound } from './length-bound.js';
 import { callsUsage } from './model-usage.js';
 import { AGENT_RUN, type IAgentRunResult, type IAgentRunRunRequest } from './agent-run.js';
 import type { IRobotaAgentTurnConfig } from './robota-executor.js';
+import { DEFAULT_OUTPUT_TOKENS } from './unstated-use.js';
 
 const DEFAULT_INSTRUCTIONS =
   'You are a helpful agent. Use the tools you are given when they help, and answer plainly when you are done.';
-const DEFAULT_OUTPUT_TOKENS = 1_024;
 
 export interface IRobotaAgentRunConfig extends IRobotaAgentTurnConfig {
   /**
@@ -145,6 +146,7 @@ function modelCall(provider: IAIProvider, request: IAgentRunRunRequest): TModelC
       content: typeof reply.content === 'string' && reply.content !== '' ? reply.content : null,
       toolCalls,
       usage: callsUsage(calls),
+      cut: reachedLengthBound(reply),
     };
   };
 }

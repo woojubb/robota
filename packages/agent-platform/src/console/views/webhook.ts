@@ -4,8 +4,9 @@
  */
 import { PlatformApiError } from '../../client/client.js';
 import type { IProjectView, IWebhookView } from '../../contracts/index.js';
-import { check, confirmButton, el, facts, field, instant, link } from '../dom.js';
-import { client, navigate, guard, say, state } from '../state.js';
+import { confirmButton } from '../confirm.js';
+import { check, el, facts, field, instant, link } from '../dom.js';
+import { client, goOn, guard, onSubmit, state } from '../state.js';
 import { secretLine } from './keys.js';
 
 const EVENTS = {
@@ -30,8 +31,8 @@ export async function webhook(project: IProjectView): Promise<HTMLElement> {
         el('p', { class: 'muted' }, error.message),
       );
   }
-  const issued = state.issuedSecret;
-  state.issuedSecret = undefined;
+  const issued = state.issuedSecret?.projectId === project.id ? state.issuedSecret.secret : '';
+  if (issued) state.issuedSecret = undefined;
   const page = `#/projects/${project.id}/webhook`;
   const url = el('input', {
     type: 'url',
@@ -47,6 +48,7 @@ export async function webhook(project: IProjectView): Promise<HTMLElement> {
     input: el('input', { type: 'checkbox', checked: chosen.has(type) }),
   }));
   const save = el('button', { type: 'submit' }, current ? 'Save webhook' : 'Add webhook');
+  const message = el('p', { class: 'form-error', attrs: { role: 'alert' } });
   const form = el(
     'form',
     { class: 'stack medium' },
@@ -57,27 +59,28 @@ export async function webhook(project: IProjectView): Promise<HTMLElement> {
       el('legend', {}, 'Tell me when'),
       ...boxes.map(({ input, type, meaning }) => check(input, `${meaning} (${type})`)),
     ),
+    message,
     el('div', {}, save),
   );
-  const submit = (rotateSecret: boolean) =>
-    guard(async () => {
-      const events = boxes.filter(({ input }) => input.checked).map(({ type }) => type);
-      if (events.length === 0) {
-        say('Choose at least one event', true);
-        return;
-      }
-      const saved = await client.putWebhook(project.id, {
-        url: url.value.trim(),
-        events,
-        ...(rotateSecret ? { rotateSecret } : {}),
-      });
-      state.issuedSecret = saved.secret;
-      navigate(page, saved.secret ? 'Webhook saved with a new secret' : 'Webhook saved');
+  const put = async (rotateSecret: boolean) => {
+    const events = boxes.filter(({ input }) => input.checked).map(({ type }) => type);
+    if (events.length === 0) {
+      message.textContent = 'Choose at least one event.';
+      return;
+    }
+    const { secret } = await client.putWebhook(project.id, {
+      url: url.value.trim(),
+      events,
+      ...(rotateSecret ? { rotateSecret } : {}),
     });
-  form.onsubmit = (event) => {
-    event.preventDefault();
-    void submit(false);
+    if (secret) state.issuedSecret = { projectId: project.id, secret };
+    goOn(
+      form,
+      page,
+      secret ? `Webhook of ${project.name} saved with a new secret` : 'Webhook saved',
+    );
   };
+  onSubmit(form, save, message, () => put(false));
   return el(
     'div',
     {},
@@ -106,22 +109,24 @@ export async function webhook(project: IProjectView): Promise<HTMLElement> {
       ? el(
           'div',
           { class: 'row' },
-          confirmButton(
-            'Issue a new secret',
-            'Replace the old one now',
-            () => void submit(true),
-            'secondary',
-          ),
-          confirmButton(
-            'Delete webhook',
-            'Delete for good',
-            () =>
-              void guard(async () => {
+          confirmButton({
+            label: 'Issue a new secret',
+            confirmLabel: 'Replace the old one',
+            consequence: 'The old secret stops working at once, so your server needs the new one.',
+            action: () => guard(() => put(true)),
+            class: 'secondary',
+          }),
+          confirmButton({
+            label: 'Delete webhook',
+            confirmLabel: 'Delete for good',
+            consequence: 'The address gets no more events, and its secret is erased.',
+            action: () =>
+              guard(async () => {
                 await client.deleteWebhook(project.id);
-                navigate(page, 'Webhook deleted');
+                goOn(form, page, 'Webhook deleted');
               }),
-            'danger',
-          ),
+            class: 'danger',
+          }),
         )
       : null,
   );

@@ -27,6 +27,8 @@ export interface IAccount extends IAccountView {
    * appears in no view and no account state.
    */
   mailClaims?: { last: string; day: string; count: number; noticeDay?: string };
+  /** The projects disabling this account suspended, which enabling it resumes. As private as the claims. */
+  stoppedProjects?: string[];
 }
 
 export interface IApiKey {
@@ -50,7 +52,8 @@ export interface IRun {
   projectId: string;
   capability: string;
   status: TRunStatus;
-  request: unknown;
+  /** Kept only until the run ends: it is what a segment starts from, and nothing reads it afterwards. */
+  request?: unknown;
   /** Digest of the normalized request; the same id with another request is a conflict. */
   requestDigest: string;
   createdAt: string;
@@ -63,6 +66,11 @@ export interface IRun {
   usage?: IUsage;
   cancelRequested?: boolean;
   lease?: { owner: string; expiresAt: string };
+  /**
+   * While it runs: what this segment will have used once the step it is about to take is paid for, as
+   * its executor noted it, counted when no executor is left to settle the segment.
+   */
+  spending?: IUsage;
   /** Public, appended while the run works. */
   steps?: unknown[];
   /** The UTF-8 size of `steps`, kept so their total bound is checked without rereading them. */
@@ -173,15 +181,19 @@ export type TWebhookSummary = Omit<IWebhook, 'sealedSecret' | 'after'>;
 export const webhookBinding = (projectId: string): string => `webhook:${projectId}`;
 
 /**
- * The day-usage key under which an owner's usage across all their projects is kept. Project ids never
- * start with `account:`, so the rows cannot collide; they hold an opaque id and numbers, outlive the
- * projects and the account, and appear in no usage view, listing or backup.
+ * The day-usage key under which an owner's usage across all their projects is kept, from the mark of
+ * their mailbox (see `accountDayKey`). Project ids never start with `account:`, so the rows cannot
+ * collide; they hold that mark and numbers, outlive the projects and the account for two days, and
+ * appear in no listing or backup.
  */
-export const accountUsageKey = (ownerId: string): string => `account:${ownerId}`;
+export const accountUsageKey = (mark: string): string => `${ACCOUNT_USAGE_PREFIX}${mark}`;
 export const ACCOUNT_USAGE_PREFIX = 'account:';
+/** The first key after every account's, so a store reads their rows as one range. */
+export const ACCOUNT_USAGE_END = 'account;';
 
 /** One capability's totals for one project on one UTC day. */
 export interface IDayTotals {
   units: number;
+  /** On a project, the runs that finished; on an account, the runs its projects were admitted. */
   runs: number;
 }

@@ -1,8 +1,9 @@
 import type { IAccountView, TAccountRole } from '../contracts/index.js';
+import { mailboxOf } from '../domain/address.js';
 import type { IAccount } from '../domain/records.js';
 import { systemClock, utcDay, type TClock } from '../kernel/clock.js';
 import { DomainError } from '../kernel/errors.js';
-import { newAccountId } from '../kernel/ids.js';
+import { newAccountId, sha256Hex } from '../kernel/ids.js';
 import { hashPassword, verifyPassword } from '../kernel/password.js';
 import type {
   IAccountRecords,
@@ -28,9 +29,16 @@ export const isWellFormedEmail = (email: string): boolean => {
   return normalized.length <= 254 && EMAIL.test(normalized);
 };
 
-// What leaves this class is never the password hash and never the private mail ledger.
-const state = ({ password: _password, mailClaims: _claims, ...account }: IAccount): IAccountState =>
-  account;
+/** What a ban keeps of an address: of its mailbox, so another tag on the address is not a way round. */
+const addressDigest = (email: string): Promise<string> => sha256Hex(mailboxOf(email));
+
+// What leaves this class is never the password hash and nothing of what the store keeps private.
+const state = ({
+  password: _password,
+  mailClaims: _claims,
+  stoppedProjects: _stopped,
+  ...account
+}: IAccount): IAccountState => account;
 const view = ({ sessionVersion: _version, ...account }: IAccountState): IAccountView => account;
 
 /**
@@ -45,7 +53,10 @@ export class Accounts implements IAccounts {
   constructor(
     private readonly storage: ITransactional<
       IAccountRecords &
-        Pick<IDirectoryRecords, 'listProjectsByOwner' | 'deleteProject' | 'hasRunningRun'>
+        Pick<
+          IDirectoryRecords,
+          'listProjectsByOwner' | 'deleteProject' | 'hasRunningRun' | 'putProject'
+        >
     >,
     private readonly clock: TClock = systemClock,
     options: IAccountsOptions = {},
@@ -71,7 +82,10 @@ export class Accounts implements IAccounts {
     }
     this.checkPassword(password);
     const hashed = await hashPassword(password);
+    const digest = await addressDigest(normalized);
     return this.storage.transaction(async (tx) => {
+      if (await tx.isBannedAddress(digest))
+        throw new DomainError('forbidden', 'This address is disabled here');
       const existing = await tx.findAccountByEmail(normalized);
       if (existing?.status === 'unconfirmed' && takeOver) {
         const taken: IAccount = {
@@ -106,7 +120,10 @@ export class Accounts implements IAccounts {
       throw new DomainError('invalid_request', 'Enter a valid email address');
     }
     const now = this.clock().toISOString();
+    const digest = await addressDigest(normalized);
     await this.storage.transaction(async (tx) => {
+      // Nothing is made and so nothing is mailed, and the answer is the one every address gets.
+      if (await tx.isBannedAddress(digest)) return;
       const existing = await tx.findAccountByEmail(normalized);
       if (!existing) {
         await tx.putAccount({
@@ -232,16 +249,7 @@ export class Accounts implements IAccounts {
     const removed = await this.storage.transaction(async (tx) => {
       const account = await tx.getAccount(id);
       if (!account) throw new DomainError('not_found', 'Account not found');
-      // Only an admin who can sign in counts, since one who cannot operates nothing.
-      if (
-        account.role === 'admin' &&
-        account.status === 'active' &&
-        (await tx.listAccounts()).filter(
-          (other) => other.role === 'admin' && other.status === 'active',
-        ).length <= 1
-      ) {
-        throw new DomainError('invalid_request', 'The last admin account cannot be deleted');
-      }
+      await keepLastAdmin(tx, account, 'deleted');
       const projects = await tx.listProjectsByOwner(id);
       for (const project of projects) {
         if (await tx.hasRunningRun(project.id))
@@ -255,6 +263,42 @@ export class Accounts implements IAccounts {
       return projects.map((project) => project.id);
     });
     for (const projectId of removed) this.onProjectRemoved?.(projectId);
+  }
+
+  async setDisabled(account: string, disabled: boolean): Promise<IAccountView | undefined> {
+    const named = account.includes('@') ? normalizeEmail(account) : undefined;
+    if (named !== undefined && !isWellFormedEmail(named))
+      throw new DomainError('invalid_request', 'account: an account id or an email address');
+    const email = named ?? (await this.get(account))?.email;
+    if (email === undefined) throw new DomainError('not_found', 'Account not found');
+    const digest = await addressDigest(email);
+    return this.storage.transaction(async (tx) => {
+      const found = await tx.findAccountByEmail(email);
+      if (!disabled && !found && !(await tx.isBannedAddress(digest)))
+        throw new DomainError('not_found', 'No account has this address and it is not disabled');
+      if (disabled && found) await keepLastAdmin(tx, found, 'disabled');
+      await tx.setBannedAddress(digest, disabled);
+      if (!found || (!disabled && found.status !== 'disabled')) return found && view(state(found));
+      // Suspending is what admission already refuses, in its own transaction, so no run slips past.
+      const { stoppedProjects = [], ...rest } = found;
+      const projects = await tx.listProjectsByOwner(found.id);
+      const moved = projects.filter((project) =>
+        disabled ? project.status === 'active' : stoppedProjects.includes(project.id),
+      );
+      for (const project of moved)
+        await tx.putProject({ ...project, status: disabled ? 'suspended' : 'active' });
+      const next: IAccount = disabled
+        ? {
+            ...rest,
+            status: 'disabled',
+            // Raised, so enabling the account brings back no session and no mailed link.
+            sessionVersion: found.sessionVersion + 1,
+            stoppedProjects: [...stoppedProjects, ...moved.map((project) => project.id)],
+          }
+        : { ...rest, status: found.password ? 'active' : 'unconfirmed' };
+      await tx.putAccount(next);
+      return view(state(next));
+    });
   }
 
   dropUnconfirmed(before: string): Promise<number> {
@@ -309,4 +353,15 @@ export class Accounts implements IAccounts {
       );
     }
   }
+}
+
+/** Only an admin who can sign in counts, since one who cannot operates nothing. */
+async function keepLastAdmin(
+  tx: Pick<IAccountRecords, 'listAccounts'>,
+  account: IAccount,
+  done: string,
+): Promise<void> {
+  const operates = (one: IAccount) => one.role === 'admin' && one.status === 'active';
+  if (operates(account) && (await tx.listAccounts()).filter(operates).length <= 1)
+    throw new DomainError('invalid_request', `The last admin account cannot be ${done}`);
 }

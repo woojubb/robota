@@ -2,7 +2,7 @@
 import type { IProjectView } from '../../contracts/index.js';
 import { el, field, link } from '../dom.js';
 import { count } from '../format.js';
-import { client, guard, navigate, state } from '../state.js';
+import { client, goOn, onSubmit, state } from '../state.js';
 import { connections } from './connections.js';
 import { keys } from './keys.js';
 import { overview } from './overview.js';
@@ -21,19 +21,17 @@ export async function projectList(): Promise<HTMLElement> {
     placeholder: 'Name',
     ...(none ? { data: { focus: '' } } : {}),
   });
-  const create = el(
-    'form',
-    { class: 'row end' },
-    field('New project', name),
-    el('button', { type: 'submit', ...(none ? {} : { class: 'secondary' }) }, 'Create project'),
+  const button = el(
+    'button',
+    { type: 'submit', ...(none ? {} : { class: 'secondary' }) },
+    'Create project',
   );
-  create.onsubmit = (event) => {
-    event.preventDefault();
-    void guard(async () => {
-      const project = await client.createProject(name.value);
-      navigate(`#/projects/${project.id}`);
-    });
-  };
+  const create = el('form', { class: 'row end' }, field('New project', name), button);
+  const message = el('p', { class: 'form-error', attrs: { role: 'alert' } });
+  onSubmit(create, button, message, async () => {
+    const project = await client.createProject(name.value);
+    goOn(create, `#/projects/${project.id}`, `${project.name} is created`);
+  });
   return el(
     'div',
     {},
@@ -66,6 +64,7 @@ export async function projectList(): Promise<HTMLElement> {
           ),
         ),
     create,
+    message,
   );
 }
 

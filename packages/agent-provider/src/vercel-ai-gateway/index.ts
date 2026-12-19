@@ -6,4 +6,5 @@ export {
   DEFAULT_VERCEL_AI_GATEWAY_PROVIDER_API_KEY_REFERENCE,
   DEFAULT_VERCEL_AI_GATEWAY_PROVIDER_BASE_URL,
 } from './defaults';
-export type { IOpenAICompatibleProviderOptions as IVercelAIGatewayProviderOptions } from '../openai-compatible/index.js';
+export type { IVercelAIGatewayProviderOptions } from './provider';
+export type { IVercelAIGatewayRouting } from './routing';
