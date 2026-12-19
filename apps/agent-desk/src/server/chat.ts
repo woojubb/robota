@@ -520,7 +520,10 @@ async function act(
         answer: answerWith(results),
       });
     } catch (error) {
-      if (error instanceof PlatformApiError && error.code === 'not_found') {
+      if (
+        error instanceof PlatformApiError &&
+        (error.code === 'not_found' || error.code === 'run_conflict')
+      ) {
         next = await fetchRun(deps, turn, 0);
         if (!next) return reload(deps, turn);
       } else if (error instanceof PlatformApiError && error.code === 'quota_exceeded') {

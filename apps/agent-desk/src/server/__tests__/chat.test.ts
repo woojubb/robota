@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { PlatformApiError } from '@robota-sdk/agent-platform/client';
+import { describe, expect, it, vi } from 'vitest';
 
 import { LIMITS } from '../../shared/contract';
 import {
@@ -615,6 +616,30 @@ describe('a message for the owner', () => {
     expect((await decide(sent.body.id, { approve: true })).status).toBe(503);
     const resumed = await read(sent.body.id);
     expect(resumed.body).toMatchObject({ status: 'done', reply: 'I passed it on.' });
+    expect((h.db.prepare('SELECT COUNT(*) AS n FROM left_messages').get() as { n: number }).n).toBe(
+      1,
+    );
+  });
+
+  it('keeps an approved message readable when the platform refuses a late answer', async () => {
+    const { h, say, read, decide } = await setup();
+    h.platform.state.script = script;
+    const sent = await say('hi');
+    await read(sent.body.id);
+    vi.spyOn(h.deps.platform, 'answerRun').mockRejectedValueOnce(
+      new PlatformApiError('run_conflict', 409, 'The action deadline passed'),
+    );
+
+    const decided = await decide(sent.body.id, { approve: true });
+    expect(decided.status).toBe(200);
+    expect((h.db.prepare('SELECT COUNT(*) AS n FROM left_messages').get() as { n: number }).n).toBe(
+      1,
+    );
+    expect(h.mails).toHaveLength(2);
+    expect((await read(sent.body.id)).body).toMatchObject({
+      status: 'done',
+      reply: 'I passed it on.',
+    });
     expect((h.db.prepare('SELECT COUNT(*) AS n FROM left_messages').get() as { n: number }).n).toBe(
       1,
     );
