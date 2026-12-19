@@ -31,6 +31,7 @@ import { describeReply, expectGolden, scrub, stateNames } from '../../testing/ap
 import { startHarness } from '../../testing/harness.js';
 
 import type { IApiReply, IHarness } from '../../testing/harness.js';
+import { createUnitActivity } from '../../base/unit/activity.js';
 
 const WAIT_STEP_MS = 50;
 /** The real timer, taken before any test fakes the global one: the real work between two waiting steps needs real time. */
@@ -333,6 +334,7 @@ describe('the stores that take a lock', () => {
 
     // Forgetting: the search through the saved conversations, one agent at a time.
     const forgetting = createConversationForgetting({
+      activity: createUnitActivity(),
       stateDir: directory,
       root: createStateFiles(directory, { tighten: false }),
       sideChats: createSideChatBook(createStateFiles(join(directory, 'side-chats'))),

@@ -97,7 +97,7 @@ export interface IGoalRunnerOptions {
    * is recorded as started until its session has shut down, with its session admitted on that permit.
    * While the unit is paused a tick starts nothing and consumes nothing: what is due stays due.
    */
-  readonly activity?: IUnitActivity;
+  readonly activity: IUnitActivity;
 }
 
 export interface IGoalRunner {
@@ -474,8 +474,8 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
       if (owns(goal.id)) continue;
       if (options.mayStart !== undefined && !(await options.mayStart(goal))) continue;
       // Admitted before anything is recorded: a goal the unit is paused for stays due, untouched.
-      const permit = options.activity?.admit();
-      if (options.activity !== undefined && permit === undefined) break;
+      const permit = options.activity.admit();
+      if (permit === undefined) break;
       let finish!: () => void;
       const completed = new Promise<void>((resolve) => {
         finish = resolve;
@@ -535,8 +535,8 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
 
   /** One tick under a permit of its own; paused, it is a tick that found nothing to start. */
   const admittedTick = async (work: () => Promise<number>): Promise<number> => {
-    const leave = options.activity?.enter();
-    if (options.activity !== undefined && leave === undefined) return 0;
+    const leave = options.activity.enter();
+    if (leave === undefined) return 0;
     try {
       return await work();
     } finally {

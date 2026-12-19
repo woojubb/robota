@@ -17,7 +17,7 @@ import { createConnectedWebSearchTool } from './connectors/tools.js';
 
 import { ensureStateDir, resolveStateDir } from './base/host/node/state-dir.js';
 import { loadConfig, saveConfig } from './settings/config.js';
-import { startLocalMode } from './base/sessions/pool.js';
+import { startLocalMode } from './base/server/local-mode.js';
 import {
   createProviderForProbe,
   createPersonalServingProvider,
@@ -44,6 +44,7 @@ import {
   parsePublicOrigin,
   serverAccessCode,
 } from './base/server/access.js';
+import { PERSONAL_CONTRIBUTIONS } from './compose.js';
 
 const USAGE = `Usage:
   personal-agent configure --type <provider> --model <model> [--base-url <url>] [--api-key-env <VAR>]
@@ -283,6 +284,7 @@ async function runAgent(options: IRunAgentOptions): Promise<number> {
     ...(registryUrl !== undefined && { connectorRegistryUrl: registryUrl }),
   });
   const local = await startLocalMode({
+    contributions: PERSONAL_CONTRIBUTIONS,
     stateDir,
     provider: serving.provider,
     model: profile.model,

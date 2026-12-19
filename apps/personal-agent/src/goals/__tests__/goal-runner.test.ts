@@ -8,6 +8,7 @@ import { createGoalRunner, describeCall } from '../runner.js';
 
 import type { TRunSession } from '../runner.js';
 import type { IToolWithEventService } from '@robota-sdk/agent-core';
+import { createUnitActivity } from '../../base/unit/activity.js';
 
 type THandler = (event: never) => void;
 
@@ -83,6 +84,7 @@ describe('connector action approvals', () => {
     const post = vi.spyOn(book, 'post').mockRejectedValueOnce(new Error('feed unavailable'));
     const stub = promptingSession();
     const runner = createGoalRunner({
+      activity: createUnitActivity(),
       book,
       approvals: createApprovalRegistry(book),
       openSession: () => stub.session,
@@ -105,6 +107,8 @@ describe('connector action approvals', () => {
     const post = vi.spyOn(book, 'post').mockRejectedValueOnce(new Error('feed unavailable'));
     const stub = promptingSession();
     const channel = createChannelTurns({
+      activity: createUnitActivity(),
+      managed: false,
       book,
       approvals: createApprovalRegistry(book),
       openSession: () => stub.session,
@@ -146,7 +150,13 @@ describe('connector action approvals', () => {
     const stub = promptingSession();
     const approvals = createApprovalRegistry(book);
     approvals.onRegistered(() => registered());
-    const channel = createChannelTurns({ book, approvals, openSession: () => stub.session });
+    const channel = createChannelTurns({
+      activity: createUnitActivity(),
+      managed: false,
+      book,
+      approvals,
+      openSession: () => stub.session,
+    });
     const turn = channel.runTurn({ channel: 'test', conversationId: 'owner' }, 'Buy it');
     try {
       await waiting;
@@ -285,6 +295,8 @@ describe('connector action approvals', () => {
     });
     const stub = promptingSession();
     const channel = createChannelTurns({
+      activity: createUnitActivity(),
+      managed: false,
       book,
       approvals: createApprovalRegistry(book),
       openSession: () => stub.session,
@@ -335,7 +347,13 @@ describe('connector action approvals', () => {
     const stub = promptingSession();
     const abort = vi.spyOn(stub.session, 'abort').mockImplementation(() => undefined);
     const approvals = createApprovalRegistry(book);
-    const channel = createChannelTurns({ book, approvals, openSession: () => stub.session });
+    const channel = createChannelTurns({
+      activity: createUnitActivity(),
+      managed: false,
+      book,
+      approvals,
+      openSession: () => stub.session,
+    });
     const turn = channel.runTurn({ channel: 'test', conversationId: 'owner' }, 'Buy it');
     let stopping: Promise<void> | undefined;
     try {
@@ -378,7 +396,13 @@ describe('connector action approvals', () => {
     const stub = promptingSession();
     const resolve = vi.spyOn(stub.session, 'resolvePermission');
     const approvals = createApprovalRegistry(book);
-    const channel = createChannelTurns({ book, approvals, openSession: () => stub.session });
+    const channel = createChannelTurns({
+      activity: createUnitActivity(),
+      managed: false,
+      book,
+      approvals,
+      openSession: () => stub.session,
+    });
     const turn = channel.runTurn({ channel: 'test', conversationId: 'owner' }, 'Buy it');
     let answer: Promise<unknown> | undefined;
     let stopping: Promise<void> | undefined;
@@ -425,6 +449,7 @@ describe('connector action approvals', () => {
     });
     const accepted: { id: string; call: unknown; recorded: Promise<unknown> }[] = [];
     const runner = createGoalRunner({
+      activity: createUnitActivity(),
       book,
       approvals: createApprovalRegistry(book),
       openSession: () => stub.session,
@@ -469,6 +494,7 @@ describe('connector action approvals', () => {
     });
     const accepted: unknown[] = [];
     const runner = createGoalRunner({
+      activity: createUnitActivity(),
       book,
       approvals: createApprovalRegistry(book),
       openSession: () => stub.session,
@@ -547,6 +573,7 @@ describe('connector action approvals', () => {
       },
     });
     const runner = createGoalRunner({
+      activity: createUnitActivity(),
       book,
       approvals: createApprovalRegistry(book),
       openSession: () => stub.session,
@@ -569,6 +596,7 @@ describe('connector action approvals', () => {
     const book = new GoalBook({ store: createMemoryGoalStore() });
     const stub = promptingSession(oversized);
     const runner = createGoalRunner({
+      activity: createUnitActivity(),
       book,
       approvals: createApprovalRegistry(book),
       openSession: () => stub.session,
@@ -594,6 +622,8 @@ describe('connector action approvals', () => {
     const book = new GoalBook({ store: createMemoryGoalStore() });
     const stub = promptingSession(oversized);
     const channel = createChannelTurns({
+      activity: createUnitActivity(),
+      managed: false,
       book,
       approvals: createApprovalRegistry(book),
       openSession: () => stub.session,
@@ -632,6 +662,8 @@ describe('connector action approvals', () => {
     });
     const stub = promptingSession(oversized);
     const channel = createChannelTurns({
+      activity: createUnitActivity(),
+      managed: false,
       book,
       approvals: createApprovalRegistry(book),
       openSession: () => stub.session,
@@ -661,6 +693,8 @@ describe('connector action approvals', () => {
     const stub = promptingSession(oversized);
     let opened = 0;
     const channel = createChannelTurns({
+      activity: createUnitActivity(),
+      managed: false,
       book,
       approvals: createApprovalRegistry(book),
       openSession: () => {
@@ -682,6 +716,8 @@ describe('connector action approvals', () => {
     const stub = promptingSession();
     let submitted = 0;
     const channel = createChannelTurns({
+      activity: createUnitActivity(),
+      managed: false,
       book,
       approvals: createApprovalRegistry(book),
       openSession: () => ({
@@ -729,6 +765,7 @@ describe('goal runner', () => {
       });
       const openSession = vi.fn(() => promptingSession().session);
       const runner = createGoalRunner({
+        activity: createUnitActivity(),
         book,
         approvals: createApprovalRegistry(book),
         openSession,
@@ -760,6 +797,7 @@ describe('goal runner', () => {
     const book = new GoalBook({ store: createMemoryGoalStore() });
     const stub = promptingSession();
     const runner = createGoalRunner({
+      activity: createUnitActivity(),
       book,
       approvals: createApprovalRegistry(book),
       openSession: () => stub.session,
@@ -814,6 +852,7 @@ describe('goal runner', () => {
       if (!value) stub.backstop();
     });
     const runner = createGoalRunner({
+      activity: createUnitActivity(),
       book,
       approvals: createApprovalRegistry(book),
       openSession: () => stub.session,
@@ -853,6 +892,7 @@ describe('goal runner', () => {
       return result;
     });
     const runner = createGoalRunner({
+      activity: createUnitActivity(),
       book,
       approvals: createApprovalRegistry(book),
       openSession: () => stub.session,
@@ -878,6 +918,7 @@ describe('goal runner', () => {
     const book = new GoalBook({ store: createMemoryGoalStore() });
     let stub = promptingSession();
     const runner = createGoalRunner({
+      activity: createUnitActivity(),
       book,
       approvals: createApprovalRegistry(book),
       openSession: () => stub.session,
@@ -899,6 +940,7 @@ describe('goal runner', () => {
     const book = new GoalBook({ store: createMemoryGoalStore() });
     const stub = promptingSession();
     const runner = createGoalRunner({
+      activity: createUnitActivity(),
       book,
       approvals: createApprovalRegistry(book),
       openSession: () => stub.session,
@@ -922,6 +964,7 @@ describe('goal runner', () => {
     const book = new GoalBook({ store: createMemoryGoalStore() });
     const stub = promptingSession();
     const runner = createGoalRunner({
+      activity: createUnitActivity(),
       book,
       approvals: createApprovalRegistry(book),
       openSession: () => stub.session,
@@ -939,6 +982,7 @@ describe('goal runner', () => {
     const book = new GoalBook({ store: createMemoryGoalStore() });
     const stub = promptingSession();
     const runner = createGoalRunner({
+      activity: createUnitActivity(),
       book,
       approvals: createApprovalRegistry(book),
       openSession: () => stub.session,
@@ -975,6 +1019,7 @@ describe('goal runner stopping', () => {
       shutdown: async () => undefined,
     } as unknown as TRunSession;
     runner = createGoalRunner({
+      activity: createUnitActivity(),
       book,
       approvals: createApprovalRegistry(book),
       // The runner stops while this run is opening its session.
@@ -1018,6 +1063,7 @@ describe('goal runner reporting', () => {
     const book = new GoalBook({ store: createMemoryGoalStore() });
     const events: string[] = [];
     const runner = createGoalRunner({
+      activity: createUnitActivity(),
       book,
       approvals: createApprovalRegistry(book),
       openSession: () => endingSession(response),

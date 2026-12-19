@@ -48,6 +48,7 @@ import type {
   IStandInConnector,
   IStandInTool,
 } from '../testing/stand-in-connector.js';
+import { createUnitActivity } from '../base/unit/activity.js';
 
 const AUTH_HOST = 'auth.stand-in.test';
 const NOTES_HOST = 'notes.stand-in.test';
@@ -1046,6 +1047,7 @@ describe('using a connected service', () => {
         new ConnectorRefusedError('simulated storage failure'),
       );
       const api = createConnectorsApi({
+        activity: createUnitActivity(),
         registry: w.harness.capabilities.connectors,
         book: new ConnectorBook({
           store: createFileConnectorStore(createStateFiles(join(w.harness.stateDir, 'connectors'))),
@@ -1190,6 +1192,7 @@ describe('using a connected service', () => {
       const revision = (await w.call('GET', ['connectors', w.id])).body.connector
         .caseActionRevision;
       const second = createConnectorsApi({
+        activity: createUnitActivity(),
         registry,
         book: new ConnectorBook({
           store: createFileConnectorStore(createStateFiles(join(w.harness.stateDir, 'connectors'))),
@@ -1419,6 +1422,7 @@ describe('using a connected service', () => {
       store: createFileConnectorStore(createStateFiles(join(w.harness.stateDir, 'connectors'))),
     });
     const second = createConnectorsApi({
+      activity: createUnitActivity(),
       registry: w.harness.capabilities.connectors,
       book,
       sync: new ConnectorSync(w.harness.capabilities.goals),

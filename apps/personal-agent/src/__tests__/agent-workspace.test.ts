@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createPersonalAgent } from '../base/sessions/agent.js';
 import { createProviderFromProfile } from '../settings/provider.js';
 import { startScriptedModel } from '../testing/scripted-model.js';
+import { PERSONAL_CONTRIBUTIONS } from '../compose.js';
 
 describe('the personal agent workspace', () => {
   let closeModel: (() => Promise<void>) | undefined;
@@ -26,6 +27,7 @@ describe('the personal agent workspace', () => {
       symlinkSync(real, link, 'dir');
 
       const agent = createPersonalAgent({
+        contributions: PERSONAL_CONTRIBUTIONS,
         model: 'test-model',
         stateDir: link,
         provider: createProviderFromProfile(

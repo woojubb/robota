@@ -21,7 +21,7 @@ import { createConnectedWebSearchTool } from '../../connectors/tools.js';
 
 import { createPersonalCapabilities } from '../../compose.js';
 import { loadConfig, saveConfig } from '../../settings/config.js';
-import { startLocalMode } from '../../base/sessions/pool.js';
+import { startLocalMode } from '../../base/server/local-mode.js';
 import { createProviderFromProfile } from '../../settings/provider.js';
 import { expectGolden, startProbe } from '../../testing/api-probe.js';
 import { createFixtureWebRoot } from '../../testing/harness.js';
@@ -35,6 +35,7 @@ import {
 } from '../../testing/stand-in-connector.js';
 
 import type { IApiReply, IHarness } from '../../testing/harness.js';
+import { PERSONAL_CONTRIBUTIONS } from '../../compose.js';
 
 const AUTH_HOST = 'auth.stand-in.test';
 const NOTES_HOST = 'notes.stand-in.test';
@@ -105,6 +106,7 @@ async function startWorld(attach: TAttach) {
     connectorNetwork: { fetch: fetchVirtual, lookup: async () => ['203.0.113.10'] },
   });
   const local = await startLocalMode({
+    contributions: PERSONAL_CONTRIBUTIONS,
     stateDir,
     provider: createProviderFromProfile(profile, environment),
     model: profile.model,

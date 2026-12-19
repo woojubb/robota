@@ -5,9 +5,10 @@ import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 
 import { createPersonalCapabilities } from '../../compose.js';
-import { startLocalMode } from '../../base/sessions/pool.js';
+import { startLocalMode } from '../../base/server/local-mode.js';
 import { createProviderFromProfile } from '../../settings/provider.js';
 import { startScriptedModel } from '../../testing/scripted-model.js';
+import { PERSONAL_CONTRIBUTIONS } from '../../compose.js';
 
 it('recovers a later answer on the Windows path after a temporary queue failure', async () => {
   const root = mkdtempSync(join(tmpdir(), 'personal-answer-fallback-'));
@@ -33,6 +34,7 @@ it('recovers a later answer on the Windows path after a temporary queue failure'
     apiKeyEnv: 'SCRIPTED_KEY',
   };
   const local = await startLocalMode({
+    contributions: PERSONAL_CONTRIBUTIONS,
     stateDir: root,
     provider: createProviderFromProfile(profile, environment),
     model: 'scripted-model',
@@ -127,6 +129,7 @@ it('recovers an accepted Windows-path answer after a normal restart', async () =
       Object.defineProperty(process, 'platform', originalPlatform);
     }
     const local = await startLocalMode({
+      contributions: PERSONAL_CONTRIBUTIONS,
       stateDir: root,
       provider: createProviderFromProfile(profile, environment),
       model: 'scripted-model',

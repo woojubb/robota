@@ -19,9 +19,6 @@ import {
 import { buildRuntimeSession, createAgentRuntime } from '@robota-sdk/agent-framework';
 import { createNodeFrameworkHost } from '@robota-sdk/agent-framework/node';
 import { createDefaultTools } from '@robota-sdk/agent-tools/defaults';
-import { CASE_TOOL_NAMES } from '../../cases/tools.js';
-import { CONNECTOR_TOOL_NAMES } from '../../connectors/tools.js';
-import { OFFER_TOOL_NAMES } from '../../tasks/offers/tools.js';
 
 import { createPersonalGoalSessionStore, createPersonalSessionStore } from './session-stores.js';
 
@@ -42,19 +39,23 @@ export const PERSONAL_WITHHELD_TOOLS = [
   'peer_send_file',
 ] as const;
 
-/**
- * Tools only a run the host shapes for content from a service may have, which it names in `onlyTools`:
- * a sync run and a case turn, each with its own copy. Every other session (the owner's chats, a goal that
- * is neither, a channel turn) is denied them, since they read untrusted mail and pages with no bound of
- * their own on what they propose.
- */
-export const PERSONAL_RUN_ONLY_TOOLS = [
-  OFFER_TOOL_NAMES.propose,
-  // The base copy only refuses; a sync run has its own, bound to the run, which reports how far it read.
-  CONNECTOR_TOOL_NAMES.progress,
-] as const;
+/** What the features that run in sessions of their own tell the session base, as tool names. */
+export interface IPersonalContributions {
+  /**
+   * Tools only a run the host shapes for content from a service may have, which it names in
+   * `onlyTools`: a sync run and a case turn, each with its own copy. Every other session (the owner's
+   * chats, a goal that is neither, a channel turn) is denied them, since they read untrusted mail and
+   * pages with no bound of their own on what they propose.
+   */
+  readonly runOnlyTools: readonly string[];
+  /** The connector action a case turn replaces with a copy scoped to it. */
+  readonly connectorAction: string;
+  /** The case tools an answer replaces with copies scoped to it. */
+  readonly caseTools: readonly string[];
+}
 
 export interface IPersonalAgentOptions {
+  readonly contributions: IPersonalContributions;
   readonly stateDir: string;
   readonly provider: IAIProvider;
   /** The model the provider profile names, shown to the person and sent to the provider. */
@@ -159,7 +160,7 @@ export function createPersonalAgent(options: IPersonalAgentOptions): IPersonalAg
         additionalTools: [...(options.tools ?? []), ...options.chatTools],
       }),
       permissionMode: options.permissionMode ?? 'acceptEdits',
-      deniedTools: [...PERSONAL_WITHHELD_TOOLS, ...PERSONAL_RUN_ONLY_TOOLS],
+      deniedTools: [...PERSONAL_WITHHELD_TOOLS, ...options.contributions.runOnlyTools],
       ...(options.instructions !== undefined && { appendSystemPrompt: options.instructions }),
     }),
     commandModules: chatCommands,
@@ -188,7 +189,7 @@ export function createPersonalAgent(options: IPersonalAgentOptions): IPersonalAg
   const openSession = (extra: IExtraSessionOptions): TPersonalSession => {
     let additionalTools = options.tools;
     if (extra.caseAction !== undefined) {
-      const name = CONNECTOR_TOOL_NAMES.act;
+      const name = options.contributions.connectorAction;
       if (
         extra.caseAction.getName() !== name ||
         extra.onlyTools?.includes(name) !== true ||
@@ -202,7 +203,7 @@ export function createPersonalAgent(options: IPersonalAgentOptions): IPersonalAg
       ];
     }
     if (extra.caseTools !== undefined) {
-      const names = Object.values(CASE_TOOL_NAMES);
+      const names = options.contributions.caseTools;
       const replacements = extra.caseTools.map((tool) => tool.getName());
       if (
         replacements.length !== names.length ||
@@ -250,7 +251,7 @@ export function createPersonalAgent(options: IPersonalAgentOptions): IPersonalAg
         ...PERSONAL_WITHHELD_TOOLS,
         ...(extra.deniedTools ?? []),
         ...(extra.onlyTools === undefined
-          ? PERSONAL_RUN_ONLY_TOOLS
+          ? options.contributions.runOnlyTools
           : toolNames.filter((name) => !extra.onlyTools!.includes(name))),
       ],
       appendSystemPrompt: [options.instructions, extra.instructions]
