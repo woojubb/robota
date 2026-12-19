@@ -109,7 +109,7 @@ export function createMemoryTools(parts: IMemoryParts): ITool[] {
         );
       const input = read(args, call.turn);
       if ('output' in input) return input;
-      const replaces = args['replaces'];
+      const replaces = args['replaces'] ?? undefined;
       const old = replaces === undefined ? undefined : call.refs.id('m', replaces);
       if (replaces !== undefined && !(old && book.get(old)))
         return no('there is no such memory any more. Leave "replaces" out to keep a new one.');

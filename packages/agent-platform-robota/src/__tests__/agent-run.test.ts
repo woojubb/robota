@@ -511,7 +511,7 @@ describe('agent.run@1 on a standalone host', () => {
     expect(asked).toMatchObject({
       capability: AGENT_RUN,
       status: 'requires_action',
-      action: { request: { toolCalls: [{ name: 'lookup', arguments: { query: 'Seoul' } }] } },
+      action: { request: { toolCalls: [{ name: 'lookup', arguments: { city: 'Seoul' } }] } },
       steps: [{ type: 'message' }, { type: 'tool_call', name: 'lookup' }],
     });
     const call = (asked.action?.request as { toolCalls: { id: string }[] }).toolCalls[0];

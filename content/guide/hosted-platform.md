@@ -40,6 +40,9 @@ You describe functions; the agent decides when to call them. The run then stops 
 server does the work and answers, and the run goes on. The platform never reaches into your system. Describe
 the arguments with a JSON Schema in which each part has a `type`, an `enum` or an `anyOf`: a schema the model
 could not be told of is refused as `invalid_request`, with the tool, the place and what to write instead.
+What reaches your function fits that schema: the platform answers a wrong call itself, so that the agent puts
+it right, and leaves out fields you did not declare and those it wrote as `null` without need. Still check what
+a schema cannot say, such as whether the order is this person's.
 This is a whole program for Node.js 22. Save it as `agent.mjs` and run it with `ROBOTA_API_KEY` set:
 
 ```javascript

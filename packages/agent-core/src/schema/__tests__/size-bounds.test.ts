@@ -100,7 +100,7 @@ describe('validateAgainstJsonSchema — size bounds', () => {
     expect(validateAgainstJsonSchema(schema, null, '$')).toEqual([]);
     expect(validateAgainstJsonSchema(schema, 'abc', '$')).toEqual([]);
     expect(validateAgainstJsonSchema(schema, 'abcd', '$')).toContain(
-      '$|anyOf[0]: size 4 is above maxLength 3',
+      '$: size 4 is above maxLength 3',
     );
   });
 

@@ -117,26 +117,26 @@ export function validateAgainstJsonSchema(
       const record = value as Record<string, unknown>;
       const required = schema.required ?? [];
       for (const key of required) {
-        if (!(key in record)) {
+        if (!Object.hasOwn(record, key)) {
           issues.push(`${path}.${key}: required property missing`);
         }
       }
       const properties = schema.properties ?? {};
       for (const [key, propertySchema] of Object.entries(properties)) {
-        if (key in record) {
+        if (Object.hasOwn(record, key)) {
           issues.push(...validateAgainstJsonSchema(propertySchema, record[key], `${path}.${key}`));
         }
       }
       const additional = schema.additionalProperties;
       if (isClosed(schema)) {
         for (const key of Object.keys(record)) {
-          if (!(key in properties)) {
+          if (!Object.hasOwn(properties, key)) {
             issues.push(`${path}.${key}: unexpected additional property`);
           }
         }
       } else if (typeof additional === 'object') {
         for (const [key, entry] of Object.entries(record)) {
-          if (!(key in properties)) {
+          if (!Object.hasOwn(properties, key)) {
             issues.push(...validateAgainstJsonSchema(additional, entry, `${path}.${key}`));
           }
         }
@@ -161,11 +161,7 @@ export function validateAgainstJsonSchema(
       if (typeof value !== 'string') {
         return [`${path}: expected string, got ${describeType(value)}`];
       }
-      if (schema.enum && !schema.enum.some((entry) => entry === value)) {
-        issues.push(
-          `${path}: value ${JSON.stringify(value)} is not one of the allowed enum values`,
-        );
-      }
+      issues.push(...choiceIssues(schema, value, path));
       if (schema.pattern && !new RegExp(schema.pattern).test(value)) {
         issues.push(`${path}: value does not match pattern ${schema.pattern}`);
       }
@@ -186,17 +182,14 @@ export function validateAgainstJsonSchema(
       if (schema.maximum !== undefined && value > schema.maximum) {
         issues.push(`${path}: value ${value} is above maximum ${schema.maximum}`);
       }
-      if (schema.enum && !schema.enum.some((entry) => entry === value)) {
-        issues.push(`${path}: value ${value} is not one of the allowed enum values`);
-      }
-      return issues;
+      return [...issues, ...choiceIssues(schema, value, path)];
     }
 
     case 'boolean': {
       if (typeof value !== 'boolean') {
         return [`${path}: expected boolean, got ${describeType(value)}`];
       }
-      return issues;
+      return [...issues, ...choiceIssues(schema, value, path)];
     }
 
     case 'null': {
@@ -211,6 +204,29 @@ export function validateAgainstJsonSchema(
         ? [`${path}: schema node declares neither a type nor anyOf`]
         : [`${path}: unsupported schema type ${String(kind)}`];
   }
+}
+
+/** How many choices an issue names, and how much of a value it repeats: enough to put the value right. */
+const MAX_CHOICES_NAMED = 20;
+const MAX_VALUE_CHARS = 100;
+
+/** A value outside the node's `enum`, with the choices named so that whoever sent it can pick one. */
+function choiceIssues(
+  schema: IParameterSchema,
+  value: string | number | boolean,
+  path: string,
+): string[] {
+  const choices: readonly unknown[] | undefined = schema.enum;
+  if (!choices || choices.includes(value)) return [];
+  const named = choices.slice(0, MAX_CHOICES_NAMED).map(shown).join(', ');
+  const more =
+    choices.length > MAX_CHOICES_NAMED ? ` and ${choices.length - MAX_CHOICES_NAMED} more` : '';
+  return [`${path}: value ${shown(value)} is not one of the allowed enum values: ${named}${more}`];
+}
+
+function shown(value: unknown): string {
+  const written = JSON.stringify(value) ?? String(value);
+  return written.length > MAX_VALUE_CHARS ? `${written.slice(0, MAX_VALUE_CHARS)}\u2026` : written;
 }
 
 /**
@@ -292,7 +308,8 @@ function isClosed(schema: IParameterSchema): boolean {
 
 /**
  * A union node is satisfied by ANY member. Reporting every member's complaint would bury the real
- * one, so a failure reports the branch count and each branch's issues under its own index.
+ * one, so a failure reports the branch count and each branch's issues under its own index. A nullable
+ * node is no choice to whoever sent a value of its one other kind, so that kind's issues stand alone.
  */
 function validateAnyOf(members: IParameterSchema[], value: unknown, path: string): string[] {
   if (members.length === 0) {
@@ -304,10 +321,17 @@ function validateAnyOf(members: IParameterSchema[], value: unknown, path: string
   if (perMember.some((memberIssues) => memberIssues.length === 0)) {
     return [];
   }
+  const [only, ...others] = members.filter((member) => member.type !== 'null');
+  if (only && others.length === 0 && members.length > 1 && isOfKind(only, value))
+    return validateAgainstJsonSchema(only, value, path);
   return [
     `${path}: value matches none of the ${members.length} allowed shapes`,
     ...perMember.flat(),
   ];
+}
+
+function isOfKind({ type }: IParameterSchema, value: unknown): boolean {
+  return (type === 'integer' ? 'number' : type) === describeType(value);
 }
 
 function describeType(value: unknown): string {

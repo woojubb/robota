@@ -14,42 +14,15 @@ function ready(web = false) {
   return { ...t, carry };
 }
 
-describe('the arguments of a call', () => {
-  it('are told what is missing or wrong, by name, and nothing is carried out', () => {
+describe('a call', () => {
+  it('reaches its tool with the arguments the platform judged by its schema', () => {
     const { carry, ran } = ready();
-    const output = (args: Record<string, unknown>) => {
-      const [result] = carry(['add_entry', args]);
-      expect(result?.isError).toBe(true);
-      return result?.output;
-    };
-    expect(output({ kind: 'party' })).toContain(
-      '"kind" must be one of "remind", "todo"; "title" is missing',
-    );
-    expect(output({ kind: 'todo', title: 7 })).toContain('"title" must be a text');
-    expect(output({ kind: 'todo', title: 'x', leadMinutes: 61 })).toContain(
-      '"leadMinutes" must be at most 60',
-    );
-    expect(output({ kind: 'todo', title: 'x', leadMinutes: 1.5 })).toContain('a whole number');
-    expect(output({ kind: 'todo', title: 'x', repeat: { days: [1, 9] } })).toContain(
-      '"repeat.every" is missing; "repeat.days[1]" must be at most 7',
-    );
-    expect(ran).toEqual([]);
+    const todo = { kind: 'todo', title: 'x', repeat: { every: 'day' } };
+    carry(['add_entry', todo]);
+    expect(ran.map(({ args }) => args)).toEqual([todo]);
   });
 
-  it('lose what the tool does not know, and null everywhere, which means left out', () => {
-    const { carry, ran } = ready();
-    const todo = { kind: 'todo', title: 'x' };
-    carry(
-      ['add_entry', { ...todo, leadMinutes: null, repeat: null, say: 'boo', constructor: 1 }],
-      ['add_entry', { ...todo, repeat: { every: 'day', days: null } }],
-    );
-    expect(ran.map(({ args }) => args)).toEqual([todo, { ...todo, repeat: { every: 'day' } }]);
-    expect(carry(['add_entry', { ...todo, title: null }])[0]?.output).toContain(
-      '"title" is missing',
-    );
-  });
-
-  it('say so when there is no such tool', () => {
+  it('says so when there is no such tool', () => {
     expect(ready().carry(['fly', {}])[0]).toMatchObject({ toolCallId: 'c1', isError: true });
   });
 });

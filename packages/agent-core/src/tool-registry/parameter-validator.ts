@@ -1,3 +1,4 @@
+import { omitAbsentProperties } from '../schema/omit-absent-properties.js';
 import { sizeBoundIssues, validateAgainstJsonSchema } from '../schema/structured-output.js';
 
 import type { IParameterSchema } from '../interfaces/provider';
@@ -98,12 +99,23 @@ function describeValue(value: TUniversalValue): string {
 }
 
 /**
- * Collect all validation errors for the given parameters against a tool's root schema.
+ * The parameters of a call as its tool gets them: without those the model left out by writing `null`.
+ * The same object when there are none.
  */
-export function getValidationErrors(
+export function givenParameters(
   parameters: TToolParameters,
   schema: IParameterSchema,
-): string[] {
+): TToolParameters {
+  // A tool's root is an object node whether or not its schema says so.
+  return omitAbsentProperties({ ...schema, type: 'object' }, parameters) as TToolParameters;
+}
+
+/**
+ * Collect all validation errors for the given parameters against a tool's root schema, judged as the
+ * tool would get them.
+ */
+export function getValidationErrors(sent: TToolParameters, schema: IParameterSchema): string[] {
+  const parameters = givenParameters(sent, schema);
   const { additionalProperties } = schema;
   const schemaProperties = schema.properties ?? {};
   const errors = sizeBoundIssues(schema, parameters, 'Parameters');

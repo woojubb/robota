@@ -38,6 +38,7 @@ export type {
   IZodParseResult,
   ISchemaConversionOptions,
 } from './zod-schema-types';
+export { omitAbsentProperties, type IOmitAbsentOptions } from './omit-absent-properties';
 export {
   normalizeStructuredOutput,
   validateAgainstJsonSchema,

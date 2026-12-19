@@ -146,6 +146,13 @@ describe('remember', () => {
     expect(s.texts()).toEqual(['Likes tea']);
   });
 
+  it('takes null for a correction as none', () => {
+    const s = remembering();
+    const told = { text: 'Likes tea', about: 'me', name: null, replaces: null, asked: null };
+    expect(s.tool('remember').run(told, s.call()).isError).toBeUndefined();
+    expect(s.texts()).toEqual(['Likes tea']);
+  });
+
   it('replaces what it corrects, also under another name, with all the turns of the old one', async () => {
     const s = remembering();
     s.talk.say('person', 'A friend plays chess', 'turn-1');
