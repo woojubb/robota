@@ -197,6 +197,19 @@ export interface IRunView<TResult = unknown> {
   endUserId?: string;
 }
 
+/**
+ * What deleting runs did: one, or those of an end user. Nothing to delete is no failure, so a repeat
+ * after a lost answer looks like one.
+ */
+export interface IRunDeletionView {
+  /** Gone now. */
+  deleted: number;
+  /** Still working: asked to stop, and deleted when their segment ends. */
+  stopping: number;
+  /** There were more than one call handles: call again. */
+  more: boolean;
+}
+
 export interface IRunPage<TResult = unknown> {
   runs: IRunView<TResult>[];
   /** Pass as `before` to read older runs; absent on the last page. */

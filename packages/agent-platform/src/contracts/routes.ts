@@ -80,9 +80,11 @@ export const RUN_ROUTES = {
   usage: route('GET', '/v1/usage', 'project'),
   runPut: route('PUT', '/v1/runs/:runId', 'project'),
   runGet: route('GET', '/v1/runs/:runId', 'project'),
+  runDelete: route('DELETE', '/v1/runs/:runId', 'project'),
   runCancel: route('POST', '/v1/runs/:runId/cancel', 'project'),
   runAnswer: route('POST', '/v1/runs/:runId/answer', 'project'),
   endUserUsage: route('GET', '/v1/end-users/:endUserId/usage', 'project'),
+  endUserRunsDelete: route('DELETE', '/v1/end-users/:endUserId/runs', 'project'),
 } as const satisfies Record<string, IRoute>;
 
 export const ROUTES = { ...SYSTEM_ROUTES, ...MANAGEMENT_ROUTES, ...RUN_ROUTES } as const;

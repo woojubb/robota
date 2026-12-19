@@ -65,6 +65,8 @@ export interface IRun {
   error?: IRunError;
   usage?: IUsage;
   cancelRequested?: boolean;
+  /** Deleted instead of kept once it ends. */
+  discard?: true;
   lease?: { owner: string; expiresAt: string };
   /**
    * While it runs: what this segment will have used once the step it is about to take is paid for, as

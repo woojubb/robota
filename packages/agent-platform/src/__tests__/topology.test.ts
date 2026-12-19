@@ -398,6 +398,47 @@ describe('split deployment', () => {
     expect((await runner.endUserUsage('u_ben')).capabilities).toEqual({});
   });
 
+  it('deletes the runs of an end user, one still working when its segment ends', async () => {
+    const { client, ledger } = build();
+    const project = await client.createProject('forgetting', { maxConcurrentRuns: 5 });
+    const runner = client.withToken((await client.issueKey(project.id, 'k')).secret);
+    const echo = (text: string) => ({
+      capability: TEXT_ECHO,
+      request: { text },
+      endUserId: 'u_ann',
+    });
+    await runner.runToCompletion('run-split-gone1', echo('done'));
+    expect(await runner.deleteRun('run-split-gone1')).toEqual({
+      deleted: 1,
+      stopping: 0,
+      more: false,
+    });
+    await runner.runToCompletion('run-split-gone2', echo('done'));
+    // Held by an executor that says nothing until it settles.
+    const ref = { projectId: project.id, runId: 'run-split-gone3' };
+    await ledger.admit({
+      ...ref,
+      capability: TEXT_ECHO,
+      request: { text: 'x' },
+      requestDigest: 'd',
+      endUserId: 'u_ann',
+    });
+    await ledger.claim(ref, 'w', 45_000);
+    expect(await runner.deleteEndUserRuns('u_ann')).toEqual({
+      deleted: 1,
+      stopping: 1,
+      more: false,
+    });
+    const watching = runner.getRun('run-split-gone3', 20);
+    await ledger.settle(ref, 'w', { status: 'succeeded', result: 'late' });
+    await expect(watching).rejects.toMatchObject({ code: 'not_found' });
+    expect((await client.listRuns(project.id)).runs).toEqual([]);
+    expect((await runner.endUserUsage('u_ann')).capabilities[TEXT_ECHO]).toEqual({
+      units: 8,
+      runs: 3,
+    });
+  });
+
   it('keeps domain errors recognizable across the command boundary', async () => {
     const { client } = build();
     const code = await client

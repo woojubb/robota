@@ -166,6 +166,8 @@ export const COMMANDS = {
     options: z.object({ limit: count, before: z.string().optional() }).strict(),
   }),
   'intake.cancel': op('intake', 'cancel', { projectId: id, runId }),
+  'intake.discard': op('intake', 'discard', { projectId: id, runId }),
+  'intake.discardOfEndUser': op('intake', 'discardOfEndUser', { projectId: id, endUserId: id }),
   'intake.answer': op('intake', 'answer', {
     projectId: id,
     runId,

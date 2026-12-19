@@ -805,6 +805,12 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
         runView(await deps.runs.observe(project(ctx).id, ctx.params.runId ?? '', waitMs(ctx))),
       );
     },
+    // Deleting sweeps too: a run whose executor vanished goes with recovery, and a caller that only
+    // repeats this call until nothing is left may be all the traffic there is.
+    runDelete: async (ctx) => {
+      deps.sweeper?.sweepIfDue();
+      return json(200, await deps.runs.discard(project(ctx).id, ctx.params.runId ?? ''));
+    },
     runCancel: async (ctx) =>
       json(200, runView(await deps.runs.cancel(project(ctx).id, ctx.params.runId ?? ''))),
     runAnswer: async (ctx) =>
@@ -827,6 +833,13 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
         ...(await deps.runs.endUserUsage(projectId, endUserId)),
       };
       return json(200, view);
+    },
+    endUserRunsDelete: async (ctx) => {
+      deps.sweeper?.sweepIfDue();
+      return json(
+        200,
+        await deps.runs.discardOfEndUser(project(ctx).id, ctx.params.endUserId ?? ''),
+      );
     },
   };
 

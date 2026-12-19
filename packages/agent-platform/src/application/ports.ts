@@ -95,6 +95,8 @@ export interface IRunRecords {
   leaseExpiredBefore(iso: string, limit: number): Promise<IRunRef[]>;
   /** Finished runs whose `finishedAt` is before `iso`, oldest first. */
   finishedBefore(iso: string, limit: number): Promise<IRunRef[]>;
+  /** At most `limit` runs of one end user, in any order. */
+  endUserRuns(projectId: string, endUserId: string, limit: number): Promise<IRunRef[]>;
   /** Removes one run; its usage and its events stay. */
   deleteRun(projectId: string, runId: string): Promise<void>;
   /** Runs waiting for their caller whose action expired before `iso`. */

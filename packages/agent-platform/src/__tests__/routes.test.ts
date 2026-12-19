@@ -16,7 +16,11 @@ describe('route table', () => {
     const path = pathFor(ROUTES.endUserUsage, { endUserId: 'u_1' });
     expect(path).toBe('/v1/end-users/u_1/usage');
     expect(matchRoute(ROUTES.endUserUsage, 'GET', path)).toEqual({ endUserId: 'u_1' });
-    expect(ROUTES.endUserUsage.auth).toBe('project');
+    expect(matchRoute(ROUTES.endUserRunsDelete, 'DELETE', '/v1/end-users/u_1/runs')).toEqual({
+      endUserId: 'u_1',
+    });
+    for (const route of [ROUTES.endUserUsage, ROUTES.endUserRunsDelete, ROUTES.runDelete])
+      expect(route.auth).toBe('project');
   });
 
   it('does not match another method, depth or empty parameter', () => {

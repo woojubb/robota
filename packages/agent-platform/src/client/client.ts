@@ -20,6 +20,7 @@ import {
   type TAccountRole,
   type ICapabilitiesView,
   type IEventPage,
+  type IRunDeletionView,
   type IRunPage,
   type IIssuedKey,
   type IKeyView,
@@ -268,6 +269,17 @@ export class PlatformClient {
   }
   cancelRun<TResult = unknown>(runId: string): Promise<IRunView<TResult>> {
     return this.call(ROUTES.runCancel, { runId });
+  }
+  /**
+   * Delete a run; its usage stays. One still working is asked to stop (`stopping`) and deleted when its
+   * segment ends. The id is free again then, and submitting it would start a new run.
+   */
+  deleteRun(runId: string): Promise<IRunDeletionView> {
+    return this.call(ROUTES.runDelete, { runId });
+  }
+  /** Delete the runs of one end user; repeat until `more` is false and `stopping` is 0. */
+  deleteEndUserRuns(endUserId: string): Promise<IRunDeletionView> {
+    return this.call(ROUTES.endUserRunsDelete, { endUserId });
   }
   /** Answer the action a run is waiting on; the run then continues on its own. */
   answerRun<TResult = unknown>(runId: string, body: IAnswerRunBody): Promise<IRunView<TResult>> {

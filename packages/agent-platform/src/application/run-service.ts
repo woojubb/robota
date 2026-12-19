@@ -4,6 +4,7 @@ import {
   RUN_ID_PATTERN,
   RUN_ID_RULE,
   type IAnswerRunBody,
+  type IRunDeletionView,
   type ISubmitRunBody,
 } from '../contracts/index.js';
 import type { IProject, IRun } from '../domain/records.js';
@@ -117,6 +118,15 @@ export class RunService {
     const run = await this.deps.intake.cancel(projectId, runId);
     if (!run) throw new DomainError('not_found', 'Run not found');
     return run;
+  }
+
+  discard(projectId: string, runId: string): Promise<IRunDeletionView> {
+    return this.deps.intake.discard(projectId, runId);
+  }
+
+  async discardOfEndUser(projectId: string, endUserId: string): Promise<IRunDeletionView> {
+    checkEndUserId(endUserId);
+    return this.deps.intake.discardOfEndUser(projectId, endUserId);
   }
 
   /** What the project used for one of its end users today. */
