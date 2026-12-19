@@ -1,0 +1,36 @@
+.entry-form {
+  display: grid;
+  gap: 1.125rem;
+  margin-top: 1rem;
+}
+.entry-form .choice-options {
+  display: flex;
+}
+.entry-when {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: start;
+  gap: 1rem 0.75rem;
+}
+.entry-when .input {
+  min-width: 0;
+}
+@media (max-width: 34rem) {
+  .entry-when {
+    grid-template-columns: 1fr;
+  }
+}
+.entry-note {
+  min-height: 1.6em;
+  color: var(--ink-soft);
+  font-size: var(--text-small);
+}
+.entry-form > .actions {
+  align-items: center;
+}
+.entry-ends {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-inline-start: auto;
+}
