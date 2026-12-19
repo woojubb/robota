@@ -116,6 +116,20 @@ describe('the memories of a person', () => {
     expect(s.texts()).toEqual(['Likes tea', 'Likes walks']);
   });
 
+  it('shows nothing of a change that was taken back, also not after the next one', async () => {
+    const s = remembering();
+    expect(() =>
+      s.core.change(() => {
+        s.tool('remember').run({ text: 'Likes tea', about: 'me' }, s.call());
+        expect(s.texts()).toEqual(['Likes tea']);
+        throw new Error('taken back');
+      }),
+    ).toThrow('taken back');
+    expect(s.texts()).toEqual([]);
+    await add(s, { about: 'me', text: 'Likes walks' });
+    expect(s.texts()).toEqual(['Likes walks']);
+  });
+
   it('stands in the download', async () => {
     const s = remembering();
     await add(s, { about: 'person', name: 'Mina', text: 'a friend' });
@@ -164,12 +178,12 @@ describe('what a run is told', () => {
     expect(told.length).toBeGreaterThan(8);
   });
 
-  it('names the people and places that must not leave with a search', async () => {
+  it('names the people that must not leave with a search, and no places: one asks for their weather', async () => {
     const s = remembering();
     await add(s, { about: 'person', name: 'Mina', text: 'a friend' });
     await add(s, { about: 'person', name: 'Mina', text: 'plays the violin' });
     await add(s, { about: 'place', name: 'Blue Door', text: 'the usual cafe' });
     await add(s, { about: 'me', text: 'Likes tea' });
-    expect(s.ports.memory.names()).toEqual(['Mina', 'Blue Door']);
+    expect(s.ports.memory.names()).toEqual(['Mina']);
   });
 });

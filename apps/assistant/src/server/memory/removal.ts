@@ -21,6 +21,7 @@ const BY_HAND = '';
 const DELETIONS_KEPT_MS = 2 * 86_400_000;
 
 export type TRemoval = ReturnType<typeof createRemoval>;
+type TTurns = Parameters<IPorts['thread']['hush']>[0];
 
 export function createRemoval(core: ICore, ports: IPorts, host: IHost, book: TBook) {
   const { sql } = core;
@@ -29,22 +30,31 @@ export function createRemoval(core: ICore, ports: IPorts, host: IHost, book: TBo
     ports.thread.ofTurns(turns).filter(({ who }) => who !== 'gone');
 
   /**
-   * Every turn that can still be read, and the one that is being answered. What the assistant said outside a
-   * turn, such as a reminder, has no name by which it could be hidden.
+   * Which of the memories still have messages. One turn of each is looked at first, which is enough for nearly
+   * all; the person may have removed the messages of that one.
    */
-  function turnsSoFar(): string[] {
-    const said = ports.thread.find([''], Number.MAX_SAFE_INTEGER);
-    const turns = said.map(({ pos }) => ports.thread.item(pos)?.turn);
-    return [...new Set([...turns, ports.turns.view()?.id].filter((turn) => turn !== undefined))];
+  function withWords(ids: readonly string[]): Set<string> {
+    const found = new Set<string>();
+    const look = (links: ReturnType<TBook['oneTurnOf']>): void => {
+      if (links.length === 0) return;
+      const left = new Set(
+        wordsOf([...new Set(links.map(({ turn }) => turn))]).map(({ turn }) => turn),
+      );
+      for (const { memory, turn } of links) if (left.has(turn)) found.add(memory);
+    };
+    const first = book.oneTurnOf(ids);
+    look(first);
+    look(book.everyTurnOf(first.map(({ memory }) => memory).filter((id) => !found.has(id))));
+    return found;
   }
 
   function finish(): number {
     let removed = 0;
     for (const row of sql.all('SELECT * FROM memory_removals ORDER BY id'))
       core.change(() => {
-        const turns = JSON.parse(textOf(row, 'turns')) as string[];
+        const turns = JSON.parse(textOf(row, 'turns')) as TTurns;
         ports.thread.hush(turns);
-        if (row['words'] === 1) {
+        if (row['words'] === 1 && turns !== 'all') {
           removed += ports.thread.remove(wordsOf(turns).map(({ pos }) => pos));
           book.unlink(turns);
         }
@@ -53,7 +63,7 @@ export function createRemoval(core: ICore, ports: IPorts, host: IHost, book: TBo
     return removed;
   }
 
-  const follow = (turns: readonly string[], words: boolean): void =>
+  const follow = (turns: TTurns, words: boolean): void =>
     sql.run(
       'INSERT INTO memory_removals (turns, words, at) VALUES (?, ?, ?)',
       JSON.stringify(turns),
@@ -61,16 +71,15 @@ export function createRemoval(core: ICore, ports: IPorts, host: IHost, book: TBo
       core.now(),
     );
 
-  /** Returns how many messages went with them. */
+  /** Returns how many messages went with them. `everything`: nothing that was said so far is read again. */
   function remove(
     ids: readonly string[],
     how: { words?: boolean; everything?: boolean; call?: ICallContext } = {},
   ): number {
     return core.change((change) => {
       const { words = false, everything = false, call } = how;
-      const turns = new Set([...book.turnsOf(ids), ...(everything ? turnsSoFar() : [])]);
       // Who asks for it says once more what is to be forgotten.
-      if (call) turns.add(call.turn);
+      const turns = new Set([...book.turnsOf(ids), ...(call ? [call.turn] : [])]);
       book.drop(ids);
       const now = core.now();
       sql.run('DELETE FROM memory_deletions WHERE at < ?', now - DELETIONS_KEPT_MS);
@@ -79,7 +88,7 @@ export function createRemoval(core: ICore, ports: IPorts, host: IHost, book: TBo
         call?.run ?? BY_HAND,
         now,
       );
-      follow([...turns], words);
+      follow(everything ? 'all' : [...turns], words);
       for (const id of ids) ports.thread.refresh('memory', id);
       change.touch('memory');
       try {
@@ -94,6 +103,7 @@ export function createRemoval(core: ICore, ports: IPorts, host: IHost, book: TBo
   return {
     remove,
     finish,
+    withWords,
     wordsOf: (ids: readonly string[]) => wordsOf(book.turnsOf(ids)),
     dueAt: (): number | undefined => {
       const row = sql.all('SELECT at FROM memory_removals ORDER BY at LIMIT 1')[0];
