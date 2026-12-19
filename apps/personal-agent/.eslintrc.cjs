@@ -9,6 +9,14 @@ const kept = Object.fromEntries(
     root.rules[name],
   ]),
 );
+const appSyntax = root.overrides.find(
+  (o) => o.files?.includes('apps/*/src/**/*.{ts,tsx}') && o.rules?.['no-restricted-syntax'],
+).rules['no-restricted-syntax'];
+kept['no-restricted-syntax'] = [
+  'error',
+  ...kept['no-restricted-syntax'].slice(1),
+  ...appSyntax.slice(1),
+];
 const promises = { '@typescript-eslint/no-floating-promises': 'error' };
 /** This app holds code that packages/ used to hold; it keeps the rules packages/ has. */
 module.exports = {

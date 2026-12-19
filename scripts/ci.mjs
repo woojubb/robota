@@ -44,6 +44,7 @@ export function workspaces(cwd, selectors = []) {
 }
 
 const FULL_PLAN_DOCUMENT = 'ARCHITECTURE.md';
+const REPOSITORY_METADATA = /^\.(?:agent|agents|claude)\/(?:skills\/[^/]+\/SKILL\.md|(?:agents|commands)\/[^/]+\.md)$/u;
 const NATIVE_WORKSPACES = new Set([
   'apps/agent-app',
   'packages/agent-cli',
@@ -70,6 +71,7 @@ const needsSdkWindows = (plan) => plan.full || (needsWindows(plan) && (plan.wind
 
 export function isDeveloperDocument(file) {
   if (file === FULL_PLAN_DOCUMENT) return false;
+  if (REPOSITORY_METADATA.test(file)) return false;
   return /^[^/]+\.md$/.test(file) || /^\.changeset\/[^/]+\.md$/.test(file) ||
     /^(?:\.agents|\.claude)\/.*\.md$/.test(file) ||
     /^(?:packages|examples)\/[^/]+\/(?:README\.md|CHANGELOG\.md|docs\/.*\.md)$/.test(file);
@@ -168,6 +170,10 @@ export function selectScope({
       }
       if (file === FULL_PLAN_DOCUMENT) {
         broad ??= 'runtime-platform lists: ARCHITECTURE.md';
+        continue;
+      }
+      if (REPOSITORY_METADATA.test(file)) {
+        broad ??= `repository metadata: ${file}`;
         continue;
       }
       if (isDeveloperDocument(file)) {
@@ -369,6 +375,7 @@ async function main() {
     if (lintDirs.length)
       run('exec', 'eslint', ...lintDirs, '--ext', '.ts,.tsx', '--cache', '--no-error-on-unmatched-pattern');
     run('lint:language');
+    run('lint:metadata');
     run('lint:platform');
     run('harness:browser-proof');
     run('deps:check');
