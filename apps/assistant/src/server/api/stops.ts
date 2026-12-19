@@ -3,6 +3,7 @@ import { escapeHtml, type TRoute } from '@robota-sdk/service-kit';
 
 import type { TLocale } from '../../shared/contract';
 import { words } from '../messages/mail';
+import type { IDirectoryObject, TRemote } from '../objects';
 import { readStopToken } from './stop-tokens';
 
 const HEADERS = {
@@ -30,10 +31,7 @@ function page(locale: TLocale, title: string, text: string, button?: string): st
 
 export function stopRoutes(deps: {
   secret: string;
-  directory: {
-    stopLetters(address: string): Promise<void>;
-    stopReminderMails(person: string): Promise<void>;
-  };
+  directory: TRemote<Pick<IDirectoryObject, 'stopLetters' | 'stopReminderMails'>>;
 }): TRoute[] {
   const path = /^\/api\/stops\/([^/]+)$/u;
   const answer =

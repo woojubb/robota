@@ -7,6 +7,7 @@ import {
   json,
   newSessionToken,
   normalizeEmail,
+  Refusal,
   safeEqual,
   senderOf,
   sessionCookies,
@@ -47,12 +48,15 @@ export function createApi(deps: IApiDeps): (request: Request) => Promise<Respons
   const { refuse, readBody } = frame;
   const cookies = sessionCookies('assistant_session', SESSION_LIFE);
 
-  /** Makes sure the person's object has what it needs, also when an earlier sign-in broke off there. */
+  /**
+   * Makes sure the person's object has what it needs, also when an earlier sign-in broke off there.
+   * Somebody who left while this was on its way is signed out, and the directory empties the object again.
+   */
   async function open(who: IPerson): Promise<void> {
     if (who.opened) return;
     const { userId: person, endUser, email, locale, zone } = who;
     await deps.person(person).open({ person, endUser, email, locale, zone });
-    await directory.opened(person);
+    if (!(await directory.opened(person))) refuse('signed_out');
   }
 
   const signIn = createSignIn(frame, {
@@ -70,10 +74,12 @@ export function createApi(deps: IApiDeps): (request: Request) => Promise<Respons
         locale: LOCALES.find((known) => known === locale) ?? 'ko',
         zone: typeof zone === 'string' && validTimeZone(zone) ? zone : 'Asia/Seoul',
       });
+      if (!who) return refuse('unavailable');
       // The code is used up, so a failure here costs the person nothing: their next request opens it.
-      await open(who).catch((error: unknown) =>
-        log('failed', { what: 'open', kind: errorKind(error) }),
-      );
+      await open(who).catch((error: unknown) => {
+        if (error instanceof Refusal) throw error;
+        log('failed', { what: 'open', kind: errorKind(error) });
+      });
       return { isNew };
     },
     endsPrevious: true,

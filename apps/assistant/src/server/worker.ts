@@ -3,10 +3,10 @@ import { insecureResponse, withHsts } from '@robota-sdk/service-kit';
 
 import { createApi } from './api';
 import { visitorLink } from './api/visitor-links';
-import { directoryOf, NEAR } from './directory/stub';
 import { knockAtOverdue } from './directory/watchman';
 import type { IEnv } from './env';
 import { handOver } from './messages/mail/send';
+import { directoryOf, personOf } from './objects';
 import { refusalBody } from './person/routes';
 
 export { Directory } from './directory';
@@ -16,7 +16,6 @@ const SECRET_CHARS = 32;
 
 const log = (event: string, detail: Record<string, unknown>) =>
   console.log(JSON.stringify({ event, ...detail }));
-const personOf = ({ PERSON }: IEnv, id: string) => PERSON.get(PERSON.idFromName(id), NEAR);
 
 function api(request: Request, env: IEnv): Promise<Response> | Response {
   if ((env.SESSION_SECRET ?? '').length < SECRET_CHARS) {
@@ -64,9 +63,10 @@ export default {
   },
   async scheduled(_event, env) {
     await knockAtOverdue({
-      directory: directoryOf(env),
+      directory: () => directoryOf(env),
       wake: (id) => personOf(env, id).wake(),
       now: () => Date.now(),
+      pause: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       log,
     });
   },

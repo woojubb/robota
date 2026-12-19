@@ -5,14 +5,15 @@ import { durableSql, randomId } from '@robota-sdk/service-kit';
 
 import { createUnderWay } from '../data/under-way';
 import type { IEnv } from '../env';
+import type { IOwner, IPersonObject } from '../objects';
 import type { IOpening } from '../profile';
 import { createPerson, type IPersonParts } from './compose';
-import { createAlarm, createHost, type IOwner } from './host';
+import { createAlarm, createHost } from './host';
 import { refusalBody, type IPersonAnswer, type IPersonRequest } from './routes';
 
 const ENDING_LIMIT_MS = 30_000;
 
-export class Person extends DurableObject<IEnv> {
+export class Person extends DurableObject<IEnv> implements IPersonObject {
   private readonly person: IPersonParts;
   private readonly underWay = createUnderWay();
   private erasing: Promise<boolean> | undefined;
@@ -78,7 +79,6 @@ export class Person extends DurableObject<IEnv> {
     this.wake();
   }
 
-  /** Takes everything of the person away. False: something is still under way, ask again. */
   erase(): Promise<boolean> {
     this.erasing ??= this.takeAway().finally(() => (this.erasing = undefined));
     return this.erasing;

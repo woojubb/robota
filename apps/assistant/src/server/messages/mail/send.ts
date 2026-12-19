@@ -27,6 +27,8 @@ const REFUSED =
 export function answerOf(error: unknown): TMailAnswer {
   const kind = errorKind(error);
   if (LATER.has(kind)) return 'later';
+  // Without a code of the service it is the call that was malformed, and nothing was handed over.
+  if (error instanceof TypeError && !('code' in error)) return 'refused';
   return REFUSED.test(kind) ? 'refused' : 'unknown';
 }
 

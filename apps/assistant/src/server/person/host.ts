@@ -2,27 +2,19 @@
 import { addressDigest, createPlatform, normalizeEmail } from '@robota-sdk/service-kit';
 
 import { stopToken } from '../api/stop-tokens';
-import { directoryOf } from '../directory/stub';
 import { within } from '../directory/within';
 import type { IEnv } from '../env';
 import { answerOf, handOver, type IOutgoing } from '../messages/mail/send';
+import { directoryOf, type IDirectoryObject, type IOwner, type TRemote } from '../objects';
 import { createPlatformRuns } from '../platform-runs';
 import type { IHost, IService } from './ports';
-
-/** Both ids of the person an object belongs to. */
-export interface IOwner {
-  /** The object's own name, which only the directory knows. */
-  person: string;
-  /** What the platform knows the person by. */
-  endUser: string;
-}
 
 /** An answer of the directory takes milliseconds; a turn must not hang on one that never comes. */
 const DIRECTORY_LIMIT_MS = 10_000;
 
 /** The directory as one person sees it. */
 function createService(env: IEnv, owner: () => IOwner | undefined): IService {
-  const ask = <T>(work: (directory: ReturnType<typeof directoryOf>) => Promise<T>) =>
+  const ask = <T>(work: (directory: TRemote<IDirectoryObject>) => Promise<T>) =>
     within(DIRECTORY_LIMIT_MS, work(directoryOf(env)));
   const person = () => owner()?.person ?? '';
   let wanted: number | null = null;
@@ -36,8 +28,7 @@ function createService(env: IEnv, owner: () => IOwner | undefined): IService {
     } while (at !== wanted);
   }
   return {
-    reserve: (input) =>
-      ask<{ searches: number } | 'day_used'>(async (directory) => directory.reserve(input)),
+    reserve: (input) => ask((directory) => directory.reserve(input)),
     settle: (input) => ask((directory) => directory.settle(input)),
     take: (what) => ask((directory) => directory.take(what)),
     async stopped(address) {
