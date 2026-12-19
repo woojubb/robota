@@ -95,6 +95,7 @@ it('recovers a kept request and action after lost receipts against the run servi
             return run;
           },
           getRun: (id, wait) => client.getRun(id, wait),
+          retireRun: (id, request) => client.retireRun(id, request),
           async answerRun(id, answer) {
             const run = await client.answerRun(id, answer);
             if (!lostAnswer) {
@@ -177,6 +178,108 @@ it('recovers a kept request and action after lost receipts against the run servi
     await expect(client.getRun('durable-run-one')).rejects.toMatchObject({ code: 'not_found' });
   } finally {
     await service.close();
+  }
+});
+
+it('fences a stale request before trusting or replacing its run', async () => {
+  const body = JSON.stringify({ capability: CONFIRMED_ADD, request: { add: 4 } });
+  const run: IRunView = {
+    id: 'old-run',
+    projectId: 'project',
+    capability: CONFIRMED_ADD,
+    status: 'succeeded',
+    createdAt: new Date(0).toISOString(),
+  };
+  for (const outcome of ['absent', 'present', 'gone', 'foreign'] as const) {
+    let call: ICall | undefined = {
+      id: 'call',
+      state: 'ready',
+      run: run.id,
+      body,
+      tries: 1,
+      tryAt: 1_000,
+      giveUpAt: 10_000,
+    };
+    const events: string[] = [];
+    const caller = createCaller<ICall, string, string, IRunView>({
+      ground: {
+        now: () => 1_000,
+        change: (work) => work(),
+        beside: (_what, work) => {
+          void work();
+        },
+        log: () => undefined,
+      },
+      what: 'stale caller',
+      closed: () => false,
+      lookAgainMs: 1_000,
+      client: {
+        putRun: async () => {
+          throw new Error('A stale body was sent again');
+        },
+        getRun: async () => {
+          events.push('get');
+          if (outcome === 'gone') throw new PlatformApiError('not_found', 404, 'Gone');
+          return run;
+        },
+        answerRun: async () => {
+          throw new Error('The finished run asked for an answer');
+        },
+        retireRun: async (id, request) => {
+          expect(id).toBe(run.id);
+          expect(JSON.stringify(request)).toBe(body);
+          events.push('retire');
+          if (outcome === 'foreign')
+            throw new PlatformApiError('run_conflict', 409, 'Another request owns this id');
+          return { present: outcome !== 'absent' };
+        },
+      },
+      rows: {
+        open: () => call,
+        still: (read) => call?.state === read.state && call.run === read.run,
+        set: (_read, change) => {
+          if (call) call = { ...call, ...change };
+        },
+        kept: () => undefined,
+        keep: () => undefined,
+        nextAt: () => call?.tryAt,
+      },
+      host: {
+        prepare: async () => false,
+        isCurrent: () => false,
+        refresh: () => {
+          events.push('refresh');
+          call = undefined;
+        },
+        carryOut: () => '',
+        answerOf: (answer) => answer,
+        moved: () => false,
+        over: () => {
+          events.push('over');
+          call = undefined;
+          return true;
+        },
+        taken: () => {
+          events.push('replace');
+          call = undefined;
+        },
+        held: () => false,
+        giveUp: () => undefined,
+        stop: () => undefined,
+        abandoned: () => undefined,
+      },
+    });
+    caller.go();
+    await caller.idle();
+    expect(events).toEqual(
+      outcome === 'absent'
+        ? ['retire', 'refresh']
+        : outcome === 'gone'
+          ? ['retire', 'get', 'refresh']
+          : outcome === 'foreign'
+            ? ['retire', 'replace']
+            : ['retire', 'get', 'over'],
+    );
   }
 });
 

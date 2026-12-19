@@ -1,5 +1,10 @@
 /** A persisted request advances one outside call at a time, from its row after every loss. */
-import type { IAnswerRunBody, IRunView, ISubmitRunBody } from '../contracts/index.js';
+import type {
+  IAnswerRunBody,
+  IRetireRunView,
+  IRunView,
+  ISubmitRunBody,
+} from '../contracts/index.js';
 import { createBeside, type ICallerGround } from './beside.js';
 import { isRefusal, noneWhenGone } from './outside.js';
 
@@ -25,6 +30,7 @@ export interface ICallerParts<C extends ICall, TEffect, TKept, R extends IRunVie
     putRun(id: string, body: ISubmitRunBody): Promise<R>;
     getRun(id: string, waitSeconds?: number): Promise<R>;
     answerRun(id: string, answer: IAnswerRunBody): Promise<R>;
+    retireRun(id: string, body: ISubmitRunBody): Promise<IRetireRunView>;
   };
   rows: {
     open(): C | undefined;
@@ -37,8 +43,9 @@ export interface ICallerParts<C extends ICall, TEffect, TKept, R extends IRunVie
   host: {
     /** Reserve and keep a composed request. Returns whether work can go on now. */
     prepare(call: C): Promise<boolean>;
-    /** A stale request may be composed anew only when the original run is known not to have arrived. */
+    /** A stale request may be replaced only after its original run id is fenced. */
     isCurrent(call: C): boolean;
+    /** Release a fenced id's reservation and compose under a fresh id. */
     refresh(call: C): void;
     /** Effects are synchronous and run inside the same transaction as `rows.keep`. */
     carryOut(call: C, run: R): TEffect;
@@ -47,6 +54,7 @@ export interface ICallerParts<C extends ICall, TEffect, TKept, R extends IRunVie
     moved(call: C, run: R): boolean;
     /** Returns whether the caller should continue now, after storing its end. */
     over(call: C, run: R): boolean;
+    /** The id belongs to another request; release only our reservation. */
     taken(call: C): void;
     /** An error either schedules the same run again or ends the call. */
     held(call: C, error: unknown): boolean;
@@ -85,6 +93,21 @@ export function createCaller<C extends ICall, TEffect, TKept, R extends IRunView
   async function submit(call: C): Promise<boolean> {
     let run: R | undefined;
     if (!host.isCurrent(call)) {
+      let present: boolean;
+      try {
+        present = (await client.retireRun(call.run, JSON.parse(call.body) as ISubmitRunBody))
+          .present;
+      } catch (error) {
+        if (!isRefusal(error, 'run_conflict')) throw error;
+        host.taken(call);
+        return false;
+      }
+      if (!present) {
+        ground.change(() => {
+          if (rows.still(call)) host.refresh(call);
+        });
+        return true;
+      }
       run = await found(call);
       if (!run) {
         ground.change(() => {
