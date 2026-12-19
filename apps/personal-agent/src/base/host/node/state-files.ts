@@ -106,6 +106,7 @@ export function createStateFiles(path: string, tighten = true): IStateFiles {
       }
     },
     append: (name, text) => {
+      const made = !existsSync(at(name));
       const file = openSync(at(name), 'a', 0o600);
       try {
         writeFileSync(file, text);
@@ -113,8 +114,14 @@ export function createStateFiles(path: string, tighten = true): IStateFiles {
       } finally {
         closeSync(file);
       }
+      // A file that did not exist is in the folder's entries only once the folder is flushed too.
+      if (made) syncDirectory(path);
     },
-    remove: (name) => rmSync(at(name), { force: true }),
+    remove: (name) => {
+      if (!existsSync(at(name))) return;
+      rmSync(at(name), { force: true });
+      syncDirectory(path);
+    },
     list: () => readdirSync(path),
     folder: (name) => createStateFiles(at(name)),
     copy: (from, to) => {
@@ -122,6 +129,7 @@ export function createStateFiles(path: string, tighten = true): IStateFiles {
       const temporary = `${target}.${process.pid}.${randomUUID()}.tmp`;
       try {
         copyFileSync(at(from), temporary);
+        chmodSync(temporary, 0o600);
         const file = openSync(temporary, 'r+');
         try {
           fsyncSync(file);

@@ -63,7 +63,35 @@ describe('the files of a state folder', () => {
     files.append('log.txt', 'one\n');
     files.append('log.txt', 'two\n');
     expect(files.read('log.txt')).toBe('one\ntwo\n');
-    expect(flushed.calls).toBe(2);
+    expect(flushed.calls).toBe(posix ? 3 : 2);
+  });
+
+  it('has flushed the folder when an append made the file, and not when it only added to it', () => {
+    const files = createStateFiles(join(root, 'wiki'));
+    files.append('log.txt', 'one\n');
+    expect(flushed.calls).toBe(posix ? 2 : 1);
+    files.append('log.txt', 'two\n');
+    expect(flushed.calls).toBe(posix ? 3 : 2);
+  });
+
+  it('has flushed the folder when a removal returns, and does nothing for a file that is not there', () => {
+    const files = createStateFiles(join(root, 'wiki'));
+    files.write('page.json', '{}');
+    flushed.calls = 0;
+    files.remove('page.json');
+    expect(files.list()).toEqual([]);
+    expect(flushed.calls).toBe(posix ? 1 : 0);
+    files.remove('page.json');
+    expect(flushed.calls).toBe(posix ? 1 : 0);
+  });
+
+  it('keeps a copy private to the owner even when its source is not', () => {
+    if (!posix) return;
+    const files = createStateFiles(join(root, 'tasks'));
+    files.write('records.json', '[1]\n');
+    chmodSync(join(root, 'tasks', 'records.json'), 0o644);
+    files.copy('records.json', 'records.json.copy');
+    expect(statSync(join(root, 'tasks', 'records.json.copy')).mode & 0o777).toBe(0o600);
   });
 
   it('has written a copy to the disk when the copy returns', () => {
