@@ -1,6 +1,6 @@
 {
   "common": {
-    "brand": "Robota Desk",
+    "brand": "Robota Front Desk",
     "thisLanguage": "한국어",
     "language": "언어",
     "loading": "불러오고 있어요",
@@ -29,10 +29,10 @@
     "agents_daily_limit": "하루에 만들 수 있는 에이전트를 다 만들었어요. {time}부터 다시 만들 수 있어요.",
     "conversation_full": "대화가 길어져서 더 이어 갈 수 없어요. 새로 시작하면 계속 물어볼 수 있어요.",
     "limit_reached": "한도를 다 썼어요. 쓰지 않는 항목을 지운 뒤 다시 시도해 주세요.",
-    "service_daily_limit": "Robota Desk가 하루에 할 수 있는 답변을 다 했어요. {time}부터 다시 답해요.",
-    "paused": "지금은 Robota Desk가 누구에게도 답하지 못하고 있어요. 바로 다시 해도 마찬가지예요. 저희도 알고 있고, 이 메시지는 횟수에 넣지 않았어요.",
+    "service_daily_limit": "Robota Front Desk가 하루에 할 수 있는 답변을 다 했어요. {time}부터 다시 답해요.",
+    "paused": "지금은 Robota Front Desk가 누구에게도 답하지 못하고 있어요. 바로 다시 해도 마찬가지예요. 저희도 알고 있고, 이 메시지는 횟수에 넣지 않았어요.",
     "busy": "지금 질문이 몰리고 있어요. 잠시 뒤에 다시 시도해 주세요.",
-    "name_reserved": "Robota Desk로 오해할 수 있는 이름이에요. 다른 이름을 골라 주세요.",
+    "name_reserved": "Robota Front Desk로 오해할 수 있는 이름이에요. 다른 이름을 골라 주세요.",
     "import_failed": "그 페이지를 읽지 못했어요. 주소를 확인하거나, 글을 복사해서 붙여 넣어 주세요.",
     "unavailable": "저희 쪽에 문제가 생겼어요. 잠시 뒤에 다시 시도해 주세요.",
     "unknown": "문제가 생겼어요. 페이지를 새로고침한 뒤 다시 시도해 주세요.",
@@ -87,10 +87,10 @@
     "report": "신고",
     "missingTitle": "이 데스크에는 아무도 없어요",
     "missingText": "에이전트가 공개를 멈췄거나 주소가 잘못됐을 수 있어요. 링크를 준 분에게 주소를 확인해 주세요.",
-    "missingLink": "Robota Desk 알아보기",
+    "missingLink": "Robota Front Desk 알아보기",
     "failedTitle": "데스크를 열지 못했어요",
     "reportTitle": "이 에이전트 신고하기",
-    "reportIntro": "신고 내용은 에이전트 운영자가 아니라 Robota Desk 담당자에게 전달돼요.",
+    "reportIntro": "신고 내용은 에이전트 운영자가 아니라 Robota Front Desk 담당자에게 전달돼요.",
     "reportReason": "어떤 문제인가요?",
     "reasons": {
       "deceptive": "사람을 속이거나 다른 사람인 척해요",
@@ -113,9 +113,9 @@
     "title": "대화창"
   },
   "site": {
-    "title": "Robota Desk: 나 대신 답하는 AI 에이전트",
+    "title": "Robota Front Desk: 나 대신 답하는 AI 에이전트",
     "description": "알려 준 내용으로 손님 질문에 대신 답하는 AI 에이전트를 만드세요. 링크로 보내거나 홈페이지에 넣을 수 있어요. 카드 없이 무료로 시작해요.",
-    "imageAlt": "자리를 비워도 안내 데스크는 열려 있어요. Robota Desk.",
+    "imageAlt": "자리를 비워도 안내 데스크는 열려 있어요. Robota Front Desk.",
     "agents": "내 에이전트",
     "pricing": "요금",
     "account": "계정",
@@ -124,7 +124,8 @@
     "missingTitle": "여기에는 페이지가 없어요",
     "missingText": "주소가 잘못됐거나 페이지가 옮겨졌을 수 있어요.",
     "missingLink": "첫 화면으로 가기",
-    "skip": "본문으로 건너뛰기"
+    "skip": "본문으로 건너뛰기",
+    "moved": "Robota Desk의 이름이 Robota Front Desk로, 주소가 frontdesk.robota.io로 바뀌었어요. 전에 나눠 준 링크와 홈페이지 버튼은 그대로 쓸 수 있어요. 홈페이지에서 스크립트와 프레임을 불러올 주소를 제한하고 있다면 frontdesk.robota.io도 허용해 주세요. 앞으로는 여기에서 로그인해 주세요."
   },
   "landing": {
     "title": "자리를 비워도 안내 데스크는 열려 있어요",
@@ -132,7 +133,7 @@
     "make": "에이전트 만들기",
     "makeNote": "무료 플랜으로 시작해요. 카드 없이 이메일 주소만 있으면 돼요.",
     "closed": "지금은 새 계정을 받지 않아요. 이미 계정이 있으면 그대로 쓸 수 있어요.",
-    "live": "Robota Desk에 대해 물어보세요. 실제로 답하는 에이전트예요.",
+    "live": "Robota Front Desk에 대해 물어보세요. 실제로 답하는 에이전트예요.",
     "still": "대화 예시",
     "waiting": "에이전트를 연결하고 있어요",
     "example": {
@@ -369,7 +370,7 @@
     "share": "공유",
     "open": "페이지 열기",
     "publish": "공개하기",
-    "suspended": "Robota Desk가 이 에이전트의 운영을 중단해서 손님이 열 수 없어요. contact@robota.io로 문의해 주세요.",
+    "suspended": "Robota Front Desk가 이 에이전트의 운영을 중단해서 손님이 열 수 없어요. contact@robota.io로 문의해 주세요.",
     "undo": "되돌리기",
     "delete": "삭제",
     "save": "저장",
@@ -506,8 +507,8 @@
       "agent_daily_limit": "에이전트가 그날 할 수 있는 답변을 다 썼어요.",
       "visitor_daily_limit": "손님이 쓴 네트워크에서 그날 받을 수 있는 답변을 다 썼어요.",
       "busy": "한꺼번에 질문이 너무 많이 몰렸어요.",
-      "service_daily_limit": "Robota Desk가 하루에 할 수 있는 답변을 다 한 때였어요.",
-      "paused": "Robota Desk가 누구에게도 답하지 못하던 때였어요.",
+      "service_daily_limit": "Robota Front Desk가 하루에 할 수 있는 답변을 다 한 때였어요.",
+      "paused": "Robota Front Desk가 누구에게도 답하지 못하던 때였어요.",
       "unavailable": "저희 쪽에 문제가 있었어요."
     },
     "delete": "이 대화 삭제",
@@ -551,6 +552,6 @@
     "signOutText": "로그아웃하면 저장하지 않은 글이 이 브라우저에서 지워져요.",
     "signOutStay": "로그인 유지",
     "deletedTitle": "계정을 삭제했어요",
-    "deletedText": "에이전트와 대화, 받은 메시지가 Robota Desk에서 모두 지워졌고 링크도 닫혔어요."
+    "deletedText": "에이전트와 대화, 받은 메시지가 Robota Front Desk에서 모두 지워졌고 링크도 닫혔어요."
   }
 }

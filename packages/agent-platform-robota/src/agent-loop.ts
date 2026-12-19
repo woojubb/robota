@@ -21,6 +21,8 @@ import { nothingWithinBound } from './length-bound.js';
 import type { IHostedTools } from './mcp-tools.js';
 import { modelFailure } from './model-failure.js';
 import { checkAllowance, estimateTokens } from './unit-limit.js';
+import type { IWebAccess, IWebSource } from './web-access.js';
+import { createWebTools, type IWebTools, type IWebUse } from './web-tools.js';
 import {
   DEFAULT_OUTPUT_TOKENS,
   estimatedUse,
@@ -64,16 +66,22 @@ interface IAgentRunState {
   messages: TLoopMessage[];
   modelCalls: number;
   pending?: IPendingResult[];
+  /** What a waiting run used of the web, so its bounds hold for the whole run and no longer. */
+  web?: IWebUse;
 }
 
-/** A result the loop already has: its own refusal, or an MCP tool it called itself. */
+/** A result the loop already has: its own refusal, or an MCP or web tool it called itself. */
 interface IPendingResult {
   toolCallId: string;
   name: string;
   content: string;
 }
 
-type TOffer = { kind: 'function' } | { kind: 'mcp'; server: string; approval: boolean };
+type TOffer =
+  { kind: 'function' } | { kind: 'mcp'; server: string; approval: boolean } | { kind: 'web' };
+
+/** Stands before a conversation the agent began: not every model takes one that no user opens. */
+const AGENT_OPENS: TLoopMessage = { role: 'user', content: '(You begin this conversation.)' };
 
 const STEP_OUTPUT_CHARS = 4_000;
 /** Of the same output as JSON writes it, where one character can take six bytes. */
@@ -90,8 +98,8 @@ const tooLarge = (state: IAgentRunState): boolean =>
  * The agent loop, one segment at a time. It calls the model until the model answers without tools, or
  * until it calls a tool its caller must serve (a function tool, or an MCP tool that needs approval):
  * then it saves the conversation and asks the caller. MCP tools that need no approval it calls itself
- * through `hosted`. Each model message, tool call and tool result is reported as a step as soon as it
- * exists.
+ * through `hosted`, and the web tools of a request with `web` through `webAccess`. Each model message,
+ * tool call and tool result is reported as a step as soon as it exists.
  */
 export async function runAgentSegment(
   request: IAgentRunRunRequest,
@@ -99,14 +107,32 @@ export async function runAgentSegment(
   callModel: TModelCall,
   signal: AbortSignal,
   hosted?: IHostedTools,
+  webAccess?: IWebAccess,
 ): Promise<TExecutionOutcome<IAgentRunResult>> {
   const saved = context.state as IAgentRunState | undefined;
   const messages: TLoopMessage[] = [...(saved?.messages ?? [])];
+  /** What the calls stated, and an estimate where one stated nothing: both count. */
+  let usage: IUsage | undefined;
+  const web =
+    request.web && webAccess
+      ? createWebTools(webAccess, {
+          bounds: request.web,
+          withhold: request.web.withhold ?? [],
+          said: () =>
+            messages.flatMap((message) => (message.role === 'user' ? [message.content] : [])),
+          use: saved?.web,
+          spending: async (detail) => {
+            usage = addUsage(usage, { units: 0, detail, status: 'reported' });
+            await context.spending(usage);
+          },
+        })
+      : undefined;
   const offers = new Map<string, TOffer>(
     request.tools.map((tool) => [tool.name, { kind: 'function' }] as const),
   );
   for (const tool of hosted?.tools ?? [])
     offers.set(tool.name, { kind: 'mcp', server: tool.server, approval: tool.requireApproval });
+  for (const tool of web?.tools ?? []) offers.set(tool.name, { kind: 'web' });
   const offered: IAgentTool[] = [
     ...request.tools,
     ...(hosted?.tools ?? []).map(({ name, description, parameters }) => ({
@@ -114,10 +140,9 @@ export async function runAgentSegment(
       description,
       parameters,
     })),
+    ...(web?.tools ?? []),
   ];
 
-  /** What the calls stated, and an estimate where one stated nothing: both count. */
-  let usage: IUsage | undefined;
   let modelCalls: number;
   try {
     if (context.answer !== undefined) {
@@ -135,7 +160,8 @@ export async function runAgentSegment(
     } else {
       // A new run, possibly continuing an earlier conversation: its own bound starts from zero.
       modelCalls = 0;
-      messages.push({ role: 'user', content: request.input });
+      messages.push(...(request.history ?? []), { role: 'user', content: request.input });
+      if (messages[0]?.role === 'assistant') messages.unshift(AGENT_OPENS);
     }
 
     for (;;) {
@@ -195,13 +221,12 @@ export async function runAgentSegment(
         };
       }
 
-      // Calls the caller must serve go to the caller; MCP calls without approval run here; the loop
-      // answers the rest itself, as tool errors the model can read and recover from.
+      // Calls the caller must serve go to the caller; web calls and MCP calls without approval run
+      // here; the loop answers the rest itself, as tool errors the model can read and recover from.
       const asked: IAgentToolCall[] = [];
       const pending: IPendingResult[] = [];
       const resultSteps: TAgentStep[] = [];
-      const hostedNow: { call: ILoopToolCall; args: Record<string, unknown>; server: string }[] =
-        [];
+      const runHere: { call: ILoopToolCall; args: Record<string, unknown>; server?: string }[] = [];
       for (const call of toolCalls) {
         const parsed = parseArguments(call.arguments);
         const offer = offers.get(call.name);
@@ -221,8 +246,10 @@ export async function runAgentSegment(
           const result = selfAnswer(call, refusal ?? 'Invalid call.');
           pending.push(result);
           resultSteps.push(resultStep(result, true, server));
+        } else if (offer.kind === 'web') {
+          runHere.push({ call, args: parsed });
         } else if (offer.kind === 'mcp' && !offer.approval) {
-          hostedNow.push({ call, args: parsed, server: offer.server });
+          runHere.push({ call, args: parsed, server: offer.server });
         } else {
           asked.push({
             id: call.id,
@@ -233,15 +260,21 @@ export async function runAgentSegment(
         }
       }
       await context.report([...steps, ...resultSteps]);
-      for (const { call, args, server } of hostedNow) {
-        const outcome = await callHosted(hosted, call.name, args, signal);
+      for (const { call, args, server } of runHere) {
+        const outcome = await callTool(server ? hosted : web, call.name, args, signal);
         const result = { toolCallId: call.id, name: call.name, content: outcome.content };
         pending.push(result);
-        await context.report([resultStep(result, outcome.isError, server, outcome.text)]);
+        const step = resultStep(result, outcome.isError, server, outcome.text, outcome.sources);
+        await context.report([step]);
       }
       if (asked.length > 0) {
         const action: IAgentRunAction = { toolCalls: asked };
-        const state: IAgentRunState = { messages, modelCalls, pending };
+        const state: IAgentRunState = {
+          messages,
+          modelCalls,
+          pending,
+          ...(web ? { web: web.use } : {}),
+        };
         if (tooLarge(state)) throw conversationTooLarge();
         return { action, state, usage: usage ?? UNKNOWN_USAGE };
       }
@@ -317,7 +350,7 @@ async function resultsInCallOrder(
     if ('approve' in given) {
       const args = parseArguments(call.arguments) ?? {};
       const outcome = given.approve
-        ? await callHosted(hosted, call.name, args, signal)
+        ? await callTool(hosted, call.name, args, signal)
         : declined(given.reason);
       const result = { toolCallId: call.id, name: call.name, content: outcome.content };
       out.push({ role: 'tool', ...result });
@@ -339,21 +372,21 @@ async function resultsInCallOrder(
   return { messages: out, steps };
 }
 
-/** Calls an MCP tool on the executor; an unreachable tool is an error the model reads, not a failure. */
-async function callHosted(
-  hosted: IHostedTools | undefined,
+/** Calls a tool on the executor; an unreachable one is an error the model reads, not a failure. */
+async function callTool(
+  source: Pick<IHostedTools | IWebTools, 'call'> | undefined,
   name: string,
   args: Record<string, unknown>,
   signal: AbortSignal,
-): Promise<{ content: string; text: string; isError: boolean }> {
-  if (!hosted)
+): Promise<{ content: string; text: string; isError: boolean; sources?: IWebSource[] }> {
+  if (!source)
     return {
       content: `Error: The tool "${name}" is not available.`,
       text: 'not available',
       isError: true,
     };
-  const { text, isError } = await hosted.call(name, args, signal);
-  return { content: isError ? `Error: ${text}` : text, text, isError };
+  const outcome = await source.call(name, args, signal);
+  return { ...outcome, content: outcome.isError ? `Error: ${outcome.text}` : outcome.text };
 }
 
 function declined(reason?: string): { content: string; text: string; isError: boolean } {
@@ -379,6 +412,7 @@ function resultStep(
   isError: boolean,
   server?: string,
   text?: string,
+  sources?: IWebSource[],
 ): TAgentStep {
   return {
     type: 'tool_result',
@@ -387,6 +421,7 @@ function resultStep(
     output: stepOutput(text ?? result.content),
     ...(isError ? { isError: true } : {}),
     ...(server ? { server } : {}),
+    ...(sources ? { sources } : {}),
   };
 }
 

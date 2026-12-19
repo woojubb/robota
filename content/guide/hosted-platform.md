@@ -4,8 +4,8 @@ Robota Platform runs agents behind one HTTP API. Your service keeps its own data
 platform runs the agent loop, keeps the conversation and counts what was used. Nothing to install: any
 language that can send HTTP will do, and you need no account with a model provider.
 
-[Robota Desk](https://desk.robota.io) is built this way. People make an agent that answers for them and
-share it; every answer is a run on the platform, through the API described here. Its source is in
+[Robota Front Desk](https://frontdesk.robota.io) is built this way. People make an agent that answers for
+them and share it; every answer is a run on the platform, through the API described here. Its source is in
 [`apps/agent-desk`](__PROJECT_REPOSITORY_URL__/tree/main/apps/agent-desk).
 
 ## Start
@@ -129,5 +129,5 @@ The console's [API guide](https://console.robota.io/#/docs) describes every rout
 webhooks for services that would rather be called than wait.
 
 The platform is a free beta: one model, whole answers rather than a stream of words, and limits that can
-change. The [terms](https://desk.robota.io/terms) and the [privacy policy](https://desk.robota.io/privacy)
+change. The [terms](https://frontdesk.robota.io/terms) and the [privacy policy](https://frontdesk.robota.io/privacy)
 say what that means for you and the people who use your service.

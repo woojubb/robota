@@ -1,6 +1,14 @@
+import type { TLimitReason } from '../contracts/index.js';
 import { checkAdmission } from '../domain/limits.js';
-import { utcDay } from '../kernel/clock.js';
-import type { IAdmissionInput, IAdmissionPolicy } from './ports.js';
+import { nextUtcDay, utcDay } from '../kernel/clock.js';
+import type { IAdmissionInput, IAdmissionPolicy, IRefusal } from './ports.js';
+
+const working = (reason: TLimitReason, message: string): IRefusal => ({ reason, message });
+const usedUp = (reason: TLimitReason, message: string, now: string): IRefusal => ({
+  reason,
+  message,
+  resetsAt: nextUtcDay(now),
+});
 
 const unitsToday = async ({ project, capability, now, records }: IAdmissionInput) =>
   (await records.getDay(project.id, utcDay(now), capability)).units;
@@ -14,9 +22,14 @@ export const projectLimitsPolicy: IAdmissionPolicy = {
       unitsToday: await unitsToday(input),
       limits: project.limits,
     });
-    if (refusal === 'concurrency') return 'Too many runs are active in this project';
-    if (refusal === 'daily_units')
-      return `The daily limit of this project for ${capability} is reached`;
+    if (refusal === 'project-runs')
+      return working(refusal, 'Too many runs are active in this project');
+    if (refusal === 'project-units')
+      return usedUp(
+        refusal,
+        `The daily limit of this project for ${capability} is reached`,
+        input.now,
+      );
     return undefined;
   },
   allowance: async (input) =>
@@ -45,7 +58,10 @@ export function deploymentRunCap(
       const refusal = await policy.check(input);
       if (refusal !== undefined) return refusal;
       if ((await input.records.countAllActiveRuns()) >= maxActiveRuns)
-        return 'The platform is running as many runs as it can; retry shortly';
+        return working(
+          'deployment-runs',
+          'The platform is running as many runs as it can; retry shortly',
+        );
       return undefined;
     },
     allowance: (input) => policy.allowance(input),
@@ -81,9 +97,17 @@ export function memberDailyCap(
       const refusal = await policy.check(input);
       if (refusal !== undefined) return refusal;
       if ((await accountLeft(input)) <= 0)
-        return 'Your account used its free units for today; they reset at 00:00 UTC';
+        return usedUp(
+          'account-units',
+          'Your account used its free units for today; they reset at 00:00 UTC',
+          input.now,
+        );
       if ((await sharedLeft(input)) <= 0)
-        return 'The free capacity shared by everyone is used up for today; it resets at 00:00 UTC';
+        return usedUp(
+          'shared-units',
+          'The free capacity shared by everyone is used up for today; it resets at 00:00 UTC',
+          input.now,
+        );
       return undefined;
     },
     async allowance(input) {
@@ -121,10 +145,18 @@ export function memberRunCap(
       if (perAccount !== undefined) {
         const own = Object.values(await input.records.listDay(accountKey, day));
         if (own.reduce((sum, totals) => sum + totals.runs, 0) >= perAccount)
-          return `Your account started the ${perAccount === 1 ? 'one run' : `${perAccount} runs`} it may start in a day; it can start more from 00:00 UTC`;
+          return usedUp(
+            'account-runs',
+            `Your account started the ${perAccount === 1 ? 'one run' : `${perAccount} runs`} it may start in a day; it can start more from 00:00 UTC`,
+            input.now,
+          );
       }
       if ((await input.records.countOwnedRuns(day)) >= maxRunsPerDay)
-        return 'The free runs shared by everyone are used up for today; they start anew at 00:00 UTC';
+        return usedUp(
+          'shared-runs',
+          'The free runs shared by everyone are used up for today; they start anew at 00:00 UTC',
+          input.now,
+        );
       return undefined;
     },
     allowance: (input) => policy.allowance(input),

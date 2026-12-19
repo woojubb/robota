@@ -58,6 +58,7 @@ export const runView = (run: IRun): IRunView => ({
   ...(run.steps !== undefined ? { steps: run.steps } : {}),
   ...(run.action !== undefined ? { action: run.action } : {}),
   ...(run.previousRunId !== undefined ? { previousRunId: run.previousRunId } : {}),
+  ...(run.endUserId !== undefined ? { endUserId: run.endUserId } : {}),
   // `state` and `answer` are the executor's private continuation and never leave the data host this way.
 });
 

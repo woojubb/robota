@@ -1,14 +1,14 @@
 name: Platform delivery
 
 # Every commit on main is delivered to the hosted server: staging first, then production, each followed by
-# an agent run through it (apps/agent-server/scripts/deliver.mjs). Robota Desk, which runs on that server,
-# follows it in each environment (apps/agent-desk/scripts/deliver.mjs). Production waits for both in staging,
-# so a server change that breaks the service on top stops there.
+# an agent run through it (apps/agent-server/scripts/deliver.mjs). Robota Front Desk, which runs on that
+# server, follows it in each environment (apps/agent-desk/scripts/deliver.mjs). Production waits for both in
+# staging, so a server change that breaks the service on top stops there.
 # The assistant's staging (apps/assistant/scripts/deliver.mjs) runs on the production server, whose agents
 # really answer, so it follows that one and holds nobody back.
 # Dispatched with a commit, it delivers that earlier commit of main again, which is how a delivery is undone.
-# Then the server does not wait for Desk, which refuses a commit older than its stored data: a server that
-# has to go back must not be held by it.
+# Then the server does not wait for Front Desk, which refuses a commit older than its stored data: a server
+# that has to go back must not be held by it.
 on:
   push:
     branches: [main]

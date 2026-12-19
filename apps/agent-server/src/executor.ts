@@ -7,14 +7,37 @@ import {
   fixtureAgentTurn,
   mcpSignInExchange,
   mcpTools,
+  type IWebAccess,
 } from '@robota-sdk/agent-platform-robota';
 
 import type { IServerConfig } from './config.js';
 import { providerFactory, type IPatience } from './provider.js';
 import { report, type IComposed } from './serve.js';
+import { webPageReader } from './web-page.js';
+import { gatewayWebSearch } from './web-search.js';
 
 // MCP servers are reached only through the Node egress, which refuses private destinations.
 export const mcpEgress = () => createNodeHttpEgress();
+
+/**
+ * Who may look things up. A search costs money that a project's units do not count, and its words go to
+ * companies that people who signed up here were never told about.
+ */
+export const webOffer = (config: Pick<IServerConfig, 'webSearch'>) =>
+  config.webSearch === '' ? {} : { web: 'operator-projects' as const };
+
+/** Search on the provider's own key, model and routing, and the reader of pages; without a key, neither. */
+function webAccess({ webSearch, provider, defaultModel }: IServerConfig): { web?: IWebAccess } {
+  if (webSearch === '' || !provider.apiKey) return {};
+  const routing = provider.options?.routing as Record<string, unknown> | undefined;
+  const search = gatewayWebSearch({
+    apiKey: provider.apiKey,
+    model: defaultModel,
+    ...(routing ? { routing } : {}),
+    report,
+  });
+  return { web: { search, readPage: webPageReader() } };
+}
 
 /**
  * The agent loop, the single model turn, the MCP tool listing and the sign-in exchange; the first two
@@ -32,7 +55,11 @@ export function bindings(config: IServerConfig, patience?: IPatience) {
   const createProvider = providerFactory(config, patience);
   const provider = createProvider ? { createProvider } : {};
   return [
-    agentRun({ ...models, provider: { ...provider, mcpEgress } }),
+    agentRun({
+      ...models,
+      ...webOffer(config),
+      provider: { ...provider, ...webAccess(config), mcpEgress },
+    }),
     agentTurn({ ...models, provider }),
     ...mcp,
   ];

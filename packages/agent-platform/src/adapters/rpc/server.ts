@@ -88,8 +88,9 @@ export function createCommandHandler(
       return Response.json(reply);
     } catch (error) {
       if (error instanceof DomainError) {
-        const reply: TCommandReply = { error: { code: error.code, message: error.message } };
-        return Response.json(reply, { status: STATUS[error.code] ?? 422 });
+        const { code, message, detail } = error;
+        const reply: TCommandReply = { error: { code, message, ...detail } };
+        return Response.json(reply, { status: STATUS[code] ?? 422 });
       }
       options.report?.(error, 'data host');
       return Response.json(

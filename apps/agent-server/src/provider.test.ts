@@ -1,59 +1,12 @@
-import { readFileSync } from 'node:fs';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-import ts from 'typescript';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { readConfig } from './config.js';
 import { bindings } from './executor.js';
 import { providerFactory } from './provider.js';
-
-const env = {
-  ROBOTA_SERVER_OPERATOR_TOKENS: 'operator-token-0123456789',
-  ROBOTA_SERVER_MODELS: 'vendor/model-1',
-  ROBOTA_SERVER_PROVIDER: 'vercel-ai-gateway',
-  ROBOTA_SERVER_PROVIDER_API_KEY: 'fixture-key',
-};
-
-/** The executor's settings as the production Worker hands them over, with a stand-in key. */
-function hosted() {
-  const file = new URL('../wrangler.jsonc', import.meta.url);
-  const { vars } = ts.parseConfigFileTextToJson(file.pathname, readFileSync(file, 'utf8')).config;
-  return readConfig({
-    ...env,
-    ROBOTA_SERVER_MODELS: vars.MODELS,
-    ROBOTA_SERVER_PROVIDER: vars.PROVIDER,
-    ROBOTA_SERVER_PROVIDER_BASE_URL: vars.PROVIDER_BASE_URL,
-    ROBOTA_SERVER_PROVIDER_OPTIONS: JSON.stringify(vars.PROVIDER_OPTIONS),
-  });
-}
-
-/** The gateway's answer to one call, streamed when asked to, stating what it debited. */
-function answer(init?: RequestInit): Response {
-  const asked = JSON.parse(String(init?.body)) as { model: string; stream?: boolean };
-  const base = { id: 'gen_01ARZ3NDEKTSV4RRFFQ69G5FAV', created: 1, model: asked.model };
-  const usage = {
-    prompt_tokens: 12,
-    completion_tokens: 3,
-    total_tokens: 15,
-    cost: 0.0000371,
-    is_byok: false,
-  };
-  if (!asked.stream) {
-    const message = { role: 'assistant', content: 'ok' };
-    const choices = [{ index: 0, finish_reason: 'stop', message }];
-    return Response.json({ ...base, object: 'chat.completion', choices, usage });
-  }
-  const chunks = [
-    { choices: [{ index: 0, delta: { role: 'assistant', content: 'ok' }, finish_reason: null }] },
-    { choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },
-    { choices: [], usage },
-  ].map((part) => JSON.stringify({ ...base, object: 'chat.completion.chunk', ...part }));
-  return new Response([...chunks, '[DONE]'].map((data) => `data: ${data}\n\n`).join(''), {
-    headers: { 'content-type': 'text/event-stream' },
-  });
-}
+import { answer, env, hosted } from './stand-in.js';
 
 describe('the model provider', () => {
   afterEach(() => vi.unstubAllGlobals());

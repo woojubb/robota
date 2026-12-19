@@ -21,7 +21,7 @@ export {
   parseLimits,
   parseSubmitRun,
 } from './contracts/schemas.js';
-export { DomainError } from './kernel/errors.js';
+export { DomainError, type IErrorDetail } from './kernel/errors.js';
 export { systemClock, type TClock } from './kernel/clock.js';
 
 export type {
@@ -93,6 +93,7 @@ export {
   type IDirectoryRecords,
   type IRecordStorage,
   type IRecordTx,
+  type IRefusal,
   type IRunDispatcher,
   type IRunRecords,
   type ITransactional,

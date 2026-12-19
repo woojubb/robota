@@ -146,7 +146,7 @@ describe('the profile of an agent', () => {
 
   it('says that a name is taken by the service itself', async () => {
     await open(() => refusal('name_reserved', 422));
-    await write(en.profile.name, 'Robota Desk');
+    await write(en.profile.name, 'Robota Front Desk');
     await press(en.profile.save);
     await screen.findByText(en.errors.name_reserved);
   });

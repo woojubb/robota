@@ -97,6 +97,16 @@ describe('gateway over the public contract', () => {
     expect(await code(tight.runner.putRun('run-00000008', echo('again')))).toBe('quota_exceeded');
   });
 
+  it('tells its client which limit refused a run, and when a limit of the day starts over', async () => {
+    const { runner } = await projectWithKey({ dailyUnitLimit: 1 });
+    await runner.runToCompletion('run-limit-0001', echo('spend something'));
+    const refused = await runner.putRun('run-limit-0002', echo('again')).catch((e: unknown) => e);
+    expect(refused).toMatchObject({ code: 'quota_exceeded', status: 429, reason: 'project-units' });
+    expect((refused as PlatformApiError).resetsAt).toMatch(/T00:00:00\.000Z$/);
+    const other = await runner.getRun('run-limit-0002').catch((e: unknown) => e);
+    expect(other).toMatchObject({ code: 'not_found', reason: undefined, resetsAt: undefined });
+  });
+
   it('refuses unknown capabilities, invalid requests and suspended projects', async () => {
     const { project, runner } = await projectWithKey();
     expect(await code(runner.putRun('run-00000009', { capability: 'nope@1', request: {} }))).toBe(

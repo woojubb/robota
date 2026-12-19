@@ -6,6 +6,7 @@ import { Monogram, Problem } from '../../ui/kit';
 import { Link } from '../Link';
 import { agentPath } from '../router';
 import { CreateAgent } from './CreateAgent';
+import { Moved } from './Moved';
 import { StateMark } from './StateMark';
 import { useLoad, useTitle } from './hooks';
 
@@ -30,6 +31,7 @@ export function Desk() {
           </Link>
         )}
       </div>
+      <Moved />
       {failure && (
         <div className="failed">
           <Problem failure={failure} />

@@ -9,7 +9,8 @@
   if (!slug || !document.body) return;
   // Two buttons would lie on each other, so the first script on a page is the one that counts.
   if (document.querySelector('[data-robota-desk]')) return;
-  const origin = new URL(script.src).origin;
+  // Written in when the script is answered: after a redirect its own `src` still names the address before.
+  const origins = __ORIGINS__;
   const all = __WORDS__;
   const language = (document.documentElement.lang || navigator.language).slice(0, 2).toLowerCase();
   const words = all[language] || all.en;
@@ -77,7 +78,7 @@
       frame = document.createElement('iframe');
       // Where the chat covers the screen it also covers this button, so the page brings its own.
       full = narrow.matches;
-      frame.src = `${origin}/a/${encodeURIComponent(slug)}?embed=1${full ? '#full' : ''}`;
+      frame.src = `${origins[0]}/a/${encodeURIComponent(slug)}?embed=1${full ? '#full' : ''}`;
       frame.title = words.title;
       root.insertBefore(frame, button);
     }
@@ -101,7 +102,8 @@
     if (event.key === 'Escape' && isOpen()) close();
   });
   addEventListener('message', (event) => {
-    if (!frame || event.source !== frame.contentWindow || event.origin !== origin) return;
+    if (!frame || event.source !== frame.contentWindow) return;
+    if (!origins.includes(event.origin)) return;
     // The page says that it is there once it can be closed from within, and when it no longer is.
     if (event.data?.robotaDesk === 'gone') button.classList.remove('covered');
     if (event.data?.robotaDesk === 'ready') {
