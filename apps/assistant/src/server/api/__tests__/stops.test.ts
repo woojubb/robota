@@ -83,13 +83,26 @@ describe('links of the visitor service that lived here', () => {
     expect(leadsTo('/embed.js')).toBe('https://visitors.test/embed.js');
     expect(leadsTo('/embed/x?y=%2F')).toBe('https://visitors.test/embed/x?y=%2F');
     expect(leadsTo('/a//evil.test/')).toBe('https://visitors.test/a//evil.test/');
+    // An owner's bookmark of one of their agents there.
+    expect(leadsTo('/app/agents/a1/messages?lang=ko')).toBe(
+      'https://visitors.test/app/agents/a1/messages?lang=ko',
+    );
     // The pictures that previews of links already posted ask for.
     for (const picture of ['/og-en.png', '/og-ko.png'])
       expect(leadsTo(picture)).toBe(`https://visitors.test${picture}`);
   });
 
   it('leave the pages that are here alone', () => {
-    for (const path of ['/', '/app', '/app/agenda', '/a', '/assets/a.js', '/embed.json', '/api/me'])
+    for (const path of [
+      '/',
+      '/app',
+      '/app/agenda',
+      '/app/agents',
+      '/a',
+      '/assets/a.js',
+      '/embed.json',
+      '/api/me',
+    ])
       expect(leadsTo(path)).toBeUndefined();
     for (const file of readdirSync(new URL('../../../web/public', import.meta.url)))
       expect(leadsTo(`/${file}`), file).toBeUndefined();

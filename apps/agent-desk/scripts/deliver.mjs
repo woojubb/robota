@@ -21,12 +21,17 @@ import {
   waitForSchema,
 } from '@robota-sdk/service-kit/delivery';
 
+import { checkFormerAddress } from './former-address.mjs';
 import { askGuide } from './visitor-check.mjs';
 
 const app = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TARGETS = {
   staging: { flags: ['--env', 'staging'], site: 'https://staging-desk.robota.io' },
-  production: { flags: [], site: 'https://frontdesk.robota.io' },
+  production: {
+    flags: [],
+    site: 'https://frontdesk.robota.io',
+    former: 'https://desk.robota.io',
+  },
 };
 const REQUEST_TIMEOUT_MS = 30_000;
 
@@ -36,7 +41,7 @@ const run = (command, args) => execFileSync(command, args, { cwd: app, stdio: 'i
 const name = /^--env=(staging|production)$/.exec(process.argv[2] ?? '')?.[1];
 if (!name || process.argv.length !== 3)
   throw new Error('Name the environment: --env=staging or --env=production');
-const { flags, site } = TARGETS[name];
+const { flags, site, former } = TARGETS[name];
 if (git('status', '--porcelain') !== '') throw new Error('Deliver from a clean checkout');
 const commit = git('rev-parse', 'HEAD');
 
@@ -46,6 +51,7 @@ const live = schemaOfHealth((await askSite(site, '/api/health')).body);
 const schema = schemaOfSource(readFileSync(join(app, 'src/server/store.ts'), 'utf8'));
 const refusal = schemaRefusal(live, schema);
 if (refusal) throw new Error(`${name}: ${refusal}`);
+if (former) await checkFormerAddress(former, site);
 
 run('npx', ['--yes', 'vite', 'build']);
 run('npx', ['--yes', 'wrangler@4.171.0', 'deploy', ...flags, '--message', `commit ${commit}`]);

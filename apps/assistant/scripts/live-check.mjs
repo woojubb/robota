@@ -52,6 +52,7 @@ async function openSession(site, token) {
 export async function checkLive(site, token, { every = 1_000 } = {}) {
   const health = await askSite(site, '/api/health');
   if (health.body?.ok !== true) throw new Error(`health answers ${health.status}`);
+  if (!Number.isInteger(health.body.late)) throw new Error(`another service answers at ${site}`);
   if (!token) return 'healthy; without a check token nothing was said';
 
   const cookie = await openSession(site, token);

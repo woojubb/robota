@@ -31,7 +31,7 @@ It needs a clean checkout and a wrangler login (or `CLOUDFLARE_API_TOKEN`). Befo
 
 ## The former address
 
-The service was called Robota Desk and lived at `desk.robota.io`, which the assistant has now (`apps/assistant`). `/a/*`, `/embed.js` and the two preview pictures lead from there to here for good, with their query. A website whose content security policy names only `desk.robota.io` blocks the script and the chat until it allows `frontdesk.robota.io` in `script-src` and `frame-src`.
+The service was called Robota Desk and lived at `desk.robota.io`, which the assistant has now (`apps/assistant`). `/a/*`, `/embed.js`, `/app/agents/*` and the two preview pictures lead from there to here for good, with their query. A delivery to production stops before it changes anything unless `https://desk.robota.io/embed.js` leads here, because it lets go of that hostname, and nobody would answer there. A website whose content security policy names only `desk.robota.io` blocks the script and the chat until it allows `frontdesk.robota.io` in `script-src` and `frame-src`.
 
 An undone delivery to a commit from before the assistant opened takes that hostname from it again: **Undo** in [the server's runbook](../../agent-server/docs/README.md) says how to give it back.
 

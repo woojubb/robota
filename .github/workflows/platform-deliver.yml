@@ -81,7 +81,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
 
   # After the assistant, which has the hostname the visitor service had before: whoever takes a hostname
-  # goes before whoever gives it up. An assistant that cannot be delivered does not hold this back.
+  # goes before whoever gives it up. An assistant that cannot be delivered does not hold this back, as long
+  # as it has the hostname, which the script looks at.
   desk-production:
     needs: [production, desk-staging, assistant-production]
     if: >-

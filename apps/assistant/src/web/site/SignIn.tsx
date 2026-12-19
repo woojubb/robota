@@ -1,6 +1,8 @@
 import { SignInForm } from './SignInForm';
 import { useSession } from './session';
-import { useSiteWords } from './words';
+import { Filled, useSiteWords } from './words';
+
+const VISITOR_SERVICE = 'frontdesk.robota.io';
 
 /** Signing in as a screen of its own, for somebody who came to the application first. */
 export function SignIn({ onSignedIn }: { onSignedIn: (isNew: boolean) => void }) {
@@ -14,6 +16,13 @@ export function SignIn({ onSignedIn }: { onSignedIn: (isNew: boolean) => void })
       <h1>{signIn.title}</h1>
       <p>{signIn.lede}</p>
       <SignInForm resumes closed={closed} onSignedIn={onSignedIn} />
+      {/* It lived at this address before, and its owners still come here with old bookmarks and mails. */}
+      <p className="sign-in-visitors">
+        <Filled
+          text={signIn.visitors}
+          parts={{ address: <a href={`https://${VISITOR_SERVICE}/app`}>{VISITOR_SERVICE}</a> }}
+        />
+      </p>
     </div>
   );
 }
