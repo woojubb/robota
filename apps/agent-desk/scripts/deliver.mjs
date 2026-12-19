@@ -47,7 +47,7 @@ if (refusal) throw new Error(`${name}: ${refusal}`);
 run('npx', ['--yes', 'vite', 'build']);
 run('npx', ['--yes', 'wrangler@4.171.0', 'deploy', ...flags, '--message', `commit ${commit}`]);
 
-// The check waits for the new version: the old one answers too until the data object has adopted it.
+// The old version answers too until the data object has adopted the new one.
 await waitForSchema(site, schema);
 const page = await (
   await fetch(`${site}/`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
@@ -61,8 +61,8 @@ if (!slug) {
 } else {
   const answer = await askGuide(site, slug);
   console.log(
-    answer === 'answered'
-      ? `${name}: ${commit} delivered, a visitor turn with the guide agent was answered`
+    answer.startsWith('answered')
+      ? `${name}: ${commit} delivered, a visitor turn with the guide agent was ${answer}`
       : `${name}: ${commit} delivered; the service answered but no turn could run (${answer})`,
   );
 }

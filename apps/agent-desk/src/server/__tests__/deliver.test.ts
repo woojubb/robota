@@ -86,7 +86,7 @@ describe('what a delivery looks at on the live site', () => {
       [200, working],
       [200, done],
     );
-    expect(await askGuide(live.url, 'e1', QUICK)).toBe('answered');
+    expect(await askGuide(live.url, 'e1', QUICK)).toBe('answered after 3 errors');
     const [first, second, ...reads] = live.asked;
     expect(first?.url).toBe('/api/public/e1/messages');
     expect(second?.body).toBe(first?.body);
@@ -98,9 +98,11 @@ describe('what a delivery looks at on the live site', () => {
     expect(await askGuide(full.url, 'e1', QUICK)).toBe('service_daily_limit');
     const during = await site(
       [202, working],
-      [200, { ...working, status: 'failed', error: 'paused' }],
+      [200, { ...working, status: 'failed', error: 'service_daily_limit' }],
     );
-    expect(await askGuide(during.url, 'e1', QUICK)).toBe('paused');
+    expect(await askGuide(during.url, 'e1', QUICK)).toBe('service_daily_limit');
+    const often = await site([429, { error: { code: 'rate_limited' } }]);
+    expect(await askGuide(often.url, 'e1', QUICK)).toBe('rate_limited');
   });
 
   it('fails when nobody can be answered, and names the reason', async () => {
@@ -113,7 +115,25 @@ describe('what a delivery looks at on the live site', () => {
     await expect(askGuide(failed.url, 'e1', QUICK)).rejects.toThrow(/ended failed unavailable/u);
     const down = await site([202, working], [503, unavailable]);
     await expect(askGuide(down.url, 'e1', { every: 1, within: 20 })).rejects.toThrow(
-      /in time: unavailable/u,
+      /in time, with \d+ errors: unavailable/u,
     );
+  });
+
+  it('does not take the limit it runs into by asking again for a service that works', async () => {
+    const limited: [number, unknown] = [429, { error: { code: 'rate_limited' } }];
+    const broken = await site([503, unavailable], limited);
+    await expect(askGuide(broken.url, 'e1', { every: 1, within: 20 })).rejects.toThrow(
+      /in time, with 1 errors: rate_limited/u,
+    );
+    const recovered = await site([503, unavailable], limited, [202, working], [200, done]);
+    expect(await askGuide(recovered.url, 'e1', QUICK)).toBe('answered after 1 errors');
+  });
+
+  it('fails when the service has paused, because then nobody is answered', async () => {
+    const during = await site(
+      [202, working],
+      [200, { ...working, status: 'failed', error: 'paused' }],
+    );
+    await expect(askGuide(during.url, 'e1', QUICK)).rejects.toThrow(/ended failed paused/u);
   });
 });

@@ -12,7 +12,6 @@ const ADOPT_TIMEOUT_MS = 60_000;
 const NO_ROOM = [
   'agent_daily_limit',
   'visitor_daily_limit',
-  'paused',
   'service_daily_limit',
   'busy',
   'rate_limited',
@@ -32,7 +31,10 @@ async function ask(site, path, init) {
   }
 }
 
-/** Resolves once the site answers with the schema that was delivered, not the one before it. */
+/**
+ * Resolves once the site answers with the schema that was delivered. When a delivery keeps the schema, the
+ * version before it may still be the one that answers.
+ */
 export async function waitForSchema(
   site,
   schema,
@@ -66,23 +68,29 @@ export async function askGuide(site, slug, { every = 2_000, within = TURN_TIMEOU
     }),
   };
   let id;
+  let errors = 0;
   for (;;) {
     const { status, body } = id
       ? await ask(site, `/api/turns/${id}?wait=20`)
       : await ask(site, `/api/public/${slug}/messages`, said);
     id ??= body.id;
-    if (body.status === 'done' && body.reply?.trim()) return 'answered';
+    if (status >= 500) errors += 1;
+    if (body.status === 'done' && body.reply?.trim())
+      return errors ? `answered after ${errors} errors` : 'answered';
     // The day can also end while the question is being answered.
     if (body.status === 'failed' && NO_ROOM.includes(body.error)) return body.error;
     if (body.status && body.status !== 'working')
       throw new Error(`the guide agent's turn ended ${body.status} ${body.error ?? ''}`);
     const refused = body.status ? undefined : body.error?.code;
-    if (NO_ROOM.includes(refused)) return refused;
-    if (status < 500 && !body.status) throw new Error(`the guide agent refused: ${refused}`);
+    // Asking again and again meets the limit of a minute by itself: that is no sign of a service that works.
+    const tooOften = refused === 'rate_limited' && errors > 0;
+    if (NO_ROOM.includes(refused) && !tooOften) return refused;
+    if (status < 500 && !body.status && !tooOften)
+      throw new Error(`the guide agent refused: ${refused}`);
     if (Date.now() >= deadline)
       throw new Error(
-        `the guide agent did not answer in time: ${refused ?? body.status ?? status}`,
+        `the guide agent did not answer in time, with ${errors} errors: ${refused ?? body.status ?? status}`,
       );
-    if (status >= 500) await pause(every);
+    if (status >= 500 || tooOften) await pause(every);
   }
 }
