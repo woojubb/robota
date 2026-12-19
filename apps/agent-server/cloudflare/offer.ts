@@ -19,7 +19,7 @@ export function offerOf(limits: IOfferLimits) {
     title: 'Free plan, no card needed',
     text: [
       'Everything on this page is included: your own tools, conversations that continue, MCP servers with approval, signed webhooks, and a playground to try it all in the browser.',
-      'At a limit, a new run is refused before anything starts, and it is not counted. The day starts over at 00:00 UTC. The free plan shares one capacity, so on a busy day a run can be refused earlier.',
+      'At a limit, a new run is refused before anything starts, and it is not counted; a run under way stops where the tokens end. The day starts over at 00:00 UTC. The free plan shares one capacity, so on a busy day a run can be refused earlier.',
       'We will keep raising these amounts. If you need more now, tell us what you are building.',
     ].join('\n\n'),
     items: [
@@ -36,7 +36,7 @@ export function offerOf(limits: IOfferLimits) {
       {
         label: 'Tokens a day',
         value: number.format(limits.accountUnits),
-        note: `For each capability, all your projects together; up to ${number.format(limits.projectUnits)} in one project. An agent that looks something up and answers takes about 4,000.`,
+        note: `For each capability, all your projects together; up to ${number.format(limits.projectUnits)} in one project. An agent that looks something up and answers takes about 4,000, so tokens can end a day before runs do.`,
       },
       {
         label: 'Runs at a time',
@@ -46,7 +46,7 @@ export function offerOf(limits: IOfferLimits) {
       {
         label: 'Finished runs kept',
         value: `${number.format(limits.keptDays)} days`,
-        note: 'With their results, so a conversation can go on from them.',
+        note: 'With their results. A conversation can go on from a run that succeeded.',
       },
     ],
   };

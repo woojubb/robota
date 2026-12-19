@@ -146,7 +146,7 @@ export function landing(title: string): HTMLElement {
   const main = described ?? state.capabilities[0];
   const words = (described && landingOf(described)) ?? plain(title);
   const points = [...words.points, ...(main ? platformPoints(main.id) : [])];
-  const { signIn, signUp } = state.session;
+  const { signedIn, signIn, signUp } = state.session;
   const { showcase } = links;
   return el(
     'div',
@@ -162,11 +162,13 @@ export function landing(title: string): HTMLElement {
         el(
           'div',
           { class: 'row' },
-          signUp
-            ? link('#/sign-up', 'Get started', 'button')
-            : signIn
-              ? link('#/sign-in', 'Sign in', 'button')
-              : null,
+          signedIn
+            ? link('#/projects', 'Your projects', 'button')
+            : signUp
+              ? link('#/sign-up', 'Get started', 'button')
+              : signIn
+                ? link('#/sign-in', 'Sign in', 'button')
+                : null,
           link('#/docs', 'Read the guide', 'button secondary'),
           signUp && links.offer.title ? link('#/plan', links.offer.title, 'muted') : null,
         ),

@@ -188,6 +188,12 @@ byId('skip').onclick = (event) => {
   byId('view').focus();
 };
 
+// The link to the plan leads there again after scrolling away, though the address stays the same.
+window.addEventListener('click', ({ target }) => {
+  if (location.hash === '#/plan' && target instanceof Element && target.closest('a[href="#/plan"]'))
+    document.getElementById('plan')?.scrollIntoView();
+});
+
 window.addEventListener('hashchange', () => {
   const flash = state.flash;
   state.flash = undefined;

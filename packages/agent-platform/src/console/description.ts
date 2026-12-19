@@ -95,7 +95,6 @@ export const boundsOf = (capability: ICapabilityView): [string, number][] =>
     /^max[A-Z]/.test(key) && typeof value === 'number' ? [[asWords(key), value]] : [],
   );
 
-/** The limits a member's project gets, where a view this deployment sent states them. */
 /** One amount a deployment offers, as its page shows it. */
 export interface IOfferItem {
   label: string;
@@ -103,10 +102,15 @@ export interface IOfferItem {
   note?: string;
 }
 
-/** The amounts of a deployment's offer out of the page; nothing where it states none. */
+/** The amounts of a deployment's offer out of the page; nothing where it states none or is malformed. */
 export function offerItemsOf(written: string): IOfferItem[] {
-  if (!written) return [];
-  return list(JSON.parse(written)).flatMap((item) =>
+  let items: unknown;
+  try {
+    items = JSON.parse(written);
+  } catch {
+    return [];
+  }
+  return list(items).flatMap((item) =>
     hasText(item, 'label', 'value')
       ? [
           {
@@ -119,6 +123,7 @@ export function offerItemsOf(written: string): IOfferItem[] {
   );
 }
 
+/** The limits a member's project gets, where a view this deployment sent states them. */
 export function memberLimitsOf(...views: unknown[]): ILimits | undefined {
   for (const view of views) {
     const limits = isFields(view) ? view.memberLimits : undefined;

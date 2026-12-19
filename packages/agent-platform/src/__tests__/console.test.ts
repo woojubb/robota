@@ -104,6 +104,7 @@ describe('embedded console', () => {
     expect(offerItemsOf(read)).toEqual(items);
     expect(offerItemsOf('')).toEqual([]);
     expect(offerItemsOf('[{"label":"only"},7]')).toEqual([]);
+    expect(offerItemsOf('not written by a host')).toEqual([]);
     // The kit promises nothing about price or capacity on its own.
     const script = CONSOLE_FILES['/console/app.js']?.body ?? '';
     expect(script).not.toMatch(/\bbeta\b|nothing to pay|free capacity|no card/i);
