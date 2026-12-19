@@ -29,11 +29,12 @@ import {
 import { SESSION } from './sign-in';
 
 /**
+ * 7: deleted run IDs are fenced from replay and remote deletion retries survive local removal;
  * 5: a deleted agent is remembered for reports, takedowns of owners outlive accounts, reports and
  * refunds are counted per network; 4: counts per network and per address digest, reports, incidents, time zones and cut marks; 3: a code
  * belongs to its request; 2: turns say whether their run was submitted, and owners can be suspended.
  */
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 const DAY_MS = 86_400_000;
 export const OWNER_NOTICES_PER_DAY = 20;
 /** What one network may ask the whole service in a day, whichever agents. */
@@ -74,6 +75,8 @@ export const HISTORY_TURNS = 20;
 export const RETENTION_MS = LIMITS.conversationDays * DAY_MS;
 /** A turn nobody has touched this long is given up on, so a vanished visitor cannot wedge a conversation. */
 export const STALE_TURN_MS = 15 * 60_000;
+/** Longer than the bounded platform submissions, usage checks and the Desk's busy pauses. */
+export const RUN_SUBMISSION_LEASE_MS = 5 * 60_000;
 const COUNTER_RETENTION_DAYS = 7;
 /** Counts kept per network or per address digest: only as long as the day they count. */
 const CODE_COUNTER_RETENTION_DAYS = 2;
@@ -91,8 +94,11 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY, agent_id TEXT NOT NULL, tryout INTEGER NOT NULL, opening TEXT NOT NULL, messages INTEGER NOT NULL, created_at INTEGER NOT NULL, last_at INTEGER NOT NULL)',
   'CREATE INDEX IF NOT EXISTS conversations_agent ON conversations (agent_id, last_at)',
   'CREATE INDEX IF NOT EXISTS conversations_last ON conversations (last_at)',
-  'CREATE TABLE IF NOT EXISTS turns (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, agent_id TEXT NOT NULL, status TEXT NOT NULL, text TEXT NOT NULL, reply TEXT, error TEXT, steps TEXT NOT NULL, draft TEXT, decision TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, submitted INTEGER NOT NULL DEFAULT 1, net TEXT, cut INTEGER NOT NULL DEFAULT 0, units INTEGER, settled INTEGER NOT NULL DEFAULT 0, held INTEGER NOT NULL DEFAULT 0, handed TEXT, tried_at INTEGER NOT NULL DEFAULT 0, outcome_action TEXT, outcome_enough INTEGER NOT NULL DEFAULT 0)',
+  'CREATE TABLE IF NOT EXISTS turns (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, agent_id TEXT NOT NULL, status TEXT NOT NULL, text TEXT NOT NULL, reply TEXT, error TEXT, steps TEXT NOT NULL, draft TEXT, decision TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, submitted INTEGER NOT NULL DEFAULT 1, net TEXT, cut INTEGER NOT NULL DEFAULT 0, units INTEGER, settled INTEGER NOT NULL DEFAULT 0, held INTEGER NOT NULL DEFAULT 0, handed TEXT, tried_at INTEGER NOT NULL DEFAULT 0, outcome_action TEXT, outcome_enough INTEGER NOT NULL DEFAULT 0, submissions INTEGER NOT NULL DEFAULT 0)',
   'CREATE INDEX IF NOT EXISTS turns_conversation ON turns (conversation_id, created_at)',
+  'CREATE TABLE IF NOT EXISTS run_deletions (id TEXT PRIMARY KEY, submissions INTEGER NOT NULL, lease_until INTEGER NOT NULL, next_attempt INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0)',
+  'CREATE INDEX IF NOT EXISTS run_deletions_due ON run_deletions (next_attempt)',
+  'CREATE TABLE IF NOT EXISTS deleted_run_ids (id TEXT PRIMARY KEY)',
   'CREATE TABLE IF NOT EXISTS left_messages (id TEXT PRIMARY KEY, agent_id TEXT NOT NULL, conversation_id TEXT NOT NULL, turn_id TEXT NOT NULL, tool_call_id TEXT NOT NULL, name TEXT NOT NULL, contact TEXT NOT NULL, note TEXT NOT NULL, read INTEGER NOT NULL, created_at INTEGER NOT NULL, UNIQUE (turn_id, tool_call_id))',
   'CREATE INDEX IF NOT EXISTS left_messages_agent ON left_messages (agent_id, created_at)',
   'CREATE TABLE IF NOT EXISTS owner_daily (owner_id TEXT NOT NULL, day TEXT NOT NULL, messages INTEGER NOT NULL, PRIMARY KEY (owner_id, day))',
@@ -120,6 +126,8 @@ export const TABLES = [
   'knowledge',
   'conversations',
   'turns',
+  'run_deletions',
+  'deleted_run_ids',
   'left_messages',
   'daily',
   'owner_daily',
@@ -350,6 +358,7 @@ function migrate(sql: ISql, from: number): void {
     sql.run('ALTER TABLE turns ADD COLUMN outcome_action TEXT');
     sql.run('ALTER TABLE turns ADD COLUMN outcome_enough INTEGER NOT NULL DEFAULT 0');
   }
+  if (from < 7) sql.run('ALTER TABLE turns ADD COLUMN submissions INTEGER NOT NULL DEFAULT 0');
 }
 
 export function createStore(sql: ISql) {
@@ -543,11 +552,25 @@ export function createStore(sql: ISql) {
     );
   }
 
-  function removeConversation(agentId: string, conversationId: string): boolean {
+  function queueRunDeletions(where: string, value: string, now: number): void {
+    sql.run(
+      `INSERT OR IGNORE INTO deleted_run_ids (id) SELECT id FROM turns WHERE ${where} = ?`,
+      value,
+    );
+    sql.run(
+      `INSERT OR IGNORE INTO run_deletions (id, submissions, lease_until, next_attempt) SELECT id, submissions, CASE WHEN submissions > 0 THEN ? ELSE 0 END, ? FROM turns WHERE ${where} = ?`,
+      now + RUN_SUBMISSION_LEASE_MS,
+      now,
+      value,
+    );
+  }
+
+  function removeConversation(agentId: string, conversationId: string, now: number): boolean {
     const found =
       sql.all('SELECT 1 FROM conversations WHERE id = ? AND agent_id = ?', conversationId, agentId)
         .length > 0;
     if (!found) return false;
+    queueRunDeletions('conversation_id', conversationId, now);
     sql.run('DELETE FROM turns WHERE conversation_id = ?', conversationId);
     sql.run('DELETE FROM left_messages WHERE conversation_id = ?', conversationId);
     sql.run('DELETE FROM conversations WHERE id = ?', conversationId);
@@ -578,6 +601,7 @@ export function createStore(sql: ISql) {
         now,
       );
     }
+    queueRunDeletions('agent_id', agentId, now);
     sql.run('DELETE FROM knowledge WHERE agent_id = ?', agentId);
     sql.run('DELETE FROM turns WHERE agent_id = ?', agentId);
     sql.run('DELETE FROM conversations WHERE agent_id = ?', agentId);
@@ -830,6 +854,62 @@ export function createStore(sql: ISql) {
     ping(): number {
       const row = sql.all("SELECT value FROM meta WHERE key = 'schema_version'")[0];
       return Number(row?.value ?? SCHEMA_VERSION);
+    },
+
+    /** A submission owns a short lease so deletion cannot mistake an in-flight put for no run. */
+    beginRunSubmission(turnId: string): boolean {
+      return sql.transaction(() => {
+        const row = sql.all('SELECT status, submitted FROM turns WHERE id = ?', turnId)[0];
+        if (!row || text(row, 'status') !== 'working' || num(row, 'submitted') === 1) return false;
+        sql.run('UPDATE turns SET submissions = submissions + 1 WHERE id = ?', turnId);
+        return true;
+      });
+    },
+
+    finishRunSubmission(turnId: string, now: number): void {
+      sql.transaction(() => {
+        sql.run('UPDATE turns SET submissions = MAX(0, submissions - 1) WHERE id = ?', turnId);
+        sql.run(
+          'UPDATE run_deletions SET submissions = MAX(0, submissions - 1), next_attempt = ? WHERE id = ?',
+          now,
+          turnId,
+        );
+      });
+    },
+
+    /** Whether a reader may still hand an action back to this run. */
+    runIsLive(turnId: string): boolean {
+      return sql.all('SELECT 1 FROM turns WHERE id = ?', turnId).length > 0;
+    },
+
+    dueRunDeletions(now: number, limit: number): { id: string; attempts: number }[] {
+      return sql
+        .all(
+          'SELECT id, attempts FROM run_deletions WHERE next_attempt <= ? AND (submissions = 0 OR lease_until <= ?) ORDER BY next_attempt, id LIMIT ?',
+          now,
+          now,
+          limit,
+        )
+        .map((row) => ({ id: text(row, 'id'), attempts: num(row, 'attempts') }));
+    },
+
+    nextRunDeletionAt(): number | undefined {
+      const row = sql.all(
+        'SELECT MIN(CASE WHEN submissions > 0 THEN MAX(next_attempt, lease_until) ELSE next_attempt END) AS at FROM run_deletions',
+      )[0];
+      return row?.at === null || row?.at === undefined ? undefined : num(row, 'at');
+    },
+
+    ackRunDeletion(runId: string): void {
+      sql.run('DELETE FROM run_deletions WHERE id = ?', runId);
+    },
+
+    retryRunDeletion(runId: string, nextAttempt: number): void {
+      sql.run(
+        'UPDATE run_deletions SET next_attempt = ?, attempts = attempts + 1 WHERE id = ?',
+        nextAttempt,
+        runId,
+      );
     },
 
     // Sign-in
@@ -1351,7 +1431,7 @@ export function createStore(sql: ISql) {
     ): boolean {
       return sql.transaction(() => {
         if (!ownedAgent(ownerId, agentId, now)) return false;
-        return removeConversation(agentId, conversationId);
+        return removeConversation(agentId, conversationId, now);
       });
     },
 
@@ -1380,6 +1460,8 @@ export function createStore(sql: ISql) {
     }): TBegin {
       return sql.transaction(() => {
         const { now } = input;
+        if (sql.all('SELECT 1 FROM deleted_run_ids WHERE id = ?', input.turnId).length > 0)
+          return { kind: 'not_found' } as const;
         const owner = sql.all('SELECT owner_id FROM agents WHERE id = ?', input.agentId)[0];
         if (!owner) return { kind: 'not_found' } as const;
         const ownerKey = ownerKeyOf(text(owner, 'owner_id'));
@@ -2106,7 +2188,7 @@ export function createStore(sql: ISql) {
     operatorDeleteConversation(slug: string, conversationId: string): boolean {
       return sql.transaction(() => {
         const agent = sql.all('SELECT id FROM agents WHERE slug = ?', slug)[0];
-        return agent ? removeConversation(text(agent, 'id'), conversationId) : false;
+        return agent ? removeConversation(text(agent, 'id'), conversationId, Date.now()) : false;
       });
     },
 
@@ -2157,6 +2239,13 @@ export type IDeskStore = ReturnType<typeof createStore>;
 /** The names a remote caller may invoke. */
 export const STORE_METHODS = [
   'ping',
+  'beginRunSubmission',
+  'finishRunSubmission',
+  'runIsLive',
+  'dueRunDeletions',
+  'nextRunDeletionAt',
+  'ackRunDeletion',
+  'retryRunDeletion',
   'issueCode',
   'redeemCode',
   'getSession',
