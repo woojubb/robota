@@ -94,6 +94,7 @@ function Assistant({ item, asked = '', onPutOnAgenda }: IItemProps) {
           </Button>
         </p>
       ) : null}
+      {item.unchanged ? <p className="remark">{t.unchanged}</p> : null}
       {item.undelivered ? <p className="remark">{t.undelivered}</p> : null}
     </>
   );

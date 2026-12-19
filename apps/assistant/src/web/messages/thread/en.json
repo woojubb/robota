@@ -25,6 +25,7 @@
   "cut": "The answer got long, so I stopped here. Ask me to go on and I will.",
   "notOnAgenda": "This is not on your agenda yet.",
   "putOnAgenda": "Put it on the agenda",
+  "unchanged": "Nothing was saved or changed with this answer.",
   "undelivered": "I wanted to mail you this as well, but the mail could not be sent.",
   "doing": {
     "thinking": "Thinking",
