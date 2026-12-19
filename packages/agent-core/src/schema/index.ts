@@ -41,6 +41,7 @@ export type {
 export {
   normalizeStructuredOutput,
   settleAgainstJsonSchema,
+  settleWithinSteps,
   validateAgainstJsonSchema,
   parseStructuredResponseText,
 } from './structured-output';

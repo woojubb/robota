@@ -130,25 +130,22 @@ export function validateAgainstJsonSchema(
  * would refuse every call the strict wire produces, and handing the null on would give a tool a value its
  * schema never allowed. So a declared property that is null, not required and not null by its schema is
  * left out, at every depth.
- *
- * Past `maxSteps` there is no answer: for one who judges what strangers wrote, schemas included.
  */
 export function settleAgainstJsonSchema(
   schema: IParameterSchema,
   value: unknown,
   path: string,
-): ISettledValue;
-export function settleAgainstJsonSchema(
+): ISettledValue {
+  const walk: IWalk = { issues: [], omitsNull: true, stepsLeft: Infinity };
+  return { value: settle(schema, value, path, walk), issues: walk.issues };
+}
+
+/** As `settleAgainstJsonSchema`, for one who judges what strangers wrote, schemas included: past `maxSteps` there is no answer. */
+export function settleWithinSteps(
   schema: IParameterSchema,
   value: unknown,
   path: string,
   maxSteps: number,
-): ISettledValue | undefined;
-export function settleAgainstJsonSchema(
-  schema: IParameterSchema,
-  value: unknown,
-  path: string,
-  maxSteps = Infinity,
 ): ISettledValue | undefined {
   const walk: IWalk = { issues: [], omitsNull: true, stepsLeft: maxSteps };
   const settled = settle(schema, value, path, walk);

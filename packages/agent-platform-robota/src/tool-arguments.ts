@@ -1,4 +1,4 @@
-import { settleAgainstJsonSchema, type IParameterSchema } from '@robota-sdk/agent-core';
+import { settleWithinSteps, type IParameterSchema } from '@robota-sdk/agent-core';
 import { narrowToUniversalSubset } from '@robota-sdk/agent-mcp';
 
 import { offeredParameters } from './tool-parameters.js';
@@ -21,10 +21,10 @@ const MAX_STEPS = 100_000;
 export function argumentsJudge(parameters: TFields): (given: TFields) => TJudged {
   let schema: IParameterSchema | undefined;
   return (given) => {
-    let settled: ReturnType<typeof settleAgainstJsonSchema> | undefined;
+    let settled: ReturnType<typeof settleWithinSteps> | undefined;
     try {
       schema ??= judgeable(parameters);
-      settled = settleAgainstJsonSchema(schema, given, 'arguments', MAX_STEPS);
+      settled = settleWithinSteps(schema, given, 'arguments', MAX_STEPS);
     } catch {
       // allow-fallback: judging spares a project a wrong call, and must never be what ends its run.
     }
