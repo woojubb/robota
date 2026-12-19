@@ -1,0 +1,342 @@
+import { describe, expect, it } from 'vitest';
+
+import { HOUR, MINUTE, setting } from '../../agenda/__tests__/setting';
+
+const look = { kind: 'look', title: 'Insurance', date: '2026-12-20', time: '10:00' } as const;
+const tellAt = Date.parse('2026-12-20T01:00:00Z');
+const english = { locale: 'en' } as const;
+const sources = [{ title: 'A page', url: 'https://example.com/' }];
+
+type TSetting = ReturnType<typeof setting>;
+/** The run that was started last ends with this. */
+function ends(s: TSetting, text: string | undefined): void {
+  const work = s.seen.started.at(-1);
+  if (!work) throw new Error('nothing was started');
+  s.seen.isBusy = false;
+  s.ports.own.ended(work, text === undefined ? { failed: 'unavailable' } : { text, sources });
+}
+
+describe('a look', () => {
+  it('is prepared 10 to 25 minutes ahead, once, and told at its time', async () => {
+    const s = setting(english);
+    await s.add(look);
+    const prepareAt = s.ports.agenda.prepareAt() ?? 0;
+    expect(prepareAt).toBeGreaterThanOrEqual(tellAt - 25 * MINUTE);
+    expect(prepareAt).toBeLessThanOrEqual(tellAt - 10 * MINUTE);
+    await s.until(prepareAt);
+    s.person.wake();
+    expect(s.seen.started).toEqual([
+      { occurrence: expect.any(String) as string, kind: 'look', title: 'Insurance', tellAt },
+    ]);
+    ends(s, 'Three offers.');
+    await s.until(tellAt - 1);
+    expect(s.texts()).toEqual([]);
+    await s.until(tellAt);
+    expect(s.items).toMatchObject([
+      { cause: 'look', text: 'Three offers.', sources, deliver: { urgency: 'set', at: tellAt } },
+    ]);
+    // What was told stands in the conversation and nowhere else.
+    expect(JSON.stringify(s.sql.all('SELECT * FROM occurrences'))).not.toContain('offers');
+    expect(await s.list()).toEqual([]);
+    await s.until(tellAt + HOUR);
+    expect(s.items).toHaveLength(1);
+    expect(s.seen.started).toHaveLength(1);
+  });
+
+  it('of different entries begins at different moments', async () => {
+    const s = setting(english);
+    const times = new Set<number>();
+    for (let i = 0; i < 8; i += 1) {
+      const { id } = await s.add({ ...look, title: `Look ${i}` });
+      times.add(s.ports.agenda.prepareAt() ?? 0);
+      await s.remove(id);
+    }
+    expect(times.size).toBeGreaterThan(4);
+  });
+
+  it('is told over a restart between preparing and telling', async () => {
+    const s = setting(english);
+    await s.add(look);
+    await s.until(tellAt - 9 * MINUTE);
+    s.restart();
+    ends(s, 'Three offers.');
+    s.restart();
+    await s.until(tellAt);
+    expect(s.texts()).toEqual(['Three offers.']);
+    expect(s.seen.started).toHaveLength(1);
+  });
+
+  it('without a result says so at its time and offers to try again', async () => {
+    const s = setting(english);
+    await s.add(look);
+    await s.until(tellAt - 9 * MINUTE);
+    ends(s, undefined);
+    await s.until(tellAt);
+    expect(s.texts()).toEqual(['I could not look this up: Insurance. Shall I try again now?']);
+  });
+
+  it('that is still worked on is told when that ends', async () => {
+    const s = setting(english);
+    await s.add(look);
+    await s.until(tellAt + 12 * MINUTE);
+    expect(s.texts()).toEqual([]);
+    ends(s, 'Three offers.');
+    expect(s.texts()).toEqual(['Three offers.']);
+    await s.until(tellAt + HOUR);
+    expect(s.items).toHaveLength(1);
+  });
+
+  it('is waited for at most 20 minutes, and what comes later is not told', async () => {
+    const s = setting(english);
+    await s.add(look);
+    await s.until(tellAt + 20 * MINUTE);
+    expect(s.texts()).toEqual(['I could not look this up: Insurance. Shall I try again now?']);
+    ends(s, 'Three offers.');
+    await s.until(tellAt + HOUR);
+    expect(s.items).toHaveLength(1);
+  });
+
+  it('that is removed or done while it is waited for is not told', async () => {
+    for (const end of ['remove', 'done'] as const) {
+      const s = setting(english);
+      const { id } = await s.add(look);
+      await s.until(tellAt + 5 * MINUTE);
+      if (end === 'remove') await s.remove(id);
+      else await s.change(id, { state: 'done' });
+      ends(s, 'Three offers.');
+      await s.until(tellAt + HOUR);
+      expect(s.texts()).toEqual([]);
+    }
+  });
+
+  it('that was given another time or name is prepared anew, and the old result is dropped', async () => {
+    const s = setting(english);
+    const { id } = await s.add(look);
+    await s.until(tellAt - 9 * MINUTE);
+    const [first] = s.seen.started;
+    await s.change(id, { title: 'Car insurance' });
+    ends(s, 'Three offers.');
+    await s.until(tellAt - 5 * MINUTE);
+    expect(s.seen.started.map(({ title }) => title)).toEqual(['Insurance', 'Car insurance']);
+    expect(s.seen.started[1]?.occurrence).not.toBe(first?.occurrence);
+    ends(s, 'Two offers.');
+    await s.change(id, { time: '12:00' });
+    await s.until(tellAt);
+    expect(s.texts()).toEqual([]);
+    await s.until(tellAt + 2 * HOUR - 9 * MINUTE);
+    ends(s, 'One offer.');
+    await s.until(tellAt + 2 * HOUR);
+    expect(s.texts()).toEqual(['One offer.']);
+  });
+
+  it('is still told when it gets another name, or the person another zone, while it is waited for', async () => {
+    for (const how of ['name', 'zone'] as const) {
+      const s = setting(english);
+      const { id } = await s.add({ ...look, repeat: { every: 'day' } });
+      await s.until(tellAt + 5 * MINUTE);
+      if (how === 'name') await s.change(id, { title: 'Car insurance' });
+      else await s.request('PATCH /profile', { body: { zone: 'Europe/Berlin' } });
+      ends(s, 'Three offers.');
+      expect(s.texts()).toEqual(['Three offers.']);
+    }
+  });
+
+  it('that cannot be told keeps no other one waiting, and the lists are read again once it is', async () => {
+    const s = setting(english);
+    await s.add(look);
+    await s.until(tellAt + 19 * MINUTE);
+    const before = s.core.revs().agenda;
+    s.seen.breaks = 'Insurance';
+    await s.add({ kind: 'remind', title: 'Papers', date: '2026-12-20', time: '10:20' });
+    await s.until(tellAt + 20 * MINUTE);
+    expect(s.texts()).toEqual(['Your reminder for 10:20 a.m.: Papers.']);
+    s.seen.breaks = undefined;
+    await s.until(tellAt + 21 * MINUTE);
+    expect(s.texts()).toHaveLength(2);
+    expect(await s.list()).toEqual(['Papers']);
+    expect(s.core.revs().agenda).toBeGreaterThan(before);
+    expect(s.core.revs().agenda).toBe(s.core.revs().rev);
+  });
+
+  it('waits for another run of the assistant to end, and then begins at once', async () => {
+    const s = setting(english);
+    await s.add(look);
+    await s.add({ ...look, title: 'Weather' });
+    await s.until(tellAt - 9 * MINUTE);
+    expect(s.seen.started).toHaveLength(1);
+    expect(s.world.alarm).toBeGreaterThan(s.world.now);
+    ends(s, 'First.');
+    await s.until(s.world.now);
+    expect(s.seen.started).toHaveLength(2);
+    expect(s.world.logs).toEqual([]);
+  });
+
+  it('that repeats goes on, and says that it comes late', async () => {
+    const s = setting(english);
+    await s.add({ ...look, repeat: { every: 'day' } });
+    await s.until(tellAt - 9 * MINUTE);
+    ends(s, 'Three offers.');
+    s.world.now = tellAt + HOUR;
+    s.person.wake();
+    expect(s.texts()).toEqual(['Sorry, this comes late.\n\nThree offers.']);
+    await s.until(tellAt + 24 * HOUR - 9 * MINUTE);
+    expect(s.seen.started).toHaveLength(2);
+    expect(await s.list()).toEqual(['Insurance']);
+  });
+});
+
+describe('the briefing', () => {
+  const eight = Date.parse('2026-12-19T23:00:00Z');
+  const on = async (s: TSetting, at = '08:00') =>
+    s.request('PATCH /profile', { body: { briefing: { on: true, at } } });
+  const ownList = 'It is Sunday, December 20. Nothing is set for today.';
+
+  it('is off at first, at eight, and an entry of the agenda once it is on', async () => {
+    const s = setting(english);
+    expect(s.ports.profile.get().briefing).toEqual({ on: false, at: '08:00' });
+    await s.until(eight + HOUR);
+    expect(s.texts()).toEqual([]);
+    await on(s, '07:30');
+    expect(s.ports.profile.get().briefing).toEqual({ on: true, at: '07:30' });
+    const [entry] = s.ports.agenda.open(5);
+    expect(entry).toMatchObject({ kind: 'briefing', title: 'Morning briefing', time: '07:30' });
+    const before = s.core.revs().profile;
+    expect((await s.remove(entry?.id ?? '')).state).toBe('gone');
+    expect(s.core.revs().profile).toBeGreaterThan(before);
+    expect(s.ports.agenda.briefing()).toEqual({ on: false, at: '07:30' });
+    await s.until(eight + 60 * HOUR);
+    expect(s.texts()).toEqual([]);
+    expect(await s.change(entry?.id ?? '', { state: 'open' })).toMatchObject({ state: 'open' });
+    expect(s.ports.agenda.briefing().on).toBe(true);
+  });
+
+  it('is told as it was prepared while nothing has changed', async () => {
+    const s = setting(english);
+    await s.add({ kind: 'todo', title: 'Parcel', date: '2026-12-20' });
+    await on(s);
+    await s.until(eight - 9 * MINUTE);
+    expect(s.seen.started).toMatchObject([{ kind: 'briefing', tellAt: eight }]);
+    ends(s, 'A parcel today.');
+    s.restart();
+    await s.until(eight);
+    expect(s.items).toMatchObject([
+      { cause: 'briefing', text: 'A parcel today.', deliver: { urgency: 'set', at: eight } },
+    ]);
+  });
+
+  it("is the app's own list when the agenda or a memory changed since it was begun", async () => {
+    for (const list of ['agenda', 'memory'] as const) {
+      const s = setting(english);
+      await on(s);
+      await s.until(eight - 9 * MINUTE);
+      if (list === 'agenda') await s.add({ ...look, kind: 'remind', title: 'Papers' });
+      else s.core.change((change) => change.touch('memory'));
+      ends(s, 'Nothing today.');
+      await s.until(eight);
+      expect(s.texts()).toEqual([
+        list === 'agenda'
+          ? 'It is Sunday, December 20. Here is what today holds.\n- 10 a.m. Papers'
+          : ownList,
+      ]);
+    }
+  });
+
+  it('is not spoiled by a reminder of the same minute', async () => {
+    const s = setting(english);
+    await s.add({ kind: 'remind', title: 'Pills', date: '2026-12-20', time: '08:00' });
+    await on(s);
+    await s.until(eight - 9 * MINUTE);
+    ends(s, 'Pills, then nothing.');
+    await s.until(eight);
+    expect(s.texts()).toEqual(['Your reminder for 8 a.m.: Pills.', 'Pills, then nothing.']);
+  });
+
+  it("is the app's own list when its run failed, still works, or never began", async () => {
+    for (const how of ['failed', 'works', 'never'] as const) {
+      const s = setting(english);
+      s.seen.isBusy = how === 'never';
+      await on(s);
+      await s.until(eight - 9 * MINUTE);
+      if (how === 'failed') ends(s, undefined);
+      await s.until(eight);
+      expect(s.texts()).toEqual([ownList]);
+      if (how === 'works') ends(s, 'Late.');
+      await s.until(eight + HOUR);
+      expect(s.items).toHaveLength(1);
+    }
+  });
+
+  it('holds what is left of today, what is overdue and what waits for an answer', async () => {
+    const s = setting(english);
+    await s.add({ kind: 'todo', title: 'Parcel', date: '2026-12-19' });
+    await s.add({ kind: 'remind', title: 'Run', date: '2026-12-20', time: '06:00' });
+    await s.add({ kind: 'remind', title: 'Papers', date: '2026-12-20', time: '09:00' });
+    await s.add({ kind: 'remind', title: 'Rent', date: '2026-12-21', time: '09:00' });
+    s.seen.waiting = 1;
+    await on(s);
+    await s.until(eight);
+    expect(s.texts().at(-1)).toBe(
+      'It is Sunday, December 20. Here is what today holds.\n- 9 a.m. Papers\n' +
+        'These to-dos are past their date.\n- Parcel\nWaiting for your answer: 1.',
+    );
+  });
+
+  it('that comes late is the list of now, and of a day that is over is not told', async () => {
+    const s = setting(english);
+    await on(s);
+    s.world.now = eight + 5 * HOUR;
+    s.person.wake();
+    expect(s.said().map(({ text }) => text)).toEqual([`Sorry, this comes late.\n${ownList}`]);
+    s.world.now = eight + 47 * HOUR;
+    s.person.wake();
+    expect(s.texts()).toEqual([]);
+    expect(s.world.alarm).toBeGreaterThan(s.world.now);
+  });
+
+  it('stops for somebody who does not come for three weeks, says so once, and goes on with a visit', async () => {
+    const s = setting(english);
+    await on(s);
+    await s.add({ kind: 'remind', title: 'Pills', time: '09:00', repeat: { every: 'day' } });
+    const day = 24 * HOUR;
+    for (let i = 0; i < 30; i += 1) {
+      await s.until(eight + i * day - 5 * MINUTE);
+      s.seen.isBusy = false;
+    }
+    const said = s.said();
+    const briefings = said.filter(({ cause }) => cause === 'briefing');
+    const paused = said.filter(({ cause }) => cause === 'notice');
+    expect(briefings).toHaveLength(21);
+    expect(paused).toHaveLength(1);
+    expect(paused[0]?.text).toContain('21 days');
+    expect(said.filter(({ cause }) => cause === 'reminder')).toHaveLength(29);
+    expect(s.seen.started).toHaveLength(21);
+    s.ports.profile.visited();
+    await s.until(eight + 30 * day);
+    expect(s.said().map(({ cause }) => cause)).toContain('briefing');
+  });
+
+  it('comes also when the person went to another zone and back since it was prepared', async () => {
+    const s = setting(english);
+    await on(s);
+    await s.until(eight - 9 * MINUTE);
+    ends(s, 'Nothing today.');
+    for (const zone of ['Europe/Berlin', 'Asia/Seoul'])
+      await s.request('PATCH /profile', { body: { zone } });
+    await s.until(eight);
+    expect(s.texts()).toEqual([ownList]);
+    const ids = s.seen.started.map(({ occurrence }) => occurrence);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('moves with the clock of the person', async () => {
+    const s = setting(english);
+    await on(s);
+    await s.until(eight - 9 * MINUTE);
+    await s.request('PATCH /profile', { body: { zone: 'Europe/Berlin' } });
+    ends(s, 'Prepared for elsewhere.');
+    await s.until(eight + 7 * HOUR);
+    expect(s.texts()).toEqual([]);
+    await s.until(eight + 8 * HOUR);
+    expect(s.texts()).toEqual([ownList]);
+  });
+});
