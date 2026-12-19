@@ -7,6 +7,7 @@ import { words } from '../messages/post';
 import { letterMail } from '../messages/post/mails';
 import type { ICore } from '../person/core';
 import type { IHost, IPorts, TMailAnswer } from '../person/ports';
+import type { TAllowance } from './allowance';
 import type { TLetterAction, TRows } from './rows';
 
 /** After a clear refusal for now. */
@@ -15,7 +16,13 @@ const AGAIN_MS = [1, 5, 30].map((minutes) => minutes * 60_000);
 /** `stopped`: the recipient wants none. `full`: everybody together has used up the day. */
 type TFate = TMailAnswer | 'stopped' | 'full';
 
-export function createSending(core: ICore, ports: IPorts, host: IHost, rows: TRows) {
+export function createSending(
+  core: ICore,
+  ports: IPorts,
+  host: IHost,
+  rows: TRows,
+  allowance: TAllowance,
+) {
   async function send({ id, payload, counted }: TLetterAction): Promise<TFate> {
     const { letter } = payload;
     const stopped = await ask(() => host.service.stopped(letter.to));
@@ -57,7 +64,7 @@ export function createSending(core: ICore, ports: IPorts, host: IHost, rows: TRo
     const pause = fate === 'later' ? AGAIN_MS[attempt - 1] : undefined;
     if (pause !== undefined) return rows.putOff(id, core.now() + pause);
     // What never reached the mail service costs the person none of the day's letters.
-    if (fate === 'later' || fate === 'full') core.countToday('letters', -1);
+    if (fate === 'later' || fate === 'full') allowance.giveBack(id);
     end(action, 'refused', fate);
   }
 

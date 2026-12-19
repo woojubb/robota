@@ -43,7 +43,7 @@ export const ACTION_TABLES = [
     state TEXT NOT NULL CHECK (state IN ('waiting','declined','expired','doing','done','refused','unknown')),
     payload TEXT NOT NULL, run TEXT NOT NULL, call TEXT, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
     decided_at INTEGER, act_at INTEGER, sending INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0,
-    counted INTEGER NOT NULL DEFAULT 0, UNIQUE (run, call))`,
+    counted INTEGER NOT NULL DEFAULT 0, forgotten INTEGER NOT NULL DEFAULT 0, UNIQUE (run, call))`,
   'CREATE INDEX actions_act ON actions (act_at) WHERE act_at IS NOT NULL',
 ];
 
@@ -134,9 +134,11 @@ export function createRows(sql: ISql) {
       sql.run('UPDATE actions SET payload = ? WHERE id = ?', JSON.stringify(payload), id),
     decided: (id: string, at: number) =>
       sql.run('UPDATE actions SET decided_at = ? WHERE id = ?', at, id),
-    /** Nothing is left to do about it. */
-    end: (id: string, state: TActionState) =>
-      sql.run('UPDATE actions SET state = ?, act_at = NULL, sending = 0 WHERE id = ?', state, id),
+    /** Nothing is left to do about it, and what was forgotten meanwhile can go. */
+    end(id: string, state: TActionState): void {
+      sql.run('UPDATE actions SET state = ?, act_at = NULL, sending = 0 WHERE id = ?', state, id);
+      sql.run('DELETE FROM actions WHERE id = ? AND forgotten = 1', id);
+    },
     /** Sending begins; when nothing is heard of it, it counts as lost at `lostAt`. */
     sending: (id: string, lostAt: number) =>
       sql.run(
@@ -149,7 +151,10 @@ export function createRows(sql: ISql) {
       sql.run('UPDATE actions SET sending = 0, act_at = ? WHERE id = ?', until, id),
     count: (id: string) => sql.run('UPDATE actions SET counted = 1 WHERE id = ?', id),
     /** A letter being sent stays until it is known what became of it. */
-    forget: (id: string) => sql.run("DELETE FROM actions WHERE id = ? AND state <> 'doing'", id),
+    forget(id: string): void {
+      sql.run('UPDATE actions SET forgotten = 1 WHERE id = ?', id);
+      sql.run("DELETE FROM actions WHERE id = ? AND state != 'doing'", id);
+    },
   };
 }
 export type TRows = ReturnType<typeof createRows>;
