@@ -6,10 +6,11 @@ import {
   CODE_LIFETIME_MS,
   CODE_RESEND_MS,
   CODE_TRIES,
-  TABLES,
-  createStore,
-} from '../store';
-import { START, harness, nodeSql, type IHarness } from './helpers';
+} from '@robota-sdk/service-kit';
+import { nodeSql } from '@robota-sdk/service-kit/testing/node';
+
+import { TABLES, createStore } from '../store';
+import { START, harness, type IHarness } from './helpers';
 
 const DAY = 86_400_000;
 const MAIL = 'owner@x.com';

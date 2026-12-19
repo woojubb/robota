@@ -121,7 +121,7 @@ interface ITable {
 const MAX_HEADED_ROWS = 60;
 const HEADING_CHARS = 60;
 const MAX_SPAN = 200;
-/** How far past the limit of an entry reading goes on. */
+/** How far past the limit reading goes on. */
 const READ_SLACK = 4_096;
 
 const isHeaderRow = (row: IRow): boolean =>
@@ -129,7 +129,7 @@ const isHeaderRow = (row: IRow): boolean =>
 
 /**
  * The work one page may cost: every loop charges what it looks at, lays out or copies, and reading stops
- * with the entry marked as cut when it is used up, so no page can take more than a bounded time.
+ * with the text marked as truncated when it is used up, so no page can take more than a bounded time.
  */
 const WORK_LIMIT = 4_000_000;
 /** What of a tag is looked at: its attributes beyond this are not read. */
@@ -311,7 +311,7 @@ function isCrossedOut(head: string): boolean {
 export function extractHtml(html: string, limit = Number.POSITIVE_INFINITY): IExtracted {
   const lines: string[] = [];
   let line = '';
-  // What has been read, so reading stops once an entry's limit is passed.
+  // What has been read, so reading stops once the limit is passed.
   let size = 0;
   let truncated = false;
   // Crossed-out text. Inline, it is dropped when a price follows it and otherwise kept as what it was
@@ -461,7 +461,7 @@ export function extractHtml(html: string, limit = Number.POSITIVE_INFINITY): IEx
     }
     const end = tagEnd(html, open);
     if (end === -1) {
-      // A tag that never ends: the rest of the page is not read, and the entry says so.
+      // A tag that never ends: the rest of the page is not read, and the result says so.
       truncated = true;
       break;
     }

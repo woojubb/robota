@@ -1,48 +1,11 @@
 /**
  * The messages the service sends: the sign-in code, a left message to its owner, an abuse report to the
- * operator. Each is written in the recipient's language as text and html; everything interpolated into
- * html is escaped and every header value is one line.
+ * operator. Each is written in the recipient's language.
  */
+import { buildMail, fill, oneLine, type IMail } from '@robota-sdk/service-kit';
+
 import type { TLocale } from '../shared/contract';
 import { catalog } from './messages';
-import { escapeHtml, fill, oneLine } from './text';
-
-export interface IMail {
-  to: string;
-  from: string;
-  subject: string;
-  text: string;
-  html: string;
-}
-
-interface IBlock {
-  paragraphs: string[];
-  fields?: { label: string; value: string }[];
-  after?: string[];
-}
-
-function render(block: IBlock): { text: string; html: string } {
-  const lines = [...block.paragraphs];
-  const html = block.paragraphs.map((line) => `<p>${escapeHtml(line)}</p>`);
-  for (const field of block.fields ?? []) {
-    lines.push('', `${field.label}:`, field.value);
-    html.push(
-      `<p><strong>${escapeHtml(field.label)}</strong><br>${escapeHtml(field.value).replace(/\n/gu, '<br>')}</p>`,
-    );
-  }
-  for (const line of block.after ?? []) {
-    lines.push('', line);
-    html.push(`<p>${escapeHtml(line)}</p>`);
-  }
-  return {
-    text: lines.join('\n'),
-    html: `<!doctype html><html><body style="font-family:sans-serif;line-height:1.5">${html.join('')}</body></html>`,
-  };
-}
-
-function build(to: string, from: string, subject: string, block: IBlock): IMail {
-  return { to: oneLine(to), from: oneLine(from), subject: oneLine(subject), ...render(block) };
-}
 
 export function composeCode(input: {
   to: string;
@@ -51,7 +14,7 @@ export function composeCode(input: {
   locale: TLocale;
 }): IMail {
   const words = catalog(input.locale).mail.code;
-  return build(input.to, input.from, fill(words.subject, { code: input.code }), {
+  return buildMail(input.to, input.from, fill(words.subject, { code: input.code }), {
     paragraphs: [words.intro, input.code],
     after: [words.validity],
   });
@@ -69,7 +32,7 @@ export function composeNotice(input: {
 }): IMail {
   const words = catalog(input.locale).mail.notice;
   const agent = oneLine(input.agent);
-  return build(input.to, input.from, fill(words.subject, { agent }), {
+  return buildMail(input.to, input.from, fill(words.subject, { agent }), {
     paragraphs: [fill(words.intro, { agent })],
     fields: [
       { label: words.name, value: input.name },
@@ -92,7 +55,7 @@ export function composeReport(input: {
   more?: boolean;
 }): IMail {
   const words = catalog('en').mail.report;
-  return build(
+  return buildMail(
     input.to,
     input.from,
     fill(words.subject, { slug: input.slug, reason: input.reason }),
@@ -111,7 +74,7 @@ export function composeReport(input: {
 export function composeIncident(input: { to: string; from: string; cause: string }): IMail {
   const words = catalog('en').mail.incident;
   const cause = oneLine(input.cause);
-  return build(input.to, input.from, fill(words.subject, { cause }), {
+  return buildMail(input.to, input.from, fill(words.subject, { cause }), {
     paragraphs: [fill(words.intro, { cause })],
     after: [words.how],
   });

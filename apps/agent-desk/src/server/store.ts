@@ -5,24 +5,28 @@
  * runs on `node:sqlite`. Secrets never reach it: the callers hand over digests, never codes or tokens.
  */
 import {
+  SIGN_IN_SCHEMA,
+  codePoints,
+  createSignInRules,
+  dayOf,
+  estimateTokens,
+  numberOf as num,
+  textOf as text,
+  type ISql,
+  type TIssueCode,
+  type TRedeem,
+  type TRow,
+  type TSqlValue,
+} from '@robota-sdk/service-kit';
+
+import {
   LIMITS,
   type TAccent,
   type TErrorCode,
   type TLocale,
   type TTurnStep,
 } from '../shared/contract';
-import { estimateTokens } from './tokens';
-import { codePoints } from './text';
-
-export type TSqlValue = string | number | null;
-export type TRow = Record<string, TSqlValue>;
-
-export interface ISql {
-  all(sql: string, ...params: TSqlValue[]): TRow[];
-  run(sql: string, ...params: TSqlValue[]): void;
-  /** Everything inside commits together; a throw undoes it all. */
-  transaction<T>(fn: () => T): T;
-}
+import { SESSION } from './sign-in';
 
 /**
  * 5: a deleted agent is remembered for reports, takedowns of owners outlive accounts, reports and
@@ -31,15 +35,6 @@ export interface ISql {
  */
 export const SCHEMA_VERSION = 6;
 const DAY_MS = 86_400_000;
-export const CODE_LIFETIME_MS = 10 * 60_000;
-export const CODE_RESEND_MS = 60_000;
-/** Per address and requesting network. */
-export const CODES_PER_DAY = 5;
-export const CODES_PER_ADDRESS_DAY = 20;
-/** The row of a counter that holds an address's total over all networks. */
-const EVERY_NETWORK = '*';
-export const CODE_TRIES = 5;
-export const SESSION_LIFETIME_MS = 30 * DAY_MS;
 export const OWNER_NOTICES_PER_DAY = 20;
 /** What one network may ask the whole service in a day, whichever agents. */
 export const NETWORK_MESSAGES_PER_DAY = 120;
@@ -55,8 +50,6 @@ export const REPORTS_PER_NETWORK_AGENT_DAY = 3;
 export const REPORTS_PER_NETWORK_DAY = 20;
 /** What a network may be given back for one agent in a day. */
 export const REFUNDS_PER_NETWORK_AGENT_DAY = 5;
-/** Codes one network may ask for over all addresses, and tries at an agent (the owner's own, in a day). */
-export const CODES_PER_NETWORK_DAY = 40;
 /** How many agents an owner may make in a day, counted under the digest of the address. */
 export const AGENTS_PER_OWNER_DAY = 20;
 /** What the platform's day is worth, and the shares of it one network and one owner may use. */
@@ -75,7 +68,6 @@ const RESERVE_REPLY_UNITS = 1_000;
 export const TRYOUTS_PER_NETWORK_DAY = 200;
 /** How long a deleted agent's address, name, greeting and owner are kept for reports. */
 export const GONE_AGENT_MS = 30 * 86_400_000;
-const WHOLE_NETWORK = '*net';
 export const REPORTS_PER_DAY = 10;
 export const HISTORY_TURNS = 20;
 export const RETENTION_MS = LIMITS.conversationDays * DAY_MS;
@@ -90,11 +82,7 @@ const OPENING_CHARS = 80;
 const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL, suspended INTEGER NOT NULL DEFAULT 0, key TEXT)',
-  'CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)',
-  'CREATE INDEX IF NOT EXISTS sessions_user ON sessions (user_id)',
-  'CREATE TABLE IF NOT EXISTS codes (request TEXT PRIMARY KEY, email TEXT NOT NULL, net TEXT NOT NULL, hash TEXT NOT NULL, issued_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, tries INTEGER NOT NULL, spent INTEGER NOT NULL)',
-  'CREATE INDEX IF NOT EXISTS codes_address ON codes (email, net)',
-  'CREATE TABLE IF NOT EXISTS code_days (address TEXT NOT NULL, net TEXT NOT NULL, day TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (address, net, day))',
+  ...SIGN_IN_SCHEMA,
   "CREATE TABLE IF NOT EXISTS agents (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, purpose TEXT NOT NULL, greeting TEXT NOT NULL, starters TEXT NOT NULL, locale TEXT NOT NULL, accent TEXT NOT NULL, takes_messages INTEGER NOT NULL, published INTEGER NOT NULL, suspended INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, time_zone TEXT NOT NULL DEFAULT 'UTC', published_at INTEGER, zone_chosen INTEGER NOT NULL DEFAULT 0)",
   'CREATE INDEX IF NOT EXISTS agents_owner ON agents (owner_id)',
   'CREATE TABLE IF NOT EXISTS knowledge (id TEXT PRIMARY KEY, agent_id TEXT NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL, chars INTEGER NOT NULL, source_url TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, cut INTEGER NOT NULL DEFAULT 0)',
@@ -146,10 +134,6 @@ export const TABLES = [
   'agent_days',
   'unit_days',
 ] as const;
-
-export function dayOf(ms: number): string {
-  return new Date(ms).toISOString().slice(0, 10);
-}
 
 // What the store hands out.
 
@@ -290,8 +274,6 @@ export interface ITurnRecord {
   };
 }
 
-export type TIssueCode = 'ok' | 'too_soon' | 'daily_limit' | 'network_limit' | 'closed';
-export type TRedeem = { kind: 'ok'; userId: string } | { kind: 'wrong' } | { kind: 'expired' };
 export type THistoryEvent =
   | { kind: 'sent'; name: string; contact: string; note: string; corrected: TCardField[] }
   | { kind: 'declined' };
@@ -326,9 +308,6 @@ export type TClaim =
   | { kind: 'claimed'; decision: IDecision; notify: boolean; messageId?: string }
   | { kind: 'taken'; decision: IDecision }
   | { kind: 'not_waiting' };
-
-const text = (row: TRow, key: string): string => String(row[key] ?? '');
-const num = (row: TRow, key: string): number => Number(row[key] ?? 0);
 
 /** Brings a database written by an older version up to this one, in place. */
 function migrate(sql: ISql, from: number): void {
@@ -465,26 +444,6 @@ export function createStore(sql: ISql) {
       sql.all(`SELECT ${column} AS n FROM daily WHERE agent_id = ? AND day = ?`, agentId, day)[0] ??
         {},
       'n',
-    );
-  }
-
-  function counter(address: string, net: string, day: string) {
-    return num(
-      sql.all(
-        'SELECT count FROM code_days WHERE address = ? AND net = ? AND day = ?',
-        address,
-        net,
-        day,
-      )[0] ?? {},
-      'count',
-    );
-  }
-  function bump(address: string, net: string, day: string) {
-    sql.run(
-      'INSERT INTO code_days (address, net, day, count) VALUES (?, ?, ?, 1) ON CONFLICT(address, net, day) DO UPDATE SET count = count + 1',
-      address,
-      net,
-      day,
     );
   }
 
@@ -819,6 +778,40 @@ export function createStore(sql: ISql) {
       : undefined;
   }
 
+  function emailOf(userId: string): string | undefined {
+    const row = sql.all('SELECT email FROM users WHERE id = ?', userId)[0];
+    return row ? text(row, 'email') : undefined;
+  }
+
+  const signIn = createSignInRules(
+    sql,
+    {
+      find(email) {
+        const user = sql.all('SELECT id FROM users WHERE email = ?', email)[0];
+        return user ? text(user, 'id') : undefined;
+      },
+      admit({ email, newId, address, now }) {
+        sql.run(
+          'INSERT OR IGNORE INTO users (id, email, created_at) VALUES (?, ?, ?)',
+          newId,
+          email,
+          now,
+        );
+        const user = sql.all('SELECT id, key FROM users WHERE email = ?', email)[0];
+        const userId = text(user ?? {}, 'id');
+        if (address && sql.all('SELECT 1 FROM owner_holds WHERE key = ?', address).length > 0)
+          sql.run('UPDATE users SET suspended = 1 WHERE id = ?', userId);
+        if (address && user?.key !== address) {
+          // The day's count of the owner moves to the digest, where it outlives the account.
+          sql.run('UPDATE users SET key = ? WHERE id = ?', address, userId);
+          moveOwnerCounts(userId, address);
+        }
+        return { userId };
+      },
+    },
+    SESSION,
+  );
+
   const readTurn = (turnId: string): ITurnRecord | undefined => {
     const row = sql.all(
       'SELECT t.*, c.tryout AS tryout, a.name AS a_name, a.purpose AS a_purpose, a.locale AS a_locale, ' +
@@ -840,12 +833,6 @@ export function createStore(sql: ISql) {
 
     // Sign-in
 
-    /**
-     * A code belongs to its request: the page names the request when it asks and has to name it again to
-     * sign in, so a guess can only be made at the code one was given. A new request of a network replaces
-     * that network's earlier one for the address. One per minute and a few a day for each address and
-     * network, and a larger number over all networks. The caller answers the same when this refuses.
-     */
     issueCode(
       email: string,
       net: string,
@@ -855,86 +842,12 @@ export function createStore(sql: ISql) {
       address: string = email,
       allowNew = true,
     ): TIssueCode {
-      return sql.transaction(() => {
-        const day = dayOf(now);
-        // A network that asked for too many codes is told so, whichever address it names.
-        if (counter(WHOLE_NETWORK, net, day) >= CODES_PER_NETWORK_DAY) return 'network_limit';
-        // With sign-up closed an address without an account gets no code, and nothing is kept for it.
-        if (!allowNew && sql.all('SELECT 1 FROM users WHERE email = ?', email).length === 0)
-          return 'closed';
-        const previous = sql.all(
-          'SELECT issued_at FROM codes WHERE email = ? AND net = ? ORDER BY issued_at DESC LIMIT 1',
-          email,
-          net,
-        )[0];
-        if (previous && now - num(previous, 'issued_at') < CODE_RESEND_MS) return 'too_soon';
-        if (
-          counter(address, net, day) >= CODES_PER_DAY ||
-          counter(address, EVERY_NETWORK, day) >= CODES_PER_ADDRESS_DAY
-        )
-          return 'daily_limit';
-        bump(address, net, day);
-        bump(address, EVERY_NETWORK, day);
-        bump(WHOLE_NETWORK, net, day);
-        sql.run(
-          'INSERT INTO codes (request, email, net, hash, issued_at, expires_at, tries, spent) VALUES (?, ?, ?, ?, ?, ?, 0, 0)',
-          request,
-          email,
-          net,
-          hash,
-          now,
-          now + CODE_LIFETIME_MS,
-        );
-        return 'ok';
-      });
+      return signIn.issueCode(email, net, request, hash, now, address, allowNew);
     },
 
-    /** The mail went out: this code replaces the network's earlier ones for the address. */
-    confirmCode(request: string): void {
-      sql.transaction(() => {
-        const row = sql.all('SELECT email, net FROM codes WHERE request = ?', request)[0];
-        if (row)
-          sql.run(
-            'DELETE FROM codes WHERE email = ? AND net = ? AND request <> ?',
-            text(row, 'email'),
-            text(row, 'net'),
-            request,
-          );
-      });
-    },
+    confirmCode: signIn.confirmCode,
+    withdrawCode: signIn.withdrawCode,
 
-    /**
-     * Takes a code back because its mail did not go out. The count of the day is given back only when
-     * the service could not send; when the recipient was refused it stays, so naming addresses that
-     * refuse mail is not free. The network's earlier code stays valid.
-     */
-    withdrawCode(request: string, address: string, net: string, refund: boolean): void {
-      sql.transaction(() => {
-        const row = sql.all('SELECT issued_at FROM codes WHERE request = ?', request)[0];
-        if (!row) return;
-        sql.run('DELETE FROM codes WHERE request = ?', request);
-        if (!refund) return;
-        const day = dayOf(num(row, 'issued_at'));
-        for (const [who, where] of [
-          [address, net],
-          [address, EVERY_NETWORK],
-          [WHOLE_NETWORK, net],
-        ] as const)
-          sql.run(
-            'UPDATE code_days SET count = MAX(0, count - 1) WHERE address = ? AND net = ? AND day = ?',
-            who,
-            where,
-            day,
-          );
-      });
-    },
-
-    /**
-     * Checks a code against the code of its own request, and only that one: five wrong tries end it. A
-     * right one spends every live code of the address and opens a session, creating the user on first
-     * use. A request that is unknown, another address's, spent, expired or ended is `expired`, as one
-     * that never got a mail is.
-     */
     redeemCode(
       email: string,
       request: string,
@@ -942,62 +855,19 @@ export function createStore(sql: ISql) {
       sessionHash: string,
       userId: string,
       now: number,
-      address?: string,
+      address = '',
     ): TRedeem {
-      return sql.transaction(() => {
-        const row = sql.all('SELECT * FROM codes WHERE request = ?', request)[0];
-        if (
-          !row ||
-          text(row, 'email') !== email ||
-          num(row, 'spent') === 1 ||
-          num(row, 'expires_at') <= now ||
-          num(row, 'tries') >= CODE_TRIES
-        )
-          return { kind: 'expired' } as const;
-        if (text(row, 'hash') !== hash) {
-          sql.run('UPDATE codes SET tries = tries + 1 WHERE request = ?', request);
-          return { kind: 'wrong' } as const;
-        }
-        sql.run('UPDATE codes SET spent = 1 WHERE email = ?', email);
-        sql.run(
-          'INSERT OR IGNORE INTO users (id, email, created_at) VALUES (?, ?, ?)',
-          userId,
-          email,
-          now,
-        );
-        const user = sql.all('SELECT id, key FROM users WHERE email = ?', email)[0];
-        const id = text(user ?? {}, 'id');
-        if (address && sql.all('SELECT 1 FROM owner_holds WHERE key = ?', address).length > 0)
-          sql.run('UPDATE users SET suspended = 1 WHERE id = ?', id);
-        if (address && user?.key !== address) {
-          // The day's count of the owner moves to the digest, where it outlives the account.
-          sql.run('UPDATE users SET key = ? WHERE id = ?', address, id);
-          moveOwnerCounts(id, address);
-        }
-        sql.run(
-          'INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)',
-          sessionHash,
-          id,
-          now,
-          now + SESSION_LIFETIME_MS,
-        );
-        return { kind: 'ok', userId: id } as const;
-      });
+      return signIn.redeemCode(email, request, hash, sessionHash, userId, now, address);
     },
 
     getSession(hash: string, now: number): { userId: string; email: string } | undefined {
-      const row = sql.all(
-        'SELECT u.id AS id, u.email AS email FROM sessions s JOIN users u ON u.id = s.user_id ' +
-          'WHERE s.token_hash = ? AND s.expires_at > ?',
-        hash,
-        now,
-      )[0];
-      return row ? { userId: text(row, 'id'), email: text(row, 'email') } : undefined;
+      const userId = signIn.sessionAccount(hash, now);
+      if (userId === undefined) return undefined;
+      const email = emailOf(userId);
+      return email === undefined ? undefined : { userId, email };
     },
 
-    endSession(hash: string): void {
-      sql.run('DELETE FROM sessions WHERE token_hash = ?', hash);
-    },
+    endSession: signIn.endSession,
 
     /** Removes the user and everything that came from them, in one step. */
     deleteAccount(userId: string, now: number = Date.now(), digest?: string): void {
@@ -1016,16 +886,12 @@ export function createStore(sql: ISql) {
             userId,
             now,
           );
-        const user = found;
         for (const agent of sql.all('SELECT id FROM agents WHERE owner_id = ?', userId))
           removeAgentRows(text(agent, 'id'), now);
-        sql.run('DELETE FROM sessions WHERE user_id = ?', userId);
+        signIn.forgetAccount(userId, found && text(found, 'email'));
         // What is counted under the digest of the address stays, so signing up again starts nothing anew.
         sql.run('DELETE FROM owner_daily WHERE owner_id = ?', userId);
         sql.run('DELETE FROM agent_days WHERE owner = ?', userId);
-        if (user) {
-          sql.run('DELETE FROM codes WHERE email = ?', text(user, 'email'));
-        }
         sql.run('DELETE FROM users WHERE id = ?', userId);
       });
     },
@@ -1839,10 +1705,7 @@ export function createStore(sql: ISql) {
     },
 
     /** The address of an account, for a digest the caller computes. */
-    emailOf(userId: string): string | undefined {
-      const row = sql.all('SELECT email FROM users WHERE id = ?', userId)[0];
-      return row ? text(row, 'email') : undefined;
-    },
+    emailOf,
 
     /** The run of the turn is with the platform now. */
     markSubmitted(turnId: string): void {
@@ -2258,8 +2121,7 @@ export function createStore(sql: ISql) {
         );
         sql.run('DELETE FROM conversations WHERE last_at < ?', cutoff);
         sql.run('DELETE FROM turns WHERE created_at < ?', cutoff);
-        sql.run('DELETE FROM codes WHERE expires_at < ?', now);
-        sql.run('DELETE FROM sessions WHERE expires_at < ?', now);
+        signIn.sweep(now);
         const oldest = dayOf(now - COUNTER_RETENTION_DAYS * DAY_MS);
         sql.run('DELETE FROM daily WHERE day < ?', oldest);
         sql.run('DELETE FROM incidents WHERE day < ?', oldest);
@@ -2269,7 +2131,6 @@ export function createStore(sql: ISql) {
           'owner_daily',
           'visitor_daily',
           'net_daily',
-          'code_days',
           'report_days',
           'refund_days',
           'tryout_net_daily',

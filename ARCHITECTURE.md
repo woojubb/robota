@@ -32,7 +32,7 @@ Composition roots
                             gateway, a Durable Object data host and a container executor
   apps/agent-desk           Robota Desk: people make an agent that answers for them and share it. A
                             customer of the hosted server through its public HTTP API alone, as a Worker
-                            with its own data; no SDK dependency
+                            with its own data, built on service-kit; no SDK dependency
   apps/personal-agent-host  Control plane for isolated personal and headless agents, with project-scoped
                             provisioning and per-instance releases; Node built-ins only, no SDK dependency
   apps/starter-nextjs       Next.js chat starter over agent-framework
@@ -86,7 +86,10 @@ SDK packages (@robota-sdk/*)
                         agent-platform (private until released: the hosting kit for a multi-tenant
                         service of capabilities: projects, keys, limits, an at-most-once run
                         ledger, gateway, executor endpoint, client and console; no @robota-sdk
-                        dependency, Node host code behind ./node)
+                        dependency, Node host code behind ./node) ·
+                        service-kit (private: what a small hosted service needs whatever it is about:
+                        signing people in by a mailed code, an HTTP and a mail frame, text and page
+                        reading, a client of the hosted server's public API; no @robota-sdk dependency)
 
 External workflow library
   @robota-sdk/workflows/command ← agent-cli (/workflows)
@@ -182,7 +185,8 @@ configuration or network endpoint. In particular, a provider SDK may refuse clie
   `agent-telemetry-otel`, `agent-provider`, `agent-transport`,
   `product-config`,
   `agent-plugin`, `agent-executor`, `agent-session`, `agent-mcp`,
-  `agent-tools`, `agent-framework`, `agent-product`, `agent-platform`, `agent-platform-robota`
+  `agent-tools`, `agent-framework`, `agent-product`, `agent-platform`, `agent-platform-robota`,
+  `service-kit`
 - **Browser (DOM)**: `agent-ui-web`, `agent-gui-web` — free of Node
   like the neutral packages, and they also need a DOM.
 - **Node host**: `agent-cli`, `agent-ui-terminal`, `agent-os`, `agent-local-host`,

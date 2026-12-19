@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
+import { nodeSql } from '@robota-sdk/service-kit/testing/node';
+
 import { LIMITS } from '../../shared/contract';
 import { MAX_SEARCHES } from '../agent';
 import { NETWORK_MESSAGES_PER_DAY, createStore } from '../store';
-import { START, harness, makeAgent, newTurnId, nodeSql, publishAgent, type TAny } from './helpers';
+import { START, harness, makeAgent, newTurnId, publishAgent, type TAny } from './helpers';
 
 const DAY = 86_400_000;
 const SEARCH = (query: string) => ({ name: 'search_knowledge', arguments: { query } });
