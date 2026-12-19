@@ -14,7 +14,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { CONTRACT } from '../../contract.js';
 import { PERSONAL_CONTRIBUTIONS, createPersonalCapabilities } from '../../compose.js';
@@ -340,47 +340,53 @@ describe('what each route answers in each state of the unit', () => {
   });
 });
 
+/** An agent and its capabilities over a fresh state folder, not attached yet. */
+function unattached() {
+  const stateDir = mkdtempSync(join(tmpdir(), 'personal-agent-'));
+  scratch.push(stateDir);
+  const profile = {
+    type: 'openai',
+    model: 'scripted-model',
+    baseURL: 'http://127.0.0.1:9/v1',
+    apiKeyEnv: 'SCRIPTED_KEY',
+  };
+  saveConfig(stateDir, { ...loadConfig(stateDir), provider: profile });
+  const environment = { HOME: stateDir, SCRIPTED_KEY: 'scripted-key' };
+  const capabilities = createPersonalCapabilities({
+    stateDir,
+    environment,
+    providerAuthority: { managed: false, active: profile },
+    goalTickMs: 0,
+    deliveryTickMs: 0,
+    browserAvailable: () => false,
+    // Nothing is asked of the network, so the requests fit in the wait the start allows.
+    connectorRegistryUrl: null,
+  });
+  // No turn runs here, so the model is never asked.
+  const agent = createPersonalAgent({
+    contributions: PERSONAL_CONTRIBUTIONS,
+    stateDir,
+    provider: createProviderFromProfile(profile, environment),
+    model: profile.model,
+    tools: capabilities.tools,
+    instructions: capabilities.instructions,
+  });
+  const ask = async (method: string, path: string, body?: unknown) => {
+    const reply = await capabilities.api({
+      method,
+      path: `/${path}`,
+      segments: path.split('/'),
+      query: new URLSearchParams(),
+      body,
+    });
+    return reply as { status: number; body: { error?: string; goal?: { id: string } } };
+  };
+  return { stateDir, capabilities, agent, ask };
+}
+
 describe('what the routes answer while the agent is being attached', () => {
   it('serves reads, says the agent is still starting where a route needs it, and misses what is not made yet without failing', async () => {
-    const stateDir = mkdtempSync(join(tmpdir(), 'personal-agent-'));
-    scratch.push(stateDir);
-    const profile = {
-      type: 'openai',
-      model: 'scripted-model',
-      baseURL: 'http://127.0.0.1:9/v1',
-      apiKeyEnv: 'SCRIPTED_KEY',
-    };
-    saveConfig(stateDir, { ...loadConfig(stateDir), provider: profile });
-    const environment = { HOME: stateDir, SCRIPTED_KEY: 'scripted-key' };
-    const capabilities = createPersonalCapabilities({
-      stateDir,
-      environment,
-      providerAuthority: { managed: false, active: profile },
-      goalTickMs: 0,
-      deliveryTickMs: 0,
-      browserAvailable: () => false,
-      // Nothing is asked of the network, so the requests fit in the wait the start allows.
-      connectorRegistryUrl: null,
-    });
-    // No turn runs here, so the model is never asked.
-    const agent = createPersonalAgent({
-      contributions: PERSONAL_CONTRIBUTIONS,
-      stateDir,
-      provider: createProviderFromProfile(profile, environment),
-      model: profile.model,
-      tools: capabilities.tools,
-      instructions: capabilities.instructions,
-    });
-    const ask = async (method: string, path: string, body?: unknown) => {
-      const reply = await capabilities.api({
-        method,
-        path: `/${path}`,
-        segments: path.split('/'),
-        query: new URLSearchParams(),
-        body,
-      });
-      return reply as { status: number; body: { error?: string; goal?: { id: string } } };
-    };
+    const { stateDir, capabilities, agent, ask } = unattached();
     const needsAgent = Object.values(CONTRACT)
       .flatMap((routes) => Object.values(routes))
       .filter((route) => route.rules.needsAgent);
@@ -443,6 +449,22 @@ describe('what the routes answer while the agent is being attached', () => {
       expect(capabilities.runner()).toBeDefined();
       const forget = await ask('POST', 'wiki/forget', {});
       expect(forget.body.error).not.toBe('The agent is still starting');
+    } finally {
+      await capabilities.dispose();
+    }
+  });
+
+  it('leaves nothing running when the end of the start fails', async () => {
+    const { capabilities, agent, ask } = unattached();
+    vi.spyOn(capabilities.launches, 'recover').mockRejectedValueOnce(
+      new Error('the launches cannot be read'),
+    );
+    try {
+      await expect(capabilities.attach(agent)).rejects.toThrow('the launches cannot be read');
+      const made = await ask('POST', 'goals', { title: 'Look', instructions: 'Look around.' });
+      expect((await ask('POST', `goals/${made.body.goal!.id}/run`, {})).status).toBe(200);
+      // A runner the failed start had left would have claimed the due goal.
+      expect(await capabilities.goals.runs(made.body.goal!.id)).toEqual([]);
     } finally {
       await capabilities.dispose();
     }

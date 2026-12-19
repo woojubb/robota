@@ -853,9 +853,17 @@ export function createPersonalCapabilities(
         tickMs: options.goalTickMs ?? DEFAULT_GOAL_TICK_MS,
         beforeRunDue: recovery.beforeRunDue,
       });
-      if (recoveredAnswers) void runs.wake().catch(() => undefined);
-      // A start a stopped host left half way is settled here, once, and only by an agent no other agent shares the state with.
-      await presence.whenAlone(() => launches.recover());
+      // A start that fails from here on leaves nothing running: what it made is stopped before it says why,
+      // since a stop asked later is handed nothing from a start that never finished.
+      try {
+        if (recoveredAnswers) void runs.wake().catch(() => undefined);
+        // A start a stopped host left half way is settled here, once, and only by an agent no other agent
+        // shares the state with.
+        await presence.whenAlone(() => launches.recover());
+      } catch (error) {
+        await Promise.allSettled([runner.stop(), channelTurns.stop()]);
+        throw error;
+      }
       // The daily digest goes out from here: once now, for a digest that came due while the agent was
       // off, and then every minute. A failure waits for the next minute; the question is in the feed.
       const deliveryTickMs = options.deliveryTickMs ?? DEFAULT_DELIVERY_TICK_MS;
