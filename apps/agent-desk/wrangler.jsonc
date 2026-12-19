@@ -44,7 +44,7 @@
     "GUIDE_AGENTS": "en:ggfwg3r4f6 ko:dnvdwfrfjp",
     "SIGN_UP": "open",
     // What the platform project's day is worth in units: change it together with the project's limit.
-    "DAILY_UNITS": "1200000",
+    "DAILY_UNITS": "3500000",
   },
   // Logs of what the Worker prints, not of every request: an address of a conversation is a secret of its visitor.
   "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
