@@ -145,10 +145,7 @@ const WRONG_WAY: readonly IEdgeException[] = [
 ];
 
 /** Files outside the places that may use Node that import a built-in module. */
-const NODE_USERS: readonly IFileException[] = files(
-  ['connectors/tool-scope.ts'],
-  'its markers and locks beside the settings go through the host port',
-);
+const NODE_USERS: readonly IFileException[] = [];
 
 /** Files outside those places that import only types from an SDK entry point that declares no browser build. */
 const NODE_TYPES: readonly IFileException[] = files(

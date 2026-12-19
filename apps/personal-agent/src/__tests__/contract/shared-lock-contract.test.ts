@@ -352,7 +352,7 @@ describe('the stores that take a lock', () => {
 
     // The settings of connectors and of cases: the same scope, over two directories.
     for (const name of ['case-action-scope', 'cases']) {
-      const scope = createCaseActionScope(join(directory, name));
+      const scope = createCaseActionScope(createStateFiles(join(directory, name)));
       const real = realpathSync(join(directory, name));
       const named = (suffix: string): string => join(dirname(real), `.${basename(real)}-${suffix}`);
       const settings = named('connector-settings.lock');

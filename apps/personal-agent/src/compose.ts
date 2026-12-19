@@ -262,7 +262,7 @@ export function createPersonalCapabilities(
   const ideas = new IdeaBook({ store: createFileIdeaStore(host.files('ideas')) });
   const spaces = new SpaceBook({ store: createFileSpaceStore(host.files('spaces')) });
   const layout = createLayoutBook(host.files('layout'));
-  const caseActions = createCaseActionScope(join(options.stateDir, 'case-action-scope'));
+  const caseActions = createCaseActionScope(host.files('case-action-scope'));
   let caseBindings: ICaseConnectorBindings | undefined;
   const provisioned = createProvisionedConnectorStore(
     host.lazyFiles('connector-provisioning'),
@@ -474,7 +474,7 @@ export function createPersonalCapabilities(
   });
   const caseStore = createFileCaseStore(host.files('cases'));
   // Case writes must not resurrect a closed case even when connector settings are unavailable.
-  const caseWrites = createCaseActionScope(join(options.stateDir, 'cases'));
+  const caseWrites = createCaseActionScope(host.files('cases'));
   let caseTurns: ICaseTurns;
   answerOutbox = createCaseAnswerOutbox({
     root,

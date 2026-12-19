@@ -1,28 +1,7 @@
 /** Owner-selected connector tools a case may propose, kept separately from service content. */
-import { randomUUID } from 'node:crypto';
-import {
-  accessSync,
-  closeSync,
-  constants,
-  fsyncSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  readdirSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
-import { basename, dirname, join } from 'node:path';
-
 import { ConnectorRefusedError } from './book.js';
-import {
-  ownerHasExited,
-  removeDirectoryGuard,
-  tryDirectoryLock,
-} from '../base/host/node/directory-lock.js';
+
+import type { IStateFiles } from '../base/host/host.js';
 
 export interface ICaseActionSnapshot {
   readonly revision: string;
@@ -86,109 +65,78 @@ const CONNECTOR_ID = /^connector-[a-z0-9-]{1,60}$/u;
 const VERSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const MAX_TOOL_NAME = 128;
 const MAX_TOOLS = 200;
+const PENDING = 'pending-allow.json';
+const SCOPE = 'scope.json';
 
 /** The refusal a settings lock raises: the connector flows that call it catch exactly this error. */
 const refuse = (reason: string): ConnectorRefusedError => new ConnectorRefusedError(reason);
 
 /** A missing scope grants nothing; an unreadable or malformed scope is never replaced by a guess. */
-export function createCaseActionScope(directory: string): ICaseActionScope {
-  mkdirSync(directory, { recursive: true, mode: 0o700 });
+export function createCaseActionScope(files: IStateFiles): ICaseActionScope {
   // Keep the lock beside scope data so an unreadable scope cannot stop the owner blocking a tool.
   // Atomic directory creation works across the host and a Linux VM sharing this volume.
-  const canonical = realpathSync(directory);
-  const lockPath = join(dirname(canonical), `.${basename(canonical)}-connector-settings.lock`);
-  const recoveryDirectory = join(dirname(canonical), `.${basename(canonical)}-recovery`);
-  const transitionDirectory = join(dirname(canonical), `.${basename(canonical)}-transitions`);
-  const fallbackTransitions = join(canonical, '.connection-transitions');
+  const beside = files.neighbours();
+  const lockName = `.${beside.name}-connector-settings.lock`;
+  const recovery = beside.files.folder(`.${beside.name}-recovery`, { lazy: true });
+  const transitions = beside.files.folder(`.${beside.name}-transitions`, { lazy: true });
+  const fallback = files.folder('.connection-transitions', { lazy: true });
+  /** A marker is a lock held while a connection changes: the folder it is in, and its name there. */
+  interface IMarker {
+    readonly folder: IStateFiles;
+    readonly name: string;
+  }
+  const keyOf = (marker: IMarker): string =>
+    `${marker.folder === fallback ? 'fallback' : 'primary'}:${marker.name}`;
   const abandonedMarkers = new Set<string>();
-  const syncDirectory = (path: string): void => {
-    if (process.platform === 'win32') return;
-    const fd = openSync(path, 'r');
-    try {
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
-    }
-  };
-  const writeDurable = (path: string, text: string): void => {
-    const fd = openSync(path, 'wx', 0o600);
-    try {
-      writeFileSync(fd, text);
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
-    }
-  };
-  const pathOf = (connectorId: string): string => {
+  const settingsLock = (name: string, attempts: number) =>
+    beside.files.lockWith(name, {
+      busy: 'Connector settings are busy or require recovery. If they remain unavailable, stop every agent using this state folder and follow the case-request recovery instructions in the Personal Agent guide.',
+      unavailable: 'Connector settings cannot be locked',
+      refuse,
+      attempts,
+    });
+  const exclusive = settingsLock(lockName, 100);
+  const checked = (connectorId: string): string => {
     if (!CONNECTOR_ID.test(connectorId)) throw new ConnectorRefusedError('Invalid connector id');
-    return join(directory, connectorId);
+    return connectorId;
   };
-  const lock = async <T>(path: string, attempts: number, work: () => Promise<T>): Promise<T> => {
-    let held: { release(): void } | undefined;
-    for (let attempt = 0; attempt <= attempts; attempt += 1) {
-      held = tryDirectoryLock(path, refuse);
-      if (held !== undefined) break;
-      if (attempt === attempts)
-        throw new ConnectorRefusedError(
-          'Connector settings are busy or require recovery. If they remain unavailable, stop every agent using this state folder and follow the case-request recovery instructions in the Personal Agent guide.',
-        );
-      await new Promise<void>((resolve) => setTimeout(resolve, 50));
-    }
-    if (held === undefined) throw new ConnectorRefusedError('Connector settings cannot be locked');
-    try {
-      return await work();
-    } finally {
-      held.release();
-    }
-  };
+  const folderOf = (connectorId: string): IStateFiles =>
+    files.folder(checked(connectorId), { lazy: true });
   const validTool = (tool: unknown): tool is string =>
     typeof tool === 'string' && tool.length > 0 && tool.length <= MAX_TOOL_NAME;
-  const pendingPath = (connectorId: string): string =>
-    join(pathOf(connectorId), 'pending-allow.json');
   const hasPending = (connectorId: string): boolean => {
     try {
-      statSync(pendingPath(connectorId));
-      return true;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+      return folderOf(connectorId).inspect(PENDING, { follow: true }) !== undefined;
+    } catch {
       throw new ConnectorRefusedError('The pending case action setting cannot be read');
     }
   };
-  const recoveryPath = (connectorId: string): string => {
-    pathOf(connectorId);
-    return join(recoveryDirectory, connectorId);
-  };
   const clearRecovery = (connectorId: string): void => {
     try {
-      rmSync(recoveryPath(connectorId), { force: true });
+      recovery.remove(checked(connectorId));
     } catch {
       throw new ConnectorRefusedError('The case action recovery setting could not be saved');
     }
   };
   const hasRecovery = (connectorId: string): boolean => {
     try {
-      statSync(recoveryPath(connectorId));
-      return true;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+      return recovery.inspect(checked(connectorId), { follow: true }) !== undefined;
+    } catch {
       throw new ConnectorRefusedError('The case action recovery setting cannot be read');
     }
   };
   const read = (connectorId: string): IScopeState => {
-    const path = pathOf(connectorId);
+    const folder = folderOf(connectorId);
     try {
-      if (!statSync(directory).isDirectory()) throw new Error('not a directory');
-      try {
-        readdirSync(path);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-          if (!statSync(directory).isDirectory()) throw new Error('not a directory');
-          return { revision: '0', generation: '0', tools: [] };
-        }
-        throw error;
-      }
+      if (files.inspect(undefined, { follow: true })?.kind !== 'folder')
+        throw new Error('not a directory');
+      const facts = folder.inspect(undefined, { follow: true });
+      if (facts === undefined) return { revision: '0', generation: '0', tools: [] };
+      if (facts.kind !== 'folder') throw new Error('not a directory');
       // An existing directory without its state file is damaged, not a fresh empty scope.
-      const value: unknown = JSON.parse(readFileSync(join(path, 'scope.json'), 'utf8'));
+      const text = folder.read(SCOPE);
+      if (text === undefined) throw new Error('missing scope');
+      const value: unknown = JSON.parse(text);
       if (typeof value !== 'object' || value === null || Array.isArray(value))
         throw new Error('invalid scope');
       const { revision, generation, tools } = value as {
@@ -214,62 +162,44 @@ export function createCaseActionScope(directory: string): ICaseActionScope {
     }
   };
   const write = (connectorId: string, next: IScopeState): void => {
-    const path = pathOf(connectorId);
-    const temporary = join(path, `.${randomUUID()}.tmp`);
+    const folder = folderOf(connectorId);
     try {
-      mkdirSync(path, { recursive: true, mode: 0o700 });
-      writeDurable(temporary, `${JSON.stringify(next)}\n`);
-      renameSync(temporary, join(path, 'scope.json'));
-      syncDirectory(path);
-      syncDirectory(canonical);
-      syncDirectory(dirname(canonical));
+      folder.write(SCOPE, `${JSON.stringify(next)}\n`);
+      files.flush();
+      beside.files.flush();
     } catch {
       throw new ConnectorRefusedError('The case action settings could not be saved');
-    } finally {
-      try {
-        rmSync(temporary, { force: true });
-      } catch {
-        /* An unfinished file grants nothing. */
-      }
     }
   };
-  const transitionPaths = (connectorId: string): string[] => {
-    pathOf(connectorId);
+  const transitionMarkers = (connectorId: string): IMarker[] => {
+    checked(connectorId);
+    const mine = (name: string): boolean =>
+      name.startsWith(`${connectorId}.`) &&
+      (name.endsWith('.active') || name.endsWith('.done') || name.endsWith('.interrupted'));
     try {
       // If a disconnect marker could not be created, authority cannot be confirmed.
-      accessSync(dirname(canonical), constants.W_OK);
-      let primary: string[] = [];
+      beside.files.checkWritable();
+      let primary: IMarker[] = [];
       try {
-        accessSync(transitionDirectory, constants.W_OK);
-        primary = readdirSync(transitionDirectory)
-          .filter(
-            (name) =>
-              name.startsWith(`${connectorId}.`) &&
-              (name.endsWith('.active') || name.endsWith('.done') || name.endsWith('.interrupted')),
-          )
-          .map((name) => join(transitionDirectory, name));
+        transitions.checkWritable();
+        primary = transitions
+          .list()
+          .filter(mine)
+          .map((name) => ({ folder: transitions, name }));
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       }
-      let fallback: string[] = [];
-      try {
-        fallback = readdirSync(fallbackTransitions)
-          .filter(
-            (name) =>
-              name.startsWith(`${connectorId}.`) &&
-              (name.endsWith('.active') || name.endsWith('.done') || name.endsWith('.interrupted')),
-          )
-          .map((name) => join(fallbackTransitions, name));
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      }
-      return [...primary, ...fallback];
+      const elsewhere = fallback
+        .list()
+        .filter(mine)
+        .map((name) => ({ folder: fallback, name }));
+      return [...primary, ...elsewhere];
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
       throw new ConnectorRefusedError('Connector transition settings cannot be read');
     }
   };
-  const transitioning = (connectorId: string): boolean => transitionPaths(connectorId).length > 0;
+  const transitioning = (connectorId: string): boolean => transitionMarkers(connectorId).length > 0;
   const authorized = (connectorId: string, duringDisconnect = false): IScopeState => {
     if (!duringDisconnect && transitioning(connectorId)) {
       throw new ConnectorRefusedError('The connector is disconnecting');
@@ -294,7 +224,9 @@ export function createCaseActionScope(directory: string): ICaseActionScope {
   };
   const readPending = (connectorId: string): IPendingAllow => {
     try {
-      const value: unknown = JSON.parse(readFileSync(pendingPath(connectorId), 'utf8'));
+      const text = folderOf(connectorId).read(PENDING);
+      if (text === undefined) throw new Error();
+      const value: unknown = JSON.parse(text);
       if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error();
       const entry = value as { previous?: unknown; next?: unknown; recovery?: unknown };
       if (
@@ -337,16 +269,10 @@ export function createCaseActionScope(directory: string): ICaseActionScope {
     }
   };
   const writePending = (connectorId: string, pending: IPendingAllow): void => {
-    const path = pendingPath(connectorId);
-    const temporary = `${path}.${randomUUID()}.tmp`;
     try {
-      writeDurable(temporary, `${JSON.stringify(pending)}\n`);
-      renameSync(temporary, path);
-      syncDirectory(dirname(path));
+      folderOf(connectorId).write(PENDING, `${JSON.stringify(pending)}\n`);
     } catch {
       throw new ConnectorRefusedError('The pending case action setting could not be saved');
-    } finally {
-      rmSync(temporary, { force: true });
     }
   };
   const recoverPending = (connectorId: string): void => {
@@ -358,7 +284,7 @@ export function createCaseActionScope(directory: string): ICaseActionScope {
         throw new ConnectorRefusedError('The pending case action setting cannot be recovered');
       }
       write(connectorId, { ...pending.previous, revision: pending.recovery });
-      rmSync(pendingPath(connectorId), { force: true });
+      folderOf(connectorId).remove(PENDING);
     } catch (error) {
       if (error instanceof ConnectorRefusedError) throw error;
       throw new ConnectorRefusedError('The pending case action setting could not be recovered');
@@ -383,33 +309,24 @@ export function createCaseActionScope(directory: string): ICaseActionScope {
       throw new ConnectorRefusedError('Case action settings changed; try again');
     }
     try {
-      mkdirSync(recoveryDirectory, { recursive: true, mode: 0o700 });
-      const path = recoveryPath(connectorId);
+      recovery.ensure();
+      const name = checked(connectorId);
       try {
-        const token = readFileSync(path, 'utf8').trim();
-        if (VERSION.test(token)) return `broken:${token}`;
+        const token = recovery.read(name)?.trim();
+        if (token !== undefined && VERSION.test(token)) return `broken:${token}`;
       } catch {
         /* A fresh token also invalidates any recovery that could not be read. */
       }
-      const token = randomUUID();
-      const temporary = `${path}.${token}.tmp`;
-      try {
-        writeFileSync(temporary, `${token}\n`, { mode: 0o600 });
-        renameSync(temporary, path);
-      } finally {
-        rmSync(temporary, { force: true });
-      }
+      const token = crypto.randomUUID();
+      recovery.write(name, `${token}\n`);
       return `broken:${token}`;
     } catch {
       throw new ConnectorRefusedError('The case action recovery setting cannot be read');
     }
   };
   const withDispatch = <T>(connectorId: string, work: () => T): T => {
-    pathOf(connectorId);
-    const gate = tryDirectoryLock(
-      join(dirname(canonical), `.${basename(canonical)}-${connectorId}.dispatch.lock`),
-      refuse,
-    );
+    checked(connectorId);
+    const gate = beside.files.tryLock(`.${beside.name}-${connectorId}.dispatch.lock`, refuse);
     if (gate === undefined)
       throw new ConnectorRefusedError('The connector is starting an action; try again');
     try {
@@ -420,43 +337,31 @@ export function createCaseActionScope(directory: string): ICaseActionScope {
   };
   const beginDisconnect = (connectorId: string): { complete(): void; release(): void } =>
     withDispatch(connectorId, () => {
-      const token = randomUUID();
-      const sync = (path: string): void => {
-        if (process.platform === 'win32') return;
-        const fd = openSync(path, 'r');
-        try {
-          fsyncSync(fd);
-        } finally {
-          closeSync(fd);
-        }
-      };
-      const createMarker = (folder: string, path: string): void => {
-        mkdirSync(folder, { recursive: true, mode: 0o700 });
-        const guard = tryDirectoryLock(path, refuse);
+      const token = crypto.randomUUID();
+      const createMarker = (folder: IStateFiles, name: string): void => {
+        folder.ensure();
+        const guard = folder.tryLock(name, refuse);
         if (guard === undefined) throw new Error('marker already exists');
         try {
-          sync(join(path, 'owner.json'));
-          sync(path);
-          sync(folder);
-          sync(dirname(folder));
+          folder.flushLock(name);
         } catch (error) {
           try {
             guard.release();
           } catch {
-            abandonedMarkers.add(path);
+            abandonedMarkers.add(keyOf({ folder, name }));
           }
           throw error;
         }
       };
-      let prefix = join(transitionDirectory, `${connectorId}.${token}`);
-      let marker = `${prefix}.active`;
+      const prefix = `${connectorId}.${token}`;
+      const name = `${prefix}.active`;
+      let folder = transitions;
       try {
-        createMarker(transitionDirectory, marker);
+        createMarker(transitions, name);
       } catch {
-        prefix = join(fallbackTransitions, `${connectorId}.${token}`);
-        marker = `${prefix}.active`;
+        folder = fallback;
         try {
-          createMarker(fallbackTransitions, marker);
+          createMarker(fallback, name);
         } catch {
           throw new ConnectorRefusedError(
             'The connection change did not start. Restore access to the state folder and retry on this agent. If it remains blocked, stop every agent and follow the case-request recovery instructions.',
@@ -466,41 +371,37 @@ export function createCaseActionScope(directory: string): ICaseActionScope {
       let completed = false;
       return {
         complete: () => {
-          renameSync(marker, `${prefix}.done`);
+          folder.rename(name, `${prefix}.done`);
           completed = true;
         },
         release: () => {
-          if (!completed) renameSync(marker, `${prefix}.interrupted`);
+          if (!completed) folder.rename(name, `${prefix}.interrupted`);
         },
       };
     });
   const settleDisconnects = async (connectorId: string, disconnected = false): Promise<void> => {
     recoverPending(connectorId);
-    const markers = transitionPaths(connectorId);
+    const markers = transitionMarkers(connectorId);
     if (markers.length === 0 && !disconnected) return;
     try {
       const pairedFailures = new Set(
         markers
           .filter(
             (marker) =>
-              dirname(marker) === fallbackTransitions &&
-              (marker.endsWith('.done') || (disconnected && marker.endsWith('.interrupted'))),
+              marker.folder === fallback &&
+              (marker.name.endsWith('.done') ||
+                (disconnected && marker.name.endsWith('.interrupted'))),
           )
-          .map((marker) =>
-            join(
-              transitionDirectory,
-              `${basename(marker).replace(/\.(?:done|interrupted)$/u, '')}.active`,
-            ),
-          ),
+          .map((marker) => `primary:${marker.name.replace(/\.(?:done|interrupted)$/u, '')}.active`),
       );
       for (const marker of markers) {
-        if (marker.endsWith('.done')) continue;
+        if (marker.name.endsWith('.done')) continue;
         if (
           disconnected &&
-          (marker.endsWith('.interrupted') ||
-            abandonedMarkers.has(marker) ||
-            pairedFailures.has(marker) ||
-            ownerHasExited(marker))
+          (marker.name.endsWith('.interrupted') ||
+            abandonedMarkers.has(keyOf(marker)) ||
+            pairedFailures.has(keyOf(marker)) ||
+            marker.folder.lockOwnerHasExited(marker.name))
         )
           continue;
         throw new ConnectorRefusedError(
@@ -511,13 +412,13 @@ export function createCaseActionScope(directory: string): ICaseActionScope {
       if (current.revision !== '0')
         write(connectorId, {
           ...current,
-          revision: randomUUID(),
-          generation: randomUUID(),
+          revision: crypto.randomUUID(),
+          generation: crypto.randomUUID(),
           ...(disconnected && { tools: [] }),
         });
       for (const marker of markers) {
-        removeDirectoryGuard(marker, refuse);
-        abandonedMarkers.delete(marker);
+        marker.folder.removeLock(marker.name, refuse);
+        abandonedMarkers.delete(keyOf(marker));
       }
     } catch (error) {
       if (error instanceof ConnectorRefusedError) throw error;
@@ -532,13 +433,17 @@ export function createCaseActionScope(directory: string): ICaseActionScope {
     } else if (expected !== undefined && authorized(connectorId).revision !== expected) {
       throw new ConnectorRefusedError('Case action settings changed; try again');
     }
-    write(connectorId, { revision: randomUUID(), generation: randomUUID(), tools: [] });
+    write(connectorId, {
+      revision: crypto.randomUUID(),
+      generation: crypto.randomUUID(),
+      tools: [],
+    });
     // Keep authority closed by the marker until the replacement is durable.
     clearRecovery(connectorId);
-    const path = pathOf(connectorId);
+    const folder = folderOf(connectorId);
     try {
-      for (const file of readdirSync(path)) {
-        if (file !== 'scope.json') rmSync(join(path, file), { recursive: true, force: true });
+      for (const name of folder.list()) {
+        if (name !== SCOPE) folder.removeTree(name);
       }
     } catch {
       throw new ConnectorRefusedError('The case action settings could not be reset');
@@ -553,8 +458,16 @@ export function createCaseActionScope(directory: string): ICaseActionScope {
     const tools = new Set(current.tools);
     tools.add(tool);
     if (tools.size > MAX_TOOLS) throw new ConnectorRefusedError('Too many case action tools');
-    const next = { revision: randomUUID(), generation: randomUUID(), tools: [...tools].sort() };
-    writePending(connectorId, { previous: current, next: next.revision, recovery: randomUUID() });
+    const next = {
+      revision: crypto.randomUUID(),
+      generation: crypto.randomUUID(),
+      tools: [...tools].sort(),
+    };
+    writePending(connectorId, {
+      previous: current,
+      next: next.revision,
+      recovery: crypto.randomUUID(),
+    });
     write(connectorId, next);
     return next.revision;
   };
@@ -570,15 +483,15 @@ export function createCaseActionScope(directory: string): ICaseActionScope {
       throw new ConnectorRefusedError('Choose a connected writable tool for case requests');
     }
     try {
-      rmSync(pendingPath(connectorId), { force: true });
+      folderOf(connectorId).remove(PENDING);
     } catch {
       throw new ConnectorRefusedError('The case action setting could not be completed');
     }
   };
   return {
-    exclusive: (work) => lock(lockPath, 100, work),
+    exclusive,
     tryExclusive: async (work) => {
-      const held = tryDirectoryLock(lockPath, refuse);
+      const held = beside.files.tryLock(lockName, refuse);
       if (held === undefined) return { acquired: false };
       try {
         return { acquired: true, value: await work() };
@@ -587,12 +500,8 @@ export function createCaseActionScope(directory: string): ICaseActionScope {
       }
     },
     exclusiveConnector: (connectorId, work) => {
-      pathOf(connectorId);
-      return lock(
-        join(dirname(canonical), `.${basename(canonical)}-${connectorId}.lock`),
-        300,
-        work,
-      );
+      checked(connectorId);
+      return settingsLock(`.${beside.name}-${connectorId}.lock`, 300)(work);
     },
     tools: async (connectorId) => authorized(connectorId).tools,
     snapshot: (connectorId) => authorized(connectorId),
@@ -627,14 +536,18 @@ export function createCaseActionScope(directory: string): ICaseActionScope {
       }
       const current = read(connectorId);
       if (hasRecovery(connectorId)) {
-        write(connectorId, { ...current, revision: randomUUID(), generation: randomUUID() });
+        write(connectorId, {
+          ...current,
+          revision: crypto.randomUUID(),
+          generation: crypto.randomUUID(),
+        });
         clearRecovery(connectorId);
         return;
       }
       if (current.revision === '0' || (expected !== undefined && expected !== current.revision))
         return;
       clearRecovery(connectorId);
-      write(connectorId, { ...current, revision: randomUUID() });
+      write(connectorId, { ...current, revision: crypto.randomUUID() });
     },
     initialize: async (connectorId) => {
       if (hasPending(connectorId))
@@ -642,10 +555,18 @@ export function createCaseActionScope(directory: string): ICaseActionScope {
       await settleDisconnects(connectorId);
       const current = read(connectorId);
       if (current.revision === '0') {
-        write(connectorId, { revision: randomUUID(), generation: randomUUID(), tools: [] });
+        write(connectorId, {
+          revision: crypto.randomUUID(),
+          generation: crypto.randomUUID(),
+          tools: [],
+        });
         clearRecovery(connectorId);
       } else if (hasRecovery(connectorId)) {
-        write(connectorId, { ...current, revision: randomUUID(), generation: randomUUID() });
+        write(connectorId, {
+          ...current,
+          revision: crypto.randomUUID(),
+          generation: crypto.randomUUID(),
+        });
         clearRecovery(connectorId);
       }
     },
@@ -684,15 +605,20 @@ export function createCaseActionScope(directory: string): ICaseActionScope {
       tools.delete(tool);
       if (tools.size > MAX_TOOLS) throw new ConnectorRefusedError('Too many case action tools');
       // A revoke advances the revision even when the tool is absent, cancelling older allows.
-      const next = { revision: randomUUID(), generation: randomUUID(), tools: [...tools].sort() };
+      const next = {
+        revision: crypto.randomUUID(),
+        generation: crypto.randomUUID(),
+        tools: [...tools].sort(),
+      };
       write(connectorId, next);
       return undefined;
     },
     reset,
     clear: async (connectorId) => {
       try {
-        if (!statSync(directory).isDirectory()) throw new Error('not a directory');
-        rmSync(pathOf(connectorId), { recursive: true, force: true });
+        if (files.inspect(undefined, { follow: true })?.kind !== 'folder')
+          throw new Error('not a directory');
+        files.removeTree(checked(connectorId));
         clearRecovery(connectorId);
       } catch {
         throw new ConnectorRefusedError('The case action settings could not be cleared');
