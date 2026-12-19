@@ -142,8 +142,8 @@ describe('the messages a memory says it has', () => {
   it('are asked for once, however many memories there are', () => {
     const s = told();
     for (let n = 0; n < 200; n += 1) {
-      s.talk.say('person', `Fact ${n}`, `turn-${n}`);
-      s.tool('remember').run({ text: `Fact ${n}`, about: 'other' }, s.call({ turn: `turn-${n}` }));
+      s.talk.say('person', `fact${n}`, `turn-${n}`);
+      s.tool('remember').run({ text: `fact${n}`, about: 'other' }, s.call({ turn: `turn-${n}` }));
     }
     gone(s, 'turn-7');
     let asked = 0;
@@ -153,7 +153,7 @@ describe('the messages a memory says it has', () => {
       return ofTurns(turns);
     };
     const views = s.ports.memory.views();
-    expect(views.filter((view) => !view.words).map(({ text }) => text)).toEqual(['Fact 7']);
+    expect(views.filter((view) => !view.words).map(({ text }) => text)).toEqual(['fact7']);
     expect(asked).toBeLessThanOrEqual(2);
   });
 });
@@ -181,6 +181,21 @@ describe('a run that began before something was deleted', () => {
     expect(s.tool('remember').run(fact, before)).toMatchObject({ isError: true });
     expect(s.texts()).toEqual([]);
     expect(s.tool('remember').run(fact, s.call({ run: 'after' })).isError).toBeUndefined();
+  });
+
+  it('keeps nothing more when the person corrected something by hand meanwhile', async () => {
+    const s = told();
+    const before = s.call({ run: 'before' });
+    await s.request(`PUT /memories/${s.id}`, { body: { text: FACT } });
+    expect(
+      s.tool('remember').run({ text: 'Likes rain', about: 'me' }, before).isError,
+    ).toBeUndefined();
+    await s.request(`PUT /memories/${s.ports.memory.views()[0]?.id}`, {
+      body: { text: 'Likes coffee' },
+    });
+    expect(s.tool('remember').run({ text: FACT, about: 'me' }, before)).toMatchObject({
+      isError: true,
+    });
   });
 
   it('may keep something else when it deleted by itself', () => {

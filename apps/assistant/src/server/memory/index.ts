@@ -14,6 +14,7 @@ import { refuse, type IFeature } from '../person/feature';
 import type { IHost, IMemory, IPorts } from '../person/ports';
 import { BOOK_TABLES, createBook, isNamed, sentenceOf, type TMemory } from './book';
 import { chosen } from './choose';
+import { EXCHANGE_TABLES, createExchange } from './exchange';
 import { REMOVAL_TABLES, createRemoval } from './removal';
 import { createMemoryTools } from './tools';
 
@@ -41,6 +42,7 @@ function kept<T>(work: () => T): T {
 export function createMemory(core: ICore, ports: IPorts, host: IHost) {
   const book = createBook(core);
   const removal = createRemoval(core, ports, host, book);
+  const exchange = createExchange(core, ports);
 
   function views(): IMemoryView[] {
     const all = book.all();
@@ -92,14 +94,17 @@ export function createMemory(core: ICore, ports: IPorts, host: IHost) {
 
   const feature: IFeature = {
     name: 'memory',
-    tables: [[...BOOK_TABLES, ...REMOVAL_TABLES]],
+    tables: [[...BOOK_TABLES, ...REMOVAL_TABLES, ...EXCHANGE_TABLES]],
     routes: {
       'GET /memories': () => ({ memories: views() }),
       'POST /memories': ({ body }) => write(() => book.add(inputFrom(body))),
       'PUT /memories/:id': ({ params: [id = ''], body }) =>
         write(() => {
           const { about, name } = book.get(id) ?? refuse('not_found');
-          return correct(id, { text: textFrom(body['text']), about, ...(name ? { name } : {}) });
+          const text = textFrom(body['text']);
+          const now = correct(id, { text, about, ...(name ? { name } : {}) });
+          if (now !== id) removal.correctedByHand();
+          return now;
         }),
       'GET /memories/:id/words': ({ params: [id = ''] }) => ({
         items: removal.wordsOf([view(id).id]),
@@ -114,7 +119,7 @@ export function createMemory(core: ICore, ports: IPorts, host: IHost) {
         return { removed: ids.length };
       },
     },
-    tools: createMemoryTools(core, ports, book, removal, correct),
+    tools: createMemoryTools({ core, ports, book, removal, exchange, correct }),
     wakeAt: removal.dueAt,
     onWake: () => void removal.finish(),
     export: () => ({ memories: book.all().map(({ id: _id, ...memory }) => memory) }),

@@ -43,19 +43,51 @@ const ENDINGS = new Set(ko.endings);
 const SHORT_RUN = /^[\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]{1,2}$/u;
 
 /** What a query looks for: its words, and pairs of characters where words are written with their endings. */
-export const searchTerms = (query: string): string[] => {
+const searchTerms = (query: string): string[] => {
   const all = [...new Set(terms(query))];
   const telling = all.filter((term) => !ENDINGS.has(term));
   return telling.length > 0 ? telling : all;
 };
 
-/** A noun of one syllable with a particle attached is only found by its first character. */
+/** Whether two texts speak of the same thing, as far as their words show it. */
+export function sharesTerm(one: string, other: string): boolean {
+  const held = new Set(terms(other));
+  return searchTerms(one).some((term) => held.has(term));
+}
+
+/** The first characters of short runs: a noun of one syllable with a particle attached is only found by it. */
 const firstsOf = (text: string): string[] =>
   runsOf(text)
     .filter((run) => SHORT_RUN.test(ENDINGS.has(run.slice(1)) ? run.slice(0, 1) : run))
-    .map((run) => `first:${[...run][0]}`);
+    .map((run) => [...run][0] ?? '');
+const asFirst = (character: string): string => `first:${character}`;
 
-const heldIn = (text: string): Set<string> => new Set([...terms(text), ...firstsOf(text)]);
+const PROBE_MIN_LENGTH = 3;
+/** The part of a word that all its forms begin with: a search by parts of a text knows no stems. */
+function beginning(word: string): string {
+  const [stem = word] = terms(word);
+  let length = 0;
+  while (length < stem.length && stem[length] === word[length]) length += 1;
+  // "party" is no part of "parties".
+  const isPlural = /[^aeiou]y$/u.test(word) && length === word.length;
+  const shared = word.slice(0, isPlural ? length - 1 : length);
+  return shared.length < PROBE_MIN_LENGTH ? word : shared;
+}
+
+/**
+ * Parts of a text of which it has to contain one to be worth ranking, for a search that only knows whether a
+ * text contains something. Those that say most come first, so that a bound cuts off the least.
+ */
+export function probes(query: string): string[] {
+  const found = searchTerms(query);
+  const words = runsOf(query).flatMap((run) => run.match(/[a-z0-9]+/gu) ?? []);
+  const latin = words.filter((word) => terms(word).length > 0).map(beginning);
+  const pairs = found.filter((term) => !/^[a-z0-9]+$/u.test(term));
+  return [...new Set([...latin, ...pairs, ...firstsOf(query)])].sort((a, b) => b.length - a.length);
+}
+
+const heldIn = (text: string): Set<string> =>
+  new Set([...terms(text), ...firstsOf(text).map(asFirst)]);
 
 /**
  * By the terms a thing shares with the query, where Hangul, Han and Kana count in pairs of characters, so
@@ -64,11 +96,13 @@ const heldIn = (text: string): Set<string> => new Set([...terms(text), ...firsts
  */
 export const rankByPairs: TRank = (things, query) => {
   const held = things.map(({ title, text }) => ({ title: heldIn(title), text: heldIn(text) }));
-  const weights = [...new Set([...searchTerms(query), ...firstsOf(query)])].map((term) => {
-    const holding = held.filter(({ title, text }) => title.has(term) || text.has(term)).length;
-    const rarity = holding === 0 ? 0 : Math.log(1 + things.length / holding);
-    return [term, term.startsWith('first:') ? rarity * FIRST_WEIGHT : rarity] as const;
-  });
+  const weights = [...new Set([...searchTerms(query), ...firstsOf(query).map(asFirst)])].map(
+    (term) => {
+      const holding = held.filter(({ title, text }) => title.has(term) || text.has(term)).length;
+      const rarity = holding === 0 ? 0 : Math.log(1 + things.length / holding);
+      return [term, term.startsWith('first:') ? rarity * FIRST_WEIGHT : rarity] as const;
+    },
+  );
   return best(
     things.map((thing, index) => {
       const { title, text } = held[index]!;
