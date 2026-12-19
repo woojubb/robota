@@ -59,8 +59,8 @@ export function createHost(
 ): IHost {
   const platform = { baseUrl: env.PLATFORM_URL, key: env.PLATFORM_KEY };
   return {
-    // What leaves the object, to the platform and to the pages, is this id and never the object's name.
-    person: () => owner()?.endUser ?? '',
+    person: () => owner()?.person ?? '',
+    endUser: () => owner()?.endUser ?? '',
     platform: { ...createPlatform(platform), ...createPlatformRuns(platform) },
     service: createService(env, owner),
     push: () => Promise.resolve('refused'),

@@ -73,10 +73,8 @@
         ],
       },
       "triggers": { "crons": ["*/5 * * * *"] },
-      "send_email": [
-        { "name": "CODES", "allowed_sender_addresses": ["assistant@mail.robota.io"] },
-        { "name": "POST", "allowed_sender_addresses": ["desk@post.robota.io"] },
-      ],
+      // Codes only: reminders and letters end here unsent, so this is no second allowance of mail.
+      "send_email": [{ "name": "CODES", "allowed_sender_addresses": ["assistant@mail.robota.io"] }],
       "ratelimits": [
         {
           "name": "SIGN_IN_LIMITER",

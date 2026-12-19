@@ -5,7 +5,7 @@ import { LIMITS, LOCALES, type IProfile, type TLocale } from '../../shared/contr
 import type { ICore } from '../person/core';
 import { refuse, type IFeature } from '../person/feature';
 import type { IHost, IPorts, IProfiles } from '../person/ports';
-import { isClock, zonedParts, zonedTime } from '../time/zone';
+import { addDays, isClock, zonedParts, zonedTime } from '../time/zone';
 import { words } from '../messages/thread';
 
 export interface IOpening {
@@ -31,6 +31,9 @@ const fields = (value: unknown): Record<string, unknown> =>
   typeof value === 'object' && value !== null
     ? (value as Record<string, unknown>)
     : refuse('invalid');
+
+const nameOf = (value: unknown): string =>
+  bounded(value, LIMITS.nameChars, { allowEmpty: true }) ?? refuse('invalid');
 
 export function createProfile(core: ICore, ports: IPorts, _host: IHost) {
   const row = () => core.sql.all('SELECT * FROM profile')[0] ?? refuse('unavailable');
@@ -60,6 +63,7 @@ export function createProfile(core: ICore, ports: IPorts, _host: IHost) {
     locale: () => row()['locale'] as TLocale,
     visited: () => set('visited_at', core.now()),
     lastVisit: () => Number(row()['visited_at']),
+    openedAt: () => Number(row()['opened_at']),
     quietUntil(now) {
       const kept = row();
       const [from, to, zone] = [
@@ -71,8 +75,10 @@ export function createProfile(core: ICore, ports: IPorts, _host: IHost) {
       const { date, time } = zonedParts(now, zone);
       const within = from < to ? time >= from && time < to : time >= from || time < to;
       if (!within) return undefined;
-      const end = zonedTime(date, to, zone);
-      return end > now ? end : zonedTime(zonedParts(now + 86_400_000, zone).date, to, zone);
+      const overMidnight = from > to && time >= from;
+      const end = zonedTime(overMidnight ? addDays(date, 1) : date, to, zone);
+      // An hour that comes twice may show a time within them when they are over.
+      return end > now ? end : undefined;
     },
   };
 
@@ -83,8 +89,7 @@ export function createProfile(core: ICore, ports: IPorts, _host: IHost) {
         set('locale', LOCALES.find((one) => one === change['locale']) ?? refuse('invalid'));
       if ('speech' in change)
         set('speech', speeches.find((one) => one === change['speech']) ?? refuse('invalid'));
-      if ('callMe' in change)
-        set('call_me', bounded(change['callMe'], LIMITS.nameChars, { allowEmpty: true }) || null);
+      if ('callMe' in change) set('call_me', nameOf(change['callMe']) || null);
       if ('mailReminders' in change) set('mail_on', flag(change['mailReminders']) ? 1 : 0);
       if ('quiet' in change) {
         const quiet = fields(change['quiet']);
