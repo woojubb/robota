@@ -70,7 +70,7 @@ export async function waitForExecutorRollout({
     // An older Worker has no attestation endpoint. Its configuration is unknown and must be checked.
     const configChanged =
       !beforeAttestation || beforeAttestation.configuration !== current?.configuration;
-    if (workerCurrent && !imageChanged && !configChanged) return false;
+    if (workerCurrent && current.ready === true && !imageChanged && !configChanged) return false;
     if (!announced) {
       console.log(`${environment}: waiting for the delivered executor image and configuration`);
       announced = true;

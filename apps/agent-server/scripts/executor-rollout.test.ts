@@ -43,13 +43,35 @@ describe('executor rollout evidence', () => {
       after: before,
       beforeAttestation: attested('same'),
       version: 'delivered-worker',
-      attestation: async () => attested('same', false),
+      attestation: async () => attested('same'),
       instances,
       pause,
     });
     expect(changed).toBe(false);
     expect(instances).not.toHaveBeenCalled();
     expect(pause).not.toHaveBeenCalled();
+  });
+
+  it('waits for the executor Durable Objects to adopt the delivered Worker before the fast path', async () => {
+    const attestation = vi
+      .fn()
+      .mockResolvedValueOnce(attested('same', false))
+      .mockResolvedValueOnce(attested('same'));
+    const pause = vi.fn();
+    expect(
+      await waitForExecutorRollout({
+        environment: 'staging',
+        before,
+        after: before,
+        beforeAttestation: attested('same'),
+        version: 'delivered-worker',
+        attestation,
+        instances: vi.fn(),
+        pause,
+      }),
+    ).toBe(false);
+    expect(attestation).toHaveBeenCalledTimes(2);
+    expect(pause).toHaveBeenCalledTimes(1);
   });
 
   it('does not take the fast path while the old Worker still answers', async () => {
