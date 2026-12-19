@@ -114,9 +114,10 @@
   },
   "site": {
     "title": "Robota Desk: an AI agent that answers for you",
-    "description": "Make an AI agent that answers your visitors from what you tell it. Share a link or put it on your website. Free while in beta.",
+    "description": "Make an AI agent that answers your visitors from what you tell it. Share a link or put it on your website. Start on the free plan, no card needed.",
     "imageAlt": "The desk stays open when you step away. Robota Desk.",
     "agents": "Your agents",
+    "pricing": "Pricing",
     "account": "Account",
     "contact": "Contact",
     "platform": "Runs on Robota Platform",
@@ -129,7 +130,7 @@
     "title": "The desk stays open when you step away",
     "lede": "Tell an AI agent what you know, and it answers your visitors from a link or your website, and takes a message when it can’t.",
     "make": "Make your agent",
-    "makeNote": "Free while in beta. An email address is all you need.",
+    "makeNote": "Start on the free plan. No card, just an email address.",
     "closed": "New accounts are closed for now. If you already have one, it works as before.",
     "live": "Ask it anything about Robota Desk. This is a real agent.",
     "still": "An example conversation",
@@ -215,22 +216,46 @@
         "text": "Every page says that an AI agent is answering."
       }
     },
-    "cost": {
-      "title": "Free while in beta",
-      "lede": "There is no paid plan yet, and we do not ask for a card. These are the limits for now.",
-      "price": "Price",
-      "free": "Free",
-      "agents": "Agents for each account",
-      "answers": "Answers an agent gives in a day",
-      "allAnswers": "Answers all your agents give in a day together",
-      "visitor": "Questions from one network to an agent in a day",
-      "conversation": "Questions in one conversation",
+    "plan": {
+      "title": "Free plan",
+      "lede": "Everything you need to make an agent, publish it and answer visitors. It does not run out after a trial.",
+      "price": "$0",
+      "card": "No card needed",
+      "with": "Included",
+      "included": {
+        "share": "A public link and a QR code",
+        "embed": "A chat for your own website",
+        "inbox": "An inbox for messages, with email notices",
+        "sources": "Knowledge from text, files and web pages",
+        "tries": "Try your agent before you publish it"
+      },
+      "day": "For each day",
+      "size": "For each account and agent",
+      "answers": "Answers one agent gives",
+      "allAnswers": "Answers all your agents give together",
+      "visitor": "Questions one visitor asks one agent",
+      "visitorNote": "Visitors on the same Wi-Fi count together.",
+      "agents": "Agents you can make",
       "entries": "Pieces of knowledge for each agent",
       "chars": "Characters of knowledge for each agent",
-      "note": "One that has used up its answers says so, and answers again when the day starts over at {time}.",
-      "dayStart": "00:00 UTC",
+      "kept": "Past conversations kept",
       "upTo": "up to {count}",
-      "sooner": "An agent with a lot of knowledge or long answers reaches the end of its day sooner."
+      "things": "{count}",
+      "letters": "{count}",
+      "days": "{count} days",
+      "dayStart": "00:00 UTC",
+      "spent": {
+        "title": "When the day’s answers are used up",
+        "text": "The agent says so and answers again when the day starts over at {time}. Your link, knowledge and messages stay as they are. With a lot of knowledge or long answers, a day can end sooner."
+      },
+      "more": {
+        "title": "If you need more",
+        "text": "We will keep raising what a day holds. If you need more now, tell us what you use it for."
+      },
+      "later": {
+        "title": "Will I have to pay later?",
+        "text": "The free plan is the only one there is. If a paid one comes, we will not start charging you without asking first."
+      }
     },
     "faq": {
       "title": "Before you start",
