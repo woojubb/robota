@@ -1,5 +1,6 @@
 /** How a turn ends, each time in one step: its answer, a failure the person learns of, or a stop. */
 import { useOf, type TAgentRun } from '@robota-sdk/agent-platform-robota/contract';
+import { pauseAfter } from '@robota-sdk/agent-platform/caller';
 import { cut } from '@robota-sdk/service-kit';
 
 import type { TErrorCode } from '../../shared/contract';
@@ -9,7 +10,6 @@ import type { INewItem, IPorts, TCardRef } from '../person/ports';
 import { isUsedUp } from './amounts';
 import type { TDrops } from './drops';
 import type { TInput } from './input';
-import { pauseAfter } from './outside';
 import { addressesIn, failureOf, foundBy, readsWeb, shownSources, wasLeftAlone } from './run';
 import { answerOf } from './said';
 import type { IMade, ISaid, ITurn, TStore } from './store';
@@ -88,6 +88,7 @@ export function createEnds(
     made: IMade,
     { text, used, sources, cut: short }: ISaid,
     isUntrue: boolean,
+    retainRequest = false,
   ): void {
     answer(turn, made, {
       text: text || ownOf(made, 'done'),
@@ -96,7 +97,7 @@ export function createEnds(
       ...(short ? { cut: short } : {}),
       ...markOf(text, made, isUntrue),
     });
-    store.end(turn, 'done', core.now());
+    store.end(turn, 'done', core.now(), undefined, retainRequest);
   }
 
   /**
@@ -104,20 +105,20 @@ export function createEnds(
    * first answer, which may have been true and only sounded like more: it is shown with its mark. Otherwise
    * the words keep their place and can be asked again, and the conversation says so.
    */
-  function fail(turn: ITurn, reason: TErrorCode): void {
+  function fail(turn: ITurn, reason: TErrorCode, retainRequest = false): void {
     if (turn.work) {
-      store.end(turn, 'failed', core.now(), reason);
+      store.end(turn, 'failed', core.now(), reason, retainRequest);
       ports.own.ended(turn.work, { failed: reason });
       return;
     }
     const made = store.made(turn.run);
     if (made.changed) {
       answer(turn, made, { text: ownOf(made, 'saved') });
-      store.end(turn, 'done', core.now());
+      store.end(turn, 'done', core.now(), undefined, retainRequest);
       return;
     }
-    if (turn.undone) return tell(turn, made, turn.undone, true);
-    store.end(turn, 'failed', core.now(), reason);
+    if (turn.undone) return tell(turn, made, turn.undone, true, retainRequest);
+    store.end(turn, 'failed', core.now(), reason, retainRequest);
     say(turn, { cause: 'notice', text: own().failed });
   }
 
@@ -172,8 +173,8 @@ export function createEnds(
     tell(turn, made, said, isUntrue);
   }
 
-  /** The same words again, after a little while, as a run of its own. Nothing was made or changed yet. */
-  function renew(turn: ITurn): void {
+  /** The same words again as a run of its own. A fenced stale request can resume at once. */
+  function renew(turn: ITurn, immediate = false): void {
     store.forgetCalls(turn.run);
     store.set(turn.id, {
       state: 'new',
@@ -181,9 +182,9 @@ export function createEnds(
       request: null,
       doing: null,
       query: null,
-      reason: 'unavailable',
-      tries: turn.tries + 1,
-      try_at: Math.min(core.now() + pauseAfter(turn.tries), turn.giveUpAt),
+      reason: immediate ? null : 'unavailable',
+      tries: immediate ? 0 : turn.tries + 1,
+      try_at: immediate ? core.now() : Math.min(core.now() + pauseAfter(turn.tries), turn.giveUpAt),
     });
   }
 
@@ -203,8 +204,16 @@ export function createEnds(
     /** The platform has another request under this id, so what that run asks is not for this turn. */
     replace(turn: ITurn): void {
       end(turn, () => {
-        drops.abandoned(turn.run, true);
+        drops.taken(turn.run);
         renew(turn);
+      });
+    },
+
+    /** The old id is fenced and absent, so release its reservation and compose under a fresh id now. */
+    refresh(turn: ITurn): void {
+      end(turn, () => {
+        drops.taken(turn.run);
+        renew(turn, true);
       });
     },
 
@@ -212,7 +221,7 @@ export function createEnds(
     giveUp(turn: ITurn, reason: TErrorCode): void {
       end(turn, () => {
         drops.abandoned(turn.run, turn.state === 'sent');
-        fail(turn, reason);
+        fail(turn, reason, turn.state === 'ready' || turn.state === 'sent');
       });
     },
 
@@ -222,7 +231,13 @@ export function createEnds(
         drops.abandoned(turn.run, turn.state === 'sent');
         const made = store.made(turn.run);
         if (made.changed) answer(turn, made, { text: ownOf(made, 'stopped') });
-        store.end(turn, 'stopped', core.now());
+        store.end(
+          turn,
+          'stopped',
+          core.now(),
+          undefined,
+          turn.state === 'ready' || turn.state === 'sent',
+        );
       });
     },
   };

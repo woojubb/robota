@@ -45,7 +45,7 @@ describe('a turn that finds nobody', () => {
     expect(await t.lines()).toHaveLength(3);
   });
 
-  it('is composed anew when it waited long, because it names the time', async () => {
+  it('is composed under a fresh run id when it waited long, because it names the time', async () => {
     const t = talk();
     t.s.platform.state.refuseQuota = 9;
     await t.say('Hello');
@@ -54,7 +54,8 @@ describe('a turn that finds nobody', () => {
     expect(new Set(clocks.slice(0, 7)).size).toBe(1);
     expect(clocks.at(-1)).not.toBe(clocks[0]);
     expect(await t.lines()).toEqual(['person: Hello', 'assistant: Hello.']);
-    expect(new Set(t.s.world.reserved.map(({ run }) => run)).size).toBe(1);
+    expect(new Set(t.s.world.reserved.map(({ run }) => run)).size).toBeGreaterThan(1);
+    expect(t.s.platform.runs.size).toBe(0);
   });
 
   it('is never two runs when the first did arrive and only its answer was lost', async () => {
@@ -82,6 +83,40 @@ describe('a turn that finds nobody', () => {
     await t.later(MINUTE);
     const sent = t.seen.composed.length;
     expect(sent).toBe(4);
+    expect(await t.lines()).toEqual(['person: Hello', 'assistant: Hello.']);
+  });
+
+  it('fences a delayed old submission before composing under a new run id', async () => {
+    const t = talk();
+    const fetch = t.s.fetch;
+    let first:
+      { input: Parameters<typeof fetch>[0]; init: Parameters<typeof fetch>[1] } | undefined;
+    let lateStatus: number | undefined;
+    t.s.fetch = async (input, init) => {
+      if (init?.method !== 'PUT') return fetch(input, init);
+      if (!first) {
+        first = { input, init };
+        throw new TypeError('The first submission was delayed before admission');
+      }
+      if (init.body === first.init?.body)
+        throw new TypeError('The original request is still delayed');
+      if (lateStatus === undefined) lateStatus = (await fetch(first.input, first.init)).status;
+      return fetch(input, init);
+    };
+    await t.post('Hello');
+    await t.s.calm();
+    const oldRun = String(t.rows('turns')[0]?.['run']);
+    expect(t.s.platform.runs.has(oldRun)).toBe(false);
+
+    t.s.world.now += 3 * MINUTE;
+    t.s.person.wake();
+    await t.s.calm();
+
+    expect(lateStatus).toBe(409);
+    expect(t.rows('turns')[0]?.['run']).not.toBe(oldRun);
+    expect(t.s.world.settled).toContainEqual({ run: oldRun, units: 0, searches: 0 });
+    expect(t.s.platform.runs.has(oldRun)).toBe(false);
+    expect(t.rows('drops')).toEqual([]);
     expect(await t.lines()).toEqual(['person: Hello', 'assistant: Hello.']);
   });
 
@@ -155,10 +190,11 @@ describe('a turn that finds nobody', () => {
     t.s.platform.state.down = false;
     await t.later(HOUR);
     expect(t.s.world.settled).toMatchObject([{ units: 0, searches: 0 }]);
+    expect(t.s.platform.runs.size).toBe(0);
     expect(t.rows('drops')).toEqual([]);
   });
 
-  it('takes a run with another request under its id for a stranger, and asks under a new one', async () => {
+  it('leaves another request under its id alone, and asks under a new one', async () => {
     const t = talk();
     const { fetch } = t.s;
     t.s.fetch = async (input, init) => {
@@ -171,7 +207,7 @@ describe('a turn that finds nobody', () => {
     await t.later(MINUTE);
     expect(await t.lines()).toEqual(['person: Hello', 'assistant: Hello.']);
     expect(new Set(t.s.world.settled.map(({ run }) => run)).size).toBe(2);
-    expect(t.s.platform.runs.size).toBe(0);
+    expect(t.s.platform.runs.size).toBe(1);
   });
 
   it('is not repeated when the platform says that the request is wrong', async () => {
@@ -180,6 +216,11 @@ describe('a turn that finds nobody', () => {
     await t.say('Hello');
     expect(t.turn()).toMatchObject({ state: 'failed', reason: 'unavailable' });
     expect(t.seen.bodies).toHaveLength(1);
+    await t.later(HOUR);
+    expect(t.seen.bodies).toHaveLength(1);
+    expect(t.s.world.settled).toMatchObject([{ units: 0, searches: 0 }]);
+    expect(t.s.platform.runs.size).toBe(0);
+    expect(t.rows('drops')).toEqual([]);
   });
 });
 

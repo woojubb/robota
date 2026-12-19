@@ -422,6 +422,6 @@ describe('a run that failed', () => {
     t.s.platform.runs.clear();
     await t.later(2_000);
     expect(t.turn()).toMatchObject({ state: 'failed' });
-    expect(t.s.world.settled).toEqual([{ run: expect.any(String) }]);
+    expect(t.s.world.settled).toEqual([{ run: expect.any(String), units: 0, searches: 0 }]);
   });
 });

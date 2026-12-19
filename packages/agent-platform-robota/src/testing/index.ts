@@ -64,6 +64,7 @@ const EXPIRES_AT = '2026-12-19T00:15:00.000Z';
 /** A stand-in for the platform's HTTP API: statuses, actions, conflicts, quota and deletion. */
 export function fakePlatform(options: { dailyUnitLimit?: number; units?: number } = {}) {
   const runs = new Map<string, IFakeRun>();
+  const retired = new Map<string, string>();
   const state = {
     refuseQuota: 0,
     /** Which limit those refusals name, and when it starts over. */
@@ -198,11 +199,12 @@ export function fakePlatform(options: { dailyUnitLimit?: number; units?: number 
       const theirs = decodeURIComponent(endUser);
       return reply(200, remove([...runs.values()].filter((run) => run.endUserId === theirs)));
     }
-    const match = /^\/v1\/runs\/([^/]+)(?:\/(answer|cancel))?$/u.exec(url.pathname);
+    const match = /^\/v1\/runs\/([^/]+)(?:\/(answer|cancel|retire))?$/u.exec(url.pathname);
     if (!match) return refusal(404, 'not_found', 'Unknown route');
     const id = decodeURIComponent(match[1] ?? '');
     if (method === 'PUT' && !match[2]) {
       state.putCalls += 1;
+      if (retired.has(id)) return refusal(409, 'run_conflict', 'id retired');
       const body = JSON.parse(String(init?.body)) as ISubmitRunBody;
       const existing = runs.get(id);
       if (existing) {
@@ -235,6 +237,27 @@ export function fakePlatform(options: { dailyUnitLimit?: number; units?: number 
       runs.set(id, run);
       advance(run);
       return reply(200, view(run));
+    }
+    if (method === 'POST' && match[2] === 'retire') {
+      const { submission, legacy } = JSON.parse(String(init?.body)) as {
+        submission?: ISubmitRunBody;
+        legacy?: { capability: string; endUserId: string };
+      };
+      if (!submission && !legacy)
+        return refusal(400, 'invalid_request', 'submission or legacy: required');
+      const identity = submission ? JSON.stringify(submission) : JSON.stringify(legacy);
+      if (retired.has(id) && retired.get(id) !== identity)
+        return refusal(409, 'run_conflict', 'id retired by another request');
+      const existing = runs.get(id);
+      if (
+        existing &&
+        (submission
+          ? existing.body !== identity
+          : legacy?.capability !== AGENT_RUN || existing.endUserId !== legacy.endUserId)
+      )
+        return refusal(409, 'run_conflict', 'id used');
+      retired.set(id, identity);
+      return reply(200, { present: existing !== undefined });
     }
     const run = runs.get(id);
     if (method === 'DELETE' && !match[2]) return reply(200, remove(run ? [run] : []));

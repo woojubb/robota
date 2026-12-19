@@ -92,8 +92,8 @@ export interface ITurns {
   view(): ITurnView | undefined;
   /** Starts a run of the assistant's own, when none is open. */
   startOwn(work: IOwnWork): boolean;
-  /** Ends for good: nothing new is sent; resolves when nothing is under way. */
-  close(): Promise<void>;
+  /** Ends for good: nothing new is sent; false while a run still needs cleanup. */
+  close(): Promise<boolean>;
 }
 
 export interface IOwnWork {
@@ -286,7 +286,13 @@ export interface IHost {
   endUser(): string;
   platform: Pick<
     PlatformClient,
-    'putRun' | 'getRun' | 'answerRun' | 'cancelRun' | 'deleteRun' | 'deleteEndUserRuns'
+    | 'putRun'
+    | 'getRun'
+    | 'answerRun'
+    | 'cancelRun'
+    | 'deleteRun'
+    | 'retireRun'
+    | 'deleteEndUserRuns'
   >;
   service: IService;
   push(device: IDeviceInput, message: IPushMessage): Promise<TPushAnswer>;

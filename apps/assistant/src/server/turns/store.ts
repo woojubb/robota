@@ -148,18 +148,28 @@ export function createStore(sql: ISql) {
       );
     },
 
-    /** Keeps that it was and how it ended, and nothing of what was said in it. */
-    end(turn: ITurn, state: 'done' | 'failed' | 'stopped', now: number, reason?: TErrorCode): void {
+    /** Keeps the submitted body only when cleanup still needs to prove which request owns the run. */
+    end(
+      turn: ITurn,
+      state: 'done' | 'failed' | 'stopped',
+      now: number,
+      reason?: TErrorCode,
+      retainRequest = false,
+    ): void {
       sql.run(
-        `UPDATE turns SET state = ?, reason = ?, ended_at = ?, request = NULL, refs = '{}', work = NULL, undone = NULL,
+        `UPDATE turns SET state = ?, reason = ?, ended_at = ?, request = ?, refs = '{}', work = NULL, undone = NULL,
          doing = NULL, query = NULL, try_at = NULL WHERE id = ?`,
         state,
         reason ?? null,
         now,
+        retainRequest ? turn.request : null,
         turn.id,
       );
       sql.run('DELETE FROM calls WHERE run = ?', turn.run);
-      sql.run('DELETE FROM turns WHERE ended_at < ?', now - KEPT_MS);
+      sql.run(
+        'DELETE FROM turns WHERE ended_at < ? AND NOT EXISTS (SELECT 1 FROM drops WHERE drops.run = turns.run)',
+        now - KEPT_MS,
+      );
     },
 
     forgetCalls: (run: string): void => sql.run('DELETE FROM calls WHERE run = ?', run),
@@ -185,6 +195,7 @@ export function createStore(sql: ISql) {
         action,
       );
       if (rows.length === 0) return undefined;
+      if (rows[0]?.['n'] === -1) return [];
       return rows.map((row) => ({
         toolCallId: textOf(row, 'call'),
         output: textOf(row, 'output'),
@@ -197,6 +208,24 @@ export function createStore(sql: ISql) {
       action: string,
       results: readonly (ICarriedOut & Pick<IMade, 'changed' | 'refused'>)[],
     ): void {
+      // An empty action still needs a receipt: a lost answer must find that it was handled.
+      if (results.length === 0)
+        sql.run(
+          'INSERT INTO calls (run, action, n, call, output, error, made) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          run,
+          action,
+          -1,
+          '',
+          '',
+          0,
+          JSON.stringify({
+            changed: false,
+            refused: false,
+            entries: [],
+            memories: [],
+            actions: [],
+          } satisfies IMade),
+        );
       results.forEach(({ toolCallId, output, isError, ...made }, n) =>
         sql.run(
           'INSERT INTO calls (run, action, n, call, output, error, made) VALUES (?, ?, ?, ?, ?, ?, ?)',

@@ -1,4 +1,5 @@
 /** The assistant's own lane, and leaving. */
+import { PlatformApiError } from '@robota-sdk/agent-platform/client';
 import { describe, expect, it } from 'vitest';
 
 import { LIMITS } from '../../../shared/contract';
@@ -126,6 +127,81 @@ describe("a run of the assistant's own", () => {
 });
 
 describe('leaving', () => {
+  it('waits for a held ready request and deletes its run before leaving', async () => {
+    const t = talk();
+    t.s.platform.state.script = () => [{ pause: true }];
+    const fetch = t.s.fetch;
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => {
+      t.s.fetch = async (input, init) => {
+        if (init?.method !== 'PUT') return fetch(input, init);
+        t.s.fetch = fetch;
+        resolve();
+        await new Promise<void>((go) => (release = go));
+        return fetch(input, init);
+      };
+    });
+    await t.post('Hello');
+    await held;
+    const deleteRuns = t.s.host.platform.deleteEndUserRuns.bind(t.s.host.platform);
+    let sweeps = 0;
+    t.s.host.platform.deleteEndUserRuns = (id) => {
+      sweeps += 1;
+      return deleteRuns(id);
+    };
+    let resolved = false;
+    const leaving = t.s.person.leave().then((done) => {
+      resolved = true;
+      return done;
+    });
+    await Promise.resolve();
+    expect(resolved).toBe(false);
+    expect(sweeps).toBe(0);
+    release();
+    let done = await leaving;
+    for (let tries = 0; !done && tries < 5; tries += 1) {
+      t.s.restart();
+      t.s.world.now += MINUTE;
+      done = await t.s.person.leave();
+    }
+    expect(done).toBe(true);
+    expect(sweeps).toBeGreaterThan(0);
+    expect(t.s.platform.runs.size).toBe(0);
+    expect(t.rows('drops')).toEqual([]);
+  });
+
+  it('retries failed cleanup after a restart before sweeping the platform', async () => {
+    const t = talk();
+    t.s.platform.state.script = () => [{ pause: true }];
+    await t.say('Hello');
+    const cancel = t.s.host.platform.cancelRun.bind(t.s.host.platform);
+    let calls = 0;
+    t.s.host.platform.cancelRun = (id) =>
+      (calls += 1) === 1
+        ? Promise.reject(new PlatformApiError('network', 0, 'No cancellation receipt'))
+        : cancel(id);
+    const deleteRuns = t.s.host.platform.deleteEndUserRuns.bind(t.s.host.platform);
+    let sweeps = 0;
+    t.s.host.platform.deleteEndUserRuns = (id) => {
+      sweeps += 1;
+      return deleteRuns(id);
+    };
+    expect(await t.s.person.leave()).toBe(false);
+    expect(sweeps).toBe(0);
+    expect(t.rows('drops')).not.toEqual([]);
+    let done = false;
+    for (let tries = 0; !done && tries < 5; tries += 1) {
+      t.s.restart();
+      t.s.world.now += MINUTE;
+      done = await t.s.person.leave();
+    }
+    expect(done).toBe(true);
+    expect(calls).toBeGreaterThan(1);
+    expect(sweeps).toBeGreaterThan(0);
+    expect(t.s.platform.runs.size).toBe(0);
+    expect(t.rows('drops')).toEqual([]);
+  });
+
   it('ends what is under way, sends nothing new, and says when that is so', async () => {
     const t = talk();
     t.s.platform.state.script = () => [{ pause: true }, { output: 'Too late.' }];
@@ -136,15 +212,14 @@ describe('leaving', () => {
     const closed = t.s.ports.turns.close();
     expect((await t.post('Even more')).status).toBe(503);
     expect(t.s.ports.turns.startOwn(look(t, 'occurrence-2'))).toBe(false);
-    await closed;
-    await t.s.ports.turns.close();
+    expect(await closed).toBe(false);
+    t.s.world.now += MINUTE;
+    expect(await t.s.ports.turns.close()).toBe(true);
     const calls = t.seen.calls.length;
-    expect([...t.s.platform.runs.values()].map(({ status }) => status)).toEqual([
-      'cancelled',
-      'cancelled',
-    ]);
+    expect(t.s.platform.runs.size).toBe(0);
     await t.later(60 * MINUTE);
     t.s.restart();
+    expect(await t.s.ports.turns.close()).toBe(true);
     t.s.person.wake();
     await t.later(60 * MINUTE);
     expect(t.seen.calls).toHaveLength(calls);

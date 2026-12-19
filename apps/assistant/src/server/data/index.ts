@@ -65,7 +65,7 @@ export function createData(
     feature,
     /** Nothing new is sent, what is under way has ended, and the platform holds no run of the person. */
     async leave(): Promise<boolean> {
-      await ports.turns.close();
+      if (!(await ports.turns.close())) return false;
       const { stopping, more } = await host.platform.deleteEndUserRuns(host.endUser());
       return stopping === 0 && !more;
     },
