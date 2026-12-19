@@ -66,6 +66,7 @@ export function createActions(core: ICore, ports: IPorts, host: IHost) {
       return propose('many', payload, run, null);
     },
     waiting: rows.waiting,
+    forget: (ids) => core.change(() => ids.forEach(rows.forget)),
   };
 
   function receipt(text: string): void {

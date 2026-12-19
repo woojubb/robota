@@ -71,6 +71,14 @@ describe('what a run is told', () => {
     expect(order).not.toContain(-1);
     expect(order).toEqual([...order].sort((one, other) => one - other));
     expect(text.endsWith('Now it is 2026-12-19 Sat 09:41 (Asia/Seoul).')).toBe(true);
+    const later = agent.compose({
+      words: 'In an hour, please.',
+      at: Date.parse('2026-12-18T23:40:00Z'),
+      searches: 0,
+    });
+    expect(String(later.request['instructions'])).toMatch(
+      /Now it is 2026-12-19 Sat 09:41 \(Asia\/Seoul\)\. They wrote .* 2026-12-19 Sat 08:40: what it says/u,
+    );
     const again = agent.refs(refs);
     expect([again.id('e', 'e2'), again.id('m', '[m1]'), again.id('m', 'e1')]).toEqual([
       'yoga',

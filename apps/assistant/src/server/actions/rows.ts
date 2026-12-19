@@ -84,6 +84,7 @@ export function viewOf(
             what: action.payload.what,
             does: action.payload.does,
             titles: titlesOf(action.payload),
+            ...(action.payload.change ? { change: action.payload.change } : {}),
           },
         }),
     createdAt: when(action.createdAt),
@@ -147,6 +148,8 @@ export function createRows(sql: ISql) {
     putOff: (id: string, until: number) =>
       sql.run('UPDATE actions SET sending = 0, act_at = ? WHERE id = ?', until, id),
     count: (id: string) => sql.run('UPDATE actions SET counted = 1 WHERE id = ?', id),
+    /** A letter being sent stays until it is known what became of it. */
+    forget: (id: string) => sql.run("DELETE FROM actions WHERE id = ? AND state <> 'doing'", id),
   };
 }
 export type TRows = ReturnType<typeof createRows>;

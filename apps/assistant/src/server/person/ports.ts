@@ -1,5 +1,5 @@
 /** What the parts of a person's object ask of each other, and what the object asks of the world. */
-import type { IMail, IPlatform } from '@robota-sdk/service-kit';
+import type { IPlatform } from '@robota-sdk/service-kit';
 
 import type {
   IActionView,
@@ -16,6 +16,8 @@ import type {
   TErrorCode,
   TLocale,
 } from '../../shared/contract';
+import type { IPost } from '../messages/post/mails';
+import type { IPlatformRuns } from '../platform-runs';
 import type { ICallContext, IManyChange, IRefs } from './feature';
 
 export type TCardRef =
@@ -71,7 +73,7 @@ export interface IThread {
   waiting(): IWaitingWords[];
   /** These words belong to the turn now. */
   take(positions: readonly number[], turn: string): void;
-  /** What was said before, the oldest first, as much as fits. */
+  /** What was said before, the oldest first, as much as fits; not the words a turn answers now. */
   history(bounds: { entries: number; chars: number; eachChars: number }): IHistoryEntry[];
   /** Items that contain one of the words, the newest first. */
   find(words: readonly string[], limit: number): (IHistoryEntry & { pos: number })[];
@@ -112,7 +114,8 @@ export interface IComposed {
 }
 
 export interface IAgent {
-  compose(input: { words: string; own?: IOwnWork; searches: number }): IComposed;
+  /** `at`: when the words were written, which may be hours before they are answered. */
+  compose(input: { words: string; at?: number; own?: IOwnWork; searches: number }): IComposed;
   refs(kept: string): IRefs & { keep(): string };
   /** Carries out the calls of one reply, in their order. */
   carryOut(
@@ -175,9 +178,12 @@ export interface IMemory {
 
 export interface IActions {
   view(id: string): IActionView | undefined;
+  /** Both give the id of what now waits for the person. */
   proposeLetter(letter: ILetter, call: ICallContext & { call: string }): string;
   proposeMany(many: IManyChange, call: ICallContext): string;
   waiting(): number;
+  /** The messages they stood in were removed: their words go too, except of a letter being sent. */
+  forget(ids: readonly string[]): void;
 }
 
 export interface IDelivery {
@@ -247,11 +253,11 @@ export interface IHost {
   person(): string;
   /** The random id the platform knows this person by (`endUserId` of every run); it says nothing here. */
   endUser(): string;
-  platform: IPlatform;
+  platform: IPlatform & IPlatformRuns;
   service: IService;
   push(device: IDeviceInput, message: IPushMessage): Promise<TPushAnswer>;
   pushKey: string;
-  mail(kind: 'reminder' | 'letter', mail: Omit<IMail, 'from'>): Promise<TMailAnswer>;
+  mail(kind: 'reminder' | 'letter', mail: IPost): Promise<TMailAnswer>;
   /** Links that stop reminder mails, or letters to an address, without signing in. */
   stopLink(kind: 'reminders' | 'letters', address: string): Promise<string>;
   publicUrl: string;

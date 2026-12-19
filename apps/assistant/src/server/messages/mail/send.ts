@@ -7,6 +7,8 @@ import type { TMailAnswer } from '../../person/ports';
 import { words } from './index';
 
 export interface IOutgoing extends IMail {
+  /** The name beside the address; the service's own when nothing is given. */
+  senderName?: string;
   replyTo?: string;
   headers?: Record<string, string>;
 }
@@ -33,12 +35,12 @@ export function answerOf(error: unknown): TMailAnswer {
 /** Rejects with the service's own error. Without a binding, and to the check's address, nothing is sent. */
 export async function handOver(binding: SendEmail | undefined, mail: IOutgoing): Promise<void> {
   if (!binding || mail.to === CHECK_ADDRESS) return;
-  const { to, from, subject, text, html, replyTo, headers } = mail;
+  const { to, from, senderName, subject, text, html, replyTo, headers } = mail;
   await within(
     SEND_LIMIT_MS,
     binding.send({
       to,
-      from: { email: from, name: words.en.sender },
+      from: { email: from, name: senderName ?? words.en.sender },
       subject,
       text,
       html,

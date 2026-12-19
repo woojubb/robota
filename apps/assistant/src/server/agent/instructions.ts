@@ -18,6 +18,8 @@ export const MEMORIES_CHARS = 4_500;
 export interface IKnown {
   profile: IProfile;
   now: number;
+  /** When the words were written, if that was not just now. */
+  writtenAt?: number;
   refs: IKeptRefs;
   own?: IOwnWork;
   web: boolean;
@@ -124,11 +126,12 @@ function memoryList({ memories, memoriesInAll, refs }: IKnown): IList {
   };
 }
 
-function clock({ now, profile, own }: IKnown): string {
+function clock({ now, writtenAt, profile, own }: IKnown): string {
   const at = `Now it is ${moment(now, profile.zone)} (${profile.zone}).`;
-  return own
-    ? `${at} They read your message at ${moment(own.tellAt, profile.zone)}: write as of then.`
-    : at;
+  if (own)
+    return `${at} They read your message at ${moment(own.tellAt, profile.zone)}: write as of then.`;
+  if (writtenAt === undefined) return at;
+  return `${at} They wrote the message you answer at ${moment(writtenAt, profile.zone)}: what it says of time counts from then.`;
 }
 
 export function instructions(known: IKnown): string {

@@ -75,9 +75,10 @@ describe('many changes at once', () => {
   });
 
   it('are carried out once, as they were shown', async () => {
-    const { propose, decide, applied, receipt, refreshed } = setting();
+    const { s, propose, decide, applied, receipt, refreshed } = setting();
     const change = { time: '19:00' };
     const id = propose({ what: 'entries', does: 'change', ids: ['e0', 'e1', 'e2'], change });
+    expect(s.ports.actions.view(id)?.many?.change).toEqual(change);
     const answer = await decide(id, { approve: true });
     expect(answer.body.action.state).toBe('done');
     await decide(id, { approve: true });
@@ -89,6 +90,14 @@ describe('many changes at once', () => {
     ]);
     expect(receipt()).toBe(said.changed.replace('{count}', '3'));
     expect(refreshed).toContain(`action ${id}`);
+  });
+
+  it('are gone with the messages they stood in', () => {
+    const { s, propose } = setting();
+    const id = propose({ what: 'entries', does: 'remove', ids: ['e0', 'e1', 'e2'] });
+    s.ports.actions.forget([id]);
+    expect(s.ports.actions.view(id)).toBeUndefined();
+    expect(s.ports.actions.waiting()).toBe(0);
   });
 
   it('leave alone what changed in the meantime, and name it', async () => {

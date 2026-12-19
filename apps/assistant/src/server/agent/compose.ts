@@ -145,7 +145,7 @@ export function createCompose(
   ports: IPorts,
   tools: () => readonly ITool[],
 ): IAgent['compose'] {
-  return ({ words, own, searches: left }): IComposed => {
+  return ({ words, at, own, searches: left }): IComposed => {
     const kind = KINDS[own?.kind ?? 'asked'];
     const profile = ports.profile.get();
     const { zone } = profile;
@@ -156,6 +156,7 @@ export function createCompose(
       instructions: instructions({
         profile,
         now: core.now(),
+        ...(at !== undefined && core.now() - at > AT_ONCE_MS ? { writtenAt: at } : {}),
         refs,
         web: searches > 0,
         ...(own ? { own } : {}),

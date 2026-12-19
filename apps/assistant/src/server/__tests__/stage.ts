@@ -6,6 +6,7 @@ import { nodeSql } from '@robota-sdk/service-kit/testing/node';
 import type { IDeviceInput } from '../../shared/contract';
 import { createPerson } from '../person/compose';
 import type { IHost, IPorts, IPushMessage, TMailAnswer, TPushAnswer } from '../person/ports';
+import type { IPlatformRuns } from '../platform-runs';
 import type { IPersonAnswer } from '../person/routes';
 
 export interface IStageOptions {
@@ -30,6 +31,8 @@ export function stage(options: IStageOptions = {}) {
     reserved: [] as { run: string; lane: string; units: number; searches: number }[],
     settled: [] as { run: string; units?: number; searches?: number }[],
     logs: [] as { event: string; detail: Record<string, unknown> }[],
+    deleted: [] as string[],
+    cancelled: [] as string[],
     pushAnswer: 'taken' as TPushAnswer,
     mailAnswer: 'taken' as TMailAnswer,
     dayUsed: false,
@@ -37,15 +40,33 @@ export function stage(options: IStageOptions = {}) {
   const beside = new Set<Promise<void>>();
   let ids = 0;
 
+  /** What a test needs of stopping and deleting runs: which were named. */
+  const runs: IPlatformRuns = {
+    deleteRun: (id) => {
+      world.deleted.push(id);
+      return Promise.resolve({ deleted: 1, stopping: 0, more: false });
+    },
+    cancelRun: (id) => {
+      world.cancelled.push(id);
+      return Promise.resolve();
+    },
+    deleteRunsOf: (endUserId) => {
+      world.deleted.push(`all of ${endUserId}`);
+      return Promise.resolve({ deleted: 0, stopping: 0, more: false });
+    },
+  };
   const host: IHost = {
     person: () => 'person-1',
     endUser: () => 'end-user-1',
-    platform: createPlatform({
-      baseUrl: 'https://platform.test',
-      key: 'key',
-      fetch: platform.fetch,
-      pause: () => Promise.resolve(),
-    }),
+    platform: {
+      ...createPlatform({
+        baseUrl: 'https://platform.test',
+        key: 'key',
+        fetch: platform.fetch,
+        pause: () => Promise.resolve(),
+      }),
+      ...runs,
+    },
     service: {
       reserve: (input) => {
         if (world.dayUsed) return Promise.resolve('day_used');
