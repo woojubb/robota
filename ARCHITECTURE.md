@@ -33,6 +33,9 @@ Composition roots
   apps/agent-desk           Robota Desk: people make an agent that answers for them and share it. A
                             customer of the hosted server through its public HTTP API alone, as a Worker
                             with its own data, built on service-kit; no SDK dependency
+  apps/assistant            Desk: an assistant of one's own for anybody who signs up. A customer of the
+                            hosted server through its public HTTP API alone, as a Worker with one data
+                            object for each person, built on service-kit; no SDK dependency
   apps/personal-agent-host  Control plane for isolated personal and headless agents, with project-scoped
                             provisioning and per-instance releases; Node built-ins only, no SDK dependency
   apps/starter-nextjs       Next.js chat starter over agent-framework
