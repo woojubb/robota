@@ -27,11 +27,13 @@ export interface IMemoryParts {
 export function createMemoryTools(parts: IMemoryParts): ITool[] {
   const { core, ports, book, removal, exchange, correct } = parts;
 
-  /** The memory was spoken of here, and in what led here. */
+  /** The memory was spoken of here, and in what led here, where it was not kept yet. */
   function spokenOf(id: string, turn: string, how: 'noted' | 'used'): void {
     const memory = book.get(id);
     if (!memory) return;
-    for (const one of exchange.turnsOf(sentenceOf(memory), turn)) book.link(id, one, how);
+    book.link(id, turn, how);
+    for (const earlier of exchange.before(id, sentenceOf(memory), turn))
+      book.link(id, earlier, 'used');
   }
 
   const recall: ITool = {
