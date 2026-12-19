@@ -108,6 +108,7 @@ import {
   UNIT_SEALED_MESSAGE,
   createUnitActivity,
 } from './base/unit/activity.js';
+import { createUnitLifecycle } from './base/unit/lifecycle.js';
 
 import type { IToolWithEventService } from '@robota-sdk/agent-core';
 import type { TEgressLookup } from '@robota-sdk/agent-core/node';
@@ -115,7 +116,6 @@ import type { IBrowserPort } from './browser/port.js';
 import type { IChannelHub } from './channels/hub.js';
 import type { IDeliverySink } from './delivery/types.js';
 import type { ILoopbackGuiServerOptions } from '@robota-sdk/agent-local-host';
-import type { IChannelTurns } from './channels/turns.js';
 import type { IPersonalContributions } from './base/sessions/agent.js';
 import type { IHeldConversations } from './base/sessions/live-sessions.js';
 import type { IPersonalAgent } from './base/sessions/agent.js';
@@ -175,22 +175,19 @@ export interface IPersonalCapabilities {
   readonly channels: IChannelHub;
   /** Present once attached to a running agent. */
   readonly runner: () => IGoalRunner | undefined;
-  /** The API the web UI calls for the library, search and settings. */
-  readonly api: TPersonalApi;
   /**
-   * Connect what needs the running agent: the goal runner works due goals in sessions of its own.
-   * `guiOrigins` are the addresses the person's browser reaches the page at; a connector's sign-in
-   * returns to one of them.
+   * The API the web UI calls for the library, search and settings. Each request comes with the addresses
+   * the page is served at; a connector's sign-in returns to one of them.
    */
-  attach(
-    agent: IPersonalAgent,
-    options?: {
-      readonly guiOrigins?: readonly string[];
-      /** The sessions the agent runs, which a forget in the library cleans in memory as well as on disk. */
-      readonly conversations?: IHeldConversations;
-    },
-  ): Promise<void>;
+  readonly api: TPersonalApi;
+  /** Connect what needs the running agent: the goal runner works due goals in sessions of its own. */
+  attach(agent: IPersonalAgent, options?: IPersonalAttachOptions): Promise<void>;
   dispose(): Promise<void>;
+}
+
+export interface IPersonalAttachOptions {
+  /** The sessions the agent runs, which a forget in the library cleans in memory as well as on disk. */
+  readonly conversations?: IHeldConversations;
 }
 
 export interface IPersonalCapabilityOptions {
@@ -394,7 +391,6 @@ export function createPersonalCapabilities(
   const browser = watchedBrowser.port;
   // What is in progress is kept apart from the runner, which only starts once the agent is attached.
   const runs = createRunList();
-  let runner: IGoalRunner | undefined;
   // A goal cannot be removed while it runs: turning a sync off first ends the run in progress.
   const syncProgress = createFileSyncProgress(host.files('connector-sync'));
   const connectorSync = new ConnectorSync(
@@ -410,17 +406,12 @@ export function createPersonalCapabilities(
     // What a sync confirmed it read goes with the sync, on turning it off and on removing the connector.
     (connectorId) => syncProgress.forget(connectorId),
   );
-  let guiOrigins: readonly string[] = [];
-  let channelTurns: IChannelTurns | undefined;
   const approvals = createApprovalRegistry(goals, {
     orphans: { agents: presence, runs },
     ...(supportsDurableApprovals && { cancellations: createApprovalCancellations(root) }),
   });
+  // The channels send from the first moment; what the owner sends them becomes a turn once the agent runs.
   const channels = createChannelHub({
-    runTurn: async (key, text) => {
-      if (channelTurns === undefined) throw new Error('The agent is not running yet');
-      return channelTurns.runTurn(key, text);
-    },
     // An answer settles work that was admitted: allowed while the unit is paused, counted while it runs.
     answerApproval: async (approvalId, approve) => {
       const answering = approvals.answer(approvalId, approve);
@@ -669,9 +660,6 @@ export function createPersonalCapabilities(
         }),
     }),
   });
-  let deliveryTimer: ReturnType<typeof setInterval> | undefined;
-  let shuttingDown = false;
-  let attached = false;
   const pendingWork = new Set<Promise<unknown>>();
   const track = <T>(task: Promise<T>): Promise<T> => {
     void activity.track(task);
@@ -683,129 +671,85 @@ export function createPersonalCapabilities(
     return task;
   };
   /** Every route: each feature declares its own, and the router only dispatches. */
-  const table = createRouter(
-    CONTRACT,
-    {
-      knowledge: createKnowledgeRoutes({ wiki, stays: FORGET_STAYS }),
-      goals: createGoalRoutes({ goals, approvals, runs }),
-      cases: createCaseRoutes({
-        cases,
-        goals,
-        caseBindings,
-        reactions,
-        // The answer is recorded already; the agent's turn on the case starts behind it and may fail without
-        // touching it.
-        captureCaseAction: (caseId, feedItemId) =>
-          captureCaseAction(caseId, feedItemId, {
-            binding: (id) => caseBindings.authoritySnapshot(id),
-            scope: (id) => caseActions.exclusive(async () => caseActions.snapshot(id)),
-          }),
-        recoverCaseAnswer: async (feedItemId) => {
-          let recovered: readonly import('./cases/types.js').ICase[];
-          try {
-            recovered = await answering.recover(feedItemId);
-          } catch {
-            throw new CaseRefusedError(
-              'This answer needs manual recovery. Stop all agents and follow the Personal Agent guide.',
-            );
-          }
-          if (recovered.length === 0) return undefined;
-          void runs.wake().catch(() => undefined);
-          return recovered[0];
-        },
-        onCaseAnswered: () => {
-          void runs.wake().catch(() => undefined);
-        },
-      }),
-      ideas: createIdeaRoutes({ ideas, goals }),
-      spaces: createSpaceRoutes({ spaces, wiki, layout }),
-      menu: createMenuRoutes(layout),
-      conversations: createConversationRoutes(sideChats),
-      browser: createBrowserRoutes({
-        browser: watchedBrowser,
-        available: browserAvailable,
-        interruptWork: () => {
-          runs.interrupt();
-          channelTurns?.interrupt();
-        },
-      }),
-      delivery: createDeliveryRoutes({
-        delivery,
-        notificationAddress,
-        notifications,
-        vapid: pushVapid,
-        subscriptions: pushSubscriptions,
-      }),
-      tasks: createTaskRoutes(taskCatalog, launches, shelf),
-      settings: createSettingsRoutes({
-        stateDir: options.stateDir,
-        environment: options.environment,
-        ...(options.providerAuthority !== undefined && {
-          providerAuthority: options.providerAuthority,
+  const table = createRouter(CONTRACT, {
+    knowledge: createKnowledgeRoutes({ wiki, stays: FORGET_STAYS }),
+    goals: createGoalRoutes({ goals, approvals, runs }),
+    cases: createCaseRoutes({
+      cases,
+      goals,
+      caseBindings,
+      reactions,
+      // The answer is recorded already; the agent's turn on the case starts behind it and may fail without
+      // touching it.
+      captureCaseAction: (caseId, feedItemId) =>
+        captureCaseAction(caseId, feedItemId, {
+          binding: (id) => caseBindings.authoritySnapshot(id),
+          scope: (id) => caseActions.exclusive(async () => caseActions.snapshot(id)),
         }),
-        browserAvailable,
+      recoverCaseAnswer: async (feedItemId) => {
+        let recovered: readonly import('./cases/types.js').ICase[];
+        try {
+          recovered = await answering.recover(feedItemId);
+        } catch {
+          throw new CaseRefusedError(
+            'This answer needs manual recovery. Stop all agents and follow the Personal Agent guide.',
+          );
+        }
+        if (recovered.length === 0) return undefined;
+        void runs.wake().catch(() => undefined);
+        return recovered[0];
+      },
+      onCaseAnswered: () => {
+        void runs.wake().catch(() => undefined);
+      },
+    }),
+    ideas: createIdeaRoutes({ ideas, goals }),
+    spaces: createSpaceRoutes({ spaces, wiki, layout }),
+    menu: createMenuRoutes(layout),
+    conversations: createConversationRoutes(sideChats),
+    browser: createBrowserRoutes({
+      browser: watchedBrowser,
+      available: browserAvailable,
+      interruptWork: () => {
+        runs.interrupt();
+        channels.interrupt();
+      },
+    }),
+    delivery: createDeliveryRoutes({
+      delivery,
+      notificationAddress,
+      notifications,
+      vapid: pushVapid,
+      subscriptions: pushSubscriptions,
+    }),
+    tasks: createTaskRoutes(taskCatalog, launches, shelf),
+    settings: createSettingsRoutes({
+      stateDir: options.stateDir,
+      environment: options.environment,
+      ...(options.providerAuthority !== undefined && {
+        providerAuthority: options.providerAuthority,
       }),
-      connectors: createConnectorRoutes({
-        registry: connectors,
-        book: connectorBook,
-        caseActions,
-        provision,
-        sync: connectorSync,
-        pulled: pulledContent(wiki),
-        activity,
-        catalog: createConnectorCatalog({
-          files: host.files(),
-          ...(options.connectorRegistryUrl !== undefined && {
-            registryUrl: options.connectorRegistryUrl,
-          }),
-          ...(options.connectorNetwork?.fetch !== undefined && {
-            fetch: options.connectorNetwork.fetch,
-          }),
+      browserAvailable,
+    }),
+    connectors: createConnectorRoutes({
+      registry: connectors,
+      book: connectorBook,
+      caseActions,
+      provision,
+      sync: connectorSync,
+      pulled: pulledContent(wiki),
+      activity,
+      catalog: createConnectorCatalog({
+        files: host.files(),
+        ...(options.connectorRegistryUrl !== undefined && {
+          registryUrl: options.connectorRegistryUrl,
+        }),
+        ...(options.connectorNetwork?.fetch !== undefined && {
+          fetch: options.connectorNetwork.fetch,
         }),
       }),
-    },
-    // The addresses the person's browser reaches this agent at are known once the agent is attached.
-    { origins: () => guiOrigins },
-  );
-  const trackApi =
-    (api: TPersonalApi): TPersonalApi =>
-    (request) => {
-      if (shuttingDown)
-        return Promise.resolve({ status: 503, body: { error: 'The agent is stopping' } });
-      // A route that reaches what only a started agent holds waits for it: a forget reaches the sessions
-      // this agent runs, an approval is answered to the turn that waits on it, and a start or an answer
-      // makes work for the runner and is finished before a shutdown.
-      const rules = table.rulesOf(request);
-      if (rules?.needsAgent === true && !attached)
-        return Promise.resolve({ status: 503, body: { error: 'The agent is still starting' } });
-      const task = admitted(request, () => api(request), rules);
-      return rules?.finishBeforeStop === true ? track(task) : task;
-    };
-  /**
-   * A request that changes something holds a permit until it has answered, and is refused while the
-   * unit is paused. Reads are served and counted while they answer. Approving or denying an approval
-   * settles a turn that was already admitted and is the only way to end one parked on it, so it is
-   * allowed and counted instead. Once the state is flushed nothing is let in, reads included, since a
-   * read can write (a connector's token is refreshed, a case's settings are created); one still in flight
-   * is counted, so the stop's last look sees it.
-   */
-  const admitted = (
-    request: Parameters<TPersonalApi>[0],
-    run: () => ReturnType<TPersonalApi>,
-    rules: IRouteRules | undefined,
-  ): ReturnType<TPersonalApi> => {
-    if (activity.sealed) {
-      return Promise.resolve({ status: 503, body: { error: UNIT_SEALED_MESSAGE } });
-    }
-    // A request that names no route is read by its method.
-    const admission = rules?.admission ?? (READ_ONLY_METHODS.has(request.method) ? 'read' : 'work');
-    if (admission === 'read' || admission === 'settles') return activity.track(run());
-    const leave = activity.enter();
-    if (leave === undefined) {
-      return Promise.resolve({ status: 503, body: { error: UNIT_PAUSED_MESSAGE } });
-    }
-    return run().finally(leave);
-  };
+    }),
+  });
   const recovery = createGoalRecovery({
     goals,
     approvals,
@@ -816,7 +760,7 @@ export function createPersonalCapabilities(
       exclusive: (work) => caseWrites.exclusive(work),
     },
   });
-  const capabilities: IPersonalCapabilities = {
+  const capabilities: Omit<IPersonalCapabilities, 'runner' | 'api' | 'attach' | 'dispose'> = {
     tools: [
       ...createWikiTools(wiki),
       ...createBrowserTools(browser),
@@ -861,17 +805,18 @@ export function createPersonalCapabilities(
     connectors,
     landing: { path: CONSENT_CALLBACK_PATH, handle: (query) => consent.land(query) },
     channels,
-    runner: () => runner,
-    api: trackApi((request) => table.answer(request)),
-    attach: async (agent, attachOptions) => {
-      guiOrigins = attachOptions?.guiOrigins ?? [];
+  };
+  // What exists only once the agent is attached (the goal runner, the channel turns, the digest's tick) is
+  // what the start hands over and the stop ends; whatever asks whether the agent runs asks the lifecycle.
+  const lifecycle = createUnitLifecycle({
+    start: async (agent: IPersonalAgent, attachOptions?: IPersonalAttachOptions) => {
       if (attachOptions?.conversations !== undefined) forgetting.bind(attachOptions.conversations);
       await presence.enter(async () => {
         await approvals.restore();
         await goals.recover();
       });
       const recoveredAnswers = (await answering.recover()).length > 0;
-      channelTurns = createChannelTurns({
+      const channelTurns = createChannelTurns({
         book: goals,
         approvals,
         action: CONNECTOR_ACTION_CALLS,
@@ -879,7 +824,8 @@ export function createPersonalCapabilities(
         activity,
         managed,
       });
-      runner = createGoalRunner({
+      channels.receive(channelTurns);
+      const runner = createGoalRunner({
         book: goals,
         approvals,
         action: CONNECTOR_ACTION_CALLS,
@@ -914,27 +860,24 @@ export function createPersonalCapabilities(
       // The daily digest goes out from here: once now, for a digest that came due while the agent was
       // off, and then every minute. A failure waits for the next minute; the question is in the feed.
       const deliveryTickMs = options.deliveryTickMs ?? DEFAULT_DELIVERY_TICK_MS;
-      if (deliveryTickMs > 0) {
-        const tick = (): void => {
-          // Paused, the tick does nothing and the digest stays due for the next one.
-          const leave = activity.enter();
-          if (leave === undefined) return;
-          void Promise.allSettled([delivery.tick(), reactions.reconcile()]).finally(leave);
-        };
-        tick();
-        deliveryTimer = setInterval(tick, deliveryTickMs);
-        deliveryTimer.unref();
-      }
-      attached = true;
+      const tick = (): void => {
+        // Paused, the tick does nothing and the digest stays due for the next one.
+        const leave = activity.enter();
+        if (leave === undefined) return;
+        void Promise.allSettled([delivery.tick(), reactions.reconcile()]).finally(leave);
+      };
+      if (deliveryTickMs > 0) tick();
+      const deliveryTimer =
+        deliveryTickMs > 0 ? setInterval(tick, deliveryTickMs).unref() : undefined;
+      return { runner, channelTurns, deliveryTimer };
     },
-    dispose: async () => {
-      shuttingDown = true;
-      clearInterval(deliveryTimer);
+    stop: async (started) => {
+      clearInterval(started?.deliveryTimer);
       forgetting.dispose();
       const stopping = Promise.allSettled([
         approvals.shutdown(),
-        runner?.stop(),
-        channelTurns?.stop(),
+        started?.runner.stop(),
+        started?.channelTurns.stop(),
       ]);
       while (pendingWork.size > 0) await Promise.allSettled([...pendingWork]);
       const stopped = await stopping;
@@ -948,10 +891,52 @@ export function createPersonalCapabilities(
       presence.close(true);
       await recovery.forgetStoppedOwners().catch(() => undefined);
     },
+  });
+  /**
+   * A request that changes something holds a permit until it has answered, and is refused while the
+   * unit is paused. Reads are served and counted while they answer. Approving or denying an approval
+   * settles a turn that was already admitted and is the only way to end one parked on it, so it is
+   * allowed and counted instead. Once the state is flushed nothing is let in, reads included, since a
+   * read can write (a connector's token is refreshed, a case's settings are created); one still in flight
+   * is counted, so the stop's last look sees it.
+   */
+  const admitted = (
+    request: Parameters<TPersonalApi>[0],
+    run: () => ReturnType<TPersonalApi>,
+    rules: IRouteRules | undefined,
+  ): ReturnType<TPersonalApi> => {
+    if (activity.sealed) {
+      return Promise.resolve({ status: 503, body: { error: UNIT_SEALED_MESSAGE } });
+    }
+    // A request that names no route is read by its method.
+    const admission = rules?.admission ?? (READ_ONLY_METHODS.has(request.method) ? 'read' : 'work');
+    if (admission === 'read' || admission === 'settles') return activity.track(run());
+    const leave = activity.enter();
+    if (leave === undefined) {
+      return Promise.resolve({ status: 503, body: { error: UNIT_PAUSED_MESSAGE } });
+    }
+    return run().finally(leave);
   };
-  // Attaching recovers and starts work: a unit that is paused meanwhile is not idle until it is done.
+  const trackApi =
+    (api: TPersonalApi): TPersonalApi =>
+    (request, origins) => {
+      if (lifecycle.phase === 'stopping')
+        return Promise.resolve({ status: 503, body: { error: 'The agent is stopping' } });
+      // A route that reaches what only a started agent holds waits for it: a forget reaches the sessions
+      // this agent runs, an approval is answered to the turn that waits on it, and a start or an answer
+      // makes work for the runner and is finished before a shutdown.
+      const rules = table.rulesOf(request);
+      if (rules?.needsAgent === true && lifecycle.phase !== 'running')
+        return Promise.resolve({ status: 503, body: { error: 'The agent is still starting' } });
+      const task = admitted(request, () => api(request, origins), rules);
+      return rules?.finishBeforeStop === true ? track(task) : task;
+    };
   return {
     ...capabilities,
-    attach: (agent, attachOptions) => activity.track(capabilities.attach(agent, attachOptions)),
+    runner: () => lifecycle.started?.runner,
+    api: trackApi((request, origins) => table.answer(request, origins)),
+    // Attaching recovers and starts work: a unit that is paused meanwhile is not idle until it is done.
+    attach: (agent, attachOptions) => activity.track(lifecycle.start(agent, attachOptions)),
+    dispose: () => lifecycle.stop(),
   };
 }

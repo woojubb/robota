@@ -1,9 +1,9 @@
 /**
  * Which sign-in origins the connector connect route accepts. An OAuth sign-in returns to the agent's own
- * page, so the route only takes an origin the process named when it attached; a token sign-in returns
- * nowhere and needs none. The process hands the capabilities three origins (the loopback address of the
- * page, the localhost name of the same port, and the public address when the agent is published), so the
- * recording attaches with the same three and also with fewer and with none.
+ * page, so the route only takes an origin the page is served at; a token sign-in returns nowhere and
+ * needs none. The server hands each request three origins (the loopback address of the page, the
+ * localhost name of the same port, and the public address when the agent is published), so the recording
+ * hands the same three and also fewer and none.
  *
  * The page a sign-in returns to is recorded too, for a return that nothing waits for, so what a stranger's
  * request to that path is shown is fixed.
@@ -55,8 +55,9 @@ interface IOrigins {
 }
 
 /**
- * What the process hands to attach: `undefined` for an agent that was not attached yet, otherwise the
- * origins it names, chosen from the three the page can be reached at.
+ * `undefined` for an agent that was not attached yet, which is handed the origins the server names;
+ * otherwise the origins each request is handed once attached, chosen from the three the page can be
+ * reached at.
  */
 type TAttach = undefined | ((origins: IOrigins) => readonly string[]);
 
@@ -64,8 +65,8 @@ const ALL_THREE: TAttach = (origins) => [origins.loopback, origins.localhost, PU
 const LOOPBACK_ONLY: TAttach = (origins) => [origins.loopback];
 
 /**
- * The harness's start sequence with the attach step under the test's control: the stock harness always
- * attaches with the page's loopback origin only.
+ * The harness's start sequence with the attach step and the origins under the test's control: the stock
+ * harness hands every request the origins its unpublished server names.
  */
 async function startWorld(attach: TAttach) {
   const auth = withTokenCheck(
@@ -105,6 +106,8 @@ async function startWorld(attach: TAttach) {
     deliveryTickMs: 0,
     connectorNetwork: { fetch: fetchVirtual, lookup: async () => ['203.0.113.10'] },
   });
+  // Named once the page's port is known; until then a request goes with what the server hands it.
+  let named: readonly string[] | undefined;
   const local = await startLocalMode({
     contributions: PERSONAL_CONTRIBUTIONS,
     stateDir,
@@ -114,7 +117,7 @@ async function startWorld(attach: TAttach) {
     chatTools: [createConnectedWebSearchTool(capabilities.connectors)],
     instructions: capabilities.instructions,
     gui: true,
-    api: capabilities.api,
+    api: (request, handed) => capabilities.api(request, named ?? handed),
     landing: capabilities.landing,
     webRoot,
   });
@@ -125,10 +128,8 @@ async function startWorld(attach: TAttach) {
     port: url.port,
   };
   if (attach !== undefined) {
-    await capabilities.attach(local.agent, {
-      conversations: local.conversations,
-      guiOrigins: attach(origins),
-    });
+    named = attach(origins);
+    await capabilities.attach(local.agent, { conversations: local.conversations });
   }
   closers.push(async () => {
     await capabilities.dispose();
