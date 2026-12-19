@@ -121,7 +121,10 @@ export function createCore(sql: ISql, runtime: IRuntime): ICoreHandle {
     try {
       const result = sql.transaction(() => {
         sql.run('UPDATE core SET rev = rev + 1');
-        const current = { rev: number(sql.all('SELECT rev FROM core')[0], 'rev'), touched: new Set<TList>() };
+        const current = {
+          rev: number(sql.all('SELECT rev FROM core')[0], 'rev'),
+          touched: new Set<TList>(),
+        };
         open = current;
         const value = work({ rev: current.rev, touch: (list) => void current.touched.add(list) });
         for (const list of current.touched) sql.run(`UPDATE core SET ${list} = ?`, current.rev);

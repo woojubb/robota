@@ -28,7 +28,9 @@ const flag = (value: unknown): boolean => (typeof value === 'boolean' ? value : 
 const clock = (value: unknown): string =>
   typeof value === 'string' && isClock(value) ? value : refuse('invalid');
 const fields = (value: unknown): Record<string, unknown> =>
-  typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : refuse('invalid');
+  typeof value === 'object' && value !== null
+    ? (value as Record<string, unknown>)
+    : refuse('invalid');
 
 export function createProfile(core: ICore, ports: IPorts, _host: IHost) {
   const row = () => core.sql.all('SELECT * FROM profile')[0] ?? refuse('unavailable');
@@ -60,7 +62,11 @@ export function createProfile(core: ICore, ports: IPorts, _host: IHost) {
     lastVisit: () => Number(row()['visited_at']),
     quietUntil(now) {
       const kept = row();
-      const [from, to, zone] = [String(kept['quiet_from']), String(kept['quiet_to']), String(kept['zone'])];
+      const [from, to, zone] = [
+        String(kept['quiet_from']),
+        String(kept['quiet_to']),
+        String(kept['zone']),
+      ];
       if (kept['quiet_on'] !== 1 || from === to) return undefined;
       const { date, time } = zonedParts(now, zone);
       const within = from < to ? time >= from && time < to : time >= from || time < to;

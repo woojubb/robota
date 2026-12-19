@@ -155,7 +155,10 @@ export interface IAgenda {
   preparing(occurrence: string): void;
   prepared(occurrence: string, outcome: TOwnOutcome): void;
   /** Changes or removes what still is as it was at `updatedAt`; names what was left alone. */
-  applyMany(many: IManyChange, updatedAt: Record<string, string>): { done: string[]; left: string[] };
+  applyMany(
+    many: IManyChange,
+    updatedAt: Record<string, string>,
+  ): { done: string[]; left: string[] };
 }
 
 export interface IMemory {

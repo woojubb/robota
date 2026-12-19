@@ -21,10 +21,7 @@ export interface IProfile {
 }
 
 export type TProfileChange = Partial<
-  Pick<
-    IProfile,
-    'locale' | 'zone' | 'callMe' | 'speech' | 'briefing' | 'quiet' | 'mailReminders'
-  >
+  Pick<IProfile, 'locale' | 'zone' | 'callMe' | 'speech' | 'briefing' | 'quiet' | 'mailReminders'>
 >;
 
 /** A browser that takes notifications, as the Push API describes it. */

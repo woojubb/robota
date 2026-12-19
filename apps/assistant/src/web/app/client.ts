@@ -1,0 +1,61 @@
+/** The page's calls to the server, typed by the contract. */
+import type { IErrorBody, IRoutes, TErrorCode, TRouteName } from '../../shared/contract';
+
+/** A refusal by its code; `offline` when no answer came. */
+export class CallError extends Error {
+  constructor(readonly code: TErrorCode | 'offline') {
+    super(code);
+    this.name = 'CallError';
+  }
+}
+
+type TInput<K extends TRouteName> = {
+  params?: readonly string[];
+  signal?: AbortSignal;
+} & (IRoutes[K]['body'] extends undefined ? { body?: undefined } : { body: IRoutes[K]['body'] }) &
+  (Record<string, never> extends IRoutes[K]['query']
+    ? { query?: undefined }
+    : { query: Partial<IRoutes[K]['query']> });
+
+export type TCall = <K extends TRouteName>(
+  route: K,
+  ...input: undefined extends IRoutes[K]['body'] ? [TInput<K>?] : [TInput<K>]
+) => Promise<IRoutes[K]['answer']>;
+
+/** One request below `/api`. The server's refusals arrive as `CallError`. */
+export async function ask<T>(
+  method: string,
+  path: string,
+  options: { body?: unknown; signal?: AbortSignal } = {},
+): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`/api${path}`, {
+      method,
+      ...(options.signal ? { signal: options.signal } : {}),
+      ...(options.body === undefined
+        ? {}
+        : {
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(options.body),
+          }),
+    });
+  } catch {
+    throw new CallError('offline');
+  }
+  const body: unknown = await response.json().catch(() => undefined);
+  if (!response.ok)
+    throw new CallError((body as IErrorBody | undefined)?.error?.code ?? 'unavailable');
+  return body as T;
+}
+
+export const call: TCall = (route, ...[input]) => {
+  const [method = 'GET', path = ''] = route.split(' ');
+  const params = [...(input?.params ?? [])];
+  const filled = path.replace(/:id/gu, () => encodeURIComponent(params.shift() ?? ''));
+  const query = new URLSearchParams(input?.query as Record<string, string> | undefined).toString();
+  return ask(method, `/me${filled}${query ? `?${query}` : ''}`, {
+    ...(input?.body === undefined ? {} : { body: input.body }),
+    ...(input?.signal ? { signal: input.signal } : {}),
+  });
+};

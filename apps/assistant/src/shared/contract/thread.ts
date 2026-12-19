@@ -68,9 +68,7 @@ export interface IChanges {
   /** The line under the input box. */
   next?: { title: string; at: string };
   /** Change numbers of the lists; the page reads a list again when its number moved. */
-  agenda: number;
-  memory: number;
-  profile: number;
+  lists: { agenda: number; memory: number; profile: number };
 }
 
 export interface IStart extends IChanges {
