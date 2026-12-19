@@ -116,6 +116,7 @@ export async function checkLive(site, token, { every = 1_000, requireAnswer = fa
   const said = `check-${name}`;
   const text = 'Reply with a short greeting.';
   await ask('POST', '/messages', { id: said, text, at: new Date().toISOString() });
+  let checkTurn;
   let told;
   const reminded = (items) =>
     (told ??= items.find(
@@ -128,10 +129,19 @@ export async function checkLive(site, token, { every = 1_000, requireAnswer = fa
     Date.now() + ANSWER_TIMEOUT_MS,
     ({ items, turn: current }) => {
       reminded(items);
-      const answer = items.find((item) => item.cause === 'answer' && item.text.trim() !== '');
+      const checkMessage = items.find((item) => item.id === said && item.who === 'person');
+      if (checkMessage?.turn) checkTurn = checkMessage.turn;
+      const answer = items.find(
+        (item) =>
+          checkTurn &&
+          item.cause === 'answer' &&
+          item.turn === checkTurn &&
+          item.text.trim() !== '',
+      );
       if (answer) return 'answered';
-      if (NO_ROOM.includes(current?.reason)) return current.reason;
-      if (current?.state === 'failed') throw new Error(`the answer failed: ${current.reason}`);
+      if (!checkTurn || current?.id !== checkTurn) return undefined;
+      if (NO_ROOM.includes(current.reason)) return current.reason;
+      if (current.state === 'failed') throw new Error(`the answer failed: ${current.reason}`);
       return undefined;
     },
     'the answer',
