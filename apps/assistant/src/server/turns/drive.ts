@@ -137,6 +137,7 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
       putRun: (id, body) => host.platform.putRun<IAgentRunResult>(id, body),
       getRun: (id, wait) => host.platform.getRun<IAgentRunResult>(id, wait),
       answerRun: (id, answer) => host.platform.answerRun<IAgentRunResult>(id, answer),
+      retireRun: (id, body) => host.platform.retireRun(id, body),
     },
     rows: {
       open,
@@ -157,7 +158,7 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
       prepare,
       isCurrent: (turn) =>
         core.now() - turn.composedAt <= STALE_MS && core.revs().memory === turn.memoryRev,
-      refresh: (turn) => store.set(turn.id, { state: 'new', request: null }),
+      refresh: ends.refresh,
       carryOut(turn, run) {
         const calls = askedOf(run)?.toolCalls ?? [];
         const refs = ports.agent.refs(turn.refs);

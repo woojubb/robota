@@ -173,8 +173,8 @@ export function createEnds(
     tell(turn, made, said, isUntrue);
   }
 
-  /** The same words again, after a little while, as a run of its own. Nothing was made or changed yet. */
-  function renew(turn: ITurn): void {
+  /** The same words again as a run of its own. A fenced stale request can resume at once. */
+  function renew(turn: ITurn, immediate = false): void {
     store.forgetCalls(turn.run);
     store.set(turn.id, {
       state: 'new',
@@ -182,9 +182,9 @@ export function createEnds(
       request: null,
       doing: null,
       query: null,
-      reason: 'unavailable',
-      tries: turn.tries + 1,
-      try_at: Math.min(core.now() + pauseAfter(turn.tries), turn.giveUpAt),
+      reason: immediate ? null : 'unavailable',
+      tries: immediate ? 0 : turn.tries + 1,
+      try_at: immediate ? core.now() : Math.min(core.now() + pauseAfter(turn.tries), turn.giveUpAt),
     });
   }
 
@@ -206,6 +206,14 @@ export function createEnds(
       end(turn, () => {
         drops.taken(turn.run);
         renew(turn);
+      });
+    },
+
+    /** The old id is fenced and absent, so release its reservation and compose under a fresh id now. */
+    refresh(turn: ITurn): void {
+      end(turn, () => {
+        drops.taken(turn.run);
+        renew(turn, true);
       });
     },
 
