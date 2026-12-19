@@ -4,6 +4,7 @@
  * begin with "- " or "1. ", links as `[title](https://...)`, and bare addresses.
  */
 import type { IRefs } from '../person/feature';
+import { ADDRESS, addressAndRest, leadsTo, type TLead } from './links';
 
 /** One or more short names in brackets, alone or in parentheses, with the space before them. */
 const MARKS =
@@ -12,7 +13,6 @@ const MARKS =
 const TIME = /^\s*\[\d{4}-\d{2}-\d{2}(?: [A-Z][a-z]{2})? \d{2}:\d{2}\]\s*/u;
 
 const LINK = /!?\[([^\]\n]+)\]\(((?:[^()\s]|\([^()\s]*\))+)(?:\s+"[^"\n]*")?\)/gu;
-const ADDRESS = /https?:\/\/[^\s<>]+/gu;
 /** Around a number that stands for a link while the text around it is cleaned. */
 const [OPEN, CLOSE] = ['\uE000', '\uE001'];
 const HELD = /\uE000(\d+)\uE001/gu;
@@ -88,20 +88,40 @@ function withoutEmphasis(text: string): string {
     .replace(/`([^`\n]+)`/gu, '$1');
 }
 
-/** Cleans the words and leaves links as they are; one that leads nowhere on the web becomes its words. */
-function inline(text: string): string {
+/**
+ * Cleans the words and leaves links as they are; one that leads nowhere on the web, or not where the answer
+ * may lead, becomes its words.
+ */
+function inline(text: string, lead: TLead | undefined): string {
   const held: string[] = [];
   const hold = (link: string) => `${OPEN}${held.push(link) - 1}${CLOSE}`;
+  const address = (found: string): string => {
+    const [shown, rest] = addressAndRest(found, lead);
+    return `${hold(shown)}${rest}`;
+  };
+  const placeOf = (url: string) =>
+    lead ? lead(url) : /^https?:\/\//iu.test(url) ? url : undefined;
+  const restored = (words: string) =>
+    words.replace(HELD, (_whole, at: string) => held[Number(at)] ?? '');
   const loose = text
     .replace(/[\uE000\uE001]/gu, '')
-    .replace(LINK, (_whole, title: string, url: string) =>
-      /^https?:\/\//iu.test(url) ? hold(`[${withoutEmphasis(title)}](${url})`) : title,
-    )
-    .replace(ADDRESS, hold);
-  return withoutEmphasis(loose).replace(HELD, (_whole, at: string) => held[Number(at)] ?? '');
+    .replace(/<(https?:\/\/[^\s<>]+)>/giu, '$1')
+    .replace(LINK, (_whole, title: string, url: string) => {
+      const place = placeOf(url);
+      if (!place) return title;
+      return hold(`[${restored(withoutEmphasis(title).replace(ADDRESS, address))}](${place})`);
+    })
+    .replace(/https?:\/\/(?=\uE000)/giu, '')
+    .replace(ADDRESS, address);
+  // Signs that were taken out can have stood inside an address, which only now is one.
+  return restored(withoutEmphasis(loose).replace(ADDRESS, address));
 }
 
-export function readAnswer(text: string, refs: IRefs): { text: string; used: string[] } {
+export function readAnswer(
+  text: string,
+  refs: IRefs,
+  known?: readonly string[],
+): { text: string; used: string[] } {
   const spaced = text.replace(/\r\n?/gu, '\n').replace(/[^\S\n]+/gu, ' ');
   const marked = withoutMarks(spaced, refs);
   const lines = withoutTables(marked.text.split('\n'))
@@ -109,7 +129,7 @@ export function readAnswer(text: string, refs: IRefs): { text: string; used: str
     .filter((line) => !FENCE_OR_RULE.test(line))
     .map(plainLine);
   return {
-    text: inline(lines.join('\n'))
+    text: inline(lines.join('\n'), known && leadsTo(known))
       .replace(/\n{3,}/gu, '\n\n')
       .trim(),
     used: marked.used,

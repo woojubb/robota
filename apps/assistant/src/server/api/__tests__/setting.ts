@@ -4,24 +4,25 @@ import { nodeSql } from '@robota-sdk/service-kit/testing/node';
 
 import { createApi } from '..';
 import { stage } from '../../__tests__/stage';
-import { createDirectory, type TDirectory } from '../../directory/directory';
+import { createDirectory, type IDirectory } from '../../directory/directory';
 import type { IPersonRequest } from '../../person/routes';
-import type { IDirectoryCalls, IPersonCalls } from '../deps';
+import type { IDirectoryObject, IPersonObject, TRemote } from '../../objects';
 
 export const SITE = 'https://desk.test';
 export const SECRET = 's'.repeat(32);
 export const CHECK_TOKEN = 'check-token';
 
-interface IObject extends IPersonCalls {
+interface IObject extends TRemote<IPersonObject> {
   asked: IPersonRequest[];
   openings: unknown[];
+  holdsData(): boolean;
 }
 
 /** Calls of another object are promises. */
-function remote(directory: () => TDirectory): IDirectoryCalls {
-  return new Proxy({} as IDirectoryCalls, {
+function remote(directory: () => IDirectory): TRemote<IDirectoryObject> {
+  return new Proxy({} as TRemote<IDirectoryObject>, {
     get:
-      (_target, name: keyof TDirectory) =>
+      (_target, name: keyof IDirectory) =>
       async (...input: unknown[]): Promise<unknown> =>
         (directory()[name] as (...given: unknown[]) => unknown)(...input),
   });
@@ -34,13 +35,16 @@ export function setting(options: { signUp?: boolean; check?: boolean } = {}) {
     refused: undefined as string | undefined,
     /** Openings of an object that fail, the next ones first. */
     failOpen: 0,
+    /** Holds an opening back on its way to the object. */
+    beforeOpen: undefined as (() => Promise<void>) | undefined,
     busy: new Set<string>(),
     limited: [] as string[],
     logs: [] as string[],
   };
   let ids = 0;
+  const { sql } = nodeSql();
   const directory = createDirectory(
-    nodeSql().sql,
+    sql,
     {
       now: () => world.now,
       newId: () => `random-${(ids += 1)}`,
@@ -54,22 +58,30 @@ export function setting(options: { signUp?: boolean; check?: boolean } = {}) {
   function person(id: string): IObject {
     const known = objects.get(id);
     if (known) return known;
-    const { person: inside } = stage({ opened: false });
+    let inside = stage({ opened: false }).person;
     const object: IObject = {
       asked: [],
       openings: [],
-      open(opening) {
+      async open(opening) {
         object.openings.push(opening);
         if (world.failOpen > 0) {
           world.failOpen -= 1;
-          return Promise.reject(new Error('reset'));
+          throw new Error('reset');
         }
-        return Promise.resolve(inside.open(opening));
+        await world.beforeOpen?.();
+        return inside.open(opening);
       },
       request(request) {
         object.asked.push(request);
         return inside.request(request);
       },
+      erase() {
+        inside = stage({ opened: false }).person;
+        return Promise.resolve(true);
+      },
+      sessionEnded: () => Promise.resolve(),
+      wake: () => Promise.resolve(),
+      holdsData: () => inside.core.sql.all('SELECT name FROM sqlite_master').length > 0,
     };
     objects.set(id, object);
     return object;
@@ -160,5 +172,16 @@ export function setting(options: { signUp?: boolean; check?: boolean } = {}) {
     };
     return self;
   }
-  return { world, directory, objects, api, browser };
+  /** Does the errands of the directory that are due. */
+  const work = () =>
+    directory.work({
+      person,
+      runs: {
+        deleteRun: () => Promise.reject(new Error('not asked')),
+        cancelRun: () => Promise.reject(new Error('not asked')),
+        deleteRunsOf: () => Promise.resolve({ deleted: 0, stopping: 0, more: false }),
+      },
+    });
+  const codesKept = () => sql.all('SELECT 1 FROM codes').length;
+  return { world, directory, objects, api, browser, work, codesKept };
 }

@@ -29,6 +29,13 @@ describe('what is known of a mail the service did not take', () => {
   });
 });
 
+it('a mail the service did not even take for one is refused', () => {
+  expect(answerOf(new TypeError('malformed'))).toBe('refused');
+  expect(answerOf(Object.assign(new TypeError('x'), { code: 'E_DELIVERY_FAILED' }))).toBe(
+    'unknown',
+  );
+});
+
 describe('handing a mail over', () => {
   const mail = { to: 'a@example.org', from: 'desk@post.test', subject: 's', text: 't', html: 'h' };
   const binding = () => {

@@ -108,6 +108,11 @@ export interface IRoutes {
     query: Record<string, never>;
     answer: { action: IActionView };
   };
+  'GET /profile': {
+    body: undefined;
+    query: Record<string, never>;
+    answer: { profile: IProfile };
+  };
   'PATCH /profile': {
     body: TProfileChange;
     query: Record<string, never>;

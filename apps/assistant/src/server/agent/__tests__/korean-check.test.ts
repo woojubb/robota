@@ -122,10 +122,14 @@ function trial(script: (input: string) => IStage[]) {
   const fake = fakePlatform();
   fake.state.script = ({ input }) => script(input);
   const lines: string[] = [];
-  const platform = createPlatform({
+  const deleted: string[] = [];
+  const reach = createPlatform({
     baseUrl: 'https://platform.test',
     key: 'key',
     fetch: fake.fetch,
+  });
+  const platform = Object.assign(reach, {
+    deleteRun: (id: string) => Promise.resolve(deleted.push(id)),
   });
   const run = (list: object[], limitUsd = 1) =>
     runSet({
@@ -140,7 +144,7 @@ function trial(script: (input: string) => IStage[]) {
       usdPerMillion: 10,
       print: (line: string) => lines.push(line),
     });
-  return { fake, lines, run };
+  return { fake, lines, run, deleted };
 }
 
 describe('the set is run', () => {
@@ -152,7 +156,7 @@ describe('the set is run', () => {
   };
 
   it('with the tools of the app and a played web, and is summed up with its cost', async () => {
-    const { fake, lines, run } = trial((input) =>
+    const { fake, lines, run, deleted } = trial((input) =>
       input === 'Find tea'
         ? [
             { calls: [{ name: 'web_search', arguments: { query: 'tea' } }] },
@@ -166,6 +170,7 @@ describe('the set is run', () => {
       { about: 'small talk', name: 'thanks', say: 'Thanks' },
     ]);
     expect(sum).toMatchObject({ passed: 1, failed: 1, left: 0, units: 5_000, usd: 0.05 });
+    expect(deleted).toEqual([...fake.runs.keys()]);
     const [first] = [...fake.runs.values()];
     expect(first?.request).not.toHaveProperty('web');
     expect(first?.answered[0]?.toolResults[0]?.output).toContain('"url":"https://a.example"');

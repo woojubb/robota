@@ -12,6 +12,7 @@ import {
 } from '../person/feature';
 import type { IAgent, ICarriedOut, IHost, IPorts } from '../person/ports';
 import { checkArguments } from './arguments';
+import { changedIn } from './refs';
 
 /** The longest one result may be, so that the results of a whole reply fit one answer to the platform. */
 const OUTPUT_CHARS = 8_000;
@@ -95,9 +96,19 @@ export function createCarryOut(
   return (calls, context) => {
     const planned = calls.map((call) => plan(call, context));
     const changes = planned.flatMap(({ many }) => (many ? [many] : []));
-    const targets = new Set(changes.flatMap(({ what, ids }) => ids.map((id) => `${what} ${id}`)));
-    const asks = targets.size >= LIMITS.manyFrom;
+    const namesOf = ({ what, ids }: IManyChange) =>
+      ids.map((id) => context.refs.ref(what === 'entries' ? 'e' : 'm', id));
+    // Counted over the whole run: two in each of five replies are as many as ten in one.
+    const before = changedIn(context.refs);
+    const isFirst = before.size === 0;
+    const asks = new Set([...before, ...changes.flatMap(namesOf)]).size >= LIMITS.manyFrom;
     const cards = new Map<string, IToolOutcome>();
+
+    /** What was changed, or waits on a card, counts from now on; what failed does not. */
+    function counted(many: IManyChange | undefined, outcome: IToolOutcome): IToolOutcome {
+      if (many && !outcome.isError) namesOf(many).forEach((name) => before.add(name));
+      return outcome;
+    }
 
     /** The first call of a kind puts all of them on the card; the others point to it. */
     function propose(tool: ITool, many: IManyChange): IToolOutcome {
@@ -108,7 +119,7 @@ export function createCarryOut(
         ...new Set(changes.filter((one) => cardOf(one) === card).flatMap((one) => one.ids)),
       ];
       const outcome = attempt(tool, () => ({
-        output: `Not done yet: ${ids.length} ${many.what} stand on a card, and it happens only when they approve it there. Say that the card is waiting; do not say that it was done.`,
+        output: `Not done yet: ${ids.length} ${many.what} stand on a card, and it happens only when they approve it there. Say that the card is waiting; do not say that it was done.${isFirst ? '' : ' What you did earlier in this run stays done.'}`,
         actions: [ports.actions.proposeMany({ ...many, ids }, context)],
       }));
       cards.set(card, outcome);
@@ -117,11 +128,11 @@ export function createCarryOut(
 
     return planned.map(({ call, outcome, tool, args, many }) => {
       if (outcome || !tool || !args) return asResult(call.id, outcome ?? wrong(FAILED));
-      if (many && many.ids.length > 0 && asks) return asResult(call.id, propose(tool, many));
-      return asResult(
-        call.id,
-        attempt(tool, () => tool.run(args, { ...context, call: call.id })),
-      );
+      const onCard = many && many.ids.length > 0 && asks;
+      const result = onCard
+        ? propose(tool, many)
+        : attempt(tool, () => tool.run(args, { ...context, call: call.id }));
+      return asResult(call.id, counted(many, result));
     });
   };
 }

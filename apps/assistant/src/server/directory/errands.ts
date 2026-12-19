@@ -4,7 +4,7 @@
  */
 import { numberOf, textOf, type ISql } from '@robota-sdk/service-kit';
 
-import type { IPersonAnswer, IPersonRequest } from '../person/routes';
+import type { IPersonObject, TRemote } from '../objects';
 import { deleteAllRunsOf, type IPlatformRuns } from '../platform-runs';
 
 export interface IErrand {
@@ -18,13 +18,11 @@ export interface IErrand {
   /** The session's digest, or what the platform knows the person by. */
   detail?: string;
 }
+/** One that is being done. `asked`: how often it had been asked for by then. */
+export type TClaimed = Required<IErrand> & { asked: number };
 
 /** What the directory asks of a person's object. */
-export interface IPersonErrands {
-  sessionEnded(session: string): Promise<void>;
-  request(request: IPersonRequest): Promise<IPersonAnswer>;
-  erase(): Promise<boolean>;
-}
+export type IPersonErrands = TRemote<Pick<IPersonObject, 'sessionEnded' | 'request' | 'erase'>>;
 export interface IOutside {
   person(id: string): IPersonErrands;
   runs: IPlatformRuns;
@@ -42,20 +40,21 @@ export function createErrands(sql: ISql) {
   const WHERE = 'WHERE what = ? AND person = ? AND detail = ?';
 
   return {
+    /** Asked for again while it is being done, it is done once more: the first time may be too early. */
     add(errand: IErrand, at: number): void {
       sql.run(
-        'INSERT INTO errands (what, person, detail, try_at) VALUES (?, ?, ?, ?) ON CONFLICT (what, person, detail) DO NOTHING',
+        'INSERT INTO errands (what, person, detail, try_at) VALUES (?, ?, ?, ?) ON CONFLICT (what, person, detail) DO UPDATE SET asked = asked + 1',
         ...keys(errand),
         at,
       );
     },
 
     /** Those to do now. Each is put off at once, so that nobody begins it a second time meanwhile. */
-    claim(now: number): IErrand[] {
+    claim(now: number): TClaimed[] {
       return sql.transaction(() => {
         const due = sql
           .all(
-            'SELECT what, person, detail FROM errands WHERE try_at <= ? ORDER BY try_at LIMIT ?',
+            'SELECT what, person, detail, asked FROM errands WHERE try_at <= ? ORDER BY try_at LIMIT ?',
             now,
             ERRANDS_AT_ONCE,
           )
@@ -63,6 +62,7 @@ export function createErrands(sql: ISql) {
             what: textOf(row, 'what') as IErrand['what'],
             person: textOf(row, 'person'),
             detail: textOf(row, 'detail'),
+            asked: numberOf(row, 'asked'),
           }));
         for (const errand of due)
           sql.run(`UPDATE errands SET try_at = ? ${WHERE}`, now + CLAIMED_MS, ...keys(errand));
@@ -70,7 +70,11 @@ export function createErrands(sql: ISql) {
       });
     },
 
-    done: (errand: IErrand): void => sql.run(`DELETE FROM errands ${WHERE}`, ...keys(errand)),
+    done(errand: TClaimed, now: number): void {
+      sql.run(`DELETE FROM errands ${WHERE} AND asked = ?`, ...keys(errand), errand.asked);
+      // Still there: it was asked for again meanwhile.
+      sql.run(`UPDATE errands SET try_at = ? ${WHERE}`, now, ...keys(errand));
+    },
 
     putOff(errand: IErrand, now: number): void {
       const row = sql.all(`SELECT tries FROM errands ${WHERE}`, ...keys(errand))[0];

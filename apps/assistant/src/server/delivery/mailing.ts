@@ -16,7 +16,13 @@ const DOUBT_MS = MINUTE;
 type TFate = TMailAnswer | 'full';
 
 export function createMailing(core: ICore, ports: IPorts, host: IHost, pending: TPending) {
+  /** It has not reached the person by mail, and the item says so. */
   function giveUp(pos: number, why: string): void {
+    ports.thread.amend(pos, { undelivered: true });
+    end(pos, why);
+  }
+
+  function end(pos: number, why: string): void {
     pending.done(pos);
     host.log('undelivered', { what: 'reminder mail', why });
   }
@@ -55,18 +61,15 @@ export function createMailing(core: ICore, ports: IPorts, host: IHost, pending: 
     const item = pending.at(pos);
     if (item?.step !== 'mailing' || item.tries !== attempt) return;
     if (fate === 'taken') return pending.done(pos);
-    if (fate === 'refused') return giveUp(pos, 'refused');
-    if (fate === 'full') {
-      ports.thread.amend(pos, { undelivered: true });
-      return giveUp(pos, 'limit');
-    }
+    if (fate === 'refused' || fate === 'full') return giveUp(pos, fate);
     if (fate === 'unknown') {
-      if (item.doubts > 0) return giveUp(pos, 'unknown');
+      // It may well have arrived, so nothing says that it did not.
+      if (item.doubts > 0) return end(pos, fate);
       pending.doubt(pos);
       return pending.go(pos, 'mail', core.now() + DOUBT_MS, attempt);
     }
     const pause = AGAIN_MS[attempt - item.doubts - 1];
-    if (pause === undefined) return giveUp(pos, 'later');
+    if (pause === undefined) return giveUp(pos, fate);
     pending.go(pos, 'mail', core.now() + pause, attempt);
   }
 

@@ -108,6 +108,28 @@ describe('a letter the assistant drafted', () => {
     person('His address is MINSU@example.com, by the way.');
     expect(unfamiliar('b')).toBeUndefined();
   });
+
+  it('is drafted and known again whatever an address may be made of', () => {
+    const { s, said: person, write } = setting();
+    for (const char of ".!#$%&'*+/=?^_`{|}~-") {
+      const to = `kim${char}minsu@my-mail.example.co-op.com`;
+      const draft = () =>
+        s.ports.actions.view(
+          write({ ...LETTER, to }, `${char}${s.ports.actions.waiting()}`)?.actions?.[0] ?? '',
+        );
+      expect(draft()?.letter, to).toEqual({ ...LETTER, to, unfamiliar: true });
+      person(`(${to})`);
+      const known = draft();
+      expect(known?.letter, to).toEqual({ ...LETTER, to });
+      s.ports.actions.forget([...s.sql.all('SELECT id FROM actions')].map(({ id }) => String(id)));
+    }
+  });
+
+  it('is known when the person put quotes around the address', () => {
+    const { s, said: person, propose } = setting();
+    person(`Write to '${LETTER.to}'.`);
+    expect(s.ports.actions.view(propose())?.letter?.unfamiliar).toBeUndefined();
+  });
 });
 
 describe('approving a letter', () => {
@@ -199,6 +221,15 @@ describe('approving a letter', () => {
     expect((await decide(id, { approve: true })).status).toBe(409);
     expect(letters).toEqual([]);
   });
+
+  it('is over to the minute, also before the alarm has rung', async () => {
+    const { s, letters, propose, decide, state } = setting();
+    const id = propose();
+    s.world.now = NOW + LIMITS.actionDays * DAY;
+    for (const approve of [true, false]) expect((await decide(id, { approve })).status).toBe(409);
+    await s.until(s.world.now);
+    expect([state(id), letters]).toEqual(['expired', []]);
+  });
 });
 
 describe('the letters of a day', () => {
@@ -208,11 +239,15 @@ describe('the letters of a day', () => {
     return status;
   };
 
-  it('are one on the first day and three later; the rest keeps waiting', async () => {
+  it('are one in the first 24 hours and three a day later; the rest keeps waiting', async () => {
     const one = setting();
     expect(await approve(one, 'a')).toBe(200);
     expect(await approve(one, 'b')).toBe(429);
     expect(one.s.ports.actions.waiting()).toBe(1);
+    // The next day has begun, and the first 24 hours are not over.
+    await one.s.until(NOW + DAY - MINUTE);
+    one.s.ports.actions.forget(one.s.sql.all('SELECT id FROM actions').map(({ id }) => String(id)));
+    expect(await approve(one, 'b2')).toBe(429);
     await one.s.until(NOW + 2 * DAY);
     const statuses = [];
     for (const call of ['c', 'd', 'e', 'f']) statuses.push(await approve(one, call));
@@ -350,6 +385,21 @@ describe('a mail service that never answers', () => {
     expect([sent(), state(id)]).toEqual([1, 'unknown']);
     expect(receipt()).toBe(filled(said.unknown));
   });
+});
+
+it('a letter whose message was removed while it was sent is gone once that is over', async () => {
+  let answer: (said: TMailAnswer) => void = () => undefined;
+  const { s, propose, decide, receipt } = setting({
+    mail: () => new Promise((resolve) => (answer = resolve)),
+  });
+  const id = propose();
+  await decide(id, { approve: true });
+  await vi.waitFor(() => expect(answer.length).toBe(1));
+  s.ports.actions.forget([id]);
+  answer('taken');
+  await s.calm();
+  expect(receipt()).toBe(filled(said.done));
+  expect(s.sql.all('SELECT * FROM actions')).toEqual([]);
 });
 
 it('what became of a letter reaches the person when they are not looking', async () => {

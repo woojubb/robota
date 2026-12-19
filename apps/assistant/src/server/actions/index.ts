@@ -4,6 +4,7 @@ import { words } from '../messages/post';
 import type { ICore } from '../person/core';
 import { refuse, type IFeature } from '../person/feature';
 import type { IActions, IHost, IPorts } from '../person/ports';
+import { ALLOWANCE_TABLE, createAllowance } from './allowance';
 import { checkLetter, isFamiliar } from './letter';
 import { carryOut, manyReceipt, shownNow, titlesOf } from './many';
 import {
@@ -22,7 +23,8 @@ const DAY_MS = 86_400_000;
 
 export function createActions(core: ICore, ports: IPorts, host: IHost) {
   const rows = createRows(core.sql);
-  const sending = createSending(core, ports, host, rows);
+  const allowance = createAllowance(core, ports);
+  const sending = createSending(core, ports, host, rows, allowance);
 
   const view = (action: TAction) => viewOf(action, (payload) => titlesOf(ports, payload));
 
@@ -56,8 +58,8 @@ export function createActions(core: ICore, ports: IPorts, host: IHost) {
       const action = rows.get(id);
       return action && view(action);
     },
-    proposeLetter(letter, { run, call }) {
-      const unfamiliar = !isFamiliar(ports.thread, letter.to);
+    proposeLetter(letter, { run, call, turn }) {
+      const unfamiliar = !isFamiliar(ports.thread, letter.to, turn);
       return propose('letter', { letter, unfamiliar }, run, call);
     },
     proposeMany(many, { run }) {
@@ -73,12 +75,6 @@ export function createActions(core: ICore, ports: IPorts, host: IHost) {
     ports.thread.add({ who: 'assistant', cause: 'notice', text });
   }
 
-  /** Letters the person may approve today: fewer while nobody knows them yet. */
-  function lettersToday(): number {
-    const isNew = core.now() - ports.profile.openedAt() < DAY_MS;
-    return isNew ? LIMITS.lettersFirstDay : LIMITS.lettersPerDay;
-  }
-
   function approveLetter(action: TLetterAction, given: unknown): void {
     if (given !== undefined) {
       const letter = checkLetter(given);
@@ -88,7 +84,7 @@ export function createActions(core: ICore, ports: IPorts, host: IHost) {
       const unfamiliar = action.payload.unfamiliar && letter.to === to;
       rows.rewrite(action.id, { letter, unfamiliar });
     }
-    if (!core.takeToday('letters', lettersToday())) refuse('person_daily_limit');
+    if (!allowance.take(action.id)) refuse('person_daily_limit');
     sending.begin(action.id);
   }
 
@@ -103,9 +99,10 @@ export function createActions(core: ICore, ports: IPorts, host: IHost) {
     receipt(words[ports.profile.locale()].receipt[kind].declined);
   }
 
-  /** The same decision again is no other decision, unless it is about another letter. */
+  /** Whether this was decided already. Another letter is another decision, and what is over has none. */
   function isSame(action: TAction, approve: boolean, given: unknown): boolean {
-    if (action.state === 'expired' || approve === (action.state === 'declined')) return false;
+    if (action.state === 'waiting' || action.state === 'expired') return false;
+    if (approve === (action.state === 'declined')) return false;
     if (!approve || given === undefined || action.kind !== 'letter') return true;
     return JSON.stringify(checkLetter(given)) === JSON.stringify(action.payload.letter);
   }
@@ -130,7 +127,7 @@ export function createActions(core: ICore, ports: IPorts, host: IHost) {
 
   const feature: IFeature = {
     name: 'actions',
-    tables: [ACTION_TABLES],
+    tables: [[...ACTION_TABLES, ALLOWANCE_TABLE]],
     routes: {
       'POST /actions/:id': ({ params, body }) => ({ action: decide(params[0] ?? '', body) }),
     },

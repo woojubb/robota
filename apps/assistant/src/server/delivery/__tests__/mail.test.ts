@@ -131,22 +131,25 @@ describe('a mail service', () => {
     await one.s.until(NOW + 24 * HOUR - MINUTE);
     expect(counted).toBe(1);
     expect(one.world.alarm).toBeNull();
-    return sent;
+    const { undelivered = false } = one.items.at(-1) ?? {};
+    return { sent, undelivered };
   };
 
   it('that clearly refused for now is asked again after 1, 5 and 15 minutes', async () => {
-    expect(await run('later', 'later', 'later')).toEqual([0, 1, 6, 21]);
-    expect(await run('later', 'later', 'later', 'later')).toEqual([0, 1, 6, 21]);
-    expect(await run('later')).toEqual([0, 1]);
+    const sent = [0, 1, 6, 21];
+    expect(await run('later', 'later', 'later')).toEqual({ sent, undelivered: false });
+    expect(await run('later')).toEqual({ sent: [0, 1], undelivered: false });
+    // The person has to learn that it did not reach them.
+    expect(await run('later', 'later', 'later', 'later')).toEqual({ sent, undelivered: true });
   });
 
   it('that left the fate open is asked once more and no third time', async () => {
-    expect(await run('unknown')).toEqual([0, 1]);
-    expect(await run('unknown', 'unknown')).toEqual([0, 1]);
+    expect(await run('unknown')).toEqual({ sent: [0, 1], undelivered: false });
+    expect(await run('unknown', 'unknown')).toEqual({ sent: [0, 1], undelivered: false });
   });
 
-  it('that refused for good is not asked again', async () => {
-    expect(await run('refused')).toEqual([0]);
+  it('that refused for good is not asked again, and the item says so', async () => {
+    expect(await run('refused')).toEqual({ sent: [0], undelivered: true });
   });
 });
 

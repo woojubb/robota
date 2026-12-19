@@ -1,11 +1,9 @@
-import type { Directory } from './directory';
-import type { Person } from './person/object';
-
 /** What the Worker is configured with: bindings, variables and secrets. */
 export interface IEnv {
   ASSETS: Fetcher;
-  DIRECTORY: DurableObjectNamespace<Directory>;
-  PERSON: DurableObjectNamespace<Person>;
+  /** What the objects behind these can be asked, and how, stands in objects.ts. */
+  DIRECTORY: DurableObjectNamespace;
+  PERSON: DurableObjectNamespace;
   /** Absent in a local run, where mail is skipped. */
   CODES?: SendEmail;
   POST?: SendEmail;
