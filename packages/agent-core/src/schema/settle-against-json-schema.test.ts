@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { settleAgainstJsonSchema, validateAgainstJsonSchema } from './structured-output';
+import {
+  settleAgainstJsonSchema,
+  settleWithinSteps,
+  validateAgainstJsonSchema,
+} from './structured-output';
 
 import type { IParameterSchema } from '../interfaces/tool-schema';
 
@@ -121,7 +125,7 @@ describe('how much work a value is', () => {
       (schema: IParameterSchema) => ({ anyOf: [schema, none, text] }),
     ]) {
       const [schema, value] = nested(14, around, list);
-      const wrong = settleAgainstJsonSchema(schema, value, '$', 2_000)?.issues ?? [];
+      const wrong = settleWithinSteps(schema, value, '$', 2_000)?.issues ?? [];
       expect(wrong.filter((issue) => issue.endsWith('expected number, got string'))).toHaveLength(
         500,
       );
@@ -130,16 +134,16 @@ describe('how much work a value is', () => {
 
   it('says nothing of a value that takes more steps than it may', () => {
     const [schema, value] = nested(14, (part) => ({ anyOf: [part, none] }), list);
-    expect(settleAgainstJsonSchema(schema, value, '$', 500)).toBeUndefined();
+    expect(settleWithinSteps(schema, value, '$', 500)).toBeUndefined();
     const choices = {
       type: 'string' as const,
       enum: Array.from({ length: 9_000 }, (_, i) => `${i}`),
     };
-    expect(settleAgainstJsonSchema(choices, 'x', '$', 100)).toBeUndefined();
-    expect(settleAgainstJsonSchema({ ...text, maxLength: 5 }, 'x'.repeat(9_000), '$', 100)).toBe(
+    expect(settleWithinSteps(choices, 'x', '$', 100)).toBeUndefined();
+    expect(settleWithinSteps({ ...text, maxLength: 5 }, 'x'.repeat(9_000), '$', 100)).toBe(
       undefined,
     );
-    expect(settleAgainstJsonSchema(choices, '7', '$', 1_000)).toEqual({ value: '7', issues: [] });
+    expect(settleWithinSteps(choices, '7', '$', 1_000)).toEqual({ value: '7', issues: [] });
   });
 
   it('takes a value with very many faults', () => {
