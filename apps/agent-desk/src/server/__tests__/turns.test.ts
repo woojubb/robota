@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
+import { nodeSql } from '@robota-sdk/service-kit/testing/node';
+
 import { LIMITS } from '../../shared/contract';
 import { STALE_TURN_MS, createStore } from '../store';
-import { START, harness, makeAgent, newTurnId, nodeSql, publishAgent, type TAny } from './helpers';
+import { START, harness, makeAgent, newTurnId, publishAgent, type TAny } from './helpers';
 
 const SEARCH = { name: 'search_knowledge', arguments: { query: 'hours' } };
 const LEAVE = {

@@ -3,9 +3,9 @@
  * the fetch is bounded in time, redirects and bytes; nothing of the page reaches the owner but its title
  * and readable text.
  */
+import { codePoints, cut, extractHtml, extractPlain, oneLine } from '@robota-sdk/service-kit';
+
 import { LIMITS } from '../shared/contract';
-import { extractHtml, extractPlain } from './extract';
-import { codePoints, cut, oneLine } from './text';
 
 export const MAX_REDIRECTS = 3;
 export const IMPORT_TIMEOUT_MS = 10_000;

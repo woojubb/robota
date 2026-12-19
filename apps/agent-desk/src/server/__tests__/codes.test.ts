@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { nodeSql } from '@robota-sdk/service-kit/testing/node';
+
 import {
   CODES_PER_ADDRESS_DAY,
   CODES_PER_DAY,
@@ -9,7 +11,7 @@ import {
   TABLES,
   createStore,
 } from '../store';
-import { START, harness, nodeSql, type IHarness } from './helpers';
+import { START, harness, type IHarness } from './helpers';
 
 const DAY = 86_400_000;
 const MAIL = 'owner@x.com';

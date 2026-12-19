@@ -1,5 +1,5 @@
 /**
- * The calls this service makes to the hosted Robota platform: its public HTTP API with a project key,
+ * The calls a service makes to the hosted Robota platform: its public HTTP API with a project key,
  * as any customer would, written with plain `fetch`.
  */
 

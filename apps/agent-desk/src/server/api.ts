@@ -3,6 +3,28 @@
  * is written here; those belong to the store and to the chat.
  */
 import {
+  addressDigest,
+  bounded,
+  defaultTimeZone,
+  fill,
+  hashCode,
+  hashToken,
+  isInsecure,
+  isLoopbackHost,
+  networkDigest,
+  networkOf,
+  newSessionToken,
+  normalizeEmail,
+  randomCode,
+  randomId,
+  requestDigest,
+  safeEqual,
+  validTimeZone,
+  type IMail,
+  type IPlatform,
+} from '@robota-sdk/service-kit';
+
+import {
   ACCENTS,
   LIMITS,
   LOCALES,
@@ -35,30 +57,11 @@ import {
   type IChatDeps,
 } from './chat';
 import { importPage, ImportFailed } from './importer';
-import { composeCode, composeIncident, composeNotice, composeReport, type IMail } from './mail';
+import { composeCode, composeIncident, composeNotice, composeReport } from './mail';
 import { catalog } from './messages';
-import { networkOf } from './network';
-import { isInsecure } from './transport';
-import type { IPlatform } from './platform';
-import {
-  addressDigest,
-  clearedCookie,
-  hashCode,
-  hashToken,
-  isLoopbackHost,
-  networkDigest,
-  newSessionToken,
-  randomCode,
-  randomId,
-  randomSlug,
-  readSessionToken,
-  requestDigest,
-  safeEqual,
-  sessionCookie,
-} from './sign-in';
+import { clearedCookie, randomSlug, readSessionToken, sessionCookie } from './sign-in';
 import { isReservedName } from './names';
 import type { IAgentFields, IAgentRecord, IKnowledgeRecord, TRemoteStore } from './store';
-import { bounded, defaultTimeZone, fill, normalizeEmail, validTimeZone } from './text';
 
 export interface ILimiter {
   limit(options: { key: string }): Promise<{ success: boolean }>;
