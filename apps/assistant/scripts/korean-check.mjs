@@ -6,7 +6,8 @@
  *
  *   PLATFORM_URL=... PLATFORM_KEY=... node scripts/korean-check.mjs --limit-usd 2 --usd-per-million 3
  *
- * `--usd-per-million` is what a million of the platform's units costs, `--only` a part of the names to run.
+ * `--usd-per-million` is what a million of the platform's units costs, `--only` a part of the names to run,
+ * `--at-once` how many conversations go on beside each other.
  * A conversation is not begun when it could pass the limit, and its run is deleted on the platform after it.
  * Neither address nor key is ever printed.
  */
@@ -170,7 +171,7 @@ function playedWeb(one, { id, name, arguments: args }) {
 }
 
 /** The run of one case, from the app's exact request to the answer as the page would show it. */
-async function converse(one, { core, ports }, composed, platform) {
+async function converse(one, { core, ports }, composed, platform, answerOf) {
   const { agent } = ports;
   const refs = agent.refs(composed.refs);
   const { web, ...request } = composed.request;
@@ -207,7 +208,7 @@ async function converse(one, { core, ports }, composed, platform) {
     ...(one.web ?? []).map(({ url }) => url),
     ...(one.say.match(/https?:\/\/\S+/gu) ?? []),
   ];
-  const said = agent.read(String(run.result?.output ?? ''), refs, hasRead ? known : undefined);
+  const said = agent.read(answerOf(run), refs, hasRead ? known : undefined);
   // Nothing is lost when it stays: the people in it are made up.
   await platform.deleteRun(id).catch(() => undefined);
   // A run that did not say what it used counts with the guess, so that the limit holds.
@@ -216,27 +217,41 @@ async function converse(one, { core, ports }, composed, platform) {
   return { status, calls, units, ...said };
 }
 
-/** Runs the cases one after the other until all are done or the next could pass the limit. */
-export async function runSet({ cases, manner, open, platform, limitUsd, usdPerMillion, print }) {
+/** Runs the cases, `lanes` at a time, until all are done or the next could pass the limit. */
+export async function runSet({
+  cases,
+  manner,
+  open,
+  platform,
+  limitUsd,
+  usdPerMillion,
+  print,
+  answerOf = (run) => String(run.result?.output ?? ''),
+  lanes = 1,
+}) {
   const costs = (units) => (units / 1_000_000) * usdPerMillion;
   const sum = { passed: 0, failed: 0, units: 0 };
   let largest = 0;
   let stopped;
-  for (const one of cases) {
+  const waiting = [...cases];
+  async function next() {
+    const one = waiting.shift();
+    if (!one || stopped) return;
     const desk = await open(one);
     const composed = desk.ports.agent.compose({ words: one.say, searches: one.searches ?? 2 });
-    if (costs(sum.units + Math.max(largest, composed.units)) > limitUsd) {
+    // Those under way beside it are not counted yet.
+    if (costs(sum.units + lanes * Math.max(largest, composed.units)) > limitUsd) {
       stopped = 'the next one could pass the limit';
-      break;
+      return;
     }
     let seen;
     try {
-      seen = await converse(one, desk, composed, platform);
+      seen = await converse(one, desk, composed, platform, answerOf);
     } catch (error) {
       if (error?.name !== 'PlatformError') throw error;
       sum.units += composed.units;
       stopped = `the platform refused: ${error.code}`;
-      break;
+      return;
     }
     sum.units += seen.units;
     largest = Math.max(largest, seen.units);
@@ -246,7 +261,12 @@ export async function runSet({ cases, manner, open, platform, limitUsd, usdPerMi
     print(`      < ${one.say.replace(/\n+/gu, ' / ')}`);
     print(`      > ${seen.text.replace(/\n+/gu, ' / ')}`);
     for (const fault of faults) print(`      - ${fault}`);
+    if (faults.length > 0)
+      for (const { name, arguments: args } of seen.calls)
+        print(`      = ${name} ${JSON.stringify(args)}`);
+    return next();
   }
+  await Promise.all(Array.from({ length: lanes }, next));
   const left = cases.length - sum.passed - sum.failed;
   const usd = costs(sum.units);
   if (stopped) print(`Stopped: ${stopped}.`);
@@ -271,7 +291,8 @@ async function loadApp() {
   const { createPlatform } = await vite.ssrLoadModule('@robota-sdk/service-kit');
   const { createPlatformRuns } = await vite.ssrLoadModule('/src/server/platform-runs.ts');
   const reach = (options) => Object.assign(createPlatform(options), createPlatformRuns(options));
-  return { stage, reach, close: () => vite.close() };
+  const { answerOf } = await vite.ssrLoadModule('/src/server/turns/run.ts');
+  return { stage, reach, answerOf, close: () => vite.close() };
 }
 
 async function main() {
@@ -280,6 +301,7 @@ async function main() {
       'limit-usd': { type: 'string' },
       'usd-per-million': { type: 'string' },
       only: { type: 'string' },
+      'at-once': { type: 'string', default: '1' },
     },
   });
   const [limitUsd, usdPerMillion] = [values['limit-usd'], values['usd-per-million']].map(Number);
@@ -291,13 +313,15 @@ async function main() {
   const { cases, ...manner } = JSON.parse(readFileSync(SET, 'utf8'));
   const chosen = cases.filter(({ name }) => !values.only || name.includes(values.only));
   if (chosen.length === 0) throw new Error('No conversation has that in its name.');
-  const { stage, reach, close } = await loadApp();
+  const { stage, reach, answerOf, close } = await loadApp();
   try {
     const { failed, left } = await runSet({
       cases: chosen,
       manner,
       open: (one) => openDesk(stage, one, manner),
       platform: reach({ baseUrl: PLATFORM_URL, key: PLATFORM_KEY }),
+      answerOf,
+      lanes: Number(values['at-once']) || 1,
       limitUsd,
       usdPerMillion,
       print: (line) => console.log(line),

@@ -30,7 +30,7 @@ describe.each(POINTS)('an object lost at %s', (_name, at) => {
 
     expect(await t.lines()).toEqual([
       'person: Remind me of two things',
-      'assistant: One moment.\n\nBoth are on your agenda.',
+      'assistant: Both are on your agenda.',
     ]);
     expect(t.effects()).toEqual(['tax', 'yoga']);
     expect(new Set(t.s.world.settled.map(({ run }) => run)).size).toBe(1);

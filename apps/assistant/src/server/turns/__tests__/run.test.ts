@@ -23,6 +23,16 @@ const result = (id: string, name: string, more = {}) => ({
   ...more,
 });
 
+describe('the answer', () => {
+  const says = (text: string) => ({ type: 'message', text });
+  it('is what was written after the last tool, not what was announced before it', () => {
+    const steps = [says('I will save it.'), result('a', 'add_entry', {}), says('It is saved.')];
+    expect(answerOf(run(steps))).toBe('It is saved.');
+    expect(answerOf(run(steps.slice(0, 2)))).toBe('I will save it.');
+    expect(answerOf(run([says('One.'), says('Two.')]))).toBe('One.\n\nTwo.');
+  });
+});
+
 describe('the sources of an answer', () => {
   it('are the pages it read and then what it found, each address once and eight at most', () => {
     const page = (n: number) => ({ title: `Page ${n}`, url: `https://${n}.example/` });
