@@ -24,8 +24,8 @@ Robota capabilities for `@robota-sdk/agent-platform`. It is the only hosting uni
 ## Invariants
 
 - Each capability description includes a valid example request, so a generic console can offer it.
-- `read_page` opens an address only where a search of the same run returned it or the person wrote it in the conversation, and opens it as it stood there. One that comes from the instructions, the agent's own words, a tool's output or a page is never opened, and neither is one with credentials, a port, an IP address or the name of a private network, whoever wrote it. What is opened can therefore carry nothing the agent put there.
-- A search is not sent, and an address not opened, when the search or the address's query holds a word the request withholds, an email address or a phone number. The agent learns which kind it was, not the word. This catches what is written plainly; it cannot recognize something private that was reworded.
+- `read_page` opens an address only where a search of the same run returned it or the person wrote it in the conversation, and opens it as it stood there. One that comes from the instructions, the agent's own words, a tool's output or a page is never opened, and neither is one with credentials, a port, an IP address or the name of a private network, whoever wrote it. What is opened can therefore carry nothing the agent put there, so it is not searched for withheld words: that would only keep ordinary pages with a long number in their address from being read.
+- A search is not sent when it holds a word the request withholds, an email address or a phone number. The agent learns which kind it was, not the word. This catches what is written plainly; it cannot recognize something private that was reworded.
 - The fixture executors answer deterministically without a provider, for tests and trials only.
 - The programs and commands in a capability's guide run as they stand against a server; tests execute them.
 
