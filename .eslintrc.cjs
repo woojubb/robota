@@ -58,11 +58,11 @@ const LEGACY_EFFECT_SYNTAX = [
   { selector: 'Literal[value=/tui-requested/]', message: 'The legacy TUI request event is gone.' },
   { selector: 'TemplateElement[value.raw=/tui-requested/]', message: 'The legacy TUI request event is gone.' },
   {
-    selector: ":matches(Property, TSPropertySignature, PropertyDefinition)[key.name='effects']",
+    selector: ":matches(Property, TSPropertySignature)[key.name='effects']",
     message: 'The legacy command effects property is gone.',
   },
   {
-    selector: ":matches(Property, TSPropertySignature, PropertyDefinition)[key.value='effects']",
+    selector: ":matches(Property, TSPropertySignature)[key.value='effects']",
     message: 'The legacy command effects property is gone.',
   },
 ];
