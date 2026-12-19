@@ -74,16 +74,6 @@ function living() {
       through('settle', () => service.settle(input)),
   });
   s.platform.state.script = script;
-  /** Until the agent can tell by itself; then this does nothing. */
-  const complete = () => {
-    s.ports.agent.claims ??= (text) => text.includes('on your agenda');
-  };
-  const { restart } = s;
-  s.restart = () => {
-    restart();
-    complete();
-  };
-  complete();
   let lost: Promise<void> = new Promise(() => undefined);
   let losses = 0;
 
@@ -265,7 +255,7 @@ describe('a wish of which the model only says that it is done', () => {
     let runs = 0;
     s.platform.state.script = () =>
       (runs += 1) === 1
-        ? [{ output: 'It is on your agenda for Sunday at 9 a.m.' }]
+        ? [{ output: 'I have put it on your agenda for Sunday at 9 a.m.' }]
         : [{ calls: [{ name: 'add_entry', arguments: entry }] }, { output: 'Saved for Sunday.' }];
     await life.say('message-wish', wish);
     s.restart();
@@ -278,7 +268,7 @@ describe('a wish of which the model only says that it is done', () => {
     expect((await life.items()).at(-1)).toMatchObject({ cause: 'reminder' });
     const read = s.ports.thread.history({ entries: 9, chars: 9_000, eachChars: 900 });
     expect(read.at(-1)).toMatchObject({ text: expect.stringContaining('Tax'), report: true });
-    expect(life.kept()).not.toContain('It is on your agenda');
+    expect(life.kept()).not.toContain('I have put it on your agenda');
   });
 });
 
