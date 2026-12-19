@@ -1,0 +1,50 @@
+/**
+ * How an agent looks things up on the web, as ports: the host names the search service and reads the
+ * pages, so nothing here knows a company or touches a network. Each implementation bounds its own time,
+ * stops when its signal aborts, and may throw; a failure is told to the agent and never ends its run.
+ */
+
+/** The tools' names, as the agent calls them and the steps show them. */
+export const WEB_SEARCH = 'web_search';
+export const READ_PAGE = 'read_page';
+
+export interface IWebResult {
+  title: string;
+  url: string;
+  /** The part of the page that answers the query. */
+  text: string;
+  publishedAt?: string;
+}
+
+export type TWebSearch = (
+  query: string,
+  options: { limit: number; signal: AbortSignal },
+) => Promise<{ results: IWebResult[] }>;
+
+/** Why a page was not read; `not-allowed` is an address, or a redirect, the host may not reach. */
+export type TPageRefusal = 'not-allowed' | 'unreachable' | 'not-text' | 'too-large' | 'empty';
+
+export interface IWebPage {
+  /** Where the page was read, after redirects. */
+  url: string;
+  title: string;
+  text: string;
+  /** The page goes on past `text`. */
+  cut: boolean;
+}
+
+export type TWebPageReader = (
+  url: URL,
+  options: { maxChars: number; signal: AbortSignal },
+) => Promise<IWebPage | { refused: TPageRefusal }>;
+
+export interface IWebAccess {
+  search: TWebSearch;
+  readPage: TWebPageReader;
+}
+
+/** A page a step's result came from, for the caller to show. */
+export interface IWebSource {
+  title: string;
+  url: string;
+}

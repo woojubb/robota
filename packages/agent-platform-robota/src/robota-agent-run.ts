@@ -19,12 +19,13 @@ import { runAgentSegment, type TLoopMessage, type TModelCall } from './agent-loo
 import { resolveMcpConnections } from './mcp-connection.js';
 import { watchConsent } from './consent.js';
 import { egressFetch } from './egress-fetch.js';
-import { connectMcpServers } from './mcp-tools.js';
+import { connectMcpServers, type IHostedTools } from './mcp-tools.js';
 import { reachedLengthBound } from './length-bound.js';
 import { callsUsage } from './model-usage.js';
 import { AGENT_RUN, type IAgentRunResult, type IAgentRunRunRequest } from './agent-run.js';
 import type { IRobotaAgentTurnConfig } from './robota-executor.js';
 import { DEFAULT_OUTPUT_TOKENS } from './unstated-use.js';
+import type { IWebAccess } from './web-access.js';
 
 const DEFAULT_INSTRUCTIONS =
   'You are a helpful agent. Use the tools you are given when they help, and answer plainly when you are done.';
@@ -36,6 +37,8 @@ export interface IRobotaAgentRunConfig extends IRobotaAgentTurnConfig {
    * link-local addresses. Without it, a run that names MCP servers fails instead of connecting.
    */
   mcpEgress?: () => IMCPHttpEgress;
+  /** How a run with `web` searches and reads pages. Without it, such a run fails before it begins. */
+  web?: IWebAccess;
 }
 
 /**
@@ -59,10 +62,16 @@ export class RobotaAgentRun implements ICapabilityExecutor<IAgentRunRunRequest, 
   ): Promise<TExecutionOutcome<IAgentRunResult>> {
     const provider = this.config.createProvider?.(request.model);
     if (!provider) throw new ExecutionError('unavailable', 'No provider credential is configured');
+    const { web } = this.config;
+    if (request.web && !web)
+      throw new ExecutionError('unavailable', 'This executor cannot look things up on the web', {
+        reason: 'agent.run/web-unsupported',
+      });
+    const run = (hosted?: IHostedTools) =>
+      runAgentSegment(request, context, modelCall(provider, request), signal, hosted, web);
     // A run admitted before connections existed has none; it resumes like any other.
     const connections = request.connections ?? [];
-    if (request.mcpServers.length === 0 && connections.length === 0)
-      return runAgentSegment(request, context, modelCall(provider, request), signal);
+    if (request.mcpServers.length === 0 && connections.length === 0) return run();
     if (!this.config.mcpEgress)
       throw new ExecutionError('unavailable', 'This executor cannot reach MCP servers', {
         reason: 'agent.run/mcp-unsupported',
@@ -92,7 +101,7 @@ export class RobotaAgentRun implements ICapabilityExecutor<IAgentRunRunRequest, 
     }
     const hosted = consent.wrap(connected);
     try {
-      return await runAgentSegment(request, context, modelCall(provider, request), signal, hosted);
+      return await run(hosted);
     } finally {
       await hosted.close();
     }
