@@ -48,26 +48,47 @@ function input(state: {
 
 describe('hosted admission', () => {
   const policy = hostedAdmission(LIMITS);
+  /** When the day of `input` is over. */
+  const resetsAt = '2026-12-20T00:00:00.000Z';
+  /** Room comes back as runs end, so no time is told. */
+  const full = {
+    reason: 'deployment-runs',
+    message: 'The platform is running as many runs as it can; retry shortly',
+  };
 
   it('keeps executors free for operator projects when members fill theirs', async () => {
     expect(await policy.check(input({ owner: 'a_1', active: 9 }))).toBeUndefined();
-    expect(await policy.check(input({ owner: 'a_1', active: 10 }))).toBeTypeOf('string');
+    expect(await policy.check(input({ owner: 'a_1', active: 10 }))).toEqual(full);
     expect(await policy.check(input({ active: 15 }))).toBeUndefined();
-    expect(await policy.check(input({ active: 16 }))).toBeTypeOf('string');
+    expect(await policy.check(input({ active: 16 }))).toEqual(full);
   });
 
   it('bounds a day of each member and of all members, and no operator project', async () => {
-    expect(await policy.check(input({ owner: 'a_1', own: 40_000 }))).toContain('Your account');
-    expect(await policy.check(input({ owner: 'a_1', all: 200_000 }))).toContain('shared');
+    expect(await policy.check(input({ owner: 'a_1', own: 40_000 }))).toEqual({
+      reason: 'account-units',
+      message: expect.stringContaining('Your account'),
+      resetsAt,
+    });
+    expect(await policy.check(input({ owner: 'a_1', all: 200_000 }))).toEqual({
+      reason: 'shared-units',
+      message: expect.stringContaining('shared'),
+      resetsAt,
+    });
     expect(await policy.check(input({ own: 40_000, all: 200_000 }))).toBeUndefined();
   });
 
   it('bounds the runs each member and all members start in a day, and no operator project', async () => {
     expect(await policy.check(input({ owner: 'a_1', ownRuns: 49, allRuns: 249 }))).toBeUndefined();
-    expect(await policy.check(input({ owner: 'a_1', ownRuns: 50 }))).toContain(
-      'Your account started the 50 runs',
-    );
-    expect(await policy.check(input({ owner: 'a_1', allRuns: 250 }))).toContain('shared');
+    expect(await policy.check(input({ owner: 'a_1', ownRuns: 50 }))).toEqual({
+      reason: 'account-runs',
+      message: expect.stringContaining('Your account started the 50 runs'),
+      resetsAt,
+    });
+    expect(await policy.check(input({ owner: 'a_1', allRuns: 250 }))).toEqual({
+      reason: 'shared-runs',
+      message: expect.stringContaining('shared'),
+      resetsAt,
+    });
     expect(await policy.check(input({ ownRuns: 50, allRuns: 250 }))).toBeUndefined();
     const answer = input({ owner: 'a_1', ownRuns: 50, allRuns: 250, answer: true });
     expect(await policy.check(answer)).toBeUndefined();
@@ -106,8 +127,8 @@ describe('hosted admission', () => {
 
   it('admits nothing while the server is quiesced', async () => {
     const quiesced = hostedAdmission({ ...LIMITS, activeRuns: 0 });
-    expect(await quiesced.check(input({ owner: 'a_1' }))).toBeTypeOf('string');
-    expect(await quiesced.check(input({}))).toBeTypeOf('string');
+    expect(await quiesced.check(input({ owner: 'a_1' }))).toEqual(full);
+    expect(await quiesced.check(input({}))).toEqual(full);
   });
 });
 
