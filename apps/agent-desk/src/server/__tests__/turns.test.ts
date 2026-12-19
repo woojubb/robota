@@ -575,6 +575,8 @@ describe('an older database', () => {
     sql.run('ALTER TABLE turns DROP COLUMN held');
     sql.run('ALTER TABLE turns DROP COLUMN handed');
     sql.run('ALTER TABLE turns DROP COLUMN tried_at');
+    sql.run('ALTER TABLE turns DROP COLUMN outcome_action');
+    sql.run('ALTER TABLE turns DROP COLUMN outcome_enough');
     sql.run('ALTER TABLE reports DROP COLUMN net');
     for (const table of [
       'gone_agents',

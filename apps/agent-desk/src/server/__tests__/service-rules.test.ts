@@ -1527,33 +1527,143 @@ describe('units are counted when they are spent, not when somebody reads the end
     expect((await say('203.0.113.5')).status).toBe(202);
   });
 
-  it('hands the line that enough was read, not the passages, and records no source that was not used', async () => {
-    const { h, say } = await setup(60_000);
+  it('hands every admitted turn the passages of its first search, past the share or not', async () => {
+    for (const knowledge of [
+      'We open at eight. '.repeat(100),
+      '\uAC00\uACA9\uACFC \uC601\uC5C5 \uC2DC\uAC04\uC744 \uC548\uB0B4\uD569\uB2C8\uB2E4 '.repeat(
+        750,
+      ),
+    ]) {
+      const { h, cookie, agent, say } = await setup();
+      await h.call('POST', `/api/agents/${agent.id}/knowledge`, {
+        cookie,
+        body: { title: 'Long', text: knowledge.slice(0, 11_000) },
+      });
+      const search = (query: string) => ({ name: 'search_knowledge', arguments: { query } });
+      h.platform.state.script = () => [{ calls: [search('hours')] }, { output: 'ok', units: 1 }];
+      // Half of the network's share was used before, and twenty ask at once from the same address.
+      const before = await say('203.0.113.5');
+      await h.call('GET', `/api/turns/${before.body.id}`);
+      const used = h.db.prepare("UPDATE unit_days SET units = ? WHERE key LIKE 'n:%'");
+      expect(used.run((1_200_000 * 0.15) / 2).changes).toBe(1);
+      const answers = [];
+      for (let i = 0; i < 20; i += 1) answers.push(await say('203.0.113.5'));
+      const admitted = answers.filter((answer) => answer.status === 202);
+      // What they hold back together fills the share before the first of them has searched.
+      expect(admitted.length).toBeGreaterThan(5);
+      expect(admitted.length).toBeLessThan(20);
+      for (const answer of admitted) await h.call('GET', `/api/turns/${answer.body.id}`);
+      for (const answer of admitted) {
+        const given = h.platform.runs.get(answer.body.id)?.answered[0]?.toolResults[0]?.output;
+        expect(given).not.toBe(ENOUGH_READ);
+        expect(given?.length ?? 0).toBeGreaterThan(100);
+      }
+    }
+  });
+
+  it('hands the line that enough was read, and records no source, for a second search past the share', async () => {
+    const { h, cookie, agent, say } = await setup(60_000);
+    // A knowledge too large to be read whole, so a second search is not told it was all read already.
+    await h.call('POST', `/api/agents/${agent.id}/knowledge`, {
+      cookie,
+      body: {
+        title: 'Garden',
+        text: Array.from(
+          { length: 70 },
+          (_, at) => `Garden passage ${at} about roses. ${'word '.repeat(120)}`,
+        ).join('\n\n'),
+      },
+    });
     const search = (query: string) => ({ name: 'search_knowledge', arguments: { query } });
     h.platform.state.script = () => [
-      { calls: [search('hours')] },
-      { calls: [search('open')] },
+      { calls: [search('roses')] },
+      { calls: [search('garden roses')] },
       { output: 'ok', units: 1 },
     ];
     const first = await say('203.0.113.5');
+    await h.call('GET', `/api/turns/${first.body.id}`);
     // The network has used its share meanwhile (another turn of it was read to a large end).
     h.db.prepare("UPDATE unit_days SET units = 100000 WHERE key LIKE 'n:%'").run();
-    await h.call('GET', `/api/turns/${first.body.id}`);
     const read = await h.call('GET', `/api/turns/${first.body.id}`);
     const answered = h.platform.runs.get(first.body.id)?.answered ?? [];
-    expect(answered.map((entry) => entry.toolResults[0]?.output)).toEqual([
-      ENOUGH_READ,
-      ENOUGH_READ,
-    ]);
-    // The visitor and the owner see searches that read nothing: no title, nothing read whole.
+    expect(answered[0]?.toolResults[0]?.output).not.toBe(ENOUGH_READ);
+    expect(answered[1]?.toolResults[0]?.output).toBe(ENOUGH_READ);
+    // The first search is shown with its source; the second, which read nothing, with none.
     expect(read.body.steps).toEqual([
-      { kind: 'search', query: 'hours', titles: [] },
-      { kind: 'search', query: 'open', titles: [] },
+      { kind: 'search', query: 'roses', titles: ['Garden'] },
+      { kind: 'search', query: 'garden roses', titles: [] },
     ]);
-    const stored = JSON.stringify(h.db.prepare('SELECT steps FROM turns').all());
-    expect(stored).not.toContain('Hours');
-    expect(stored).not.toContain('"all":true');
-    expect(stored).not.toMatch(/"chars":[1-9]/u);
+  });
+
+  it('keeps what was decided with the action: a card beside a search, and a retry, hand over alike', async () => {
+    const { h, cookie, agent, say } = await setup(60_000);
+    // A knowledge too large to be read whole, so a second search is not told it was all read already.
+    await h.call('POST', `/api/agents/${agent.id}/knowledge`, {
+      cookie,
+      body: {
+        title: 'Garden',
+        text: Array.from(
+          { length: 70 },
+          (_, at) => `Garden passage ${at} about roses. ${'word '.repeat(120)}`,
+        ).join('\n\n'),
+      },
+    });
+    const search = (query: string) => ({ name: 'search_knowledge', arguments: { query } });
+    const leave = { name: 'leave_message', arguments: { contact: 'c@x.com', note: 'n' } };
+    h.platform.state.script = () => [
+      { calls: [search('roses')] },
+      { calls: [search('garden roses'), leave] },
+      { output: 'ok', units: 1 },
+    ];
+    const sent = await say('203.0.113.5');
+    await h.call('GET', `/api/turns/${sent.body.id}`);
+    // The share is used up while the card waits for the visitor: the second action was decided before.
+    const card = await h.call('GET', `/api/turns/${sent.body.id}`);
+    expect(card.body.status).toBe('confirm');
+    h.db.prepare("UPDATE unit_days SET units = 100000 WHERE key LIKE 'n:%'").run();
+    // Decided before the card was shown: with the share still free, the search is handed over.
+    await h.call('POST', `/api/turns/${sent.body.id}/decision`, {
+      body: { approve: true, callId: card.body.draft.callId },
+    });
+    const answered = h.platform.runs.get(sent.body.id)?.answered ?? [];
+    expect(
+      answered[1]?.toolResults.find(
+        (result) => result.output !== undefined && result.output.length > 100,
+      ),
+    ).toBeDefined();
+    const stored = JSON.parse((h.db.prepare('SELECT steps FROM turns').get() as TAny).steps);
+    expect(stored[1].step).toEqual({ kind: 'search', query: 'garden roses', titles: ['Garden'] });
+  });
+
+  it('answers a retry after the platform did not answer as the first time', async () => {
+    const { h, cookie, agent, say } = await setup(60_000);
+    // A knowledge too large to be read whole, so a second search is not told it was all read already.
+    await h.call('POST', `/api/agents/${agent.id}/knowledge`, {
+      cookie,
+      body: {
+        title: 'Garden',
+        text: Array.from(
+          { length: 70 },
+          (_, at) => `Garden passage ${at} about roses. ${'word '.repeat(120)}`,
+        ).join('\n\n'),
+      },
+    });
+    const search = (query: string) => ({ name: 'search_knowledge', arguments: { query } });
+    h.platform.state.script = () => [
+      { calls: [search('roses')] },
+      { calls: [search('garden roses')] },
+      { output: 'ok', units: 1 },
+    ];
+    const sent = await say('203.0.113.5');
+    await h.call('GET', `/api/turns/${sent.body.id}`);
+    h.platform.state.failAnswers = 3;
+    await h.call('GET', `/api/turns/${sent.body.id}`);
+    // The second search is decided now with the share free; then the share is used up and the retry follows.
+    h.db.prepare("UPDATE unit_days SET units = 100000 WHERE key LIKE 'n:%'").run();
+    h.platform.state.failAnswers = 0;
+    await h.call('GET', `/api/turns/${sent.body.id}`);
+    const answered = h.platform.runs.get(sent.body.id)?.answered ?? [];
+    expect(answered[1]?.toolResults[0]?.output).not.toBe(ENOUGH_READ);
   });
 
   it('counts a turn nobody reads, and keeps it when the conversation is deleted', async () => {

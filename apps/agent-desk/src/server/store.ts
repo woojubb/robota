@@ -97,7 +97,7 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY, agent_id TEXT NOT NULL, tryout INTEGER NOT NULL, opening TEXT NOT NULL, messages INTEGER NOT NULL, created_at INTEGER NOT NULL, last_at INTEGER NOT NULL)',
   'CREATE INDEX IF NOT EXISTS conversations_agent ON conversations (agent_id, last_at)',
   'CREATE INDEX IF NOT EXISTS conversations_last ON conversations (last_at)',
-  'CREATE TABLE IF NOT EXISTS turns (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, agent_id TEXT NOT NULL, status TEXT NOT NULL, text TEXT NOT NULL, reply TEXT, error TEXT, steps TEXT NOT NULL, draft TEXT, decision TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, submitted INTEGER NOT NULL DEFAULT 1, net TEXT, cut INTEGER NOT NULL DEFAULT 0, units INTEGER, settled INTEGER NOT NULL DEFAULT 0, held INTEGER NOT NULL DEFAULT 0, handed TEXT, tried_at INTEGER NOT NULL DEFAULT 0)',
+  'CREATE TABLE IF NOT EXISTS turns (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, agent_id TEXT NOT NULL, status TEXT NOT NULL, text TEXT NOT NULL, reply TEXT, error TEXT, steps TEXT NOT NULL, draft TEXT, decision TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, submitted INTEGER NOT NULL DEFAULT 1, net TEXT, cut INTEGER NOT NULL DEFAULT 0, units INTEGER, settled INTEGER NOT NULL DEFAULT 0, held INTEGER NOT NULL DEFAULT 0, handed TEXT, tried_at INTEGER NOT NULL DEFAULT 0, outcome_action TEXT, outcome_enough INTEGER NOT NULL DEFAULT 0)',
   'CREATE INDEX IF NOT EXISTS turns_conversation ON turns (conversation_id, created_at)',
   'CREATE TABLE IF NOT EXISTS left_messages (id TEXT PRIMARY KEY, agent_id TEXT NOT NULL, conversation_id TEXT NOT NULL, turn_id TEXT NOT NULL, tool_call_id TEXT NOT NULL, name TEXT NOT NULL, contact TEXT NOT NULL, note TEXT NOT NULL, read INTEGER NOT NULL, created_at INTEGER NOT NULL, UNIQUE (turn_id, tool_call_id))',
   'CREATE INDEX IF NOT EXISTS left_messages_agent ON left_messages (agent_id, created_at)',
@@ -348,6 +348,8 @@ function migrate(sql: ISql, from: number): void {
     sql.run('ALTER TABLE turns ADD COLUMN held INTEGER NOT NULL DEFAULT 0');
     sql.run('ALTER TABLE turns ADD COLUMN handed TEXT');
     sql.run('ALTER TABLE turns ADD COLUMN tried_at INTEGER NOT NULL DEFAULT 0');
+    sql.run('ALTER TABLE turns ADD COLUMN outcome_action TEXT');
+    sql.run('ALTER TABLE turns ADD COLUMN outcome_enough INTEGER NOT NULL DEFAULT 0');
   }
 }
 
@@ -1692,20 +1694,11 @@ export function createStore(sql: ISql) {
      * Search results were handed to the run: the next model call reads them again with everything before,
      * and that counts as it goes, on the day it is added.
      */
-    handOver(
-      turnId: string,
-      tokens: number,
-      actionId: string,
-      now: number = Date.now(),
-      dailyUnits?: number,
-    ): 'ok' | 'enough' {
-      return sql.transaction(() => {
+    handOver(turnId: string, tokens: number, actionId: string, now: number = Date.now()): void {
+      sql.transaction(() => {
         const row = sql.all('SELECT * FROM turns WHERE id = ?', turnId)[0];
         // The same action handed over twice (two readers) counts once.
-        if (!row || num(row, 'settled') === 1 || row.handed === actionId) return 'ok';
-        // The shares are checked again here, in the step that adds the hold: a turn that waited for its
-        // results is not let through after its network or owner used up the day.
-        if (sharesUsedBy(row, dailyUnits, now)) return 'enough';
+        if (!row || num(row, 'settled') === 1 || row.handed === actionId) return;
         const held = num(row, 'held') + Math.max(0, Math.floor(tokens));
         const next = Math.min(num(row, 'units') + held, 50_000_000);
         addUnits(row, next - num(row, 'units'), dayOf(now));
@@ -1716,7 +1709,6 @@ export function createStore(sql: ISql) {
           actionId,
           turnId,
         );
-        return 'ok';
       });
     },
 
@@ -1756,10 +1748,31 @@ export function createStore(sql: ISql) {
       });
     },
 
-    /** Whether the network or the owner of a turn has used up its share of the day, as it stands. */
-    sharesUsed(turnId: string, dailyUnits: number | undefined, now: number): boolean {
-      const row = sql.all('SELECT * FROM turns WHERE id = ?', turnId)[0];
-      return row ? sharesUsedBy(row, dailyUnits, now) : false;
+    /**
+     * Decides, once for an action, whether its searches are handed over or only the line that enough was
+     * read: the shares are asked when `dailyUnits` is named, and the answer is kept with the action, so a
+     * search beside a message card, or a retry after the platform did not answer, hands over and records
+     * what the first time did.
+     */
+    decideSearch(
+      turnId: string,
+      actionId: string,
+      dailyUnits: number | undefined,
+      now: number,
+    ): boolean {
+      return sql.transaction(() => {
+        const row = sql.all('SELECT * FROM turns WHERE id = ?', turnId)[0];
+        if (!row) return false;
+        if (row.outcome_action === actionId) return num(row, 'outcome_enough') === 1;
+        const enough = sharesUsedBy(row, dailyUnits, now);
+        sql.run(
+          'UPDATE turns SET outcome_action = ?, outcome_enough = ? WHERE id = ?',
+          actionId,
+          enough ? 1 : 0,
+          turnId,
+        );
+        return enough;
+      });
     },
 
     /** The address of an account, for a digest the caller computes. */
@@ -2234,7 +2247,7 @@ export const STORE_METHODS = [
   'markSubmitted',
   'recordUnits',
   'handOver',
-  'sharesUsed',
+  'decideSearch',
   'openTurns',
   'claimSettle',
   'emailOf',
