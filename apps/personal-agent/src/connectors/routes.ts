@@ -381,12 +381,6 @@ export function createConnectorRoutes(
   const exists = async (id: string): Promise<void> => {
     if (!(await known(id))) throw new RefusedError('no such connector', 404);
   };
-  /** What a request to allow a tool saw of its settings when it arrived, by the input that was read from it. */
-  const arrived = new WeakMap<
-    object,
-    | { readonly ok: true; readonly value: ReturnType<ICaseActionScope['version']> }
-    | { readonly ok: false; readonly error: unknown }
-  >();
   const forgetting = (raw: unknown): { forgetPulled?: boolean } =>
     // A request with no body asks for nothing.
     raw === undefined ? {} : { forgetPulled: record(raw)['forgetPulled'] === true };
@@ -808,10 +802,6 @@ export function createConnectorRoutes(
           }
         }
         await exists(id);
-        const done = <T extends object>(input: T): T => {
-          if (captured !== undefined) arrived.set(input, captured);
-          return input;
-        };
         if (caseTool === undefined && body?.['open'] === true) {
           if (Object.keys(body).length !== 1) {
             throw new ConnectorRefusedError('Choose one case action change');
@@ -852,7 +842,7 @@ export function createConnectorRoutes(
         if (seen !== undefined && requested !== seen.value) {
           throw new ConnectorRefusedError('Case action settings changed; try again');
         }
-        return done({ tool: caseTool, allowed, revision: requested });
+        return { tool: caseTool, allowed, revision: requested };
       },
       async run({ params, input }) {
         const id = params.connectorId;

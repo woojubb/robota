@@ -821,7 +821,7 @@ export function createPersonalCapabilities(
     if (activity.sealed) {
       return Promise.resolve({ status: 503, body: { error: UNIT_SEALED_MESSAGE } });
     }
-    // A route that is not declared yet is read by its method.
+    // A request that names no route is read by its method.
     const admission = rules?.admission ?? (READ_ONLY_METHODS.has(request.method) ? 'read' : 'work');
     if (admission === 'read' || admission === 'settles') return activity.track(run());
     const leave = activity.enter();
