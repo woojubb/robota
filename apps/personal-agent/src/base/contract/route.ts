@@ -108,6 +108,8 @@ export type TContract = Readonly<Record<string, TRoutes>>;
 export interface IRouteCall<TParam, TInput = undefined> {
   readonly params: TParam;
   readonly input: TInput;
+  /** The addresses the person's browser reaches this agent at, which a sign-in may return to. */
+  readonly origins: readonly string[];
 }
 
 /**

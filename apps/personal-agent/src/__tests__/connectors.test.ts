@@ -29,7 +29,10 @@ import { createStateFiles } from '../base/host/node/state-files.js';
 import { ConnectorSync } from '../sync/sync.js';
 
 import { createCaseActionScope } from '../connectors/tool-scope.js';
-import { createConnectorsApi } from '../connectors/connection.js';
+import { CONNECTOR_ROUTES } from '../connectors/contract.js';
+import { createConnectorRoutes } from '../connectors/routes.js';
+import type { IConnectorRoutesOptions } from '../connectors/routes.js';
+import { createRouter } from '../base/server/router.js';
 import { createFixtureWebRoot, startHarness } from '../testing/harness.js';
 import { testUnit } from '../testing/unit-kit.js';
 import { offeredTools, toolResults } from '../testing/scripted-model.js';
@@ -80,6 +83,30 @@ const CALENDAR: IStandInTool[] = [
   },
   { name: 'add_event', annotations: { readOnlyHint: false }, run: () => 'added' },
 ];
+
+const unusedProvisioning = async (): Promise<never> => {
+  throw new Error('provisioning is not exercised here');
+};
+
+/** The connectors' routes on their own, answering the request as the server does. */
+function createConnectorsApi(options: Omit<IConnectorRoutesOptions, 'provision' | 'origins'>) {
+  const router = createRouter(
+    { connectors: CONNECTOR_ROUTES },
+    {
+      connectors: createConnectorRoutes({
+        ...options,
+        provision: {
+          provisionedWithoutKey: { run: unusedProvisioning },
+          provisionWithoutKey: { run: unusedProvisioning },
+          provisioned: { run: unusedProvisioning },
+          provision: { input: (raw) => raw as never, run: unusedProvisioning },
+        },
+      }),
+    },
+    { origins: () => [] },
+  );
+  return (request: Parameters<typeof router.answer>[0]) => router.answer(request);
+}
 
 interface IWorld {
   readonly harness: IHarness;
@@ -1055,7 +1082,6 @@ describe('using a connected service', () => {
         sync: new ConnectorSync(w.harness.capabilities.goals),
         wiki: w.harness.capabilities.wiki,
         caseActions: scope,
-        origins: () => [],
         catalog: {} as IConnectorCatalog,
       });
       const response = await api({
@@ -1202,7 +1228,6 @@ describe('using a connected service', () => {
         caseActions: createCaseActionScope(
           createStateFiles(join(w.harness.stateDir, 'case-action-scope')),
         ),
-        origins: () => [],
         catalog: {} as IConnectorCatalog,
       });
       let captured: () => void = () => undefined;
@@ -1415,6 +1440,35 @@ describe('using a connected service', () => {
     }
   });
 
+  it('reads the version of the tool the person allows as the request arrives, before anything is awaited', async () => {
+    const w = await connected();
+    const revision = await scopeRevision(w);
+    const scope = createCaseActionScope(
+      createStateFiles(join(w.harness.stateDir, 'case-action-scope')),
+    );
+    const version = vi.spyOn(scope, 'version');
+    const api = createConnectorsApi({
+      activity: createUnitActivity(),
+      registry: w.harness.capabilities.connectors,
+      book: new ConnectorBook({
+        store: createFileConnectorStore(createStateFiles(join(w.harness.stateDir, 'connectors'))),
+      }),
+      sync: new ConnectorSync(w.harness.capabilities.goals),
+      wiki: w.harness.capabilities.wiki,
+      caseActions: scope,
+      catalog: {} as IConnectorCatalog,
+    });
+    const allow = api({
+      method: 'POST',
+      path: `/connectors/${w.id}/case-actions`,
+      segments: ['connectors', w.id, 'case-actions'],
+      query: new URLSearchParams(),
+      body: { tool: 'create_note', allowed: true, revision },
+    });
+    expect(version).toHaveBeenCalledTimes(1);
+    await allow;
+  });
+
   it('rejects an allow admitted before a reset even when its connector lookup was delayed', async () => {
     const w = await connected();
     const revision = await scopeRevision(w);
@@ -1430,7 +1484,6 @@ describe('using a connected service', () => {
       caseActions: createCaseActionScope(
         createStateFiles(join(w.harness.stateDir, 'case-action-scope')),
       ),
-      origins: () => [],
       catalog: {} as IConnectorCatalog,
     });
     let captured: () => void = () => undefined;
@@ -1459,7 +1512,6 @@ describe('using a connected service', () => {
       query: new URLSearchParams(),
       body: { tool: 'create_note', allowed: true, revision },
     });
-    const rejected = expect(allow).rejects.toThrow(/changed/u);
     try {
       await seen;
       expect(
@@ -1467,7 +1519,10 @@ describe('using a connected service', () => {
           .status,
       ).toBe(200);
       release();
-      await rejected;
+      // The version the request saw when it arrived is stale, however late its connector was looked up.
+      const refused = await allow;
+      expect(refused.status).toBe(400);
+      expect(refused.body).toEqual({ error: expect.stringMatching(/changed/u) });
       expect((await w.call('GET', ['connectors', w.id])).body.connector.caseActionTools).toEqual(
         [],
       );

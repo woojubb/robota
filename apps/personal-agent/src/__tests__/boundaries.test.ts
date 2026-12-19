@@ -94,13 +94,11 @@ interface IFileException {
 
 const edges = (from: string, to: readonly string[], removedBy: string): IEdgeException[] =>
   to.map((target) => ({ from, to: target, removedBy }));
-const files = (list: readonly string[], removedBy: string): IFileException[] =>
-  list.map((file) => ({ file, removedBy }));
 
 /** Imports that point against the table. */
 const WRONG_WAY: readonly IEdgeException[] = [
   ...edges(
-    'connectors/connection.ts',
+    'connectors/routes.ts',
     ['knowledge/wiki.ts', 'sync/keep.ts', 'sync/sync.ts'],
     'connectors declare the content they hand over instead of importing who files it',
   ),
@@ -115,22 +113,13 @@ const WRONG_WAY: readonly IEdgeException[] = [
     ['connectors/tools.ts'],
     'connectors hand in how a call is described',
   ),
-  // The connectors' routes are still answered where they were, until the connectors declare their own.
-  ...edges(
-    'base/server/pending-routes.ts',
-    ['connectors/connection.ts'],
-    'each feature declares its own routes and the router only dispatches',
-  ),
 ];
 
 /** Files outside the places that may use Node that import a built-in module. */
 const NODE_USERS: readonly IFileException[] = [];
 
 /** Files outside those places that import only types from an SDK entry point that declares no browser build. */
-const NODE_TYPES: readonly IFileException[] = files(
-  ['connectors/connection.ts', 'connectors/provisioning.ts'],
-  'the route table and the router replace its request and response types',
-);
+const NODE_TYPES: readonly IFileException[] = [];
 
 interface IImport {
   readonly specifier: string;

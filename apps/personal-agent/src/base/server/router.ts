@@ -19,8 +19,8 @@ export type TApiResponse = ILoopbackGuiApiResponse;
 export type TPersonalApi = (request: TApiRequest) => Promise<TApiResponse>;
 
 export interface IRouter {
-  /** The answer, or undefined when no route is named; the handler is called before this returns. */
-  answer(request: TApiRequest): Promise<TApiResponse> | undefined;
+  /** The answer; a request that names no route is answered `not found`. The handler is called before this returns. */
+  answer(request: TApiRequest): Promise<TApiResponse>;
   /** How the unit treats the route the request names; undefined when none is named. */
   rulesOf(request: TApiRequest): IRouteRules | undefined;
 }
@@ -30,7 +30,11 @@ interface IBoundRoute {
   readonly segments: readonly string[];
   readonly rules: IRouteRules;
   readonly input?: (raw: unknown, params: Record<string, string>) => unknown;
-  readonly run: (call: { params: Record<string, string>; input?: unknown }) => Promise<unknown>;
+  readonly run: (call: {
+    params: Record<string, string>;
+    input?: unknown;
+    origins: readonly string[];
+  }) => Promise<unknown>;
 }
 
 const isParameter = (segment: string): boolean => segment.startsWith(':');
@@ -100,9 +104,15 @@ const succeeded = (route: IBoundRoute, result: unknown): TApiResponse => {
   return { status, body };
 };
 
+export interface IRouterOptions {
+  /** The addresses the person's browser reaches this agent at, as of the request; none until the agent has them. */
+  readonly origins?: () => readonly string[];
+}
+
 export function createRouter<C extends TContract>(
   contract: C,
   handlers: TBoundContract<C>,
+  options: IRouterOptions = {},
 ): IRouter {
   const routes = bind(contract, handlers);
   const find = (request: TApiRequest): IBoundRoute | undefined => {
@@ -117,20 +127,22 @@ export function createRouter<C extends TContract>(
     rulesOf: (request) => find(request)?.rules,
     answer(request) {
       const route = find(request);
-      if (route === undefined) return undefined;
+      if (route === undefined)
+        return Promise.resolve({ status: 404, body: { error: 'not found' } });
       try {
         const params: Record<string, string> = {};
         route.segments.forEach((segment, at) => {
           if (isParameter(segment)) params[segment.slice(1)] = request.segments[at] ?? '';
         });
         const raw = request.method === 'GET' ? request.query : request.body;
+        const origins = options.origins?.() ?? [];
         const taken = route.input?.(raw, params);
         const outcome =
           route.input === undefined
-            ? route.run({ params })
+            ? route.run({ params, origins })
             : isPromise(taken)
-              ? taken.then((input) => route.run({ params, input }))
-              : route.run({ params, input: taken });
+              ? taken.then((input) => route.run({ params, input, origins }))
+              : route.run({ params, input: taken, origins });
         return outcome.then(
           (result) => succeeded(route, result),
           (error: unknown) => refused(error),

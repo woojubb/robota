@@ -55,7 +55,7 @@ import { createGoalRunner } from './goals/runner.js';
 import { watchBrowser } from './browser/watched.js';
 import { CONSENT_CALLBACK_PATH, createConsentBroker } from './connectors/node/consent.js';
 import { createConnectorCatalog } from './connectors/catalog-source.js';
-import { createConnectorsApi } from './connectors/connection.js';
+import { createConnectorRoutes } from './connectors/routes.js';
 import { createMcpConnectorProtocol } from './connectors/node/mcp-protocol.js';
 import { createProvisionedConnectorStore } from './connectors/provisioned-store.js';
 import { createConnectorProvisioning } from './connectors/provisioning.js';
@@ -97,7 +97,6 @@ import { createFileDeliveryLog } from './tasks/offers/delivery-log.js';
 import { createFileOfferPreferences } from './tasks/offers/preferences.js';
 import { createOfferService } from './tasks/shelf.js';
 import { createReadinessContextSource } from './tasks/catalog/readiness-context.js';
-import { createPersonalApi } from './base/server/pending-routes.js';
 import { createRouter } from './base/server/router.js';
 import {
   UNIT_PAUSED_MESSAGE,
@@ -705,92 +704,93 @@ export function createPersonalCapabilities(
     );
     return task;
   };
-  /** The routes the features declare for themselves; the rest are still answered by `pending`. */
-  const table = createRouter(CONTRACT, {
-    knowledge: createKnowledgeRoutes({ wiki, stays: FORGET_STAYS }),
-    goals: createGoalRoutes({ goals, runner: () => runner }),
-    cases: createCaseRoutes({
-      cases,
-      goals,
-      caseBindings,
-      reactions,
-      // The answer is recorded already; the agent's turn on the case starts behind it and may fail without
-      // touching it.
-      captureCaseAction: (caseId, feedItemId) =>
-        captureCaseAction(caseId, feedItemId, {
-          binding: (id) => bindings.authoritySnapshot(id),
-          scope: (id) => caseActions.exclusive(async () => caseActions.snapshot(id)),
+  /** Every route: each feature declares its own, and the router only dispatches. */
+  const table = createRouter(
+    CONTRACT,
+    {
+      knowledge: createKnowledgeRoutes({ wiki, stays: FORGET_STAYS }),
+      goals: createGoalRoutes({ goals, runner: () => runner }),
+      cases: createCaseRoutes({
+        cases,
+        goals,
+        caseBindings,
+        reactions,
+        // The answer is recorded already; the agent's turn on the case starts behind it and may fail without
+        // touching it.
+        captureCaseAction: (caseId, feedItemId) =>
+          captureCaseAction(caseId, feedItemId, {
+            binding: (id) => bindings.authoritySnapshot(id),
+            scope: (id) => caseActions.exclusive(async () => caseActions.snapshot(id)),
+          }),
+        ...(answerOutbox !== undefined && {
+          recoverCaseAnswer: async (feedItemId) => {
+            let recovered: readonly import('./cases/types.js').ICase[];
+            try {
+              recovered = await answerOutbox.recover(feedItemId);
+            } catch {
+              throw new CaseRefusedError(
+                'This answer needs manual recovery. Stop all agents and follow the Personal Agent guide.',
+              );
+            }
+            if (recovered.length === 0) return undefined;
+            void runner?.runDue().catch(() => undefined);
+            return recovered[0];
+          },
         }),
-      ...(answerOutbox !== undefined && {
-        recoverCaseAnswer: async (feedItemId) => {
-          let recovered: readonly import('./cases/types.js').ICase[];
-          try {
-            recovered = await answerOutbox.recover(feedItemId);
-          } catch {
-            throw new CaseRefusedError(
-              'This answer needs manual recovery. Stop all agents and follow the Personal Agent guide.',
-            );
-          }
-          if (recovered.length === 0) return undefined;
+        onCaseAnswered: () => {
           void runner?.runDue().catch(() => undefined);
-          return recovered[0];
         },
       }),
-      onCaseAnswered: () => {
-        void runner?.runDue().catch(() => undefined);
-      },
-    }),
-    ideas: createIdeaRoutes({ ideas, goals }),
-    spaces: createSpaceRoutes({ spaces, wiki, layout }),
-    menu: createMenuRoutes(layout),
-    conversations: createConversationRoutes(sideChats),
-    browser: createBrowserRoutes({
-      browser: watchedBrowser,
-      available: browserAvailable,
-      interruptWork: () => {
-        runner?.interrupt();
-        channelTurns?.interrupt();
-      },
-    }),
-    delivery: createDeliveryRoutes({
-      delivery,
-      notificationAddress,
-      notifications,
-      vapid: pushVapid,
-      subscriptions: pushSubscriptions,
-    }),
-    tasks: createTaskRoutes(taskCatalog, launches, offers),
-    settings: createSettingsRoutes({
-      stateDir: options.stateDir,
-      environment: options.environment,
-      ...(options.providerAuthority !== undefined && {
-        providerAuthority: options.providerAuthority,
+      ideas: createIdeaRoutes({ ideas, goals }),
+      spaces: createSpaceRoutes({ spaces, wiki, layout }),
+      menu: createMenuRoutes(layout),
+      conversations: createConversationRoutes(sideChats),
+      browser: createBrowserRoutes({
+        browser: watchedBrowser,
+        available: browserAvailable,
+        interruptWork: () => {
+          runner?.interrupt();
+          channelTurns?.interrupt();
+        },
       }),
-      browserAvailable,
-    }),
-  });
-  /** What no feature has declared yet. */
-  const pending = createPersonalApi({
-    connectors: createConnectorsApi({
-      registry: connectors,
-      book: connectorBook,
-      caseActions,
-      provision,
-      sync: connectorSync,
-      wiki,
-      activity,
-      origins: () => guiOrigins,
-      catalog: createConnectorCatalog({
-        files: host.files(),
-        ...(options.connectorRegistryUrl !== undefined && {
-          registryUrl: options.connectorRegistryUrl,
+      delivery: createDeliveryRoutes({
+        delivery,
+        notificationAddress,
+        notifications,
+        vapid: pushVapid,
+        subscriptions: pushSubscriptions,
+      }),
+      tasks: createTaskRoutes(taskCatalog, launches, offers),
+      settings: createSettingsRoutes({
+        stateDir: options.stateDir,
+        environment: options.environment,
+        ...(options.providerAuthority !== undefined && {
+          providerAuthority: options.providerAuthority,
         }),
-        ...(options.connectorNetwork?.fetch !== undefined && {
-          fetch: options.connectorNetwork.fetch,
+        browserAvailable,
+      }),
+      connectors: createConnectorRoutes({
+        registry: connectors,
+        book: connectorBook,
+        caseActions,
+        provision,
+        sync: connectorSync,
+        wiki,
+        activity,
+        catalog: createConnectorCatalog({
+          files: host.files(),
+          ...(options.connectorRegistryUrl !== undefined && {
+            registryUrl: options.connectorRegistryUrl,
+          }),
+          ...(options.connectorNetwork?.fetch !== undefined && {
+            fetch: options.connectorNetwork.fetch,
+          }),
         }),
       }),
-    }),
-  });
+    },
+    // The addresses the person's browser reaches this agent at are known once the agent is attached.
+    { origins: () => guiOrigins },
+  );
   const trackApi =
     (api: TPersonalApi): TPersonalApi =>
     (request) => {
@@ -895,7 +895,7 @@ export function createPersonalCapabilities(
     landing: { path: CONSENT_CALLBACK_PATH, handle: (query) => consent.land(query) },
     channels,
     runner: () => runner,
-    api: trackApi((request) => table.answer(request) ?? pending(request)),
+    api: trackApi((request) => table.answer(request)),
     attach: async (agent, attachOptions) => {
       guiOrigins = attachOptions?.guiOrigins ?? [];
       if (attachOptions?.conversations !== undefined) forgetting.bind(attachOptions.conversations);

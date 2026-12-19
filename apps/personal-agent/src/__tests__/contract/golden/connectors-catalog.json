@@ -272,7 +272,7 @@
     "shape": {
       "error": "string"
     },
-    "error": "no such connector"
+    "error": "not found"
   },
   "suggestion-creates-nothing": {
     "status": 200,

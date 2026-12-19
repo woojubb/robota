@@ -359,7 +359,7 @@
     "shape": {
       "error": "string"
     },
-    "error": "no such connector"
+    "error": "not found"
   },
   "open-the-page-settings": {
     "status": 200,
