@@ -1,4 +1,5 @@
 /** What a small hosted service needs whatever it is about. See docs/SPEC.md. */
+export * from './durable.js';
 export * from './http/frame.js';
 export * from './http/https.js';
 export * from './http/network.js';

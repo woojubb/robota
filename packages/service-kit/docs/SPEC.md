@@ -2,7 +2,7 @@
 
 ## Purpose
 
-What a small hosted service needs whatever it is about, so that a second service stands on the same parts instead of a copy of them: signing people in by a mailed code and holding their session, the frame of an HTTP API that is served over https only, a mail, cleaning the text people send and reading the text of a page, a client of the hosted platform's public API, and what the tests of such a service need.
+What a small hosted service needs whatever it is about, so that a second service stands on the same parts instead of a copy of them: signing people in by a mailed code and holding their session, the frame of an HTTP API that is served over https only, a mail, cleaning the text people send and reading the text of a page, a client of the hosted platform's public API, and what the tests and the delivery of such a service need.
 
 ## Contract
 
@@ -18,12 +18,13 @@ What a small hosted service needs whatever it is about, so that a second service
 - A session cookie cannot be read by scripts and is bound to the host that set it. Each service names its own; only on a loopback address is it a plain one, because a browser drops a secure one there.
 - Text from people is measured in code points and never cut inside one. What goes into html is escaped, and a header of a mail is one line.
 - Reading a page costs a bounded amount of work however the page is built, and says when it stopped before the end.
+- A delivery can tell whether a commit would take the live store back to an older schema, and when the new version answers.
 - The stand-in platform refuses what the platform refuses, so a test that passes on it says something about the real one.
 
 ## Invariants
 
 - Nothing here depends on another package at run time, and importing it does nothing, so a service's bundle holds only what the service uses.
-- The main entry and the stand-in platform run wherever a Worker runs. What needs Node is an entry that a Worker's bundle fails on instead of taking in.
+- The main entry and the stand-in platform run wherever a Worker runs. What needs Node, for tests or a delivery, is an entry that a Worker's bundle fails on instead of taking in.
 - No text, limit or rule here belongs to one product.
 - The rules of signing in are synchronous and no code, token or network reaches them, only digests, so inside a Durable Object each is one uninterrupted step.
 - The tables of signing in belong to the store of each service that has them: changing them is a new schema version, with a migration, in every one.
@@ -36,7 +37,7 @@ What a small hosted service needs whatever it is about, so that a second service
 
 ## Design decisions
 
-- The package is its source: there is no build, because the bundler, the typecheck, the test runner and Node each read it as it is, and a delivery that had to build it first would have one more way to fail.
-- One package with entries for code and tests instead of one for each topic, because every part is small and what is not used drops out of a bundle.
+- The package is its source: there is no build, because the bundler, the typecheck and the test runner read it as it is, and a delivery that had to build it first would have one more way to fail. What a delivery itself runs is therefore plain JavaScript.
+- One package with entries for code, tests and delivery instead of one for each topic, because every part is small and what is not used drops out of a bundle.
 - The limits on codes are fixed here and not parameters, because they guard the same mailboxes and the same guessing whatever the service is about.
 - The client is plain `fetch` written from the platform's public contract, not the client of the hosting kit, because a service here stands for any customer and must not lean on what only this repository can see.
