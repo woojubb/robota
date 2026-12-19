@@ -20,6 +20,7 @@ const yoga = entry('yoga', {
   date: '2026-12-24',
   time: '19:00',
   at: '2026-12-24T10:00:00Z',
+  speaksAt: '2026-12-24T09:00:00Z',
   repeat: { every: 'week', days: [4] },
   leadMinutes: 60,
 });
@@ -50,6 +51,27 @@ const own = (
 };
 
 describe('what a run is told', () => {
+  it('says of which entries the person has been told, so that they are not promised again', () => {
+    const at = '2026-12-19T00:30:00Z';
+    const { instructions } = ask({
+      entries: [
+        entry('gas', { at }),
+        entry('tax', { at, speaksAt: at }),
+        entry('dentist', { kind: 'appointment', at, leadMinutes: 60 }),
+        entry('bedding', { kind: 'todo', date: '2026-12-19' }),
+      ],
+    }).request;
+    const lines = Object.fromEntries(
+      ['gas', 'tax', 'dentist', 'bedding'].map((id) => [
+        id,
+        instructions.split('\n').find((line) => line.endsWith(`"title of ${id}"`)),
+      ]),
+    );
+    expect(lines['gas']).toContain('you have told them');
+    expect(lines['dentist']).toContain('you will not speak of it again');
+    for (const id of ['tax', 'bedding']) expect(lines[id]).not.toContain('you ');
+  });
+
   it('holds the rules, the way of speaking, the person, their entries and memories, the calendar, the clock, and last that only a tool does anything', () => {
     const { request, refs, agent } = ask({
       entries: [
