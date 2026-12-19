@@ -365,7 +365,7 @@ async function main() {
     git(cwd, 'rev-parse', 'HEAD'),
   );
   if (kind === 'static') {
-    run(
+    if (plan.checks.length) run(
       '-r',
       ...filters(plan.checks),
       '--workspace-concurrency=-1',
