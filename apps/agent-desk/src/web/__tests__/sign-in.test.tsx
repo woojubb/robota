@@ -61,9 +61,14 @@ const kept = () => keptCodeRequests().map(({ requestId }) => requestId);
 const tried = (opened: IOpened[]) => opened.map(({ requestId }) => requestId);
 
 describe('SignIn', () => {
-  beforeEach(() => sessionStorage.clear());
+  beforeEach(() => {
+    sessionStorage.clear();
+    // The clock stands still, so a countdown reads the same however slow the machine is.
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now());
+  });
   afterEach(() => {
     cleanup();
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
@@ -106,7 +111,7 @@ describe('SignIn', () => {
     await screen.findByText(en.signIn.resent);
     expect(asked).toEqual([{ email: EMAIL, locale: 'en' }]);
     expect(kept()).toEqual(['request-1', 'old-0']);
-    expect(screen.getByText(/another code in (?:60|59) s/u)).toBeTruthy();
+    expect(screen.getByText(/another code in 60 s/u)).toBeTruthy();
     await enterCode();
     await waitFor(() => expect(tried(opened)).toEqual(['request-1']));
   });
