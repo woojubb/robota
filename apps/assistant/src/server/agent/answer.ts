@@ -102,7 +102,8 @@ function inline(text: string): string {
 }
 
 export function readAnswer(text: string, refs: IRefs): { text: string; used: string[] } {
-  const marked = withoutMarks(text.replace(/\r\n?/gu, '\n'), refs);
+  const spaced = text.replace(/\r\n?/gu, '\n').replace(/[^\S\n]+/gu, ' ');
+  const marked = withoutMarks(spaced, refs);
   const lines = withoutTables(marked.text.split('\n'))
     .flatMap((line) => line.split(/<br\s*\/?>/iu))
     .filter((line) => !FENCE_OR_RULE.test(line))

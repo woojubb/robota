@@ -1,5 +1,5 @@
 /** Carries out the tool calls of one reply, each at most once and none that the person has to decide first. */
-import { cut } from '@robota-sdk/service-kit';
+import { cut, errorKind } from '@robota-sdk/service-kit';
 
 import { LIMITS, type TErrorCode } from '../../shared/contract';
 import type { ICore } from '../person/core';
@@ -69,15 +69,13 @@ export function createCarryOut(
     try {
       return work();
     } catch (error) {
-      const refused = error instanceof Refusal ? error.code : undefined;
-      const kind = refused ?? (error instanceof Error ? error.name : 'unknown');
-      host.log('failed', { what: `tool ${tool.name}`, kind });
-      return wrong((refused && REFUSED[refused]) ?? FAILED);
+      host.log('failed', { what: `tool ${tool.name}`, kind: errorKind(error) });
+      return wrong((error instanceof Refusal && REFUSED[error.code]) || FAILED);
     }
   }
-  /** In a step of its own: what a tool began before it failed is undone, also inside a larger change. */
+  /** In a step of its own, so that what a tool began before it failed is taken back alone. */
   const attempt = (tool: ITool, work: () => IToolOutcome): IToolOutcome =>
-    guarded(tool, () => core.change(() => core.sql.transaction(work)));
+    guarded(tool, () => core.change(work));
 
   function plan(call: TCall, context: ICallContext): IPlanned {
     const tool = tools().find(({ name }) => name === call.name);
@@ -119,7 +117,7 @@ export function createCarryOut(
 
     return planned.map(({ call, outcome, tool, args, many }) => {
       if (outcome || !tool || !args) return asResult(call.id, outcome ?? wrong(FAILED));
-      if (many && asks) return asResult(call.id, propose(tool, many));
+      if (many && many.ids.length > 0 && asks) return asResult(call.id, propose(tool, many));
       return asResult(
         call.id,
         attempt(tool, () => tool.run(args, { ...context, call: call.id })),

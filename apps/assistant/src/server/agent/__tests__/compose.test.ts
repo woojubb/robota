@@ -79,6 +79,17 @@ describe('what a run is told', () => {
     ]);
   });
 
+  it('says when there is more on the agenda or in memory than it shows', () => {
+    const entries = Array.from({ length: 41 }, (_, at) => entry(`e${at}`));
+    const memories = [{ id: 'coffee', text: 'drinks no coffee' }];
+    const text = ask({ entries, memories, memoriesInAll: 2 }).request.instructions;
+    expect(text).toContain('There is more on the agenda');
+    expect(text).toContain('You remember more');
+    const all = ask({ entries: entries.slice(1), memories }).request.instructions;
+    expect(all).not.toContain('There is more on the agenda');
+    expect(all).not.toContain('You remember more');
+  });
+
   it('speaks the way and the language the person chose', async () => {
     const s = stage();
     const speech = () =>

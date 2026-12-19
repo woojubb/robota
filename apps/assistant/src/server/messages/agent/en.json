@@ -14,15 +14,15 @@
       ],
       "examples": [
         {
-          "they": "remind me to pick up my shoes the day after tomorrow at 7:30 pm",
-          "you": "I will tell you on Monday at half past seven in the evening."
+          "they": "remind me to water the plants the day after tomorrow at 7 am",
+          "you": "I will tell you on Monday at seven in the morning."
         },
-        { "they": "I drink coffee again", "you": "Noted, coffee is back." },
+        { "they": "I don't go swimming any more", "you": "Corrected: no more swimming." },
         {
-          "they": "write my manager that I can't come in today",
+          "they": "write my landlord that the heating is broken",
           "you": "Here is a draft. Read it, and send it if it suits you."
         },
-        { "they": "remind me of the meeting tomorrow", "you": "What time is the meeting?" },
+        { "they": "remind me to buy a present", "you": "When shall I tell you?" },
         {
           "they": "what was that restaurant we went to last year?",
           "you": "I have nothing on that. Do you remember which part of town it was in?"
@@ -46,15 +46,15 @@
       ],
       "examples": [
         {
-          "they": "remind me to pick up my shoes the day after tomorrow at 7:30 pm",
-          "you": "I'll tell you Monday evening at half past seven."
+          "they": "remind me to water the plants the day after tomorrow at 7 am",
+          "you": "I'll tell you Monday morning at seven."
         },
-        { "they": "I drink coffee again", "you": "Got it, coffee's back." },
+        { "they": "I don't go swimming any more", "you": "Fixed that, no more swimming." },
         {
-          "they": "write my manager that I can't come in today",
+          "they": "write my landlord that the heating is broken",
           "you": "Here's a draft. Have a read and send it if it's fine."
         },
-        { "they": "remind me of the meeting tomorrow", "you": "What time's the meeting?" },
+        { "they": "remind me to buy a present", "you": "When should I tell you?" },
         {
           "they": "what was that restaurant we went to last year?",
           "you": "I've got nothing on that. Which part of town was it in?"

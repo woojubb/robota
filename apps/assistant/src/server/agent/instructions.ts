@@ -31,6 +31,8 @@ interface IList {
   title: string;
   none: string;
   lines: string[];
+  /** There is more than the lines. */
+  unseen: boolean;
   more: string;
   most: number;
 }
@@ -83,7 +85,7 @@ export function entryLine(entry: IEntryView, ref: string, zone: string): string 
 }
 
 /** As many lines as fit into both the list's own bound and the room left. */
-function fitted({ title, none, lines, more, most }: IList, room: number): string {
+function fitted({ title, none, lines, unseen, more, most }: IList, room: number): string {
   if (lines.length === 0) return none;
   const shown: string[] = [];
   let left = Math.min(most, room - title.length - more.length - 2);
@@ -92,31 +94,32 @@ function fitted({ title, none, lines, more, most }: IList, room: number): string
     if (left < 0) break;
     shown.push(line);
   }
-  const cut = shown.length < lines.length;
+  const cut = unseen || shown.length < lines.length;
   return [title, ...shown, ...(cut ? [more] : [])].join('\n');
 }
 
 function entryList({ entries, refs, profile }: IKnown): IList {
-  const lines = entries
-    .filter(({ kind }) => kind !== 'briefing')
+  const own = entries.filter(({ kind }) => kind !== 'briefing');
+  const lines = own
+    .slice(0, ENTRIES_SHOWN)
     .map((entry) => entryLine(entry, refs.ref('e', entry.id), profile.zone));
   return {
     title: 'On their agenda, the soonest first:',
     none: 'Nothing is on their agenda.',
     lines,
+    unseen: own.length > lines.length,
     more: 'There is more on the agenda than shown here; your tools find the rest.',
     most: ENTRIES_CHARS,
   };
 }
 
 function memoryList({ memories, memoriesInAll, refs }: IKnown): IList {
-  const more = 'You remember more than is shown here; your tools find the rest.';
-  const unseen = memoriesInAll > memories.length;
   return {
-    title: `What you remember about them:${unseen ? ` (${more})` : ''}`,
+    title: 'What you remember about them:',
     none: 'You remember nothing about them yet.',
     lines: memories.map(({ id, text }) => `${refs.ref('m', id)}: ${JSON.stringify(text)}`),
-    more,
+    unseen: memoriesInAll > memories.length,
+    more: 'You remember more than is shown here; your tools find the rest.',
     most: MEMORIES_CHARS + memories.length * 10,
   };
 }

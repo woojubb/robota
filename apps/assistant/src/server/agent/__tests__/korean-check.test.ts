@@ -7,13 +7,12 @@ import { createPlatform } from '@robota-sdk/service-kit';
 import { fakePlatform, type IStage } from '@robota-sdk/service-kit/testing';
 import { describe, expect, it } from 'vitest';
 
-import { judge, matches, runSet } from '../../../../scripts/korean-check.mjs';
+import { judge, matches, openDesk, runSet } from '../../../../scripts/korean-check.mjs';
 import { isClock, isDate } from '../../time/zone';
 import set from '../__fixtures__/korean.json';
 import { agentStage } from './parts';
 
 const { cases, ...manner } = set;
-const named = (name: string) => cases.find((one) => one.name.includes(name)) ?? cases[0];
 const good = { status: 'succeeded', calls: [], text: 'Fine.', used: [] };
 const faults = (one: object, seen: object = {}): string[] =>
   judge(one, { ...good, ...seen }, manner);
@@ -79,6 +78,42 @@ describe('a conversation is judged', () => {
     const casual = manner.never.casual[0] ?? '';
     expect(faults({ speech: 'casual' }, { text: casual })).toHaveLength(1);
     expect(faults({}, { text: casual })).toEqual([]);
+  });
+});
+
+describe('the person of a conversation', () => {
+  it("is made through the app's own routes, and a part that refuses is named", async () => {
+    const { s } = agentStage();
+    const asked: [string, unknown][] = [];
+    const said: object[] = [];
+    let status = 200;
+    s.ports.thread.add = (item) => said.push(item);
+    const request = (route: string, { body }: { body: unknown }) => {
+      asked.push([route, body]);
+      return Promise.resolve({ status });
+    };
+    const opening = { ...s, core: s.core, ports: s.ports, request };
+    const one = {
+      name: 'tea',
+      entries: [{ kind: 'todo', title: 'x' }],
+      memories: [{ text: 'likes tea', about: 'me' }],
+      history: [
+        { who: 'person', text: 'Hello' },
+        { who: 'assistant', text: 'Good morning' },
+      ],
+    };
+    await openDesk(() => opening, one, manner);
+    expect(asked.map(([route]) => route)).toEqual([
+      'PATCH /profile',
+      'POST /agenda',
+      'POST /memories',
+    ]);
+    expect(said).toMatchObject([
+      { cause: 'said', at: s.world.now - 120_000 },
+      { cause: 'answer', at: s.world.now - 60_000 },
+    ]);
+    status = 404;
+    await expect(openDesk(() => opening, one, manner)).rejects.toThrow('answered 404');
   });
 });
 
@@ -152,7 +187,7 @@ describe('the set is run', () => {
   });
 
   it('runs as a script on the real person, and prints neither address nor key', async () => {
-    const thanks = named('\uACE0\uB9D9');
+    const small = cases.find(({ about }) => about === 'small talk');
     const fake = fakePlatform();
     fake.state.script = () => [{ output: 'Fine.', units: 900 }];
     const server = createServer((request, response) => {
@@ -170,7 +205,7 @@ describe('the set is run', () => {
     await once(server, 'listening');
     const { port } = server.address() as AddressInfo;
     const script = new URL('../../../../scripts/korean-check.mjs', import.meta.url).pathname;
-    const args = ['--limit-usd', '1', '--usd-per-million', '1', '--only', thanks?.name ?? ''];
+    const args = ['--limit-usd', '1', '--usd-per-million', '1', '--only', small?.name ?? ''];
     const child = spawn(process.execPath, [script, ...args], {
       env: { ...process.env, PLATFORM_URL: `http://127.0.0.1:${port}`, PLATFORM_KEY: 'secret-key' },
     });

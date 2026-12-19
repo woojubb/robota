@@ -101,6 +101,16 @@ describe('a reply with several calls', () => {
     ]);
   });
 
+  it('leaves a call that names nothing there is to its tool, also beside a card', () => {
+    const { carry, ran, proposed } = ready();
+    carry(
+      ['remove_entries', { refs: ['e1', 'e2', 'e3'] }],
+      ['change_entries', { refs: ['e9'], done: true }],
+    );
+    expect(proposed).toHaveLength(1);
+    expect(ran.map(({ name }) => name)).toEqual(['change_entries']);
+  });
+
   it('goes on after a tool that failed, which leaves nothing behind and only its name in the log', () => {
     const { s, carry, ran } = ready();
     const [broke, full, added] = s.core.change(() =>
@@ -113,7 +123,7 @@ describe('a reply with several calls', () => {
     expect(ran).toHaveLength(1);
     expect(s.ports.profile.get().callMe).toBeUndefined();
     expect(s.world.logs).toEqual([
-      { event: 'failed', detail: { what: 'tool break_down', kind: 'TypeError' } },
+      { event: 'failed', detail: { what: 'tool break_down', kind: 'error' } },
       { event: 'failed', detail: { what: 'tool say_full', kind: 'full' } },
     ]);
   });
