@@ -34,6 +34,42 @@ describe('the tables of an object', () => {
     expect(() => takeSteps(sql, [FIRST], 2, () => undefined)).toThrow(/newer version/u);
   });
 
+  it('refuses an unknown part before changing an earlier part', () => {
+    const { sql } = nodeSql();
+    bringObjectUp(
+      sql,
+      [],
+      [
+        { name: 'first', tables: [FIRST] },
+        { name: 'later', tables: [['CREATE TABLE b (n INTEGER)']] },
+      ],
+    );
+    const before = sql.all('SELECT * FROM steps ORDER BY part');
+    expect(() => bringObjectUp(sql, [], [{ name: 'first', tables: [FIRST, SECOND] }])).toThrow(
+      /newer version/u,
+    );
+    expect(sql.all('SELECT * FROM steps ORDER BY part')).toEqual(before);
+    expect(sql.all('PRAGMA table_info(a)')).toHaveLength(1);
+  });
+
+  it('refuses a newer later part before changing an earlier part', () => {
+    const { sql } = nodeSql();
+    const first = { name: 'first', tables: [FIRST, SECOND] };
+    const later = { name: 'later', tables: [['CREATE TABLE b (n INTEGER)']] };
+    bringObjectUp(
+      sql,
+      [],
+      [
+        { name: first.name, tables: [FIRST] },
+        { name: later.name, tables: [...later.tables, ['ALTER TABLE b ADD COLUMN m INTEGER']] },
+      ],
+    );
+    const before = sql.all('SELECT * FROM steps ORDER BY part');
+    expect(() => bringObjectUp(sql, [], [first, later])).toThrow(/newer version/u);
+    expect(sql.all('SELECT * FROM steps ORDER BY part')).toEqual(before);
+    expect(sql.all('PRAGMA table_info(a)')).toHaveLength(1);
+  });
+
   it('are to the letter those of the objects there are, with a column for each list', () => {
     const { sql } = nodeSql();
     bringObjectUp(sql, ['tasks', 'notes'], []);

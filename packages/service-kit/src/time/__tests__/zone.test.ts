@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { validTimeZone } from '../../text.js';
 import { namedMoment } from '../named.js';
@@ -35,11 +35,34 @@ describe('a wall clock', () => {
 });
 
 describe('the zone of the machine', () => {
+  it('does not accept a fixed offset as a named profile zone', () => {
+    expect(validTimeZone('+09:00')).toBe(false);
+    expect(validTimeZone(undefined)).toBe(false);
+  });
+
   it('is the one its own clock shows', () => {
     const zone = machineZone();
     expect(validTimeZone(zone)).toBe(true);
     const noon = new Date(2026, 6, 1, 12, 34);
     expect(zonedParts(noon.getTime(), zone)).toEqual({ date: '2026-07-01', time: '12:34' });
+  });
+
+  it('keeps quiet hours on a machine whose time zone has no name', () => {
+    const name = vi
+      .spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions')
+      .mockReturnValue({ timeZone: undefined } as unknown as Intl.ResolvedDateTimeFormatOptions);
+    const offset = vi.spyOn(Date.prototype, 'getTimezoneOffset').mockReturnValue(-540);
+    try {
+      const morning = Date.parse('2026-12-20T00:00:00Z');
+      expect(machineZone()).toBe('Etc/GMT-9');
+      expect(zonedParts(morning, machineZone())).toEqual({ date: '2026-12-20', time: '09:00' });
+
+      offset.mockReturnValue(-345);
+      expect(zonedParts(morning, machineZone())).toEqual({ date: '2026-12-20', time: '05:45' });
+    } finally {
+      name.mockRestore();
+      offset.mockRestore();
+    }
   });
 });
 

@@ -42,9 +42,17 @@ export function bringObjectUp(
       sql.run(STEPS);
       for (const statement of coreTables(lists)) sql.run(statement);
     });
+  const known = new Map(parts.map(({ name, tables = [] }) => [name, tables.length]));
+  const recorded = sql.all('SELECT part, done FROM steps');
+  for (const row of recorded) {
+    const name = String(row['part']);
+    const length = known.get(name);
+    if (length === undefined || numberOf(row, 'done') > length)
+      throw new Error(`These tables were written by a newer version (part ${name})`);
+  }
+  const doneByPart = new Map(recorded.map((row) => [String(row['part']), numberOf(row, 'done')]));
   for (const { name, tables = [] } of parts) {
-    const done = sql.all('SELECT done FROM steps WHERE part = ?', name)[0];
-    takeSteps(sql, tables, numberOf(done ?? {}, 'done'), (count) =>
+    takeSteps(sql, tables, doneByPart.get(name) ?? 0, (count) =>
       sql.run(
         'INSERT INTO steps (part, done) VALUES (?, ?) ON CONFLICT (part) DO UPDATE SET done = excluded.done',
         name,
