@@ -9,10 +9,13 @@ export interface IRouteRules {
 
 /** A successful answer with a status other than the usual 200. */
 export class Answered<T> {
-  constructor(
-    readonly status: number,
-    readonly body: T,
-  ) {}
+  readonly status: number;
+  readonly body: T;
+
+  constructor(status: number, body: T) {
+    this.status = status;
+    this.body = body;
+  }
 }
 
 export interface IShape<T> {
