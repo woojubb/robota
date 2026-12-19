@@ -191,6 +191,28 @@ describe('an answer', () => {
     }
   });
 
+  it('finds an accepted answer after both repeatable sends lose their receipts', async () => {
+    for (const [path, answer] of answers) {
+      const { client, called } = reach(LOST, LOST, moved);
+      expect(await answer(client)).toEqual({ id: 'run-00000001', status: 'running' });
+      expect(called()).toEqual([`POST ${path}/answer`, `POST ${path}/answer`, `GET ${path}`]);
+    }
+  });
+
+  it('keeps the unanswered fault when observing the run also fails', async () => {
+    const { client, called } = reach(LOST, refused('internal', 502), LOST);
+    expect(await refusalOf(client.answerRun('run-00000001', body))).toMatchObject({
+      code: 'internal',
+      status: 502,
+    });
+    expect(called()).toEqual([
+      'POST /v1/runs/run-00000001/answer',
+      'POST /v1/runs/run-00000001/answer',
+      'GET /v1/runs/run-00000001',
+      'GET /v1/runs/run-00000001',
+    ]);
+  });
+
   it('that somebody else gave first, or that came after the end, goes by the run too', async () => {
     const asksMore = { id: 'run-00000001', status: 'requires_action', action: { id: 'act_2' } };
     const over = { id: 'run-00000001', status: 'failed', error: { code: 'expired', message: '' } };

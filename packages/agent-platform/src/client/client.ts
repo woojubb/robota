@@ -411,10 +411,11 @@ export class PlatformClient {
     try {
       return await send();
     } catch (error) {
-      if (!(error instanceof PlatformApiError) || error.code !== 'run_conflict') throw error;
-      const run = await read();
-      if (run.action?.id === actionId) throw error;
-      return run;
+      const unsure =
+        isUnanswered(error) || (error instanceof PlatformApiError && error.code === 'run_conflict');
+      const run = unsure ? await read().catch(() => undefined) : undefined;
+      if (run && run.action?.id !== actionId) return run;
+      throw error;
     }
   }
 
