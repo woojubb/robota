@@ -4,12 +4,13 @@ import { randomBytes, sessionCookies, type ISessionLife } from '@robota-sdk/serv
 export const SESSION_LIFETIME_MS = 30 * 86_400_000;
 export const SESSION: ISessionLife = { lifetimeMs: SESSION_LIFETIME_MS, renewed: false };
 
+export const cookies = sessionCookies('desk_session', SESSION);
 export const {
   name: cookieName,
   issue: sessionCookie,
   clear: clearedCookie,
   read: readSessionToken,
-} = sessionCookies('desk_session', SESSION);
+} = cookies;
 
 const SLUG_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
 export const SLUG_LENGTH = 10;
