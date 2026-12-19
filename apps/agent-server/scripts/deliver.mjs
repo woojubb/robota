@@ -15,6 +15,12 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { checkDelivered } from './run-check.mjs';
+import {
+  deliveredVersion,
+  executorApplication,
+  readExecutorAttestation,
+  waitForExecutorRollout,
+} from './executor-rollout.mjs';
 
 const app = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TARGETS = {
@@ -29,8 +35,10 @@ const wrangler = (args, capture = false) =>
   execFileSync('npx', ['--yes', 'wrangler@4.171.0', ...args], {
     cwd: app,
     encoding: 'utf8',
+    ...(capture ? { timeout: 30_000, maxBuffer: 8 * 1024 * 1024 } : {}),
     stdio: ['ignore', capture ? 'pipe' : 'inherit', 'inherit'],
   });
+const listed = (args) => JSON.parse(wrangler(args, true));
 
 function protocolAt(commit) {
   try {
@@ -46,9 +54,7 @@ function protocolAt(commit) {
 
 /** The commit the environment runs: the newest deployment naming one (a secret change names none). */
 function liveCommit(target) {
-  const deployments = JSON.parse(
-    wrangler(['deployments', 'list', '--json', ...target.flags], true),
-  );
+  const deployments = listed(['deployments', 'list', '--json', ...target.flags]);
   for (const deployment of deployments.reverse()) {
     const message = deployment.annotations?.['workers/message'] ?? '';
     const commit = /^commit ([0-9a-f]{40})$/.exec(message)?.[1];
@@ -92,8 +98,24 @@ if (!quiesced && protocolAt(live) !== protocolAt(commit))
   throw new Error(
     `${name}: the command protocol changed since ${live}; deliver it quiesced (docs/README.md)`,
   );
+const before = executorApplication(listed(['containers', 'list', '--json']), name);
+const beforeAttestation = await readExecutorAttestation(target.api);
 wrangler(['deploy', ...target.flags, '--message', `commit ${commit}`]);
-const checked = await checkDelivered(name, target.api, key);
+const after = executorApplication(listed(['containers', 'list', '--json']), name);
+const version = deliveredVersion(
+  listed(['deployments', 'list', '--json', ...target.flags]),
+  commit,
+);
+const changed = await waitForExecutorRollout({
+  environment: name,
+  before,
+  after,
+  beforeAttestation,
+  version,
+  attestation: () => readExecutorAttestation(target.api),
+  instances: (id) => listed(['containers', 'instances', id, '--json']),
+});
+const checked = await checkDelivered(name, target.api, key, { requireRun: changed });
 console.log(`${name}: ${commit} delivered`);
 // On a line of its own, where the workflow shows a warning as one.
 console.log(checked);
