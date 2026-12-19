@@ -316,7 +316,8 @@ async function loadApp() {
   const { createPlatform } = await vite.ssrLoadModule('@robota-sdk/service-kit');
   const { createPlatformRuns } = await vite.ssrLoadModule('/src/server/platform-runs.ts');
   const reach = (options) => Object.assign(createPlatform(options), createPlatformRuns(options));
-  const { answerOf } = await vite.ssrLoadModule('/src/server/turns/run.ts');
+  const { answerOf } = await vite.ssrLoadModule('/src/server/turns/said.ts');
+  if (!answerOf) throw new Error('The app no longer has its way to read an answer there.');
   return { stage, reach, answerOf, close: () => vite.close() };
 }
 
