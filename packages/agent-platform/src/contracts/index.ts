@@ -26,16 +26,15 @@ export interface IErrorBody {
     code: TErrorCode;
     message: string;
     /**
-     * On `quota_exceeded` for a run or an answer: which limit, one of `LIMIT_REASONS` or a name of the
-     * deployment's own.
+     * On `quota_exceeded`: which limit, one of `LIMIT_REASONS` or a name of the deployment's own.
      */
     reason?: string;
-    /** When a limit of the day starts over. Absent: room comes back as soon as runs end. */
+    /** When a daily limit starts over. Absent: a concurrency limit may clear or a permanent cap needs intervention. */
     resetsAt?: string;
   };
 }
 
-/** The limits a run or an answer can be refused by. */
+/** Reasons a run, answer, or retirement can be refused by a limit. */
 export const LIMIT_REASONS = [
   // As many runs at work as the project may have, or the deployment over every project.
   'project-runs',
@@ -48,6 +47,9 @@ export const LIMIT_REASONS = [
   // The day every account shares.
   'shared-units',
   'shared-runs',
+  // Permanent per-project fences on retired run ids.
+  'project-retired-ids',
+  'service-retired-ids',
 ] as const;
 export type TLimitReason = (typeof LIMIT_REASONS)[number];
 

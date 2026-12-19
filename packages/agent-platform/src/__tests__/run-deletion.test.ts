@@ -258,8 +258,8 @@ describe.each(STORAGES)('deleting runs over %s storage', (_name, make) => {
     expect(await service.retire(project, 'run-changing-01', body)).toEqual({ present: false });
     available = true;
     await service.submit(project, 'run-changing-03', body.submission);
-    expect(await service.retire(project, 'run-changing-03', body)).toEqual({ present: true });
     available = false;
+    expect(await service.retire(project, 'run-changing-03', body)).toEqual({ present: true });
     expect(await service.retire(project, 'run-changing-03', body)).toEqual({ present: true });
     await expect(
       ledger.admit({
@@ -280,18 +280,19 @@ describe.each(STORAGES)('deleting runs over %s storage', (_name, make) => {
     });
   });
 
-  it('does not turn an unexpected normalization failure into an absent fence', async () => {
+  it('uses the admitted raw body to prove ownership after normalized defaults change', async () => {
     const storage = make();
-    const project = await new Directory(storage).createProject('normalizer-failure');
+    const project = await new Directory(storage).createProject('changing-defaults');
     const ledger = new Ledger(storage);
+    let defaultModel = 'first';
     const service = new RunService({
       intake: ledger,
       capabilities: new CapabilityRegistry([
         {
           capability: {
             ...textEcho,
-            normalize: () => {
-              throw new Error('temporary dependency failure');
+            async normalize(raw, context) {
+              return { ...(await textEcho.normalize(raw, context)), model: defaultModel };
             },
           },
           isAvailable: () => true,
@@ -299,9 +300,48 @@ describe.each(STORAGES)('deleting runs over %s storage', (_name, make) => {
       ]),
       dispatcher: { dispatch: async () => undefined },
     });
+    const body = { capability: TEXT_ECHO, request: { text: 'hello' } };
+    const runId = 'run-default-001';
+    await service.submit(project, runId, body);
+    defaultModel = 'second';
+    await expect(
+      service.retire(project, runId, {
+        submission: { ...body, request: { text: 'hello', ignored: true } },
+      }),
+    ).rejects.toMatchObject({ code: 'run_conflict' });
+    expect(await service.retire(project, runId, { submission: body })).toEqual({ present: true });
+  });
+
+  it('does not turn an unexpected normalization failure into an absent fence', async () => {
+    const storage = make();
+    const project = await new Directory(storage).createProject('normalizer-failure');
+    const ledger = new Ledger(storage);
+    let failing = false;
+    const service = new RunService({
+      intake: ledger,
+      capabilities: new CapabilityRegistry([
+        {
+          capability: {
+            ...textEcho,
+            normalize: (raw, context) => {
+              if (failing) throw new Error('temporary dependency failure');
+              return textEcho.normalize(raw, context);
+            },
+          },
+          isAvailable: () => true,
+        },
+      ]),
+      dispatcher: { dispatch: async () => undefined },
+    });
+    const body = { capability: TEXT_ECHO, request: { text: 'hello' } };
+    await service.submit(project, 'run-owned-0001', body);
+    failing = true;
+    expect(await service.retire(project, 'run-owned-0001', { submission: body })).toEqual({
+      present: true,
+    });
     await expect(
       service.retire(project, 'run-unfenced-01', {
-        submission: { capability: TEXT_ECHO, request: { text: 'hello' } },
+        submission: body,
       }),
     ).rejects.toThrow('temporary dependency failure');
     expect(
@@ -313,6 +353,53 @@ describe.each(STORAGES)('deleting runs over %s storage', (_name, make) => {
         requestDigest: 'known',
       }),
     ).toMatchObject({ created: true });
+  });
+
+  it('caps permanent fences per project without breaking repeats at the cap', async () => {
+    const storage = make();
+    const project = await new Directory(storage).createProject('fence-cap');
+    const ledger = new Ledger(storage, { maxRetiredIdsPerProject: 2 });
+    const first = { projectId: project.id, runId: 'run-capped-0001', identity: 'body-1' };
+    const second = { projectId: project.id, runId: 'run-capped-0002', identity: 'body-2' };
+    expect(await ledger.retire(first)).toEqual({ present: false });
+    expect(await ledger.retire(second)).toEqual({ present: false });
+    expect(await ledger.retire(first)).toEqual({ present: false });
+    await expect(
+      ledger.retire({ projectId: project.id, runId: 'run-capped-0003', identity: 'body-3' }),
+    ).rejects.toMatchObject({
+      code: 'quota_exceeded',
+      detail: { reason: 'project-retired-ids' },
+    });
+    expect(await storage.transaction((tx) => tx.countRetiredRuns(project.id))).toBe(2);
+    expect(
+      await ledger.admit({
+        projectId: project.id,
+        runId: 'run-capped-0003',
+        capability: TEXT_ECHO,
+        request: { text: 'hello' },
+        requestDigest: 'admitted',
+      }),
+    ).toMatchObject({ created: true });
+  });
+
+  it('caps permanent fences across projects while allowing repeat retirements', async () => {
+    const storage = make();
+    const directory = new Directory(storage);
+    const firstProject = await directory.createProject('fence-first');
+    const secondProject = await directory.createProject('fence-second');
+    const ledger = new Ledger(storage, { maxRetiredIdsPerProject: 3, maxRetiredIdsTotal: 2 });
+    const first = { projectId: firstProject.id, runId: 'run-global-0001', identity: 'body-1' };
+    const second = { projectId: secondProject.id, runId: 'run-global-0002', identity: 'body-2' };
+    expect(await ledger.retire(first)).toEqual({ present: false });
+    expect(await ledger.retire(second)).toEqual({ present: false });
+    expect(await ledger.retire(first)).toEqual({ present: false });
+    await expect(
+      ledger.retire({ projectId: secondProject.id, runId: 'run-global-0003', identity: 'body-3' }),
+    ).rejects.toMatchObject({
+      code: 'quota_exceeded',
+      detail: { reason: 'service-retired-ids' },
+    });
+    expect(await storage.transaction((tx) => tx.countRetiredRuns())).toBe(2);
   });
 
   it('removes retired id metadata when its project is deleted', async () => {

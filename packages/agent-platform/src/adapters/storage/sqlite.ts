@@ -206,6 +206,13 @@ export class SqliteStorage implements IRecordStorage {
             id,
           )[0]
           ?.identity?.toString(),
+      countRetiredRuns: async (projectId) =>
+        Number(
+          (projectId === undefined
+            ? sql.all('SELECT COUNT(*) AS n FROM retired_runs')
+            : sql.all('SELECT COUNT(*) AS n FROM retired_runs WHERE project_id = ?', projectId))[0]
+            ?.n ?? 0,
+        ),
       putRetiredRun: async (projectId, id, identity) =>
         sql.run(
           'INSERT INTO retired_runs (project_id, id, identity) VALUES (?, ?, ?)',
