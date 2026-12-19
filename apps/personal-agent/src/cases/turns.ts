@@ -1,27 +1,24 @@
 /**
  * How the turn on a case is started, run and reported: when the person answers a case's question the
  * agent takes one more turn on that case, as a goal of its own, to decide what the answer means. The
- * goal machinery is the ordinary one; this is the part that knows about cases. The owner can also
- * authorize a specific connector for a turn, subject to a separate approval for each action.
+ * goal machinery is the ordinary one; this is the part that knows about cases. The answer path queues
+ * the turn; the owner can also authorize a specific connector for a turn, subject to a separate
+ * approval for each action.
  */
-import { caseTurnInstructions, caseTurnPrompt, caseTurnTools } from './turn-prompt.js';
+import { caseTurnInstructions, caseTurnTools } from './turn-prompt.js';
 import { CONNECTOR_TOOL_NAMES } from '../connectors/tools.js';
 import { createCaseTools } from './tools.js';
 
 import type { CaseBook } from './book.js';
 import type { GoalBook } from '../goals/book.js';
-import type { ICase } from './types.js';
 import type { IGoal, IGoalRun } from '../goals/types.js';
 import type { IGoalShape } from '../goals/runner.js';
 import type { ICaseAction } from '../goals/runner.js';
 import type { ICaseActionSnapshot } from './action.js';
-import type { IOfferService } from '../tasks/shelf.js';
+import type { IOfferProposals } from '../tasks/proposals.js';
+import type { ICaseAnswerSnapshots } from './answering.js';
 
 export interface ICaseTurns {
-  /** Keep only the authority captured for the answer that was actually accepted. */
-  remember(answered: ICase, snapshot: ICaseActionSnapshot | undefined): void;
-  /** Make the case's goal due: one goal for each case, created by its first answer and run again by each later one. */
-  onAnswered(answered: ICase, ownerId?: string): Promise<void>;
   shape(goal: IGoal, run?: IGoalRun): Promise<IGoalShape | undefined>;
   quiet(goal: IGoal): Promise<boolean>;
   /**
@@ -36,48 +33,23 @@ export function createCaseTurns(options: {
   readonly goals: GoalBook;
   readonly cases: CaseBook;
   /** The offers a turn may propose: its own tool with the turn's bounds. */
-  readonly offers?: Pick<IOfferService, 'runTools'>;
-  readonly ownerId?: string;
+  readonly offers?: Pick<IOfferProposals, 'runTools'>;
+  /** The authority kept for each accepted answer, which only the turn on that answer uses. */
+  readonly snapshots: Pick<ICaseAnswerSnapshots, 'take'>;
   readonly makeAction?: (snapshot: ICaseActionSnapshot) => ICaseAction;
 }): ICaseTurns {
   /** How many events a case had when its turn began, to tell what the turn left and what came during it. */
   const atStart = new Map<string, number>();
-  const answers = new Map<string, ICaseActionSnapshot>();
-
-  async function onAnswered(answered: ICase, ownerId?: string): Promise<void> {
-    if (answered.lastAnsweredFeedItemId === undefined) return;
-    await options.goals.enqueueCaseAnswer({
-      caseId: answered.id,
-      feedItemId: answered.lastAnsweredFeedItemId,
-      ownerId: ownerId ?? options.ownerId ?? 'local',
-      title: `Case: ${answered.title}`,
-      instructions: caseTurnPrompt(),
-    });
-  }
 
   return {
-    remember(answered, snapshot) {
-      const feedId = answered.lastAnsweredFeedItemId;
-      if (feedId === undefined) return;
-      answers.delete(feedId);
-      if (snapshot?.caseId === answered.id && snapshot.feedItemId === feedId) {
-        answers.set(feedId, snapshot);
-        if (answers.size > 1_000) answers.delete(answers.keys().next().value!);
-      }
-    },
-    onAnswered,
-
     async shape(goal, run) {
       if (goal.caseId === undefined) return undefined;
       // Read when the turn begins, not when the answer came: the case may have moved on since.
       const found = await options.cases.get(goal.caseId);
       if (found !== undefined) atStart.set(goal.id, found.history.length);
       const answerId = run?.caseAnswerId ?? found?.lastAnsweredFeedItemId;
-      const snapshot =
-        answerId !== undefined && answerId === found?.lastAnsweredFeedItemId
-          ? answers.get(answerId)
-          : undefined;
-      if (answerId !== undefined) answers.delete(answerId);
+      const kept = answerId === undefined ? undefined : options.snapshots.take(answerId);
+      const snapshot = answerId === found?.lastAnsweredFeedItemId ? kept : undefined;
       if (found === undefined || found.state === 'closed') {
         return {
           instructions:

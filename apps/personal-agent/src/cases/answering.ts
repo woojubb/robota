@@ -1,22 +1,76 @@
-/** Recover accepted case answers whose follow-up could not be queued. */
+/**
+ * The whole path of the person's answer to a case's question: kept in an outbox before the case and the
+ * feed are written, queued as the case's next turn with the authority captured for it, and recovered
+ * when an agent stopped half way. The outbox is a record, opened before the goals, so that removing a
+ * case's goal can first settle what was answered on that case; it is handed the goal book it recovers
+ * into on each call.
+ */
+import { caseTurnPrompt } from './turn-prompt.js';
+import { CaseRefusedError } from './book.js';
+
 import type { IStateFiles } from '../base/host/host.js';
-import type { GoalBook } from '../goals/book.js';
+import type { GoalBook, IGoalBookOptions } from '../goals/book.js';
 import type { ICase, ICaseStore } from './types.js';
-import type { ICaseAnswerEvent } from './book.js';
+import type { ICaseAnswerEvent, ICaseBookOptions } from './book.js';
+import type { ICaseActionSnapshot } from './action.js';
 
 const FEED_ID = /^feed-[a-z0-9]{1,40}$/u;
 const CASE_ID = /^case-[a-z0-9]{1,40}$/u;
 const OWNER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.live$/u;
 type TStoredAnswer = ICaseAnswerEvent & { readonly ownerId: string };
 
+/** Make the case's goal due: one goal for each case, created by its first answer and run again by each later one. */
+export async function queueCaseTurn(
+  goals: GoalBook,
+  answered: ICase,
+  ownerId: string,
+): Promise<void> {
+  if (answered.lastAnsweredFeedItemId === undefined) return;
+  await goals.enqueueCaseAnswer({
+    caseId: answered.id,
+    feedItemId: answered.lastAnsweredFeedItemId,
+    ownerId,
+    title: `Case: ${answered.title}`,
+    instructions: caseTurnPrompt(),
+  });
+}
+
+/** The authority captured when an answer was accepted, kept in memory for that answer's turn only. */
+export interface ICaseAnswerSnapshots {
+  /** Keep only the authority captured for the answer that was actually accepted. */
+  remember(answered: ICase, snapshot: ICaseActionSnapshot | undefined): void;
+  /** The authority kept for this answer, forgotten as it is handed over: a turn uses it once. */
+  take(answerId: string): ICaseActionSnapshot | undefined;
+}
+
+export function createCaseAnswerSnapshots(): ICaseAnswerSnapshots {
+  const answers = new Map<string, ICaseActionSnapshot>();
+  return {
+    remember(answered, snapshot) {
+      const feedId = answered.lastAnsweredFeedItemId;
+      if (feedId === undefined) return;
+      answers.delete(feedId);
+      if (snapshot?.caseId === answered.id && snapshot.feedItemId === feedId) {
+        answers.set(feedId, snapshot);
+        if (answers.size > 1_000) answers.delete(answers.keys().next().value!);
+      }
+    },
+    take(answerId) {
+      const snapshot = answers.get(answerId);
+      answers.delete(answerId);
+      return snapshot;
+    },
+  };
+}
+
+export type TCaseAnswerOutbox = ReturnType<typeof createCaseAnswerOutbox>;
+
 export function createCaseAnswerOutbox(options: {
   /** The state directory: the outbox lives in it, and the case, feed and goal files in their folders. */
   readonly root: IStateFiles;
   readonly cases: ICaseStore;
-  readonly goals: GoalBook;
   readonly ownerId: string;
   readonly withCaseLock: <T>(work: () => Promise<T>) => Promise<T>;
-  readonly deliver: (item: ICase, ownerId: string) => Promise<void>;
 }) {
   const outbox = options.root.folder('case-answer-outbox', { lazy: true });
   const caseFolder = (caseId: string): IStateFiles => {
@@ -124,7 +178,11 @@ export function createCaseAnswerOutbox(options: {
     if (has(event.item.id)) throw new Error('The case answer needs recovery');
     folder.write(name, `${JSON.stringify({ ...event, ownerId: options.ownerId })}\n`);
   };
-  const recoverUnlocked = async (onlyId?: string, onlyCase?: string): Promise<readonly ICase[]> => {
+  const recoverUnlocked = async (
+    goals: GoalBook,
+    onlyId?: string,
+    onlyCase?: string,
+  ): Promise<readonly ICase[]> => {
     const records: { caseId: string; id: string }[] = [];
     for (const caseId of onlyCase === undefined ? caseDirectories() : [onlyCase]) {
       try {
@@ -151,7 +209,7 @@ export function createCaseAnswerOutbox(options: {
         const event = read(caseId, id);
         if (event === undefined) continue;
         let current = await options.cases.get(event.before.id);
-        const card = await options.goals.feedItem(id);
+        const card = await goals.feedItem(id);
         if (
           JSON.stringify(current) === JSON.stringify(event.before) &&
           card?.question?.caseId === event.before.id &&
@@ -179,7 +237,7 @@ export function createCaseAnswerOutbox(options: {
           )
             throw new Error('The case answer requires manual recovery');
           if (current!.state === 'closed' && card.question.state === 'open')
-            await options.goals.withdrawQuestion(id);
+            await goals.withdrawQuestion(id);
           forget(caseId, id);
           continue;
         }
@@ -194,7 +252,7 @@ export function createCaseAnswerOutbox(options: {
         )
           throw new Error('The case answer requires manual recovery');
         if (card.question.state === 'open') {
-          await options.goals.answerQuestion(id, event.answer);
+          await goals.answerQuestion(id, event.answer);
         } else if (
           card.question.state !== 'answered' ||
           card.question.answer?.choice !== event.answer.choice ||
@@ -204,13 +262,13 @@ export function createCaseAnswerOutbox(options: {
         }
         if (current!.state === 'closed' && current!.lastAnsweredFeedItemId === id) {
           const closed = current!.history.at(-1);
-          if (closed?.kind === 'closed') await options.goals.resolveQuestion(id, closed.text);
+          if (closed?.kind === 'closed') await goals.resolveQuestion(id, closed.text);
         }
         if (current!.lastAnsweredFeedItemId === id) {
-          await options.deliver(current!, event.ownerId);
+          await queueCaseTurn(goals, current!, event.ownerId);
         } else {
           const latest = current!.lastAnsweredFeedItemId;
-          const goal = (await options.goals.list()).find((item) => item.caseId === caseId);
+          const goal = (await goals.list()).find((item) => item.caseId === caseId);
           if (
             latest === undefined ||
             (goal?.pendingCaseAnswer?.feedItemId !== latest &&
@@ -228,13 +286,25 @@ export function createCaseAnswerOutbox(options: {
     }
     return delivered;
   };
-  const recover = (onlyId?: string): Promise<readonly ICase[]> =>
-    options.withCaseLock(() => recoverUnlocked(onlyId));
-  const stopCase = (caseId: string, work: () => Promise<void>): Promise<void> =>
-    options.withCaseLock(async () => {
-      await recoverUnlocked(undefined, caseId);
+  const recover = (goals: GoalBook, onlyId?: string): Promise<readonly ICase[]> =>
+    options.withCaseLock(() => recoverUnlocked(goals, onlyId));
+  /**
+   * The goal book's removal: a case's goal goes only after the answers accepted on that case are
+   * queued or forgotten, under the case lock, so a removal never strands an answer the person gave.
+   */
+  const withRemoveLock: NonNullable<IGoalBookOptions['withRemoveLock']> = async (
+    id,
+    work,
+    goals,
+  ) => {
+    const goal = await goals.get(id);
+    if (goal?.caseId === undefined) return work();
+    const { caseId } = goal;
+    return options.withCaseLock(async () => {
+      await recoverUnlocked(goals, undefined, caseId);
       await work();
     });
+  };
   const hasOwner = (ownerId: string): boolean => {
     try {
       for (const caseId of caseDirectories()) {
@@ -252,5 +322,44 @@ export function createCaseAnswerOutbox(options: {
       return true;
     }
   };
-  return { prepare, complete, persistCase, recover, stopCase, has, hasOwner };
+  return { prepare, complete, persistCase, recover, withRemoveLock, has, hasOwner };
+}
+
+/**
+ * What the case book calls while it records an answer, what recovery and the runner ask of the answers,
+ * and the authority kept for each answer's turn, over the goals the turns are queued in.
+ */
+export function createCaseAnswering(options: {
+  readonly goals: GoalBook;
+  readonly outbox: TCaseAnswerOutbox;
+  readonly ownerId: string;
+}) {
+  const { goals, outbox, ownerId } = options;
+  const snapshots = createCaseAnswerSnapshots();
+  const hooks: NonNullable<ICaseBookOptions['answerHooks']> = {
+    before: async (feedItemId) => {
+      if (outbox.has(feedItemId))
+        throw new CaseRefusedError('This answer is waiting for recovery; try again');
+    },
+    prepare: outbox.prepare,
+    persistCase: outbox.persistCase,
+    committed: async (event, context) => {
+      snapshots.remember(event.after, context as ICaseActionSnapshot | undefined);
+      await queueCaseTurn(goals, event.after, ownerId);
+      outbox.complete(event.after.id, event.item.id);
+    },
+  };
+  return {
+    hooks,
+    snapshots,
+    recover: (onlyId?: string): Promise<readonly ICase[]> => outbox.recover(goals, onlyId),
+    /** Whether an accepted answer still waits to be recorded; a record that cannot be read waits too. */
+    pending: (feedItemId: string, caseId: string): boolean => {
+      try {
+        return outbox.has(feedItemId, caseId);
+      } catch {
+        return true;
+      }
+    },
+  };
 }
