@@ -398,7 +398,7 @@ describe('an older database', () => {
     const store = createStore(sql);
     expect(
       (db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as TAny).value,
-    ).toBe('6');
+    ).toBe('7');
     const agent = store.getAgent('u1', 'a1', START);
     expect(agent).toMatchObject({
       name: 'Mina',
@@ -477,7 +477,7 @@ describe('an older database', () => {
     const store = createStore(sql);
     expect(
       (db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as TAny).value,
-    ).toBe('6');
+    ).toBe('7');
     expect(store.getAgent('u1', 'a1', START)).toMatchObject({ name: 'Mina', suspended: true });
     expect(store.getTurn('t1')).toMatchObject({ status: 'working', submitted: false });
     expect(store.getSession('s1', START)?.email).toBe('owner@x.com');
@@ -533,7 +533,7 @@ describe('an older database', () => {
     const store = createStore(sql);
     expect(
       (db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as TAny).value,
-    ).toBe('6');
+    ).toBe('7');
     // What was there is there, with the new columns filled in from what is known.
     expect(store.getAgent('u1', 'a1', START)).toMatchObject({
       name: 'Mina',
@@ -579,6 +579,7 @@ describe('an older database', () => {
     sql.run('ALTER TABLE turns DROP COLUMN tried_at');
     sql.run('ALTER TABLE turns DROP COLUMN outcome_action');
     sql.run('ALTER TABLE turns DROP COLUMN outcome_enough');
+    sql.run('ALTER TABLE turns DROP COLUMN submissions');
     sql.run('ALTER TABLE reports DROP COLUMN net');
     for (const table of [
       'gone_agents',
@@ -602,7 +603,7 @@ describe('an older database', () => {
     const store = createStore(sql);
     expect(
       (db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as TAny).value,
-    ).toBe('6');
+    ).toBe('7');
     expect(store.getAgent('u1', 'a1', START)).toMatchObject({
       name: 'Mina',
       timeZone: 'Europe/Berlin',
@@ -621,14 +622,31 @@ describe('an older database', () => {
     createStore(sql);
     expect(
       (db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as TAny).value,
-    ).toBe('6');
+    ).toBe('7');
     expect(createStore(sql).getAgent('u1', 'a1', START)?.name).toBe('Mina');
+  });
+
+  it('adds run deletion fences to a store from the preceding version', () => {
+    const { sql, db } = nodeSql();
+    createStore(sql);
+    sql.run('DROP TABLE run_deletions');
+    sql.run('DROP TABLE deleted_run_ids');
+    sql.run('ALTER TABLE turns DROP COLUMN submissions');
+    sql.run("UPDATE meta SET value = '6' WHERE key = 'schema_version'");
+    const store = createStore(sql);
+    expect(store.ping()).toBe(7);
+    expect(
+      db.prepare("SELECT name FROM sqlite_master WHERE name = 'run_deletions'").get(),
+    ).toBeDefined();
+    expect(
+      db.prepare("SELECT name FROM sqlite_master WHERE name = 'deleted_run_ids'").get(),
+    ).toBeDefined();
   });
 
   it('refuses a store written by a newer version', () => {
     const { sql } = nodeSql();
     createStore(sql);
-    sql.run("UPDATE meta SET value = '7' WHERE key = 'schema_version'");
+    sql.run("UPDATE meta SET value = '8' WHERE key = 'schema_version'");
     expect(() => createStore(sql)).toThrow(/newer version/u);
   });
 });
