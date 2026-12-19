@@ -7,18 +7,21 @@ import { PlatformClient } from '@robota-sdk/agent-platform/client';
 
 import { durableSql } from '@robota-sdk/service-kit';
 
-import type { IEnv } from './env';
 import { cleanRunDeletions } from './run-cleanup';
 import { STORE_METHODS, createStore, type IDeskStore } from './store';
 
 const DAY_MS = 86_400_000;
+interface IPlatformEnv {
+  PLATFORM_URL: string;
+  PLATFORM_KEY: string;
+}
 
-export class DeskData extends DurableObject<IEnv> {
+export class DeskData extends DurableObject<IPlatformEnv> {
   private readonly store: IDeskStore;
   private readonly platform: PlatformClient;
   private lastSweep = 0;
 
-  constructor(ctx: DurableObjectState, env: IEnv) {
+  constructor(ctx: DurableObjectState, env: IPlatformEnv) {
     super(ctx, env);
     const { storage } = ctx;
     this.store = createStore(durableSql(storage));
