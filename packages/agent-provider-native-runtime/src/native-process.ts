@@ -11,8 +11,8 @@ import type { INativeSpawnOptions, INativeSpawnedProcess } from './native-sdk.js
 import { assertExecutableUnchanged, type IVerifiedExecutable } from './native-executable.js';
 import { refusal } from './refusal.js';
 
-/** The variable the native runtime reads its subscription token from. */
-export const NATIVE_CREDENTIAL_VARIABLE = 'CLAUDE_CODE_OAUTH_TOKEN';
+/** The variable the native runtime reads its user-owned model API key from. */
+export const NATIVE_CREDENTIAL_VARIABLE = 'ANTHROPIC_API_KEY';
 const SANDBOX_EXECUTABLE = '/usr/bin/sandbox-exec';
 
 /**
@@ -157,6 +157,23 @@ export interface INativeLaunch {
   readonly onStderr?: (text: string) => void;
 }
 
+/** Keep the SDK's process settings, but never let another authentication method take precedence. */
+export function nativeLaunchEnvironment(
+  sdkEnvironment: Readonly<Record<string, string | undefined>>,
+  credential: string,
+): Record<string, string | undefined> {
+  const environment = { ...sdkEnvironment };
+  for (const name of [
+    'CLAUDE_CODE_OAUTH_TOKEN',
+    'CLAUDE_CODE_OAUTH_REFRESH_TOKEN',
+    'CLAUDE_CODE_OAUTH_SCOPES',
+    'ANTHROPIC_AUTH_TOKEN',
+  ])
+    delete environment[name];
+  environment[NATIVE_CREDENTIAL_VARIABLE] = credential;
+  return environment;
+}
+
 /** The platforms this provider can confine the native process on. */
 export function assertSandboxAvailable(provider: string): void {
   if (process.platform !== 'darwin')
@@ -199,7 +216,7 @@ export function createNativeLauncher(
       ['-p', profile, launch.executable.path, ...options.args],
       {
         cwd: options.cwd ?? launch.scratch,
-        env: { ...options.env, [NATIVE_CREDENTIAL_VARIABLE]: launch.credential },
+        env: nativeLaunchEnvironment(options.env, launch.credential),
         stdio: ['pipe', 'pipe', 'pipe'],
         detached: true,
       },
