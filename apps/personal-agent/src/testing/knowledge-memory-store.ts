@@ -1,5 +1,5 @@
 /** A knowledge store held in memory: for tests, and for a host that keeps state elsewhere. */
-import type { IKnowledgeStore, IWikiLogEntry, IWikiPage } from '../knowledge/types.js';
+import type { IKnowledgeStore, IWikiLogEntry, IWikiPage } from '@robota-sdk/knowledge-wiki';
 
 export function createMemoryKnowledgeStore(): IKnowledgeStore {
   const pages = new Map<string, IWikiPage>();
