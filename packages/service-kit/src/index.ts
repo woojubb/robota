@@ -1,4 +1,6 @@
 /** What a small hosted service needs whatever it is about. See docs/SPEC.md. */
+export * from './durable.js';
+export * from './http/frame.js';
 export * from './http/https.js';
 export * from './http/network.js';
 export * from './mail.js';
@@ -7,6 +9,8 @@ export * from './platform.js';
 export * from './platform-answer.js';
 export * from './sign-in/cookies.js';
 export * from './sign-in/digests.js';
+export * from './sign-in/routes.js';
+export * from './sign-in/rules.js';
 export * from './sign-in/store-port.js';
 export * from './sql.js';
 export * from './terms.js';
