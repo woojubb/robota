@@ -478,6 +478,8 @@
     "messageSent": "손님이 메시지를 보냈어요",
     "messageNotSent": "손님이 메시지를 보내지 않기로 했어요",
     "errors": {
+      "agent_daily_limit": "에이전트가 그날 할 수 있는 답변을 다 썼어요.",
+      "visitor_daily_limit": "손님이 쓴 네트워크에서 그날 받을 수 있는 답변을 다 썼어요.",
       "busy": "한꺼번에 질문이 너무 많이 몰렸어요.",
       "service_daily_limit": "Robota Desk가 하루에 할 수 있는 답변을 다 한 때였어요.",
       "paused": "Robota Desk가 누구에게도 답하지 못하던 때였어요.",

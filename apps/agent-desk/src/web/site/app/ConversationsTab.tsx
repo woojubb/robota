@@ -177,7 +177,13 @@ function Transcript({ agentId, path, onChange }: ITranscriptProps) {
 }
 
 /** Why a question got no answer, told to the owner long after; anything else went wrong with us. */
-const REASONS = ['busy', 'service_daily_limit', 'paused'] as const;
+const REASONS = [
+  'busy',
+  'agent_daily_limit',
+  'visitor_daily_limit',
+  'service_daily_limit',
+  'paused',
+] as const;
 const reasonOf = (error: TErrorCode) => REASONS.find((code) => code === error) ?? 'unavailable';
 
 function Turn({ turn }: { turn: IConversationTurn }) {

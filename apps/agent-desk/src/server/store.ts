@@ -239,6 +239,17 @@ export interface IDecision {
   contact: string;
   note: string;
 }
+/** The share of the day that is used up, as admission names it. */
+export type TUsedShare = 'visitor_daily_limit' | 'owner_daily_limit';
+/** What a turn may still read, or the limit that ends it. The order is what the store keeps. */
+export type TReading = 'all' | 'less' | 'nothing' | TUsedShare;
+const READINGS: readonly TReading[] = [
+  'all',
+  'less',
+  'nothing',
+  'visitor_daily_limit',
+  'owner_daily_limit',
+];
 export type TStoredStep = { key: string; step: TTurnStep; chars?: number };
 export type TTurnState = 'working' | 'confirm' | 'done' | 'failed';
 export interface ITurnRecord {
@@ -777,9 +788,13 @@ export function createStore(sql: ISql) {
     if (owner) add(`o:${ownerKeyOf(text(owner, 'owner_id'))}`);
   }
 
-  /** Whether the network or the owner of a turn has used up its share of the day. */
-  function sharesUsedBy(row: TRow, dailyUnits: number | undefined, now: number): boolean {
-    if (dailyUnits === undefined) return false;
+  /** Whose share of the day is used up, the network's or the owner's of a turn, if one is. */
+  function shareUsedUp(
+    row: TRow,
+    dailyUnits: number | undefined,
+    now: number,
+  ): TUsedShare | undefined {
+    if (dailyUnits === undefined) return undefined;
     const day = dayOf(now);
     const spent = (key: string) =>
       num(
@@ -788,11 +803,14 @@ export function createStore(sql: ISql) {
       );
     const owner = sql.all('SELECT owner_id FROM agents WHERE id = ?', text(row, 'agent_id'))[0];
     const net = row.net === null || row.net === undefined ? undefined : text(row, 'net');
-    return (
-      (net !== undefined && spent(`n:${net}`) >= dailyUnits * NETWORK_UNIT_SHARE) ||
-      (owner !== undefined &&
-        spent(`o:${ownerKeyOf(text(owner, 'owner_id'))}`) >= dailyUnits * OWNER_UNIT_SHARE)
-    );
+    if (
+      owner !== undefined &&
+      spent(`o:${ownerKeyOf(text(owner, 'owner_id'))}`) >= dailyUnits * OWNER_UNIT_SHARE
+    )
+      return 'owner_daily_limit';
+    return net !== undefined && spent(`n:${net}`) >= dailyUnits * NETWORK_UNIT_SHARE
+      ? 'visitor_daily_limit'
+      : undefined;
   }
 
   const readTurn = (turnId: string): ITurnRecord | undefined => {
@@ -1758,29 +1776,34 @@ export function createStore(sql: ISql) {
     },
 
     /**
-     * Decides, once for an action, whether its searches are handed over or only the line that enough was
-     * read: the shares are asked when `dailyUnits` is named, and the answer is kept with the action, so a
-     * search beside a message card, or a retry after the platform did not answer, hands over and records
-     * what the first time did.
+     * Decides, once for an action, what the turn may still read. Within the shares of the day all of it;
+     * past them a smaller first search, then only the line that enough was read, and an agent that goes on
+     * after that line is stopped, because every further step reads everything before it again. The answer
+     * is kept with the action, so a search beside a message card, or a retry after the platform did not
+     * answer, hands over and records what the first time did.
      */
-    decideSearch(
+    decideReading(
       turnId: string,
       actionId: string,
       dailyUnits: number | undefined,
+      searched: boolean,
       now: number,
-    ): boolean {
+    ): TReading {
       return sql.transaction(() => {
         const row = sql.all('SELECT * FROM turns WHERE id = ?', turnId)[0];
-        if (!row) return false;
-        if (row.outcome_action === actionId) return num(row, 'outcome_enough') === 1;
-        const enough = sharesUsedBy(row, dailyUnits, now);
+        if (!row) return 'all';
+        const before = num(row, 'outcome_enough');
+        if (row.outcome_action === actionId) return READINGS[before] ?? 'all';
+        const used = shareUsedUp(row, dailyUnits, now);
+        const told = before >= READINGS.indexOf('nothing');
+        const reading: TReading = !used ? 'all' : !searched ? 'less' : told ? used : 'nothing';
         sql.run(
           'UPDATE turns SET outcome_action = ?, outcome_enough = ? WHERE id = ?',
           actionId,
-          enough ? 1 : 0,
+          READINGS.indexOf(reading),
           turnId,
         );
-        return enough;
+        return reading;
       });
     },
 
@@ -1942,16 +1965,21 @@ export function createStore(sql: ISql) {
       });
     },
 
-    /** Ends a turn with an error; with `refund`, the run never started, so its message is not counted. */
+    /**
+     * Ends a turn with an error; with `refund`, the run never started, so its message is not counted. With
+     * `unlessCard`, a turn that shows the visitor a card meanwhile stays as it is.
+     */
     failTurn(
       turnId: string,
       code: TErrorCode,
       now: number,
       refund: boolean | 'always' = false,
+      unlessCard = false,
     ): boolean {
       return sql.transaction(() => {
         const row = sql.all('SELECT * FROM turns WHERE id = ?', turnId)[0];
         if (!row || !['working', 'confirm'].includes(text(row, 'status'))) return false;
+        if (unlessCard && text(row, 'status') === 'confirm') return false;
         sql.run(
           "UPDATE turns SET status = 'failed', error = ?, draft = NULL, updated_at = ? WHERE id = ?",
           code,
@@ -2256,7 +2284,7 @@ export const STORE_METHODS = [
   'markSubmitted',
   'recordUnits',
   'handOver',
-  'decideSearch',
+  'decideReading',
   'openTurns',
   'claimSettle',
   'emailOf',
