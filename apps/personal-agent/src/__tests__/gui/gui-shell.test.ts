@@ -590,5 +590,31 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
         await close();
       }
     });
+
+    it('gives goal and library details the phone width below their lists', async () => {
+      harness = await startHarness({ gui: true });
+      const { page, close } = await open(harness, { width: 390, height: 844 });
+      try {
+        const menu = page.getByRole('navigation', { name: 'Menu' });
+        await page.getByRole('button', { name: 'Open menu' }).click();
+        await menu.getByRole('button', { name: 'Goals' }).click();
+        await page.getByRole('button', { name: 'New goal' }).click();
+        const goalList = await page.locator('section[aria-label="Goals"] ul').first().boundingBox();
+        const goalForm = await page.getByRole('form', { name: 'New goal' }).boundingBox();
+        expect(goalList).not.toBeNull();
+        expect(goalForm).not.toBeNull();
+        expect(goalForm!.width).toBeGreaterThan(320);
+        expect(goalForm!.y).toBeGreaterThanOrEqual(goalList!.y + goalList!.height - 1);
+
+        await page.getByRole('button', { name: 'Open menu' }).click();
+        await menu.getByRole('button', { name: 'Library' }).click();
+        await page.getByRole('button', { name: 'New page' }).click();
+        const firstFact = await page.getByRole('textbox', { name: 'First fact' }).boundingBox();
+        expect(firstFact).not.toBeNull();
+        expect(firstFact!.width).toBeGreaterThan(320);
+      } finally {
+        await close();
+      }
+    });
   },
 );

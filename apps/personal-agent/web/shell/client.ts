@@ -237,7 +237,11 @@ export interface IPersonalApi {
     signal?: AbortSignal,
   ): Promise<ICaseConnectorBinding>;
   connectors(signal?: AbortSignal): Promise<IConnectorsListing>;
-  connector(id: string, signal?: AbortSignal): Promise<{ connector: IConnectorView }>;
+  connector(
+    id: string,
+    signal?: AbortSignal,
+    refresh?: boolean,
+  ): Promise<{ connector: IConnectorView }>;
   connectorInventory(signal?: AbortSignal): Promise<IConnectorsListing>;
   connectorCaseActionScope(
     id: string,
@@ -472,10 +476,10 @@ export function createPersonalApi(
     removeConnector: (connectorId, forgetPulled = false) =>
       call(CONNECTOR_ROUTES.remove, { ...connectorOf(connectorId), input: { forgetPulled } }),
     connectorPulled: (connectorId) => call(CONNECTOR_ROUTES.pulled, connectorOf(connectorId)),
-    connector: (connectorId, signal) =>
+    connector: (connectorId, signal, refresh = false) =>
       call(CONNECTOR_ROUTES.one, {
         ...connectorOf(connectorId),
-        input: {},
+        input: refresh ? { refresh: '1' } : {},
         ...forSignal(signal),
       }),
     connectorInventory: (signal) => call(CONNECTOR_ROUTES.caseActionSummary, forSignal(signal)),
