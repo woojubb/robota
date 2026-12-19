@@ -7,7 +7,8 @@ import { nodeSql } from '../../testing/node/index.js';
 import { sessionCookies, type ISessionLife } from '../cookies.js';
 import { hashToken } from '../digests.js';
 import { createSignIn, type ISignInDeps, type TSignInCode } from '../routes.js';
-import { CODE_RESEND_MS, SIGN_IN_SCHEMA, createSignInRules } from '../rules.js';
+import { CODE_RESEND_MS } from '../code.js';
+import { SIGN_IN_SCHEMA, createSignInRules } from '../rules.js';
 import type { ISignInStore } from '../store-port.js';
 
 const START = Date.UTC(2026, 11, 19, 12);

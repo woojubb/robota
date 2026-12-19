@@ -133,6 +133,22 @@ describe('a person', () => {
   });
 });
 
+describe('a directory that newer code has written to', () => {
+  it('is left alone by older code', () => {
+    const { sql } = setting();
+    sql.run('UPDATE steps SET done = done + 1');
+    const runtime = {
+      now: () => START,
+      newId: () => 'id',
+      setAlarm: () => undefined,
+      log: () => undefined,
+    };
+    expect(() => createDirectory(sql, runtime, { units: 1, searches: 1 })).toThrow(
+      /newer version/u,
+    );
+  });
+});
+
 describe('the end of a session', () => {
   it('is told to the object, again and again until it took it, also over a restart', async () => {
     const s = setting();

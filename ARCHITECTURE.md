@@ -99,7 +99,8 @@ SDK packages (@robota-sdk/*)
                         dependency, Node host code behind ./node) ·
                         service-kit (private: what a small hosted service needs whatever it is about:
                         signing people in by a mailed code, an HTTP and a mail frame, notifications,
-                        text and page reading; no @robota-sdk dependency)
+                        text and page reading, wall clocks and repeats, the core of an object
+                        with its own database; no @robota-sdk dependency)
 
 External workflow library
   @robota-sdk/workflows/command ← agent-cli (/workflows)

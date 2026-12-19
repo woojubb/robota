@@ -1,5 +1,7 @@
 /** Between the wall clock of a person and the moment it means. Dates are YYYY-MM-DD, times HH:MM. */
 
+import { validTimeZone } from '../text.js';
+
 const DAY_MS = 86_400_000;
 const formats = new Map<string, Intl.DateTimeFormat>();
 
@@ -31,6 +33,27 @@ export function zonedParts(at: number, zone: string): { date: string; time: stri
     date: `${part['year']}-${part['month']}-${part['day']}`,
     time: `${part['hour']}:${part['minute']}`,
   };
+}
+
+/** The zone of the machine this runs on, or its current offset when it has no usable name. */
+export function machineZone(): string {
+  const { timeZone } = new Intl.DateTimeFormat().resolvedOptions();
+  if (validTimeZone(timeZone)) return timeZone;
+  const east = -new Date().getTimezoneOffset();
+  if (east === 0) return 'UTC';
+  if (east % 60 === 0) {
+    const name = `Etc/GMT${east > 0 ? '-' : '+'}${Math.abs(east / 60)}`;
+    if (validTimeZone(name)) return name;
+  }
+  const hours = String(Math.floor(Math.abs(east) / 60)).padStart(2, '0');
+  const minutes = String(Math.abs(east) % 60).padStart(2, '0');
+  const fixed = `${east > 0 ? '+' : '-'}${hours}:${minutes}`;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: fixed });
+    return fixed;
+  } catch {
+    return 'UTC';
+  }
 }
 
 /** How far the zone's wall clock is ahead of UTC at a moment, in milliseconds. */

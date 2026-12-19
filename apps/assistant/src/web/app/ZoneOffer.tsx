@@ -1,4 +1,5 @@
 /** Somebody who travels is asked whether the assistant should keep the time of the new place. */
+import { hereZone } from '@robota-sdk/service-kit/web';
 import { useState } from 'react';
 
 import type { TLocale } from '../../shared/contract';
@@ -25,7 +26,7 @@ export function ZoneOffer() {
   const locale = useLocale();
   const now = useNow();
   const { profile, kept, call, refresh } = useDesk();
-  const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const here = hereZone();
   const [left, setLeft] = useState(() => kept.read().zoneLeft);
   const [failed, setFailed] = useState(false);
   if (!here || left === here || tellSameTime(here, profile.zone, now)) return null;

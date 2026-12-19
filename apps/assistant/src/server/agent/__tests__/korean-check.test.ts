@@ -6,10 +6,10 @@ import type { AddressInfo } from 'node:net';
 import { PlatformApiError, PlatformClient } from '@robota-sdk/agent-platform/client';
 import * as contract from '@robota-sdk/agent-platform-robota/contract';
 import { fakePlatform, type IStage } from '@robota-sdk/agent-platform-robota/testing';
+import { isClock, isDate } from '@robota-sdk/service-kit';
 import { describe, expect, it } from 'vitest';
 
 import { judge, matches, openDesk, runSet } from '../../../../scripts/korean-check.mjs';
-import { isClock, isDate } from '../../time/zone';
 import set from '../__fixtures__/korean.json';
 import { agentStage } from './parts';
 

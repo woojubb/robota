@@ -1,9 +1,10 @@
 /** What the person answers to a reminder: done, again in an hour, or again tomorrow. */
+import { addDays, zonedParts, zonedTime } from '@robota-sdk/service-kit';
+
 import type { TReminderAnswer } from '../../shared/contract';
 import type { ICore } from '../person/core';
 import { refuse } from '../person/feature';
 import type { IPorts } from '../person/ports';
-import { addDays, zonedParts, zonedTime } from '../time/zone';
 import type { TChanges } from './changes';
 import type { IEntry, TEntries } from './entries';
 import type { IOccurrence, TOccurrences } from './occurrences';

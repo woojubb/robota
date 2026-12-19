@@ -2,7 +2,7 @@
 import type { IStart } from '../../shared/contract';
 import { unsubscribe } from '../push/browser';
 import { startOver } from './address';
-import { ask, CallError, namedAs, type TCall } from './client';
+import { ask, failureOf, namedAs, type TCall } from './client';
 import type { IDesk, IDeskActions } from './desk';
 import { openKept } from './kept';
 import { fromStart, withChanges, withOlder } from './known';
@@ -23,7 +23,7 @@ export interface ILive {
   begin(): () => void;
 }
 
-const isSignedOut = (error: unknown) => error instanceof CallError && error.code === 'signed_out';
+const isSignedOut = (error: unknown) => failureOf(error) === 'signed_out';
 
 export function createLive(start: IStart, deps: { call: TCall; signedOut(): void }): ILive {
   const kept = openKept(start.person);

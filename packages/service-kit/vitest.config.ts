@@ -7,7 +7,7 @@ export default mergeConfig(
   defineConfig({
     test: {
       environment: 'node',
-      include: ['src/**/*.test.ts', '{delivery,page-build}/**/*.test.mjs'],
+      include: ['src/**/*.test.{ts,tsx}', '{delivery,page-build}/**/*.test.mjs'],
     },
   }),
 );

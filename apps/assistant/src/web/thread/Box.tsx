@@ -1,4 +1,5 @@
 /** The box to write in. It stands at "now" on the line of time, and keeps what was begun. */
+import { isComposing } from '@robota-sdk/service-kit/web';
 import { useId, useLayoutEffect, useState, type KeyboardEvent, type RefObject } from 'react';
 
 import { LIMITS } from '../../shared/contract';
@@ -13,11 +14,6 @@ import { leftToday, waitingFull } from './room';
 
 const CHARS_SAID_FROM = 200;
 const DAY_SAID_FROM = 10;
-/** What browsers report for a key the input method is still using, also right after it ended. */
-const INPUT_METHOD_KEY = 229;
-
-const isComposing = ({ nativeEvent, keyCode }: KeyboardEvent) =>
-  nativeEvent.isComposing || keyCode === INPUT_METHOD_KEY;
 
 /** What stands in the way of sending, or will soon. */
 function useRoom(chars: number): { text?: string; full: boolean } {

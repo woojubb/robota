@@ -3,6 +3,8 @@
  * and what becomes of one question. The agent suggests an urgency; the limits decide. A question the
  * limits do not let through is never lost: it waits for the digest or stays in the feed.
  */
+import { isClock, quietUntil } from '@robota-sdk/service-kit';
+
 import { RefusedError } from '../base/kernel/refused.js';
 
 import type { IDeliverySettings, IQuietHours, TDelivery, TUrgency } from './types.js';
@@ -22,40 +24,18 @@ export class DeliveryRefusedError extends RefusedError {
   }
 }
 
-const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/u;
-
-/** Minutes since midnight of an `HH:MM` time. */
-export function minutesOf(time: string): number {
-  const match = TIME.exec(time);
-  if (match === null) throw new DeliveryRefusedError(`${time} is not a time of day (HH:MM)`);
-  return Number(match[1]) * 60 + Number(match[2]);
-}
-
-/** Minutes since local midnight. */
-export function localMinutes(at: Date): number {
-  return at.getHours() * 60 + at.getMinutes();
-}
-
-/** The local day as `YYYY-MM-DD`. */
-export function localDay(at: Date): string {
-  const pad = (value: number): string => String(value).padStart(2, '0');
-  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
-}
-
-/** Whether `at` is inside the window: from its start up to, not including, its end; it may cross midnight. */
-export function inQuietHours(quiet: IQuietHours, at: Date): boolean {
-  if (!quiet.enabled) return false;
-  const from = minutesOf(quiet.from);
-  const to = minutesOf(quiet.to);
-  const now = localMinutes(at);
-  return from < to ? now >= from && now < to : now >= from || now < to;
+/** Whether `at` is inside the window on the clock of `zone`: from its start up to, not including, its end. */
+export function inQuietHours(quiet: IQuietHours, at: Date, zone: string): boolean {
+  return quiet.enabled && quietUntil(quiet, at.getTime(), zone) !== undefined;
 }
 
 export interface IDecideDeliveryInput {
   readonly urgency: TUrgency;
   readonly now: Date;
+  /** Whose clock the person's times are read from. */
+  readonly zone: string;
   readonly settings: IDeliverySettings;
-  /** How many questions were already pushed immediately on the local day of `now`. */
+  /** How many questions were already pushed immediately on the day of `now` in that zone. */
   readonly sentToday: number;
 }
 
@@ -65,11 +45,11 @@ export interface IDecideDeliveryInput {
  * held like a `digest`.
  */
 export function decideDelivery(input: IDecideDeliveryInput): TDelivery {
-  const { urgency, now, settings, sentToday } = input;
+  const { urgency, now, zone, settings, sentToday } = input;
   if (urgency === 'feed') return 'feed';
   const held: TDelivery = settings.digest.enabled ? 'digest' : 'feed';
   if (urgency === 'digest') return held;
-  if (inQuietHours(settings.quietHours, now) || sentToday >= settings.dailyLimit) return held;
+  if (inQuietHours(settings.quietHours, now, zone) || sentToday >= settings.dailyLimit) return held;
   return 'notify';
 }
 
@@ -91,7 +71,7 @@ function flag(value: unknown, what: string): boolean {
 }
 
 function time(value: unknown, what: string): string {
-  if (typeof value !== 'string' || !TIME.test(value))
+  if (typeof value !== 'string' || !isClock(value))
     throw new DeliveryRefusedError(`${what} must be a time of day as HH:MM, from 00:00 to 23:59`);
   return value;
 }

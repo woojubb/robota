@@ -9,14 +9,13 @@ import {
   type IAgentRunRequest,
   type IAgentTool,
 } from '@robota-sdk/agent-platform-robota/contract';
-import { cut, wellFormed } from '@robota-sdk/service-kit';
+import { addDays, cut, wellFormed, zonedParts } from '@robota-sdk/service-kit';
 
 import { LOCALES, type IEntryView } from '../../shared/contract';
 import { words as app } from '../messages/thread';
 import type { ICore } from '../person/core';
 import type { ITool } from '../person/feature';
 import type { IAgent, IComposed, IHistoryEntry, IOwnWork, IPorts } from '../person/ports';
-import { addDays, zonedParts } from '../time/zone';
 import { dated, moment } from './clock';
 import { ENTRIES_SHOWN, instructions, MEMORIES_CHARS } from './instructions';
 import { withheldNames } from './names';

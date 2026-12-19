@@ -1,27 +1,9 @@
+import { placeOf, zonesByRegion } from '@robota-sdk/service-kit/web';
 import { useMemo } from 'react';
 
 import { useWords } from '../../words';
 import { Icon } from '../../ui/Icon';
 import { Field } from '../../ui/kit';
-
-/** The browser's own name for where it is. */
-export const hereZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
-
-/** Every zone the browser knows and the one that is set, by region; a place is found by typing its name. */
-function zonesByRegion(current: string): [region: string, zones: string[]][] {
-  const zones = new Set(['UTC', ...Intl.supportedValuesOf('timeZone'), current]);
-  const regions = new Map<string, string[]>();
-  for (const zone of [...zones].sort()) {
-    const region = zone.includes('/') ? zone.slice(0, zone.indexOf('/')) : '';
-    regions.set(region, [...(regions.get(region) ?? []), zone]);
-  }
-  return [...regions];
-}
-const placeOf = (zone: string) =>
-  zone
-    .slice(zone.indexOf('/') + 1)
-    .replaceAll('/', ', ')
-    .replaceAll('_', ' ');
 
 interface ITimeZoneProps {
   value: string;

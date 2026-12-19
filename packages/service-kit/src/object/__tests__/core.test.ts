@@ -1,12 +1,12 @@
-import { nodeSql } from '@robota-sdk/service-kit/testing/node';
 import { describe, expect, it } from 'vitest';
 
-import { createCore } from '../core';
-import { refuse, type IFeature } from '../feature';
-import { createRouter } from '../routes';
-import { bringUp, hasTables } from '../schema';
+import { nodeSql } from '../../testing/node/index.js';
+import { createObjectCore, type IObjectPart } from '../core.js';
+import { bringObjectUp } from '../steps.js';
 
-function setting(features: IFeature[] = []) {
+const LISTS = ['tasks', 'notes', 'people'] as const;
+
+function setting(parts: IObjectPart[] = []) {
   const { sql } = nodeSql();
   const world = {
     now: 1_000_000,
@@ -14,53 +14,29 @@ function setting(features: IFeature[] = []) {
     logs: [] as string[],
     kept: [] as Promise<void>[],
   };
-  bringUp(sql, features);
-  const core = createCore(sql, {
+  bringObjectUp(sql, LISTS, parts);
+  const core = createObjectCore(sql, LISTS, {
     now: () => world.now,
     newId: () => 'id',
     keep: (work) => void world.kept.push(work),
     setAlarm: (at) => void world.alarms.push(at),
     log: (event) => void world.logs.push(event),
   });
-  core.attach(features);
+  core.attach(parts);
   return { sql, core, world };
 }
-
-describe('the tables of an object', () => {
-  it('come only with opening, one step of each part once and in order', () => {
-    const { sql } = nodeSql();
-    expect(hasTables(sql)).toBe(false);
-    const first = ['CREATE TABLE a (n INTEGER)'];
-    bringUp(sql, [{ name: 'part', tables: [first] }]);
-    bringUp(sql, [{ name: 'part', tables: [first, ['ALTER TABLE a ADD COLUMN m INTEGER']] }]);
-    bringUp(sql, [{ name: 'part', tables: [first, ['ALTER TABLE a ADD COLUMN m INTEGER']] }]);
-    sql.run('INSERT INTO a (n, m) VALUES (1, 2)');
-    expect(sql.all('SELECT * FROM a')).toEqual([{ n: 1, m: 2 }]);
-  });
-
-  it('keep the steps before one that fails', () => {
-    const { sql } = nodeSql();
-    const part = (second: string): IFeature => ({
-      name: 'part',
-      tables: [['CREATE TABLE a (n INTEGER)'], [second]],
-    });
-    expect(() => bringUp(sql, [part('NOT SQL')])).toThrow();
-    bringUp(sql, [part('CREATE TABLE b (n INTEGER)')]);
-    expect(sql.all('SELECT * FROM b')).toEqual([]);
-  });
-});
 
 describe('a change', () => {
   it('has the next number, gives it to the lists it touched, and holds changes inside it', () => {
     const { core } = setting();
     core.change((outer) => {
-      outer.touch('agenda');
+      outer.touch('tasks');
       core.change((inner) => {
         expect(inner.rev).toBe(outer.rev);
-        inner.touch('memory');
+        inner.touch('notes');
       });
     });
-    expect(core.revs()).toEqual({ rev: 1, agenda: 1, memory: 1, profile: 0 });
+    expect(core.revs()).toEqual({ rev: 1, tasks: 1, notes: 1, people: 0 });
   });
 
   it('leaves nothing behind when it fails, and the next one is whole again', () => {
@@ -79,20 +55,20 @@ describe('a change', () => {
   it('takes back what a refused change inside it did, when the refusal was caught', () => {
     const { core, sql } = setting([{ name: 'p', tables: [['CREATE TABLE a (n INTEGER)']] }]);
     core.change((outer) => {
-      outer.touch('agenda');
+      outer.touch('tasks');
       sql.run('INSERT INTO a VALUES (1)');
       expect(() =>
         core.change((inner) => {
-          inner.touch('memory');
+          inner.touch('notes');
           sql.run('INSERT INTO a VALUES (2)');
           core.beside('never', () => Promise.reject(new Error('it ran')));
-          refuse('invalid');
+          throw new Error('refused');
         }),
-      ).toThrow('invalid');
+      ).toThrow('refused');
       sql.run('INSERT INTO a VALUES (3)');
     });
     expect(sql.all('SELECT n FROM a')).toEqual([{ n: 1 }, { n: 3 }]);
-    expect(core.revs()).toEqual({ rev: 1, agenda: 1, memory: 0, profile: 0 });
+    expect(core.revs()).toEqual({ rev: 1, tasks: 1, notes: 0, people: 0 });
   });
 
   it('starts what talks to the outside only once it is written, and not when it is taken back', async () => {
@@ -235,35 +211,5 @@ describe("the day's counts", () => {
     expect(core.takeToday('words', 2)).toBe(true);
     world.now += 86_400_000;
     expect(core.today('words')).toBe(0);
-  });
-});
-
-describe('the routes', () => {
-  const route = createRouter(
-    [
-      {
-        name: 'part',
-        routes: {
-          'GET /agenda': () => ({ entries: [] }),
-          'DELETE /agenda/:id': ({ params }) =>
-            refuse(params[0] === 'a' ? 'not_found' : 'conflict'),
-          'GET /memories': () => {
-            throw new Error('a secret in a message');
-          },
-        },
-      },
-    ],
-    () => undefined,
-  );
-  const ask = (method: string, path: string) =>
-    route({ method, path, query: {}, body: {}, session: 's' });
-
-  it('answer by method and path, refusals by their code, and faults without their words', async () => {
-    expect(await ask('GET', '/agenda')).toEqual({ status: 200, body: { entries: [] } });
-    expect((await ask('DELETE', '/agenda/a')).status).toBe(404);
-    expect((await ask('DELETE', '/agenda/b')).status).toBe(409);
-    expect((await ask('PUT', '/agenda')).status).toBe(405);
-    expect((await ask('GET', '/agenda/a/b')).status).toBe(404);
-    expect(JSON.stringify(await ask('GET', '/memories'))).not.toContain('secret');
   });
 });

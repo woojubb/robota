@@ -5,7 +5,7 @@
  */
 import { createDecipheriv, createECDH, hkdfSync } from 'node:crypto';
 
-import type { IPushDevice } from '../sender.js';
+import type { IPushDevice } from '../request.js';
 
 export interface IBrowser {
   private: Buffer;

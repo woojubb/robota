@@ -1,9 +1,8 @@
 /** The app's own briefing: what today holds, made without a model and therefore always there and true. */
-import { fill } from '@robota-sdk/service-kit';
+import { fill, zonedParts } from '@robota-sdk/service-kit';
 
 import type { IEntryView } from '../../shared/contract';
 import { sayDate, sayTime } from '../messages/times';
-import { zonedParts } from '../time/zone';
 import { voiceOf, type TListener } from './say';
 
 /** More than this is not read aloud in the morning; the agenda holds the rest. */

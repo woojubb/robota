@@ -16,6 +16,7 @@ import { recipientRefused } from '../mail-sender.js';
 import type { IMail } from '../mail.js';
 import { normalizeEmail } from '../text.js';
 
+import { CODE_DIGITS } from './code.js';
 import type { ISessionCookies } from './cookies.js';
 import {
   addressDigest,
@@ -77,6 +78,8 @@ export interface ISignInDeps<TLocale extends string> {
   now(): number;
   log(event: string, detail: Record<string, unknown>): void;
 }
+
+const CODE = new RegExp(`^\\d{${CODE_DIGITS}}$`, 'u');
 
 export function createSignIn<TLocale extends string>(
   { refuse, readBody, limited }: IHttpFrame<TSignInCode>,
@@ -155,7 +158,7 @@ export function createSignIn<TLocale extends string>(
     if (!email || typeof body.requestId !== 'string') return refuse('invalid');
     await limited(deps.limiters.signIn, senderOf(request));
     const code = typeof body.code === 'string' ? body.code.trim() : '';
-    if (!/^\d{6}$/u.test(code)) return refuse('code_wrong');
+    if (!CODE.test(code)) return refuse('code_wrong');
     const token = newSessionToken();
     const session = await hashToken(deps.secret, token);
     const now = deps.now();

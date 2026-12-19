@@ -6,14 +6,23 @@
  * capability, so most of what is checked is where it does not appear.
  */
 import { createPublicKey, verify } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { buildPushRequest } from '../node/push-request.js';
 import { FEED_URL } from '../node/push-sink.js';
-import { VAPID_SUBJECT } from '../node/vapid.js';
+import { VAPID_SUBJECT, createVapid } from '../node/vapid.js';
 import { decryptPush, newBrowserKeys, subscriptionOf } from '../../testing/push-decrypt.js';
 import { toolResults } from '../../testing/scripted-model.js';
 import { createFixtureWebRoot, startHarness } from '../../testing/harness.js';
@@ -56,6 +65,15 @@ const RFC_BROWSER: IBrowserKeys = {
   private: Buffer.from(RFC_BROWSER_PRIVATE, 'base64url'),
   public: Buffer.from(RFC_BROWSER_PUBLIC, 'base64url'),
   auth: Buffer.from(RFC_AUTH_SECRET, 'base64url'),
+};
+
+/** A key pair as an agent made and kept it before: its private number begins with a zero byte. */
+const STORED_PAIR = {
+  publicKey: [
+    'BN_5Oaa8eVpB4r7NGzyird8ra3HYy-jpsVSh',
+    'LxEGaujF_SNplJ0BZR_s13aXNUo87utRGpyK9xzDEWxuElaMB3M',
+  ].join(''),
+  privateKey: ['AC2tLqcdVVyiGUxp', 'wt1YT3Y6ei_I7xfp', 'w8S09W1qA-o'].join(''),
 };
 
 /** A local time on the sixteenth of November, or on `day`: delivery reads the machine's own clock. */
@@ -102,7 +120,9 @@ interface IWorld {
 }
 
 /** The agent with a stand-in push service reachable at `https://push.stand-in.test`, and the person's browser logged in. */
-async function world(options: { allowedHosts?: readonly string[] } = {}): Promise<IWorld> {
+async function world(
+  options: { allowedHosts?: readonly string[]; stateDir?: string } = {},
+): Promise<IWorld> {
   const push = await startStandInPushService();
   closers.push(push.close);
   const hook = await startStandInWebhook();
@@ -117,6 +137,7 @@ async function world(options: { allowedHosts?: readonly string[] } = {}): Promis
       lookup: async () => resolves.to,
     },
     ...(options.allowedHosts !== undefined && { connectorAllowedHosts: options.allowedHosts }),
+    ...(options.stateDir !== undefined && { stateDir: options.stateDir }),
   });
   harness = started;
   const gui = started.local.gui!;
@@ -267,62 +288,33 @@ describe('reading a push message the way a browser does', () => {
   });
 });
 
-describe('the request the agent builds', () => {
-  const vapid = { publicKey: '', privateKey: '' };
-  const payload = {
-    title: 'New sign-in from Lagos',
-    text: 'New sign-in from Lagos: Was this you? Open your Feed to answer.',
-    tag: 'question-abc',
-    url: FEED_URL,
-  };
-
-  it('is encrypted to the browser’s own keys, in the standard’s encoding, and only they open it', async () => {
-    const { default: webPush } = await import('web-push');
-    Object.assign(vapid, webPush.generateVAPIDKeys());
-    for (const keys of [RFC_BROWSER, newBrowserKeys()]) {
-      const request = buildPushRequest({
-        subscription: {
-          endpoint: endpointAt('a'),
-          keys: {
-            p256dh: keys.public.toString('base64url'),
-            auth: keys.auth.toString('base64url'),
-          },
-        },
-        payload,
-        vapid,
-        urgency: 'high',
-      });
-      const message = decryptPush(Buffer.from(request.body), keys);
-      expect(JSON.parse(message.plaintext.toString('utf8'))).toEqual(payload);
-      expect(message.recordSize).toBe(4096);
-      expect(message.senderKey[0]).toBe(0x04);
-      expect(Buffer.from(request.body).includes(Buffer.from(payload.title))).toBe(false);
-      expect(() => decryptPush(Buffer.from(request.body), newBrowserKeys())).toThrow();
-    }
-  });
-
-  it('carries the headers a push service needs: the encoding, how long it may wait, its urgency and the signature', async () => {
-    const { default: webPush } = await import('web-push');
-    Object.assign(vapid, webPush.generateVAPIDKeys());
-    const keys = newBrowserKeys();
-    const subscription = {
-      endpoint: endpointAt('a'),
-      keys: { p256dh: keys.public.toString('base64url'), auth: keys.auth.toString('base64url') },
+describe('a key pair and a browser kept from before', () => {
+  it('go on working: the same key is given out, and the browser opens what is sent to it', async () => {
+    const stateDir = mkdtempSync(join(tmpdir(), 'push-stored-'));
+    closers.push(async () => rmSync(stateDir, { recursive: true, force: true }));
+    const { endpoint, keys } = subscriptionOf(endpointAt('kept'), RFC_BROWSER);
+    const files = {
+      'vapid.json': `${JSON.stringify(STORED_PAIR)}\n`,
+      'push-subscriptions.json': `${JSON.stringify({ subscriptions: [{ endpoint, keys }] })}\n`,
     };
-    const high = buildPushRequest({ subscription, payload, vapid, urgency: 'high' });
-    expect(high.url).toBe(subscription.endpoint);
-    expect(high.headers['Content-Encoding']).toBe('aes128gcm');
-    expect(high.headers['Content-Type']).toBe('application/octet-stream');
-    expect(high.headers['TTL']).toBe('86400');
-    expect(high.headers['Urgency']).toBe('high');
-    // The body states its own length; the headers do not state it a second time.
-    expect(Object.keys(high.headers).map((name) => name.toLowerCase())).not.toContain(
-      'content-length',
+    const delivery = join(stateDir, 'delivery');
+    mkdirSync(delivery, { mode: 0o700 });
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(delivery, name), text);
+
+    const { started, send, push } = await world({ stateDir });
+    expect((await send('GET', 'push/key')).body).toEqual({ publicKey: STORED_PAIR.publicKey });
+    expect((await send('POST', 'push/status', { endpoint })).body.current).toBe(true);
+    await askInChat(started, 'New sign-in from Lagos', 'now');
+    const [request] = push.received;
+    expect(opened(request!, RFC_BROWSER)['title']).toBe('New sign-in from Lagos');
+    checkVapid(
+      request!.headers['authorization'] as string,
+      endpointAt('kept'),
+      STORED_PAIR.publicKey,
     );
-    checkVapid(high.headers['Authorization']!, subscription.endpoint, vapid.publicKey);
-    expect(
-      buildPushRequest({ subscription, payload, vapid, urgency: 'normal' }).headers['Urgency'],
-    ).toBe('normal');
+    expect(await sent(started)).toBe(1);
+    for (const [name, text] of Object.entries(files))
+      expect(readFileSync(join(delivery, name), 'utf8')).toBe(text);
   });
 });
 
@@ -353,9 +345,25 @@ describe('the push routes', () => {
     const stored = JSON.parse(
       readFileSync(join(started.stateDir, 'delivery', 'vapid.json'), 'utf8'),
     );
-    const { createVapid } = await import('../node/vapid.js');
-    const again = createVapid(join(started.stateDir, 'delivery')).keys();
+    const again = await createVapid(join(started.stateDir, 'delivery')).keys();
     expect(again).toEqual({ publicKey, privateKey: stored.privateKey });
+  });
+
+  it('make one pair when several ask for it at once, and look again after a file that could not be used', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'push-keys-'));
+    closers.push(async () => rmSync(directory, { recursive: true, force: true }));
+    const made = vi.fn();
+    const vapid = createVapid(directory, made);
+    const [one, other] = await Promise.all([vapid.keys(), vapid.keys()]);
+    expect(other).toEqual(one);
+    expect(made).toHaveBeenCalledTimes(1);
+    const path = join(directory, 'vapid.json');
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual(one);
+    const later = createVapid(directory);
+    writeFileSync(path, 'not json');
+    await expect(later.keys()).rejects.toThrow(/cannot be used/u);
+    writeFileSync(path, JSON.stringify(STORED_PAIR));
+    expect(await later.keys()).toEqual(STORED_PAIR);
   });
 
   it('count the browsers subscribed and say nothing else about them', async () => {
@@ -812,17 +820,15 @@ describe('a question the agent asks', () => {
   it('is made anew if the signing key is made anew: the browsers bound to the old key are forgotten', async () => {
     const { started, send, subscribe } = await world();
     await subscribe('a');
-    const { rmSync } = await import('node:fs');
     rmSync(join(started.stateDir, 'delivery', 'vapid.json'));
     // The running agent holds its pair; a restart reads the file, finds none and makes one.
-    const { createVapid } = await import('../node/vapid.js');
     const { createPushSubscriptions } = await import('../node/push-subscriptions.js');
     const subscriptions = createPushSubscriptions({
       directory: join(started.stateDir, 'delivery'),
       admit: async () => undefined,
     });
     expect(subscriptions.count()).toBe(1);
-    const fresh = createVapid(join(started.stateDir, 'delivery'), () =>
+    const fresh = await createVapid(join(started.stateDir, 'delivery'), () =>
       subscriptions.clear(),
     ).keys();
     expect(subscriptions.count()).toBe(0);
@@ -831,26 +837,20 @@ describe('a question the agent asks', () => {
 
   it('refuses a key file that is not a key pair, and says which file, not what is in it', async () => {
     const { started } = await world();
-    const { writeFileSync } = await import('node:fs');
-    const { createVapid } = await import('../node/vapid.js');
     const directory = join(started.stateDir, 'delivery');
     const path = join(directory, 'vapid.json');
     // The running agent already holds its pair, so a new reader stands for a restart.
-    const failureOf = (): string => {
-      try {
-        createVapid(directory).keys();
-      } catch (failure) {
-        return String(failure);
-      }
-      return '';
-    };
+    const failureOf = (): Promise<string> =>
+      createVapid(directory)
+        .keys()
+        .then(() => '', String);
     writeFileSync(path, `{"publicKey":"${TOKEN}","privateKey":"${TOKEN}"}`);
-    expect(failureOf()).toContain(path);
-    expect(failureOf()).toMatch(/cannot be used/u);
-    expect(failureOf()).not.toContain(TOKEN);
+    expect(await failureOf()).toContain(path);
+    expect(await failureOf()).toMatch(/cannot be used/u);
+    expect(await failureOf()).not.toContain(TOKEN);
     writeFileSync(path, 'not json');
-    expect(failureOf()).toContain(path);
-    expect(failureOf()).toMatch(/cannot be used/u);
+    expect(await failureOf()).toContain(path);
+    expect(await failureOf()).toMatch(/cannot be used/u);
   });
 });
 
