@@ -129,8 +129,8 @@ function executorFetch(env: IEnv): typeof fetch {
 const CONSOLE_TITLE = 'Robota Platform';
 /** The service people use shows what can be built here, and publishes the terms of both. */
 const consoleLinks = (limits: IHostedLimits, keptDays: number) => ({
-  terms: 'https://desk.robota.io/terms',
-  privacy: 'https://desk.robota.io/privacy',
+  terms: 'https://frontdesk.robota.io/terms',
+  privacy: 'https://frontdesk.robota.io/privacy',
   contact: 'contact@robota.io',
   offer: offerOf({
     projects: MEMBER_PROJECTS,
@@ -141,9 +141,9 @@ const consoleLinks = (limits: IHostedLimits, keptDays: number) => ({
     keptDays,
   }),
   showcase: {
-    title: 'Robota Desk',
+    title: 'Robota Front Desk',
     text: 'People make an agent that answers for them from what they tell it, and share it by link. Every answer is a run on this platform, through the same API you get.',
-    url: 'https://desk.robota.io',
+    url: 'https://frontdesk.robota.io',
   },
 });
 
