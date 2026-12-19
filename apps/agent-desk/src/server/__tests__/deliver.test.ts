@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { schemaOfHealth, schemaOfSource, schemaRefusal } from '../../../scripts/schema.mjs';
+import { askGuide, waitForSchema } from '../../../scripts/visitor-check.mjs';
 import { SCHEMA_VERSION } from '../store';
 
 describe('a delivery never takes a store back', () => {
@@ -26,5 +29,91 @@ describe('a delivery never takes a store back', () => {
     expect(schemaRefusal(3, 3)).toBeUndefined();
     expect(schemaRefusal(3, 4)).toBeUndefined();
     expect(schemaRefusal(undefined, 1)).toBeUndefined();
+  });
+});
+
+describe('what a delivery looks at on the live site', () => {
+  const QUICK = { every: 1, within: 5_000 };
+  const servers: Server[] = [];
+  afterEach(() => {
+    for (const server of servers.splice(0)) server.close();
+  });
+
+  /** A site that gives these answers in turn, the last one again and again. */
+  async function site(...answers: [number, unknown][]) {
+    const asked: { method?: string; url?: string; body: string }[] = [];
+    const server = createServer((request, response) => {
+      let body = '';
+      request.on('data', (chunk) => (body += String(chunk)));
+      request.on('end', () => {
+        asked.push({ method: request.method, url: request.url, body });
+        const [status, answer] = answers[Math.min(asked.length, answers.length) - 1] ?? [500, {}];
+        response.writeHead(status, { 'content-type': 'application/json' });
+        response.end(typeof answer === 'string' ? answer : JSON.stringify(answer));
+      });
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, asked };
+  }
+  const working = { id: 't1', status: 'working' };
+  const done = { id: 't1', status: 'done', reply: 'Hello' };
+  const unavailable = { error: { code: 'unavailable', message: 'unavailable' } };
+
+  it('waits for the delivered version, while the old one still answers and the new one starts', async () => {
+    const live = await site(
+      [200, { ok: true, schema: 3 }],
+      [500, 'error code: 1101'],
+      [200, { ok: true, schema: 6 }],
+    );
+    await waitForSchema(live.url, 6, QUICK);
+    expect(live.asked).toHaveLength(3);
+  });
+
+  it('gives up on a version that never answers, and says what does', async () => {
+    const old = await site([200, { ok: true, schema: 3 }]);
+    await expect(waitForSchema(old.url, 6, { every: 1, within: 20 })).rejects.toThrow(
+      /schema 6.*"schema":3/u,
+    );
+  });
+
+  it('asks on through an error of a moment, with the same question', async () => {
+    const live = await site(
+      [503, unavailable],
+      [202, working],
+      [503, unavailable],
+      [500, 'error code: 1101'],
+      [200, working],
+      [200, done],
+    );
+    expect(await askGuide(live.url, 'e1', QUICK)).toBe('answered');
+    const [first, second, ...reads] = live.asked;
+    expect(first?.url).toBe('/api/public/e1/messages');
+    expect(second?.body).toBe(first?.body);
+    expect(reads.map((read) => read.url)).toEqual(Array(4).fill('/api/turns/t1?wait=20'));
+  });
+
+  it('takes a refusal for want of room as the service working', async () => {
+    const full = await site([429, { error: { code: 'service_daily_limit' } }]);
+    expect(await askGuide(full.url, 'e1', QUICK)).toBe('service_daily_limit');
+    const during = await site(
+      [202, working],
+      [200, { ...working, status: 'failed', error: 'paused' }],
+    );
+    expect(await askGuide(during.url, 'e1', QUICK)).toBe('paused');
+  });
+
+  it('fails when nobody can be answered, and names the reason', async () => {
+    const gone = await site([404, { error: { code: 'not_found' } }]);
+    await expect(askGuide(gone.url, 'e1', QUICK)).rejects.toThrow(/refused: not_found/u);
+    const failed = await site(
+      [202, working],
+      [200, { ...working, status: 'failed', error: 'unavailable' }],
+    );
+    await expect(askGuide(failed.url, 'e1', QUICK)).rejects.toThrow(/ended failed unavailable/u);
+    const down = await site([202, working], [503, unavailable]);
+    await expect(askGuide(down.url, 'e1', { every: 1, within: 20 })).rejects.toThrow(
+      /in time: unavailable/u,
+    );
   });
 });
