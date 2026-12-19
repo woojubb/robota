@@ -1687,35 +1687,43 @@ describe('units are counted when they are spent, not when somebody reads the end
     },
   );
 
-  it('holds turns that were let in together near the share, whatever each of them still wants', async () => {
-    const day = 600_000;
-    const { h, cookie, agent, say, counted } = await setup(day);
-    // Hangul, where a search hands over about four times as many tokens as in English.
-    for (const title of ['One', 'Two', 'Three'])
-      await h.call('POST', `/api/agents/${agent.id}/knowledge`, {
-        cookie,
-        body: { title, text: '\uAC00\uACA9 \uC548\uB0B4 '.repeat(1_800) },
-      });
-    h.platform.state.script = () => [
-      { pause: true },
-      { calls: [search('\uAC00\uACA9'), search('\uC548\uB0B4')] },
-      { pause: true },
-    ];
-    const begun: string[] = [];
-    for (
-      let answer = await say('203.0.113.5');
-      answer.status === 202;
-      answer = await say('203.0.113.5')
-    )
-      begun.push(answer.body.id);
-    for (const id of begun) h.platform.resume(id);
-    const read = [];
-    for (const id of begun) read.push((await h.call('GET', `/api/turns/${id}`)).body.status);
-    expect(read).toContain('working');
-    expect(read).toContain('failed');
-    // The share, the part it may be passed by, and the one turn that crossed the line.
-    expect(counted()).toBeLessThan(day * (0.15 + 0.15) + 30_000);
-  });
+  it.each([
+    ['one after another', false],
+    ['at the same moment', true],
+  ])(
+    'holds turns that were let in together near the share when they are read %s',
+    async (_, atOnce) => {
+      const day = 600_000;
+      const { h, cookie, agent, say, counted } = await setup(day);
+      // Hangul, where a search hands over about four times as many tokens as in English.
+      for (const title of ['One', 'Two', 'Three'])
+        await h.call('POST', `/api/agents/${agent.id}/knowledge`, {
+          cookie,
+          body: { title, text: '\uAC00\uACA9 \uC548\uB0B4 '.repeat(1_800) },
+        });
+      h.platform.state.script = () => [
+        { pause: true },
+        { calls: [search('\uAC00\uACA9'), search('\uC548\uB0B4')] },
+        { pause: true },
+      ];
+      const begun: string[] = [];
+      for (
+        let answer = await say('203.0.113.5');
+        answer.status === 202;
+        answer = await say('203.0.113.5')
+      )
+        begun.push(answer.body.id);
+      for (const id of begun) h.platform.resume(id);
+      const look = async (id: string) => (await h.call('GET', `/api/turns/${id}`)).body.status;
+      const read: string[] = [];
+      if (atOnce) read.push(...(await Promise.all(begun.map(look))));
+      else for (const id of begun) read.push(await look(id));
+      expect(read).toContain('working');
+      expect(read).toContain('failed');
+      // The share, the part it may be passed by, and the one turn that crossed the line.
+      expect(counted()).toBeLessThan(day * (0.15 + 0.15) + 30_000);
+    },
+  );
 
   it('never ends a turn past the share in place of a card for the visitor', async () => {
     const { h, say, useUp } = await withGarden();
@@ -1780,6 +1788,50 @@ describe('units are counted when they are spent, not when somebody reads the end
     expect((await h.call('GET', `/api/turns/${sent.body.id}`)).body.status).toBe('confirm');
   });
 
+  it('hands over and records no passages with a card that is decided far past the share', async () => {
+    const { h, say, useUp } = await withGarden();
+    const leave = { name: 'leave_message', arguments: { contact: 'c@x.com', note: 'n' } };
+    h.platform.state.script = () => [
+      { calls: [search('roses'), leave] },
+      { output: 'Sent.', units: 1 },
+    ];
+    const sent = await say('203.0.113.5');
+    const card = await h.call('GET', `/api/turns/${sent.body.id}`);
+    expect(card.body).toMatchObject({ status: 'confirm', steps: [{ titles: ['Garden'] }] });
+    useUp('n');
+    await h.call('POST', `/api/turns/${sent.body.id}/decision`, {
+      body: { approve: true, callId: card.body.draft.callId },
+    });
+    const read = await h.call('GET', `/api/turns/${sent.body.id}`);
+    expect(read.body).toMatchObject({ status: 'done', reply: 'Sent.' });
+    expect(read.body.steps).toEqual([
+      { kind: 'search', query: 'roses', titles: [] },
+      { kind: 'message', sent: true },
+    ]);
+    const results = h.platform.runs.get(sent.body.id)?.answered[0]?.toolResults ?? [];
+    expect(results.map((result) => result.output)).toContain(ENOUGH_READ);
+    expect(h.db.prepare('SELECT COUNT(*) AS n FROM left_messages').get()).toEqual({ n: 1 });
+  });
+
+  it('tells a turn that has read something to answer, when the far end is passed as it reads on', async () => {
+    const { h, say, useUp } = await withGarden();
+    h.platform.state.script = () => [{ calls: [search('roses')] }, { pause: true }];
+    const sent = await say('203.0.113.5');
+    await h.call('GET', `/api/turns/${sent.body.id}`);
+    const decide = (action: string, searched: boolean) =>
+      h.store.decideReading(sent.body.id, action, 60_000, searched, h.clock.now);
+    const hand = (action: string, searched: boolean) =>
+      h.store.handOver(sent.body.id, 10, action, h.clock.now, { dailyUnits: 60_000, searched });
+    h.db.prepare('UPDATE unit_days SET units = 0').run();
+    expect(await decide('late', true)).toBe('all');
+    useUp('n');
+    expect(await hand('late', true)).toBe(false);
+    expect(await decide('late', true)).toBe('nothing');
+    // One that has read nothing is stopped instead.
+    expect(await hand('first', false)).toBe(false);
+    expect(await decide('first', false)).toBe('visitor_daily_limit');
+  });
+
   it('keeps what was decided with the action: a card beside a search, and a retry, hand over alike', async () => {
     const { h, say } = await withGarden();
     const leave = { name: 'leave_message', arguments: { contact: 'c@x.com', note: 'n' } };
@@ -1793,7 +1845,7 @@ describe('units are counted when they are spent, not when somebody reads the end
     // The share is used up while the card waits for the visitor: the second action was decided before.
     const card = await h.call('GET', `/api/turns/${sent.body.id}`);
     expect(card.body.status).toBe('confirm');
-    h.db.prepare("UPDATE unit_days SET units = 100000 WHERE key LIKE 'n:%'").run();
+    h.db.prepare("UPDATE unit_days SET units = 10000 WHERE key LIKE 'n:%'").run();
     // Decided before the card was shown: with the share still free, the search is handed over.
     await h.call('POST', `/api/turns/${sent.body.id}/decision`, {
       body: { approve: true, callId: card.body.draft.callId },

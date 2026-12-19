@@ -1725,13 +1725,32 @@ export function createStore(sql: ISql) {
 
     /**
      * Search results were handed to the run: the next model call reads them again with everything before,
-     * and that counts as it goes, on the day it is added.
+     * and that counts as it goes, on the day it is added. With `passages`, what is handed over holds some:
+     * the far end of the shares is asked again here, in the step that counts, so turns read at the same
+     * moment cannot all pass it. `false` says that it was passed and the action decided anew, as a limit for
+     * a turn that has read nothing and as nothing more to read for one that has.
      */
-    handOver(turnId: string, tokens: number, actionId: string, now: number = Date.now()): void {
-      sql.transaction(() => {
+    handOver(
+      turnId: string,
+      tokens: number,
+      actionId: string,
+      now: number = Date.now(),
+      passages?: { dailyUnits: number | undefined; searched: boolean },
+    ): boolean {
+      return sql.transaction(() => {
         const row = sql.all('SELECT * FROM turns WHERE id = ?', turnId)[0];
         // The same action handed over twice (two readers) counts once.
-        if (!row || num(row, 'settled') === 1 || row.handed === actionId) return;
+        if (!row || num(row, 'settled') === 1 || row.handed === actionId) return true;
+        const past = passages && shareUsedUp(row, passages.dailyUnits, now, OVERRUN_UNIT_SHARE);
+        if (past) {
+          sql.run(
+            'UPDATE turns SET outcome_action = ?, outcome_enough = ? WHERE id = ?',
+            actionId,
+            READINGS.indexOf(passages.searched ? 'nothing' : past),
+            turnId,
+          );
+          return false;
+        }
         const held = num(row, 'held') + Math.max(0, Math.floor(tokens));
         const next = Math.min(num(row, 'units') + held, 50_000_000);
         addUnits(row, next - num(row, 'units'), dayOf(now));
@@ -1742,6 +1761,7 @@ export function createStore(sql: ISql) {
           actionId,
           turnId,
         );
+        return true;
       });
     },
 
@@ -1829,17 +1849,23 @@ export function createStore(sql: ISql) {
       sql.run('UPDATE turns SET submitted = 1 WHERE id = ?', turnId);
     },
 
-    /** Records what the agent did, once per tool call however many readers see it. */
-    addSteps(turnId: string, steps: TStoredStep[], now: number): void {
+    /**
+     * Records what the agent did, once per tool call however many readers see it; `anew` replaces what was
+     * recorded of an action that was decided anew.
+     */
+    addSteps(turnId: string, steps: TStoredStep[], now: number, anew = false): void {
       sql.transaction(() => {
         const row = sql.all('SELECT steps FROM turns WHERE id = ?', turnId)[0];
         if (!row) return;
         const known = JSON.parse(text(row, 'steps')) as TStoredStep[];
         const fresh = steps.filter((step) => !known.some((entry) => entry.key === step.key));
-        if (fresh.length === 0) return;
+        const kept = anew
+          ? known.map((entry) => steps.find((step) => step.key === entry.key) ?? entry)
+          : known;
+        if (fresh.length === 0 && !anew) return;
         sql.run(
           'UPDATE turns SET steps = ?, updated_at = ? WHERE id = ?',
-          JSON.stringify([...known, ...fresh]),
+          JSON.stringify([...kept, ...fresh]),
           now,
           turnId,
         );
@@ -1977,14 +2003,15 @@ export function createStore(sql: ISql) {
     },
 
     /**
-     * Ends a turn with an error; with `refund`, the run never started, so its message is not counted. With
-     * `unlessCard`, a turn that shows the visitor a card meanwhile stays as it is.
+     * Ends a turn with an error; with `refund`, the run never started, so its message is not counted, and
+     * with `unused` that is so for a turn that was handed nothing yet. With `unlessCard`, a turn that shows
+     * the visitor a card meanwhile stays as it is.
      */
     failTurn(
       turnId: string,
       code: TErrorCode,
       now: number,
-      refund: boolean | 'always' = false,
+      refund: boolean | 'always' | 'unused' = false,
       unlessCard = false,
     ): boolean {
       return sql.transaction(() => {
@@ -1997,7 +2024,9 @@ export function createStore(sql: ISql) {
           now,
           turnId,
         );
-        if (refund) refundTurn(row, refund === 'always');
+        if (refund === 'unused') {
+          if (row.handed === null) refundTurn(row, true);
+        } else if (refund) refundTurn(row, refund === 'always');
         return true;
       });
     },

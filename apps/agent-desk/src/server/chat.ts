@@ -377,7 +377,12 @@ function leaveResult(call: IToolCall, decision: IDecision): IToolResult {
 }
 
 /** Answers what a waiting run asked, or holds the turn when a message for the owner needs the visitor. */
-async function act(deps: IChatDeps, turn: ITurnRecord, run: IPlatformRun): Promise<ITurnRecord> {
+async function act(
+  deps: IChatDeps,
+  turn: ITurnRecord,
+  run: IPlatformRun,
+  anew = false,
+): Promise<ITurnRecord> {
   const action = run.action;
   if (!action) return reload(deps, turn);
   const calls = action.request.toolCalls ?? [];
@@ -413,9 +418,7 @@ async function act(deps: IChatDeps, turn: ITurnRecord, run: IPlatformRun): Promi
   if ((reading === 'visitor_daily_limit' || reading === 'owner_daily_limit') && !card) {
     // The run is left without its answer: it makes no further call, and the platform lets it lapse.
     const code = reading === 'owner_daily_limit' && !turn.tryout ? 'agent_daily_limit' : reading;
-    // A turn that was let in and then did nothing for the visitor is given back.
-    const refund = turn.steps.length === 0 ? 'always' : false;
-    await deps.store.failTurn(turn.id, code, deps.now(), refund, true);
+    await deps.store.failTurn(turn.id, code, deps.now(), 'unused', true);
     return reload(deps, turn);
   }
   // What the answer has read so far, over all its searches.
@@ -500,8 +503,16 @@ async function act(deps: IChatDeps, turn: ITurnRecord, run: IPlatformRun): Promi
   const handed = results
     .filter((result) => result.output !== ALREADY_READ)
     .reduce((sum, result) => sum + estimateTokens(result.output), 0);
-  if (handed > 0) await deps.store.handOver(turn.id, handed, action.id, deps.now());
-  await deps.store.addSteps(turn.id, steps, deps.now());
+  if (handed > 0) {
+    const passages =
+      reading === 'all' || reading === 'less'
+        ? { dailyUnits: deps.dailyUnits, searched: earlier.length > 0 }
+        : undefined;
+    // Decided anew when the far end of a share was passed meanwhile: this time it is no longer passages.
+    if (!(await deps.store.handOver(turn.id, handed, action.id, deps.now(), passages)))
+      return act(deps, turn, run, true);
+  }
+  await deps.store.addSteps(turn.id, steps, deps.now(), anew);
   let next: IPlatformRun | undefined;
   for (let pauses = 0; next === undefined; pauses += 1) {
     try {
