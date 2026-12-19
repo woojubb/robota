@@ -9,15 +9,16 @@ import { join } from 'node:path';
 import { createConnectedWebSearchTool } from '../connectors/tools.js';
 
 import { loadConfig, saveConfig } from '../settings/config.js';
-import { startLocalMode } from '../base/sessions/pool.js';
+import { startLocalMode } from '../base/server/local-mode.js';
 import { createProviderFromProfile } from '../settings/provider.js';
 import { createPersonalCapabilities } from '../compose.js';
 import { startScriptedModel } from './scripted-model.js';
 
-import type { ILocalMode } from '../base/sessions/pool.js';
+import type { ILocalMode } from '../base/server/local-mode.js';
 import type { IPersonalCapabilities } from '../compose.js';
 import type { IScriptedModel } from './scripted-model.js';
 import type { IUnitActivity } from '../base/unit/activity.js';
+import { PERSONAL_CONTRIBUTIONS } from '../compose.js';
 
 export interface IHarness {
   readonly stateDir: string;
@@ -88,7 +89,7 @@ export async function startHarness(
     connectorAllowedHosts?: readonly string[];
     connectorClientMetadataUrl?: string;
     connectorRegistryUrl?: string | null;
-    server?: import('../base/sessions/pool.js').IServerExposure;
+    server?: import('../base/server/local-mode.js').IServerExposure;
     guiPort?: number;
     providerManaged?: boolean;
     /** The window the serving provider states for the model, when it states one. */
@@ -159,6 +160,7 @@ export async function startHarness(
     }),
   });
   const local = await startLocalMode({
+    contributions: PERSONAL_CONTRIBUTIONS,
     stateDir,
     provider: createProviderFromProfile(profile, environment),
     model: profile.model,

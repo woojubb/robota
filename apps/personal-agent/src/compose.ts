@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 import { BROWSER_INSTRUCTIONS, createBrowserTools } from './browser/tools.js';
 import { BrowserOutbox } from './delivery/page-outbox.js';
-import { CASE_INSTRUCTIONS, createCaseTools } from './cases/tools.js';
+import { CASE_INSTRUCTIONS, CASE_TOOL_NAMES, createCaseTools } from './cases/tools.js';
 import {
   CONNECTOR_TOOL_NAMES,
   CONNECTOR_INSTRUCTIONS,
@@ -30,7 +30,7 @@ import { QuestionDelivery } from './delivery/question-delivery.js';
 import { SpaceBook, createFileSpaceStore } from './spaces/spaces.js';
 import { WIKI_INSTRUCTIONS, createWikiTools } from './knowledge/tools.js';
 import { createChannelHub } from './channels/hub.js';
-import { createOfferTools } from './tasks/offers/tools.js';
+import { OFFER_TOOL_NAMES, createOfferTools } from './tasks/offers/tools.js';
 import { createConnectorKeepTool } from './sync/keep.js';
 import { createFileCaseStore } from './cases/store.js';
 import { createFileDeliveryStores } from './delivery/stores.js';
@@ -88,7 +88,11 @@ import { createFileOfferPreferences } from './tasks/offers/preferences.js';
 import { createOfferService } from './tasks/shelf.js';
 import { createReadinessContextSource } from './tasks/catalog/readiness-context.js';
 import { createPersonalApi } from './base/server/router.js';
-import { UNIT_PAUSED_MESSAGE, UNIT_SEALED_MESSAGE } from './base/unit/activity.js';
+import {
+  UNIT_PAUSED_MESSAGE,
+  UNIT_SEALED_MESSAGE,
+  createUnitActivity,
+} from './base/unit/activity.js';
 
 import type { IToolWithEventService } from '@robota-sdk/agent-core';
 import type { TEgressLookup } from '@robota-sdk/agent-core/node';
@@ -97,7 +101,8 @@ import type { IChannelHub } from './channels/hub.js';
 import type { IDeliverySink } from './delivery/types.js';
 import type { ILoopbackGuiServerOptions } from '@robota-sdk/agent-local-host';
 import type { IChannelTurns } from './channels/turns.js';
-import type { IHeldConversations } from './conversations/forgetting.js';
+import type { IPersonalContributions } from './base/sessions/agent.js';
+import type { IHeldConversations } from './base/sessions/live-sessions.js';
 import type { IPersonalAgent } from './base/sessions/agent.js';
 import type { IGoalRunner } from './goals/runner.js';
 import type { IProviderAuthority, TPersonalApi } from './base/server/router.js';
@@ -220,6 +225,14 @@ const DEFAULT_DELIVERY_TICK_MS = 60_000;
 /** How long taking a connector's access away waits for its sync run to end before going on. */
 const HALT_WAIT_MS = 30_000;
 
+/** The tool names the features give the session base: which tools a run of their own may have. */
+export const PERSONAL_CONTRIBUTIONS: IPersonalContributions = {
+  // The base copy of the progress tool only refuses; a sync run has its own, bound to the run.
+  runOnlyTools: [OFFER_TOOL_NAMES.propose, CONNECTOR_TOOL_NAMES.progress],
+  connectorAction: CONNECTOR_TOOL_NAMES.act,
+  caseTools: Object.values(CASE_TOOL_NAMES),
+};
+
 export const PERSONAL_INSTRUCTIONS = [
   'You are a personal assistant that acts for one person.',
   'Before anything that sends a message, spends money, books, places a call or publishes, say exactly what you are about to do; the person approves each such action.',
@@ -231,6 +244,9 @@ export function createPersonalCapabilities(
   options: IPersonalCapabilityOptions,
 ): IPersonalCapabilities {
   const host = createNodeHost(options.stateDir);
+  // A host that keeps the unit idle-checked hands in its own; every other install has one nobody pauses.
+  const activity = options.activity ?? createUnitActivity();
+  const managed = options.activity !== undefined;
   const root = host.files();
   const sideChats = createSideChatBook(host.files('side-chats'));
   // What the library forgets is also removed from the saved conversations that copied it.
@@ -238,7 +254,7 @@ export function createPersonalCapabilities(
     stateDir: options.stateDir,
     root,
     sideChats,
-    ...(options.activity !== undefined && { activity: options.activity }),
+    activity,
   });
   const wiki = new KnowledgeWiki({
     store: createFileKnowledgeStore(host.files('wiki')),
@@ -281,11 +297,11 @@ export function createPersonalCapabilities(
         }),
     },
   });
-  const consent = createConsentBroker(options.activity);
+  const consent = createConsentBroker(activity);
   const mcp = createMcpConnectorProtocol({
     stateDir: options.stateDir,
     broker: consent,
-    ...(options.activity !== undefined && { activity: options.activity }),
+    activity,
     ...(options.connectorAllowedHosts !== undefined && {
       allowedHosts: options.connectorAllowedHosts,
     }),
@@ -387,7 +403,7 @@ export function createPersonalCapabilities(
     // An answer settles work that was admitted: allowed while the unit is paused, counted while it runs.
     answerApproval: async (approvalId, approve) => {
       const answering = approvals.answer(approvalId, approve);
-      await (options.activity?.track(answering) ?? answering);
+      await activity.track(answering);
     },
   });
   // Every approval, whatever raised it, is announced on the person's channels as well as the feed.
@@ -537,7 +553,7 @@ export function createPersonalCapabilities(
     onAsked: (event) => {
       // A write in flight keeps the unit from being idle even after the question that caused it is asked.
       const recording = reactions.asked(event).catch(() => undefined);
-      void options.activity?.track(recording);
+      void activity.track(recording);
       return delivery.onAsked(event);
     },
   });
@@ -667,7 +683,7 @@ export function createPersonalCapabilities(
   let attached = false;
   const pendingWork = new Set<Promise<unknown>>();
   const track = <T>(task: Promise<T>): Promise<T> => {
-    void options.activity?.track(task);
+    void activity.track(task);
     pendingWork.add(task);
     void task.then(
       () => pendingWork.delete(task),
@@ -711,8 +727,6 @@ export function createPersonalCapabilities(
     request: Parameters<TPersonalApi>[0],
     run: () => ReturnType<TPersonalApi>,
   ): ReturnType<TPersonalApi> => {
-    const { activity } = options;
-    if (activity === undefined) return run();
     if (activity.sealed) {
       return Promise.resolve({ status: 503, body: { error: UNIT_SEALED_MESSAGE } });
     }
@@ -853,7 +867,7 @@ export function createPersonalCapabilities(
           provision,
           sync: connectorSync,
           wiki,
-          ...(options.activity !== undefined && { activity: options.activity }),
+          activity,
           origins: () => guiOrigins,
           catalog: createConnectorCatalog({
             files: host.files(),
@@ -880,13 +894,14 @@ export function createPersonalCapabilities(
         book: goals,
         approvals,
         openSession: (extra) => agent.openSession(extra),
-        ...(options.activity !== undefined && { activity: options.activity }),
+        activity,
+        managed,
       });
       runner = createGoalRunner({
         book: goals,
         approvals,
         ownerId: presence.id,
-        ...(options.activity !== undefined && { activity: options.activity }),
+        activity,
         mayStart: (goal) => {
           if (goal.launch !== undefined) return launches.mayStart(goal);
           if (goal.activeCaseRun !== undefined) return false;
@@ -994,8 +1009,8 @@ export function createPersonalCapabilities(
       if (deliveryTickMs > 0) {
         const tick = (): void => {
           // Paused, the tick does nothing and the digest stays due for the next one.
-          const leave = options.activity?.enter();
-          if (options.activity !== undefined && leave === undefined) return;
+          const leave = activity.enter();
+          if (leave === undefined) return;
           void Promise.allSettled([delivery.tick(), reactions.reconcile()]).finally(leave);
         };
         tick();
@@ -1026,8 +1041,6 @@ export function createPersonalCapabilities(
       await cleanStoppedOwners().catch(() => undefined);
     },
   };
-  const { activity } = options;
-  if (activity === undefined) return capabilities;
   // Attaching recovers and starts work: a unit that is paused meanwhile is not idle until it is done.
   return {
     ...capabilities,

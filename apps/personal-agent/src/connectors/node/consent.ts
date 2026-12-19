@@ -79,10 +79,10 @@ const NOT_WAITING = page(
  * is sealed, a redirect is turned away: finishing a sign-in writes the credential.
  */
 export function createConsentBroker(
-  activity?: Pick<IUnitActivity, 'count' | 'sealed'>,
+  activity: Pick<IUnitActivity, 'count' | 'sealed'>,
 ): IConsentBroker {
   const pending = new Set<IPending>();
-  activity?.count('consent flows', () => pending.size);
+  activity.count('consent flows', () => pending.size);
   return {
     listenerFor(origin) {
       return {
@@ -135,7 +135,7 @@ export function createConsentBroker(
       };
     },
     async land(query) {
-      if (activity?.sealed === true) return STOPPING;
+      if (activity.sealed) return STOPPING;
       const state = query.get('state') ?? '';
       const entry = [...pending].find((candidate) => constantTimeEqual(candidate.state, state));
       if (entry === undefined) return NOT_WAITING;

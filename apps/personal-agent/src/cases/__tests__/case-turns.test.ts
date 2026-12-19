@@ -32,6 +32,7 @@ import type { IGoal } from '../../goals/types.js';
 import type { IExtraSessionOptions, TPersonalSession } from '../../base/sessions/agent.js';
 import type { TRunSession } from '../../goals/runner.js';
 import type { IHarness } from '../../testing/harness.js';
+import { createUnitActivity } from '../../base/unit/activity.js';
 
 const SIGN_IN = {
   title: 'New sign-in to your account',
@@ -1047,6 +1048,7 @@ async function pieces() {
   const turns = createCaseTurns({ goals, cases });
   const sessions = stubSessions();
   const runner = createGoalRunner({
+    activity: createUnitActivity(),
     book: goals,
     approvals: createApprovalRegistry(goals),
     openSession: sessions.openSession,
@@ -1182,6 +1184,7 @@ describe('how a case turn is started and run', () => {
     const firstSessions = stubSessions();
     const secondSessions = stubSessions();
     const first = createGoalRunner({
+      activity: createUnitActivity(),
       book: firstGoals,
       approvals: createApprovalRegistry(firstGoals),
       ownerId: 'first',
@@ -1189,6 +1192,7 @@ describe('how a case turn is started and run', () => {
       shape: firstTurns.shape,
     });
     const second = createGoalRunner({
+      activity: createUnitActivity(),
       book: secondGoals,
       approvals: createApprovalRegistry(secondGoals),
       ownerId: 'second',
@@ -1227,6 +1231,7 @@ describe('how a case turn is started and run', () => {
     const sessions = stubSessions();
     const second = createCaseTurns({ goals, cases, ownerId: 'second' });
     const runner = createGoalRunner({
+      activity: createUnitActivity(),
       book: goals,
       approvals: createApprovalRegistry(goals),
       ownerId: 'second',
@@ -1364,6 +1369,7 @@ describe('how a case turn is started and run', () => {
       caseId: 'case-fixture',
     });
     const runner = createGoalRunner({
+      activity: createUnitActivity(),
       book: goals,
       approvals: createApprovalRegistry(goals),
       openSession: sessions.openSession,

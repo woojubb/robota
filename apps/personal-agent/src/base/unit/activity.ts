@@ -25,8 +25,8 @@ export interface IUnitSeal {
 }
 
 /** Refuses a write that is not the stop's own once the unit is sealed. */
-export function assertUnsealed(seal: IUnitSeal | undefined): void {
-  if (seal?.sealed === true) throw new Error(UNIT_SEALED_MESSAGE);
+export function assertUnsealed(seal: IUnitSeal): void {
+  if (seal.sealed) throw new Error(UNIT_SEALED_MESSAGE);
 }
 
 /** How long the unit must stay idle between the two looks of an idle decision. */

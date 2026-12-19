@@ -34,7 +34,7 @@ export interface IConnectorsApiOptions {
   readonly caseActions: ICaseActionScope;
   readonly provision?: TConnectorsApi;
   /** A sign-in this agent is still completing keeps the unit from being idle, after its request has answered. */
-  readonly activity?: Pick<IUnitActivity, 'count'>;
+  readonly activity: Pick<IUnitActivity, 'count'>;
 }
 
 export type TConnectorsApi = (
@@ -187,7 +187,7 @@ export function createConnectorsApi(options: IConnectorsApiOptions): TConnectors
   };
   /** Sign-ins this agent is still completing: the transition each holds open is progress. */
   const signingIn = new Map<string, number>();
-  options.activity?.count('connector sign-ins', () => signingIn.size);
+  options.activity.count('connector sign-ins', () => signingIn.size);
   const holdSignIn = (id: string): (() => void) => {
     signingIn.set(id, (signingIn.get(id) ?? 0) + 1);
     let held = true;

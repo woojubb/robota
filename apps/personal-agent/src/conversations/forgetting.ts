@@ -30,25 +30,9 @@ import {
 import type { IInteractiveSessionStore, TTextRedactor } from '@robota-sdk/agent-framework';
 import type { IStateFiles } from '../base/host/host.js';
 import type { IForgetReach, IForgetReachReport, IForgottenText } from '../knowledge/types.js';
-import type { IOwedRedactions } from '../base/sessions/owed-redactions.js';
+import type { IHeldConversations, ILiveConversation } from '../base/sessions/live-sessions.js';
 import type { ISideChatBook } from './side-chats.js';
 import type { IUnitActivity } from '../base/unit/activity.js';
-
-/** The part of a running session a forget needs. */
-export interface ILiveConversation {
-  readonly sessionId: string;
-  getName(): string | undefined;
-  /** `busy` while a turn, a prompt or a parked execution is in progress; nothing is changed then. */
-  redactConversation(redact: TTextRedactor): 'redacted' | 'unchanged' | 'busy';
-  on(event: 'complete' | 'interrupted' | 'error', handler: () => void): void;
-  off(event: 'complete' | 'interrupted' | 'error', handler: () => void): void;
-}
-
-/** What the running process holds: the sessions it runs, and what their saves owe. */
-export interface IHeldConversations {
-  live(): readonly ILiveConversation[];
-  readonly owed: IOwedRedactions;
-}
 
 /** What the reach did; `notSearched` counts statements and titles too short to look for in that conversation. */
 export interface IConversationReachReport extends IForgetReachReport {
@@ -73,7 +57,7 @@ export interface IConversationForgettingOptions {
    * refused retry would keep the unit from ever being idle. It counts as pending until it has paid.
    * Once the unit is sealed, the records it reaches are no longer written.
    */
-  readonly activity?: Pick<IUnitActivity, 'count' | 'sealed'>;
+  readonly activity: Pick<IUnitActivity, 'count' | 'sealed'>;
 }
 
 /** How often a busy session is tried again, besides each time one of its turns ends. */
@@ -127,7 +111,7 @@ export function createConversationForgetting(
   );
   let held: IHeldConversations = { live: () => [], owed: createOwedRedactions() };
   const busy = new Map<string, IBusySession>();
-  options.activity?.count('forgetting retries', () => busy.size);
+  options.activity.count('forgetting retries', () => busy.size);
 
   const settle = (id: string): void => {
     const entry = busy.get(id);

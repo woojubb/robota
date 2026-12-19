@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createPersonalAgent } from '../base/sessions/agent.js';
 import { createProviderFromProfile } from '../settings/provider.js';
+import { PERSONAL_CONTRIBUTIONS } from '../compose.js';
 
 const MODEL = 'gpt-5';
 let stateDir: string;
@@ -35,6 +36,7 @@ describe('Personal Agent composer commands', () => {
   it('applies only user-selected safe modes and verified effort levels, to the selected chat', async () => {
     const scripted = createScriptedProvider([{ text: 'first' }, { text: 'second' }]);
     const agent = createPersonalAgent({
+      contributions: PERSONAL_CONTRIBUTIONS,
       stateDir,
       model: MODEL,
       provider: {
@@ -121,7 +123,14 @@ describe('Personal Agent composer commands', () => {
       { type: 'openai', model: MODEL, baseURL: 'https://example.test/v1', apiKeyEnv: 'MODEL_KEY' },
       { MODEL_KEY: 'fixture-key' },
     );
-    const chat = openChat(createPersonalAgent({ stateDir, model: MODEL, provider }));
+    const chat = openChat(
+      createPersonalAgent({
+        contributions: PERSONAL_CONTRIBUTIONS,
+        stateDir,
+        model: MODEL,
+        provider,
+      }),
+    );
     const effort = chat.listCommands().find((command) => command.name === 'effort');
     expect(effort).toBeDefined();
     expect(await chat.executeCommand('effort', '')).toMatchObject({

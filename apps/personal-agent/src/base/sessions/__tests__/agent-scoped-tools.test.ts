@@ -16,6 +16,7 @@ import { PAGE, stubBrowser } from '../../../testing/launch-world.js';
 import { startScriptedModel } from '../../../testing/scripted-model.js';
 
 import type { IScriptedModel } from '../../../testing/scripted-model.js';
+import { PERSONAL_CONTRIBUTIONS } from '../../../compose.js';
 
 const page = { url: PAGE, title: 'Shipping', text: 'Free shipping', marks: [] };
 const READING = ['BrowserOpen', 'BrowserView'];
@@ -34,6 +35,7 @@ async function agentWith(original: ReturnType<typeof stubBrowser>) {
   const stateDir = mkdtempSync(join(tmpdir(), 'agent-scoped-tools-'));
   directories.push(stateDir);
   return createPersonalAgent({
+    contributions: PERSONAL_CONTRIBUTIONS,
     model: 'test-model',
     stateDir,
     provider: createProviderFromProfile(

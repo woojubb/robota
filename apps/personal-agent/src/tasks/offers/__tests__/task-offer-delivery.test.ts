@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { createFixtureChannel } from '../../../testing/channel-fixture.js';
 
-import { PERSONAL_RUN_ONLY_TOOLS } from '../../../base/sessions/agent.js';
+import { PERSONAL_CONTRIBUTIONS } from '../../../compose.js';
 import { createFixtureWebRoot, loginClient, startHarness } from '../../../testing/harness.js';
 import { PAGE, QUESTION, keyOf } from '../../../testing/launch-world.js';
 import { offeredTools } from '../../../testing/scripted-model.js';
@@ -509,7 +509,10 @@ describe('telling the person of a new offer', () => {
 
 describe('what a chat is offered', () => {
   it('names the run-only tools as denied, and offers a chat neither of them', async () => {
-    expect(PERSONAL_RUN_ONLY_TOOLS).toEqual(['TaskOfferPropose', 'ConnectorSyncProgress']);
+    expect(PERSONAL_CONTRIBUTIONS.runOnlyTools).toEqual([
+      'TaskOfferPropose',
+      'ConnectorSyncProgress',
+    ]);
     const { started } = await start();
     started.model.script({ text: 'Hello.' });
     expect((await started.submit('Hi')).text).toContain('Hello');

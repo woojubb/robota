@@ -35,8 +35,8 @@ vi.mock('../compose.js', async (importOriginal) => {
     },
   };
 });
-vi.mock('../base/sessions/pool.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../base/sessions/pool.js')>();
+vi.mock('../base/server/local-mode.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../base/server/local-mode.js')>();
   return {
     ...actual,
     startLocalMode: (...args: Parameters<typeof actual.startLocalMode>) => {

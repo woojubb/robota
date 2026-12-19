@@ -7,6 +7,7 @@ import { offeredTools } from '../testing/scripted-model.js';
 import { createFixtureWebRoot, startHarness } from '../testing/harness.js';
 
 import type { IHarness } from '../testing/harness.js';
+import { PERSONAL_CONTRIBUTIONS } from '../compose.js';
 
 let harness: IHarness | undefined;
 afterEach(async () => {
@@ -212,7 +213,7 @@ describe('web GUI server', () => {
     const { join } = await import('node:path');
     const { saveConfig } = await import('../settings/config.js');
     const { loadGuiPort, saveGuiPort } = await import('../base/server/gui-port.js');
-    const { startLocalMode } = await import('../base/sessions/pool.js');
+    const { startLocalMode } = await import('../base/server/local-mode.js');
     const { createProviderFromProfile } = await import('../settings/provider.js');
     const { startScriptedModel } = await import('../testing/scripted-model.js');
     const stateDir = mkdtempSync(join(tmpdir(), 'personal-agent-port-'));
@@ -235,7 +236,14 @@ describe('web GUI server', () => {
         SCRIPTED_KEY: 'scripted-key',
       });
       await expect(
-        startLocalMode({ model: 'test-model', stateDir, provider, gui: true, webRoot }),
+        startLocalMode({
+          contributions: PERSONAL_CONTRIBUTIONS,
+          model: 'test-model',
+          stateDir,
+          provider,
+          gui: true,
+          webRoot,
+        }),
       ).rejects.toThrow(`GUI port ${port} is in use`);
       expect(loadGuiPort(stateDir)).toBe(port);
     } finally {
@@ -267,7 +275,7 @@ describe('local mode start and stop', () => {
     const { mkdtempSync, rmSync } = await import('node:fs');
     const { tmpdir } = await import('node:os');
     const { join } = await import('node:path');
-    const { startLocalMode } = await import('../base/sessions/pool.js');
+    const { startLocalMode } = await import('../base/server/local-mode.js');
     const { loadGuiPort, saveGuiPort } = await import('../base/server/gui-port.js');
     const { startScriptedModel } = await import('../testing/scripted-model.js');
     const { createProviderFromProfile } = await import('../settings/provider.js');
@@ -285,6 +293,7 @@ describe('local mode start and stop', () => {
       saveGuiPort(stateDir, 12345, false);
       await expect(
         startLocalMode({
+          contributions: PERSONAL_CONTRIBUTIONS,
           model: 'test-model',
           stateDir,
           provider,
@@ -307,7 +316,7 @@ describe('local mode start and stop', () => {
     const { mkdtempSync, rmSync } = await import('node:fs');
     const { tmpdir } = await import('node:os');
     const { join } = await import('node:path');
-    const { startLocalMode } = await import('../base/sessions/pool.js');
+    const { startLocalMode } = await import('../base/server/local-mode.js');
     const { startScriptedModel } = await import('../testing/scripted-model.js');
     const { createProviderFromProfile } = await import('../settings/provider.js');
     const stateDir = mkdtempSync(join(tmpdir(), 'personal-agent-start-'));
@@ -323,6 +332,7 @@ describe('local mode start and stop', () => {
     try {
       await expect(
         startLocalMode({
+          contributions: PERSONAL_CONTRIBUTIONS,
           model: 'test-model',
           stateDir,
           provider: provider(),
@@ -331,6 +341,7 @@ describe('local mode start and stop', () => {
         }),
       ).rejects.toThrow();
       const local = await startLocalMode({
+        contributions: PERSONAL_CONTRIBUTIONS,
         model: 'test-model',
         stateDir,
         provider: provider(),
