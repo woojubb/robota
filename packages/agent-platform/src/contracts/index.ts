@@ -16,8 +16,34 @@ export const CONNECTION_NAME_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
 export const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 export interface IErrorBody {
-  error: { code: TErrorCode; message: string };
+  error: {
+    code: TErrorCode;
+    message: string;
+    /**
+     * On `quota_exceeded` for a run or an answer: which limit, one of `LIMIT_REASONS` or a name of the
+     * deployment's own.
+     */
+    reason?: string;
+    /** When a limit of the day starts over. Absent: room comes back as soon as runs end. */
+    resetsAt?: string;
+  };
 }
+
+/** The limits a run or an answer can be refused by. */
+export const LIMIT_REASONS = [
+  // As many runs at work as the project may have, or the deployment over every project.
+  'project-runs',
+  'deployment-runs',
+  // The project's day, for the capability.
+  'project-units',
+  // The day of the account that owns the project, over all its projects.
+  'account-units',
+  'account-runs',
+  // The day every account shares.
+  'shared-units',
+  'shared-runs',
+] as const;
+export type TLimitReason = (typeof LIMIT_REASONS)[number];
 
 export type TProjectStatus = 'active' | 'suspended';
 

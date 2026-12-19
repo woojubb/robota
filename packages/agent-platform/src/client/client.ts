@@ -8,6 +8,7 @@ import {
   pathFor,
   type IAnswerRunBody,
   type IConnectionView,
+  type IErrorBody,
   type IPutConnectionBody,
   type IPutWebhookBody,
   type IPutWebhookResult,
@@ -31,13 +32,21 @@ import {
 } from '../contracts/index.js';
 
 export class PlatformApiError extends Error {
+  /** Which limit refused a run or an answer. */
+  readonly reason?: string;
+  /** When that limit starts over, for one of the day; without it the same call may pass shortly. */
+  readonly resetsAt?: string;
+
   constructor(
     readonly code: TErrorCode | 'network',
     readonly status: number,
     message: string,
+    detail: Pick<IErrorBody['error'], 'reason' | 'resetsAt'> = {},
   ) {
     super(message);
     this.name = 'PlatformApiError';
+    if (detail.reason !== undefined) this.reason = detail.reason;
+    if (detail.resetsAt !== undefined) this.resetsAt = detail.resetsAt;
   }
 }
 
@@ -344,12 +353,12 @@ export class PlatformClient {
       parsed = undefined;
     }
     if (!response.ok) {
-      const error = (parsed as { error?: { code?: TErrorCode; message?: string } } | undefined)
-        ?.error;
+      const error = (parsed as { error?: Partial<IErrorBody['error']> } | undefined)?.error;
       throw new PlatformApiError(
         error?.code ?? 'internal',
         response.status,
         error?.message ?? 'Request failed',
+        error,
       );
     }
     return parsed as T;

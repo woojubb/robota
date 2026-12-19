@@ -174,8 +174,7 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
           );
       }
       const asked = await this.admissionInput(tx, project, input.capability, true, now);
-      const refusal = await this.admission.check(asked);
-      if (refusal !== undefined) throw new DomainError('quota_exceeded', refusal);
+      await this.checkLimits(asked);
       const run: IRun = {
         id: input.runId,
         projectId: input.projectId,
@@ -276,10 +275,7 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
         if (!project || project.status !== 'active')
           throw new DomainError('project_suspended', 'This project is suspended');
         // The next segment spends like a new run, so the project's limits apply to it again.
-        const refusal = await this.admission.check(
-          await this.admissionInput(tx, project, run.capability, false, now),
-        );
-        if (refusal !== undefined) throw new DomainError('quota_exceeded', refusal);
+        await this.checkLimits(await this.admissionInput(tx, project, run.capability, false, now));
         await tx.putRun(next);
         await tx.appendEvent(event('run.answered', next, now));
         return next;
@@ -601,6 +597,13 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
   private async accountKey(tx: IRunRecords, project: IProject | undefined) {
     const ownerId = project?.ownerId;
     return ownerId === undefined ? undefined : accountDayKey(tx, ownerId, this.secretBox);
+  }
+
+  private async checkLimits(input: IAdmissionInput): Promise<void> {
+    const refusal = await this.admission.check(input);
+    if (!refusal) return;
+    const { message, reason, resetsAt } = refusal;
+    throw new DomainError('quota_exceeded', message, { reason, ...(resetsAt ? { resetsAt } : {}) });
   }
 
   private async admissionInput(
