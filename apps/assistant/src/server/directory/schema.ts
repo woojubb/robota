@@ -15,10 +15,10 @@ export const DIRECTORY_STEPS: readonly (readonly string[])[] = [
     'CREATE TABLE days (day TEXT NOT NULL, what TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, what)) WITHOUT ROWID',
     // Digests of addresses that want no letters.
     'CREATE TABLE letter_stops (address TEXT PRIMARY KEY, at INTEGER NOT NULL)',
-    "CREATE TABLE errands (what TEXT NOT NULL, person TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '', try_at INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (what, person, detail)) WITHOUT ROWID",
+    "CREATE TABLE errands (what TEXT NOT NULL, person TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '', asked INTEGER NOT NULL DEFAULT 1, try_at INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (what, person, detail)) WITHOUT ROWID",
     'CREATE INDEX errands_due ON errands (try_at)',
-    // What the platform knew people by who have left, in case it has to be asked again.
-    'CREATE TABLE gone (end_user TEXT PRIMARY KEY, at INTEGER NOT NULL)',
+    // Both ids of people who have left, for what arrives late and in case the platform has to be asked again.
+    'CREATE TABLE gone (person TEXT PRIMARY KEY, end_user TEXT NOT NULL, at INTEGER NOT NULL) WITHOUT ROWID',
   ],
 ];
 

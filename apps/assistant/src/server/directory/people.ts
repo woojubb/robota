@@ -78,14 +78,14 @@ export function createPeople(sql: ISql, newId: () => string) {
     },
 
     /** What the object is opened with; once it is open, the language and zone are the object's own. */
-    remember(person: string, opening: { locale: TLocale; zone: string }): IPerson {
+    remember(person: string, opening: { locale: TLocale; zone: string }): IPerson | undefined {
       sql.run(
         'UPDATE people SET locale = ?, zone = ? WHERE id = ? AND opened = 0',
         opening.locale,
         opening.zone,
         person,
       );
-      return byColumn('id', person)!;
+      return byColumn('id', person);
     },
     opened: (person: string): void => sql.run('UPDATE people SET opened = 1 WHERE id = ?', person),
 

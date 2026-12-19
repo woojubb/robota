@@ -211,6 +211,59 @@ describe('leaving', () => {
   });
 });
 
+describe('an opening that is overtaken by leaving', () => {
+  /** The first request finds the object not open yet; its opening arrives when `goOn` is called. */
+  async function overtaken() {
+    const s = setting();
+    const [slow, other] = [s.browser(), s.browser()];
+    await other.signIn('a@example.org');
+    s.world.failOpen = 1;
+    s.world.now += 61_000;
+    // As after a sign-in that broke off while the object was opened.
+    s.directory.leave(only(s.objects.keys()));
+    await s.work();
+    await slow.signIn('a@example.org');
+    let goOn = () => {};
+    let arrived = () => {};
+    const onItsWay = new Promise<void>((resolve) => (arrived = resolve));
+    const held = new Promise<void>((resolve) => (goOn = resolve));
+    s.world.beforeOpen = () => (arrived(), held);
+    const answer = slow.ask('PATCH /api/me/profile', { body: { callMe: 'A' } });
+    await onItsWay;
+    const id = [...s.objects.keys()].at(-1) ?? '';
+    return { s, slow, answer, goOn, object: s.objects.get(id)!, id };
+  }
+
+  it('leaves nothing behind, and the request is answered as signed out', async () => {
+    const { s, slow, answer, goOn, object } = await overtaken();
+    const confirm = { body: { confirm: 'a@example.org' } };
+    const phone = s.browser();
+    phone.cookie = slow.cookie;
+    expect((await phone.ask('DELETE /api/account', confirm)).status).toBe(200);
+    await s.work();
+    goOn();
+    expect((await answer).json).toMatchObject({ error: { code: 'signed_out' } });
+    expect(object.holdsData()).toBe(true);
+    await s.work();
+    expect(object.holdsData()).toBe(false);
+    expect(object.asked).toEqual([]);
+  });
+});
+
+it('somebody who leaves while signing in elsewhere is not given a session that has ended', async () => {
+  const s = setting();
+  const [first, second] = [s.browser(), s.browser()];
+  s.world.failOpen = 1;
+  await first.signIn('a@example.org');
+  s.world.beforeOpen = () => {
+    s.world.beforeOpen = undefined;
+    s.directory.leave(only(s.objects.keys()));
+    return Promise.resolve();
+  };
+  expect((await second.signIn('a@example.org')).status).toBe(503);
+  expect(second.cookie).toBe('');
+});
+
 describe('the live check', () => {
   const route = 'POST /api/check/session';
   const bearer = (token: string) => ({ headers: { authorization: `Bearer ${token}` } });
@@ -229,6 +282,20 @@ describe('the live check', () => {
     expect(s.objects.size).toBe(1);
     expect((await one.ask('GET /api/session')).json['signedIn']).toBe(false);
     expect((await two.ask('GET /api/session')).json['signedIn']).toBe(true);
+  });
+
+  it('is nobody who can sign in with a code, and is answered like everybody', async () => {
+    const s = setting();
+    await s.browser().ask(route, bearer(CHECK_TOKEN));
+    const ask = (email: string) =>
+      s.browser().ask('POST /api/session/code', { body: { email, locale: 'ko' } });
+    const [check, other] = [await ask(CHECK_ADDRESS.toUpperCase()), await ask('a@example.org')];
+    expect([check.status, Object.keys(check.json)]).toEqual([
+      other.status,
+      Object.keys(other.json),
+    ]);
+    expect(s.world.mails.map(({ to }) => to)).toEqual(['a@example.org']);
+    expect(s.codesKept()).toBe(1);
   });
 
   it('is not there without the secret or with a wrong one', async () => {
