@@ -17,6 +17,8 @@ import { privateKindIn } from './withheld-words.js';
 export interface IWebUse {
   searches: number;
   pages: number;
+  /** Addresses it asked for that may not be opened. */
+  refused: number;
   /** The addresses its searches returned. */
   found: string[];
 }
@@ -50,6 +52,8 @@ const MAX_RESULTS = 6;
 const MAX_RESULT_CHARS = 600;
 const MAX_QUERY_CHARS = 256;
 const MAX_PAGE_CHARS = 8_000;
+/** Each refusal looked through everything the person wrote, so a run gets only so many. */
+const MAX_REFUSED = 10;
 const MAX_TITLE_CHARS = 200;
 const MAX_URL_CHARS = 1_024;
 const MAX_DATE_CHARS = 40;
@@ -75,7 +79,9 @@ const failed = (text: string): IWebOutcome => ({ text, isError: true });
  */
 export function createWebTools(access: IWebAccess, options: IWebToolsOptions): IWebTools {
   const { bounds, withhold, said, spending } = options;
-  const use: IWebUse = structuredClone(options.use ?? { searches: 0, pages: 0, found: [] });
+  const use: IWebUse = structuredClone(
+    options.use ?? { searches: 0, pages: 0, refused: 0, found: [] },
+  );
 
   const search = async (args: Record<string, unknown>, signal: AbortSignal) => {
     if (use.searches >= bounds.searches)
@@ -113,12 +119,18 @@ export function createWebTools(access: IWebAccess, options: IWebToolsOptions): I
   const read = async (args: Record<string, unknown>, signal: AbortSignal) => {
     if (use.pages >= bounds.pages)
       return failed('No pages are left to read in this run. Answer with what you have.');
+    if (use.refused >= MAX_REFUSED)
+      return failed(
+        `${READ_PAGE} is closed for this run: too many addresses were refused. Answer with what you have.`,
+      );
     const asked = typeof args.url === 'string' ? args.url : '';
     const url = openableAddress(asked, { found: use.found, said: said() });
-    if (!url)
+    if (!url) {
+      use.refused += 1;
       return failed(
         `This address was not opened. Only an address that ${WEB_SEARCH} returned in this run, or that the person wrote, can be opened, exactly as it stands there.`,
       );
+    }
     stopWhenCancelled(signal);
     use.pages += 1;
     await spending({ webPages: 1 });
@@ -196,9 +208,9 @@ function shownResult({ title, url, text, publishedAt }: IWebResult): IWebResult[
   ];
 }
 
-/** An address as it is shown: the one that was given, when it is a page's and short enough to keep. */
+/** An address as it is shown: the one given, when it is whole, a page's and short enough to keep. */
 function shownAddress(given: string): string | undefined {
-  if (!pageAddress(given)) return undefined;
+  if (!/^https?:\/\//i.test(given) || !pageAddress(given)) return undefined;
   const { href } = new URL(given);
   return href.length <= MAX_URL_CHARS ? href : undefined;
 }

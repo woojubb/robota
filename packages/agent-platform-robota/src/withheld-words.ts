@@ -16,6 +16,12 @@ const EMAIL = /[^\s@]\s*@\s*[\p{L}\p{N}-]+(?:\s*\.\s*[\p{L}\p{N}-]+)*\s*\.\s*\p{
 /** Digits with nothing but signs and spaces between them. */
 const DIGITS = /\+?\p{Nd}(?:[^\p{L}\p{N}]*\p{Nd})*/gu;
 const PHONE_DIGITS = 7;
+/**
+ * What is a phone number even where its parts could be years or a currency stands behind it: an area code
+ * that begins with 0 and two groups, or a Korean mobile number written without that 0.
+ */
+const PHONE =
+  /(?<!\d[^\p{L}\p{N}]*)0\d{1,2}[^\p{L}\p{N}]*\d{3,4}[^\p{L}\p{N}]*\d{4}(?!\d)|(?<!\d)10([-.]?)\d{4}\1\d{4}(?!\d)/u;
 const YEAR = '(?:19|20)\\d{2}';
 /** A part of dates and times: one or two digits, a year, or a day written as 20261219. */
 const DATE_PART = new RegExp(
@@ -62,6 +68,7 @@ function holds(text: string, word: string): boolean {
 }
 
 function holdsPhoneNumber(text: string): boolean {
+  if (PHONE.test(text)) return true;
   const rest = AMOUNTS.reduce((left, amount) => left.replace(amount, ' x '), text);
   return (rest.match(DIGITS) ?? []).some((run) => {
     if ((run.match(/\p{Nd}/gu) ?? []).length < PHONE_DIGITS) return false;
