@@ -151,7 +151,7 @@
     "shape": {
       "error": "string"
     },
-    "error": "no such connector"
+    "error": "not found"
   },
   "GET on a route that is POST, wiki forget": {
     "status": 404,
@@ -452,14 +452,14 @@
     "shape": {
       "error": "string"
     },
-    "error": "no such connector"
+    "error": "not found"
   },
   "DELETE on a connector": {
     "status": 404,
     "shape": {
       "error": "string"
     },
-    "error": "no such connector"
+    "error": "not found"
   },
   "POST on connector catalog": {
     "status": 404,
@@ -473,6 +473,6 @@
     "shape": {
       "error": "string"
     },
-    "error": "no such connector"
+    "error": "not found"
   }
 }

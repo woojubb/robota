@@ -378,8 +378,8 @@
   },
   "POST connectors/:connectorId/connect": {
     "admission": "work",
-    "status": 404,
-    "error": "no such connector"
+    "status": 503,
+    "error": "The agent is still starting"
   },
   "POST connectors/:connectorId/token": {
     "admission": "work",

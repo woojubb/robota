@@ -692,7 +692,7 @@
     "shape": {
       "error": "string"
     },
-    "error": "no such connector"
+    "error": "not found"
   },
   "connectors catalog": {
     "status": 200,
@@ -727,28 +727,28 @@
     "shape": {
       "error": "string"
     },
-    "error": "no such connector"
+    "error": "not found"
   },
   "connector case-action summary with a trailing segment": {
     "status": 404,
     "shape": {
       "error": "string"
     },
-    "error": "no such connector"
+    "error": "not found"
   },
   "connector case-action fence with a trailing segment": {
     "status": 404,
     "shape": {
       "error": "string"
     },
-    "error": "no such connector"
+    "error": "not found"
   },
   "connector with a trailing segment": {
     "status": 404,
     "shape": {
       "error": "string"
     },
-    "error": "no such connector"
+    "error": "not found"
   },
   "connector read with a trailing segment": {
     "status": 404,
@@ -765,68 +765,53 @@
     "error": "not found"
   },
   "connector pulled with a trailing segment": {
-    "status": 200,
+    "status": 404,
     "shape": {
-      "count": "number"
-    }
+      "error": "string"
+    },
+    "error": "not found"
   },
   "connector attention with a trailing segment": {
-    "status": 200,
+    "status": 404,
     "shape": {
-      "connector": {
-        "attention": "string",
-        "auth": "string",
-        "caseActionRevision": "string",
-        "caseActionTools": [],
-        "defaultAttention": "string",
-        "endpoint": "string",
-        "id": "string",
-        "kind": "string",
-        "protocol": "string",
-        "status": {
-          "reason": "string",
-          "state": "string"
-        },
-        "title": "string"
-      }
-    }
+      "error": "string"
+    },
+    "error": "not found"
   },
   "connector connect with a trailing segment": {
-    "status": 400,
+    "status": 404,
     "shape": {
       "error": "string"
     },
-    "error": "This service needs no sign-in"
+    "error": "not found"
   },
   "connector token with a trailing segment": {
-    "status": 400,
+    "status": 404,
     "shape": {
       "error": "string"
     },
-    "error": "This service does not sign in with a token"
+    "error": "not found"
   },
   "connector disconnect with a trailing segment": {
-    "status": 200,
+    "status": 404,
     "shape": {
-      "outcome": {
-        "removed": "boolean",
-        "revocation": "string"
-      }
-    }
+      "error": "string"
+    },
+    "error": "not found"
   },
   "connector sync with a trailing segment": {
-    "status": 400,
+    "status": 404,
     "shape": {
       "error": "string"
     },
-    "error": "everyMinutes must be a number of minutes, or null"
+    "error": "not found"
   },
   "connector tool decision with a trailing segment": {
-    "status": 400,
+    "status": 404,
     "shape": {
       "error": "string"
     },
-    "error": "decision must be read, write, blocked or null"
+    "error": "not found"
   },
   "connector case actions change with a trailing segment": {
     "status": 404,
@@ -836,13 +821,11 @@
     "error": "not found"
   },
   "connector remove with a trailing segment": {
-    "status": 200,
+    "status": 404,
     "shape": {
-      "outcome": {
-        "removed": "boolean",
-        "revocation": "string"
-      }
-    }
+      "error": "string"
+    },
+    "error": "not found"
   },
   "goal stop with a trailing segment": {
     "status": 404,
@@ -919,7 +902,6 @@
       "callbackPath": "string",
       "connectors": [
         {
-          "attention": "string",
           "auth": "string",
           "caseActionRevision": "string",
           "caseActionTools": [],

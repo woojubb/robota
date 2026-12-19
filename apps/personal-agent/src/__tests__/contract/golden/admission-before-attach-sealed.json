@@ -27,7 +27,7 @@
   "POST connectors/:connectorId/connect": {
     "admission": "work",
     "status": 503,
-    "error": "The agent is stopping and changes nothing more."
+    "error": "The agent is still starting"
   },
   "POST goals": {
     "admission": "work",

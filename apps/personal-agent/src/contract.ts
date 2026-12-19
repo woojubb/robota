@@ -4,6 +4,7 @@
  */
 import { BROWSER_ROUTES } from './browser/contract.js';
 import { CASE_ROUTES } from './cases/contract.js';
+import { CONNECTOR_ROUTES } from './connectors/contract.js';
 import { CONVERSATION_ROUTES } from './conversations/contract.js';
 import { DELIVERY_ROUTES } from './delivery/contract.js';
 import { GOAL_ROUTES } from './goals/contract.js';
@@ -18,6 +19,7 @@ export const CONTRACT = {
   knowledge: KNOWLEDGE_ROUTES,
   goals: GOAL_ROUTES,
   cases: CASE_ROUTES,
+  connectors: CONNECTOR_ROUTES,
   ideas: IDEA_ROUTES,
   spaces: SPACE_ROUTES,
   menu: MENU_ROUTES,

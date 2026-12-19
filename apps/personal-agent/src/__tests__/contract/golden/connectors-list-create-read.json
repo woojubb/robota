@@ -796,51 +796,11 @@
     "error": "not found"
   },
   "extra-segment-after-tool": {
-    "status": 200,
+    "status": 404,
     "shape": {
-      "connector": {
-        "caseActionRevision": "string",
-        "caseActionTools": [],
-        "defaultAttention": "string",
-        "endpoint": "string",
-        "id": "string",
-        "kind": "string",
-        "oauth": {
-          "authorizationParams": {
-            "access_type": "string"
-          },
-          "clientId": "string",
-          "scopes": [
-            "string"
-          ]
-        },
-        "protocol": "string",
-        "status": {
-          "state": "string"
-        },
-        "title": "string"
-      }
+      "error": "string"
     },
-    "words": {
-      "connector": {
-        "title": "Notes (OAuth)",
-        "kind": "notes",
-        "caseActionTools": [],
-        "oauth": {
-          "clientId": "registered-client",
-          "scopes": [
-            "notes.read",
-            "notes.write"
-          ],
-          "authorizationParams": {
-            "access_type": "offline"
-          }
-        },
-        "status": {
-          "state": "not-connected"
-        }
-      }
-    }
+    "error": "not found"
   },
   "post-to-the-catalog": {
     "status": 404,
@@ -854,14 +814,14 @@
     "shape": {
       "error": "string"
     },
-    "error": "no such connector"
+    "error": "not found"
   },
   "get-the-fence": {
     "status": 404,
     "shape": {
       "error": "string"
     },
-    "error": "no such connector"
+    "error": "not found"
   },
   "list-unchanged-by-the-refusals": {
     "status": 200,
