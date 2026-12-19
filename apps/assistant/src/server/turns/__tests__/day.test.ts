@@ -246,6 +246,32 @@ describe('the first day of a person', () => {
   });
 });
 
+describe('a wish of which the model only says that it is done', () => {
+  it('stands on the agenda after all, and is told at its time', async () => {
+    const life = living();
+    const { s } = life;
+    const wish = 'Tax papers tomorrow at nine, please.';
+    const entry = { kind: 'remind', title: 'Tax papers', date: '2026-12-20', time: '09:00' };
+    let runs = 0;
+    s.platform.state.script = () =>
+      (runs += 1) === 1
+        ? [{ output: 'I have put it on your agenda for Sunday at 9 a.m.' }]
+        : [{ calls: [{ name: 'add_entry', arguments: entry }] }, { output: 'Saved for Sunday.' }];
+    await life.say('message-wish', wish);
+    s.restart();
+    const answers = (await life.items()).filter(({ cause }) => cause === 'answer');
+    expect(answers.map(({ text, cards }) => [text, cards?.length])).toEqual([
+      ['Saved for Sunday.', 1],
+    ]);
+    expect(runs).toBe(2);
+    await life.until(NINE);
+    expect((await life.items()).at(-1)).toMatchObject({ cause: 'reminder' });
+    const read = s.ports.thread.history({ entries: 9, chars: 9_000, eachChars: 900 });
+    expect(read.at(-1)).toMatchObject({ text: expect.stringContaining('Tax'), report: true });
+    expect(life.kept()).not.toContain('I have put it on your agenda');
+  });
+});
+
 describe('several looks for the same minute', () => {
   it('are made one after another and all told, also when the first takes past their time', async () => {
     const life = living();

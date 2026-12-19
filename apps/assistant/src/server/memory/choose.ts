@@ -1,5 +1,5 @@
 /** Which memories a run is told, and what a search of everything known finds. */
-import { rankByPairs, searchTerms } from '@robota-sdk/knowledge-wiki';
+import { probes, rankByPairs } from '@robota-sdk/knowledge-wiki';
 
 import { LIMITS, type IEntryView } from '../../shared/contract';
 import type { IRefs } from '../person/feature';
@@ -48,9 +48,9 @@ export function chosen(all: readonly TMemory[], words: string, chars: number): T
 const RECALL_CHARS = 4_000;
 const MEMORIES_CHARS = 1_400;
 const ENTRIES_CHARS = 900;
-/** Each term is looked for on its own, so that a rare one is found however many hold a common one. */
-const TERMS = 12;
-const MESSAGES_FOR_TERM = 40;
+/** Each part is looked for on its own, so that a rare one is found however many hold a common one. */
+const PARTS = 16;
+const MESSAGES_FOR_PART = 40;
 const RANKED_CHARS = 4_000;
 const SHOWN_CHARS = 300;
 /** What comes this near to the best is what was looked for; the rest only shares a word with it. */
@@ -60,7 +60,7 @@ const CLEARLY = 0.5;
 function excerpt(text: string, sought: readonly string[]): string {
   if (text.length <= SHOWN_CHARS) return text;
   const plain = text.toLowerCase();
-  const first = Math.min(...sought.map((term) => plain.indexOf(term)).filter((at) => at >= 0));
+  const first = Math.min(...sought.map((part) => plain.indexOf(part)).filter((at) => at >= 0));
   const from = Number.isFinite(first) ? Math.max(0, first - SHOWN_CHARS / 3) : 0;
   const part = text.slice(from, from + SHOWN_CHARS);
   return `${from > 0 ? '…' : ''}${part}${from + SHOWN_CHARS < text.length ? '…' : ''}`;
@@ -88,14 +88,14 @@ export function recalled(
 ): { output: string; found: TMemory[] } {
   const near = ranked(memories, query);
   const best = near[0]?.score ?? 0;
-  const sought = searchTerms(query).slice(0, TERMS);
+  const sought = probes(query).slice(0, PARTS);
   const entries = rankByPairs(
     ports.agenda.open(LIMITS.entries).map((entry) => ({ entry, title: '', text: entry.title })),
     query,
   );
   const said = new Map<number, IHistoryEntry>();
-  for (const term of sought)
-    for (const message of ports.thread.find([term], MESSAGES_FOR_TERM))
+  for (const part of sought)
+    for (const message of ports.thread.find([part], MESSAGES_FOR_PART))
       said.set(message.pos, message);
   const messages = rankByPairs(
     [...said.values()].map((message) => ({

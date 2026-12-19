@@ -58,6 +58,23 @@ describe('recall', () => {
     expect(s.talk.read()).toEqual([]);
   });
 
+  it.each(korean.mixed)('finds "%s" for a word with a particle: %s', (text, query) => {
+    const s = knowing();
+    s.tool('remember').run({ text, about: 'other' }, s.call());
+    const [, first] = s.tool('recall').run({ query }, s.call()).output.split('\n');
+    expect(first).toContain(text);
+  });
+
+  it.each(korean.said)(
+    'finds what was said, however the word is written: "%s" for "%s"',
+    (text, query) => {
+      const s = remembering();
+      s.talk.say('person', text, 'turn-0');
+      for (let n = 0; n < 50; n += 1) s.talk.say('person', `${korean.common} ${n}`, `turn-${n}`);
+      expect(s.tool('recall').run({ query }, s.call()).output).toContain(JSON.stringify(text));
+    },
+  );
+
   it('finds an old message with a rare word under many with a common one', () => {
     const s = knowing();
     s.talk.say('person', korean.rare, 'old');
@@ -172,6 +189,19 @@ describe('remember', () => {
       expect(s.tool('remember').run({ text, about: 'other' }, s.call()).isError).toBeUndefined();
     expect(s.texts()).toEqual(korean.notSecrets);
   });
+
+  it.each(korean.secretNames)(
+    'keeps no secret that is spread over the name and the text: %s, %s',
+    async (name, text) => {
+      const s = remembering();
+      const args = { name, text, about: 'place', asked: true };
+      expect(s.tool('remember').run(args, s.call())).toMatchObject({ isError: true });
+      expect(
+        (await s.request('POST /memories', { body: { name, text, about: 'place' } })).status,
+      ).toBe(400);
+      expect(s.tables()).not.toContain(text);
+    },
+  );
 
   it('keeps health, faith, politics and the like only when they ask for it', () => {
     const s = remembering();

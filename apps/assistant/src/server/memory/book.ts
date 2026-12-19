@@ -2,6 +2,7 @@
 import {
   KNOWLEDGE_SCHEMA,
   KnowledgeWikiSync,
+  WikiRefusedError,
   createSqlKnowledgeStore,
   type IClaim,
   type IWikiPage,
@@ -106,6 +107,9 @@ export function createBook(core: ICore) {
   }
 
   function file(input: IMemoryInput, turn: string | undefined): string {
+    // "Door PIN" and "4821" are harmless one by one.
+    if (isSecret(`${input.name ?? ''} ${input.text}`))
+      throw new WikiRefusedError('secret', 'The name and the text together tell a secret');
     const { claimId } = wiki.remember({
       pageId: pageIdOf(input),
       pageTitle: input.name ?? input.about,

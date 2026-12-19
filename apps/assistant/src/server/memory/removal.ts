@@ -63,6 +63,17 @@ export function createRemoval(core: ICore, ports: IPorts, host: IHost, book: TBo
     return removed;
   }
 
+  /** From now on, what another run knows may hold what went. */
+  function wentBy(run: string): void {
+    const now = core.now();
+    sql.run('DELETE FROM memory_deletions WHERE at < ?', now - DELETIONS_KEPT_MS);
+    sql.run(
+      'INSERT INTO memory_deletions (run, at) VALUES (?, ?) ON CONFLICT (run) DO UPDATE SET at = excluded.at',
+      run,
+      now,
+    );
+  }
+
   const follow = (turns: TTurns, words: boolean): void =>
     sql.run(
       'INSERT INTO memory_removals (turns, words, at) VALUES (?, ?, ?)',
@@ -81,13 +92,7 @@ export function createRemoval(core: ICore, ports: IPorts, host: IHost, book: TBo
       // Who asks for it says once more what is to be forgotten.
       const turns = new Set([...book.turnsOf(ids), ...(call ? [call.turn] : [])]);
       book.drop(ids);
-      const now = core.now();
-      sql.run('DELETE FROM memory_deletions WHERE at < ?', now - DELETIONS_KEPT_MS);
-      sql.run(
-        'INSERT INTO memory_deletions (run, at) VALUES (?, ?) ON CONFLICT (run) DO UPDATE SET at = excluded.at',
-        call?.run ?? BY_HAND,
-        now,
-      );
+      wentBy(call?.run ?? BY_HAND);
       follow(everything ? 'all' : [...turns], words);
       for (const id of ids) ports.thread.refresh('memory', id);
       change.touch('memory');
@@ -103,6 +108,8 @@ export function createRemoval(core: ICore, ports: IPorts, host: IHost, book: TBo
   return {
     remove,
     finish,
+    /** The person corrected a memory by hand: the old sentence went as if it was deleted. */
+    correctedByHand: () => wentBy(BY_HAND),
     withWords,
     wordsOf: (ids: readonly string[]) => wordsOf(book.turnsOf(ids)),
     dueAt: (): number | undefined => {

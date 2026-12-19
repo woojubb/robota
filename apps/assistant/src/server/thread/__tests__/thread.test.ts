@@ -262,6 +262,29 @@ describe('what a run or a search reads', () => {
   });
 });
 
+describe("the app's own words about what happened", () => {
+  it('are told apart from what the assistant said itself, for a run and for a search', () => {
+    const { add, thread } = setting();
+    add('It is for nine.', { turn: 't1' });
+    add('The mail went out at nine.', { cause: 'notice' });
+    add('Your reminder for nine: tea.', { cause: 'reminder' });
+    add('At nine?', { who: 'person', cause: 'said', turn: 't2' });
+    const reports = [undefined, true, true, undefined];
+    expect(
+      thread()
+        .history(bounds)
+        .slice(1)
+        .map(({ report }) => report),
+    ).toEqual(reports);
+    expect(
+      thread()
+        .find(['nine'], 9)
+        .map(({ report }) => report)
+        .reverse(),
+    ).toEqual(reports);
+  });
+});
+
 describe('hushing', () => {
   const said = { who: 'person', cause: 'said' } as const;
 

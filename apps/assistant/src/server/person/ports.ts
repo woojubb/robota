@@ -41,6 +41,8 @@ export interface INewItem {
   cards?: TCardRef[];
   cut?: true;
   notOnAgenda?: true;
+  /** It sounds as if something was saved, changed or removed, and nothing was. */
+  unchanged?: true;
   /** Tell the person also when they are not looking. `at` is the time it was set for. */
   deliver?: { urgency: TUrgency; at?: number };
 }

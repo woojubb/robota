@@ -80,11 +80,15 @@ export function itemOf(row: TRow, ports: IPorts): IItem {
   };
 }
 
+/** The app's own words about what happened; nothing a model wrote has such a cause. */
+const REPORTS: readonly TCause[] = ['notice', 'reminder'];
+
 export function saidOf(row: TRow): IHistoryEntry & { pos: number } {
   return {
     pos: numberOf(row, 'pos'),
     role: row['who'] === 'person' ? 'user' : 'assistant',
     text: textOf(row, 'text'),
     at: numberOf(row, 'at'),
+    ...(REPORTS.includes(row['cause'] as TCause) ? { report: true } : {}),
   };
 }
