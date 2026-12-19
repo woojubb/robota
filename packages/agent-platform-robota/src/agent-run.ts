@@ -24,6 +24,9 @@ import { refuse } from './refuse.js';
 export const AGENT_RUN = 'agent.run@1';
 export const MAX_RUN_INPUT_CHARS = 32_768;
 export const MAX_RUN_INSTRUCTIONS_CHARS = 16_384;
+export const MAX_HISTORY_MESSAGES = 100;
+/** Of all its messages together. */
+export const MAX_HISTORY_CHARS = 32_768;
 export const MAX_TOOLS = 32;
 export const MAX_TOOL_SCHEMA_CHARS = 16_384;
 export const MAX_TOOL_OUTPUT_CHARS = 32_768;
@@ -39,9 +42,20 @@ export interface IAgentTool {
   parameters: Record<string, unknown>;
 }
 
+/** Something a person or the agent said before this run, as the caller keeps it. */
+export interface IAgentRunMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
 export interface IAgentRunRequest {
   input: string;
   instructions?: string;
+  /**
+   * What was said before `input`, in order, whoever began. With `previousRunId` it is what was said
+   * since that run.
+   */
+  history?: IAgentRunMessage[];
   tools?: IAgentTool[];
   mcpServers?: IAgentMcpServer[];
   /** The project's `mcp` connections this run may use, by name; their credentials stay in the project. */
@@ -169,10 +183,23 @@ const toolSchema = z
   })
   .strict();
 
+const messageSchema = z
+  .object({ role: z.enum(['user', 'assistant']), content: z.string().min(1) })
+  .strict();
+
 const requestSchema: z.ZodType<IAgentRunRequest> = z
   .object({
     input: z.string().min(1).max(MAX_RUN_INPUT_CHARS),
     instructions: z.string().min(1).max(MAX_RUN_INSTRUCTIONS_CHARS).optional(),
+    history: z
+      .array(messageSchema)
+      .max(MAX_HISTORY_MESSAGES)
+      .refine(
+        (messages) =>
+          messages.reduce((sum, { content }) => sum + content.length, 0) <= MAX_HISTORY_CHARS,
+        `at most ${MAX_HISTORY_CHARS} characters in all`,
+      )
+      .optional(),
     tools: z
       .array(toolSchema)
       .max(MAX_TOOLS)
@@ -322,6 +349,8 @@ export function createAgentRunCapability(
       defaultModel: options.defaultModel,
       maxInputChars: MAX_RUN_INPUT_CHARS,
       maxInstructionsChars: MAX_RUN_INSTRUCTIONS_CHARS,
+      maxHistoryMessages: MAX_HISTORY_MESSAGES,
+      maxHistoryChars: MAX_HISTORY_CHARS,
       maxTools: MAX_TOOLS,
       maxMcpServers: MAX_MCP_SERVERS,
       connectionKinds: [MCP_CONNECTION_KIND],

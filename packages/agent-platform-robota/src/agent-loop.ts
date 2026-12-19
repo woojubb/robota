@@ -75,6 +75,9 @@ interface IPendingResult {
 
 type TOffer = { kind: 'function' } | { kind: 'mcp'; server: string; approval: boolean };
 
+/** Stands before a conversation the agent began: not every model takes one that no user opens. */
+const AGENT_OPENS: TLoopMessage = { role: 'user', content: '(You begin this conversation.)' };
+
 const STEP_OUTPUT_CHARS = 4_000;
 /** Of the same output as JSON writes it, where one character can take six bytes. */
 const STEP_OUTPUT_BYTES = 8 * 1024;
@@ -135,7 +138,8 @@ export async function runAgentSegment(
     } else {
       // A new run, possibly continuing an earlier conversation: its own bound starts from zero.
       modelCalls = 0;
-      messages.push({ role: 'user', content: request.input });
+      messages.push(...(request.history ?? []), { role: 'user', content: request.input });
+      if (messages[0]?.role === 'assistant') messages.unshift(AGENT_OPENS);
     }
 
     for (;;) {
