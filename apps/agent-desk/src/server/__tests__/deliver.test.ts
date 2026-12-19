@@ -3,8 +3,14 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { schemaOfHealth, schemaOfSource, schemaRefusal } from '../../../scripts/schema.mjs';
-import { askGuide, waitForSchema } from '../../../scripts/visitor-check.mjs';
+import {
+  schemaOfHealth,
+  schemaOfSource,
+  schemaRefusal,
+  waitForSchema,
+} from '@robota-sdk/service-kit/delivery';
+
+import { askGuide } from '../../../scripts/visitor-check.mjs';
 import { SCHEMA_VERSION } from '../store';
 
 describe('a delivery never takes a store back', () => {
