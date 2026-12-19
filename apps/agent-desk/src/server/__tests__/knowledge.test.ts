@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
+import { terms } from '@robota-sdk/service-kit';
+
 import {
   NO_WORD_MATCH,
   MAX_HITS,
@@ -8,7 +10,6 @@ import {
   NOTHING_FOUND,
   search,
   splitPassages,
-  terms,
   type IEntry,
 } from '../knowledge';
 

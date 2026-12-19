@@ -9,6 +9,7 @@ import { Members } from '../application/members.js';
 import type { IAdmissionPolicy, ICapabilityExecutor } from '../application/ports.js';
 import { RunWorker } from '../application/run-worker.js';
 import { createDataHost, httpDataLink } from '../hosts/split.js';
+import type { DomainError } from '../kernel/errors.js';
 import { sha256Hex } from '../kernel/ids.js';
 import { createSecretBox } from '../kernel/secret-box.js';
 import { TEST_KEYRING } from './helpers.js';
@@ -227,6 +228,65 @@ describe.each(STORAGES)('what a run may use over %s storage', (_name, make) => {
     });
     const queued = await ledger.answer(id, ref.runId, waiting?.action?.id ?? '', {});
     expect(queued?.status).toBe('queued');
+  });
+
+  describe('names the limit it refused', () => {
+    const LIMITS = { maxConcurrentRuns: 1, dailyUnitLimit: 50 };
+    const tomorrow = '2026-12-07T00:00:00.000Z';
+
+    /** A project whose one run either still works or has finished, and what the next one is told. */
+    async function refused(
+      admission: IAdmissionPolicy | undefined,
+      limits: object,
+      spent?: number,
+    ) {
+      const ctx = await world(admission);
+      const { id: owner } = await ctx.accounts.create('ada@example.com', PASSWORD);
+      const { id } = await ctx.directory.createProject('p', { ...LIMITS, ...limits }, owner);
+      if (spent === undefined) await ctx.admit(id, 'run-first-0001');
+      else await ctx.finish(id, 'run-first-0001', spent);
+      const error = await ctx.admit(id, 'run-second-001').catch((e: unknown) => e);
+      expect(error).toMatchObject({ code: 'quota_exceeded' });
+      return (error as DomainError).detail;
+    }
+
+    it('without a time for the ones that runs at work hold, since room comes back as they end', async () => {
+      expect(await refused(undefined, {})).toEqual({ reason: 'project-runs' });
+      expect(await refused(deploymentRunCap(1), { maxConcurrentRuns: 5 })).toEqual({
+        reason: 'deployment-runs',
+      });
+    });
+
+    it('with the next 00:00 UTC for the ones of a day', async () => {
+      for (const [reason, admission, limits] of [
+        ['project-units', undefined, { dailyUnitLimit: 5 }],
+        ['account-units', memberDailyCap(100, { perAccount: 5 }), {}],
+        ['shared-units', memberDailyCap(5), {}],
+        ['account-runs', memberRunCap(9, { perAccount: 1 }), {}],
+        ['shared-runs', memberRunCap(1), {}],
+      ] as const)
+        expect(await refused(admission, limits, 5)).toEqual({ reason, resetsAt: tomorrow });
+    });
+
+    it('to the caller of an answer as well', async () => {
+      const { directory, ledger, admit, claim } = await world();
+      const { id } = await directory.createProject('p', { dailyUnitLimit: 5 });
+      const ref = { projectId: id, runId: 'run-answer-001' };
+      await admit(id, ref.runId);
+      await claim(id, ref.runId);
+      const waiting = await ledger.settle(ref, 'w', {
+        status: 'requires_action',
+        action: {},
+        state: {},
+        usage: used(5),
+      });
+      await expect(
+        ledger.answer(id, ref.runId, waiting?.action?.id ?? '', {}),
+      ).rejects.toMatchObject({
+        code: 'quota_exceeded',
+        detail: { reason: 'project-units', resetsAt: tomorrow },
+      });
+    });
   });
 
   it('refuses a bound on runs that is not a whole number, and words one of 1 as one', async () => {

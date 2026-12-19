@@ -121,6 +121,11 @@ export function requestCancel(run: IRun, now: string): IRun {
   return run;
 }
 
+/** Cancels a run that did not end yet, to be deleted once it has. */
+export function discard(run: IRun, now: string): IRun {
+  return { ...requestCancel(run, now), discard: true };
+}
+
 /**
  * Finish a segment. With an owner the lease must still be that owner's. Without one (recovery) it must
  * have expired. A run asked to cancel ends cancelled however the segment ended, and drops its result.

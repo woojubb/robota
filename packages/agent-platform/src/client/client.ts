@@ -8,6 +8,7 @@ import {
   pathFor,
   type IAnswerRunBody,
   type IConnectionView,
+  type IErrorBody,
   type IPutConnectionBody,
   type IPutWebhookBody,
   type IPutWebhookResult,
@@ -18,6 +19,7 @@ import {
   type TAccountRole,
   type ICapabilitiesView,
   type IEventPage,
+  type IRunDeletionView,
   type IRunPage,
   type IIssuedKey,
   type IKeyView,
@@ -31,13 +33,21 @@ import {
 } from '../contracts/index.js';
 
 export class PlatformApiError extends Error {
+  /** Which limit refused a run or an answer. */
+  readonly reason?: string;
+  /** When that limit starts over, for one of the day; without it the same call may pass shortly. */
+  readonly resetsAt?: string;
+
   constructor(
     readonly code: TErrorCode | 'network',
     readonly status: number,
     message: string,
+    detail: Pick<IErrorBody['error'], 'reason' | 'resetsAt'> = {},
   ) {
     super(message);
     this.name = 'PlatformApiError';
+    if (detail.reason !== undefined) this.reason = detail.reason;
+    if (detail.resetsAt !== undefined) this.resetsAt = detail.resetsAt;
   }
 }
 
@@ -255,6 +265,17 @@ export class PlatformClient {
   cancelRun<TResult = unknown>(runId: string): Promise<IRunView<TResult>> {
     return this.call(ROUTES.runCancel, { runId });
   }
+  /**
+   * Delete a run; its usage stays. One still working is asked to stop (`stopping`) and deleted when its
+   * segment ends. The id is free again then, and submitting it would start a new run.
+   */
+  deleteRun(runId: string): Promise<IRunDeletionView> {
+    return this.call(ROUTES.runDelete, { runId });
+  }
+  /** Delete the runs of one end user; repeat until `more` is false and `stopping` is 0. */
+  deleteEndUserRuns(endUserId: string): Promise<IRunDeletionView> {
+    return this.call(ROUTES.endUserRunsDelete, { endUserId });
+  }
   /** Answer the action a run is waiting on; the run then continues on its own. */
   answerRun<TResult = unknown>(runId: string, body: IAnswerRunBody): Promise<IRunView<TResult>> {
     return this.call(ROUTES.runAnswer, { runId }, body);
@@ -344,12 +365,12 @@ export class PlatformClient {
       parsed = undefined;
     }
     if (!response.ok) {
-      const error = (parsed as { error?: { code?: TErrorCode; message?: string } } | undefined)
-        ?.error;
+      const error = (parsed as { error?: Partial<IErrorBody['error']> } | undefined)?.error;
       throw new PlatformApiError(
         error?.code ?? 'internal',
         response.status,
         error?.message ?? 'Request failed',
+        error,
       );
     }
     return parsed as T;

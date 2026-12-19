@@ -35,6 +35,8 @@ export * from './mcp-connection.js';
 export { MCP_SIGN_IN, OAUTH_SECRET, mcpSignIn, type IMcpSignInOptions } from './mcp-oauth.js';
 export { McpSignInExecutor } from './mcp-sign-in.js';
 export { egressFetch } from './egress-fetch.js';
+export { isInternalName, pageAddress } from './page-address.js';
+export * from './web-access.js';
 export { McpToolsExecutor } from './mcp-tools.js';
 export { FixtureAgentRun, FixtureAgentTurn } from './fixture-executor.js';
 export { RobotaAgentRun, type IRobotaAgentRunConfig } from './robota-agent-run.js';
@@ -67,10 +69,14 @@ export function agentRun(
   return defineBinding(createAgentRunCapability(options), new RobotaAgentRun(options.provider));
 }
 
-/** `agent.run@1` answered by the deterministic stand-in: no provider, no cost. */
+/** `agent.run@1` answered by the deterministic stand-in, with a web of its own: no provider, no cost. */
 export function fixtureAgentRun(delayMs = 0): ICapabilityBinding {
   return defineBinding(
-    createAgentRunCapability({ models: ['fixture-echo'], defaultModel: 'fixture-echo' }),
+    createAgentRunCapability({
+      models: ['fixture-echo'],
+      defaultModel: 'fixture-echo',
+      web: 'operator-projects',
+    }),
     new FixtureAgentRun(delayMs),
   );
 }

@@ -1,17 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  SLUG_PATTERN,
-  clearedCookie,
-  cookieName,
   hashCode,
   hashToken,
   newSessionToken,
   randomCode,
   randomId,
+  safeEqual,
+} from '@robota-sdk/service-kit';
+
+import {
+  SLUG_PATTERN,
+  clearedCookie,
+  cookieName,
   randomSlug,
   readSessionToken,
-  safeEqual,
   sessionCookie,
 } from '../sign-in';
 

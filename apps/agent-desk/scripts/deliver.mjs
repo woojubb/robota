@@ -13,8 +13,14 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { schemaOfHealth, schemaOfSource, schemaRefusal } from './schema.mjs';
-import { askGuide, waitForSchema } from './visitor-check.mjs';
+import {
+  schemaOfHealth,
+  schemaOfSource,
+  schemaRefusal,
+  waitForSchema,
+} from '@robota-sdk/service-kit/delivery';
+
+import { askGuide } from './visitor-check.mjs';
 
 const app = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TARGETS = {

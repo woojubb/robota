@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 
-import { networkOf } from '../network';
+import { networkOf } from '../network.js';
 
 it('counts IPv4 by address and IPv6 by the /56 it is in', () => {
   expect(networkOf('203.0.113.9')).toBe('203.0.113.9');

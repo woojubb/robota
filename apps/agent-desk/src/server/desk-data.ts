@@ -4,7 +4,9 @@
  */
 import { DurableObject } from 'cloudflare:workers';
 
-import { STORE_METHODS, createStore, type IDeskStore, type TRow } from './store';
+import { durableSql } from '@robota-sdk/service-kit';
+
+import { STORE_METHODS, createStore, type IDeskStore } from './store';
 
 const DAY_MS = 86_400_000;
 
@@ -14,11 +16,7 @@ export class DeskData extends DurableObject<object> {
   constructor(ctx: DurableObjectState, env: object) {
     super(ctx, env);
     const { storage } = ctx;
-    this.store = createStore({
-      all: (sql, ...params) => storage.sql.exec(sql, ...params).toArray() as TRow[],
-      run: (sql, ...params) => void storage.sql.exec(sql, ...params).toArray(),
-      transaction: (fn) => storage.transactionSync(fn),
-    });
+    this.store = createStore(durableSql(storage));
     void ctx.blockConcurrencyWhile(async () => {
       if ((await storage.getAlarm()) === null) await storage.setAlarm(Date.now() + DAY_MS);
     });

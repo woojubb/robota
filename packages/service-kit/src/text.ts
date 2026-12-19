@@ -88,7 +88,7 @@ export function validTimeZone(zone: string): boolean {
   }
 }
 
-/** Where an owner is likely to be, when the page says nothing. */
+/** Where someone is likely to be, when the page says nothing. */
 export function defaultTimeZone(locale: 'en' | 'ko'): string {
   return locale === 'ko' ? 'Asia/Seoul' : 'UTC';
 }

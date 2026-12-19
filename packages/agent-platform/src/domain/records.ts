@@ -65,6 +65,8 @@ export interface IRun {
   error?: IRunError;
   usage?: IUsage;
   cancelRequested?: boolean;
+  /** Deleted instead of kept once it ends. */
+  discard?: true;
   lease?: { owner: string; expiresAt: string };
   /**
    * While it runs: what this segment will have used once the step it is about to take is paid for, as
@@ -85,6 +87,7 @@ export interface IRun {
   /** The caller's answer to the last action, handed to the executor with `state` on the next segment. */
   answer?: unknown;
   previousRunId?: string;
+  endUserId?: string;
 }
 
 /** A project's connection as stored: the view's fields with the secrets themselves. */

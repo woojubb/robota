@@ -2,9 +2,10 @@
  * The pages the Worker answers itself instead of leaving to the static files: which path is which page,
  * the headers every page carries, and the agent's name in the head of its chat page.
  */
+import { cut, escapeHtml, oneLine } from '@robota-sdk/service-kit';
+
 import { LOCALES, type TLocale } from '../shared/contract';
 import { STATIC_PAGES, staticFile, type TStaticPage } from '../shared/static-pages';
-import { escapeHtml, cut, oneLine } from './text';
 import { SLUG_PATTERN } from './sign-in';
 
 export const AGENT_HEAD_MARKER = '<!--agent-head-->';
