@@ -1,0 +1,252 @@
+/** What the parts of a person's object ask of each other, and what the object asks of the world. */
+import type { IMail, IPlatform } from '@robota-sdk/service-kit';
+
+import type {
+  IActionView,
+  IDeviceInput,
+  IEntryView,
+  IItem,
+  ILetter,
+  IMemoryView,
+  INamedMemory,
+  IProfile,
+  ITurnView,
+  TCard,
+  TCause,
+  TErrorCode,
+  TLocale,
+} from '../../shared/contract';
+import type { ICallContext, IManyChange, IRefs } from './feature';
+
+export type TCardRef =
+  | { kind: 'entry'; id: string; occurrence?: string }
+  | { kind: 'action'; id: string }
+  | { kind: 'push' };
+
+/** `set`: the person set the time, it rings at any hour. `own`: it waits for the end of quiet hours. */
+export type TUrgency = 'set' | 'own';
+
+export interface INewItem {
+  id?: string;
+  who: 'person' | 'assistant';
+  cause: TCause;
+  text: string;
+  at?: number;
+  turn?: string;
+  used?: string[];
+  noted?: string[];
+  sources?: { title: string; url: string }[];
+  cards?: TCardRef[];
+  cut?: true;
+  notOnAgenda?: true;
+  /** Tell the person also when they are not looking. `at` is the time it was set for. */
+  deliver?: { urgency: TUrgency; at?: number };
+}
+
+export interface IWaitingWords {
+  pos: number;
+  text: string;
+  at: number;
+}
+
+export interface IHistoryEntry {
+  role: 'user' | 'assistant';
+  text: string;
+  at: number;
+}
+
+export interface IThread {
+  /** Stores an item at the end and returns its position. The same `id` again changes nothing. */
+  add(item: INewItem): number;
+  amend(pos: number, change: { cards?: TCardRef[]; undelivered?: true }): void;
+  item(pos: number): IItem | undefined;
+  /** Removes the words for good; the pages drop the items. Returns how many there were. */
+  remove(positions: readonly number[]): number;
+  /** The person still sees these turns; no run and no search reads them again. */
+  hush(turns: readonly string[]): void;
+  ofTurns(turns: readonly string[]): IItem[];
+  /** Shows items again whose card or memory changed. */
+  refresh(kind: 'entry' | 'action' | 'memory', id: string): void;
+  /** Words of the person no turn has taken yet, the oldest first. */
+  waiting(): IWaitingWords[];
+  /** These words belong to the turn now. */
+  take(positions: readonly number[], turn: string): void;
+  /** What was said before, the oldest first, as much as fits. */
+  history(bounds: { entries: number; chars: number; eachChars: number }): IHistoryEntry[];
+  /** Items that contain one of the words, the newest first. */
+  find(words: readonly string[], limit: number): (IHistoryEntry & { pos: number })[];
+}
+
+export interface ITurns {
+  /** Looks whether words wait for an answer, and answers them. */
+  kick(): void;
+  view(): ITurnView | undefined;
+  /** Starts a run of the assistant's own, when none is open. */
+  startOwn(work: IOwnWork): boolean;
+  /** Ends for good: nothing new is sent; resolves when nothing is under way. */
+  close(): Promise<void>;
+}
+
+export interface IOwnWork {
+  occurrence: string;
+  kind: 'look' | 'briefing';
+  title: string;
+  /** When it is to be told; a run that takes much longer is given up. */
+  tellAt: number;
+}
+export type TOwnOutcome =
+  { text: string; sources?: { title: string; url: string }[] } | { failed: TErrorCode };
+
+/** The assistant's own runs: what to prepare, and what comes of it. */
+export interface IOwn {
+  ended(work: IOwnWork, outcome: TOwnOutcome): void;
+}
+
+export interface IComposed {
+  request: Record<string, unknown>;
+  /** To be kept with the turn: `IAgent.refs` makes them usable again. */
+  refs: string;
+  /** Rough size, to reserve. */
+  units: number;
+  searches: number;
+}
+
+export interface IAgent {
+  compose(input: { words: string; own?: IOwnWork; searches: number }): IComposed;
+  refs(kept: string): IRefs & { keep(): string };
+  /** Carries out the calls of one reply, in their order. */
+  carryOut(
+    calls: readonly { id: string; name: string; arguments: Record<string, unknown> }[],
+    context: ICallContext,
+  ): ICarriedOut[];
+  /** The answer as the page shows it, and the memories it names. */
+  read(text: string, refs: IRefs): { text: string; used: string[] };
+  /** Whether the words promise to speak up later. */
+  promises(text: string): boolean;
+}
+export interface ICarriedOut {
+  toolCallId: string;
+  output: string;
+  isError?: true;
+  entries: string[];
+  memories: string[];
+  actions: string[];
+}
+
+export interface IPreparable extends IOwnWork {
+  prepareAt: number;
+}
+
+export interface IAgenda {
+  view(id: string): IEntryView | undefined;
+  card(id: string, occurrence?: string): TCard | undefined;
+  /** Open entries, the soonest first. */
+  open(limit: number): IEntryView[];
+  /** Open entries between two dates of the person, both included. */
+  between(from: string, to: string): IEntryView[];
+  next(): { title: string; at: string } | undefined;
+  briefing(): IProfile['briefing'];
+  setBriefing(change: Partial<IProfile['briefing']>): void;
+  /** The person's zone changed. */
+  zoneChanged(): void;
+  /** Looks and briefings that are due to be prepared and have not been. */
+  toPrepare(now: number): IPreparable[];
+  prepareAt(): number | undefined;
+  preparing(occurrence: string): void;
+  prepared(occurrence: string, outcome: TOwnOutcome): void;
+  /** Changes or removes what still is as it was at `updatedAt`; names what was left alone. */
+  applyMany(many: IManyChange, updatedAt: Record<string, string>): { done: string[]; left: string[] };
+}
+
+export interface IMemory {
+  /** What a run is told: all of it when it fits, else the nearest to the words. */
+  forRun(words: string, chars: number): INamedMemory[];
+  named(ids: readonly string[]): INamedMemory[];
+  views(): IMemoryView[];
+  /** Names and places that must not leave with a web search. */
+  names(): string[];
+  /** Remembers in which turns a memory was said or used, for its deletion. */
+  link(memories: readonly string[], turn: string, how: 'noted' | 'used'): void;
+  applyMany(many: IManyChange): { done: string[]; left: string[] };
+}
+
+export interface IActions {
+  view(id: string): IActionView | undefined;
+  proposeLetter(letter: ILetter, call: ICallContext & { call: string }): string;
+  proposeMany(many: IManyChange, call: ICallContext): string;
+  waiting(): number;
+}
+
+export interface IDelivery {
+  announce(pos: number, urgency: TUrgency, at: number | undefined): void;
+  /** A visible page of this session waits for changes until then. */
+  looking(session: string, until: number): void;
+  isLooking(): boolean;
+  devices(): number;
+  /** What a session subscribed ends with it. */
+  sessionEnded(session: string): void;
+}
+
+export interface IProfiles {
+  get(): IProfile;
+  zone(): string;
+  locale(): TLocale;
+  /** The person was here. */
+  visited(): void;
+  lastVisit(): number;
+  /** The end of quiet hours when they hold now. */
+  quietUntil(now: number): number | undefined;
+}
+
+export interface IPorts {
+  thread: IThread;
+  turns: ITurns;
+  own: IOwn;
+  agent: IAgent;
+  agenda: IAgenda;
+  memory: IMemory;
+  actions: IActions;
+  delivery: IDelivery;
+  profile: IProfiles;
+}
+
+/** The counts over everybody, kept by the directory. Every call may be repeated. */
+export interface IService {
+  reserve(input: {
+    run: string;
+    lane: 'asked' | 'own';
+    units: number;
+    searches: number;
+  }): Promise<{ searches: number } | 'day_used'>;
+  settle(input: { run: string; units?: number; searches?: number }): Promise<void>;
+  /** One of the day's letters or reminder mails over everybody. */
+  take(what: 'letters' | 'mails'): Promise<boolean>;
+  /** Addresses that want no letters. */
+  stopped(address: string): Promise<boolean>;
+  /** The next time this object has to act, so that somebody notices when it does not. */
+  expect(at: number | null): Promise<void>;
+}
+
+export interface IPushMessage {
+  title: string;
+  body: string;
+  pos: number;
+}
+export type TPushAnswer = 'taken' | 'gone' | 'later' | 'refused';
+
+/** What a mail service said: `refused` is final, `later` may be tried again, `unknown` may have gone out. */
+export type TMailAnswer = 'taken' | 'refused' | 'later' | 'unknown';
+
+export interface IHost {
+  /** Who this object belongs to; empty before anybody signed in. */
+  person(): string;
+  platform: IPlatform;
+  service: IService;
+  push(device: IDeviceInput, message: IPushMessage): Promise<TPushAnswer>;
+  pushKey: string;
+  mail(kind: 'reminder' | 'letter', mail: Omit<IMail, 'from'>): Promise<TMailAnswer>;
+  /** Links that stop reminder mails, or letters to an address, without signing in. */
+  stopLink(kind: 'reminders' | 'letters', address: string): Promise<string>;
+  publicUrl: string;
+  log(event: string, detail: Record<string, unknown>): void;
+}
