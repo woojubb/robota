@@ -16,6 +16,48 @@ const TOOL = {
   },
 };
 
+/** Only numbers and fixed status words from a run or its project may enter an incident notice. */
+function counted(value) {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
+function statusOf(value) {
+  return ['queued', 'running', 'requires_action', 'succeeded', 'failed', 'cancelled'].includes(
+    value,
+  )
+    ? value
+    : 'unavailable';
+}
+
+function runUsage(state) {
+  const units = counted(state.usage?.units);
+  const status = ['reported', 'unknown'].includes(state.usage?.status)
+    ? state.usage.status
+    : 'unavailable';
+  return `run usage ${units ?? 'unavailable'} (${status})`;
+}
+
+function reasonOf(state) {
+  const reason = state.error?.reason;
+  return typeof reason === 'string' &&
+    reason.length <= 80 &&
+    /^[a-z0-9][a-z0-9./_-]*$/u.test(reason)
+    ? reason
+    : 'unknown';
+}
+
+async function projectUsage(call) {
+  try {
+    const usage = await call('GET', '/v1/usage');
+    const limit = counted(usage.dailyUnitLimit);
+    const used = counted(usage.capabilities?.['agent.run@1']?.units);
+    if (limit !== undefined && used !== undefined) return `; project units ${used}/${limit}`;
+  } catch {
+    // The original run failure is still the incident when this extra read is unavailable.
+  }
+  return '; project usage unavailable';
+}
+
 /** A JSON call with a bearer token that throws on any refusal, naming the route and the answer. */
 function caller(api, token) {
   return async (method, path, body) => {
@@ -70,6 +112,7 @@ export async function checkRun(api, key) {
   if (ready !== 200) throw new Error(`${api} is not ready (${ready})`);
   const call = caller(api, key);
   const run = `/v1/runs/check-${Date.now().toString(36)}`;
+  const runId = run.slice('/v1/runs/'.length);
   // Made up here, so an answer that has it can only have come through the tool.
   const word = `word-${Math.random().toString(36).slice(2, 10)}`;
   let state = await call('PUT', run, {
@@ -103,9 +146,14 @@ export async function checkRun(api, key) {
     } else if (['queued', 'running'].includes(state.status)) {
       state = await call('GET', `${run}?wait=20`);
     } else {
-      const why = [state.error?.reason, state.error?.message].filter(Boolean).join(', ');
-      throw new Error(`the run ended ${state.status}: ${why}`);
+      const reason = reasonOf(state);
+      const project = reason === 'agent.run/unit-limit' ? await projectUsage(call) : '';
+      throw new Error(
+        `the run ended ${statusOf(state.status)}: ${reason}; id ${runId}; ${runUsage(state)}${project}`,
+      );
     }
   }
-  throw new Error(`the run did not finish in ${RUN_TIMEOUT_MS / 1000} s`);
+  throw new Error(
+    `the run ${runId} did not finish in ${RUN_TIMEOUT_MS / 1000} s; status ${statusOf(state.status)}; ${runUsage(state)}`,
+  );
 }
