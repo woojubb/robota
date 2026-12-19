@@ -8,6 +8,7 @@ import { GoalRefusedError } from './book.js';
 import type { GoalBook } from './book.js';
 import type { IFeedItem } from './types.js';
 import type { IApprovalCancellations, IApprovalIdentity } from './cancellations.js';
+import type { TRuns } from './run-list.js';
 import type { TPersonalSession } from '../base/sessions/agent.js';
 
 export interface IPendingApproval {
@@ -41,12 +42,33 @@ export interface IApprovalRegistry {
   onRegistered(listener: (item: IFeedItem) => void): void;
 }
 
+/** The agents that share the state folder, one of which may be the one an approval waits in. */
+export interface IApprovalAgents {
+  /** Whether another live agent shares the state. */
+  others(): boolean;
+  /** Does the work only when no other agent shares the state; says whether it did. */
+  whenAlone(work: () => Promise<void>): Promise<boolean>;
+}
+
+export interface IApprovalRegistryOptions {
+  /**
+   * What an approval nothing here waits on is judged by before it is expired: the agents sharing the
+   * state, and the runs in progress here, one of which may still be preparing it. Absent, no other agent
+   * shares the state, and such an approval is expired with its goal left as it is.
+   */
+  readonly orphans?: {
+    readonly agents: IApprovalAgents;
+    readonly runs: Pick<TRuns, 'owns'>;
+  };
+  /** Durable intents, so a cancellation survives a feed lock or an interrupted shutdown. */
+  readonly cancellations?: IApprovalCancellations;
+}
+
 export function createApprovalRegistry(
   book: GoalBook,
-  otherAgents: () => boolean = () => false,
-  recoverOrphan?: (item: IFeedItem) => Promise<void>,
-  cancellations?: IApprovalCancellations,
+  options: IApprovalRegistryOptions = {},
 ): IApprovalRegistry {
+  const { orphans, cancellations } = options;
   type TExpected = IApprovalIdentity;
   const pending = new Map<
     string,
@@ -88,6 +110,41 @@ export function createApprovalRegistry(
       .catch(() => undefined)
       .finally(() => attempts.delete(expected.id));
     attempts.set(expected.id, attempt);
+  };
+  const settleFailed = async (): Promise<void> => {
+    for (const expected of failed.values()) expireFailed(expected);
+    await Promise.all([...attempts.values()]);
+    // If feed repair is unavailable, a durable intent must survive shutdown.
+    for (const expected of failed.values()) cancellations?.mark(expected);
+  };
+  const restore = async (): Promise<void> => {
+    for (const expected of cancellations?.list() ?? []) {
+      if (answering.has(expected.id)) continue;
+      if (expected.phase === 'authorized') await cancellations?.finish(expected);
+      else failed.set(expected.id, expected);
+    }
+    await settleFailed();
+    if (failed.size > 0) throw new Error('Approval cancellations could not be recovered');
+  };
+  const stillPreparing = (): GoalRefusedError =>
+    new GoalRefusedError('This approval is still being prepared; try again');
+  const inAnotherAgent = (): GoalRefusedError =>
+    new GoalRefusedError('This approval is waiting in another agent; answer it there');
+  /**
+   * Put the goal of an approval nothing here waits on back to being due, and only as the one agent on the
+   * state: what an earlier stop left of the cancellations is settled first, and a goal whose run is in
+   * progress here is still preparing its approval.
+   */
+  const recoverOrphan = async (
+    item: IFeedItem,
+    { agents, runs }: NonNullable<IApprovalRegistryOptions['orphans']>,
+  ): Promise<void> => {
+    const recovered = await agents.whenAlone(async () => {
+      await restore();
+      if (item.goalId !== undefined && runs.owns(item.goalId)) throw stillPreparing();
+      if (item.goalId !== undefined) await book.recoverGoal(item.goalId);
+    });
+    if (!recovered) throw inAnotherAgent();
   };
   let posting = 0;
   const listeners: ((item: IFeedItem) => void)[] = [];
@@ -145,13 +202,9 @@ export function createApprovalRegistry(
           throw new GoalRefusedError('This approval is being answered; try again');
         const item = await book.feedItem(feedId);
         if (item?.approval?.state === 'pending') {
-          if (posting > 0)
-            throw new GoalRefusedError('This approval is still being prepared; try again');
-          if (otherAgents())
-            throw new GoalRefusedError(
-              'This approval is waiting in another agent; answer it there',
-            );
-          await recoverOrphan?.(item);
+          if (posting > 0) throw stillPreparing();
+          if (orphans?.agents.others() === true) throw inAnotherAgent();
+          if (orphans !== undefined) await recoverOrphan(item, orphans);
           const current = await book.feedItem(feedId);
           return current?.approval?.state === 'pending'
             ? book.setApproval(feedId, 'expired')
@@ -214,21 +267,8 @@ export function createApprovalRegistry(
         finish();
       }
     },
-    async settleFailed() {
-      for (const expected of failed.values()) expireFailed(expected);
-      await Promise.all([...attempts.values()]);
-      // If feed repair is unavailable, a durable intent must survive shutdown.
-      for (const expected of failed.values()) cancellations?.mark(expected);
-    },
-    async restore() {
-      for (const expected of cancellations?.list() ?? []) {
-        if (answering.has(expected.id)) continue;
-        if (expected.phase === 'authorized') await cancellations?.finish(expected);
-        else failed.set(expected.id, expected);
-      }
-      await this.settleFailed();
-      if (failed.size > 0) throw new Error('Approval cancellations could not be recovered');
-    },
+    settleFailed,
+    restore,
     async cancelSession(session) {
       stoppingSessions.add(session);
       for (const [id, found] of pending) {
@@ -257,7 +297,7 @@ export function createApprovalRegistry(
         expireFailed(flight.expected);
       }
       await Promise.all(active.map((flight) => flight.done));
-      await this.settleFailed();
+      await settleFailed();
     },
     onRegistered(listener) {
       listeners.push(listener);

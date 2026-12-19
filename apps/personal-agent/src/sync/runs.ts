@@ -15,7 +15,7 @@ import type { ISyncProgressReport, TSyncProgressAnswer } from './sync.js';
 import type { KnowledgeWiki } from '../knowledge/wiki.js';
 import type { IRunKind } from '../goals/runner.js';
 import type { ISyncProgressStore } from './progress.js';
-import type { IOfferService } from '../tasks/shelf.js';
+import type { IOfferProposals } from '../tasks/proposals.js';
 
 /** How many of a goal's latest runs are looked through for the last one that confirmed its reading. */
 const RUNS_LOOKED_AT = 100;
@@ -47,7 +47,7 @@ export function createSyncRuns(options: {
   readonly progress: ISyncProgressStore;
   readonly now?: () => Date;
   /** The offers a run may propose: its own tool with the run's bounds, and what the run is told about it. */
-  readonly offers?: Pick<IOfferService, 'runTools' | 'instructions'>;
+  readonly offers?: Pick<IOfferProposals, 'runTools' | 'instructions'>;
 }): ISyncRuns {
   /**
    * What a connector held, which of its cases existed and how its reads stood when its run began, to

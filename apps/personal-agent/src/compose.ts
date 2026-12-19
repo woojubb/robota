@@ -67,7 +67,6 @@ import { createConnectorProvisioning } from './connectors/provisioning.js';
 import { createFileSyncProgress } from './sync/progress.js';
 import { createSyncRuns } from './sync/runs.js';
 import { createCaseConnectorBindings } from './cases/authority.js';
-import type { IApprovalRegistry } from './goals/approvals.js';
 import type { ICaseConnectorBindings } from './cases/authority.js';
 import type { ILaunchRecipe, TCapabilityTools } from './tasks/launch/recipes.js';
 import { createLayoutBook } from './menu/layout.js';
@@ -100,7 +99,8 @@ import { CAPABILITY_TOOLS, LAUNCH_RECIPES, canStart, recipeFor } from './tasks/l
 import { normalizedReference } from './tasks/catalog/fields.js';
 import { createFileDeliveryLog } from './tasks/offers/delivery-log.js';
 import { createFileOfferPreferences } from './tasks/offers/preferences.js';
-import { createOfferService } from './tasks/shelf.js';
+import { createOfferShelf } from './tasks/shelf.js';
+import { createOfferProposals } from './tasks/proposals.js';
 import { createReadinessContextSource } from './tasks/catalog/readiness-context.js';
 import { createRouter } from './base/server/router.js';
 import {
@@ -126,7 +126,8 @@ import type { IProviderAuthority } from './settings/routes.js';
 import type { IVerifiedConnectorBindingSpec } from './tasks/catalog/binding-providers.js';
 import type { ITaskCatalog } from './tasks/catalog/catalog.js';
 import type { ILaunchCoordinator } from './tasks/launch/coordinator.js';
-import type { IOfferService } from './tasks/shelf.js';
+import type { IOfferReaders, IOfferShelf } from './tasks/shelf.js';
+import type { IOfferProposals } from './tasks/proposals.js';
 import type { IUnitActivity } from './base/unit/activity.js';
 
 export interface IPersonalCapabilities {
@@ -157,8 +158,10 @@ export interface IPersonalCapabilities {
   readonly taskCatalog: ITaskCatalog;
   /** Starts a task the person chose: one request, one durable launch, at most one goal. */
   readonly launches: ILaunchCoordinator;
-  /** The offers the agent proposes through the host's gate and the person is shown. */
-  readonly offers: IOfferService;
+  /** The offers the person is shown now, and what they decide about them. */
+  readonly shelf: IOfferShelf;
+  /** The offers the agent proposes, each through the host's gate. */
+  readonly offers: IOfferProposals;
   /** The services the person connected, and the one place that decides what each tool may do. */
   readonly connectors: ConnectorRegistry;
   /** The path the person's browser returns to after consenting at a service; hand it to the GUI server. */
@@ -398,23 +401,10 @@ export function createPersonalCapabilities(
   );
   let guiOrigins: readonly string[] = [];
   let channelTurns: IChannelTurns | undefined;
-  const cancellations = supportsDurableApprovals ? createApprovalCancellations(root) : undefined;
-  let approvals: IApprovalRegistry;
-  approvals = createApprovalRegistry(
-    goals,
-    presence.others,
-    async (item) => {
-      const recovered = await presence.whenAlone(async () => {
-        await approvals.restore();
-        if (item.goalId !== undefined && runs.owns(item.goalId))
-          throw new GoalRefusedError('This approval is still being prepared; try again');
-        if (item.goalId !== undefined) await goals.recoverGoal(item.goalId);
-      });
-      if (!recovered)
-        throw new GoalRefusedError('This approval is waiting in another agent; answer it there');
-    },
-    cancellations,
-  );
+  const approvals = createApprovalRegistry(goals, {
+    orphans: { agents: presence, runs },
+    ...(supportsDurableApprovals && { cancellations: createApprovalCancellations(root) }),
+  });
   const channels = createChannelHub({
     runTurn: async (key, text) => {
       if (channelTurns === undefined) throw new Error('The agent is not running yet');
@@ -483,8 +473,36 @@ export function createPersonalCapabilities(
   // A page the person has open takes a push only while it polls; with none open it refuses, so the push
   // is neither counted nor lost: the question is in the feed.
   const notifications = new BrowserOutbox();
-  // The offers exist after the delivery they are told through; the digest asks them once they do.
-  let offerService: IOfferService | undefined;
+  const caseStore = createFileCaseStore(host.files('cases'));
+  // What the offers rest on, read again whenever one is shown, started or proposed: the person's
+  // connected services, the library, and the case records as they are then.
+  const offerReaders: IOfferReaders = {
+    connector: async (id) => {
+      if ((await connectorBook.get(id)) === undefined) return 'missing';
+      try {
+        return (await connectors.status(id)).state === 'connected' ? 'connected' : 'not-connected';
+      } catch {
+        // allow-fallback: a service whose state cannot be read is not one an offer can rest on.
+        return 'not-connected';
+      }
+    },
+    connectorTitle: async (id) => (await connectorBook.get(id))?.title,
+    libraryPage: async (id) => (await wiki.read(id)) !== undefined,
+    openCase: async (connectorId, sourceItemId) =>
+      (await caseStore.list()).some(
+        (found) =>
+          found.state === 'open' &&
+          found.origin.connectorId === connectorId &&
+          normalizedReference(found.origin.source) === sourceItemId,
+      ),
+  };
+  const offerPreferences = createFileOfferPreferences(taskCatalogFiles);
+  // What is offered right now, judged whole each time it is looked at.
+  const shelf = createOfferShelf({
+    catalog: taskCatalog,
+    readers: offerReaders,
+    preferences: offerPreferences,
+  });
   const delivery = new QuestionDelivery({
     settings: deliveryStores.settings,
     state: deliveryStores.state,
@@ -498,8 +516,27 @@ export function createPersonalCapabilities(
     feed: goals,
     // An offer held for the digest is named in it only while it is still offered: still open, and still
     // what the person's preferences and the gate allow.
-    offers: { stillOffered: (id) => offerService?.stillOffered(id) ?? false },
+    offers: shelf,
     ...(options.deliveryClock !== undefined && { now: options.deliveryClock }),
+  });
+  // The door the agent's proposals come through. Every proposal goes through the host's gate, which looks
+  // at what the shelf looks at, and checks the values it suggests as Start would.
+  const offers = createOfferProposals({
+    digest: host.digest,
+    catalog: taskCatalog,
+    readers: offerReaders,
+    preferences: offerPreferences,
+    deliveryLog: createFileDeliveryLog(taskCatalogFiles),
+    // A new offer the person chose to be told of goes through the same delivery as the questions, so
+    // one daily count and the quiet hours cover both.
+    deliver: (input) => delivery.onOffer(input),
+    checkInputs: (definition, suggested) =>
+      checkSuggestedInputs(
+        definition,
+        suggested,
+        recipeFor(launchRecipes, definition)?.pages ?? [],
+        new Set(options.browserAllowedHosts ?? []),
+      ),
   });
   // What kind of service each question came from and whether it was answered: counts and times only.
   const reactions = createCaseReactions({
@@ -508,7 +545,6 @@ export function createPersonalCapabilities(
     card: (feedItemId) => goals.feedItem(feedItemId),
     ...(options.deliveryClock !== undefined && { now: options.deliveryClock }),
   });
-  const caseStore = createFileCaseStore(host.files('cases'));
   // Case writes must not resurrect a closed case even when connector settings are unavailable.
   const caseWrites = createCaseActionScope(host.files('cases'));
   let caseTurns: ICaseTurns;
@@ -585,48 +621,6 @@ export function createPersonalCapabilities(
     writes: caseWrites,
   });
   const bindings = caseBindings;
-  // The offers the agent proposes and the person is shown. Every proposal goes through the host's gate,
-  // which looks at the installed tasks, the person's connected services, the library and the cases as
-  // they are then, and checks the values it suggests as Start would.
-  const offers = createOfferService({
-    digest: host.digest,
-    catalog: taskCatalog,
-    preferences: createFileOfferPreferences(taskCatalogFiles),
-    deliveryLog: createFileDeliveryLog(taskCatalogFiles),
-    // A new offer the person chose to be told of goes through the same delivery as the questions, so
-    // one daily count and the quiet hours cover both.
-    deliver: (input) => delivery.onOffer(input),
-    readers: {
-      connector: async (id) => {
-        if ((await connectorBook.get(id)) === undefined) return 'missing';
-        try {
-          return (await connectors.status(id)).state === 'connected'
-            ? 'connected'
-            : 'not-connected';
-        } catch {
-          // allow-fallback: a service whose state cannot be read is not one an offer can rest on.
-          return 'not-connected';
-        }
-      },
-      connectorTitle: async (id) => (await connectorBook.get(id))?.title,
-      libraryPage: async (id) => (await wiki.read(id)) !== undefined,
-      openCase: async (connectorId, sourceItemId) =>
-        (await cases.list(Number.POSITIVE_INFINITY)).some(
-          (found) =>
-            found.state === 'open' &&
-            found.origin.connectorId === connectorId &&
-            normalizedReference(found.origin.source) === sourceItemId,
-        ),
-    },
-    checkInputs: (definition, suggested) =>
-      checkSuggestedInputs(
-        definition,
-        suggested,
-        recipeFor(launchRecipes, definition)?.pages ?? [],
-        new Set(options.browserAllowedHosts ?? []),
-      ),
-  });
-  offerService = offers;
   // A start is judged again from the same readiness the cards show, kept before its goal exists, and the
   // goal runs at once instead of at the next tick. A started run reads pages through this browser with
   // each page it returns recorded, which is what its outcome is decided from.
@@ -638,7 +632,7 @@ export function createPersonalCapabilities(
     goals,
     recipes: launchRecipes,
     capabilityTools,
-    offers: offers.launch,
+    offers: shelf.launch,
     // The pages the owner named as reachable although local are the ones a task may be given too.
     ...(options.browserAllowedHosts !== undefined && { pageHosts: options.browserAllowedHosts }),
     onGoalReady: () => {
@@ -767,7 +761,7 @@ export function createPersonalCapabilities(
         vapid: pushVapid,
         subscriptions: pushSubscriptions,
       }),
-      tasks: createTaskRoutes(taskCatalog, launches, offers),
+      tasks: createTaskRoutes(taskCatalog, launches, shelf),
       settings: createSettingsRoutes({
         stateDir: options.stateDir,
         environment: options.environment,
@@ -886,6 +880,7 @@ export function createPersonalCapabilities(
     spaces,
     taskCatalog,
     launches,
+    shelf,
     offers,
     connectors,
     landing: { path: CONSENT_CALLBACK_PATH, handle: (query) => consent.land(query) },
