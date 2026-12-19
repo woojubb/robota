@@ -3,7 +3,6 @@ import type { IRecordStorage, IRecordTx } from '../../application/ports.js';
 import {
   ACCOUNT_USAGE_END,
   ACCOUNT_USAGE_PREFIX,
-  RECORD_SCHEMA_VERSION,
   type IAccount,
   type IApiKey,
   type IConnection,
@@ -33,6 +32,7 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS keys (project_id TEXT NOT NULL, id TEXT NOT NULL, digest TEXT NOT NULL, created_at TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (project_id, id))',
   'CREATE INDEX IF NOT EXISTS keys_digest ON keys (digest)',
   'CREATE TABLE IF NOT EXISTS runs (project_id TEXT NOT NULL, id TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, lease_expires_at TEXT, body TEXT NOT NULL, PRIMARY KEY (project_id, id))',
+  'CREATE TABLE IF NOT EXISTS retired_runs (project_id TEXT NOT NULL, id TEXT NOT NULL, identity TEXT NOT NULL, PRIMARY KEY (project_id, id))',
   'CREATE INDEX IF NOT EXISTS runs_project_created ON runs (project_id, created_at)',
   'CREATE INDEX IF NOT EXISTS runs_status ON runs (status)',
   // Partial, so a run for no one costs it nothing.
@@ -45,6 +45,9 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS banned_addresses (digest TEXT PRIMARY KEY)',
 ];
 
+/** Storage shape, apart from the version of serialized account and run records. */
+const STORAGE_SCHEMA_VERSION = 2;
+
 export class SqliteStorage implements IRecordStorage {
   constructor(private readonly sql: ISqlExecutor) {
     for (const statement of SCHEMA) sql.run(statement);
@@ -52,11 +55,16 @@ export class SqliteStorage implements IRecordStorage {
     if (stored === undefined) {
       sql.run(
         "INSERT INTO meta (key, value) VALUES ('schema_version', ?)",
-        String(RECORD_SCHEMA_VERSION),
+        String(STORAGE_SCHEMA_VERSION),
       );
-    } else if (Number(stored) > RECORD_SCHEMA_VERSION) {
+    } else if (Number(stored) > STORAGE_SCHEMA_VERSION) {
       throw new Error(
         `This store was written by a newer version (schema ${stored}); refusing to open it`,
+      );
+    } else if (Number(stored) < STORAGE_SCHEMA_VERSION) {
+      sql.run(
+        "UPDATE meta SET value = ? WHERE key = 'schema_version'",
+        String(STORAGE_SCHEMA_VERSION),
       );
     }
   }
@@ -129,7 +137,14 @@ export class SqliteStorage implements IRecordStorage {
           projectId,
         ).length > 0,
       deleteProject: async (id) => {
-        for (const table of ['keys', 'connections', 'runs', 'usage_days', 'webhooks'])
+        for (const table of [
+          'keys',
+          'connections',
+          'runs',
+          'retired_runs',
+          'usage_days',
+          'webhooks',
+        ])
           sql.run(`DELETE FROM ${table} WHERE project_id = ?`, id);
         sql.run('DELETE FROM projects WHERE id = ?', id);
       },
@@ -183,6 +198,21 @@ export class SqliteStorage implements IRecordStorage {
         ),
       getRun: async (projectId, id) =>
         one<IRun>(sql.all('SELECT body FROM runs WHERE project_id = ? AND id = ?', projectId, id)),
+      getRetiredRun: async (projectId, id) =>
+        sql
+          .all(
+            'SELECT identity FROM retired_runs WHERE project_id = ? AND id = ?',
+            projectId,
+            id,
+          )[0]
+          ?.identity?.toString(),
+      putRetiredRun: async (projectId, id, identity) =>
+        sql.run(
+          'INSERT INTO retired_runs (project_id, id, identity) VALUES (?, ?, ?)',
+          projectId,
+          id,
+          identity,
+        ),
       putRun: async (run) =>
         sql.run(
           'INSERT INTO runs (project_id, id, status, created_at, lease_expires_at, body) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(project_id, id) DO UPDATE SET status = excluded.status, lease_expires_at = excluded.lease_expires_at, body = excluded.body',

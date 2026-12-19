@@ -407,6 +407,20 @@ describe('split deployment', () => {
     ).rejects.toMatchObject({ code: 'run_conflict' });
   });
 
+  it('fences a run through the split gateway and data host before deleting it', async () => {
+    const { client, gatewayOps } = build();
+    const project = await client.createProject('retiring');
+    const runner = client.withToken((await client.issueKey(project.id, 'key')).secret);
+    const body = { capability: TEXT_ECHO, request: { text: 'hello' }, endUserId: 'u_ann' };
+    await runner.runToCompletion('run-split-fence1', body);
+    expect(await runner.retireRun('run-split-fence1', body)).toEqual({ present: true });
+    expect(gatewayOps).toContain('intake.retire');
+    expect((await runner.deleteRun('run-split-fence1')).deleted).toBe(1);
+    await expect(runner.putRun('run-split-fence1', body)).rejects.toMatchObject({
+      code: 'run_conflict',
+    });
+  });
+
   it('deletes the runs of an end user, one still working when its segment ends', async () => {
     const { client, ledger } = build();
     const project = await client.createProject('forgetting', { maxConcurrentRuns: 5 });

@@ -4,12 +4,14 @@ import { describe, expect, it } from 'vitest';
 
 import { SqliteStorage, type TSqlValue } from '../adapters/storage/sqlite.js';
 import { Directory } from '../application/directory.js';
+import { CapabilityRegistry } from '../application/capabilities/registry.js';
 import { Ledger } from '../application/ledger.js';
+import { RunService } from '../application/run-service.js';
 import { PlatformApiError } from '../client/client.js';
 import type { ISettlement } from '../domain/run.js';
 import { startHarness } from './helpers.js';
 import { STORAGES } from './storages.js';
-import { CONFIRMED_ADD, TEXT_ECHO, confirmedAddBinding, textEchoBinding } from './toy.js';
+import { CONFIRMED_ADD, TEXT_ECHO, confirmedAddBinding, textEcho, textEchoBinding } from './toy.js';
 
 const ANN = 'u_ann';
 const BEN = 'u_ben';
@@ -142,6 +144,193 @@ describe.each(STORAGES)('deleting runs over %s storage', (_name, make) => {
     expect((await admit('run-again-0001')).created).toBe(true);
   });
 
+  it('fences a verified run before deletion, even when its old submission arrives again', async () => {
+    const { ledger, id, admit, get } = await world();
+    const runId = 'run-retired-0001';
+    await admit(runId);
+    const input = { projectId: id, runId, identity: 'original-body', requestDigest: runId };
+    expect(await ledger.retire(input)).toEqual({ present: true });
+    expect(await ledger.retire(input)).toEqual({ present: true });
+    await ledger.discard(id, runId);
+    expect(await get(runId)).toBeUndefined();
+    expect(await ledger.retire(input)).toEqual({ present: false });
+    await expect(admit(runId)).rejects.toMatchObject({ code: 'run_conflict' });
+    await expect(ledger.retire({ ...input, identity: 'another-body' })).rejects.toMatchObject({
+      code: 'run_conflict',
+    });
+  });
+
+  it('fences an absent id without starting a run, and leaves a foreign run unfenced', async () => {
+    const { ledger, id, admit, get } = await world();
+    const absent = { projectId: id, runId: 'run-absent-001', identity: 'rejected-body' };
+    expect(await ledger.retire(absent)).toEqual({ present: false });
+    expect(await ledger.retire(absent)).toEqual({ present: false });
+    await expect(admit(absent.runId)).rejects.toMatchObject({ code: 'run_conflict' });
+    const foreign = 'run-foreign-001';
+    await admit(foreign, ANN);
+    await expect(
+      ledger.retire({ projectId: id, runId: foreign, identity: 'wrong-body', requestDigest: 'x' }),
+    ).rejects.toMatchObject({ code: 'run_conflict' });
+    expect(await get(foreign)).toBeDefined();
+    expect((await admit(foreign)).created).toBe(false);
+  });
+
+  it('blocks a submission that was normalizing before the absent id was fenced', async () => {
+    const storage = make();
+    const project = await new Directory(storage).createProject('late-submission');
+    const ledger = new Ledger(storage);
+    let signalStarted!: () => void;
+    let releaseSubmission!: () => void;
+    const started = new Promise<void>((resolve) => (signalStarted = resolve));
+    const release = new Promise<void>((resolve) => (releaseSubmission = resolve));
+    let first = true;
+    const service = new RunService({
+      intake: ledger,
+      capabilities: new CapabilityRegistry([
+        {
+          capability: {
+            ...textEcho,
+            async normalize(raw, context) {
+              if (first) {
+                first = false;
+                signalStarted();
+                await release;
+              }
+              return textEcho.normalize(raw, context);
+            },
+          },
+          isAvailable: () => true,
+        },
+      ]),
+      dispatcher: { dispatch: async () => undefined },
+    });
+    const body = { capability: TEXT_ECHO, request: { text: 'hello' } };
+    const runId = 'run-late-0001';
+    const submission = service.submit(project, runId, body);
+    await started;
+    expect(await service.retire(project, runId, { submission: body })).toEqual({ present: false });
+    releaseSubmission();
+    await expect(submission).rejects.toMatchObject({ code: 'run_conflict' });
+    expect(await ledger.get(project.id, runId)).toBeUndefined();
+  });
+
+  it('fences a legacy run only when its capability and end user match', async () => {
+    const { ledger, id, admit, get } = await world();
+    const runId = 'run-legacy-0001';
+    await admit(runId, ANN);
+    const input = {
+      projectId: id,
+      runId,
+      identity: 'legacy-ann',
+      legacy: { capability: 'c@1', endUserId: ANN },
+    };
+    await expect(
+      ledger.retire({
+        ...input,
+        identity: 'legacy-ben',
+        legacy: { ...input.legacy, endUserId: BEN },
+      }),
+    ).rejects.toMatchObject({ code: 'run_conflict' });
+    expect(await ledger.retire(input)).toEqual({ present: true });
+    await ledger.discard(id, runId);
+    expect(await get(runId)).toBeUndefined();
+    await expect(admit(runId, ANN)).rejects.toMatchObject({ code: 'run_conflict' });
+    const absent = { ...input, runId: 'run-legacy-absent' };
+    expect(await ledger.retire(absent)).toEqual({ present: false });
+    await expect(admit(absent.runId, ANN)).rejects.toMatchObject({ code: 'run_conflict' });
+  });
+
+  it('repeats a raw-body fence after capability availability changes', async () => {
+    const storage = make();
+    const project = await new Directory(storage).createProject('retire');
+    const ledger = new Ledger(storage);
+    let available = true;
+    const service = new RunService({
+      intake: ledger,
+      capabilities: new CapabilityRegistry([
+        { capability: textEcho, isAvailable: () => available },
+      ]),
+      dispatcher: { dispatch: async () => undefined },
+    });
+    const body = { submission: { capability: TEXT_ECHO, request: { text: 'hello' } } };
+    expect(await service.retire(project, 'run-changing-01', body)).toEqual({ present: false });
+    available = false;
+    expect(await service.retire(project, 'run-changing-01', body)).toEqual({ present: false });
+    available = true;
+    await service.submit(project, 'run-changing-03', body.submission);
+    expect(await service.retire(project, 'run-changing-03', body)).toEqual({ present: true });
+    available = false;
+    expect(await service.retire(project, 'run-changing-03', body)).toEqual({ present: true });
+    await expect(
+      ledger.admit({
+        projectId: project.id,
+        runId: 'run-changing-02',
+        capability: TEXT_ECHO,
+        request: { text: 'hello' },
+        requestDigest: 'known',
+      }),
+    ).resolves.toBeDefined();
+    await expect(service.retire(project, 'run-changing-02', body)).rejects.toMatchObject({
+      code: 'run_conflict',
+    });
+    available = true;
+    // The direct admission's digest is deliberately different, so availability alone cannot claim it.
+    await expect(service.retire(project, 'run-changing-02', body)).rejects.toMatchObject({
+      code: 'run_conflict',
+    });
+  });
+
+  it('does not turn an unexpected normalization failure into an absent fence', async () => {
+    const storage = make();
+    const project = await new Directory(storage).createProject('normalizer-failure');
+    const ledger = new Ledger(storage);
+    const service = new RunService({
+      intake: ledger,
+      capabilities: new CapabilityRegistry([
+        {
+          capability: {
+            ...textEcho,
+            normalize: () => {
+              throw new Error('temporary dependency failure');
+            },
+          },
+          isAvailable: () => true,
+        },
+      ]),
+      dispatcher: { dispatch: async () => undefined },
+    });
+    await expect(
+      service.retire(project, 'run-unfenced-01', {
+        submission: { capability: TEXT_ECHO, request: { text: 'hello' } },
+      }),
+    ).rejects.toThrow('temporary dependency failure');
+    expect(
+      await ledger.admit({
+        projectId: project.id,
+        runId: 'run-unfenced-01',
+        capability: TEXT_ECHO,
+        request: { text: 'hello' },
+        requestDigest: 'known',
+      }),
+    ).toMatchObject({ created: true });
+  });
+
+  it('removes retired id metadata when its project is deleted', async () => {
+    const storage = make();
+    const directory = new Directory(storage);
+    const project = await directory.createProject('short-lived');
+    const ledger = new Ledger(storage);
+    await ledger.retire({
+      projectId: project.id,
+      runId: 'run-retired-away',
+      identity: 'original-body',
+    });
+    await directory.removeProject(project.id);
+    expect(
+      await storage.transaction((tx) => tx.getRetiredRun(project.id, 'run-retired-away')),
+    ).toBeUndefined();
+  });
+
   it('ends the wait of whoever watches', async () => {
     const { ledger, id, ref, admit, working } = await world();
     await admit('run-watch-0001');
@@ -233,6 +422,42 @@ describe.each(STORAGES)('deleting runs over %s storage', (_name, make) => {
     }
   });
 
+  it('retiring through the public client fences late writes without changing ordinary deletion', async () => {
+    const h = await startHarness({ storage: make(), capabilities: [textEchoBinding()] });
+    try {
+      const { id } = await h.client.createProject('fenced');
+      const client = h.client.withToken((await h.client.issueKey(id, 'key')).secret);
+      const body = { capability: TEXT_ECHO, request: { text: 'hello' }, endUserId: ANN };
+      const runId = 'run-fenced-0001';
+      await client.runToCompletion(runId, body);
+      expect(await client.retireRun(runId, body)).toEqual({ present: true });
+      expect(await client.deleteRun(runId)).toEqual(GONE);
+      expect(await client.retireRun(runId, body)).toEqual({ present: false });
+      await expect(client.putRun(runId, body)).rejects.toMatchObject({ code: 'run_conflict' });
+
+      const invalid = { ...body, request: { text: 42 } };
+      await expect(client.putRun('run-invalid-001', invalid)).rejects.toMatchObject({
+        code: 'invalid_request',
+      });
+      expect(await client.retireRun('run-invalid-001', invalid)).toEqual({ present: false });
+      await expect(client.putRun('run-invalid-001', body)).rejects.toMatchObject({
+        code: 'run_conflict',
+      });
+
+      const foreign = 'run-foreign-002';
+      await client.runToCompletion(foreign, body);
+      await expect(
+        client.retireRun(foreign, { ...body, request: { text: 'different' } }),
+      ).rejects.toMatchObject({ code: 'run_conflict' });
+      expect((await client.getRun(foreign)).status).toBe('succeeded');
+      expect(
+        await client.retireRun(foreign, { legacy: { capability: TEXT_ECHO, endUserId: ANN } }),
+      ).toEqual({ present: true });
+    } finally {
+      await h.close();
+    }
+  });
+
   it('needs no other traffic than repeated deletes to get rid of a run whose executor vanished', async () => {
     let now = new Date('2026-12-06T10:00:00.000Z');
     const h = await startHarness({ storage: make(), clock: () => now });
@@ -276,4 +501,24 @@ it('finds the runs of an end user by an index, not by reading every run of the p
   expect(db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params)).toMatchObject([
     { detail: expect.stringMatching(/USING INDEX runs_end_user \(project_id=\? AND <expr>=\?\)/) },
   ]);
+});
+
+it('upgrades an existing SQLite store and keeps a retired id across reopen', async () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec(
+    "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO meta VALUES ('schema_version', '1')",
+  );
+  const sql = {
+    all: (statement: string, ...params: TSqlValue[]) =>
+      db.prepare(statement).all(...params) as Record<string, TSqlValue>[],
+    run: (statement: string, ...params: TSqlValue[]) => void db.prepare(statement).run(...params),
+    transaction: <T>(work: () => Promise<T>) => work(),
+  };
+  const opened = new SqliteStorage(sql);
+  expect(db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get()?.value).toBe('2');
+  await opened.transaction((tx) => tx.putRetiredRun('project', 'run-00000001', 'original-body'));
+  const reopened = new SqliteStorage(sql);
+  expect(await reopened.transaction((tx) => tx.getRetiredRun('project', 'run-00000001'))).toBe(
+    'original-body',
+  );
 });

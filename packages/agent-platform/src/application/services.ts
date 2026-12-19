@@ -161,6 +161,14 @@ export interface IAdmitInput {
 /** Admitting and observing runs. */
 export interface IRunIntake {
   admit(input: IAdmitInput): Promise<{ run: IRun; created: boolean }>;
+  /** Fences an id against every later admission, after checking ownership in the same transaction. */
+  retire(input: {
+    projectId: string;
+    runId: string;
+    identity: string;
+    requestDigest?: string;
+    legacy?: { capability: string; endUserId: string };
+  }): Promise<{ present: boolean }>;
   get(projectId: string, runId: string): Promise<IRun | undefined>;
   /**
    * The run as soon as it changes (a step, a wait for its caller, its end), or as it stands when `waitMs`

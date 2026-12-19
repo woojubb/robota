@@ -69,6 +69,9 @@ export interface IRunRecords {
   /** The bytes every connection of an account's projects takes as stored. */
   ownedConnectionBytes(ownerId: string): Promise<number>;
   getRun(projectId: string, runId: string): Promise<IRun | undefined>;
+  /** Permanently blocks future submissions under one project run id. */
+  getRetiredRun(projectId: string, runId: string): Promise<string | undefined>;
+  putRetiredRun(projectId: string, runId: string, identity: string): Promise<void>;
   putRun(run: IRun): Promise<void>;
   /** Newest first by `createdAt`, then by id; `before` is an exclusive bound on that order. */
   listRuns(

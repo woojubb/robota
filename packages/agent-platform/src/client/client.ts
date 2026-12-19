@@ -20,6 +20,8 @@ import {
   type ICapabilitiesView,
   type IEventPage,
   type IRunDeletionView,
+  type IRetireRunBody,
+  type IRetireRunView,
   type IRunPage,
   type IIssuedKey,
   type IKeyView,
@@ -95,6 +97,7 @@ const REPEATABLE: ReadonlySet<IRoute> = new Set<IRoute>([
   ROUTES.runAnswer,
   ROUTES.runCancel,
   ROUTES.runDelete,
+  ROUTES.runRetire,
   ROUTES.endUserRunsDelete,
   ROUTES.projectRunPut,
   ROUTES.projectRunAnswer,
@@ -310,6 +313,18 @@ export class PlatformClient {
    */
   deleteRun(runId: string): Promise<IRunDeletionView> {
     return this.remove(ROUTES.runDelete, { runId });
+  }
+  /** Permanently fence this id before cleanup; a delayed submission cannot recreate it. */
+  async retireRun(runId: string, body: ISubmitRunBody | IRetireRunBody): Promise<IRetireRunView> {
+    const request = 'legacy' in body || 'submission' in body ? body : { submission: body };
+    const result = await this.call<Partial<IRetireRunView> | undefined>(
+      ROUTES.runRetire,
+      { runId },
+      request,
+    );
+    if (typeof result?.present !== 'boolean')
+      throw new PlatformApiError('internal', 200, 'The server did not say what it fenced');
+    return { present: result.present };
   }
   /** Delete the runs of one end user. None is left once `stopping` is 0 and `more` is false. */
   async deleteEndUserRuns(endUserId: string): Promise<IRunDeletionView> {

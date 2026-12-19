@@ -213,6 +213,15 @@ export interface IRunDeletionView {
   more: boolean;
 }
 
+/** An atomic fence on one id, so a submission still in flight cannot recreate a deleted run. */
+export type IRetireRunBody =
+  { submission: ISubmitRunBody } | { legacy: { capability: string; endUserId: string } };
+
+export interface IRetireRunView {
+  /** The run was present when the fence was written or checked. */
+  present: boolean;
+}
+
 export interface IRunPage<TResult = unknown> {
   runs: IRunView<TResult>[];
   /** Pass as `before` to read older runs; absent on the last page. */
