@@ -1,0 +1,50 @@
+import { describe, expect, it } from 'vitest';
+
+import { addDays, isClock, isDate, weekday, zonedParts, zonedTime } from '../zone';
+
+const at = (date: string, time: string, zone: string) =>
+  new Date(zonedTime(date, time, zone)).toISOString();
+
+describe('a wall clock', () => {
+  it('means the moment it shows', () => {
+    expect(at('2026-12-20', '09:00', 'Asia/Seoul')).toBe('2026-12-20T00:00:00.000Z');
+    expect(at('2026-07-01', '09:00', 'America/New_York')).toBe('2026-07-01T13:00:00.000Z');
+    expect(at('2026-12-20', '00:00', 'Pacific/Kiritimati')).toBe('2026-12-19T10:00:00.000Z');
+  });
+
+  it('means the first of an hour that happens twice', () => {
+    expect(at('2026-11-01', '01:30', 'America/New_York')).toBe('2026-11-01T05:30:00.000Z');
+    expect(at('2026-10-25', '02:30', 'Europe/Berlin')).toBe('2026-10-25T00:30:00.000Z');
+  });
+
+  it('moves on by the gap in an hour that is skipped', () => {
+    expect(at('2026-03-08', '02:30', 'America/New_York')).toBe('2026-03-08T07:30:00.000Z');
+    expect(at('2026-03-29', '02:30', 'Europe/Berlin')).toBe('2026-03-29T01:30:00.000Z');
+    expect(at('2026-10-04', '02:15', 'Australia/Lord_Howe')).toBe('2026-10-03T15:45:00.000Z');
+  });
+
+  it('reads back what it was', () => {
+    for (const zone of ['Asia/Seoul', 'America/New_York', 'Asia/Kathmandu', 'UTC'])
+      expect(zonedParts(zonedTime('2026-12-31', '23:59', zone), zone)).toEqual({
+        date: '2026-12-31',
+        time: '23:59',
+      });
+  });
+});
+
+describe('dates', () => {
+  it('are counted in days, over the ends of months and clock changes', () => {
+    expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
+    expect(addDays('2028-02-28', 1)).toBe('2028-02-29');
+    expect(addDays('2026-03-08', 1)).toBe('2026-03-09');
+    expect(weekday('2026-12-20')).toBe(7);
+    expect(weekday('2026-12-21')).toBe(1);
+  });
+
+  it('and times are refused when there are none such', () => {
+    expect(['2026-02-29', '2026-13-01', '26-1-1', ''].filter(isDate)).toEqual([]);
+    expect(isDate('2028-02-29')).toBe(true);
+    expect(['24:00', '9:00', '09:60', ''].filter(isClock)).toEqual([]);
+    expect(isClock('23:59')).toBe(true);
+  });
+});

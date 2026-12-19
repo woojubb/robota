@@ -1,0 +1,34 @@
+{
+  "name": "robota-assistant",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A personal assistant people sign up for and use in the browser; every agent runs on the hosted Robota platform through its public API",
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite build && wrangler dev --port 8798 --local-upstream localhost:8798",
+    "test": "vitest run",
+    "typecheck": "tsgo --noEmit -p tsconfig.server.json && tsgo --noEmit -p tsconfig.web.json",
+    "lint": "eslint src/ --ext .ts,.tsx"
+  },
+  "dependencies": {
+    "@robota-sdk/service-kit": "workspace:^",
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261203.1",
+    "@fontsource/ibm-plex-sans-kr": "^5.2.8",
+    "@testing-library/react": "^16.3.2",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^4.7.0",
+    "jsdom": "^25.0.1",
+    "vite": "^7.3.8",
+    "vitest": "^4.1.12"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  }
+}

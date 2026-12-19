@@ -1,0 +1,105 @@
+{
+  "name": "robota-assistant",
+  "main": "src/server/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "desk.robota.io", "custom_domain": true }],
+  // The Worker runs first only where it decides something: the API and the pages with headers of their own.
+  "assets": {
+    "directory": "./dist/web",
+    "binding": "ASSETS",
+    "html_handling": "none",
+    "run_worker_first": [
+      "/api/*",
+      "/app",
+      "/app/*",
+      "/",
+      "/ko",
+      "/en",
+      "/terms",
+      "/privacy",
+      "/a/*",
+      "/embed.js",
+      "/*.html",
+    ],
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "DIRECTORY", "class_name": "Directory" },
+      { "name": "PERSON", "class_name": "Person" },
+    ],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Directory", "Person"] }],
+  // Wakes objects whose alarm was lost, for example after a delivery that broke them.
+  "triggers": { "crons": ["*/5 * * * *"] },
+  // Codes leave from an address of their own, so a complaint about another mail never keeps anybody out.
+  "send_email": [
+    { "name": "CODES", "allowed_sender_addresses": ["assistant@mail.robota.io"] },
+    { "name": "POST", "allowed_sender_addresses": ["desk@post.robota.io"] },
+  ],
+  // Per network and Cloudflare location, so approximate; MAIL_LIMITER is over everybody. The daily limits next to the data are exact.
+  "ratelimits": [
+    { "name": "SIGN_IN_LIMITER", "namespace_id": "1301", "simple": { "limit": 6, "period": 60 } },
+    { "name": "SAY_LIMITER", "namespace_id": "1302", "simple": { "limit": 20, "period": 60 } },
+    { "name": "API_LIMITER", "namespace_id": "1303", "simple": { "limit": 300, "period": 60 } },
+    { "name": "MAIL_LIMITER", "namespace_id": "1304", "simple": { "limit": 30, "period": 60 } },
+  ],
+  // Secrets: PLATFORM_KEY, a project key of the hosted platform; SESSION_SECRET, at least 32 characters;
+  // PUSH_PRIVATE_KEY, the private half of PUSH_PUBLIC_KEY; CHECK_TOKEN, for the live check's own account.
+  "vars": {
+    "PLATFORM_URL": "https://api.robota.io",
+    "PUBLIC_URL": "https://desk.robota.io",
+    "VISITOR_DESK_URL": "https://frontdesk.robota.io",
+    "CODES_FROM": "assistant@mail.robota.io",
+    "POST_FROM": "desk@post.robota.io",
+    "SIGN_UP": "closed",
+    "PUSH_PUBLIC_KEY": "",
+    // What the platform project's day is worth in units: change it together with the project's limit.
+    "DAILY_UNITS": "12000000",
+    "DAILY_SEARCHES": "300",
+  },
+  // Logs of what the Worker prints, not of every request.
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
+  // `--env staging`: its own data on its own hostname, and a small project of its own on the production
+  // platform: the staging platform answers with stand-ins, so nobody could try a conversation there.
+  "env": {
+    "staging": {
+      "routes": [{ "pattern": "staging-assistant.robota.io", "custom_domain": true }],
+      "durable_objects": {
+        "bindings": [
+          { "name": "DIRECTORY", "class_name": "Directory" },
+          { "name": "PERSON", "class_name": "Person" },
+        ],
+      },
+      "triggers": { "crons": ["*/5 * * * *"] },
+      // Codes only: reminders and letters end here unsent, so this is no second allowance of mail.
+      "send_email": [{ "name": "CODES", "allowed_sender_addresses": ["assistant@mail.robota.io"] }],
+      "ratelimits": [
+        {
+          "name": "SIGN_IN_LIMITER",
+          "namespace_id": "1311",
+          "simple": { "limit": 6, "period": 60 },
+        },
+        { "name": "SAY_LIMITER", "namespace_id": "1312", "simple": { "limit": 20, "period": 60 } },
+        {
+          "name": "API_LIMITER",
+          "namespace_id": "1313",
+          "simple": { "limit": 300, "period": 60 },
+        },
+        { "name": "MAIL_LIMITER", "namespace_id": "1314", "simple": { "limit": 30, "period": 60 } },
+      ],
+      "vars": {
+        "PLATFORM_URL": "https://api.robota.io",
+        "PUBLIC_URL": "https://staging-assistant.robota.io",
+        "VISITOR_DESK_URL": "https://staging-desk.robota.io",
+        "CODES_FROM": "assistant@mail.robota.io",
+        "POST_FROM": "desk@post.robota.io",
+        "SIGN_UP": "open",
+        "PUSH_PUBLIC_KEY": "",
+        "DAILY_UNITS": "500000",
+        "DAILY_SEARCHES": "20",
+      },
+    },
+  },
+}
