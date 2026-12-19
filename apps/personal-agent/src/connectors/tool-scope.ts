@@ -371,7 +371,13 @@ export function createCaseActionScope(files: IStateFiles): ICaseActionScope {
       let completed = false;
       return {
         complete: () => {
-          folder.rename(name, `${prefix}.done`);
+          try {
+            folder.rename(name, `${prefix}.done`);
+          } catch (error) {
+            // The rename may have happened and only the flush after it failed: the marker is done then.
+            if (folder.exists(`${prefix}.done`)) completed = true;
+            throw error;
+          }
           completed = true;
         },
         release: () => {
