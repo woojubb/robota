@@ -166,6 +166,26 @@ describe('where a page may be', () => {
     expect(pages()).toEqual(['https://museum.example/']);
   });
 
+  it.each([1, 2, 3])(
+    'judges the address redirect %i leads to as it does the first, by its name and by where it leads',
+    async (last) => {
+      for (const target of ['https://platform-data.internal/', 'https://inside.example/']) {
+        const way = Array.from({ length: last }, (_, hop) => `https://hop-${hop}.example/`);
+        const site = Object.fromEntries(
+          way.map((url, hop) => [url, () => moved(way[hop + 1] ?? target)]),
+        );
+        const { read, sent, pages } = reader(site, {
+          'inside.example': ['10.0.0.8'],
+          'platform-data.internal': ['93.184.216.34'],
+        });
+        expect(await read('https://hop-0.example/')).toEqual({ refused: 'not-allowed' });
+        expect(pages()).toEqual(way);
+        // Its robots.txt is not asked for either.
+        expect(sent.filter(({ url }) => url.startsWith(target))).toEqual([]);
+      }
+    },
+  );
+
   it('gives up on a name that leads nowhere and on redirects without end', async () => {
     const { read, pages } = reader(
       {
