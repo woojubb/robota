@@ -35,10 +35,20 @@ export function zonedParts(at: number, zone: string): { date: string; time: stri
   };
 }
 
-/** The zone of the machine this runs on, or UTC when it names none that this runtime knows. */
+/** The zone of the machine this runs on, or its current offset when it has no usable name. */
 export function machineZone(): string {
   const { timeZone } = new Intl.DateTimeFormat().resolvedOptions();
-  return validTimeZone(timeZone) ? timeZone : 'UTC';
+  if (validTimeZone(timeZone)) return timeZone;
+  const east = -new Date().getTimezoneOffset();
+  if (east === 0) return 'UTC';
+  if (east % 60 === 0) {
+    const name = `Etc/GMT${east > 0 ? '-' : '+'}${Math.abs(east / 60)}`;
+    if (validTimeZone(name)) return name;
+  }
+  const hours = String(Math.floor(Math.abs(east) / 60)).padStart(2, '0');
+  const minutes = String(Math.abs(east) % 60).padStart(2, '0');
+  const fixed = `${east > 0 ? '+' : '-'}${hours}:${minutes}`;
+  return validTimeZone(fixed) ? fixed : 'UTC';
 }
 
 /** How far the zone's wall clock is ahead of UTC at a moment, in milliseconds. */
