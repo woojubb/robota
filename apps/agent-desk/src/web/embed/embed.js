@@ -58,11 +58,22 @@
 
   let frame;
   let full;
+  // An open phone keyboard shortens what is visible and may move it down. A chat that covers the screen
+  // follows, so its close button and the box to write in both stay in sight.
+  const narrow = matchMedia('(max-width: 480px)');
+  const view = window.visualViewport;
+  const fit = () => {
+    if (!frame) return;
+    const follows = narrow.matches && view.scale < 1.01;
+    frame.style.top = follows ? `${view.offsetTop}px` : '';
+    frame.style.height = follows ? `${view.height}px` : '';
+  };
+  for (const change of ['resize', 'scroll']) view?.addEventListener(change, fit);
   const show = (open) => {
     if (open && !frame) {
       frame = document.createElement('iframe');
       // Where the chat covers the screen it also covers this button, so the page brings its own.
-      full = matchMedia('(max-width: 480px)').matches;
+      full = narrow.matches;
       frame.src = `${origin}/a/${encodeURIComponent(slug)}?embed=1${full ? '#full' : ''}`;
       frame.title = words.title;
       root.insertBefore(frame, button);

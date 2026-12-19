@@ -72,6 +72,36 @@ describe('a conversation kept in the browser tab', () => {
     expect(again.mock.calls[0]?.[0]).toEqual(refused.mock.calls[0]?.[0]);
   });
 
+  it('still knows after a reload that a message was lost, and which one waits for it', async () => {
+    const offline = new ApiError('offline');
+    const lost = vi.fn<ITurnPort['say']>(() => Promise.reject(offline));
+    const sleep = async () => undefined;
+    const before = createConversation(port({ say: lost }), { storageKey: KEY, sleep });
+    before.send('First');
+    await vi.waitFor(() => expect(before.getState().phase).toBe('idle'));
+
+    // Reloaded between the two messages.
+    const between = createConversation(port({ say: lost }), { storageKey: KEY, sleep });
+    between.resume();
+    between.send('Second');
+    expect(between.getState().exchanges[1]?.waiting).toBe(true);
+    await vi.waitFor(() => expect(between.getState().phase).toBe('idle'));
+
+    // And again while the second waits.
+    const say = vi.fn<ITurnPort['say']>(async () => done);
+    const after = createConversation(port({ say }), { storageKey: KEY, sleep });
+    after.resume();
+    expect(after.getState()).toMatchObject({
+      current: { text: 'First', failure: 'offline' },
+      exchanges: [{}, { text: 'Second', waiting: true }],
+    });
+    expect(say).not.toHaveBeenCalled();
+    after.retry();
+    await vi.waitFor(() => expect(after.getState().exchanges[1]?.turn?.reply).toBe('Hello'));
+    expect(say.mock.calls[0]?.[0]).toEqual(lost.mock.calls[0]?.[0]);
+    expect(say.mock.calls.map(([body]) => body.text)).toEqual(['First', 'Second']);
+  });
+
   it('keeps what was changed in a drafted message, and asks at once whether it can still go', async () => {
     const draft = { name: 'Dana', contact: 'dana@example.com', note: 'Call me' };
     const open = { ...done, status: 'confirm' as const, reply: undefined, draft };

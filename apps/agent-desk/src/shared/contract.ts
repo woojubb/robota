@@ -43,6 +43,8 @@ export type TErrorCode =
   | 'rate_limited'
   /** This agent answered as many messages as it may today. */
   | 'agent_daily_limit'
+  /** Told to the owner only: all of their agents together answered as many as they may today. */
+  | 'owner_daily_limit'
   /** The conversation is as long as it may get; a new one can start. */
   | 'conversation_full'
   /** The owner already has as many agents, entries or characters as allowed. */

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { ACCENTS, LIMITS } from '../../shared/contract';
 import { createApi } from '../api';
 import { catalog } from '../messages';
-import { TABLES } from '../store';
+import { SCHEMA_VERSION, TABLES } from '../store';
 import { harness, makeAgent, publishAgent, SECRET, START, type IHarness } from './helpers';
 
 const DAY = 86_400_000;
@@ -285,7 +285,10 @@ describe('requests', () => {
   }
 
   it('reports health after touching the store', async () => {
-    expect((await harness().call('GET', '/api/health')).body).toEqual({ ok: true });
+    expect((await harness().call('GET', '/api/health')).body).toEqual({
+      ok: true,
+      schema: SCHEMA_VERSION,
+    });
   });
 });
 

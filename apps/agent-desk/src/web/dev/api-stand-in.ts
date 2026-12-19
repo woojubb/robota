@@ -31,7 +31,8 @@ import {
  *
  * Sign in with any address and the code 123456; an address that starts with `new` has no agents yet.
  * An address that starts with `full` has used up the day's answers, partly with an agent since deleted.
- * A message with `lost` in it arrives, but its first two answers do not. `DESK_GUIDE=off` leaves out the agent on the front page.
+ * A message with `lost` in it arrives, but its first two answers do not; `lost6` loses the first six.
+ * `DESK_GUIDE=off` leaves out the agent on the front page.
  */
 const CODE = '123456';
 const CODE_RESEND_MS = 60_000;
@@ -113,7 +114,7 @@ function createDesk() {
   const agents = new Map<string, IAgentRecord>();
   const turns = new Map<string, ITurnRecord>();
   const sessions = new Map<string, string>();
-  /** The latest request for a code of each address; only that one's code works. */
+  /** The latest request of each address that brought a mail; only that one's code works. */
   const codeRequests = new Map<string, { requestId: string; at: number }>();
   const owners = new Set<string>();
   /** Answers of agents that are gone, which count for their owner all the same. */
@@ -209,7 +210,9 @@ function createDesk() {
     return Math.min(sum, LIMITS.ownerMessagesPerDay);
   };
 
-  function say(record: IAgentRecord, { turnId, text, conversationId }: ISayBody): ITurnView {
+  /** `own`: the owner tries their agent, and is told which of the two limits it was. */
+  function say(record: IAgentRecord, body: ISayBody, own = false): ITurnView {
+    const { turnId, text, conversationId } = body;
     if (!text?.trim() || text.length > LIMITS.messageChars) throw new Refusal(400, 'invalid');
     if (!/^[\w-]{22,64}$/u.test(turnId)) throw new Refusal(400, 'invalid');
     const again = turns.get(turnId);
@@ -218,11 +221,16 @@ function createDesk() {
       if (again.lose-- > 0) throw new Refusal(503, 'unavailable');
       return again.view;
     }
-    if (
-      record.view.messagesToday >= LIMITS.agentMessagesPerDay ||
-      total(record.owner) >= LIMITS.ownerMessagesPerDay
-    )
+    for (const turn of turns.values()) {
+      lapse(turn);
+      const { view } = turn;
+      const open = view.status === 'working' || view.status === 'confirm';
+      if (open && view.conversationId === conversationId) throw new Refusal(429, 'busy');
+    }
+    if (record.view.messagesToday >= LIMITS.agentMessagesPerDay)
       throw new Refusal(429, 'agent_daily_limit');
+    if (total(record.owner) >= LIMITS.ownerMessagesPerDay)
+      throw new Refusal(429, own ? 'owner_daily_limit' : 'agent_daily_limit');
     const words = text.toLowerCase();
     const script =
       record.script.exchanges.find(({ match }) => match?.some((word) => words.includes(word))) ??
@@ -248,9 +256,10 @@ function createDesk() {
       if (script.draft) return { ...turn, status: 'confirm', draft: script.draft };
       return { ...turn, status: 'done', reply: script.reply };
     });
-    const lose = words.includes('lost') ? 1 : 0;
+    const lost = /lost(\d*)/u.exec(words);
+    const lose = lost ? Number(lost[1] || 2) - 1 : 0;
     turns.set(view.id, { view, text, lose, script, queue, changeAt: Date.now() + STEP_MS });
-    if (lose) throw new Refusal(503, 'unavailable');
+    if (lost) throw new Refusal(503, 'unavailable');
     return view;
   }
 
@@ -334,7 +343,8 @@ function createDesk() {
       open(asked.email, asked.locale);
       const answer: ICodeRequest = { requestId: newId() };
       const latest = codeRequests.get(asked.email);
-      // Within a minute no other mail goes out, so the earlier request stays the one that counts.
+      // Within a minute no other mail goes out, and the answer does not tell. The code of the earlier
+      // request then is the one that works.
       if (!latest || Date.now() - latest.at >= CODE_RESEND_MS)
         codeRequests.set(asked.email, { ...answer, at: Date.now() });
       return { status: 202, body: answer };
@@ -406,7 +416,7 @@ function createDesk() {
       }
       return { body: method === 'PATCH' ? touch(body as Partial<IAgentView>) : view };
     }
-    if (second === 'try') return { status: 202, body: say(record, body as ISayBody) };
+    if (second === 'try') return { status: 202, body: say(record, body as ISayBody, true) };
     if (second === 'published') return { body: touch(body as { published: boolean }) };
     if (second === 'messages') {
       const unread = () => record.messages.filter(({ read: seen }) => !seen).length;

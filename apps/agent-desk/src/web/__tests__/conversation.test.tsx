@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ITurnView } from '../../shared/contract';
@@ -17,7 +18,7 @@ const turn = (part: Partial<ITurnView>): ITurnView => ({
   ...part,
 });
 
-function open(port: Partial<ITurnPort>) {
+function open(port: Partial<ITurnPort>, limitNote?: ReactNode) {
   const unexpected = () => Promise.reject(new Error('Unexpected request'));
   function Page() {
     const held = useConversation(() => ({
@@ -27,7 +28,11 @@ function open(port: Partial<ITurnPort>) {
       ...port,
     }));
     return (
-      <Conversation {...held} agent={{ name: 'Desk', greeting: 'Hello', starters: ['Hours?'] }} />
+      <Conversation
+        {...held}
+        agent={{ name: 'Desk', greeting: 'Hello', starters: ['Hours?'] }}
+        limitNote={limitNote}
+      />
     );
   }
   const { container } = render(
@@ -137,4 +142,67 @@ describe('Conversation', () => {
     expect(container.querySelector('.failed button')).toBeNull();
     expect(say).toHaveBeenCalledTimes(2);
   });
+
+  it('shows a message that waits for a lost one, and reads out the answer to each', async () => {
+    const gone = (): Promise<never> => Promise.reject(new ApiError('rate_limited', true));
+    let first: (answer: ITurnView) => void = () => undefined;
+    let second: (answer: ITurnView) => void = () => undefined;
+    const say = vi
+      .fn<ITurnPort['say']>()
+      .mockImplementationOnce(gone)
+      .mockRejectedValueOnce(new ApiError('rate_limited'))
+      .mockReturnValueOnce(new Promise((resolve) => (first = resolve)))
+      .mockReturnValueOnce(new Promise((resolve) => (second = resolve)));
+    const { container } = open({ say });
+    const spoken = () => container.querySelector('[aria-live]')?.textContent;
+    fireEvent.click(screen.getByRole('button', { name: 'Hours?' }));
+    await screen.findByText(en.errors.rate_limited, undefined, { timeout: 3_000 });
+
+    const box = screen.getByLabelText(en.chat.composerLabel);
+    fireEvent.change(box, { target: { value: 'And on Sunday?' } });
+    fireEvent.click(screen.getByRole('button', { name: en.chat.send }));
+    const [asked, next] = container.querySelectorAll('.exchanges > li');
+    expect(asked?.textContent).toContain(en.chat.reading);
+    expect(next?.textContent).toContain('And on Sunday?');
+    expect(next?.textContent).toContain(en.chat.waiting);
+    expect(next?.textContent).not.toContain(en.chat.reading);
+    expect(spoken()).toBe(en.chat.waiting);
+
+    first(turn({ reply: 'From nine.' }));
+    await waitFor(() => expect(next?.textContent).toContain(en.chat.reading));
+    expect(asked?.textContent).toContain('From nine.');
+    expect(screen.queryByText(en.chat.waiting)).toBeNull();
+    expect(spoken()).toBe('From nine.');
+    second(turn({ id: 'turn-2', reply: 'Closed.' }));
+    await waitFor(() => expect(spoken()).toBe('Closed.'));
+  });
+
+  it('offers another try at the lost message while the next one waits', async () => {
+    const say = vi.fn<ITurnPort['say']>().mockRejectedValue(new ApiError('rate_limited'));
+    say.mockRejectedValueOnce(new ApiError('offline'));
+    const { container } = open({ say });
+    fireEvent.click(screen.getByRole('button', { name: 'Hours?' }));
+    await screen.findByText(en.errors.rate_limited, undefined, { timeout: 3_000 });
+    const box = screen.getByLabelText(en.chat.composerLabel);
+    fireEvent.change(box, { target: { value: 'And on Sunday?' } });
+    fireEvent.click(screen.getByRole('button', { name: en.chat.send }));
+    await screen.findByText(en.errors.rate_limited);
+    const [asked, next] = container.querySelectorAll('.exchanges > li');
+    expect(asked?.querySelector('.failed button')?.textContent).toBe(en.chat.sendAgain);
+    expect(next?.textContent).toContain('And on Sunday?');
+    expect(next?.textContent).toContain(en.chat.waiting);
+    expect(next?.querySelector('button')).toBeNull();
+  });
+
+  it.each(['agent_daily_limit', 'owner_daily_limit'] as const)(
+    'says what %s means and leads on from there when the page can',
+    async (code) => {
+      const say = () => Promise.reject(new ApiError(code));
+      const { container } = open({ say }, <a href="/app">The count</a>);
+      fireEvent.click(screen.getByRole('button', { name: 'Hours?' }));
+      await screen.findByText(en.errors[code]);
+      expect(container.querySelector('.failed a')?.textContent).toBe('The count');
+      expect(container.querySelector('.failed button')).toBeNull();
+    },
+  );
 });

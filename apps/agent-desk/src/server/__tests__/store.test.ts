@@ -327,7 +327,7 @@ describe('a turn', () => {
     expect(refusedAt).toBe(LIMITS.ownerMessagesPerDay);
     store.deleteAgent(userId, 'a1');
     store.createAgent(userId, { ...fields, id: 'a4', slug: 'slug4' }, START);
-    expect(begin(store, 'a4', START).kind).toBe('agent_daily_limit');
+    expect(begin(store, 'a4', START).kind).toBe('owner_daily_limit');
     expect(begin(store, 'a4', START + DAY).kind).toBe('ok');
     store.deleteAccount(userId);
     expect(db.prepare('SELECT COUNT(*) AS n FROM owner_daily').get()).toEqual({ n: 0 });

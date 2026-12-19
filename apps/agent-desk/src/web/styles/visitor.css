@@ -5,6 +5,8 @@ body {
 }
 
 .desk {
+  position: fixed;
+  inset: var(--view-top, 0px) 0 auto;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   height: var(--view-height, 100dvh);
