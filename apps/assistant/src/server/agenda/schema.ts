@@ -15,7 +15,7 @@ export const TABLES = [
     `CREATE INDEX agenda_open ON agenda (happens_at) WHERE state = 'open'`,
     `CREATE TABLE occurrences (id TEXT PRIMARY KEY, entry TEXT NOT NULL, due_at INTEGER NOT NULL, event_at INTEGER NOT NULL,
       state TEXT NOT NULL CHECK (state IN ('preparing','prepared','told','done','missed')), told_at INTEGER,
-      wait_until INTEGER, text TEXT, sources TEXT, agenda_rev INTEGER, memory_rev INTEGER)`,
+      wait_until INTEGER, text TEXT, sources TEXT, turn TEXT, used TEXT, sight TEXT, memory_rev INTEGER)`,
     'CREATE INDEX occurrences_entry ON occurrences (entry, due_at)',
     'CREATE INDEX occurrences_wait ON occurrences (wait_until) WHERE wait_until IS NOT NULL',
     'CREATE TABLE agenda_offer (one INTEGER PRIMARY KEY CHECK (one = 1), at INTEGER)',

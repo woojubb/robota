@@ -116,6 +116,35 @@ describe('change_entries and remove_entries', () => {
     expect(s.tool('remove_entries', { refs: ['e1'] }).isError).toBe(true);
   });
 
+  it('put only what they would really change on a card, and leave the rest to be refused', async () => {
+    const s = setting({ locale: 'en' });
+    const { id } = await s.add({ kind: 'todo', title: 'Parcel' });
+    s.call.refs.ref('e', id);
+    const many = (args: object) =>
+      s.person.features
+        .flatMap((part) => part.tools ?? [])
+        .find(({ name }) => name === 'change_entries')
+        ?.many?.({ refs: ['e1'], ...args }, s.call);
+    expect(
+      many({
+        title: ' Two\nlines ',
+        time: '',
+        repeat: { every: 'week', days: [3, 1, 3] },
+        done: true,
+        colour: 'red',
+      })?.change,
+    ).toEqual({ title: 'Two lines', repeat: { every: 'week', days: [1, 3] }, done: true });
+    for (const wrong of [
+      { time: '25:00' },
+      { date: 'tomorrow' },
+      { repeat: { every: 'hour' } },
+      {},
+    ]) {
+      expect(many(wrong)).toBeUndefined();
+      expect(s.tool('change_entries', { refs: ['e1'], ...wrong }).isError).toBe(true);
+    }
+  });
+
   it('name their targets, so that many wait for the person, and are not for what a web page wants', () => {
     const s = setting();
     s.tool('add_entry', papers);

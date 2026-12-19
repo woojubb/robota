@@ -3,5 +3,8 @@
   "failed": "I could not answer what you said earlier. Please ask me again in the conversation.",
   "saved": "I could not finish my answer. What you see below is saved, the rest is not done yet. Tell me again if something is missing.",
   "stopped": "Stopped. What was saved before that is below.",
-  "done": "Done. Please check it below."
+  "done": "Done. Please check it below.",
+  "changed": "What you asked for is done, but I could not finish my answer. Tell me again if something is missing.",
+  "stoppedUnseen": "Stopped. What was changed before that stays.",
+  "doneUnseen": "Done."
 }
