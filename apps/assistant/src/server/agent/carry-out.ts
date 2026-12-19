@@ -11,7 +11,6 @@ import {
   type IToolOutcome,
 } from '../person/feature';
 import type { IAgent, ICarriedOut, IHost, IPorts } from '../person/ports';
-import { checkArguments } from './arguments';
 import { changedIn } from './refs';
 
 /** The longest one result may be, so that the results of a whole reply fit one answer to the platform. */
@@ -82,12 +81,7 @@ export function createCarryOut(
     const tool = tools().find(({ name }) => name === call.name);
     if (!tool) return { call, outcome: wrong('Not done: there is no such tool.') };
     if (tool.ownWishOnly && context.web) return { call, outcome: wrong(AFTER_WEB) };
-    const checked = checkArguments(tool.parameters, call.arguments);
-    if ('faults' in checked) {
-      const faults = checked.faults.join('; ');
-      return { call, outcome: wrong(`Not done: ${faults}. Put it right and call it again.`) };
-    }
-    const { args } = checked;
+    const args = call.arguments;
     const many = guarded(tool, () => tool.many?.(args, context));
     if (many && 'output' in many) return { call, outcome: many };
     return { call, tool, args, ...(many ? { many } : {}) };

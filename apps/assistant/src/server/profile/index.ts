@@ -34,6 +34,16 @@ const fields = (value: unknown): Record<string, unknown> =>
 const nameOf = (value: unknown): string =>
   bounded(value, LIMITS.nameChars, { allowEmpty: true }) ?? refuse('invalid');
 
+/** What a model gave a value: it writes `null` for what it leaves out. */
+const given = (value: unknown): unknown =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? Object.fromEntries(
+        Object.entries(value).flatMap(([name, part]) =>
+          part === null || part === undefined ? [] : [[name, given(part)]],
+        ),
+      )
+    : value;
+
 export function createProfile(core: ICore, ports: IPorts, _host: IHost) {
   const row = () => core.sql.all('SELECT * FROM profile')[0] ?? refuse('unavailable');
   const set = (column: string, value: string | number | null) =>
@@ -143,8 +153,8 @@ export function createProfile(core: ICore, ports: IPorts, _host: IHost) {
             },
           },
         },
-        run(args) {
-          const now = apply(args);
+        run({ callMe, speech, zone, briefing, quiet }) {
+          const now = apply(fields(given({ callMe, speech, zone, briefing, quiet })));
           return {
             output: `Kept. Now: ${JSON.stringify({ callMe: now.callMe, speech: now.speech, zone: now.zone, briefing: now.briefing, quiet: now.quiet })}`,
           };

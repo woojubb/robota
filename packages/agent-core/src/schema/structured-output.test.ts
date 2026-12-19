@@ -79,7 +79,33 @@ describe('validateAgainstJsonSchema', () => {
     expect(issues).toEqual([
       '$.score: value 101 is above maximum 100',
       '$.tags[1]: expected string, got number',
-      '$.level: value "medium" is not one of the allowed enum values',
+      '$.level: value "medium" is not one of the allowed enum values: "low", "high"',
+    ]);
+  });
+
+  it('names the choices and the value only as far as they are short', () => {
+    const many = { type: 'string' as const, enum: Array.from({ length: 50 }, (_, i) => `c${i}`) };
+    const [issue = ''] = validateAgainstJsonSchema(many, 'x'.repeat(5_000), '$');
+    expect(issue).toMatch(/"c0", "c1", .*"c19" and 30 more$/);
+    expect(issue.length).toBeLessThan(400);
+    expect(validateAgainstJsonSchema({ type: 'integer', enum: [1, 2] }, 3, '$')).toEqual([
+      '$: value 3 is not one of the allowed enum values: 1, 2',
+    ]);
+  });
+
+  it('holds a boolean to its choices too', () => {
+    const only = { type: 'boolean' as const, enum: [true] };
+    expect(validateAgainstJsonSchema(only, true, '$')).toEqual([]);
+    expect(validateAgainstJsonSchema(only, false, '$')).toEqual([
+      '$: value false is not one of the allowed enum values: true',
+    ]);
+  });
+
+  it('takes no name for declared or given because every object has it', () => {
+    const closed = { type: 'object' as const, properties: {}, required: ['toString'] };
+    expect(validateAgainstJsonSchema(closed, { constructor: 1 }, '$')).toEqual([
+      '$.toString: required property missing',
+      '$.constructor: unexpected additional property',
     ]);
   });
 
@@ -165,6 +191,16 @@ describe('validateAgainstJsonSchema — union nodes', () => {
   it('rejects a value matching no branch, reporting how many shapes were allowed', () => {
     const issues = validateAgainstJsonSchema(choice, 42, '$');
     expect(issues[0]).toBe('$: value matches none of the 2 allowed shapes');
+  });
+
+  it('says what is wrong with a value of the one kind a nullable node allows, and no more', () => {
+    const nullable = { anyOf: [choice.anyOf[1]!, { type: 'null' as const }] };
+    expect(validateAgainstJsonSchema(nullable, {}, '$.place')).toEqual([
+      '$.place.label: required property missing',
+    ]);
+    expect(validateAgainstJsonSchema(nullable, 'x', '$.place')[0]).toBe(
+      '$.place: value matches none of the 2 allowed shapes',
+    );
   });
 
   it('reports each branch its own complaint so the near-miss is visible', () => {

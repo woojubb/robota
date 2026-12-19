@@ -113,6 +113,24 @@ describe('tool-input validation — root messages are unchanged', () => {
   });
 });
 
+describe('tool-input validation — what a call may hold', () => {
+  it('takes no name for declared or given because every object has it', () => {
+    expect(getValidationErrors({ constructor: 'x' }, { properties: {} })).toEqual([
+      'Unknown parameter: constructor',
+    ]);
+    const text: IParameterSchema = { type: 'string' };
+    expect(errorsFor({}, ['toString'], { toString: text })).toEqual([
+      'Missing required parameter: toString',
+    ]);
+  });
+
+  it('takes a parameter with very many faults', () => {
+    const list: IParameterSchema = { type: 'array', items: { type: 'string' } };
+    const errors = errorsFor({ list: Array.from({ length: 200_000 }, () => 1) }, [], { list });
+    expect(errors).toHaveLength(200_000);
+  });
+});
+
 describe('tool-input validation — nodes the subset cannot interpret', () => {
   it('refuses a node declaring neither a type nor anyOf instead of accepting it', () => {
     // Making `type` optional (for union nodes) made this reachable. A silently accepted node is the

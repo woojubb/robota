@@ -278,8 +278,9 @@ describe('FunctionTool', () => {
       expect(tool.validate({ name: 'a', config: 'notObj' })).toBe(false);
     });
 
-    it('should reject null where object is expected', () => {
-      expect(tool.validate({ name: 'a', config: null })).toBe(false);
+    it('should take null for an optional parameter as left out, and reject it for a required one', () => {
+      expect(tool.validate({ name: 'a', config: null })).toBe(true);
+      expect(tool.validate({ name: null })).toBe(false);
     });
 
     it('should reject array where object is expected', () => {

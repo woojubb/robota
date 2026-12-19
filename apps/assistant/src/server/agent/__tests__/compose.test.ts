@@ -199,6 +199,23 @@ describe('what a run is told', () => {
     expect(ask().request.tools.map(({ name }) => name)[0]).toBe('recall');
   });
 
+  it('refuses unknown fields for changes and ignores them for lookups', () => {
+    const tools = stage().ports.agent.compose({ words: 'Hi', searches: 0 }).request['tools'] as {
+      name: string;
+      parameters: Record<string, unknown>;
+    }[];
+    const recall = tools.find(({ name }) => name === 'recall')?.parameters;
+    const list = tools.find(({ name }) => name === 'list_entries')?.parameters;
+    const preference = tools.find(({ name }) => name === 'set_preference')?.parameters;
+    const quiet = (preference?.['properties'] as Record<string, Record<string, unknown>>)?.[
+      'quiet'
+    ];
+    expect(recall?.['additionalProperties']).toBe(true);
+    expect(list?.['additionalProperties']).toBe(true);
+    expect(preference?.['additionalProperties']).toBe(false);
+    expect(quiet?.['additionalProperties']).toBe(false);
+  });
+
   it('hands over what was said before with the time of everything that did not follow at once', () => {
     const at = (time: string) => Date.parse(`2026-12-19T${time}:00Z`);
     const { request } = ask({

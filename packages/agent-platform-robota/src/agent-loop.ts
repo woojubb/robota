@@ -20,6 +20,7 @@ import {
 import { nothingWithinBound } from './length-bound.js';
 import type { IHostedTools } from './mcp-tools.js';
 import { modelFailure } from './model-failure.js';
+import { argumentsJudge, type TJudged } from './tool-arguments.js';
 import { offeredParameters } from './tool-parameters.js';
 import { checkAllowance, estimateTokens } from './unit-limit.js';
 import type { IWebAccess, IWebSource } from './web-access.js';
@@ -79,7 +80,9 @@ interface IPendingResult {
 }
 
 type TOffer =
-  { kind: 'function' } | { kind: 'mcp'; server: string; approval: boolean } | { kind: 'web' };
+  | { kind: 'function'; judge: (given: Record<string, unknown>) => TJudged }
+  | { kind: 'mcp'; server: string; approval: boolean }
+  | { kind: 'web' };
 
 /** Stands before a conversation the agent began: not every model takes one that no user opens. */
 const AGENT_OPENS: TLoopMessage = { role: 'user', content: '(You begin this conversation.)' };
@@ -129,7 +132,10 @@ export async function runAgentSegment(
         })
       : undefined;
   const offers = new Map<string, TOffer>(
-    request.tools.map((tool) => [tool.name, { kind: 'function' }] as const),
+    request.tools.map(
+      ({ name, parameters }) =>
+        [name, { kind: 'function', judge: argumentsJudge(parameters) }] as const,
+    ),
   );
   for (const tool of hosted?.tools ?? [])
     offers.set(tool.name, { kind: 'mcp', server: tool.server, approval: tool.requireApproval });
@@ -235,30 +241,29 @@ export async function runAgentSegment(
         const parsed = parseArguments(call.arguments);
         const offer = offers.get(call.name);
         const server = offer?.kind === 'mcp' ? offer.server : undefined;
+        const judged = judgedCall(call.name, parsed, offer);
+        // What a function tool's project gets is what the step shows; a refused call shows what was sent.
+        const args = 'refusal' in judged ? (parsed ?? {}) : judged.args;
         steps.push({
           type: 'tool_call',
           id: call.id,
           name: call.name,
-          arguments: parsed ?? {},
+          arguments: args,
           ...(server ? { server } : {}),
         });
-        let refusal: string | undefined;
-        if (!offer) refusal = `There is no tool named "${call.name}".`;
-        else if (parsed === undefined)
-          refusal = 'The arguments were not a JSON object; call it again.';
-        if (refusal !== undefined || parsed === undefined || !offer) {
-          const result = selfAnswer(call, refusal ?? 'Invalid call.');
+        if ('refusal' in judged || !offer) {
+          const result = selfAnswer(call, 'refusal' in judged ? judged.refusal : 'Invalid call.');
           pending.push(result);
           resultSteps.push(resultStep(result, true, server));
         } else if (offer.kind === 'web') {
-          runHere.push({ call, args: parsed });
+          runHere.push({ call, args });
         } else if (offer.kind === 'mcp' && !offer.approval) {
-          runHere.push({ call, args: parsed, server: offer.server });
+          runHere.push({ call, args, server: offer.server });
         } else {
           asked.push({
             id: call.id,
             name: call.name,
-            arguments: parsed,
+            arguments: args,
             ...(offer.kind === 'mcp' ? { server: offer.server } : {}),
           });
         }
@@ -427,6 +432,18 @@ function resultStep(
     ...(server ? { server } : {}),
     ...(sources ? { sources } : {}),
   };
+}
+
+/** Whether a call can be made, and with which arguments. A server judges the calls to its own tools. */
+function judgedCall(
+  name: string,
+  parsed: Record<string, unknown> | undefined,
+  offer: TOffer | undefined,
+): TJudged {
+  if (!offer) return { refusal: `There is no tool named "${name}".` };
+  if (parsed === undefined)
+    return { refusal: 'The arguments were not a JSON object; call it again.' };
+  return offer.kind === 'function' ? offer.judge(parsed) : { args: parsed };
 }
 
 function selfAnswer(call: ILoopToolCall, message: string) {
