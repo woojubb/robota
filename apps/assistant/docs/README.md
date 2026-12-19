@@ -27,7 +27,7 @@ node scripts/deliver.mjs --env=staging         # then --env=production; --dry-ru
 
 It stops before it changes anything when the Worker lacks a secret, and refuses a commit whose tables are
 older than those the live objects hold: an object is never taken back.
-If an object has tables from newer code, `/api/health` answers 503 and nobody can sign in until code that
+If the directory has tables from newer code, `/api/health` answers 503 and nobody can sign in until code that
 understands those tables is delivered.
 After a change of the tables the way back is a new commit that keeps them. An undone delivery to a commit from
 before the opening gives `desk.robota.io` back to the visitor service: reminders and mails go on, but nobody
