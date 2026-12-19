@@ -1,6 +1,6 @@
 /**
- * A fair guess of what a text costs a model, in tokens: four characters of ASCII to a token and every
- * other character on its own, which is near what the platform estimates for text in any script.
+ * The tokens a text takes, estimated before a model counts them: four ASCII characters to a token, and
+ * one token for every other character, which a tokenizer rarely packs together.
  */
 export function estimateTokens(text: string): number {
   let ascii = 0;

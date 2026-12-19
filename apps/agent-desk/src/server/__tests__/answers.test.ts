@@ -1,13 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-import { ANSWER_BYTES, fitResults } from '@robota-sdk/service-kit';
 import { harness, makeAgent, newTurnId, publishAgent, type TAny } from './helpers';
 
 const ko = JSON.parse(
   readFileSync(new URL('./__fixtures__/ko-shop.json', import.meta.url), 'utf8'),
 ) as { filler: string[] };
-const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
 /** Korean text of about this many characters, made of the fixture's sentences. */
 const korean = (chars: number, seed = 0) => {
   let out = '';
@@ -96,52 +94,6 @@ describe('many searches in one answer', () => {
       expect(answer.every((r) => (r.output ?? '').length > 0)).toBe(true);
     }
     expect(h.platform.state.tooLarge).toBe(0);
-    expect(Math.max(...h.platform.state.answerBytes)).toBeLessThanOrEqual(ANSWER_BYTES);
-    expect(ANSWER_BYTES).toBeLessThan(128 * 1024);
-  });
-});
-
-describe('fitting the results of one answer', () => {
-  const result = (id: string, output: string) => ({ toolCallId: id, output });
-
-  it('leaves results that fit exactly as they are', () => {
-    const one = [result('a', korean(1_000)), result('b', korean(2_000))];
-    expect(fitResults(one, ANSWER_BYTES)).toEqual(one);
-  });
-
-  it('measures the bytes of what is sent, not its characters', () => {
-    // 12,000 Korean characters are 36,000 bytes: five of them are over what is allowed.
-    const five = Array.from({ length: 5 }, (_, i) => result(`c${i}`, korean(12_000, i)));
-    expect(bytes(five)).toBeGreaterThan(ANSWER_BYTES);
-    const fitted = fitResults(five, ANSWER_BYTES);
-    expect(bytes(fitted)).toBeLessThanOrEqual(ANSWER_BYTES);
-    expect(fitted).toHaveLength(5);
-    expect(fitted.every((entry) => entry.output.length > 0)).toBe(true);
-    expect(fitted[0]?.output.length).toBeGreaterThan(fitted[4]?.output.length ?? 0);
-  });
-
-  it('keeps every call answered, at one byte over and at twenty calls of the largest size', () => {
-    for (const calls of [1, 2, 7, 20, 40]) {
-      const many = Array.from({ length: calls }, (_, i) => result(`d${i}`, korean(12_000, i)));
-      const fitted = fitResults(many, ANSWER_BYTES);
-      expect(fitted.map((entry) => entry.toolCallId)).toEqual(
-        many.map((entry) => entry.toolCallId),
-      );
-      expect(bytes(fitted), String(calls)).toBeLessThanOrEqual(ANSWER_BYTES);
-      expect(fitted.every((entry) => entry.output.length > 0)).toBe(true);
-    }
-    const just = [result('e', 'x'.repeat(ANSWER_BYTES - 100))];
-    expect(fitResults(just, ANSWER_BYTES)).toEqual(just);
-    const over = [result('f', 'x'.repeat(ANSWER_BYTES + 1))];
-    expect(bytes(fitResults(over, ANSWER_BYTES))).toBeLessThanOrEqual(ANSWER_BYTES);
-  });
-
-  it('does not cut a character in two', () => {
-    const fitted = fitResults(
-      Array.from({ length: 20 }, (_, i) => result(`g${i}`, `${'\u{1F600}'.repeat(8_000)}`)),
-      ANSWER_BYTES,
-    );
-    for (const entry of fitted) expect(entry.output).not.toMatch(/\uFFFD|[\uD800-\uDBFF]$/u);
   });
 });
 

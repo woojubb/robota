@@ -2,7 +2,6 @@
 import type { IProjectView, IRunView } from '../../contracts/index.js';
 import { copyButton, el, facts, instant, link, poll } from '../dom.js';
 import { asWords } from '../format.js';
-import { answerOnce } from '../insist.js';
 import { client, guard } from '../state.js';
 import {
   continues,
@@ -17,11 +16,7 @@ export async function runPage(project: IProjectView, runId: string): Promise<HTM
   let run = await client.getProjectRun(project.id, runId);
   const node = el('div', { class: 'run-page' });
   const answer = async (actionId: string, value: unknown) => {
-    run = await answerOnce(
-      actionId,
-      () => client.answerProjectRun(project.id, runId, { actionId, answer: value }),
-      () => client.getProjectRun(project.id, runId),
-    );
+    run = await client.answerProjectRun(project.id, runId, { actionId, answer: value });
     draw();
     follow();
   };

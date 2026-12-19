@@ -35,7 +35,8 @@ function talking() {
       outputs: () => JSON.stringify(run.answered),
     });
     const sources = [{ title: 'A page', url: 'https://example.test/page' }];
-    if (web) run.steps.push({ type: 'tool_result', id: 'w', name: 'web_search', sources });
+    if (web)
+      run.steps.push({ type: 'tool_result', id: 'w', name: 'web_search', output: '', sources });
     return keep(id, run);
   };
   let said = 0;

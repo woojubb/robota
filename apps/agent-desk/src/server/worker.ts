@@ -1,5 +1,6 @@
 /** The fetch handler: pages and `/api/*`, with its dependencies built from the environment. */
-import { createPlatform, insecureResponse, sendMail, withHsts } from '@robota-sdk/service-kit';
+import { PlatformClient } from '@robota-sdk/agent-platform/client';
+import { insecureResponse, sendMail, withHsts } from '@robota-sdk/service-kit';
 
 import { createApi } from './api';
 import type { IEnv } from './env';
@@ -35,7 +36,7 @@ async function handle(request: Request, env: IEnv, ctx: ExecutionContext): Promi
     const { EMAIL } = env;
     const api = createApi({
       store: remoteStore(env),
-      platform: createPlatform({ baseUrl: env.PLATFORM_URL, key: env.PLATFORM_KEY }),
+      platform: new PlatformClient({ baseUrl: env.PLATFORM_URL, token: env.PLATFORM_KEY }),
       secret: env.SESSION_SECRET,
       now: () => Date.now(),
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),

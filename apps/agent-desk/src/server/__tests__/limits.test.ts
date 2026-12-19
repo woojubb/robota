@@ -78,7 +78,7 @@ describe('what one network may ask', () => {
 
   it('gives a message back to the network when its turn failed through no fault of the visitor', async () => {
     const { h, say } = await setup();
-    h.platform.state.script = () => [{ fail: 'internal' }];
+    h.platform.state.script = () => [{ fail: 'failed' }];
     const first = await say('hello', '203.0.113.5');
     await h.call('GET', `/api/turns/${first.body.id}`);
     const count = (table: string) =>

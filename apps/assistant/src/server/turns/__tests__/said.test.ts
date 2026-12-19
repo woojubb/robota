@@ -1,5 +1,5 @@
 /** Which of the words that a run wrote between its tools are its answer. */
-import type { IPlatformRun } from '@robota-sdk/service-kit';
+import type { TAgentRun } from '@robota-sdk/agent-platform-robota/contract';
 import { describe, expect, it } from 'vitest';
 
 import { answerOf } from '../said';
@@ -8,10 +8,10 @@ import korean from './__fixtures__/answers.json';
 const says = (text: string) => ({ type: 'message', text });
 const uses = [
   { type: 'tool_call', id: 'a', name: 'add_entry', arguments: {} },
-  { type: 'tool_result', id: 'a', name: 'add_entry' },
+  { type: 'tool_result', id: 'a', name: 'add_entry', output: '' },
 ];
 const answer = (...steps: object[]) =>
-  answerOf({ id: 'run', status: 'succeeded', steps } as IPlatformRun);
+  answerOf({ id: 'run', status: 'succeeded', steps } as TAgentRun);
 /** Written, a tool used, and written again. */
 const around = (before: string, after: string) => answer(says(before), ...uses, says(after));
 

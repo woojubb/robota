@@ -14,8 +14,6 @@ export * from './pages/addresses.js';
 export * from './pages/language.js';
 export * from './pages/serve.js';
 export * from './pages/site.js';
-export * from './platform.js';
-export * from './platform-answer.js';
 export {
   buildPushRequest,
   createPushKeys,
@@ -38,5 +36,4 @@ export * from './time/named.js';
 export * from './time/quiet.js';
 export * from './time/repeat.js';
 export * from './time/zone.js';
-export * from './tokens.js';
 export * from './within.js';

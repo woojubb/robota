@@ -23,19 +23,14 @@ import {
 } from '../console/description.js';
 import { REQUEST_ERRORS, RUN_ERRORS, duration, isDeadLink, untilReset } from '../console/format.js';
 import { tokenize } from '../console/highlight.js';
-import { answerOnce, insist } from '../console/insist.js';
+import { insist } from '../console/insist.js';
 import {
   WEBHOOK_CHECK_JAVASCRIPT,
   WEBHOOK_CHECK_PYTHON,
   usageBody,
   webhookBody,
 } from '../console/samples.js';
-import {
-  ERROR_CODES,
-  RUN_ERROR_CODES,
-  type ICapabilityView,
-  type IRunView,
-} from '../contracts/index.js';
+import { ERROR_CODES, RUN_ERROR_CODES, type ICapabilityView } from '../contracts/index.js';
 import { consoleAssets } from '../hosts/console.js';
 import { createStandaloneHost } from '../hosts/standalone.js';
 import { hmacSign } from '../kernel/ids.js';
@@ -255,7 +250,7 @@ print(json.dumps([is_from_platform(sys.argv[1], h, b.encode()) for _, h, b in js
 });
 
 describe('a request that got no answer', () => {
-  const failure = (code: 'network' | 'internal' | 'quota_exceeded' | 'run_conflict') =>
+  const failure = (code: 'network' | 'internal' | 'quota_exceeded') =>
     new PlatformApiError(code, 0, code);
   /** Fails with each of these in turn, then answers. */
   const failing = (...errors: PlatformApiError[]) => {
@@ -307,26 +302,6 @@ describe('a request that got no answer', () => {
     const left = failing(failure('network'));
     expect(await insist(left.send, { ...options, going: () => false })).toBeUndefined();
     expect(left.calls.count).toBe(1);
-  });
-
-  it('counts an answer as taken when the run no longer waits on that action', async () => {
-    const run = (action?: string) =>
-      ({ id: 'run-0001', ...(action ? { action: { id: action } } : {}) }) as unknown as IRunView;
-    const refuse = (error: PlatformApiError) => () => Promise.reject(error);
-    for (const code of ['network', 'run_conflict'] as const) {
-      const moved = await answerOnce('act_1', refuse(failure(code)), async () => run());
-      expect(moved.action, code).toBeUndefined();
-      expect(
-        (await answerOnce('act_1', refuse(failure(code)), async () => run('act_2'))).action?.id,
-      ).toBe('act_2');
-      await expect(
-        answerOnce('act_1', refuse(failure(code)), async () => run('act_1')),
-      ).rejects.toMatchObject({ code });
-    }
-    // Any other refusal is the person's to correct, whatever the run says.
-    await expect(
-      answerOnce('act_1', refuse(failure('quota_exceeded')), async () => run()),
-    ).rejects.toMatchObject({ code: 'quota_exceeded' });
   });
 });
 

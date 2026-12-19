@@ -444,7 +444,7 @@ describe('the platform refusing', () => {
 
   it('maps a failed run, and leaves the turn readable later when the platform cannot be asked', async () => {
     const { h, say, read } = await setup();
-    h.platform.state.script = () => [{ fail: 'internal' }];
+    h.platform.state.script = () => [{ fail: 'failed' }];
     const sent = await say('hi');
     expect((await read(sent.body.id)).body).toMatchObject({
       status: 'failed',
@@ -457,16 +457,6 @@ describe('the platform refusing', () => {
     h.platform.state.down = false;
     h.platform.resume(next.body.id);
     expect((await read(next.body.id)).body.reply).toBe('back');
-  });
-
-  it('maps a run that ran out of quota to the service’s limit or to busy', async () => {
-    const { h, say, read } = await setup({ platformOptions: { dailyUnitLimit: 10, units: 10 } });
-    h.platform.state.script = () => [{ fail: 'quota_exceeded' }];
-    const sent = await say('hi');
-    expect((await read(sent.body.id)).body.error).toBe('service_daily_limit');
-    h.platform.state.units = 0;
-    const second = await say('again');
-    expect((await read(second.body.id)).body.error).toBe('busy');
   });
 
   it('fails a turn whose run came back empty or vanished', async () => {
@@ -488,7 +478,7 @@ describe('the platform refusing', () => {
 
   it('never shows or logs a visitor’s words, a key or the platform’s own message', async () => {
     const { h, say, read } = await setup();
-    h.platform.state.script = () => [{ fail: 'internal' }];
+    h.platform.state.script = () => [{ fail: 'failed' }];
     const sent = await say('my secret question about taxes');
     const view = await read(sent.body.id);
     h.platform.state.down = true;
