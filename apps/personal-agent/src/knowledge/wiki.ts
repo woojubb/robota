@@ -211,7 +211,7 @@ export class KnowledgeWiki {
       return claim;
     });
     if (input.supersedes !== undefined && retired === undefined) {
-      throw new Error(`No current claim ${input.supersedes} on page ${pageId}`);
+      throw new RefusedError(`No current claim ${input.supersedes} on page ${pageId}`);
     }
     const duplicate = claims.find(
       (claim) => claim.validTo === undefined && claim.text === input.claim,
@@ -383,8 +383,8 @@ export class KnowledgeWiki {
     const from = pageIdFor(fromPage);
     const to = pageIdFor(toPage);
     const page = await this.store.getPage(from);
-    if (page === undefined) throw new Error(`No wiki page ${from}`);
-    if ((await this.store.getPage(to)) === undefined) throw new Error(`No wiki page ${to}`);
+    if (page === undefined) throw new RefusedError(`No wiki page ${from}`);
+    if ((await this.store.getPage(to)) === undefined) throw new RefusedError(`No wiki page ${to}`);
     if (page.links.includes(to) || from === to) return;
     const at = this.now().toISOString();
     await this.store.putPage({ ...page, links: [...page.links, to], updatedAt: at });
