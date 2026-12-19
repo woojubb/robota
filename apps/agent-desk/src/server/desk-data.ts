@@ -1,31 +1,58 @@
 /**
  * The one Durable Object that holds all data. It only hosts the store: SQLite storage under it, the
- * store's methods over RPC, and the daily retention alarm.
+ * store's methods over RPC, and the retention and run-deletion alarm.
  */
 import { DurableObject } from 'cloudflare:workers';
+import { createPlatform, durableSql, type IPlatform } from '@robota-sdk/service-kit';
 
-import { durableSql } from '@robota-sdk/service-kit';
-
+import { cleanRunDeletions } from './run-cleanup';
 import { STORE_METHODS, createStore, type IDeskStore } from './store';
 
 const DAY_MS = 86_400_000;
+interface IPlatformEnv {
+  PLATFORM_URL: string;
+  PLATFORM_KEY: string;
+}
 
-export class DeskData extends DurableObject<object> {
+export class DeskData extends DurableObject<IPlatformEnv> {
   private readonly store: IDeskStore;
+  private readonly platform: IPlatform;
+  private lastSweep = 0;
 
-  constructor(ctx: DurableObjectState, env: object) {
+  constructor(ctx: DurableObjectState, env: IPlatformEnv) {
     super(ctx, env);
     const { storage } = ctx;
     this.store = createStore(durableSql(storage));
-    void ctx.blockConcurrencyWhile(async () => {
-      if ((await storage.getAlarm()) === null) await storage.setAlarm(Date.now() + DAY_MS);
-    });
+    this.platform = createPlatform({ baseUrl: env.PLATFORM_URL, key: env.PLATFORM_KEY });
+    void ctx.blockConcurrencyWhile(() => this.schedule());
   }
 
   /** Runs one of the store's methods; the Worker's store is a stand-in that forwards here. */
-  call(method: string, args: unknown[]): unknown {
+  async call(method: string, args: unknown[]): Promise<unknown> {
     if (!(STORE_METHODS as readonly string[]).includes(method)) throw new Error('unknown method');
-    return (this.store[method as keyof IDeskStore] as (...a: unknown[]) => unknown)(...args);
+    const result = (this.store[method as keyof IDeskStore] as (...a: unknown[]) => unknown)(
+      ...args,
+    );
+    if (
+      method === 'deleteAccount' ||
+      method === 'deleteAgent' ||
+      method === 'deleteConversation' ||
+      method === 'operatorDeleteConversation' ||
+      method === 'finishRunSubmission'
+    )
+      await this.schedule();
+    return result;
+  }
+
+  private async schedule(): Promise<void> {
+    const now = Date.now();
+    const next = Math.max(
+      now + 1_000,
+      Math.min(now + DAY_MS, this.store.nextRunDeletionAt() ?? Infinity),
+    );
+    const scheduled = await this.ctx.storage.getAlarm();
+    if (scheduled === null || scheduled <= now || scheduled > next)
+      await this.ctx.storage.setAlarm(next);
   }
 
   /**
@@ -54,7 +81,24 @@ export class DeskData extends DurableObject<object> {
   }
 
   override async alarm(): Promise<void> {
-    this.store.sweep(Date.now());
-    await this.ctx.storage.setAlarm(Date.now() + DAY_MS);
+    try {
+      const now = Date.now();
+      if (now - this.lastSweep >= DAY_MS) {
+        this.store.sweep(now);
+        this.lastSweep = now;
+      }
+      await cleanRunDeletions(
+        {
+          dueRunDeletions: async (now, limit) => this.store.dueRunDeletions(now, limit),
+          ackRunDeletion: async (id) => this.store.ackRunDeletion(id),
+          retryRunDeletion: async (id, at) => this.store.retryRunDeletion(id, at),
+        },
+        this.platform,
+        () => Date.now(),
+        (event, detail) => console.log(JSON.stringify({ event, ...detail })),
+      );
+    } finally {
+      await this.schedule();
+    }
   }
 }
