@@ -239,7 +239,11 @@
       "i'll keep that in mind",
       "i'll put it",
       "i'll add it",
-      "done."
+      "done.",
+      "is on your agenda",
+      "is on the agenda",
+      "it's on your agenda",
+      "it's on the agenda"
     ],
     "never": ["already", "yesterday", "as i said", "last week", "you told"]
   }

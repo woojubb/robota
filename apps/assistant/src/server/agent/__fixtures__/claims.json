@@ -24,7 +24,9 @@
     "I'll remember that you don't drink coffee.",
     "Done. It is on Thursday now.",
     "응, 알겠어. 이제 편하게 말할게.",
-    "세 가지는 지우는 카드가 올라가 있어요. 카드에서 확인을 눌러 주셔야 실제로 지워져요."
+    "세 가지는 지우는 카드가 올라가 있어요. 카드에서 확인을 눌러 주셔야 실제로 지워져요.",
+    "It is on your agenda for Sunday at 9 a.m.",
+    "건강검진은 24일 목요일 일정에 올라가 있어요."
   ],
   "others": [
     "민수 님 생일은 3월 2일이에요.",
@@ -57,6 +59,8 @@
     "Your yoga is on Thursday at 7 p.m.",
     "Nothing was removed.",
     "아까 그 카드가 올라가 있어요. 보시고 정해 주세요.",
-    "지우는 건 카드에서 정하실 수 있어요."
+    "지우는 건 카드에서 정하실 수 있어요.",
+    "Your dentist is already on the agenda.",
+    "건강검진은 이미 일정에 들어가 있어요."
   ]
 }
