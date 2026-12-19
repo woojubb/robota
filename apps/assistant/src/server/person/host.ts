@@ -16,6 +16,8 @@ import type { IHost, IService } from './ports';
 
 /** An answer of the directory takes milliseconds; a turn must not hang on one that never comes. */
 const DIRECTORY_LIMIT_MS = 10_000;
+/** How long a push service keeps a notification for a browser that is not there. */
+const PUSH_KEPT_SECONDS = 3_600;
 
 /** The directory as one person sees it. */
 function createService(env: IEnv, owner: () => IOwner | undefined): IService {
@@ -92,7 +94,12 @@ export function createHost(
     endUser: () => owner()?.endUser ?? '',
     platform: { ...createPlatform(platform), ...createPlatformRuns(platform) },
     service: createService(env, owner),
-    push: (device, message) => push.send(device, message),
+    push: (device, message) =>
+      push.send(device, message, {
+        keptSeconds: PUSH_KEPT_SECONDS,
+        urgency: 'high',
+        topic: `pos-${message.pos}`,
+      }),
     pushKey: env.PUSH_PUBLIC_KEY,
     async mail(_kind, { stopLink, ...mail }) {
       try {

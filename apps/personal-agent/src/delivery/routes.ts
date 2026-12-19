@@ -76,13 +76,13 @@ export function createDeliveryRoutes({
       },
       run: async ({ input }) => ({ ...status(), current: subscriptions.has(input.endpoint) }),
     },
-    pushKey: { run: async () => ({ publicKey: vapid.keys().publicKey }) },
+    pushKey: { run: async () => ({ publicKey: (await vapid.keys()).publicKey }) },
     subscribe: {
       input: (raw) => raw as never,
       async run({ input }) {
         // A subscription belongs to the key it was made with, so the key exists before one is kept: a key
         // made after it would find the subscription bound to nothing and forget it.
-        vapid.keys();
+        await vapid.keys();
         await subscriptions.add(input);
         return status();
       },

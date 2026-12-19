@@ -77,7 +77,7 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
 
 /** Layers that may use Node anywhere; every other layer may only inside a `node/` folder. */
 const NODE_LAYERS = new Set(['root', 'settings', 'base/unit', 'base/sessions', 'base/server']);
-const NODE_PACKAGES = ['playwright', 'web-push', '@hono/node-server'];
+const NODE_PACKAGES = ['playwright', '@hono/node-server'];
 
 interface IImport {
   readonly specifier: string;
