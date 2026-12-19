@@ -35,7 +35,7 @@ const lists: IFeature = {
   export: () => ({ conversation: [{ text: 'Hello' }] }),
 };
 
-function setting(answers: (IRunDeletionView | Error)[] = []) {
+function setting(answers: (IRunDeletionView | Error)[] = [], closeAnswers: boolean[] = []) {
   const closed: string[] = [];
   const s = stage();
   const { core, ports, features } = s.person;
@@ -44,7 +44,7 @@ function setting(answers: (IRunDeletionView | Error)[] = []) {
       ...ports.turns,
       close: () => {
         closed.push('turns');
-        return Promise.resolve();
+        return Promise.resolve(closeAnswers.shift() ?? true);
       },
     },
   });
@@ -104,6 +104,14 @@ it('the download is one document with what every part keeps', async () => {
 });
 
 describe('leaving', () => {
+  it('waits for local run cleanup before sweeping end-user runs', async () => {
+    const s = setting([{ deleted: 1, stopping: 0, more: false }], [false, true]);
+    expect(await s.data.leave()).toBe(false);
+    expect(s.asked).toEqual([]);
+    expect(await s.data.leave()).toBe(true);
+    expect(s.asked).toEqual(['2:end-user-1']);
+  });
+
   it('ends what is under way first and then takes every run off the platform', async () => {
     const s = setting([{ deleted: 200, stopping: 0, more: false }]);
     expect(await s.data.leave()).toBe(true);
