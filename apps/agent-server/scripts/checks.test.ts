@@ -148,6 +148,9 @@ describe('the check of a run', () => {
   });
 });
 
+/** What the service answers for a moment while it adopts a delivery. */
+const DOWN = { error: { code: 'unavailable' } };
+
 /** The service on top, as a visitor's browser meets it. */
 async function desk(answers: {
   page?: string;
@@ -166,7 +169,7 @@ async function desk(answers: {
       const [status, body] =
         request.method === 'POST'
           ? (answers.said ?? [200, { id: 't1', status: 'working' }])
-          : [200, turns.shift()];
+          : [turns[0] === DOWN ? 503 : 200, turns.shift()];
       response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
     });
   });
@@ -186,6 +189,14 @@ describe('the check of the service on top', () => {
     expect(await checkGuide(site)).toBe('answered');
     expect(asked[1]).toEqual({ method: 'POST', url: '/api/public/e1/messages', origin: site });
     expect(asked.at(-1)?.url).toBe('/api/turns/t1?wait=20');
+  });
+
+  it('reads the answer again when the service has an error of a moment', async () => {
+    const { site, asked } = await desk({
+      turns: [DOWN, { id: 't1', status: 'done', reply: 'Hello' }],
+    });
+    expect(await checkGuide(site)).toBe('answered');
+    expect(asked.slice(-2).map((read) => read.url)).toEqual(Array(2).fill('/api/turns/t1?wait=20'));
   });
 
   it('takes a refusal for want of room as the service working, and says so', async () => {

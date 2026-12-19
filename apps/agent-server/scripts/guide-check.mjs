@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto';
 
 const TURN_TIMEOUT_MS = 180_000;
 const REQUEST_TIMEOUT_MS = 30_000;
+const READ_AGAIN_MS = 1_000;
 /** Refusals of a service that works and only has no room now, such as a day used up. */
 const NO_ROOM = [
   'agent_daily_limit',
@@ -40,8 +41,13 @@ export async function checkGuide(site) {
     throw new Error(`it refused: ${said.status} ${turn.error?.code ?? ''}`);
   }
   const deadline = Date.now() + TURN_TIMEOUT_MS;
-  while (turn.status === 'working' && Date.now() < deadline)
-    turn = await (await ask(`/api/turns/${turn.id}?wait=20`)).json();
+  const { id } = turn;
+  while (turn.status === 'working' && Date.now() < deadline) {
+    const read = await ask(`/api/turns/${id}?wait=20`);
+    // While the service adopts a delivery it answers an error for a moment; the question goes on.
+    if (read.status >= 500) await new Promise((resolve) => setTimeout(resolve, READ_AGAIN_MS));
+    else turn = await read.json();
+  }
   if (turn.status !== 'done' && NO_ROOM.includes(turn.error)) return turn.error;
   if (turn.status !== 'done' || !turn.reply?.trim())
     throw new Error(`its turn ended ${turn.status} ${turn.error ?? ''}`);
