@@ -1,0 +1,255 @@
+/**
+ * Takes an open turn from one state to the next. Each round begins from what is stored and stores what it
+ * learned in one step, so an object that was lost in between goes on where it was: the same request under
+ * the same id, the kept results of calls that were carried out, or the end that was not written down.
+ */
+import {
+  ANSWER_BYTES,
+  PlatformError,
+  fitResults,
+  type IPlatformRun,
+  type IToolCall,
+  type IToolResult,
+} from '@robota-sdk/service-kit';
+
+import { LIMITS, type TDoing, type TErrorCode } from '../../shared/contract';
+import type { ICore } from '../person/core';
+import type { ICarriedOut, IHost, IPorts } from '../person/ports';
+import { createBeside } from './beside';
+import type { TDrops } from './drops';
+import type { TEnds } from './ends';
+import type { TInput } from './input';
+import { faultOf, isRefusal, pauseAfter } from './outside';
+import { doingOf, isOver, readsWeb, stepsOf } from './run';
+import type { ITurn, TLane, TStore } from './store';
+
+const CAPABILITY = 'agent.run@1';
+/** How long the platform holds a question about a run that has not moved. */
+const WAIT_SECONDS = 20;
+/** Before a run that did not move in that time is asked about again. */
+const REST_MS = 1_000;
+/** A request this old tells the wrong time. */
+const STALE_MS = 2 * 60_000;
+
+/** What the app's own tools were doing, by what came of them. */
+function doingAfter(done: readonly ICarriedOut[]): TDoing {
+  if (done.some(({ entries, actions }) => entries.length + actions.length > 0)) return 'planning';
+  return done.some(({ memories }) => memories.length > 0) ? 'noting' : 'recalling';
+}
+
+export interface IDriveParts {
+  core: ICore;
+  ports: IPorts;
+  host: IHost;
+  store: TStore;
+  input: TInput;
+  ends: TEnds;
+  drops: TDrops;
+  closed: () => boolean;
+  /** Longer than any one call takes: then the alarm looks whether somebody still works on the turn. */
+  lookAgainMs: number;
+}
+
+export function createDrive(lane: TLane, parts: IDriveParts) {
+  const { core, ports, host, store, input, ends, drops, closed, lookAgainMs } = parts;
+  /** The run as it was last seen, to notice that it stands still. */
+  let seen = '';
+
+  /** Writes on the turn unless it was stopped meanwhile. */
+  function write(turn: ITurn, change: Parameters<TStore['set']>[1]): void {
+    core.change(() => {
+      if (store.still(turn)) store.set(turn.id, change);
+    });
+  }
+
+  /** `false`, as every round that has nothing more to do before the next alarm. */
+  function pause(turn: ITurn, reason: TErrorCode, resetsAt = Number.POSITIVE_INFINITY): false {
+    const now = core.now();
+    const at = Math.min(
+      now + pauseAfter(turn.tries),
+      Math.max(resetsAt, now + REST_MS),
+      turn.giveUpAt,
+    );
+    write(turn, { reason, tries: turn.tries + 1, try_at: at, doing: null, query: null });
+    return false;
+  }
+
+  /** Reserves, and composes as things are after that: what was deleted meanwhile is not in it. */
+  async function prepare(turn: ITurn): Promise<boolean> {
+    if (turn.work && core.today('units') >= LIMITS.unitsPerDay) {
+      ends.giveUp(turn, 'person_daily_limit');
+      return true;
+    }
+    const first = input.compose(turn);
+    if (!first) {
+      ends.stop(turn);
+      return true;
+    }
+    const { units, searches } = first;
+    const granted = await host.service.reserve({ run: turn.run, lane, units, searches });
+    if (closed()) return false;
+    if (granted === 'day_used') return pause(turn, 'service_daily_limit');
+    core.change(() => {
+      if (!store.still(turn)) return;
+      const composed = input.compose(turn, Math.min(granted.searches, searches));
+      if (!composed) return;
+      store.set(turn.id, {
+        state: 'ready',
+        request: JSON.stringify({
+          capability: CAPABILITY,
+          request: composed.request,
+          endUserId: host.endUser(),
+        }),
+        refs: composed.refs,
+        searches: composed.searches,
+        composed_at: core.now(),
+        memory_rev: core.revs().memory,
+      });
+    });
+    return true;
+  }
+
+  const found = (turn: ITurn): Promise<IPlatformRun | undefined> =>
+    host.platform.getRun(turn.run, 0).catch((error: unknown) => {
+      if (isRefusal(error, 'not_found')) return undefined;
+      throw error;
+    });
+
+  async function put(turn: ITurn): Promise<IPlatformRun> {
+    const body = JSON.parse(turn.request) as { capability: string; request: unknown };
+    try {
+      return await host.platform.putRun(turn.run, body);
+    } finally {
+      // Stopped while it was on its way: it was looked for then, and may have come only now.
+      if (!closed() && !store.still(turn)) core.change(() => drops.abandoned(turn.run, true));
+    }
+  }
+
+  /** The same body under the same id, until it has arrived; composed anew only when it never did. */
+  async function submit(turn: ITurn): Promise<boolean> {
+    const stale = core.now() - turn.composedAt > STALE_MS;
+    let run: IPlatformRun | undefined;
+    if (stale || core.revs().memory !== turn.memoryRev) {
+      run = await found(turn);
+      if (!run) {
+        write(turn, { state: 'new', request: null });
+        return true;
+      }
+    }
+    try {
+      run ??= await put(turn);
+    } catch (error) {
+      if (!isRefusal(error, 'run_conflict')) throw error;
+      ends.replace(turn);
+      return false;
+    }
+    write(turn, { state: 'sent', reason: null });
+    return follow(turn.id, run);
+  }
+
+  /** Each call is carried out in one step with the note of what came of it, so never a second time. */
+  function carryOut(
+    turn: ITurn,
+    run: IPlatformRun,
+    action: string,
+    calls: readonly IToolCall[],
+  ): IToolResult[] {
+    return core.change(() => {
+      const refs = ports.agent.refs(turn.refs);
+      const done = ports.agent.carryOut(calls, {
+        run: turn.run,
+        turn: turn.id,
+        startedAt: turn.composedAt,
+        web: readsWeb(run),
+        refs,
+      });
+      store.keepResults(turn.run, action, done);
+      store.set(turn.id, {
+        refs: refs.keep(),
+        doing: doingAfter(done),
+        query: null,
+        reason: null,
+      });
+      return store.results(turn.run, action) ?? [];
+    });
+  }
+
+  async function act(turn: ITurn, run: IPlatformRun): Promise<boolean> {
+    const { id: action, request } = run.action ?? { id: '', request: {} };
+    const results =
+      store.results(turn.run, action) ?? carryOut(turn, run, action, request.toolCalls ?? []);
+    const next = await host.platform.answerRun(turn.run, action, fitResults(results, ANSWER_BYTES));
+    write(turn, { tries: 0, reason: null });
+    return follow(turn.id, next);
+  }
+
+  /** What to do about the run as it is now. */
+  async function follow(id: string, run: IPlatformRun): Promise<boolean> {
+    const turn = store.byId(id);
+    if (closed() || turn?.state !== 'sent') return true;
+    if (isOver(run)) {
+      if (run.status !== 'succeeded')
+        host.log('run ended', { status: run.status, reason: run.error?.reason ?? run.error?.code });
+      return ends.over(turn, run);
+    }
+    if (run.status === 'requires_action') return act(turn, run);
+    const now = doingOf(run) ?? { doing: turn.doing ?? 'thinking', query: turn.query };
+    const steps = stepsOf(run).length;
+    if (turn.reason || now.doing !== turn.doing || now.query !== turn.query || turn.tries > 0)
+      write(turn, {
+        reason: null,
+        doing: now.doing,
+        query: now.query ?? null,
+        ...(steps > 0 ? { tries: 0 } : {}),
+      });
+    const sight = `${run.id} ${run.status} ${steps}`;
+    if (sight !== seen) {
+      seen = sight;
+      return true;
+    }
+    write(turn, { try_at: Math.min(core.now() + REST_MS, turn.giveUpAt) });
+    return false;
+  }
+
+  function held(turn: ITurn, error: unknown): boolean {
+    const { final, reason, resetsAt } = faultOf(error);
+    const [code, status] = error instanceof PlatformError ? [error.code, error.status] : [];
+    host.log('turn held', { lane, state: turn.state, code: code ?? 'unknown', status });
+    if (!final) return pause(turn, reason, resetsAt);
+    ends.giveUp(turn, reason);
+    return true;
+  }
+
+  async function round(): Promise<boolean> {
+    const turn = store.open(lane);
+    if (!turn) return false;
+    const now = core.now();
+    if (now >= turn.giveUpAt) {
+      ends.giveUp(turn, turn.reason ?? 'unavailable');
+      return true;
+    }
+    if (turn.tryAt < now + lookAgainMs / 2) write(turn, { try_at: now + lookAgainMs });
+    try {
+      if (turn.state === 'new') return await prepare(turn);
+      if (turn.state === 'ready') return await submit(turn);
+      return await follow(turn.id, await host.platform.getRun(turn.run, WAIT_SECONDS));
+    } catch (error) {
+      if (closed()) return false;
+      // The turn as the round left it: it may have come a state further before it failed.
+      const left = store.byId(turn.id);
+      return left && store.still(left) && left.run === turn.run ? held(left, error) : true;
+    }
+  }
+
+  const work = createBeside(core, `answering: ${lane}`, closed, round);
+  return {
+    go: work.go,
+    idle: work.idle,
+    wake(now: number): void {
+      const turn = store.open(lane);
+      if (!turn || turn.tryAt > now) return;
+      core.change(() => store.set(turn.id, { try_at: now + lookAgainMs }));
+      work.go();
+    },
+  };
+}

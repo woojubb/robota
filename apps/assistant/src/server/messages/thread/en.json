@@ -1,3 +1,7 @@
 {
-  "first": "Hello, I am Desk. If there is one thing you must not forget tomorrow, what is it?"
+  "first": "Hello, I am Desk. If there is one thing you must not forget tomorrow, what is it?",
+  "failed": "I could not answer what you said earlier. Please ask me again in the conversation.",
+  "saved": "I could not finish my answer. What you see below is saved, the rest is not done yet. Tell me again if something is missing.",
+  "stopped": "Stopped. What was saved before that is below.",
+  "done": "Done. Please check it below."
 }
