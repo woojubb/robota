@@ -1,0 +1,19 @@
+{
+  "title": "Notifications in this browser",
+  "turnOn": "Turn on notifications",
+  "later": "Later",
+  "laterSaid": "You can turn them on in the settings at any time.",
+  "states": {
+    "checking": "Checking.",
+    "off": "While they are off, I tell you by mail.",
+    "offNoMail": "Notifications and mail are both off. You see what I tell you only on this page.",
+    "asking": "When the browser asks, press “Allow”.",
+    "turning": "Turning notifications on.",
+    "on": "On. I tell you even when this page is closed.",
+    "refused": "The browser blocks notifications. Press the icon left of the address, set notifications to “Allow”, and turn them on again.",
+    "impossible": "Notifications cannot be turned on in this browser.",
+    "other": "This browser has notifications of another person. Turning them on makes them yours."
+  },
+  "invalid": "Notifications could not be turned on in this browser.",
+  "worker": { "title": "Desk", "body": "There is something new for you." }
+}

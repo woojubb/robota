@@ -1,0 +1,16 @@
+.dev-desk {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 21.25rem;
+  min-height: 100dvh;
+}
+.dev-desk > aside {
+  border-left: 1px solid var(--rule);
+  background: var(--sunk);
+}
+.dev-cards {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 37rem;
+  margin-inline: auto;
+  padding: 1rem;
+}
