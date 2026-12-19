@@ -1,7 +1,7 @@
 name: Platform canary
 
-# Each hour an agent run through the production run API and a question to the guide agent of Robota Desk
-# (apps/agent-server/scripts/canary.mjs); a failure comments on the incidents issue.
+# Each hour an agent run through the production run API and a question to the guide agent of Robota Front
+# Desk (apps/agent-server/scripts/canary.mjs); a failure comments on the incidents issue.
 on:
   schedule:
     - cron: '17 * * * *'

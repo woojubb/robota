@@ -10,6 +10,7 @@ import {
   waitForSchema,
 } from '@robota-sdk/service-kit/delivery';
 
+import { readLive } from '../../../scripts/live-site.mjs';
 import { askGuide } from '../../../scripts/visitor-check.mjs';
 import { SCHEMA_VERSION } from '../store';
 
@@ -65,6 +66,35 @@ describe('what a delivery looks at on the live site', () => {
   const working = { id: 't1', status: 'working' };
   const done = { id: 't1', status: 'done', reply: 'Hello' };
   const unavailable = { error: { code: 'unavailable', message: 'unavailable' } };
+
+  /** An address where nothing answers. */
+  async function nowhere() {
+    const { url } = await site();
+    const server = servers.pop();
+    await new Promise((resolve) => server?.close(resolve));
+    return url;
+  }
+
+  it('stops before it changes anything when only the former address answers', async () => {
+    const former = await site([200, { ok: true, schema: 6 }]);
+    const address = await nowhere();
+    const stopped = readLive(address, former.url);
+    await expect(stopped).rejects.toThrow(`${address} does not answer and ${former.url} does`);
+    await expect(stopped).rejects.toThrow(/attach/u);
+  });
+
+  it('reads the live schema where the address answers, whatever it says', async () => {
+    const live = await site([200, { ok: true, schema: 6 }]);
+    expect(await readLive(live.url, await nowhere())).toEqual({ schema: 6, wait: {} });
+    const broken = await site([500, 'error code: 1101']);
+    expect(await readLive(broken.url, live.url)).toEqual({ schema: undefined, wait: {} });
+  });
+
+  it('goes on where nothing answers yet, and then gives a new name five minutes', async () => {
+    const first = { schema: undefined, wait: { within: 300_000 } };
+    expect(await readLive(await nowhere())).toEqual(first);
+    expect(await readLive(await nowhere(), await nowhere())).toEqual(first);
+  });
 
   it('waits for the delivered version, while the old one still answers and the new one starts', async () => {
     const live = await site(
