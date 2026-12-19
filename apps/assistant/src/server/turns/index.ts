@@ -141,7 +141,7 @@ export function createTurns(core: ICore, ports: IPorts, host: IHost) {
     });
   }
 
-  const feature: IFeature = {
+  const feature = {
     name: 'turns',
     tables: TURN_TABLES,
     routes: {
@@ -178,6 +178,6 @@ export function createTurns(core: ICore, ports: IPorts, host: IHost) {
       for (const lane of LANES) drives[lane].wake(now);
       drops.wake(now);
     },
-  };
+  } satisfies IFeature;
   return { port, feature };
 }

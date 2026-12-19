@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 
+import { ROUTES } from '../../../shared/contract';
 import { WIRE } from '../../../shared/contract/__tests__/wire';
 import { stage } from '../../__tests__/stage';
 
@@ -8,6 +9,12 @@ const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 const asked = WIRE.map(([, sent]) => sent.replace('/api/me', '').replace(/\?.*/u, ''));
 const paths = [...new Set(asked.map((route) => route.split(' ')[1] ?? ''))];
 const UNKNOWN = { error: { code: 'not_found', message: 'not_found' } };
+
+it('declares exactly the requests recorded before the route move', () => {
+  expect(
+    Object.entries(ROUTES).map(([name, route]) => [name, `${route.method} ${route.path}`]),
+  ).toEqual(WIRE.map(([name]) => [name, name]));
+});
 
 it('every request of a page is answered, the same path with another method is a 405', async () => {
   const s = stage();

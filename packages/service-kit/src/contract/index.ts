@@ -153,6 +153,8 @@ export type TBoundContract<C extends TContract, Extra extends object = object> =
 export interface IRouteRequest {
   readonly method: string;
   readonly path: string;
+  /** A host that decoded each URL segment before joining the path may keep the original boundaries. */
+  readonly segments?: readonly string[];
   readonly query: unknown;
   readonly body: unknown;
 }
@@ -196,9 +198,9 @@ export function bindContract<C extends TContract>(
   const bound: IBoundRoute[] = [];
   const taken = new Set<string>();
   for (const [feature, routes] of Object.entries(contract)) {
-    const featureHandlers = (handlers as Readonly<Record<string, Readonly<Record<string, unknown>>>>)[
-      feature
-    ];
+    const featureHandlers = (
+      handlers as Readonly<Record<string, Readonly<Record<string, unknown>>>>
+    )[feature];
     for (const [name, declared] of Object.entries(routes)) {
       const handler = featureHandlers?.[name];
       if (handler === undefined) throw new Error(`No handler for ${feature}.${name}`);
@@ -213,12 +215,12 @@ export function bindContract<C extends TContract>(
   const matches = (row: IBoundRoute, path: readonly string[]): boolean =>
     row.segments.length === path.length &&
     row.segments.every((segment, at) =>
-      isParameter(segment)
-        ? validParam(segment.slice(1), path[at] ?? '')
-        : segment === path[at],
+      isParameter(segment) ? validParam(segment.slice(1), path[at] ?? '') : segment === path[at],
     );
-  const find = (request: Pick<IRouteRequest, 'method' | 'path'>): IRouteMatch | undefined => {
-    const path = segmentsOf(request.path);
+  const find = (
+    request: Pick<IRouteRequest, 'method' | 'path' | 'segments'>,
+  ): IRouteMatch | undefined => {
+    const path = request.segments ?? segmentsOf(request.path);
     let best: IBoundRoute | undefined;
     for (const row of bound)
       if (
@@ -272,7 +274,7 @@ function queryOf(input: object): string {
   return parts.length === 0 ? '' : `?${parts.join('&')}`;
 }
 
-export function createCaller(send: TSend) {
+export function createCaller(send: TSend, encodeQuery: (input: object) => string = queryOf) {
   return async <P extends string, I, A>(
     route: IRoute<P, I, A>,
     args: TCallArgs<P, I>,
@@ -283,7 +285,8 @@ export function createCaller(send: TSend) {
       signal?: AbortSignal;
     };
     const path = pathOf(route.path, params ?? {});
-    const query = route.source === 'query' && input !== undefined ? queryOf(input as object) : '';
+    const query =
+      route.source === 'query' && input !== undefined ? encodeQuery(input as object) : '';
     const answer = await send(
       route.method,
       `${path}${query}`,

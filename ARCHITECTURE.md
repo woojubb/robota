@@ -98,7 +98,7 @@ SDK packages (@robota-sdk/*)
                         ledger, gateway, executor endpoint, client and console; no @robota-sdk
                         dependency, Node host code behind ./node) ·
                         service-kit (private: what a small hosted service needs whatever it is about:
-                        signing people in by a mailed code, an HTTP and a mail frame, notifications,
+                        signing people in by a mailed code, a shared route contract, an HTTP and a mail frame, notifications,
                         text and page reading, wall clocks and repeats, the core of an object with its
                         own database, parts of the pages; no @robota-sdk dependency)
 

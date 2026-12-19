@@ -76,6 +76,9 @@ describe('the router', () => {
     expect(await via('cases/abc')).toEqual({ via: 'one', id: 'abc' });
     expect(await via('cases/abc/connector')).toEqual({ via: 'connector' });
     expect(await via('cases/mine/connector')).toEqual({ via: 'fixed' });
+    expect(
+      (await router.answer({ ...request('GET', 'cases/a/b'), segments: ['cases', 'a/b'] })).body,
+    ).toEqual({ via: 'one', id: 'a/b' });
   });
 
   it('names no route when a segment is missing or left over, or when the method is not the route’s', async () => {
