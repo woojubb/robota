@@ -14,10 +14,39 @@ export const RUN_ID_RULE = '8 to 64 characters: letters, digits, _ or -';
 export const CONNECTION_NAME_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
 /** Project and key ids are opaque to callers; a deployment may choose its own format. */
 export const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+/** Whom a run is for: an opaque id the project makes up, with no room for an address. */
+export const END_USER_ID_PATTERN = ID_PATTERN;
+export const END_USER_ID_RULE = '1 to 64 characters: letters, digits, _ or -';
 
 export interface IErrorBody {
-  error: { code: TErrorCode; message: string };
+  error: {
+    code: TErrorCode;
+    message: string;
+    /**
+     * On `quota_exceeded` for a run or an answer: which limit, one of `LIMIT_REASONS` or a name of the
+     * deployment's own.
+     */
+    reason?: string;
+    /** When a limit of the day starts over. Absent: room comes back as soon as runs end. */
+    resetsAt?: string;
+  };
 }
+
+/** The limits a run or an answer can be refused by. */
+export const LIMIT_REASONS = [
+  // As many runs at work as the project may have, or the deployment over every project.
+  'project-runs',
+  'deployment-runs',
+  // The project's day, for the capability.
+  'project-units',
+  // The day of the account that owns the project, over all its projects.
+  'account-units',
+  'account-runs',
+  // The day every account shares.
+  'shared-units',
+  'shared-runs',
+] as const;
+export type TLimitReason = (typeof LIMIT_REASONS)[number];
 
 export type TProjectStatus = 'active' | 'suspended';
 
@@ -36,6 +65,11 @@ export interface ISubmitRunBody {
   capability: string;
   request: unknown;
   previousRunId?: string;
+  /**
+   * Whom this run is for, when the project serves people of its own. Only a run for the same one, or for
+   * no one when this is for no one, can be continued.
+   */
+  endUserId?: string;
 }
 
 /**
@@ -160,6 +194,20 @@ export interface IRunView<TResult = unknown> {
   /** Present while the run is `requires_action`. */
   action?: IRunAction;
   previousRunId?: string;
+  endUserId?: string;
+}
+
+/**
+ * What deleting runs did: one, or those of an end user. Nothing to delete is no failure, so a repeat
+ * after a lost answer looks like one.
+ */
+export interface IRunDeletionView {
+  /** Gone now. */
+  deleted: number;
+  /** Still working: asked to stop, and deleted when their segment ends. */
+  stopping: number;
+  /** There were more than one call handles: call again. */
+  more: boolean;
 }
 
 export interface IRunPage<TResult = unknown> {

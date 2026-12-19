@@ -37,8 +37,10 @@ describe('run worker', () => {
             aborted = true;
             reject(new Error('stopped'));
           });
-          // Another owner takes over the lease while this executor is still running.
-          void ledger.settle(ref, 'worker-1', { status: 'failed' });
+          // The run is settled elsewhere while this executor is still running.
+          void ledger
+            .get(project.id, ref.runId)
+            .then((run) => ledger.settle(ref, run?.lease?.owner ?? '', { status: 'failed' }));
         }),
     };
     // A heartbeat that finds the run no longer ours (settled elsewhere) must stop the executor.
@@ -461,6 +463,52 @@ describe('run worker', () => {
     ).toEqual({});
     expect(await ledger.heartbeat(ref, 'worker-1', 45_000)).toBeUndefined();
     expect(await ledger.settle(ref, 'worker-1', { status: 'succeeded' })).toBeUndefined();
+  });
+
+  it('leaves alone a run that took the id of a deleted one it still works on', async () => {
+    let now = new Date('2026-12-06T10:00:00.000Z');
+    const storage = new MemoryStorage();
+    const directory = new Directory(storage);
+    const ledger = new Ledger(storage, { clock: () => now });
+    const { id: projectId } = await directory.createProject('w');
+    const ref = { projectId, runId: 'run-sameid-01' };
+    const ends: (() => void)[] = [];
+    const executor: ICapabilityExecutor<{ say: string }> = {
+      capability: 'c@1',
+      isAvailable: () => true,
+      execute: async ({ say }) => {
+        await new Promise<void>((resolve) => ends.push(resolve));
+        return { result: say, usage: { units: 1, detail: {}, status: 'reported' } };
+      },
+    };
+    // No heartbeat tells it that the first run is gone, as when the data host is out of reach.
+    const worker = new RunWorker(ledger, [executor], {
+      owner: 'worker-1',
+      leaseMs: 45_000,
+      heartbeatMs: 3_600_000,
+    });
+    /** Submits and dispatches a run; resolves once its segment works, to the end of that. */
+    const start = async (say: string) => {
+      const begun = ends.length;
+      await ledger.admit({ ...ref, capability: 'c@1', request: { say }, requestDigest: say });
+      const ended = worker.runOnce(ref);
+      while (ends.length === begun) await new Promise((resolve) => setTimeout(resolve, 1));
+      return { ended };
+    };
+    const first = await start('first');
+    await ledger.discard(projectId, ref.runId);
+    now = new Date('2026-12-06T10:05:00.000Z');
+    await ledger.recover(10);
+    const second = await start('second');
+    ends[0]?.();
+    await first.ended;
+    expect(await ledger.get(projectId, ref.runId)).toMatchObject({ status: 'running' });
+    ends[1]?.();
+    await second.ended;
+    expect(await ledger.get(projectId, ref.runId)).toMatchObject({
+      status: 'succeeded',
+      result: 'second',
+    });
   });
 
   it('refuses to delete a project while its run works, and meters the run before deleting', async () => {

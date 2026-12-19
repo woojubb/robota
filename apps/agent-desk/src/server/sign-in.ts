@@ -1,4 +1,4 @@
-/** What is Desk's own in signing in and naming: the session cookie's name and the address of an agent. */
+/** What is the service's own in signing in and naming: the session cookie's name and the address of an agent. */
 import { randomBytes, sessionCookies, type ISessionLife } from '@robota-sdk/service-kit';
 
 export const SESSION_LIFETIME_MS = 30 * 86_400_000;

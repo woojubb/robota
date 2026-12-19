@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { defineConfig, transformWithEsbuild, type Plugin } from 'vite';
 
+import { fillEmbedOrigins } from './src/shared/embed-script';
 import { readEmbedScript } from './src/web/embed/build';
 import { apiStandIn } from './src/web/dev/api-stand-in';
 import { CHAT_SECTIONS, NOT_SITE_SECTIONS } from './src/web/message-sections';
@@ -34,15 +35,18 @@ function messageSections(): Plugin {
   };
 }
 
-/** `/embed.js`, at a fixed address because other people's websites name it, with its words filled in. */
+/**
+ * `/embed.js`, at a fixed address because other people's websites name it, with its words filled in. The
+ * address it was answered at is filled in by whoever answers.
+ */
 function embedScript(): Plugin {
   return {
     name: 'desk:embed-script',
     configureServer(server) {
-      server.middlewares.use('/embed.js', (_request, response, next) => {
+      server.middlewares.use('/embed.js', (request, response, next) => {
         readEmbedScript().then((source) => {
           response.setHeader('content-type', 'text/javascript; charset=utf-8');
-          response.end(source);
+          response.end(fillEmbedOrigins(source, [`http://${request.headers.host}`]));
         }, next);
       });
     },

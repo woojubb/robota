@@ -1,5 +1,10 @@
 import { ANSWER_TIMEOUT_MS } from '../contracts/defaults.js';
-import { TERMINAL_RUN_STATUSES, type IRunEvent, type IUsage } from '../contracts/index.js';
+import {
+  TERMINAL_RUN_STATUSES,
+  type IRunDeletionView,
+  type IRunEvent,
+  type IUsage,
+} from '../contracts/index.js';
 import {
   connectionBinding,
   nextConnectionUpdate,
@@ -13,6 +18,7 @@ import {
   abandon,
   answer,
   claim,
+  discard,
   expire,
   heartbeat,
   interrupt,
@@ -45,8 +51,8 @@ import type {
 
 const MAX_LEASE_MS = 3_600_000;
 const MAX_PAGE = 100;
-/** The most finished runs one sweep deletes, so it never holds the store long. */
-const RETENTION_BATCH = 200;
+/** The most runs one transaction deletes, so it never holds the store long. */
+const DELETE_BATCH = 200;
 /** How long after its day a member's count is kept, so a deleted account leaves it no longer either. */
 const ACCOUNT_DAYS_KEPT = 2;
 /** The longest a watch holds; below the request timeouts of the hosts that carry it. */
@@ -165,7 +171,12 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
         ? await tx.getRun(input.projectId, input.previousRunId)
         : undefined;
       if (input.previousRunId !== undefined) {
-        if (!previous || previous.capability !== input.capability)
+        // Another end user's run is answered as an unknown one, so nothing tells that it exists.
+        if (
+          !previous ||
+          previous.capability !== input.capability ||
+          previous.endUserId !== input.endUserId
+        )
           throw new DomainError('invalid_request', 'previousRunId: no such run of this capability');
         if (previous.status !== 'succeeded' || previous.state === undefined)
           throw new DomainError(
@@ -174,8 +185,7 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
           );
       }
       const asked = await this.admissionInput(tx, project, input.capability, true, now);
-      const refusal = await this.admission.check(asked);
-      if (refusal !== undefined) throw new DomainError('quota_exceeded', refusal);
+      await this.checkLimits(asked);
       const run: IRun = {
         id: input.runId,
         projectId: input.projectId,
@@ -187,6 +197,7 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
         queuedAt: now,
         // The continued run's state is copied, so this run does not depend on it staying around.
         ...(previous ? { previousRunId: previous.id, state: previous.state } : {}),
+        ...(input.endUserId !== undefined ? { endUserId: input.endUserId } : {}),
       };
       await tx.putRun(run);
       // Counted on the account when it is admitted, so a limit on runs holds whatever becomes of them.
@@ -240,16 +251,53 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
         if (!run) return undefined;
         const next = requestCancel(run, now);
         if (next === run) return run;
-        // A run that already ran a segment (waiting, or queued again after an answer) ends as a run;
-        // one that never started is not counted.
-        if (next.status === 'cancelled' && run.startedAt !== undefined)
-          return this.finish(tx, next, now, 0);
-        await tx.putRun(next);
+        if (next.status === 'cancelled') return this.finish(tx, next, now, 0);
         // A running run is only asked to stop: its executor, or recovery, finishes it.
-        if (next.status === 'cancelled') await tx.appendEvent(event('run.finished', next, now));
+        await tx.putRun(next);
         return next;
       }),
     );
+  }
+
+  discard(projectId: string, runId: string): Promise<IRunDeletionView> {
+    return this.discardAll(async () => [{ projectId, runId }]);
+  }
+
+  discardOfEndUser(projectId: string, endUserId: string): Promise<IRunDeletionView> {
+    return this.discardAll((tx) => tx.endUserRuns(projectId, endUserId, DELETE_BATCH + 1));
+  }
+
+  private async discardAll(
+    find: (tx: IRunRecords) => Promise<IRunRef[]>,
+  ): Promise<IRunDeletionView> {
+    const now = this.clock().toISOString();
+    const { refs, ...view } = await this.transact(async (tx) => {
+      const found = await find(tx);
+      const refs = found.slice(0, DELETE_BATCH);
+      let deleted = 0;
+      let stopping = 0;
+      for (const ref of refs) {
+        const run = await tx.getRun(ref.projectId, ref.runId);
+        if (!run) continue;
+        if (await this.discardOne(tx, run, now)) deleted += 1;
+        else stopping += 1;
+      }
+      return { refs, deleted, stopping, more: found.length > refs.length };
+    });
+    for (const ref of refs) this.wake(ref.projectId, ref.runId);
+    return view;
+  }
+
+  /** Whether the run is gone; one that works is deleted by whoever finishes it. */
+  private async discardOne(tx: IRunRecords, run: IRun, now: string): Promise<boolean> {
+    const next = discard(run, now);
+    if (next.status === 'running') {
+      await tx.putRun(next);
+      return false;
+    }
+    if (TERMINAL_RUN_STATUSES.includes(run.status)) await tx.deleteRun(run.projectId, run.id);
+    else await this.finish(tx, next, now, 0);
+    return true;
   }
 
   async answer(
@@ -276,10 +324,7 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
         if (!project || project.status !== 'active')
           throw new DomainError('project_suspended', 'This project is suspended');
         // The next segment spends like a new run, so the project's limits apply to it again.
-        const refusal = await this.admission.check(
-          await this.admissionInput(tx, project, run.capability, false, now),
-        );
-        if (refusal !== undefined) throw new DomainError('quota_exceeded', refusal);
+        await this.checkLimits(await this.admissionInput(tx, project, run.capability, false, now));
         await tx.putRun(next);
         await tx.appendEvent(event('run.answered', next, now));
         return next;
@@ -515,13 +560,7 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
         for (const ref of await tx.queuedBefore(addMs(now, -this.queueTimeoutMs), limit)) {
           const run = await tx.getRun(ref.projectId, ref.runId);
           const next = run && abandon(run, now);
-          if (!next) continue;
-          // A run that never started is not counted, as when it is cancelled before starting.
-          if (next.startedAt === undefined) {
-            await tx.putRun(next);
-            await tx.appendEvent(event('run.finished', next, now));
-            abandoned.push(next);
-          } else abandoned.push(await this.finish(tx, next, now, 0));
+          if (next) abandoned.push(await this.finish(tx, next, now, 0));
         }
         const redispatch = await tx.queuedBefore(addMs(now, -this.redispatchAfterMs), limit);
         const interrupted: IRun[] = [];
@@ -537,10 +576,10 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
           if (next) expired.push(await this.finish(tx, next, now, 0));
         }
         await tx.dropOwnedDaysBefore(utcDay(addMs(now, -ACCOUNT_DAYS_KEPT * 86_400_000)));
-        // Only finished runs: nothing queued, running or waiting is ever deleted.
+        // The retention takes only finished runs, never one queued, running or waiting.
         let dropped = 0;
         if (this.retentionMs !== undefined) {
-          const stale = await tx.finishedBefore(addMs(now, -this.retentionMs), RETENTION_BATCH);
+          const stale = await tx.finishedBefore(addMs(now, -this.retentionMs), DELETE_BATCH);
           for (const ref of stale) await tx.deleteRun(ref.projectId, ref.runId);
           dropped = stale.length;
         }
@@ -575,17 +614,23 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
 
   /** Wake the watchers of a run once a change to it is committed. */
   private changed(run: IRun | undefined): IRun | undefined {
-    if (run) for (const wake of this.watchers.get(runKey(run.projectId, run.id)) ?? []) wake();
+    if (run) this.wake(run.projectId, run.id);
     return run;
   }
 
+  private wake(projectId: string, runId: string): void {
+    for (const wake of this.watchers.get(runKey(projectId, runId)) ?? []) wake();
+  }
+
   /**
-   * Persist a finished run, add its last segment's usage to its capability's day counter and count the
-   * run, and log it: all at once. Earlier segments were metered when they ended.
+   * Persist a finished run, or delete it when its project asked for that, add its last segment's usage
+   * to its capability's day counter and count the run, and log it: all at once. Earlier segments were
+   * metered when they ended; a run that never started is not counted.
    */
   private async finish(tx: IRunRecords, run: IRun, now: string, spent: number): Promise<IRun> {
-    await tx.putRun(run);
-    await this.meter(tx, run, now, spent, 1);
+    if (run.discard) await tx.deleteRun(run.projectId, run.id);
+    else await tx.putRun(run);
+    if (run.startedAt !== undefined) await this.meter(tx, run, now, spent, 1);
     await tx.appendEvent(event('run.finished', run, now));
     return run;
   }
@@ -601,6 +646,13 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
   private async accountKey(tx: IRunRecords, project: IProject | undefined) {
     const ownerId = project?.ownerId;
     return ownerId === undefined ? undefined : accountDayKey(tx, ownerId, this.secretBox);
+  }
+
+  private async checkLimits(input: IAdmissionInput): Promise<void> {
+    const refusal = await this.admission.check(input);
+    if (!refusal) return;
+    const { message, reason, resetsAt } = refusal;
+    throw new DomainError('quota_exceeded', message, { reason, ...(resetsAt ? { resetsAt } : {}) });
   }
 
   private async admissionInput(

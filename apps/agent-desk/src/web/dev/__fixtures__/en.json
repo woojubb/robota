@@ -1,7 +1,7 @@
 {
   "guide": {
-    "name": "Robota Desk guide",
-    "greeting": "Hello. I answer questions about Robota Desk. What would you like an agent to do for you?",
+    "name": "Robota Front Desk guide",
+    "greeting": "Hello. I answer questions about Robota Front Desk. What would you like an agent to do for you?",
     "starters": [
       "What can I make with this?",
       "How do I put it on my website?",
@@ -34,7 +34,7 @@
       "searches": [
         {
           "query": "what it can do",
-          "titles": ["What Robota Desk is", "Limits during the beta"]
+          "titles": ["What Robota Front Desk is", "Limits during the beta"]
         }
       ],
       "reply": "You can make an agent that answers questions about something you know well:\n\n- a place to stay, with its keys and house rules\n- a class or an event, with its dates and prices\n- a shop, with its hours and returns\n\nIt answers from what you give it, on a link or on your website."

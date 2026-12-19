@@ -72,6 +72,12 @@ describe('SignIn', () => {
     vi.unstubAllGlobals();
   });
 
+  it('says under its new name why whoever was signed in at the former address has to sign in', () => {
+    show();
+    for (const word of ['Robota Desk', en.common.brand, 'frontdesk.robota.io'])
+      expect(screen.getByText(en.site.moved).textContent).toContain(word);
+  });
+
   it('opens the session with the request the code was mailed for, and then forgets it', async () => {
     const { opened } = server();
     const onSignedIn = show();

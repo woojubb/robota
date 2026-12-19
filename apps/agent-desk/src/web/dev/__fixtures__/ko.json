@@ -1,7 +1,7 @@
 {
   "guide": {
-    "name": "Robota Desk 안내",
-    "greeting": "안녕하세요. Robota Desk에 대해 답하고 있어요. 에이전트에게 어떤 일을 맡기고 싶으세요?",
+    "name": "Robota Front Desk 안내",
+    "greeting": "안녕하세요. Robota Front Desk에 대해 답하고 있어요. 에이전트에게 어떤 일을 맡기고 싶으세요?",
     "starters": [
       "무엇을 만들 수 있나요?",
       "홈페이지에는 어떻게 넣나요?",
@@ -34,7 +34,7 @@
       "searches": [
         {
           "query": "할 수 있는 일",
-          "titles": ["Robota Desk 소개", "베타 기간 한도"]
+          "titles": ["Robota Front Desk 소개", "베타 기간 한도"]
         }
       ],
       "reply": "잘 아는 내용에 대해 대신 답하는 에이전트를 만들 수 있어요.\n\n- 숙소: 열쇠와 이용 규칙\n- 수업이나 행사: 날짜와 비용\n- 가게: 영업시간과 반품\n\n알려 주신 내용으로 링크나 홈페이지에서 답해요."

@@ -67,7 +67,7 @@ describe('admission limits', () => {
   const limits = { maxConcurrentRuns: 2, dailyUnitLimit: 100 };
   it('names the limit that refuses', () => {
     expect(checkAdmission({ activeRuns: 1, unitsToday: 99, limits })).toBeUndefined();
-    expect(checkAdmission({ activeRuns: 2, unitsToday: 0, limits })).toBe('concurrency');
-    expect(checkAdmission({ activeRuns: 0, unitsToday: 100, limits })).toBe('daily_units');
+    expect(checkAdmission({ activeRuns: 2, unitsToday: 0, limits })).toBe('project-runs');
+    expect(checkAdmission({ activeRuns: 0, unitsToday: 100, limits })).toBe('project-units');
   });
 });

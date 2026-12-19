@@ -81,4 +81,25 @@ describe('server configuration', () => {
     ).toEqual(['new-token', 'old-token']);
     expect(() => readConfig(gateway)).toThrow(/ROBOTA_SERVER_DISPATCH_TOKENS/);
   });
+
+  it('offers no web unless it is told who searches, and stops at a name it does not know', () => {
+    expect(readConfig(base).webSearch).toBe('');
+    const web = { ...base, ROBOTA_SERVER_WEB_SEARCH: 'vercel-ai-gateway' };
+    expect(readConfig(web).webSearch).toBe('vercel-ai-gateway');
+    expect(() => readConfig({ ...web, ROBOTA_SERVER_WEB_SEARCH: 'nonsense' })).toThrow(
+      /ROBOTA_SERVER_WEB_SEARCH/,
+    );
+  });
+
+  it("hands the provider's key to a search only of the same service", () => {
+    const searching = {
+      ROBOTA_SERVER_OPERATOR_TOKENS: 'operator-token-0123456789',
+      ROBOTA_SERVER_MODELS: 'vendor/model-1',
+      ROBOTA_SERVER_WEB_SEARCH: 'vercel-ai-gateway',
+    };
+    expect(() => readConfig(searching)).toThrow(/ROBOTA_SERVER_PROVIDER/);
+    expect(
+      readConfig({ ...searching, ROBOTA_SERVER_PROVIDER: 'vercel-ai-gateway' }).webSearch,
+    ).toBe('vercel-ai-gateway');
+  });
 });
