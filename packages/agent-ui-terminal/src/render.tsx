@@ -532,7 +532,10 @@ export async function renderAttachedApp(
           })),
         requestSessionSwitch: async (sessionId) => channel?.requestSessionSwitch(sessionId),
         ...(options.connection.ownerSessions !== undefined && options.mode !== 'observe'
-          ? { ownerSessions: options.connection.ownerSessions.directory, onOwnerInvalidated: options.connection.ownerSessions.onInvalidate }
+          ? {
+              ownerSessions: options.connection.ownerSessions.directory,
+              onOwnerInvalidated: options.connection.ownerSessions.onInvalidate,
+            }
           : {}),
         ended,
       };
@@ -593,7 +596,9 @@ interface IAppChannelComposition {
   /** Present when the host switches sessions and the channel follows it. */
   readonly requestSessionSwitch?: (sessionId: string) => Promise<void>;
   readonly ownerSessions?: NonNullable<IAttachedSessionConnection['ownerSessions']>['directory'];
-  readonly onOwnerInvalidated?: NonNullable<IAttachedSessionConnection['ownerSessions']>['onInvalidate'];
+  readonly onOwnerInvalidated?: NonNullable<
+    IAttachedSessionConnection['ownerSessions']
+  >['onInvalidate'];
   /** Settles when the app ends without the user closing it (the connection closed). */
   readonly ended?: Promise<void>;
 }
@@ -695,7 +700,7 @@ async function renderStartedApp(
   });
   // Until the app's first channel start has settled no screen takes a prompt, and a person types as soon
   // as the program is up. Keys wait in the proxy from here until the app says the start has settled.
-  const startSettled = stdin.deferInput();
+  const startSettled = stdin.deferInput({ preservePauses: true });
   // Registered once the proxy exists, because a handover holds it: what is typed while another
   // program has the terminal never reaches the composer.
   handoffController.setTerminalModeHooks(
@@ -721,8 +726,12 @@ async function renderStartedApp(
         <ScreenReaderProvider enabled={screenReader}>
           <TerminalCapabilitiesProvider overrides={options.terminalCapabilities}>
             <App
-              {...(composition.ownerSessions !== undefined ? { ownerSessions: composition.ownerSessions } : {})}
-              {...(composition.onOwnerInvalidated !== undefined ? { onOwnerInvalidated: composition.onOwnerInvalidated } : {})}
+              {...(composition.ownerSessions !== undefined
+                ? { ownerSessions: composition.ownerSessions }
+                : {})}
+              {...(composition.onOwnerInvalidated !== undefined
+                ? { onOwnerInvalidated: composition.onOwnerInvalidated }
+                : {})}
               cwd={options.cwd}
               createChannel={createChannel}
               {...(composition.requestSessionSwitch !== undefined

@@ -319,10 +319,12 @@ export class TuiInteractionChannel implements ITuiAppChannelPort {
   }
 
   abort(): void {
+    if (!this.stateManager.isThinking) return;
     this.stateManager.setAborting(true);
     this.cancelAllUserActions();
     this.cancelAllPermissions();
     this.interactiveSession.abort();
+    this.stateManager.setPendingPrompt(null);
   }
 
   cancelQueue(): void {

@@ -106,6 +106,66 @@ describe('focus input filter', () => {
       await arrives(chunks, ['/', 'ex', 'it']);
     });
 
+    it('preserves a held Enter and Esc pause when the start hands keys to Ink', async () => {
+      const source = new FakeStdin();
+      const proxy = new FocusReportingStdin(source, {
+        negotiated: () => false,
+        onFocusIn: vi.fn(),
+        onFocusOut: vi.fn(),
+        onKeystroke: vi.fn(),
+      });
+      const release = proxy.deferInput({ preservePauses: true });
+      const received: { key: string; at: number }[] = [];
+      const submitted: string[] = [];
+      const escapeKeys: string[] = [];
+      let draft = '';
+      let escapePending = false;
+      proxy.on('data', (chunk: Buffer) => {
+        const key = chunk.toString();
+        received.push({ key, at: Date.now() });
+        if (key === '\r') {
+          setTimeout(() => {
+            submitted.push(draft);
+            draft = '';
+          }, 50);
+        } else if (key === '\x1b') {
+          escapePending = true;
+          setTimeout(() => {
+            if (escapePending) escapeKeys.push('escape');
+            escapePending = false;
+          }, 20);
+        } else if (key === 'x') {
+          escapeKeys.push(escapePending ? 'alt+x' : 'x');
+        } else {
+          draft += key;
+        }
+      });
+
+      source.emit('data', Buffer.from('fix the bug'));
+      source.emit('data', Buffer.from('\r'));
+      await new Promise((resolve) => setTimeout(resolve, 65));
+      source.emit('data', Buffer.from('and test'));
+      source.emit('data', Buffer.from('\x1b'));
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      source.emit('data', Buffer.from('x'));
+      release();
+
+      await vi.waitFor(() => expect(received).toHaveLength(5));
+      expect(received.map((entry) => entry.key)).toEqual([
+        'fix the bug',
+        '\r',
+        'and test',
+        '\x1b',
+        'x',
+      ]);
+      expect(received[2]!.at - received[1]!.at).toBeGreaterThanOrEqual(50);
+      expect(received[4]!.at - received[3]!.at).toBeGreaterThanOrEqual(20);
+      expect(submitted).toEqual(['fix the bug']);
+      expect(draft).toBe('and test');
+      expect(escapeKeys).toEqual(['escape', 'x']);
+      proxy.detach();
+    });
+
     it('still reports focus and keystrokes while input is deferred, and never forwards the focus sequences', async () => {
       const { source, hooks, release, chunks } = deferred();
       source.emit('data', Buffer.from('\x1b[Ia\x1b[O'));
