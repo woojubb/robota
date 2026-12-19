@@ -1,0 +1,130 @@
+// What a delivery asks the live site as a person would: a message that has to be answered, and a reminder a
+// minute or two ahead that has to stand in the conversation by itself, which shows that the real clock works.
+// Both belong to one account made for this check, opened with CHECK_TOKEN. Without the token only the health
+// route is read, and the answer says so.
+import { randomBytes } from 'node:crypto';
+
+import { askSite } from '@robota-sdk/service-kit/delivery';
+
+const ANSWER_TIMEOUT_MS = 180_000;
+/** How late a reminder may stand there. */
+const LATE_MS = 60_000;
+/** The earliest a reminder is set for: an entry is kept by the minute. */
+const AHEAD_MS = 20_000;
+const MINUTE_MS = 60_000;
+/** Refusals of a service that works and only has no room now. */
+const NO_ROOM = ['person_daily_limit', 'service_daily_limit', 'rate_limited'];
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** The wall clock of a zone at a moment: what an entry is made with. */
+export function wallClock(at, zone) {
+  const part = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: zone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+      .formatToParts(at)
+      .map(({ type, value }) => [type, value]),
+  );
+  return { date: `${part.year}-${part.month}-${part.day}`, time: `${part.hour}:${part.minute}` };
+}
+
+/** The next full minute that is not too near. */
+export const reminderMoment = (now) => Math.ceil((now + AHEAD_MS) / MINUTE_MS) * MINUTE_MS;
+
+async function openSession(site, token) {
+  const response = await fetch(`${site}/api/check/session`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(30_000),
+  });
+  const cookie = response.headers.getSetCookie()[0]?.split(';')[0];
+  if (!response.ok || !cookie) throw new Error(`no check session: ${response.status}`);
+  return cookie;
+}
+
+/** Resolves to what was seen; throws when somebody who uses the service could not. */
+export async function checkLive(site, token, { every = 1_000 } = {}) {
+  const health = await askSite(site, '/api/health');
+  if (health.body?.ok !== true) throw new Error(`health answers ${health.status}`);
+  if (!token) return 'healthy; without a check token nothing was said';
+
+  const cookie = await openSession(site, token);
+  const ask = async (method, path, body) => {
+    const answer = await askSite(site, `/api/me${path}`, {
+      method,
+      headers: {
+        cookie,
+        // A browser sends the origin of its own page; this stands in for one.
+        origin: site,
+        'sec-fetch-site': 'same-origin',
+        ...(body ? { 'content-type': 'application/json' } : {}),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    if (answer.status >= 400 && answer.status < 500)
+      throw new Error(`${method} ${path} was refused: ${answer.body?.error?.code}`);
+    return answer;
+  };
+  /** Reads what changes until something is found there. */
+  const until = async (after, deadline, find, what) => {
+    let rev = after;
+    for (;;) {
+      const { status, body } = await ask('GET', `/changes?after=${rev}&wait=20`);
+      if (status < 400) {
+        const found = find(body);
+        if (found !== undefined) return found;
+        rev = body.rev;
+      } else await pause(every);
+      if (Date.now() >= deadline) throw new Error(`${what} did not come in time`);
+    }
+  };
+
+  const start = await ask('GET', '/start');
+  if (start.status >= 400) throw new Error(`the conversation does not open: ${start.status}`);
+  const { profile, rev } = start.body;
+  const name = randomBytes(6).toString('hex');
+
+  const at = reminderMoment(Date.now());
+  const title = `Check ${name}`;
+  const { body: made } = await ask('POST', '/agenda', {
+    kind: 'remind',
+    title,
+    ...wallClock(at, profile.zone),
+  });
+  const id = made?.entry?.id;
+  if (!id) throw new Error('the reminder was not kept');
+
+  const said = `check-${name}`;
+  const text = 'Reply with a short greeting.';
+  await ask('POST', '/messages', { id: said, text, at: new Date().toISOString() });
+  let told;
+  const reminded = (items) =>
+    (told ??= items.find(
+      (item) =>
+        item.cause === 'reminder' &&
+        item.cards?.some((card) => card.kind === 'entry' && card.entry.id === id),
+    ));
+  const answered = await until(
+    rev,
+    Date.now() + ANSWER_TIMEOUT_MS,
+    ({ items, turn: current }) => {
+      reminded(items);
+      const answer = items.find((item) => item.cause === 'answer' && item.text.trim() !== '');
+      if (answer) return 'answered';
+      if (NO_ROOM.includes(current?.reason)) return current.reason;
+      if (current?.state === 'failed') throw new Error(`the answer failed: ${current.reason}`);
+      return undefined;
+    },
+    'the answer',
+  );
+  if (!told) await until(rev, at + LATE_MS, ({ items }) => reminded(items), 'the reminder');
+  const late = Math.max(0, Math.round((Date.parse(told.at) - at) / 1_000));
+  await ask('DELETE', `/agenda/${id}`);
+  return `${answered === 'answered' ? 'answered' : `no room for an answer (${answered})`}; a reminder came ${late} s after its time`;
+}
