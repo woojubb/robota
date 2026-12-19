@@ -1,28 +1,88 @@
 /** The outside world of a person's object, built from the Worker's configuration. */
-import { createPlatform, type ISql } from '@robota-sdk/service-kit';
+import { addressDigest, createPlatform, normalizeEmail } from '@robota-sdk/service-kit';
 
+import { stopToken } from '../api/stop-tokens';
+import { directoryOf } from '../directory/stub';
+import { within } from '../directory/within';
 import type { IEnv } from '../env';
-import type { IHost } from './ports';
+import { answerOf, handOver, type IOutgoing } from '../messages/mail/send';
+import { createPlatformRuns } from '../platform-runs';
+import type { IHost, IService } from './ports';
+
+/** Both ids of the person an object belongs to. */
+export interface IOwner {
+  /** The object's own name, which only the directory knows. */
+  person: string;
+  /** What the platform knows the person by. */
+  endUser: string;
+}
+
+/** An answer of the directory takes milliseconds; a turn must not hang on one that never comes. */
+const DIRECTORY_LIMIT_MS = 10_000;
+
+/** The directory as one person sees it. */
+function createService(env: IEnv, owner: () => IOwner | undefined): IService {
+  const ask = <T>(work: (directory: ReturnType<typeof directoryOf>) => Promise<T>) =>
+    within(DIRECTORY_LIMIT_MS, work(directoryOf(env)));
+  const person = () => owner()?.person ?? '';
+  let wanted: number | null = null;
+  let telling: Promise<void> | undefined;
+  /** Calls may overtake each other on the way, so one goes out at a time and the last word is told. */
+  async function tell(): Promise<void> {
+    let at: number | null;
+    do {
+      at = wanted;
+      await ask((directory) => directory.expect(person(), at));
+    } while (at !== wanted);
+  }
+  return {
+    reserve: (input) =>
+      ask<{ searches: number } | 'day_used'>(async (directory) => directory.reserve(input)),
+    settle: (input) => ask((directory) => directory.settle(input)),
+    take: (what) => ask((directory) => directory.take(what)),
+    async stopped(address) {
+      const digest = await addressDigest(env.SESSION_SECRET, normalizeEmail(address) ?? address);
+      return ask((directory) => directory.stopped(digest));
+    },
+    expect(at) {
+      wanted = at;
+      telling ??= tell().finally(() => (telling = undefined));
+      return telling;
+    },
+  };
+}
 
 export function createHost(
   env: IEnv,
-  _sql: ISql,
+  owner: () => IOwner | undefined,
   log: (event: string, detail: Record<string, unknown>) => void,
 ): IHost {
+  const platform = { baseUrl: env.PLATFORM_URL, key: env.PLATFORM_KEY };
   return {
-    person: () => '',
-    platform: createPlatform({ baseUrl: env.PLATFORM_URL, key: env.PLATFORM_KEY }),
-    service: {
-      reserve: () => Promise.resolve('day_used'),
-      settle: () => Promise.resolve(),
-      take: () => Promise.resolve(false),
-      stopped: () => Promise.resolve(false),
-      expect: () => Promise.resolve(),
-    },
+    // What leaves the object, to the platform and to the pages, is this id and never the object's name.
+    person: () => owner()?.endUser ?? '',
+    platform: { ...createPlatform(platform), ...createPlatformRuns(platform) },
+    service: createService(env, owner),
     push: () => Promise.resolve('refused'),
     pushKey: env.PUSH_PUBLIC_KEY,
-    mail: () => Promise.resolve('refused'),
-    stopLink: () => Promise.resolve(env.PUBLIC_URL),
+    async mail(_kind, mail: Omit<IOutgoing, 'from'>) {
+      try {
+        await handOver(env.POST, { ...mail, from: env.POST_FROM });
+        return 'taken';
+      } catch (error) {
+        const answer = answerOf(error);
+        log('mail failed', { answer });
+        return answer;
+      }
+    },
+    async stopLink(kind, address) {
+      const whom =
+        kind === 'reminders'
+          ? (owner()?.person ?? '')
+          : await addressDigest(env.SESSION_SECRET, normalizeEmail(address) ?? address);
+      const token = await stopToken(env.SESSION_SECRET, { kind, whom });
+      return new URL(`/api/stops/${token}`, env.PUBLIC_URL).href;
+    },
     publicUrl: env.PUBLIC_URL,
     log,
   };

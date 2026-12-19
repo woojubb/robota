@@ -70,6 +70,18 @@ export function createPlatformRuns(options: {
   };
 }
 
+/** So many calls for one person, each for a few hundred runs; what is left then waits for the next try. */
+const MOST_CALLS = 50;
+
+/** Whether the platform holds no run of the person any more. False: some are still ending, ask again. */
+export async function deleteAllRunsOf(runs: IPlatformRuns, endUserId: string): Promise<boolean> {
+  for (let call = 0; call < MOST_CALLS; call += 1) {
+    const { stopping, more } = await runs.deleteRunsOf(endUserId);
+    if (!more) return stopping === 0;
+  }
+  return false;
+}
+
 /**
  * These calls on the platform a person's object is given. The host brings them along with the kit's client;
  * the port names only the client.
