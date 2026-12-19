@@ -1,5 +1,8 @@
-/** Dates and moments in plain words for a model, so that it repeats the weekday instead of guessing it. */
-import { weekday, zonedParts } from './zone';
+/**
+ * Dates and moments in plain English for a model, so that it repeats the weekday instead of guessing it. What
+ * a person reads is said by the service, in their language.
+ */
+import { weekday, zonedParts } from './zone.js';
 
 export const WEEKDAYS = [
   'Monday',

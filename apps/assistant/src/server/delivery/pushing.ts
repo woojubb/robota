@@ -7,7 +7,7 @@ import { sayNear } from '../messages/times';
 import type { ICore } from '../person/core';
 import type { IHost, IPorts, IPushMessage, TPushAnswer } from '../person/ports';
 import type { TDevices } from './devices';
-import { within } from './outside';
+import { inTime } from './outside';
 import type { IPending, TPending } from './pending';
 
 const PUSH_MS = 8_000;
@@ -40,7 +40,7 @@ export function createPushing(
   async function toAll(message: IPushMessage): Promise<TPushAnswer[]> {
     return Promise.all(
       devices.all().map(async (device) => {
-        const said = await within<TPushAnswer>(PUSH_MS, () => host.push(device, message), 'later');
+        const said = await inTime<TPushAnswer>(PUSH_MS, () => host.push(device, message), 'later');
         if (said === 'gone') devices.drop(device.endpoint);
         return said;
       }),

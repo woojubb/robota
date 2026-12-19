@@ -1,6 +1,24 @@
 /** On which dates something that repeats falls. Counted in dates, never in hours. */
-import type { IRepeat } from '../../shared/contract';
-import { addDays, weekday, zonedParts, zonedTime } from './zone';
+import { addDays, weekday, zonedParts, zonedTime } from './zone.js';
+
+/** How often something can repeat. `weekday` is Monday to Friday. */
+export const REPEAT_EVERY = ['day', 'weekday', 'week', 'month', 'year'] as const;
+
+export interface IRepeat {
+  every: (typeof REPEAT_EVERY)[number];
+  /** ISO weekdays (Monday is 1), for `week`. */
+  days?: number[];
+}
+
+/** Something that comes again at a time of day, as the clock of a zone shows it. */
+export interface ISchedule {
+  repeat: IRepeat;
+  /** The date it begins, which is also the day of the week, month or year it keeps: YYYY-MM-DD. */
+  start: string;
+  /** HH:MM */
+  time: string;
+  zone: string;
+}
 
 const FRIDAY = 5;
 
@@ -59,13 +77,7 @@ export function repeatDate(repeat: IRepeat, start: string, earliest: string): st
 }
 
 /** The first moment after `after` at which it comes. */
-export function nextTime(
-  repeat: IRepeat,
-  start: string,
-  time: string,
-  zone: string,
-  after: number,
-): number {
+export function nextTime({ repeat, start, time, zone }: ISchedule, after: number): number {
   const date = repeatDate(repeat, start, zonedParts(after, zone).date);
   const at = zonedTime(date, time, zone);
   return at > after ? at : zonedTime(repeatDate(repeat, start, addDays(date, 1)), time, zone);

@@ -2,7 +2,7 @@
  * The instructions of a run: the rules and the way of speaking first, what is known about the person in
  * the middle, then the clock and what matters most. The middle gives way when it would not fit, never the rest.
  */
-import { cut, oneLine } from '@robota-sdk/service-kit';
+import { cut, oneLine, zonedParts } from '@robota-sdk/service-kit';
 
 import type { IEntryView, INamedMemory, IProfile } from '../../shared/contract';
 import { words } from '../messages/agent';
@@ -10,7 +10,6 @@ import type { IKeptRefs } from './refs';
 import { calendar, dated, dayName, daysNamedIn, moment } from './clock';
 import { LAST, NO_WEB, RULES, undoneAnswer } from './rules';
 import type { IOwnWork } from '../person/ports';
-import { zonedParts } from '../time/zone';
 
 /** The longest the platform takes. */
 export const MAX_INSTRUCTIONS_CHARS = 16_384;

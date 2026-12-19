@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { IRepeat } from '../../../shared/contract';
-import { nextTime, repeatDate } from '../repeat';
+import { nextTime, repeatDate, type IRepeat } from '../repeat.js';
 
 const dates = (repeat: IRepeat, start: string, count: number, from = start) => {
   const found: string[] = [];
@@ -60,7 +59,9 @@ describe('a repeat', () => {
 
 describe('the next time of a repeat', () => {
   const next = (after: string, time: string, zone: string, repeat: IRepeat = { every: 'day' }) =>
-    new Date(nextTime(repeat, '2026-01-31', time, zone, Date.parse(after))).toISOString();
+    new Date(
+      nextTime({ repeat, start: '2026-01-31', time, zone }, Date.parse(after)),
+    ).toISOString();
 
   it.each([
     ['a plain day', '2026-12-19T00:41:00Z', '09:00', 'Asia/Seoul', '2026-12-20T00:00:00.000Z'],

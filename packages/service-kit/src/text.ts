@@ -96,8 +96,9 @@ export function fill(template: string, values: Record<string, string>): string {
 }
 
 /** An IANA time zone name this runtime knows. */
-export function validTimeZone(zone: string): boolean {
-  if (zone.length > 64 || !/^[A-Za-z][A-Za-z0-9_+\-/]*$/u.test(zone)) return false;
+export function validTimeZone(zone: string | undefined): zone is string {
+  if (zone === undefined || zone.length > 64 || !/^[A-Za-z][A-Za-z0-9_+\-/]*$/u.test(zone))
+    return false;
   try {
     new Intl.DateTimeFormat('en-US', { timeZone: zone });
     return true;

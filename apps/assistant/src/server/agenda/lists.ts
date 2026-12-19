@@ -1,8 +1,8 @@
 /** The agenda in the order of time, for the pages, the runs and the briefing. */
+import { addDays, repeatDate, zonedParts, zonedTime } from '@robota-sdk/service-kit';
+
 import type { IEntryView } from '../../shared/contract';
 import type { IPorts } from '../person/ports';
-import { repeatDate } from '../time/repeat';
-import { addDays, zonedParts, zonedTime } from '../time/zone';
 import type { IEntry, TEntries } from './entries';
 import { titleOfBriefing } from './say';
 import { viewOf } from './view';

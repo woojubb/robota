@@ -651,6 +651,9 @@ importers:
       '@robota-sdk/knowledge-wiki':
         specifier: workspace:^
         version: link:../../packages/knowledge-wiki
+      '@robota-sdk/service-kit':
+        specifier: workspace:^
+        version: link:../../packages/service-kit
       hono:
         specifier: '>=4.13.16 <5.0.0'
         version: 4.13.19

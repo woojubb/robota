@@ -4,6 +4,8 @@
  */
 import { join } from 'node:path';
 
+import { machineZone } from '@robota-sdk/service-kit';
+
 import { BROWSER_INSTRUCTIONS, createBrowserTools } from './browser/tools.js';
 import { BrowserOutbox } from './delivery/page-outbox.js';
 import { CASE_INSTRUCTIONS, CASE_TOOL_NAMES, createCaseTools } from './cases/tools.js';
@@ -517,6 +519,8 @@ export function createPersonalCapabilities(
     // An offer held for the digest is named in it only while it is still offered: still open, and still
     // what the person's preferences and the gate allow.
     offers: shelf,
+    // The person is where this machine is: nothing else says which clock is theirs.
+    zone: machineZone,
     ...(options.deliveryClock !== undefined && { now: options.deliveryClock }),
   });
   // The door the agent's proposals come through. Every proposal goes through the host's gate, which looks

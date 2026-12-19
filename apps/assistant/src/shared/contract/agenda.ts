@@ -1,8 +1,6 @@
-export interface IRepeat {
-  every: 'day' | 'weekday' | 'week' | 'month' | 'year';
-  /** ISO weekdays (Monday is 1), for `week`. */
-  days?: number[];
-}
+import type { IRepeat } from '@robota-sdk/service-kit';
+
+export type { IRepeat };
 
 /**
  * `remind`: say it at that time. `appointment`: something happens at that time, said `leadMinutes` before.

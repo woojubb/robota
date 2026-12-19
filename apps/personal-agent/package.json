@@ -29,6 +29,7 @@
     "@robota-sdk/agent-tools": "workspace:^",
     "@robota-sdk/agent-transport": "workspace:^",
     "@robota-sdk/knowledge-wiki": "workspace:^",
+    "@robota-sdk/service-kit": "workspace:^",
     "hono": "^4.13.16",
     "openai": "^6.0.0",
     "playwright": "^1.49.1",
