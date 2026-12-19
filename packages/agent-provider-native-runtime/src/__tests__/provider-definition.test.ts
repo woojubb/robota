@@ -36,6 +36,21 @@ describe('the native-runtime provider definition', () => {
     expect(built.continuation.mode).toBe('live');
   });
 
+  it('refuses a subscription token before it can launch a model request', () => {
+    const definition = createNativeRuntimeProviderDefinition({
+      ...options,
+      nativeRoot: '/owner/root',
+    });
+    expect(() =>
+      onHost('darwin', () =>
+        definition.createProvider({
+          ...PROFILE,
+          apiKey: ['sk', 'ant', 'oat01', 'fixture'].join('-'),
+        }),
+      ),
+    ).toThrow('configure a model API key instead of a subscription token');
+  });
+
   it('declares its execution kind and that its credential is held as a reference', () => {
     const definition = createNativeRuntimeProviderDefinition({
       ...options,

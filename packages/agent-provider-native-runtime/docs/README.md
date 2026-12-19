@@ -20,10 +20,14 @@ the result with the same checks the provider uses. A host passes the same direct
 
 The Node CLI enables this provider only when `NATIVE_RUNTIME_ROOT` names a user-installed runtime
 root. The standalone binary directs you to the Node CLI when you select this provider.
-Select it with `"type": "native-runtime"` and reference your credential in the profile, for example
-`"apiKey": "$ENV:NATIVE_RUNTIME_TOKEN"`. This provider needs the macOS process sandbox; the
+Select it with `"type": "native-runtime"` and reference your own Console API key in the profile,
+for example `"apiKey": "$ENV:ANTHROPIC_API_KEY"`. The key is billed under its owner's API account,
+not a Claude subscription. This provider needs the macOS process sandbox; the
 provider refuses a profile without an install root, and the first turn verifies the installed
 runtime. Install the runtime and configure the credential reference before selecting this profile.
+Replace any earlier subscription-token reference with an API key reference and start a new
+conversation. A transcript created with the earlier authentication path cannot be resumed under
+API-key billing.
 
 The workspace launcher (`scripts/dev/native-runtime-cli.mjs`) starts the CLI from source and adds the
 native-runtime definition bound to the install root; the root flag and the fixture variables are the
@@ -35,7 +39,7 @@ pnpm --filter @robota-sdk/agent-provider-native-runtime run cli --native-root <d
 ```
 
 `NATIVE_RUNTIME_ROOT` names the root when the flag is absent. A profile selects the provider with
-`"type": "native-runtime"` and a credential reference (`"apiKey": "$ENV:<NAME>"` or `apiKeyRef`); a
+`"type": "native-runtime"` and an API key reference (`"apiKey": "$ENV:<NAME>"` or `apiKeyRef`); a
 model-service profile can omit `baseURL` or set it to `https://api.anthropic.com` with an optional
 trailing slash. For a local fixture, run the owner-local source entry with
 `NATIVE_RUNTIME_LOOPBACK_ENDPOINT` set to an HTTP root at `127.0.0.1` or `[::1]` with an explicit test

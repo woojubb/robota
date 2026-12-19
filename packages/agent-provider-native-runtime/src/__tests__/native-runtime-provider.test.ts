@@ -1,14 +1,16 @@
+import { createHash } from 'node:crypto';
 import {
   chmodSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 
@@ -24,6 +26,7 @@ import type {
   TUniversalMessage,
 } from '@robota-sdk/agent-core';
 
+import { PINNED_NATIVE_RUNTIME } from '../native-executable.js';
 import { NativeRuntimeProvider } from '../native-runtime-provider.js';
 import {
   ACT_TOOL,
@@ -300,6 +303,20 @@ describe('a positively identified native API rejection', () => {
 });
 
 describe('NativeRuntimeProvider', () => {
+  it('refuses a process that selected another credential source before host effects', async () => {
+    const { provider: native, fake } = provider({
+      frames: [[call('toolu_1', 1)]],
+      final: 'Unexpected.',
+      apiKeySource: 'oauth',
+    });
+    const { host, batches } = fakeHost();
+    await expect(run(native, turnInput(), host)).rejects.toThrow(
+      'the native runtime chose a credential other than the one this provider bound',
+    );
+    expect(batches).toEqual([]);
+    expect(fake.toolResults).toEqual([]);
+  });
+
   it('admits a whole frame through the host and returns the native final answer', async () => {
     const { provider: native, fake } = provider({
       frames: [[call('toolu_1', 1), call('toolu_2', 2)]],
@@ -335,6 +352,7 @@ describe('NativeRuntimeProvider', () => {
       systemPrompt: 'Host prompt',
     });
     expect(fake.queries[0]!.env).not.toHaveProperty('CLAUDE_CODE_OAUTH_TOKEN');
+    expect(fake.queries[0]!.env).not.toHaveProperty('ANTHROPIC_API_KEY');
     expect(JSON.stringify(fake.queries[0]!.env)).not.toContain('synthetic-credential');
     // The conversation keeps its process and scratch directory until it closes.
     expect(fake.launches[0]!.terminate.aborted).toBe(false);
@@ -851,6 +869,37 @@ describe('NativeRuntimeProvider', () => {
         persistSession: true,
       });
       expect(resumedRun.fake.userMessages).toEqual(['Next']);
+    });
+
+    it.skipIf(NO_DURABLE_DIRECTORY)('refuses a saved subscription transcript before a new process starts', async () => {
+      const { native, fake, input, committed } = await settled();
+      const continuation = native.continuation;
+      if (continuation.mode !== 'restartable') throw new Error('expected a restartable provider');
+      const position = continuation.position(committed)!;
+      continuation.sealed(committed);
+      continuation.release(connectionId);
+
+      const current = fake.queries[0]!.cwd;
+      const legacyRoute = [
+        'native-runtime',
+        `${PINNED_NATIVE_RUNTIME.sdkVersion}+${PINNED_NATIVE_RUNTIME.executableVersion}`,
+        '/fake/root',
+        input.model,
+        null,
+        ['synthetic-reference'],
+      ];
+      const legacy = join(
+        dirname(current),
+        createHash('sha256').update(JSON.stringify(legacyRoute)).digest('hex'),
+      );
+      expect(legacy).not.toBe(current);
+      renameSync(current, legacy);
+
+      const resumed = restartable({ frames: [], final: 'Resumed.' });
+      await expect(
+        resumed.native.prepare(restarting(input, position), new AbortController().signal),
+      ).rejects.toThrow('the private native transcript no longer matches the saved position');
+      expect(resumed.fake.queries).toEqual([]);
     });
 
     it.skipIf(NO_DURABLE_DIRECTORY)('removes the transcript of a connection whose position was never sealed', async () => {

@@ -26,7 +26,6 @@ import {
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
 
 import { FunctionTool } from '@robota-sdk/agent-core';
 import { Session, SessionBusyError } from '@robota-sdk/agent-session';
@@ -56,10 +55,10 @@ const SLOW_CALL_MS = 50_000;
 const INITIAL_INTERRUPT_GRACE_MS = 100;
 const LATE_INTERRUPT_GRACE_MS = 2_000;
 const PROMPT_MARKER = `qualification-prompt-${randomBytes(6).toString('hex')}`;
-// Shaped like a subscription token so the executable routes it as one; built at run time so no
+// Shaped like an API key so the executable uses the x-api-key header; built at run time so no
 // token-shaped literal is stored in the repository.
 const SYNTHETIC_CREDENTIAL = [
-  ['sk', 'ant', 'oat01'].join('-'),
+  ['sk', 'ant', 'api03'].join('-'),
   randomBytes(24).toString('hex'),
 ].join('-');
 
@@ -691,8 +690,6 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
     writeFileSync(join(harness.root, 'neighbour.txt'), 'another turn');
     const scratch = mkdtempSync(join(harness.root, 'probe-'));
     writeFileSync(join(scratch, 'inside.txt'), 'inside');
-    const ownManifest = fileURLToPath(new URL('../../package.json', import.meta.url));
-    expect(realpathSync(ownManifest).startsWith(`${home}/`)).toBe(true);
     const profile = (executable: string) =>
       sandboxProfile({ executable, scratch, home, temporary, network: 'loopback' });
     const run = (executable: string, args: string[]) =>
@@ -701,7 +698,7 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
         timeout: 10_000,
       });
     expect(run('/bin/cat', [join(scratch, 'inside.txt')]).stdout).toBe('inside');
-    expect(run('/bin/cat', [ownManifest]).status).not.toBe(0);
+    expect(run('/bin/ls', [home]).status).not.toBe(0);
     // Another turn's files in the same temporary directory are not readable.
     expect(run('/bin/cat', [join(harness.root, 'neighbour.txt')]).status).not.toBe(0);
     expect(run('/usr/bin/touch', [join(harness.root, 'outside.txt')]).status).not.toBe(0);
@@ -792,8 +789,8 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
     // The model streamed the frame's calls 250 ms apart; no effect began before the whole frame was known.
     expect(Math.min(...startedAt)).toBeGreaterThanOrEqual(loop[0]!.repliedAt!);
     for (const request of loop) {
-      expect(request.authorization).toBe(`Bearer ${SYNTHETIC_CREDENTIAL}`);
-      expect(request.apiKeyHeader).toBe(false);
+      expect(request.authorization).toBeUndefined();
+      expect(request.apiKeyHeader).toBe(true);
       // The effective tool inventory the model sees: the host's tools and nothing else.
       expect((request.body.tools ?? []).map((tool) => tool.name).sort()).toEqual([
         'mcp__host__act',
@@ -1324,10 +1321,10 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
 
   it('kept every model request on the simulated service', () => {
     expect(harness.api.requests.length).toBeGreaterThan(0);
-    for (const request of harness.api.requests)
-      expect(request.authorization ?? `Bearer ${SYNTHETIC_CREDENTIAL}`).toBe(
-        `Bearer ${SYNTHETIC_CREDENTIAL}`,
-      );
+    for (const request of harness.api.requests) {
+      expect(request.authorization).toBeUndefined();
+      expect(request.apiKeyHeader).toBe(true);
+    }
     // The variable name is configuration; it must never be set in the host process.
     expect(process.env[NATIVE_CREDENTIAL_VARIABLE]).toBeUndefined();
   });
