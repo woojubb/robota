@@ -1,0 +1,64 @@
+{
+  "title": "설정",
+  "saved": "저장했어요",
+  "undone": "저장하지 못해서 되돌렸어요. {why}",
+  "first": {
+    "title": "먼저 말 걸기",
+    "mail": "못 본 알림은 메일로 받기",
+    "mailNote": "몇 분 안에 알림을 못 보시면 {email} 주소로 보내 드려요.",
+    "mailOffNote": "꺼 두면 이 화면을 열어야 지난 알림을 볼 수 있어요.",
+    "briefing": "아침 브리핑",
+    "briefingOff": "그날 챙길 일을 아침에 한 번 알려 드려요.",
+    "briefingAt": "브리핑 시간",
+    "daily": "매일 {at}",
+    "quiet": "조용한 시간",
+    "quietOff": "켜 두면 밤사이에는 먼저 말을 걸지 않아요.",
+    "quietFrom": "시작",
+    "quietTo": "끝",
+    "quietHours": "{from}부터 {to}까지",
+    "quietNote": "시간을 정해 둔 알림은 이때도 울려요."
+  },
+  "speech": {
+    "title": "말투",
+    "speech": "저에게 이렇게 말해 줘요",
+    "kinds": {
+      "polite": "존댓말",
+      "casual": "편한 말"
+    },
+    "examples": {
+      "polite": "“내일 9시에 알려 드릴게요.”",
+      "casual": "“내일 9시에 알려 줄게.”"
+    },
+    "callMe": "저를 이렇게 불러 줘요",
+    "callMeNote": "비워 두면 이름 없이 말해요.",
+    "save": "저장하기"
+  },
+  "place": {
+    "title": "언어와 시간",
+    "language": "언어",
+    "zone": "시간대",
+    "zoneNote": "지금 {time}이에요. 알림 시간은 여기에 맞춰요.",
+    "elsewhere": "이 컴퓨터는 {zone} 시간이에요. 바꾸면 매일, 매주 반복되는 알림도 그 시간에 맞춰져요.",
+    "take": "{zone} 시간으로 바꾸기"
+  },
+  "mine": {
+    "title": "내 정보",
+    "download": "내려받기",
+    "downloadNote": "대화, 기억, 예정 모두",
+    "downloadAction": "받기",
+    "file": "desk-{date}.json",
+    "signOut": "로그아웃",
+    "signOutNote": "{email} 주소로 로그인했어요. 이 브라우저의 알림도 꺼져요.",
+    "signOutAction": "로그아웃하기",
+    "leave": "계정과 모든 기록 지우기",
+    "leaveNote": "되돌릴 수 없어요",
+    "leaveAction": "지우기"
+  },
+  "leaving": {
+    "title": "계정과 모든 기록을 지울까요?",
+    "text": "대화, 기억, 예정, 설정을 모두 지우고 계정을 없애요. 기다리던 알림도 울리지 않아요. 되돌릴 수 없으니 필요하면 먼저 내려받아 주세요.",
+    "prompt": "지우려면 {email} 주소를 그대로 적어 주세요.",
+    "confirm": "모두 지우고 떠나기",
+    "cancel": "그만두기"
+  }
+}

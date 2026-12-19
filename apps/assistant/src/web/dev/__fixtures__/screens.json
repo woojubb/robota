@@ -1,0 +1,58 @@
+{
+  "ko": {
+    "name": "지우",
+    "entries": {
+      "left": "병원에 전화하기",
+      "briefing": "아침 브리핑",
+      "tax": "세금 서류 챙기기",
+      "dentist": "치과",
+      "yoga": "요가",
+      "insurance": "보험 갱신 알아보고 알려 주기",
+      "quilt": "겨울 이불 세탁 맡기기",
+      "done": "우유 사기",
+      "gone": "택배 보내기"
+    },
+    "memories": {
+      "job": "서울에서 일하는 디자이너",
+      "coffee": "커피를 마시지 않음",
+      "yoga": "목요일 저녁 7시 요가",
+      "friend": "대학 친구",
+      "friendName": "민수",
+      "place": "예약 없이 가는 찻집",
+      "placeName": "성수 찻집"
+    },
+    "said": ["나 커피는 안 마셔", "커피 대신 차로 기억해 둘게요."],
+    "letter": {
+      "subject": "금요일 저녁",
+      "body": "민수야, 금요일 7시 좋아. 성수에서 보자. 장소는 정해지면 알려 줄게.\n\n지우"
+    }
+  },
+  "en": {
+    "name": "Jiwoo",
+    "entries": {
+      "left": "Call the clinic",
+      "briefing": "Morning briefing",
+      "tax": "Gather the tax papers",
+      "dentist": "Dentist",
+      "yoga": "Yoga",
+      "insurance": "Compare insurance renewals and tell me",
+      "quilt": "Take the winter quilt to the cleaners",
+      "done": "Buy milk",
+      "gone": "Send the parcel"
+    },
+    "memories": {
+      "job": "A designer who works in Seoul",
+      "coffee": "Does not drink coffee",
+      "yoga": "Yoga on Thursdays at 7 in the evening",
+      "friend": "a friend from university",
+      "friendName": "Minsu",
+      "place": "a tea house that takes walk-ins",
+      "placeName": "Seongsu"
+    },
+    "said": ["I do not drink coffee", "I will remember tea instead of coffee."],
+    "letter": {
+      "subject": "Friday evening",
+      "body": "Minsu, Friday at 7 works. Let us meet in Seongsu. I will tell you the place once it is settled.\n\nJiwoo"
+    }
+  }
+}

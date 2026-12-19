@@ -1,0 +1,68 @@
+{
+  "title": "Memory",
+  "all": "Show all",
+  "intro": "This is everything I remember. Correct what is wrong, delete what you do not want here.",
+  "introNamed": "This is everything I remember about you, {name}. Correct what is wrong, delete what you do not want here.",
+  "find": "Find a memory",
+  "found": "Found: {n}.",
+  "foundNone": "I remember nothing like that.",
+  "empty": "I remember nothing yet. What I learn while we talk will all be written here.",
+  "emptyPanel": "I remember nothing yet.",
+  "topics": {
+    "me": "You",
+    "routine": "What repeats",
+    "person": "People",
+    "place": "Places",
+    "other": "Other"
+  },
+  "named": "{name}, {text}",
+  "from": {
+    "talk": "From the conversation of {date}",
+    "written": "Written by you"
+  },
+  "edit": "Correct",
+  "editOne": "Correct: {text}",
+  "remove": "Delete",
+  "removeOne": "Delete: {text}",
+  "save": "Save",
+  "cancel": "Cancel",
+  "text": "What to remember",
+  "add": "Write one",
+  "form": {
+    "title": "Write a memory",
+    "about": "What is it about?",
+    "names": {
+      "person": "Who?",
+      "place": "Where?"
+    },
+    "textNote": "No passwords or card numbers, please. Up to {n} characters."
+  },
+  "removal": {
+    "title": "Delete this memory?",
+    "agenda": "What is on the agenda because of it stays.",
+    "choice": "Delete the conversation too?",
+    "with": "Delete the messages it came from as well",
+    "withNote": "Messages that go with it: {n}.",
+    "only": "Delete the memory only",
+    "onlyNote": "You still see the messages, but I will not read them again.",
+    "reading": "Looking for the messages that would go with it.",
+    "unread": "The messages could not be loaded. For now you can delete the memory only.",
+    "me": "You",
+    "confirm": "Delete",
+    "final": "This cannot be undone."
+  },
+  "removeAll": "Delete all",
+  "removalAll": {
+    "title": "Delete all memories?",
+    "text": "Memories that will be deleted: {n}. This cannot be undone. You still see the conversation and the agenda, but I will not read what we said so far again.",
+    "word": "delete all",
+    "prompt": "To delete them, type “{word}”."
+  },
+  "problems": {
+    "empty": "Write what to remember.",
+    "name": "Write the name.",
+    "invalid": "This looks like a password, a card number or a key. I do not keep those. Leave that part out.",
+    "full": "I can remember up to {limit} things. Delete one you no longer need and try again.",
+    "not_found": "This was deleted in the meantime."
+  }
+}

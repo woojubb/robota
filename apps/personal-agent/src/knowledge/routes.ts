@@ -4,11 +4,11 @@
  */
 import { badRequest, record, text } from '../base/kernel/fields.js';
 import { RefusedError } from '../base/kernel/refused.js';
-import { PAGE_KINDS } from './types.js';
+import { PAGE_KINDS } from '@robota-sdk/knowledge-wiki';
 
 import type { THandlers } from '../base/contract/route.js';
 import type { KNOWLEDGE_ROUTES, IPageSummary } from './contract.js';
-import type { IWikiPage, TPageKind } from './types.js';
+import type { IWikiPage, TPageKind } from '@robota-sdk/knowledge-wiki';
 import type { KnowledgeWiki } from './wiki.js';
 
 export interface IKnowledgeRoutesOptions {

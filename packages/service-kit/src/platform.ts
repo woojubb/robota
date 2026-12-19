@@ -31,17 +31,36 @@ export interface IPlatformUsage {
   capabilities: Record<string, { units: number; runs: number }>;
 }
 
+/** What the platform says of a limit that refused. */
+export interface ILimitDetail {
+  /** Which limit it was. */
+  reason?: string;
+  /** When a limit of the day starts over. Absent: there is room again as soon as runs end. */
+  resetsAt?: string;
+}
+
 /** A refusal from the platform (`code` from its error body) or `network` when it could not be reached. */
-export class PlatformError extends Error {
+export class PlatformError extends Error implements ILimitDetail {
+  readonly reason?: string;
+  readonly resetsAt?: string;
+
   constructor(
     readonly code: string,
     readonly status: number,
     message: string,
+    { reason, resetsAt }: ILimitDetail = {},
   ) {
     super(message);
     this.name = 'PlatformError';
+    if (reason !== undefined) this.reason = reason;
+    if (resetsAt !== undefined) this.resetsAt = resetsAt;
   }
 }
+
+const detailOf = (error: Record<string, unknown> = {}): ILimitDetail => ({
+  ...(typeof error['reason'] === 'string' ? { reason: error['reason'] } : {}),
+  ...(typeof error['resetsAt'] === 'string' ? { resetsAt: error['resetsAt'] } : {}),
+});
 
 export interface IToolResult {
   toolCallId: string;
@@ -107,6 +126,7 @@ export function createPlatform(options: {
         error?.code ?? 'internal',
         response.status,
         error?.message ?? `The platform answered ${response.status}`,
+        detailOf(error as Record<string, unknown> | undefined),
       );
     }
     return parsed as T;

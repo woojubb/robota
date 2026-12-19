@@ -1,0 +1,139 @@
+import { describe, expect, it } from 'vitest';
+
+import { readStopToken } from '../../api/stop-tokens';
+import type { IEnv } from '../../env';
+import { createAlarm, createHost } from '../host';
+
+const SECRET = 's'.repeat(32);
+const owner = { person: 'object-name', endUser: 'end-user' };
+
+function setting(directory: Record<string, (...input: never[]) => unknown> = {}) {
+  const mails: Record<string, unknown>[] = [];
+  const state = { refuse: undefined as string | undefined, logs: [] as string[] };
+  const env = {
+    DIRECTORY: { idFromName: (name: string) => name, get: () => directory },
+    POST: {
+      send: (mail: Record<string, unknown>) => {
+        if (state.refuse)
+          return Promise.reject(
+            Object.assign(new Error(`to ${mail['to']}`), { code: state.refuse }),
+          );
+        mails.push(mail);
+        return Promise.resolve({ messageId: '1' });
+      },
+    },
+    SESSION_SECRET: SECRET,
+    PUBLIC_URL: 'https://desk.test',
+    POST_FROM: 'desk@post.test',
+    PLATFORM_URL: 'https://platform.test',
+    PLATFORM_KEY: 'key',
+  } as unknown as IEnv;
+  const log = (event: string, detail: object) =>
+    void state.logs.push(`${event} ${JSON.stringify(detail)}`);
+  return { host: createHost(env, () => owner, log), env, mails, state };
+}
+
+describe('the world of an object', () => {
+  it('knows its person by two ids, and nobody before anybody signed in', () => {
+    const { host, env } = setting();
+    expect([host.person(), host.endUser()]).toEqual(['object-name', 'end-user']);
+    const empty = createHost(
+      env,
+      () => undefined,
+      () => undefined,
+    );
+    expect([empty.person(), empty.endUser()]).toEqual(['', '']);
+  });
+
+  it('asks the directory for addresses by their digest, however they are written', async () => {
+    const asked: string[] = [];
+    const { host } = setting({
+      stopped: (address: string) => {
+        asked.push(address);
+        return Promise.resolve(true);
+      },
+    });
+    expect(await host.service.stopped('A@example.org ')).toBe(true);
+    await host.service.stopped('a@example.org');
+    expect(new Set(asked).size).toBe(1);
+    expect(asked[0]).toMatch(/^[0-9a-f]{64}$/u);
+    const link = await host.stopLink('letters', 'A@example.org');
+    expect(link).not.toContain('example.org');
+    expect(await readStopToken(SECRET, link.split('/').at(-1) ?? '')).toEqual({
+      kind: 'letters',
+      whom: asked[0],
+    });
+  });
+
+  it('makes the link that stops reminders for its own person', async () => {
+    const link = await setting().host.stopLink('reminders', 'a@example.org');
+    expect(link).toMatch(/^https:\/\/desk\.test\/api\/stops\//u);
+    expect(await readStopToken(SECRET, link.split('/').at(-1) ?? '')).toEqual({
+      kind: 'reminders',
+      whom: 'object-name',
+    });
+  });
+
+  it('says what became of a mail, and writes no address into the log', async () => {
+    const { host, mails, state, env } = setting();
+    const mail = { to: 'a@example.org', subject: 's', text: 't', html: 'h' };
+    expect(await host.mail('reminder', mail)).toBe('taken');
+    expect(mails).toMatchObject([{ to: 'a@example.org', from: { email: 'desk@post.test' } }]);
+    state.refuse = 'E_RATE_LIMIT_EXCEEDED';
+    expect(await host.mail('letter', mail)).toBe('later');
+    state.refuse = 'E_DELIVERY_FAILED';
+    expect(await host.mail('letter', mail)).toBe('unknown');
+    expect(state.logs.join()).not.toContain('example.org');
+    delete env.POST;
+    expect(await host.mail('letter', mail)).toBe('taken');
+    expect(mails).toHaveLength(1);
+  });
+});
+
+describe('when the object acts next', () => {
+  it('is told one at a time, and the last word is the one that stays', async () => {
+    const told: string[] = [];
+    const answers: (() => void)[] = [];
+    const { host } = setting({
+      expect: (person: string, at: number | null) => {
+        told.push(`${person} ${at}`);
+        return new Promise<void>((resolve) => answers.push(resolve));
+      },
+    });
+    const all = [host.service.expect(1), host.service.expect(2), host.service.expect(null)];
+    expect(told).toEqual(['object-name 1']);
+    answers.shift()?.();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(told).toEqual(['object-name 1', 'object-name null']);
+    answers.shift()?.();
+    await Promise.all(all);
+    expect(told).toHaveLength(2);
+  });
+
+  function alarmed(fails: boolean) {
+    const world = { alarms: [] as (number | null)[], kept: [] as Promise<void>[] };
+    const set = createAlarm({
+      now: () => 1_000_000,
+      set: (at) => void world.alarms.push(at),
+      expect: () => (fails ? Promise.reject(new Error('away')) : Promise.resolve()),
+      keep: (work) => void world.kept.push(work),
+      log: () => undefined,
+    });
+    return {
+      async set(at: number | null) {
+        world.alarms.length = 0;
+        set(at);
+        await Promise.all(world.kept);
+        return world.alarms;
+      },
+    };
+  }
+
+  it('is said again a minute later when the directory did not hear it, and never instead of it', async () => {
+    const deaf = alarmed(true);
+    expect(await deaf.set(9_000_000)).toEqual([9_000_000, 1_060_000]);
+    expect(await deaf.set(null)).toEqual([null, 1_060_000]);
+    expect(await deaf.set(1_030_000)).toEqual([1_030_000]);
+    expect(await alarmed(false).set(9_000_000)).toEqual([9_000_000]);
+  });
+});

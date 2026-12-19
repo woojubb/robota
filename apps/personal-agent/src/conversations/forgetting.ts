@@ -29,7 +29,7 @@ import {
 
 import type { IInteractiveSessionStore, TTextRedactor } from '@robota-sdk/agent-framework';
 import type { IStateFiles } from '../base/host/host.js';
-import type { IForgetReach, IForgetReachReport, IForgottenText } from '../knowledge/types.js';
+import type { IForgetReach, IForgetReachReport, IForgottenText } from '@robota-sdk/knowledge-wiki';
 import type { IHeldConversations, ILiveConversation } from '../base/sessions/live-sessions.js';
 import type { ISideChatBook } from './side-chats.js';
 import type { IUnitActivity } from '../base/unit/activity.js';

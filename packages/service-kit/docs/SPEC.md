@@ -2,11 +2,11 @@
 
 ## Purpose
 
-What a small hosted service needs whatever it is about, so that a second service stands on the same parts instead of a copy of them: signing people in by a mailed code and holding their session, the frame of an HTTP API that is served over https only, a mail, cleaning the text people send and reading the text of a page, a client of the hosted platform's public API, and what the tests and the delivery of such a service need.
+What a small hosted service needs whatever it is about, so that a second service stands on the same parts instead of a copy of them: signing people in by a mailed code and holding their session, the frame of an HTTP API that is served over https only, a mail, notifications to browsers, cleaning the text people send and reading the text of a page, a client of the hosted platform's public API, and what the tests and the delivery of such a service need.
 
 ## Contract
 
-- A service built on the kit is an outside customer of the platform: the client speaks the public HTTP API with a project key and nothing else. A write is safe to repeat, so a failure of a moment is tried again once, and what still fails is told apart as the platform's refusal or as a platform that could not be reached.
+- A service built on the kit is an outside customer of the platform: the client speaks the public HTTP API with a project key and nothing else. A write is safe to repeat, so a failure of a moment is tried again once, and what still fails is told apart as the platform's refusal or as a platform that could not be reached. A refusal for a limit says which limit it was and when it starts over, as far as the platform said so.
 - The results handed back to a run are kept under what the platform takes, and every call that was asked gets an answer, however much the results hold together.
 - Codes, ids and tokens are unguessable and drawn without bias. Whatever a service stores or counts them, an address or a network by is a digest made with the service's own secret.
 - A code belongs to the request that asked for it and opens a session only together with it, so nobody can guess at somebody else's code or use it up. What an address and a network may ask for is bounded, an address over all networks together too, and a code counts even when its recipient refused the mail. No answer tells whether an address is known.
@@ -17,6 +17,7 @@ What a small hosted service needs whatever it is about, so that a second service
 - A service names its own codes of refusal. An error nobody expected is answered as `unavailable` and logged by its kind, never by its message.
 - A session cookie cannot be read by scripts and is bound to the host that set it. Each service names its own; only on a loopback address is it a plain one, because a browser drops a secure one there.
 - Text from people is measured in code points and never cut inside one. What goes into html is escaped, and a header of a mail is one line.
+- A notification can be read only by the browser it is for. It goes to the push service that browser chose, only at a public address over https, and is signed so that nobody else can send there in the service's name. That a push service took it never counts as somebody having seen it.
 - Reading a page costs a bounded amount of work however the page is built, and says when it stopped before the end.
 - A delivery can tell whether a commit would take the live store back to an older schema, and when the new version answers.
 - The stand-in platform refuses what the platform refuses, so a test that passes on it says something about the real one.

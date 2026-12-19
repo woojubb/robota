@@ -1,0 +1,207 @@
+/* The first page, from its promise down to the field it ends with. */
+/* first screen */
+.hero {
+  min-height: min(44rem, 100svh - 4.25rem);
+}
+/* Hangs from the top, so the headline stays where it is while the form below it changes. */
+.hero-words {
+  padding-block: clamp(3rem, 12vh, 7.5rem) 3rem;
+}
+.hero h1 {
+  font-size: var(--text-display);
+  letter-spacing: -0.04em;
+  line-height: 1.2;
+}
+.hero h1 span {
+  display: block;
+}
+.hero .lede {
+  max-width: 30rem;
+  margin-block: 1.25rem 2rem;
+}
+.hero .line {
+  font-size: var(--text-heading);
+}
+.hero .moment-body {
+  max-width: 27rem;
+}
+.hero .moment {
+  padding-block: 1.125rem;
+}
+.hero .moment-time {
+  top: 1.375rem;
+}
+.entry .button {
+  min-height: 3.375rem;
+  min-width: 14rem;
+  border-radius: var(--radius-large);
+  font-size: var(--text-body);
+  font-weight: 600;
+}
+.entry .sign-in .button {
+  min-width: 8rem;
+}
+.entry .actions .button {
+  min-width: 0;
+  min-height: 2.5rem;
+  border-radius: var(--radius);
+  font-size: var(--text-small);
+  font-weight: 500;
+}
+.entry .button + p {
+  margin-top: 0.75rem;
+  color: var(--ink-soft);
+  font-size: var(--text-small);
+}
+
+/* the morning */
+.morning {
+  border-top: 1px solid var(--rule);
+}
+.morning .words {
+  padding-block: 0.75rem 2.5rem;
+}
+.morning .scene:first-child .words {
+  padding-block: 5rem 3rem;
+}
+.morning .words p {
+  max-width: 27rem;
+  margin-top: 0.75rem;
+  color: var(--ink-soft);
+}
+.morning h3 {
+  font-size: var(--text-title);
+  letter-spacing: -0.02em;
+}
+.morning .scene:last-child {
+  padding-bottom: 0;
+}
+.morning .scene .line::before {
+  flex: none;
+}
+.morning .scene:last-child .line {
+  padding-bottom: 0;
+}
+.morning .line::after {
+  min-height: 2.5rem;
+}
+
+/* free */
+.free {
+  --ground: var(--surface);
+  border-block: 1px solid var(--rule);
+  background: var(--surface);
+}
+.free .words {
+  padding-block: 5rem;
+}
+.free .words p {
+  max-width: 27rem;
+  margin-top: 1rem;
+}
+.free .line::before,
+.free .line::after {
+  min-height: 4rem;
+}
+.amounts > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-block: 0.625rem;
+  border-top: 1px solid var(--rule);
+}
+.amounts dd {
+  margin: 0;
+  font-size: var(--text-title);
+  font-weight: 600;
+  text-align: right;
+}
+.amounts small {
+  display: block;
+}
+
+/* questions: no moments of their own, the line only passes by */
+.questions .words {
+  padding-block: 5rem 1.5rem;
+}
+.questions dl > div {
+  align-items: start;
+}
+.questions dt {
+  padding-block: 1.125rem;
+  font-weight: 600;
+}
+.questions dd {
+  margin: 0 0 0 var(--rail);
+  padding: 1.125rem 0 1.125rem calc(1.5rem - 2px);
+  border-left: 2px solid var(--line);
+}
+.questions .passing {
+  margin-left: var(--rail);
+  border-left: 2px solid var(--line);
+}
+.questions > .two:last-child {
+  min-height: 4rem;
+}
+
+/* the end, which is now */
+.end {
+  border-top: 1px solid var(--rule);
+}
+.end h2 {
+  align-self: center;
+  max-width: 11em;
+  padding-block: 5rem;
+}
+.end .line::before,
+.end .line::after {
+  min-height: 5rem;
+}
+.end .moment[data-state='now'] > .moment-time {
+  top: 1.5rem;
+}
+.end .moment b {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+@media (max-width: 47.5rem) {
+  .hero {
+    min-height: 0;
+  }
+  .questions .words {
+    padding-top: 3.5rem;
+  }
+  .questions dt {
+    padding-bottom: 0;
+  }
+  .questions dd {
+    margin: 0;
+    padding: 0 0 1.125rem;
+    border: 0;
+  }
+  .questions .passing,
+  .morning .scene:first-child .line {
+    display: none;
+  }
+  .hero-words {
+    padding-block: 2.5rem 1.5rem;
+  }
+  .hero .line::before {
+    min-height: 1rem;
+  }
+  .hero .line::after {
+    min-height: 3rem;
+  }
+  .morning .scene:first-child .words {
+    padding-block: 3.5rem 1.5rem;
+  }
+  .morning .words {
+    padding-block: 1.5rem 0.75rem;
+  }
+  .free .words,
+  .end h2 {
+    padding-block: 3.5rem 1rem;
+  }
+}

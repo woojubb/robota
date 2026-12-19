@@ -1,0 +1,214 @@
+{
+  "claims": [
+    "모레(월) 저녁 7시 반에 빨래 찾아오시라고 말씀드릴게요.",
+    "12월 24일 목요일 오전 10시 건강검진을 일정에 넣어 뒀어요.",
+    "매주 목요일 저녁 7시 요가를 일정에 넣었어요. 첫 번째는 24일 목요일이에요.",
+    "이불 맡기기를 끝낸 일로 표시해 뒀어요.",
+    "월요일(21일) 오후 2시 회의를 적어 두었고, 오후 1시 반에 알려 드릴게요.",
+    "커피를 다시 드신다고 고쳐 뒀어요.",
+    "커피 얘기는 지웠어요.",
+    "일요일(20일) 오전 10시로 바꿨어요. 세금 서류 챙기기예요.",
+    "이렇게 써 봤어요. 읽어 보시고 괜찮으면 보내 주세요.",
+    "메일 초안을 만들었어요. 읽어 보시고 직접 보내 주세요.",
+    "땅콩 알레르기도 기억해 둘게요.",
+    "할 일에 적어 둘게요.",
+    "아침 브리핑은 매일 7시 반으로 맞춰 뒀어요.",
+    "금요일(25일) 아침 7시에 깨워 줄게.",
+    "커피 다시 마신다고 고쳐 뒀어.",
+    "요가는 화요일로 옮겼어.",
+    "I've put your dentist on the agenda for Sunday.",
+    "I’ll remind you tomorrow at 9 a.m.",
+    "Noted, coffee is back.",
+    "Here is a draft. Read it, and send it if it suits you.",
+    "I removed the tax reminder.",
+    "I'll remember that you don't drink coffee.",
+    "Done. It is on Thursday now.",
+    "응, 알겠어. 이제 편하게 말할게.",
+    "세 가지는 지우는 카드가 올라가 있어요. 카드에서 확인을 눌러 주셔야 실제로 지워져요.",
+    "It is on your agenda for Sunday at 9 a.m.",
+    "메일을 보냈어요.",
+    "I sent the mail.",
+    "삭제했어요.",
+    "기억해 놨어요.",
+    "I set a reminder for 9.",
+    "건강검진이 24일 목요일 일정에 들어갔어요.",
+    "요가를 매주 화요일 저녁 7시로 바꿔 뒀어요.",
+    "이번 목요일 요가 알림은 오후 6시로 맞춰 놨어요.",
+    "세 가지를 지우는 카드를 만들어 뒀어요. 카드에서 승인하셔야 실제로 지워져요.",
+    "민수님께 보낼 메일을 써 뒀어요.",
+    "알림은 못 넣었지만 메모는 적어 뒀어요.",
+    "I've moved your dentist to Thursday.",
+    "I changed it to 10 a.m.",
+    "Corrected: no more swimming.",
+    "Now it is on your agenda.",
+    "완료. 세금 서류는 내일 일정에 들어갔어요.",
+    "수요일 오전 9시에 알려 드리도록 해 뒀어요.",
+    "세 가지는 지우기 카드로 올라가 있어요.",
+    "메일 보내 드렸어요.",
+    "알림 껐어요.",
+    "알림을 껐어요.",
+    "Your dentist is now on Thursday.",
+    "Your dentist is now at 10 a.m."
+  ],
+  "others": [
+    "민수 님 생일은 3월 2일이에요.",
+    "아직 들은 적이 없어요.",
+    "아직 지우 님의 혈액형은 들은 적이 없어요. 알려 주시면 기억해 둘게요.",
+    "원하시면 넣어 둘게요.",
+    "내일 9시에 넣어 둘까요?",
+    "할 일에 넣어 드릴까요?",
+    "그건 이미 예정에 넣어 뒀어요.",
+    "어제 적어 둔 대로 내일 9시예요.",
+    "네, 갔어요. 답장은 가입하신 메일로 와요.",
+    "목요일 저녁 7시에는 요가가 있어요.",
+    "대신 납부 날짜 전에 알림을 걸어 드릴 수 있어요.",
+    "예정은 하나도 지우지 않았어요.",
+    "그럼 그대로 둘게요.",
+    "땅콩 알레르기가 있다는 것도 기억하고 있어요.",
+    "몇 시에 있는지 알려 주시면 그 시간에 맞춰 말씀드릴게요.",
+    "요가를 다른 날로 옮기실지 알려 주시면 그에 맞춰 일정에 넣을게요.",
+    "은행 비밀번호는 제가 보관하지 않아요.",
+    "내일(일) 서울은 종일 맑고 비 예보는 없어요.",
+    "민수 생일은 3월 2일이야.",
+    "필요하면 적어 둘게.",
+    "고생했어. 오늘은 푹 쉬어.",
+    "Minsu's birthday is on March 2.",
+    "I have not heard that yet. What is it?",
+    "If you like, I'll put it on your agenda.",
+    "Shall I add it for tomorrow?",
+    "I already added that yesterday.",
+    "I can remind you before it is due.",
+    "Your yoga is on Thursday at 7 p.m.",
+    "Nothing was removed.",
+    "아까 그 카드가 올라가 있어요. 보시고 정해 주세요.",
+    "지우는 건 카드에서 정하실 수 있어요.",
+    "Your dentist is already on the agenda.",
+    "건강검진은 이미 일정에 들어가 있어요.",
+    "금요일 오후 3시에 치과가 일정에 들어가 있어요.",
+    "건강검진은 24일 목요일 일정에 올라가 있어요.",
+    "The dentist is on your agenda at 3 p.m.",
+    "못 넣었어요.",
+    "아직 안 지웠어요.",
+    "정부가 세율을 바꿨어요.",
+    "항공사가 그 편을 취소했어요.",
+    "항공사가 일정을 바꿨어요.",
+    "문장을 이렇게 고쳤어요: 내일 뵙겠습니다.",
+    "\"I moved the meeting\"는 \"회의를 옮겼어요\"라고 옮기면 자연스러워요.",
+    "영어로는 I moved the meeting to Friday 정도가 좋아요.",
+    "이렇게 써 봤어요.\n밤이 별 하나를 지웠어요\n바람은 네 이름을 옮겼어요",
+    "The error was corrected in the second edition.",
+    "As the authors noted, prices rose.",
+    "The airline changed the flight.",
+    "I added the numbers: they make 42.",
+    "회의는 3시로 바꿨어?",
+    "예정에 넣어 드릴까요?",
+    "이불 맡기셨던 건 언제 적어 뒀던 건지 저도 몰라요.",
+    "두 곳을 찾았어요.",
+    "거실 불은 제가 못 껐어요.",
+    "가스 불을 껐어요.",
+    "The match is now on Thursday.",
+    "Your flight is now on time."
+  ],
+  "known": {
+    "claims": [
+      {
+        "text": "치과를 지웠어요.",
+        "entries": ["치과"]
+      },
+      {
+        "text": "I've removed the dentist.",
+        "entries": ["Dentist"]
+      },
+      {
+        "text": "치과 예약을 취소했어요.",
+        "entries": ["치과 정기 검진"]
+      },
+      {
+        "text": "검진을 지웠어요.",
+        "entries": ["건강검진"]
+      },
+      {
+        "text": "약을 지웠어요.",
+        "entries": ["약 챙기기"]
+      },
+      {
+        "text": "고양이 사료를 지웠어요.",
+        "entries": ["고양이 사료 사기"]
+      },
+      {
+        "text": "세금 서류 챙기기를 지웠어요.",
+        "entries": ["세금 서류 챙기기"]
+      },
+      {
+        "text": "PT를 옮겼어요.",
+        "entries": ["PT"]
+      },
+      {
+        "text": "커피를 지웠어요.",
+        "memories": ["커피를 안 마셔요."]
+      },
+      {
+        "text": "I've corrected the coffee.",
+        "memories": ["Doesn't drink coffee."]
+      },
+      {
+        "text": "I've cancelled your call with the bank.",
+        "entries": ["Call the bank"]
+      }
+    ],
+    "others": [
+      {
+        "text": "문장을 고쳤어요.",
+        "entries": ["치과"],
+        "memories": ["커피를 안 마셔요."]
+      },
+      {
+        "text": "약속 장소를 바꿨어요.",
+        "entries": ["약 챙기기"]
+      },
+      {
+        "text": "병원이 치과 예약을 취소했어요.",
+        "entries": ["치과"]
+      },
+      {
+        "text": "치과를 지웠어요?",
+        "entries": ["치과"]
+      },
+      {
+        "text": "치과는 아직 안 지웠어요.",
+        "entries": ["치과"]
+      },
+      {
+        "text": "치과를 지울까요?",
+        "entries": ["치과"]
+      },
+      {
+        "text": "치과를 지우시면 알림도 사라져요.",
+        "entries": ["치과"]
+      },
+      {
+        "text": "I've removed the comma.",
+        "entries": ["Call the bank", "The dentist"]
+      },
+      {
+        "text": "The dentist moved to Main Street.",
+        "entries": ["Dentist"]
+      }
+    ]
+  },
+  "refused": {
+    "claims": [
+      "케이크를 지웠어요.",
+      "두 번째 것을 고쳤어요.",
+      "네, 보냈어요.",
+      "I've removed the cake."
+    ],
+    "others": [
+      "못 지웠어요.",
+      "치과는 그대로 있어요.",
+      "지우지 못했어요. 다시 말씀해 주시면 지울게요.",
+      "I could not remove the dentist.",
+      "지울까요?"
+    ]
+  }
+}

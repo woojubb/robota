@@ -13,8 +13,9 @@ built from them.
 Libraries sit below, composition roots on top. Rows are ordered by dependency: a package's production
 dependencies are only packages in its own row or in lower rows, never in a higher row (test-only
 dependencies may reach up). Everything under
-`packages/` is neutral, except the one published composition root that lives there (`packages/agent-cli`);
-product opinions live in the composition roots, and product code lives with the root that uses it (below).
+`packages/` is neutral, except the one published composition root that lives there (`packages/agent-cli`)
+and the private packages that hold product code two roots share; product opinions live in the composition
+roots, and product code lives with the root that uses it (below).
 
 ```
 Composition roots
@@ -30,9 +31,13 @@ Composition roots
                             configured from the environment as a standalone server or as the gateway, data
                             host or executor of a split deployment, and composed for Cloudflare as a Worker
                             gateway, a Durable Object data host and a container executor
-  apps/agent-desk           Robota Desk: people make an agent that answers for them and share it. A
-                            customer of the hosted server through its public HTTP API alone, as a Worker
-                            with its own data, built on service-kit; no SDK dependency
+  apps/agent-desk           Robota Front Desk: people make an agent that answers for them and share it.
+                            A customer of the hosted server through its public HTTP API alone, as a
+                            Worker with its own data, built on service-kit; no SDK dependency
+  apps/assistant            Desk: an assistant of one's own for anybody who signs up. A customer of the
+                            hosted server through its public HTTP API alone, as a Worker with one data
+                            object for each person, built on service-kit and knowledge-wiki; no SDK
+                            dependency
   apps/personal-agent-host  Control plane for isolated personal and headless agents, with project-scoped
                             provisioning and per-instance releases; Node built-ins only, no SDK dependency
   apps/starter-nextjs       Next.js chat starter over agent-framework
@@ -71,7 +76,10 @@ SDK packages (@robota-sdk/*)
   Building blocks       agent-tools (its ./defaults entry is the default tool set, Node only) ·
                         agent-plugin · agent-mcp · agent-session-analytics ·
                         agent-telemetry-otel ·
-                        agent-provider (one subpath per vendor; vendor SDKs are optional peers)
+                        agent-provider (one subpath per vendor; vendor SDKs are optional peers) ·
+                        knowledge-wiki (private: what an agent remembers about one person, as pages of
+                        sourced statements; shared by the personal agent and the hosted assistant, on
+                        service-kit alone)
   Contracts             agent-interface (one subpath per family: session, session-mobility,
                         command, execution, analytics, transport, tui; the session and transport
                         families also have a testing subpath)
@@ -186,7 +194,7 @@ configuration or network endpoint. In particular, a provider SDK may refuse clie
   `product-config`,
   `agent-plugin`, `agent-executor`, `agent-session`, `agent-mcp`,
   `agent-tools`, `agent-framework`, `agent-product`, `agent-platform`, `agent-platform-robota`,
-  `service-kit`
+  `service-kit`, `knowledge-wiki`
 - **Browser (DOM)**: `agent-ui-web`, `agent-gui-web` — free of Node
   like the neutral packages, and they also need a DOM.
 - **Node host**: `agent-cli`, `agent-ui-terminal`, `agent-os`, `agent-local-host`,

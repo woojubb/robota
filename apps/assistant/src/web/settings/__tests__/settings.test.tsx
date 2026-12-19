@@ -1,0 +1,181 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { IProfile } from '../../../shared/contract';
+import { CallError } from '../../app/client';
+import type { IDesk, IDeskActions } from '../../app/desk';
+import { dialogGaps, renderOnDesk } from '../../dev/render';
+import { NOW, sampleDesk } from '../../dev/sample-desk';
+import { SettingsScreen } from '..';
+
+const { profile } = sampleDesk('en').desk;
+const toggle = (name: string) => screen.getByRole('switch', { name });
+const isOn = (name: string) => toggle(name).getAttribute('aria-checked') === 'true';
+const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+const choose = (label: string, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+function open(
+  change: Partial<IDesk & IDeskActions> = {},
+  answer: () => { profile: IProfile } | Promise<{ profile: IProfile }> = () => ({ profile }),
+) {
+  return renderOnDesk(<SettingsScreen />, change, { 'PATCH /profile': answer });
+}
+
+beforeAll(dialogGaps);
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: NOW });
+  vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
+    timeZone: 'Asia/Seoul',
+  } as Intl.ResolvedDateTimeFormatOptions);
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe('a setting', () => {
+  it('is saved the moment it is changed, and shown as saved', async () => {
+    const refresh = vi.fn();
+    const { calls } = open({ refresh });
+    fireEvent.click(toggle('Morning briefing'));
+    expect(isOn('Morning briefing')).toBe(false);
+    expect(await screen.findByText('Saved')).toBeTruthy();
+    expect(calls).toEqual([
+      { route: 'PATCH /profile', body: { briefing: { on: false, at: '08:00' } } },
+    ]);
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it('goes back and says so when it was not kept', async () => {
+    open({}, () => {
+      throw new CallError('offline');
+    });
+    fireEvent.click(toggle('Quiet hours'));
+    expect(isOn('Quiet hours')).toBe(false);
+    expect((await screen.findByRole('alert')).textContent).toMatch(
+      /^Not saved, so it is as it was\. The connection broke\./u,
+    );
+    expect(isOn('Quiet hours')).toBe(true);
+  });
+
+  it('ends as it was chosen last, however the answers come', async () => {
+    const waiting: (() => void)[] = [];
+    const { calls } = open(
+      {},
+      () => new Promise((resolve) => waiting.push(() => resolve({ profile }))),
+    );
+    fireEvent.click(toggle('Quiet hours'));
+    fireEvent.click(toggle('Quiet hours'));
+    await vi.waitFor(() => expect(waiting).toHaveLength(1));
+    waiting[0]?.();
+    await vi.waitFor(() => expect(waiting).toHaveLength(2));
+    expect(isOn('Quiet hours')).toBe(true);
+    expect(calls.map(({ body }) => (body as { quiet: { on: boolean } }).quiet.on)).toEqual([
+      false,
+      true,
+    ]);
+  });
+
+  it('follows what was changed on another device', () => {
+    const { update } = open();
+    update({ profile: { ...profile, speech: 'casual', mailReminders: false } });
+    expect(screen.getByLabelText<HTMLInputElement>('Casual').checked).toBe(true);
+    expect(isOn('Get missed notifications by mail')).toBe(false);
+  });
+});
+
+describe('the settings', () => {
+  it('say that a time one set still rings in quiet hours, and change those hours', async () => {
+    const { calls } = open();
+    expect(
+      screen.getByText('From 11:00 PM to 8:00 AM. What you set a time for still rings.'),
+    ).toBeTruthy();
+    choose('From', '22:30');
+    await vi.waitFor(() =>
+      expect(calls[0]?.body).toEqual({ quiet: { on: true, from: '22:30', to: '08:00' } }),
+    );
+  });
+
+  it('keep a time that is not on the half hour among the choices', () => {
+    open({ profile: { ...profile, briefing: { on: true, at: '07:10' } } });
+    expect(screen.getByLabelText<HTMLSelectElement>('Time of the briefing').value).toBe('07:10');
+  });
+
+  it('show in a sentence how the assistant will talk', () => {
+    open();
+    expect(screen.getByText('“I will let you know tomorrow at 9.”')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Casual'));
+    expect(screen.getByText('“Got it, tomorrow at 9.”')).toBeTruthy();
+  });
+
+  it('take a new name, or none', async () => {
+    const { calls } = open();
+    const field = screen.getByLabelText('Call me');
+    fireEvent.change(field, { target: { value: ' Mina ' } });
+    press('Save');
+    await vi.waitFor(() => expect(calls[0]?.body).toEqual({ callMe: 'Mina' }));
+    fireEvent.change(field, { target: { value: '' } });
+    fireEvent.blur(field);
+    await vi.waitFor(() => expect(calls[1]?.body).toEqual({ callMe: '' }));
+  });
+
+  it('offer the zone of this computer when it is another, and take it on one press', async () => {
+    const { calls, update } = open();
+    expect(screen.queryByText(/^This computer is on/u)).toBeNull();
+    update({ profile: { ...profile, zone: 'America/New_York' } });
+    expect(screen.getByText(/^This computer is on Seoul time/u)).toBeTruthy();
+    press('Change to Seoul time');
+    await vi.waitFor(() => expect(calls[0]?.body).toEqual({ zone: 'Asia/Seoul' }));
+  });
+
+  it('name each language in itself', async () => {
+    const { calls } = open();
+    const korean = new Intl.DisplayNames(['ko'], { type: 'language' }).of('ko') ?? '';
+    fireEvent.click(screen.getByLabelText(korean));
+    await vi.waitFor(() => expect(calls[0]?.body).toEqual({ locale: 'ko' }));
+  });
+});
+
+describe("the person's own data", () => {
+  it('is downloaded as one file named after the day', async () => {
+    const named: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function click(
+      this: HTMLAnchorElement,
+    ) {
+      named.push(this.download);
+    });
+    const file = vi.fn((_blob: Blob) => 'blob:1');
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: file, revokeObjectURL: vi.fn() }));
+    renderOnDesk(<SettingsScreen />, {}, { 'GET /export': () => ({ profile: { zone: 'UTC' } }) });
+    press('Download');
+    await vi.waitFor(() => expect(named).toEqual(['desk-2026-12-19.json']));
+    expect(file.mock.calls[0]?.[0].type).toBe('application/json');
+  });
+
+  it('goes for good only after the address was typed', async () => {
+    const leave = vi.fn(async (_confirm: string) => undefined);
+    open({ leave });
+    press('Delete the account and everything in it');
+    const confirm = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Delete everything and leave',
+    });
+    const field = screen.getByLabelText('To delete it, type jiwoo@example.com.');
+    fireEvent.change(field, { target: { value: 'jiwoo' } });
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(field, { target: { value: 'Jiwoo@example.com ' } });
+    fireEvent.click(confirm);
+    await vi.waitFor(() => expect(leave).toHaveBeenCalledWith('jiwoo@example.com'));
+  });
+
+  it('is left alone by signing out', async () => {
+    const signOut = vi.fn(() => Promise.resolve());
+    const { calls } = open({ signOut });
+    press('Sign out');
+    await vi.waitFor(() => expect(signOut).toHaveBeenCalled());
+    expect(calls).toEqual([]);
+  });
+});

@@ -27,6 +27,7 @@ import {
   type IMcpToolsRequest,
   type IMcpToolsResult,
 } from './mcp-connection.js';
+import { offeredParameters, type IParameterRefusal } from './tool-parameters.js';
 
 /** A tool the executor calls itself, on one of the run's MCP servers. */
 export interface IHostedTool {
@@ -51,6 +52,12 @@ export interface IHostedTools {
 
 const TIMEOUTS = { startupMs: 10_000, perCallMs: 30_000 };
 const MAX_TOOLS_PER_SERVER = 64;
+const MAX_DESCRIPTION_CHARS = 1_024;
+/** Of the places a note names; the others it counts. */
+const MAX_NAMED_CHARS = 230;
+/** Of one server tool's schema, which goes to the model with every call. */
+const MAX_SCHEMA_CHARS = 65_536;
+const MAX_ARGUMENT_CHARS = 64;
 const PUBLIC_NAME = /[^A-Za-z0-9_-]/g;
 
 /**
@@ -138,12 +145,17 @@ export async function connectMcpServers(
         if (allowed && !allowed.has(tool.name)) continue;
         const name = `${server.name}__${tool.name}`.replace(PUBLIC_NAME, '_').slice(0, 64);
         if (tools.some((entry) => entry.name === name)) continue;
+        const { parameters, refused } = serverParameters(
+          tool.inputSchema as Record<string, unknown>,
+        );
+        const note = notShown(refused);
+        const description = tool.description ?? `${tool.name} on ${server.name}`;
         tools.push({
           name,
           server: server.name,
           toolName: tool.name,
-          description: (tool.description ?? `${tool.name} on ${server.name}`).slice(0, 1_024),
-          parameters: { type: 'object', ...(tool.inputSchema as Record<string, unknown>) },
+          description: `${description.slice(0, MAX_DESCRIPTION_CHARS - note.length)}${note}`,
+          parameters,
           requireApproval: needsApproval(server, tool.name, tool.annotations),
         });
       }
@@ -171,6 +183,52 @@ export async function connectMcpServers(
     },
     close,
   };
+}
+
+/**
+ * The arguments of a server's tool as the agent is told of them. One too large to hand on keeps the names
+ * of its arguments, which a server's answer to a wrong call can explain.
+ */
+function serverParameters(schema: Record<string, unknown>): ReturnType<typeof offeredParameters> {
+  const declared = { ...schema, type: 'object' };
+  if (JSON.stringify(declared).length <= MAX_SCHEMA_CHARS) return offeredParameters(declared);
+  const { properties, required } = schema;
+  const names = new Set(
+    Object.keys(properties ?? {}).filter((name) => name.length <= MAX_ARGUMENT_CHARS),
+  );
+  const { parameters } = offeredParameters({
+    type: 'object',
+    properties: Object.fromEntries([...names].map((name) => [name, true])),
+    ...(Array.isArray(required) ? { required: required.filter((name) => names.has(name)) } : {}),
+  });
+  const reason = `they are longer than ${MAX_SCHEMA_CHARS} characters`;
+  const shown = Object.keys(parameters.properties ?? {}).length;
+  const leftOut =
+    shown < Object.keys(properties ?? {}).length
+      ? `all but the names of the first ${shown}`
+      : 'all but their names';
+  return { parameters, refused: [{ path: '', reason, leftOut }] };
+}
+
+/**
+ * A server's tool cannot be refused for how its arguments are described, so it is offered with what can
+ * be told of them, and its description says what is left out.
+ */
+function notShown(refused: readonly IParameterRefusal[]): string {
+  const left = refused.flatMap(({ leftOut }) =>
+    leftOut === undefined ? [] : [leftOut || 'the whole'],
+  );
+  const [first, ...others] = left;
+  if (first === undefined) return '';
+  let named = first;
+  let unnamed = others.length;
+  for (const place of others) {
+    if (named.length + place.length > MAX_NAMED_CHARS) break;
+    named += `, ${place}`;
+    unnamed -= 1;
+  }
+  const more = unnamed > 0 ? `, and ${unnamed} more` : '';
+  return `\n\nSchema note: not shown of its arguments: ${named}${more}.`;
 }
 
 /** What a tool returned, as the agent reads it: its text parts, or its structured result as JSON. */

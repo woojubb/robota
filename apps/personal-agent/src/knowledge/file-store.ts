@@ -3,10 +3,10 @@
  * Markdown rendering beside it that a person can read and export without Robota, an `index.md` of
  * every page, and a `log.md` that grows with every change and is rewritten only to forget.
  */
-import { oneLine, renderPageMarkdown } from './render.js';
+import { oneLine, renderPageMarkdown } from '@robota-sdk/knowledge-wiki';
 
 import type { IStateFiles } from '../base/host/host.js';
-import type { IKnowledgeStore, IWikiLogEntry, IWikiPage } from './types.js';
+import type { IKnowledgeStore, IWikiLogEntry, IWikiPage } from '@robota-sdk/knowledge-wiki';
 
 const PAGE_ID = /^[a-z0-9][a-z0-9-]{0,79}$/;
 

@@ -1,0 +1,96 @@
+.settings-screen {
+  width: 100%;
+  max-width: 41.25rem;
+  margin-inline: auto;
+  padding: 0 1.125rem 3rem;
+}
+.settings-screen > section > h2 {
+  padding: 1.5rem 0 0.375rem;
+  color: var(--ink-soft);
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+.setting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.625rem 1rem;
+  padding: 0.8125rem 0;
+  border-top: 1px solid var(--rule);
+}
+.setting-words small {
+  display: block;
+  color: var(--ink-soft);
+  font-size: var(--text-note);
+}
+.setting-words q {
+  quotes: none;
+}
+.setting-saved {
+  margin-left: 0.625rem;
+  color: var(--on-state);
+  font-size: var(--text-note);
+  font-weight: 500;
+}
+.setting-control {
+  display: flex;
+  justify-content: end;
+  min-width: 0;
+}
+.setting-control .select {
+  width: 13rem;
+  max-width: 45vw;
+}
+.setting-below {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  gap: 0.75rem 1.25rem;
+}
+.setting-below .select {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.setting-below .select-name {
+  color: var(--ink-soft);
+  font-size: var(--text-note);
+  font-weight: 400;
+}
+.setting .select-box > select {
+  min-height: 2.375rem;
+  padding-block: 0.25rem;
+  font-size: var(--text-small);
+}
+.setting .select-box {
+  flex: 1;
+  min-width: 0;
+}
+.setting-hint {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.625rem 1rem;
+  padding: 0.75rem 0.875rem;
+  border-radius: var(--radius);
+  background: var(--sunk);
+  font-size: var(--text-small);
+}
+.setting-hint > p {
+  flex: 1 1 16rem;
+}
+.setting-name {
+  display: flex;
+  gap: 0.5rem;
+}
+.setting-name .input {
+  width: 11rem;
+  min-width: 0;
+}
+.typed {
+  display: grid;
+  gap: 1rem;
+  margin-top: 0.75rem;
+}

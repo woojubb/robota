@@ -4,8 +4,8 @@ Robota Platform runs agents behind one HTTP API. Your service keeps its own data
 platform runs the agent loop, keeps the conversation and counts what was used. Nothing to install: any
 language that can send HTTP will do, and you need no account with a model provider.
 
-[Robota Desk](https://desk.robota.io) is built this way. People make an agent that answers for them and
-share it; every answer is a run on the platform, through the API described here. Its source is in
+[Robota Front Desk](https://frontdesk.robota.io) is built this way. People make an agent that answers for
+them and share it; every answer is a run on the platform, through the API described here. Its source is in
 [`apps/agent-desk`](__PROJECT_REPOSITORY_URL__/tree/main/apps/agent-desk).
 
 ## Start
@@ -34,8 +34,10 @@ you lost is safe to repeat. A read with `wait` answers as soon as the run change
 ## Let the agent use your data
 
 You describe functions; the agent decides when to call them. The run then stops as `requires_action`, your
-server does the work and answers, and the run goes on. The platform never reaches into your system. This is
-a whole program for Node.js 22. Save it as `agent.mjs` and run it with `ROBOTA_API_KEY` set:
+server does the work and answers, and the run goes on. The platform never reaches into your system. Describe
+the arguments with a JSON Schema in which each part has a `type`, an `enum` or an `anyOf`: a schema the model
+could not be told of is refused as `invalid_request`, with the tool, the place and what to write instead.
+This is a whole program for Node.js 22. Save it as `agent.mjs` and run it with `ROBOTA_API_KEY` set:
 
 ```javascript
 const API = process.env.ROBOTA_API ?? 'https://api.robota.io';
@@ -116,8 +118,9 @@ matters in the instructions.
   your order" is better than a spinner.
 - **What happens at a limit.** A refused run answers `quota_exceeded` and counts nothing. Say when to try
   again. Limits start over at 00:00 UTC, and the project page shows what is left. A run that reaches a
-  limit while it works ends as `failed` with the reason `agent.run/unit-limit`. An account may also start
-  only so many runs a day, whatever they use.
+  limit while it works ends as `failed` with the reason `agent.run/unit-limit`. An account may have 3
+  projects, use 200,000 tokens a day for each capability and start 100 runs a day, with 1 run at a time in
+  each project. Everyone shares one capacity, so a busy day can end earlier.
 - **What to do with a long answer.** `result.output` is everything the agent wrote in the run. When its last
   text reached `maxOutputTokens`, the result also has `cut: true`: say that there is more, or ask the agent
   to go on. What the model thinks before it answers counts against `maxOutputTokens` too, so allow 2,000 or
@@ -129,5 +132,5 @@ The console's [API guide](https://console.robota.io/#/docs) describes every rout
 webhooks for services that would rather be called than wait.
 
 The platform is a free beta: one model, whole answers rather than a stream of words, and limits that can
-change. The [terms](https://desk.robota.io/terms) and the [privacy policy](https://desk.robota.io/privacy)
+change. The [terms](https://frontdesk.robota.io/terms) and the [privacy policy](https://frontdesk.robota.io/privacy)
 say what that means for you and the people who use your service.

@@ -1,0 +1,197 @@
+{
+  "brand": "Desk",
+  "head": {
+    "title": "Desk, the AI assistant that speaks up in time",
+    "description": "Say it once, and the assistant speaks up when it is time. It remembers you, looks things up, and asks before it sends a mail. Free, with nothing but your email address.",
+    "imageAlt": "Say it once. It speaks up when it is time. Desk"
+  },
+  "frame": {
+    "skip": "Skip to the content",
+    "home": "Desk front page",
+    "thisLanguage": "English",
+    "signIn": "Sign in",
+    "open": "Open my Desk",
+    "terms": "Terms",
+    "privacy": "Privacy",
+    "contact": "Contact",
+    "by": "Run by Robota"
+  },
+  "hero": {
+    "title": ["Say it once.", "It speaks up", "when it’s time."],
+    "lede": "An AI assistant that remembers you and speaks first when the time comes. Nothing to install: it runs right here.",
+    "welcome": "You are signed in. Pick up where you left off.",
+    "day": {
+      "label": "For example, a day goes like this",
+      "yesterday": "Yesterday",
+      "said": "Dentist tomorrow at 3",
+      "answer": "I’ll tell you an hour before.",
+      "told": "Your dentist appointment is at 3, an hour from now.",
+      "next": "Dentist",
+      "later": "Yoga"
+    }
+  },
+  "example": {
+    "now": "Now",
+    "done": "Done",
+    "hour": "In an hour",
+    "tomorrow": "Tomorrow",
+    "correct": "Correct",
+    "delete": "Delete"
+  },
+  "morning": {
+    "title": "Robin’s Sunday morning",
+    "lede": "Follow along. Each scene shows one promise Desk keeps.",
+    "speaks": {
+      "title": "It speaks first, at the time you set",
+      "text": "With the page closed you get a browser notification, and a mail if you miss that. Reminders come at their time even on a day when the AI cannot answer.",
+      "push": "Time to gather your tax papers.",
+      "told": "Time to gather your tax papers. You asked me yesterday."
+    },
+    "remembers": {
+      "title": "You see everything it remembers",
+      "text": "Above an answer you see the memories behind it. Correct what is wrong, and delete what you don’t want kept, along with the messages it came from if you like.",
+      "said": "Coffee with Sam on Thursday at 7?",
+      "from": "Remembered",
+      "used": ["Yoga on Thursdays", "No coffee"],
+      "answer": "You have yoga on Thursday at 7. And you don’t drink coffee: shall I look for a good tea place for Friday?",
+      "list": "Memory",
+      "facts": [
+        {
+          "text": "Yoga on Thursdays at 7 pm",
+          "from": "Said on December 19"
+        },
+        {
+          "text": "Doesn’t drink coffee",
+          "from": "Said on December 19"
+        }
+      ]
+    },
+    "looks": {
+      "title": "It looks things up and says where",
+      "text": "Open the source and see for yourself. The search gets only the words to look for, without your email address or the names Desk knows.",
+      "said": "Yes, two places near the station",
+      "did": "Looked on the web",
+      "found": [
+        {
+          "text": "Example Tea House. Open until 22:00 on Friday, no booking.",
+          "source": "The tea house’s own page"
+        },
+        {
+          "text": "Sample Leaves. A long list of loose teas, and quiet.",
+          "source": "Neighbourhood magazine, December"
+        }
+      ]
+    },
+    "asks": {
+      "title": "It asks before it sends",
+      "text": "Nothing goes out before you press send. You don’t have to decide right away: it waits for {actionDays} days.",
+      "said": "Mail Sam that Friday at 7 is good",
+      "answer": "Shall I send this?",
+      "check": "Please check before it goes out",
+      "toLabel": "To",
+      "to": "sam@example.com",
+      "subjectLabel": "Subject",
+      "subject": "Friday evening",
+      "body": "Hi Sam, Friday at 7 is good. Let’s meet near the station, I’ll tell you the place soon. Robin",
+      "send": "Send",
+      "edit": "Edit",
+      "decline": "Don’t send"
+    }
+  },
+  "free": {
+    "title": "It’s free",
+    "text": "There is nowhere to enter a card. Each day has a set amount, and it fills up again at midnight UTC.",
+    "note": "With very long conversations, or when many people are here at once, it can run out a little earlier.",
+    "filled": "Today’s amount is ready",
+    "amounts": {
+      "messages": {
+        "what": "Messages",
+        "amount": "{messagesPerDay}"
+      },
+      "searches": {
+        "what": "Web lookups",
+        "amount": "{searchesPerDay}"
+      },
+      "letters": {
+        "what": "Mails you send",
+        "amount": "{lettersPerDay}",
+        "note": "{lettersFirstDay} on your first day"
+      }
+    },
+    "used": "You’ve used today’s messages. Let’s talk again after midnight UTC.",
+    "told": "Time to take out the recycling.",
+    "always": "Reminders you set come even when the day’s amount is used up.",
+    "at": "0:00 UTC"
+  },
+  "questions": {
+    "title": "Common questions",
+    "list": [
+      {
+        "q": "Who can see my conversation?",
+        "a": "Only you, signed in. Other people cannot, and we have not built ourselves a page to look at it. To write an answer, the parts it needs pass through the company that runs the AI model. They are not kept there, and nobody trains an AI with them."
+      },
+      {
+        "q": "Is it really gone when I delete it?",
+        "a": "Yes, right away. When you delete a memory, the messages it came from are no longer used for answers either. Backups hold a copy for up to 30 days, then it is gone there too."
+      },
+      {
+        "q": "Do reminders come when my computer is off?",
+        "a": "Yes. Desk runs on the internet, not on your computer. If it is off and you miss the notification, the same words come by mail."
+      },
+      {
+        "q": "Can I use it on my phone?",
+        "a": "Not yet. For now, use it in a browser on a computer. There is no layout for phones so far. Reminder mails open on a phone as well."
+      },
+      {
+        "q": "Does it read my inbox or calendar?",
+        "a": "No. It knows what you tell it and what stands in its agenda. Mails leave from Desk’s own address once you approve them, and replies come to your inbox."
+      },
+      {
+        "q": "Can an answer be wrong?",
+        "a": "Yes. An AI writes the answers, so they can be wrong or leave something out. When it matters, open the source and check."
+      }
+    ]
+  },
+  "end": {
+    "title": "Tell it one thing you must not forget tomorrow.",
+    "next": "Next",
+    "first": "Tomorrow 9:00, your first reminder"
+  },
+  "signIn": {
+    "title": "Sign in",
+    "lede": "With an address you used before you go on where you were. With a new one you start fresh.",
+    "email": "Email address",
+    "start": "Start",
+    "sending": "Sending",
+    "note": "No password and no card. You start with six digits we mail you.",
+    "closed": "We are not taking new people for now. If you would like to use it, write to {contact}. If you already do, just go ahead.",
+    "agree": "For ages 14 and up. By starting you accept the {terms} and the {privacy}.",
+    "terms": "terms",
+    "privacy": "privacy policy",
+    "script": "To start, please turn on JavaScript in your browser.",
+    "sent": "We mailed you six digits",
+    "sentTo": "Open the inbox of {email}. If the mail is not there, look in the spam folder.",
+    "sentClosed": "We are not taking new people for now, so no mail goes to an address that is new here. If you would like to use it, write to {contact}.",
+    "code": "The six digits from the mail",
+    "lasts": "They work for ten minutes.",
+    "checking": "Checking.",
+    "againIn": "You can ask for new ones in {seconds} s",
+    "again": "Send again",
+    "sentAgain": "Sent again. Use the digits of the newest mail.",
+    "other": "Use another address",
+    "wrong": {
+      "email": "This does not look like an email address. Please check it.",
+      "code_wrong": "Those are not the digits. Look at the newest mail and type them again.",
+      "code_expired": "These digits no longer work. Please ask for new ones.",
+      "codes_daily_limit": "All sign-in mails for today have been sent. Please try again tomorrow.",
+      "rate_limited": "That was a lot of tries in a short time. Please wait a minute.",
+      "offline": "There is no connection. Check it and try again.",
+      "unavailable": "Something went wrong on our side. Please try again in a moment."
+    }
+  },
+  "missing": {
+    "title": "There is no page here",
+    "text": "The address may be mistyped, or the page is gone.",
+    "home": "Go to the front page"
+  }
+}

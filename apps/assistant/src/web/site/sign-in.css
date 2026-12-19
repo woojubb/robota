@@ -1,0 +1,143 @@
+.sign-in {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 32rem;
+}
+.sign-in > p {
+  color: var(--ink-soft);
+  font-size: var(--text-small);
+  text-wrap: pretty;
+}
+.sign-in-address {
+  display: flex;
+  gap: 0.5rem;
+}
+.sign-in-address .input {
+  min-width: 0;
+  min-height: 3.375rem;
+  padding-inline: 1rem;
+  border: 1.5px solid var(--ink);
+  border-radius: var(--radius-large);
+}
+.sign-in-address .input::placeholder {
+  color: var(--ink-soft);
+  opacity: 1;
+}
+.sign-in-address .input[aria-invalid] {
+  border-color: var(--danger);
+}
+.sign-in-address .button {
+  flex: none;
+  min-width: 8rem;
+  border-radius: var(--radius-large);
+  font-size: var(--text-body);
+  font-weight: 600;
+}
+.sign-in > .sign-in-wrong {
+  color: var(--danger);
+  font-weight: 500;
+}
+.sign-in > .sign-in-agree {
+  font-size: var(--text-note);
+}
+.sign-in > .sign-in-sent {
+  color: var(--ink);
+  font-size: var(--text-heading);
+  font-weight: 600;
+}
+.sign-in b {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+/* One field lies over the six boxes that show what is in it. */
+.code-field {
+  position: relative;
+  display: block;
+  width: min(100%, 23rem);
+}
+.code-field input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  border: 0;
+  opacity: 0;
+  cursor: text;
+}
+.code-field > span {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.code-field i {
+  display: grid;
+  place-items: center;
+  height: 3.75rem;
+  border: 1.5px solid var(--rule-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: var(--text-title);
+  font-style: normal;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.code-field input[aria-invalid] + span i {
+  border-color: var(--danger);
+}
+.code-field input:focus + span i[data-next] {
+  border-color: var(--ink);
+  outline: 3px solid var(--focus);
+  outline-offset: 1px;
+}
+.code-field input:read-only + span {
+  opacity: 0.6;
+}
+
+/* The same form as a screen of its own. */
+.sign-in-screen {
+  width: min(100% - 3rem, 28rem);
+  margin-inline: auto;
+  padding-block: clamp(3rem, 16vh, 9rem) 3rem;
+}
+.sign-in-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: var(--text-heading);
+  font-weight: 600;
+  text-decoration: none;
+}
+.sign-in-brand::before {
+  content: '';
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 50%;
+  background: var(--now);
+}
+.sign-in-screen h1 {
+  margin-top: 2.5rem;
+  font-size: var(--text-title);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.sign-in-screen > p {
+  margin-block: 0.5rem 1.5rem;
+  color: var(--ink-soft);
+}
+/* It speaks of the address, which is given by then. */
+.sign-in-screen:has(.code-field) > p {
+  display: none;
+}
+.sign-in-screen:has(.code-field) h1 {
+  margin-bottom: 1.5rem;
+}
+
+@media (max-width: 30rem) {
+  .sign-in-address {
+    display: grid;
+  }
+  .sign-in-address .button {
+    min-height: 3.375rem;
+  }
+}

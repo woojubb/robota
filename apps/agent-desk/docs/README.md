@@ -1,4 +1,4 @@
-# Robota Desk
+# Robota Front Desk
 
 Anyone makes an AI agent that answers for them from knowledge they give it, and shares it by link or embeds it on a site. The server here is a Cloudflare Worker plus one SQLite-backed Durable Object; every answer is a run on the hosted Robota platform, reached through its public HTTP API with a project key. The pages are built from `src/web`.
 
@@ -19,7 +19,7 @@ Without `--local-upstream` wrangler shows the Worker the deployed hostname inste
 
 Checks: `pnpm test` (rules over `node:sqlite` and a stand-in platform), `pnpm typecheck`, `pnpm lint`.
 
-The link preview images `src/web/public/og-en.png` and `og-ko.png` show the front page's headline as a picture: a new headline needs new ones.
+The link preview images `src/web/public/og-en.png` and `og-ko.png` show the service's name and the front page's headline as a picture: a new name or headline needs new ones.
 
 ## Deploy
 
@@ -27,7 +27,25 @@ The link preview images `src/web/public/og-en.png` and `og-ko.png` show the fron
 node scripts/deliver.mjs --env=staging       # then --env=production
 ```
 
-It needs a clean checkout and a wrangler login (or `CLOUDFLARE_API_TOKEN`). Before anything is built it reads the live store's schema version from `/api/health` and refuses a commit whose schema is older, since a delivery never takes a store back; a live site that does not answer or names no schema does not stop it. The check belongs to the commit being delivered, so nothing stops a commit from before it existed: deliver such a commit again only if its `SCHEMA_VERSION` is the live one. It builds the pages, deploys with the commit in the deployment message, checks `/api/health`, and, when the live page names a guide agent, runs one real visitor turn with it that must end with a reply. Without a guide agent it checks health only and says so. Staging answers with the staging platform, whose executors use stand-ins, so a rehearsal spends no model budget.
+It needs a clean checkout and a wrangler login (or `CLOUDFLARE_API_TOKEN`). Before anything is built it reads the live store's schema version from `/api/health` and refuses a commit whose schema is older, since a delivery never takes a store back; a live site that names no schema does not stop it, nor does one that does not answer, unless the service answers at its former address (below). The check belongs to the commit being delivered, so nothing stops a commit from before it existed: deliver such a commit again only if its `SCHEMA_VERSION` is the live one. It builds the pages, deploys with the commit in the deployment message, checks `/api/health`, and, when the live page names a guide agent, runs one real visitor turn with it that must end with a reply. Without a guide agent it checks health only and says so. Staging answers with the staging platform, whose executors use stand-ins, so a rehearsal spends no model budget.
+
+## Giving the service a new address
+
+Attach first, deliver after:
+
+1. In one commit, put the new hostname first in `routes`, keep the former one beside it, and set `PUBLIC_URL`, `FORMER_HOST` and the production entry of `scripts/deliver.mjs`.
+2. Before that commit is delivered, attach the hostname to the Worker that is live, from a checkout of the commit: `pnpm --filter robota-agent-desk build`, because wrangler refuses to run without the built pages, then `npx --yes wrangler@4.171.0 triggers deploy` in `apps/agent-desk`. It applies the routes alone; the live code and variables stay as they are.
+3. When `https://<new hostname>/api/health` answers, let the commit be delivered, and no other one in between: the configuration before it does not list the new hostname and may detach it again.
+
+The other way round, the former address leads people to a name that does not exist yet, and a network that has once been told so may remember it for half an hour. The delivery also reads the live schema at the new address: when nothing answers there and the former address does, it stops before it changes anything.
+
+## The former address
+
+The service was called Robota Desk and lived at `desk.robota.io`, a hostname that goes to another service. Until then production answers at both: at the former one the API, `/embed.js`, the built files and the frame of an embedded button (`/a/<slug>?embed=1`) are answered in place, and every other page leads to the same path at `PUBLIC_URL` with a 302 that is not to be remembered.
+
+Whoever takes the hostname over keeps what was given out working: it redirects `/embed.js` and `/a/*`, with their query, to the same path at `PUBLIC_URL`, and `/og-en.png` and `/og-ko.png`, which link previews name. Browsers ask for the script anew with every page, so leave days between the two steps: a page still open from before the first one holds a script that does not hear a chat at the new address, and its visitor closes the chat with the website's button. A website whose content security policy names `desk.robota.io` needs the new address in `script-src` and `frame-src` before that, or its button goes. Names left in browsers there are not to be used again: the cookie `__Host-desk_session` and the storage keys that begin with `desk-`. Then take the hostname out of `routes` and `FORMER_HOST` out of `vars` here in the same commit, with the `former` site in `scripts/deliver.mjs`, because a delivery takes every hostname in `routes` back from whichever Worker holds it.
+
+To see both locally, run the Worker as above with `--local-protocol https`, without `--local-upstream`, and with a configuration whose `routes` are empty, so that it sees the hostname that was asked for; then `--var PUBLIC_URL:https://frontdesk.localhost:8797 --var FORMER_HOST:desk.localhost`.
 
 ## Secrets and variables
 
@@ -39,13 +57,13 @@ Secrets are set with `wrangler secret put <NAME> [--env staging]`:
 | `SESSION_SECRET` | At least 32 characters; signs sign-in codes and session tokens.              |
 | `OPERATOR_TOKEN` | Optional; enables the operator routes below. Without it they do not exist.   |
 
-Variables in `wrangler.jsonc`: `PLATFORM_URL`, `PUBLIC_URL`, `MAIL_FROM` (must be an allowed sender of the mail binding), `OPERATOR_EMAIL` (where abuse reports go), `GUIDE_AGENTS`, the agents the landing page talks to as space-separated `locale:slug` pairs (empty for none), `SIGN_UP` (`open` or `closed`), and `DAILY_UNITS`, what the platform project's day is worth in units (`3500000` in production, `1200000` in staging). Without a valid `SESSION_SECRET` every API route answers 503 and logs that it is not configured.
+Variables in `wrangler.jsonc`: `PLATFORM_URL`, `PUBLIC_URL`, `FORMER_HOST` (the hostname the service had before, below), `MAIL_FROM` (must be an allowed sender of the mail binding), `OPERATOR_EMAIL` (where abuse reports go), `GUIDE_AGENTS`, the agents the landing page talks to as space-separated `locale:slug` pairs (empty for none), `SIGN_UP` (`open` or `closed`), and `DAILY_UNITS`, what the platform project's day is worth in units (`7500000` in production, `1200000` in staging). Without a valid `SESSION_SECRET` every API route answers 503 and logs that it is not configured.
 
 ## Operate
 
 Every commit on `main` delivers the service. A change made by hand (a restore, a takedown by a request to the operator routes does not count) lasts only until the next delivery, which puts the committed code and configuration back: do a lasting change in a commit, and expect a hand-made one to be undone.
 
-All operator routes need `authorization: Bearer $OPERATOR_TOKEN` and do not exist without the secret. In the examples `H` stands for `-H "authorization: Bearer $OPERATOR_TOKEN" -H "content-type: application/json"` and `D` for `https://desk.robota.io`.
+All operator routes need `authorization: Bearer $OPERATOR_TOKEN` and do not exist without the secret. In the examples `H` stands for `-H "authorization: Bearer $OPERATOR_TOKEN" -H "content-type: application/json"` and `D` for `https://frontdesk.robota.io`.
 
 | Route                                                                   | What                                                                                            |
 | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
@@ -75,7 +93,7 @@ A report is kept for a year as it was made, with the agent's name, greeting, add
 
 ### When the budget changes
 
-The service refuses a network once the turns it caused used 15 % of `DAILY_UNITS` in a day, and the agents of one owner together once they used 40 %, so one network alone cannot silence an owner. A turn counts when it is spent, not when somebody reads its end: it holds back an estimate when it begins (at most 8,000 units), adds what the next model call reads each time search results are handed over, and at the end the units the platform reports replace the sum, also downwards. The shares are checked again at every search. Past a share, whoever was let in still gets a first search, of at most 12,000 characters; a further one gets only a line that enough was read, and is recorded without a source; an agent that goes on after that is stopped with the limit it ran into, though a first card is still shown and what the visitor decided about it is carried out. Turns begun together can therefore still pass a share, by little more than `OVERRUN_UNIT_SHARE` of the day: from there on a turn that has read nothing yet is stopped and its message given back, and one that has gets no more passages. The store asks this again in the step that counts them, so turns read at the same moment cannot pass it together. A turn nobody reads keeps its hold and is settled by a round that one request in a minute claims in the store (for turns two minutes old, those tried longest ago first, leaving out turns that wait for a card still valid). To raise the budget, raise the monthly ceiling of the provider key first, then the project's daily limit on the platform, then `DAILY_UNITS` of that environment in `wrangler.jsonc` to the same number. Choose a number whose full days stay under the ceiling for a month of 31 days, together with what members and the platform's other projects may use: the platform counts their day for each capability separately. One answer also reads at most 24,000 characters of search results over all its searches (`SEARCH_CHARS_PER_ANSWER`), and the shares are `NETWORK_UNIT_SHARE` and `OWNER_UNIT_SHARE` in the store; change those in a commit if the shares should differ.
+The service refuses a network once the turns it caused used 15 % of `DAILY_UNITS` in a day, and the agents of one owner together once they used 40 %, so one network alone cannot silence an owner. A turn counts when it is spent, not when somebody reads its end: it holds back an estimate when it begins (at most 8,000 units), adds what the next model call reads each time search results are handed over, and at the end the units the platform reports replace the sum, also downwards. The shares are checked again at every search. Past a share, whoever was let in still gets a first search, of at most 12,000 characters; a further one gets only a line that enough was read, and is recorded without a source; an agent that goes on after that is stopped with the limit it ran into, though a first card is still shown and what the visitor decided about it is carried out. Turns begun together can therefore still pass a share, by little more than `OVERRUN_UNIT_SHARE` of the day: from there on a turn that has read nothing yet is stopped and its message given back, and one that has gets no more passages. The store asks this again in the step that counts them, so turns read at the same moment cannot pass it together. A turn nobody reads keeps its hold and is settled by a round that one request in a minute claims in the store (for turns two minutes old, those tried longest ago first, leaving out turns that wait for a card still valid). To raise it, raise the project's daily limit on the platform first, then `DAILY_UNITS` of that environment in `wrangler.jsonc` to the same number. An owner's share has to hold as many answers as `LIMITS.ownerMessagesPerDay` promises, at about 5,000 units for one that looks something up; a test holds that for production. The platform counts a project's day for each capability separately. One answer also reads at most 24,000 characters of search results over all its searches (`SEARCH_CHARS_PER_ANSWER`), and the shares are `NETWORK_UNIT_SHARE` and `OWNER_UNIT_SHARE` in the store; change those in a commit if the shares should differ.
 
 ### Closing sign-up
 

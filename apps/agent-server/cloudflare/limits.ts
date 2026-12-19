@@ -44,18 +44,19 @@ export interface IHostedLimits {
 
 /**
  * The limits a deployment's variables set, read once for what refuses a run and for what tells people of
- * it. A finished run stays in the one store for its retention, so the
- * default number of members' runs is the one that leaves more than half of the store to the operator's
- * projects even when each run keeps the most it can.
+ * it. A finished run stays in the one store for its retention, so the default number of members' runs is
+ * the one that leaves more than half of the store to the operator's projects even when every day is used
+ * up: each run counts as the largest result there is, and each unit as the words the model read or wrote
+ * for it. It is a bound for ordinary use; the hourly size in the log shows what is really kept.
  */
 export function hostedLimits(env: ILimitVariables): IHostedLimits {
   return {
     activeRuns: count('MAX_ACTIVE_RUNS', env.MAX_ACTIVE_RUNS, 16),
     memberActiveRuns: count('MEMBER_ACTIVE_RUNS', env.MEMBER_ACTIVE_RUNS, 10),
-    memberDailyUnits: count('MEMBER_DAILY_UNITS', env.MEMBER_DAILY_UNITS, 200_000),
-    accountDailyUnits: count('ACCOUNT_DAILY_UNITS', env.ACCOUNT_DAILY_UNITS, 40_000),
-    memberDailyRuns: count('MEMBER_DAILY_RUNS', env.MEMBER_DAILY_RUNS, 250),
-    accountDailyRuns: count('ACCOUNT_DAILY_RUNS', env.ACCOUNT_DAILY_RUNS, 50),
+    memberDailyUnits: count('MEMBER_DAILY_UNITS', env.MEMBER_DAILY_UNITS, 2_000_000),
+    accountDailyUnits: count('ACCOUNT_DAILY_UNITS', env.ACCOUNT_DAILY_UNITS, 200_000),
+    memberDailyRuns: count('MEMBER_DAILY_RUNS', env.MEMBER_DAILY_RUNS, 500),
+    accountDailyRuns: count('ACCOUNT_DAILY_RUNS', env.ACCOUNT_DAILY_RUNS, 100),
   };
 }
 

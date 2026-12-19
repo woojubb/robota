@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Robota Desk: people make an AI agent that answers for them and share it; every agent runs on the hosted Robota platform through its public API",
+  "description": "Robota Front Desk: people make an AI agent that answers for them and share it; every agent runs on the hosted Robota platform through its public API",
   "scripts": {
     "build": "vite build",
     "dev": "vite build && wrangler dev --port 8797 --local-upstream localhost:8797",

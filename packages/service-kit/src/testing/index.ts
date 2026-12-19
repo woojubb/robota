@@ -42,6 +42,8 @@ export function fakePlatform(options: { dailyUnitLimit?: number; units?: number 
   const runs = new Map<string, IFakeRun>();
   const state = {
     refuseQuota: 0,
+    /** Which limit those refusals name, and when it starts over. */
+    quota: {} as { reason?: string; resetsAt?: string },
     down: false,
     fail5xx: 0,
     tooLarge: 0,
@@ -66,8 +68,8 @@ export function fakePlatform(options: { dailyUnitLimit?: number; units?: number 
 
   const reply = (status: number, body: unknown) =>
     new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-  const refusal = (status: number, code: string, message: string) =>
-    reply(status, { error: { code, message } });
+  const refusal = (status: number, code: string, message: string, detail = {}) =>
+    reply(status, { error: { code, message, ...detail } });
 
   function advance(run: IFakeRun): void {
     const stage = run.plan.shift();
@@ -163,7 +165,7 @@ export function fakePlatform(options: { dailyUnitLimit?: number; units?: number 
       }
       if (state.refuseQuota > 0) {
         state.refuseQuota -= 1;
-        return refusal(429, 'quota_exceeded', 'too many runs');
+        return refusal(429, 'quota_exceeded', 'too many runs', state.quota);
       }
       if (body.capability !== 'agent.run@1') return refusal(400, 'invalid_request', 'capability');
       const request = body.request;
@@ -214,9 +216,10 @@ export function fakePlatform(options: { dailyUnitLimit?: number; units?: number 
       }
       if (state.refuseAnswerQuotaTimes > 0) {
         state.refuseAnswerQuotaTimes -= 1;
-        return refusal(429, 'quota_exceeded', 'too many runs');
+        return refusal(429, 'quota_exceeded', 'too many runs', state.quota);
       }
-      if (state.refuseAnswerQuota) return refusal(429, 'quota_exceeded', 'too many runs');
+      if (state.refuseAnswerQuota)
+        return refusal(429, 'quota_exceeded', 'too many runs', state.quota);
       state.onAnswer?.(id);
       expire();
       const body = JSON.parse(String(init?.body)) as {

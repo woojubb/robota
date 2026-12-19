@@ -1,0 +1,36 @@
+{
+  "name": "Desk",
+  "title": "{screen} · {name}",
+  "titleWaiting": "({count}) {screen} · {name}",
+  "skip": "메시지 쓰는 곳으로",
+  "nav": "화면",
+  "talk": "대화",
+  "agenda": "예정",
+  "memory": "기억",
+  "settings": "설정",
+  "signIn": "로그인",
+  "unread": "새 말 {count}개",
+  "beside": "예정과 기억",
+  "loading": "불러오고 있어요",
+  "offline": "연결이 끊겼어요. 다시 이어지면 바로 보여 드릴게요.",
+  "unreachable": {
+    "title": "지금은 연결이 안 돼요",
+    "text": "인터넷 연결을 확인해 주세요. 이어지면 바로 열어 드릴게요.",
+    "again": "다시 열기"
+  },
+  "broken": {
+    "title": "화면을 보여 드리지 못했어요",
+    "text": "적어 두신 내용은 그대로 있어요. 다시 열면 이어서 쓸 수 있어요.",
+    "again": "다시 열기"
+  },
+  "zone": {
+    "text": "지금 계신 곳은 {here}인데, 저는 {kept}에 맞춰 알려 드리고 있어요. 이곳 시간으로 바꿀까요?",
+    "change": "이곳 시간으로 바꾸기",
+    "keep": "그대로 두기",
+    "failed": "바꾸지 못했어요. 다시 눌러 주세요."
+  },
+  "unavailable": {
+    "title": "지금은 열 수 없어요",
+    "text": "잠시 뒤에 다시 열어 주세요. 열리면 바로 보여 드릴게요."
+  }
+}

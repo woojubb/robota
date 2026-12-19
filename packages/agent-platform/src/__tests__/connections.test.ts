@@ -254,3 +254,28 @@ describe('what a capability knows of the project that asks', () => {
     await h.close();
   });
 });
+
+describe('a rule that is newer than a run', () => {
+  it('refuses a new run, and answers the repeated submission of one that was taken before', async () => {
+    const binding = textEchoBinding();
+    let strict = false;
+    const capability: typeof binding.capability = {
+      ...binding.capability,
+      check: () => {
+        if (strict) throw new DomainError('invalid_request', 'text: no longer taken');
+      },
+    };
+    const h = await startHarness({ capabilities: [{ ...binding, capability }] });
+    const { id } = await h.client.createProject('kept');
+    const submit = (runId: string, text: string) =>
+      h.client.runInProject(id, runId, { capability: TEXT_ECHO, request: { text } });
+    const taken = await submit('run-before-rule', 'hi');
+    strict = true;
+    expect(await submit('run-before-rule', 'hi')).toEqual(taken);
+    // Another body is judged like a new run, and neither begins.
+    expect(await code(submit('run-before-rule', 'other'))).toBe('invalid_request');
+    expect(await code(submit('run-after-rule', 'hi'))).toBe('invalid_request');
+    expect(await code(h.client.getProjectRun(id, 'run-after-rule'))).toBe('not_found');
+    await h.close();
+  });
+});

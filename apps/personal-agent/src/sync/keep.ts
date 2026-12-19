@@ -8,13 +8,13 @@ import { createZodFunctionTool } from '@robota-sdk/agent-tools';
 import { z } from 'zod';
 
 import { CONNECTOR_TOOL_NAMES } from '../connectors/tools.js';
-import { SensitiveContentRefusedError, pageIdFor } from '../knowledge/wiki.js';
-import { PAGE_KINDS } from '../knowledge/types.js';
+import { SensitiveContentRefusedError } from '../knowledge/wiki.js';
+import { PAGE_KINDS, pageIdFor } from '@robota-sdk/knowledge-wiki';
 
 import type { IPulledContent } from '../connectors/routes.js';
 import type { FunctionTool, TUniversalValue } from '@robota-sdk/agent-core';
 import type { KnowledgeWiki } from '../knowledge/wiki.js';
-import type { TClaimOrigin, TPageKind } from '../knowledge/types.js';
+import type { TClaimOrigin, TPageKind } from '@robota-sdk/knowledge-wiki';
 import type { ConnectorBook } from '../connectors/book.js';
 import type { TConnectorKind } from '../connectors/types.js';
 
