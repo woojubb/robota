@@ -44,6 +44,21 @@ import type { ICaseRoutesOptions } from '../cases/routes.js';
 import type { ICaseActionSnapshot } from '../cases/action.js';
 import type { IHarness } from '../testing/harness.js';
 
+// The case record an agent opened last, so a test can hold that agent's read of one case: the case
+// connector settings read the record itself, not the case book.
+const caseRecords = vi.hoisted(() => ({ last: undefined as ICaseStore | undefined }));
+vi.mock('../cases/store.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../cases/store.js')>();
+  return {
+    ...actual,
+    createFileCaseStore: (...args: Parameters<typeof actual.createFileCaseStore>) => {
+      const store = actual.createFileCaseStore(...args);
+      caseRecords.last = store;
+      return store;
+    },
+  };
+});
+
 const dirs: string[] = [];
 let harness: IHarness | undefined;
 afterEach(async () => {
@@ -282,7 +297,7 @@ describe('case connector authority', () => {
     );
     const bindings = createCaseConnectorBindings({
       files: createStateFiles(join(harness.stateDir, 'case-connector-bindings')),
-      cases: harness.capabilities.cases,
+      cases: createFileCaseStore(createStateFiles(join(harness.stateDir, 'cases'))),
       connectors: book,
       scope,
       writes: createCaseActionScope(createStateFiles(join(harness.stateDir, 'cases'))),
@@ -325,7 +340,7 @@ describe('case connector authority', () => {
     );
     const options = {
       files: createStateFiles(join(harness.stateDir, 'case-connector-bindings')),
-      cases: harness.capabilities.cases,
+      cases: createFileCaseStore(createStateFiles(join(harness.stateDir, 'cases'))),
       connectors: book,
       scope,
       writes: createCaseActionScope(createStateFiles(join(harness.stateDir, 'cases'))),
@@ -371,7 +386,7 @@ describe('case connector authority', () => {
     const directory = join(harness.stateDir, 'case-connector-bindings');
     const bindings = createCaseConnectorBindings({
       files: createStateFiles(directory),
-      cases: harness.capabilities.cases,
+      cases: createFileCaseStore(createStateFiles(join(harness.stateDir, 'cases'))),
       connectors: book,
       scope,
       writes: createCaseActionScope(createStateFiles(join(harness.stateDir, 'cases'))),
@@ -411,7 +426,7 @@ describe('case connector authority', () => {
     const { case: opened } = await harness.capabilities.cases.open(SIGN_IN);
     const bindings = createCaseConnectorBindings({
       files: createStateFiles(join(harness.stateDir, 'case-connector-bindings')),
-      cases: harness.capabilities.cases,
+      cases: createFileCaseStore(createStateFiles(join(harness.stateDir, 'cases'))),
       connectors: book,
       scope: createCaseActionScope(createStateFiles(join(harness.stateDir, 'case-action-scope'))),
       writes: createCaseActionScope(createStateFiles(join(harness.stateDir, 'cases'))),
@@ -481,7 +496,7 @@ describe('case connector authority', () => {
     const writes = createCaseActionScope(createStateFiles(join(harness.stateDir, 'cases')));
     const bindings = createCaseConnectorBindings({
       files: createStateFiles(join(harness.stateDir, 'case-connector-bindings')),
-      cases: harness.capabilities.cases,
+      cases: createFileCaseStore(createStateFiles(join(harness.stateDir, 'cases'))),
       connectors: book,
       scope,
       writes,
@@ -765,6 +780,7 @@ describe('the person chooses a case connector', () => {
 
   it('rejects a selection when the case closes before its write', async () => {
     harness = await startHarness({ gui: true, webRoot: createFixtureWebRoot() });
+    const records = caseRecords.last!;
     const api = await client(harness);
     const connector = await api.send('POST', 'connectors', {
       title: 'Notes',
@@ -775,8 +791,7 @@ describe('the person chooses a case connector', () => {
     const { case: opened } = await harness.capabilities.cases.open(SIGN_IN);
     const path = `cases/${opened.id}/connector`;
     const initial = (await api.get(path)).body.binding;
-    const book = harness.capabilities.cases;
-    const original = book.get.bind(book);
+    const original = records.get.bind(records);
     let release!: () => void;
     let reached!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -786,7 +801,7 @@ describe('the person chooses a case connector', () => {
       reached = resolve;
     });
     let paused = false;
-    const spy = vi.spyOn(book, 'get').mockImplementation(async (id) => {
+    const spy = vi.spyOn(records, 'get').mockImplementation(async (id) => {
       const found = await original(id);
       if (!paused && id === opened.id) {
         paused = true;

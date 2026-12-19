@@ -146,7 +146,7 @@ describe('the person’s preferences about offers', () => {
     await harness!.close();
     harness = undefined;
     const again = await start({ stateDir });
-    expect(again.started.capabilities.offers.preferences().preferences).toEqual({
+    expect(again.started.capabilities.shelf.preferences().preferences).toEqual({
       enabled: false,
       delivery: 'digest',
       topics: [],
@@ -255,7 +255,7 @@ describe('what the preferences stop', () => {
     expect(refused.status).toBe(409);
     expect(refused.body.error).toContain('turned off');
     expect(await started.capabilities.goals.list()).toEqual([]);
-    expect(await started.capabilities.offers.stillOffered(id)).toBe(false);
+    expect(await started.capabilities.shelf.stillOffered(id)).toBe(false);
     await choose(api, { enabled: true });
     expect((await api.send('GET', 'tasks/offers')).body.offers.map((o: any) => o.id)).toEqual([id]);
   });
