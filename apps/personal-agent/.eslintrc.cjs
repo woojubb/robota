@@ -28,5 +28,11 @@ module.exports = {
       parserOptions: { project: './web/tsconfig.test.json', tsconfigRootDir: __dirname },
       rules: promises,
     },
+    {
+      // The composition root reads top to bottom: nothing is used before it is made, not even inside a
+      // function that runs later, which the compiler cannot catch.
+      files: ['src/compose.ts'],
+      rules: { '@typescript-eslint/no-use-before-define': 'error' },
+    },
   ],
 };

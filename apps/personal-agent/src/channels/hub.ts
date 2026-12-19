@@ -3,7 +3,8 @@
  *
  * Only the owner speaks to the agent through a channel: each channel is bound to the sender ids the
  * owner verified on it, and a message from anyone else gets no turn and no reply. A turn runs through
- * a port the host supplies, so the hub never chooses a session or a model. Approvals go out as
+ * a port the host supplies once its agent runs, so the hub never chooses a session or a model; until
+ * then the hub only sends, and the owner is told the agent cannot answer yet. Approvals go out as
  * structured actions where the platform has them, and as a plain notice pointing to the feed where it
  * does not; an answer counts only as a structured action from the owner.
  */
@@ -31,8 +32,14 @@ export interface IChannelBinding {
   readonly notifyConversationId?: string;
 }
 
-export interface IChannelHubOptions {
+/** What the owner's messages become once the agent runs: turns, which the owner's Stop can end. */
+export interface IChannelReceiver {
   readonly runTurn: TChannelTurn;
+  /** End the turns in progress; their conversations stay open. */
+  interrupt(): void;
+}
+
+export interface IChannelHubOptions {
   readonly answerApproval: TChannelApprovalAnswer;
   /** Called when a message from someone other than the owner is dropped; for the host's log. */
   readonly onRefused?: (channel: string, senderId: string) => void;
@@ -45,6 +52,13 @@ export interface IChannelHub {
   announceApproval(request: Omit<IChannelApprovalRequest, 'conversationId'>): Promise<void>;
   /** Tell the owner something on every connected channel. */
   notify(text: string): Promise<void>;
+  /**
+   * From now on the owner's messages become turns of the receiver. Connected once, when the agent starts
+   * running; a message that came before was told the agent could not answer.
+   */
+  receive(receiver: IChannelReceiver): void;
+  /** End the turns the owner's messages started; before the agent runs there are none. */
+  interrupt(): void;
   channels(): readonly {
     readonly id: string;
     readonly capabilities: IChannelAdapter['capabilities'];
@@ -67,8 +81,11 @@ export function splitForChannel(text: string, limit: number | undefined): string
   return parts;
 }
 
+const NOT_ANSWERED = 'Your agent could not answer that just now. Try again, or use the web UI.';
+
 export function createChannelHub(options: IChannelHubOptions): IChannelHub {
   const bindings = new Map<string, IChannelBinding>();
+  let receiver: IChannelReceiver | undefined;
 
   const isOwner = (binding: IChannelBinding, senderId: string): boolean =>
     binding.ownerSenderIds.includes(senderId);
@@ -89,15 +106,17 @@ export function createChannelHub(options: IChannelHubOptions): IChannelHub {
         options.onRefused?.(binding.adapter.id, message.senderId);
         return;
       }
-      // A failed turn is told to the owner briefly; an adapter never receives the agent's failure.
-      let reply: string;
+      // A failed turn, or a message before the agent runs, is told to the owner briefly; an adapter
+      // never receives the agent's failure.
+      let reply = NOT_ANSWERED;
       try {
-        reply = await options.runTurn(
-          { channel: binding.adapter.id, conversationId: message.conversationId },
-          message.text,
-        );
+        if (receiver !== undefined)
+          reply = await receiver.runTurn(
+            { channel: binding.adapter.id, conversationId: message.conversationId },
+            message.text,
+          );
       } catch {
-        reply = 'Your agent could not answer that just now. Try again, or use the web UI.';
+        reply = NOT_ANSWERED;
       }
       await send(binding, message.conversationId, reply).catch(() => undefined);
     },
@@ -174,6 +193,13 @@ export function createChannelHub(options: IChannelHubOptions): IChannelHub {
         id: binding.adapter.id,
         capabilities: binding.adapter.capabilities,
       }));
+    },
+    receive(next) {
+      if (receiver !== undefined) throw new Error('The channels already reach the agent');
+      receiver = next;
+    },
+    interrupt() {
+      receiver?.interrupt();
     },
   };
 }

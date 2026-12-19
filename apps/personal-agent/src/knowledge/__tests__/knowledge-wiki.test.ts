@@ -10,7 +10,7 @@ import { createStateFiles } from '../../base/host/node/state-files.js';
 import { createMemoryKnowledgeStore } from '../../testing/knowledge-memory-store.js';
 import { WIKI_INSTRUCTIONS, createWikiTools } from '../tools.js';
 
-import type { IForgetReach, IForgottenText, IKnowledgeStore } from '../types.js';
+import type { IForgetReach, IForgottenText, IKnowledgeStore } from '@robota-sdk/knowledge-wiki';
 
 const dirs: string[] = [];
 afterEach(() => {
