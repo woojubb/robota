@@ -136,11 +136,23 @@ describe('a search through the gateway', () => {
     expect(await charges(first)).toEqual({ chargeMicroUsd: 2_274 });
     expect(await charges(none(first), second)).toEqual({ chargeMicroUsd: 2_274 + 5_791 });
     expect(await charges(none(first), none(second))).toEqual({ chargeMicroUsd: 2_274 + 5_791 });
+    expect(await charges(none(first), new Error('down'))).toEqual({
+      chargeMicroUsd: 2_274,
+      unstatedCharges: 1,
+    });
     for (const unstated of [new Error('down'), unpriced])
       expect(await charges(unstated, second)).toEqual({
         chargeMicroUsd: 5_791,
         unstatedCharges: 1,
       });
+  });
+
+  it('keeps what one service stated when neither gives anything to use', async () => {
+    const useless = structuredClone(first);
+    useless.content[1].result = { error: 'timeout', message: query };
+    await expect(search(useless, new Error('down')).ask()).rejects.toMatchObject({
+      charge: { chargeMicroUsd: 2_274, unstatedCharges: 1 },
+    });
   });
 
   it('gives no more results than were asked for', async () => {
@@ -179,7 +191,7 @@ describe('a search through the gateway', () => {
           stopping.abort();
         }),
     );
-    await expect(ask(stopping.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(ask(stopping.signal)).rejects.toMatchObject({ charge: { unstatedCharges: 1 } });
     expect(asked).toHaveLength(1);
     expect(logged).toEqual([]);
   });

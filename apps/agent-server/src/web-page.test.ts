@@ -2,7 +2,13 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it, vi } from 'vitest';
 
+import { rulesFor } from './robots.js';
 import { webPageReader } from './web-page.js';
+
+vi.mock('./robots.js', async (original) => {
+  const actual = await original<typeof import('./robots.js')>();
+  return { ...actual, rulesFor: vi.fn(actual.rulesFor) };
+});
 
 const korean = JSON.parse(
   readFileSync(new URL('./__fixtures__/pages.json', import.meta.url), 'utf8'),
@@ -186,6 +192,20 @@ describe('where a page may be', () => {
     },
   );
 
+  it('opens no address longer than 2,048 characters, first or after a redirect', async () => {
+    const start = 'https://museum.example/';
+    const long = (length: number) => start + 'x'.repeat(length - start.length);
+    const { read, sent, pages } = reader({
+      [long(2_048)]: () => html(ARTICLE),
+      'https://moved.example/': () => moved(long(2_049)),
+    });
+    expect(await read(long(2_049))).toEqual({ refused: 'not-allowed' });
+    expect(sent).toEqual([]);
+    expect(await read('https://moved.example/')).toEqual({ refused: 'not-allowed' });
+    expect(pages()).toEqual(['https://moved.example/']);
+    expect(await read(long(2_048))).toMatchObject({ title: 'Opening hours' });
+  });
+
   it('gives up on a name that leads nowhere and on redirects without end', async () => {
     const { read, pages } = reader(
       {
@@ -287,7 +307,8 @@ describe("a site's own rules", () => {
     expect(await read('https://shut.example/open')).toMatchObject({ title: 'Opening hours' });
   });
 
-  it('are read once for all the pages of a run', async () => {
+  it('are read once for all the pages of a run, and taken apart once', async () => {
+    vi.mocked(rulesFor).mockClear();
     const { read, rules: asked } = reader({
       'https://museum.example/robots.txt': rules('User-agent: *\nDisallow: /private'),
       'https://museum.example/a': () => moved('/b'),
@@ -299,8 +320,23 @@ describe("a site's own rules", () => {
       refused: 'not-allowed',
     });
     expect(asked()).toHaveLength(1);
+    expect(rulesFor).toHaveBeenCalledTimes(1);
     await read('https://museum.example/b');
     expect(asked()).toHaveLength(2);
+  });
+
+  it('hold as far as they were read when there is more of them than is read', async () => {
+    const start = 'User-agent: *\nDisallow: /private\n';
+    // The last line that fits is cut in the middle, where it would close the whole site.
+    const cut = `${start}#${'x'.repeat(512_000 - start.length - '#\nDisallow: /'.length)}\nDisallow: /nothing\n`;
+    for (const headers of [new Headers(), new Headers({ 'content-length': `${cut.length}` })]) {
+      const { read } = reader({
+        'https://museum.example/robots.txt': () => new Response(cut, { headers }),
+        'https://museum.example/': () => html(ARTICLE),
+      });
+      expect(await read('https://museum.example/private')).toEqual({ refused: 'not-allowed' });
+      expect(await read('https://museum.example/')).toMatchObject({ title: 'Opening hours' });
+    }
   });
 
   it.each([

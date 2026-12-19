@@ -5,7 +5,12 @@
  */
 import { createGateway, type GatewayProvider } from '@ai-sdk/gateway';
 import { usdToMicroUsd } from '@robota-sdk/agent-core';
-import type { IWebResult, TWebCharge, TWebSearch } from '@robota-sdk/agent-platform-robota';
+import {
+  WebSearchError,
+  type IWebResult,
+  type TWebCharge,
+  type TWebSearch,
+} from '@robota-sdk/agent-platform-robota';
 import { generateText, type ToolSet } from 'ai';
 
 /** Past what a search takes, and short enough for a person to wait through both services. */
@@ -90,11 +95,12 @@ export function gatewayWebSearch(options: IGatewaySearchOptions): TWebSearch {
         if (results.length > 0) return { results: results.slice(0, limit), charge };
         answered = true;
       } catch (error) {
-        signal.throwIfAborted();
+        if (signal.aborted) break;
         options.report(new Error(failureOf(error)), `web search with ${name}`);
       }
     }
-    if (!answered) throw new Error('The web search did not answer');
+    if (!answered || signal.aborted)
+      throw new WebSearchError('The web search did not answer', charge);
     return { results: [], charge };
   };
 }

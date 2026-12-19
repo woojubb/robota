@@ -5,6 +5,7 @@ import { openableAddress, pageAddress } from './page-address.js';
 import {
   READ_PAGE,
   WEB_SEARCH,
+  WebSearchError,
   type IWebAccess,
   type IWebPage,
   type IWebResult,
@@ -101,8 +102,8 @@ export function createWebTools(access: IWebAccess, options: IWebToolsOptions): I
     let charge: TWebCharge | undefined;
     try {
       ({ results, charge } = await access.search(query, { limit: MAX_RESULTS, signal }));
-    } catch {
-      await spending({ unstatedCharges: 1 });
+    } catch (error) {
+      await spending(error instanceof WebSearchError ? error.charge : { unstatedCharges: 1 });
       stopWhenCancelled(signal);
       return failed(
         'The search did not work. Try once more, or answer with what you know and say that you could not look it up.',

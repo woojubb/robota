@@ -24,7 +24,20 @@ export type TWebCharge = {
   unstatedCharges?: number;
 };
 
-/** The charge is absent where a search costs nothing; a search that throws counts as one nobody stated. */
+/** A search that did not work, for one that can say what it was charged all the same. */
+export class WebSearchError extends Error {
+  constructor(
+    message: string,
+    readonly charge: TWebCharge,
+  ) {
+    super(message);
+  }
+}
+
+/**
+ * The charge is absent where a search costs nothing. One that throws anything but a `WebSearchError`
+ * counts as a charge nobody stated.
+ */
 export type TWebSearch = (
   query: string,
   options: { limit: number; signal: AbortSignal },

@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { IWebAccess, IWebPage, IWebResult, TPageRefusal } from '../web-access.js';
+import {
+  WebSearchError,
+  type IWebAccess,
+  type IWebPage,
+  type IWebResult,
+  type TPageRefusal,
+} from '../web-access.js';
 import { createWebTools, type IWebUse } from '../web-tools.js';
 import korean from './__fixtures__/withheld-words.json';
 
@@ -201,6 +207,14 @@ describe('web_search', () => {
     expect(web.use.searches).toBe(1);
     // It may have been charged all the same, and nobody said.
     expect(order).toEqual(['{"webSearches":1}', '{"unstatedCharges":1}']);
+  });
+
+  it('counts what a failed search says it was charged', async () => {
+    const charge = { chargeMicroUsd: 2_274, unstatedCharges: 1 };
+    const failing = async () => Promise.reject(new WebSearchError('No answer', charge));
+    const { look, order } = setup({ access: { search: failing } });
+    expect((await look()).isError).toBe(true);
+    expect(order).toEqual(['{"webSearches":1}', JSON.stringify(charge)]);
   });
 
   it('tells what a search was charged, also when it found nothing', async () => {

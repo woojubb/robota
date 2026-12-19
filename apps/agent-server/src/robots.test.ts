@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { mayRead } from './robots.js';
+import { mayRead, rulesFor } from './robots.js';
 
 const rules = (...lines: string[]) => lines.join('\n');
 const page = (path: string) => new URL(path, 'https://site.example');
-const may = (text: string, path: string) => mayRead(text, 'OurReader', page(path));
+const may = (text: string, path: string) => mayRead(rulesFor(text, 'OurReader'), page(path));
 
 describe("a site's rules for automated readers", () => {
   it('allow what no rule names, and everything when there are none', () => {
@@ -69,10 +69,34 @@ describe("a site's rules for automated readers", () => {
       expect(may(rules('User-agent: *', `Disallow: ${path}`), '/caf\u00e9/menu')).toBe(false);
   });
 
-  it('cost little to read, whatever the site writes in them', () => {
-    const started = Date.now();
-    const text = rules('User-agent: *', `Disallow: /${'*a'.repeat(50_000)}b`);
-    expect(may(text, `/${'a'.repeat(1_000)}`)).toBe(true);
-    expect(Date.now() - started).toBeLessThan(1_000);
+  it('are kept once each, only those for the reader or else for everybody', () => {
+    const text = rules(
+      ...['User-agent: *', 'User-agent: OtherBot', 'User-agent: *'],
+      ...['Disallow: /a', 'Allow: /a/b'],
+      ...['User-agent: OtherBot', 'Disallow: /c'],
+    );
+    expect(rulesFor(text, 'OurReader')).toEqual([
+      { allow: false, pattern: '/a' },
+      { allow: true, pattern: '/a/b' },
+    ]);
+    const named = rules(text, 'User-agent: OurReader', 'User-agent: *', 'Disallow: /d');
+    expect(rulesFor(named, 'OurReader')).toEqual([{ allow: false, pattern: '/d' }]);
+  });
+
+  it('are kept only so many and so long', () => {
+    const many = Array.from({ length: 2_500 }, (_, i) => `Disallow: /${i}/`);
+    const kept = rulesFor(rules('User-agent: *', ...many), 'OurReader');
+    expect(kept).toHaveLength(2_000);
+    expect(mayRead(kept, page('/0/'))).toBe(false);
+
+    const long = (length: number) => `Disallow: /${'x'.repeat(length - 1)}`;
+    const written = rules('User-agent: *', long(1_001), long(1_000));
+    expect(rulesFor(written, 'OurReader').map(({ pattern }) => pattern.length)).toEqual([1_000]);
+  });
+
+  it('are kept only so many characters of, over all of them', () => {
+    const long = Array.from({ length: 150 }, (_, i) => `Disallow: /${String(i).padEnd(999, 'x')}`);
+    const kept = rulesFor(rules('User-agent: *', ...long, 'Disallow: /late'), 'OurReader');
+    expect(kept).toHaveLength(100);
   });
 });
