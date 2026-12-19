@@ -1,6 +1,6 @@
 /** What the model can do with memories: look, keep one, delete some. */
 import { WikiRefusedError } from '@robota-sdk/knowledge-wiki';
-import { bounded } from '@robota-sdk/service-kit';
+import { bounded, visible } from '@robota-sdk/service-kit';
 
 import { LIMITS, MEMORY_TOPICS, type IMemoryInput } from '../../shared/contract';
 import type { ICore } from '../person/core';
@@ -48,12 +48,12 @@ export function createMemoryTools(
 
   /** What the model wants kept, or what is wrong with it. */
   function read(args: Record<string, unknown>): IMemoryInput | IToolOutcome {
-    const text = bounded(args['text'], LIMITS.memoryChars);
+    const text = bounded(visible(args['text']), LIMITS.memoryChars);
     const about = MEMORY_TOPICS.find((topic) => topic === args['about']);
     if (!text)
       return no(`the text has to be one fact of at most ${LIMITS.memoryChars} characters.`);
     if (!about) return no(`"about" has to be one of ${MEMORY_TOPICS.join(', ')}.`);
-    const name = isNamed(about) ? bounded(args['name'], LIMITS.nameChars) : undefined;
+    const name = isNamed(about) ? bounded(visible(args['name']), LIMITS.nameChars) : undefined;
     if (isNamed(about) && !name) return no(`give the name of the ${about} it is about.`);
     if (args['asked'] !== true && isPrivate(`${name ?? ''} ${text}`))
       return no(

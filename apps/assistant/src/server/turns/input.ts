@@ -73,12 +73,15 @@ export function createInput(core: ICore, ports: IPorts, store: TStore) {
         return ports.agent.compose({ words: turn.work.title, own: turn.work, searches });
       const words = core.change(() => gather(turn.id));
       const [first] = words;
+      const { undone } = turn;
       return (
         first &&
         ports.agent.compose({
           words: words.map(({ text }) => text).join(BETWEEN),
           at: first.at,
           searches,
+          // It may speak of a memory that was deleted since.
+          ...(undone?.memoryRev === core.revs().memory ? { undone: undone.text } : {}),
         })
       );
     },

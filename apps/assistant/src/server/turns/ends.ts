@@ -5,6 +5,7 @@ import type { TErrorCode } from '../../shared/contract';
 import { voiceFor } from '../messages/thread';
 import type { ICore } from '../person/core';
 import type { INewItem, IPorts, TCardRef } from '../person/ports';
+import { isUsedUp } from './amounts';
 import type { TDrops } from './drops';
 import type { TInput } from './input';
 import { pauseAfter } from './outside';
@@ -18,7 +19,7 @@ import {
   useOf,
   wasLeftAlone,
 } from './run';
-import type { IMade, ITurn, TStore } from './store';
+import type { IMade, ISaid, ITurn, TStore } from './store';
 
 const ANSWER_CHARS = 20_000;
 
@@ -73,9 +74,23 @@ export function createEnds(
     if (made.memories.length > 0) ports.memory.link(made.memories, turn.id, 'noted');
   }
 
+  /** The answer of a run as it was given, marked when it promises what the agenda does not hold. */
+  function tell(turn: ITurn, made: IMade, { text, used, sources, cut: short }: ISaid): void {
+    answer(turn, made, {
+      text: text || ownOf(made, 'done'),
+      used,
+      sources,
+      ...(short ? { cut: short } : {}),
+      ...(made.entries.length === 0 && ports.agent.promises(text) ? { notOnAgenda: true } : {}),
+    });
+    store.end(turn, 'done', core.now());
+  }
+
   /**
    * What was saved stays and is shown, and nothing offers to do it a second time. Otherwise the words keep
-   * their place and can be asked again, and the conversation says so.
+   * their place and can be asked again, and the conversation says so. A first answer that promised something
+   * is shown after all: marked, the person can put it on the agenda themselves. One that said it was done is
+   * not true and stays unsaid.
    */
   function fail(turn: ITurn, reason: TErrorCode): void {
     if (turn.work) {
@@ -89,6 +104,7 @@ export function createEnds(
       store.end(turn, 'done', core.now());
       return;
     }
+    if (turn.undone && ports.agent.promises(turn.undone.text)) return tell(turn, made, turn.undone);
     store.end(turn, 'failed', core.now(), reason);
     say(turn, { cause: 'notice', text: own().failed });
   }
@@ -98,6 +114,24 @@ export function createEnds(
     if (!readsWeb(run)) return undefined;
     const theirs = turn.work ? [turn.work.title] : input.wordsOf(turn.id).map(({ text }) => text);
     return [...foundBy(run).map(({ url }) => url), ...theirs.flatMap(addressesIn)];
+  }
+
+  /** The same words go to a second run at once, which is told what the first one only said. */
+  function onceMore(turn: ITurn, said: ISaid): void {
+    const undone = { ...said, memoryRev: core.revs().memory };
+    if (isUsedUp(core)) return fail({ ...turn, undone }, 'person_daily_limit');
+    store.forgetCalls(turn.run);
+    store.set(turn.id, {
+      state: 'new',
+      run: core.newId(),
+      request: null,
+      undone: JSON.stringify(undone),
+      doing: null,
+      query: null,
+      reason: null,
+      tries: 0,
+      try_at: core.now(),
+    });
   }
 
   function succeed(turn: ITurn, run: IPlatformRun): void {
@@ -117,14 +151,10 @@ export function createEnds(
     }
     const made = store.made(turn.run);
     if (shown === '' && !made.changed) return fail(turn, 'unavailable');
-    answer(turn, made, {
-      text: shown || ownOf(made, 'done'),
-      used,
-      sources,
-      ...(run.result?.cut === true || shown.length < text.length ? { cut: true } : {}),
-      ...(made.entries.length === 0 && ports.agent.promises(shown) ? { notOnAgenda: true } : {}),
-    });
-    store.end(turn, 'done', core.now());
+    const isCut = run.result?.cut === true || shown.length < text.length;
+    const said: ISaid = { text: shown, used, sources, ...(isCut ? { cut: true } : {}) };
+    if (!made.changed && !turn.undone && ports.agent.claims(shown)) return onceMore(turn, said);
+    tell(turn, made, said);
   }
 
   /** The same words again, after a little while, as a run of its own. Nothing was made or changed yet. */

@@ -3,10 +3,19 @@ import { numberOf, textOf, type ISql, type TRow, type TSqlValue } from '@robota-
 
 import type { TDoing, TErrorCode } from '../../shared/contract';
 import type { ICarriedOut, IOwnWork } from '../person/ports';
+import type { ISource } from './run';
 
 export type TLane = 'asked' | 'own';
 /** `new`: nothing is composed. `ready`: the exact request is kept, it may have arrived. `sent`: it has. */
 export type TTurnState = 'new' | 'ready' | 'sent' | 'done' | 'failed' | 'stopped';
+
+/** What a run answered, as the page would show it. */
+export interface ISaid {
+  text: string;
+  used: string[];
+  sources: ISource[];
+  cut?: true;
+}
 
 export interface ITurn {
   id: string;
@@ -17,6 +26,11 @@ export interface ITurn {
   request: string;
   refs: string;
   work?: IOwnWork;
+  /**
+   * What its first run answered, saying that it did something it had not done. The turn has its second and
+   * last run then. `memoryRev`: the change number of the memories when it was said.
+   */
+  undone?: ISaid & { memoryRev: number };
   composedAt: number;
   /** The change number of the memories when it was composed. */
   memoryRev: number;
@@ -45,7 +59,7 @@ export const TURN_TABLES = [
   [
     `CREATE TABLE turns (id TEXT PRIMARY KEY, lane TEXT NOT NULL CHECK (lane IN ('asked', 'own')),
       state TEXT NOT NULL CHECK (state IN ('new', 'ready', 'sent', 'done', 'failed', 'stopped')),
-      run TEXT NOT NULL UNIQUE, request TEXT, refs TEXT NOT NULL DEFAULT '{}', occurrence TEXT UNIQUE, work TEXT,
+      run TEXT NOT NULL UNIQUE, request TEXT, refs TEXT NOT NULL DEFAULT '{}', occurrence TEXT UNIQUE, work TEXT, undone TEXT,
       searches INTEGER NOT NULL DEFAULT 0, composed_at INTEGER NOT NULL DEFAULT 0,
       memory_rev INTEGER NOT NULL DEFAULT 0, doing TEXT, query TEXT, reason TEXT,
       tries INTEGER NOT NULL DEFAULT 0, try_at INTEGER, give_up_at INTEGER NOT NULL, ended_at INTEGER)`,
@@ -62,6 +76,7 @@ type TColumn =
   | 'run'
   | 'request'
   | 'refs'
+  | 'undone'
   | 'searches'
   | 'composed_at'
   | 'memory_rev'
@@ -82,6 +97,7 @@ function turnOf(row: TRow): ITurn {
     request: textOf(row, 'request'),
     refs: textOf(row, 'refs'),
     ...(has('work') ? { work: JSON.parse(textOf(row, 'work')) as IOwnWork } : {}),
+    ...(has('undone') ? { undone: JSON.parse(textOf(row, 'undone')) as ITurn['undone'] } : {}),
     composedAt: numberOf(row, 'composed_at'),
     memoryRev: numberOf(row, 'memory_rev'),
     ...(has('doing') ? { doing: row['doing'] as TDoing } : {}),
@@ -133,7 +149,7 @@ export function createStore(sql: ISql) {
     /** Keeps that it was and how it ended, and nothing of what was said in it. */
     end(turn: ITurn, state: 'done' | 'failed' | 'stopped', now: number, reason?: TErrorCode): void {
       sql.run(
-        `UPDATE turns SET state = ?, reason = ?, ended_at = ?, request = NULL, refs = '{}', work = NULL,
+        `UPDATE turns SET state = ?, reason = ?, ended_at = ?, request = NULL, refs = '{}', work = NULL, undone = NULL,
          doing = NULL, query = NULL, try_at = NULL WHERE id = ?`,
         state,
         reason ?? null,

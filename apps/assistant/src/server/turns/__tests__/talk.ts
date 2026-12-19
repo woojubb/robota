@@ -22,6 +22,7 @@ export function talk(options: IStageOptions = {}) {
       at?: number;
       searches: number;
       own?: IOwnWork;
+      undone?: string;
       history: string[];
     }[],
     /** Every call to the platform and to the service, as `METHOD path` or the name. */
@@ -36,6 +37,8 @@ export function talk(options: IStageOptions = {}) {
     looking: true,
     /** Words that make the stand-in say the answer promises something. */
     promise: 'I will tell you',
+    /** The same for saying that something was done. */
+    claim: 'It is saved',
   };
 
   const reach = {
@@ -51,12 +54,20 @@ export function talk(options: IStageOptions = {}) {
   };
 
   const agent: IAgent = {
-    compose({ words, at, own, searches }) {
+    compose({ words, at, own, searches, undone }) {
       const history = s.ports.thread
         .history({ entries: 40, chars: 10_000, eachChars: 1_000 })
         .map(({ role, text }) => `${role}: ${text}`);
-      seen.composed.push({ words, at, searches, history, ...(own ? { own } : {}) });
-      const request = { input: words, instructions: new Date(s.world.now).toISOString() };
+      seen.composed.push({
+        words,
+        at,
+        searches,
+        history,
+        ...(own ? { own } : {}),
+        ...(undone === undefined ? {} : { undone }),
+      });
+      const instructions = [new Date(s.world.now).toISOString(), undone ?? ''].join(' ').trim();
+      const request = { input: words, instructions };
       return { request, refs: '{"kept":0}', units: 5_000, searches: Math.min(searches, 2) };
     },
     refs(kept) {
@@ -95,6 +106,7 @@ export function talk(options: IStageOptions = {}) {
       };
     },
     promises: (text) => text.includes(seen.promise),
+    claims: (text) => text.includes(seen.promise) || text.includes(seen.claim),
   };
 
   const ports = {
@@ -150,8 +162,12 @@ export function talk(options: IStageOptions = {}) {
       return answer;
     },
     /** Says it, and loses the object at that call. */
-    async sayAndLose(text: string, at: RegExp, arrived: boolean) {
-      const lost = losing.at((call) => at.test(call), arrived);
+    async sayAndLose(
+      text: string,
+      at: RegExp | ((call: string, index: number) => boolean),
+      arrived: boolean,
+    ) {
+      const lost = losing.at(at instanceof RegExp ? (call) => at.test(call) : at, arrived);
       await self.post(text);
       await lost;
       s.restart();

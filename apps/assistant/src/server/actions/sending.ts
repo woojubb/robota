@@ -1,5 +1,5 @@
 /** Sends an approved letter, and never a second time when the first may have gone out. */
-import { fill } from '@robota-sdk/service-kit';
+import { fill, visible } from '@robota-sdk/service-kit';
 
 import type { TActionState } from '../../shared/contract';
 import { ask, LOST_MS, mailOut } from '../delivery/outside';
@@ -35,7 +35,8 @@ export function createSending(
       core.change(() => rows.count(id));
     }
     const { email, callMe, locale } = ports.profile.get();
-    const from = { email, ...(callMe ? { name: callMe } : {}) };
+    const name = visible(callMe ?? '');
+    const from = { email, ...(name ? { name } : {}) };
     return mailOut(host, 'letter', letterMail({ letter, from, locale, stopLink }));
   }
 

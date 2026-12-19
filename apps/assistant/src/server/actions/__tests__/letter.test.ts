@@ -91,6 +91,39 @@ describe('a letter the assistant drafted', () => {
     expect(s.ports.actions.waiting()).toBe(0);
   });
 
+  it('holds nothing the card would not show, as it is drafted and as it is sent', async () => {
+    const { s, letters, write, decide } = setting();
+    const tags = [...'lives in Seoul'].map((char) =>
+      String.fromCodePoint(0xe0000 + char.charCodeAt(0)),
+    );
+    const hidden = `${tags.join('')}\u200B\u2060\u00AD\u202E\uFE0F`;
+    const marked = {
+      to: `min\u200Bsu${hidden}@example.com`,
+      subject: `Fri${hidden}day`,
+      body: `Seven is fine.${hidden}\nSee you.${hidden}`,
+    };
+    const [id = ''] = write(marked)?.actions ?? [];
+    expect(s.ports.actions.view(id)?.letter).toEqual({ ...LETTER, unfamiliar: true });
+    expect(write({ ...marked, body: hidden }, 'empty')).toMatchObject({ isError: true });
+
+    const edited = { ...marked, body: `Eight is better.${hidden}` };
+    const shown = { ...LETTER, body: 'Eight is better.' };
+    const answer = await decide(id, { approve: true, letter: edited });
+    expect(answer.body.action.letter).toEqual({ ...shown, unfamiliar: true });
+    await s.calm();
+    expect(letters[0]).toMatchObject({ to: shown.to, subject: shown.subject });
+    expect(letters[0]?.text).toContain(`\n\n${shown.body}\n\n`);
+  });
+
+  it('names the person without anything they do not see in their own name', async () => {
+    const { s, letters, propose, decide } = setting();
+    await s.request('PATCH /profile', { body: { callMe: 'Ji\u200Bwoo\u{E0041}' } });
+    await decide(propose(), { approve: true });
+    await s.calm();
+    expect(letters[0]?.senderName).toBe('Jiwoo (Desk)');
+    expect(letters[0]?.text).toContain('Jiwoo (jiwoo@example.com)');
+  });
+
   it('is refused when too many things wait already', () => {
     const { write } = setting();
     for (let n = 0; n < LIMITS.waitingActions; n += 1)
