@@ -17,6 +17,7 @@ import {
   type IAgentMcpServer,
 } from './mcp-connection.js';
 import { refuse } from './refuse.js';
+import { offeredParameters } from './tool-parameters.js';
 import { READ_PAGE, WEB_SEARCH, type IWebSource } from './web-access.js';
 
 export type { IWebSource } from './web-access.js';
@@ -47,13 +48,16 @@ export const DEFAULT_WEB_SEARCHES = 3;
 export const MAX_WEB_SEARCHES = 8;
 export const DEFAULT_WEB_PAGES = 2;
 export const MAX_WEB_PAGES = 5;
-export const MAX_WITHHELD_WORDS = 100;
+export const MAX_WITHHELD_WORDS = 600;
 export const MAX_WITHHELD_WORD_CHARS = 64;
 
 export interface IAgentTool {
   name: string;
   description: string;
-  /** A JSON Schema object describing the tool's arguments. */
+  /**
+   * A JSON Schema object describing the tool's arguments. One with a part that no model could be told of
+   * is refused, so a tool that was taken is always offered.
+   */
   parameters: Record<string, unknown>;
 }
 
@@ -385,6 +389,17 @@ export function createAgentRunCapability(
         connections,
         maxModelCalls: parsed.data.maxModelCalls ?? DEFAULT_MODEL_CALLS,
       };
+    },
+    check({ tools }) {
+      tools.forEach(({ name, parameters }, index) => {
+        const [first] = offeredParameters(parameters).refused;
+        if (!first) return;
+        const place = ['tools', index, 'parameters', ...(first.path ? [first.path] : [])];
+        throw new DomainError(
+          'invalid_request',
+          `${place.join('.')}: tool "${name}": ${first.reason}`,
+        );
+      });
     },
     normalizeAnswer(raw: unknown, asked: unknown): IAgentRunAnswer {
       const parsed = answerSchema.safeParse(raw);

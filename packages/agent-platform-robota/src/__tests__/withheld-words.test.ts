@@ -103,8 +103,9 @@ describe('what a run withholds from the web', () => {
   });
 
   it('answers soon, however the text is made', () => {
-    const withhold = Array.from({ length: 100 }, (_, i) => 'ab'.repeat(30) + i);
+    const withhold = Array.from({ length: 600 }, (_, i) => 'ab'.repeat(30) + i);
     for (const text of [
+      'ab '.repeat(85),
       '1 '.repeat(1_000),
       'a@a.'.repeat(500),
       'ab '.repeat(700),
