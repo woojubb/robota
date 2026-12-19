@@ -1,9 +1,9 @@
-// What a delivery asks the live site as a visitor would: one question to the guide agent. While the data
-// object adopts a deployment it may answer an error for a moment, which a visitor's page meets by asking
+// What a delivery asks the live site as a visitor would: one question to the guide agent, when the live page
+// names one (GUIDE_AGENTS), which must end `done` with a reply that is not empty. While the data object adopts a deployment it may answer an error for a moment, which a visitor's page meets by asking
 // again; so does this.
 import { randomBytes } from 'node:crypto';
 
-import { askSite } from '@robota-sdk/service-kit/delivery';
+import { askSite, fetchSite } from '@robota-sdk/service-kit/delivery';
 
 const TURN_TIMEOUT_MS = 180_000;
 /** Refusals of a service that works and only has no room now, such as a day used up. */
@@ -59,4 +59,16 @@ export async function askGuide(site, slug, { every = 2_000, within = TURN_TIMEOU
       );
     if (status >= 500 || tooOften) await pause(every);
   }
+}
+
+/** Resolves to what was seen; throws when a visitor could not be answered. */
+export async function checkLive(site, times) {
+  const page = await (await fetchSite(`${site}/`)).text();
+  const guides = /<meta name="desk-guide" content="([^"]*)"/u.exec(page)?.[1]?.split(' ') ?? [];
+  const slug = (guides.find((entry) => entry.startsWith('en:')) ?? guides[0])?.split(':')[1];
+  if (!slug) return 'healthy; no guide agent is set, so no visitor turn ran';
+  const answer = await askGuide(site, slug, times);
+  return answer.startsWith('answered')
+    ? `a visitor turn with the guide agent was ${answer}`
+    : `the service answered, but no turn could run (${answer})`;
 }

@@ -1,7 +1,8 @@
 /** The small page behind the link at the end of a mail. Opening it changes nothing; its button does. */
-import { escapeHtml, type TRoute } from '@robota-sdk/service-kit';
+import { escapeHtml, preferredLocale, type TRoute } from '@robota-sdk/service-kit';
 
 import type { TLocale } from '../../shared/contract';
+import { LANGUAGE } from '../language';
 import { words } from '../messages/mail';
 import type { IDirectoryObject, TRemote } from '../objects';
 import { readStopToken } from './stop-tokens';
@@ -18,12 +19,6 @@ const HEADERS = {
 const STYLE =
   ':root{color-scheme:light dark}body{font:16px/1.6 system-ui,sans-serif;max-width:32rem;margin:20vh auto 0;padding:0 1.5rem}h1{font-size:1.25rem}button{font:inherit;padding:.6rem 1.2rem}';
 
-/** A recipient of a letter has no settings here: the browser's first language of ours decides. */
-function localeOf(request: Request): TLocale {
-  const accepted = request.headers.get('accept-language') ?? '';
-  return /(?:^|,)\s*(ko|en)\b/iu.exec(accepted)?.[1]?.toLowerCase() === 'en' ? 'en' : 'ko';
-}
-
 function page(locale: TLocale, title: string, text: string, button?: string): string {
   const form = button ? `<form method="post"><button>${escapeHtml(button)}</button></form>` : '';
   return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${escapeHtml(title)}</title><style>${STYLE}</style></head><body><main><h1>${escapeHtml(title)}</h1><p>${escapeHtml(text)}</p>${form}</main></body></html>`;
@@ -37,7 +32,8 @@ export function stopRoutes(deps: {
   const answer =
     (acts: boolean): TRoute[2] =>
     async ({ request, params }) => {
-      const locale = localeOf(request);
+      // A recipient of a letter has no settings here, so the browser decides.
+      const locale = preferredLocale(request.headers.get('accept-language'), LANGUAGE);
       const { title, button, broken, ...kinds } = words[locale].stop;
       const stop = await readStopToken(deps.secret, params[0] ?? '');
       if (!stop)
