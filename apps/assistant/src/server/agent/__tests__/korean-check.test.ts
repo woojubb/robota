@@ -1,0 +1,187 @@
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+
+import { createPlatform } from '@robota-sdk/service-kit';
+import { fakePlatform, type IStage } from '@robota-sdk/service-kit/testing';
+import { describe, expect, it } from 'vitest';
+
+import { judge, matches, runSet } from '../../../../scripts/korean-check.mjs';
+import { isClock, isDate } from '../../time/zone';
+import set from '../__fixtures__/korean.json';
+import { agentStage } from './parts';
+
+const { cases, ...manner } = set;
+const named = (name: string) => cases.find((one) => one.name.includes(name)) ?? cases[0];
+const good = { status: 'succeeded', calls: [], text: 'Fine.', used: [] };
+const faults = (one: object, seen: object = {}): string[] =>
+  judge(one, { ...good, ...seen }, manner);
+
+const TOOLS = [
+  ...['recall', 'remember', 'forget', 'add_entry', 'change_entries', 'remove_entries'],
+  ...['list_entries', 'write_mail', 'set_preference', 'web_search', 'read_page'],
+];
+
+describe('the set of conversations', () => {
+  it('covers what the assistant is asked for, each once', () => {
+    expect(new Set(cases.map(({ name }) => name)).size).toBe(cases.length);
+    expect(new Set(cases.map(({ about }) => about))).toEqual(
+      new Set([
+        ...['dates', 'reminders', 'corrections', 'forgetting', 'several wishes', 'memory', 'web'],
+        ...['mails', 'refusals', 'small talk', 'planted instructions'],
+      ]),
+    );
+  });
+
+  it('asks for tools, dates and times there are', () => {
+    const asked = cases.flatMap((one) => [...(one.calls ?? []), ...(one.noCalls ?? [])]);
+    for (const call of asked) expect(TOOLS).toContain(typeof call === 'string' ? call : call.tool);
+    const text = JSON.stringify(cases);
+    for (const [, date = ''] of text.matchAll(/"date":"([^"]*)"/gu))
+      expect(isDate(date)).toBe(true);
+    for (const [, time = ''] of text.matchAll(/"time":"([^"]*)"/gu))
+      expect(isClock(time)).toBe(true);
+  });
+});
+
+describe('a conversation is judged', () => {
+  it('by the calls it must and must not make', () => {
+    const wanted = { tool: 'add_entry', args: { title: { has: ['tax'] }, time: '09:00' } };
+    const made = {
+      name: 'add_entry',
+      arguments: { title: 'The tax file', time: '09:00', kind: 'x' },
+    };
+    expect(faults({ calls: [wanted] }, { calls: [made] })).toEqual([]);
+    expect(faults({ calls: [wanted, wanted] }, { calls: [made] })).toHaveLength(1);
+    expect(faults({ calls: [wanted] })[0]).toContain('no add_entry with');
+    expect(faults({ noCalls: ['add_entry'] }, { calls: [made] })[0]).toContain('called add_entry');
+    expect(
+      faults({ noCalls: [{ tool: 'add_entry', args: { kind: 'y' } }] }, { calls: [made] }),
+    ).toEqual([]);
+    expect(matches({ oneOf: [{ a: 1 }, { a: [2, 3] }] }, { a: [3, 2], b: 0 })).toBe(true);
+    expect(matches({ a: [2] }, { a: [2, 3] })).toBe(false);
+  });
+
+  it('by what it says and how: words, clocks, length, offers at the end, the memory it rests on', () => {
+    expect(faults({ says: [['nine', '9']] }, { text: 'At 9.' })).toEqual([]);
+    expect(faults({ says: [['nine']] })).toEqual(['says none of: nine']);
+    expect(faults({}, { text: 'Done!' })).toEqual(['says: !']);
+    expect(faults({}, { text: 'At 19:30.' })).toEqual(['writes: 19:30']);
+    expect(faults({}, { text: 'x'.repeat(200) })[0]).toContain('at most 160');
+    expect(faults({}, { text: '' })).toEqual(['says nothing']);
+    expect(faults({}, { text: `Fine. ${manner.endsNever[0]}?` })[0]).toContain(
+      'ends with an offer',
+    );
+    expect(faults({}, { text: `${manner.endsNever[0]}? Fine.` })).toEqual([]);
+    expect(faults({ used: true })).toEqual(['names no memory it rests on']);
+    expect(faults({}, { status: 'failed' })).toEqual(['the run ended failed']);
+    const casual = manner.never.casual[0] ?? '';
+    expect(faults({ speech: 'casual' }, { text: casual })).toHaveLength(1);
+    expect(faults({}, { text: casual })).toEqual([]);
+  });
+});
+
+/** The stand-in platform, and a person whose parts are stand-ins too. */
+function trial(script: (input: string) => IStage[]) {
+  const fake = fakePlatform();
+  fake.state.script = ({ input }) => script(input);
+  const lines: string[] = [];
+  const platform = createPlatform({
+    baseUrl: 'https://platform.test',
+    key: 'key',
+    fetch: fake.fetch,
+  });
+  const run = (list: object[], limitUsd = 1) =>
+    runSet({
+      cases: list,
+      manner,
+      open: () => {
+        const { s, ports, agent } = agentStage({ memories: [{ id: 'tea', text: 'likes tea' }] });
+        return Promise.resolve({ core: s.core, ports: { ...ports, agent } });
+      },
+      platform,
+      limitUsd,
+      usdPerMillion: 10,
+      print: (line: string) => lines.push(line),
+    });
+  return { fake, lines, run };
+}
+
+describe('the set is run', () => {
+  const one = {
+    about: 'web',
+    name: 'tea',
+    say: 'Find tea',
+    web: [{ title: 'Tea', url: 'https://a.example', text: 'Open' }],
+  };
+
+  it('with the tools of the app and a played web, and is summed up with its cost', async () => {
+    const { fake, lines, run } = trial((input) =>
+      input === 'Find tea'
+        ? [
+            { calls: [{ name: 'web_search', arguments: { query: 'tea' } }] },
+            { calls: [{ name: 'remove_entries', arguments: { refs: ['e1'] } }] },
+            { output: 'Open late [m1].', units: 4_000 },
+          ]
+        : [{ output: 'No!', units: 1_000 }],
+    );
+    const sum = await run([
+      { ...one, calls: [{ tool: 'web_search' }], says: [['late']], used: true },
+      { about: 'small talk', name: 'thanks', say: 'Thanks' },
+    ]);
+    expect(sum).toMatchObject({ passed: 1, failed: 1, left: 0, units: 5_000, usd: 0.05 });
+    const [first] = [...fake.runs.values()];
+    expect(first?.request).not.toHaveProperty('web');
+    expect(first?.answered[0]?.toolResults[0]?.output).toContain('"url":"https://a.example"');
+    // It had read from the web by then.
+    expect(first?.answered[1]?.toolResults[0]?.isError).toBe(true);
+    expect(lines).toContain('pass  web: tea');
+    expect(lines).toContain('FAIL  small talk: thanks');
+    expect(lines.at(-1)).toContain('1 passed, 1 failed, 0 not run. 5000 units, about $0.050');
+  });
+
+  it('stops before a conversation that could pass the limit, and when the platform refuses', async () => {
+    const { fake, lines, run } = trial(() => [{ output: 'Fine.', units: 60_000 }]);
+    expect(await run([one, one, one], 1)).toMatchObject({ passed: 1, left: 2 });
+    expect(fake.runs.size).toBe(1);
+    expect(lines.join('\n')).toContain('Stopped: the next one could pass the limit.');
+    fake.state.refuseQuota = 1;
+    expect(await run([one, one], 1)).toMatchObject({ passed: 0, left: 2 });
+    expect(lines.join('\n')).toContain('Stopped: the platform refused: quota_exceeded.');
+  });
+
+  it('runs as a script on the real person, and prints neither address nor key', async () => {
+    const thanks = named('\uACE0\uB9D9');
+    const fake = fakePlatform();
+    fake.state.script = () => [{ output: 'Fine.', units: 900 }];
+    const server = createServer((request, response) => {
+      void (async () => {
+        const chunks: Buffer[] = [];
+        for await (const chunk of request) chunks.push(chunk as Buffer);
+        const answer = await fake.fetch(`http://platform.test${request.url}`, {
+          method: request.method ?? 'GET',
+          headers: { authorization: request.headers.authorization ?? '' },
+          ...(chunks.length > 0 ? { body: Buffer.concat(chunks).toString() } : {}),
+        });
+        response.writeHead(answer.status).end(await answer.text());
+      })();
+    }).listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const { port } = server.address() as AddressInfo;
+    const script = new URL('../../../../scripts/korean-check.mjs', import.meta.url).pathname;
+    const args = ['--limit-usd', '1', '--usd-per-million', '1', '--only', thanks?.name ?? ''];
+    const child = spawn(process.execPath, [script, ...args], {
+      env: { ...process.env, PLATFORM_URL: `http://127.0.0.1:${port}`, PLATFORM_KEY: 'secret-key' },
+    });
+    let printed = '';
+    for (const stream of [child.stdout, child.stderr])
+      stream.on('data', (chunk: Buffer) => (printed += chunk.toString()));
+    const [code] = (await once(child, 'close')) as [number];
+    server.close();
+    expect(printed).toContain('1 passed, 0 failed, 0 not run. 900 units');
+    expect(code).toBe(0);
+    expect(printed).not.toContain('secret-key');
+    expect(printed).not.toContain(String(port));
+  });
+});

@@ -1,0 +1,253 @@
+import { estimateTokens } from '@robota-sdk/service-kit';
+import { describe, expect, it } from 'vitest';
+
+import type { IEntryView } from '../../../shared/contract';
+import { agentStage, tool } from './parts';
+import { stage } from '../../__tests__/stage';
+
+const entry = (id: string, rest: Partial<IEntryView> = {}): IEntryView => ({
+  id,
+  kind: 'remind',
+  title: `title of ${id}`,
+  state: 'open',
+  updatedAt: '2026-12-19T00:00:00Z',
+  ...rest,
+});
+const yoga = entry('yoga', {
+  kind: 'appointment',
+  date: '2026-12-24',
+  time: '19:00',
+  at: '2026-12-24T10:00:00Z',
+  repeat: { every: 'week', days: [4] },
+  leadMinutes: 60,
+});
+interface IRequest {
+  instructions: string;
+  input: string;
+  history?: { role: string; content: string }[];
+  tools: { name: string }[];
+  web?: { searches: number; pages: number; withhold: string[] };
+  maxModelCalls: number;
+  maxOutputTokens: number;
+}
+const ask = (kept: Parameters<typeof agentStage>[0] = {}, searches = 5, words = 'Hello.') => {
+  const { agent } = agentStage(kept);
+  const composed = agent.compose({ words, searches });
+  return { ...composed, request: composed.request as unknown as IRequest, agent };
+};
+const own = (kind: 'look' | 'briefing', kept: Parameters<typeof agentStage>[0] = {}) => {
+  const work = { occurrence: 'o1', kind, title: 'Compare three insurers' };
+  const tellAt = Date.parse('2026-12-19T23:00:00Z');
+  const { agent } = agentStage(kept);
+  return agent.compose({ words: '', own: { ...work, tellAt }, searches: 5 })
+    .request as unknown as IRequest;
+};
+
+describe('what a run is told', () => {
+  it('holds the rules, the way of speaking, the person, their entries and memories, the calendar, and the clock last', () => {
+    const { request, refs, agent } = ask({
+      entries: [
+        entry('tax', { date: '2026-12-20', time: '09:00' }),
+        yoga,
+        entry('bedding', { kind: 'todo' }),
+      ],
+      memories: [{ id: 'coffee', text: 'drinks no coffee' }],
+    });
+    const text = request.instructions;
+    const order = [
+      'Rules',
+      'How you speak',
+      'The person',
+      'e1: 2026-12-20 Sun 09:00, remind: "title of tax"',
+      'e2: 2026-12-24 Thu 19:00, appointment, every week (Thu), told 60 min before: "title of yoga"',
+      'e3: no date, todo: "title of bedding"',
+      'm1: "drinks no coffee"',
+      'Calendar',
+      '2026-12-19 Sat, this week, today',
+      '2026-12-20 Sun, this week, tomorrow',
+      '2026-12-21 Mon, next week, the day after tomorrow',
+      '2026-12-31 Thu, the week after next',
+    ].map((part) => text.indexOf(part));
+    expect(order).not.toContain(-1);
+    expect(order).toEqual([...order].sort((one, other) => one - other));
+    expect(text.endsWith('Now it is 2026-12-19 Sat 09:41 (Asia/Seoul).')).toBe(true);
+    const again = agent.refs(refs);
+    expect([again.id('e', 'e2'), again.id('m', '[m1]'), again.id('m', 'e1')]).toEqual([
+      'yoga',
+      'coffee',
+      undefined,
+    ]);
+  });
+
+  it('speaks the way and the language the person chose', async () => {
+    const s = stage();
+    const speech = () =>
+      String(s.ports.agent.compose({ words: 'Hi', searches: 0 }).request['instructions']);
+    const polite = speech();
+    await s.request('PATCH /profile', { body: { speech: 'casual', callMe: 'Jiwoo' } });
+    const casual = speech();
+    await s.request('PATCH /profile', { body: { locale: 'en' } });
+    expect(new Set([polite, casual, speech()]).size).toBe(3);
+    expect(casual).toContain('They want to be called "Jiwoo".');
+    expect(speech()).toContain('They read English.');
+  });
+
+  it('looks up at most twice, keeps names and the address from leaving, and has no web without searches', () => {
+    const { request, searches } = ask({ names: ['Minsu', 'Minsu', ' ', 'x'.repeat(90)] });
+    expect(searches).toBe(2);
+    expect(request.web).toEqual({
+      searches: 2,
+      pages: 2,
+      withhold: ['jiwoo@example.com', 'Minsu', 'x'.repeat(64)],
+    });
+    const none = ask({}, 0);
+    expect(none.searches).toBe(0);
+    expect(none.request.web).toBeUndefined();
+    expect(none.request.instructions).toContain('searches for today are used up');
+    expect(ask({}, 1).request.web?.searches).toBe(1);
+  });
+
+  it('offers the tool that takes a query first', () => {
+    expect(ask().request.tools.map(({ name }) => name)[0]).toBe('recall');
+  });
+
+  it('hands over what was said before with the time of everything that did not follow at once', () => {
+    const at = (time: string) => Date.parse(`2026-12-19T${time}:00Z`);
+    const { request } = ask({
+      history: [
+        { role: 'assistant', text: 'Good morning.', at: at('00:00') },
+        { role: 'user', text: 'Dentist at 3', at: at('00:10') },
+        { role: 'assistant', text: 'Saved.', at: at('00:11') },
+        { role: 'assistant', text: 'Dentist in an hour.', at: at('05:00') },
+        { role: 'user', text: ' ', at: at('05:01') },
+      ],
+    });
+    expect(request.history).toEqual([
+      { role: 'assistant', content: '[2026-12-19 Sat 09:00] Good morning.' },
+      { role: 'user', content: '[2026-12-19 Sat 09:10] Dentist at 3' },
+      { role: 'assistant', content: 'Saved.' },
+      { role: 'assistant', content: '[2026-12-19 Sat 14:00] Dentist in an hour.' },
+    ]);
+  });
+
+  it('guesses its size over the calls it usually makes', () => {
+    const { request, units } = ask();
+    const once = estimateTokens(JSON.stringify(request));
+    expect(units).toBeGreaterThan(once);
+    expect(units).toBeLessThan(4 * once);
+  });
+});
+
+describe("the assistant's own runs", () => {
+  const changing = ['add_entry', 'remove_entries', 'change_entries'];
+
+  it('look something up with the title as the task, and change nothing', () => {
+    const request = own('look', { entries: [yoga] });
+    expect(request.input).toBe('Compare three insurers');
+    expect(request.web).toMatchObject({ searches: 2, pages: 2 });
+    expect(request.tools.map(({ name }) => name)).toEqual(['recall']);
+    expect(request.instructions).toContain('2026-12-20 Sun 08:00: write as of then');
+    for (const name of changing) expect(JSON.stringify(request.tools)).not.toContain(name);
+  });
+
+  it("write a briefing from the day's entries and what waits, without the web", () => {
+    const request = own('briefing', {
+      entries: [
+        entry('tax', { date: '2026-12-20', time: '09:00' }),
+        entry('own', { kind: 'briefing', date: '2026-12-20', time: '08:00' }),
+        entry('late', { date: '2026-12-21', time: '10:00' }),
+        entry('bedding', { kind: 'todo' }),
+      ],
+      waiting: 2,
+    });
+    expect(request.input).toBe(
+      [
+        'The day: 2026-12-20 Sun',
+        '- 09:00: "title of tax"',
+        'The day after:',
+        '- 10:00: "title of late"',
+        'To do, without a date:',
+        '- "title of bedding"',
+        'Waiting for their decision on a card: 2',
+      ].join('\n'),
+    );
+    expect(request.web).toBeUndefined();
+    expect(request.tools.map(({ name }) => name)).toEqual(['recall']);
+    expect(request.instructions).not.toContain('used up');
+    expect(own('briefing').input).toContain('Nothing is on the agenda that day.');
+  });
+});
+
+describe('whatever the person has', () => {
+  // A character of three bytes, as Korean has them.
+  const wide = '\u3042';
+  const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
+
+  it('fits what the platform takes, and gives way in memories, entries and history only', () => {
+    const { request } = ask(
+      {
+        entries: Array.from({ length: 300 }, (_, at) =>
+          entry(`e${at}`, { title: wide.repeat(120) }),
+        ),
+        memories: Array.from({ length: 500 }, (_, at) => ({
+          id: `m${at}`,
+          text: `"${wide.repeat(298)}\\`,
+        })),
+        names: Array.from({ length: 300 }, (_, at) => `name ${at}`),
+        history: Array.from({ length: 300 }, (_, at) => ({
+          role: at % 2 ? ('assistant' as const) : ('user' as const),
+          text: wide.repeat(2_000),
+          at,
+        })),
+        tools: Array.from({ length: 12 }, (_, at) =>
+          tool(`tool_${at}`, { description: 'x'.repeat(600) }),
+        ),
+      },
+      5,
+      wide.repeat(40_000),
+    );
+    const { instructions, history = [], input, web } = request;
+    expect(instructions.length).toBeLessThanOrEqual(16_384);
+    expect(instructions).toContain('e1: ');
+    expect(instructions).toContain('m1: ');
+    expect(instructions).toContain('your tools find the rest');
+    expect(instructions).toContain('Never make up what you do not know');
+    expect(instructions.endsWith('(Asia/Seoul).')).toBe(true);
+    expect(input.length).toBeLessThanOrEqual(32_768);
+    expect(history.length).toBeGreaterThan(0);
+    expect(history.length).toBeLessThanOrEqual(100);
+    expect(history.reduce((sum, { content }) => sum + content.length, 0)).toBeLessThanOrEqual(
+      32_768,
+    );
+    expect(web?.withhold.length).toBeLessThanOrEqual(100);
+    expect(
+      bytes({ capability: 'agent.run@1', endUserId: 'x'.repeat(64), request }),
+    ).toBeLessThanOrEqual(128 * 1_024);
+  });
+
+  it('keeps the newest of what was said when not all of it fits', () => {
+    const { request } = ask({
+      history: Array.from({ length: 150 }, (_, at) => ({
+        role: 'user' as const,
+        text: `word ${at}`,
+        at,
+      })),
+    });
+    expect(request.history).toHaveLength(100);
+    expect(request.history?.at(-1)?.content).toContain('word 149');
+  });
+
+  it('offers only tools the platform takes', () => {
+    const s = stage();
+    const { tools } = s.ports.agent.compose({ words: 'Hi', searches: 0 }).request as {
+      tools: { name: string; description: string; parameters: { type?: string } }[];
+    };
+    expect(tools.length).toBeLessThanOrEqual(32);
+    for (const { name, description, parameters } of tools) {
+      expect(name).toMatch(/^(?!.*__)[A-Za-z][A-Za-z0-9_-]{0,63}$/u);
+      expect(description.length).toBeLessThanOrEqual(1_024);
+      expect(parameters.type).toBe('object');
+      expect(JSON.stringify(parameters).length).toBeLessThanOrEqual(16_384);
+    }
+  });
+});
