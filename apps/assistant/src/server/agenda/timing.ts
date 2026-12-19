@@ -1,6 +1,6 @@
 /** When an entry happens, when it is spoken of, and when what it says is prepared. Writes nothing. */
-import { nextTime } from '../time/repeat';
-import { zonedTime } from '../time/zone';
+import { nextTime, zonedTime } from '@robota-sdk/service-kit';
+
 import type { IEntry } from './entries';
 import { unfit, type IWish } from './wish';
 
@@ -32,7 +32,7 @@ export function eventAfter(
   zone: string,
 ): number | undefined {
   return entry.repeat && entry.date && entry.time
-    ? nextTime(entry.repeat, entry.date, entry.time, zone, after)
+    ? nextTime({ repeat: entry.repeat, start: entry.date, time: entry.time, zone }, after)
     : undefined;
 }
 

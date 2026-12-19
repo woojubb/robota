@@ -1,9 +1,10 @@
 /** What people change on the agenda, by hand or by asking for it. */
+import { zonedParts } from '@robota-sdk/service-kit';
+
 import { LIMITS, type IProfile } from '../../shared/contract';
 import type { ICore } from '../person/core';
 import { refuse } from '../person/feature';
 import type { IPorts } from '../person/ports';
-import { zonedParts } from '../time/zone';
 import { DAY_MS, type IEntry, type TEntries } from './entries';
 import type { TOccurrences } from './occurrences';
 import { eventAfter, following, planned, prepareAt, resumed, type TMoments } from './timing';

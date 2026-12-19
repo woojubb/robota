@@ -1,28 +1,21 @@
-import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+
+import { schemaOfSource } from '@robota-sdk/service-kit/delivery';
+import { expect, it } from 'vitest';
 
 // Plain JavaScript, as the delivery runs it.
-import { liveSchema, missingSecrets } from '../../../scripts/readiness.mjs';
+import { isAssistant } from '../../../scripts/live-check.mjs';
+import { SCHEMA_VERSION } from '../schema-version';
 
-describe('what a delivery looks at before it takes the hostname', () => {
-  it('takes only an answer that counts who is late for the assistant’s', () => {
-    expect(liveSchema({ ok: true, schema: 8, late: 0 })).toBe(8);
-    expect(liveSchema({ ok: true, schema: 8, late: 2 })).toBe(8);
-    // The visitor service, which had the hostname before, with a store of its own.
-    expect(liveSchema({ ok: true, schema: 99 })).toBeUndefined();
-    expect(liveSchema({})).toBeUndefined();
-  });
+it('a delivery reads the commit’s schema from its source without running it', () => {
+  const source = readFileSync(new URL('../schema-version.ts', import.meta.url), 'utf8');
+  expect(schemaOfSource(source)).toBe(SCHEMA_VERSION);
+});
 
-  it('names the secrets that are not set, and the one for the live check only where it runs', () => {
-    const listed = (...names: string[]) =>
-      JSON.stringify(names.map((name) => ({ name, type: 'secret_text' })));
-    const all = ['PLATFORM_KEY', 'SESSION_SECRET', 'PUSH_PRIVATE_KEY'];
-    expect(missingSecrets(listed(...all), false)).toEqual([]);
-    expect(missingSecrets(listed(...all), true)).toEqual(['CHECK_TOKEN']);
-    expect(missingSecrets(listed(...all, 'CHECK_TOKEN'), true)).toEqual([]);
-    expect(missingSecrets(listed('SESSION_SECRET'), false)).toEqual([
-      'PLATFORM_KEY',
-      'PUSH_PRIVATE_KEY',
-    ]);
-    expect(missingSecrets(listed(), false)).toEqual(all);
-  });
+it('a delivery takes only an answer that counts who is late for the assistant’s', () => {
+  expect(isAssistant({ ok: true, schema: 8, late: 0 })).toBe(true);
+  expect(isAssistant({ ok: true, schema: 8, late: 2 })).toBe(true);
+  // The visitor service, which had the hostname before, with a store of its own.
+  expect(isAssistant({ ok: true, schema: 99 })).toBe(false);
+  expect(isAssistant({})).toBe(false);
 });

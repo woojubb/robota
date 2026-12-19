@@ -11,11 +11,14 @@ import en from '../messages/en.json';
 import ko from '../messages/ko.json';
 import LegalPage from '../site/LegalPage';
 import { Site } from '../site/Site';
-import { renderPage, renderSitemap } from '../static/render';
-import { fillShell } from '../static/shell';
+import { renderPage, renderSite } from '../static/render';
 import { createWords } from '../words';
 
+const ORIGIN = 'https://desk.test';
 const PAGES = STATIC_PAGES.flatMap((page) => LOCALES.map((locale) => ({ page, locale })));
+
+const fileOf = (name: string) =>
+  renderSite({ origin: ORIGIN, shell }).find(({ fileName }) => fileName === name)?.source ?? '';
 
 describe('the pages built as complete HTML', () => {
   let root: Root | undefined;
@@ -30,7 +33,7 @@ describe('the pages built as complete HTML', () => {
     const { page, locale } = entry;
     history.replaceState(null, '', staticPath(page, locale));
     const container = document.body.appendChild(document.createElement('div'));
-    container.innerHTML = renderPage(page, locale).body;
+    container.innerHTML = renderPage(page, locale, ORIGIN).body;
     const before = container.innerHTML;
     const heading = container.querySelector('h1');
     const complaints: unknown[] = [];
@@ -56,7 +59,7 @@ describe('the pages built as complete HTML', () => {
   });
 
   it.each(PAGES)('$page in $locale holds nothing the content policy blocks', (entry) => {
-    const { head, body } = renderPage(entry.page, entry.locale);
+    const { head, body } = renderPage(entry.page, entry.locale, ORIGIN);
     expect(head + body).not.toMatch(/<script|<style|\sstyle=|\son[a-z]+=/u);
   });
 
@@ -65,7 +68,7 @@ describe('the pages built as complete HTML', () => {
       ['en', en],
       ['ko', ko],
     ] as const) {
-      const { body } = renderPage('landing', locale);
+      const { body } = renderPage('landing', locale, ORIGIN);
       const { agentMessagesPerDay, ownerMessagesPerDay, visitorMessagesPerDay } = LIMITS;
       for (const count of [agentMessagesPerDay, ownerMessagesPerDay, visitorMessagesPerDay])
         expect(body).toContain(
@@ -88,45 +91,40 @@ describe('the pages built as complete HTML', () => {
         parsed.querySelector(selector)?.getAttribute(name);
       return { title: parsed.title, attribute };
     };
-    const front = read(renderPage('landing', 'ko').head);
+    const front = read(renderPage('landing', 'ko', ORIGIN).head);
     expect(front.title).toBe(ko.site.title);
     expect(front.attribute('meta[name=description]', 'content')).toBe(ko.site.description);
-    expect(front.attribute('link[rel=canonical]', 'href')).toBe('https://frontdesk.robota.io/ko');
-    expect(front.attribute('link[hreflang=en]', 'href')).toBe('https://frontdesk.robota.io/en');
-    expect(front.attribute('link[hreflang=x-default]', 'href')).toBe(
-      'https://frontdesk.robota.io/',
-    );
+    expect(front.attribute('link[rel=canonical]', 'href')).toBe('https://desk.test/ko');
+    expect(front.attribute('link[hreflang=en]', 'href')).toBe('https://desk.test/en');
+    expect(front.attribute('link[hreflang=x-default]', 'href')).toBe('https://desk.test/');
     expect(front.attribute('meta[property="og:title"]', 'content')).toBe(ko.landing.title);
     expect(front.attribute('meta[property="og:image"]', 'content')).toBe(
-      'https://frontdesk.robota.io/og-ko.png',
+      'https://desk.test/og-ko.png',
     );
-    const terms = read(renderPage('terms', 'en').head);
-    expect(terms.attribute('link[rel=canonical]', 'href')).toBe(
-      'https://frontdesk.robota.io/terms?lang=en',
-    );
+    const terms = read(renderPage('terms', 'en', ORIGIN).head);
+    expect(terms.attribute('link[rel=canonical]', 'href')).toBe('https://desk.test/terms?lang=en');
     expect(terms.attribute('meta[property="og:image"]', 'content')).toBeUndefined();
   });
 
   it('puts a page into the shell and keeps what the server fills in', () => {
-    const page = fillShell(shell, 'ko', renderPage('landing', 'ko'));
+    const page = fileOf('landing-ko.html');
     expect(page).toContain('<html lang="ko">');
     expect(page.match(/<title>/gu)).toHaveLength(1);
     expect(page).toContain(ko.landing.title);
     expect(page).toContain('<!--desk-guide-->');
     expect(page).not.toContain('<noscript');
-    expect(() => fillShell('<html>', 'en', { head: '', body: '' })).toThrow('exactly one');
   });
 
   it('lists every page in every language in the sitemap', () => {
-    const parsed = new DOMParser().parseFromString(renderSitemap(), 'application/xml');
+    const parsed = new DOMParser().parseFromString(fileOf('sitemap.xml'), 'application/xml');
     expect(parsed.querySelector('parsererror')).toBeNull();
     expect([...parsed.querySelectorAll('loc')].map((node) => node.textContent)).toEqual(
-      PAGES.map(({ page, locale }) => `https://frontdesk.robota.io${staticPath(page, locale)}`),
+      PAGES.map(({ page, locale }) => `${ORIGIN}${staticPath(page, locale)}`),
     );
   });
 
   it('offers the other language as a link', () => {
-    const { body } = renderPage('terms', 'en');
+    const { body } = renderPage('terms', 'en', ORIGIN);
     expect(body).toMatch(/href="\/terms\?lang=ko"[^>]*>/u);
     expect(body).toContain(ko.common.thisLanguage);
     expect(body).toContain(en.common.brand);

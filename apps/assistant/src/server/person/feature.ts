@@ -1,14 +1,14 @@
 /** What a part of a person's object brings along. `compose.ts` puts the parts together. */
+import { Refusal as AnyRefusal, type IObjectPart } from '@robota-sdk/service-kit';
+
 import type { IRoutes, TErrorCode, TRouteName } from '../../shared/contract';
 
-/** A refusal the page is told about, by its code. */
-export class Refusal extends Error {
-  constructor(readonly code: TErrorCode) {
-    super(code);
-    this.name = 'Refusal';
-  }
-}
+/** The kit's refusal, with the codes this app has. */
+export const Refusal = AnyRefusal as new (
+  code: TErrorCode,
+) => AnyRefusal & { readonly code: TErrorCode };
 
+/** Ends what is asked with a code the page is told about. */
 export function refuse(code: TErrorCode): never {
   throw new Refusal(code);
 }
@@ -79,16 +79,9 @@ export interface ITool {
   run(args: Record<string, unknown>, call: ICallContext & { call: string }): IToolOutcome;
 }
 
-export interface IFeature {
-  readonly name: string;
-  /** One list of statements for each step of the schema. A step is never changed, only followed by another. */
-  readonly tables?: readonly (readonly string[])[];
+export interface IFeature extends IObjectPart {
   readonly routes?: TRoutes;
   readonly tools?: readonly ITool[];
-  /** The earliest moment this part has something to do. */
-  wakeAt?(): number | undefined;
-  /** Does what is due. It only writes; what talks to the outside is started through `core.beside`. */
-  onWake?(now: number): void;
   /** Everything of the person this part keeps, for the download. */
   export?(): Record<string, unknown>;
 }

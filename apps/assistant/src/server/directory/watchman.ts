@@ -1,8 +1,7 @@
 /** Knocks at the objects whose time to act has passed, for example because a delivery lost their alarm. */
-import { errorKind } from '@robota-sdk/service-kit';
+import { errorKind, within } from '@robota-sdk/service-kit';
 
 import type { IDirectoryObject, TRemote } from '../objects';
-import { within } from './within';
 
 /** A round ends before the next one begins. */
 const ROUND_MS = 4 * 60_000;

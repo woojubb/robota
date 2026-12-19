@@ -12,6 +12,7 @@ import {
   type TRoute,
 } from '../http/frame.js';
 import { isLoopbackHost } from '../http/https.js';
+import { recipientRefused } from '../mail-sender.js';
 import type { IMail } from '../mail.js';
 import { normalizeEmail } from '../text.js';
 
@@ -80,9 +81,6 @@ export interface ISignInDeps<TLocale extends string> {
 
 const CODE = new RegExp(`^\\d{${CODE_DIGITS}}$`, 'u');
 
-/** The mail service refused the recipient itself: the address is no good, not the service. */
-const RECIPIENT_REFUSED = /^E_(RECIPIENT|VALIDATION|FIELD)/u;
-
 export function createSignIn<TLocale extends string>(
   { refuse, readBody, limited }: IHttpFrame<TSignInCode>,
   deps: ISignInDeps<TLocale>,
@@ -143,7 +141,7 @@ export function createSignIn<TLocale extends string>(
         deps.log('mail failed', { kind: errorKind(error) });
         // The count of the day goes back only when the service could not send; an address that
         // refuses mail is answered as if the mail had gone, and it stays counted.
-        const refused = RECIPIENT_REFUSED.test(errorKind(error));
+        const refused = recipientRefused(error);
         await withdraw(!refused);
         // With sign-up closed, an address with an account and one without must be answered alike.
         if (refused || !deps.signUp) return json({ requestId }, 202);

@@ -28,6 +28,10 @@
       "browser": null,
       "default": "./delivery/index.mjs"
     },
+    "./page-build": {
+      "browser": null,
+      "default": "./page-build/index.mjs"
+    },
     "./package.json": "./package.json"
   },
   "engines": {
@@ -35,7 +39,8 @@
   },
   "files": [
     "src",
-    "delivery"
+    "delivery",
+    "page-build"
   ],
   "scripts": {
     "test": "vitest run",
