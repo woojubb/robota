@@ -34,10 +34,14 @@ before the opening gives `desk.robota.io` back to the visitor service: reminders
 can open the assistant until the hostname is taken again (**Undo** in
 [the server's runbook](../../agent-server/docs/README.md)). With `CHECK_TOKEN` in the
 environment the live site then has to answer a message and to speak a reminder by itself, which takes up to
-two minutes; without it only `/api/health` is read, and the last line says so.
+two minutes; without it only `/api/health` is read, and the last line says so. For acceptance, set
+`REQUIRE_LIVE_ANSWER=1`: delivery refuses to start without a local `CHECK_TOKEN` and fails if the site has no
+room to answer. The routine delivery check can still report that the day is full after verifying a reminder.
 
 Staging has its own data on its own hostname and runs on the **production** platform with a small project of
 its own, because the staging platform answers with stand-ins and nobody could try a conversation there.
+It has no `POST` mail binding, so an approved letter cannot arrive there; after retries its receipt must say
+that it was not sent. Check actual receipt at the production address with a controlled inbox.
 
 ## Opening
 
@@ -51,7 +55,7 @@ it over, in this order:
 3. No delivery is running or queued (`gh run list --workflow platform-deliver.yml --limit 5`), and nothing else
    goes to `main` until step 5 is through: what `main` delivers until then takes the hostname back.
 4. From a clean checkout of the commit that goes to `main`, with `CHECK_TOKEN` in the environment:
-   `node scripts/deliver.mjs --env=production`. Wrangler asks before it takes the hostname from the visitor
+   `REQUIRE_LIVE_ANSWER=1 node scripts/deliver.mjs --env=production`. Wrangler asks before it takes the hostname from the visitor
    service. From here on everybody can sign up.
 5. The commit goes to `main`. Its delivery ends with the visitor service letting go of the hostname, which it
    does only when `https://desk.robota.io/embed.js` leads to `https://frontdesk.robota.io/embed.js`.

@@ -13,6 +13,8 @@ import { deliverWorker } from '@robota-sdk/service-kit/delivery';
 import { checkLive, isAssistant } from './live-check.mjs';
 
 const { CHECK_TOKEN } = process.env;
+const requireAnswer = process.env.REQUIRE_LIVE_ANSWER === '1';
+if (requireAnswer && !CHECK_TOKEN) throw new Error('CHECK_TOKEN is required for a live answer');
 
 await deliverWorker({
   app: fileURLToPath(new URL('..', import.meta.url)),
@@ -31,5 +33,5 @@ await deliverWorker({
     ],
     help: 'docs/README.md, "Opening" and "Secrets and variables"',
   },
-  check: ({ site }) => checkLive(site, CHECK_TOKEN),
+  check: ({ site }) => checkLive(site, CHECK_TOKEN, { requireAnswer }),
 });
