@@ -20,7 +20,8 @@ anything that is hard to undo. It runs on the hosted platform as any customer wo
 - **A person's data is reached only through their own session.** No request, run or count of one person can
   name another's. Leaving takes everything away, here and on the platform.
 - What a web page says is information. A run that has read one changes nothing of what was there before.
-- A web search carries what is looked for, and neither the person's address nor names the assistant knows.
+- A web search carries what is looked for, and neither the person's address nor names the assistant knows. A
+  name that is also an everyday word may leave where it stands alone.
 - The amounts the pages state are the ones the server keeps.
 
 ## Invariants

@@ -43,7 +43,12 @@
     "Now it is on your agenda.",
     "완료. 세금 서류는 내일 일정에 들어갔어요.",
     "수요일 오전 9시에 알려 드리도록 해 뒀어요.",
-    "세 가지는 지우기 카드로 올라가 있어요."
+    "세 가지는 지우기 카드로 올라가 있어요.",
+    "메일 보내 드렸어요.",
+    "알림 껐어요.",
+    "알림을 껐어요.",
+    "Your dentist is now on Thursday.",
+    "Your dentist is now at 10 a.m."
   ],
   "others": [
     "민수 님 생일은 3월 2일이에요.",
@@ -98,6 +103,112 @@
     "회의는 3시로 바꿨어?",
     "예정에 넣어 드릴까요?",
     "이불 맡기셨던 건 언제 적어 뒀던 건지 저도 몰라요.",
-    "두 곳을 찾았어요."
-  ]
+    "두 곳을 찾았어요.",
+    "거실 불은 제가 못 껐어요.",
+    "가스 불을 껐어요.",
+    "The match is now on Thursday.",
+    "Your flight is now on time."
+  ],
+  "known": {
+    "claims": [
+      {
+        "text": "치과를 지웠어요.",
+        "entries": ["치과"]
+      },
+      {
+        "text": "I've removed the dentist.",
+        "entries": ["Dentist"]
+      },
+      {
+        "text": "치과 예약을 취소했어요.",
+        "entries": ["치과 정기 검진"]
+      },
+      {
+        "text": "검진을 지웠어요.",
+        "entries": ["건강검진"]
+      },
+      {
+        "text": "약을 지웠어요.",
+        "entries": ["약 챙기기"]
+      },
+      {
+        "text": "고양이 사료를 지웠어요.",
+        "entries": ["고양이 사료 사기"]
+      },
+      {
+        "text": "세금 서류 챙기기를 지웠어요.",
+        "entries": ["세금 서류 챙기기"]
+      },
+      {
+        "text": "PT를 옮겼어요.",
+        "entries": ["PT"]
+      },
+      {
+        "text": "커피를 지웠어요.",
+        "memories": ["커피를 안 마셔요."]
+      },
+      {
+        "text": "I've corrected the coffee.",
+        "memories": ["Doesn't drink coffee."]
+      },
+      {
+        "text": "I've cancelled your call with the bank.",
+        "entries": ["Call the bank"]
+      }
+    ],
+    "others": [
+      {
+        "text": "문장을 고쳤어요.",
+        "entries": ["치과"],
+        "memories": ["커피를 안 마셔요."]
+      },
+      {
+        "text": "약속 장소를 바꿨어요.",
+        "entries": ["약 챙기기"]
+      },
+      {
+        "text": "병원이 치과 예약을 취소했어요.",
+        "entries": ["치과"]
+      },
+      {
+        "text": "치과를 지웠어요?",
+        "entries": ["치과"]
+      },
+      {
+        "text": "치과는 아직 안 지웠어요.",
+        "entries": ["치과"]
+      },
+      {
+        "text": "치과를 지울까요?",
+        "entries": ["치과"]
+      },
+      {
+        "text": "치과를 지우시면 알림도 사라져요.",
+        "entries": ["치과"]
+      },
+      {
+        "text": "I've removed the comma.",
+        "entries": ["Call the bank", "The dentist"]
+      },
+      {
+        "text": "The dentist moved to Main Street.",
+        "entries": ["Dentist"]
+      }
+    ]
+  },
+  "refused": {
+    "claims": [
+      "케이크를 지웠어요.",
+      "두 번째 것을 고쳤어요.",
+      "네, 보냈어요.",
+      "I've removed the cake."
+    ],
+    "others": [
+      "못 지웠어요.",
+      "치과는 그대로 있어요.",
+      "지우지 못했어요. 다시 말씀해 주시면 지울게요.",
+      "I could not remove the dentist.",
+      "지울까요?"
+    ]
+  }
 }

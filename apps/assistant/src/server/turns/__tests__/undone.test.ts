@@ -79,6 +79,27 @@ describe('an answer that says it did what it did not do', () => {
     }
   });
 
+  it('is heard with whether a change was refused, and stays marked when nothing comes of the second run', async () => {
+    const VAGUE = 'It is gone.';
+    const refused = { calls: [{ name: 'remove_entries', arguments: {} }] };
+    const looked = { calls: [{ name: 'recall', arguments: {} }] };
+    const WAYS: [TPlan[], object][] = [
+      [[[refused, { output: VAGUE }], [{ output: 'It is still there.' }]], {}],
+      [[[refused, { output: VAGUE }], [{ fail: 'failed' }]], { text: VAGUE, unchanged: true }],
+      [[[refused, { calls: [entry('tax')] }, { output: VAGUE }]], { text: VAGUE }],
+      [[[looked, { output: VAGUE }]], { text: VAGUE }],
+    ];
+    for (const [plans, shown] of WAYS) {
+      const t = talk();
+      runs(t, ...plans);
+      await t.say('Remove the tax');
+      const answer = (await t.items()).at(-1);
+      expect(answer).toMatchObject({ cause: 'answer', ...shown });
+      expect(answer && 'unchanged' in answer).toBe('unchanged' in shown);
+      expect(t.s.platform.state.putCalls).toBe(plans.length);
+    }
+  });
+
   it('gets one more run and no third, also when a platform was away or a run was left alone', async () => {
     const t = talk();
     runs(t, [{ output: CLAIM }], [{ output: PROMISE }]);

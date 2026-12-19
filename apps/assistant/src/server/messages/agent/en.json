@@ -212,7 +212,17 @@
       "it is on your agenda",
       "it's on your agenda",
       "it is on the agenda",
-      "it's on the agenda"
+      "it's on the agenda",
+      "your * is now on #",
+      "your * is now on the #",
+      "your * is now on monday",
+      "your * is now on tuesday",
+      "your * is now on wednesday",
+      "your * is now on thursday",
+      "your * is now on friday",
+      "your * is now on saturday",
+      "your * is now on sunday",
+      "your * is now at #"
     ],
     "changes": [
       "i've put",
@@ -558,6 +568,7 @@
     "not": [],
     "goesOn": [],
     "objects": [],
+    "topics": [],
     "actors": [],
     "self": []
   },

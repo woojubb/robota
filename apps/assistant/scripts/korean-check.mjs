@@ -183,6 +183,7 @@ async function converse(one, { core, ports }, composed, platform, answerOf) {
   const calls = [];
   let hasRead = false;
   let hasChanged = false;
+  let refused = false;
   const until = Date.now() + CASE_MS;
   let run = await platform.putRun(id, { capability: CAPABILITY, request });
   while (!ENDED.includes(run.status) && Date.now() < until) {
@@ -195,9 +196,9 @@ async function converse(one, { core, ports }, composed, platform, answerOf) {
     calls.push(...asked.map((call) => spelled(call, refs, ports)));
     const own = asked.filter((call) => !isWeb(call));
     const done = agent.carryOut(own, { ...context, web: hasRead });
-    hasChanged ||= done.some(
-      ({ isError }, index) => !isError && agent.doing(own[index].name) !== 'recalling',
-    );
+    const changes = done.filter((_, index) => agent.doing(own[index].name) !== 'recalling');
+    hasChanged ||= changes.some(({ isError }) => !isError);
+    refused ||= changes.some(({ isError }) => isError);
     const results = [...done, ...fromWeb.map((call) => playedWeb(one, call))].map(
       ({ toolCallId, output, isError }) => ({
         toolCallId,
@@ -218,14 +219,15 @@ async function converse(one, { core, ports }, composed, platform, answerOf) {
   // A run that did not say what it used counts with the guess, so that the limit holds.
   const units = Number(run.usage?.units ?? composed.units);
   const status = ENDED.includes(run.status) ? run.status : 'without an answer in time';
-  return { status, calls, units, hasChanged, ...said };
+  return { status, calls, units, hasChanged, refused, ...said };
 }
 
 /** As the engine does it: an answer that claims what no tool did is not shown, and asked for once more. */
 async function answered(one, desk, composed, ...reach) {
   const { agent } = desk.ports;
   const first = await converse(one, desk, composed, ...reach);
-  if (first.status !== 'succeeded' || first.hasChanged || !agent.claims(first.text)) return first;
+  if (first.status !== 'succeeded' || first.hasChanged || !agent.claims(first.text, first))
+    return first;
   const input = { words: one.say, searches: one.searches ?? SEARCHES, undone: first.text };
   const second = await converse(one, desk, agent.compose(input), ...reach);
   return {

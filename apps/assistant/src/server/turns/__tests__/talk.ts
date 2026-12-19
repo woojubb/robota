@@ -39,6 +39,8 @@ export function talk(options: IStageOptions = {}) {
     promise: 'I will tell you',
     /** The same for saying that something was done. */
     claim: 'It is saved',
+    /** And for saying it in words that mean it only after a change was refused. */
+    vague: 'It is gone',
   };
 
   const reach = {
@@ -82,9 +84,9 @@ export function talk(options: IStageOptions = {}) {
       seen.contexts.push({ web: context.web, startedAt: context.startedAt });
       return calls.map(({ id, name, arguments: args }) => {
         const nothing = { entries: [], memories: [], actions: [] };
+        if (args[name === 'recall' ? 'query' : 'title'] === undefined)
+          return { toolCallId: id, output: 'Not complete.', isError: true, ...nothing };
         if (name === 'recall') return { toolCallId: id, output: 'Nothing found.', ...nothing };
-        if (args['title'] === undefined)
-          return { toolCallId: id, output: 'No title.', isError: true, ...nothing };
         s.sql.run('INSERT INTO effects (title) VALUES (?)', String(args['title']));
         if (name === 'set_preference') return { toolCallId: id, output: 'Kept.', ...nothing };
         const made = `${name === 'remember' ? 'memory' : 'entry'}-${String(args['title'])}`;
@@ -106,7 +108,10 @@ export function talk(options: IStageOptions = {}) {
       };
     },
     promises: (text) => text.includes(seen.promise),
-    claims: (text) => text.includes(seen.promise) || text.includes(seen.claim),
+    claims: (text, { refused }) =>
+      [seen.promise, seen.claim, ...(refused ? [seen.vague] : [])].some((one) =>
+        text.includes(one),
+      ),
   };
 
   const ports = {

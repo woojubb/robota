@@ -36,6 +36,7 @@ describe('what a run wrote before it used a tool', () => {
     ...korean.announced,
     ['Let me look up the opening times on the official page.', 'It is open until 5:30 p.m.'],
     ['One moment. I will save it.', 'Done.'],
+    ["I'm checking your agenda.", 'The dentist is on Sunday at 3 p.m.'],
   ])('is left out when it only says what comes next: %s', (before, after) => {
     expect(around(before!, after!)).toBe(after);
   });

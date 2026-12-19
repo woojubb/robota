@@ -4,15 +4,33 @@
  *
  * The word lists of the message files say it. A word of `keeps` is a claim by itself. One of `changes` is
  * said of anything in the world, so it counts only beside a word for what the assistant keeps (`things`),
- * or where the sentence names nothing else that was changed. Of earlier doings, of others' and in a
- * question nothing is claimed.
+ * of what the person has there, or where the sentence names nothing else that was changed; and always once
+ * such a change was refused, since it is then what the answer speaks of. Of earlier doings, of others' and in
+ * a question nothing is claimed.
  */
+import { terms } from '@robota-sdk/service-kit';
+
 import type { TLocale } from '../../shared/contract';
 import { words } from '../messages/agent';
 import { willTell } from './promises';
 import { HANGUL, holds, normal, SENTENCE_END } from './sentences';
 
 type TLists = (typeof words)['ko']['claims'];
+
+/** What is known beside the words, when nothing was changed. */
+export interface IKnown {
+  /** A call that would have changed something was refused. */
+  refused?: boolean;
+  /** The titles on the agenda. */
+  entries?: readonly string[];
+  /** What is remembered, as it is written. */
+  memories?: readonly string[];
+}
+/** What the person has, by the words that name it and by their terms. */
+interface INamed {
+  words: ReadonlySet<string>;
+  terms: ReadonlySet<string>;
+}
 
 /** What somebody else says, or the title of something. */
 const QUOTED =
@@ -23,7 +41,9 @@ const ACTOR_LETTERS = 3;
 const NO_OBJECT =
   /^\s*(?:$|[,.:;!]|(?:it|that|this|them|both|all|everything|for|to|on|at|from|as|and|so)(?![a-z]))/u;
 
-const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+/** `*` stands for any words of the same part of a sentence. */
+const escaped = (text: string): string =>
+  text === '*' ? '[^.,:;]+?' : text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 
 /** Where a word of the lists stands, unless "not" stands right before it or it goes on as another form. */
 function places(sentence: string, word: string, { not, goesOn }: TLists): number[] {
@@ -39,21 +59,50 @@ function places(sentence: string, word: string, { not, goesOn }: TLists): number
 const lettersOf = (sentence: string): string[] =>
   sentence.split(/[^\p{L}\p{N}#]+/u).filter((token) => token !== '');
 
+const { objects, topics, actors } = words.ko.claims;
+const endsWith = (token: string, particles: readonly string[]): boolean =>
+  token.length > 1 && particles.some((particle) => token.endsWith(particle));
+const isMarked = (token: string): boolean => endsWith(token, [...objects, ...topics, ...actors]);
+/** The terms of words without what Korean puts behind them. */
+const termsOf = (tokens: readonly string[]): string[] =>
+  terms(tokens.map((token) => (isMarked(token) ? token.slice(0, -1) : token)).join(' '));
+
+/** A title names its entry with any word. A Korean memory is about the words it marks, not the others. */
+function namedBy({ entries = [], memories = [] }: IKnown): INamed {
+  const tokens = [
+    ...entries.flatMap((title) => lettersOf(title.toLowerCase())),
+    ...memories.flatMap((text) => {
+      const all = lettersOf(text.toLowerCase());
+      return HANGUL.test(text) ? all.filter(isMarked) : all;
+    }),
+  ];
+  return { words: new Set(tokens), terms: new Set(termsOf(tokens)) };
+}
+
 /** Whether the sentence speaks of something or somebody else: Korean marks both at the end of a word. */
-function isElsewhere(sentence: string, end: number, lists: TLists, hasThing: boolean): boolean {
-  if (lists.objects.length === 0) return !hasThing && !NO_OBJECT.test(sentence.slice(end));
+function isElsewhere(sentence: string, end: number, lists: TLists, named: INamed): boolean {
+  const isKept = lists.things.some((thing) => holds(sentence, thing));
+  const isTheirs = (tokens: readonly string[]) =>
+    isKept || termsOf(tokens).some((term) => named.terms.has(term));
+  if (lists.objects.length === 0) {
+    const [object = ''] = sentence.slice(end).split(/[.,:;]/u);
+    return !NO_OBJECT.test(sentence.slice(end)) && !isTheirs(lettersOf(object));
+  }
   const tokens = lettersOf(sentence);
   const isActor = (token: string) =>
     token.length >= ACTOR_LETTERS &&
-    lists.actors.some((particle) => token.endsWith(particle)) &&
+    endsWith(token, lists.actors) &&
     !lists.self.includes(token) &&
+    !named.words.has(token) &&
     !lists.things.some((thing) => token.includes(thing));
-  const isObject = (token: string) =>
-    token.length > 1 && lists.objects.some((particle) => token.endsWith(particle));
-  return tokens.some(isActor) || (!hasThing && tokens.some(isObject));
+  // With the word before it: "dentist" names the entry also in "the dentist appointment".
+  const changed = tokens.flatMap((token, at) =>
+    endsWith(token, lists.objects) ? [tokens.slice(Math.max(0, at - 1), at + 1)] : [],
+  );
+  return tokens.some(isActor) || (changed.length > 0 && !changed.some(isTheirs));
 }
 
-function isDone(sentence: string, whole: string, lists: TLists): boolean {
+function isDone(sentence: string, whole: string, lists: TLists, known: IKnown): boolean {
   const has = (list: readonly string[], text = sentence) => list.some((word) => holds(text, word));
   const stands = (list: readonly string[]) => list.flatMap((word) => places(sentence, word, lists));
   if (sentence.trimEnd().endsWith('?') || has(lists.never)) return false;
@@ -63,17 +112,20 @@ function isDone(sentence: string, whole: string, lists: TLists): boolean {
   const isLetter = has(lists.letters);
   if (isLetter && stands(lists.sends).length > 0) return true;
   if (has(lists.letters, whole) && stands(lists.drafts).length > 0) return true;
-  const hasThing = has(lists.things);
-  return stands(lists.changes).some((end) => !isElsewhere(sentence, end, lists, hasThing));
+  if (known.refused) return stands([...lists.changes, ...lists.sends]).length > 0;
+  const changes = stands(lists.changes);
+  if (changes.length === 0) return false;
+  const named = namedBy(known);
+  return changes.some((end) => !isElsewhere(sentence, end, lists, named));
 }
 
-export function claims(text: string): boolean {
+export function claims(text: string, known: IKnown = {}): boolean {
   const whole = normal(text.replace(QUOTED, ' '));
   return whole.split(SENTENCE_END).some((sentence) => {
     const locale: TLocale = HANGUL.test(sentence) ? 'ko' : 'en';
     const { promises, claims: lists } = words[locale];
     if (promises.open.some((word) => holds(sentence, word))) return false;
     const isTold = willTell(sentence, locale) && !lists.never.some((word) => holds(sentence, word));
-    return isTold || isDone(sentence, whole, lists);
+    return isTold || isDone(sentence, whole, lists, known);
   });
 }

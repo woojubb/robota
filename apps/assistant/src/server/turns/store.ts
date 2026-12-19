@@ -47,6 +47,8 @@ export interface ITurn {
 export interface IMade {
   /** Something is not as it was, whether or not there is a card to show it. */
   changed: boolean;
+  /** A call that would have changed something was refused. */
+  refused: boolean;
   entries: string[];
   memories: string[];
   actions: string[];
@@ -193,9 +195,9 @@ export function createStore(sql: ISql) {
     keepResults(
       run: string,
       action: string,
-      results: readonly (ICarriedOut & { changed: boolean })[],
+      results: readonly (ICarriedOut & Pick<IMade, 'changed' | 'refused'>)[],
     ): void {
-      results.forEach(({ toolCallId, output, isError, changed, entries, memories, actions }, n) =>
+      results.forEach(({ toolCallId, output, isError, ...made }, n) =>
         sql.run(
           'INSERT INTO calls (run, action, n, call, output, error, made) VALUES (?, ?, ?, ?, ?, ?, ?)',
           run,
@@ -204,7 +206,7 @@ export function createStore(sql: ISql) {
           toolCallId,
           output,
           isError ? 1 : 0,
-          JSON.stringify({ changed, entries, memories, actions }),
+          JSON.stringify(made satisfies IMade),
         ),
       );
     },
@@ -218,6 +220,7 @@ export function createStore(sql: ISql) {
       ];
       return {
         changed: all.some(({ changed }) => changed),
+        refused: all.some(({ refused }) => refused),
         entries: every('entries'),
         memories: every('memories'),
         actions: every('actions'),

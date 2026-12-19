@@ -72,19 +72,28 @@ export function createEnds(
    * What the page says beside an answer that nothing stands behind. One mark: to one that promises to speak
    * up, the person can put it on the agenda.
    */
-  function markOf(text: string, made: IMade): Pick<INewItem, 'notOnAgenda' | 'unchanged'> {
+  function markOf(
+    text: string,
+    made: IMade,
+    isUntrue: boolean,
+  ): Pick<INewItem, 'notOnAgenda' | 'unchanged'> {
     if (made.entries.length === 0 && ports.agent.promises(text)) return { notOnAgenda: true };
-    return !made.changed && ports.agent.claims(text) ? { unchanged: true } : {};
+    return isUntrue ? { unchanged: true } : {};
   }
 
-  /** The answer of a run as it was given. */
-  function tell(turn: ITurn, made: IMade, { text, used, sources, cut: short }: ISaid): void {
+  /** The answer of a run as it was given. `isUntrue`: it says that it did something, and nothing was done. */
+  function tell(
+    turn: ITurn,
+    made: IMade,
+    { text, used, sources, cut: short }: ISaid,
+    isUntrue: boolean,
+  ): void {
     answer(turn, made, {
       text: text || ownOf(made, 'done'),
       used,
       sources,
       ...(short ? { cut: short } : {}),
-      ...markOf(text, made),
+      ...markOf(text, made, isUntrue),
     });
     store.end(turn, 'done', core.now());
   }
@@ -106,7 +115,7 @@ export function createEnds(
       store.end(turn, 'done', core.now());
       return;
     }
-    if (turn.undone) return tell(turn, made, turn.undone);
+    if (turn.undone) return tell(turn, made, turn.undone, true);
     store.end(turn, 'failed', core.now(), reason);
     say(turn, { cause: 'notice', text: own().failed });
   }
@@ -155,11 +164,11 @@ export function createEnds(
     if (shown === '' && !made.changed) return fail(turn, 'unavailable');
     const isCut = run.result?.cut === true || shown.length < text.length;
     const said: ISaid = { text: shown, used, sources, ...(isCut ? { cut: true } : {}) };
-    const isUntrue = !made.changed && ports.agent.claims(shown);
+    const isUntrue = !made.changed && ports.agent.claims(shown, made);
     // What holds for a run that read the web would have to hold for the second one, which knows nothing of it.
     const mayRepeat = !turn.undone && !readsWeb(run) && !isUsedUp(core);
     if (isUntrue && mayRepeat) return onceMore(turn, said);
-    tell(turn, made, said);
+    tell(turn, made, said, isUntrue);
   }
 
   /** The same words again, after a little while, as a run of its own. Nothing was made or changed yet. */

@@ -152,8 +152,11 @@ export interface IAgent {
   read(text: string, refs: IRefs, known?: readonly string[]): { text: string; used: string[] };
   /** Whether the words promise to speak up later. */
   promises(text: string): boolean;
-  /** Whether the words say that something was kept, changed, removed or drafted just now, or will be told. */
-  claims(text: string): boolean;
+  /**
+   * Whether the words of a run that changed nothing say that something was kept, changed, removed or drafted
+   * just now, or will be told. `refused`: a call of it that would have changed something was refused.
+   */
+  claims(text: string, run: { refused: boolean }): boolean;
 }
 export interface ICarriedOut {
   toolCallId: string;
