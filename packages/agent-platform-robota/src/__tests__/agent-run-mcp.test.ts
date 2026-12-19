@@ -1,3 +1,9 @@
+import {
+  PERMISSIVE_TOOL_SCHEMA_PROFILE,
+  STRICT_TOOL_SCHEMA_PROFILE,
+  projectToolSchema,
+  type IToolSchema,
+} from '@robota-sdk/agent-core';
 import { createWebFetchEgress } from '@robota-sdk/agent-mcp';
 import { DomainError, type IExecutionContext, type IUsage } from '@robota-sdk/agent-platform';
 import { describe, expect, it } from 'vitest';
@@ -16,7 +22,7 @@ const signal = new AbortController().signal;
 const RUN = { projectId: 'p_test', runId: 'run-mcp-1' };
 
 /** A minimal MCP server behind fetch: initialize, tools/list and tools/call, with a bearer check. */
-function mcpServer(options: { token?: string; status?: number } = {}) {
+function mcpServer(options: { token?: string; status?: number; tools?: unknown[] } = {}) {
   const seen: {
     method: string;
     auth: string | null;
@@ -51,7 +57,7 @@ function mcpServer(options: { token?: string; status?: number } = {}) {
         });
       case 'tools/list':
         return reply({
-          tools: [
+          tools: options.tools ?? [
             {
               name: 'lookup',
               description: 'Look a thing up',
@@ -223,6 +229,78 @@ describe('connecting to MCP servers', () => {
     } finally {
       await hosted.close();
     }
+  });
+
+  it('offers a tool however its arguments are described, and says what is not shown of them', async () => {
+    const city = { type: 'string', description: 'A city.' };
+    const tools = [
+      {
+        name: 'search',
+        description: 'Search the shop.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            kind: { enum: ['mug', 'bowl'] },
+            size: { minimum: 1 },
+            pair: { type: 'array', description: 'Two.', items: [city, city] },
+            where: { type: 'object', properties: { city, constructor: { type: 'string' } } },
+          },
+          required: ['kind'],
+          anyOf: [{ required: ['size'] }, { required: ['pair'] }],
+        },
+      },
+      {
+        name: 'vast',
+        description: 'x'.repeat(2_000),
+        inputSchema: {
+          type: 'object',
+          properties: { city, code: { type: 'string', pattern: 'a'.repeat(100_000) } },
+          required: ['city'],
+        },
+      },
+      { name: 'plain', description: 'Plain.', inputSchema: { type: 'object', properties: {} } },
+    ];
+    const hosted = await connectMcpServers(
+      [{ name: 'shop', url: 'https://mcp.example/mcp' }],
+      createWebFetchEgress(mcpServer({ tools }).fetch),
+      signal,
+      RUN,
+    );
+    await hosted.close();
+    const [search, vast, plain] = hosted.tools;
+    // What is at fault is left out and named; the rest stands with its descriptions.
+    expect(search?.parameters).toEqual({
+      type: 'object',
+      properties: {
+        kind: { type: 'string', enum: ['mug', 'bowl'] },
+        size: { type: 'number', minimum: 1 },
+        pair: { type: 'array', description: 'Two.' },
+        where: { type: 'object', properties: { city } },
+      },
+      required: ['kind'],
+    });
+    expect(search?.description).toBe(
+      'Search the shop.\n\nSchema note: not shown of its arguments: anyOf, properties.pair.items, properties.where.properties.constructor.',
+    );
+    // Of a schema too large to hand on, the names stay.
+    expect(Object.keys(vast?.parameters.properties as object)).toEqual(['city', 'code']);
+    expect(vast?.parameters.required).toEqual(['city']);
+    expect(JSON.stringify(vast?.parameters).length).toBeLessThan(1_000);
+    expect(vast?.description).toHaveLength(1_024);
+    expect(vast?.description).toMatch(/not shown of its arguments: all but their names\.$/);
+    expect(plain).toMatchObject({
+      description: 'Plain.',
+      parameters: { type: 'object', properties: {} },
+    });
+    for (const profile of [PERMISSIVE_TOOL_SCHEMA_PROFILE, STRICT_TOOL_SCHEMA_PROFILE])
+      for (const { name, description, parameters } of hosted.tools)
+        expect(
+          projectToolSchema({ name, description, parameters } as unknown as IToolSchema, {
+            ...profile,
+            providerName: 'test',
+          }).outcome,
+          name,
+        ).not.toBe('rejected');
   });
 
   it('marks each tool for approval from its declared effect and the server policy', async () => {

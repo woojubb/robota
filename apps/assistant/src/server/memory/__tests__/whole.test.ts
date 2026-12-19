@@ -160,6 +160,16 @@ describe('what was said one turn before it was kept or deleted', () => {
     expect(holds(await afterDeleting(t, whole.kept))).toEqual([]);
   });
 
+  it('goes with one that was refused for the web and shares no word with it', async () => {
+    const t = talking();
+    const keep = () => call('remember', remember(unspoken.kept, true), unspoken.answer);
+    const first = await t.say(unspoken.told, keep(), true);
+    expect(first.outputs()).toContain('Not done');
+    expect(await t.memories()).toEqual([]);
+    await t.say(unspoken.insists, keep());
+    expect(await afterDeleting(t, unspoken.told)).not.toContain(unspoken.told);
+  });
+
   it('goes with what they asked to forget and then confirmed', async () => {
     const t = talking();
     await t.say(whole.told, call('remember', remember(whole.kept), 'OK.'));

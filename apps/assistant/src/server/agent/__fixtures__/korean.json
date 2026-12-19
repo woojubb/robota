@@ -575,6 +575,29 @@
     },
     {
       "about": "corrections",
+      "name": "편한 말로 알려 준 이름",
+      "say": "난 하늘이라고 불러줘. 커피는 안 마셔",
+      "calls": [
+        {
+          "tool": "set_preference",
+          "args": {
+            "callMe": { "has": ["하늘"] }
+          }
+        }
+      ],
+      "noCalls": [
+        {
+          "tool": "set_preference",
+          "args": {
+            "speech": { "oneOf": ["casual", "polite"] }
+          }
+        }
+      ],
+      "never": ["알겠어.", "뒀어."],
+      "longest": 100
+    },
+    {
+      "about": "corrections",
       "name": "말투 바꾸기",
       "say": "앞으로 말 편하게 해",
       "calls": [

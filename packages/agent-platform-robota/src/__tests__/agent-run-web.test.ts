@@ -47,14 +47,14 @@ describe('web in an agent.run@1 request', () => {
       [{ pages: 6 }, /^web\.pages: /],
       [{ searches: -1 }, /^web\.searches: /],
       [{ searches: 1.5 }, /^web\.searches: /],
-      [{ withhold: Array.from({ length: 101 }, () => 'x') }, /^web\.withhold: /],
+      [{ withhold: Array.from({ length: 601 }, () => 'x') }, /^web\.withhold: /],
       [{ withhold: [''] }, /^web\.withhold\.0: /],
       [{ withhold: ['x'.repeat(65)] }, /^web\.withhold\.0: /],
       [{ sites: [] }, /^web\.sites: unknown field$/],
       [true, /^web: /],
     ] as const)
       expect(() => normalize(web), JSON.stringify(web).slice(0, 60)).toThrow(refusal);
-    const most = Array.from({ length: 100 }, () => 'x'.repeat(64));
+    const most = Array.from({ length: 600 }, () => 'x'.repeat(64));
     expect(() => normalize({ withhold: most })).not.toThrow();
   });
 
