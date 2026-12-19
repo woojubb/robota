@@ -24,8 +24,8 @@ import { createCaseActionScope } from '../../connectors/tool-scope.js';
 import { tryDirectoryLock } from '../../base/host/node/directory-lock.js';
 import { createConversationForgetting } from '../../conversations/forgetting.js';
 import { createSharedFeedStore } from '../../goals/feed-store.js';
-import { createSharedLock } from '../../base/host/node/shared-lock.js';
 import { createSideChatBook } from '../../conversations/side-chats.js';
+import { createSharedLock } from '../../base/host/node/shared-lock.js';
 import { createStateFiles } from '../../base/host/node/state-files.js';
 import { describeReply, expectGolden, scrub, stateNames } from '../../testing/api-probe.js';
 import { startHarness } from '../../testing/harness.js';
@@ -187,7 +187,8 @@ async function recordAt(
 describe('the shared lock', () => {
   it('refuses with the goal refusal class after its wait, and passes everything else through', async () => {
     const directory = stateDirectory();
-    const lockOf = (name: string) => createSharedLock(join(directory, name), 'The example', refuse);
+    const files = createStateFiles(directory, { tighten: false });
+    const lockOf = (name: string) => files.lock(name, 'The example', refuse);
     const results: Record<string, unknown> = {};
 
     hold(join(directory, '.held.lock'));
@@ -257,7 +258,13 @@ describe('the shared lock', () => {
 
     // A directory that is not there cannot hold a lock: the primitive's own refusal class, with no wait.
     results['the lock directory is missing'] = await recordAt(
-      () => lockOf('missing/.lock')(async () => 'ran'),
+      () =>
+        createSharedLock(join(directory, 'missing', '.lock'), {
+          busy: 'The example is busy',
+          unavailable: 'The example cannot be locked',
+          refuse,
+          attempts: 100,
+        })(async () => 'ran'),
       0,
       directory,
     );
@@ -345,7 +352,7 @@ describe('the stores that take a lock', () => {
 
     // The settings of connectors and of cases: the same scope, over two directories.
     for (const name of ['case-action-scope', 'cases']) {
-      const scope = createCaseActionScope(join(directory, name));
+      const scope = createCaseActionScope(createStateFiles(join(directory, name)));
       const real = realpathSync(join(directory, name));
       const named = (suffix: string): string => join(dirname(real), `.${basename(real)}-${suffix}`);
       const settings = named('connector-settings.lock');

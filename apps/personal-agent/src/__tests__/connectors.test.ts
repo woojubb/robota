@@ -830,7 +830,9 @@ describe('using a connected service', () => {
     expect(
       (await w.call('POST', path, { tool: 'create_note', allowed: true, revision })).status,
     ).toBe(200);
-    const scope = createCaseActionScope(join(w.harness.stateDir, 'case-action-scope'));
+    const scope = createCaseActionScope(
+      createStateFiles(join(w.harness.stateDir, 'case-action-scope')),
+    );
     const before = scope.snapshot(w.id);
     const transitions = join(w.harness.stateDir, '.case-action-scope-transitions');
     const parked = `${transitions}.parked`;
@@ -887,7 +889,9 @@ describe('using a connected service', () => {
     const w = await connected();
     const path = ['connectors', w.id, 'case-actions'];
     const before = await scopeRevision(w);
-    const scope = createCaseActionScope(join(w.harness.stateDir, 'case-action-scope'));
+    const scope = createCaseActionScope(
+      createStateFiles(join(w.harness.stateDir, 'case-action-scope')),
+    );
     const interrupted = scope.beginDisconnect(w.id);
     interrupted.release();
     const blocked = await w.call('GET', path);
@@ -1035,7 +1039,9 @@ describe('using a connected service', () => {
     'does not claim a readable scope is fenced when %s fails',
     async (failure) => {
       const w = await connected();
-      const scope = createCaseActionScope(join(w.harness.stateDir, 'case-action-scope'));
+      const scope = createCaseActionScope(
+        createStateFiles(join(w.harness.stateDir, 'case-action-scope')),
+      );
       vi.spyOn(scope, failure).mockRejectedValue(
         new ConnectorRefusedError('simulated storage failure'),
       );
@@ -1190,7 +1196,9 @@ describe('using a connected service', () => {
         }),
         sync: new ConnectorSync(w.harness.capabilities.goals),
         wiki: w.harness.capabilities.wiki,
-        caseActions: createCaseActionScope(join(w.harness.stateDir, 'case-action-scope')),
+        caseActions: createCaseActionScope(
+          createStateFiles(join(w.harness.stateDir, 'case-action-scope')),
+        ),
         origins: () => [],
         catalog: {} as IConnectorCatalog,
       });
@@ -1415,7 +1423,9 @@ describe('using a connected service', () => {
       book,
       sync: new ConnectorSync(w.harness.capabilities.goals),
       wiki: w.harness.capabilities.wiki,
-      caseActions: createCaseActionScope(join(w.harness.stateDir, 'case-action-scope')),
+      caseActions: createCaseActionScope(
+        createStateFiles(join(w.harness.stateDir, 'case-action-scope')),
+      ),
       origins: () => [],
       catalog: {} as IConnectorCatalog,
     });
@@ -1626,7 +1636,9 @@ describe('using a connected service', () => {
 
   it('disconnects first when the connector settings lock cannot be acquired', async () => {
     const w = await connected();
-    const scope = createCaseActionScope(join(w.harness.stateDir, 'case-action-scope'));
+    const scope = createCaseActionScope(
+      createStateFiles(join(w.harness.stateDir, 'case-action-scope')),
+    );
     let release = (): void => undefined;
     let entered = (): void => undefined;
     const acquired = new Promise<void>((resolve) => {
@@ -2339,7 +2351,9 @@ describe('a service that signs in with a token, or not at all', () => {
         approval = (await goals.feed()).find((entry) => entry.approval?.state === 'pending');
       }
       expect(approval).toBeDefined();
-      const scope = createCaseActionScope(join(w.harness.stateDir, 'case-action-scope'));
+      const scope = createCaseActionScope(
+        createStateFiles(join(w.harness.stateDir, 'case-action-scope')),
+      );
       let release!: () => void;
       let entered!: () => void;
       let detached!: () => void;
@@ -3035,7 +3049,9 @@ describe('keeping a connector in sync', () => {
     await w.call('POST', ['connectors', w.id, 'sync'], { everyMinutes: 60 });
     w.harness.model.script(syncScript(w.id));
     await runSync(w);
-    const scope = createCaseActionScope(join(w.harness.stateDir, 'case-action-scope'));
+    const scope = createCaseActionScope(
+      createStateFiles(join(w.harness.stateDir, 'case-action-scope')),
+    );
     const blocked = scope.beginDisconnect(w.id);
     try {
       const answer = await w.call('POST', ['connectors', w.id, 'disconnect'], {

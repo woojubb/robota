@@ -156,7 +156,9 @@ async function allowCaseAction(started: IHarness, caseId: string): Promise<void>
     endpoint: 'https://notes.example/mcp',
     auth: 'none',
   });
-  const scope = createCaseActionScope(join(started.stateDir, 'case-action-scope'));
+  const scope = createCaseActionScope(
+    createStateFiles(join(started.stateDir, 'case-action-scope')),
+  );
   await scope.exclusive(async () => {
     await scope.initialize(connector.id);
     await scope.set(connector.id, 'create_note', true);
@@ -166,7 +168,7 @@ async function allowCaseAction(started: IHarness, caseId: string): Promise<void>
     cases: started.capabilities.cases,
     connectors: book,
     scope,
-    writes: createCaseActionScope(join(started.stateDir, 'cases')),
+    writes: createCaseActionScope(createStateFiles(join(started.stateDir, 'cases'))),
   });
   const initial = (await bindings.get(caseId))!;
   expect(await bindings.set(caseId, connector.id, initial.revision)).toBeDefined();
