@@ -1,0 +1,20 @@
+{
+  "secretNames": [
+    "passwords?",
+    "passcodes?",
+    "passphrases?",
+    "pw",
+    "pwd",
+    "pin(?:\\s+(?:code|number))?",
+    "otp",
+    "ssn",
+    "social security number",
+    "(?:door|gate|access|entry|security)\\s+code",
+    "card\\s+number",
+    "passport\\s+(?:number|no)"
+  ],
+  "secretLinks": ["is", "was", "to", "now"],
+  "amounts": [
+    "\\d{1,3}\\s*(?:years?|months?|weeks?|days?|hours?|minutes?|times|characters|digits|letters|pieces)"
+  ]
+}

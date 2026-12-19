@@ -8,11 +8,6 @@ export interface IRankable {
   readonly title: string;
   readonly text: string;
 }
-/** The things that share something with the query, best first; equals stay in the order they came in. */
-export type TRank = <T extends IRankable>(
-  things: readonly T[],
-  query: string,
-) => readonly { readonly thing: T; readonly score: number }[];
 
 const runsOf = (text: string): string[] =>
   text
@@ -21,20 +16,6 @@ const runsOf = (text: string): string[] =>
     .split(/[^\p{L}\p{N}]+/u);
 
 export const wordsOf = (text: string): string[] => runsOf(text).filter((run) => run.length > 1);
-
-const best = <T>(found: readonly { thing: T; score: number }[]) =>
-  found.filter(({ score }) => score > 0).sort((a, b) => b.score - a.score);
-
-/** By how many words of the query a thing holds. */
-export const rankByWords: TRank = (things, query) => {
-  const wanted = [...new Set(wordsOf(query))];
-  return best(
-    things.map((thing) => {
-      const held = new Set(wordsOf(`${thing.title} ${thing.text}`));
-      return { thing, score: wanted.filter((word) => held.has(word)).length };
-    }),
-  );
-};
 
 const TITLE_WEIGHT = 2;
 /** The first character of a short run says less than a pair of characters. */
@@ -90,11 +71,15 @@ const heldIn = (text: string): Set<string> =>
   new Set([...terms(text), ...firstsOf(text).map(asFirst)]);
 
 /**
- * By the terms a thing shares with the query, where Hangul, Han and Kana count in pairs of characters, so
- * a noun is found with a particle attached. A rare term weighs more than a common one, because pairs from
- * the middle of words are shared by statements that have nothing to do with each other.
+ * The things that share terms with the query, best first; equals stay in the order they came in. Hangul,
+ * Han and Kana count in pairs of characters, so a noun is found with a particle attached. A rare term
+ * weighs more than a common one, because pairs from the middle of words are shared by statements that have
+ * nothing to do with each other.
  */
-export const rankByPairs: TRank = (things, query) => {
+export function rankByPairs<T extends IRankable>(
+  things: readonly T[],
+  query: string,
+): readonly { readonly thing: T; readonly score: number }[] {
   const held = things.map(({ title, text }) => ({ title: heldIn(title), text: heldIn(text) }));
   const weights = [...new Set([...searchTerms(query), ...firstsOf(query).map(asFirst)])].map(
     (term) => {
@@ -103,8 +88,8 @@ export const rankByPairs: TRank = (things, query) => {
       return [term, term.startsWith('first:') ? rarity * FIRST_WEIGHT : rarity] as const;
     },
   );
-  return best(
-    things.map((thing, index) => {
+  return things
+    .map((thing, index) => {
       const { title, text } = held[index]!;
       const score = weights.reduce(
         (sum, [term, weight]) =>
@@ -112,6 +97,7 @@ export const rankByPairs: TRank = (things, query) => {
         0,
       );
       return { thing, score };
-    }),
-  );
-};
+    })
+    .filter(({ score }) => score > 0)
+    .sort((a, b) => b.score - a.score);
+}

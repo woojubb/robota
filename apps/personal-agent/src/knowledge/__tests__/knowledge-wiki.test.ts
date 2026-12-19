@@ -9,6 +9,7 @@ import { createFileKnowledgeStore } from '../file-store.js';
 import { createStateFiles } from '../../base/host/node/state-files.js';
 import { createMemoryKnowledgeStore } from '../../testing/knowledge-memory-store.js';
 import { WIKI_INSTRUCTIONS, createWikiTools } from '../tools.js';
+import korean from './__fixtures__/korean.json';
 
 import type { IForgetReach, IForgottenText, IKnowledgeStore } from '@robota-sdk/knowledge-wiki';
 
@@ -44,6 +45,13 @@ describe.each([
     expect(recalled).toContain('owner said');
     const page = await wiki.read('mina');
     expect(page?.claims[0]?.source).toMatchObject({ origin: 'owner', sessionId: 'session-1' });
+  });
+
+  it('finds a noun with a particle attached', async () => {
+    const wiki = new KnowledgeWiki({ store: makeStore(), now: clock });
+    const { title, claim, question } = korean;
+    await wiki.remember({ pageTitle: title, claim, source: { origin: 'owner' } });
+    expect(await wiki.recall(question)).toContain(claim);
   });
 
   it('retires a superseded claim with an interval instead of overwriting it', async () => {
@@ -86,6 +94,18 @@ describe.each([
       }),
     ).rejects.toThrow('A connector fact needs a connector origin and reference');
     expect(await store.listPages()).toHaveLength(0);
+  });
+
+  it('keeps a connector fact that names a password without giving its value', async () => {
+    const wiki = new KnowledgeWiki({ store: makeStore(), now: clock });
+    await wiki.rememberConnectorFact({
+      pageTitle: 'Sign-in notice',
+      claim: 'A password reset was requested',
+      source: { origin: 'mail', reference: 'connector:mail-1' },
+    });
+    expect((await wiki.read('sign-in-notice'))?.claims[0]?.text).toBe(
+      'A password reset was requested',
+    );
   });
 
   it('forgets a claim everywhere so it is never recalled again', async () => {
@@ -305,7 +325,13 @@ describe('wiki tools', () => {
       { toolName: 'WikiRemember', parameters: {} },
     );
     expect(dataOf(serviceWords)).toContain('"saved":false');
+    const fullWidthCard = await tools['WikiRemember']!.execute(
+      { page: 'Checkout', claim: 'Card ４１１１ １１１１ １１１１ １１１１', origin: 'owner' },
+      { toolName: 'WikiRemember', parameters: {} },
+    );
+    expect(dataOf(fullWidthCard)).toContain('"saved":false');
     expect(await wiki.read('login')).toBeUndefined();
+    expect(await wiki.read('checkout')).toBeUndefined();
     await tools['WikiForget']!.execute(
       { text: 'green tea' },
       { toolName: 'WikiForget', parameters: {} },

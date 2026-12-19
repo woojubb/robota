@@ -7,11 +7,13 @@
  * A subscription belongs to the key it was made with, so a key pair made anew leaves every earlier
  * subscription unable to take a push; they are forgotten rather than kept to fail without saying why.
  */
-import webPush from 'web-push';
+import { createPushKeys } from '@robota-sdk/service-kit';
 
 import { DeliveryRefusedError } from '../policy.js';
 
 import { createOwnerFile } from '../../base/host/node/owner-file.js';
+
+import type { IPushKeys } from '@robota-sdk/service-kit';
 
 /**
  * Who a push service may contact about this sender. The usual form is a `mailto:` address, but that
@@ -20,16 +22,9 @@ import { createOwnerFile } from '../../base/host/node/owner-file.js';
  */
 export const VAPID_SUBJECT = 'https://docs.robota.io/';
 
-export interface IVapidKeys {
-  /** URL-safe base64 of the 65-byte uncompressed public key. */
-  readonly publicKey: string;
-  /** URL-safe base64 of the 32-byte private key; only ever used to sign what the agent sends. */
-  readonly privateKey: string;
-}
-
 export interface IVapid {
   /** The pair, made and kept the first time it is asked for. */
-  keys(): IVapidKeys;
+  keys(): Promise<IPushKeys>;
 }
 
 const FILE = 'vapid.json';
@@ -40,7 +35,7 @@ function keyBytes(value: unknown, length: number): value is string {
 }
 
 /** The pair as stored, or `undefined` when the file is not what this module writes. */
-function keysOf(raw: unknown): IVapidKeys | undefined {
+function keysOf(raw: unknown): IPushKeys | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined;
   const { publicKey, privateKey } = raw as Record<string, unknown>;
   return keyBytes(publicKey, 65) && keyBytes(privateKey, 32)
@@ -51,32 +46,35 @@ function keysOf(raw: unknown): IVapidKeys | undefined {
 /** `onCreated` runs when a pair is made, before it is kept: whatever was bound to an earlier pair goes. */
 export function createVapid(directory: string, onCreated: () => void = () => undefined): IVapid {
   const file = createOwnerFile(directory, FILE);
-  let held: IVapidKeys | undefined;
+  let held: Promise<IPushKeys> | undefined;
   const unusable = (): DeliveryRefusedError =>
     new DeliveryRefusedError(
       `The push key file cannot be used; remove ${file.path} to make a new one, then turn push on again`,
     );
+  const kept = async (): Promise<IPushKeys> => {
+    let stored: unknown;
+    try {
+      stored = file.read();
+    } catch {
+      // The cause of a failed parse can quote the file; the person is told which file to look at.
+      throw unusable();
+    }
+    if (stored === undefined) {
+      const made = await createPushKeys();
+      onCreated();
+      file.write(made);
+      return made;
+    }
+    const checked = keysOf(stored);
+    if (checked === undefined) throw unusable();
+    return checked;
+  };
   return {
-    keys: () => {
-      if (held !== undefined) return held;
-      let stored: unknown;
-      try {
-        stored = file.read();
-      } catch {
-        // The cause of a failed parse can quote the file; the person is told which file to look at.
-        throw unusable();
-      }
-      if (stored === undefined) {
-        const made = webPush.generateVAPIDKeys();
-        onCreated();
-        file.write({ publicKey: made.publicKey, privateKey: made.privateKey });
-        held = { publicKey: made.publicKey, privateKey: made.privateKey };
-        return held;
-      }
-      const checked = keysOf(stored);
-      if (checked === undefined) throw unusable();
-      held = checked;
-      return held;
-    },
+    // Whoever asks while the pair is being made gets that one; a failure is not held, so the file can be mended.
+    keys: () =>
+      (held ??= kept().catch((failure: unknown) => {
+        held = undefined;
+        throw failure;
+      })),
   };
 }

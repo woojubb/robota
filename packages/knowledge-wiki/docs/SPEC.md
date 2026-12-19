@@ -11,7 +11,7 @@ What an agent remembers about one person, as pages of statements that say where 
 - What is forgotten is gone from every page, from every link and from the log, which is also the case for a page whose name was the fact. A host that keeps copies elsewhere is handed what was removed, after the wiki no longer holds it; if it fails there, the forgetting stands and the failure is told.
 - A change is never lost to another one made at the same time.
 - What was read somewhere is marked as such whenever it is shown to a model, and no statement can be laid out to pass for another.
-- A secret is judged by the value a text carries: naming a password is not a secret, giving it is. This is a heuristic, so no host may promise that secrets are never kept.
+- A secret is judged by the value a text carries, known by its shape or said in prose: naming a password is not a secret, giving it is. This is a heuristic, so no host may promise that secrets are never kept.
 
 ## Invariants
 
@@ -30,6 +30,6 @@ What an agent remembers about one person, as pages of statements that say where 
 
 - **Two faces over one set of rules** instead of a wiki that always waits: the hosted assistant has to remember a fact and note in the same transaction that the call was carried out, while a store of files may take its time. A store that answers at once also serves the wiki that waits.
 - **The host says how strict the check is.** An agent that reads mail on its own keeps away from everything that sounds like a secret; an assistant that is told things would then refuse to remember that a password has to be changed.
-- **Two rankings.** Whole words are easy to follow and stay the default; they miss a Korean noun as soon as a particle follows it, which pairs of characters find.
+- **Ranked by words, and by pairs of characters in scripts that need it.** Whole words alone are easier to follow, but miss a Korean noun as soon as a particle follows it.
 - **A page is one row or one file**, not a table of statements: forgetting and linking work on pages, and a person's pages are small.
 - **The shapes of credentials are written down here and not taken from the SDK**, whose own check also refuses the vocabulary and would bring the SDK into a service. The personal agent, which has both, holds the two against each other in a test.
