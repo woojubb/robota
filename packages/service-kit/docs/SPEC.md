@@ -24,7 +24,7 @@ What a small hosted service needs whatever it is about, so that a second service
 
 ## Invariants
 
-- Nothing here depends on another package at run time, and importing it does nothing, so a service's bundle holds only what the service uses.
+- Nothing here depends on another package at run time, and importing it does nothing, so a service's bundle holds only what the service uses. The web entry alone needs React, the one of the app: it holds what the pages of such services do alike, without a word for people and without a look, and the app hands it the storage it keeps something in.
 - The main entry and the stand-in platform run wherever a Worker runs. What needs Node, for tests or a delivery, is an entry that a Worker's bundle fails on instead of taking in.
 - No text, limit or rule here belongs to one product.
 - The rules of signing in are synchronous and no code, token or network reaches them, only digests, so inside a Durable Object each is one uninterrupted step.

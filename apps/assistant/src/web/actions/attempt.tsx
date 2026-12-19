@@ -1,12 +1,12 @@
 /** Something the person asks the server for: one at a time, and what became of it when it was refused. */
 import { useRef, useState } from 'react';
 
-import { CallError } from '../app/client';
+import { failureOf, type TFailure } from '../app/client';
 import { useDesk } from '../app/desk';
 import { useWords } from '../app/words';
 import { words } from '../messages/actions';
 
-export type TProblem = CallError['code'];
+export type TProblem = TFailure;
 
 export interface IAttempt {
   busy: boolean;
@@ -36,7 +36,7 @@ export function useAttempt(): IAttempt {
       try {
         return await work();
       } catch (error) {
-        const code = error instanceof CallError ? error.code : 'unavailable';
+        const code = failureOf(error);
         setProblem(code);
         refused?.(code);
         if (code === 'signed_out') signedOut();
