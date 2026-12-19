@@ -2,6 +2,10 @@
 import type { IRefs } from '../person/feature';
 
 type TKind = 'm' | 'e';
+/** What a run has changed or put on a card so far, by short name. It is kept with the names of the run. */
+const changedBy = new WeakMap<IRefs, Set<string>>();
+export const changedIn = (refs: IRefs): Set<string> => changedBy.get(refs) ?? new Set();
+
 export interface IKeptRefs extends IRefs {
   keep(): string;
 }
@@ -10,9 +14,10 @@ export interface IKeptRefs extends IRefs {
 const REF = /^\s*\[?([me])([1-9]\d{0,3})\]?\s*$/u;
 
 export function createRefs(kept = '{}'): IKeptRefs {
-  const before = JSON.parse(kept) as Partial<Record<TKind, string[]>>;
+  const before = JSON.parse(kept) as Partial<Record<TKind | 'changed', string[]>>;
   const ids: Record<TKind, string[]> = { m: [...(before.m ?? [])], e: [...(before.e ?? [])] };
-  return {
+  const changed = new Set(before.changed ?? []);
+  const refs: IKeptRefs = {
     id(kind, ref) {
       const [, of, number] = (typeof ref === 'string' && REF.exec(ref)) || [];
       return of === kind ? ids[kind][Number(number) - 1] : undefined;
@@ -21,6 +26,8 @@ export function createRefs(kept = '{}'): IKeptRefs {
       const at = ids[kind].indexOf(id);
       return `${kind}${at >= 0 ? at + 1 : ids[kind].push(id)}`;
     },
-    keep: () => JSON.stringify(ids),
+    keep: () => JSON.stringify({ ...ids, ...(changed.size > 0 ? { changed: [...changed] } : {}) }),
   };
+  changedBy.set(refs, changed);
+  return refs;
 }

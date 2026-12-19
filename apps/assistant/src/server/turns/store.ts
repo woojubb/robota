@@ -31,6 +31,8 @@ export interface ITurn {
 
 /** What the calls of a run made or changed. */
 export interface IMade {
+  /** Something is not as it was, whether or not there is a card to show it. */
+  changed: boolean;
   entries: string[];
   memories: string[];
   actions: string[];
@@ -67,7 +69,8 @@ type TColumn =
   | 'query'
   | 'reason'
   | 'tries'
-  | 'try_at';
+  | 'try_at'
+  | 'give_up_at';
 
 function turnOf(row: TRow): ITurn {
   const has = (key: string) => row[key] !== null;
@@ -171,8 +174,12 @@ export function createStore(sql: ISql) {
       }));
     },
 
-    keepResults(run: string, action: string, results: readonly ICarriedOut[]): void {
-      results.forEach(({ toolCallId, output, isError, entries, memories, actions }, n) =>
+    keepResults(
+      run: string,
+      action: string,
+      results: readonly (ICarriedOut & { changed: boolean })[],
+    ): void {
+      results.forEach(({ toolCallId, output, isError, changed, entries, memories, actions }, n) =>
         sql.run(
           'INSERT INTO calls (run, action, n, call, output, error, made) VALUES (?, ?, ?, ?, ?, ?, ?)',
           run,
@@ -181,7 +188,7 @@ export function createStore(sql: ISql) {
           toolCallId,
           output,
           isError ? 1 : 0,
-          JSON.stringify({ entries, memories, actions }),
+          JSON.stringify({ changed, entries, memories, actions }),
         ),
       );
     },
@@ -190,8 +197,15 @@ export function createStore(sql: ISql) {
       const all = sql
         .all('SELECT made FROM calls WHERE run = ? ORDER BY rowid', run)
         .map((row) => JSON.parse(textOf(row, 'made')) as IMade);
-      const every = (key: keyof IMade) => [...new Set(all.flatMap((made) => made[key]))];
-      return { entries: every('entries'), memories: every('memories'), actions: every('actions') };
+      const every = (key: 'entries' | 'memories' | 'actions') => [
+        ...new Set(all.flatMap((made) => made[key])),
+      ];
+      return {
+        changed: all.some(({ changed }) => changed),
+        entries: every('entries'),
+        memories: every('memories'),
+        actions: every('actions'),
+      };
     },
 
     nextTry(): number | undefined {

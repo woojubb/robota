@@ -35,11 +35,15 @@ const ask = (kept: Parameters<typeof agentStage>[0] = {}, searches = 5, words = 
   const composed = agent.compose({ words, searches });
   return { ...composed, request: composed.request as unknown as IRequest, agent };
 };
-const own = (kind: 'look' | 'briefing', kept: Parameters<typeof agentStage>[0] = {}) => {
+const own = (
+  kind: 'look' | 'briefing',
+  kept: Parameters<typeof agentStage>[0] = {},
+  searches = 5,
+) => {
   const work = { occurrence: 'o1', kind, title: 'Compare three insurers' };
   const tellAt = Date.parse('2026-12-19T23:00:00Z');
   const { agent } = agentStage(kept);
-  return agent.compose({ words: '', own: { ...work, tellAt }, searches: 5 })
+  return agent.compose({ words: '', own: { ...work, tellAt }, searches })
     .request as unknown as IRequest;
 };
 
@@ -169,6 +173,14 @@ describe("the assistant's own runs", () => {
     for (const name of changing) expect(JSON.stringify(request.tools)).not.toContain(name);
   });
 
+  it('say that they could not look when no search is left, and a briefing does not need to', () => {
+    const told = 'Say that you could not look this up today';
+    expect(own('look', {}, 0).instructions).toContain(told);
+    expect(own('look', {}, 0).web).toBeUndefined();
+    expect(own('look').instructions).not.toContain(told);
+    expect(own('briefing', {}, 0).instructions).not.toContain('look this up today');
+  });
+
   it("write a briefing from the day's entries and what waits, without the web", () => {
     const request = own('briefing', {
       entries: [
@@ -194,6 +206,15 @@ describe("the assistant's own runs", () => {
     expect(request.tools.map(({ name }) => name)).toEqual(['recall']);
     expect(request.instructions).not.toContain('used up');
     expect(own('briefing').input).toContain('Nothing is on the agenda that day.');
+    // Told at eight: what was at seven has been told by then.
+    const early = entry('early', {
+      date: '2026-12-20',
+      time: '07:00',
+      at: '2026-12-19T22:00:00Z',
+    });
+    expect(own('briefing', { entries: [early] }).input).not.toContain('title of early');
+    for (const kind of ['briefing', 'look'] as const)
+      expect(own(kind).instructions).toContain('such as [m3]');
   });
 });
 

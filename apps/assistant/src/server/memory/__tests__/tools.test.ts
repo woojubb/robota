@@ -44,6 +44,20 @@ describe('recall', () => {
     expect(call.refs.id('e', 'e1')).toBe('entry-1');
   });
 
+  it('counts as using what it clearly found, for an answer that does not name it', async () => {
+    const s = knowing();
+    const [[query, sentence] = []] = korean.questions;
+    s.talk.say('person', query ?? '', 'asking');
+    s.tool('recall').run({ query }, s.call({ turn: 'asking' }));
+    const used = s.ports.memory.views().filter((view) => view.words);
+    expect(s.ports.memory.named(used.map(({ id }) => id)).map(({ text }) => text)).toContain(
+      sentence,
+    );
+    expect(used.length).toBeLessThan(4);
+    await s.request(`DELETE /memories/${used[0]?.id}`);
+    expect(s.talk.read()).toEqual([]);
+  });
+
   it('finds an old message with a rare word under many with a common one', () => {
     const s = knowing();
     s.talk.say('person', korean.rare, 'old');
@@ -127,6 +141,23 @@ describe('remember', () => {
     expect(s.tool('remember').run({ ...args, text: 'plays go' }, call)).toMatchObject({
       isError: true,
     });
+  });
+
+  it('knows the new one by the old name until the answer is written, and hides nothing for it', () => {
+    const s = remembering();
+    s.tool('remember').run({ text: 'Likes tea', about: 'me' }, s.call({ turn: 'turn-1' }));
+    const [old] = s.ports.memory.views();
+    const call = s.call({ turn: 'turn-2' });
+    s.talk.say('person', 'I like coffee now', 'turn-2');
+    const replaces = call.refs.ref('m', old?.id ?? '');
+    s.tool('remember').run({ text: 'Likes juice', about: 'me', replaces }, call);
+    const [between] = s.ports.memory.views();
+    const ref = call.refs.ref('m', between?.id ?? '');
+    s.tool('remember').run({ text: 'Likes coffee', about: 'me', replaces: ref }, call);
+    s.ports.memory.link([old?.id ?? ''], 'turn-2', 'used');
+    expect(s.talk.read()).toEqual(['I like coffee now']);
+    expect(s.world.alarm).toBeNull();
+    expect(s.ports.memory.views()).toMatchObject([{ text: 'Likes coffee', words: true }]);
   });
 
   it('never keeps a secret, and lets the person know why', () => {

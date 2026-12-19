@@ -1,0 +1,16 @@
+{
+  "parts": [
+    { "from": 0, "name": "새벽" },
+    { "from": 6, "name": "아침" },
+    { "from": 9, "name": "오전" },
+    { "from": 12, "name": "낮" },
+    { "from": 13, "name": "오후" },
+    { "from": 18, "name": "저녁" },
+    { "from": 21, "name": "밤" }
+  ],
+  "exact": {},
+  "whole": "{part} {hour}시",
+  "half": "{part} {hour}시 반",
+  "other": "{part} {hour}시 {minute}분",
+  "moment": "{date} {time}"
+}

@@ -23,6 +23,16 @@ export function createLists(ports: IPorts, entries: TEntries, now: () => number)
     return [...timed, ...entries.todos(limit - timed.length)].map(viewer());
   }
 
+  /** The first day on or after `from` on which it comes, without a time ahead that was done already. */
+  function comesOn(entry: IEntry, from: string, zone: string): string | undefined {
+    const { repeat, date: start, time, happensAt } = entry;
+    if (!repeat || !start || !time) return undefined;
+    const date = repeatDate(repeat, start, from);
+    const at = zonedTime(date, time, zone);
+    const isDone = at > now() && happensAt !== null && at < happensAt;
+    return isDone ? repeatDate(repeat, start, addDays(date, 1)) : date;
+  }
+
   /** Something that repeats stands there once, at its first time between the two. */
   function between(from: string, to: string): IEntryView[] {
     const zone = ports.profile.zone();
@@ -31,8 +41,8 @@ export function createLists(ports: IPorts, entries: TEntries, now: () => number)
       .happening(zonedTime(from, '00:00', zone), zonedTime(addDays(to, 1), '00:00', zone))
       .map(view);
     const repeated = entries.repeating().flatMap((entry) => {
-      const date = entry.repeat && entry.date ? repeatDate(entry.repeat, entry.date, from) : to;
-      if (date > to || !entry.time) return [];
+      const date = comesOn(entry, from, zone);
+      if (!date || date > to || !entry.time) return [];
       return [{ ...view(entry), at: new Date(zonedTime(date, entry.time, zone)).toISOString() }];
     });
     const timed = [...once, ...repeated].sort((a, b) => (a.at ?? '').localeCompare(b.at ?? ''));
@@ -43,10 +53,31 @@ export function createLists(ports: IPorts, entries: TEntries, now: () => number)
     return [...timed, ...todos];
   }
 
+  /**
+   * What a briefing at that time speaks of: what is still to come that day and the next, what has no time,
+   * and what waits for an answer. Something that is told before it is in it neither before nor after.
+   */
+  function sight(at: number): string {
+    const today = zonedParts(at, ports.profile.zone()).date;
+    const tomorrow = addDays(today, 1);
+    const ahead = [today, tomorrow]
+      .flatMap((date) => between(date, date))
+      .filter((entry) => entry.kind !== 'briefing' && entry.at && Date.parse(entry.at) > at);
+    const todos = entries.todos().filter(({ date }) => date === null || date <= tomorrow);
+    return JSON.stringify([
+      ahead.map((entry) => [entry.title, entry.at]),
+      todos.map(({ title, date }) => [title, date]),
+      ports.actions.waiting(),
+    ]);
+  }
+
   return {
     viewer,
     open,
     between,
+    sight,
+    /** The page also shows what was done or removed within a day, to take it back. */
+    page: (limit: number) => [...open(limit), ...entries.recent(now()).map(viewer())],
     /** What is left of today, without the briefing that tells it. */
     day() {
       const at = now();

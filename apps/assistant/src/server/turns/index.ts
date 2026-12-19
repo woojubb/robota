@@ -5,6 +5,7 @@ import { LIMITS } from '../../shared/contract';
 import type { ICore } from '../person/core';
 import { refuse, type IFeature } from '../person/feature';
 import type { IHost, IPorts, ITurns } from '../person/ports';
+import { isUsedUp, messagesLeft } from './amounts';
 import { createDrive } from './drive';
 import { createDrops } from './drops';
 import { createEnds } from './ends';
@@ -97,11 +98,6 @@ export function createTurns(core: ICore, ports: IPorts, host: IHost) {
     },
   };
 
-  /** The model's amount of the day. What was accepted before it was used up is still answered. */
-  function refuseWhenUsedUp(): void {
-    if (core.today('units') >= LIMITS.unitsPerDay) refuse('person_daily_limit');
-  }
-
   function say(body: Record<string, unknown>): void {
     const id = idOf(body['id']);
     const text = bounded(body['text'], LIMITS.messageChars, { multiline: true });
@@ -110,11 +106,11 @@ export function createTurns(core: ICore, ports: IPorts, host: IHost) {
     if (leaving) refuse('unavailable');
     if (core.sql.all('SELECT 1 FROM thread WHERE id = ?', id).length > 0) return;
     if (ports.thread.waiting().length >= LIMITS.waitingMessages) refuse('full');
-    refuseWhenUsedUp();
+    if (messagesLeft(core) === 0) refuse('person_daily_limit');
     const now = core.now();
     const at = Math.min(now, Math.max(written, now - LATE_MS));
     core.change(() => {
-      if (!core.takeToday('messages', LIMITS.messagesPerDay)) refuse('person_daily_limit');
+      core.countToday('messages', 1);
       ports.thread.add({ id, who: 'person', cause: 'said', text, at });
       input.begin();
     });
@@ -134,13 +130,15 @@ export function createTurns(core: ICore, ports: IPorts, host: IHost) {
     // Another page was faster: its turn has the words now.
     if (words.length === 0) return;
     if (turn.state !== 'failed' || store.lastAsked()?.id !== turn.id) refuse('conflict');
-    refuseWhenUsedUp();
-    core.change(() =>
+    if (isUsedUp(core)) refuse('person_daily_limit');
+    core.change(() => {
       ports.thread.take(
         words.map(({ pos }) => pos),
         input.open(),
-      ),
-    );
+      );
+      // What stays with the old turn is the word that there was no answer.
+      ports.thread.remove(ports.thread.ofTurns([turn.id]).map(({ pos }) => pos));
+    });
   }
 
   const feature: IFeature = {

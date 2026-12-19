@@ -110,9 +110,45 @@ describe('a turn that finds nobody', () => {
     expect(await platform.lines()).toHaveLength(2);
   });
 
+  it('waits for the next day when this one is used up, and has its twelve hours from then', async () => {
+    const midnight = Date.parse('2026-12-20T00:00:00Z');
+    for (const where of ['service', 'platform']) {
+      const t = talk();
+      const { putRun } = t.s.host.platform;
+      if (where === 'service') t.s.world.dayUsed = true;
+      else
+        t.s.host.platform.putRun = () =>
+          Promise.reject(
+            Object.assign(new PlatformError('quota_exceeded', 429, ''), {
+              reason: 'project-units',
+              resetsAt: new Date(midnight).toISOString(),
+            }),
+          );
+      await t.say('Hello');
+      await t.s.until(midnight - 1);
+      expect(t.turn()).toMatchObject({ state: 'waiting', reason: 'service_daily_limit' });
+      t.s.world.dayUsed = false;
+      t.s.host.platform.putRun = putRun;
+      t.s.platform.state.down = true;
+      await t.s.until(midnight + 12 * HOUR - 1);
+      expect(t.turn()).toMatchObject({ state: 'waiting', reason: 'unavailable' });
+      await t.s.until(midnight + 12 * HOUR);
+      expect(t.turn()).toMatchObject({ state: 'failed' });
+    }
+  });
+
+  it('is asked again the moment the day starts over', async () => {
+    const t = talk({ now: '2026-12-19T14:00:00Z' });
+    t.s.world.dayUsed = true;
+    await t.say('Hello');
+    await t.s.until('2026-12-19T23:59:59.999Z');
+    t.s.world.dayUsed = false;
+    await t.s.until('2026-12-20T00:00:00Z');
+    expect(await t.lines()).toHaveLength(2);
+  });
+
   it('is given up after twelve hours, and the person learns it', async () => {
     const t = talk({ locale: 'en' });
-    t.seen.looking = false;
     t.s.platform.state.down = true;
     await t.say('Hello');
     await t.later(11 * HOUR + 59 * MINUTE);

@@ -17,12 +17,17 @@ const look = (t: ReturnType<typeof talk>, occurrence = 'occurrence-1'): IOwnWork
 describe("a run of the assistant's own", () => {
   it('gives its outcome to who asked for it, and puts nothing into the conversation', async () => {
     const t = talk();
-    t.s.platform.state.script = () => [{ calls: [recall] }, { output: 'Three found.', units: 90 }];
+    t.s.platform.state.script = () => [
+      { calls: [recall] },
+      { output: 'Three found [m2].', units: 90 },
+    ];
     const work = look(t);
     expect(t.s.ports.turns.startOwn(work)).toBe(true);
     expect(t.s.ports.turns.view()).toBeUndefined();
     await t.s.calm();
-    expect(t.seen.ended).toEqual([['occurrence-1', { text: 'Three found.' }]]);
+    const turn = t.rows('turns')[0]?.['id'];
+    expect(t.seen.ended).toEqual([['occurrence-1', { text: 'Three found.', turn, used: ['m2'] }]]);
+    expect(t.seen.links).toEqual([]);
     expect(t.seen.composed[0]).toMatchObject({ words: work.title, own: work });
     expect(t.s.world.reserved).toMatchObject([{ lane: 'own' }]);
     expect(t.s.core.today('units')).toBe(90);
@@ -72,7 +77,7 @@ describe("a run of the assistant's own", () => {
     t.s.ports.turns.startOwn(look(t));
     t.s.restart();
     await t.later(MINUTE);
-    expect(t.seen.ended).toEqual([['occurrence-1', { text: 'Hello.' }]]);
+    expect(t.seen.ended).toMatchObject([['occurrence-1', { text: 'Hello.' }]]);
   });
 
   it('that failed, or takes much too long, says so', async () => {
@@ -90,6 +95,14 @@ describe("a run of the assistant's own", () => {
       ['occurrence-2', { failed: 'unavailable' }],
     ]);
     expect(await t.items()).toEqual([]);
+  });
+
+  it('waits for the next day no longer than for anything else', async () => {
+    const t = talk();
+    t.s.world.dayUsed = true;
+    t.s.ports.turns.startOwn(look(t));
+    await t.later(40 * MINUTE);
+    expect(t.seen.ended).toEqual([['occurrence-1', { failed: 'service_daily_limit' }]]);
   });
 
   it("does not go past the person's day", async () => {

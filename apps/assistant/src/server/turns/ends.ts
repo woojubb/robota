@@ -2,21 +2,30 @@
 import { cut, type IPlatformRun } from '@robota-sdk/service-kit';
 
 import type { TErrorCode } from '../../shared/contract';
-import { words } from '../messages/thread';
+import { voiceFor } from '../messages/thread';
 import type { ICore } from '../person/core';
 import type { INewItem, IPorts, TCardRef } from '../person/ports';
 import type { TDrops } from './drops';
 import type { TInput } from './input';
 import { pauseAfter } from './outside';
-import { answerOf, failureOf, sourcesOf, useOf, wasLeftAlone } from './run';
+import {
+  addressesIn,
+  answerOf,
+  failureOf,
+  foundBy,
+  readsWeb,
+  sourcesOf,
+  useOf,
+  wasLeftAlone,
+} from './run';
 import type { IMade, ITurn, TStore } from './store';
 
 const ANSWER_CHARS = 20_000;
 
 export type TEnds = ReturnType<typeof createEnds>;
 
-const changedSomething = ({ entries, memories, actions }: IMade): boolean =>
-  entries.length + memories.length + actions.length > 0;
+/** What is said when something was changed and nothing of it can be shown, such as a way of speaking. */
+const UNSEEN = { saved: 'changed', stopped: 'stoppedUnseen', done: 'doneUnseen' } as const;
 
 export function createEnds(
   core: ICore,
@@ -25,7 +34,12 @@ export function createEnds(
   drops: TDrops,
   input: TInput,
 ) {
-  const own = () => words[ports.profile.locale()];
+  const own = () => voiceFor(ports.profile.get());
+  /** While all there is are cards nothing was done yet, and the words must not say that it was. */
+  function ownOf({ entries, memories, actions }: IMade, how: keyof typeof UNSEEN): string {
+    if (entries.length + memories.length > 0) return own()[how];
+    return own()[actions.length > 0 ? 'waiting' : UNSEEN[how]];
+  }
 
   /** Every end is one step of the database, and none when somebody else ended the turn meanwhile. */
   function end(turn: ITurn, how: () => void): void {
@@ -36,14 +50,12 @@ export function createEnds(
     });
   }
 
-  /** Puts a message of the assistant down, and tells the person when no page of theirs is open. */
+  /**
+   * Puts a message of the assistant down. It is always handed to who reaches the person: a page that was
+   * looking a moment ago may have been closed since.
+   */
   function say(turn: ITurn, item: Pick<INewItem, 'cause' | 'text'> & Partial<INewItem>): void {
-    ports.thread.add({
-      who: 'assistant',
-      turn: turn.id,
-      ...item,
-      ...(ports.delivery.isLooking() ? {} : { deliver: { urgency: 'own' } }),
-    });
+    ports.thread.add({ who: 'assistant', turn: turn.id, deliver: { urgency: 'own' }, ...item });
   }
 
   /** An answer in which what the turn made or changed can be seen. */
@@ -56,14 +68,14 @@ export function createEnds(
       ...made.entries.map((id) => ({ kind: 'entry' as const, id })),
       ...made.actions.map((id) => ({ kind: 'action' as const, id })),
     ];
+    say(turn, { cause: 'answer', noted: made.memories, cards, ...item });
     if (item.used?.length) ports.memory.link(item.used, turn.id, 'used');
     if (made.memories.length > 0) ports.memory.link(made.memories, turn.id, 'noted');
-    say(turn, { cause: 'answer', noted: made.memories, cards, ...item });
   }
 
   /**
    * What was saved stays and is shown, and nothing offers to do it a second time. Otherwise the words keep
-   * their place and can be asked again; who does not see that here is told.
+   * their place and can be asked again, and the conversation says so.
    */
   function fail(turn: ITurn, reason: TErrorCode): void {
     if (turn.work) {
@@ -72,21 +84,25 @@ export function createEnds(
       return;
     }
     const made = store.made(turn.run);
-    if (changedSomething(made)) {
-      answer(turn, made, { text: own().saved });
+    if (made.changed) {
+      answer(turn, made, { text: ownOf(made, 'saved') });
       store.end(turn, 'done', core.now());
       return;
     }
     store.end(turn, 'failed', core.now(), reason);
-    const looking = ports.delivery.isLooking();
-    // Words that wait open the next turn, which then stands where this failure would be seen.
-    if (!looking || ports.thread.waiting().length > 0)
-      say(turn, { cause: 'notice', text: own().failed });
+    say(turn, { cause: 'notice', text: own().failed });
+  }
+
+  /** The only addresses an answer may lead to; whatever it likes when nobody outside had a say in it. */
+  function known(turn: ITurn, run: IPlatformRun): string[] | undefined {
+    if (!readsWeb(run)) return undefined;
+    const theirs = turn.work ? [turn.work.title] : input.wordsOf(turn.id).map(({ text }) => text);
+    return [...foundBy(run).map(({ url }) => url), ...theirs.flatMap(addressesIn)];
   }
 
   function succeed(turn: ITurn, run: IPlatformRun): void {
-    const whole = answerOf(run);
-    const { text, used } = ports.agent.read(whole, ports.agent.refs(turn.refs));
+    const refs = ports.agent.refs(turn.refs);
+    const { text, used } = ports.agent.read(answerOf(run), refs, known(turn, run));
     const shown = cut(text, ANSWER_CHARS);
     const sources = sourcesOf(run);
     if (turn.work) {
@@ -94,13 +110,15 @@ export function createEnds(
       store.end(turn, 'done', core.now());
       return ports.own.ended(turn.work, {
         text: shown,
+        turn: turn.id,
+        ...(used.length > 0 ? { used } : {}),
         ...(sources.length > 0 ? { sources } : {}),
       });
     }
     const made = store.made(turn.run);
-    if (shown === '' && !changedSomething(made)) return fail(turn, 'unavailable');
+    if (shown === '' && !made.changed) return fail(turn, 'unavailable');
     answer(turn, made, {
-      text: shown || own().done,
+      text: shown || ownOf(made, 'done'),
       used,
       sources,
       ...(run.result?.cut === true || shown.length < text.length ? { cut: true } : {}),
@@ -127,7 +145,7 @@ export function createEnds(
   return {
     /** The run is over. `false`: the turn is not, and waits a little. */
     over(turn: ITurn, run: IPlatformRun): boolean {
-      const again = wasLeftAlone(run) && !changedSomething(store.made(turn.run));
+      const again = wasLeftAlone(run) && !store.made(turn.run).changed;
       end(turn, () => {
         drops.finished(turn.run, useOf(run));
         if (run.status === 'succeeded') succeed(turn, run);
@@ -158,7 +176,7 @@ export function createEnds(
       end(turn, () => {
         drops.abandoned(turn.run, turn.state === 'sent');
         const made = store.made(turn.run);
-        if (changedSomething(made)) answer(turn, made, { text: own().stopped });
+        if (made.changed) answer(turn, made, { text: ownOf(made, 'stopped') });
         store.end(turn, 'stopped', core.now());
       });
     },

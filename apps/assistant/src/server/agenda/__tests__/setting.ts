@@ -111,9 +111,10 @@ export function setting(options: IStageOptions = {}) {
       if (!tool) throw new Error(`no tool ${name}`);
       return tool.run(args, call);
     },
+    /** The titles of what is open. */
     list: async () =>
-      (await s.request<{ entries: IEntryView[] }>('GET /agenda')).body.entries.map(
-        ({ title }) => title,
+      (await s.request<{ entries: IEntryView[] }>('GET /agenda')).body.entries.flatMap(
+        ({ title, state }) => (state === 'open' ? [title] : []),
       ),
   });
 }

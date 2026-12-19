@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { LIMITS } from '../../../shared/contract';
-import { entry, recall, talk } from './talk';
+import { entry, prefer, recall, talk } from './talk';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -85,6 +85,23 @@ describe('a message', () => {
     expect(await units.items()).toEqual([]);
     units.s.world.now += 24 * HOUR;
     expect((await units.say('A new day')).status).toBe(200);
+  });
+});
+
+describe('what is left of the day', () => {
+  it('stands beside the changes, and is nothing once the amounts are used up', async () => {
+    const t = talk();
+    const left = async () =>
+      ((await t.changes()) as unknown as { messagesLeft: number }).messagesLeft;
+    expect(await left()).toBe(LIMITS.messagesPerDay);
+    await t.say('Hello');
+    expect(await left()).toBe(LIMITS.messagesPerDay - 1);
+    t.s.core.countToday('units', LIMITS.unitsPerDay);
+    expect(await left()).toBe(0);
+    t.s.world.now += 24 * HOUR;
+    expect(await left()).toBe(LIMITS.messagesPerDay);
+    t.s.core.countToday('messages', LIMITS.messagesPerDay + 5);
+    expect(await left()).toBe(0);
   });
 });
 
@@ -179,13 +196,13 @@ describe('an answer', () => {
     expect((await t.items()).at(-1)).toMatchObject({ notOnAgenda: true });
   });
 
-  it('reaches the person when no page of theirs is open', async () => {
+  it('is always handed to who reaches the person: a page that looks may just have been closed', async () => {
     const t = talk();
     await t.say('Hello');
-    expect(t.seen.announced).toEqual([]);
     t.seen.looking = false;
     await t.say('Hello again');
-    expect(t.seen.announced).toEqual([[(await t.items()).at(-1)?.pos, 'own']]);
+    const answers = (await t.items()).filter(({ cause }) => cause === 'answer');
+    expect(t.seen.announced).toEqual(answers.map(({ pos }) => [pos, 'own']));
   });
 
   it('without words says in the words of the app that it was done', async () => {
@@ -196,6 +213,9 @@ describe('an answer', () => {
       text: 'Done. Please check it below.',
       cards: [{ kind: 'entry' }],
     });
+    t.s.platform.state.script = () => [{ calls: [prefer] }, { output: '' }];
+    await t.say('Speak casually');
+    expect((await t.items()).at(-1)).toMatchObject({ text: 'Done.' });
   });
 
   it('carries the addresses its run found, and the searches are counted', async () => {
@@ -231,6 +251,40 @@ describe('an answer', () => {
     expect(t.seen.composed.at(-2)?.searches).toBe(LIMITS.searchesPerDay - 2);
   });
 
+  it('says what its tools are doing, and that it thinks once they have answered', async () => {
+    const t = talk();
+    t.s.platform.state.script = () => [{ calls: [recall, prefer] }, { pause: true }];
+    await t.say('Call me Jiwoo');
+    expect(t.turn()).toMatchObject({ state: 'working', doing: 'planning' });
+    const { steps } = t.run();
+    steps.splice(0, 2, { type: 'tool_call', id: 'a', name: 'remember' });
+    await t.later(2_000);
+    expect(t.turn()).toMatchObject({ doing: 'noting' });
+    steps.push({ type: 'tool_result', id: 'a', name: 'remember' });
+    await t.later(2_000);
+    expect(t.turn()).toMatchObject({ doing: 'thinking' });
+  });
+
+  it('may lead only to what its run found or the person wrote, once it read from the web', async () => {
+    const t = talk();
+    await t.say('What is https://plain.example/?');
+    expect(t.seen.known).toEqual([undefined]);
+    t.s.platform.state.script = () => [{ pause: true }, { output: 'Two.' }];
+    await t.say('Compare https://mine.example/a). with others');
+    const sources = Array.from({ length: 10 }, (_, n) => ({
+      title: `Page ${n}`,
+      url: `https://found.example/${n}`,
+    }));
+    t.run().steps.push({ type: 'tool_result', id: 'w', name: 'web_search', sources });
+    t.s.platform.resume(t.run().id);
+    await t.later(2_000);
+    const known = t.seen.known.at(-1) ?? [];
+    for (const { url } of sources) expect(known).toContain(url);
+    expect(known).toContain('https://mine.example/a');
+    expect(known).not.toContain('https://plain.example/');
+    expect((await t.items()).at(-1)?.sources).toHaveLength(8);
+  });
+
   it('is composed with as many searches as the service still has', async () => {
     const t = talk();
     t.s.host.service.reserve = () => Promise.resolve({ searches: 1 });
@@ -246,14 +300,15 @@ describe('a run that failed', () => {
     await t.say('Hello');
     const failed = t.turn();
     expect(failed).toMatchObject({ state: 'failed', reason: 'unavailable' });
-    expect(await t.lines()).toEqual(['person: Hello']);
+    expect((await t.items()).map(({ cause }) => cause)).toEqual(['said', 'notice']);
 
     t.s.platform.state.script = () => [{ output: 'Here I am.' }];
     expect((await t.s.request(`POST /turns/${failed?.id}/again`)).status).toBe(200);
     expect((await t.s.request(`POST /turns/${failed?.id}/again`)).status).toBe(200);
     await t.s.calm();
     expect(t.s.platform.state.putCalls).toBe(2);
-    expect(await t.lines()).toEqual(['person: Hello', 'assistant: Here I am.']);
+    // What said that there was no answer is not true any more.
+    expect(await t.lines()).toEqual(['person: Hello', 'gone: ', 'assistant: Here I am.']);
     expect(t.turn()).toBeUndefined();
     expect(t.s.core.today('messages')).toBe(1);
     expect((await t.s.request('POST /turns/no-such-turn/again')).status).toBe(404);
@@ -270,29 +325,17 @@ describe('a run that failed', () => {
     expect((await t.s.request(`POST /turns/${failed?.id}/again`)).status).toBe(409);
   });
 
-  it('tells a person who is not there, and one whose next words would hide it', async () => {
+  it('is told in the conversation, also to a person who just left and when the next words follow', async () => {
     const t = talk({ locale: 'en' });
-    t.s.platform.state.script = () => [{ fail: 'failed' }];
-    t.seen.looking = false;
-    await t.say('Hello');
-    const notice = (await t.items()).at(-1);
-    expect(notice).toMatchObject({ who: 'assistant', cause: 'notice' });
-    expect(t.seen.announced).toEqual([[notice?.pos, 'own']]);
-
-    const busy = talk({ locale: 'en' });
-    busy.s.platform.state.script = ({ input }) =>
+    t.s.platform.state.script = ({ input }) =>
       input === 'One' ? [{ pause: true }, { fail: 'failed' }] : [{ output: 'To two.' }];
-    await busy.say('One');
-    await busy.say('Two');
-    busy.s.platform.resume(busy.run().id);
-    await busy.later(MINUTE);
-    expect((await busy.items()).map(({ cause }) => cause)).toEqual([
-      'said',
-      'said',
-      'notice',
-      'answer',
-    ]);
-    expect(busy.seen.announced).toEqual([]);
+    await t.say('One');
+    await t.say('Two');
+    t.s.platform.resume(t.run().id);
+    await t.later(MINUTE);
+    const items = await t.items();
+    expect(items.map(({ cause }) => cause)).toEqual(['said', 'said', 'notice', 'answer']);
+    expect(t.seen.announced).toEqual(items.slice(2).map(({ pos }) => [pos, 'own']));
   });
 
   it('after it saved something is an answer with what was saved, and is not asked again', async () => {
@@ -307,6 +350,24 @@ describe('a run that failed', () => {
     });
     expect(t.turn()).toBeUndefined();
     expect((await t.s.request(`POST /turns/${answer?.turn}/again`)).status).toBe(409);
+  });
+
+  it('after it only changed how it speaks says so, and is not asked again', async () => {
+    const t = talk({ locale: 'en' });
+    t.s.platform.state.script = () => [{ calls: [recall, prefer] }, { fail: 'failed' }];
+    await t.say('Speak casually');
+    const answer = (await t.items()).at(-1);
+    expect(answer).toMatchObject({ cause: 'answer', text: expect.stringContaining('is done') });
+    expect(answer?.text).not.toContain('below');
+    expect(t.turn()).toBeUndefined();
+
+    const refused = talk();
+    refused.s.platform.state.script = () => [
+      { calls: [recall, { name: 'set_preference', arguments: {} }] },
+      { fail: 'failed' },
+    ];
+    await refused.say('Speak casually');
+    expect(refused.turn()).toMatchObject({ state: 'failed' });
   });
 
   it('because nobody answered it or ran it goes on as another run, unless it saved something', async () => {

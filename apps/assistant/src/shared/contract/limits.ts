@@ -6,7 +6,7 @@ export const LIMITS = {
   waitingMessages: 10,
   searchesPerDay: 20,
   /** What one person may use of the model in a day, in the platform's units. */
-  unitsPerDay: 1_000_000,
+  unitsPerDay: 1_500_000,
   entries: 300,
   repeatingLooks: 5,
   titleChars: 120,

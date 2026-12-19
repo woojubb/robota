@@ -7,11 +7,13 @@ import type { IHistoryEntry, IPorts } from '../person/ports';
 import { zonedParts } from '../time/zone';
 import { sentenceOf, type TMemory } from './book';
 
-const nearest = (memories: readonly TMemory[], words: string): TMemory[] =>
+const ranked = (memories: readonly TMemory[], words: string) =>
   rankByPairs(
     memories.map((memory) => ({ memory, title: memory.name ?? '', text: memory.text })),
     words,
-  ).map(({ thing }) => thing.memory);
+  ).map(({ thing, score }) => ({ memory: thing.memory, score }));
+const nearest = (memories: readonly TMemory[], words: string): TMemory[] =>
+  ranked(memories, words).map(({ memory }) => memory);
 
 /**
  * All of them while they fit. Otherwise the person and their routines first, which leave a third for what is
@@ -51,6 +53,8 @@ const TERMS = 12;
 const MESSAGES_FOR_TERM = 40;
 const RANKED_CHARS = 4_000;
 const SHOWN_CHARS = 300;
+/** What comes this near to the best is what was looked for; the rest only shares a word with it. */
+const CLEARLY = 0.5;
 
 /** The part of a message around what was looked for. */
 function excerpt(text: string, sought: readonly string[]): string {
@@ -81,7 +85,9 @@ export function recalled(
   memories: readonly TMemory[],
   query: string,
   refs: IRefs,
-): string {
+): { output: string; found: TMemory[] } {
+  const near = ranked(memories, query);
+  const best = near[0]?.score ?? 0;
   const sought = searchTerms(query).slice(0, TERMS);
   const entries = rankByPairs(
     ports.agenda.open(LIMITS.entries).map((entry) => ({ entry, title: '', text: entry.title })),
@@ -103,8 +109,8 @@ export function recalled(
   const known =
     section(
       'What you remember:',
-      nearest(memories, query).map(
-        (memory) => `${refs.ref('m', memory.id)}: ${JSON.stringify(sentenceOf(memory))}`,
+      near.map(
+        ({ memory }) => `${refs.ref('m', memory.id)}: ${JSON.stringify(sentenceOf(memory))}`,
       ),
       MEMORIES_CHARS,
     ) +
@@ -122,5 +128,8 @@ export function recalled(
     }),
     RECALL_CHARS - known.length,
   );
-  return known + earlier || 'Nothing was found. Say so, and do not guess.';
+  return {
+    output: known + earlier || 'Nothing was found. Say so, and do not guess.',
+    found: near.filter(({ score }) => score >= best * CLEARLY).map(({ memory }) => memory),
+  };
 }

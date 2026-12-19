@@ -36,10 +36,13 @@ export function createMemoryTools(
       },
       required: ['query'],
     },
-    run({ query }, { refs }) {
+    run({ query }, { refs, turn }) {
       const words = typeof query === 'string' ? query.slice(0, QUERY_CHARS) : '';
       if (words.trim() === '') return no('give a few words to look for.');
-      return { output: recalled(ports, book.all(), words, refs) };
+      const { output, found } = recalled(ports, book.all(), words, refs);
+      // The answer rests on it, whether or not it says so: forgetting it has to reach this turn.
+      for (const { id } of found) book.link(id, turn, 'used');
+      return { output };
     },
   };
 
@@ -123,6 +126,8 @@ export function createMemoryTools(
     },
     many(args, call) {
       const ids = targets(args, call);
+      // They may go days later, by a card: what was said here to ask for it has to go with them then.
+      core.change(() => ids.forEach((id) => book.link(id, call.turn, 'used')));
       return ids.length > 0 ? { what: 'memories', does: 'remove', ids } : undefined;
     },
     run(args, call) {

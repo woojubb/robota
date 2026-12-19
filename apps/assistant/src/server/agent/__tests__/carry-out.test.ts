@@ -129,6 +129,61 @@ describe('a reply with several calls', () => {
   });
 });
 
+describe('a run with several replies', () => {
+  /** Each reply finds the short names as the turn kept them after the one before. */
+  function replies() {
+    const t = agentStage();
+    const first = t.agent.refs('{}');
+    for (const id of ['one', 'two', 'three', 'four']) first.ref('e', id);
+    let kept = first.keep();
+    return {
+      ...t,
+      reply: (...list: [string, Record<string, unknown>][]) => {
+        const refs = t.agent.refs(kept);
+        const results = t.agent.carryOut(calls(...list), { ...t.context, refs });
+        kept = refs.keep();
+        return results;
+      },
+    };
+  }
+
+  it('asks from the third target on, and what was done before stays done', () => {
+    const { reply, ran, proposed } = replies();
+    reply(['remove_entries', { refs: ['e1'] }], ['remove_entries', { refs: ['e2'] }]);
+    const [third] = reply(['remove_entries', { refs: ['e3'] }]);
+    reply(['change_entries', { refs: ['e4'], done: true }]);
+    expect(ran).toHaveLength(2);
+    expect(proposed).toEqual([
+      { what: 'entries', does: 'remove', ids: ['three'] },
+      { what: 'entries', does: 'change', ids: ['four'], change: { done: true } },
+    ]);
+    expect(third?.output).toContain('What you did earlier in this run stays done');
+  });
+
+  it('counts one target once however often it is changed, and none of a call that failed', () => {
+    const { reply, ran, proposed, s } = replies();
+    reply(['change_entries', { refs: ['e1', 'e2'], done: true }]);
+    reply(['change_entries', { refs: ['e1'], done: false }]);
+    expect([ran.length, proposed.length]).toEqual([2, 0]);
+    const t = replies();
+    t.state.fail = true;
+    t.reply(['remove_entries', { refs: ['e1', 'e2'] }]);
+    t.state.fail = false;
+    t.reply(['remove_entries', { refs: ['e3'] }]);
+    expect(t.proposed).toEqual([]);
+    expect(s.world.logs).toEqual([]);
+  });
+});
+
+describe('what a tool is doing', () => {
+  it('is told by the name of the tool, and nothing of one there is not', () => {
+    const { agent } = agentStage();
+    expect(agent.doing('recall')).toBe('recalling');
+    expect(agent.doing('add_entry')).toBe('planning');
+    expect(agent.doing('web_search')).toBeUndefined();
+  });
+});
+
 describe('a run that has read from the web', () => {
   it('may add, but changes nothing that was there before', () => {
     const { carry, ran } = ready(true);

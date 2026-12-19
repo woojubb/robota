@@ -18,6 +18,7 @@ export function createAgent(
     compose: createCompose(core, ports, tools),
     refs: createRefs,
     carryOut: createCarryOut(core, ports, host, tools),
+    doing: (name) => tools().find((tool) => tool.name === name)?.doing,
     read: readAnswer,
     promises,
   };

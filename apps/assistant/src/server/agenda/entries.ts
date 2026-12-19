@@ -132,6 +132,19 @@ export function createEntries(sql: ISql) {
           limit,
         )
         .map(entryOf),
+    /**
+     * Done or removed by somebody within a day, the latest first. A look that was told is over, and the
+     * briefing is switched on and off in the settings.
+     */
+    recent: (now: number) =>
+      sql
+        .all(
+          `SELECT * FROM agenda WHERE state <> 'open' AND updated_at > ? AND kind <> 'briefing'
+            AND NOT (kind = 'look' AND state = 'done' AND happens_at <= ?) ORDER BY updated_at DESC, created_at DESC`,
+          now - DAY_MS,
+          now,
+        )
+        .map(entryOf),
     happening: (from: number, before: number) =>
       sql
         .all(

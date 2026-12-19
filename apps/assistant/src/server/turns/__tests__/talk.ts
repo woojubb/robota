@@ -8,17 +8,14 @@ import type { IItem, ITurnView } from '../../../shared/contract';
 import { stage, type IStageOptions } from '../../__tests__/stage';
 import type { IAgent, IOwnWork, IPorts, TOwnOutcome } from '../../person/ports';
 import { createPlatformRuns } from '../../platform-runs';
+import { createLosing } from './losing';
 
 type TStage = ReturnType<typeof stage>;
-interface ILoss {
-  at: RegExp;
-  arrived: boolean;
-  reached: () => void;
-}
 
 export function talk(options: IStageOptions = {}) {
   let s: TStage;
-  let loss: ILoss | undefined;
+  const losing = createLosing();
+  const { through } = losing;
   const seen = {
     composed: [] as {
       words: string;
@@ -28,9 +25,11 @@ export function talk(options: IStageOptions = {}) {
       history: string[];
     }[],
     /** Every call to the platform and to the service, as `METHOD path` or the name. */
-    calls: [] as string[],
+    calls: losing.calls,
     bodies: [] as string[],
     contexts: [] as { web: boolean; startedAt: number }[],
+    /** What the answer was read with: the addresses it may lead to. */
+    known: [] as (readonly string[] | undefined)[],
     links: [] as [string[], string, string][],
     announced: [] as [number, string][],
     ended: [] as [string, TOwnOutcome][],
@@ -38,17 +37,6 @@ export function talk(options: IStageOptions = {}) {
     /** Words that make the stand-in say the answer promises something. */
     promise: 'I will tell you',
   };
-
-  /** The object is lost here: what it asked may have arrived, and its answer never does. */
-  async function through<T>(call: string, work: () => Promise<T>): Promise<T> {
-    seen.calls.push(call);
-    if (!loss?.at.test(call)) return work();
-    const { arrived, reached } = loss;
-    loss = undefined;
-    if (arrived) await work();
-    reached();
-    return new Promise<T>(() => undefined);
-  }
 
   const reach = {
     baseUrl: 'https://platform.test',
@@ -84,7 +72,10 @@ export function talk(options: IStageOptions = {}) {
       return calls.map(({ id, name, arguments: args }) => {
         const nothing = { entries: [], memories: [], actions: [] };
         if (name === 'recall') return { toolCallId: id, output: 'Nothing found.', ...nothing };
+        if (args['title'] === undefined)
+          return { toolCallId: id, output: 'No title.', isError: true, ...nothing };
         s.sql.run('INSERT INTO effects (title) VALUES (?)', String(args['title']));
+        if (name === 'set_preference') return { toolCallId: id, output: 'Kept.', ...nothing };
         const made = `${name === 'remember' ? 'memory' : 'entry'}-${String(args['title'])}`;
         return {
           toolCallId: id,
@@ -94,10 +85,15 @@ export function talk(options: IStageOptions = {}) {
         };
       });
     },
-    read: (text) => ({
-      text: text.replace(/ ?\[m\d\]/gu, ''),
-      used: [...text.matchAll(/\[(m\d)\]/gu)].map(([, ref]) => String(ref)),
-    }),
+    doing: (tool) =>
+      tool === 'recall' ? 'recalling' : tool === 'remember' ? 'noting' : 'planning',
+    read(text, _refs, known) {
+      seen.known.push(known);
+      return {
+        text: text.replace(/ ?\[m\d\]/gu, ''),
+        used: [...text.matchAll(/\[(m\d)\]/gu)].map(([, ref]) => String(ref)),
+      };
+    },
     promises: (text) => text.includes(seen.promise),
   };
 
@@ -155,7 +151,7 @@ export function talk(options: IStageOptions = {}) {
     },
     /** Says it, and loses the object at that call. */
     async sayAndLose(text: string, at: RegExp, arrived: boolean) {
-      const lost = new Promise<void>((resolve) => (loss = { at, arrived, reached: resolve }));
+      const lost = losing.at((call) => at.test(call), arrived);
       await self.post(text);
       await lost;
       s.restart();
@@ -184,4 +180,5 @@ export function talk(options: IStageOptions = {}) {
 }
 
 export const entry = (title: string) => ({ name: 'add_entry', arguments: { title } });
+export const prefer = { name: 'set_preference', arguments: { title: 'casual' } };
 export const recall = { name: 'recall', arguments: { query: 'x' } };

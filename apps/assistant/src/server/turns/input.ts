@@ -10,7 +10,7 @@ import type { ITurn, TStore } from './store';
 const INPUT_CHARS = 8_000;
 const BETWEEN = '\n\n';
 /** A turn that could not be answered for this long is given up. */
-const PATIENCE_MS = 12 * 3_600_000;
+export const PATIENCE_MS = 12 * 3_600_000;
 
 export type TInput = ReturnType<typeof createInput>;
 

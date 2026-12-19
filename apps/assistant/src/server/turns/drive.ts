@@ -12,13 +12,14 @@ import {
   type IToolResult,
 } from '@robota-sdk/service-kit';
 
-import { LIMITS, type TDoing, type TErrorCode } from '../../shared/contract';
+import type { TErrorCode } from '../../shared/contract';
 import type { ICore } from '../person/core';
-import type { ICarriedOut, IHost, IPorts } from '../person/ports';
+import type { IHost, IPorts } from '../person/ports';
+import { isUsedUp } from './amounts';
 import { createBeside } from './beside';
 import type { TDrops } from './drops';
 import type { TEnds } from './ends';
-import type { TInput } from './input';
+import { PATIENCE_MS, type TInput } from './input';
 import { faultOf, isRefusal, pauseAfter } from './outside';
 import { doingOf, isOver, readsWeb, stepsOf } from './run';
 import type { ITurn, TLane, TStore } from './store';
@@ -31,11 +32,10 @@ const REST_MS = 1_000;
 /** A request this old tells the wrong time. */
 const STALE_MS = 2 * 60_000;
 
-/** What the app's own tools were doing, by what came of them. */
-function doingAfter(done: readonly ICarriedOut[]): TDoing {
-  if (done.some(({ entries, actions }) => entries.length + actions.length > 0)) return 'planning';
-  return done.some(({ memories }) => memories.length > 0) ? 'noting' : 'recalling';
-}
+const DAY_MS = 86_400_000;
+
+/** Days are UTC, like the platform's. */
+const nextDay = (now: number): number => (Math.floor(now / DAY_MS) + 1) * DAY_MS;
 
 export interface IDriveParts {
   core: ICore;
@@ -62,21 +62,34 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
     });
   }
 
-  /** `false`, as every round that has nothing more to do before the next alarm. */
-  function pause(turn: ITurn, reason: TErrorCode, resetsAt = Number.POSITIVE_INFINITY): false {
+  /**
+   * `false`, as every round that has nothing more to do before the next alarm. `resetsAt`: the day is used
+   * up until then. It is tried before that too, since what others reserved may come back; but the person
+   * is told that it goes on when the day starts over, so their patience is counted from there.
+   */
+  function pause(turn: ITurn, reason: TErrorCode, resetsAt?: number): false {
     const now = core.now();
+    const isTheirs = turn.lane === 'asked' && resetsAt !== undefined;
+    const giveUpAt = isTheirs ? Math.max(turn.giveUpAt, resetsAt + PATIENCE_MS) : turn.giveUpAt;
     const at = Math.min(
       now + pauseAfter(turn.tries),
-      Math.max(resetsAt, now + REST_MS),
-      turn.giveUpAt,
+      Math.max(resetsAt ?? giveUpAt, now + REST_MS),
+      giveUpAt,
     );
-    write(turn, { reason, tries: turn.tries + 1, try_at: at, doing: null, query: null });
+    write(turn, {
+      reason,
+      tries: turn.tries + 1,
+      try_at: at,
+      give_up_at: giveUpAt,
+      doing: null,
+      query: null,
+    });
     return false;
   }
 
   /** Reserves, and composes as things are after that: what was deleted meanwhile is not in it. */
   async function prepare(turn: ITurn): Promise<boolean> {
-    if (turn.work && core.today('units') >= LIMITS.unitsPerDay) {
+    if (turn.work && isUsedUp(core)) {
       ends.giveUp(turn, 'person_daily_limit');
       return true;
     }
@@ -88,7 +101,7 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
     const { units, searches } = first;
     const granted = await host.service.reserve({ run: turn.run, lane, units, searches });
     if (closed()) return false;
-    if (granted === 'day_used') return pause(turn, 'service_daily_limit');
+    if (granted === 'day_used') return pause(turn, 'service_daily_limit', nextDay(core.now()));
     core.change(() => {
       if (!store.still(turn)) return;
       const composed = input.compose(turn, Math.min(granted.searches, searches));
@@ -163,10 +176,16 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
         web: readsWeb(run),
         refs,
       });
-      store.keepResults(turn.run, action, done);
+      const doing = new Map(calls.map(({ id, name }) => [id, ports.agent.doing(name)]));
+      const isChange = (call: string) => doing.get(call) !== 'recalling';
+      store.keepResults(
+        turn.run,
+        action,
+        done.map((one) => ({ ...one, changed: !one.isError && isChange(one.toolCallId) })),
+      );
       store.set(turn.id, {
         refs: refs.keep(),
-        doing: doingAfter(done),
+        doing: [...doing.values()].findLast(Boolean) ?? null,
         query: null,
         reason: null,
       });
@@ -193,7 +212,7 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
       return ends.over(turn, run);
     }
     if (run.status === 'requires_action') return act(turn, run);
-    const now = doingOf(run) ?? { doing: turn.doing ?? 'thinking', query: turn.query };
+    const now = doingOf(run, (tool) => ports.agent.doing(tool));
     const steps = stepsOf(run).length;
     if (turn.reason || now.doing !== turn.doing || now.query !== turn.query || turn.tries > 0)
       write(turn, {
