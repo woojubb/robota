@@ -96,6 +96,18 @@ describe.each([
     expect(await store.listPages()).toHaveLength(0);
   });
 
+  it('keeps a connector fact that names a password without giving its value', async () => {
+    const wiki = new KnowledgeWiki({ store: makeStore(), now: clock });
+    await wiki.rememberConnectorFact({
+      pageTitle: 'Sign-in notice',
+      claim: 'A password reset was requested',
+      source: { origin: 'mail', reference: 'connector:mail-1' },
+    });
+    expect((await wiki.read('sign-in-notice'))?.claims[0]?.text).toBe(
+      'A password reset was requested',
+    );
+  });
+
   it('forgets a claim everywhere so it is never recalled again', async () => {
     const wiki = new KnowledgeWiki({ store: makeStore(), now: clock });
     await wiki.remember({
