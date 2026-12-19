@@ -65,7 +65,6 @@ function WaitingLetter({ action, letter, onDecided }: ILetterCardProps) {
   const when = times.soon(nextDay(times.now));
   const service_daily_limit = fill(t.problems.service_daily_limit, { when });
   const person_daily_limit = fill(t.problems.person_daily_limit, {
-    when,
     day: LIMITS.lettersPerDay,
     first: LIMITS.lettersFirstDay,
   });

@@ -121,7 +121,7 @@ describe('a mail that waits', () => {
   });
 
   it.each([
-    ['person_daily_limit', /^Up to 3 emails a day, 1 on the first day/u],
+    ['person_daily_limit', /^Up to 3 emails a day, and 1 in the first 24 hours/u],
     ['offline', /it will not go out twice/u],
     ['conflict', /already decided in another window/u],
   ] as const)('explains a refusal and stays (%s)', async (code, said) => {

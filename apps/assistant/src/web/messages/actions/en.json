@@ -69,7 +69,7 @@
     "subject": "Write a subject.",
     "body": "Write the text.",
     "offline": "The connection broke. You can press again, it will not go out twice.",
-    "person_daily_limit": "Up to {day} emails a day, {first} on the first day. You can send again from {when}.",
+    "person_daily_limit": "Up to {day} emails a day, and {first} in the first 24 hours after you joined.",
     "service_daily_limit": "No more emails can be sent today. You can send again from {when}.",
     "invalid": "This address or text cannot be sent. Change it and press again.",
     "conflict": "This was already decided in another window."
