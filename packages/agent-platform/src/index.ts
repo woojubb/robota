@@ -19,6 +19,7 @@ export {
   parsePutConnection,
   parseIssueKey,
   parseLimits,
+  parseRetireRun,
   parseSubmitRun,
 } from './contracts/schemas.js';
 export { DomainError, type IErrorDetail } from './kernel/errors.js';

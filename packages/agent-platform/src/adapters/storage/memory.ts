@@ -21,6 +21,7 @@ interface IState {
   keys: Map<string, IApiKey>;
   connections: Map<string, IConnection>;
   runs: Map<string, IRun>;
+  retiredRuns: Map<string, string>;
   days: Map<string, IDayTotals>;
   events: IRunEvent[];
   webhooks: Map<string, IWebhook>;
@@ -35,6 +36,7 @@ export class MemoryStorage implements IRecordStorage {
     keys: new Map(),
     connections: new Map(),
     runs: new Map(),
+    retiredRuns: new Map(),
     days: new Map(),
     events: [],
     webhooks: new Map(),
@@ -55,8 +57,18 @@ export class MemoryStorage implements IRecordStorage {
   }
 
   private tx(undo: (() => void)[]): IRecordTx {
-    const { accounts, projects, keys, connections, runs, days, events, webhooks, banned } =
-      this.state;
+    const {
+      accounts,
+      projects,
+      keys,
+      connections,
+      runs,
+      retiredRuns,
+      days,
+      events,
+      webhooks,
+      banned,
+    } = this.state;
     const key = (...parts: string[]): string => parts.join('/');
     const write = <V>(map: Map<string, V>, at: string, value: V): void => {
       const had = map.has(at);
@@ -116,6 +128,8 @@ export class MemoryStorage implements IRecordStorage {
         for (const [at, connection] of [...connections])
           if (connection.projectId === id) remove(connections, at);
         for (const [at, run] of [...runs]) if (run.projectId === id) remove(runs, at);
+        for (const at of [...retiredRuns.keys()])
+          if (at.startsWith(`${id}/`)) remove(retiredRuns, at);
         for (const at of [...days.keys()]) if (at.startsWith(`${id}/`)) remove(days, at);
         remove(webhooks, id);
       },
@@ -142,6 +156,13 @@ export class MemoryStorage implements IRecordStorage {
           .reduce((sum, connection) => sum + utf8Length(JSON.stringify(connection)), 0),
 
       getRun: async (projectId, id) => clone(runs.get(key(projectId, id))),
+      getRetiredRun: async (projectId, id) => retiredRuns.get(key(projectId, id)),
+      countRetiredRuns: async (projectId) =>
+        projectId === undefined
+          ? retiredRuns.size
+          : [...retiredRuns.keys()].filter((at) => at.startsWith(`${projectId}/`)).length,
+      putRetiredRun: async (projectId, id, identity) =>
+        write(retiredRuns, key(projectId, id), identity),
       putRun: async (run) => write(runs, key(run.projectId, run.id), run),
       listRuns: async (projectId, { limit, before }) =>
         all()

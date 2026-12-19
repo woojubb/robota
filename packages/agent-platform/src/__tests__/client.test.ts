@@ -131,6 +131,25 @@ describe('a call that got no answer', () => {
       }
   });
 
+  it('requires a retirement receipt that says whether a run was present', async () => {
+    for (const failure of [LOST, refused('internal', 500)]) {
+      const retry = reach(failure, json({ present: false }));
+      expect(await retry.client.retireRun('run-00000001', BODY)).toEqual({ present: false });
+      expect(retry.calls).toHaveLength(2);
+      expect(retry.pauses).toEqual([500]);
+    }
+    const good = reach(json({ present: false }));
+    expect(await good.client.retireRun('run-00000001', BODY)).toEqual({ present: false });
+    expect(good.calls[0]).toMatchObject({
+      call: 'POST /v1/runs/run-00000001/retire',
+      body: { submission: BODY },
+    });
+    for (const malformed of [{}, { present: 0 }, null])
+      await expect(
+        reach(json(malformed)).client.retireRun('run-00000001', BODY),
+      ).rejects.toMatchObject({ code: 'internal' });
+  });
+
   it('is given up after the second time', async () => {
     const { client, calls } = reach(LOST);
     expect((await refusalOf(client.putRun('run-00000001', BODY))).code).toBe('network');

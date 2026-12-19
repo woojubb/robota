@@ -61,6 +61,7 @@ import {
   parsePutConnection,
   parsePutWebhook,
   parseSubmitRun,
+  parseRetireRun,
 } from '../../contracts/schemas.js';
 import { readJson } from '../../kernel/body.js';
 import { DomainError } from '../../kernel/errors.js';
@@ -811,6 +812,15 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
       deps.sweeper?.sweepIfDue();
       return json(200, await deps.runs.discard(project(ctx).id, ctx.params.runId ?? ''));
     },
+    runRetire: async (ctx) =>
+      json(
+        200,
+        await deps.runs.retire(
+          project(ctx),
+          ctx.params.runId ?? '',
+          parseRetireRun(await body(ctx)),
+        ),
+      ),
     runCancel: async (ctx) =>
       json(200, runView(await deps.runs.cancel(project(ctx).id, ctx.params.runId ?? ''))),
     runAnswer: async (ctx) =>

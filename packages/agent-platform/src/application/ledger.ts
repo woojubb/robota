@@ -53,6 +53,9 @@ const MAX_LEASE_MS = 3_600_000;
 const MAX_PAGE = 100;
 /** The most runs one transaction deletes, so it never holds the store long. */
 const DELETE_BATCH = 200;
+/** A project key cannot create an unbounded number of permanent absent-run fences. */
+const DEFAULT_MAX_RETIRED_IDS_PER_PROJECT = 100_000;
+const DEFAULT_MAX_RETIRED_IDS_TOTAL = 1_000_000;
 /** How long after its day a member's count is kept, so a deleted account leaves it no longer either. */
 const ACCOUNT_DAYS_KEPT = 2;
 /** The longest a watch holds; below the request timeouts of the hosts that carry it. */
@@ -86,6 +89,10 @@ export interface ILedgerOptions {
   secretBox?: ISecretBox;
   /** Finished runs older than this many days are deleted during recovery; absent keeps them. */
   runRetentionDays?: number;
+  /** Hard cap on permanent retired IDs per project. Existing fences remain repeatable at the cap. */
+  maxRetiredIdsPerProject?: number;
+  /** Hard cap on permanent retired IDs across the store. */
+  maxRetiredIdsTotal?: number;
   /** Called once a transaction that logged events for a project commits, such as to post them. */
   onEvents?: (projectId: string) => void;
 }
@@ -103,6 +110,8 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
   private readonly secretBox: ISecretBox | undefined;
   private readonly onEvents: ((projectId: string) => void) | undefined;
   private readonly retentionMs: number | undefined;
+  private readonly maxRetiredIdsPerProject: number;
+  private readonly maxRetiredIdsTotal: number;
   /** Watchers by run, woken when the run changes. Writes go through this ledger, so none is missed. */
   private readonly watchers = new Map<string, Set<() => void>>();
 
@@ -119,6 +128,13 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
     this.admission = options.admission ?? projectLimitsPolicy;
     this.secretBox = options.secretBox;
     this.onEvents = options.onEvents;
+    this.maxRetiredIdsPerProject =
+      options.maxRetiredIdsPerProject ?? DEFAULT_MAX_RETIRED_IDS_PER_PROJECT;
+    if (!Number.isSafeInteger(this.maxRetiredIdsPerProject) || this.maxRetiredIdsPerProject < 1)
+      throw new Error('maxRetiredIdsPerProject must be a positive integer');
+    this.maxRetiredIdsTotal = options.maxRetiredIdsTotal ?? DEFAULT_MAX_RETIRED_IDS_TOTAL;
+    if (!Number.isSafeInteger(this.maxRetiredIdsTotal) || this.maxRetiredIdsTotal < 1)
+      throw new Error('maxRetiredIdsTotal must be a positive integer');
     if (
       options.runRetentionDays !== undefined &&
       (!Number.isSafeInteger(options.runRetentionDays) || options.runRetentionDays < 1)
@@ -160,6 +176,8 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
       if (!project) throw new DomainError('not_found', 'Project not found');
       if (project.status !== 'active')
         throw new DomainError('project_suspended', 'This project is suspended');
+      if (await tx.getRetiredRun(input.projectId, input.runId))
+        throw new DomainError('run_conflict', 'This run id was retired');
       const existing = await tx.getRun(input.projectId, input.runId);
       if (existing) {
         if (existing.requestDigest !== input.requestDigest) {
@@ -193,6 +211,7 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
         status: 'queued',
         request: input.request,
         requestDigest: input.requestDigest,
+        ...(input.submissionIdentity ? { submissionIdentity: input.submissionIdentity } : {}),
         createdAt: now,
         queuedAt: now,
         // The continued run's state is copied, so this run does not depend on it staying around.
@@ -204,6 +223,44 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
       if (asked.accountKey !== undefined) await this.count(tx, asked.accountKey, run, now, 0, 1);
       await tx.appendEvent(event('run.admitted', run, now));
       return { run, created: true };
+    });
+  }
+
+  /** The fence and ownership decision share the admission transaction. */
+  retire(input: {
+    projectId: string;
+    runId: string;
+    identity: string;
+    requestDigest?: string;
+    legacy?: { capability: string; endUserId: string };
+  }): Promise<{ present: boolean }> {
+    return this.transact(async (tx) => {
+      const project = await tx.getProject(input.projectId);
+      if (!project) throw new DomainError('not_found', 'Project not found');
+      const retired = await tx.getRetiredRun(input.projectId, input.runId);
+      if (retired && retired !== input.identity)
+        throw new DomainError('run_conflict', 'This run id was retired by another request');
+      const run = await tx.getRun(input.projectId, input.runId);
+      if (!retired && run) {
+        const same = input.legacy
+          ? input.legacy.capability === run.capability && input.legacy.endUserId === run.endUserId
+          : run.submissionIdentity !== undefined
+            ? run.submissionIdentity === input.identity
+            : input.requestDigest === run.requestDigest;
+        if (!same) throw new DomainError('run_conflict', 'This run id holds another request');
+      }
+      if (!retired) {
+        if ((await tx.countRetiredRuns(input.projectId)) >= this.maxRetiredIdsPerProject)
+          throw new DomainError('quota_exceeded', 'This project has retired too many run ids', {
+            reason: 'project-retired-ids',
+          });
+        if ((await tx.countRetiredRuns()) >= this.maxRetiredIdsTotal)
+          throw new DomainError('quota_exceeded', 'This service has retired too many run ids', {
+            reason: 'service-retired-ids',
+          });
+        await tx.putRetiredRun(input.projectId, input.runId, input.identity);
+      }
+      return { present: run !== undefined };
     });
   }
 
