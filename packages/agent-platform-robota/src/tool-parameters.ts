@@ -48,6 +48,12 @@ const FOR_READERS = new Set([
   ...['title', 'description', 'default', 'examples', 'deprecated', 'readOnly', 'writeOnly'],
   ...['$schema', '$id', '$anchor', '$comment', '$defs', 'definitions'],
 ]);
+/** Keywords that hold values, where nothing is a schema or refers to one. */
+const DATA = new Set(['default', 'examples', 'enum', 'const']);
+/** Keywords that hold a schema for each of some names, which may read like any keyword. */
+const BY_NAME = new Set([
+  ...['properties', 'patternProperties', 'dependentSchemas', '$defs', 'definitions'],
+]);
 /** Names that mean something to every object in JavaScript, which no provider is sent. */
 const NOT_A_NAME = new Set(['__proto__', 'constructor', 'prototype']);
 
@@ -116,8 +122,8 @@ const within = ({ path, level, walk }: IPlace, ...at: string[]): IPlace => ({
   walk,
 });
 
-/** A copy without references to what the schema does not hold, wherever they stand. */
-function referring(value: unknown, place: IPlace): unknown {
+/** A copy without references to what the schema does not hold, wherever a schema stands. */
+function referring(value: unknown, place: IPlace, isByName = false): unknown {
   if (value === null || typeof value !== 'object') return value;
   if (place.path.length > MAX_DEPTH) {
     fault(place, 'it is nested too deep; nest it less');
@@ -127,8 +133,10 @@ function referring(value: unknown, place: IPlace): unknown {
     return value.map((entry, at) => referring(entry, within(place, String(at))));
   return Object.fromEntries(
     Object.entries(value).flatMap(([key, entry]) => {
+      if (isByName) return [[key, referring(entry, within(place, key))]];
+      if (DATA.has(key)) return [[key, entry]];
       if (key !== '$ref' || typeof entry !== 'string' || isDefined(place.walk.root, entry))
-        return [[key, referring(entry, within(place, key))]];
+        return [[key, referring(entry, within(place, key), BY_NAME.has(key))]];
       fault(
         place,
         '"$ref" names nothing that stands in these parameters; put the definition under "$defs" and name it as "#/$defs/name"',

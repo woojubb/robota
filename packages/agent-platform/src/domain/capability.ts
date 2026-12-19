@@ -23,7 +23,8 @@ export interface ICapability<TRequest = unknown> {
   /**
    * Refuse a complete request that could not be carried out, with a `DomainError`. Only a new run is
    * judged: a submission that repeats an existing run is answered with it, so a rule made later never
-   * takes a caller's run away.
+   * takes a caller's run away. It is synchronous and not awaited, so it judges by the request and the
+   * context alone.
    */
   check?(request: TRequest, context: ICapabilityContext): void;
   /** The public description; include `example`, a valid request, so a generic console can offer it. */
