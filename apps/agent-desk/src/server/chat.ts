@@ -373,6 +373,8 @@ async function act(deps: IChatDeps, turn: ITurnRecord, run: IPlatformRun): Promi
   const action = run.action;
   if (!action) return reload(deps, turn);
   const calls = action.request.toolCalls ?? [];
+  // A network or an owner that used up its share is handed no passages at all: asked before anything is stored.
+  const spentUp = await deps.store.sharesUsed(turn.id, deps.dailyUnits, deps.now());
   const entries = await deps.store.knowledgeFor(turn.agentId);
   const results: IToolResult[] = [];
   const searchIds = new Set<string>();
@@ -423,7 +425,7 @@ async function act(deps: IChatDeps, turn: ITurnRecord, run: IPlatformRun): Promi
         entries,
         allowed,
         readWhole,
-        shares.get(call.id) ?? SEARCH_CHARS_PER_ANSWER - read,
+        spentUp ? 0 : (shares.get(call.id) ?? SEARCH_CHARS_PER_ANSWER - read),
       );
       read += answered.chars;
       if (allowed && answered.all) readWhole = true;
@@ -463,7 +465,6 @@ async function act(deps: IChatDeps, turn: ITurnRecord, run: IPlatformRun): Promi
       }
     }
   }
-  await deps.store.addSteps(turn.id, steps, deps.now());
   // The next model call reads what is handed over, with everything before: that counts as it goes.
   const handed = results
     .filter((result) => result.output !== ALREADY_READ)
@@ -478,11 +479,19 @@ async function act(deps: IChatDeps, turn: ITurnRecord, run: IPlatformRun): Promi
     );
     // The network or the owner used up its share meanwhile: the passages are not handed over, only the
     // line that enough was read.
-    if (allowed === 'enough')
+    if (allowed === 'enough') {
       for (const result of results)
         if (searchIds.has(result.toolCallId) && result.output !== ALREADY_READ)
           result.output = ENOUGH_READ;
+      // What was not handed over is not recorded as read: no titles, nothing read whole, no characters.
+      for (const entry of steps)
+        if (entry.step.kind === 'search') {
+          entry.step = { kind: 'search', query: entry.step.query, titles: [] };
+          entry.chars = 0;
+        }
+    }
   }
+  await deps.store.addSteps(turn.id, steps, deps.now());
   let next: IPlatformRun | undefined;
   for (let pauses = 0; next === undefined; pauses += 1) {
     try {

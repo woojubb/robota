@@ -1516,28 +1516,44 @@ describe('units are counted when they are spent, not when somebody reads the end
     expect(refused?.body.error.code).toBe('agent_daily_limit');
   });
 
-  it('lets a network have four turns open at once for one agent, and answers busy to a fifth', async () => {
+  it('lets a class of twenty behind one address all ask at once, with no turn limit in their way', async () => {
     const { h, say } = await setup();
-    h.platform.state.script = () => [{ pause: true }];
+    h.platform.state.script = () => [{ pause: true }, { output: 'ok', units: 2_000 }];
     const answers = [];
-    for (let i = 0; i < 6; i += 1) answers.push(await say('203.0.113.5'));
-    expect(answers.map((answer) => answer.status)).toEqual([202, 202, 202, 202, 429, 429]);
-    expect(answers[4]?.body.error.code).toBe('busy');
-    // Another network is not held up by it.
-    expect((await say('203.0.113.6')).status).toBe(202);
+    for (let i = 0; i < 20; i += 1) answers.push(await say('203.0.113.5'));
+    expect(answers.filter((answer) => answer.status === 202)).toHaveLength(20);
+    for (const answer of answers) h.platform.resume(answer.body.id);
+    for (const answer of answers) await h.call('GET', `/api/turns/${answer.body.id}`);
+    expect((await say('203.0.113.5')).status).toBe(202);
   });
 
-  it('hands the line that enough was read, not the passages, to a turn whose network used up its share', async () => {
-    const { h, agent, say } = await setup(60_000);
+  it('hands the line that enough was read, not the passages, and records no source that was not used', async () => {
+    const { h, say } = await setup(60_000);
     const search = (query: string) => ({ name: 'search_knowledge', arguments: { query } });
-    h.platform.state.script = () => [{ calls: [search('hours')] }, { output: 'ok', units: 1 }];
+    h.platform.state.script = () => [
+      { calls: [search('hours')] },
+      { calls: [search('open')] },
+      { output: 'ok', units: 1 },
+    ];
     const first = await say('203.0.113.5');
     // The network has used its share meanwhile (another turn of it was read to a large end).
     h.db.prepare("UPDATE unit_days SET units = 100000 WHERE key LIKE 'n:%'").run();
     await h.call('GET', `/api/turns/${first.body.id}`);
-    const given = h.platform.runs.get(first.body.id)?.answered[0]?.toolResults[0]?.output;
-    expect(given).toBe(ENOUGH_READ);
-    expect(agent.id).toBeDefined();
+    const read = await h.call('GET', `/api/turns/${first.body.id}`);
+    const answered = h.platform.runs.get(first.body.id)?.answered ?? [];
+    expect(answered.map((entry) => entry.toolResults[0]?.output)).toEqual([
+      ENOUGH_READ,
+      ENOUGH_READ,
+    ]);
+    // The visitor and the owner see searches that read nothing: no title, nothing read whole.
+    expect(read.body.steps).toEqual([
+      { kind: 'search', query: 'hours', titles: [] },
+      { kind: 'search', query: 'open', titles: [] },
+    ]);
+    const stored = JSON.stringify(h.db.prepare('SELECT steps FROM turns').all());
+    expect(stored).not.toContain('Hours');
+    expect(stored).not.toContain('"all":true');
+    expect(stored).not.toMatch(/"chars":[1-9]/u);
   });
 
   it('counts a turn nobody reads, and keeps it when the conversation is deleted', async () => {

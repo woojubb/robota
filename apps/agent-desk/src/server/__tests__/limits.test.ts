@@ -17,15 +17,11 @@ async function setup(options: Parameters<typeof harness>[0] = {}) {
     cookie,
     body: { title: 'Hours', text: 'We open at eight in the morning.' },
   });
-  // Each answer is read to its end, so no turn stays open: how many may wait is tested on its own.
-  const say = async (text: string, ip: string, slug = agent.slug) => {
-    const sent = await h.call('POST', `/api/public/${slug}/messages`, {
+  const say = (text: string, ip: string, slug = agent.slug) =>
+    h.call('POST', `/api/public/${slug}/messages`, {
       body: { text, turnId: newTurnId() },
       headers: { 'cf-connecting-ip': ip },
     });
-    if (sent.status === 202) await h.call('GET', `/api/turns/${sent.body.id}`);
-    return sent;
-  };
   return { h, cookie, agent, say };
 }
 

@@ -61,8 +61,6 @@ export const CODES_PER_NETWORK_DAY = 40;
 export const AGENTS_PER_OWNER_DAY = 20;
 /** What the platform's day is worth, and the shares of it one network and one owner may use. */
 export const DEFAULT_DAILY_UNITS = 1_200_000;
-/** How many turns one network may have open at once for one agent. */
-export const TURNS_OPEN_PER_NETWORK_AGENT = 4;
 export const NETWORK_UNIT_SHARE = 0.15;
 export const OWNER_UNIT_SHARE = 0.4;
 /** What a turn reserves when it begins: the most, and what a reply and a search are taken to cost. */
@@ -766,6 +764,24 @@ export function createStore(sql: ISql) {
     if (row.net !== null && row.net !== undefined) add(`n:${text(row, 'net')}`);
     const owner = sql.all('SELECT owner_id FROM agents WHERE id = ?', text(row, 'agent_id'))[0];
     if (owner) add(`o:${ownerKeyOf(text(owner, 'owner_id'))}`);
+  }
+
+  /** Whether the network or the owner of a turn has used up its share of the day. */
+  function sharesUsedBy(row: TRow, dailyUnits: number | undefined, now: number): boolean {
+    if (dailyUnits === undefined) return false;
+    const day = dayOf(now);
+    const spent = (key: string) =>
+      num(
+        sql.all('SELECT units FROM unit_days WHERE key = ? AND day = ?', key, day)[0] ?? {},
+        'units',
+      );
+    const owner = sql.all('SELECT owner_id FROM agents WHERE id = ?', text(row, 'agent_id'))[0];
+    const net = row.net === null || row.net === undefined ? undefined : text(row, 'net');
+    return (
+      (net !== undefined && spent(`n:${net}`) >= dailyUnits * NETWORK_UNIT_SHARE) ||
+      (owner !== undefined &&
+        spent(`o:${ownerKeyOf(text(owner, 'owner_id'))}`) >= dailyUnits * OWNER_UNIT_SHARE)
+    );
   }
 
   const readTurn = (turnId: string): ITurnRecord | undefined => {
@@ -1546,19 +1562,6 @@ export function createStore(sql: ISql) {
         if (ownerToday >= LIMITS.ownerMessagesPerDay) return { kind: 'owner_daily_limit' } as const;
         // What the platform reported for finished turns: a share of the service's day for one owner's
         // agents together, and a smaller one for one network.
-        // At most four turns of one network wait at once for one agent, so waiting turns are not stored up.
-        if (input.net !== undefined && !input.tryout) {
-          const waiting = num(
-            sql.all(
-              "SELECT COUNT(*) AS n FROM turns WHERE agent_id = ? AND net = ? AND status IN ('working', 'confirm') AND updated_at > ?",
-              input.agentId,
-              input.net,
-              now - STALE_TURN_MS,
-            )[0] ?? {},
-            'n',
-          );
-          if (waiting >= TURNS_OPEN_PER_NETWORK_AGENT) return { kind: 'busy' } as const;
-        }
         // The shares of the day are checked when the caller names what the day is worth.
         const daily = input.dailyUnits ?? Number.POSITIVE_INFINITY;
         const spent = (key: string) =>
@@ -1702,25 +1705,7 @@ export function createStore(sql: ISql) {
         if (!row || num(row, 'settled') === 1 || row.handed === actionId) return 'ok';
         // The shares are checked again here, in the step that adds the hold: a turn that waited for its
         // results is not let through after its network or owner used up the day.
-        if (dailyUnits !== undefined) {
-          const day = dayOf(now);
-          const spent = (key: string) =>
-            num(
-              sql.all('SELECT units FROM unit_days WHERE key = ? AND day = ?', key, day)[0] ?? {},
-              'units',
-            );
-          const owner = sql.all(
-            'SELECT owner_id FROM agents WHERE id = ?',
-            text(row, 'agent_id'),
-          )[0];
-          const net = row.net === null || row.net === undefined ? undefined : text(row, 'net');
-          if (
-            (net !== undefined && spent(`n:${net}`) >= dailyUnits * NETWORK_UNIT_SHARE) ||
-            (owner &&
-              spent(`o:${ownerKeyOf(text(owner, 'owner_id'))}`) >= dailyUnits * OWNER_UNIT_SHARE)
-          )
-            return 'enough';
-        }
+        if (sharesUsedBy(row, dailyUnits, now)) return 'enough';
         const held = num(row, 'held') + Math.max(0, Math.floor(tokens));
         const next = Math.min(num(row, 'units') + held, 50_000_000);
         addUnits(row, next - num(row, 'units'), dayOf(now));
@@ -1769,6 +1754,12 @@ export function createStore(sql: ISql) {
         for (const id of ids) sql.run('UPDATE turns SET tried_at = ? WHERE id = ?', now, id);
         return ids;
       });
+    },
+
+    /** Whether the network or the owner of a turn has used up its share of the day, as it stands. */
+    sharesUsed(turnId: string, dailyUnits: number | undefined, now: number): boolean {
+      const row = sql.all('SELECT * FROM turns WHERE id = ?', turnId)[0];
+      return row ? sharesUsedBy(row, dailyUnits, now) : false;
     },
 
     /** The address of an account, for a digest the caller computes. */
@@ -2243,6 +2234,7 @@ export const STORE_METHODS = [
   'markSubmitted',
   'recordUnits',
   'handOver',
+  'sharesUsed',
   'openTurns',
   'claimSettle',
   'emailOf',
