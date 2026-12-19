@@ -1,4 +1,7 @@
-import type { IAdmissionInput } from '@robota-sdk/agent-platform';
+import { readFileSync } from 'node:fs';
+
+import { MEMBER_LIMITS, type IAdmissionInput } from '@robota-sdk/agent-platform';
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 import { count, hostedAdmission, hostedLimits, memberCeilings, networkOf } from './limits.js';
@@ -6,10 +9,10 @@ import { count, hostedAdmission, hostedLimits, memberCeilings, networkOf } from 
 const LIMITS = {
   activeRuns: 16,
   memberActiveRuns: 10,
-  memberDailyUnits: 200_000,
-  accountDailyUnits: 40_000,
-  memberDailyRuns: 250,
-  accountDailyRuns: 50,
+  memberDailyUnits: 2_000_000,
+  accountDailyUnits: 200_000,
+  memberDailyRuns: 500,
+  accountDailyRuns: 100,
 };
 
 function input(state: {
@@ -28,7 +31,7 @@ function input(state: {
       name: 'one',
       status: 'active',
       createdAt: '2026-12-19T00:00:00.000Z',
-      limits: { maxConcurrentRuns: 100, dailyUnitLimit: 1_000_000 },
+      limits: { maxConcurrentRuns: 100, dailyUnitLimit: 5_000_000 },
       ...(state.owner ? { ownerId: state.owner } : {}),
     },
     capability: 'agent.run@1',
@@ -64,40 +67,40 @@ describe('hosted admission', () => {
   });
 
   it('bounds a day of each member and of all members, and no operator project', async () => {
-    expect(await policy.check(input({ owner: 'a_1', own: 40_000 }))).toEqual({
+    expect(await policy.check(input({ owner: 'a_1', own: 200_000 }))).toEqual({
       reason: 'account-units',
       message: expect.stringContaining('Your account'),
       resetsAt,
     });
-    expect(await policy.check(input({ owner: 'a_1', all: 200_000 }))).toEqual({
+    expect(await policy.check(input({ owner: 'a_1', all: 2_000_000 }))).toEqual({
       reason: 'shared-units',
       message: expect.stringContaining('shared'),
       resetsAt,
     });
-    expect(await policy.check(input({ own: 40_000, all: 200_000 }))).toBeUndefined();
+    expect(await policy.check(input({ own: 200_000, all: 2_000_000 }))).toBeUndefined();
   });
 
   it('bounds the runs each member and all members start in a day, and no operator project', async () => {
-    expect(await policy.check(input({ owner: 'a_1', ownRuns: 49, allRuns: 249 }))).toBeUndefined();
-    expect(await policy.check(input({ owner: 'a_1', ownRuns: 50 }))).toEqual({
+    expect(await policy.check(input({ owner: 'a_1', ownRuns: 99, allRuns: 499 }))).toBeUndefined();
+    expect(await policy.check(input({ owner: 'a_1', ownRuns: 100 }))).toEqual({
       reason: 'account-runs',
-      message: expect.stringContaining('Your account started the 50 runs'),
+      message: expect.stringContaining('Your account started the 100 runs'),
       resetsAt,
     });
-    expect(await policy.check(input({ owner: 'a_1', allRuns: 250 }))).toEqual({
+    expect(await policy.check(input({ owner: 'a_1', allRuns: 500 }))).toEqual({
       reason: 'shared-runs',
       message: expect.stringContaining('shared'),
       resetsAt,
     });
-    expect(await policy.check(input({ ownRuns: 50, allRuns: 250 }))).toBeUndefined();
-    const answer = input({ owner: 'a_1', ownRuns: 50, allRuns: 250, answer: true });
+    expect(await policy.check(input({ ownRuns: 100, allRuns: 500 }))).toBeUndefined();
+    const answer = input({ owner: 'a_1', ownRuns: 100, allRuns: 500, answer: true });
     expect(await policy.check(answer)).toBeUndefined();
   });
 
   it('leaves a run of a member the least of its limits, and one of an operator its project', async () => {
-    expect(await policy.allowance(input({ owner: 'a_1', own: 30_000 }))).toBe(10_000);
-    expect(await policy.allowance(input({ owner: 'a_1', all: 195_000 }))).toBe(5_000);
-    expect(await policy.allowance(input({ own: 30_000, all: 195_000 }))).toBe(1_000_000);
+    expect(await policy.allowance(input({ owner: 'a_1', own: 190_000 }))).toBe(10_000);
+    expect(await policy.allowance(input({ owner: 'a_1', all: 1_995_000 }))).toBe(5_000);
+    expect(await policy.allowance(input({ own: 190_000, all: 1_995_000 }))).toBe(5_000_000);
   });
 
   it('reads its limits from variables, and keeps every bound when they are unset', () => {
@@ -109,8 +112,8 @@ describe('hosted admission', () => {
 
   it('tells members the ceilings it keeps on them', () => {
     expect(memberCeilings(LIMITS)).toEqual({
-      account: { units: 40_000, runs: 50 },
-      shared: { units: 200_000, runs: 250 },
+      account: { units: 200_000, runs: 100 },
+      shared: { units: 2_000_000, runs: 500 },
     });
   });
 
@@ -118,11 +121,22 @@ describe('hosted admission', () => {
     const { memberDailyRuns, memberDailyUnits } = hostedLimits({});
     // What a run can leave whatever it used: the largest result the kit stores.
     const result = 256 * 1024;
-    // What it can leave because it worked: a step keeps at most 8 KiB of what a tool returned, and the
-    // call before it took the model at least 30 tokens to write.
-    const bytesPerUnit = (8 * 1024) / 30;
+    // What it leaves because it worked: words the model read or wrote, about four bytes for a token. An
+    // agent run keeps them up to three times (its steps, its conversation, its answer), a turn once, and
+    // each of the two has a day of its own.
+    const bytesPerUnit = 4 * 3 + 4;
     const kept = 30 * (memberDailyRuns * result + memberDailyUnits * bytesPerUnit);
     expect(kept).toBeLessThan(10e9 / 2);
+  });
+
+  it('lets one project use all that its account may', () => {
+    expect(MEMBER_LIMITS.dailyUnitLimit).toBeGreaterThanOrEqual(hostedLimits({}).accountDailyUnits);
+  });
+
+  it('is configured with the same amounts in every environment', () => {
+    const file = new URL('../wrangler.jsonc', import.meta.url);
+    const { config } = ts.parseConfigFileTextToJson(file.pathname, readFileSync(file, 'utf8'));
+    for (const { vars } of [config, config.env.staging]) expect(hostedLimits(vars)).toEqual(LIMITS);
   });
 
   it('admits nothing while the server is quiesced', async () => {

@@ -1,5 +1,9 @@
+import { readFileSync } from 'node:fs';
+
+import { MEMBER_LIMITS, MEMBER_PROJECTS } from '@robota-sdk/agent-platform';
 import { describe, expect, it } from 'vitest';
 
+import { hostedLimits } from './limits.js';
 import { offerOf } from './offer.js';
 
 describe('what the console offers', () => {
@@ -29,14 +33,27 @@ describe('what the console offers', () => {
     const offer = offerOf({
       projects: 3,
       runs: 1,
-      projectUnits: 20_000,
-      accountUnits: 40_000,
-      accountRuns: 50,
+      projectUnits: 200_000,
+      accountUnits: 200_000,
+      accountRuns: 100,
       keptDays: 30,
     });
     expect(JSON.stringify(offer)).not.toMatch(/\$|USD|dollar/iu);
+    // One project may use the whole of it, so there is no smaller amount to tell.
+    expect(JSON.stringify(offer)).not.toContain('in one project');
     expect(offer.text).toContain('refused before anything starts');
     expect(offer.text).toContain('00:00 UTC');
     expect(offer.text).toContain('tell us');
+  });
+
+  it('is what the public guide says too', () => {
+    const file = new URL('../../../content/guide/hosted-platform.md', import.meta.url);
+    const guide = readFileSync(file, 'utf8').replace(/\s+/gu, ' ');
+    const { accountDailyUnits, accountDailyRuns } = hostedLimits({});
+    const amount = (value: number) => value.toLocaleString('en-US');
+    expect(guide).toContain(
+      `An account may have ${MEMBER_PROJECTS} projects, use ${amount(accountDailyUnits)} tokens a day for each capability and start ${amount(accountDailyRuns)} runs a day`,
+    );
+    expect(guide).toContain(`${MEMBER_LIMITS.maxConcurrentRuns} run at a time in each project`);
   });
 });
