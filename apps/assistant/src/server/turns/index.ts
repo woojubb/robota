@@ -94,7 +94,13 @@ export function createTurns(core: ICore, ports: IPorts, host: IHost) {
           if (!turn) continue;
           drops.abandoned(turn.run, turn.state === 'sent');
           // A ready PUT may have arrived; cleanup needs its exact body to prove ownership.
-          store.end(turn, 'stopped', core.now());
+          store.end(
+            turn,
+            'stopped',
+            core.now(),
+            undefined,
+            turn.state === 'ready' || turn.state === 'sent',
+          );
         }
       });
       // A restarted object has no in-memory queue for rows an earlier attempt left behind.

@@ -47,10 +47,11 @@ describe('stopping', () => {
     await t.post('Hello');
     await reached;
     await stop(t);
+    await expect.poll(() => t.rows('drops')).toEqual([]);
     go();
     await t.s.calm();
     await t.later(MINUTE);
-    expect(t.s.platform.state.putCalls).toBeGreaterThan(1);
+    expect(t.s.platform.state.putCalls).toBe(1);
     expect(new Set(t.seen.bodies).size).toBe(1);
     expect(t.s.platform.runs.size).toBe(0);
     expect(t.rows('drops')).toEqual([]);
@@ -87,25 +88,32 @@ describe('stopping', () => {
     expect(await t.lines()).toEqual(['person: Hello']);
   });
 
-  it('treats a conflict response as no proof that the run is ours', async () => {
+  it('cleans an owned run even when the first submission receipt reports a conflict', async () => {
     const t = talk();
-    const { reached, go } = slow(t, 'PUT');
     const { platform } = t.s.host;
     const putRun = platform.putRun.bind(platform);
-    platform.putRun = (id, body) =>
-      putRun(id, body).then(() => Promise.reject(new PlatformApiError('run_conflict', 409, '')));
+    let go = (): void => undefined;
+    const released = new Promise<void>((resolve) => (go = resolve));
+    let reached = (): void => undefined;
+    const arrived = new Promise<void>((resolve) => (reached = resolve));
+    platform.putRun = async (id, body) => {
+      await putRun(id, body);
+      reached();
+      await released;
+      throw new PlatformApiError('run_conflict', 409, '');
+    };
     await t.post('Hello');
-    await reached;
+    await arrived;
     await stop(t);
     go();
     await t.s.calm();
     await t.later(MINUTE);
-    expect(t.s.platform.state.putCalls).toBe(2);
+    expect(t.s.platform.state.putCalls).toBe(1);
     expect(t.rows('turns')).toMatchObject([{ state: 'stopped' }]);
-    expect(t.s.platform.runs.size).toBe(1);
+    expect(t.s.platform.runs.size).toBe(0);
     expect(t.s.world.settled).toContainEqual({
       run: t.rows('turns')[0]?.['run'],
-      units: 0,
+      units: 100,
       searches: 0,
     });
   });

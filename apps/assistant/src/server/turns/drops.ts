@@ -5,8 +5,9 @@ import {
   type ILeftover,
   type TLeftoverStep,
 } from '@robota-sdk/agent-platform/caller';
-import { PlatformApiError, type ISubmitRunBody } from '@robota-sdk/agent-platform/client';
+import type { ISubmitRunBody } from '@robota-sdk/agent-platform/client';
 import {
+  AGENT_RUN,
   useOf,
   type IAgentRunUse,
   type TAgentRun,
@@ -36,6 +37,21 @@ const dropOf = (row: TRow): ILeftover<IAgentRunUse> => ({
 
 export function createDrops(core: ICore, host: IHost, closed: () => boolean, lookAgainMs: number) {
   const { sql } = core;
+  /** An ended turn keeps its exact request until this run id is fenced and cleanup has finished. */
+  async function retire(run: string): Promise<boolean> {
+    const kept = sql.all('SELECT request FROM turns WHERE run = ?', run)[0]?.['request'];
+    const proof =
+      typeof kept === 'string'
+        ? (JSON.parse(kept) as ISubmitRunBody)
+        : { legacy: { capability: AGENT_RUN, endUserId: host.endUser() } };
+    return (await host.platform.retireRun(run, proof)).present;
+  }
+  function clearRequest(run: string): void {
+    sql.run(
+      "UPDATE turns SET request = NULL WHERE run = ? AND state IN ('done', 'failed', 'stopped')",
+      run,
+    );
+  }
   const leftovers = createLeftovers<IAgentRunUse, TAgentRun>({
     ground: { now: core.now, change: core.change, beside: core.beside, log: host.log },
     closed,
@@ -86,44 +102,23 @@ export function createDrops(core: ICore, host: IHost, closed: () => boolean, loo
     },
     host: {
       async beforeStop(run) {
-        const turn = sql.all(
-          "SELECT request, state, ended_at FROM turns WHERE run = ? AND state IN ('stopped', 'failed')",
-          run,
-        )[0];
-        const kept = turn?.['request'];
-        if (typeof kept !== 'string') {
-          // An older ready stop has no kept body to prove ownership; leave its run alone.
-          const row = sql.all('SELECT units, searches FROM drops WHERE run = ?', run)[0];
-          return row?.['units'] === 0 && row['searches'] === 0
-            ? { kind: 'foreign', use: RELEASE_ONLY }
-            : { kind: 'owned' };
-        }
-        if (turn?.['state'] === 'failed') {
-          try {
-            await host.platform.getRun(run);
-          } catch (error) {
-            if (!isRefusal(error, 'not_found')) throw error;
-            // A failed turn must not start a new run merely to clean up. Its last PUT may still be in flight.
-            const endedAt = turn['ended_at'];
-            if (typeof endedAt === 'number' && core.now() - endedAt < lookAgainMs)
-              throw new PlatformApiError('network', 0, 'A submitted run may still arrive');
-            return { kind: 'foreign', use: RELEASE_ONLY };
-          }
-        }
         try {
-          await host.platform.putRun(run, JSON.parse(kept) as ISubmitRunBody);
-          return { kind: 'owned' };
+          return (await retire(run)) ? { kind: 'owned' } : { kind: 'foreign', use: RELEASE_ONLY };
         } catch (error) {
           if (isRefusal(error, 'run_conflict')) return { kind: 'foreign', use: RELEASE_ONLY };
           throw error;
         }
       },
-      stopRecorded(run) {
-        sql.run(
-          "UPDATE turns SET request = NULL WHERE run = ? AND state IN ('stopped', 'failed')",
-          run,
-        );
+      stopRecorded: clearRequest,
+      async beforeDelete(run) {
+        try {
+          return await retire(run);
+        } catch (error) {
+          if (isRefusal(error, 'run_conflict')) return false;
+          throw error;
+        }
       },
+      deleteRecorded: clearRequest,
       useOf,
       count(use) {
         if (use?.units) core.countToday('units', use.units);

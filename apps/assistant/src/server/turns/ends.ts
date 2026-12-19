@@ -88,6 +88,7 @@ export function createEnds(
     made: IMade,
     { text, used, sources, cut: short }: ISaid,
     isUntrue: boolean,
+    retainRequest = false,
   ): void {
     answer(turn, made, {
       text: text || ownOf(made, 'done'),
@@ -96,7 +97,7 @@ export function createEnds(
       ...(short ? { cut: short } : {}),
       ...markOf(text, made, isUntrue),
     });
-    store.end(turn, 'done', core.now());
+    store.end(turn, 'done', core.now(), undefined, retainRequest);
   }
 
   /**
@@ -104,20 +105,20 @@ export function createEnds(
    * first answer, which may have been true and only sounded like more: it is shown with its mark. Otherwise
    * the words keep their place and can be asked again, and the conversation says so.
    */
-  function fail(turn: ITurn, reason: TErrorCode): void {
+  function fail(turn: ITurn, reason: TErrorCode, retainRequest = false): void {
     if (turn.work) {
-      store.end(turn, 'failed', core.now(), reason);
+      store.end(turn, 'failed', core.now(), reason, retainRequest);
       ports.own.ended(turn.work, { failed: reason });
       return;
     }
     const made = store.made(turn.run);
     if (made.changed) {
       answer(turn, made, { text: ownOf(made, 'saved') });
-      store.end(turn, 'done', core.now());
+      store.end(turn, 'done', core.now(), undefined, retainRequest);
       return;
     }
-    if (turn.undone) return tell(turn, made, turn.undone, true);
-    store.end(turn, 'failed', core.now(), reason);
+    if (turn.undone) return tell(turn, made, turn.undone, true, retainRequest);
+    store.end(turn, 'failed', core.now(), reason, retainRequest);
     say(turn, { cause: 'notice', text: own().failed });
   }
 
@@ -212,7 +213,7 @@ export function createEnds(
     giveUp(turn: ITurn, reason: TErrorCode): void {
       end(turn, () => {
         drops.abandoned(turn.run, turn.state === 'sent');
-        fail(turn, reason);
+        fail(turn, reason, turn.state === 'ready' || turn.state === 'sent');
       });
     },
 
@@ -222,7 +223,13 @@ export function createEnds(
         drops.abandoned(turn.run, turn.state === 'sent');
         const made = store.made(turn.run);
         if (made.changed) answer(turn, made, { text: ownOf(made, 'stopped') });
-        store.end(turn, 'stopped', core.now());
+        store.end(
+          turn,
+          'stopped',
+          core.now(),
+          undefined,
+          turn.state === 'ready' || turn.state === 'sent',
+        );
       });
     },
   };
