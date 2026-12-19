@@ -209,7 +209,8 @@ describe('how case questions are answered, by kind of service', () => {
     const { connect, ask, cases, reactions } = await setup(root);
     const mail = await connect('mail');
     const { item } = await ask(mail);
-    const secrets = [QUESTION, NOTICED, REPLY, 'Example Bank', 'lantern', '4417', 'source:'];
+    // The door code is looked for with its word: bare digits can appear in the hex ids the records keep.
+    const secrets = [QUESTION, NOTICED, REPLY, 'Example Bank', 'lantern', 'code 4417', 'source:'];
     const stored = () => readFileSync(join(root, 'case-reactions.json'), 'utf8');
     expect(stored()).toContain('feed-');
     for (const text of secrets) expect(stored()).not.toContain(text);
