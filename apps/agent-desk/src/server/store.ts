@@ -1795,7 +1795,7 @@ export function createStore(sql: ISql) {
         const before = num(row, 'outcome_enough');
         if (row.outcome_action === actionId) return READINGS[before] ?? 'all';
         const used = shareUsedUp(row, dailyUnits, now);
-        const told = READINGS[before] === 'nothing';
+        const told = before >= READINGS.indexOf('nothing');
         const reading: TReading = !used ? 'all' : !searched ? 'less' : told ? used : 'nothing';
         sql.run(
           'UPDATE turns SET outcome_action = ?, outcome_enough = ? WHERE id = ?',
@@ -1965,16 +1965,21 @@ export function createStore(sql: ISql) {
       });
     },
 
-    /** Ends a turn with an error; with `refund`, the run never started, so its message is not counted. */
+    /**
+     * Ends a turn with an error; with `refund`, the run never started, so its message is not counted. With
+     * `unlessCard`, a turn that shows the visitor a card meanwhile stays as it is.
+     */
     failTurn(
       turnId: string,
       code: TErrorCode,
       now: number,
       refund: boolean | 'always' = false,
+      unlessCard = false,
     ): boolean {
       return sql.transaction(() => {
         const row = sql.all('SELECT * FROM turns WHERE id = ?', turnId)[0];
         if (!row || !['working', 'confirm'].includes(text(row, 'status'))) return false;
+        if (unlessCard && text(row, 'status') === 'confirm') return false;
         sql.run(
           "UPDATE turns SET status = 'failed', error = ?, draft = NULL, updated_at = ? WHERE id = ?",
           code,

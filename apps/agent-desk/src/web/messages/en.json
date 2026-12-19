@@ -478,6 +478,8 @@
     "messageSent": "The visitor sent you a message",
     "messageNotSent": "The visitor decided not to send a message",
     "errors": {
+      "agent_daily_limit": "Your agents had used up their answers for the day.",
+      "visitor_daily_limit": "The visitor's network had used up its answers for the day.",
       "busy": "Too many questions were being answered at once.",
       "service_daily_limit": "Robota Desk had given all the answers it can in a day.",
       "paused": "Robota Desk could not answer anyone at that time.",

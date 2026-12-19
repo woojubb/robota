@@ -1681,6 +1681,46 @@ describe('units are counted when they are spent, not when somebody reads the end
     expect(read.body).toMatchObject({ status: 'done', reply: 'Sent.' });
   });
 
+  it('carries out what the visitor decided past the share, and stops an agent that asks for more', async () => {
+    const { h, say, useUp } = await withGarden();
+    const leave = (note: string) => ({
+      name: 'leave_message',
+      arguments: { contact: 'c@x.com', note },
+    });
+    h.platform.state.script = () => [
+      { calls: [search('roses')] },
+      { calls: [leave('first')] },
+      { calls: [leave('second')] },
+      { output: 'ok', units: 1 },
+    ];
+    const sent = await say('203.0.113.5');
+    await h.call('GET', `/api/turns/${sent.body.id}`);
+    useUp('n');
+    const card = await h.call('GET', `/api/turns/${sent.body.id}`);
+    expect(card.body.status).toBe('confirm');
+    await h.call('POST', `/api/turns/${sent.body.id}/decision`, {
+      body: { approve: true, callId: card.body.draft.callId },
+    });
+    const read = await h.call('GET', `/api/turns/${sent.body.id}`);
+    expect(read.body).toMatchObject({ status: 'failed', error: 'visitor_daily_limit' });
+    // The visitor still sees that the message went out, and it went out once.
+    expect(read.body.steps.at(-1)).toMatchObject({ kind: 'message', sent: true });
+    expect(h.db.prepare('SELECT note FROM left_messages').all()).toEqual([{ note: 'first' }]);
+    expect(h.platform.runs.get(sent.body.id)?.answered).toHaveLength(2);
+  });
+
+  it('leaves a turn alone that shows its card by the time a slow reader wants to stop it', async () => {
+    const { h, say } = await withGarden();
+    const leave = { name: 'leave_message', arguments: { contact: 'c@x.com', note: 'n' } };
+    h.platform.state.script = () => [{ calls: [leave] }, { output: 'ok', units: 1 }];
+    const sent = await say('203.0.113.5');
+    expect((await h.call('GET', `/api/turns/${sent.body.id}`)).body.status).toBe('confirm');
+    const stop = () =>
+      h.store.failTurn(sent.body.id, 'visitor_daily_limit', h.clock.now, false, true);
+    expect(await stop()).toBe(false);
+    expect((await h.call('GET', `/api/turns/${sent.body.id}`)).body.status).toBe('confirm');
+  });
+
   it('keeps what was decided with the action: a card beside a search, and a retry, hand over alike', async () => {
     const { h, say } = await withGarden();
     const leave = { name: 'leave_message', arguments: { contact: 'c@x.com', note: 'n' } };
