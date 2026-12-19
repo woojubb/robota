@@ -4,12 +4,7 @@
   "compatibility_date": "2026-12-01",
   "workers_dev": false,
   "preview_urls": false,
-  // The second is the address the service had before (FORMER_HOST): links, QR codes and buttons given out
-  // with it go on working.
-  "routes": [
-    { "pattern": "frontdesk.robota.io", "custom_domain": true },
-    { "pattern": "desk.robota.io", "custom_domain": true },
-  ],
+  "routes": [{ "pattern": "frontdesk.robota.io", "custom_domain": true }],
   // The Worker runs first only where it decides something: the API, and the pages whose headers or
   // content depend on the agent. Everything else is a built file.
   "assets": {
@@ -44,7 +39,6 @@
   "vars": {
     "PLATFORM_URL": "https://api.robota.io",
     "PUBLIC_URL": "https://frontdesk.robota.io",
-    "FORMER_HOST": "desk.robota.io",
     "MAIL_FROM": "desk@mail.robota.io",
     "OPERATOR_EMAIL": "contact@robota.io",
     "GUIDE_AGENTS": "en:ggfwg3r4f6 ko:dnvdwfrfjp",

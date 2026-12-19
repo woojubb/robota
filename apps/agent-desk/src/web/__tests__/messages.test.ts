@@ -102,10 +102,14 @@ describe('message files', () => {
     expect(ko.errors.visitor_daily_limit).toContain(korean.sameWifi);
   });
 
-  it('tell owners of a website that limits its sources what to allow after the move', () => {
-    expect(en.site.moved).toContain('scripts and frames');
+  it('tell owners where the old address leads, and what a website that limits its sources must allow', () => {
+    expect(en.site.moved).toMatch(/old address .* lead here.*scripts and frames .* must allow/u);
     for (const { site } of [en, ko])
-      expect(site.moved.match(/frontdesk\.robota\.io/gu)).toHaveLength(2);
+      expect(site.moved.match(/[\w.]*desk\.robota\.io/gu)).toEqual([
+        'frontdesk.robota.io',
+        'desk.robota.io',
+        'frontdesk.robota.io',
+      ]);
   });
 
   it('promise no more about deleting than the privacy policy does', () => {

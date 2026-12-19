@@ -5,7 +5,7 @@
 import { cut, escapeHtml, oneLine } from '@robota-sdk/service-kit';
 
 import { LOCALES, type TLocale } from '../shared/contract';
-import { fillEmbedOrigins } from '../shared/embed-script';
+import { fillEmbedOrigin } from '../shared/embed-script';
 import { STATIC_PAGES, staticFile, type TStaticPage } from '../shared/static-pages';
 import { SLUG_PATTERN } from './sign-in';
 
@@ -128,41 +128,16 @@ export function injectGuide(html: string, guides: readonly string[]): string {
   return html.replace(GUIDE_MARKER, () => tag);
 }
 
-/**
- * Leads whoever opens a page at the service's former address to the same page at its own. For now only and
- * not to be remembered, because the former address goes to another service. The frame of an embedded button
- * stays (`undefined`): the website around it may allow frames from the former address alone.
- */
-export function leadFromFormerAddress(
-  route: TPageRoute,
-  url: URL,
-  publicUrl: string,
-): Response | undefined {
-  if (route.kind === 'agent' && route.embed) return undefined;
-  return new Response(null, {
-    status: 302,
-    headers: {
-      location: `${publicUrl}${url.pathname}${url.search}`,
-      'cache-control': 'no-store',
-    },
-  });
-}
-
 export interface IAssets {
   fetch(request: Request): Promise<Response>;
 }
 
-/** The built embed script, with the address it is answered at and the service's own. */
-export async function serveEmbedScript(
-  request: Request,
-  assets: IAssets,
-  publicUrl: string,
-): Promise<Response> {
+/** The built embed script with the address it is answered at, the same for whoever asks there. */
+export async function serveEmbedScript(request: Request, assets: IAssets): Promise<Response> {
   const asset = await assets.fetch(request);
   if (!asset.ok) return asset;
   const { status, headers } = asset;
-  const { origin } = new URL(request.url);
-  return new Response(fillEmbedOrigins(await asset.text(), [origin, publicUrl]), {
+  return new Response(fillEmbedOrigin(await asset.text(), new URL(request.url).origin), {
     status,
     headers,
   });
