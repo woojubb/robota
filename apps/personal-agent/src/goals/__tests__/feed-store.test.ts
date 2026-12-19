@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { createStateFiles } from '../../base/host/node/state-files.js';
 import { createSharedFeedStore } from '../feed-store.js';
 import type { IFeedItem } from '../types.js';
 
@@ -44,6 +45,7 @@ describe('the shared feed', () => {
       if (process.platform === 'win32') return;
       const root = directory();
       const moduleUrl = new URL('../feed-store.ts', import.meta.url).href;
+      const stateFilesUrl = new URL('../../base/host/node/state-files.ts', import.meta.url).href;
       const program = `
         import fs from 'node:fs';
         import path from 'node:path';
@@ -66,11 +68,12 @@ describe('the shared feed', () => {
         };
         syncBuiltinESMExports();
         const { createSharedFeedStore } = await import(${JSON.stringify(moduleUrl)});
+        const { createStateFiles } = await import(${JSON.stringify(stateFilesUrl)});
         const { GoalBook } = await import(${JSON.stringify(new URL('../book.ts', import.meta.url).href)});
         const { CaseBook } = await import(${JSON.stringify(new URL('../../cases/book.ts', import.meta.url).href)});
         const { createFileCaseStore } = await import(${JSON.stringify(new URL('../../cases/store.ts', import.meta.url).href)});
-        const book = new GoalBook({ store: createSharedFeedStore(${JSON.stringify(root)}) });
-        const cases = new CaseBook({ store: createFileCaseStore(path.join(${JSON.stringify(root)}, 'cases')), feed: book });
+        const book = new GoalBook({ store: createSharedFeedStore(createStateFiles(${JSON.stringify(root)}, { tighten: false })) });
+        const cases = new CaseBook({ store: createFileCaseStore(createStateFiles(path.join(${JSON.stringify(root)}, 'cases'))), feed: book });
         const opened = await cases.open({ title: 'Case', noticed: 'A decision.', source: 'fixture' });
         armed = true;
         let failed = false;
@@ -109,7 +112,7 @@ describe('the shared feed', () => {
 
   it('keeps an uncertain commit closed after a restart', async () => {
     const root = directory();
-    const store = createSharedFeedStore(root);
+    const store = createSharedFeedStore(createStateFiles(root, { tighten: false }));
     writeFileSync(join(root, 'goals', 'feed.json'), JSON.stringify({ [approval.id]: approval }));
     writeFileSync(
       join(root, 'goals', 'feed-commit-uncertain.json'),
@@ -122,6 +125,7 @@ describe('the shared feed', () => {
     if (process.platform === 'win32') return;
     const root = directory();
     const moduleUrl = new URL('../feed-store.ts', import.meta.url).href;
+    const stateFilesUrl = new URL('../../base/host/node/state-files.ts', import.meta.url).href;
     const program = `
       import fs from 'node:fs';
       import { syncBuiltinESMExports } from 'node:module';
@@ -148,8 +152,9 @@ describe('the shared feed', () => {
       };
       syncBuiltinESMExports();
       const { createSharedFeedStore } = await import(${JSON.stringify(moduleUrl)});
-      const first = createSharedFeedStore(${JSON.stringify(root)});
-      const second = createSharedFeedStore(${JSON.stringify(root)});
+      const { createStateFiles } = await import(${JSON.stringify(stateFilesUrl)});
+      const first = createSharedFeedStore(createStateFiles(${JSON.stringify(root)}, { tighten: false }));
+      const second = createSharedFeedStore(createStateFiles(${JSON.stringify(root)}, { tighten: false }));
       const item = ${JSON.stringify(approval)};
       let failed = false, blocked = false;
       try { await first.putFeedItem(item); } catch { failed = true; }
@@ -182,7 +187,7 @@ describe('the shared feed', () => {
   }, 15_000);
 
   it('does not let a stale item change an approved call or restore pending', async () => {
-    const store = createSharedFeedStore(directory());
+    const store = createSharedFeedStore(createStateFiles(directory(), { tighten: false }));
     await store.putFeedItem(approval);
     const approved: IFeedItem = {
       ...approval,
@@ -217,8 +222,9 @@ describe('the shared feed', () => {
   it('retains an approval posted while another process is rewriting the feed', async () => {
     if (process.platform === 'win32') return;
     const root = directory();
-    const store = createSharedFeedStore(root);
+    const store = createSharedFeedStore(createStateFiles(root, { tighten: false }));
     const moduleUrl = new URL('../feed-store.ts', import.meta.url).href;
+    const stateFilesUrl = new URL('../../base/host/node/state-files.ts', import.meta.url).href;
     const program = `
       import fs from 'node:fs';
       import { syncBuiltinESMExports } from 'node:module';
@@ -232,7 +238,8 @@ describe('the shared feed', () => {
       };
       syncBuiltinESMExports();
       const { createSharedFeedStore } = await import(${JSON.stringify(moduleUrl)});
-      const store = createSharedFeedStore(${JSON.stringify(root)});
+      const { createStateFiles } = await import(${JSON.stringify(stateFilesUrl)});
+      const store = createSharedFeedStore(createStateFiles(${JSON.stringify(root)}, { tighten: false }));
       await store.putFeedItem({ id: 'feed-notice', at: '2026-01-01T00:00:00.000Z',
         kind: 'notice', title: 'Notice', body: '', dismissed: false });
     `;

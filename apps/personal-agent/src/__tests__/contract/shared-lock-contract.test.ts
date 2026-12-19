@@ -287,7 +287,7 @@ describe('the stores that take a lock', () => {
     const results: Record<string, unknown> = {};
 
     // The feed: the goal store every feed read and write goes through.
-    const feed = createSharedFeedStore(directory);
+    const feed = createSharedFeedStore(createStateFiles(directory, { tighten: false }));
     const feedLock = join(directory, '.feed-write.lock');
     hold(feedLock);
     results['the feed :: list'] = await recordAt(
@@ -306,7 +306,7 @@ describe('the stores that take a lock', () => {
     // The reactions of cases: a reconcile refuses, and the summary goes on without it.
     const reactionsDirectory = join(directory, 'case-reactions');
     const reactions = createCaseReactions({
-      directory: reactionsDirectory,
+      files: createStateFiles(reactionsDirectory),
       kindOf: async () => undefined,
       card: async () => undefined,
     });
@@ -327,6 +327,7 @@ describe('the stores that take a lock', () => {
     // Forgetting: the search through the saved conversations, one agent at a time.
     const forgetting = createConversationForgetting({
       stateDir: directory,
+      root: createStateFiles(directory, { tighten: false }),
       sideChats: createSideChatBook(createStateFiles(join(directory, 'side-chats'))),
     });
     const forgetLock = join(directory, '.forget-reach.lock');
@@ -412,7 +413,9 @@ describe('the stores that take a lock', () => {
     'records the lock an approval cancellation takes, and the error its caller gets',
     async () => {
       const directory = stateDirectory();
-      const cancellations = createApprovalCancellations(directory);
+      const cancellations = createApprovalCancellations(
+        createStateFiles(directory, { tighten: false }),
+      );
       const identity = {
         id: 'feed-a',
         goalId: 'goal-a',

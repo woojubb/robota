@@ -1,12 +1,8 @@
-import { lstatSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { isDeepStrictEqual } from 'node:util';
-
+import { sameData } from '../base/kernel/same-data.js';
 import { checkConnectorInput, ConnectorRefusedError } from './book.js';
 import { CONNECTOR_KINDS } from './types.js';
 
-import { syncDirectory, writeDurableJson } from '../base/host/node/durable-json.js';
-
+import type { IStateFiles } from '../base/host/host.js';
 import type { IConnector } from './types.js';
 import type { IConnectorStore } from './book.js';
 
@@ -121,18 +117,6 @@ function isProvisionedRecord(value: unknown, id: string): value is IProvisionedR
   }
 }
 
-function missing(error: unknown): boolean {
-  return error instanceof Error && 'code' in error && error.code === 'ENOENT';
-}
-
-function isPrivate(metadata: { readonly uid: number; readonly mode: number }): boolean {
-  return (
-    process.platform === 'win32' ||
-    ((metadata.mode & 0o077) === 0 &&
-      (process.getuid === undefined || metadata.uid === process.getuid()))
-  );
-}
-
 function immutableSettings(connector: IConnector) {
   const {
     attention: _attention,
@@ -143,39 +127,48 @@ function immutableSettings(connector: IConnector) {
   return settings;
 }
 
-/** The caller holds the connector settings lock while writing or mutating the composite store. */
-export function createProvisionedConnectorStore(directory: string, legacy: IConnectorStore) {
-  const root = resolve(directory);
-  const pathOf = (id: string): string => {
+/**
+ * The caller holds the connector settings lock while writing or mutating the composite store. `files`
+ * is a folder made only when a record is first written, and the store refuses one that is not
+ * owner-only instead of tightening it.
+ */
+export function createProvisionedConnectorStore(files: IStateFiles, legacy: IConnectorStore) {
+  const nameOf = (id: string): string => {
     if (!PROVISIONED_ID.test(id)) throw new Error('Invalid provisioned connector id');
-    return join(root, `${id}.json`);
+    return `${id}.json`;
   };
-  const checkDirectory = (): void => {
-    const metadata = lstatSync(root);
-    if (!metadata.isDirectory() || !isPrivate(metadata)) {
+  /** Whether the folder is there; one that is there but not owner-only is refused. */
+  const checkDirectory = (): boolean => {
+    const facts = files.inspect();
+    if (facts === undefined) return false;
+    if (facts.kind !== 'folder' || !facts.ownerOnly) {
       throw new Error('Provisioned connector state must be an owner-only directory');
     }
+    return true;
   };
   const read = (id: string): IProvisionedRecord | undefined => {
-    const path = pathOf(id);
+    const name = nameOf(id);
     try {
-      checkDirectory();
-      const metadata = lstatSync(path);
-      if (!metadata.isFile() || !isPrivate(metadata)) throw new Error();
-      const value: unknown = JSON.parse(readFileSync(path, 'utf8'));
+      if (!checkDirectory()) return undefined;
+      const facts = files.inspect(name);
+      if (facts === undefined) return undefined;
+      if (facts.kind !== 'file' || !facts.ownerOnly) throw new Error();
+      const text = files.read(name);
+      if (text === undefined) return undefined;
+      const value: unknown = JSON.parse(text);
       if (!isProvisionedRecord(value, id)) throw new Error();
       return value;
-    } catch (error) {
-      if (missing(error)) return undefined;
+    } catch {
       throw new Error('Provisioned connector state cannot be read');
     }
   };
   const persist = (id: string, record: IProvisionedRecord): void => {
     if (!isProvisionedRecord(record, id)) throw new Error('Invalid provisioned connector record');
-    const created = mkdirSync(root, { mode: 0o700, recursive: true });
-    checkDirectory();
-    if (created !== undefined) syncDirectory(dirname(root));
-    writeDurableJson(pathOf(id), record);
+    files.ensure();
+    if (!checkDirectory()) {
+      throw new Error('Provisioned connector state must be an owner-only directory');
+    }
+    files.write(nameOf(id), `${JSON.stringify(record)}\n`);
   };
   const write = (id: string, record: IProvisionedRecord): void => {
     const previous = read(id);
@@ -190,14 +183,7 @@ export function createProvisionedConnectorStore(directory: string, legacy: IConn
   };
   const connectors: IConnectorStore = {
     async list() {
-      let filenames: string[];
-      try {
-        checkDirectory();
-        filenames = readdirSync(root);
-      } catch (error) {
-        if (!missing(error)) throw error;
-        filenames = [];
-      }
+      const filenames = checkDirectory() ? files.list() : [];
       const installed = filenames.flatMap((filename) => {
         if (!filename.endsWith('.json')) return [];
         const id = filename.slice(0, -5);
@@ -220,7 +206,7 @@ export function createProvisionedConnectorStore(directory: string, legacy: IConn
       if (current.state !== 'installed') {
         throw new ConnectorRefusedError('This provisioned connector is unavailable');
       }
-      if (!isDeepStrictEqual(immutableSettings(current.connector), immutableSettings(connector))) {
+      if (!sameData(immutableSettings(current.connector), immutableSettings(connector))) {
         throw new ConnectorRefusedError(
           'The provisioned connector configuration cannot be changed',
         );

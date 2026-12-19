@@ -17,21 +17,18 @@
  * - Reaches run one at a time in this process and, through a lock in the state directory, across
  *   agents; a failed reach is the wiki's to report and never undoes the forget.
  */
-import { realpathSync } from 'node:fs';
-import { join } from 'node:path';
-
 import { persistSessionRedaction, redactSessionRecord } from '@robota-sdk/agent-framework';
 import { createForgottenTextRedactor, isSpecificText } from '../base/kernel/redaction.js';
 import { RefusedError } from '../base/kernel/refused.js';
 
 import { createOwedRedactions } from '../base/sessions/owed-redactions.js';
-import { createSharedLock } from '../base/host/node/shared-lock.js';
 import {
   createPersonalGoalSessionStore,
   createPersonalSessionStore,
 } from '../base/sessions/session-stores.js';
 
 import type { IInteractiveSessionStore, TTextRedactor } from '@robota-sdk/agent-framework';
+import type { IStateFiles } from '../base/host/host.js';
 import type { IForgetReach, IForgetReachReport, IForgottenText } from '../knowledge/types.js';
 import type { IOwedRedactions } from '../base/sessions/owed-redactions.js';
 import type { ISideChatBook } from './side-chats.js';
@@ -68,6 +65,8 @@ export interface IConversationForgetting {
 
 export interface IConversationForgettingOptions {
   readonly stateDir: string;
+  /** The state directory's files: the lock that keeps one agent's reach apart from another's is kept in it. */
+  readonly root: IStateFiles;
   readonly sideChats: ISideChatBook;
   /**
    * A busy session's retry is not work a lease may refuse: it is how an owed redaction is paid, so a
@@ -121,8 +120,8 @@ export function createConversationForgetting(
   const chats = createPersonalSessionStore(options.stateDir, undefined, options.activity);
   const goals = createPersonalGoalSessionStore(options.stateDir, undefined, options.activity);
   const exclusive = serialize();
-  const acrossAgents = createSharedLock(
-    join(realpathSync(options.stateDir), '.forget-reach.lock'),
+  const acrossAgents = options.root.lock(
+    '.forget-reach.lock',
     'Forgetting',
     (reason) => new RefusedError(reason),
   );

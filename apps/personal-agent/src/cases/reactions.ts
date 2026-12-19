@@ -4,13 +4,9 @@
  * answer or anything from the source. The feed card is the one record of an answer, so a record is
  * settled from the card, on the delivery tick and on every read. Nothing here changes a limit.
  */
-import { mkdirSync, readFileSync, realpathSync } from 'node:fs';
-import { join } from 'node:path';
-
-import { createSharedLock } from '../base/host/node/shared-lock.js';
 import { GoalRefusedError } from '../goals/book.js';
-import { writeAtomically } from '../base/host/node/json-records.js';
 
+import type { IStateFiles } from '../base/host/host.js';
 import type { ICaseAskedEvent } from './book.js';
 import type { TConnectorKind } from '../connectors/types.js';
 
@@ -60,10 +56,14 @@ const isSettled = (entry: ICaseReaction): boolean =>
   entry.withdrawnAt !== undefined ||
   entry.dismissedAt !== undefined;
 
-function read(path: string): readonly ICaseReaction[] {
+const FILE = 'case-reactions.json';
+
+function read(files: IStateFiles): readonly ICaseReaction[] {
   let raw: unknown;
   try {
-    raw = (JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>)['reactions'];
+    const text = files.read(FILE);
+    if (text === undefined) return [];
+    raw = (JSON.parse(text) as Record<string, unknown>)['reactions'];
   } catch {
     // allow-fallback: a missing or unreadable file starts empty; the next write replaces it.
     return [];
@@ -109,28 +109,27 @@ function median(sorted: readonly number[]): number | null {
 }
 
 export function createCaseReactions(options: {
-  readonly directory: string;
+  readonly files: IStateFiles;
   /** The service kind of a connector, or undefined when it is not (or no longer) known. */
   readonly kindOf: (connectorId: string) => Promise<TConnectorKind | undefined>;
   readonly card: (feedItemId: string) => Promise<IReactionCard | undefined>;
   readonly now?: () => Date;
 }): ICaseReactions {
   const now = options.now ?? (() => new Date());
-  mkdirSync(options.directory, { recursive: true, mode: 0o700 });
-  const path = join(options.directory, 'case-reactions.json');
-  const locked = createSharedLock(
-    join(realpathSync(options.directory), '.write.lock'),
+  const { files } = options;
+  const locked = files.lock(
+    '.write.lock',
     'The case reactions',
     (reason) => new GoalRefusedError(reason),
   );
   const save = (entries: readonly ICaseReaction[]): void =>
-    writeAtomically(path, { reactions: bounded(entries) });
+    files.write(FILE, `${JSON.stringify({ reactions: bounded(entries) }, null, 2)}\n`);
 
   const reconcileLocked = async (): Promise<void> => {
     const stamp = now().toISOString();
     let changed = false;
     const next: ICaseReaction[] = [];
-    for (const entry of read(path)) {
+    for (const entry of read(files)) {
       const card =
         entry.dismissedAt === undefined ? await options.card(entry.feedItemId) : undefined;
       if (card === undefined) {
@@ -171,7 +170,7 @@ export function createCaseReactions(options: {
       const kind: TReactionKind =
         connectorId === undefined ? 'none' : ((await options.kindOf(connectorId)) ?? 'none');
       await locked(async () => {
-        const entries = read(path);
+        const entries = read(files);
         if (entries.some((entry) => entry.feedItemId === event.item.id)) return;
         save([
           ...entries,
@@ -193,7 +192,7 @@ export function createCaseReactions(options: {
       }
       const clock = now().getTime();
       const groups = new Map<TReactionKind, ICaseReaction[]>();
-      for (const entry of read(path)) {
+      for (const entry of read(files)) {
         const group = groups.get(entry.kind) ?? [];
         group.push(entry);
         groups.set(entry.kind, group);

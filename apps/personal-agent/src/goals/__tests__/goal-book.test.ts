@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { GoalBook, GoalRefusedError } from '../book.js';
+import { createStateFiles } from '../../base/host/node/state-files.js';
 import { createFileGoalStore } from '../file-store.js';
 import { createGoalTools } from '../tools.js';
 import { createMemoryGoalStore } from '../../testing/goals-memory-store.js';
@@ -21,7 +22,7 @@ afterEach(() => {
 function fileStore(): { store: IGoalStore; dir: string } {
   const dir = mkdtempSync(join(tmpdir(), 'goals-'));
   dirs.push(dir);
-  return { store: createFileGoalStore(dir), dir };
+  return { store: createFileGoalStore(createStateFiles(dir)), dir };
 }
 
 /** A clock the test moves by hand. */
@@ -34,7 +35,7 @@ it('assigns distinct approval ids to separate books at the same instant', async 
   const { store, dir } = fileStore();
   const now = clock().now;
   const first = new GoalBook({ store, now });
-  const second = new GoalBook({ store: createFileGoalStore(dir), now });
+  const second = new GoalBook({ store: createFileGoalStore(createStateFiles(dir)), now });
   const entry = (detail: string) => ({
     kind: 'approval' as const,
     title: 'Case',

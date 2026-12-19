@@ -4,19 +4,7 @@
  * keep a bounded number of entries, so an agent that runs for years does not grow without limit.
  * A host must serialize reads and writes when multiple processes share this directory.
  */
-import { randomUUID } from 'node:crypto';
-import {
-  closeSync,
-  existsSync,
-  fsyncSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { dirname, join } from 'node:path';
+import type { IStateFiles } from '../base/host/host.js';
 
 import type { IFeedItem, IGoal, IGoalRun, IGoalStore } from './types.js';
 
@@ -25,35 +13,13 @@ const FEED_ID = /^feed-[a-z0-9]{1,40}$/;
 const FEED_LIMIT = 500;
 const RUNS_PER_GOAL = 100;
 
-function syncDirectory(path: string): void {
-  if (process.platform === 'win32') return;
-  const fd = openSync(path, 'r');
-  try {
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
+function readJson<T>(files: IStateFiles, name: string, empty: T): T {
+  const text = files.read(name);
+  return text === undefined ? empty : (JSON.parse(text) as T);
 }
 
-function readJson<T>(path: string, empty: T): T {
-  return existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as T) : empty;
-}
-
-function writeAtomic(path: string, value: unknown, durable = false): void {
-  const temporary = `${path}.${process.pid}.tmp`;
-  if (durable) {
-    const fd = openSync(temporary, 'w', 0o600);
-    try {
-      writeFileSync(fd, `${JSON.stringify(value, null, 2)}\n`);
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
-    }
-  } else {
-    writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
-  }
-  renameSync(temporary, path);
-  if (durable) syncDirectory(dirname(path));
+function writeJson(files: IStateFiles, name: string, value: unknown): void {
+  files.write(name, `${JSON.stringify(value, null, 2)}\n`);
 }
 
 const newestFirst = <T extends { readonly id: string }>(items: T[], at: (item: T) => string): T[] =>
@@ -78,24 +44,22 @@ function boundedFeed(items: IFeedItem[]): IFeedItem[] {
   return newestFirst([...waiting, ...rest], (item) => item.at);
 }
 
-export function createFileGoalStore(directory: string): IGoalStore {
-  const created: string[] = [];
-  for (let path = directory; !existsSync(path); path = dirname(path)) created.push(path);
-  mkdirSync(join(directory, 'runs'), { recursive: true, mode: 0o700 });
-  for (const path of created) syncDirectory(dirname(path));
-  const goalsPath = join(directory, 'goals.json');
-  const feedPath = join(directory, 'feed.json');
-  const feedRecoveryPath = join(directory, 'feed-recovery.json');
-  const feedCommitPath = join(directory, 'feed-commit-uncertain.json');
+/** The store over one goals folder, which the caller makes; the runs of each goal live in `runs` inside it. */
+export function createFileGoalStore(files: IStateFiles): IGoalStore {
+  const runs = files.folder('runs');
+  const goalsName = 'goals.json';
+  const feedName = 'feed.json';
+  const feedRecoveryName = 'feed-recovery.json';
+  const feedCommitName = 'feed-commit-uncertain.json';
   let failedCommit: string | undefined;
   let knownCommit: string | undefined;
-  const runsPath = (goalId: string): string => {
+  const runsName = (goalId: string): string => {
     if (!GOAL_ID.test(goalId)) throw new Error(`Invalid goal id: ${goalId}`);
-    return join(directory, 'runs', `${goalId}.json`);
+    return `${goalId}.json`;
   };
-  const goals = (): Record<string, IGoal> => readJson(goalsPath, {});
-  const readRecovery = (path: string): { readonly id: string; readonly previous: object } => {
-    const recovery = readJson<unknown>(path, undefined);
+  const goals = (): Record<string, IGoal> => readJson(files, goalsName, {});
+  const readRecovery = (name: string): { readonly id: string; readonly previous: object } => {
+    const recovery = readJson<unknown>(files, name, undefined);
     if (typeof recovery !== 'object' || recovery === null || Array.isArray(recovery))
       throw new Error('The feed recovery record is invalid');
     const previous = (recovery as { previous?: unknown }).previous;
@@ -106,19 +70,18 @@ export function createFileGoalStore(directory: string): IGoalStore {
       throw new Error('The feed recovery record is invalid');
     return { id, previous };
   };
-  const restoreFeed = (path: string): void => {
-    writeAtomic(feedPath, readRecovery(path).previous, true);
-    rmSync(path);
-    syncDirectory(directory);
+  const restoreFeed = (name: string): void => {
+    writeJson(files, feedName, readRecovery(name).previous);
+    files.remove(name);
   };
   const recoverFeed = (): void => {
-    if (existsSync(feedCommitPath)) {
-      const { id } = readRecovery(feedCommitPath);
+    if (files.exists(feedCommitName)) {
+      const { id } = readRecovery(feedCommitName);
       if (failedCommit === id) {
-        restoreFeed(feedCommitPath);
+        restoreFeed(feedCommitName);
         failedCommit = undefined;
       } else if (knownCommit === id) {
-        rmSync(feedCommitPath);
+        files.remove(feedCommitName);
         knownCommit = undefined;
       } else {
         throw new Error(
@@ -126,11 +89,11 @@ export function createFileGoalStore(directory: string): IGoalStore {
         );
       }
     }
-    if (existsSync(feedRecoveryPath)) restoreFeed(feedRecoveryPath);
+    if (files.exists(feedRecoveryName)) restoreFeed(feedRecoveryName);
   };
   const feed = (): Record<string, IFeedItem> => {
     recoverFeed();
-    return readJson(feedPath, {});
+    return readJson(files, feedName, {});
   };
 
   return {
@@ -138,42 +101,50 @@ export function createFileGoalStore(directory: string): IGoalStore {
     getGoal: async (id) => own(goals(), id),
     putGoal: async (goal) => {
       if (!GOAL_ID.test(goal.id)) throw new Error(`Invalid goal id: ${goal.id}`);
-      writeAtomic(goalsPath, { ...goals(), [goal.id]: goal }, true);
+      writeJson(files, goalsName, { ...goals(), [goal.id]: goal });
     },
     deleteGoal: async (id) => {
       const { [id]: _removed, ...rest } = goals();
-      writeAtomic(goalsPath, rest, true);
-      rmSync(runsPath(id), { force: true });
+      writeJson(files, goalsName, rest);
+      runs.remove(runsName(id));
     },
     putRun: async (run) => {
-      const path = runsPath(run.goalId);
-      const runs = readJson<IGoalRun[]>(path, []).filter((existing) => existing.id !== run.id);
-      writeAtomic(
-        path,
-        newestFirst([...runs, run], (item) => item.startedAt).slice(0, RUNS_PER_GOAL),
-        true,
+      const name = runsName(run.goalId);
+      const history = readJson<IGoalRun[]>(runs, name, []).filter(
+        (existing) => existing.id !== run.id,
+      );
+      writeJson(
+        runs,
+        name,
+        newestFirst([...history, run], (item) => item.startedAt).slice(0, RUNS_PER_GOAL),
       );
     },
-    listRuns: async (goalId, limit) => readJson<IGoalRun[]>(runsPath(goalId), []).slice(0, limit),
+    listRuns: async (goalId, limit) =>
+      readJson<IGoalRun[]>(runs, runsName(goalId), []).slice(0, limit),
     putFeedItem: async (item) => {
       if (!FEED_ID.test(item.id)) throw new Error(`Invalid feed item id: ${item.id}`);
       const previous = feed();
       const items = boundedFeed(Object.values({ ...previous, [item.id]: item }));
       const next = Object.fromEntries(items.map((entry) => [entry.id, entry]));
       const waitingPost = !Object.hasOwn(previous, item.id) && isWaiting(item);
-      const recoveryId = randomUUID();
-      if (waitingPost) writeAtomic(feedRecoveryPath, { id: recoveryId, previous }, true);
+      const recoveryId = crypto.randomUUID();
+      if (waitingPost) writeJson(files, feedRecoveryName, { id: recoveryId, previous });
       try {
-        writeAtomic(feedPath, next, true);
+        writeJson(files, feedName, next);
         if (waitingPost) {
-          renameSync(feedRecoveryPath, feedCommitPath);
+          // The rename flushes the folder: a flush that fails after it leaves the commit marked failed,
+          // a rename that fails leaves nothing marked.
           failedCommit = recoveryId;
-          syncDirectory(directory);
+          try {
+            files.rename(feedRecoveryName, feedCommitName);
+          } catch (error) {
+            if (!files.exists(feedCommitName)) failedCommit = undefined;
+            throw error;
+          }
           failedCommit = undefined;
           knownCommit = recoveryId;
           try {
-            rmSync(feedCommitPath);
-            syncDirectory(directory);
+            files.remove(feedCommitName);
             knownCommit = undefined;
           } catch {
             // A confirmed commit remains closed to other hosts until cleanup succeeds.
@@ -182,12 +153,12 @@ export function createFileGoalStore(directory: string): IGoalStore {
       } catch (error) {
         try {
           if (
-            existsSync(feedRecoveryPath) ||
-            (failedCommit === recoveryId && existsSync(feedCommitPath))
+            files.exists(feedRecoveryName) ||
+            (failedCommit === recoveryId && files.exists(feedCommitName))
           )
             recoverFeed();
-          else if (JSON.stringify(readJson(feedPath, {})) === JSON.stringify(next))
-            writeAtomic(feedPath, previous, true);
+          else if (JSON.stringify(readJson(files, feedName, {})) === JSON.stringify(next))
+            writeJson(files, feedName, previous);
         } catch {
           // Retain the recovery record until the feed can be restored.
         }

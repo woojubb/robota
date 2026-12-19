@@ -155,7 +155,11 @@ function holders(dir: string, needle: string): string[] {
 
 async function world(dir: string) {
   const sideChats = createSideChatBook(createStateFiles(join(dir, 'side-chats')));
-  const forgetting = createConversationForgetting({ stateDir: dir, sideChats });
+  const forgetting = createConversationForgetting({
+    stateDir: dir,
+    root: createStateFiles(dir, { tighten: false }),
+    sideChats,
+  });
   const wiki = new KnowledgeWiki({
     store: createFileKnowledgeStore(createStateFiles(join(dir, 'wiki'))),
     reach: forgetting.reach,

@@ -3,14 +3,12 @@
  * holds no credential — a service address that carries one is refused — so the file is as safe to
  * read and back up as the person's other state.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-
 import { RefusedError } from '../base/kernel/refused.js';
 import { carriesSecretValue } from '../base/kernel/secret-values.js';
 import { ATTENTION_MAX_CHARACTERS } from './attention.js';
 import { CONNECTOR_AUTHS, CONNECTOR_KINDS } from './types.js';
 
+import type { IStateFiles } from '../base/host/host.js';
 import type { IConnector, TConnectorAuth, TConnectorKind, TToolDecision } from './types.js';
 
 export interface IConnectorStore {
@@ -79,16 +77,15 @@ export function createMemoryConnectorStore(): IConnectorStore {
   };
 }
 
-/** Connectors in one owner-only `connectors.json`, rewritten atomically. */
-export function createFileConnectorStore(directory: string): IConnectorStore {
-  mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const path = join(directory, 'connectors.json');
-  const read = (): Record<string, IConnector> =>
-    existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as Record<string, IConnector>) : {};
+/** Connectors in one owner-only `connectors.json` of the given folder, rewritten atomically. */
+export function createFileConnectorStore(files: IStateFiles): IConnectorStore {
+  const name = 'connectors.json';
+  const read = (): Record<string, IConnector> => {
+    const text = files.read(name);
+    return text === undefined ? {} : (JSON.parse(text) as Record<string, IConnector>);
+  };
   const write = (connectors: Record<string, IConnector>): void => {
-    const temporary = `${path}.${process.pid}.tmp`;
-    writeFileSync(temporary, `${JSON.stringify(connectors, null, 2)}\n`, { mode: 0o600 });
-    renameSync(temporary, path);
+    files.write(name, `${JSON.stringify(connectors, null, 2)}\n`);
   };
   return {
     list: async () => Object.values(read()),

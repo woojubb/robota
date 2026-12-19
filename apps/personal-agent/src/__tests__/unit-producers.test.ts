@@ -171,6 +171,7 @@ describe('what a forget still owes', () => {
     const unit = testUnit();
     const forgetting = createConversationForgetting({
       stateDir,
+      root: createStateFiles(stateDir, { tighten: false }),
       sideChats: createSideChatBook(createStateFiles(join(stateDir, 'side-chats'))),
       activity: unit.activity,
     });
