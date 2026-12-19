@@ -72,6 +72,23 @@ it('states the limits of its variables in what the console offers', async () => 
   expect(page).toContain('12,345');
 });
 
+it('attests the Worker revision and executor configuration without disclosing its values', async () => {
+  const read = async (overrides: Record<string, unknown> = {}) => {
+    const response = await startWorker(overrides).fetch('https://api.example/readyz/executors');
+    expect(response.status).toBe(200);
+    return response.json() as Promise<{ version: string; configuration: string; ready: boolean }>;
+  };
+  const first = await read();
+  expect(first).toMatchObject({ version: 'fixture-version', ready: true });
+  expect(first.configuration).toMatch(/^[0-9a-f]{64}$/);
+  expect((await read({ MODELS: 'another-model' })).configuration).not.toBe(first.configuration);
+  expect((await read({ PROVIDER_API_KEY: 'another-provider-key' })).configuration).not.toBe(
+    first.configuration,
+  );
+  expect(JSON.stringify(first)).not.toContain('fixture-key');
+  expect((await startWorker().fetch('https://console.example/readyz/executors')).status).toBe(404);
+});
+
 const SITE = 'https://console.example';
 
 /** The headers of a person who signed up and is signed in. */

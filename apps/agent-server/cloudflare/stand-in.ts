@@ -17,7 +17,10 @@ vi.mock('cloudflare:workers', () => ({
 vi.mock('@cloudflare/containers', () => ({
   Container: class {},
   ContainerProxy: class {},
-  getContainer: () => ({ fetch: async () => new Response(null, { status: 202 }) }),
+  getContainer: () => ({
+    fetch: async () => new Response(null, { status: 202 }),
+    attestedConfigState: async () => 'fresh',
+  }),
 }));
 
 const { default: worker, PlatformData } = await import('./worker.js');
@@ -65,6 +68,7 @@ export function startWorker(overrides: Record<string, unknown> = {}) {
   let restarts = 0;
   const ctx = { storage: storage(restores), abort: () => void (restarts += 1) };
   const env: Record<string, unknown> = {
+    CF_VERSION_METADATA: { id: 'fixture-version' },
     OPERATOR_TOKENS: OPERATOR,
     GATEWAY_TOKEN: 'gateway-token-0123456789',
     EXECUTOR_TOKEN: 'executor-token-0123456789',
