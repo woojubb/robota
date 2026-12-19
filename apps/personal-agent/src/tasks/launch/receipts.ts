@@ -8,8 +8,6 @@
  * evidence, and the tool still answers the run. The same module keeps the other thing the host's
  * browser makes for a run: the record that it kept the run from a page, which proves nothing was read.
  */
-import { createHash } from 'node:crypto';
-
 import { containsSensitiveMemoryContent } from '@robota-sdk/agent-framework';
 
 import {
@@ -24,6 +22,7 @@ import {
 
 import { REFUSAL_REASONS } from './types.js';
 
+import type { TDigest } from '../../base/host/host.js';
 import type { IBrowserPort, IBrowserView } from '../../browser/port.js';
 import type {
   IEvidenceReceipt,
@@ -135,6 +134,7 @@ export function receiptOf(
     readonly view: IBrowserView;
   },
   at: Date,
+  digest: TDigest,
 ): IEvidenceReceipt | undefined {
   const address = pageKey(read.view.url);
   if (address === undefined || !keepable(address)) return undefined;
@@ -149,7 +149,7 @@ export function receiptOf(
     ...(requested !== undefined && { requested }),
     address,
     chars: Math.min(text.trim().length, RECEIPT_LIMITS.chars),
-    digest: createHash('sha256').update(text).digest('hex'),
+    digest: digest(text),
     ...(excerpt !== undefined && { excerpt }),
     at: at.toISOString(),
   };
@@ -163,6 +163,7 @@ export function receiptOf(
 export function recordingBrowser(
   inner: IBrowserPort,
   record: (receipt: IEvidenceReceipt) => Promise<void>,
+  digest: TDigest,
   now: () => Date = () => new Date(),
 ): IBrowserPort {
   const note = async (
@@ -170,7 +171,11 @@ export function recordingBrowser(
     requested: string | undefined,
     view: IBrowserView,
   ): Promise<IBrowserView> => {
-    const receipt = receiptOf({ tool, ...(requested !== undefined && { requested }), view }, now());
+    const receipt = receiptOf(
+      { tool, ...(requested !== undefined && { requested }), view },
+      now(),
+      digest,
+    );
     if (receipt !== undefined) {
       try {
         await record(receipt);

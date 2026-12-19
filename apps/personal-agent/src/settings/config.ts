@@ -4,10 +4,11 @@
  * The provider key is never stored: a profile names the environment variable that holds it, and the
  * key is read from the environment when a provider is built.
  */
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { ensureStateDir } from '../base/host/node/state-dir.js';
+import { createStateFiles } from '../base/host/node/state-files.js';
 
 import type { TUniversalValue } from '@robota-sdk/agent-core';
 
@@ -42,14 +43,10 @@ export function loadConfig(stateDir: string): IPersonalAgentConfig {
   return parsed;
 }
 
-/** Write atomically and owner-only: a crash leaves the old file or the new one. */
+/** Write atomically, owner-only and to the disk: a crash leaves the old file or the new one. */
 export function saveConfig(stateDir: string, config: IPersonalAgentConfig): void {
   ensureStateDir(stateDir);
-  const path = join(stateDir, CONFIG_FILE);
-  const temporary = `${path}.${process.pid}.tmp`;
-  rmSync(temporary, { force: true });
-  writeFileSync(temporary, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
-  renameSync(temporary, path);
+  createStateFiles(stateDir, false).write(CONFIG_FILE, `${JSON.stringify(config, null, 2)}\n`);
 }
 
 function isConfig(value: unknown): value is IPersonalAgentConfig {

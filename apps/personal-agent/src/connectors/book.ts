@@ -6,6 +6,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { RefusedError } from '../base/kernel/refused.js';
 import { carriesSecretValue } from '../base/kernel/secret-values.js';
 import { ATTENTION_MAX_CHARACTERS } from './attention.js';
 import { CONNECTOR_AUTHS, CONNECTOR_KINDS } from './types.js';
@@ -19,7 +20,7 @@ export interface IConnectorStore {
   remove(id: string): Promise<void>;
 }
 
-export class ConnectorRefusedError extends Error {
+export class ConnectorRefusedError extends RefusedError {
   constructor(reason: string) {
     super(reason);
     this.name = 'ConnectorRefusedError';

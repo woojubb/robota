@@ -4,10 +4,9 @@
  * values are never evidence. These are the rule's verdicts, the receipts the browser port makes, and
  * the outcome a goal's ending and those receipts give.
  */
-import { createHash } from 'node:crypto';
-
 import { describe, expect, it } from 'vitest';
 
+import { sha256 } from '../../../base/host/node/state-files.js';
 import { EVIDENCE_RULES, ruleFor } from '../evidence-rules.js';
 import { decideOutcome } from '../outcome.js';
 import { receiptOf, recordingBrowser } from '../receipts.js';
@@ -201,13 +200,13 @@ describe('a receipt', () => {
   const at = new Date('2026-11-24T10:00:05Z');
 
   it('keeps the addresses, how much text came back, its digest and when, and a short plain excerpt', () => {
-    expect(receiptOf({ tool: 'open', requested: PAGE, view: view() }, at)).toEqual({
+    expect(receiptOf({ tool: 'open', requested: PAGE, view: view() }, at, sha256)).toEqual({
       kind: 'page-read',
       tool: 'open',
       requested: PAGE,
       address: PAGE,
       chars: text.trim().length,
-      digest: createHash('sha256').update(text).digest('hex'),
+      digest: sha256(text),
       excerpt: 'Free shipping on orders over 20 dollars. Returns within 30 days.',
       at: '2026-11-24T10:00:05.000Z',
     });
@@ -215,24 +214,32 @@ describe('a receipt', () => {
 
   it('keeps no page text beyond a bounded excerpt, and none at all when the page had none', () => {
     const long = `${'word '.repeat(500)}END`;
-    const made = receiptOf({ tool: 'view', view: view({ text: long }) }, at)!;
+    const made = receiptOf({ tool: 'view', view: view({ text: long }) }, at, sha256)!;
     expect(made.excerpt!.length).toBeLessThanOrEqual(160);
     expect(JSON.stringify(made)).not.toContain('END');
     expect(made.chars).toBe(long.trim().length);
-    const empty = receiptOf({ tool: 'view', view: view({ text: '   ' }) }, at)!;
+    const empty = receiptOf({ tool: 'view', view: view({ text: '   ' }) }, at, sha256)!;
     expect(empty).toMatchObject({ chars: 0 });
     expect(empty.excerpt).toBeUndefined();
   });
 
   it('drops control and direction characters from the excerpt', () => {
     const marks = ['\u0007', String.fromCharCode(0x202e), String.fromCharCode(0x2066)].join('');
-    const made = receiptOf({ tool: 'view', view: view({ text: `before${marks}after` }) }, at)!;
+    const made = receiptOf(
+      { tool: 'view', view: view({ text: `before${marks}after` }) },
+      at,
+      sha256,
+    )!;
     expect(made.excerpt).toBe('before after');
   });
 
   it('keeps no excerpt that looks like it carries a secret, but still counts and digests the page', () => {
     const secret = ['sk', 'ant', 'api03', 'abcdefghijklmnopqrstuvwxyz0123456789'].join('-');
-    const made = receiptOf({ tool: 'view', view: view({ text: `Your key is ${secret}` }) }, at)!;
+    const made = receiptOf(
+      { tool: 'view', view: view({ text: `Your key is ${secret}` }) },
+      at,
+      sha256,
+    )!;
     expect(made.excerpt).toBeUndefined();
     expect(made.chars).toBeGreaterThan(0);
     expect(JSON.stringify(made)).not.toContain(secret);
@@ -246,6 +253,7 @@ describe('a receipt', () => {
         view: view({ url: `https://example.com/pricing#top` }),
       },
       at,
+      sha256,
     )!;
     expect(made.requested).toBe(PAGE);
     expect(made.address).toBe(PAGE);
@@ -253,13 +261,15 @@ describe('a receipt', () => {
 
   it('is not made for an address that is too long or looks like it carries a secret, so that read is not evidence', () => {
     expect(
-      receiptOf({ tool: 'view', view: view({ url: `${PAGE}?q=${'a'.repeat(3000)}` }) }, at),
+      receiptOf({ tool: 'view', view: view({ url: `${PAGE}?q=${'a'.repeat(3000)}` }) }, at, sha256),
     ).toBeUndefined();
     const token = ['sk', 'ant', 'api03', 'abcdefghijklmnopqrstuvwxyz0123456789'].join('-');
     expect(
-      receiptOf({ tool: 'view', view: view({ url: `${PAGE}?key=${token}` }) }, at),
+      receiptOf({ tool: 'view', view: view({ url: `${PAGE}?key=${token}` }) }, at, sha256),
     ).toBeUndefined();
-    expect(receiptOf({ tool: 'view', view: view({ url: 'not an address' }) }, at)).toBeUndefined();
+    expect(
+      receiptOf({ tool: 'view', view: view({ url: 'not an address' }) }, at, sha256),
+    ).toBeUndefined();
   });
 });
 
@@ -269,7 +279,7 @@ describe('the browser port a launched run reads through', () => {
   it('records each page that open and view return, before the run is given it, and returns the page as it was', async () => {
     const kept: IEvidenceReceipt[] = [];
     const { port } = stubBrowser({ [PAGE]: page });
-    const watched = recordingBrowser(port, async (made) => void kept.push(made));
+    const watched = recordingBrowser(port, async (made) => void kept.push(made), sha256);
     expect(await watched.open(PAGE)).toBe(page);
     expect(await watched.view()).toBe(page);
     expect(kept.map((made) => [made.tool, made.requested, made.address])).toEqual([
@@ -281,7 +291,7 @@ describe('the browser port a launched run reads through', () => {
   it('records nothing for a read that failed, and passes the failure on', async () => {
     const kept: IEvidenceReceipt[] = [];
     const { port } = stubBrowser({});
-    const watched = recordingBrowser(port, async (made) => void kept.push(made));
+    const watched = recordingBrowser(port, async (made) => void kept.push(made), sha256);
     await expect(watched.open(PAGE)).rejects.toThrow('refused');
     await expect(watched.view()).rejects.toThrow('nothing is open');
     expect(kept).toEqual([]);
@@ -289,16 +299,20 @@ describe('the browser port a launched run reads through', () => {
 
   it('still returns the page when the receipt cannot be kept, which then proves nothing', async () => {
     const { port } = stubBrowser({ [PAGE]: page });
-    const watched = recordingBrowser(port, async () => {
-      throw new Error('the disk is full');
-    });
+    const watched = recordingBrowser(
+      port,
+      async () => {
+        throw new Error('the disk is full');
+      },
+      sha256,
+    );
     expect(await watched.open(PAGE)).toBe(page);
   });
 
   it('passes every other call through and records none of them', async () => {
     const kept: IEvidenceReceipt[] = [];
     const { port, calls } = stubBrowser({ [PAGE]: page });
-    const watched = recordingBrowser(port, async (made) => void kept.push(made));
+    const watched = recordingBrowser(port, async (made) => void kept.push(made), sha256);
     await watched.open(PAGE);
     kept.length = 0;
     await watched.click(2);

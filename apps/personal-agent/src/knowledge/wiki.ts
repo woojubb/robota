@@ -13,6 +13,7 @@
  */
 import { containsSensitiveMemoryContent } from '@robota-sdk/agent-framework';
 
+import { RefusedError } from '../base/kernel/refused.js';
 import { carriesSecretValue } from '../base/kernel/secret-values.js';
 import { oneLine, renderPageForModel } from './render.js';
 
@@ -29,9 +30,9 @@ import type {
   TPageKind,
 } from './types.js';
 
-export class SensitiveContentRefusedError extends Error {
+export class SensitiveContentRefusedError extends RefusedError {
   constructor() {
-    super('This looks like a secret or an identifier and is not kept in the wiki');
+    super('This looks like a secret or an identifier and is not kept in the wiki', 422);
     this.name = 'SensitiveContentRefusedError';
   }
 }

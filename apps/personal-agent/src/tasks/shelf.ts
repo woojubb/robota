@@ -12,8 +12,6 @@
  * held for the digest or left alone; that decision is recorded apart from what the person did with the
  * offer. What an offer says is text from a source and stays text, and only the task's own title is sent.
  */
-import { randomUUID } from 'node:crypto';
-
 import { createOfferTools } from './offers/tools.js';
 
 import {
@@ -50,6 +48,7 @@ import type {
   IOfferDeliveryRecord,
   TDeliveryReason,
 } from './offers/delivery-log.js';
+import type { TDigest } from '../base/host/host.js';
 import type { IGateReaders, IProposalContext, TSourceStanding } from './offers/gate.js';
 import type {
   IOfferPreferenceStore,
@@ -134,6 +133,8 @@ export interface IOfferService {
 }
 
 export interface IOfferServiceOptions {
+  /** The host's digest, which keys an offer by the matter it is about. */
+  readonly digest: TDigest;
   readonly catalog: ITaskCatalog;
   readonly readers: {
     connector(id: string): Promise<TSourceStanding>;
@@ -156,7 +157,7 @@ export interface IOfferServiceOptions {
 export function createOfferService(options: IOfferServiceOptions): IOfferService {
   const { catalog } = options;
   const now = options.now ?? (() => new Date());
-  const newId = options.newId ?? (() => `offer-${randomUUID().replaceAll('-', '')}`);
+  const newId = options.newId ?? (() => `offer-${crypto.randomUUID().replaceAll('-', '')}`);
   const preferenceStore = options.preferences ?? createMemoryOfferPreferences();
   const deliveryLog = options.deliveryLog ?? createMemoryDeliveryLog();
   /** One proposal at a time, so the day's count and the store never disagree about what came first. */
@@ -207,6 +208,7 @@ export function createOfferService(options: IOfferServiceOptions): IOfferService
     const { offers } = await catalog.listOffers();
     const since = at.getTime() - DAY_MS;
     const verdict = await judgeProposal(raw, {
+      digest: options.digest,
       now: at,
       readers: readersFor(() => listing),
       checkInputs: options.checkInputs,

@@ -10,7 +10,8 @@ import { describe, expect, it } from 'vitest';
 
 import { issueBinding } from '../../catalog/bindings.js';
 import { BUILT_IN_DEFINITIONS } from '../../catalog/built-in.js';
-import { digestOf } from '../digest.js';
+import { sha256 } from '../../../base/host/node/state-files.js';
+import { digestWith } from '../digest.js';
 import { launchIntent, startWorld } from '../../../testing/launch-world.js';
 
 import type { ICapabilityBinding } from '../../catalog/bindings.js';
@@ -20,6 +21,8 @@ import type { IWorld } from '../../../testing/launch-world.js';
 import type { IReadinessContext } from '../../catalog/readiness.js';
 import type { ITaskDefinition } from '../../catalog/types.js';
 import type { ILaunchBinding, ILaunchIntent } from '../types.js';
+
+const digestOf = digestWith(sha256);
 
 const MAIL = 'catch-up-on-mailbox';
 const WORK = 'connector-work';

@@ -5,11 +5,7 @@
  * met it. One record per offer, written once: an offer already in the log is never delivered again, whatever
  * restarts in between. Owner-only file, rewritten whole through a rename; the newest few hundred are kept.
  */
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-
-import { writeAtomically } from '../../base/host/node/json-records.js';
-
+import type { IStateFiles } from '../../base/host/host.js';
 import type { TDelivery } from '../../delivery/types.js';
 
 export const DELIVERY_REASONS = [
@@ -64,12 +60,13 @@ export function createMemoryDeliveryLog(): IOfferDeliveryLog {
   };
 }
 
-export function createFileDeliveryLog(directory: string): IOfferDeliveryLog {
-  const path = join(directory, 'offer-delivery.json');
+export function createFileDeliveryLog(files: IStateFiles): IOfferDeliveryLog {
+  const name = 'offer-delivery.json';
   const read = (): IOfferDeliveryRecord[] => {
-    if (!existsSync(path)) return [];
     try {
-      const raw = (JSON.parse(readFileSync(path, 'utf8')) as { deliveries?: unknown }).deliveries;
+      const text = files.read(name);
+      if (text === undefined) return [];
+      const raw = (JSON.parse(text) as { deliveries?: unknown }).deliveries;
       return Array.isArray(raw)
         ? raw.map(recordOf).filter((entry): entry is IOfferDeliveryRecord => entry !== undefined)
         : [];
@@ -83,8 +80,8 @@ export function createFileDeliveryLog(directory: string): IOfferDeliveryLog {
     record: (entry) => {
       const kept = read();
       if (kept.some((known) => known.offerId === entry.offerId)) return;
-      mkdirSync(directory, { recursive: true, mode: 0o700 });
-      writeAtomically(path, { deliveries: [...kept, entry].slice(-DELIVERY_LOG_MAX) });
+      const deliveries = [...kept, entry].slice(-DELIVERY_LOG_MAX);
+      files.write(name, `${JSON.stringify({ deliveries }, null, 2)}\n`);
     },
   };
 }

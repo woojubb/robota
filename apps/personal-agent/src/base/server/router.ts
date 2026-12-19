@@ -8,19 +8,11 @@
  * variable that holds it.
  */
 import { findProviderDefinition, formatSupportedProviderTypes } from '@robota-sdk/agent-core';
-import { CaseRefusedError } from '../../cases/book.js';
-import { ConnectorRefusedError } from '../../connectors/book.js';
-import { DeliveryRefusedError } from '../../delivery/policy.js';
-import { GoalRefusedError } from '../../goals/book.js';
-import { IdeaRefusedError } from '../../ideas/ideas.js';
-import { SpaceRefusedError } from '../../spaces/spaces.js';
 import { PAGE_KINDS } from '../../knowledge/types.js';
-import { SensitiveContentRefusedError } from '../../knowledge/wiki.js';
+import { RefusedError } from '../kernel/refused.js';
 import { createDefaultProviderDefinitions } from '@robota-sdk/agent-provider/builtin';
 
 import { FORGET_STAYS } from '../../conversations/forgetting.js';
-import { LayoutRefusedError } from '../../menu/layout.js';
-import { SideChatRefusedError } from '../../conversations/side-chats.js';
 import { loadConfig, saveConfig } from '../../settings/config.js';
 import { createProviderFromProfile } from '../../settings/provider.js';
 
@@ -655,15 +647,7 @@ export function createPersonalApi(options: IPersonalApiOptions): TPersonalApi {
       return await routes(request);
     } catch (error) {
       if (error instanceof BadRequest) return fail(400, error.message);
-      if (error instanceof SensitiveContentRefusedError) return fail(422, error.message);
-      if (error instanceof GoalRefusedError) return fail(400, error.message);
-      if (error instanceof CaseRefusedError) return fail(400, error.message);
-      if (error instanceof DeliveryRefusedError) return fail(400, error.message);
-      if (error instanceof IdeaRefusedError) return fail(400, error.message);
-      if (error instanceof SpaceRefusedError) return fail(400, error.message);
-      if (error instanceof SideChatRefusedError) return fail(400, error.message);
-      if (error instanceof LayoutRefusedError) return fail(400, error.message);
-      if (error instanceof ConnectorRefusedError) return fail(400, error.message);
+      if (error instanceof RefusedError) return fail(error.status, error.message);
       if (error instanceof Error && /^No (current claim|wiki page)/u.test(error.message))
         return fail(400, error.message);
       throw error;

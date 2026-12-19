@@ -10,6 +10,7 @@ import {
   createFileSpaceStore,
   createMemorySpaceStore,
 } from '../spaces.js';
+import { createStateFiles } from '../../base/host/node/state-files.js';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -24,7 +25,7 @@ function fileDir(): string {
 
 describe.each([
   ['memory', () => createMemorySpaceStore()],
-  ['file', () => createFileSpaceStore(fileDir())],
+  ['file', () => createFileSpaceStore(createStateFiles(fileDir()))],
 ])('space book over a %s store', (_name, makeStore) => {
   it('keeps spaces by name with a tag, edits and removes them', async () => {
     const book = new SpaceBook({ store: makeStore() });
@@ -85,7 +86,7 @@ describe.each([
 describe('space file store', () => {
   it('keeps an owner-only file', async () => {
     const dir = fileDir();
-    await new SpaceBook({ store: createFileSpaceStore(dir) }).create({
+    await new SpaceBook({ store: createFileSpaceStore(createStateFiles(dir)) }).create({
       name: 'Home',
       instructions: '',
     });

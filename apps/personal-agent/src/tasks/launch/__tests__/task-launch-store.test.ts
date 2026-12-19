@@ -19,6 +19,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createFileLaunchStore } from '../file-store.js';
+import { createStateFiles } from '../../../base/host/node/state-files.js';
 import { MAX_LAUNCHES } from '../records.js';
 import { LAUNCH_LIMITS } from '../validate.js';
 import { createMemoryLaunchStore } from '../store.js';
@@ -43,7 +44,10 @@ const clock = { now: new Date('2026-11-24T10:00:00Z') };
 
 const adapters: readonly [string, () => ILaunchStore][] = [
   ['memory', () => createMemoryLaunchStore({ now: () => clock.now })],
-  ['file', () => createFileLaunchStore({ directory: taskDirectory(), now: () => clock.now })],
+  [
+    'file',
+    () => createFileLaunchStore({ files: createStateFiles(taskDirectory()), now: () => clock.now }),
+  ],
 ];
 
 describe.each(adapters)('the %s launch store', (_name, create) => {
@@ -434,7 +438,7 @@ describe.each(adapters)('the %s launch store, for a request that waits', (_name,
 describe('the file launch store', () => {
   it('keeps its file owner-only in an owner-only directory, with no temporary file left', async () => {
     const directory = taskDirectory();
-    const store = createFileLaunchStore({ directory });
+    const store = createFileLaunchStore({ files: createStateFiles(directory) });
     await store.reserve(intent(1));
     await store.advance(intent(1).id, { status: 'launched', goalId: 'goal-1' });
     if (process.platform !== 'win32') {
@@ -449,20 +453,20 @@ describe('the file launch store', () => {
 
   it('keeps what it wrote across a restart, to the byte', async () => {
     const directory = taskDirectory();
-    const first = createFileLaunchStore({ directory });
+    const first = createFileLaunchStore({ files: createStateFiles(directory) });
     await first.reserve(intent(1));
     await first.advance(intent(1).id, {
       status: 'failed',
       failure: { kind: 'goal', message: 'Your agent could not set this task up.' },
     });
-    const second = createFileLaunchStore({ directory });
+    const second = createFileLaunchStore({ files: createStateFiles(directory) });
     expect(await second.list()).toEqual(await first.list());
     expect((await second.findByKey(intent(1).idempotencyKey))?.status).toBe('failed');
   });
 
   it('shows what it can read of a damaged file, reports the rest without a path, and keeps the file aside before it writes', async () => {
     const directory = taskDirectory();
-    const store = createFileLaunchStore({ directory });
+    const store = createFileLaunchStore({ files: createStateFiles(directory) });
     await store.reserve(intent(1));
     const file = join(directory, 'launches.json');
     const kept = JSON.parse(readFileSync(file, 'utf8')) as { launches: unknown[] };
@@ -486,7 +490,7 @@ describe('the file launch store', () => {
 
   it('keeps an outcome and the reads waiting for one across a restart, to the byte', async () => {
     const directory = taskDirectory();
-    const first = createFileLaunchStore({ directory });
+    const first = createFileLaunchStore({ files: createStateFiles(directory) });
     await first.reserve(intent(1));
     await first.reserve(intent(2));
     await first.advance(intent(1).id, { status: 'launched', goalId: 'goal-1' });
@@ -494,7 +498,7 @@ describe('the file launch store', () => {
     await first.recordReceipt(intent(1).id, 'goal-1', 'run-1', receipt());
     await first.recordReceipt(intent(2).id, 'goal-2', 'run-1', receipt());
     await first.decide(intent(2).id, outcomeOf());
-    const second = createFileLaunchStore({ directory });
+    const second = createFileLaunchStore({ files: createStateFiles(directory) });
     expect(await second.list()).toEqual(await first.list());
     expect((await second.get(intent(1).id))!.receipts).toHaveLength(1);
     expect((await second.get(intent(2).id))!.outcome).toEqual(outcomeOf());
@@ -506,14 +510,14 @@ describe('the file launch store', () => {
 
   it('still reads an intent kept before outcomes existed: it has none, and gets one when it is decided', async () => {
     const directory = taskDirectory();
-    const store = createFileLaunchStore({ directory });
+    const store = createFileLaunchStore({ files: createStateFiles(directory) });
     await store.reserve(intent(1));
     await store.advance(intent(1).id, { status: 'launched', goalId: 'goal-1' });
     const file = join(directory, 'launches.json');
     const kept = JSON.parse(readFileSync(file, 'utf8')) as { launches: Record<string, unknown>[] };
     expect(kept.launches[0]).not.toHaveProperty('outcome');
     expect(kept.launches[0]).not.toHaveProperty('receipts');
-    const reopened = createFileLaunchStore({ directory });
+    const reopened = createFileLaunchStore({ files: createStateFiles(directory) });
     expect((await reopened.get(intent(1).id))!.status).toBe('launched');
     expect(await reopened.issues()).toEqual([]);
     expect((await reopened.decide(intent(1).id, outcomeOf())).outcome?.state).toBe('verified');
@@ -521,7 +525,7 @@ describe('the file launch store', () => {
 
   it('refuses an outcome or a read that was edited into something the host would not write', async () => {
     const directory = taskDirectory();
-    const store = createFileLaunchStore({ directory });
+    const store = createFileLaunchStore({ files: createStateFiles(directory) });
     await store.reserve(intent(1));
     await store.advance(intent(1).id, { status: 'launched', goalId: 'goal-1' });
     await store.recordReceipt(intent(1).id, 'goal-1', 'run-1', receipt());
@@ -569,7 +573,7 @@ describe('the file launch store', () => {
 
   it('refuses a kept intent that was edited into something the host would not write', async () => {
     const directory = taskDirectory();
-    const store = createFileLaunchStore({ directory });
+    const store = createFileLaunchStore({ files: createStateFiles(directory) });
     await store.reserve(intent(1));
     const file = join(directory, 'launches.json');
     const edit = (change: (record: Record<string, any>) => void): void => {

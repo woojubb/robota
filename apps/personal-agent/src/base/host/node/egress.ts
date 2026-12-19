@@ -17,7 +17,7 @@ import type {
   TEgressLookup,
   TEgressRejectionReason,
 } from '@robota-sdk/agent-core/node';
-import type { IWebhookTransport, TWebhookAnswer } from '../../../delivery/notification-address.js';
+import type { IWebhookTransport, TWebhookAnswer } from '../host.js';
 
 /** What a push-to-phone or chat service answers is a few words; anything near this is not one. */
 const ANSWER_LIMIT_BYTES = 64 * 1024;

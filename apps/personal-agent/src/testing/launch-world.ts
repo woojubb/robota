@@ -30,6 +30,7 @@ import type {
   IPageRefusal,
 } from '../tasks/launch/types.js';
 import type { ITaskDefinition } from '../tasks/catalog/types.js';
+import { sha256 } from '../base/host/node/state-files.js';
 
 export const PAGE = 'https://example.com/pricing';
 export const QUESTION = 'Does the page say shipping is free?';
@@ -164,6 +165,7 @@ export function startWorld(options: IWorldOptions = {}): IWorld {
     },
   };
   const launches: ILaunchCoordinator = createLaunchCoordinator({
+    digest: sha256,
     store,
     catalog,
     goals: {

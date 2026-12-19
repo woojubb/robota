@@ -11,7 +11,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 
-import { ConnectorRefusedError } from '../../../connectors/book.js';
+import type { TRefuse } from '../../kernel/refused.js';
 
 interface IOwner {
   readonly host: string;
@@ -77,8 +77,8 @@ export function ownerHasExited(path: string): boolean {
   return owner !== undefined && owner.host === HOST && !isAlive(owner.pid);
 }
 
-function removeOwned(path: string, token: string): void {
-  if (ownerOf(path)?.token !== token) throw new ConnectorRefusedError('The settings lock changed');
+function removeOwned(path: string, token: string, refuse: TRefuse): void {
+  if (ownerOf(path)?.token !== token) throw refuse('The settings lock changed');
   const retired = `${path}.${randomUUID()}.retired`;
   renameSync(path, retired);
   try {
@@ -90,13 +90,13 @@ function removeOwned(path: string, token: string): void {
 }
 
 /** Remove an owned marker after its operation has completed or its owner has been proved dead. */
-export function removeDirectoryGuard(path: string): void {
+export function removeDirectoryGuard(path: string, refuse: TRefuse): void {
   const owner = ownerOf(path);
-  if (owner === undefined) throw new ConnectorRefusedError('The settings marker cannot be read');
-  removeOwned(path, owner.token);
+  if (owner === undefined) throw refuse('The settings marker cannot be read');
+  removeOwned(path, owner.token, refuse);
 }
 
-function acquireFresh(path: string): { release(): void } | undefined {
+function acquireFresh(path: string, refuse: TRefuse): { release(): void } | undefined {
   const owner: IOwner = { host: HOST, pid: process.pid, token: randomUUID() };
   const candidate = `${path}.${owner.token}.candidate`;
   try {
@@ -116,14 +116,14 @@ function acquireFresh(path: string): { release(): void } | undefined {
     }
     const code = (error as NodeJS.ErrnoException).code;
     if (code === 'EEXIST' || code === 'ENOTEMPTY') return undefined;
-    throw new ConnectorRefusedError('The settings lock cannot be created');
+    throw refuse('The settings lock cannot be created');
   }
-  return { release: () => removeOwned(path, owner.token) };
+  return { release: () => removeOwned(path, owner.token, refuse) };
 }
 
 /** Acquire an atomic directory guard. Stale guards on another host are never stolen. */
-export function tryDirectoryLock(path: string): { release(): void } | undefined {
-  const guard = acquireFresh(path);
+export function tryDirectoryLock(path: string, refuse: TRefuse): { release(): void } | undefined {
+  const guard = acquireFresh(path, refuse);
   if (guard !== undefined || !ownerHasExited(path)) return guard;
   try {
     const owner = ownerOf(path);

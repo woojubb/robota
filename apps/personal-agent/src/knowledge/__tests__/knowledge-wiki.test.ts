@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { KnowledgeWiki, SensitiveContentRefusedError } from '../wiki.js';
 import { createFileKnowledgeStore } from '../file-store.js';
+import { createStateFiles } from '../../base/host/node/state-files.js';
 import { createMemoryKnowledgeStore } from '../../testing/knowledge-memory-store.js';
 import { WIKI_INSTRUCTIONS, createWikiTools } from '../tools.js';
 
@@ -19,7 +20,7 @@ afterEach(() => {
 function fileStore(): { store: IKnowledgeStore; dir: string } {
   const dir = mkdtempSync(join(tmpdir(), 'wiki-'));
   dirs.push(dir);
-  return { store: createFileKnowledgeStore(dir), dir };
+  return { store: createFileKnowledgeStore(createStateFiles(dir)), dir };
 }
 
 let tick = 0;

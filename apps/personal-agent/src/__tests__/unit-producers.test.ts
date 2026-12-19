@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createConversationForgetting } from '../conversations/forgetting.js';
 import { createOwedRedactions, withOwedRedactions } from '../base/sessions/owed-redactions.js';
 import { createSideChatBook } from '../conversations/side-chats.js';
+import { createStateFiles } from '../base/host/node/state-files.js';
 import { UNIT_PAUSED_MESSAGE } from '../base/unit/activity.js';
 import { createFixtureWebRoot, loginClient, startHarness } from '../testing/harness.js';
 import { testUnit } from '../testing/unit-kit.js';
@@ -170,7 +171,7 @@ describe('what a forget still owes', () => {
     const unit = testUnit();
     const forgetting = createConversationForgetting({
       stateDir,
-      sideChats: createSideChatBook(join(stateDir, 'side-chats')),
+      sideChats: createSideChatBook(createStateFiles(join(stateDir, 'side-chats'))),
       activity: unit.activity,
     });
     let running = true;

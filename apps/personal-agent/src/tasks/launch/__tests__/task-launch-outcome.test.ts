@@ -12,6 +12,7 @@ import { createFileGoalStore } from '../../../goals/file-store.js';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createFileLaunchStore } from '../file-store.js';
+import { createStateFiles } from '../../../base/host/node/state-files.js';
 import {
   PAGE,
   launchIntent,
@@ -44,7 +45,7 @@ function disk() {
       startWorld({
         goalStore: createFileGoalStore(join(root, 'goals')),
         launchStore: createFileLaunchStore({
-          directory: join(root, 'task-catalog'),
+          files: createStateFiles(join(root, 'task-catalog')),
           now: () => clock.now,
         }),
         clock,

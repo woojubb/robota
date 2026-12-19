@@ -4,11 +4,14 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { createStateFiles } from '../../base/host/node/state-files.js';
 import {
   REGISTRY_URL_VARIABLE,
   createConnectorCatalog,
   registryUrlFrom,
 } from '../catalog-source.js';
+
+import type { IStateFiles } from '../../base/host/host.js';
 
 const directories: string[] = [];
 afterEach(() => {
@@ -16,14 +19,14 @@ afterEach(() => {
     rmSync(directory, { recursive: true, force: true });
 });
 
-function stateDir(entries?: unknown, raw?: string): string {
+function stateDir(entries?: unknown, raw?: string): IStateFiles {
   const directory = mkdtempSync(join(tmpdir(), 'agent-test-catalog-'));
   directories.push(directory);
   if (raw !== undefined) writeFileSync(join(directory, 'connector-catalog.json'), raw);
   else if (entries !== undefined) {
     writeFileSync(join(directory, 'connector-catalog.json'), JSON.stringify(entries));
   }
-  return directory;
+  return createStateFiles(directory, false);
 }
 
 const remote = (name: string, url: string, description = '') => ({
@@ -53,7 +56,7 @@ describe('the services the add form can suggest', () => {
       page(remote('example.test/notes', 'https://notes.example.test/mcp')),
     );
     const catalog = createConnectorCatalog({
-      stateDir: stateDir(),
+      files: stateDir(),
       registryUrl: 'https://registry.example.test',
       fetch: stand.fetch,
     });
@@ -82,7 +85,7 @@ describe('the services the add form can suggest', () => {
       ),
     );
     const catalog = createConnectorCatalog({
-      stateDir: stateDir({
+      files: stateDir({
         entries: [
           { title: 'Team notes', endpoint: 'https://notes.example.test/mcp', kind: 'notes' },
           { title: 'Calendar', endpoint: 'https://calendar.example.test/mcp', kind: 'calendar' },
@@ -118,7 +121,7 @@ describe('the services the add form can suggest', () => {
     'says the registry is unreachable on %s, and still offers the owner’s file',
     async (_name, answer) => {
       const catalog = createConnectorCatalog({
-        stateDir: stateDir([{ title: 'Calendar', endpoint: 'https://calendar.example.test/mcp' }]),
+        files: stateDir([{ title: 'Calendar', endpoint: 'https://calendar.example.test/mcp' }]),
         registryUrl: 'https://registry.example.test',
         fetch: registry(answer).fetch,
       });
@@ -144,7 +147,7 @@ describe('the services the add form can suggest', () => {
       { status: 200 },
     );
     const catalog = createConnectorCatalog({
-      stateDir: stateDir(),
+      files: stateDir(),
       registryUrl: 'https://registry.example.test',
       fetch: registry(() => endless).fetch,
     });
@@ -155,7 +158,7 @@ describe('the services the add form can suggest', () => {
 
     // 400 000 three-byte letters are fewer than a million characters but more than a megabyte.
     const wide = createConnectorCatalog({
-      stateDir: stateDir(),
+      files: stateDir(),
       registryUrl: 'https://registry.example.test',
       fetch: registry(() => new Response(JSON.stringify({ servers: [], pad: '€'.repeat(400_000) })))
         .fetch,
@@ -165,7 +168,7 @@ describe('the services the add form can suggest', () => {
 
   it('says the registry is unreachable when the request itself fails', async () => {
     const catalog = createConnectorCatalog({
-      stateDir: stateDir(),
+      files: stateDir(),
       registryUrl: 'https://registry.example.test',
       fetch: (async () => {
         throw new Error('connection refused');
@@ -177,7 +180,7 @@ describe('the services the add form can suggest', () => {
   it('asks nothing of the network when the owner turned the registry off', async () => {
     const stand = registry(() => page());
     const catalog = createConnectorCatalog({
-      stateDir: stateDir([{ title: 'Calendar', endpoint: 'https://calendar.example.test/mcp' }]),
+      files: stateDir([{ title: 'Calendar', endpoint: 'https://calendar.example.test/mcp' }]),
       registryUrl: null,
       fetch: stand.fetch,
     });
@@ -191,7 +194,7 @@ describe('the services the add form can suggest', () => {
     let clock = 0;
     const stand = registry(() => page());
     const catalog = createConnectorCatalog({
-      stateDir: stateDir(),
+      files: stateDir(),
       registryUrl: 'https://registry.example.test',
       fetch: stand.fetch,
       now: () => clock,
@@ -207,9 +210,9 @@ describe('the services the add form can suggest', () => {
   it('takes the owner’s file as a list or as entries, leaves out what the book would refuse, and survives a file that does not parse', async () => {
     const good = { title: 'Calendar', endpoint: 'https://calendar.example.test/mcp' };
     const bad = [{ title: 'Plain http', endpoint: 'http://x.example.test/mcp' }, 3, null];
-    const off = { stateDir: undefined as never, registryUrl: null } as const;
-    const titles = async (directory: string) =>
-      (await createConnectorCatalog({ ...off, stateDir: directory }).search('')).entries.map(
+    const off = { files: undefined as never, registryUrl: null } as const;
+    const titles = async (directory: IStateFiles) =>
+      (await createConnectorCatalog({ ...off, files: directory }).search('')).entries.map(
         (entry) => entry.title,
       );
     expect(await titles(stateDir([good, ...bad]))).toEqual(['Calendar']);
@@ -232,17 +235,17 @@ describe('the owner’s file when it is not a small regular file', () => {
       undefined,
       JSON.stringify({ entries: [good], pad: 'x'.repeat(1.2 * 1024 * 1024) }),
     );
-    expect(
-      (await createConnectorCatalog({ ...off, stateDir: directory }).search('')).entries,
-    ).toEqual([]);
+    expect((await createConnectorCatalog({ ...off, files: directory }).search('')).entries).toEqual(
+      [],
+    );
   });
 
   it('offers nothing when the path is a directory', async () => {
     const directory = stateDir();
-    mkdirSync(join(directory, 'connector-catalog.json'));
-    expect(
-      (await createConnectorCatalog({ ...off, stateDir: directory }).search('')).entries,
-    ).toEqual([]);
+    mkdirSync(join(directory.path, 'connector-catalog.json'));
+    expect((await createConnectorCatalog({ ...off, files: directory }).search('')).entries).toEqual(
+      [],
+    );
   });
 });
 
