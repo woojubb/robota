@@ -84,6 +84,8 @@ export async function waitForExecutorRollout({
       const old = running.filter(
         (instance) =>
           instance.version !== after.version &&
+          instance.state !== 'stopped' &&
+          instance.state !== 'failed' &&
           !(instance.state === 'inactive' && instance.version == null),
       );
       imageReady = old.length === 0;

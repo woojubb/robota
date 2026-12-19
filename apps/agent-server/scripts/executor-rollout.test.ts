@@ -117,6 +117,25 @@ describe('executor rollout evidence', () => {
     expect(instances).toHaveBeenCalledTimes(2);
   });
 
+  it('does not wait on terminated old container instances', async () => {
+    expect(
+      await waitForExecutorRollout({
+        environment: 'staging',
+        before,
+        after,
+        beforeAttestation: attested('same'),
+        version: 'delivered-worker',
+        attestation: async () => attested('same'),
+        instances: async () => [
+          { name: 'old-stopped', state: 'stopped', version: 1 },
+          { name: 'old-failed', state: 'failed', version: 1 },
+          { name: 'current', state: 'running', version: 2 },
+        ],
+        timeoutMs: 0,
+      }),
+    ).toBe(true);
+  });
+
   it('requires fresh Durable Object configuration even when the image is unchanged', async () => {
     const attestation = vi
       .fn()
