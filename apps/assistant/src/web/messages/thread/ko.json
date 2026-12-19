@@ -1,0 +1,66 @@
+{
+  "label": "대화",
+  "mine": "내 말:",
+  "box": {
+    "label": "메시지",
+    "placeholder": "무엇이든 말해 두세요",
+    "send": "보내기",
+    "left": "{count}자 더 쓸 수 있어요",
+    "over": "{count}자 넘었어요. 줄이면 보낼 수 있어요",
+    "dayLeft": "오늘은 {count}개 더 보낼 수 있어요",
+    "dayFull": "오늘 보낼 수 있는 메시지 {limit}개를 다 썼어요. {when}부터 다시 보낼 수 있어요",
+    "waitingFull": "답을 기다리는 메시지가 {limit}개예요. 답이 오면 더 보낼 수 있어요"
+  },
+  "now": "지금",
+  "next": "다음",
+  "noNext": "다음 예정은 아직 없어요",
+  "today": "오늘",
+  "tomorrow": "내일",
+  "empty": "아직 나눈 말이 없어요. 잊으면 안 되는 일부터 말해 보세요.",
+  "fromMemory": "기억에서",
+  "fromWeb": "웹에서 찾아봤어요",
+  "noted": "기억해 뒀어요",
+  "sources": "출처",
+  "moreSources": "출처 {count}개 더 보기",
+  "cut": "답이 길어서 여기서 멈췄어요. 이어서 말해 달라고 하면 계속할게요.",
+  "notOnAgenda": "아직 예정에는 없어요.",
+  "putOnAgenda": "예정에 넣기",
+  "undelivered": "메일로도 알려 드리려 했는데, 오늘 보낼 수 있는 메일을 다 써서 못 보냈어요.",
+  "doing": {
+    "thinking": "생각하고 있어요",
+    "recalling": "기억을 살펴보고 있어요",
+    "searching": "‘{query}’ 찾아보고 있어요",
+    "searchingAny": "웹에서 찾아보고 있어요",
+    "reading": "찾은 글을 읽고 있어요",
+    "noting": "기억해 두고 있어요",
+    "planning": "예정을 챙기고 있어요"
+  },
+  "stop": "그만하기",
+  "stopWaiting": "기다리지 않기",
+  "waiting": {
+    "service_daily_limit": "오늘 제가 답할 수 있는 양이 다 찼어요. {when}부터 이어서 답할게요. 창을 닫아도 괜찮아요.",
+    "other": "지금은 제 쪽 연결이 고르지 않아요. 되는 대로 이어서 답할게요. 창을 닫아도 괜찮아요."
+  },
+  "failed": {
+    "person_daily_limit": "오늘 쓸 수 있는 만큼 다 써서 답하지 못했어요. {when}부터 다시 해 볼 수 있어요.",
+    "service_daily_limit": "오늘 제가 답할 수 있는 양이 다 차서 답하지 못했어요. {when}부터 다시 해 볼 수 있어요.",
+    "unavailable": "오래 기다렸는데 답할 수 없었어요. 다시 해 볼까요?",
+    "other": "답하다가 멈췄어요. 처음부터 다시 해 볼까요?"
+  },
+  "again": "다시 해 보기",
+  "actFailed": "방금 누른 건 안 됐어요. 다시 눌러 주세요.",
+  "sending": "보내고 있어요",
+  "offlineWords": "연결되면 바로 보낼게요",
+  "held": {
+    "old": "아직 안 보냈어요",
+    "full": "기다리는 메시지가 많아서 아직 안 보냈어요",
+    "person_daily_limit": "오늘 보낼 수 있는 메시지를 다 써서 아직 안 보냈어요",
+    "refused": "이 말은 보내지 못했어요"
+  },
+  "sendNow": "보내기",
+  "discard": "버리기",
+  "older": "지난 대화를 불러오고 있어요",
+  "olderFailed": "지난 대화를 불러오지 못했어요.",
+  "down": "맨 아래로",
+  "downNew": "새 말이 있어요"
+}
