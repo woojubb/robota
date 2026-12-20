@@ -30,4 +30,13 @@ describe('MarkdownText', () => {
     );
     expect(container.querySelector('img')).toBeNull();
   });
+
+  it('keeps single tildes in times and ranges while honoring double-tilde deletion', () => {
+    const { container } = render(
+      <MarkdownText>{'10:00~18:00, 1~2 hours. ~~Cancelled~~'}</MarkdownText>,
+    );
+    expect(container.textContent).toContain('10:00~18:00, 1~2 hours.');
+    expect(container.querySelectorAll('del')).toHaveLength(1);
+    expect(container.querySelector('del')?.textContent).toBe('Cancelled');
+  });
 });

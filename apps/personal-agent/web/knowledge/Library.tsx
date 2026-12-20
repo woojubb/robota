@@ -109,8 +109,8 @@ export function LibraryView({
         />
       )}
       {tab === 'pages' && (
-        <div className="flex h-full min-h-0">
-          <div className="w-64 flex-shrink-0 overflow-y-auto border-r border-border p-2">
+        <div className="flex h-full min-h-0 flex-col md:flex-row">
+          <div className="max-h-48 w-full flex-shrink-0 overflow-y-auto border-b border-border p-2 md:max-h-none md:w-64 md:border-b-0 md:border-r">
             <div className="px-1 pb-2">
               <Button onClick={() => setCreating(true)}>New page</Button>
             </div>
@@ -142,7 +142,7 @@ export function LibraryView({
               );
             })}
           </div>
-          <div className="min-w-0 flex-1 overflow-y-auto">
+          <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
             {creating ? (
               <NewPage
                 api={api}
