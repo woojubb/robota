@@ -69,7 +69,7 @@ export function createNativeRuntimeProviderDefinition(
     type: NATIVE_RUNTIME_PROVIDER_TYPE,
     displayName: 'Native runtime',
     description:
-      'Runs the pinned local native agent runtime using an environment credential reference.',
+      'Runs the pinned local native agent runtime with your own model API key reference.',
     category: 'cloud-paid',
     executionKind: 'managed-run',
     // The fixture's credential is held by the private entry, outside the provider environment.

@@ -886,7 +886,7 @@ export class NativeTurn {
       );
     if (init['permissionMode'] !== 'default')
       return this.#refuse(`the native permission mode is ${String(init['permissionMode'])}`);
-    if (init['apiKeySource'] !== 'none')
+    if (init['apiKeySource'] !== 'ANTHROPIC_API_KEY')
       return this.#refuse(
         'the native runtime chose a credential other than the one this provider bound',
       );
