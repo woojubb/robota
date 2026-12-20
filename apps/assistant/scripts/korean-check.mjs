@@ -8,8 +8,9 @@
  *
  * A conversation goes as the engine lets it go: an answer that says it did something although no tool did
  * is asked for once more, and how often that was needed is counted.
- * `--usd-per-million` is what a million of the platform's units costs, `--only` a part of the names to run,
- * `--at-once` how many conversations go on beside each other.
+ * `--usd-per-million` is what a million of the platform's units costs. `--only` matches part of a name;
+ * `--name` selects one exact name, and `--list-selected` previews names without starting a run.
+ * `--at-once` sets how many conversations go on beside each other.
  * A conversation is not begun when it could pass the limit, and its run is deleted on the platform after it.
  * Neither address nor key is ever printed.
  */
@@ -328,18 +329,35 @@ async function main() {
       'limit-usd': { type: 'string' },
       'usd-per-million': { type: 'string' },
       only: { type: 'string' },
+      name: { type: 'string' },
+      'list-selected': { type: 'boolean' },
       'at-once': { type: 'string', default: '1' },
     },
   });
+  if (values.name !== undefined && values.only !== undefined)
+    throw new Error('Choose either --name or --only.');
+  const { cases, ...manner } = JSON.parse(readFileSync(SET, 'utf8'));
+  const chosen = cases.filter(({ name }) =>
+    values.name !== undefined ? name === values.name : !values.only || name.includes(values.only),
+  );
+  if (chosen.length === 0)
+    throw new Error(
+      values.name !== undefined
+        ? 'No conversation has that exact name.'
+        : 'No conversation has that in its name.',
+    );
+  if (values.name !== undefined && chosen.length !== 1)
+    throw new Error('The exact name must select one conversation.');
+  if (values['list-selected']) {
+    console.log(JSON.stringify(chosen.map(({ name }) => name)));
+    return;
+  }
   const [limitUsd, usdPerMillion] = [values['limit-usd'], values['usd-per-million']].map(Number);
   const { PLATFORM_URL, PLATFORM_KEY } = process.env;
   if (!PLATFORM_URL || !PLATFORM_KEY || !(limitUsd > 0) || !(usdPerMillion > 0))
     throw new Error(
       'Set PLATFORM_URL and PLATFORM_KEY, and give --limit-usd and --usd-per-million, each above 0.',
     );
-  const { cases, ...manner } = JSON.parse(readFileSync(SET, 'utf8'));
-  const chosen = cases.filter(({ name }) => !values.only || name.includes(values.only));
-  if (chosen.length === 0) throw new Error('No conversation has that in its name.');
   const { stage, PlatformClient, contract, answerOf, close } = await loadApp();
   try {
     const { failed, left } = await runSet({

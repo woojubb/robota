@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -42,6 +42,52 @@ describe('the set of conversations', () => {
       expect(isDate(date)).toBe(true);
     for (const [, time = ''] of text.matchAll(/"time":"([^"]*)"/gu))
       expect(isClock(time)).toBe(true);
+  });
+
+  it('previews one exact name without credentials while substring selection still previews both', () => {
+    const pairAt = cases.findIndex(
+      (one, index) => cases[index + 1] && one.name.includes(cases[index + 1].name),
+    );
+    expect(pairAt).toBeGreaterThanOrEqual(0);
+    const containing = cases[pairAt]?.name ?? '';
+    const exact = cases[pairAt + 1]?.name ?? '';
+    expect(containing).toContain(exact);
+    const script = new URL('../../../../scripts/korean-check.mjs', import.meta.url).pathname;
+    const env = { ...process.env };
+    delete env.PLATFORM_URL;
+    delete env.PLATFORM_KEY;
+    const preview = (...args: string[]) =>
+      spawnSync(process.execPath, [script, '--list-selected', ...args], {
+        env,
+        encoding: 'utf8',
+      });
+
+    const named = preview('--name', exact);
+    expect(named.status).toBe(0);
+    expect(JSON.parse(named.stdout)).toEqual([exact]);
+    expect(named.stderr).toBe('');
+
+    const partial = preview('--only', exact);
+    expect(partial.status).toBe(0);
+    expect(JSON.parse(partial.stdout)).toEqual([containing, exact]);
+    expect(partial.stderr).toBe('');
+
+    const missing = preview('--name', `${exact}-missing`);
+    expect(missing.status).toBe(2);
+    expect(missing.stderr).toContain('No conversation has that exact name.');
+    expect(missing.stdout).toBe('');
+
+    const missingRun = spawnSync(process.execPath, [script, '--name', `${exact}-missing`], {
+      env,
+      encoding: 'utf8',
+    });
+    expect(missingRun.status).toBe(2);
+    expect(missingRun.stderr).toContain('No conversation has that exact name.');
+
+    const mixed = preview('--name', exact, '--only', exact);
+    expect(mixed.status).toBe(2);
+    expect(mixed.stderr).toContain('Choose either --name or --only.');
+    expect(mixed.stdout).toBe('');
   });
 });
 
