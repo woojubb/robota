@@ -69,8 +69,10 @@ describe.each(STORAGES)('what a project is told of its day, over %s storage', (_
     await used(bobs.id, bob.id, 100);
     const told = await caller.usage();
     expect(told.sharedUsedUp).toEqual([TEXT_ECHO]);
-    // Without the project's id, whose random characters may hold any digits.
-    expect(JSON.stringify({ ...told, projectId: '' })).not.toMatch(/100|99/);
+    expect(JSON.stringify(told)).not.toContain(bob.id);
+    expect(JSON.stringify(told)).not.toContain(bobs.id);
+    // The project's random id and public daily limit may contain the private usage numbers.
+    expect(JSON.stringify({ ...told, projectId: '', dailyUnitLimit: 0 })).not.toMatch(/100|99/);
     await used(bobs.id, bob.id, 1, 20);
     expect((await caller.usage()).sharedUsedUp).toEqual([TEXT_ECHO]);
   });
