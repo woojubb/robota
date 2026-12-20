@@ -305,6 +305,10 @@ Full documentation lives at **[docs.robota.io](https://docs.robota.io/en/)**.
 - [Packages](https://docs.robota.io/en/packages/)
 - [Development](https://docs.robota.io/en/development/)
 
+Hosted service operators can use the [Platform delivery and recovery](./apps/agent-server/docs/README.md),
+[Front Desk](./apps/agent-desk/docs/README.md), and [assistant](./apps/assistant/docs/README.md)
+runbooks.
+
 ## Repository Scope
 
 This repository holds the Robota agent SDK, providers, transports, the CLI, and related
