@@ -405,6 +405,7 @@
       "about": "reminders",
       "name": "시각을 물어야 하는 부탁",
       "say": "내일 회의 있는 거 알려줘",
+      "noCalls": ["add_entry"],
       "says": [["몇 시", "언제"]],
       "longest": 80
     },

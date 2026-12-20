@@ -185,13 +185,20 @@ describe('what a run is told', () => {
     expect(ask({}, 1).request.web?.searches).toBe(1);
   });
 
-  it('says with the agenda tool that it only reminds, and what a title is', () => {
-    const { tools } = ask().request as unknown as {
+  it('asks for an unstated reminder time while preserving time-free to-dos', () => {
+    const { instructions, tools } = ask().request as unknown as {
+      instructions: string;
       tools: { name: string; description: string }[];
     };
     const add = tools.find(({ name }) => name === 'add_entry')?.description ?? '';
+    expect(instructions).toContain('A request to tell or remind them later is a reminder, not a to-do.');
+    expect(instructions).toContain('A date alone does not give an hour.');
+    expect(instructions).toContain('ask what time and do not add that entry yet');
     expect(add).toContain('Does add_entry.');
     expect(add).toContain('a few words');
+    expect(add).toContain('do not call add_entry for that reminder');
+    expect(add).toContain('never pick a default hour or turn it into a to-do');
+    expect(add).toContain('A to-do without a time may be saved only when they asked to record a task.');
     expect(add).toContain('you cannot');
   });
 
