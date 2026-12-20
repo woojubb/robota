@@ -32,6 +32,14 @@ Staging (`--env staging`) is the same server on `staging-api.robota.io` and `sta
 - A Docker engine that builds `linux/amd64` images. If the default engine cannot, select one with `DOCKER_CONTEXT`.
 - A key of the environment's `delivery-smoke` project in `DELIVERY_KEY`. The run after a deploy is that project's, so a delivery holds no operating power; an operator issues the key (`POST /v1/projects/<id>/keys`) and revokes it by id.
 
+Production delivery checks use a 50,000-unit daily project allowance. At the observed main delivery cadence,
+the former 20,000-unit allowance ran out before the UTC day ended. Before production upload, the script reads
+`/v1/usage` with `DELIVERY_KEY` to identify its project. If it still has the former allowance, the data host
+raises it once only when the id matches a unique active operator project named `delivery-smoke`; the key,
+used units and other limits stay as they were. A missing or ambiguous target is unchanged, and delivery
+stops before the paid run unless the new allowance is visible. An operator may change the allowance later
+without this migration overriding it.
+
 **Deliver** from a clean checkout of the commit to ship, pushed to origin, staging first:
 
 ```bash
