@@ -19,7 +19,7 @@ Checks: `pnpm test` (everything but the runtime itself, on Node's SQLite and a s
 
 ## Deliver
 
-Every commit on `main` is delivered. By hand, from a clean checkout with a wrangler login:
+Until opening, the assistant is delivered to staging separately from `develop`; `main` does not deploy it. At opening its staging and production jobs join `main` delivery. By hand, from a clean checkout with a wrangler login:
 
 ```bash
 node scripts/deliver.mjs --env=staging         # then --env=production; --dry-run beside it delivers nothing
@@ -45,7 +45,7 @@ that it was not sent. Check actual receipt at the production address with a cont
 
 ## Opening
 
-`desk.robota.io` was the visitor service's (`apps/agent-desk`), which lives at `frontdesk.robota.io` now. Taking
+`desk.robota.io` still belongs to the visitor service (`apps/agent-desk`), which also lives at `frontdesk.robota.io`. The opening commit enables the assistant's staging and production delivery jobs, removes Front Desk's former route and `FORMER_HOST`, reinstates its former-address delivery check, adds the assistant health check to the hourly canary, and names the assistant on the Platform console. Taking
 it over, in this order:
 
 1. The visitor service already answers at both hostnames in production: `https://frontdesk.robota.io/api/health`
@@ -88,7 +88,7 @@ and letters (`POST_FROM`), so that a complaint about a letter never keeps anybod
 ## Operate
 
 `GET /api/health` says which tables the live objects hold and how many people are waiting for something that
-is more than ten minutes overdue (`late`). It should be 0; the hourly canary (`apps/agent-server/scripts/canary.mjs`) reports anything else
+is more than ten minutes overdue (`late`). It should be 0; after opening the hourly canary (`apps/agent-server/scripts/canary.mjs`) reports anything else
 on the incidents issue. A cron job wakes overdue objects every five
 minutes, so a number that stays says that their work fails: look for `stumbled` in the logs, which names the
 part that failed and never the person.

@@ -9,7 +9,11 @@
     "@robota-sdk/agent-platform/client": "../../packages/agent-platform/src/client/index.ts",
     "@robota-sdk/agent-platform-robota/contract": "../../packages/agent-platform-robota/src/contract/index.ts",
   },
-  "routes": [{ "pattern": "frontdesk.robota.io", "custom_domain": true }],
+  // Links and embedded buttons at the former address continue to work until another service takes it.
+  "routes": [
+    { "pattern": "frontdesk.robota.io", "custom_domain": true },
+    { "pattern": "desk.robota.io", "custom_domain": true },
+  ],
   // The Worker runs first only where it decides something: the API, and the pages whose headers or
   // content depend on the agent. Everything else is a built file.
   "assets": {
@@ -44,6 +48,7 @@
   "vars": {
     "PLATFORM_URL": "https://api.robota.io",
     "PUBLIC_URL": "https://frontdesk.robota.io",
+    "FORMER_HOST": "desk.robota.io",
     "MAIL_FROM": "desk@mail.robota.io",
     "OPERATOR_EMAIL": "contact@robota.io",
     "GUIDE_AGENTS": "en:ggfwg3r4f6 ko:dnvdwfrfjp",

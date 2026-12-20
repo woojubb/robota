@@ -31,7 +31,7 @@ It needs a clean checkout and a wrangler login (or `CLOUDFLARE_API_TOKEN`). Befo
 
 ## The former address
 
-The service was called Robota Desk and lived at `desk.robota.io`, which the assistant has now (`apps/assistant`). `/a/*`, `/embed.js`, `/app/agents/*` and the two preview pictures lead from there to here for good, with their query. A delivery to production stops before it changes anything unless `https://desk.robota.io/embed.js` leads here, because it lets go of that hostname, and nobody would answer there. A website whose content security policy names only `desk.robota.io` blocks the script and the chat until it allows `frontdesk.robota.io` in `script-src` and `frame-src`.
+The service was called Robota Desk and still answers at `desk.robota.io` until the assistant opens there. A normal page at that address leads to `frontdesk.robota.io` without a cacheable redirect; the API, embed script and an already open embedded frame still answer at the former address. Production delivery keeps both routes. The assistant's opening removes the former route and adds the former-address check before another Front Desk delivery. After that move, a website whose content security policy names only `desk.robota.io` blocks the script and the chat until it allows `frontdesk.robota.io` in `script-src` and `frame-src`.
 
 An undone delivery to a commit from before the assistant opened takes that hostname from it again: **Undo** in [the server's runbook](../../agent-server/docs/README.md) says how to give it back.
 
@@ -45,7 +45,7 @@ Secrets are set with `wrangler secret put <NAME> [--env staging]`:
 | `SESSION_SECRET` | At least 32 characters; signs sign-in codes and session tokens.              |
 | `OPERATOR_TOKEN` | Optional; enables the operator routes below. Without it they do not exist.   |
 
-Variables in `wrangler.jsonc`: `PLATFORM_URL`, `PUBLIC_URL`, `MAIL_FROM` (must be an allowed sender of the mail binding), `OPERATOR_EMAIL` (where abuse reports go), `GUIDE_AGENTS`, the agents the landing page talks to as space-separated `locale:slug` pairs (empty for none), `SIGN_UP` (`open` or `closed`), and `DAILY_UNITS`, what the platform project's day is worth in units (`7500000` in production, `1200000` in staging). Without a valid `SESSION_SECRET` every API route answers 503 and logs that it is not configured.
+Variables in `wrangler.jsonc`: `PLATFORM_URL`, `PUBLIC_URL`, `FORMER_HOST` (only while this service still answers at the former address), `MAIL_FROM` (must be an allowed sender of the mail binding), `OPERATOR_EMAIL` (where abuse reports go), `GUIDE_AGENTS`, the agents the landing page talks to as space-separated `locale:slug` pairs (empty for none), `SIGN_UP` (`open` or `closed`), and `DAILY_UNITS`, what the platform project's day is worth in units (`7500000` in production, `1200000` in staging). Without a valid `SESSION_SECRET` every API route answers 503 and logs that it is not configured.
 
 ## Operate
 

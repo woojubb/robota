@@ -16,6 +16,8 @@ export interface IEnv {
   /** At least 32 characters (secret). */
   SESSION_SECRET: string;
   PUBLIC_URL: string;
+  /** A second hostname still answered by this service; omitted when another service takes it. */
+  FORMER_HOST?: string;
   MAIL_FROM: string;
   OPERATOR_EMAIL?: string;
   /** Lets the operator take an agent down; the route does not exist without it (secret). */
