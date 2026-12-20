@@ -72,6 +72,15 @@ it('states the limits of its variables in what the console offers', async () => 
   expect(page).toContain('12,345');
 });
 
+it('shows both services that run on the platform', async () => {
+  const { fetch } = startWorker();
+  const page = await (await fetch('https://console.example/')).text();
+  expect(page).toContain('Robota Front Desk');
+  expect(page).toContain('https://frontdesk.robota.io');
+  expect(page).toContain('Robota Assistant');
+  expect(page).toContain('https://desk.robota.io');
+});
+
 it('attests the Worker revision and executor configuration without disclosing its values', async () => {
   const read = async (overrides: Record<string, unknown> = {}) => {
     const response = await startWorker(overrides).fetch('https://api.example/readyz/executors');
