@@ -132,7 +132,7 @@ describe('the embed script', () => {
 });
 
 describe('the configuration', () => {
-  it('serves each environment at its own address, and production also at the one it had', () => {
+  it('serves each environment only at its own address', () => {
     const jsonc = readFileSync(new URL('../../../wrangler.jsonc', import.meta.url), 'utf8');
     const production = JSON.parse(
       jsonc.replace(/^\s*\/\/.*$/gmu, '').replace(/,(?=\s*[}\]])/gu, ''),
@@ -141,7 +141,8 @@ describe('the configuration', () => {
       routes.map(({ pattern, custom_domain: own }) => own && pattern);
     const { staging } = production.env;
     expect(production.vars.PUBLIC_URL).toBe('https://frontdesk.robota.io');
-    expect(hosts(production)).toEqual(['frontdesk.robota.io', production.vars.FORMER_HOST]);
+    expect(hosts(production)).toEqual(['frontdesk.robota.io']);
+    expect(production.vars.FORMER_HOST).toBeUndefined();
     expect(staging.vars.FORMER_HOST).toBeUndefined();
     expect(hosts(staging)).toEqual([new URL(staging.vars.PUBLIC_URL).hostname]);
   });
