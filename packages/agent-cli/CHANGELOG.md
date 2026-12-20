@@ -1,5 +1,10 @@
 # @robota-sdk/agent-cli
 
+## 4.2.2
+### Patch Changes
+
+- Adopt the updated terminal and web UI SDKs and use API-key authentication for the native runtime.
+
 ## 4.2.1
 ### Patch Changes
 
