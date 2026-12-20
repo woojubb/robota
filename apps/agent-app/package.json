@@ -34,7 +34,7 @@
     "@robota-sdk/agent-local-host": "workspace:^",
     "@robota-sdk/agent-session": "npm:@robota-sdk/agent-session@3.4.0",
     "@robota-sdk/agent-transport": "npm:@robota-sdk/agent-transport@4.2.0",
-    "@robota-sdk/agent-ui-web": "npm:@robota-sdk/agent-ui-web@3.5.1",
+    "@robota-sdk/agent-ui-web": "npm:@robota-sdk/agent-ui-web@3.5.2",
     "@robota-sdk/product-config": "npm:@robota-sdk/product-config@3.2.2",
     "@types/ws": "^8.18.1",
     "electron": "^43.8.12",
