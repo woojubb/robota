@@ -1,5 +1,15 @@
 # @robota-sdk/agent-provider
 
+## 3.5.0
+### Minor Changes
+
+- e050496: `VercelAIGatewayProvider` and its provider definition take `routing`: `only` lists the companies a call may be sent to, with no fallback to another, and `zeroDataRetention` asks for ones that keep nothing of it. Without it the service chooses, as before.
+
+### Patch Changes
+
+- Updated dependencies [ff74893]
+  - @robota-sdk/agent-core@3.5.0
+
 ## 3.4.0
 ### Minor Changes
 

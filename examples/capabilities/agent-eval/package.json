@@ -1,6 +1,6 @@
 {
   "name": "robota-capability-agent-eval",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "private": true,
   "description": "Robota capability demo — evals-as-code: define metrics over an agent's runs and gate CI on a metric breach",
   "type": "module",

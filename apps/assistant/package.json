@@ -1,6 +1,6 @@
 {
   "name": "robota-assistant",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "A personal assistant people sign up for and use in the browser; every agent runs on the hosted Robota platform through its public API",

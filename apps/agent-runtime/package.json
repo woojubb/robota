@@ -1,6 +1,6 @@
 {
   "name": "robota-agent-runtime",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Headless managed agent with isolated durable conversations and declarative capability packs",
   "type": "module",
