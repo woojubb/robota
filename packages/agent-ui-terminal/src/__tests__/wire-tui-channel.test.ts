@@ -1058,6 +1058,7 @@ describe('WireTuiChannel commands', () => {
 describe('WireTuiChannel abort and queue cancel', () => {
   it('abort stops the host turn and turns down the questions it shows', async () => {
     const { channel, link } = await attached();
+    link.push({ type: 'thinking', isThinking: true });
     link.push({ type: 'permission_request', event: { id: 'p1', toolName: 'Bash', toolArgs: {} } });
     link.push({
       type: 'ask_request',
@@ -1082,6 +1083,36 @@ describe('WireTuiChannel abort and queue cancel', () => {
       ]),
     );
     expect(link.sent).toHaveLength(3);
+    await channel.stop();
+  });
+
+  it('ignores an abort from a stale thinking frame after the host turn ended', async () => {
+    const { channel, link } = await attached();
+    link.push({ type: 'thinking', isThinking: true });
+    link.push({ type: 'thinking', isThinking: false });
+    link.sent.length = 0;
+
+    channel.abort();
+
+    expect(channel.getSnapshot().isAborting).toBe(false);
+    expect(link.sent).toEqual([]);
+    await channel.stop();
+  });
+
+  it('drops the mirrored queue on abort and sends a prompt typed while stopping', async () => {
+    const { channel, link } = await attached();
+    link.push({ type: 'thinking', isThinking: true });
+    link.push({ type: 'pending', pending: 'old prompt', pendingCount: 1 });
+    link.sent.length = 0;
+
+    channel.abort();
+    expect(channel.getSnapshot()).toMatchObject({
+      isAborting: true,
+      pendingPrompt: null,
+      pendingCount: 0,
+    });
+    await channel.handleInput('follow up');
+    expect(link.sent).toEqual([{ type: 'abort' }, { type: 'submit', prompt: 'follow up' }]);
     await channel.stop();
   });
 

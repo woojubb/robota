@@ -438,9 +438,12 @@ export class WireTuiChannel implements ITuiAppChannelPort {
 
   abort(): void {
     if (this.refuseReadOnly()) return;
+    if (!this.manager.isThinking) return;
     this.manager.setAborting(true);
     this.userActions.cancelAll();
     this.permissions.cancelAll();
+    this.pendingCount = 0;
+    this.manager.setPendingPrompt(null);
     this.send({ type: 'abort' });
   }
 
