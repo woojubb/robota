@@ -1,5 +1,10 @@
 # @robota-sdk/agent-cli
 
+## 4.2.3
+### Patch Changes
+
+- 69fe468: Adopt the published SDK foundation versions in the CLI and its local companion packages.
+
 ## 4.2.2
 ### Patch Changes
 
