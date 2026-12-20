@@ -130,19 +130,35 @@ export function previousDeliverySucceeded(run, jobs, currentWorkflowMatches) {
   );
 }
 
-async function json(url) {
+function responseError(message, response) {
+  const error = new Error(message);
+  if (Number.isInteger(response.status) && response.status >= 100 && response.status <= 599) {
+    error.status = response.status;
+  }
+  return error;
+}
+
+async function json(url, token) {
+  if (typeof token !== 'string' || !token) throw new Error('Missing Actions token');
   const response = await fetch(url, {
-    headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
+    headers: {
+      Accept: 'application/vnd.github+json',
+      Authorization: 'Bearer ' + token,
+      'X-GitHub-Api-Version': '2022-11-28',
+    },
     signal: AbortSignal.timeout(10_000),
   });
-  if (!response.ok) throw new Error('Actions API unavailable');
+  if (!response.ok) throw responseError('Actions API unavailable', response);
   return response.json();
 }
 
-export async function previousRun(repo, runNumber, runId) {
+export async function previousRun(repo, runNumber, runId, env = process.env) {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error('Invalid repository');
   const base = 'https://api.github.com/repos/' + repo + '/actions';
-  const response = await json(base + '/workflows/platform-deliver.yml/runs?per_page=100');
+  const response = await json(
+    base + '/workflows/platform-deliver.yml/runs?per_page=100',
+    env.GITHUB_TOKEN,
+  );
   if (
     !Array.isArray(response.workflow_runs) ||
     !response.workflow_runs.some((run) => run.id === runId && run.run_number === runNumber)
@@ -162,7 +178,10 @@ export async function previousRun(repo, runNumber, runId) {
   ) {
     throw new Error('A later attempt may have changed deployment');
   }
-  const jobResponse = await json(base + '/runs/' + run.id + '/jobs?per_page=100&filter=latest');
+  const jobResponse = await json(
+    base + '/runs/' + run.id + '/jobs?per_page=100&filter=latest',
+    env.GITHUB_TOKEN,
+  );
   if (!Array.isArray(jobResponse.jobs) || jobResponse.total_count !== jobResponse.jobs.length) {
     throw new Error('Incomplete delivery jobs');
   }
@@ -193,7 +212,7 @@ export async function activeDeployment(name, environment, env = process.env) {
     headers: { Authorization: 'Bearer ' + env.CLOUDFLARE_API_TOKEN },
     signal: AbortSignal.timeout(10_000),
   });
-  if (!response.ok) throw new Error('Deployment metadata unavailable');
+  if (!response.ok) throw responseError('Deployment metadata unavailable', response);
   const body = await response.json();
   const deployment = body.result?.deployments?.[0];
   const message = deployment?.annotations?.['workers/message'];
@@ -224,6 +243,7 @@ export async function plan(
     env.GITHUB_RUN_ATTEMPT !== '1'
   )
     return { ...full(), reason: 'dispatch or retry' };
+  let stage = 'run identity';
   try {
     const head = git('rev-parse', 'HEAD');
     if (
@@ -234,11 +254,14 @@ export async function plan(
     ) {
       throw new Error('Unknown run identity');
     }
+    stage = 'Actions history';
     const { run, jobs } = await readPrevious(
       env.GITHUB_REPOSITORY,
       Number(env.GITHUB_RUN_NUMBER),
       Number(env.GITHUB_RUN_ID),
+      env,
     );
+    stage = 'previous delivery';
     const previousCompletion = Date.parse(run.updated_at);
     if (!Number.isFinite(previousCompletion) || !/^[0-9a-f]{40}$/.test(run.head_sha)) {
       throw new Error('Invalid previous delivery');
@@ -249,16 +272,19 @@ export async function plan(
     if (!previousDeliverySucceeded(run, jobs, sameWorkflow)) {
       throw new Error('Prior delivery is unverified');
     }
+    stage = 'workspace manifests';
     const current = manifestsAt(head);
     const oldGraphs = new Map();
     const decision = { platform: false, desk: false, assistant: false };
     for (const name of Object.keys(components)) {
+      stage = 'live ' + name + ' deployment';
       const live = await readDeployment(name, env.DELIVERY_ENV, env);
       if (!/^[0-9a-f]{40}$/.test(live.commit) || live.created >= previousCompletion) {
         throw new Error('Unverified live deployment');
       }
       git('merge-base', '--is-ancestor', live.commit, head);
       if (!oldGraphs.has(live.commit)) oldGraphs.set(live.commit, manifestsAt(live.commit));
+      stage = 'live ' + name + ' changes';
       const paths = git(
         'diff',
         '--no-ext-diff',
@@ -276,7 +302,12 @@ export async function plan(
       ...(decision.platform ? full() : decision),
       reason: 'verified live ' + env.DELIVERY_ENV + ' changes',
     };
-  } catch {
+  } catch (error) {
+    const status =
+      Number.isInteger(error?.status) && error.status >= 100 && error.status <= 599
+        ? ' (HTTP ' + error.status + ')'
+        : '';
+    console.warn('Delivery verification failed at ' + stage + status + '; full delivery selected');
     return { ...full(), reason: 'prior delivery or live changes could not be verified' };
   }
 }

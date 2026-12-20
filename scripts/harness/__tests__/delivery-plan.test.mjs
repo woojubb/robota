@@ -69,9 +69,11 @@ test('a rollback checkout without the planner still deploys the selected commit'
     const fullStep = job.steps.find((step) => step.id === 'full');
     const planStep = job.steps.find((step) => step.id === 'plan');
     const deliverStep = job.steps.find((step) => step.run?.includes('robota-agent-server deliver'));
+    assert.deepEqual(job.permissions, { contents: 'read', actions: 'read' });
     assert.match(fullStep.if, /github\.event_name != 'push'/);
     assert.match(fullStep.run, /platform=true/);
     assert.match(planStep.if, /github\.event_name == 'push'/);
+    assert.equal(planStep.env.GITHUB_TOKEN, '${{ github.token }}');
     assert.match(job.outputs.platform, /steps\.full\.outputs\.platform/);
     assert.match(deliverStep.if, /steps\.full\.outputs\.platform/);
   }
@@ -269,8 +271,9 @@ test('the immediately previous run is required even when an older run was rerun'
       updated_at: '2026-12-20T00:04:00Z',
     },
   ];
-  globalThis.fetch = async (url) => {
+  globalThis.fetch = async (url, options) => {
     urls.push(url);
+    assert.equal(options.headers.Authorization, 'Bearer placeholder');
     return {
       ok: true,
       json: async () =>
@@ -280,15 +283,23 @@ test('the immediately previous run is required even when an older run was rerun'
     };
   };
   try {
-    await assert.rejects(previousRun('woojubb/robota', 4, 4), /later attempt/);
+    const env = { GITHUB_TOKEN: 'placeholder' };
+    await assert.rejects(previousRun('woojubb/robota', 4, 4, env), /later attempt/);
     runs[3].updated_at = '2026-12-20T00:01:00Z';
-    const result = await previousRun('woojubb/robota', 4, 4);
+    const result = await previousRun('woojubb/robota', 4, 4, env);
     assert.equal(result.run.id, 3);
     assert.equal(urls.length, 3);
     assert.equal(urls[0].includes('branch='), false);
     assert.equal(urls[0].includes('status='), false);
     runs = runs.filter((run) => run.id !== 3);
-    await assert.rejects(previousRun('woojubb/robota', 4, 4), /previous delivery/);
+    await assert.rejects(previousRun('woojubb/robota', 4, 4, env), /previous delivery/);
+    await assert.rejects(previousRun('woojubb/robota', 4, 4, {}), /Missing Actions token/);
+    globalThis.fetch = async () => ({ ok: false, status: 403 });
+    await assert.rejects(previousRun('woojubb/robota', 4, 4, env), (error) => {
+      assert.match(error.message, /Actions API unavailable/);
+      assert.equal(error.status, 403);
+      return true;
+    });
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -338,6 +349,12 @@ test('only one fully active Worker version with a stamped commit is trusted', as
       activeDeployment('assistant', 'production', env),
       /Ambiguous active deployment/,
     );
+    globalThis.fetch = async () => ({ ok: false, status: 403 });
+    await assert.rejects(activeDeployment('assistant', 'production', env), (error) => {
+      assert.match(error.message, /Deployment metadata unavailable/);
+      assert.equal(error.status, 403);
+      return true;
+    });
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -404,19 +421,31 @@ test('live commits determine skips, and an older rollback after a successful run
       ...none,
       reason: 'verified live staging changes',
     });
-    assert.deepEqual(
-      await plan(
-        env,
-        async () => {
-          throw new Error('API refused');
+    const warnings = [];
+    const originalWarn = console.warn;
+    try {
+      console.warn = (message) => warnings.push(message);
+      assert.deepEqual(
+        await plan(
+          env,
+          async () => {
+            const error = new Error('secret-bearing upstream detail');
+            error.status = 403;
+            throw error;
+          },
+          live,
+        ),
+        {
+          ...all,
+          reason: 'prior delivery or live changes could not be verified',
         },
-        live,
-      ),
-      {
-        ...all,
-        reason: 'prior delivery or live changes could not be verified',
-      },
-    );
+      );
+    } finally {
+      console.warn = originalWarn;
+    }
+    assert.deepEqual(warnings, [
+      'Delivery verification failed at Actions history (HTTP 403); full delivery selected',
+    ]);
     assert.deepEqual(await plan({ ...env, GITHUB_RUN_ATTEMPT: '2' }), {
       ...all,
       reason: 'dispatch or retry',
