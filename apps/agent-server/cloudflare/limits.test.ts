@@ -10,7 +10,7 @@ const LIMITS = {
   activeRuns: 16,
   memberActiveRuns: 10,
   memberDailyUnits: 2_000_000,
-  accountDailyUnits: 400_000,
+  accountDailyUnits: 1_000_000,
   memberDailyRuns: 500,
   accountDailyRuns: 100,
 };
@@ -67,8 +67,8 @@ describe('hosted admission', () => {
   });
 
   it('bounds a day of each member and of all members, and no operator project', async () => {
-    expect(await policy.check(input({ owner: 'a_1', own: 399_999 }))).toBeUndefined();
-    expect(await policy.check(input({ owner: 'a_1', own: 400_000 }))).toEqual({
+    expect(await policy.check(input({ owner: 'a_1', own: 999_999 }))).toBeUndefined();
+    expect(await policy.check(input({ owner: 'a_1', own: 1_000_000 }))).toEqual({
       reason: 'account-units',
       message: expect.stringContaining('Your account'),
       resetsAt,
@@ -78,7 +78,7 @@ describe('hosted admission', () => {
       message: expect.stringContaining('shared'),
       resetsAt,
     });
-    expect(await policy.check(input({ own: 400_000, all: 2_000_000 }))).toBeUndefined();
+    expect(await policy.check(input({ own: 1_000_000, all: 2_000_000 }))).toBeUndefined();
   });
 
   it('bounds the runs each member and all members start in a day, and no operator project', async () => {
@@ -99,7 +99,7 @@ describe('hosted admission', () => {
   });
 
   it('leaves a run of a member the least of its limits, and one of an operator its project', async () => {
-    expect(await policy.allowance(input({ owner: 'a_1', own: 399_999 }))).toBe(1);
+    expect(await policy.allowance(input({ owner: 'a_1', own: 999_999 }))).toBe(1);
     expect(await policy.allowance(input({ owner: 'a_1', all: 1_995_000 }))).toBe(5_000);
     expect(await policy.allowance(input({ own: 399_999, all: 1_995_000 }))).toBe(5_000_000);
   });
@@ -113,7 +113,7 @@ describe('hosted admission', () => {
 
   it('tells members the ceilings it keeps on them', () => {
     expect(memberCeilings(LIMITS)).toEqual({
-      account: { units: 400_000, runs: 100 },
+      account: { units: 1_000_000, runs: 100 },
       shared: { units: 2_000_000, runs: 500 },
     });
   });
@@ -131,7 +131,7 @@ describe('hosted admission', () => {
   });
 
   it('lets one project use all that its account may', () => {
-    expect(MEMBER_LIMITS.dailyUnitLimit).toBeGreaterThanOrEqual(hostedLimits({}).accountDailyUnits);
+    expect(MEMBER_LIMITS.dailyUnitLimit).toBe(hostedLimits({}).accountDailyUnits);
   });
 
   it('is configured with the same amounts in every environment', () => {

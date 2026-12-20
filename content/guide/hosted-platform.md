@@ -127,7 +127,7 @@ matters in the instructions.
 - **What happens at a limit.** A refused run answers `quota_exceeded` and counts nothing. Say when to try
   again. Limits start over at 00:00 UTC, and the project page shows what is left. A run that reaches a
   limit while it works ends as `failed` with the reason `agent.run/unit-limit`. An account may have 3
-  projects, use 400,000 tokens a day for each capability and start 100 runs a day, with 1 run at a time in
+  projects, use 1,000,000 units a day for each capability and start 100 runs a day, with 1 run at a time in
   each project. Everyone shares one capacity, so a busy day can end earlier.
 - **What to do with a long answer.** `result.output` is everything the agent wrote in the run. When its last
   text reached `maxOutputTokens`, the result also has `cut: true`: say that there is more, or ask the agent

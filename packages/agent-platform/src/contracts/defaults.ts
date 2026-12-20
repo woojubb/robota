@@ -7,7 +7,7 @@ export const DEFAULT_LIMITS: ILimits = { maxConcurrentRuns: 2, dailyUnitLimit: 2
  * Limits of a project a member creates for themselves: one run at a time, because anyone may sign up. What
  * a member may use in a day is for the deployment to bound, per account, so one project may use all of it.
  */
-export const MEMBER_LIMITS: ILimits = { maxConcurrentRuns: 1, dailyUnitLimit: 400_000 };
+export const MEMBER_LIMITS: ILimits = { maxConcurrentRuns: 1, dailyUnitLimit: 1_000_000 };
 /** How many projects one account may own. */
 export const MEMBER_PROJECTS = 3;
 
