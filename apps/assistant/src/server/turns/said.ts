@@ -1,10 +1,10 @@
 /** Which of a run's words are its answer: the last ones, and what it wrote before its tools and says nowhere else. */
-import { terms, type IPlatformRun } from '@robota-sdk/service-kit';
+import { stepsOf, type TAgentRun } from '@robota-sdk/agent-platform-robota/contract';
+import { terms } from '@robota-sdk/service-kit';
 
 import { LOCALES } from '../../shared/contract';
 import { holds, normal, SENTENCE_END } from '../agent/sentences';
 import { words } from '../messages/thread';
-import { stepsOf } from './run';
 
 /** Counted in bytes, since one letter of Korean says about as much as three of English. */
 const ANNOUNCED_BYTES = 80;
@@ -12,11 +12,11 @@ const ANNOUNCED_BYTES = 80;
 const SAID_AGAIN = 0.6;
 
 /** Its texts in order; those that no tool stands between are one. */
-function partsOf(run: IPlatformRun): string[] {
+function partsOf(run: TAgentRun): string[] {
   const parts: string[][] = [[]];
-  for (const { type, text } of stepsOf(run)) {
-    if (type === 'tool_call' || type === 'tool_result') parts.push([]);
-    else if (type === 'message' && typeof text === 'string') parts.at(-1)?.push(text.trim());
+  for (const step of stepsOf(run)) {
+    if (step.type === 'message') parts.at(-1)?.push(step.text.trim());
+    else parts.push([]);
   }
   return parts.map((texts) => texts.filter(Boolean).join('\n\n')).filter(Boolean);
 }
@@ -38,7 +38,7 @@ function isSaidIn(later: string, part: string): boolean {
 }
 
 /** Models announce what they will do and then say it again as done, but also answer beside a call. */
-export function answerOf(run: IPlatformRun): string {
+export function answerOf(run: TAgentRun): string {
   return partsOf(run).reduceRight(
     (later, part) =>
       later && (isAnnounced(part) || isSaidIn(later, part))

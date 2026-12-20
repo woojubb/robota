@@ -9,6 +9,7 @@ import {
   type IExecutionContext,
 } from '@robota-sdk/agent-platform';
 
+import { APPROVAL_MODES, type IAgentMcpServer } from './contract/agent-run.js';
 import {
   MCP_SIGN_IN,
   OAUTH_SECRET,
@@ -16,32 +17,6 @@ import {
   oauthAccessToken,
   type IMcpSignInOptions,
 } from './mcp-oauth.js';
-
-/**
- * Which calls on an MCP server wait for the caller's approval, judged from what the server declares about
- * each tool: `destructive` (the default) asks for tools that may destroy or overwrite, `changes` for every
- * tool not declared read-only, `always` for every call and `never` for none. A tool that declares nothing
- * counts as one that changes and may destroy, as MCP defines it.
- */
-export const APPROVAL_MODES = ['destructive', 'changes', 'always', 'never'] as const;
-export type TApprovalMode = (typeof APPROVAL_MODES)[number];
-
-/**
- * A remote MCP server (Streamable HTTP) whose tools the agent may use. `headers` carry its credential;
- * they are stored with the run and never shown. The agent sees each tool as `<name>__<tool>`.
- */
-export interface IAgentMcpServer {
-  name: string;
-  url: string;
-  headers?: Record<string, string>;
-  /** Only these of the server's tools; all of them when absent. */
-  allowedTools?: string[];
-  requireApproval?: TApprovalMode;
-  /** Tools that always wait for approval, whatever the mode and the server's declarations. */
-  requireApprovalFor?: string[];
-  /** Tools that never wait for approval, whatever the mode and the server's declarations. */
-  skipApprovalFor?: string[];
-}
 
 /** What a server declares about a tool's effect, as far as approval needs it. */
 export interface IToolEffectHints {

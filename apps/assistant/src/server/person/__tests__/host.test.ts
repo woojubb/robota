@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { createPushKeys } from '@robota-sdk/service-kit';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { readStopToken } from '../../api/stop-tokens';
+import { CHECK_ADDRESS } from '../../directory/people';
 import type { IEnv } from '../../env';
 import { createAlarm, createHost } from '../host';
 
@@ -32,6 +34,8 @@ function setting(directory: Record<string, (...input: never[]) => unknown> = {})
     void state.logs.push(`${event} ${JSON.stringify(detail)}`);
   return { host: createHost(env, () => owner, log), env, mails, state };
 }
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe('the world of an object', () => {
   it('knows its person by two ids, and nobody before anybody signed in', () => {
@@ -74,6 +78,32 @@ describe('the world of an object', () => {
     });
   });
 
+  it('has a notification kept for an hour, as urgent, in the place of an earlier one about the same', async () => {
+    const asked: Headers[] = [];
+    vi.stubGlobal('fetch', (_url: string, init: RequestInit) => {
+      asked.push(new Headers(init.headers));
+      return Promise.resolve(new Response(null, { status: 201 }));
+    });
+    const [pair, browser] = [await createPushKeys(), await createPushKeys()];
+    const { env } = setting();
+    Object.assign(env, { PUSH_PUBLIC_KEY: pair.publicKey, PUSH_PRIVATE_KEY: pair.privateKey });
+    const { push } = createHost(
+      env,
+      () => owner,
+      () => undefined,
+    );
+    const device = {
+      endpoint: 'https://push.example.com/a',
+      keys: { p256dh: browser.publicKey, auth: 'A'.repeat(22) },
+    };
+    expect(await push(device, { title: 't', body: 'b', pos: 41 })).toBe('taken');
+    expect(['ttl', 'urgency', 'topic'].map((name) => asked[0]?.get(name))).toEqual([
+      '3600',
+      'high',
+      'pos-41',
+    ]);
+  });
+
   it('says what became of a mail, and writes no address into the log', async () => {
     const { host, mails, state, env } = setting();
     const mail = { to: 'a@example.org', subject: 's', text: 't', html: 'h' };
@@ -85,7 +115,9 @@ describe('the world of an object', () => {
     expect(await host.mail('letter', mail)).toBe('unknown');
     expect(state.logs.join()).not.toContain('example.org');
     delete env.POST;
-    expect(await host.mail('letter', mail)).toBe('taken');
+    expect(await host.mail('letter', mail)).toBe('later');
+    expect(await host.mail('reminder', mail)).toBe('later');
+    expect(await host.mail('letter', { ...mail, to: CHECK_ADDRESS })).toBe('taken');
     expect(mails).toHaveLength(1);
   });
 });

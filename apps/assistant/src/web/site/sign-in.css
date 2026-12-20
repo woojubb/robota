@@ -125,7 +125,11 @@
   margin-block: 0.5rem 1.5rem;
   color: var(--ink-soft);
 }
-/* It speaks of the address, which is given by then. */
+.sign-in-screen > .sign-in-visitors {
+  margin-block: 2rem 0;
+  font-size: var(--text-note);
+}
+/* They speak to whoever has not given an address yet. */
 .sign-in-screen:has(.code-field) > p {
   display: none;
 }

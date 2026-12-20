@@ -94,6 +94,7 @@ describe('saving the person’s attention words', () => {
       'Ask me about password sk-proj-abcdefghijklmnopqrstuvwx1234567890',
       'Ask me about ghp_abcdefghijklmnopqrstuvwxyz0123456789',
       'password=hunter2',
+      'Ask me when the door code is 4821',
       'Ask me about my token: abc123',
       'Ask me about my API_KEY = abc123',
       'Ask me about my secret :abc123',

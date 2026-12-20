@@ -1,4 +1,4 @@
-import { estimateTokens } from '@robota-sdk/service-kit';
+import { estimateTokens } from '@robota-sdk/agent-platform-robota/contract';
 import { describe, expect, it } from 'vitest';
 
 import type { IEntryView } from '../../../shared/contract';
@@ -20,6 +20,7 @@ const yoga = entry('yoga', {
   date: '2026-12-24',
   time: '19:00',
   at: '2026-12-24T10:00:00Z',
+  speaksAt: '2026-12-24T09:00:00Z',
   repeat: { every: 'week', days: [4] },
   leadMinutes: 60,
 });
@@ -50,6 +51,27 @@ const own = (
 };
 
 describe('what a run is told', () => {
+  it('says of which entries the person has been told, so that they are not promised again', () => {
+    const at = '2026-12-19T00:30:00Z';
+    const { instructions } = ask({
+      entries: [
+        entry('gas', { at }),
+        entry('tax', { at, speaksAt: at }),
+        entry('dentist', { kind: 'appointment', at, leadMinutes: 60 }),
+        entry('bedding', { kind: 'todo', date: '2026-12-19' }),
+      ],
+    }).request;
+    const lines = Object.fromEntries(
+      ['gas', 'tax', 'dentist', 'bedding'].map((id) => [
+        id,
+        instructions.split('\n').find((line) => line.endsWith(`"title of ${id}"`)),
+      ]),
+    );
+    for (const id of ['gas', 'dentist'])
+      expect(lines[id]).toContain('you will not remind them of it again');
+    for (const id of ['tax', 'bedding']) expect(lines[id]).not.toContain('you ');
+  });
+
   it('holds the rules, the way of speaking, the person, their entries and memories, the calendar, the clock, and last that only a tool does anything', () => {
     const { request, refs, agent } = ask({
       entries: [
@@ -175,6 +197,23 @@ describe('what a run is told', () => {
 
   it('offers the tool that takes a query first', () => {
     expect(ask().request.tools.map(({ name }) => name)[0]).toBe('recall');
+  });
+
+  it('refuses unknown fields for changes and ignores them for lookups', () => {
+    const tools = stage().ports.agent.compose({ words: 'Hi', searches: 0 }).request['tools'] as {
+      name: string;
+      parameters: Record<string, unknown>;
+    }[];
+    const recall = tools.find(({ name }) => name === 'recall')?.parameters;
+    const list = tools.find(({ name }) => name === 'list_entries')?.parameters;
+    const preference = tools.find(({ name }) => name === 'set_preference')?.parameters;
+    const quiet = (preference?.['properties'] as Record<string, Record<string, unknown>>)?.[
+      'quiet'
+    ];
+    expect(recall?.['additionalProperties']).toBe(true);
+    expect(list?.['additionalProperties']).toBe(true);
+    expect(preference?.['additionalProperties']).toBe(false);
+    expect(quiet?.['additionalProperties']).toBe(false);
   });
 
   it('hands over what was said before with the time of everything that did not follow at once', () => {

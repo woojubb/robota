@@ -28,7 +28,8 @@ export function createTurns(core: ICore, ports: IPorts, host: IHost) {
   let leaving = false;
   const closed = () => leaving;
   const store = createStore(core.sql);
-  const drops = createDrops(core, host, closed, LOOK_AGAIN_MS);
+  // Leaving stops callers, but the runs they left must still be settled and deleted.
+  const drops = createDrops(core, host, () => false, LOOK_AGAIN_MS);
   const input = createInput(core, ports, store);
   const ends = createEnds(core, ports, store, drops, input);
   const parts = {
@@ -84,17 +85,30 @@ export function createTurns(core: ICore, ports: IPorts, host: IHost) {
       return true;
     },
 
-    async close() {
+    async close(): Promise<boolean> {
       leaving = true;
-      const open = LANES.flatMap((lane) => store.open(lane) ?? []);
+      await Promise.all([drives.asked.idle(), drives.own.idle()]);
       core.change(() => {
-        for (const turn of open) store.end(turn, 'stopped', core.now());
+        for (const lane of LANES) {
+          const turn = store.open(lane);
+          if (!turn) continue;
+          drops.abandoned(turn.run, turn.state === 'sent');
+          // A ready PUT may have arrived; cleanup needs its exact body to prove ownership.
+          store.end(
+            turn,
+            'stopped',
+            core.now(),
+            undefined,
+            turn.state === 'ready' || turn.state === 'sent',
+          );
+        }
       });
-      // A run that ends answers the question that is held open about it.
-      await Promise.allSettled(
-        open.filter(({ state }) => state === 'sent').map(({ run }) => host.platform.cancelRun(run)),
-      );
-      await Promise.all([drives.asked.idle(), drives.own.idle(), drops.idle()]);
+      // A restarted object has no in-memory queue for rows an earlier attempt left behind.
+      drops.wake(core.now());
+      // Beside work starts in the next microtask after its transaction commits.
+      await Promise.resolve();
+      await drops.idle();
+      return drops.nextTry() === undefined;
     },
   };
 
@@ -141,7 +155,7 @@ export function createTurns(core: ICore, ports: IPorts, host: IHost) {
     });
   }
 
-  const feature: IFeature = {
+  const feature = {
     name: 'turns',
     tables: TURN_TABLES,
     routes: {
@@ -164,7 +178,7 @@ export function createTurns(core: ICore, ports: IPorts, host: IHost) {
       },
       'POST /turns/:id/stop': ({ params: [id] }) => {
         const turn = asked(id);
-        if (isOpen(turn)) ends.stop(turn);
+        if (isOpen(turn)) drives.asked.stop(turn.id);
         port.kick();
         return rev();
       },
@@ -178,6 +192,6 @@ export function createTurns(core: ICore, ports: IPorts, host: IHost) {
       for (const lane of LANES) drives[lane].wake(now);
       drops.wake(now);
     },
-  };
+  } satisfies IFeature;
   return { port, feature };
 }

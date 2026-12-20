@@ -1,11 +1,11 @@
 /** The one object that holds the directory: its database, its alarm, and the way to the people's objects. */
 import { DurableObject } from 'cloudflare:workers';
 
+import { PlatformClient } from '@robota-sdk/agent-platform/client';
 import { durableSql, randomId } from '@robota-sdk/service-kit';
 
 import type { IEnv } from '../env';
 import { personOf, type IDirectoryObject } from '../objects';
-import { createPlatformRuns } from '../platform-runs';
 import { createDirectory, type IDirectory } from './directory';
 
 type TInput<K extends keyof IDirectoryObject> = Parameters<IDirectoryObject[K]>;
@@ -96,7 +96,7 @@ export class Directory extends DurableObject<IEnv> implements IDirectoryObject {
     const { PLATFORM_URL, PLATFORM_KEY } = this.env;
     await this.directory.work({
       person: (id) => personOf(this.env, id),
-      runs: createPlatformRuns({ baseUrl: PLATFORM_URL, key: PLATFORM_KEY }),
+      platform: new PlatformClient({ baseUrl: PLATFORM_URL, token: PLATFORM_KEY }),
     });
   }
 }

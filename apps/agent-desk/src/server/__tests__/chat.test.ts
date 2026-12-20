@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { PlatformApiError } from '@robota-sdk/agent-platform/client';
+import { describe, expect, it, vi } from 'vitest';
 
 import { LIMITS } from '../../shared/contract';
 import {
@@ -444,7 +445,7 @@ describe('the platform refusing', () => {
 
   it('maps a failed run, and leaves the turn readable later when the platform cannot be asked', async () => {
     const { h, say, read } = await setup();
-    h.platform.state.script = () => [{ fail: 'internal' }];
+    h.platform.state.script = () => [{ fail: 'failed' }];
     const sent = await say('hi');
     expect((await read(sent.body.id)).body).toMatchObject({
       status: 'failed',
@@ -457,16 +458,6 @@ describe('the platform refusing', () => {
     h.platform.state.down = false;
     h.platform.resume(next.body.id);
     expect((await read(next.body.id)).body.reply).toBe('back');
-  });
-
-  it('maps a run that ran out of quota to the service’s limit or to busy', async () => {
-    const { h, say, read } = await setup({ platformOptions: { dailyUnitLimit: 10, units: 10 } });
-    h.platform.state.script = () => [{ fail: 'quota_exceeded' }];
-    const sent = await say('hi');
-    expect((await read(sent.body.id)).body.error).toBe('service_daily_limit');
-    h.platform.state.units = 0;
-    const second = await say('again');
-    expect((await read(second.body.id)).body.error).toBe('busy');
   });
 
   it('fails a turn whose run came back empty or vanished', async () => {
@@ -488,7 +479,7 @@ describe('the platform refusing', () => {
 
   it('never shows or logs a visitor’s words, a key or the platform’s own message', async () => {
     const { h, say, read } = await setup();
-    h.platform.state.script = () => [{ fail: 'internal' }];
+    h.platform.state.script = () => [{ fail: 'failed' }];
     const sent = await say('my secret question about taxes');
     const view = await read(sent.body.id);
     h.platform.state.down = true;
@@ -625,6 +616,30 @@ describe('a message for the owner', () => {
     expect((await decide(sent.body.id, { approve: true })).status).toBe(503);
     const resumed = await read(sent.body.id);
     expect(resumed.body).toMatchObject({ status: 'done', reply: 'I passed it on.' });
+    expect((h.db.prepare('SELECT COUNT(*) AS n FROM left_messages').get() as { n: number }).n).toBe(
+      1,
+    );
+  });
+
+  it('keeps an approved message readable when the platform refuses a late answer', async () => {
+    const { h, say, read, decide } = await setup();
+    h.platform.state.script = script;
+    const sent = await say('hi');
+    await read(sent.body.id);
+    vi.spyOn(h.deps.platform, 'answerRun').mockRejectedValueOnce(
+      new PlatformApiError('run_conflict', 409, 'The action deadline passed'),
+    );
+
+    const decided = await decide(sent.body.id, { approve: true });
+    expect(decided.status).toBe(200);
+    expect((h.db.prepare('SELECT COUNT(*) AS n FROM left_messages').get() as { n: number }).n).toBe(
+      1,
+    );
+    expect(h.mails).toHaveLength(2);
+    expect((await read(sent.body.id)).body).toMatchObject({
+      status: 'done',
+      reply: 'I passed it on.',
+    });
     expect((h.db.prepare('SELECT COUNT(*) AS n FROM left_messages').get() as { n: number }).n).toBe(
       1,
     );

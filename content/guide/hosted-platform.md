@@ -7,6 +7,9 @@ language that can send HTTP will do, and you need no account with a model provid
 [Robota Front Desk](https://frontdesk.robota.io) is built this way. People make an agent that answers for
 them and share it; every answer is a run on the platform, through the API described here. Its source is in
 [`apps/agent-desk`](__PROJECT_REPOSITORY_URL__/tree/main/apps/agent-desk).
+[Desk](https://desk.robota.io), a personal assistant that remembers people and reminds them, is another
+service on the same API; its source is in
+[`apps/assistant`](__PROJECT_REPOSITORY_URL__/tree/main/apps/assistant).
 
 ## Start
 
@@ -37,6 +40,11 @@ You describe functions; the agent decides when to call them. The run then stops 
 server does the work and answers, and the run goes on. The platform never reaches into your system. Describe
 the arguments with a JSON Schema in which each part has a `type`, an `enum` or an `anyOf`: a schema the model
 could not be told of is refused as `invalid_request`, with the tool, the place and what to write instead.
+The platform answers a wrong call itself so the agent can put it right; that attempt still counts as a model
+call. An optional field written as `null` is left out unless the schema allows null. An undeclared field is kept when allowed, refused by `additionalProperties: false`, or validated without
+removal by a schema-valued `additionalProperties`. The platform
+does not judge `$ref`, `oneOf`, `allOf`, `pattern` or calls too large to check, so validate those and business rules
+such as whether the order belongs to this person before acting.
 This is a whole program for Node.js 22. Save it as `agent.mjs` and run it with `ROBOTA_API_KEY` set:
 
 ```javascript

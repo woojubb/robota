@@ -31,6 +31,7 @@ import {
   CONTRACT_VERSION,
   ID_PATTERN,
   MANAGEMENT_ROUTES,
+  MAX_BODY_BYTES,
   RUN_ROUTES,
   SYSTEM_ROUTES,
   matchRoute,
@@ -66,7 +67,7 @@ import { readJson } from '../../kernel/body.js';
 import { DomainError } from '../../kernel/errors.js';
 import { sha256Hex } from '../../kernel/ids.js';
 import type { TAssets } from './assets.js';
-import { failure, failureFrom, json, MAX_BODY_BYTES } from './http.js';
+import { failure, failureFrom, json } from './http.js';
 import {
   accountView,
   capabilityView,

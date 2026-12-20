@@ -271,7 +271,7 @@ describe('giving a message back', () => {
 
   it('is done for what the service or its model failed at, five a day for a network and an agent', async () => {
     const { h, say, today } = await setup();
-    h.platform.state.script = () => [{ fail: 'internal', reason: 'agent.run/model-server-error' }];
+    h.platform.state.script = () => [{ fail: 'failed', reason: 'agent.run/model-server-error' }];
     for (let i = 0; i < 8; i += 1) await h.call('GET', `/api/turns/${(await say()).body.id}`);
     // Eight turns failed; five were given back and three stay counted.
     expect(today('visitor_daily')).toBe(3);
@@ -285,7 +285,7 @@ describe('giving a message back', () => {
     const { h, say } = await setup();
     h.platform.state.script = () => [{ fail: 'expired' }];
     for (let i = 0; i < 12; i += 1) await h.call('GET', `/api/turns/${(await say()).body.id}`);
-    h.platform.state.script = () => [{ fail: 'internal', reason: 'agent.run/model-server-error' }];
+    h.platform.state.script = () => [{ fail: 'failed', reason: 'agent.run/model-server-error' }];
     const one = await say('198.51.100.2');
     await Promise.all(Array.from({ length: 12 }, () => h.call('GET', `/api/turns/${one.body.id}`)));
     expect(h.mails.filter((mail) => mail.to === 'operator@mail.test')).toHaveLength(0);
@@ -295,7 +295,7 @@ describe('giving a message back', () => {
 
   it('repeats the mail of a cause that went on, once a day', async () => {
     const { h, say } = await setup();
-    h.platform.state.script = () => [{ fail: 'internal', reason: 'agent.run/model-billing' }];
+    h.platform.state.script = () => [{ fail: 'failed', reason: 'agent.run/model-billing' }];
     for (let day = 0; day < 3; day += 1) {
       for (let i = 0; i < 2; i += 1) await h.call('GET', `/api/turns/${(await say()).body.id}`);
       h.clock.now += DAY;
@@ -1328,7 +1328,7 @@ describe('the units a network and an owner may use of the service’s day', () =
   it('counts a turn that failed by what the platform reported, and a lost one by what it held back', async () => {
     const { h, say, agent } = await setup(1_000_000);
     h.platform.state.script = () => [
-      { fail: 'internal', reason: 'agent.run/model-server-error', units: 700 },
+      { fail: 'failed', reason: 'agent.run/model-server-error', units: 700 },
     ];
     await say('203.0.113.1');
     const used = () =>

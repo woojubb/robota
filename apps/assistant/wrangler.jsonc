@@ -4,6 +4,12 @@
   "compatibility_date": "2026-12-01",
   "workers_dev": false,
   "preview_urls": false,
+  // Bundled from source: their builds are not there when a delivery runs.
+  "alias": {
+    "@robota-sdk/agent-platform/client": "../../packages/agent-platform/src/client/index.ts",
+    "@robota-sdk/agent-platform/caller": "../../packages/agent-platform/src/caller/index.ts",
+    "@robota-sdk/agent-platform-robota/contract": "../../packages/agent-platform-robota/src/contract/index.ts",
+  },
   "routes": [{ "pattern": "desk.robota.io", "custom_domain": true }],
   // The Worker runs first only where it decides something: the API and the pages with headers of their own.
   "assets": {
@@ -53,7 +59,7 @@
     "VISITOR_DESK_URL": "https://frontdesk.robota.io",
     "CODES_FROM": "assistant@mail.robota.io",
     "POST_FROM": "desk@post.robota.io",
-    "SIGN_UP": "closed",
+    "SIGN_UP": "open",
     "PUSH_PUBLIC_KEY": "BKRkeZyr2oLB0g9vIomaou9GNbT10QycU8IVLEnadpkVxu-kMFIZJH9ChG6JSotUmpQTlZhtkh_dejeG-PkznK0",
     // What the platform project's day is worth in units: change it together with the project's limit.
     "DAILY_UNITS": "12000000",
@@ -96,7 +102,7 @@
         "CODES_FROM": "assistant@mail.robota.io",
         "POST_FROM": "desk@post.robota.io",
         "SIGN_UP": "open",
-        "PUSH_PUBLIC_KEY": "BBFmUcSiEJjeIS0_9PKXPnuepqZjx1A3TuqxTf4lIN3o2ZSr0whfn6wbfyBe4i5bPcIa9LxNAgiuiQVIEeqRfiU",
+        "PUSH_PUBLIC_KEY": "BJQx33Ta9Vtre6p8aMBlcTskmsn1Gm3cLjqdy9e6RsiX816dik3f-tS0tqVkZVt8kjWs8R05PMFLcnI64ZFKDl8",
         "DAILY_UNITS": "500000",
         "DAILY_SEARCHES": "20",
       },

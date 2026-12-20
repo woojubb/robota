@@ -12,7 +12,7 @@
  * already avoid the same way.
  */
 
-import { admitToolResult, validateAgainstJsonSchema } from '@robota-sdk/agent-core';
+import { admitToolResult, settleAgainstJsonSchema } from '@robota-sdk/agent-core';
 
 import { classifyMcpFailure } from '../supervisor/connection.js';
 import { validateAppViewResource } from './app-view.js';
@@ -218,7 +218,7 @@ class DiscoveredMCPTool implements IToolWithEventService {
   validateParameters(parameters: TToolParameters): IParameterValidationResult {
     // `this.schema.parameters` is `entry.schema`, narrowed and reported once at catalog
     // registration, never the server's raw `inputSchema`.
-    const errors = validateAgainstJsonSchema(this.schema.parameters, parameters, '');
+    const { issues: errors } = settleAgainstJsonSchema(this.schema.parameters, parameters, '');
     return { isValid: errors.length === 0, errors };
   }
 
@@ -226,6 +226,9 @@ class DiscoveredMCPTool implements IToolWithEventService {
     parameters: TToolParameters,
     context?: IToolExecutionContext,
   ): Promise<IToolResult> {
+    const args = settleAgainstJsonSchema(this.schema.parameters, parameters, '')
+      .value as TToolParameters;
+    const callContext = context && args !== parameters ? { ...context, parameters: args } : context;
     let result: IMCPToolCallResult;
     try {
       if (this.options?.isDispatchAdmitted && !(await this.options.isDispatchAdmitted())) {
@@ -235,19 +238,19 @@ class DiscoveredMCPTool implements IToolWithEventService {
             'MCP call refused: admission or installed source changed. Review /mcp status and restart after approving the current source.',
         };
       }
-      if (context?.signal?.aborted)
+      if (callContext?.signal?.aborted)
         throw new DOMException('Execution interrupted by user', 'AbortError');
-      result = await this.invoker.callTool(this.entry.sourceName, parameters, {
-        signal: context?.signal,
-        ...(context?.outboundTraceContext
-          ? { outboundTraceContext: context.outboundTraceContext }
+      result = await this.invoker.callTool(this.entry.sourceName, args, {
+        signal: callContext?.signal,
+        ...(callContext?.outboundTraceContext
+          ? { outboundTraceContext: callContext.outboundTraceContext }
           : {}),
-        ...(context?.ask ? { ask: context.ask } : {}),
+        ...(callContext?.ask ? { ask: callContext.ask } : {}),
       });
     } catch (error) {
       // SDK and remote errors can contain response bodies or request metadata. Neither is safe to
       // pass through ToolManager's error events or the session logger.
-      if (context?.signal?.aborted)
+      if (callContext?.signal?.aborted)
         throw new DOMException('Execution interrupted by user', 'AbortError');
       // Only the classification is read — a fixed word — so the model learns that the user must
       // act and which command to suggest, and nothing the server sent.
@@ -309,7 +312,7 @@ class DiscoveredMCPTool implements IToolWithEventService {
         ? toUniversalValue(result.structuredContent)
         : joinTextContent(result.content);
 
-    const view = await this.readAppView(parameters, result, context?.signal);
+    const view = await this.readAppView(args, result, callContext?.signal);
     return admitToolResult(
       this.schema.name,
       { success: true, data, ...(parts.length ? { parts } : {}), ...(view ? { view } : {}) },

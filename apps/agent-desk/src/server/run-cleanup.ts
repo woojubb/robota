@@ -1,4 +1,4 @@
-import { PlatformError, type IPlatform } from '@robota-sdk/service-kit';
+import { PlatformApiError, type PlatformClient } from '@robota-sdk/agent-platform/client';
 
 import type { TRemoteStore } from './store';
 
@@ -10,7 +10,7 @@ const MAX_RETRY_PAUSE_MS = 60 * 60_000;
 /** The queue holds run IDs only. A lost acknowledgement is harmless because deletion is idempotent. */
 export async function cleanRunDeletions(
   store: Pick<TRemoteStore, 'dueRunDeletions' | 'ackRunDeletion' | 'retryRunDeletion'>,
-  platform: Pick<IPlatform, 'deleteRun'>,
+  platform: Pick<PlatformClient, 'deleteRun'>,
   now: () => number,
   log: (event: string, detail: Record<string, unknown>) => void,
 ): Promise<void> {
@@ -25,7 +25,7 @@ export async function cleanRunDeletions(
       await store.retryRunDeletion(id, now() + STOPPING_PAUSE_MS);
     } catch (error) {
       log('run deletion delayed', {
-        ...(error instanceof PlatformError
+        ...(error instanceof PlatformApiError
           ? { code: error.code, status: error.status }
           : { code: 'unavailable' }),
       });

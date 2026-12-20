@@ -20,9 +20,6 @@ import { parseArgs } from 'node:util';
 
 const APP = fileURLToPath(new URL('..', import.meta.url));
 const SET = fileURLToPath(new URL('../src/server/agent/__fixtures__/korean.json', import.meta.url));
-const CAPABILITY = 'agent.run@1';
-const ENDED = ['succeeded', 'failed', 'cancelled'];
-const WAIT_SECONDS = 20;
 const CASE_MS = 180_000;
 const MINUTE_MS = 60_000;
 const SEARCHES = 2;
@@ -173,7 +170,7 @@ function playedWeb(one, { id, name, arguments: args }) {
 }
 
 /** The run of one case, from the app's exact request to the answer as the page would show it. */
-async function converse(one, { core, ports }, composed, platform, answerOf) {
+async function converse(one, { core, ports }, composed, { platform, contract, answerOf }) {
   const { agent } = ports;
   const refs = agent.refs(composed.refs);
   const { web, ...request } = composed.request;
@@ -184,14 +181,8 @@ async function converse(one, { core, ports }, composed, platform, answerOf) {
   let hasRead = false;
   let hasChanged = false;
   let refused = false;
-  const until = Date.now() + CASE_MS;
-  let run = await platform.putRun(id, { capability: CAPABILITY, request });
-  while (!ENDED.includes(run.status) && Date.now() < until) {
-    if (run.status !== 'requires_action' || !run.action) {
-      run = await platform.getRun(id, WAIT_SECONDS);
-      continue;
-    }
-    const asked = run.action.request.toolCalls ?? [];
+  const answer = (asking) => {
+    const asked = contract.askedOf(asking).toolCalls;
     const fromWeb = asked.filter(isWeb);
     calls.push(...asked.map((call) => spelled(call, refs, ports)));
     const own = asked.filter((call) => !isWeb(call));
@@ -207,8 +198,14 @@ async function converse(one, { core, ports }, composed, platform, answerOf) {
       }),
     );
     hasRead ||= fromWeb.length > 0;
-    run = await platform.answerRun(id, run.action.id, results);
-  }
+    return contract.answerWith(results);
+  };
+  const run = await contract
+    .startAgentRun(platform, id, request, { timeoutMs: CASE_MS, answer })
+    .catch((error) => {
+      if (error?.code !== 'timeout') throw error;
+      return platform.getRun(id);
+    });
   const known = [
     ...(one.web ?? []).map(({ url }) => url),
     ...(one.say.match(/https?:\/\/\S+/gu) ?? []),
@@ -218,18 +215,18 @@ async function converse(one, { core, ports }, composed, platform, answerOf) {
   await platform.deleteRun(id).catch(() => undefined);
   // A run that did not say what it used counts with the guess, so that the limit holds.
   const units = Number(run.usage?.units ?? composed.units);
-  const status = ENDED.includes(run.status) ? run.status : 'without an answer in time';
+  const status = contract.isOver(run) ? run.status : 'without an answer in time';
   return { status, calls, units, hasChanged, refused, ...said };
 }
 
 /** As the engine does it: an answer that claims what no tool did is not shown, and asked for once more. */
-async function answered(one, desk, composed, ...reach) {
+async function answered(one, desk, composed, reach) {
   const { agent } = desk.ports;
-  const first = await converse(one, desk, composed, ...reach);
+  const first = await converse(one, desk, composed, reach);
   if (first.status !== 'succeeded' || first.hasChanged || !agent.claims(first.text, first))
     return first;
   const input = { words: one.say, searches: one.searches ?? SEARCHES, undone: first.text };
-  const second = await converse(one, desk, agent.compose(input), ...reach);
+  const second = await converse(one, desk, agent.compose(input), reach);
   return {
     ...second,
     calls: [...first.calls, ...second.calls],
@@ -244,6 +241,7 @@ export async function runSet({
   manner,
   open,
   platform,
+  contract,
   limitUsd,
   usdPerMillion,
   print,
@@ -270,9 +268,9 @@ export async function runSet({
     }
     let seen;
     try {
-      seen = await answered(one, desk, composed, platform, answerOf);
+      seen = await answered(one, desk, composed, { platform, contract, answerOf });
     } catch (error) {
-      if (error?.name !== 'PlatformError') throw error;
+      if (error?.name !== 'PlatformApiError') throw error;
       sum.units += composed.units;
       stopped = `the platform refused: ${error.code}`;
       return;
@@ -303,7 +301,7 @@ export async function runSet({
   return { ...sum, left, usd, stopped };
 }
 
-/** The app's own code and the kit's, which are TypeScript, through the bundler the app is built with. */
+/** The app's own code and the packages', which are TypeScript, through the bundler the app is built with. */
 async function loadApp() {
   const { createServer } = await import('vite');
   const vite = await createServer({
@@ -312,15 +310,16 @@ async function loadApp() {
     appType: 'custom',
     logLevel: 'error',
     optimizeDeps: { noDiscovery: true },
+    resolve: { conditions: ['source'] },
+    ssr: { resolve: { conditions: ['source'], externalConditions: ['source'] } },
     server: { middlewareMode: true, hmr: false, ws: false, watch: null },
   });
   const { stage } = await vite.ssrLoadModule('/src/server/__tests__/stage.ts');
-  const { createPlatform } = await vite.ssrLoadModule('@robota-sdk/service-kit');
-  const { createPlatformRuns } = await vite.ssrLoadModule('/src/server/platform-runs.ts');
-  const reach = (options) => Object.assign(createPlatform(options), createPlatformRuns(options));
+  const { PlatformClient } = await vite.ssrLoadModule('@robota-sdk/agent-platform/client');
+  const contract = await vite.ssrLoadModule('@robota-sdk/agent-platform-robota/contract');
   const { answerOf } = await vite.ssrLoadModule('/src/server/turns/said.ts');
   if (!answerOf) throw new Error('The app no longer has its way to read an answer there.');
-  return { stage, reach, answerOf, close: () => vite.close() };
+  return { stage, PlatformClient, contract, answerOf, close: () => vite.close() };
 }
 
 async function main() {
@@ -341,13 +340,14 @@ async function main() {
   const { cases, ...manner } = JSON.parse(readFileSync(SET, 'utf8'));
   const chosen = cases.filter(({ name }) => !values.only || name.includes(values.only));
   if (chosen.length === 0) throw new Error('No conversation has that in its name.');
-  const { stage, reach, answerOf, close } = await loadApp();
+  const { stage, PlatformClient, contract, answerOf, close } = await loadApp();
   try {
     const { failed, left } = await runSet({
       cases: chosen,
       manner,
       open: (one) => openDesk(stage, one, manner),
-      platform: reach({ baseUrl: PLATFORM_URL, key: PLATFORM_KEY }),
+      platform: new PlatformClient({ baseUrl: PLATFORM_URL, token: PLATFORM_KEY }),
+      contract,
       answerOf,
       lanes: Number(values['at-once']) || 1,
       limitUsd,

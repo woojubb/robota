@@ -4,12 +4,12 @@
  * and is synchronous, so inside a Durable Object each method is one uninterrupted step and under test it
  * runs on `node:sqlite`. Secrets never reach it: the callers hand over digests, never codes or tokens.
  */
+import { estimateTokens } from '@robota-sdk/agent-platform-robota/contract';
 import {
   SIGN_IN_SCHEMA,
   codePoints,
   createSignInRules,
   dayOf,
-  estimateTokens,
   numberOf as num,
   textOf as text,
   type ISql,

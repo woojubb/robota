@@ -10,6 +10,7 @@ import {
   carriesSecretValue,
   createSqlKnowledgeStore,
 } from '../index.js';
+import korean from './__fixtures__/korean.json';
 
 import type { IKnowledgeWikiOptions } from '../index.js';
 
@@ -43,6 +44,17 @@ describe('a wiki whose store may make it wait', () => {
       'Likes tea',
       'Likes walks',
     ]);
+  });
+
+  it('finds a noun with a particle attached, and what was written last first among equals', async () => {
+    const { wiki } = open();
+    for (const [pageTitle = '', claim = ''] of korean.facts)
+      await wiki.remember({ pageTitle, claim, source: owner });
+    const [question = '', title] = korean.questions[3] ?? [];
+    expect((await wiki.search(question))[0]?.page.title).toBe(title);
+    for (const pageTitle of ['Jacket', 'Coat'])
+      await wiki.remember({ pageTitle, claim: 'Is green', source: owner });
+    expect((await wiki.search('green')).map(({ page }) => page.title)).toEqual(['Coat', 'Jacket']);
   });
 
   it('goes on after a refused write', async () => {

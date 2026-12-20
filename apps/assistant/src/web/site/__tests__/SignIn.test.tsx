@@ -75,6 +75,25 @@ const type = async (value: string) => {
   await settle();
 };
 
+it.each([
+  ['en', en],
+  ['ko', ko],
+] as const)(
+  'shows whoever looks for the visitor service where it is, in %s',
+  async (locale, words) => {
+    await open(locale);
+    const link = screen.getByRole<HTMLAnchorElement>('link', { name: 'frontdesk.robota.io' });
+    expect(link.href).toBe('https://frontdesk.robota.io/app');
+    const line = link.closest('p')!;
+    expect(line.textContent).toBe(
+      words.signIn.visitors.replace('{address}', 'frontdesk.robota.io'),
+    );
+    // Below the form, so that it keeps nobody from signing in.
+    const form = screen.getByRole('button', { name: words.signIn.start }).closest('form')!;
+    expect(form.compareDocumentPosition(line)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  },
+);
+
 describe('asking for the digits', () => {
   it('sends the address with the language of the page and goes on to the digits', async () => {
     await open('ko');

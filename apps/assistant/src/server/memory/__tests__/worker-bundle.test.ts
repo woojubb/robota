@@ -1,15 +1,18 @@
-import { fileURLToPath } from 'node:url';
-
 import { expect, it } from 'vitest';
 
-import { workerBundle } from '@robota-sdk/service-kit/testing/node';
+import { deliveredBundle } from '@robota-sdk/service-kit/testing/node';
 
-it('ships with its own modules, the kit’s and the wiki’s, and nothing of Node or an SDK', async () => {
-  const { modules, nodeBuiltins } = await workerBundle(
-    fileURLToPath(new URL('../../worker.ts', import.meta.url)),
+it('ships with its own modules, the kit’s, the wiki’s and the platform’s client, all from source', async () => {
+  const { modules, nodeBuiltins } = await deliveredBundle(
+    new URL('../../../../wrangler.jsonc', import.meta.url),
   );
   expect(nodeBuiltins).toEqual([]);
   expect(modules).toContain('packages/knowledge-wiki/src/wiki-sync.ts');
-  const own = /^(?:apps\/assistant|packages\/(?:service-kit|knowledge-wiki))\/src\//u;
-  expect(modules.filter((file) => !own.test(file))).toEqual([]);
+  expect(modules).toContain('packages/agent-platform/src/client/client.ts');
+  const own = [
+    /^(?:apps\/assistant|packages\/(?:service-kit|knowledge-wiki))\/src\//u,
+    /^packages\/agent-platform\/src\/(?:caller|client|contracts|kernel)\//u,
+    /^packages\/agent-platform-robota\/src\/contract\//u,
+  ];
+  expect(modules.filter((file) => !own.some((one) => one.test(file)))).toEqual([]);
 });

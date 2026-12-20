@@ -1,6 +1,7 @@
 /** The Korean conversations on the whole person: every one can be prepared, and what it asks for can be done. */
-import { createPlatform } from '@robota-sdk/service-kit';
-import { fakePlatform, type IStage } from '@robota-sdk/service-kit/testing';
+import { PlatformClient } from '@robota-sdk/agent-platform/client';
+import * as contract from '@robota-sdk/agent-platform-robota/contract';
+import { fakePlatform, type IStage } from '@robota-sdk/agent-platform-robota/testing';
 import { describe, expect, it } from 'vitest';
 
 import { openDesk, runSet } from '../../../../scripts/korean-check.mjs';
@@ -59,9 +60,9 @@ describe('every conversation of the Korean set', () => {
       );
       return [...(calls.length > 0 ? [{ calls }] : []), { output: 'Fine.', units: 1_000 }];
     };
-    const reach = createPlatform({
+    const reach = new PlatformClient({
       baseUrl: 'https://platform.test',
-      key: 'key',
+      token: 'key',
       fetch: fake.fetch,
     });
     const lines: string[] = [];
@@ -75,6 +76,7 @@ describe('every conversation of the Korean set', () => {
         return desk;
       },
       platform: Object.assign(reach, { deleteRun: () => Promise.resolve() }),
+      contract,
       limitUsd: 1,
       usdPerMillion: 1,
       print: (line: string) => lines.push(line),

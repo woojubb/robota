@@ -15,13 +15,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { checkDelivered } from './run-check.mjs';
-import { canDeliverStorage } from './storage-schema.mjs';
 import {
   deliveredVersion,
   executorApplication,
   readExecutorAttestation,
   waitForExecutorRollout,
 } from './executor-rollout.mjs';
+import { canDeliverStorage } from './storage-schema.mjs';
 
 const app = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TARGETS = {

@@ -3,12 +3,10 @@ import { describe, expect, it } from 'vitest';
 import {
   AGENT_HEAD_MARKER,
   GUIDE_MARKER,
-  contentSecurityPolicy,
   injectGuide,
   injectHead,
   pageHeaders,
   parseGuides,
-  preferredLocale,
   routePage,
   servePage,
 } from '../pages';
@@ -57,37 +55,7 @@ describe('routePage', () => {
   );
 });
 
-describe('preferredLocale', () => {
-  it.each([
-    ['ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7', 'ko'],
-    ['en-US,en;q=0.9,ko;q=0.8', 'en'],
-    ['fr-FR,fr;q=0.9,ko;q=0.5,en;q=0.4', 'ko'],
-    ['en;q=0.5, ko;q=0.6', 'ko'],
-    ['en;q=0.3, ko;q=0', 'en'],
-    ['ko;q=0', 'en'],
-    ['kok-IN', 'en'],
-    ['fr, *;q=0.1', 'en'],
-    ['', 'en'],
-    [null, 'en'],
-  ])('reads %s as %s', (header, expected) => {
-    expect(preferredLocale(header)).toBe(expected);
-  });
-});
-
 describe('headers', () => {
-  it('forbids inline script and other origins, and framing', () => {
-    const csp = contentSecurityPolicy(false);
-    expect(csp).toContain("default-src 'none'");
-    expect(csp).toContain("script-src 'self'");
-    expect(csp).toContain("style-src 'self'");
-    expect(csp).toContain("img-src 'self' data:");
-    expect(csp).toContain("connect-src 'self'");
-    expect(csp).toContain("base-uri 'none'");
-    expect(csp).toContain("form-action 'self'");
-    expect(csp).toContain("frame-ancestors 'none'");
-    expect(csp).not.toContain('unsafe');
-  });
-
   it('lets any https site frame only the embedded chat', () => {
     expect(pageHeaders({ kind: 'app' }).get('content-security-policy')).toContain(
       "frame-ancestors 'none'",

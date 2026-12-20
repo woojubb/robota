@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { CallError } from '@robota-sdk/service-kit/web';
 
-import { ApiError } from '../api';
 import { createConversation, type ITurnPort } from '../chat/turn';
 
 const done = {
@@ -60,7 +60,7 @@ describe('a conversation kept in the browser tab', () => {
   });
 
   it('tries a refused message again as the same turn, also after a reload', async () => {
-    const refused = vi.fn<ITurnPort['say']>(() => Promise.reject(new ApiError('rate_limited')));
+    const refused = vi.fn<ITurnPort['say']>(() => Promise.reject(new CallError('rate_limited')));
     const before = createConversation(port({ say: refused }), { storageKey: KEY });
     before.send('Hi');
     await vi.waitFor(() => expect(before.getState().exchanges[0]?.failure).toBe('rate_limited'));
@@ -73,7 +73,7 @@ describe('a conversation kept in the browser tab', () => {
   });
 
   it('still knows after a reload that a message was lost, and which one waits for it', async () => {
-    const offline = new ApiError('offline');
+    const offline = new CallError('offline');
     const lost = vi.fn<ITurnPort['say']>(() => Promise.reject(offline));
     const sleep = async () => undefined;
     const before = createConversation(port({ say: lost }), { storageKey: KEY, sleep });

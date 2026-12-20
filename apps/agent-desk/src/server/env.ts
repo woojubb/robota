@@ -16,7 +16,7 @@ export interface IEnv {
   /** At least 32 characters (secret). */
   SESSION_SECRET: string;
   PUBLIC_URL: string;
-  /** The hostname the service had before and still answers at, for what was given out with it. */
+  /** A second hostname still answered by this service; omitted when another service takes it. */
   FORMER_HOST?: string;
   MAIL_FROM: string;
   OPERATOR_EMAIL?: string;

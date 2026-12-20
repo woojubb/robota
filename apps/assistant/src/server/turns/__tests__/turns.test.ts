@@ -240,7 +240,13 @@ describe('an answer', () => {
     });
     await t.later(2_000);
     expect(t.turn()).toMatchObject({ state: 'working', doing: 'searching', query: 'tea houses' });
-    t.run().steps.push({ type: 'tool_result', id: 'w', name: 'web_search', sources: [found] });
+    t.run().steps.push({
+      type: 'tool_result',
+      id: 'w',
+      name: 'web_search',
+      output: '',
+      sources: [found],
+    });
     await t.later(2_000);
     expect(t.turn()).toEqual({ id: t.turn()?.id, state: 'working', doing: 'thinking' });
     t.s.platform.resume(t.run().id);
@@ -258,12 +264,19 @@ describe('an answer', () => {
     const t = talk();
     t.s.platform.state.script = () => [{ calls: [recall, prefer] }, { pause: true }];
     await t.say('Call me Jiwoo');
-    expect(t.turn()).toMatchObject({ state: 'working', doing: 'planning' });
+    expect(t.turn()).toMatchObject({ state: 'working', doing: 'thinking' });
     const { steps } = t.run();
-    steps.splice(0, 2, { type: 'tool_call', id: 'a', name: 'remember' });
+    steps.push({ type: 'tool_call', id: 'a', name: 'remember', arguments: {} });
     await t.later(2_000);
     expect(t.turn()).toMatchObject({ doing: 'noting' });
-    steps.push({ type: 'tool_result', id: 'a', name: 'remember' });
+    steps.push({ type: 'tool_call', id: 'b', name: prefer.name, arguments: {} });
+    await t.later(2_000);
+    expect(t.turn()).toMatchObject({ doing: 'planning' });
+    for (const [id, name] of [
+      ['a', 'remember'],
+      ['b', prefer.name],
+    ] as const)
+      steps.push({ type: 'tool_result', id, name, output: '' });
     await t.later(2_000);
     expect(t.turn()).toMatchObject({ doing: 'thinking' });
   });
@@ -278,7 +291,7 @@ describe('an answer', () => {
       title: `Page ${n}`,
       url: `https://found.example/${n}`,
     }));
-    t.run().steps.push({ type: 'tool_result', id: 'w', name: 'web_search', sources });
+    t.run().steps.push({ type: 'tool_result', id: 'w', name: 'web_search', output: '', sources });
     t.s.platform.resume(t.run().id);
     await t.later(2_000);
     const known = t.seen.known.at(-1) ?? [];
@@ -409,6 +422,6 @@ describe('a run that failed', () => {
     t.s.platform.runs.clear();
     await t.later(2_000);
     expect(t.turn()).toMatchObject({ state: 'failed' });
-    expect(t.s.world.settled).toEqual([{ run: expect.any(String) }]);
+    expect(t.s.world.settled).toEqual([{ run: expect.any(String), units: 0, searches: 0 }]);
   });
 });

@@ -2,7 +2,7 @@
   "name": "@robota-sdk/service-kit",
   "version": "0.1.0",
   "private": true,
-  "description": "What a small hosted service needs whatever it is about: signing people in by a mailed code, an HTTP and a mail frame, text and page reading, and a client of the hosted platform's public API",
+  "description": "What a small hosted service needs whatever it is about: signing people in by a mailed code, an HTTP and a mail frame, notifications, and text and page reading",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -10,9 +10,13 @@
       "source": "./src/index.ts",
       "default": "./src/index.ts"
     },
-    "./testing": {
-      "source": "./src/testing/index.ts",
-      "default": "./src/testing/index.ts"
+    "./web": {
+      "source": "./src/web/index.ts",
+      "default": "./src/web/index.ts"
+    },
+    "./contract": {
+      "source": "./src/contract/index.ts",
+      "default": "./src/contract/index.ts"
     },
     "./testing/node": {
       "source": "./src/testing/node/index.ts",
@@ -24,6 +28,10 @@
       "browser": null,
       "default": "./delivery/index.mjs"
     },
+    "./page-build": {
+      "browser": null,
+      "default": "./page-build/index.mjs"
+    },
     "./package.json": "./package.json"
   },
   "engines": {
@@ -31,16 +39,31 @@
   },
   "files": [
     "src",
-    "delivery"
+    "delivery",
+    "page-build"
   ],
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsgo --noEmit",
-    "lint": "eslint src/ --ext .ts"
+    "lint": "eslint src/ --ext .ts,.tsx"
+  },
+  "peerDependencies": {
+    "react": ">=19"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
   },
   "devDependencies": {
+    "@testing-library/react": "^16.3.2",
     "@types/node": "^22.0.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
     "esbuild": "0.28.2",
+    "jsdom": "^25.0.1",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
     "vitest": "^4.1.12"
   },
   "license": "AGPL-3.0-only OR LicenseRef-Commercial",

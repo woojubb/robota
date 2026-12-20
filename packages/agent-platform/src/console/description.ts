@@ -102,15 +102,33 @@ export interface IOfferItem {
   note?: string;
 }
 
-/** The amounts of a deployment's offer out of the page; nothing where it states none or is malformed. */
-export function offerItemsOf(written: string): IOfferItem[] {
-  let items: unknown;
+/** A list that the host wrote into the page; empty where it wrote none or is malformed. */
+function listIn(written: string): TFields[] {
   try {
-    items = JSON.parse(written);
+    return list(JSON.parse(written));
   } catch {
     return [];
   }
-  return list(items).flatMap((item) =>
+}
+
+export interface IShowcase {
+  title: string;
+  text: string;
+  /** An https address, which the host checked. */
+  url: string;
+}
+
+/** What was built on the deployment. */
+export const showcasesOf = (written: string): IShowcase[] =>
+  listIn(written).flatMap((item) =>
+    hasText(item, 'title', 'text', 'url')
+      ? [{ title: item.title, text: item.text, url: item.url }]
+      : [],
+  );
+
+/** The amounts of a deployment's offer. */
+export function offerItemsOf(written: string): IOfferItem[] {
+  return listIn(written).flatMap((item) =>
     hasText(item, 'label', 'value')
       ? [
           {

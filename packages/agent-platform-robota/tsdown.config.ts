@@ -1,7 +1,12 @@
 import { defineConfig } from 'tsdown';
 
 export default defineConfig({
-  entry: { index: 'src/index.ts', capability: 'src/capability.ts' },
+  entry: {
+    index: 'src/index.ts',
+    capability: 'src/capability.ts',
+    'contract/index': 'src/contract/index.ts',
+    'testing/index': 'src/testing/index.ts',
+  },
   format: { esm: {}, cjs: {} },
   outDir: 'dist',
   platform: 'neutral',

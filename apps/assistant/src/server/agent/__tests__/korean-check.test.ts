@@ -3,12 +3,13 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-import { createPlatform } from '@robota-sdk/service-kit';
-import { fakePlatform, type IStage } from '@robota-sdk/service-kit/testing';
+import { PlatformApiError, PlatformClient } from '@robota-sdk/agent-platform/client';
+import * as contract from '@robota-sdk/agent-platform-robota/contract';
+import { fakePlatform, type IStage } from '@robota-sdk/agent-platform-robota/testing';
+import { isClock, isDate } from '@robota-sdk/service-kit';
 import { describe, expect, it } from 'vitest';
 
 import { judge, matches, openDesk, runSet } from '../../../../scripts/korean-check.mjs';
-import { isClock, isDate } from '../../time/zone';
 import set from '../__fixtures__/korean.json';
 import { agentStage } from './parts';
 
@@ -125,9 +126,9 @@ function trial(script: (input: string) => IStage[]) {
   fake.state.script = ({ input }) => script(input);
   const lines: string[] = [];
   const deleted: string[] = [];
-  const reach = createPlatform({
+  const reach = new PlatformClient({
     baseUrl: 'https://platform.test',
-    key: 'key',
+    token: 'key',
     fetch: fake.fetch,
   });
   const platform = Object.assign(reach, {
@@ -142,11 +143,12 @@ function trial(script: (input: string) => IStage[]) {
         return Promise.resolve({ core: s.core, ports: { ...ports, agent } });
       },
       platform,
+      contract,
       limitUsd,
       usdPerMillion: 10,
       print: (line: string) => lines.push(line),
     });
-  return { fake, lines, run, deleted };
+  return { fake, lines, run, deleted, platform };
 }
 
 describe('the set is run', () => {
@@ -213,6 +215,18 @@ describe('the set is run', () => {
     fake.state.refuseQuota = 1;
     expect(await run([one, one], 1)).toMatchObject({ passed: 0, left: 2 });
     expect(lines.join('\n')).toContain('Stopped: the platform refused: quota_exceeded.');
+  });
+
+  it('counts a conversation that takes too long as failed, with what it was guessed to cost', async () => {
+    const { lines, run, platform, deleted } = trial(() => [{ pause: true }]);
+    platform.runToCompletion = async (id, body) => {
+      await platform.putRun(id, body);
+      throw new PlatformApiError('timeout', 0, '');
+    };
+    const { failed, left, units } = await run([one, one]);
+    expect([failed, left, units > 0]).toEqual([2, 0, true]);
+    expect(lines).toContain('      - the run ended without an answer in time');
+    expect(deleted).toHaveLength(2);
   });
 
   it('runs as a script on the real person, and prints neither address nor key', async () => {

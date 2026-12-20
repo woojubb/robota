@@ -3,7 +3,6 @@ import type { IRoutes, IStart, TRouteName } from '../../shared/contract';
 import type { ICore } from '../person/core';
 import { refuse, type IFeature, type IRouteInput } from '../person/feature';
 import type { IHost, IPorts } from '../person/ports';
-import { deleteAllRunsOf } from '../platform-runs';
 import { messagesLeft } from '../turns/amounts';
 
 export function createData(
@@ -52,7 +51,7 @@ export function createData(
     };
   }
 
-  const feature: IFeature = {
+  const feature = {
     name: 'data',
     routes: {
       'GET /start': ({ session }) => start(session),
@@ -61,13 +60,14 @@ export function createData(
         ...Object.assign({}, ...features().map((part) => part.export?.() ?? {})),
       }),
     },
-  };
+  } satisfies IFeature;
   return {
     feature,
     /** Nothing new is sent, what is under way has ended, and the platform holds no run of the person. */
     async leave(): Promise<boolean> {
-      await ports.turns.close();
-      return deleteAllRunsOf(host.platform, host.endUser());
+      if (!(await ports.turns.close())) return false;
+      const { stopping, more } = await host.platform.deleteEndUserRuns(host.endUser());
+      return stopping === 0 && !more;
     },
   };
 }

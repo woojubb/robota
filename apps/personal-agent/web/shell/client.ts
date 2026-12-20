@@ -5,7 +5,7 @@
  * features' route tables; this file says how a request travels and what the page calls each route.
  */
 
-import { createCaller } from '../../src/base/contract/client.js';
+import { createCaller } from '@robota-sdk/service-kit/contract';
 import type { IRoute } from '../../src/base/contract/route.js';
 
 import { BROWSER_ROUTES } from '../../src/browser/contract.js';

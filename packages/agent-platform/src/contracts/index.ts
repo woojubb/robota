@@ -18,6 +18,9 @@ export const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 export const END_USER_ID_PATTERN = ID_PATTERN;
 export const END_USER_ID_RULE = '1 to 64 characters: letters, digits, _ or -';
 
+/** The largest body a request may have, in UTF-8; a deployment can set another for its gateway. */
+export const MAX_BODY_BYTES = 128 * 1024;
+
 export interface IErrorBody {
   error: {
     code: TErrorCode;

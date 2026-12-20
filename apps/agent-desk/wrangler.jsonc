@@ -4,8 +4,12 @@
   "compatibility_date": "2026-12-01",
   "workers_dev": false,
   "preview_urls": false,
-  // The second is the address the service had before (FORMER_HOST): links, QR codes and buttons given out
-  // with it go on working.
+  // Bundled from source: their builds are not there when a delivery runs.
+  "alias": {
+    "@robota-sdk/agent-platform/client": "../../packages/agent-platform/src/client/index.ts",
+    "@robota-sdk/agent-platform-robota/contract": "../../packages/agent-platform-robota/src/contract/index.ts",
+  },
+  // Links and embedded buttons at the former address continue to work until another service takes it.
   "routes": [
     { "pattern": "frontdesk.robota.io", "custom_domain": true },
     { "pattern": "desk.robota.io", "custom_domain": true },

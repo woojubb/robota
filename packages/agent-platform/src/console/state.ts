@@ -6,7 +6,7 @@ import type {
   ILimits,
   ISessionView,
 } from '../contracts/index.js';
-import { offerItemsOf } from './description.js';
+import { offerItemsOf, showcasesOf } from './description.js';
 import { byId } from './dom.js';
 import { forgetDrafts } from './drafts.js';
 
@@ -24,11 +24,7 @@ export const links = {
   terms: told('terms-url'),
   privacy: told('privacy-url'),
   contact: told('contact-url'),
-  showcase: {
-    title: told('showcase-title'),
-    text: told('showcase-text'),
-    url: told('showcase-url'),
-  },
+  showcases: showcasesOf(told('showcases')),
   offer: {
     title: told('offer-title'),
     text: told('offer-text'),

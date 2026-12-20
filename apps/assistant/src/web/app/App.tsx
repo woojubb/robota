@@ -8,7 +8,7 @@ import { SignIn } from '../site';
 import { Button } from '../ui';
 import './app.css';
 import { startOver } from './address';
-import { ask, callAs, CallError, readStart } from './client';
+import { ask, callAs, failureOf, readStart } from './client';
 import { SignedIn } from './SignedIn';
 import { fill, LocaleContext, useWords } from './words';
 
@@ -32,7 +32,7 @@ async function findStage(): Promise<TStage> {
     const { signedIn } = await ask<ISessionView>('GET', '/session');
     return signedIn ? { name: 'desk', start: await readStart() } : { name: 'signedOut' };
   } catch (error) {
-    const code = error instanceof CallError ? error.code : 'unavailable';
+    const code = failureOf(error);
     return code === 'signed_out'
       ? { name: 'signedOut' }
       : { name: 'away', offline: code === 'offline' };

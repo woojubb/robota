@@ -1,37 +1,29 @@
-/**
- * Takes an open turn from one state to the next. Each round begins from what is stored and stores what it
- * learned in one step, so an object that was lost in between goes on where it was: the same request under
- * the same id, the kept results of calls that were carried out, or the end that was not written down.
- */
+/** The person's reservation, words, progress and answers around the durable run caller. */
+import { createCaller, pauseAfter, type ICall } from '@robota-sdk/agent-platform/caller';
+import { PlatformApiError, type ISubmitRunBody } from '@robota-sdk/agent-platform/client';
 import {
-  ANSWER_BYTES,
-  PlatformError,
-  fitResults,
-  type IPlatformRun,
-  type IToolCall,
-  type IToolResult,
-} from '@robota-sdk/service-kit';
+  AGENT_RUN,
+  answerWith,
+  askedOf,
+  stepsOf,
+  type IAgentRunResult,
+  type TAgentRun,
+} from '@robota-sdk/agent-platform-robota/contract';
 
 import type { TErrorCode } from '../../shared/contract';
 import type { ICore } from '../person/core';
 import type { IHost, IPorts } from '../person/ports';
 import { isUsedUp } from './amounts';
-import { createBeside } from './beside';
 import type { TDrops } from './drops';
 import type { TEnds } from './ends';
 import { PATIENCE_MS, type TInput } from './input';
-import { faultOf, isRefusal, pauseAfter } from './outside';
-import { doingOf, isOver, readsWeb, stepsOf } from './run';
+import { faultOf } from './outside';
+import { doingOf, readsWeb } from './run';
 import type { ITurn, TLane, TStore } from './store';
 
-const CAPABILITY = 'agent.run@1';
-/** How long the platform holds a question about a run that has not moved. */
-const WAIT_SECONDS = 20;
-/** Before a run that did not move in that time is asked about again. */
-const REST_MS = 1_000;
 /** A request this old tells the wrong time. */
 const STALE_MS = 2 * 60_000;
-
+const REST_MS = 1_000;
 const DAY_MS = 86_400_000;
 
 /** Days are UTC, like the platform's. */
@@ -50,6 +42,8 @@ export interface IDriveParts {
   lookAgainMs: number;
 }
 
+type TOpen = ITurn & ICall;
+
 export function createDrive(lane: TLane, parts: IDriveParts) {
   const { core, ports, host, store, input, ends, drops, closed, lookAgainMs } = parts;
   /** The run as it was last seen, to notice that it stands still. */
@@ -62,12 +56,7 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
     });
   }
 
-  /**
-   * `false`, as every round that has nothing more to do before the next alarm. `resetsAt`: the day is used
-   * up until then. It is tried before that too, since what others reserved may come back; but the person
-   * is told that it goes on when the day starts over, so their patience is counted from there. Only a second
-   * run is not worth a day: the turn ends with what its first one leaves to say.
-   */
+  /** A day's refusal can outlast the usual patience of a person's first run. */
   function pause(turn: ITurn, reason: TErrorCode, resetsAt?: number): boolean {
     if (turn.undone && resetsAt !== undefined) {
       ends.giveUp(turn, reason);
@@ -92,7 +81,7 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
     return false;
   }
 
-  /** Reserves, and composes as things are after that: what was deleted meanwhile is not in it. */
+  /** Reserves, then keeps the request as things are after that: deleted memories cannot return in it. */
   async function prepare(turn: ITurn): Promise<boolean> {
     if (turn.work && isUsedUp(core)) {
       ends.giveUp(turn, 'person_daily_limit');
@@ -114,10 +103,10 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
       store.set(turn.id, {
         state: 'ready',
         request: JSON.stringify({
-          capability: CAPABILITY,
+          capability: AGENT_RUN,
           request: composed.request,
           endUserId: host.endUser(),
-        }),
+        } satisfies ISubmitRunBody),
         refs: composed.refs,
         searches: composed.searches,
         composed_at: core.now(),
@@ -127,156 +116,119 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
     return true;
   }
 
-  const found = (turn: ITurn): Promise<IPlatformRun | undefined> =>
-    host.platform.getRun(turn.run, 0).catch((error: unknown) => {
-      if (isRefusal(error, 'not_found')) return undefined;
-      throw error;
-    });
+  const open = (): TOpen | undefined => {
+    const turn = store.open(lane);
+    return turn && (turn.state === 'new' || turn.state === 'ready' || turn.state === 'sent')
+      ? { ...turn, state: turn.state, body: turn.request }
+      : undefined;
+  };
 
-  async function put(turn: ITurn): Promise<IPlatformRun> {
-    const body = JSON.parse(turn.request) as { capability: string; request: unknown };
-    try {
-      return await host.platform.putRun(turn.run, body);
-    } finally {
-      // Stopped while it was on its way: it was looked for then, and may have come only now.
-      if (!closed() && !store.still(turn)) core.change(() => drops.abandoned(turn.run, true));
-    }
-  }
-
-  /** The same body under the same id, until it has arrived; composed anew only when it never did. */
-  async function submit(turn: ITurn): Promise<boolean> {
-    const stale = core.now() - turn.composedAt > STALE_MS;
-    let run: IPlatformRun | undefined;
-    if (stale || core.revs().memory !== turn.memoryRev) {
-      run = await found(turn);
-      if (!run) {
-        write(turn, { state: 'new', request: null });
-        return true;
-      }
-    }
-    try {
-      run ??= await put(turn);
-    } catch (error) {
-      if (!isRefusal(error, 'run_conflict')) throw error;
-      ends.replace(turn);
-      return false;
-    }
-    write(turn, { state: 'sent', reason: null });
-    return follow(turn.id, run);
-  }
-
-  /** Each call is carried out in one step with the note of what came of it, so never a second time. */
-  function carryOut(
-    turn: ITurn,
-    run: IPlatformRun,
-    action: string,
-    calls: readonly IToolCall[],
-  ): IToolResult[] {
-    return core.change(() => {
-      const refs = ports.agent.refs(turn.refs);
-      const done = ports.agent.carryOut(calls, {
-        run: turn.run,
-        turn: turn.id,
-        startedAt: turn.composedAt,
-        web: readsWeb(run),
-        refs,
-      });
-      const doing = new Map(calls.map(({ id, name }) => [id, ports.agent.doing(name)]));
-      store.keepResults(
-        turn.run,
-        action,
-        done.map((one) => {
+  const caller = createCaller<
+    TOpen,
+    Parameters<TStore['keepResults']>[2],
+    NonNullable<ReturnType<TStore['results']>>,
+    TAgentRun
+  >({
+    ground: { now: core.now, change: core.change, beside: core.beside, log: host.log },
+    what: `answering: ${lane}`,
+    closed,
+    lookAgainMs,
+    client: {
+      putRun: (id, body) => host.platform.putRun<IAgentRunResult>(id, body),
+      getRun: (id, wait) => host.platform.getRun<IAgentRunResult>(id, wait),
+      answerRun: (id, answer) => host.platform.answerRun<IAgentRunResult>(id, answer),
+      retireRun: (id, body) => host.platform.retireRun(id, body),
+    },
+    rows: {
+      open,
+      still: (turn) => store.still(turn) !== undefined,
+      set(turn, change) {
+        const values: Parameters<TStore['set']>[1] = {};
+        if (change.state !== undefined) values.state = change.state;
+        if (change.body !== undefined) values.request = change.body;
+        if (change.tries !== undefined) values.tries = change.tries;
+        if (change.tryAt !== undefined) values.try_at = change.tryAt;
+        store.set(turn.id, values);
+      },
+      kept: store.results,
+      keep: store.keepResults,
+      nextAt: store.nextTry,
+    },
+    host: {
+      prepare,
+      isCurrent: (turn) =>
+        core.now() - turn.composedAt <= STALE_MS && core.revs().memory === turn.memoryRev,
+      refresh: ends.refresh,
+      carryOut(turn, run) {
+        const calls = askedOf(run)?.toolCalls ?? [];
+        const refs = ports.agent.refs(turn.refs);
+        const done = ports.agent.carryOut(calls, {
+          run: turn.run,
+          turn: turn.id,
+          startedAt: turn.composedAt,
+          web: readsWeb(run),
+          refs,
+        });
+        const doing = new Map(calls.map(({ id, name }) => [id, ports.agent.doing(name)]));
+        store.set(turn.id, {
+          refs: refs.keep(),
+          doing: [...doing.values()].findLast(Boolean) ?? null,
+          query: null,
+          reason: null,
+        });
+        return done.map((one) => {
           const isChange = doing.get(one.toolCallId) !== 'recalling';
           const isRefused = one.isError === true;
           return { ...one, changed: isChange && !isRefused, refused: isChange && isRefused };
-        }),
-      );
-      store.set(turn.id, {
-        refs: refs.keep(),
-        doing: [...doing.values()].findLast(Boolean) ?? null,
-        query: null,
-        reason: null,
-      });
-      return store.results(turn.run, action) ?? [];
-    });
-  }
+        });
+      },
+      answerOf: answerWith,
+      moved(turn, run) {
+        const now = doingOf(run, (tool) => ports.agent.doing(tool));
+        const steps = stepsOf(run).length;
+        if (turn.reason || now.doing !== turn.doing || now.query !== turn.query || turn.tries > 0)
+          write(turn, {
+            reason: null,
+            doing: now.doing,
+            query: now.query ?? null,
+            ...(steps > 0 ? { tries: 0 } : {}),
+          });
+        const sight = `${run.id} ${run.status} ${steps}`;
+        if (sight !== seen) {
+          seen = sight;
+          return true;
+        }
+        write(turn, { try_at: Math.min(core.now() + REST_MS, turn.giveUpAt) });
+        return false;
+      },
+      over(turn, run) {
+        if (run.status !== 'succeeded')
+          host.log('run ended', {
+            status: run.status,
+            reason: run.error?.reason ?? run.error?.code,
+          });
+        return ends.over(turn, run);
+      },
+      taken: ends.replace,
+      held(turn, error) {
+        const { final, reason, resetsAt } = faultOf(error);
+        const [code, status] = error instanceof PlatformApiError ? [error.code, error.status] : [];
+        host.log('turn held', { lane, state: turn.state, code: code ?? 'unknown', status });
+        if (!final) return pause(turn, reason, resetsAt);
+        ends.giveUp(turn, reason);
+        return true;
+      },
+      giveUp: (turn) => ends.giveUp(turn, turn.reason ?? 'unavailable'),
+      stop: ends.stop,
+      abandoned: (run) => drops.abandoned(run, true),
+    },
+  });
 
-  async function act(turn: ITurn, run: IPlatformRun): Promise<boolean> {
-    const { id: action, request } = run.action ?? { id: '', request: {} };
-    const results =
-      store.results(turn.run, action) ?? carryOut(turn, run, action, request.toolCalls ?? []);
-    const next = await host.platform.answerRun(turn.run, action, fitResults(results, ANSWER_BYTES));
-    write(turn, { tries: 0, reason: null });
-    return follow(turn.id, next);
-  }
-
-  /** What to do about the run as it is now. */
-  async function follow(id: string, run: IPlatformRun): Promise<boolean> {
-    const turn = store.byId(id);
-    if (closed() || turn?.state !== 'sent') return true;
-    if (isOver(run)) {
-      if (run.status !== 'succeeded')
-        host.log('run ended', { status: run.status, reason: run.error?.reason ?? run.error?.code });
-      return ends.over(turn, run);
-    }
-    if (run.status === 'requires_action') return act(turn, run);
-    const now = doingOf(run, (tool) => ports.agent.doing(tool));
-    const steps = stepsOf(run).length;
-    if (turn.reason || now.doing !== turn.doing || now.query !== turn.query || turn.tries > 0)
-      write(turn, {
-        reason: null,
-        doing: now.doing,
-        query: now.query ?? null,
-        ...(steps > 0 ? { tries: 0 } : {}),
-      });
-    const sight = `${run.id} ${run.status} ${steps}`;
-    if (sight !== seen) {
-      seen = sight;
-      return true;
-    }
-    write(turn, { try_at: Math.min(core.now() + REST_MS, turn.giveUpAt) });
-    return false;
-  }
-
-  function held(turn: ITurn, error: unknown): boolean {
-    const { final, reason, resetsAt } = faultOf(error);
-    const [code, status] = error instanceof PlatformError ? [error.code, error.status] : [];
-    host.log('turn held', { lane, state: turn.state, code: code ?? 'unknown', status });
-    if (!final) return pause(turn, reason, resetsAt);
-    ends.giveUp(turn, reason);
-    return true;
-  }
-
-  async function round(): Promise<boolean> {
-    const turn = store.open(lane);
-    if (!turn) return false;
-    const now = core.now();
-    if (now >= turn.giveUpAt) {
-      ends.giveUp(turn, turn.reason ?? 'unavailable');
-      return true;
-    }
-    if (turn.tryAt < now + lookAgainMs / 2) write(turn, { try_at: now + lookAgainMs });
-    try {
-      if (turn.state === 'new') return await prepare(turn);
-      if (turn.state === 'ready') return await submit(turn);
-      return await follow(turn.id, await host.platform.getRun(turn.run, WAIT_SECONDS));
-    } catch (error) {
-      if (closed()) return false;
-      // The turn may have come a state further before it failed, or have been stopped meanwhile.
-      const left = store.open(lane);
-      return left?.run === turn.run ? held(left, error) : true;
-    }
-  }
-
-  const work = createBeside(core, `answering: ${lane}`, closed, round);
   return {
-    go: work.go,
-    idle: work.idle,
-    wake(now: number): void {
-      const turn = store.open(lane);
-      if (!turn || turn.tryAt > now) return;
-      core.change(() => store.set(turn.id, { try_at: now + lookAgainMs }));
-      work.go();
+    ...caller,
+    stop(id: string): void {
+      const turn = open();
+      if (turn?.id === id) caller.stop(turn);
     },
   };
 }

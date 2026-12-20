@@ -88,129 +88,257 @@ export function normalizeStructuredOutput(output: TStructuredOutputSchema): IStr
   };
 }
 
+/** A value as the author of its schema meant it, and what is still wrong with it. */
+export interface ISettledValue {
+  /** The value without what it only seems to have: the very same, never a copy, where that is nothing. */
+  value: unknown;
+  /** Each with its place; empty where the value fits. */
+  issues: string[];
+}
+
+/** What is kept while one value is walked. */
+interface IWalk {
+  issues: string[];
+  /** Whether a null that stands for nothing is left out, or is an issue like any other wrong value. */
+  omitsNull: boolean;
+  /** One for each node that a value is held against and for each issue. Below zero the walk is given up. */
+  stepsLeft: number;
+}
+
+/** What is only counted or compared weighs this much less than a step. */
+const LIGHT = 50;
+
 /**
  * Validate a value against the universal JSON-schema subset (`IParameterSchema`). Covers type,
  * required, enum, items, nested properties, unions, numeric and size bounds — the full expressible
  * surface of the subset, at every level.
- *
- * This is the ONE complete walk. `parameter-validator` delegates its depth here rather
- * than keeping a second, shallower copy, and the two must therefore agree by construction.
  */
 export function validateAgainstJsonSchema(
   schema: IParameterSchema,
   value: unknown,
   path: string,
 ): string[] {
-  const issues = sizeBoundIssues(schema, value, path);
-  const kind = schema.type;
+  const walk: IWalk = { issues: [], omitsNull: false, stepsLeft: Infinity };
+  settle(schema, value, path, walk);
+  return walk.issues;
+}
 
-  // A union node carries `anyOf` instead of `type`, so it is answered before the type switch.
-  if (schema.anyOf) {
-    return [...issues, ...validateAnyOf(schema.anyOf, value, path)];
+/**
+ * The same judgement of what a model wrote, with the value as it was meant. A model writes `null` for what
+ * it leaves out, and a provider whose wire has no optional property makes it do so (`closeObjectSchemas`,
+ * `optionalAsNullable`). Read against the schema its author wrote, such a property is absent: refusing it
+ * would refuse every call the strict wire produces, and handing the null on would give a tool a value its
+ * schema never allowed. So a declared property that is null, not required and not null by its schema is
+ * left out, at every depth.
+ */
+export function settleAgainstJsonSchema(
+  schema: IParameterSchema,
+  value: unknown,
+  path: string,
+): ISettledValue {
+  const walk: IWalk = { issues: [], omitsNull: true, stepsLeft: Infinity };
+  return { value: settle(schema, value, path, walk), issues: walk.issues };
+}
+
+/** As `settleAgainstJsonSchema`, for one who judges what strangers wrote, schemas included: past `maxSteps` there is no answer. */
+export function settleWithinSteps(
+  schema: IParameterSchema,
+  value: unknown,
+  path: string,
+  maxSteps: number,
+): ISettledValue | undefined {
+  const walk: IWalk = { issues: [], omitsNull: true, stepsLeft: maxSteps };
+  const settled = settle(schema, value, path, walk);
+  return walk.stepsLeft < 0 ? undefined : { value: settled, issues: walk.issues };
+}
+
+/**
+ * This is the ONE complete walk. `parameter-validator` delegates its depth here rather than keeping a
+ * second, shallower copy, and the two must therefore agree by construction. It holds a value against each
+ * node once: whoever needs both the value and its issues takes them from the same pass, because a second
+ * one at every level would double the work with each.
+ */
+function settle(schema: IParameterSchema, value: unknown, path: string, walk: IWalk): unknown {
+  // Asked before the weight too, which is work of its own once for every entry that is left.
+  if (walk.stepsLeft < 0) return value;
+  walk.stepsLeft -= 1 + weightOf(schema, value) / LIGHT;
+  if (walk.stepsLeft < 0) return value;
+  // A union node carries `anyOf` instead of `type`, so it is answered before the type is.
+  const problem = schema.anyOf ? undefined : kindProblem(schema.type, value);
+  if (problem) {
+    note(walk, `${path}: ${problem}`);
+    return value;
   }
+  let settled = value;
+  if (schema.anyOf) settled = settleByMember(schema.anyOf, value, path, walk);
+  else if (Array.isArray(value)) settled = settleArray(schema, value, path, walk);
+  else if (isRecord(value)) settled = settleObject(schema, value, path, walk);
+  for (const issue of sizeBoundIssues(schema, settled, path)) note(walk, issue);
+  if (!schema.anyOf) noteScalarIssues(schema, value, path, walk);
+  return settled;
+}
 
-  switch (kind) {
-    case 'object': {
-      if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-        return [`${path}: expected object, got ${describeType(value)}`];
-      }
-      const record = value as Record<string, unknown>;
-      const required = schema.required ?? [];
-      for (const key of required) {
-        if (!(key in record)) {
-          issues.push(`${path}.${key}: required property missing`);
-        }
-      }
-      const properties = schema.properties ?? {};
-      for (const [key, propertySchema] of Object.entries(properties)) {
-        if (key in record) {
-          issues.push(...validateAgainstJsonSchema(propertySchema, record[key], `${path}.${key}`));
-        }
-      }
-      const additional = schema.additionalProperties;
-      if (isClosed(schema)) {
-        for (const key of Object.keys(record)) {
-          if (!(key in properties)) {
-            issues.push(`${path}.${key}: unexpected additional property`);
-          }
-        }
-      } else if (typeof additional === 'object') {
-        for (const [key, entry] of Object.entries(record)) {
-          if (!(key in properties)) {
-            issues.push(...validateAgainstJsonSchema(additional, entry, `${path}.${key}`));
-          }
-        }
-      }
-      return issues;
-    }
+function note(walk: IWalk, issue: string): void {
+  walk.issues.push(issue);
+  walk.stepsLeft -= 1;
+}
 
-    case 'array': {
-      if (!Array.isArray(value)) {
-        return [`${path}: expected array, got ${describeType(value)}`];
-      }
-      const items = schema.items;
-      if (items) {
-        value.forEach((entry, index) => {
-          issues.push(...validateAgainstJsonSchema(items, entry, `${path}[${index}]`));
-        });
-      }
-      return issues;
-    }
+/** How much there is to count and to compare at a node, beside what is walked. */
+function weightOf(schema: IParameterSchema, value: unknown): number {
+  if (typeof value === 'string') return value.length + (schema.enum?.length ?? 0);
+  if (!isRecord(value) || schema.anyOf) return schema.enum?.length ?? 0;
+  const { required = [], properties = {} } = schema;
+  return required.length + Object.keys(properties).length + Object.keys(value).length;
+}
 
-    case 'string': {
-      if (typeof value !== 'string') {
-        return [`${path}: expected string, got ${describeType(value)}`];
-      }
-      if (schema.enum && !schema.enum.some((entry) => entry === value)) {
-        issues.push(
-          `${path}: value ${JSON.stringify(value)} is not one of the allowed enum values`,
-        );
-      }
-      if (schema.pattern && !new RegExp(schema.pattern).test(value)) {
-        issues.push(`${path}: value does not match pattern ${schema.pattern}`);
-      }
-      return issues;
-    }
+const KINDS = new Set(['object', 'array', 'string', 'number', 'integer', 'boolean', 'null']);
 
-    case 'number':
-    case 'integer': {
-      if (typeof value !== 'number' || Number.isNaN(value)) {
-        return [`${path}: expected number, got ${describeType(value)}`];
-      }
-      if (kind === 'integer' && !Number.isInteger(value)) {
-        issues.push(`${path}: expected integer, got non-integer number`);
-      }
-      if (schema.minimum !== undefined && value < schema.minimum) {
-        issues.push(`${path}: value ${value} is below minimum ${schema.minimum}`);
-      }
-      if (schema.maximum !== undefined && value > schema.maximum) {
-        issues.push(`${path}: value ${value} is above maximum ${schema.maximum}`);
-      }
-      if (schema.enum && !schema.enum.some((entry) => entry === value)) {
-        issues.push(`${path}: value ${value} is not one of the allowed enum values`);
-      }
-      return issues;
-    }
+function kindProblem(type: IParameterSchema['type'], value: unknown): string | undefined {
+  if (type === undefined) return 'schema node declares neither a type nor anyOf';
+  if (!KINDS.has(type)) return `unsupported schema type ${String(type)}`;
+  if (isOfKind({ type }, value) && !Number.isNaN(value)) return undefined;
+  return `expected ${type === 'integer' ? 'number' : type}, got ${describeType(value)}`;
+}
 
-    case 'boolean': {
-      if (typeof value !== 'boolean') {
-        return [`${path}: expected boolean, got ${describeType(value)}`];
-      }
-      return issues;
-    }
+function settleArray(
+  { items }: IParameterSchema,
+  value: unknown[],
+  path: string,
+  walk: IWalk,
+): unknown[] {
+  if (!items) return value;
+  const settled = value.map((entry, index) => settle(items, entry, `${path}[${index}]`, walk));
+  return settled.every((entry, index) => Object.is(entry, value[index])) ? value : settled;
+}
 
-    case 'null': {
-      if (value !== null) {
-        return [`${path}: expected null, got ${describeType(value)}`];
-      }
-      return issues;
-    }
+function settleObject(
+  schema: IParameterSchema,
+  value: Record<string, unknown>,
+  path: string,
+  walk: IWalk,
+): Record<string, unknown> {
+  const { properties = {}, additionalProperties } = schema;
+  const required = new Set(schema.required);
+  for (const name of required)
+    if (!Object.hasOwn(value, name)) note(walk, `${within(path, name)}: required property missing`);
 
-    default:
-      return kind === undefined
-        ? [`${path}: schema node declares neither a type nor anyOf`]
-        : [`${path}: unsupported schema type ${String(kind)}`];
+  const settled = new Map(Object.entries(value));
+  let isSame = true;
+  for (const [name, part] of Object.entries(properties)) {
+    if (!settled.has(name)) continue;
+    const given = settled.get(name);
+    const before = walk.issues.length;
+    const kept = settle(part, given, within(path, name), walk);
+    const isAbsent = walk.omitsNull && given === null && !required.has(name);
+    if (isAbsent && walk.issues.length > before) {
+      walk.issues.length = before;
+      settled.delete(name);
+    } else settled.set(name, kept);
+    isSame &&= settled.has(name) && Object.is(kept, given);
   }
+  for (const [name, given] of Object.entries(value)) {
+    if (Object.hasOwn(properties, name)) continue;
+    if (isClosed(schema)) note(walk, `${within(path, name)}: unexpected additional property`);
+    if (typeof additionalProperties !== 'object') continue;
+    const kept = settle(additionalProperties, given, within(path, name), walk);
+    settled.set(name, kept);
+    isSame &&= Object.is(kept, given);
+  }
+  // `Object.fromEntries` keeps every name an own property, `__proto__` too.
+  return isSame ? value : Object.fromEntries(settled);
+}
+
+/**
+ * A union node is satisfied by ANY member. One that takes the value as it is comes before one that takes it
+ * only without a null, which the other means. Reporting every member's complaint would bury the real one,
+ * so a failure reports the branch count and each branch's issues under its own index. A nullable node is no
+ * choice to whoever sent a value of its one other kind, so that kind's issues stand alone.
+ */
+function settleByMember(
+  members: IParameterSchema[],
+  value: unknown,
+  path: string,
+  walk: IWalk,
+): unknown {
+  if (members.length === 0) {
+    note(walk, `${path}: anyOf declares no members`);
+    return value;
+  }
+  const only = besideNull(members);
+  if (only && isOfKind(only, value)) return settle(only, value, path, walk);
+  const start = walk.issues.length;
+  note(walk, `${path}: value matches none of the ${members.length} allowed shapes`);
+  let fitting: { value: unknown } | undefined;
+  for (const [index, member] of members.entries()) {
+    const before = walk.issues.length;
+    const kept = settle(member, value, `${path}|anyOf[${index}]`, walk);
+    if (walk.issues.length > before) continue;
+    if (kept === value) {
+      fitting = { value };
+      break;
+    }
+    fitting ??= { value: kept };
+  }
+  if (fitting) walk.issues.length = start;
+  return fitting ? fitting.value : value;
+}
+
+/** The one other member of a node that is a kind of value or null. */
+function besideNull(members: IParameterSchema[]): IParameterSchema | undefined {
+  const [one, other, ...more] = members;
+  if (!one || !other || more.length > 0) return undefined;
+  if (one.type === 'null') return other;
+  return other.type === 'null' ? one : undefined;
+}
+
+/** What is wrong with a text, a number or a flag of the right kind. */
+function noteScalarIssues(
+  schema: IParameterSchema,
+  value: unknown,
+  path: string,
+  walk: IWalk,
+): void {
+  if (typeof value === 'number') {
+    const { type, minimum, maximum } = schema;
+    if (type === 'integer' && !Number.isInteger(value))
+      note(walk, `${path}: expected integer, got non-integer number`);
+    if (minimum !== undefined && value < minimum)
+      note(walk, `${path}: value ${value} is below minimum ${minimum}`);
+    if (maximum !== undefined && value > maximum)
+      note(walk, `${path}: value ${value} is above maximum ${maximum}`);
+  }
+  noteChoice(schema, value, path, walk);
+  if (typeof value === 'string' && schema.pattern && !new RegExp(schema.pattern).test(value))
+    note(walk, `${path}: value does not match pattern ${schema.pattern}`);
+}
+
+/** How many choices an issue names, and how much of a name or value it repeats: enough to put it right. */
+const MAX_CHOICES_NAMED = 20;
+const MAX_NAME_CHARS = 60;
+const MAX_VALUE_CHARS = 100;
+
+const shortened = (text: string, most: number): string =>
+  text.length > most ? `${text.slice(0, most)}\u2026` : text;
+
+const within = (path: string, name: string): string => `${path}.${shortened(name, MAX_NAME_CHARS)}`;
+
+/** A value outside the node's `enum`, with the choices named so that whoever sent it can pick one. */
+function noteChoice(schema: IParameterSchema, value: unknown, path: string, walk: IWalk): void {
+  if (value === null || typeof value === 'object') return;
+  const choices: readonly unknown[] | undefined = schema.enum;
+  if (!choices || choices.includes(value)) return;
+  const named = choices.slice(0, MAX_CHOICES_NAMED).map(shown);
+  const more = choices.length > named.length ? ` and ${choices.length - named.length} more` : '';
+  walk.stepsLeft -= named.length;
+  note(
+    walk,
+    `${path}: value ${shown(value)} is not one of the allowed enum values: ${named.join(', ')}${more}`,
+  );
+}
+
+function shown(value: unknown): string {
+  const part = typeof value === 'string' ? value.slice(0, MAX_VALUE_CHARS + 1) : value;
+  return shortened(JSON.stringify(part) ?? String(part), MAX_VALUE_CHARS);
 }
 
 /**
@@ -290,24 +418,11 @@ function isClosed(schema: IParameterSchema): boolean {
   return additional === undefined && schema.properties !== undefined;
 }
 
-/**
- * A union node is satisfied by ANY member. Reporting every member's complaint would bury the real
- * one, so a failure reports the branch count and each branch's issues under its own index.
- */
-function validateAnyOf(members: IParameterSchema[], value: unknown, path: string): string[] {
-  if (members.length === 0) {
-    return [`${path}: anyOf declares no members`];
-  }
-  const perMember = members.map((member, index) =>
-    validateAgainstJsonSchema(member, value, `${path}|anyOf[${index}]`),
-  );
-  if (perMember.some((memberIssues) => memberIssues.length === 0)) {
-    return [];
-  }
-  return [
-    `${path}: value matches none of the ${members.length} allowed shapes`,
-    ...perMember.flat(),
-  ];
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+function isOfKind({ type }: IParameterSchema, value: unknown): boolean {
+  return (type === 'integer' ? 'number' : type) === describeType(value);
 }
 
 function describeType(value: unknown): string {

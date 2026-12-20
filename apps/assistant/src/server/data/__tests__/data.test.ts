@@ -1,10 +1,9 @@
-import { createPlatform } from '@robota-sdk/service-kit';
+import type { IRunDeletionView } from '@robota-sdk/agent-platform/client';
 import { describe, expect, it } from 'vitest';
 
 import type { IItem, IMemoryView, IStart } from '../../../shared/contract';
 import { stage } from '../../__tests__/stage';
 import type { IFeature } from '../../person/feature';
-import type { IRunsDeleted } from '../../platform-runs';
 import { createData } from '..';
 import { createUnderWay } from '../under-way';
 
@@ -36,7 +35,7 @@ const lists: IFeature = {
   export: () => ({ conversation: [{ text: 'Hello' }] }),
 };
 
-function setting(answers: (IRunsDeleted | Error)[] = []) {
+function setting(answers: (IRunDeletionView | Error)[] = [], closeAnswers: boolean[] = []) {
   const closed: string[] = [];
   const s = stage();
   const { core, ports, features } = s.person;
@@ -45,19 +44,18 @@ function setting(answers: (IRunsDeleted | Error)[] = []) {
       ...ports.turns,
       close: () => {
         closed.push('turns');
-        return Promise.resolve();
+        return Promise.resolve(closeAnswers.shift() ?? true);
       },
     },
   });
   const asked: string[] = [];
-  const platform = {
-    ...createPlatform({ baseUrl: 'https://platform.test', key: 'key' }),
-    deleteRunsOf: (who: string) => {
+  const platform = Object.assign(s.host.platform, {
+    deleteEndUserRuns: (who: string) => {
       asked.push(`${closed.length}:${who}`);
       const answer = answers.shift() ?? { deleted: 0, stopping: 0, more: false };
       return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
     },
-  };
+  });
   const data = createData(core, ports, { ...s.host, platform }, () => [
     ...features.filter(({ name }) => !['thread', 'agenda', 'memory'].includes(name)),
     lists,
@@ -106,14 +104,27 @@ it('the download is one document with what every part keeps', async () => {
 });
 
 describe('leaving', () => {
-  it('ends what is under way first and then asks until the platform holds nothing more', async () => {
-    const s = setting([{ deleted: 200, stopping: 0, more: true }]);
+  it('waits for local run cleanup before sweeping end-user runs', async () => {
+    const s = setting([{ deleted: 1, stopping: 0, more: false }], [false, true]);
+    expect(await s.data.leave()).toBe(false);
+    expect(s.asked).toEqual([]);
     expect(await s.data.leave()).toBe(true);
-    expect(s.asked).toEqual(['1:end-user-1', '1:end-user-1']);
+    expect(s.asked).toEqual(['2:end-user-1']);
   });
 
-  it('is not done while a run is still stopping or the platform does not answer', async () => {
-    const s = setting([{ deleted: 1, stopping: 1, more: false }, new Error('away')]);
+  it('ends what is under way first and then takes every run off the platform', async () => {
+    const s = setting([{ deleted: 200, stopping: 0, more: false }]);
+    expect(await s.data.leave()).toBe(true);
+    expect(s.asked).toEqual(['1:end-user-1']);
+  });
+
+  it('is not done while runs are left or still stopping, or the platform does not answer', async () => {
+    const s = setting([
+      { deleted: 1, stopping: 1, more: false },
+      { deleted: 10_000, stopping: 0, more: true },
+      new Error('away'),
+    ]);
+    expect(await s.data.leave()).toBe(false);
     expect(await s.data.leave()).toBe(false);
     await expect(s.data.leave()).rejects.toThrow('away');
     expect(await s.data.leave()).toBe(true);

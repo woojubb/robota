@@ -1,3 +1,4 @@
+import type { IParameterSchema } from '@robota-sdk/agent-core';
 import {
   ExecutionError,
   type ICapabilityExecutor,
@@ -9,13 +10,14 @@ import {
 import { runAgentSegment, type TLoopMessage, type TModelCall } from './agent-loop.js';
 import {
   AGENT_RUN,
+  READ_PAGE,
+  WEB_SEARCH,
   type IAgentRunResult,
   type IAgentRunRunRequest,
   type IAgentTool,
 } from './agent-run.js';
 import { AGENT_TURN, type IAgentTurnResult, type IAgentTurnRunRequest } from './agent-turn.js';
 import { FIXTURE_FOUND, fixtureWeb } from './fixture-web.js';
-import { READ_PAGE, WEB_SEARCH } from './web-access.js';
 
 /** A deterministic agent turn for local runs and tests: it echoes the input and reports estimated tokens. */
 export class FixtureAgentTurn implements ICapabilityExecutor<
@@ -68,9 +70,9 @@ const SEARCHES = '[fixture:search]';
 
 /**
  * A deterministic agent for local runs and tests. With function tools offered it calls the first one with
- * the input as `query`, then answers with what the tool returned; without tools it echoes the input. An
- * input with `[fixture:search]` searches a stand-in web and reads the first page found before that, as far
- * as the request's `web` allows. Tokens are estimated from characters.
+ * the input as `query`, or as whatever text the tool needs, then answers with what the tool returned;
+ * without tools it echoes the input. An input with `[fixture:search]` searches a stand-in web and reads the
+ * first page found before that, as far as the request's `web` allows. Tokens are estimated from characters.
  */
 export class FixtureAgentRun implements ICapabilityExecutor<IAgentRunRunRequest, IAgentRunResult> {
   readonly capability = AGENT_RUN;
@@ -98,8 +100,7 @@ export class FixtureAgentRun implements ICapabilityExecutor<IAgentRunRunRequest,
         return { units, detail: { promptTokens, completionTokens }, status: 'reported' };
       };
       if (tool) {
-        const query = tool === WEB_SEARCH ? request.input.slice(0, 256) : request.input;
-        const args = tool === READ_PAGE ? { url: FIXTURE_FOUND } : { query };
+        const args = argumentsFor(tool, options.tools, request.input);
         return {
           content: `Looking that up with ${tool}.`,
           toolCalls: [
@@ -131,4 +132,33 @@ function nextTool(
     (name) =>
       offered.some((tool) => tool.name === name) && !called.some((call) => call.name === name),
   );
+}
+
+function argumentsFor(name: string, offered: IAgentTool[], input: string): unknown {
+  if (name === READ_PAGE) return { url: FIXTURE_FOUND };
+  if (name === WEB_SEARCH) return { query: input.slice(0, 256) };
+  const { properties, required = [] } = (offered.find((tool) => tool.name === name)?.parameters ??
+    {}) as IParameterSchema;
+  if (!properties) return { query: input };
+  const asked = properties.query ? ['query', ...required] : required;
+  return Object.fromEntries(
+    asked.map((field) => [field, valueFor(properties[field] ?? {}, input)]),
+  );
+}
+
+/** A value the schema takes, with the input for a text. */
+function valueFor(schema: IParameterSchema, input: string): unknown {
+  const { type, anyOf, properties = {}, required = [], items = {} } = schema;
+  if (anyOf) return valueFor(anyOf[0] ?? {}, input);
+  if (schema.enum) return schema.enum[0];
+  if (type === 'integer' || type === 'number') return schema.minimum ?? schema.maximum ?? 1;
+  if (type === 'boolean') return true;
+  if (type === 'null') return null;
+  if (type === 'array')
+    return Array.from({ length: schema.minItems ?? 0 }, () => valueFor(items, input));
+  if (type === 'object')
+    return Object.fromEntries(
+      required.map((field) => [field, valueFor(properties[field] ?? {}, input)]),
+    );
+  return input.slice(0, schema.maxLength);
 }

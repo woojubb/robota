@@ -123,8 +123,18 @@ describe('split deployment', () => {
           body: JSON.stringify({ v, op, input }),
         }),
       );
+    /** What the gateway itself says to an answer, which the client makes the best of. */
+    const answered = async (token: string, runId: string, body: object) => {
+      const response = await viaGateway(`http://gateway.test/v1/runs/${runId}/answer`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}` },
+        body: JSON.stringify(body),
+      });
+      return ((await response.json()) as { error?: { code: string } }).error?.code;
+    };
     return {
       call,
+      answered,
       ledger: data.ledger,
       storage,
       posted,
@@ -549,9 +559,10 @@ describe('split deployment', () => {
   });
 
   it('runs a run that waits for its caller, resumes on the answer and is continued later', async () => {
-    const { client } = build();
+    const { client, answered } = build();
     const project = await client.createProject('waiting');
-    const runner = client.withToken((await client.issueKey(project.id, 'k')).secret);
+    const key = (await client.issueKey(project.id, 'k')).secret;
+    const runner = client.withToken(key);
     const asked = await runner.runToCompletion('run-split-ask1', {
       capability: CONFIRMED_ADD,
       request: { add: 5 },
@@ -571,11 +582,9 @@ describe('split deployment', () => {
       usage: { units: 2 },
       steps: [{ type: 'asked' }, { type: 'answered', ok: true }],
     });
-    await expect(
-      runner.answerRun('run-split-ask1', { actionId, answer: { ok: true } }),
-    ).rejects.toMatchObject({
-      code: 'run_conflict',
-    });
+    const again = { actionId, answer: { ok: true } };
+    expect(await answered(key, 'run-split-ask1', again)).toBe('run_conflict');
+    expect(await runner.answerRun('run-split-ask1', again)).toEqual(done);
 
     const next = await runner.runToCompletion('run-split-ask2', {
       capability: CONFIRMED_ADD,
@@ -601,16 +610,16 @@ describe('split deployment', () => {
   });
 
   it('refuses an answer to a capability that never waits', async () => {
-    const { client } = build();
+    const { client, answered } = build();
     const project = await client.createProject('noanswers');
-    const runner = client.withToken((await client.issueKey(project.id, 'k')).secret);
+    const key = (await client.issueKey(project.id, 'k')).secret;
+    const runner = client.withToken(key);
     await runner.runToCompletion('run-split-noask', {
       capability: TEXT_ECHO,
       request: { text: 'x' },
     });
-    await expect(
-      runner.answerRun('run-split-noask', { actionId: 'act_x', answer: {} }),
-    ).rejects.toMatchObject({ code: 'run_conflict' });
+    const answer = { actionId: 'act_x', answer: {} };
+    expect(await answered(key, 'run-split-noask', answer)).toBe('run_conflict');
   });
 
   it('lets an owner answer from the console routes', async () => {

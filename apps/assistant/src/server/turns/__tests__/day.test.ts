@@ -2,13 +2,12 @@
  * The first day of a person, with every part as it is: only the platform is scripted, and what goes out to
  * browsers and mailboxes is kept. Whatever is lost on the way, the conversation is the same in the end.
  */
-import { createPlatform } from '@robota-sdk/service-kit';
+import { PlatformClient } from '@robota-sdk/agent-platform/client';
 import { describe, expect, it } from 'vitest';
 
 import type { IItem, IMemoryView, IStart } from '../../../shared/contract';
 import { deviceInput } from '../../delivery/__tests__/conversation';
 import { stage } from '../../__tests__/stage';
-import { createPlatformRuns } from '../../platform-runs';
 import { createLosing } from './losing';
 
 const MINUTE = 60_000;
@@ -51,7 +50,7 @@ function living() {
   const { through } = losing;
   const reach = {
     baseUrl: 'https://platform.test',
-    key: 'key',
+    token: 'key',
     pause: () => Promise.resolve(),
     fetch: ((input: URL, init: RequestInit) =>
       through(`${init.method} ${input.pathname.replace(/runs\/[^/]+/u, 'run')}`, () =>
@@ -60,7 +59,7 @@ function living() {
   };
   const s: ReturnType<typeof stage> = stage({
     locale: 'en',
-    host: { platform: Object.assign(createPlatform(reach), createPlatformRuns(reach)) },
+    host: { platform: new PlatformClient(reach) },
   });
   const { push, mail, service } = { ...s.host, service: { ...s.host.service } };
   Object.assign(s.host, {

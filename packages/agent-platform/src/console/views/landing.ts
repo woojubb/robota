@@ -147,7 +147,6 @@ export function landing(title: string): HTMLElement {
   const words = (described && landingOf(described)) ?? plain(title);
   const points = [...words.points, ...(main ? platformPoints(main.id) : [])];
   const { signedIn, signIn, signUp } = state.session;
-  const { showcase } = links;
   return el(
     'div',
     { class: 'landing' },
@@ -184,17 +183,23 @@ export function landing(title: string): HTMLElement {
       ),
     ),
     offer(main?.unit ?? 'unit'),
-    showcase.title && showcase.url
+    links.showcases.length > 0
       ? el(
           'section',
           { class: 'plain' },
           el('h2', {}, 'Built on it'),
           el(
             'div',
-            {},
-            el('p', {}, el('strong', {}, showcase.title)),
-            showcase.text ? el('p', {}, showcase.text) : null,
-            el('p', {}, external(showcase.url, `Open ${showcase.title}`)),
+            { class: 'showcases' },
+            ...links.showcases.map((built) =>
+              el(
+                'div',
+                {},
+                el('p', {}, el('strong', {}, built.title)),
+                el('p', {}, built.text),
+                el('p', {}, external(built.url, `Open ${built.title}`)),
+              ),
+            ),
           ),
         )
       : null,

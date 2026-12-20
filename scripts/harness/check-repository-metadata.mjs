@@ -43,17 +43,10 @@ export function checkRepositoryMetadata(directory = root) {
     if (!result.ok)
       throw new Error(`Invalid repository metadata: ${path}: ${JSON.stringify(result)}`);
   }
-  const compositionRoot = join(
-    directory,
-    'packages/agent-framework/src/plugins/host-bundle-plugin-loader.ts',
-  );
-  let compositionRootSeen = false;
-  const nonProductionDirs = new Set(
-    '__tests__ __fixtures__ __mocks__ examples node_modules dist build coverage .turbo'.split(' '),
-  );
+  let sourceCount = 0;
   const visitSource = (folder) => {
     for (const entry of readdirSync(folder, { withFileTypes: true })) {
-      if (nonProductionDirs.has(entry.name)) continue;
+      if (['__tests__', '__fixtures__'].includes(entry.name)) continue;
       const file = join(folder, entry.name);
       if (entry.isDirectory()) visitSource(file);
       if (
@@ -62,48 +55,27 @@ export function checkRepositoryMetadata(directory = root) {
         /\.(test|spec)\.tsx?$/u.test(entry.name)
       )
         continue;
-      if (file === compositionRoot) compositionRootSeen = true;
       const source = ts.createSourceFile(
         file,
         readFileSync(file, 'utf8'),
         ts.ScriptTarget.Latest,
         true,
       );
-      const inPackage = file.startsWith(join(directory, 'packages') + '/');
       const visit = (node) => {
         if (
           ts.isNewExpression(node) &&
           ts.isIdentifier(node.expression) &&
-          node.expression.text === 'BundlePluginLoader' &&
-          file !== compositionRoot
+          node.expression.text === 'BundlePluginLoader'
         )
           throw new Error(`Bare bundle plugin loader in ${file}`);
-        if (
-          inPackage &&
-          ((ts.isIdentifier(node) && node.text === 'TCommandEffect') ||
-            ((ts.isStringLiteralLike(node) ||
-              ts.isTemplateLiteralToken(node) ||
-              ts.isRegularExpressionLiteral(node)) &&
-              node.text.includes('tui-requested')) ||
-            ((ts.isPropertyAssignment(node) ||
-              ts.isPropertySignature(node) ||
-              (ts.isPropertyDeclaration(node) && node.type) ||
-              ts.isBindingElement(node) ||
-              (ts.isParameter(node) && node.modifiers?.length)) &&
-              (node.name?.text === 'effects' || node.propertyName?.text === 'effects')))
-        )
-          throw new Error(`Legacy command effect in ${file}`);
         ts.forEachChild(node, visit);
       };
       visit(source);
+      sourceCount++;
     }
   };
-  for (const parent of ['packages', 'apps'])
-    for (const entry of readdirSync(join(directory, parent), { withFileTypes: true })) {
-      const src = join(directory, parent, entry.name, 'src');
-      if (entry.isDirectory() && existsSync(src)) visitSource(src);
-    }
-  if (!compositionRootSeen) throw new Error('Production composition root is missing');
+  for (const app of ['agent-web', 'docs']) visitSource(join(directory, 'apps', app, 'src'));
+  if (sourceCount === 0) throw new Error('Excluded app source corpus is missing');
   return files.length;
 }
 

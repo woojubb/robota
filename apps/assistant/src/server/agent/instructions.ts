@@ -2,7 +2,8 @@
  * The instructions of a run: the rules and the way of speaking first, what is known about the person in
  * the middle, then the clock and what matters most. The middle gives way when it would not fit, never the rest.
  */
-import { cut, oneLine } from '@robota-sdk/service-kit';
+import { MAX_RUN_INSTRUCTIONS_CHARS } from '@robota-sdk/agent-platform-robota/contract';
+import { cut, oneLine, zonedParts } from '@robota-sdk/service-kit';
 
 import type { IEntryView, INamedMemory, IProfile } from '../../shared/contract';
 import { words } from '../messages/agent';
@@ -10,10 +11,7 @@ import type { IKeptRefs } from './refs';
 import { calendar, dated, dayName, daysNamedIn, moment } from './clock';
 import { LAST, NO_WEB, RULES, undoneAnswer } from './rules';
 import type { IOwnWork } from '../person/ports';
-import { zonedParts } from '../time/zone';
 
-/** The longest the platform takes. */
-export const MAX_INSTRUCTIONS_CHARS = 16_384;
 export const ENTRIES_SHOWN = 40;
 const ENTRIES_CHARS = 3_000;
 export const MEMORIES_CHARS = 4_500;
@@ -90,6 +88,12 @@ function repeats({ repeat }: IEntryView): string[] {
   return [`every ${repeat.every}${days ? ` (${days})` : ''}`];
 }
 
+/** Of what has a time and no moment to speak at any more, so that nothing is promised a second time. */
+const told = ({ kind, at, speaksAt, state }: IEntryView): string[] =>
+  state === 'open' && at && !speaksAt && kind !== 'todo'
+    ? ['you will not remind them of it again']
+    : [];
+
 /** `e7: 2026-12-24 Thu 19:00, appointment, every week, told 60 min before: "..."` */
 export function entryLine(entry: IEntryView, ref: string, zone: string): string {
   const when = entry.at
@@ -98,7 +102,7 @@ export function entryLine(entry: IEntryView, ref: string, zone: string): string 
       ? [dated(entry.date), entry.time].filter(Boolean).join(' ')
       : 'no date';
   const lead = entry.leadMinutes ? [`told ${entry.leadMinutes} min before`] : [];
-  const about = [when, entry.kind, ...repeats(entry), ...lead].join(', ');
+  const about = [when, entry.kind, ...repeats(entry), ...lead, ...told(entry)].join(', ');
   return `${ref}: ${about}: ${JSON.stringify(entry.title)}`;
 }
 
@@ -186,6 +190,6 @@ export function instructions(known: IKnown): string {
   let whole = head;
   // An own run is told its task in the input; the agenda beside it would only invite it to say more.
   for (const list of own ? [memoryList(known)] : [entryList(known), memoryList(known)])
-    whole += `\n\n${fitted(list, MAX_INSTRUCTIONS_CHARS - whole.length - tail.length - 4)}`;
+    whole += `\n\n${fitted(list, MAX_RUN_INSTRUCTIONS_CHARS - whole.length - tail.length - 4)}`;
   return `${whole}\n\n${tail}`;
 }

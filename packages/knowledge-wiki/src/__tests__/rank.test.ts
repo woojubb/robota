@@ -1,14 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { probes, rankByPairs, rankByWords, sharesTerm } from '../index.js';
+import { probes, rankByPairs, sharesTerm } from '../index.js';
 import korean from './__fixtures__/korean.json';
 
 const facts = korean.facts.map(([title = '', text = '']) => ({ title, text }));
-const firstOf = (rank: typeof rankByPairs, query: string) => rank(facts, query)[0]?.thing.title;
 
 describe('ranking by pairs of characters', () => {
   it.each(korean.questions)('finds for "%s" what is kept about "%s"', (question, title) => {
-    expect(firstOf(rankByPairs, question)).toBe(title);
+    expect(rankByPairs(facts, question)[0]?.thing.title).toBe(title);
   });
 
   it('finds words of spaced scripts whatever their ending', () => {
@@ -24,24 +23,6 @@ describe('ranking by pairs of characters', () => {
   it('finds nothing where nothing is shared', () => {
     expect(rankByPairs(facts, 'astronomy')).toEqual([]);
     expect(rankByPairs([], 'tea')).toEqual([]);
-  });
-});
-
-describe('ranking by words', () => {
-  it('counts the whole words a thing holds and keeps the order of equals', () => {
-    const things = [
-      { title: 'A', text: 'green tea' },
-      { title: 'B', text: 'tea' },
-      { title: 'C', text: 'green tea' },
-      { title: 'D', text: 'teapot' },
-    ];
-    expect(
-      rankByWords(things, 'Green tea').map(({ thing, score }) => [thing.title, score]),
-    ).toEqual([
-      ['A', 2],
-      ['C', 2],
-      ['B', 1],
-    ]);
   });
 });
 

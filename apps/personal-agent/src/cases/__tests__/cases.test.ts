@@ -156,6 +156,14 @@ describe.each([
     expect(await book.list()).toEqual([]);
   });
 
+  it('refuses a password and a code said in prose, and keeps a long order number that is no card', async () => {
+    const { book } = makeWorld();
+    for (const noticed of ['The new password is hunter2', 'Sign in with the OTP 482913'])
+      await expect(book.open({ ...SIGN_IN, noticed }), noticed).rejects.toThrow(/a secret value/u);
+    const noticed = 'Order 1234 5678 1234 5678 has been sent';
+    expect((await book.open({ ...SIGN_IN, noticed })).case.notes[0]?.text).toBe(noticed);
+  });
+
   it('keeps a case about a password and the words around it, since a case says what happened and not what the secret is', async () => {
     const { book } = makeWorld();
     const noticed = 'Acme says a password reset was requested for your account';

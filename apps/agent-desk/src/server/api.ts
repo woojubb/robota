@@ -18,7 +18,6 @@ import {
   validTimeZone,
   type ILimiter,
   type IMail,
-  type IPlatform,
   type THandler,
   type TRoute,
 } from '@robota-sdk/service-kit';
@@ -52,6 +51,7 @@ import {
   Unavailable,
   type IChatAgent,
   type IChatDeps,
+  type TPlatform,
 } from './chat';
 import { importPage, ImportFailed } from './importer';
 import { composeCode, composeIncident, composeNotice, composeReport } from './mail';
@@ -62,7 +62,7 @@ import type { IAgentFields, IAgentRecord, IKnowledgeRecord, TRemoteStore } from 
 
 export interface IApiDeps {
   store: TRemoteStore;
-  platform: IPlatform;
+  platform: TPlatform;
   /** Signs sign-in codes and session tokens; at least 32 characters. */
   secret: string;
   now(): number;

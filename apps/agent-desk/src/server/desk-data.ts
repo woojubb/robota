@@ -3,7 +3,9 @@
  * store's methods over RPC, and the retention and run-deletion alarm.
  */
 import { DurableObject } from 'cloudflare:workers';
-import { createPlatform, durableSql, type IPlatform } from '@robota-sdk/service-kit';
+import { PlatformClient } from '@robota-sdk/agent-platform/client';
+
+import { durableSql } from '@robota-sdk/service-kit';
 
 import { cleanRunDeletions } from './run-cleanup';
 import { STORE_METHODS, createStore, type IDeskStore } from './store';
@@ -16,14 +18,14 @@ interface IPlatformEnv {
 
 export class DeskData extends DurableObject<IPlatformEnv> {
   private readonly store: IDeskStore;
-  private readonly platform: IPlatform;
+  private readonly platform: PlatformClient;
   private lastSweep = 0;
 
   constructor(ctx: DurableObjectState, env: IPlatformEnv) {
     super(ctx, env);
     const { storage } = ctx;
     this.store = createStore(durableSql(storage));
-    this.platform = createPlatform({ baseUrl: env.PLATFORM_URL, key: env.PLATFORM_KEY });
+    this.platform = new PlatformClient({ baseUrl: env.PLATFORM_URL, token: env.PLATFORM_KEY });
     void ctx.blockConcurrencyWhile(() => this.schedule());
   }
 

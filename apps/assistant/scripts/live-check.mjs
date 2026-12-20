@@ -4,7 +4,7 @@
 // route is read, and the answer says so.
 import { randomBytes } from 'node:crypto';
 
-import { askSite } from '@robota-sdk/service-kit/delivery';
+import { askSite, fetchSite } from '@robota-sdk/service-kit/delivery';
 
 const ANSWER_TIMEOUT_MS = 180_000;
 /** How late a reminder may stand there. */
@@ -15,6 +15,12 @@ const MINUTE_MS = 60_000;
 /** Refusals of a service that works and only has no room now. */
 const NO_ROOM = ['person_daily_limit', 'service_daily_limit', 'rate_limited'];
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Whether a health answer is the assistant's. Only the assistant counts who is late: the visitor service,
+ * which had the hostname before, has a store of its own.
+ */
+export const isAssistant = (health) => Number.isInteger(health?.late);
 
 /** The wall clock of a zone at a moment: what an entry is made with. */
 export function wallClock(at, zone) {
@@ -38,21 +44,24 @@ export function wallClock(at, zone) {
 export const reminderMoment = (now) => Math.ceil((now + AHEAD_MS) / MINUTE_MS) * MINUTE_MS;
 
 async function openSession(site, token) {
-  const response = await fetch(`${site}/api/check/session`, {
+  const response = await fetchSite(`${site}/api/check/session`, {
     method: 'POST',
     headers: { authorization: `Bearer ${token}` },
-    signal: AbortSignal.timeout(30_000),
   });
   const cookie = response.headers.getSetCookie()[0]?.split(';')[0];
   if (!response.ok || !cookie) throw new Error(`no check session: ${response.status}`);
   return cookie;
 }
 
-/** Resolves to what was seen; throws when somebody who uses the service could not. */
-export async function checkLive(site, token, { every = 1_000 } = {}) {
+/** Resolves to what was seen; a required answer cannot be replaced by health or a full day. */
+export async function checkLive(site, token, { every = 1_000, requireAnswer = false } = {}) {
   const health = await askSite(site, '/api/health');
   if (health.body?.ok !== true) throw new Error(`health answers ${health.status}`);
-  if (!token) return 'healthy; without a check token nothing was said';
+  if (!isAssistant(health.body)) throw new Error(`another service answers at ${site}`);
+  if (!token) {
+    if (requireAnswer) throw new Error('a check token is required for a live answer');
+    return 'healthy; without a check token nothing was said';
+  }
 
   const cookie = await openSession(site, token);
   // Every request after the first names whose page is asking.
@@ -107,6 +116,7 @@ export async function checkLive(site, token, { every = 1_000 } = {}) {
   const said = `check-${name}`;
   const text = 'Reply with a short greeting.';
   await ask('POST', '/messages', { id: said, text, at: new Date().toISOString() });
+  let checkTurn;
   let told;
   const reminded = (items) =>
     (told ??= items.find(
@@ -119,10 +129,19 @@ export async function checkLive(site, token, { every = 1_000 } = {}) {
     Date.now() + ANSWER_TIMEOUT_MS,
     ({ items, turn: current }) => {
       reminded(items);
-      const answer = items.find((item) => item.cause === 'answer' && item.text.trim() !== '');
+      const checkMessage = items.find((item) => item.id === said && item.who === 'person');
+      if (checkMessage?.turn) checkTurn = checkMessage.turn;
+      const answer = items.find(
+        (item) =>
+          checkTurn &&
+          item.cause === 'answer' &&
+          item.turn === checkTurn &&
+          item.text.trim() !== '',
+      );
       if (answer) return 'answered';
-      if (NO_ROOM.includes(current?.reason)) return current.reason;
-      if (current?.state === 'failed') throw new Error(`the answer failed: ${current.reason}`);
+      if (!checkTurn || current?.id !== checkTurn) return undefined;
+      if (NO_ROOM.includes(current.reason)) return current.reason;
+      if (current.state === 'failed') throw new Error(`the answer failed: ${current.reason}`);
       return undefined;
     },
     'the answer',
@@ -130,5 +149,7 @@ export async function checkLive(site, token, { every = 1_000 } = {}) {
   if (!told) await until(rev, at + LATE_MS, ({ items }) => reminded(items), 'the reminder');
   const late = Math.max(0, Math.round((Date.parse(told.at) - at) / 1_000));
   await ask('DELETE', `/agenda/${id}`);
+  if (requireAnswer && answered !== 'answered')
+    throw new Error(`the live answer did not arrive: ${answered}`);
   return `${answered === 'answered' ? 'answered' : `no room for an answer (${answered})`}; a reminder came ${late} s after its time`;
 }

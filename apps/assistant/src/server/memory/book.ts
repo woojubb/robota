@@ -3,6 +3,7 @@ import {
   KNOWLEDGE_SCHEMA,
   KnowledgeWikiSync,
   WikiRefusedError,
+  carriesSecretValue,
   createSqlKnowledgeStore,
   type IClaim,
   type IWikiPage,
@@ -19,7 +20,6 @@ import {
 } from '../../shared/contract';
 import type { ICore } from '../person/core';
 import { refuse } from '../person/feature';
-import { isSecret } from './judge';
 
 export const BOOK_TABLES = [
   ...KNOWLEDGE_SCHEMA,
@@ -75,7 +75,7 @@ export function createBook(core: ICore) {
   const { sql } = core;
   const wiki = new KnowledgeWikiSync({
     store: createSqlKnowledgeStore(sql, { logEntries: LOG_ENTRIES }),
-    refuses: isSecret,
+    refuses: carriesSecretValue,
     now: () => new Date(core.now()),
     newId: () => core.newId(),
   });
@@ -108,7 +108,7 @@ export function createBook(core: ICore) {
 
   function file(input: IMemoryInput, turn: string | undefined): string {
     // "Door PIN" and "4821" are harmless one by one.
-    if (isSecret(`${input.name ?? ''} ${input.text}`))
+    if (carriesSecretValue(`${input.name ?? ''} ${input.text}`))
       throw new WikiRefusedError('secret', 'The name and the text together tell a secret');
     const { claimId } = wiki.remember({
       pageId: pageIdOf(input),

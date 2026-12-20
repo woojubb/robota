@@ -1,4 +1,5 @@
 /** A mail that waits: to whom and the exact words, to send, change or leave; later, what became of it. */
+import { looksLikeAddress } from '@robota-sdk/service-kit/web';
 import { useId, useState, type ReactNode } from 'react';
 
 import { LIMITS } from '../../shared/contract';
@@ -33,8 +34,7 @@ export function LetterCard(props: ILetterCardProps) {
 
 function useFieldProblem(letter: ILetter): { field: keyof ILetter; text: string } | undefined {
   const { problems } = useWords(words);
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(letter.to.trim()))
-    return { field: 'to', text: problems.address };
+  if (!looksLikeAddress(letter.to.trim())) return { field: 'to', text: problems.address };
   if (!letter.subject.trim()) return { field: 'subject', text: problems.subject };
   return letter.body.trim() ? undefined : { field: 'body', text: problems.body };
 }

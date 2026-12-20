@@ -3,7 +3,8 @@ import { createECDH, createPublicKey, verify } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { encryptPush } from '../encrypt.js';
-import { createPushSender, isPushDevice, type IPushDevice } from '../sender.js';
+import type { IPushDevice } from '../request.js';
+import { createPushSender, isPushDevice } from '../sender.js';
 import { deviceOf, newBrowser, openPush, type IBrowser } from './browser.js';
 
 const bytes = (...parts: string[]) => Buffer.from(parts.join(''), 'base64url');
@@ -37,6 +38,7 @@ const RFC = {
 const NOW = Date.parse('2026-12-19T09:00:00Z');
 const ENDPOINT = 'https://push.example.com/send/abc';
 const MESSAGE = { title: 'Desk', body: 'Tax papers', pos: 41 };
+const HOW = { keptSeconds: 3_600, urgency: 'high', topic: 'pos-41' } as const;
 
 function setting(
   answer: () => Promise<Response> = async () => new Response(null, { status: 201 }),
@@ -77,7 +79,7 @@ describe('the body of a push message', () => {
   it('opens with the keys of the browser it is for, and no others', async () => {
     expect(openPush(RFC.body, RFC.browser)).toBe(RFC.words);
     const { sender, sent, browser, device } = setting();
-    expect(await sender.send(device, MESSAGE)).toBe('taken');
+    expect(await sender.send(device, MESSAGE, HOW)).toBe('taken');
     const body = sent[0]?.init.body as Uint8Array;
     expect(JSON.parse(openPush(body, browser))).toEqual(MESSAGE);
     expect(() => openPush(body, newBrowser())).toThrow();
@@ -85,8 +87,8 @@ describe('the body of a push message', () => {
 
   it('is never the same twice', async () => {
     const { sender, sent, device } = setting();
-    await sender.send(device, MESSAGE);
-    await sender.send(device, MESSAGE);
+    await sender.send(device, MESSAGE, HOW);
+    await sender.send(device, MESSAGE, HOW);
     const [first, second] = sent.map(({ init }) => Buffer.from(init.body as Uint8Array));
     expect(first?.subarray(0, 86).equals(second?.subarray(0, 86) ?? Buffer.alloc(0))).toBe(false);
   });
@@ -95,7 +97,7 @@ describe('the body of a push message', () => {
 describe('the request to the push service', () => {
   it('is signed for that service by the key the browser subscribed with', async () => {
     const { sender, sent, publicKey, device } = setting();
-    await sender.send(device, MESSAGE);
+    await sender.send(device, MESSAGE, HOW);
     const headers = new Headers(sent[0]?.init.headers);
     const [, token = '', key] =
       /^vapid t=([\w.-]+), k=([\w-]+)$/u.exec(headers.get('authorization') ?? '') ?? [];
@@ -120,9 +122,9 @@ describe('the request to the push service', () => {
     ).toBe(true);
   });
 
-  it('is kept for an hour, and replaces an earlier one about the same thing', async () => {
+  it('says how long it is kept, how urgent it is and what it is about', async () => {
     const { sender, sent, device } = setting();
-    await sender.send(device, MESSAGE);
+    await sender.send(device, MESSAGE, HOW);
     const { url, init } = sent[0] ?? { url: '', init: {} };
     expect(url).toBe(ENDPOINT);
     expect(init).toMatchObject({ method: 'POST', redirect: 'manual' });
@@ -148,12 +150,12 @@ describe('what a push service says', () => {
     [413, 'refused'],
   ])('%i means %s', async (status, meaning) => {
     const { sender, device } = setting(async () => new Response(null, { status }));
-    expect(await sender.send(device, MESSAGE)).toBe(meaning);
+    expect(await sender.send(device, MESSAGE, HOW)).toBe(meaning);
   });
 
   it('nothing at all means later, after five seconds at most', async () => {
     const failing = setting(() => Promise.reject(new TypeError('network')));
-    expect(await failing.sender.send(failing.device, MESSAGE)).toBe('later');
+    expect(await failing.sender.send(failing.device, MESSAGE, HOW)).toBe('later');
 
     vi.useFakeTimers();
     let asked: () => void = () => undefined;
@@ -163,7 +165,7 @@ describe('what a push service says', () => {
       return new Promise(() => undefined);
     });
     let answer: string | undefined;
-    void silent.sender.send(silent.device, MESSAGE).then((said) => (answer = said));
+    void silent.sender.send(silent.device, MESSAGE, HOW).then((said) => (answer = said));
     await under;
     await vi.advanceTimersByTimeAsync(4_999);
     expect(answer).toBeUndefined();
@@ -197,7 +199,7 @@ describe('a device', () => {
     ]) {
       expect(isPushDevice(at(endpoint)), endpoint).toBe(false);
       const { sender, sent } = setting();
-      expect(await sender.send(at(endpoint), MESSAGE)).toBe('refused');
+      expect(await sender.send(at(endpoint), MESSAGE, HOW)).toBe('refused');
       expect(sent).toEqual([]);
     }
   });
@@ -214,7 +216,7 @@ describe('a device', () => {
     const nowhere = Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 1)]).toString('base64url');
     const { sender, sent } = setting();
     expect(
-      await sender.send({ endpoint: ENDPOINT, keys: { p256dh: nowhere, auth } }, MESSAGE),
+      await sender.send({ endpoint: ENDPOINT, keys: { p256dh: nowhere, auth } }, MESSAGE, HOW),
     ).toBe('refused');
     expect(sent).toEqual([]);
   });
@@ -222,11 +224,11 @@ describe('a device', () => {
 
 it('a message longer than a push service takes is refused here', async () => {
   const { sender, sent, device } = setting();
-  expect(await sender.send(device, { ...MESSAGE, body: 'a'.repeat(4_000) })).toBe('refused');
+  expect(await sender.send(device, { ...MESSAGE, body: 'a'.repeat(4_000) }, HOW)).toBe('refused');
   expect(sent).toEqual([]);
 });
 
 it('a service without its private key sends nothing', async () => {
   const sender = createPushSender({ publicKey: '', privateKey: '', subject: 'https://desk.test' });
-  expect(await sender.send(deviceOf(newBrowser(), ENDPOINT), MESSAGE)).toBe('refused');
+  expect(await sender.send(deviceOf(newBrowser(), ENDPOINT), MESSAGE, HOW)).toBe('refused');
 });

@@ -1,7 +1,8 @@
+import { CallError, pauseAfter, sleep } from '@robota-sdk/service-kit/web';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 
 import type { IDecisionBody, ISayBody, ITurnView } from '../../shared/contract';
-import { ApiError, failureOf, type TFailure } from '../api';
+import { failureOf, type TFailure } from '../api';
 import { readStored, writeStored } from '../locale';
 
 /**
@@ -116,29 +117,13 @@ const TRANSIENT: ReadonlySet<TFailure> = new Set([
 const READ_ATTEMPTS = 7;
 /** How often a message is sent by itself before the visitor is asked. */
 const SAY_ATTEMPTS = 4;
-const FIRST_BACKOFF_MS = 1_000;
-const MAX_BACKOFF_MS = 10_000;
+/** Somebody looks at the page and waits. */
+const LONGEST_PAUSE_MS = 10_000;
 const TURN_ID_BYTES = 16;
 /** How often an open card asks whether it still can be sent. */
 const CARD_CHECK_MS = 60_000;
 /** The least time between two reads that bring nothing new, should the server not hold them open. */
 const IDLE_READ_MS = 1_000;
-
-function waitFor(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal.aborted) return reject(signal.reason as Error);
-    const timer = setTimeout(done, ms);
-    function done() {
-      signal.removeEventListener('abort', stop);
-      resolve();
-    }
-    function stop() {
-      clearTimeout(timer);
-      reject(signal.reason as Error);
-    }
-    signal.addEventListener('abort', stop, { once: true });
-  });
-}
 
 interface IStored {
   conversationId?: string;
@@ -165,11 +150,12 @@ export function randomTurnId(): string {
     .replace(/=+$/u, '');
 }
 
-const backoff = (failures: number) =>
-  Math.min(FIRST_BACKOFF_MS * 2 ** (failures - 1), MAX_BACKOFF_MS);
-
 export function createConversation(port: ITurnPort, options: IOptions = {}): IConversation {
-  const { storageKey, sleep = waitFor, now = Date.now, newTurnId = randomTurnId } = options;
+  const { storageKey, now = Date.now, newTurnId = randomTurnId } = options;
+  const rest = async (ms: number, signal: AbortSignal) => {
+    await (options.sleep ?? sleep)(ms, signal);
+    signal.throwIfAborted();
+  };
   const listeners = new Set<() => void>();
   const stored = restore(storageKey);
   let nextKey = 0;
@@ -251,14 +237,14 @@ export function createConversation(port: ITurnPort, options: IOptions = {}): ICo
       } catch (error) {
         if (signal.aborted || !TRANSIENT.has(failureOf(error)) || ++failures >= READ_ATTEMPTS)
           throw error;
-        await sleep(backoff(failures), signal);
+        await rest(pauseAfter(failures, LONGEST_PAUSE_MS), signal);
         continue;
       }
       if (signal.aborted) return;
       const changed = JSON.stringify(next) !== JSON.stringify(turn);
       if (changed) take(key, next);
       turn = next;
-      if (!changed && now() - asked < IDLE_READ_MS) await sleep(IDLE_READ_MS, signal);
+      if (!changed && now() - asked < IDLE_READ_MS) await rest(IDLE_READ_MS, signal);
     }
   }
 
@@ -304,13 +290,13 @@ export function createConversation(port: ITurnPort, options: IOptions = {}): ICo
         return await port.say(body, signal);
       } catch (error) {
         if (signal.aborted) throw error;
-        const lost = error instanceof ApiError && error.lost;
+        const lost = error instanceof CallError && error.lost;
         // Too many requests is said before anybody looks at the message, so it leaves open what any
         // earlier try became. Every other refusal is about this very turn: it was not taken.
         if (lost) update(key, { unsure: true });
         else if (failureOf(error) !== 'rate_limited') update(key, { unsure: undefined });
         if (!lost || failures >= SAY_ATTEMPTS) throw error;
-        await sleep(backoff(failures), signal);
+        await rest(pauseAfter(failures, LONGEST_PAUSE_MS), signal);
       }
     }
   }

@@ -1,5 +1,5 @@
-import { createPlatform } from '@robota-sdk/service-kit';
-import { fakePlatform } from '@robota-sdk/service-kit/testing';
+import { PlatformClient } from '@robota-sdk/agent-platform/client';
+import { fakePlatform } from '@robota-sdk/agent-platform-robota/testing';
 import { describe, expect, it } from 'vitest';
 
 import { cleanRunDeletions } from '../run-cleanup';
@@ -7,9 +7,9 @@ import { createStore, remoteOf, RUN_SUBMISSION_LEASE_MS } from '../store';
 import { harness, makeAgent, newTurnId, publishAgent, START, type IHarness } from './helpers';
 
 function client(h: IHarness) {
-  return createPlatform({
+  return new PlatformClient({
     baseUrl: 'https://platform.test',
-    key: 'test-key',
+    token: 'test-key',
     fetch: h.platform.fetch,
     pause: async () => undefined,
   });
@@ -135,9 +135,9 @@ describe('platform run cleanup', () => {
     let started!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
     const atPut = new Promise<void>((resolve) => (started = resolve));
-    const platform = createPlatform({
+    const platform = new PlatformClient({
       baseUrl: 'https://platform.test',
-      key: 'test-key',
+      token: 'test-key',
       fetch: async (input, init) => {
         if (init?.method === 'PUT' && new URL(String(input)).pathname.startsWith('/v1/runs/')) {
           started();
@@ -171,9 +171,9 @@ describe('platform run cleanup', () => {
     expect(fake.runs.has(id)).toBe(true);
     await cleanRunDeletions(
       remoteOf(h.store),
-      createPlatform({
+      new PlatformClient({
         baseUrl: 'https://platform.test',
-        key: 'test-key',
+        token: 'test-key',
         fetch: fake.fetch,
       }),
       () => h.clock.now,
@@ -224,9 +224,9 @@ describe('platform run cleanup', () => {
     ];
     let h!: IHarness;
     let remove: (() => Promise<void>) | undefined;
-    const platform = createPlatform({
+    const platform = new PlatformClient({
       baseUrl: 'https://platform.test',
-      key: 'test-key',
+      token: 'test-key',
       fetch: async (input, init) => {
         if (init?.method === 'GET' && new URL(String(input)).pathname.startsWith('/v1/runs/')) {
           const pending = remove;

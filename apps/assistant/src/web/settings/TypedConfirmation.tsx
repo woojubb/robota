@@ -1,10 +1,8 @@
 /** For what cannot be taken back: the button works once what is asked for has been typed. */
-import { useState, type ReactNode } from 'react';
+import { useTyped } from '@robota-sdk/service-kit/web';
+import type { ReactNode } from 'react';
 
 import { Button, Dialog, TextField } from '../ui';
-
-const same = (typed: string, expected: string) =>
-  typed.trim().normalize('NFC').toLowerCase() === expected.trim().normalize('NFC').toLowerCase();
 
 export function TypedConfirmation(props: {
   title: string;
@@ -18,8 +16,7 @@ export function TypedConfirmation(props: {
   onClose: () => void;
   children?: ReactNode;
 }) {
-  const [typed, setTyped] = useState('');
-  const confirmed = same(typed, props.expected);
+  const { confirmed, field } = useTyped(props.expected);
   return (
     <Dialog title={props.title} onClose={props.onClose}>
       <form
@@ -31,15 +28,7 @@ export function TypedConfirmation(props: {
         }}
       >
         <p>{props.text}</p>
-        <TextField
-          label={props.prompt}
-          value={typed}
-          data-first=""
-          autoComplete="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          onChange={(event) => setTyped(event.target.value)}
-        />
+        <TextField label={props.prompt} data-first="" {...field} />
         {props.children}
         <div className="actions">
           <Button type="submit" kind="danger" disabled={!confirmed || props.busy}>

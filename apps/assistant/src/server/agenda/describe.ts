@@ -1,7 +1,7 @@
 /** Entries in words for a model: what is stored, with weekday, date, time and zone, to be repeated as it is. */
+import { namedDate, namedMoment, WEEKDAYS, zonedParts } from '@robota-sdk/service-kit';
+
 import type { IEntryView, IRepeat } from '../../shared/contract';
-import { namedDate, namedMoment, WEEKDAYS } from '../time/named';
-import { zonedParts } from '../time/zone';
 
 const MINUTE_MS = 60_000;
 const SHORTEST_MONTH = 28;

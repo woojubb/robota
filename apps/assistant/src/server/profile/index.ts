@@ -1,11 +1,10 @@
 /** Who the person is to the assistant, and how it may speak up. */
-import { validTimeZone, bounded } from '@robota-sdk/service-kit';
+import { bounded, isClock, quietUntil, validTimeZone } from '@robota-sdk/service-kit';
 
 import { LIMITS, LOCALES, type IProfile, type TLocale } from '../../shared/contract';
 import type { ICore } from '../person/core';
 import { refuse, type IFeature } from '../person/feature';
 import type { IHost, IPorts, IProfiles } from '../person/ports';
-import { addDays, isClock, zonedParts, zonedTime } from '../time/zone';
 import { words } from '../messages/thread';
 
 export interface IOpening {
@@ -34,6 +33,16 @@ const fields = (value: unknown): Record<string, unknown> =>
 
 const nameOf = (value: unknown): string =>
   bounded(value, LIMITS.nameChars, { allowEmpty: true }) ?? refuse('invalid');
+
+/** What a model gave a value: it writes `null` for what it leaves out. */
+const given = (value: unknown): unknown =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? Object.fromEntries(
+        Object.entries(value).flatMap(([name, part]) =>
+          part === null || part === undefined ? [] : [[name, given(part)]],
+        ),
+      )
+    : value;
 
 export function createProfile(core: ICore, ports: IPorts, _host: IHost) {
   const row = () => core.sql.all('SELECT * FROM profile')[0] ?? refuse('unavailable');
@@ -66,19 +75,9 @@ export function createProfile(core: ICore, ports: IPorts, _host: IHost) {
     openedAt: () => Number(row()['opened_at']),
     quietUntil(now) {
       const kept = row();
-      const [from, to, zone] = [
-        String(kept['quiet_from']),
-        String(kept['quiet_to']),
-        String(kept['zone']),
-      ];
-      if (kept['quiet_on'] !== 1 || from === to) return undefined;
-      const { date, time } = zonedParts(now, zone);
-      const within = from < to ? time >= from && time < to : time >= from || time < to;
-      if (!within) return undefined;
-      const overMidnight = from > to && time >= from;
-      const end = zonedTime(overMidnight ? addDays(date, 1) : date, to, zone);
-      // An hour that comes twice may show a time within them when they are over.
-      return end > now ? end : undefined;
+      if (kept['quiet_on'] !== 1) return undefined;
+      const hours = { from: String(kept['quiet_from']), to: String(kept['quiet_to']) };
+      return quietUntil(hours, now, String(kept['zone']));
     },
   };
 
@@ -115,7 +114,7 @@ export function createProfile(core: ICore, ports: IPorts, _host: IHost) {
     });
   }
 
-  const feature: IFeature = {
+  const feature = {
     name: 'profile',
     tables: TABLES,
     routes: {
@@ -154,8 +153,8 @@ export function createProfile(core: ICore, ports: IPorts, _host: IHost) {
             },
           },
         },
-        run(args) {
-          const now = apply(args);
+        run({ callMe, speech, zone, briefing, quiet }) {
+          const now = apply(fields(given({ callMe, speech, zone, briefing, quiet })));
           return {
             output: `Kept. Now: ${JSON.stringify({ callMe: now.callMe, speech: now.speech, zone: now.zone, briefing: now.briefing, quiet: now.quiet })}`,
           };
@@ -163,7 +162,7 @@ export function createProfile(core: ICore, ports: IPorts, _host: IHost) {
       },
     ],
     export: () => ({ profile: port.get() }),
-  };
+  } satisfies IFeature;
 
   return {
     port,
