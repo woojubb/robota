@@ -308,6 +308,8 @@ Full documentation lives at **[docs.robota.io](https://docs.robota.io/en/)**.
 Hosted service operators can use the [Platform delivery and recovery](./apps/agent-server/docs/README.md),
 [Front Desk](./apps/agent-desk/docs/README.md), and [assistant](./apps/assistant/docs/README.md)
 runbooks.
+The hosted delivery workflow deploys only affected components on ordinary `main` pushes.
+If it cannot verify the previous delivery, it safely delivers all components.
 
 ## Repository Scope
 
