@@ -694,6 +694,15 @@ export function ConnectorsView({ api }: { readonly api: IPersonalApi }): React.R
             unavailable={uncertainScopes.has(connector.id)}
             scopeReady={scopeReady.has(connector.id)}
             scopeSupported={initialFenceDone}
+            onRetry={() =>
+              void run(async (current) => {
+                const { connector: checked } = await scopeRequest(
+                  (signal) => api.connector(connector.id, signal, true),
+                  DISCOVERY_TIMEOUT_MS,
+                );
+                if (current()) applyView(checked);
+              }, connector.id)
+            }
             onConnect={(typed) =>
               void run(async (current) => {
                 setMessage(undefined);
