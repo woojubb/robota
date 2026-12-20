@@ -4,8 +4,6 @@ name: Platform delivery
 # an agent run through it (apps/agent-server/scripts/deliver.mjs). Robota Front Desk, which runs on that
 # server, follows it in each environment (apps/agent-desk/scripts/deliver.mjs). Production waits for both in
 # staging, so a server change that breaks the service on top stops there.
-# The assistant's staging (apps/assistant/scripts/deliver.mjs) runs on the production server, whose agents
-# really answer, so it follows that one and holds nobody back.
 # Dispatched with a storage-compatible commit, it delivers that earlier commit of main again.
 # Then the server does not wait for Front Desk, which refuses a commit older than its stored data: a server
 # that has to go back must not be held by it.
@@ -113,25 +111,3 @@ jobs:
     environment: production
     timeout-minutes: 15
     steps: *desk
-
-  assistant-staging:
-    needs: production
-    runs-on: ubuntu-latest
-    environment: staging
-    timeout-minutes: 15
-    steps: &assistant
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.commit }}
-          fetch-depth: 0
-          persist-credentials: false
-      - run: git merge-base --is-ancestor HEAD origin/main
-      - uses: ./.github/actions/ci-setup
-        with:
-          install: 'false'
-      - run: pnpm install --frozen-lockfile --filter robota-assistant...
-      - run: pnpm --filter robota-assistant deliver --env=${{ github.job == 'assistant-staging' && 'staging' || 'production' }}
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          CHECK_TOKEN: ${{ secrets.ASSISTANT_CHECK_TOKEN }}
