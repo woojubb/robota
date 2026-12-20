@@ -15,6 +15,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { checkDelivered } from './run-check.mjs';
+import { readDeliveryUsage, waitForDeliveryLimit } from './delivery-project.mjs';
 import {
   deliveredVersion,
   executorApplication,
@@ -105,9 +106,17 @@ if (!quiesced && protocolAt(live) !== protocolAt(commit))
   throw new Error(
     `${name}: the command protocol changed since ${live}; deliver it quiesced (docs/README.md)`,
   );
+const deliveryBefore = name === 'production' ? await readDeliveryUsage(target.api, key) : undefined;
+const repairLimit = deliveryBefore?.dailyUnitLimit === 20_000;
 const before = executorApplication(listed(['containers', 'list', '--json']), name);
 const beforeAttestation = await readExecutorAttestation(target.api);
-wrangler(['deploy', ...target.flags, '--message', `commit ${commit}`]);
+wrangler([
+  'deploy',
+  ...target.flags,
+  ...(repairLimit ? ['--var', `DELIVERY_PROJECT_ID:${deliveryBefore.projectId}`] : []),
+  '--message',
+  `commit ${commit}`,
+]);
 const after = executorApplication(listed(['containers', 'list', '--json']), name);
 const version = deliveredVersion(
   listed(['deployments', 'list', '--json', ...target.flags]),
@@ -122,6 +131,7 @@ const changed = await waitForExecutorRollout({
   attestation: () => readExecutorAttestation(target.api),
   instances: (id) => listed(['containers', 'instances', id, '--json']),
 });
+if (repairLimit) await waitForDeliveryLimit(target.api, key, deliveryBefore);
 const checked = await checkDelivered(name, target.api, key, { requireRun: changed });
 console.log(`${name}: ${commit} delivered`);
 // On a line of its own, where the workflow shows a warning as one.

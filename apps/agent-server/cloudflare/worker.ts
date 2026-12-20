@@ -35,6 +35,7 @@ import {
   type IHostedLimits,
   type ILimitVariables,
 } from './limits.js';
+import { migrateDeliverySmokeDailyUnits } from './delivery-smoke-limit-migration.js';
 import {
   migrateMemberProjectDailyUnits,
   migrateMemberProjectDailyUnitsToMillion,
@@ -83,6 +84,8 @@ export interface IEnv extends ILimitVariables {
   MAIL_LIMITER?: RateLimit;
   /** What this deployment is called, which a restore of its data has to repeat. */
   ENVIRONMENT?: string;
+  /** The delivery key's public project id, read from that key before deployment. */
+  DELIVERY_PROJECT_ID?: string;
   /** The hostname that serves machines: the run and management API with bearer credentials only. */
   API_HOST?: string;
   /** The hostname that serves people: the console, sign-in and management. */
@@ -220,6 +223,19 @@ export class PlatformData extends DurableObject<IEnv> implements IRestorable {
     });
     migrateMemberProjectDailyUnits(ctx.storage);
     migrateMemberProjectDailyUnitsToMillion(ctx.storage);
+    if (env.ENVIRONMENT === 'production' && env.DELIVERY_PROJECT_ID) {
+      try {
+        const result = migrateDeliverySmokeDailyUnits(
+          ctx.storage,
+          env.ENVIRONMENT,
+          env.DELIVERY_PROJECT_ID,
+        );
+        if (result === 'skipped')
+          console.warn('Delivery project limit migration skipped: target is missing or ambiguous');
+      } catch (error) {
+        report(error, 'Delivery project limit migration');
+      }
+    }
   }
 
   override fetch(request: Request): Promise<Response> {
