@@ -35,6 +35,7 @@ import {
   type IHostedLimits,
   type ILimitVariables,
 } from './limits.js';
+import { migrateMemberProjectDailyUnits } from './member-limit-migration.js';
 import { offerOf } from './offer.js';
 import { RECOVERY_PATH, answerRecovery, restoreStorage, type IRestorable } from './recovery.js';
 
@@ -209,6 +210,7 @@ export class PlatformData extends DurableObject<IEnv> implements IRestorable {
       runRetentionDays: retentionDays(env),
       report,
     });
+    migrateMemberProjectDailyUnits(ctx.storage);
   }
 
   override fetch(request: Request): Promise<Response> {
