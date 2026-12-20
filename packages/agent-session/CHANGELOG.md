@@ -1,5 +1,12 @@
 # @robota-sdk/agent-session
 
+## 3.4.1
+### Patch Changes
+
+- e3dd4b9: `Session.getMessageCount()` returns the messages the conversation holds, as its saved record counts them, instead of the turns completed in this process. A resumed session no longer reports zero messages in `/cost`, a cleared one reports zero, and `/compact` reports the messages it removed.
+- Updated dependencies [ff74893]
+  - @robota-sdk/agent-core@3.5.0
+
 ## 3.4.0
 ### Minor Changes
 

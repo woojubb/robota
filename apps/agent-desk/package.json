@@ -1,6 +1,6 @@
 {
   "name": "robota-agent-desk",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "Robota Front Desk: people make an AI agent that answers for them and share it; every agent runs on the hosted Robota platform through its public API",

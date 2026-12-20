@@ -1,5 +1,15 @@
 # @robota-sdk/agent-product
 
+## 4.0.0
+### Major Changes
+
+- 8f697c4: Remove the public `./personal` subpath. Imports from `@robota-sdk/agent-product/personal` stop resolving in this major version. The personal-agent domain now belongs to the personal agent app, with no SDK replacement. Consumers that still need the subpath should stay on 3.x while they migrate their integration.
+
+### Patch Changes
+
+- Updated dependencies [ff74893]
+  - @robota-sdk/agent-core@3.5.0
+
 ## 3.10.0
 ### Minor Changes
 
