@@ -210,8 +210,8 @@ importers:
         specifier: npm:@robota-sdk/agent-transport@4.2.0
         version: 4.2.0(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(@robota-sdk/agent-keyring@3.2.2)(@robota-sdk/agent-remote-pairing@3.3.0)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(ws@8.21.1)(zod@4.6.7)
       '@robota-sdk/agent-ui-web':
-        specifier: npm:@robota-sdk/agent-ui-web@3.5.1
-        version: 3.5.1(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(@robota-sdk/agent-keyring@3.2.2)(@robota-sdk/agent-remote-pairing@3.3.0)(@types/react@19.2.17)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(react@19.2.8)(ws@8.21.1)(zod@4.6.7)
+        specifier: npm:@robota-sdk/agent-ui-web@3.5.2
+        version: 3.5.2(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(@robota-sdk/agent-keyring@3.2.2)(@robota-sdk/agent-remote-pairing@3.3.0)(@types/react@19.2.17)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(react@19.2.8)(ws@8.21.1)(zod@4.6.7)
       '@robota-sdk/product-config':
         specifier: npm:@robota-sdk/product-config@3.2.2
         version: 3.2.2
@@ -1573,8 +1573,8 @@ importers:
         specifier: npm:@robota-sdk/agent-transport@4.2.0
         version: 4.2.0(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(@robota-sdk/agent-keyring@3.2.2)(@robota-sdk/agent-remote-pairing@3.3.0)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(ws@8.21.1)(zod@4.6.7)
       '@robota-sdk/agent-ui-terminal':
-        specifier: npm:@robota-sdk/agent-ui-terminal@3.4.1
-        version: 3.4.1(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(@robota-sdk/agent-keyring@3.2.2)(@robota-sdk/agent-remote-pairing@3.3.0)(@types/react@19.2.17)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(ws@8.21.1)(zod@4.6.7)
+        specifier: npm:@robota-sdk/agent-ui-terminal@3.4.2
+        version: 3.4.2(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(@robota-sdk/agent-keyring@3.2.2)(@robota-sdk/agent-remote-pairing@3.3.0)(@types/react@19.2.17)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(ws@8.21.1)(zod@4.6.7)
       '@robota-sdk/product-config':
         specifier: npm:@robota-sdk/product-config@3.2.2
         version: 3.2.2
@@ -1781,8 +1781,8 @@ importers:
   packages/agent-gui-web:
     dependencies:
       '@robota-sdk/agent-ui-web':
-        specifier: npm:@robota-sdk/agent-ui-web@3.5.1
-        version: 3.5.1(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(@robota-sdk/agent-keyring@3.2.2)(@robota-sdk/agent-remote-pairing@3.3.0)(@types/react@19.2.17)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(react@19.2.8)(ws@8.21.1)(zod@4.6.7)
+        specifier: npm:@robota-sdk/agent-ui-web@3.5.2
+        version: 3.5.2(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(@robota-sdk/agent-keyring@3.2.2)(@robota-sdk/agent-remote-pairing@3.3.0)(@types/react@19.2.17)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(react@19.2.8)(ws@8.21.1)(zod@4.6.7)
       react:
         specifier: 19.2.8
         version: 19.2.8
@@ -5432,12 +5432,12 @@ packages:
       zod:
         optional: true
 
-  '@robota-sdk/agent-ui-terminal@3.4.1':
-    resolution: {integrity: sha512-0fM54949gCa1GdZJCShjue7qTcFOgkAyR9AG8daEk3XNgv2+mv78K6WDMn6QQdCfmHh9yh/W1qvDS1UAn4MJ7g==}
+  '@robota-sdk/agent-ui-terminal@3.4.2':
+    resolution: {integrity: sha512-lHbbYiinp+qMLcRfuaZQSuba2Ca0XiIhYN1i0vJ7DptD/KN8gf9ZcMbfoOvwztyYzXEAhAC9cpQo2NwtIDqsJg==}
     engines: {node: '>=22.12.0'}
 
-  '@robota-sdk/agent-ui-web@3.5.1':
-    resolution: {integrity: sha512-IUqNpgcwnmGT9KgDmNR1XUXc2dAGCRzBmxCSsc5mycA8NnkQWIbX3RCGREhsulPgQDOzn3D4LSn/ljZfzcmflw==}
+  '@robota-sdk/agent-ui-web@3.5.2':
+    resolution: {integrity: sha512-ykE3TxNMCNkY9Mp2+5TPT16nxOxUBGfYsEpXkwEm/NQNr2kQskplaQHa5SQ6q+BsS8P42fhjKoW7Uso+TDomiA==}
     engines: {node: '>=22.12.0'}
     peerDependencies:
       react: '>=18'
@@ -15769,7 +15769,7 @@ snapshots:
       ws: 8.21.1
       zod: 4.6.7
 
-  '@robota-sdk/agent-ui-terminal@3.4.1(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(@robota-sdk/agent-keyring@3.2.2)(@robota-sdk/agent-remote-pairing@3.3.0)(@types/react@19.2.17)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(ws@8.21.1)(zod@4.6.7)':
+  '@robota-sdk/agent-ui-terminal@3.4.2(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(@robota-sdk/agent-keyring@3.2.2)(@robota-sdk/agent-remote-pairing@3.3.0)(@types/react@19.2.17)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(ws@8.21.1)(zod@4.6.7)':
     dependencies:
       '@robota-sdk/agent-core': 3.4.0
       '@robota-sdk/agent-framework': 3.4.0
@@ -15799,7 +15799,7 @@ snapshots:
       - ws
       - zod
 
-  '@robota-sdk/agent-ui-web@3.5.1(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(@robota-sdk/agent-keyring@3.2.2)(@robota-sdk/agent-remote-pairing@3.3.0)(@types/react@19.2.17)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(react@19.2.8)(ws@8.21.1)(zod@4.6.7)':
+  '@robota-sdk/agent-ui-web@3.5.2(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(@robota-sdk/agent-keyring@3.2.2)(@robota-sdk/agent-remote-pairing@3.3.0)(@types/react@19.2.17)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(react@19.2.8)(ws@8.21.1)(zod@4.6.7)':
     dependencies:
       '@robota-sdk/agent-core': 3.4.0
       '@robota-sdk/agent-interface': 3.4.0(@robota-sdk/agent-core@3.4.0)
