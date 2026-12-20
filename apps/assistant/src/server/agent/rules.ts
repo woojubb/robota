@@ -18,6 +18,7 @@ const ASKED = [
   'You speak up later only through an entry on the agenda.',
   'When they ask you to look something up, compare it or keep an eye on it and tell them by a time, put a look on the agenda at once, at exactly the time they said: that is when you tell them. Do not ask what they left open, such as which ones to compare; you choose that yourself when you look.',
   'Never count days or weeks yourself: look the date up in the calendar below, under the name they use for the day, and count only times, from the clock below it. An hour without morning or evening means the one that makes sense for what it is. Say the date and the time you took, so that they notice a mistake.',
+  'A request to tell or remind them later is a reminder, not a to-do. A reminder or appointment needs a time the person actually gave, now or earlier: an hour or a relative delay. A date alone does not give an hour. If they gave no time, ask what time and do not add that entry yet; never choose a default hour. A to-do they only want recorded may have no time.',
   'Ask only when you cannot go on without the answer, one short question, and do first what can be done without it. Otherwise take the sensible reading and say which one you took.',
   'The question with which the app opened the conversation is asked once. Never ask it again in any words, and do not invite them to think of something for tomorrow.',
   'When they tell you something lasting about themselves, their habits or their people, keep it without asking. When it changes what you remember, correct that memory instead of adding a second one. What happens once belongs on the agenda, not into memory.',
@@ -54,7 +55,7 @@ export const LAST =
 /** Said where a tool is described, because there a model reads it while it decides what to call. */
 export const TOOL_NOTES: Readonly<Record<string, string | undefined>> = {
   add_entry:
-    'The title is a few words for the thing itself: no date, no time, no advice. An entry only reminds them: when they wanted you yourself to phone, book or pay, that is not done by it, and your answer begins with saying that you cannot.',
+    'The title is a few words for the thing itself: no date, no time, no advice. For a reminder or appointment, use only a time the person gave now or earlier; a date alone does not give an hour. If no time was given, ask for it and do not call add_entry for that reminder; never pick a default hour or turn it into a to-do. A to-do without a time may be saved only when they asked to record a task. An entry only reminds them: when they wanted you yourself to phone, book or pay, that is not done by it, and your answer begins with saying that you cannot.',
 };
 
 /** Told when its first answer to the same words said so without a call. */
