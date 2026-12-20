@@ -1,9 +1,8 @@
 name: Platform delivery
 
-# Every commit on main is delivered to the hosted server: staging first, then production, each followed by
-# an agent run through it (apps/agent-server/scripts/deliver.mjs). Robota Front Desk and the assistant
-# follow it in each environment. Production waits for all three in staging, so a server change that breaks
-# either service on top stops there.
+# Each hosted service is delivered when its live code or workspace inputs differ from main. The server's
+# actual deployments keep their model and tool check (apps/agent-server/scripts/deliver.mjs), and changes
+# to server inputs also check Front Desk and the assistant.
 # Dispatched with a storage-compatible commit, it delivers that earlier commit of main again.
 # Then the server does not wait for either service, which may refuse a commit older than its stored data:
 # a server that has to go back must not be held by them.
@@ -29,6 +28,10 @@ jobs:
     environment: staging
     timeout-minutes: 45
     outputs:
+      platform: ${{ steps.plan.outputs.platform || steps.full.outputs.platform }}
+      desk: ${{ steps.plan.outputs.desk || steps.full.outputs.desk }}
+      assistant: ${{ steps.plan.outputs.assistant || steps.full.outputs.assistant }}
+      none: ${{ steps.plan.outputs.none || steps.full.outputs.none }}
       assistant_delivery: ${{ steps.target.outputs.assistant_delivery }}
     steps: &deliver
       - uses: actions/checkout@v7
@@ -39,6 +42,20 @@ jobs:
           persist-credentials: false
       # Only a commit of main holds the deploy credential; nothing from the checkout has run yet.
       - run: git merge-base --is-ancestor HEAD origin/main
+      - name: Deliver the selected earlier commit fully
+        id: full
+        if: ${{ github.event_name != 'push' }}
+        shell: bash
+        run: |
+          printf '%s\n' 'platform=true' 'desk=true' 'assistant=true' 'none=false' >> "$GITHUB_OUTPUT"
+      - name: Check live deployment inputs
+        id: plan
+        if: ${{ github.event_name == 'push' }}
+        run: node scripts/harness/delivery-plan.mjs
+        env:
+          DELIVERY_ENV: ${{ github.job }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
       - name: Identify the services in the target commit
         id: target
         shell: bash
@@ -76,10 +93,13 @@ jobs:
             exit 1
           fi
       - uses: ./.github/actions/ci-setup
+        if: ${{ steps.plan.outputs.platform == 'true' || steps.full.outputs.platform == 'true' }}
         with:
           install: 'false'
-      - run: pnpm install --frozen-lockfile --filter robota-agent-server...
-      - run: pnpm --filter robota-agent-server deliver --env=${{ github.job }}
+      - if: ${{ steps.plan.outputs.platform == 'true' || steps.full.outputs.platform == 'true' }}
+        run: pnpm install --frozen-lockfile --filter robota-agent-server...
+      - if: ${{ steps.plan.outputs.platform == 'true' || steps.full.outputs.platform == 'true' }}
+        run: pnpm --filter robota-agent-server deliver --env=${{ github.job }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -89,14 +109,23 @@ jobs:
     needs: [staging, desk-staging, assistant-staging]
     if: >-
       ${{ !cancelled() && needs.staging.result == 'success' &&
-      ((needs.desk-staging.result == 'success' && needs.assistant-staging.result == 'success') || inputs.commit) }}
+      (((needs.desk-staging.result == 'success' ||
+      (needs.desk-staging.result == 'skipped' && needs.staging.outputs.desk == 'false')) &&
+      (needs.assistant-staging.result == 'success' ||
+      (needs.assistant-staging.result == 'skipped' && needs.staging.outputs.assistant == 'false'))) || inputs.commit) }}
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 45
+    outputs:
+      platform: ${{ steps.plan.outputs.platform || steps.full.outputs.platform }}
+      desk: ${{ steps.plan.outputs.desk || steps.full.outputs.desk }}
+      assistant: ${{ steps.plan.outputs.assistant || steps.full.outputs.assistant }}
+      none: ${{ steps.plan.outputs.none || steps.full.outputs.none }}
     steps: *deliver
 
   desk-staging:
     needs: staging
+    if: ${{ needs.staging.outputs.desk == 'true' }}
     runs-on: ubuntu-latest
     environment: staging
     timeout-minutes: 15
@@ -117,10 +146,14 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
 
   desk-production:
-    needs: [production, desk-staging, assistant-production]
+    needs: [staging, production, desk-staging, assistant-production]
     if: >-
       ${{ !cancelled() && needs.production.result == 'success' &&
-      ((needs.desk-staging.result == 'success' && needs.assistant-production.result == 'success') || inputs.commit) }}
+      needs.production.outputs.desk == 'true' &&
+      (((needs.desk-staging.result == 'success' ||
+      (needs.desk-staging.result == 'skipped' && needs.staging.outputs.desk == 'false')) &&
+      (needs.assistant-production.result == 'success' ||
+      (needs.assistant-production.result == 'skipped' && needs.production.outputs.assistant == 'false'))) || inputs.commit) }}
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 15
@@ -128,7 +161,9 @@ jobs:
 
   assistant-staging:
     needs: staging
-    if: ${{ needs.staging.outputs.assistant_delivery == 'true' }}
+    if: >-
+      ${{ needs.staging.outputs.assistant == 'true' &&
+      (github.event_name == 'push' || needs.staging.outputs.assistant_delivery == 'true') }}
     runs-on: ubuntu-latest
     environment: staging
     timeout-minutes: 15
@@ -149,12 +184,25 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
 
   assistant-production:
-    needs: [staging, production, assistant-staging]
+    needs: [staging, production, desk-staging, assistant-staging]
     if: >-
       ${{ !cancelled() && needs.production.result == 'success' &&
-      needs.staging.outputs.assistant_delivery == 'true' &&
-      (needs.assistant-staging.result == 'success' || inputs.commit) }}
+      needs.production.outputs.assistant == 'true' &&
+      (github.event_name == 'push' || needs.staging.outputs.assistant_delivery == 'true') &&
+      (((needs.assistant-staging.result == 'success' ||
+      (needs.assistant-staging.result == 'skipped' && needs.staging.outputs.assistant == 'false')) &&
+      (needs.desk-staging.result == 'success' ||
+      (needs.desk-staging.result == 'skipped' && needs.staging.outputs.desk == 'false'))) || inputs.commit) }}
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 15
     steps: *assistant
+
+  no-deployment:
+    needs: [staging, production]
+    if: >-
+      ${{ !cancelled() && needs.staging.result == 'success' && needs.production.result == 'success' &&
+      needs.staging.outputs.none == 'true' && needs.production.outputs.none == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo 'Verified live delivery inputs are unchanged'
