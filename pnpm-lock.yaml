@@ -204,8 +204,8 @@ importers:
         specifier: workspace:^
         version: link:../../packages/agent-local-host
       '@robota-sdk/agent-session':
-        specifier: npm:@robota-sdk/agent-session@3.4.0
-        version: 3.4.0
+        specifier: npm:@robota-sdk/agent-session@3.4.1
+        version: 3.4.1
       '@robota-sdk/agent-transport':
         specifier: npm:@robota-sdk/agent-transport@4.2.0
         version: 4.2.0(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(@robota-sdk/agent-keyring@3.2.2)(@robota-sdk/agent-remote-pairing@3.3.0)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(ws@8.21.1)(zod@4.6.7)
@@ -906,10 +906,10 @@ importers:
         version: 3.4.0
       '@robota-sdk/agent-provider':
         specifier: ^3.3.0
-        version: 3.4.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))
+        version: 3.5.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))
       '@robota-sdk/agent-tools':
         specifier: ^3.3.0
-        version: 3.3.3(@robota-sdk/agent-core@3.4.0)
+        version: 3.3.3(@robota-sdk/agent-core@3.5.0)
       p-limit:
         specifier: ^6.1.0
         version: 6.2.0
@@ -980,13 +980,13 @@ importers:
         version: 0.114.0(zod@4.6.7)
       '@robota-sdk/agent-core':
         specifier: ^3.2.3
-        version: 3.4.0
+        version: 3.5.0
       '@robota-sdk/agent-provider':
         specifier: ^3.3.0
-        version: 3.4.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))
+        version: 3.5.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))
       '@robota-sdk/agent-tools':
         specifier: ^3.3.0
-        version: 3.3.3(@robota-sdk/agent-core@3.4.0)
+        version: 3.3.3(@robota-sdk/agent-core@3.5.0)
       zod:
         specifier: '>=4.6.7 <5.0.0'
         version: 4.6.7
@@ -1011,10 +1011,10 @@ importers:
         version: 3.4.0
       '@robota-sdk/agent-provider':
         specifier: ^3.3.0
-        version: 3.4.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))
+        version: 3.5.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))
       '@robota-sdk/agent-tools':
         specifier: ^3.3.0
-        version: 3.3.3(@robota-sdk/agent-core@3.4.0)
+        version: 3.3.3(@robota-sdk/agent-core@3.5.0)
       '@robota-sdk/agent-transport':
         specifier: ^3.4.0
         version: 3.4.3(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(@robota-sdk/agent-keyring@3.2.2)(@robota-sdk/agent-remote-pairing@3.3.0)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(ws@8.21.1)(zod@4.6.7)
@@ -1039,10 +1039,10 @@ importers:
     dependencies:
       '@robota-sdk/agent-core':
         specifier: ^3.2.3
-        version: 3.4.0
+        version: 3.5.0
       '@robota-sdk/agent-provider':
         specifier: ^3.3.0
-        version: 3.4.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))
+        version: 3.5.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))
       openai:
         specifier: ^6.0.0
         version: 6.0.0(ws@8.21.1)(zod@4.6.7)
@@ -1061,13 +1061,13 @@ importers:
     dependencies:
       '@robota-sdk/agent-core':
         specifier: ^3.2.3
-        version: 3.4.0
+        version: 3.5.0
       '@robota-sdk/agent-framework':
         specifier: ^3.2.5
         version: 3.4.0
       '@robota-sdk/agent-tools':
         specifier: ^3.3.0
-        version: 3.3.3(@robota-sdk/agent-core@3.4.0)
+        version: 3.3.3(@robota-sdk/agent-core@3.5.0)
     devDependencies:
       '@types/node':
         specifier: ^22.0.0
@@ -1083,10 +1083,10 @@ importers:
         version: 0.114.0(zod@4.6.7)
       '@robota-sdk/agent-core':
         specifier: ^3.2.3
-        version: 3.4.0
+        version: 3.5.0
       '@robota-sdk/agent-provider':
         specifier: ^3.3.0
-        version: 3.4.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))
+        version: 3.5.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))
     devDependencies:
       '@types/node':
         specifier: ^22.0.0
@@ -1105,10 +1105,10 @@ importers:
         version: 0.114.0(zod@4.6.7)
       '@robota-sdk/agent-core':
         specifier: ^3.2.3
-        version: 3.4.0
+        version: 3.5.0
       '@robota-sdk/agent-provider':
         specifier: ^3.3.0
-        version: 3.4.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))
+        version: 3.5.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))
       zod:
         specifier: '>=4.6.7 <5.0.0'
         version: 4.6.7
@@ -1133,10 +1133,10 @@ importers:
         version: 3.4.0
       '@robota-sdk/agent-provider':
         specifier: ^3.3.0
-        version: 3.4.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))
+        version: 3.5.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))
       '@robota-sdk/agent-tools':
         specifier: ^3.3.0
-        version: 3.3.3(@robota-sdk/agent-core@3.4.0)
+        version: 3.3.3(@robota-sdk/agent-core@3.5.0)
     devDependencies:
       '@types/node':
         specifier: ^22.0.0
@@ -1161,10 +1161,10 @@ importers:
         version: 3.4.0
       '@robota-sdk/agent-provider':
         specifier: ^3.3.0
-        version: 3.4.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))
+        version: 3.5.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))
       '@robota-sdk/agent-tools':
         specifier: ^3.3.0
-        version: 3.3.3(@robota-sdk/agent-core@3.4.0)
+        version: 3.3.3(@robota-sdk/agent-core@3.5.0)
       discord-api-types:
         specifier: ^0.38.50
         version: 0.38.50
@@ -1195,10 +1195,10 @@ importers:
         version: 3.4.0
       '@robota-sdk/agent-provider':
         specifier: ^3.3.0
-        version: 3.4.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))
+        version: 3.5.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))
       '@robota-sdk/agent-tools':
         specifier: ^3.3.0
-        version: 3.3.3(@robota-sdk/agent-core@3.4.0)
+        version: 3.3.3(@robota-sdk/agent-core@3.5.0)
       express:
         specifier: ^4.18.0
         version: 4.22.2
@@ -1232,10 +1232,10 @@ importers:
         version: 3.4.0
       '@robota-sdk/agent-provider':
         specifier: ^3.3.0
-        version: 3.4.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))
+        version: 3.5.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))
       '@robota-sdk/agent-tools':
         specifier: ^3.3.0
-        version: 3.3.3(@robota-sdk/agent-core@3.4.0)
+        version: 3.3.3(@robota-sdk/agent-core@3.5.0)
       dotenv:
         specifier: ^16.4.5
         version: 16.6.1
@@ -1260,10 +1260,10 @@ importers:
         version: 3.4.0
       '@robota-sdk/agent-provider':
         specifier: ^3.3.0
-        version: 3.4.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))
+        version: 3.5.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))
       '@robota-sdk/agent-tools':
         specifier: ^3.3.0
-        version: 3.3.3(@robota-sdk/agent-core@3.4.0)
+        version: 3.3.3(@robota-sdk/agent-core@3.5.0)
       next:
         specifier: ^15.5.29
         version: 15.5.29(@babel/core@8.0.10)(@opentelemetry/api@1.9.1)(@types/node@22.19.21)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -1309,10 +1309,10 @@ importers:
         version: 3.4.0
       '@robota-sdk/agent-provider':
         specifier: ^3.3.0
-        version: 3.4.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))
+        version: 3.5.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))
       '@robota-sdk/agent-tools':
         specifier: ^3.3.0
-        version: 3.3.3(@robota-sdk/agent-core@3.4.0)
+        version: 3.3.3(@robota-sdk/agent-core@3.5.0)
       '@slack/bolt':
         specifier: ^3.21.1
         version: 3.22.0
@@ -1340,10 +1340,10 @@ importers:
         version: 3.4.0
       '@robota-sdk/agent-provider':
         specifier: ^3.3.0
-        version: 3.4.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))
+        version: 3.5.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))
       '@robota-sdk/agent-tools':
         specifier: ^3.3.0
-        version: 3.3.3(@robota-sdk/agent-core@3.4.0)
+        version: 3.3.3(@robota-sdk/agent-core@3.5.0)
       dotenv:
         specifier: ^16.4.5
         version: 16.6.1
@@ -1371,10 +1371,10 @@ importers:
         version: 3.4.0
       '@robota-sdk/agent-provider':
         specifier: ^3.3.0
-        version: 3.4.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))
+        version: 3.5.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))
       '@robota-sdk/agent-tools':
         specifier: ^3.3.0
-        version: 3.3.3(@robota-sdk/agent-core@3.4.0)
+        version: 3.3.3(@robota-sdk/agent-core@3.5.0)
       ws:
         specifier: ^8.21.1
         version: 8.21.1
@@ -1510,8 +1510,8 @@ importers:
         specifier: ^0.14.1
         version: 0.14.1
       '@robota-sdk/agent-core':
-        specifier: npm:@robota-sdk/agent-core@3.4.0
-        version: 3.4.0
+        specifier: npm:@robota-sdk/agent-core@3.5.0
+        version: 3.5.0
       '@robota-sdk/agent-executor':
         specifier: npm:@robota-sdk/agent-executor@3.2.5
         version: 3.2.5(koffi@3.3.1)
@@ -1523,7 +1523,7 @@ importers:
         version: link:../agent-gui-web
       '@robota-sdk/agent-interface':
         specifier: npm:@robota-sdk/agent-interface@3.4.0
-        version: 3.4.0(@robota-sdk/agent-core@3.4.0)
+        version: 3.4.0(@robota-sdk/agent-core@3.5.0)
       '@robota-sdk/agent-keyring':
         specifier: npm:@robota-sdk/agent-keyring@3.2.2
         version: 3.2.2
@@ -1531,8 +1531,8 @@ importers:
         specifier: workspace:^
         version: link:../agent-local-host
       '@robota-sdk/agent-mcp':
-        specifier: npm:@robota-sdk/agent-mcp@3.2.8
-        version: 3.2.8(@robota-sdk/agent-core@3.4.0)
+        specifier: npm:@robota-sdk/agent-mcp@3.2.9
+        version: 3.2.9(@robota-sdk/agent-core@3.5.0)
       '@robota-sdk/agent-organization-host':
         specifier: workspace:^
         version: link:../agent-organization-host
@@ -1540,11 +1540,11 @@ importers:
         specifier: npm:@robota-sdk/agent-os@3.3.3
         version: 3.3.3(koffi@3.3.1)
       '@robota-sdk/agent-product':
-        specifier: npm:@robota-sdk/agent-product@3.10.0
-        version: 3.10.0
+        specifier: npm:@robota-sdk/agent-product@4.0.0
+        version: 4.0.0
       '@robota-sdk/agent-provider':
-        specifier: npm:@robota-sdk/agent-provider@3.4.0
-        version: 3.4.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))
+        specifier: npm:@robota-sdk/agent-provider@3.5.0
+        version: 3.5.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))
       '@robota-sdk/agent-provider-native-runtime':
         specifier: workspace:^
         version: link:../agent-provider-native-runtime
@@ -1555,8 +1555,8 @@ importers:
         specifier: npm:@robota-sdk/agent-remote-pairing@3.3.0
         version: 3.3.0
       '@robota-sdk/agent-session':
-        specifier: npm:@robota-sdk/agent-session@3.4.0
-        version: 3.4.0
+        specifier: npm:@robota-sdk/agent-session@3.4.1
+        version: 3.4.1
       '@robota-sdk/agent-session-analytics':
         specifier: npm:@robota-sdk/agent-session-analytics@3.3.0
         version: 3.3.0
@@ -1568,7 +1568,7 @@ importers:
         version: 3.3.0(@opentelemetry/api@1.9.1)
       '@robota-sdk/agent-tools':
         specifier: npm:@robota-sdk/agent-tools@3.3.3
-        version: 3.3.3(@robota-sdk/agent-core@3.4.0)
+        version: 3.3.3(@robota-sdk/agent-core@3.5.0)
       '@robota-sdk/agent-transport':
         specifier: npm:@robota-sdk/agent-transport@4.2.0
         version: 4.2.0(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(@robota-sdk/agent-keyring@3.2.2)(@robota-sdk/agent-remote-pairing@3.3.0)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(ws@8.21.1)(zod@4.6.7)
@@ -1580,7 +1580,7 @@ importers:
         version: 3.2.2
       '@robota-sdk/workflows':
         specifier: 0.0.9
-        version: 0.0.9(@robota-sdk/agent-core@3.4.0)(@robota-sdk/agent-framework@3.4.0)(@robota-sdk/agent-interface@3.4.0(@robota-sdk/agent-core@3.4.0))(@robota-sdk/agent-provider@3.4.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7)))(@robota-sdk/agent-tools@3.3.3(@robota-sdk/agent-core@3.4.0))
+        version: 0.0.9(@robota-sdk/agent-core@3.5.0)(@robota-sdk/agent-framework@3.4.0)(@robota-sdk/agent-interface@3.4.0(@robota-sdk/agent-core@3.5.0))(@robota-sdk/agent-provider@3.5.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7)))(@robota-sdk/agent-tools@3.3.3(@robota-sdk/agent-core@3.5.0))
       '@types/marked':
         specifier: ^6.0.0
         version: 6.0.0
@@ -1791,8 +1791,8 @@ importers:
         version: 19.2.8(react@19.2.8)
     devDependencies:
       '@robota-sdk/agent-core':
-        specifier: npm:@robota-sdk/agent-core@3.4.0
-        version: 3.4.0
+        specifier: npm:@robota-sdk/agent-core@3.5.0
+        version: 3.5.0
       '@robota-sdk/agent-framework':
         specifier: npm:@robota-sdk/agent-framework@3.4.0
         version: 3.4.0
@@ -1881,14 +1881,14 @@ importers:
   packages/agent-local-host:
     dependencies:
       '@robota-sdk/agent-core':
-        specifier: npm:@robota-sdk/agent-core@3.4.0
-        version: 3.4.0
+        specifier: npm:@robota-sdk/agent-core@3.5.0
+        version: 3.5.0
       '@robota-sdk/agent-framework':
         specifier: npm:@robota-sdk/agent-framework@3.4.0
         version: 3.4.0
       '@robota-sdk/agent-interface':
         specifier: npm:@robota-sdk/agent-interface@3.4.0
-        version: 3.4.0(@robota-sdk/agent-core@3.4.0)
+        version: 3.4.0(@robota-sdk/agent-core@3.5.0)
       '@robota-sdk/agent-keyring':
         specifier: npm:@robota-sdk/agent-keyring@3.2.2
         version: 3.2.2
@@ -1899,8 +1899,8 @@ importers:
         specifier: npm:@robota-sdk/agent-remote-pairing@3.3.0
         version: 3.3.0
       '@robota-sdk/agent-session':
-        specifier: npm:@robota-sdk/agent-session@3.4.0
-        version: 3.4.0
+        specifier: npm:@robota-sdk/agent-session@3.4.1
+        version: 3.4.1
       '@robota-sdk/agent-transport':
         specifier: npm:@robota-sdk/agent-transport@4.2.0
         version: 4.2.0(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(@robota-sdk/agent-keyring@3.2.2)(@robota-sdk/agent-remote-pairing@3.3.0)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(ws@8.21.1)(zod@4.6.7)
@@ -2171,8 +2171,8 @@ importers:
   packages/agent-provider-native-runtime:
     dependencies:
       '@robota-sdk/agent-core':
-        specifier: npm:@robota-sdk/agent-core@3.4.0
-        version: 3.4.0
+        specifier: npm:@robota-sdk/agent-core@3.5.0
+        version: 3.5.0
       '@robota-sdk/agent-os':
         specifier: npm:@robota-sdk/agent-os@3.3.3
         version: 3.3.3(koffi@3.3.1)
@@ -2181,8 +2181,8 @@ importers:
         specifier: 1.32.2
         version: 1.32.2(zod@4.6.7)
       '@robota-sdk/agent-session':
-        specifier: npm:@robota-sdk/agent-session@3.4.0
-        version: 3.4.0
+        specifier: npm:@robota-sdk/agent-session@3.4.1
+        version: 3.4.1
       '@types/node':
         specifier: ^20.19.43
         version: 20.19.43
@@ -2202,11 +2202,11 @@ importers:
   packages/agent-provider-replay:
     dependencies:
       '@robota-sdk/agent-core':
-        specifier: npm:@robota-sdk/agent-core@3.4.0
-        version: 3.4.0
+        specifier: npm:@robota-sdk/agent-core@3.5.0
+        version: 3.5.0
       '@robota-sdk/agent-session':
-        specifier: npm:@robota-sdk/agent-session@3.4.0
-        version: 3.4.0
+        specifier: npm:@robota-sdk/agent-session@3.4.1
+        version: 3.4.1
     devDependencies:
       '@types/node':
         specifier: ^20.19.43
@@ -5253,8 +5253,8 @@ packages:
   '@quansync/fs@1.0.0':
     resolution: {integrity: sha512-4TJ3DFtlf1L5LDMaM6CanJ/0lckGNtJcMjQ1NAV6zDmA0tEHKZtxNKin8EgPaVX1YzljbxckyT2tJrpQKAtngQ==}
 
-  '@robota-sdk/agent-core@3.4.0':
-    resolution: {integrity: sha512-tef2ukhM7/8+sDHmv+4n1hj0FbwpXRwWClkiRR3Kp5oa9CF3GF2Uawg1Eo3BwMAgNCL4i425WEhutrSOY9la7A==}
+  '@robota-sdk/agent-core@3.5.0':
+    resolution: {integrity: sha512-Nq5gG+2VqWfbMZXF+ESFnYrFQapQmoIbTAHc4slpvcoDJzmet344DFbx9CBrsxDyh6R+YUnFIUj1+m5DTkIY3g==}
     engines: {node: '>=22.12.0'}
 
   '@robota-sdk/agent-executor@3.2.5':
@@ -5278,11 +5278,11 @@ packages:
     resolution: {integrity: sha512-oGsDsL2GrLqraSn+KPwm7NF+UBdu0coPxgo13xJaKkBZdzoX6r8ydFBcopA3Oy1iaa3tWMK8Wr6wGJp+nB47hw==}
     engines: {node: '>=22.12.0'}
 
-  '@robota-sdk/agent-mcp@3.2.8':
-    resolution: {integrity: sha512-0aRH99ec0rJtceFEzuE2eT3bmxvsJ0T6ZpOAGM5m1yzbLZ2N41KXTCKyeMOTIhXZiZqGpeE3bfOrayi66H03OQ==}
+  '@robota-sdk/agent-mcp@3.2.9':
+    resolution: {integrity: sha512-Q80TPibecvBOl+aViClykIpSHO0jWdr3qrgVIyZDKkA73aLeWE/k1wZqWaaI6+CeboLEDR1tBbyZDl20JZRBaw==}
     engines: {node: '>=22.12.0'}
     peerDependencies:
-      '@robota-sdk/agent-core': ^3.3.5
+      '@robota-sdk/agent-core': ^3.5.0
 
   '@robota-sdk/agent-organization@3.2.1':
     resolution: {integrity: sha512-0+NkZQ+N7ThgO/7Ha9xzKL9Vx8WBwW1W+FdakjGQTWZ++3UxcqNMCFw51djQGql5iJ8QD+jKlRIKkg1vi+zqYg==}
@@ -5297,12 +5297,12 @@ packages:
       koffi:
         optional: true
 
-  '@robota-sdk/agent-product@3.10.0':
-    resolution: {integrity: sha512-Wb9kPozmUGe1uc24ed8aC+Q43QoTlMiQtYu1laPMXadFP/Ic6NF+srgfVj2/5KdQEYJdpvTmGxtKbmjrhp6H8A==}
+  '@robota-sdk/agent-product@4.0.0':
+    resolution: {integrity: sha512-Xgcp5sc++k+2c6GTrvgoYqZxjLsHIald8+4Y/FRPQo8hdDGpoeg53MRzV/GaA8GHhTzXgek5pVJA68X6NR7LNA==}
     engines: {node: '>=22.12.0'}
 
-  '@robota-sdk/agent-provider@3.4.0':
-    resolution: {integrity: sha512-wtCjW9wGO0JLv3gdN0idob6HTo0rd4WCEkmEtSZHebKn+hdzjDqtux82sv1clM30WtqPs44iKvH2WFguO1Ispw==}
+  '@robota-sdk/agent-provider@3.5.0':
+    resolution: {integrity: sha512-jashHMuj1RkylukmvaauvKsClW60fttpjhS7gq/tbi3uAAPn3S9jM8V2hyhv5KMoizy4Wut1dXYx+4S+CH7CaA==}
     engines: {node: '>=22.12.0'}
     peerDependencies:
       '@anthropic-ai/sdk': ^0.114.0
@@ -5328,8 +5328,8 @@ packages:
     resolution: {integrity: sha512-bX7Su8Avaz9fEtdq/oXhc4ruRdAUhWt9R87O1rheq+JVTF2W2z3HU5rQwNYhwEhZuO/yghFclBhodZVRaMyV6w==}
     engines: {node: '>=22.12.0'}
 
-  '@robota-sdk/agent-session@3.4.0':
-    resolution: {integrity: sha512-DCWK/qBekt7aeljYhGRGxI5NcCzVYfKwRaHZCLFpp6BOHhK7pi9IOLtFaW0F9Bf/v0HR88c2AkCaun12h35k1w==}
+  '@robota-sdk/agent-session@3.4.1':
+    resolution: {integrity: sha512-BW0Viouezs5uFReXCEfhpvF/wrqVNyTQtUECIpGFSPE2+TgysFAaRFDZ1l0mUqwduQGX/HdGqWQ14n93pgjpPQ==}
     engines: {node: '>=22.12.0'}
 
   '@robota-sdk/agent-subagent-runner@3.3.0':
@@ -15623,7 +15623,7 @@ snapshots:
     dependencies:
       quansync: 1.0.0
 
-  '@robota-sdk/agent-core@3.4.0':
+  '@robota-sdk/agent-core@3.5.0':
     dependencies:
       jssha: 3.3.2
       undici: 7.30.1
@@ -15631,8 +15631,8 @@ snapshots:
 
   '@robota-sdk/agent-executor@3.2.5(koffi@3.3.1)':
     dependencies:
-      '@robota-sdk/agent-core': 3.4.0
-      '@robota-sdk/agent-interface': 3.4.0(@robota-sdk/agent-core@3.4.0)
+      '@robota-sdk/agent-core': 3.5.0
+      '@robota-sdk/agent-interface': 3.4.0(@robota-sdk/agent-core@3.5.0)
       '@robota-sdk/agent-os': 3.3.3(koffi@3.3.1)
       croner: 10.0.1
     transitivePeerDependencies:
@@ -15640,28 +15640,28 @@ snapshots:
 
   '@robota-sdk/agent-framework@3.4.0':
     dependencies:
-      '@robota-sdk/agent-core': 3.4.0
+      '@robota-sdk/agent-core': 3.5.0
       '@robota-sdk/agent-executor': 3.2.5(koffi@3.3.1)
-      '@robota-sdk/agent-interface': 3.4.0(@robota-sdk/agent-core@3.4.0)
+      '@robota-sdk/agent-interface': 3.4.0(@robota-sdk/agent-core@3.5.0)
       '@robota-sdk/agent-os': 3.3.3(koffi@3.3.1)
       '@robota-sdk/agent-roundtable': 3.4.0
-      '@robota-sdk/agent-session': 3.4.0
-      '@robota-sdk/agent-tools': 3.3.3(@robota-sdk/agent-core@3.4.0)
+      '@robota-sdk/agent-session': 3.4.1
+      '@robota-sdk/agent-tools': 3.3.3(@robota-sdk/agent-core@3.5.0)
       koffi: 3.3.1
       yaml: 2.9.0
       zod: 4.6.7
 
-  '@robota-sdk/agent-interface@3.4.0(@robota-sdk/agent-core@3.4.0)':
+  '@robota-sdk/agent-interface@3.4.0(@robota-sdk/agent-core@3.5.0)':
     optionalDependencies:
-      '@robota-sdk/agent-core': 3.4.0
+      '@robota-sdk/agent-core': 3.5.0
 
   '@robota-sdk/agent-keyring@3.2.2': {}
 
-  '@robota-sdk/agent-mcp@3.2.8(@robota-sdk/agent-core@3.4.0)':
+  '@robota-sdk/agent-mcp@3.2.9(@robota-sdk/agent-core@3.5.0)':
     dependencies:
       '@modelcontextprotocol/client': 2.4.0
       '@modelcontextprotocol/core': 2.4.0
-      '@robota-sdk/agent-core': 3.4.0
+      '@robota-sdk/agent-core': 3.5.0
       '@robota-sdk/agent-os': 3.3.3(koffi@3.3.1)
       koffi: 3.3.1
 
@@ -15671,18 +15671,17 @@ snapshots:
     optionalDependencies:
       koffi: 3.3.1
 
-  '@robota-sdk/agent-product@3.10.0':
+  '@robota-sdk/agent-product@4.0.0':
     dependencies:
-      '@robota-sdk/agent-core': 3.4.0
+      '@robota-sdk/agent-core': 3.5.0
       '@robota-sdk/agent-framework': 3.4.0
-      '@robota-sdk/agent-interface': 3.4.0(@robota-sdk/agent-core@3.4.0)
+      '@robota-sdk/agent-interface': 3.4.0(@robota-sdk/agent-core@3.5.0)
       '@robota-sdk/agent-session-analytics': 3.3.0
-      '@robota-sdk/agent-tools': 3.3.3(@robota-sdk/agent-core@3.4.0)
-      zod: 4.6.7
+      '@robota-sdk/agent-tools': 3.3.3(@robota-sdk/agent-core@3.5.0)
 
-  '@robota-sdk/agent-provider@3.4.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))':
+  '@robota-sdk/agent-provider@3.5.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))':
     dependencies:
-      '@robota-sdk/agent-core': 3.4.0
+      '@robota-sdk/agent-core': 3.5.0
     optionalDependencies:
       '@anthropic-ai/sdk': 0.114.0(zod@4.6.7)
       '@google/genai': 1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))
@@ -15696,22 +15695,22 @@ snapshots:
 
   '@robota-sdk/agent-session-analytics@3.3.0':
     dependencies:
-      '@robota-sdk/agent-core': 3.4.0
-      '@robota-sdk/agent-interface': 3.4.0(@robota-sdk/agent-core@3.4.0)
+      '@robota-sdk/agent-core': 3.5.0
+      '@robota-sdk/agent-interface': 3.4.0(@robota-sdk/agent-core@3.5.0)
 
-  '@robota-sdk/agent-session@3.4.0':
+  '@robota-sdk/agent-session@3.4.1':
     dependencies:
-      '@robota-sdk/agent-core': 3.4.0
-      '@robota-sdk/agent-interface': 3.4.0(@robota-sdk/agent-core@3.4.0)
+      '@robota-sdk/agent-core': 3.5.0
+      '@robota-sdk/agent-interface': 3.4.0(@robota-sdk/agent-core@3.5.0)
       '@robota-sdk/agent-os': 3.3.3(koffi@3.3.1)
       koffi: 3.3.1
 
   '@robota-sdk/agent-subagent-runner@3.3.0(koffi@3.3.1)':
     dependencies:
-      '@robota-sdk/agent-core': 3.4.0
+      '@robota-sdk/agent-core': 3.5.0
       '@robota-sdk/agent-executor': 3.2.5(koffi@3.3.1)
       '@robota-sdk/agent-framework': 3.4.0
-      '@robota-sdk/agent-interface': 3.4.0(@robota-sdk/agent-core@3.4.0)
+      '@robota-sdk/agent-interface': 3.4.0(@robota-sdk/agent-core@3.5.0)
       '@robota-sdk/agent-os': 3.3.3(koffi@3.3.1)
     transitivePeerDependencies:
       - koffi
@@ -15719,12 +15718,12 @@ snapshots:
   '@robota-sdk/agent-telemetry-otel@3.3.0(@opentelemetry/api@1.9.1)':
     dependencies:
       '@opentelemetry/api': 1.9.1
-      '@robota-sdk/agent-core': 3.4.0
-      '@robota-sdk/agent-interface': 3.4.0(@robota-sdk/agent-core@3.4.0)
+      '@robota-sdk/agent-core': 3.5.0
+      '@robota-sdk/agent-interface': 3.4.0(@robota-sdk/agent-core@3.5.0)
 
-  '@robota-sdk/agent-tools@3.3.3(@robota-sdk/agent-core@3.4.0)':
+  '@robota-sdk/agent-tools@3.3.3(@robota-sdk/agent-core@3.5.0)':
     dependencies:
-      '@robota-sdk/agent-core': 3.4.0
+      '@robota-sdk/agent-core': 3.5.0
       '@robota-sdk/agent-os': 3.3.3(koffi@3.3.1)
       fast-glob: 3.3.3
       koffi: 3.3.1
@@ -15733,8 +15732,8 @@ snapshots:
 
   '@robota-sdk/agent-transport@3.4.3(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(@robota-sdk/agent-keyring@3.2.2)(@robota-sdk/agent-remote-pairing@3.3.0)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(ws@8.21.1)(zod@4.6.7)':
     dependencies:
-      '@robota-sdk/agent-core': 3.4.0
-      '@robota-sdk/agent-interface': 3.4.0(@robota-sdk/agent-core@3.4.0)
+      '@robota-sdk/agent-core': 3.5.0
+      '@robota-sdk/agent-interface': 3.4.0(@robota-sdk/agent-core@3.5.0)
       jose: 6.2.3
     optionalDependencies:
       '@agentclientprotocol/sdk': 1.9.0(zod@4.6.7)
@@ -15752,8 +15751,8 @@ snapshots:
 
   '@robota-sdk/agent-transport@4.2.0(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(@robota-sdk/agent-keyring@3.2.2)(@robota-sdk/agent-remote-pairing@3.3.0)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(ws@8.21.1)(zod@4.6.7)':
     dependencies:
-      '@robota-sdk/agent-core': 3.4.0
-      '@robota-sdk/agent-interface': 3.4.0(@robota-sdk/agent-core@3.4.0)
+      '@robota-sdk/agent-core': 3.5.0
+      '@robota-sdk/agent-interface': 3.4.0(@robota-sdk/agent-core@3.5.0)
       jose: 6.2.3
     optionalDependencies:
       '@agentclientprotocol/sdk': 1.9.0(zod@4.6.7)
@@ -15771,9 +15770,9 @@ snapshots:
 
   '@robota-sdk/agent-ui-terminal@3.4.2(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(@robota-sdk/agent-keyring@3.2.2)(@robota-sdk/agent-remote-pairing@3.3.0)(@types/react@19.2.17)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(ws@8.21.1)(zod@4.6.7)':
     dependencies:
-      '@robota-sdk/agent-core': 3.4.0
+      '@robota-sdk/agent-core': 3.5.0
       '@robota-sdk/agent-framework': 3.4.0
-      '@robota-sdk/agent-interface': 3.4.0(@robota-sdk/agent-core@3.4.0)
+      '@robota-sdk/agent-interface': 3.4.0(@robota-sdk/agent-core@3.5.0)
       '@robota-sdk/agent-transport': 4.2.0(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(@robota-sdk/agent-keyring@3.2.2)(@robota-sdk/agent-remote-pairing@3.3.0)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(ws@8.21.1)(zod@4.6.7)
       chalk: 5.6.2
       ink: 7.1.1(@types/react@19.2.17)(react@19.2.8)
@@ -15801,8 +15800,8 @@ snapshots:
 
   '@robota-sdk/agent-ui-web@3.5.2(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(@robota-sdk/agent-keyring@3.2.2)(@robota-sdk/agent-remote-pairing@3.3.0)(@types/react@19.2.17)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(react@19.2.8)(ws@8.21.1)(zod@4.6.7)':
     dependencies:
-      '@robota-sdk/agent-core': 3.4.0
-      '@robota-sdk/agent-interface': 3.4.0(@robota-sdk/agent-core@3.4.0)
+      '@robota-sdk/agent-core': 3.5.0
+      '@robota-sdk/agent-interface': 3.4.0(@robota-sdk/agent-core@3.5.0)
       '@robota-sdk/agent-transport': 4.2.0(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(@robota-sdk/agent-keyring@3.2.2)(@robota-sdk/agent-remote-pairing@3.3.0)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(ws@8.21.1)(zod@4.6.7)
       lucide-react: 1.26.0(react@19.2.8)
       pretendard: 1.3.9
@@ -15827,14 +15826,14 @@ snapshots:
 
   '@robota-sdk/product-config@3.2.2': {}
 
-  '@robota-sdk/workflows@0.0.9(@robota-sdk/agent-core@3.4.0)(@robota-sdk/agent-framework@3.4.0)(@robota-sdk/agent-interface@3.4.0(@robota-sdk/agent-core@3.4.0))(@robota-sdk/agent-provider@3.4.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7)))(@robota-sdk/agent-tools@3.3.3(@robota-sdk/agent-core@3.4.0))':
+  '@robota-sdk/workflows@0.0.9(@robota-sdk/agent-core@3.5.0)(@robota-sdk/agent-framework@3.4.0)(@robota-sdk/agent-interface@3.4.0(@robota-sdk/agent-core@3.5.0))(@robota-sdk/agent-provider@3.5.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7)))(@robota-sdk/agent-tools@3.3.3(@robota-sdk/agent-core@3.5.0))':
     dependencies:
       '@marcbachmann/cel-js': 7.6.1
-      '@robota-sdk/agent-core': 3.4.0
+      '@robota-sdk/agent-core': 3.5.0
       '@robota-sdk/agent-framework': 3.4.0
-      '@robota-sdk/agent-interface': 3.4.0(@robota-sdk/agent-core@3.4.0)
-      '@robota-sdk/agent-provider': 3.4.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))
-      '@robota-sdk/agent-tools': 3.3.3(@robota-sdk/agent-core@3.4.0)
+      '@robota-sdk/agent-interface': 3.4.0(@robota-sdk/agent-core@3.5.0)
+      '@robota-sdk/agent-provider': 3.5.0(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))
+      '@robota-sdk/agent-tools': 3.3.3(@robota-sdk/agent-core@3.5.0)
       better-sqlite3: 11.10.0
       zod: 4.6.7
 
