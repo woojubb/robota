@@ -9,14 +9,24 @@ import { fileURLToPath } from 'node:url';
 
 import { deliverWorker } from '@robota-sdk/service-kit/delivery';
 
+import { checkFormerAddress } from './former-address.mjs';
 import { checkLive } from './visitor-check.mjs';
 
 await deliverWorker({
   app: fileURLToPath(new URL('..', import.meta.url)),
   targets: {
     staging: { env: 'staging', site: 'https://staging-desk.robota.io' },
-    production: { env: '', site: 'https://frontdesk.robota.io' },
+    production: {
+      env: '',
+      site: 'https://frontdesk.robota.io',
+      former: 'https://desk.robota.io',
+    },
   },
   schemaFile: 'src/server/store.ts',
-  check: ({ site }) => checkLive(site),
+  before: ({ former, site }) => (former ? checkFormerAddress(former, site) : undefined),
+  check: async ({ former, site }) => {
+    const answered = await checkLive(site);
+    if (former) await checkFormerAddress(former, site);
+    return answered;
+  },
 });

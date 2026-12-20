@@ -1,12 +1,12 @@
 name: Platform delivery
 
 # Every commit on main is delivered to the hosted server: staging first, then production, each followed by
-# an agent run through it (apps/agent-server/scripts/deliver.mjs). Robota Front Desk, which runs on that
-# server, follows it in each environment (apps/agent-desk/scripts/deliver.mjs). Production waits for both in
-# staging, so a server change that breaks the service on top stops there.
+# an agent run through it (apps/agent-server/scripts/deliver.mjs). Robota Front Desk and the assistant
+# follow it in each environment. Production waits for all three in staging, so a server change that breaks
+# either service on top stops there.
 # Dispatched with a storage-compatible commit, it delivers that earlier commit of main again.
-# Then the server does not wait for Front Desk, which refuses a commit older than its stored data: a server
-# that has to go back must not be held by it.
+# Then the server does not wait for either service, which may refuse a commit older than its stored data:
+# a server that has to go back must not be held by them.
 on:
   push:
     branches: [main]
@@ -28,6 +28,8 @@ jobs:
     runs-on: ubuntu-latest
     environment: staging
     timeout-minutes: 45
+    outputs:
+      assistant_delivery: ${{ steps.target.outputs.assistant_delivery }}
     steps: &deliver
       - uses: actions/checkout@v7
         with:
@@ -37,6 +39,15 @@ jobs:
           persist-credentials: false
       # Only a commit of main holds the deploy credential; nothing from the checkout has run yet.
       - run: git merge-base --is-ancestor HEAD origin/main
+      - name: Identify the services in the target commit
+        id: target
+        shell: bash
+        run: |
+          if git grep -q '^  assistant-production:' HEAD -- .github/workflows/platform-deliver.yml; then
+            echo 'assistant_delivery=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'assistant_delivery=false' >> "$GITHUB_OUTPUT"
+          fi
       # The target commit's delivery script may predate a storage migration. Check against the current
       # main schema before executing any target code, even when the live deployment is unknown.
       - name: Check storage compatibility before undo
@@ -75,10 +86,10 @@ jobs:
           DELIVERY_KEY: ${{ secrets.DELIVERY_KEY }}
 
   production:
-    needs: [staging, desk-staging]
+    needs: [staging, desk-staging, assistant-staging]
     if: >-
       ${{ !cancelled() && needs.staging.result == 'success' &&
-      (needs.desk-staging.result == 'success' || inputs.commit) }}
+      ((needs.desk-staging.result == 'success' && needs.assistant-staging.result == 'success') || inputs.commit) }}
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 45
@@ -106,8 +117,44 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
 
   desk-production:
-    needs: [production, desk-staging]
+    needs: [production, desk-staging, assistant-production]
+    if: >-
+      ${{ !cancelled() && needs.production.result == 'success' &&
+      ((needs.desk-staging.result == 'success' && needs.assistant-production.result == 'success') || inputs.commit) }}
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 15
     steps: *desk
+
+  assistant-staging:
+    needs: staging
+    if: ${{ needs.staging.outputs.assistant_delivery == 'true' }}
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 15
+    steps: &assistant
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+      - run: git merge-base --is-ancestor HEAD origin/main
+      - uses: ./.github/actions/ci-setup
+        with:
+          install: 'false'
+      - run: pnpm install --frozen-lockfile --filter robota-assistant...
+      - run: pnpm --filter robota-assistant deliver --env=${{ github.job == 'assistant-staging' && 'staging' || 'production' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+
+  assistant-production:
+    needs: [staging, production, assistant-staging]
+    if: >-
+      ${{ !cancelled() && needs.production.result == 'success' &&
+      needs.staging.outputs.assistant_delivery == 'true' &&
+      (needs.assistant-staging.result == 'success' || inputs.commit) }}
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 15
+    steps: *assistant

@@ -19,7 +19,7 @@ Checks: `pnpm test` (everything but the runtime itself, on Node's SQLite and a s
 
 ## Deliver
 
-Until opening, the assistant is delivered to staging separately from `develop`; `main` does not deploy it. At opening its staging and production jobs join `main` delivery. By hand, from a clean checkout with a wrangler login:
+Every commit on `main` delivers the assistant to staging and production through the Platform delivery workflow. Its routine checks may be health-only when no `CHECK_TOKEN` is provided. The first production takeover requires the strict manual check in **Opening** below. By hand, from a clean checkout with a wrangler login:
 
 ```bash
 node scripts/deliver.mjs --env=staging         # then --env=production; --dry-run beside it delivers nothing
@@ -45,13 +45,12 @@ that it was not sent. Check actual receipt at the production address with a cont
 
 ## Opening
 
-`desk.robota.io` still belongs to the visitor service (`apps/agent-desk`), which also lives at `frontdesk.robota.io`. The opening commit enables the assistant's staging and production delivery jobs, removes Front Desk's former route and `FORMER_HOST`, reinstates its former-address delivery check, adds the assistant health check to the hourly canary, and names the assistant on the Platform console. Taking
-it over, in this order:
+The assistant's production address is `desk.robota.io`; the visitor service (`apps/agent-desk`) lives at `frontdesk.robota.io`. The first opening transfers the former hostname in one commit: it enables the assistant's staging and production delivery jobs, removes Front Desk's former route and `FORMER_HOST`, reinstates its former-address delivery check, adds the assistant health check to the hourly canary, and names the assistant on the Platform console. Take the hostname over in this order:
 
 1. The visitor service already answers at both hostnames in production: `https://frontdesk.robota.io/api/health`
    answers, and `https://desk.robota.io/terms` leads there.
 2. The secrets are set, in `apps/assistant`: `npx --yes wrangler@4.171.0 secret put <NAME> --env ''` for each of
-   the table below. The first one offers to make the Worker, which has no hostname yet.
+   the table below. For a new Worker, the first secret offers to create it before it has a hostname.
 3. No delivery is running or queued (`gh run list --workflow platform-deliver.yml --limit 5`), and nothing else
    goes to `main` until step 5 is through: what `main` delivers until then takes the hostname back.
 4. From a clean checkout of the commit that goes to `main`, with `CHECK_TOKEN` in the environment:
