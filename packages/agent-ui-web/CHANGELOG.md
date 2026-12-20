@@ -1,5 +1,10 @@
 # @robota-sdk/agent-ui-web
 
+## 3.5.2
+### Patch Changes
+
+- Preserve literal single-tilde text in rendered agent messages.
+
 ## 3.5.1
 ### Patch Changes
 

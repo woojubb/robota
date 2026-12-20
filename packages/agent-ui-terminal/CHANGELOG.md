@@ -1,5 +1,10 @@
 # @robota-sdk/agent-ui-terminal
 
+## 3.4.2
+### Patch Changes
+
+- Preserve typed input and held-key timing across startup and cancellation.
+
 ## 3.4.1
 ### Patch Changes
 
