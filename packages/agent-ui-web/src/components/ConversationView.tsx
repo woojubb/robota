@@ -131,7 +131,7 @@ interface IConversationViewProps {
 export function AgentMarkdown({ children }: { children: string }): React.ReactElement {
   return (
     <ReactMarkdown
-      remarkPlugins={[remarkGfm]}
+      remarkPlugins={[[remarkGfm, { singleTilde: false }]]}
       components={{
         h1: ({ children: c }) => (
           <h1 className="mt-6 text-[20px] font-semibold leading-snug tracking-[-0.015em] first:mt-0">

@@ -1,3 +1,4 @@
+import { performance } from 'node:perf_hooks';
 import { Readable } from 'node:stream';
 
 /**
@@ -12,6 +13,14 @@ const ESC = 0x1b;
 const END_OF_TEXT = 0x03;
 const FOCUS_IN = '\x1b[I';
 const FOCUS_OUT = '\x1b[O';
+// Enter's deferred submit and Ink's escape join are the two reads whose timing matters.
+const START_HANDOVER_MAX_PAUSE_MS = 70;
+
+interface IDeferredInput {
+  readonly bytes: Buffer;
+  readonly receivedAt: number;
+  pace: boolean;
+}
 
 export interface IFocusInputFilterResult {
   /** The bytes Ink receives, byte-identical to the input apart from the stripped focus sequences. */
@@ -84,10 +93,20 @@ export class FocusReportingStdin extends Readable {
   private readonly waits = new Set<symbol>();
 
   /** Bytes read while a caller waited, or not handed over yet, in the order they were read. */
-  private readonly deferred: Buffer[] = [];
+  private readonly deferred: IDeferredInput[] = [];
+
+  /** Only the renderer's first start wait preserves the pauses between captured reads. */
+  private startupWaitActive = false;
+  private replayingStartup = false;
+  private lastDelivery: { receivedAt: number; deliveredAt: number } | null = null;
+  private handOverTimer: ReturnType<typeof setTimeout> | null = null;
+  private replayTailTimer: ReturnType<typeof setTimeout> | null = null;
 
   /** Whether a {@link handOver} step is queued for a later turn of the event loop. */
   private handOverQueued = false;
+
+  /** Keep separate source reads separate when several arrive in one JavaScript turn. */
+  private liveReadInThisTurn = false;
 
   private readonly onData = (data: Buffer | string): void => {
     if (this.held) return;
@@ -97,35 +116,94 @@ export class FocusReportingStdin extends Readable {
     for (let i = 0; i < result.focusIn; i += 1) this.hooks.onFocusIn();
     if (result.forwarded.length === 0) return;
     this.hooks.onKeystroke();
-    if (this.waits.size === 0 && this.deferred.length === 0) {
+    if (
+      this.waits.size === 0 &&
+      this.deferred.length === 0 &&
+      !this.replayingStartup &&
+      !this.liveReadInThisTurn
+    ) {
       this.push(result.forwarded);
+      this.liveReadInThisTurn = true;
+      setImmediate(() => {
+        this.liveReadInThisTurn = false;
+        this.queueHandOver();
+      });
       return;
     }
-    this.deferred.push(result.forwarded);
+    this.deferred.push({
+      bytes: result.forwarded,
+      receivedAt: performance.now(),
+      pace: this.startupWaitActive,
+    });
+    if (this.replayTailTimer !== null) {
+      clearTimeout(this.replayTailTimer);
+      this.replayTailTimer = null;
+    }
     // A person who interrupts must be heard even if what the keys wait for never comes.
     if (result.forwarded.includes(END_OF_TEXT)) {
       this.waits.clear();
-      this.queueHandOver();
+      this.startupWaitActive = false;
+      this.replayingStartup = false;
+      this.lastDelivery = null;
+      for (const entry of this.deferred) entry.pace = false;
+      if (this.handOverTimer !== null) {
+        clearTimeout(this.handOverTimer);
+        this.handOverTimer = null;
+        this.handOverQueued = false;
+      }
     }
+    this.queueHandOver();
   };
 
   private queueHandOver(): void {
-    if (this.handOverQueued || this.held || this.waits.size > 0 || this.deferred.length === 0)
+    if (
+      this.handOverQueued ||
+      this.liveReadInThisTurn ||
+      this.held ||
+      this.waits.size > 0 ||
+      this.deferred.length === 0
+    )
       return;
     this.handOverQueued = true;
-    setImmediate(this.handOver);
+    const next = this.deferred[0]!;
+    const previous = this.lastDelivery;
+    const pause =
+      this.replayingStartup && previous !== null
+        ? Math.min(START_HANDOVER_MAX_PAUSE_MS, Math.max(0, next.receivedAt - previous.receivedAt))
+        : 0;
+    const remaining = previous === null ? 0 : pause - (performance.now() - previous.deliveredAt);
+    if (remaining <= 0) {
+      setImmediate(this.handOver);
+    } else {
+      this.handOverTimer = setTimeout(this.handOver, remaining);
+      this.handOverTimer.unref();
+    }
   }
 
   /**
-   * One chunk per turn of the event loop, so Ink reads each as the separate keystroke it was, and
-   * never while a caller waits or the terminal is handed over.
+   * One chunk per turn of the event loop, with the start wait's captured pauses where they matter,
+   * so Ink reads each as the separate keystroke it was. Nothing is delivered while a caller waits
+   * or the terminal is handed over.
    */
   private readonly handOver = (): void => {
     this.handOverQueued = false;
+    this.handOverTimer = null;
     if (this.held || this.waits.size > 0) return;
     const next = this.deferred.shift();
     if (next === undefined) return;
-    this.push(next);
+    this.push(next.bytes);
+    if (next.pace || this.replayingStartup) {
+      this.replayingStartup = true;
+      this.lastDelivery = { receivedAt: next.receivedAt, deliveredAt: performance.now() };
+      if (this.deferred.length === 0) {
+        this.replayTailTimer = setTimeout(() => {
+          this.replayTailTimer = null;
+          this.replayingStartup = false;
+          this.lastDelivery = null;
+        }, START_HANDOVER_MAX_PAUSE_MS);
+        this.replayTailTimer.unref();
+      }
+    }
     this.queueHandOver();
   };
 
@@ -172,14 +250,19 @@ export class FocusReportingStdin extends Readable {
    * listening at the moment it reads it, so a key read while the listeners of the frame on screen are
    * not attached yet reaches the wrong ones, or no one. Any number of callers may wait at once; when
    * the last has released, the kept bytes are handed to Ink in order, one chunk per turn and starting
-   * on a later turn, so a release and a new wait inside one commit let nothing through, and `/exit`
-   * and Enter read as typing and a submit, not as pasted text. A release is idempotent.
+   * on a later turn, so a release and a new wait inside one commit let nothing through. The renderer
+   * opts into preserving pauses during its start wait, when a held Enter or Esc could otherwise join
+   * later typing. A release is idempotent.
    */
-  deferInput(): () => void {
+  deferInput(options: { preservePauses?: boolean } = {}): () => void {
     const wait = Symbol('wait');
     this.waits.add(wait);
+    if (options.preservePauses) this.startupWaitActive = true;
     return () => {
-      if (this.waits.delete(wait)) this.queueHandOver();
+      if (this.waits.delete(wait)) {
+        if (options.preservePauses) this.startupWaitActive = false;
+        this.queueHandOver();
+      }
     };
   }
 
@@ -202,5 +285,7 @@ export class FocusReportingStdin extends Readable {
   /** Detach from the underlying stdin; the proxy emits nothing afterwards. */
   detach(): void {
     this.source.off('data', this.onData);
+    if (this.handOverTimer !== null) clearTimeout(this.handOverTimer);
+    if (this.replayTailTimer !== null) clearTimeout(this.replayTailTimer);
   }
 }

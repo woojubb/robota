@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it } from 'vitest';
-import { assertNativeGate, cliSourceWorkspaces, selectScope } from '../ci.mjs';
+import { assertNativeGate, cliSourceWorkspaces, isDeveloperDocument, selectScope } from '../ci.mjs';
 
 const roots = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -158,6 +158,23 @@ it('does not build native binaries for an ARCHITECTURE.md change alone', () => {
   expect(plan.full).toBe(true);
   expect(plan.reason).toBe('runtime-platform lists: ARCHITECTURE.md');
   expect(plan.native).toBe(false);
+});
+
+it('runs the static metadata check when a skill document is the only changed file', () => {
+  const f = fixture();
+  mkdirSync(path.join(f.root, '.agents/skills/example'), { recursive: true });
+  f.write('.agents/skills/example/SKILL.md', '---\nname: example\n---\n');
+  f.commit();
+  expect(isDeveloperDocument('.agents/skills/example/SKILL.md')).toBe(false);
+  const plan = selectScope({ cwd: f.root, event: 'pull_request', base: f.base });
+  expect(plan).toMatchObject({
+    full: false,
+    developerDocs: false,
+    reason: 'repository metadata',
+    checks: [],
+    build: [],
+    docs: false,
+  });
 });
 
 it('still builds native binaries for every other full plan', () => {
