@@ -17,6 +17,42 @@ const FRAMEWORK_STORE_CONSTRUCTORS = [
   'createDirectoryEditCheckpointState',
 ];
 
+const COMMON_SYNTAX = [
+  {
+    selector: "AwaitExpression[argument.type='ImportExpression']",
+    message:
+      "❌ PROHIBITED: Dynamic imports with 'await import()' are forbidden. Use standard top-level imports at the beginning of the file instead.",
+  },
+  {
+    selector: 'ImportExpression',
+    message:
+      "❌ PROHIBITED: Dynamic imports with 'import()' are forbidden except for truly conditional optional modules. Use standard top-level imports at the beginning of the file instead.",
+  },
+  {
+    selector:
+      "CallExpression[callee.property.name='emit'][callee.object.name='eventService'][arguments.0.type='Literal']",
+    message:
+      '❌ PROHIBITED: Hardcoded event name in eventService.emit(). Import event constants from the owning module.',
+  },
+  {
+    selector:
+      "CallExpression[callee.property.name='emit'][callee.object.property.name='eventService'][arguments.0.type='Literal']",
+    message:
+      '❌ PROHIBITED: Hardcoded event name in this.eventService.emit(). Import event constants from the owning module.',
+  },
+  {
+    selector:
+      "CallExpression[callee.property.name=/^(on|once|off)$/][callee.object.name='eventService'][arguments.0.type='Literal']",
+    message:
+      '❌ PROHIBITED: Hardcoded event name in eventService subscription. Import event constants from the owning module.',
+  },
+  {
+    selector:
+      "CallExpression[callee.property.name=/^(on|once|off)$/][callee.object.property.name='eventService'][arguments.0.type='Literal']",
+    message:
+      '❌ PROHIBITED: Hardcoded event name in this.eventService subscription. Import event constants from the owning module.',
+  },
+];
 /** Single ESLint config for the monorepo. Packages inherit it; only apps with a different product type override it. */
 module.exports = {
   root: true,
@@ -57,43 +93,7 @@ module.exports = {
     'no-console': 'error',
     'no-redeclare': 'error',
     'no-case-declarations': 'off',
-    'no-restricted-syntax': [
-      'error',
-      {
-        selector: "AwaitExpression[argument.type='ImportExpression']",
-        message:
-          "❌ PROHIBITED: Dynamic imports with 'await import()' are forbidden. Use standard top-level imports at the beginning of the file instead.",
-      },
-      {
-        selector: 'ImportExpression',
-        message:
-          "❌ PROHIBITED: Dynamic imports with 'import()' are forbidden except for truly conditional optional modules. Use standard top-level imports at the beginning of the file instead.",
-      },
-      {
-        selector:
-          "CallExpression[callee.property.name='emit'][callee.object.name='eventService'][arguments.0.type='Literal']",
-        message:
-          '❌ PROHIBITED: Hardcoded event name in eventService.emit(). Import event constants from the owning module.',
-      },
-      {
-        selector:
-          "CallExpression[callee.property.name='emit'][callee.object.property.name='eventService'][arguments.0.type='Literal']",
-        message:
-          '❌ PROHIBITED: Hardcoded event name in this.eventService.emit(). Import event constants from the owning module.',
-      },
-      {
-        selector:
-          "CallExpression[callee.property.name=/^(on|once|off)$/][callee.object.name='eventService'][arguments.0.type='Literal']",
-        message:
-          '❌ PROHIBITED: Hardcoded event name in eventService subscription. Import event constants from the owning module.',
-      },
-      {
-        selector:
-          "CallExpression[callee.property.name=/^(on|once|off)$/][callee.object.property.name='eventService'][arguments.0.type='Literal']",
-        message:
-          '❌ PROHIBITED: Hardcoded event name in this.eventService subscription. Import event constants from the owning module.',
-      },
-    ],
+    'no-restricted-syntax': ['error', ...COMMON_SYNTAX],
     '@typescript-eslint/no-require-imports': 'error',
     'no-param-reassign': [
       'error',
