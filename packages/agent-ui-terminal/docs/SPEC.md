@@ -182,11 +182,12 @@ of an earlier frame; the supervised-session view renders its own tree and keeps 
 hands each key to the listeners attached when it reads it, and changes a surface's listeners only in
 a pass after the commit that shows or removes it, so a key read in between would go to a surface
 that has left, or to no one. The composer's stdin proxy keeps such keys until the listeners have
-caught up with that commit, and hands them over in order, as the separate reads they were but
-without the pauses between them. Keys typed before the first channel start has settled, whether it
-succeeded or failed, are kept the same way for the screen that follows. Nothing else holds keys, so
-a composer hidden during a turn or a session switch never queues typing, and Ctrl+C is never held
-back, so a start that never settles can still be interrupted.
+caught up with that commit, and hands them over in order as separate reads. Keys typed before the
+first channel start has settled, whether it succeeded or failed, retain enough of their original
+pauses for a submitted prompt and a standalone Esc to stay separate from later typing. Nothing
+else holds keys, so a composer hidden during a turn or a session switch never queues typing; the
+composer remains available while an interrupt settles, and Ctrl+C is never held back, so a start
+that never settles can still be interrupted.
 
 ### Prompt history search
 

@@ -43,6 +43,7 @@ vi.mock('@robota-sdk/agent-framework', async () => {
         submit: vi.fn().mockResolvedValue(undefined),
         executeCommand: vi.fn().mockResolvedValue(null),
         getPendingPrompt: vi.fn().mockReturnValue(null),
+        getPendingCount: vi.fn().mockReturnValue(0),
         abort: vi.fn(),
         cancelQueue: vi.fn(),
         resolvePermission: vi.fn(),
@@ -91,6 +92,8 @@ const testHost = createTestFrameworkHost();
 type MockSession = {
   getFullHistory: ReturnType<typeof vi.fn>;
   submit: ReturnType<typeof vi.fn>;
+  getPendingPrompt: ReturnType<typeof vi.fn>;
+  abort: ReturnType<typeof vi.fn>;
   executeCommand: ReturnType<typeof vi.fn>;
   on: ReturnType<typeof vi.fn>;
   off: ReturnType<typeof vi.fn>;
@@ -265,7 +268,9 @@ describe('Group A — channel.start() / channel.stop() lifecycle', () => {
   it('waits for asynchronous source binding before starting transports', async () => {
     const { registry, startAll } = makeMockTransportRegistry();
     let release: (() => void) | undefined;
-    const pending = new Promise<void>((resolve) => { release = resolve; });
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const channel = makeChannel({ transportRegistry: registry, bindTransports: () => pending });
     const starting = channel.start();
     await Promise.resolve();
@@ -508,12 +513,31 @@ describe('Group D — teardown hygiene', () => {
   it('D6: abort() drains a pending permission as deny (false)', async () => {
     const channel = makeChannel();
     await channel.start();
+    channel.setBusy(true);
     const pending = requestPermission(channel, 'bash', {});
 
     channel.abort();
 
     await expect(pending).resolves.toBe(false);
     expect(channel.permissionRequest).toBeNull();
+  });
+
+  it('clears the old queued prompt on abort and accepts one typed while stopping', async () => {
+    const channel = makeChannel();
+    await channel.start();
+    const session = getMockSession(channel);
+    channel.setBusy(true);
+    session.getPendingPrompt.mockReturnValue('old prompt');
+    await channel.handleInput('old prompt');
+    expect(channel.getSnapshot().pendingPrompt).toBe('old prompt');
+
+    channel.abort();
+    expect(channel.getSnapshot()).toMatchObject({ isAborting: true, pendingPrompt: null });
+
+    session.getPendingPrompt.mockReturnValue('follow up');
+    await channel.handleInput('follow up');
+    expect(session.submit).toHaveBeenCalledWith('follow up');
+    expect(channel.getSnapshot().pendingPrompt).toBe('follow up');
   });
 
   it('D7: shutdown() resolves even if the session shutdown hangs (timeout-bounded)', async () => {
