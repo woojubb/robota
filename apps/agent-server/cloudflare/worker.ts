@@ -150,11 +150,6 @@ const consoleLinks = (limits: IHostedLimits, keptDays: number) => ({
       text: 'People make an agent that answers for them from what they tell it, and share it by link. Every answer is a run on this platform, through the same API you get.',
       url: 'https://frontdesk.robota.io',
     },
-    {
-      title: 'Desk',
-      text: 'A personal assistant that remembers what people tell it, reminds them at the time they ask for, and is built on the same API.',
-      url: 'https://desk.robota.io',
-    },
   ],
 });
 

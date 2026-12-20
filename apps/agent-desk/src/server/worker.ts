@@ -5,7 +5,14 @@ import { insecureResponse, sendMail, withHsts } from '@robota-sdk/service-kit';
 import { createApi } from './api';
 import type { IEnv } from './env';
 import { catalog } from './messages';
-import { parseGuides, routePage, serveEmbedScript, servePage, type IPublicHead } from './pages';
+import {
+  leadFromFormerAddress,
+  parseGuides,
+  routePage,
+  serveEmbedScript,
+  servePage,
+  type IPublicHead,
+} from './pages';
 import { DEFAULT_DAILY_UNITS, STORE_METHODS, type TRemoteStore } from './store';
 
 export { DeskData } from './desk-data';
@@ -66,8 +73,11 @@ async function handle(request: Request, env: IEnv, ctx: ExecutionContext): Promi
     return api(request);
   }
   const route = request.method === 'GET' || request.method === 'HEAD' ? routePage(url) : undefined;
-  if (url.pathname === '/embed.js') return serveEmbedScript(request, env.ASSETS);
+  if (url.pathname === '/embed.js') return serveEmbedScript(request, env.ASSETS, env.PUBLIC_URL);
   if (!route) return env.ASSETS.fetch(request);
+  const elsewhere =
+    url.hostname === env.FORMER_HOST && leadFromFormerAddress(route, url, env.PUBLIC_URL);
+  if (elsewhere) return elsewhere;
   return servePage(
     route,
     request,

@@ -16,7 +16,7 @@ import {
 } from '@robota-sdk/service-kit';
 
 import { LOCALES, type TLocale } from '../shared/contract';
-import { fillEmbedOrigin } from '../shared/embed-script';
+import { fillEmbedOrigins } from '../shared/embed-script';
 import { STATIC_PAGES, type TStaticPage } from '../shared/static-pages';
 import { SLUG_PATTERN } from './sign-in';
 
@@ -95,15 +95,38 @@ export function injectGuide(html: string, guides: readonly string[]): string {
   return html.replace(GUIDE_MARKER, () => tag);
 }
 
-/** The built embed script with the address it is answered at, the same for whoever asks there. */
-export async function serveEmbedScript(request: Request, assets: IAssets): Promise<Response> {
+/** The former address leads to the public one, except an embedded frame may still be restricted to it. */
+export function leadFromFormerAddress(
+  route: TPageRoute,
+  url: URL,
+  publicUrl: string,
+): Response | undefined {
+  if (route.kind === 'agent' && route.embed) return undefined;
+  return new Response(null, {
+    status: 302,
+    headers: {
+      location: `${publicUrl}${url.pathname}${url.search}`,
+      'cache-control': 'no-store',
+    },
+  });
+}
+
+/** The built embed script names its answering address and the public address it may lead to. */
+export async function serveEmbedScript(
+  request: Request,
+  assets: IAssets,
+  publicUrl: string,
+): Promise<Response> {
   const asset = await assets.fetch(request);
   if (!asset.ok) return asset;
   const { status, headers } = asset;
-  return new Response(fillEmbedOrigin(await asset.text(), new URL(request.url).origin), {
-    status,
-    headers,
-  });
+  return new Response(
+    fillEmbedOrigins(await asset.text(), [new URL(request.url).origin, publicUrl]),
+    {
+      status,
+      headers,
+    },
+  );
 }
 
 /** The page for a route, from the file the web build made for it. */
