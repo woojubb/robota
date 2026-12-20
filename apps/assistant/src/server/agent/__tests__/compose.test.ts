@@ -2,6 +2,7 @@ import { estimateTokens } from '@robota-sdk/agent-platform-robota/contract';
 import { describe, expect, it } from 'vitest';
 
 import type { IEntryView } from '../../../shared/contract';
+import agentKo from '../../messages/agent/ko.json';
 import ko from '../../messages/thread/ko.json';
 import weeks from '../__fixtures__/calendar.json';
 import { agentStage, tool } from './parts';
@@ -165,9 +166,21 @@ describe('what a run is told', () => {
     await s.request('PATCH /profile', { body: { speech: 'casual', callMe: 'Jiwoo' } });
     const casual = speech();
     await s.request('PATCH /profile', { body: { locale: 'en' } });
-    expect(new Set([polite, casual, speech()]).size).toBe(3);
+    const english = speech();
+    expect(new Set([polite, casual, english]).size).toBe(3);
     expect(casual).toContain('They want to be called "Jiwoo".');
-    expect(speech()).toContain('They read English.');
+    for (const way of ['polite', 'casual'] as const) {
+      const chosen = way === 'polite' ? polite : casual;
+      const guidance = agentKo.speech[way].rules.at(-2) ?? '';
+      const goodNews = agentKo.speech[way].examples.at(-2) ?? { they: '', you: '' };
+      expect(guidance).not.toBe('');
+      expect(goodNews.they).not.toBe('');
+      expect(chosen).toContain(`- ${guidance}`);
+      expect(chosen).toContain(`They: ${goodNews.they}\nYou: ${goodNews.you}`);
+      expect(goodNews.you).not.toContain('!');
+    }
+    expect(english).toContain('They read English.');
+    expect(english).not.toContain(agentKo.speech.casual.examples.at(-2)?.they);
   });
 
   it('looks up at most twice, keeps names and the address from leaving, and has no web without searches', () => {
@@ -191,14 +204,23 @@ describe('what a run is told', () => {
       tools: { name: string; description: string }[];
     };
     const add = tools.find(({ name }) => name === 'add_entry')?.description ?? '';
-    expect(instructions).toContain('A request to tell or remind them later is a reminder, not a to-do.');
+    expect(instructions).toContain(
+      'A request to tell or remind them later is a reminder, not a to-do.',
+    );
     expect(instructions).toContain('A date alone does not give an hour.');
     expect(instructions).toContain('ask what time and do not add that entry yet');
+    expect(instructions).toContain(
+      'When they say they need to do a task themselves, save it as a to-do',
+    );
+    expect(instructions).toContain('that to-do may have no time');
     expect(add).toContain('Does add_entry.');
     expect(add).toContain('a few words');
     expect(add).toContain('do not call add_entry for that reminder');
     expect(add).toContain('never pick a default hour or turn it into a to-do');
-    expect(add).toContain('A to-do without a time may be saved only when they asked to record a task.');
+    expect(add).toContain('When they say they need to do a task themselves, save a to-do');
+    expect(add).toContain(
+      'even without an explicit request to record it; that to-do may have no time.',
+    );
     expect(add).toContain('you cannot');
   });
 
