@@ -191,14 +191,23 @@ describe('what a run is told', () => {
       tools: { name: string; description: string }[];
     };
     const add = tools.find(({ name }) => name === 'add_entry')?.description ?? '';
-    expect(instructions).toContain('A request to tell or remind them later is a reminder, not a to-do.');
+    expect(instructions).toContain(
+      'A request to tell or remind them later is a reminder, not a to-do.',
+    );
     expect(instructions).toContain('A date alone does not give an hour.');
     expect(instructions).toContain('ask what time and do not add that entry yet');
+    expect(instructions).toContain(
+      'When they say they need to do a task themselves, save it as a to-do',
+    );
+    expect(instructions).toContain('that to-do may have no time');
     expect(add).toContain('Does add_entry.');
     expect(add).toContain('a few words');
     expect(add).toContain('do not call add_entry for that reminder');
     expect(add).toContain('never pick a default hour or turn it into a to-do');
-    expect(add).toContain('A to-do without a time may be saved only when they asked to record a task.');
+    expect(add).toContain('When they say they need to do a task themselves, save a to-do');
+    expect(add).toContain(
+      'even without an explicit request to record it; that to-do may have no time.',
+    );
     expect(add).toContain('you cannot');
   });
 
