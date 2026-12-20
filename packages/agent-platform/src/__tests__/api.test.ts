@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { PlatformApiError, PlatformClient } from '../client/client.js';
-import { MEMBER_LIMITS } from '../contracts/defaults.js';
 import { hmacSign } from '../kernel/ids.js';
 import {
   CONSOLE_URL,
@@ -363,7 +362,7 @@ describe('accounts, sign-in and ownership', () => {
     await ada.client.signUp('ada@example.com', PASSWORD);
     await bob.client.signUp('bob@example.com', PASSWORD);
     const mine = await ada.client.createProject('mine', { dailyUnitLimit: 999_999 });
-    expect(mine.limits).toEqual(MEMBER_LIMITS);
+    expect(mine.limits).toEqual({ maxConcurrentRuns: 1, dailyUnitLimit: 400_000 });
     expect(mine.ownerId).toBe((await ada.client.account()).id);
     await ada.client.createProject('two');
     await ada.client.createProject('three');
