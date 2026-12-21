@@ -1,0 +1,17 @@
+{
+  "title": "Local companion",
+  "intro": "Pair a CLI on your own computer when a service has no hosted connection. Pairing alone does not connect a service or allow Desk to run a command.",
+  "manage": "Manage local companions",
+  "loading": "Loading paired computers…",
+  "empty": "No local computers are paired.",
+  "getCode": "Get pairing code",
+  "expires": "This code expires in five minutes and works once.",
+  "code": "One-use pairing code",
+  "command": "On your computer, run: robota desk pair",
+  "after": "After pairing, use Refresh to see this computer here. Service access requires a separate connection and approval.",
+  "refresh": "Refresh paired computers",
+  "paired": "Paired. No external service is connected yet.",
+  "revoke": "Revoke pairing",
+  "revoked": "The local pairing was revoked. The CLI token can no longer reach Desk. Run robota desk forget on that computer to remove its saved token.",
+  "failed": "The local companion request failed. {why}"
+}

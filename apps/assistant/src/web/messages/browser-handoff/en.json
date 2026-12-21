@@ -1,0 +1,9 @@
+{
+  "title": "Browser sign-in handoff",
+  "intro": "If a service has no supported connection, you can open its own sign-in page. Enter the service's official HTTPS address. Desk will not receive the password or gain access by opening it.",
+  "address": "Service sign-in address",
+  "prepare": "Prepare sign-in link",
+  "invalid": "Enter an HTTPS address without a username or password.",
+  "open": "Open service sign-in in a new tab",
+  "notice": "This is a manual handoff. Desk cannot read or act on the service after sign-in until a separate supported connection is verified."
+}
