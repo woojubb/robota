@@ -114,6 +114,7 @@ export function createDirectory(
     withdrawCode: rules.withdrawCode,
     redeemCode: rules.redeemCode,
     getSession: people.ofSession,
+    hasPerson: (person) => people.get(person) !== undefined,
     /** What hung on the session in the person's object goes with it. */
     endSession(session) {
       step((send) => {

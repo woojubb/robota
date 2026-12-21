@@ -175,6 +175,7 @@ export function createCliRuntimeContext(
       'credentials',
       'mcp-credentials',
       'remote-host-identity.json',
+      'desk-companion',
       'secure',
       'secure-v1',
     ].map((entry) => join(userRoot, entry)),

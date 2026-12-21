@@ -44,6 +44,9 @@ export class Directory extends DurableObject<IEnv> implements IDirectoryObject {
   getSession(...input: TInput<'getSession'>) {
     return this.directory.getSession(...input);
   }
+  hasPerson(person: string): boolean {
+    return this.directory.hasPerson(person);
+  }
   endSession(session: string): void {
     this.directory.endSession(session);
   }

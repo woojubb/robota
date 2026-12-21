@@ -63,6 +63,7 @@ import {
 import type { ICliWorkspaceComposition } from './workspace-project-composition.js';
 import { runMcpLoginCommand, runMcpLogoutCommand } from './mcp-login-command.js';
 import { runMcpAddCommand } from './mcp-add-server.js';
+import { runDeskForgetCommand, runDeskPairCommand } from '../desk/desk-pair-command.js';
 import { resolveMcpApprovalStore } from './mcp-approval-file-store.js';
 import { runWorkspaceTrustCommand } from './workspace-trust-command.js';
 import { sealedConversationRefusal } from './sealed-conversation-refusal.js';
@@ -249,6 +250,17 @@ export async function runPreparsedCliCommand(
   if (subcommandHelp !== undefined) {
     process.stdout.write(subcommandHelp);
     process.exitCode = 0;
+    return true;
+  }
+  if (argv[SUBCOMMAND_INDEX] === 'desk') {
+    const action = argv[ACTION_INDEX];
+    process.exitCode = action === 'pair'
+      ? await runDeskPairCommand(argv.slice(SUBCOMMAND_ARGUMENT_INDEX), productRuntime)
+      : action === 'forget'
+        ? runDeskForgetCommand(argv.slice(SUBCOMMAND_ARGUMENT_INDEX), productRuntime)
+        : 1;
+    if (action !== 'pair' && action !== 'forget')
+      process.stderr.write(`Usage: ${productRuntime.config.identity.cliName} desk pair [--url <https-origin>] [--name <device-name>]\n       ${productRuntime.config.identity.cliName} desk forget\n`);
     return true;
   }
   // the doctor is matched BEFORE the shared composition below, and composes its
