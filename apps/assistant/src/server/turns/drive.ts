@@ -6,6 +6,7 @@ import {
   answerWith,
   askedOf,
   stepsOf,
+  type IAgentRunRequest,
   type IAgentRunResult,
   type TAgentRun,
 } from '@robota-sdk/agent-platform-robota/contract';
@@ -100,6 +101,7 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
       if (!store.still(turn)) return;
       const composed = input.compose(turn, Math.min(granted.searches, searches));
       if (!composed) return;
+      ports.mcpApprovals.snapshot(turn.run, composed.request.mcpServers ?? []);
       store.set(turn.id, {
         state: 'ready',
         request: JSON.stringify({
@@ -122,6 +124,16 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
       ? { ...turn, state: turn.state, body: turn.request }
       : undefined;
   };
+
+  function currentConnections(turn: ITurn): boolean {
+    try {
+      const body = JSON.parse(turn.request) as ISubmitRunBody;
+      const request = body.request as { mcpServers?: IAgentRunRequest['mcpServers'] };
+      return ports.mcpApprovals.current(turn.run, request.mcpServers ?? []);
+    } catch {
+      return false;
+    }
+  }
 
   const caller = createCaller<
     TOpen,
@@ -157,18 +169,33 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
     host: {
       prepare,
       isCurrent: (turn) =>
-        core.now() - turn.composedAt <= STALE_MS && core.revs().memory === turn.memoryRev,
+        core.now() - turn.composedAt <= STALE_MS && core.revs().memory === turn.memoryRev &&
+        currentConnections(turn),
       refresh: ends.refresh,
+      ready(turn, run) {
+        const action = run.action;
+        if (!action) return true;
+        const calls = askedOf(run)?.toolCalls ?? [];
+        const ready = calls.map((call) =>
+          call.server === undefined
+            ? true
+            : ports.mcpApprovals.ensure(turn.run, action.id, action.expiresAt, { ...call, server: call.server }),
+        );
+        if (ready.every(Boolean)) return true;
+        store.set(turn.id, { try_at: Math.min(core.now() + lookAgainMs, turn.giveUpAt) });
+        return false;
+      },
       carryOut(turn, run) {
         const calls = askedOf(run)?.toolCalls ?? [];
         const refs = ports.agent.refs(turn.refs);
-        const done = ports.agent.carryOut(calls, {
+        const local = ports.agent.carryOut(calls.filter((call) => call.server === undefined), {
           run: turn.run,
           turn: turn.id,
           startedAt: turn.composedAt,
           web: readsWeb(run),
           refs,
         });
+        const done = new Map(local.map((one) => [one.toolCallId, one]));
         const doing = new Map(calls.map(({ id, name }) => [id, ports.agent.doing(name)]));
         store.set(turn.id, {
           refs: refs.keep(),
@@ -176,7 +203,21 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
           query: null,
           reason: null,
         });
-        return done.map((one) => {
+        return calls.map((call) => {
+          if (call.server !== undefined) {
+            const decision = ports.mcpApprovals.decision(turn.run, run.action?.id ?? '', call.id);
+            return {
+              ...decision,
+              changed: false,
+              refused: !decision.approve,
+              entries: [],
+              memories: [],
+              actions: [],
+              external: decision.approve,
+            };
+          }
+          const one = done.get(call.id);
+          if (!one) throw new Error('A local tool call has no result');
           const isChange = doing.get(one.toolCallId) !== 'recalling';
           const isRefused = one.isError === true;
           return { ...one, changed: isChange && !isRefused, refused: isChange && isRefused };

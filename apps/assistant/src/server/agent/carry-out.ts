@@ -17,7 +17,7 @@ import { changedIn } from './refs';
 const OUTPUT_CHARS = 8_000;
 
 const AFTER_WEB =
-  'Not done: you have read from the web in this run, so nothing that was there before is changed. Say what you would change and let them answer.';
+  'Not done: you have read outside data in this run, so nothing that was there before is changed. Say what you would change and let them answer.';
 const FAILED =
   'Not done: this did not work, and nothing was changed. Say so; do not say that it was done.';
 /** What a refusal means to the model, and what it can do next. */

@@ -1,9 +1,11 @@
 /** What the pages and the server say to each other. `docs/SPEC.md` holds the intent. */
 export * from './actions';
 export * from './agenda';
+export * from './connections';
 export * from './errors';
 export * from './limits';
 export * from './memory';
+export * from './mcp-approval';
 export * from './profile';
 export * from './thread';
 
@@ -12,7 +14,9 @@ import { answers, del, get, patch, post, put, takes } from '@robota-sdk/service-
 import type { IRoute } from '@robota-sdk/service-kit/contract';
 import type { IEntryInput, IEntryView, TReminderAnswer } from './agenda';
 import type { IActionView, ILetter } from './actions';
+import type { IConnectionView } from './connections';
 import type { IMemoryInput, IMemoryView } from './memory';
+import type { IMcpApprovalView } from './mcp-approval';
 import type { IDeviceInput, IProfile, TProfileChange } from './profile';
 import type { IChanges, IItem, ISayInput, IStart } from './thread';
 
@@ -77,6 +81,23 @@ export const ROUTES = {
     answers<{ action: IActionView }>(),
     takes<{ approve: true; letter?: ILetter } | { approve: false }>(),
   ),
+  'POST /mcp-approvals/:id': post(
+    '/mcp-approvals/:id',
+    answers<{ approval: IMcpApprovalView }>(),
+    takes<{ approve: boolean }>(),
+  ),
+  'GET /connections': get('/connections', answers<{ connections: IConnectionView[] }>()),
+  'POST /connections': post(
+    '/connections',
+    answers<{ connection: IConnectionView }>(),
+    takes<{ name: string; url: string }>(),
+  ),
+  'PATCH /connections/:id': patch(
+    '/connections/:id',
+    answers<{ connection: IConnectionView }>(),
+    takes<{ enabledTools: string[] }>(),
+  ),
+  'DELETE /connections/:id': del('/connections/:id', answers<{ removed: true }>()),
   'GET /profile': get('/profile', answers<{ profile: IProfile }>()),
   'PATCH /profile': patch('/profile', answers<{ profile: IProfile }>(), takes<TProfileChange>()),
   'PUT /devices': put('/devices', answers<{ devices: number }>(), takes<IDeviceInput>()),

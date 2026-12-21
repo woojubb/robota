@@ -2,6 +2,7 @@ import type { IActionView } from './actions';
 import type { IEntryView } from './agenda';
 import type { TErrorCode } from './errors';
 import type { IMemoryView } from './memory';
+import type { IMcpApprovalView } from './mcp-approval';
 import type { IProfile } from './profile';
 
 /** Why an item stands in the conversation. `notice`: the app's own words, such as a receipt or a failure. */
@@ -16,6 +17,7 @@ export type TCard =
       answers?: ('done' | 'hour' | 'tomorrow')[];
     }
   | { kind: 'action'; action: IActionView }
+  | { kind: 'mcp'; approval: IMcpApprovalView }
   /** Offers to turn notifications on. */
   | { kind: 'push' };
 

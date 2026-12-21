@@ -1,0 +1,168 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { IConnectionView } from '../../../shared/contract';
+import { CallError } from '../../app/client';
+import { renderOnDesk } from '../../dev/render';
+import { Connections, ConnectionsSetting } from '../Connections';
+
+const discovered: IConnectionView = {
+  id: 'c1',
+  name: 'weather',
+  url: 'https://weather.example/mcp',
+  server: 'Weather service',
+  method: 'mcp',
+  authentication: 'none',
+  state: 'discovered',
+  tools: [
+    { name: 'current_weather', description: 'Current weather in a city' },
+    { name: 'set_alert', description: 'Change an alert' },
+  ],
+  enabledTools: [],
+  checkedAt: '2026-12-19T00:41:00.000Z',
+};
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe('personal connections', () => {
+  it('loads the external catalog only when the setting is opened', async () => {
+    const { calls } = renderOnDesk(<ConnectionsSetting />, {}, {
+      'GET /connections': () => ({ connections: [] }),
+    });
+    expect(calls).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Manage connections' }));
+    expect(await screen.findByText('No external services have been added.')).toBeTruthy();
+    expect(calls.map(({ route }) => route)).toEqual(['GET /connections']);
+  });
+
+  it('shows a discovered server as unproven and grants only the selected tools', async () => {
+    const { calls } = renderOnDesk(
+      <Connections />,
+      {},
+      {
+        'GET /connections': () => ({ connections: [] }),
+        'POST /connections': () => ({ connection: discovered }),
+        'PATCH /connections/:id': () => ({
+          connection: { ...discovered, enabledTools: ['current_weather'] },
+        }),
+      },
+    );
+    expect(await screen.findByText('No external services have been added.')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Connection name'), {
+      target: { value: 'weather' },
+    });
+    fireEvent.change(screen.getByLabelText('MCP server URL'), {
+      target: { value: discovered.url },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Check server' }));
+    expect(await screen.findByText('Tools were found. No tool has returned a result yet.')).toBeTruthy();
+    expect(screen.queryByText('A tool on this server returned a result.')).toBeNull();
+    expect(calls.find((call) => call.route === 'POST /connections')).toEqual({
+      route: 'POST /connections',
+      body: { name: 'weather', url: discovered.url },
+    });
+    fireEvent.click(screen.getByRole('checkbox', { name: /current_weather/u }));
+    const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Save available tools' });
+    await vi.waitFor(() => expect(save.disabled).toBe(false));
+    fireEvent.click(save);
+    expect(await screen.findByText('Available tools saved.')).toBeTruthy();
+    expect(calls.find((call) => call.route === 'PATCH /connections/:id')).toEqual({
+      route: 'PATCH /connections/:id',
+      params: ['c1'],
+      body: { enabledTools: ['current_weather'] },
+    });
+    expect(
+      screen.getByText('@weather Tell me what this service can help me find.'),
+    ).toBeTruthy();
+    expect(
+      screen.getByText('To change a reminder or memory, send a separate message without the connection name.'),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/Each call, including a read, waits for your approval/u),
+    ).toBeTruthy();
+  });
+
+  it('refuses credential-bearing URLs in the page before contacting a service', async () => {
+    const { calls } = renderOnDesk(<Connections />, {}, {
+      'GET /connections': () => ({ connections: [] }),
+    });
+    await screen.findByText('No external services have been added.');
+    fireEvent.change(screen.getByLabelText('Connection name'), {
+      target: { value: 'example' },
+    });
+    fireEvent.change(screen.getByLabelText('MCP server URL'), {
+      target: { value: 'https://example.com/mcp?token=secret' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Check server' }));
+    expect(screen.getByRole('alert').textContent).toMatch(/HTTPS address without/u);
+    expect(calls.map(({ route }) => route)).toEqual(['GET /connections']);
+  });
+
+  it('keeps a failed discovery out of the list and explains the next limitation', async () => {
+    const { calls } = renderOnDesk(<Connections />, {}, {
+      'GET /connections': () => ({ connections: [] }),
+      'POST /connections': () => {
+        throw new CallError('unavailable');
+      },
+    });
+    await screen.findByText('No external services have been added.');
+    fireEvent.change(screen.getByLabelText('Connection name'), {
+      target: { value: 'calendar' },
+    });
+    fireEvent.change(screen.getByLabelText('MCP server URL'), {
+      target: { value: 'https://calendar.example/mcp' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Check server' }));
+    expect(await screen.findByText(/The server could not be checked/u)).toBeTruthy();
+    expect(screen.getByText('No external services have been added.')).toBeTruthy();
+    expect(calls.filter(({ route }) => route === 'POST /connections')).toHaveLength(1);
+  });
+
+  it('names sign-in as the reason a public MCP server was not saved', async () => {
+    renderOnDesk(<Connections />, {}, {
+      'GET /connections': () => ({ connections: [] }),
+      'POST /connections': () => {
+        throw new CallError('sign_in_required');
+      },
+    });
+    await screen.findByText('No external services have been added.');
+    fireEvent.change(screen.getByLabelText('Connection name'), {
+      target: { value: 'private' },
+    });
+    fireEvent.change(screen.getByLabelText('MCP server URL'), {
+      target: { value: 'https://private.example/mcp' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Check server' }));
+    expect(await screen.findByText(/This server requires sign-in/u)).toBeTruthy();
+    expect(screen.getByText('No external services have been added.')).toBeTruthy();
+  });
+
+  it('disconnects a saved server so it is no longer offered', async () => {
+    const { calls } = renderOnDesk(<Connections />, {}, {
+      'GET /connections': () => ({ connections: [discovered] }),
+      'DELETE /connections/:id': () => ({ removed: true }),
+    });
+    await screen.findByText('Tools were found. No tool has returned a result yet.');
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+    expect(await screen.findByText('Disconnected. This server will no longer be offered to Desk.')).toBeTruthy();
+    expect(screen.getByText('No external services have been added.')).toBeTruthy();
+    expect(calls.find(({ route }) => route === 'DELETE /connections/:id')).toEqual({
+      route: 'DELETE /connections/:id',
+      params: ['c1'],
+    });
+  });
+
+  it('describes a completed tool result without claiming it was a read', async () => {
+    renderOnDesk(<Connections />, {}, {
+      'GET /connections': () => ({
+        connections: [{ ...discovered, state: 'responded', enabledTools: ['set_alert'] }],
+      }),
+    });
+    expect(await screen.findByText('A tool on this server returned a result.')).toBeTruthy();
+    expect(screen.queryByText('Tools were found. No tool has returned a result yet.')).toBeNull();
+  });
+});

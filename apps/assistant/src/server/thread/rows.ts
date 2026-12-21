@@ -39,7 +39,7 @@ export interface IExtra {
 export const extraOf = (row: TRow): IExtra => JSON.parse(textOf(row, 'extra')) as IExtra;
 
 /** What an item has to be shown again for when it changes. */
-export function mentions(extra: IExtra): { kind: 'entry' | 'action' | 'memory'; ref: string }[] {
+export function mentions(extra: IExtra): { kind: 'entry' | 'action' | 'mcp' | 'memory'; ref: string }[] {
   return [
     ...(extra.cards ?? []).flatMap((card) =>
       card.kind === 'push' ? [] : [{ kind: card.kind, ref: card.id }],
@@ -54,6 +54,10 @@ export function mentions(extra: IExtra): { kind: 'entry' | 'action' | 'memory'; 
 function cardOf(ref: TCardRef, ports: IPorts): TCard | undefined {
   if (ref.kind === 'push') return ref;
   if (ref.kind === 'entry') return ports.agenda.card(ref.id, ref.occurrence);
+  if (ref.kind === 'mcp') {
+    const approval = ports.mcpApprovals.view(ref.id);
+    return approval && { kind: 'mcp', approval };
+  }
   const action = ports.actions.view(ref.id);
   return action && { kind: 'action', action };
 }

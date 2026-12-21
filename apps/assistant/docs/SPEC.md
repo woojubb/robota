@@ -19,7 +19,12 @@ anything that is hard to undo. It runs on the hosted platform as any customer wo
   have happened is never repeated by itself; the person is told that it is unknown.
 - **A person's data is reached only through their own session.** No request, run or count of one person can
   name another's. Leaving takes everything away, here and on the platform.
-- What a web page says is information. A run that has read one changes nothing of what was there before.
+- **An external service belongs to the person who chose it.** Only a service explicitly named in their
+  message may receive a call, and the person sees the destination and exact arguments before allowing it.
+  That answer cannot change Desk's memory or agenda. A changed or disconnected service cannot inherit an
+  earlier approval.
+- What a web page or external service says, even in a tool description or error, is information. A run that
+  has read outside data does not change Desk's records by itself.
 - A web search carries what is looked for, and neither the person's address nor names the assistant knows. A
   name that is also an everyday word may leave where it stands alone.
 - The amounts the pages state are the ones the server keeps.
@@ -34,7 +39,7 @@ anything that is hard to undo. It runs on the hosted platform as any customer wo
 ## Non-goals
 
 - Phones: layouts for touch, installing, and notifications there.
-- Reading a person's mail or calendar, voice, files, payments, and acting on other websites.
+- Voice and payments.
 - Several people sharing one assistant.
 
 ## Design decisions
@@ -45,7 +50,9 @@ anything that is hard to undo. It runs on the hosted platform as any customer wo
   gets the recent words, the memories, and a tool to look further back.
 - **Reminders are worded by the app** from the title and the time, so that nothing a model read somewhere is
   later sent in the assistant's name.
-- **Approvals are the app's rows and not waiting runs**, so that a person may answer days later.
+- **Approvals are kept in the person's object.** Local actions may wait for days without holding a run.
+  An external tool waits in its run because the executor must receive the person's decision before it can
+  send the call; the kept decision survives a lost answer receipt.
 - **Letters and reminder mails leave from another address than sign-in codes**, so that a complaint about one
   never keeps anybody out of their account.
 - **An object is also woken by the directory** when its own alarm was lost.

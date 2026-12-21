@@ -27,6 +27,10 @@ export interface IKnown {
   refs: IKeptRefs;
   own?: IOwnWork;
   web: boolean;
+  /** An explicitly selected external service replaces local changing tools for this answer. */
+  external?: boolean;
+  /** Named services that were absent or had no granted tools when this run was prepared. */
+  unavailable?: string[];
   /** Its first answer to the same words, which said that it did something and had not. */
   undone?: string;
   /** Open entries, the soonest first; one more than is shown says that there are more. */
@@ -173,6 +177,12 @@ export function instructions(known: IKnown): string {
   const head = [
     `You are ${words[profile.locale].name}, the personal assistant of one person. You remember them, keep their agenda and speak up at the times they set. They read you in a browser, as a conversation without an end.`,
     block('Rules', bullets(RULES[kind])),
+    ...(known.external ? [
+      'The person selected an external service for this message. You can read local context, but you cannot change Desk memory or agenda or draft mail in this answer. Ask for a separate message if they also wanted a Desk change.',
+    ] : []),
+    ...(known.unavailable?.length ? [
+      `These selected services are unavailable: ${known.unavailable.map((name) => JSON.stringify(name)).join(', ')}. Say they could not be accessed and ask the person to check Connections in Settings. Do not invent their data or carry out the request through a Desk change.`,
+    ] : []),
     ...(noWeb ? [noWeb] : []),
     speech(profile),
     block('The person', person(profile)),

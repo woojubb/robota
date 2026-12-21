@@ -2,6 +2,7 @@
 import { useId, type ReactNode } from 'react';
 
 import { useWords } from '../app/words';
+import { ConnectionsSetting } from '../connections/Connections';
 import { words } from '../messages/settings';
 import { PushRow } from '../push';
 import { Download, Leave, SignOut } from './Account';
@@ -30,6 +31,7 @@ export function SettingsScreen() {
         <Language />
         <Zone />
       </Group>
+      <ConnectionsSetting />
       <Group title={t.mine.title}>
         <Download />
         <SignOut />

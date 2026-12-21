@@ -35,7 +35,7 @@ export interface ICallContext {
   run: string;
   turn: string;
   startedAt: number;
-  /** The run has read something from the web: what it wants to change may not be the person's wish. */
+  /** The run has read outside data: what it wants to change may not be the person's wish. */
   web: boolean;
   refs: IRefs;
 }
