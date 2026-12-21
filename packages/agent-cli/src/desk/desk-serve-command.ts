@@ -5,7 +5,8 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { readDeskPairing } from './desk-pair-command.js';
 import { callDeskLocalRead, discoverDeskLocalTools } from './desk-serve-mcp.js';
 import {
-  acknowledgeDeskResult, pendingDeskResults, readDeskJob, recordDeskClaim, recordDeskResult,
+  acknowledgeDeskResult, deskPairingIdentity, pendingDeskResults, readDeskJob, recordDeskClaim,
+  recordDeskResult, retireDeskResult,
   type IDeskClaim,
 } from './desk-serve-journal.js';
 import { deskManifestPath, readDeskManifest, type IDeskLocalManifest } from './desk-serve-manifest.js';
@@ -19,6 +20,13 @@ const ID = /^[A-Za-z0-9_-]{1,80}$/u;
 const ALIAS = /^[a-z][a-z0-9-]{0,31}$/u;
 const TOOL = /^[A-Za-z][A-Za-z0-9_.-]{0,127}$/u;
 const DIGEST = /^[a-f0-9]{64}$/u;
+const MAX_CATALOG_BYTES = 48 * 1024;
+
+class DeskHttpError extends Error {
+  constructor(readonly status: number) { super('Desk refused the companion request.'); }
+}
+
+class DeskServeRefusal extends Error {}
 
 interface IPairing { readonly origin: string; readonly id: string; readonly token: string }
 interface IJob extends IDeskClaim {
@@ -75,11 +83,11 @@ async function post(
   } catch { throw new Error('Desk is unavailable.'); }
   if (response.status === 401 || response.status === 403) {
     await response.body?.cancel().catch(() => undefined);
-    throw new Error('This computer is no longer paired with Desk.');
+    throw new DeskHttpError(response.status);
   }
   if (!response.ok) {
     await response.body?.cancel().catch(() => undefined);
-    throw new Error('Desk did not accept the companion request.');
+    throw new DeskHttpError(response.status);
   }
   return boundedJson(response);
 }
@@ -110,11 +118,25 @@ async function complete(
   fetchImpl: typeof globalThis.fetch, signal: AbortSignal,
 ): Promise<void> {
   const receipt = readDeskJob(userRoot, claim.id);
-  if (!receipt || receipt.state !== 'result' || receipt.attemptId !== claim.attemptId)
+  if (!receipt || receipt.state !== 'result' || receipt.attemptId !== claim.attemptId ||
+      receipt.pairingIdentity !== claim.pairingIdentity)
     throw new Error('The local Desk result is unavailable.');
-  const answer = await post(pairing, `/api/companion/jobs/${claim.id}/complete`, {
-    attemptId: claim.attemptId, output: receipt.output, isError: receipt.isError,
-  }, fetchImpl, signal);
+  if (receipt.pairingIdentity !== deskPairingIdentity(pairing)) {
+    retireDeskResult(userRoot, claim);
+    return;
+  }
+  let answer: Record<string, unknown>;
+  try {
+    answer = await post(pairing, `/api/companion/jobs/${claim.id}/complete`, {
+      attemptId: claim.attemptId, output: receipt.output, isError: receipt.isError,
+    }, fetchImpl, signal);
+  } catch (error) {
+    if (error instanceof DeskHttpError && [401, 403, 404, 409].includes(error.status)) {
+      retireDeskResult(userRoot, claim);
+      return;
+    }
+    throw error;
+  }
   if (answer['accepted'] !== true) throw new Error('Desk did not acknowledge the local result.');
   acknowledgeDeskResult(userRoot, claim);
 }
@@ -122,8 +144,14 @@ async function complete(
 async function flushResults(
   pairing: IPairing, userRoot: string, fetchImpl: typeof globalThis.fetch, signal: AbortSignal,
 ): Promise<void> {
-  for (const receipt of pendingDeskResults(userRoot))
+  const identity = deskPairingIdentity(pairing);
+  for (const receipt of pendingDeskResults(userRoot)) {
+    if (receipt.pairingIdentity !== identity) {
+      retireDeskResult(userRoot, receipt);
+      continue;
+    }
     await complete(pairing, userRoot, receipt, fetchImpl, signal);
+  }
 }
 
 async function register(
@@ -132,12 +160,15 @@ async function register(
 ): Promise<void> {
   for (const service of manifest.services) {
     const tools = await discoverDeskLocalTools(service, userRoot);
-    const answer = await post(pairing, '/api/companion/services', {
+    const catalog = {
       alias: service.alias,
       displayName: service.displayName,
       manifestDigest: service.manifestDigest,
       tools,
-    }, fetchImpl, signal);
+    };
+    if (Buffer.byteLength(JSON.stringify(catalog), 'utf8') > MAX_CATALOG_BYTES)
+      throw new DeskServeRefusal('The local MCP catalog is too large for Desk. Select fewer or smaller read tools.');
+    const answer = await post(pairing, '/api/companion/services', catalog, fetchImpl, signal);
     const accepted = answer['service'];
     if (!accepted || typeof accepted !== 'object' || Array.isArray(accepted) ||
         (accepted as Record<string, unknown>)['alias'] !== service.alias ||
@@ -152,11 +183,14 @@ async function handleJob(
 ): Promise<void> {
   const claim: IDeskClaim = {
     id: job.id, attemptId: job.attemptId, manifestDigest: job.manifestDigest,
+    pairingIdentity: deskPairingIdentity(pairing),
   };
   const fresh = recordDeskClaim(userRoot, claim);
   if (!fresh) {
     const existing = readDeskJob(userRoot, job.id);
-    if (existing?.state === 'result' && existing.attemptId === job.attemptId)
+    if (existing?.state === 'result' && existing.pairingIdentity !== claim.pairingIdentity)
+      retireDeskResult(userRoot, existing);
+    else if (existing?.state === 'result' && existing.attemptId === job.attemptId)
       await complete(pairing, userRoot, claim, fetchImpl, signal);
     return;
   }
@@ -235,10 +269,12 @@ export async function runDeskServeCommand(
       if (once) return 0;
       await wait(POLL_MS, undefined, { signal: controller.signal }).catch(() => undefined);
     }
-  } catch {
+  } catch (error) {
     if (controller.signal.aborted) return 0;
     // Child and service exceptions can include credentials; never print their messages.
-    stderr('Desk companion stopped. Check pairing, the private manifest, local MCP access, and the network.\n');
+    stderr(error instanceof DeskServeRefusal
+      ? `${error.message}\n`
+      : 'Desk companion stopped. Check pairing, the private manifest, local MCP access, and the network.\n');
     return 1;
   } finally {
     deps.signal?.removeEventListener('abort', stop);

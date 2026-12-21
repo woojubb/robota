@@ -8,17 +8,22 @@ import { afterEach, expect, it } from 'vitest';
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { deskCompanionDirectory } from '../desk-pair-command.js';
 import { runDeskServeCommand } from '../desk-serve-command.js';
-import { acknowledgeDeskResult, readDeskJob, recordDeskClaim, recordDeskResult } from '../desk-serve-journal.js';
+import {
+  acknowledgeDeskResult, deskPairingIdentity, readDeskJob, recordDeskClaim, recordDeskResult,
+} from '../desk-serve-journal.js';
 import { readDeskManifest } from '../desk-serve-manifest.js';
 import { callDeskLocalRead, discoverDeskLocalTools } from '../desk-serve-mcp.js';
 
 const fixture = fileURLToPath(new URL('./fixtures/desk-read-stdio.mjs', import.meta.url));
 const previousMarker = process.env.DESK_FIXTURE_MARKER;
+const previousLargeCatalog = process.env.DESK_FIXTURE_LARGE_CATALOG;
 const roots: string[] = [];
 
 afterEach(() => {
   if (previousMarker === undefined) delete process.env.DESK_FIXTURE_MARKER;
   else process.env.DESK_FIXTURE_MARKER = previousMarker;
+  if (previousLargeCatalog === undefined) delete process.env.DESK_FIXTURE_LARGE_CATALOG;
+  else process.env.DESK_FIXTURE_LARGE_CATALOG = previousLargeCatalog;
   roots.splice(0).forEach((root) => rmSync(root, { recursive: true, force: true }));
 });
 
@@ -39,7 +44,9 @@ function setup() {
     args: [fixture], root: dirname(fixture), cwd: dirname(fixture),
     environment: ['DESK_FIXTURE_MARKER'], readOnlyTools: ['read_note'],
   }] }), { flag: 'wx', mode: 0o600 });
-  return { home, runtime, userRoot, local, marker, token, service: readDeskManifest(userRoot).services[0]! };
+  const pairingIdentity = deskPairingIdentity({ origin: 'https://desk.robota.io', id: 'device-1', token });
+  return { home, runtime, userRoot, local, marker, token, pairingIdentity,
+    service: readDeskManifest(userRoot).services[0]! };
 }
 
 it('discovers a real stdio MCP read tool and refuses tools outside the local manifest', async () => {
@@ -144,7 +151,8 @@ it('stops when Desk revokes the paired computer without printing its bearer', as
 
 it('keeps a durable one-shot local receipt after acknowledgement', () => {
   const c = setup();
-  const claim = { id: 'job-3', attemptId: 'attempt-3', manifestDigest: c.service.manifestDigest };
+  const claim = { id: 'job-3', attemptId: 'attempt-3', manifestDigest: c.service.manifestDigest,
+    pairingIdentity: c.pairingIdentity };
   expect(recordDeskClaim(c.userRoot, claim)).toBe(true);
   expect(recordDeskClaim(c.userRoot, claim)).toBe(false);
   recordDeskResult(c.userRoot, claim, { output: 'read', isError: false });
@@ -155,6 +163,113 @@ it('keeps a durable one-shot local receipt after acknowledgement', () => {
   const path = join(c.local, 'jobs', `${claim.id}.json`);
   if (process.platform !== 'win32') expect(statSync(path).mode & 0o777).toBe(0o600);
 });
+
+it.each([401, 403, 404, 409])('retires a definitively rejected completion (%i) and serves new jobs', async (status) => {
+  const c = setup();
+  const claim = { id: `old-${status}`, attemptId: 'attempt-old',
+    manifestDigest: c.service.manifestDigest, pairingIdentity: c.pairingIdentity };
+  recordDeskClaim(c.userRoot, claim);
+  recordDeskResult(c.userRoot, claim, { output: 'private old result', isError: false });
+  let completions = 0;
+  const fetchImpl = (async (url: string | URL | Request, init?: RequestInit) => {
+    const path = new URL(String(url)).pathname;
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    if (path.endsWith('/complete')) {
+      completions += 1;
+      return new Response('{}', { status });
+    }
+    if (path === '/api/companion/services')
+      return new Response(JSON.stringify({ service: {
+        alias: body['alias'], manifestDigest: body['manifestDigest'],
+      } }), { status: 200 });
+    return new Response('{"job":null}', { status: 200 });
+  }) as typeof globalThis.fetch;
+  const deps = { fetchImpl, stdout: () => undefined, stderr: () => undefined };
+  expect(await runDeskServeCommand(['--once'], c.runtime, deps)).toBe(0);
+  expect(readDeskJob(c.userRoot, claim.id)).toMatchObject({ state: 'retired' });
+  expect(readDeskJob(c.userRoot, claim.id)).not.toHaveProperty('output');
+  expect(await runDeskServeCommand(['--once'], c.runtime, deps)).toBe(0);
+  expect(completions).toBe(1);
+}, 30_000);
+
+it('quarantines an old pairing result locally before using a replacement pairing', async () => {
+  const c = setup();
+  const claim = { id: 'old-pair', attemptId: 'attempt-old',
+    manifestDigest: c.service.manifestDigest, pairingIdentity: c.pairingIdentity };
+  recordDeskClaim(c.userRoot, claim);
+  recordDeskResult(c.userRoot, claim, { output: 'old account data', isError: false });
+  const token = `person_2.${'c'.repeat(43)}`;
+  writeFileSync(join(c.local, 'pairing.json'), JSON.stringify({
+    origin: 'https://desk.robota.io', id: 'device-2', token,
+  }), { mode: 0o600 });
+  const paths: string[] = [];
+  const fetchImpl = (async (url: string | URL | Request, init?: RequestInit) => {
+    const path = new URL(String(url)).pathname;
+    paths.push(path);
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    if (path === '/api/companion/services')
+      return new Response(JSON.stringify({ service: {
+        alias: body['alias'], manifestDigest: body['manifestDigest'],
+      } }), { status: 200 });
+    return new Response('{"job":null}', { status: 200 });
+  }) as typeof globalThis.fetch;
+  expect(await runDeskServeCommand(['--once'], c.runtime, {
+    fetchImpl, stdout: () => undefined, stderr: () => undefined,
+  })).toBe(0);
+  expect(paths).not.toContain('/api/companion/jobs/old-pair/complete');
+  expect(paths).toContain('/api/companion/jobs/claim');
+  expect(readDeskJob(c.userRoot, claim.id)).toMatchObject({ state: 'retired' });
+  expect(readDeskJob(c.userRoot, claim.id)).not.toHaveProperty('output');
+}, 30_000);
+
+it('accepts the exact 8192-byte server argument bound and rejects the next byte', async () => {
+  const c = setup();
+  const overhead = Buffer.byteLength(JSON.stringify({ payload: '' }), 'utf8');
+  const args = { payload: 'x'.repeat(8192 - overhead) };
+  expect(Buffer.byteLength(JSON.stringify(args), 'utf8')).toBe(8192);
+  let job: Record<string, unknown> = {
+    id: 'boundary-job', attemptId: 'boundary-attempt', service: 'notes',
+    manifestDigest: c.service.manifestDigest, tool: 'read_note', arguments: args,
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+  };
+  const fetchImpl = (async (url: string | URL | Request, init?: RequestInit) => {
+    const path = new URL(String(url)).pathname;
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    if (path === '/api/companion/services')
+      return new Response(JSON.stringify({ service: {
+        alias: body['alias'], manifestDigest: body['manifestDigest'],
+      } }), { status: 200 });
+    if (path === '/api/companion/jobs/claim')
+      return new Response(JSON.stringify({ job }), { status: 200 });
+    return new Response('{"accepted":true}', { status: 200 });
+  }) as typeof globalThis.fetch;
+  const deps = { fetchImpl, stdout: () => undefined, stderr: () => undefined };
+  expect(await runDeskServeCommand(['--once'], c.runtime, deps)).toBe(0);
+  expect(readFileSync(c.marker, 'utf8')).toBe('read_note\n');
+  job = { ...job, id: 'over-bound', arguments: { payload: 'x'.repeat(8193 - overhead) } };
+  expect(await runDeskServeCommand(['--once'], c.runtime, deps)).toBe(1);
+  expect(readFileSync(c.marker, 'utf8')).toBe('read_note\n');
+}, 30_000);
+
+it('refuses an oversized local catalog before sending any command metadata to Desk', async () => {
+  const c = setup();
+  process.env.DESK_FIXTURE_LARGE_CATALOG = '1';
+  writeFileSync(join(c.local, 'manifest.json'), JSON.stringify({ version: 1, services: [{
+    alias: 'notes', displayName: 'Local notes', command: process.execPath,
+    args: [fixture], root: dirname(fixture), cwd: dirname(fixture),
+    environment: ['DESK_FIXTURE_MARKER', 'DESK_FIXTURE_LARGE_CATALOG'],
+    readOnlyTools: Array.from({ length: 16 }, (_, index) => `read_${index}`),
+  }] }), { mode: 0o600 });
+  let sent = 0;
+  let error = '';
+  expect(await runDeskServeCommand(['--once'], c.runtime, {
+    fetchImpl: (async () => { sent += 1; throw new Error('must not send'); }) as typeof globalThis.fetch,
+    stdout: () => undefined, stderr: (text) => { error += text; },
+  })).toBe(1);
+  expect(sent).toBe(0);
+  expect(error).toContain('catalog is too large');
+  expect(error).not.toContain(c.token);
+}, 30_000);
 
 it('shows an owner-side manifest example without contacting Desk or revealing the pair token', async () => {
   const c = setup();
