@@ -1,5 +1,5 @@
 /** Local one-shot claim journal. A lost completion reply resends the same result, never the call. */
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import {
   closeSync, constants, existsSync, fstatSync, fsyncSync, lstatSync, openSync,
   readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync,
@@ -19,13 +19,31 @@ export interface IDeskClaim {
   readonly id: string;
   readonly attemptId: string;
   readonly manifestDigest: string;
+  /** Opaque fingerprint of the exact paired origin, device and bearer; never the bearer itself. */
+  readonly pairingIdentity: string;
 }
 
 export type TDeskJobReceipt = IDeskClaim & (
   | { readonly state: 'attempted' }
   | { readonly state: 'result'; readonly output: string; readonly isError: boolean }
   | { readonly state: 'acknowledged' }
+  | { readonly state: 'retired' }
 );
+
+export function deskPairingIdentity(pairing: {
+  readonly origin: string; readonly id: string; readonly token: string;
+}): string {
+  return createHash('sha256').update(JSON.stringify([
+    pairing.origin, pairing.id, pairing.token,
+  ])).digest('hex');
+}
+
+function identityOf(claim: IDeskClaim): IDeskClaim {
+  return {
+    id: claim.id, attemptId: claim.attemptId,
+    manifestDigest: claim.manifestDigest, pairingIdentity: claim.pairingIdentity,
+  };
+}
 
 function directory(userRoot: string): string {
   const path = join(deskCompanionDirectory(userRoot), 'jobs');
@@ -83,7 +101,9 @@ function read(path: string): TDeskJobReceipt {
   if (typeof row.id !== 'string' || !ID.test(row.id) ||
       typeof row.attemptId !== 'string' || !ID.test(row.attemptId) ||
       typeof row.manifestDigest !== 'string' || !DIGEST.test(row.manifestDigest) ||
-      (row.state !== 'attempted' && row.state !== 'result' && row.state !== 'acknowledged') ||
+      typeof row.pairingIdentity !== 'string' || !DIGEST.test(row.pairingIdentity) ||
+      (row.state !== 'attempted' && row.state !== 'result' &&
+        row.state !== 'acknowledged' && row.state !== 'retired') ||
       (row.state === 'result' &&
         (typeof row.output !== 'string' || Buffer.byteLength(row.output, 'utf8') > 16 * 1024 ||
           typeof row.isError !== 'boolean')))
@@ -98,11 +118,12 @@ export function readDeskJob(userRoot: string, id: string): TDeskJobReceipt | und
 
 /** Returns false if another process already saw this job; its effect must not run twice. */
 export function recordDeskClaim(userRoot: string, claim: IDeskClaim): boolean {
-  if (!ID.test(claim.id) || !ID.test(claim.attemptId) || !DIGEST.test(claim.manifestDigest))
+  if (!ID.test(claim.id) || !ID.test(claim.attemptId) || !DIGEST.test(claim.manifestDigest) ||
+      !DIGEST.test(claim.pairingIdentity))
     throw new Error('Invalid Desk companion job identity.');
   const path = pathFor(userRoot, claim.id);
   try {
-    writeNew(path, { ...claim, state: 'attempted' });
+    writeNew(path, { ...identityOf(claim), state: 'attempted' });
     syncDirectory(directory(userRoot));
     return true;
   } catch (error) {
@@ -119,7 +140,8 @@ export function recordDeskResult(
     throw new Error('The Desk companion result is too large.');
   const current = readDeskJob(userRoot, claim.id);
   if (!current || current.attemptId !== claim.attemptId ||
-      current.manifestDigest !== claim.manifestDigest)
+      current.manifestDigest !== claim.manifestDigest ||
+      current.pairingIdentity !== claim.pairingIdentity)
     throw new Error('The Desk companion claim changed.');
   if (current.state === 'result') {
     if (current.output !== result.output || current.isError !== result.isError)
@@ -128,7 +150,7 @@ export function recordDeskResult(
   }
   if (current.state !== 'attempted')
     throw new Error('The Desk companion result was already acknowledged.');
-  const updated: TDeskJobReceipt = { ...claim, state: 'result', ...result };
+  const updated: TDeskJobReceipt = { ...identityOf(claim), state: 'result', ...result };
   replace(userRoot, claim.id, updated);
   return updated;
 }
@@ -155,7 +177,20 @@ export function pendingDeskResults(userRoot: string): readonly TDeskJobReceipt[]
 
 export function acknowledgeDeskResult(userRoot: string, claim: IDeskClaim): void {
   const current = readDeskJob(userRoot, claim.id);
-  if (!current || current.state !== 'result' || current.attemptId !== claim.attemptId)
+  if (!current || current.state !== 'result' || current.attemptId !== claim.attemptId ||
+      current.pairingIdentity !== claim.pairingIdentity)
     throw new Error('The Desk companion result changed.');
-  replace(userRoot, claim.id, { ...claim, state: 'acknowledged' });
+  replace(userRoot, claim.id, { ...identityOf(claim), state: 'acknowledged' });
+}
+
+/** Retain the one-shot identity while erasing output a revoked or expired job cannot accept. */
+export function retireDeskResult(userRoot: string, claim: IDeskClaim): void {
+  const current = readDeskJob(userRoot, claim.id);
+  if (!current || current.attemptId !== claim.attemptId ||
+      current.pairingIdentity !== claim.pairingIdentity ||
+      current.manifestDigest !== claim.manifestDigest)
+    throw new Error('The Desk companion result changed.');
+  if (current.state === 'retired') return;
+  if (current.state !== 'result') throw new Error('The Desk companion result is not pending.');
+  replace(userRoot, claim.id, { ...identityOf(claim), state: 'retired' });
 }

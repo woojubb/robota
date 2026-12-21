@@ -7,7 +7,12 @@ const server = new Server(
   { capabilities: { tools: {} } },
 );
 server.setRequestHandler('tools/list', async () => ({
-  tools: [
+  tools: process.env.DESK_FIXTURE_LARGE_CATALOG ? Array.from({ length: 16 }, (_, index) => ({
+    name: `read_${index}`,
+    description: 'Read a fixture item.',
+    inputSchema: { type: 'object', description: 'x'.repeat(4000), properties: {} },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+  })) : [
     {
       name: 'read_note',
       description: 'Read the fixture note.',
