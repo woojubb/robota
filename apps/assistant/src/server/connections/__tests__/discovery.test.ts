@@ -75,6 +75,24 @@ describe('MCP discovery', () => {
     expect(fetchImpl.calls).not.toContain('tools/call');
   });
 
+  it('calls the default Worker fetch with its global receiver', async () => {
+    const protocol = protocolFetch();
+    const receiverSensitive = function (this: unknown, input: RequestInfo | URL, init?: RequestInit) {
+      if (this !== globalThis) throw new TypeError('Illegal invocation');
+      return protocol(input, init);
+    } as typeof globalThis.fetch;
+    vi.stubGlobal('fetch', receiverSensitive);
+    try {
+      await expect(discoverMcp(ENDPOINT)).resolves.toMatchObject({
+        server: 'Example',
+        tools: [{ name: 'find' }, { name: 'update' }],
+      });
+      expect(protocol.calls).toEqual(['initialize', 'notifications/initialized', 'tools/list']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('does not follow a redirect to another host', async () => {
     const fetchImpl = vi.fn(protocolFetch(302));
     await expect(discoverMcp(ENDPOINT, fetchImpl)).rejects.toMatchObject({
