@@ -102,6 +102,7 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
       const composed = input.compose(turn, Math.min(granted.searches, searches));
       if (!composed) return;
       ports.mcpApprovals.snapshot(turn.run, composed.request.mcpServers ?? []);
+      ports.companions.snapshot(turn.run, composed.companionAliases);
       store.set(turn.id, {
         state: 'ready',
         request: JSON.stringify({
@@ -129,7 +130,8 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
     try {
       const body = JSON.parse(turn.request) as ISubmitRunBody;
       const request = body.request as { mcpServers?: IAgentRunRequest['mcpServers'] };
-      return ports.mcpApprovals.current(turn.run, request.mcpServers ?? []);
+      return ports.mcpApprovals.current(turn.run, request.mcpServers ?? []) &&
+        ports.companions.current(turn.run);
     } catch {
       return false;
     }
@@ -177,9 +179,11 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
         if (!action) return true;
         const calls = askedOf(run)?.toolCalls ?? [];
         const ready = calls.map((call) =>
-          call.server === undefined
-            ? true
-            : ports.mcpApprovals.ensure(turn.run, action.id, action.expiresAt, { ...call, server: call.server }),
+          call.server !== undefined
+            ? ports.mcpApprovals.ensure(turn.run, action.id, action.expiresAt, { ...call, server: call.server })
+            : ports.companions.handles(turn.run, call.name)
+              ? ports.companions.ensure(turn.run, action.id, action.expiresAt, call)
+              : true,
         );
         if (ready.every(Boolean)) return true;
         store.set(turn.id, { try_at: Math.min(core.now() + lookAgainMs, turn.giveUpAt) });
@@ -188,7 +192,9 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
       carryOut(turn, run) {
         const calls = askedOf(run)?.toolCalls ?? [];
         const refs = ports.agent.refs(turn.refs);
-        const local = ports.agent.carryOut(calls.filter((call) => call.server === undefined), {
+        const local = ports.agent.carryOut(calls.filter((call) =>
+          call.server === undefined && !ports.companions.handles(turn.run, call.name),
+        ), {
           run: turn.run,
           turn: turn.id,
           startedAt: turn.composedAt,
@@ -204,6 +210,8 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
           reason: null,
         });
         return calls.map((call) => {
+          if (call.server === undefined && ports.companions.handles(turn.run, call.name))
+            return ports.companions.result(turn.run, run.action?.id ?? '', call);
           if (call.server !== undefined) {
             const decision = ports.mcpApprovals.decision(turn.run, run.action?.id ?? '', call.id);
             return {

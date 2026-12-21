@@ -199,6 +199,22 @@ export const HANDLERS: THandlers = {
   'POST /companion-verify': () => {
     throw new Refused('forbidden');
   },
+  'GET /companion-services': () => ({ services: [] }),
+  'PATCH /companion-services/:id': () => {
+    throw new Refused('not_found');
+  },
+  'DELETE /companion-services/:id': () => {
+    throw new Refused('not_found');
+  },
+  'POST /companion-service': () => {
+    throw new Refused('forbidden');
+  },
+  'POST /companion-job-claim': () => {
+    throw new Refused('forbidden');
+  },
+  'POST /companion-job-complete/:id': () => {
+    throw new Refused('forbidden');
+  },
   'GET /profile': (world) => ({ profile: world.profile }),
   'PATCH /profile'(world, { body }) {
     world.profile = { ...world.profile, ...body };

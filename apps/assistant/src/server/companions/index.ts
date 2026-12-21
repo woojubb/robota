@@ -5,6 +5,7 @@ import type { ICompanionView } from '../../shared/contract';
 import type { ICore } from '../person/core';
 import { refuse, type IFeature } from '../person/feature';
 import type { IHost } from '../person/ports';
+import type { IPorts } from '../person/ports';
 
 const CODE_LIFE_MS = 5 * 60_000;
 const MAX_COMPANIONS = 4;
@@ -41,9 +42,19 @@ function view(row: TRow): ICompanionView {
   };
 }
 
-export function createCompanions(core: ICore, host: IHost) {
+export function createCompanions(core: ICore, host: IHost, ports: IPorts) {
   const listed = (): ICompanionView[] =>
     core.sql.all('SELECT * FROM companions ORDER BY paired_at, id').map(view);
+  const authenticate = async (token: unknown): Promise<ICompanionView> => {
+    if (typeof token !== 'string' || companionPerson(token) !== host.person()) refuse('forbidden');
+    const hash = await digest(token);
+    return core.change(() => {
+      const row = core.sql.all('SELECT * FROM companions WHERE token_digest = ?', hash)[0];
+      if (!row) refuse('forbidden');
+      core.sql.run('UPDATE companions SET last_seen_at = ? WHERE id = ?', core.now(), textOf(row, 'id'));
+      return view(row);
+    });
+  };
   const feature = {
     name: 'companions',
     tables: COMPANION_TABLES,
@@ -69,6 +80,7 @@ export function createCompanions(core: ICore, host: IHost) {
       'DELETE /companions/:id': ({ session, params: [id = ''] }) => {
         if (!session) refuse('forbidden');
         return core.change(() => {
+          ports.companions.revokeDevice(id);
           core.sql.run('DELETE FROM companions WHERE id = ?', id);
           return { removed: true as const };
         });
@@ -100,18 +112,11 @@ export function createCompanions(core: ICore, host: IHost) {
       },
       'POST /companion-verify': async ({ session, body }) => {
         if (session) refuse('forbidden');
-        const token = body['token'];
-        if (typeof token !== 'string' || companionPerson(token) !== host.person()) refuse('forbidden');
-        const hash = await digest(token);
-        return core.change(() => {
-          const row = core.sql.all('SELECT id FROM companions WHERE token_digest = ?', hash)[0];
-          if (!row) refuse('forbidden');
-          core.sql.run('UPDATE companions SET last_seen_at = ? WHERE id = ?', core.now(), textOf(row, 'id'));
-          return { paired: true as const };
-        });
+        await authenticate(body['token']);
+        return { paired: true as const };
       },
     },
     export: () => ({ companions: listed() }),
   } satisfies IFeature;
-  return { feature };
+  return { feature, authenticate };
 }

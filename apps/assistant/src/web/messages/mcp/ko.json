@@ -2,6 +2,8 @@
   "ask": "외부 서비스에 이 요청을 보낼까요?",
   "service": "서비스",
   "address": "주소",
+  "method": "방식",
+  "localMethod": "페어링한 컴퓨터 · 로컬 MCP",
   "tool": "도구",
   "arguments": "전송할 내용",
   "empty": "전송할 인자가 없어요",

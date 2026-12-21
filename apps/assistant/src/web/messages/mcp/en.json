@@ -2,6 +2,8 @@
   "ask": "Allow this external request?",
   "service": "Service",
   "address": "Address",
+  "method": "Method",
+  "localMethod": "Paired computer · local MCP",
   "tool": "Tool",
   "arguments": "Information to send",
   "empty": "No arguments",

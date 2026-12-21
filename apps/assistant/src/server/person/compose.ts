@@ -13,6 +13,7 @@ import { createAgenda } from '../agenda';
 import { createAgent } from '../agent';
 import { createConnections } from '../connections';
 import { createCompanions } from '../companions';
+import { createCompanionServices } from '../companions/services';
 import { createData } from '../data';
 import { createDelivery } from '../delivery';
 import { createMemory } from '../memory';
@@ -54,7 +55,8 @@ export function createPerson(sql: ISql, runtime: IObjectRuntime, host: IHost): I
   const memory = createMemory(core, ports, host);
   const actions = createActions(core, ports, host);
   const connections = createConnections(core, ports);
-  const companions = createCompanions(core, host);
+  const companions = createCompanions(core, host, ports);
+  const companionServices = createCompanionServices(core, ports, companions.authenticate);
   const mcpApprovals = createMcpApprovals(core, ports);
   const delivery = createDelivery(core, ports, host);
   const profile = createProfile(core, ports, host);
@@ -67,6 +69,7 @@ export function createPerson(sql: ISql, runtime: IObjectRuntime, host: IHost): I
     actions.feature,
     connections.feature,
     companions.feature,
+    companionServices.feature,
     mcpApprovals.feature,
     own.feature,
     turns.feature,
@@ -83,6 +86,7 @@ export function createPerson(sql: ISql, runtime: IObjectRuntime, host: IHost): I
     ...actions.feature.routes,
     ...connections.feature.routes,
     ...companions.feature.routes,
+    ...companionServices.feature.routes,
     ...mcpApprovals.feature.routes,
     ...turns.feature.routes,
     ...memory.feature.routes,
@@ -96,6 +100,7 @@ export function createPerson(sql: ISql, runtime: IObjectRuntime, host: IHost): I
     memory: memory.port,
     actions: actions.port,
     connections: connections.port,
+    companions: companionServices.port,
     mcpApprovals: mcpApprovals.port,
     delivery: delivery.port,
     profile: profile.port,

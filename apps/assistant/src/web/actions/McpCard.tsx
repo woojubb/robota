@@ -47,7 +47,8 @@ export function McpCard({ approval: shown }: { approval: IMcpApprovalView }) {
       <h3 id={heading}>{title}</h3>
       <dl>
         <dt>{t.service}</dt><dd><bdi>{approval.service}</bdi></dd>
-        <dt>{t.address}</dt><dd><bdi>{approval.url}</bdi></dd>
+        <dt>{approval.method === 'companion' ? t.method : t.address}</dt>
+        <dd><bdi>{approval.method === 'companion' ? t.localMethod : approval.url}</bdi></dd>
         <dt>{t.tool}</dt><dd><bdi>{approval.tool}</bdi></dd>
       </dl>
       <div className="action-becomes">

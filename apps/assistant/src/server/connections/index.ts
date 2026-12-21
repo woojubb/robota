@@ -169,6 +169,7 @@ export function createConnections(core: ICore, ports: IPorts, discover: TDiscove
       'POST /connections': async ({ body }) => {
         const name = checkedName(body['name']);
         const url = checkedUrl(body['url']);
+        if (ports.companions.byAlias(name)) refuse('conflict');
         const known = byName(name);
         if (known) {
           if (known.url !== url) refuse('conflict');

@@ -175,6 +175,29 @@ export function createApi(deps: IApiDeps): (request: Request) => Promise<Respons
     return json(answer.body, answer.status);
   };
 
+  /** The bearer names one object; its digest is checked inside that object before any service or job is read. */
+  const companionRequest = async (
+    request: Request, path: string, body: Record<string, unknown>,
+  ): Promise<Response> => {
+    const token = /^Bearer (\S+)$/u.exec(request.headers.get('authorization') ?? '')?.[1];
+    const person = companionPerson(token);
+    if (!person || !(await directory.hasPerson(person))) return refuse('forbidden');
+    const answer = await deps.person(person).request({
+      method: 'POST', path, query: {}, body: { ...body, token }, session: '',
+    });
+    return json(answer.body, answer.status);
+  };
+
+  const companionService: THandler = async ({ request }) =>
+    companionRequest(request, '/companion-service', await readBody(request));
+  const companionJobClaim: THandler = async ({ request }) =>
+    companionRequest(request, '/companion-job-claim', await readBody(request));
+  const companionJobComplete: THandler = async ({ request, url }) => {
+    const id = /^\/api\/companion\/jobs\/([A-Za-z0-9_-]{1,64})\/complete$/u.exec(url.pathname)?.[1];
+    if (!id) return refuse('not_found');
+    return companionRequest(request, `/companion-job-complete/${id}`, await readBody(request));
+  };
+
   const health: THandler = async () =>
     json({ ok: true, schema: SCHEMA_VERSION, late: await directory.late() });
 
@@ -187,6 +210,9 @@ export function createApi(deps: IApiDeps): (request: Request) => Promise<Respons
     ['POST', /^\/api\/check\/session$/u, check, { bearer: true }],
     ['POST', /^\/api\/companion\/claim$/u, companionClaim, { bearer: true }],
     ['POST', /^\/api\/companion\/verify$/u, companionVerify, { bearer: true }],
+    ['POST', /^\/api\/companion\/services$/u, companionService, { bearer: true }],
+    ['POST', /^\/api\/companion\/jobs\/claim$/u, companionJobClaim, { bearer: true }],
+    ['POST', /^\/api\/companion\/jobs\/[A-Za-z0-9_-]{1,64}\/complete$/u, companionJobComplete, { bearer: true }],
     ['DELETE', /^\/api\/account$/u, leave],
     ...stopRoutes({ secret, directory }),
     ...['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].map((method): TRoute => [
