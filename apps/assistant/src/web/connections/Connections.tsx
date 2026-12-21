@@ -12,6 +12,10 @@ import { Button, TextField } from '../ui';
 import './connections.css';
 
 const NAME = /^[a-z][a-z0-9-]{0,31}$/u;
+const PUBLIC_SERVERS = [
+  { name: 'deepwiki', label: 'DeepWiki', url: 'https://mcp.deepwiki.com/mcp' },
+  { name: 'cloudflare-docs', label: 'Cloudflare Docs', url: 'https://docs.mcp.cloudflare.com/mcp' },
+] as const;
 
 /** Leave the network and the connection catalog alone until this setting is opened. */
 export function ConnectionsSetting() {
@@ -122,6 +126,28 @@ export function Connections() {
       <h2>{t.title}</h2>
       <p className="connections-intro">{t.intro}</p>
       <form className="connections-add" noValidate onSubmit={(event) => void add(event)}>
+        <fieldset className="connections-suggestions">
+          <legend>{t.suggestions}</legend>
+          <p className="connection-note">{t.suggestionsNote}</p>
+          <div className="connections-suggestion-list">
+            {PUBLIC_SERVERS.map((server) => (
+              <Button
+                key={server.name}
+                kind="quiet"
+                disabled={busy}
+                onClick={() => {
+                  setName(server.name);
+                  setUrl(server.url);
+                  setWrong(undefined);
+                  setNotice('');
+                  forget();
+                }}
+              >
+                {fill(t.useSuggestion, { service: server.label })}
+              </Button>
+            ))}
+          </div>
+        </fieldset>
         <TextField
           label={t.name}
           note={t.nameNote}
