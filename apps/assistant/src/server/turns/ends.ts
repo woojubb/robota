@@ -160,7 +160,8 @@ export function createEnds(
     const named = local.length > 0
       ? `\n${words[ports.profile.locale()].companionSource}: ${local.join(', ')}`
       : '';
-    const shown = cut(text + named, ANSWER_CHARS);
+    const shownText = cut(text, Math.max(0, ANSWER_CHARS - named.length));
+    const shown = shownText + named;
     const sources = shownSources(run, turn.request);
     if (turn.work) {
       if (shown === '') return fail(turn, 'unavailable');
@@ -174,7 +175,7 @@ export function createEnds(
     }
     const made = store.made(turn.run);
     if (shown === '' && !made.changed) return fail(turn, 'unavailable');
-    const isCut = run.result?.cut === true || shown.length < text.length;
+    const isCut = run.result?.cut === true || shownText.length < text.length;
     const said: ISaid = { text: shown, used, sources, ...(isCut ? { cut: true } : {}) };
     const isUntrue = !made.changed && !made.external && ports.agent.claims(shown, made);
     // What holds for a run that read the web would have to hold for the second one, which knows nothing of it.

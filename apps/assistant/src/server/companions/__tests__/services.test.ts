@@ -49,7 +49,7 @@ describe('paired read services', () => {
 
     s.platform.state.script = () => [
       { calls: [{ name: 'companion_notes_0', arguments: { query: 'Friday' } }] },
-      { output: 'Your notes mention Friday.' },
+      { output: 'x'.repeat(20_000) },
     ];
     expect((await s.request('POST /messages', {
       body: { id: 'message-notes', text: '@notes Search Friday', at: new Date(s.world.now).toISOString() },
@@ -93,8 +93,10 @@ describe('paired read services', () => {
     expect(run?.answered[0]?.toolResults[0]).toMatchObject({
       output: 'Source: My notes on the paired computer.\nFriday: design review',
     });
-    expect((await s.request<{ items: IItem[] }>('GET /thread')).body.items
-      .some((item) => item.text.includes('Source on your paired computer: My notes'))).toBe(true);
+    const reply = (await s.request<{ items: IItem[] }>('GET /thread')).body.items
+      .find((item) => item.text.endsWith('Source on your paired computer: My notes'));
+    expect(reply).toBeDefined();
+    expect(reply?.text.length).toBe(20_000);
     const listed = await s.request<{ services: ICompanionServiceView[] }>('GET /companion-services');
     expect(listed.body.services[0]?.state).toBe('responded');
     expect(JSON.stringify(listed.body)).not.toContain(token);
