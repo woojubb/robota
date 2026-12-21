@@ -1,5 +1,11 @@
 # @robota-sdk/agent-platform
 
+## 0.2.1
+### Patch Changes
+
+- dcc3e08: Raise the default daily unit allowance of a member-created project to 400,000 per capability. A hosting deployment still applies its own account and shared ceilings.
+- ab11d26: Raise the default member project daily limit to 1,000,000 units per capability. Hosted deployments can still apply their own account and shared ceilings.
+
 ## 0.2.0
 ### Minor Changes
 

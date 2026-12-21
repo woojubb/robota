@@ -1,5 +1,10 @@
 # @robota-sdk/agent-cli
 
+## 4.2.4
+### Patch Changes
+
+- 29dbddc: Add `robota desk serve` to connect declared, local read-only MCP services to a paired Desk with exact per-call approval and one-shot execution receipts.
+
 ## 4.2.3
 ### Patch Changes
 
