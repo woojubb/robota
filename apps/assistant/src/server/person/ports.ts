@@ -1,6 +1,12 @@
 /** What the parts of a person's object ask of each other, and what the object asks of the world. */
 import type { PlatformClient } from '@robota-sdk/agent-platform/client';
-import type { IAgentMcpServer, IAgentRunRequest, TAgentRun } from '@robota-sdk/agent-platform-robota/contract';
+import type {
+  IAgentMcpServer,
+  IAgentRunRequest,
+  IAgentToolCall,
+  IAgentToolDecision,
+  TAgentRun,
+} from '@robota-sdk/agent-platform-robota/contract';
 
 import type {
   IActionView,
@@ -10,6 +16,7 @@ import type {
   IItem,
   ILetter,
   IMemoryView,
+  IMcpApprovalView,
   INamedMemory,
   IProfile,
   ITurnView,
@@ -19,7 +26,6 @@ import type {
   TLocale,
 } from '../../shared/contract';
 import type { IPost } from '../messages/post/mails';
-import type { IMcpApprovals } from '../mcp-approval';
 import type { ICallContext, IManyChange, IRefs, TToolDoing } from './feature';
 
 export type TCardRef =
@@ -251,6 +257,18 @@ export interface IConnections {
   byName(name: string): IConnectionView | undefined;
   /** In the turn's final transaction, records only approved successful results from pinned services. */
   recordResults(run: TAgentRun, submitted: string): void;
+}
+
+export interface IMcpApprovals {
+  snapshot(run: string, servers: readonly IAgentMcpServer[]): void;
+  current(run: string, servers: readonly IAgentMcpServer[]): boolean;
+  view(id: string): IMcpApprovalView | undefined;
+  ensure(run: string, action: string, expiresAt: string, call: IAgentToolCall & { server: string }): boolean;
+  decision(run: string, action: string, call: string): IAgentToolDecision;
+  cancelRun(run: string): void;
+  finishRun(run: string): void;
+  revoke(server: string): void;
+  forget(ids: readonly string[]): void;
 }
 
 export interface IPorts {

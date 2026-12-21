@@ -10,7 +10,7 @@ import type { IMcpApprovalView } from '../../shared/contract/mcp-approval';
 import { words } from '../messages/thread';
 import type { ICore } from '../person/core';
 import { refuse, type IFeature } from '../person/feature';
-import type { IPorts } from '../person/ports';
+import type { IMcpApprovals, IPorts } from '../person/ports';
 
 const DECISION_MS = 60 * 60_000;
 const WAITING_LIMIT = 8;
@@ -89,7 +89,7 @@ export function createMcpApprovals(core: ICore, ports: IPorts) {
     ports.thread.refresh('mcp', row.id);
   }
 
-  const port = {
+  const port: IMcpApprovals = {
     /** Pins the exact saved record to the immutable Platform request before it is submitted. */
     snapshot(run: string, servers: readonly IAgentMcpServer[]): void {
       for (const server of servers) {
@@ -305,5 +305,3 @@ export function createMcpApprovals(core: ICore, ports: IPorts) {
   } satisfies IFeature;
   return { port, feature };
 }
-
-export type IMcpApprovals = ReturnType<typeof createMcpApprovals>['port'];
