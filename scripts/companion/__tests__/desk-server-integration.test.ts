@@ -5,15 +5,15 @@ import { fileURLToPath } from 'node:url';
 
 import { expect, it, vi } from 'vitest';
 
-import { deskCompanionDirectory } from '../src/desk/desk-pair-command.js';
-import { runDeskServeCommand } from '../src/desk/desk-serve-command.js';
-import { readDeskManifest } from '../src/desk/desk-serve-manifest.js';
-import type { ICliRuntimeContext } from '../src/product/runtime-context.js';
+import { deskCompanionDirectory } from '../../../packages/agent-cli/src/desk/desk-pair-command.js';
+import { runDeskServeCommand } from '../../../packages/agent-cli/src/desk/desk-serve-command.js';
+import { readDeskManifest } from '../../../packages/agent-cli/src/desk/desk-serve-manifest.js';
+import type { ICliRuntimeContext } from '../../../packages/agent-cli/src/product/runtime-context.js';
 
 import type { IItem } from '../../../apps/assistant/src/shared/contract';
 import { stage } from '../../../apps/assistant/src/server/__tests__/stage';
 
-const fixture = fileURLToPath(new URL('../src/desk/__tests__/fixtures/desk-read-stdio.mjs', import.meta.url));
+const fixture = fileURLToPath(new URL('../../../packages/agent-cli/src/desk/__tests__/fixtures/desk-read-stdio.mjs', import.meta.url));
 
 it('reads through a real local stdio MCP process and the person-owned job API', async () => {
   const home = mkdtempSync(join(tmpdir(), 'desk-local-read-'));

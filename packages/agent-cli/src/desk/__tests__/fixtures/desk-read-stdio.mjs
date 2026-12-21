@@ -10,7 +10,12 @@ server.setRequestHandler('tools/list', async () => ({
   tools: process.env.DESK_FIXTURE_LARGE_CATALOG ? Array.from({ length: 16 }, (_, index) => ({
     name: `read_${index}`,
     description: 'Read a fixture item.',
-    inputSchema: { type: 'object', description: 'x'.repeat(4000), properties: {} },
+    inputSchema: {
+      type: 'object',
+      properties: Object.fromEntries(Array.from({ length: 9 }, (_, property) => [
+        `item_${property}`, { type: 'string', description: 'x'.repeat(450) },
+      ])),
+    },
     annotations: { readOnlyHint: true, destructiveHint: false },
   })) : [
     {
