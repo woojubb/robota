@@ -66,15 +66,15 @@ describe('personal connections', () => {
       body: { name: 'weather', url: discovered.url },
     });
     fireEvent.click(screen.getByRole('checkbox', { name: /current_weather/u }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save available tools' }));
-    await vi.waitFor(() =>
-      expect(calls.find((call) => call.route === 'PATCH /connections/:id')).toEqual({
-        route: 'PATCH /connections/:id',
-        params: ['c1'],
-        body: { enabledTools: ['current_weather'] },
-      }),
-    );
+    const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Save available tools' });
+    await vi.waitFor(() => expect(save.disabled).toBe(false));
+    fireEvent.click(save);
     expect(await screen.findByText('Available tools saved.')).toBeTruthy();
+    expect(calls.find((call) => call.route === 'PATCH /connections/:id')).toEqual({
+      route: 'PATCH /connections/:id',
+      params: ['c1'],
+      body: { enabledTools: ['current_weather'] },
+    });
     expect(
       screen.getByText('@weather Tell me what this service can help me find.'),
     ).toBeTruthy();
