@@ -1,0 +1,288 @@
+/** Personal remote services: discovery, exact tool grants and disconnection. */
+import { useEffect, useState, type FormEvent } from 'react';
+
+import type { IConnectionView } from '../../shared/contract';
+import { Problem, useAttempt, useProblemWords } from '../actions/attempt';
+import { failureOf, type TFailure } from '../app/client';
+import { useDesk } from '../app/desk';
+import { fill, useWords } from '../app/words';
+import { words } from '../messages/connections';
+import { Button, TextField } from '../ui';
+
+import './connections.css';
+
+const NAME = /^[a-z][a-z0-9-]{0,31}$/u;
+
+/** Leave the network and the connection catalog alone until this setting is opened. */
+export function ConnectionsSetting() {
+  const t = useWords(words);
+  const [open, setOpen] = useState(false);
+  return open ? (
+    <Connections />
+  ) : (
+    <section className="connections">
+      <h2>{t.title}</h2>
+      <p className="connections-intro">{t.intro}</p>
+      <Button onClick={() => setOpen(true)}>{t.manage}</Button>
+    </section>
+  );
+}
+
+function validUrl(raw: string): boolean {
+  try {
+    const url = new URL(raw);
+    return (
+      url.protocol === 'https:' &&
+      url.username === '' &&
+      url.password === '' &&
+      url.search === '' &&
+      url.hash === ''
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function Connections() {
+  const desk = useDesk();
+  const t = useWords(words);
+  const explain = useProblemWords();
+  const [connections, setConnections] = useState<IConnectionView[]>();
+  const [loadError, setLoadError] = useState<TFailure>();
+  const [revision, setRevision] = useState(0);
+  const [name, setName] = useState('');
+  const [url, setUrl] = useState('');
+  const [wrong, setWrong] = useState<'name' | 'url'>();
+  const [notice, setNotice] = useState('');
+  const { busy, problem, attempt, forget } = useAttempt();
+
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+    setLoadError(undefined);
+    void desk.call('GET /connections', { signal: controller.signal }).then(
+      ({ connections: found }) => {
+        if (active) setConnections(found);
+      },
+      (error: unknown) => {
+        if (!active) return;
+        const code = failureOf(error);
+        setLoadError(code);
+        if (code === 'signed_out') desk.signedOut();
+      },
+    );
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [desk.call, desk.person, desk.signedOut, revision]);
+
+  async function add(event: FormEvent): Promise<void> {
+    event.preventDefault();
+    setNotice('');
+    forget();
+    const named = name.trim();
+    const address = url.trim();
+    if (!NAME.test(named)) return setWrong('name');
+    if (!validUrl(address)) return setWrong('url');
+    setWrong(undefined);
+    const found = await attempt(() =>
+      desk.call('POST /connections', { body: { name: named, url: address } }),
+    );
+    if (!found) return;
+    setConnections((old) => [
+      ...(old ?? []).filter((connection) => connection.id !== found.connection.id),
+      found.connection,
+    ]);
+    setName('');
+    setUrl('');
+  }
+
+  function updated(connection: IConnectionView): void {
+    setConnections((old) => old?.map((item) => (item.id === connection.id ? connection : item)));
+  }
+
+  function removed(id: string): void {
+    setConnections((old) => old?.filter((item) => item.id !== id));
+    setNotice(t.removed);
+  }
+
+  const addProblem = problem
+    ? fill(t.failure, {
+        why: explain(problem, {
+          unavailable: t.cannotCheck,
+          sign_in_required: t.signInRequired,
+          full: t.full,
+        }),
+      })
+    : undefined;
+
+  return (
+    <section className="connections" aria-label={t.title}>
+      <h2>{t.title}</h2>
+      <p className="connections-intro">{t.intro}</p>
+      <form className="connections-add" noValidate onSubmit={(event) => void add(event)}>
+        <TextField
+          label={t.name}
+          note={t.nameNote}
+          value={name}
+          maxLength={32}
+          autoComplete="off"
+          onChange={(event) => {
+            setName(event.target.value);
+            setWrong(undefined);
+          }}
+          {...(wrong === 'name' ? { wrong: t.invalidName } : {})}
+        />
+        <TextField
+          label={t.url}
+          note={t.urlNote}
+          type="url"
+          value={url}
+          autoCapitalize="off"
+          autoComplete="off"
+          spellCheck={false}
+          onChange={(event) => {
+            setUrl(event.target.value);
+            setWrong(undefined);
+          }}
+          {...(wrong === 'url' ? { wrong: t.invalidUrl } : {})}
+        />
+        <div className="actions">
+          <Button kind="main" type="submit" disabled={busy}>
+            {busy ? t.checking : t.check}
+          </Button>
+        </div>
+        <Problem text={addProblem} />
+      </form>
+      <Problem text={loadError ? `${t.loadFailed} ${explain(loadError)}` : undefined} />
+      {loadError ? (
+        <Button onClick={() => setRevision((value) => value + 1)}>{t.retry}</Button>
+      ) : null}
+      {notice ? <p className="connections-notice" role="status">{notice}</p> : null}
+      {connections === undefined && !loadError ? <p role="status">{t.loading}</p> : null}
+      {connections?.length === 0 ? <p className="connections-empty">{t.empty}</p> : null}
+      {connections && connections.length > 0 ? (
+        <div className="connections-list">
+          {connections.map((connection) => (
+            <Connection
+              key={connection.id}
+              connection={connection}
+              onUpdated={updated}
+              onRemoved={removed}
+            />
+          ))}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function Connection({
+  connection,
+  onUpdated,
+  onRemoved,
+}: {
+  connection: IConnectionView;
+  onUpdated: (connection: IConnectionView) => void;
+  onRemoved: (id: string) => void;
+}) {
+  const desk = useDesk();
+  const t = useWords(words);
+  const explain = useProblemWords();
+  const { busy, problem, attempt, forget } = useAttempt();
+  const [enabled, setEnabled] = useState<string[]>(connection.enabledTools);
+  const [saved, setSaved] = useState(false);
+  useEffect(() => setEnabled(connection.enabledTools), [connection.enabledTools]);
+
+  const current = new Set(connection.enabledTools);
+  const selected = new Set(enabled);
+  const changed = current.size !== selected.size || [...current].some((name) => !selected.has(name));
+  const host = new URL(connection.url).host;
+
+  function toggle(name: string): void {
+    setEnabled((old) =>
+      old.includes(name) ? old.filter((item) => item !== name) : [...old, name],
+    );
+    setSaved(false);
+    forget();
+  }
+
+  async function save(): Promise<void> {
+    const allowed = connection.tools
+      .map((tool) => tool.name)
+      .filter((name) => selected.has(name));
+    const answer = await attempt(() =>
+      desk.call('PATCH /connections/:id', {
+        params: [connection.id],
+        body: { enabledTools: allowed },
+      }),
+    );
+    if (!answer) return;
+    onUpdated(answer.connection);
+    setSaved(true);
+  }
+
+  async function disconnect(): Promise<void> {
+    const answer = await attempt(() =>
+      desk.call('DELETE /connections/:id', { params: [connection.id] }),
+    );
+    if (answer) onRemoved(connection.id);
+  }
+
+  return (
+    <article className="connection-card card" aria-label={connection.name}>
+      <div className="connection-heading">
+        <div>
+          <h3>{connection.name}</h3>
+          <p className="connection-method">{t.method}</p>
+        </div>
+        <span className="connection-state">
+          {connection.state === 'responded' ? t.responded : t.discovered}
+        </span>
+      </div>
+      <p className="connection-destination">{fill(t.destination, { host })}</p>
+      <p className="connection-destination">{fill(t.server, { server: connection.server })}</p>
+      <fieldset className="connection-tools">
+        <legend>{t.tools}</legend>
+        <p className="connection-note">{t.toolFromServer}</p>
+        {connection.tools.length === 0 ? <p>{t.noTools}</p> : null}
+        {connection.tools.map((tool) => (
+          <label className="connection-tool" key={tool.name}>
+            <input
+              type="checkbox"
+              checked={selected.has(tool.name)}
+              disabled={busy}
+              onChange={() => toggle(tool.name)}
+            />
+            <span>
+              <strong>{tool.name}</strong>
+              {tool.description ? <small>{tool.description}</small> : null}
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      {enabled.length === 0 && connection.tools.length > 0 ? (
+        <p className="connection-note">{t.noneEnabled}</p>
+      ) : null}
+      <p className="connection-note">{t.approval}</p>
+      {connection.enabledTools.length > 0 ? (
+        <div className="connection-use">
+          <p>{t.use}</p>
+          <code>{`@${connection.name} ${t.example}`}</code>
+          <p>{t.localSeparate}</p>
+        </div>
+      ) : null}
+      <div className="actions">
+        <Button kind="main" disabled={!changed || busy} onClick={() => void save()}>
+          {t.save}
+        </Button>
+        <Button kind="danger" disabled={busy} onClick={() => void disconnect()}>
+          {t.remove}
+        </Button>
+      </div>
+      {saved ? <p className="connections-notice" role="status">{t.saved}</p> : null}
+      <Problem text={problem ? fill(t.failure, { why: explain(problem) }) : undefined} />
+    </article>
+  );
+}

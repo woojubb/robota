@@ -3,6 +3,13 @@
   gap: 0.625rem;
   margin-top: 0.5rem;
 }
+.mcp-arguments {
+  max-height: 16rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--text-small);
+}
 .action-card h3 {
   font-size: var(--text-small);
   font-weight: 600;

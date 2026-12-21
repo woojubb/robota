@@ -1,9 +1,10 @@
 /** What the parts of a person's object ask of each other, and what the object asks of the world. */
 import type { PlatformClient } from '@robota-sdk/agent-platform/client';
-import type { IAgentRunRequest } from '@robota-sdk/agent-platform-robota/contract';
+import type { IAgentMcpServer, IAgentRunRequest, TAgentRun } from '@robota-sdk/agent-platform-robota/contract';
 
 import type {
   IActionView,
+  IConnectionView,
   IDeviceInput,
   IEntryView,
   IItem,
@@ -18,11 +19,13 @@ import type {
   TLocale,
 } from '../../shared/contract';
 import type { IPost } from '../messages/post/mails';
+import type { IMcpApprovals } from '../mcp-approval';
 import type { ICallContext, IManyChange, IRefs, TToolDoing } from './feature';
 
 export type TCardRef =
   | { kind: 'entry'; id: string; occurrence?: string }
   | { kind: 'action'; id: string }
+  | { kind: 'mcp'; id: string }
   | { kind: 'push' };
 
 /** `set`: the person set the time, it rings at any hour. `own`: it waits for the end of quiet hours. */
@@ -75,7 +78,7 @@ export interface IThread {
   hush(turns: readonly string[] | 'all'): void;
   ofTurns(turns: readonly string[]): IItem[];
   /** Shows items again whose card or memory changed. */
-  refresh(kind: 'entry' | 'action' | 'memory', id: string): void;
+  refresh(kind: 'entry' | 'action' | 'mcp' | 'memory', id: string): void;
   /** Words of the person no turn has taken yet, the oldest first. */
   waiting(): IWaitingWords[];
   /** These words belong to the turn now. */
@@ -89,6 +92,8 @@ export interface IThread {
 export interface ITurns {
   /** Looks whether words wait for an answer, and answers them. */
   kick(): void;
+  /** Withdraw a queued or active run that carried a now-changed external connection. */
+  connectionChanged(name: string): void;
   view(): ITurnView | undefined;
   /** Starts a run of the assistant's own, when none is open. */
   startOwn(work: IOwnWork): boolean;
@@ -240,6 +245,14 @@ export interface IProfiles {
   quietUntil(now: number): number | undefined;
 }
 
+export interface IConnections {
+  /** Only services and exact tool names this person chose; every call still needs approval. */
+  forRun(): IAgentMcpServer[];
+  byName(name: string): IConnectionView | undefined;
+  /** In the turn's final transaction, records only approved successful results from pinned services. */
+  recordResults(run: TAgentRun, submitted: string): void;
+}
+
 export interface IPorts {
   thread: IThread;
   turns: ITurns;
@@ -250,6 +263,8 @@ export interface IPorts {
   actions: IActions;
   delivery: IDelivery;
   profile: IProfiles;
+  connections: IConnections;
+  mcpApprovals: IMcpApprovals;
 }
 
 /** The counts over everybody, kept by the directory. What carries an id may be repeated. */

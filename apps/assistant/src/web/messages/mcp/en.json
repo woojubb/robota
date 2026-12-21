@@ -1,0 +1,14 @@
+{
+  "ask": "Allow this external request?",
+  "service": "Service",
+  "address": "Address",
+  "tool": "Tool",
+  "arguments": "Information to send",
+  "empty": "No arguments",
+  "allow": "Allow once",
+  "decline": "Do not allow",
+  "approved": "Allowed this request. The service may still be working.",
+  "declined": "This request was not sent.",
+  "expired": "The decision time ran out. This request was not sent.",
+  "until": "Desk will wait until {date}."
+}

@@ -186,6 +186,14 @@ export function createCompose(
     const input = !own ? words : own.kind === 'look' ? own.title : briefingInput(own, ports, zone);
     const refs = createRefs();
     const memories = ports.memory.forRun(input, MEMORIES_CHARS);
+    const selected = new Set(
+      [...words.matchAll(/(?:^|\s)@([a-z][a-z0-9-]{0,31})(?=$|[\s.,!?])/gu)].map(
+        ([, name]) => name,
+      ),
+    );
+    const mcpServers = own ? [] : ports.connections.forRun().filter(({ name }) => selected.has(name));
+    const external = !own && selected.size > 0;
+    const unavailable = [...selected].filter((name) => !mcpServers.some((server) => server.name === name));
     const all = ports.memory.views();
     const said = ports.thread.history(kind.history);
     const withhold = () => {
@@ -200,6 +208,8 @@ export function createCompose(
         ...(at !== undefined && core.now() - at > AT_ONCE_MS ? { writtenAt: at } : {}),
         refs,
         web: searches > 0,
+        external,
+        unavailable,
         ...(undone ? { undone } : {}),
         ...(own ? { own } : { words }),
         entries: own ? [] : ports.agenda.open(ENTRIES_SHOWN + 1),
@@ -207,7 +217,11 @@ export function createCompose(
         memoriesInAll: all.length,
       }),
       input: cut(wellFormed(input), INPUT_CHARS),
-      tools: offered(tools(), own !== undefined),
+      tools: offered(
+        external ? tools().filter(({ doing }) => doing === 'recalling') : tools(),
+        own !== undefined,
+      ),
+      ...(mcpServers.length > 0 ? { mcpServers } : {}),
       ...(searches > 0 ? { web: { searches, pages: PAGES, withhold: withhold() } } : {}),
       maxModelCalls: kind.maxModelCalls,
       maxOutputTokens: kind.maxOutputTokens,

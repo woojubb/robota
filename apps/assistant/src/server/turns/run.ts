@@ -21,6 +21,10 @@ const QUERY_CHARS = 200;
 type TCall = Exclude<TAgentStep, { type: 'message' }>;
 /** The platform's own tools; a page that was read says more than a list of results. */
 const ofWeb = ({ name }: TCall): boolean => name === WEB_SEARCH || name === READ_PAGE;
+const ofExternal = (
+  step: TAgentStep,
+): step is Extract<TAgentStep, { type: 'tool_result' }> & { server: string } =>
+  step.type === 'tool_result' && step.server !== undefined;
 
 /** As the page may show it: an address one can open, and a title on one line. */
 function shown({ title, url }: IWebSource): IWebSource[] {
@@ -31,10 +35,26 @@ function shown({ title, url }: IWebSource): IWebSource[] {
 }
 
 /** Everything it found on the web: the pages it read, then what its searches gave. */
-export const foundBy = (run: TAgentRun): IWebSource[] => sourcesOf(run).flatMap(shown);
+export function foundBy(run: TAgentRun, submitted = ''): IWebSource[] {
+  const web = sourcesOf(run).flatMap(shown);
+  let servers: { name: string; url: string }[] = [];
+  try {
+    const body = JSON.parse(submitted) as { request?: { mcpServers?: { name: string; url: string }[] } };
+    servers = body.request?.mcpServers ?? [];
+  } catch {
+    // A stored request from an older turn need not have this shape.
+  }
+  const used = new Set(stepsOf(run).filter(ofExternal).filter((step) => step.isError !== true)
+    .map((step) => step.server));
+  const remote = servers.flatMap(({ name, url }) =>
+    used.has(name) ? shown({ title: name, url }) : [],
+  );
+  return [...web, ...remote];
+}
 
 /** Where the answer comes from, as many as the page shows. */
-export const shownSources = (run: TAgentRun): IWebSource[] => foundBy(run).slice(0, MAX_SOURCES);
+export const shownSources = (run: TAgentRun, submitted = ''): IWebSource[] =>
+  foundBy(run, submitted).slice(0, MAX_SOURCES);
 
 /** The addresses in somebody's words: as they stand there, and without what a sentence puts behind them. */
 export function addressesIn(text: string): string[] {
@@ -44,9 +64,11 @@ export function addressesIn(text: string): string[] {
   });
 }
 
-/** It has read something from the web. */
+/** It has read data from a source outside this person's object. */
 export const readsWeb = (run: TAgentRun): boolean =>
-  stepsOf(run).some((step) => step.type === 'tool_result' && ofWeb(step) && step.isError !== true);
+  stepsOf(run).some(
+    (step) => (step.type === 'tool_result' && ofWeb(step) && step.isError !== true) || ofExternal(step),
+  );
 
 /** `own` knows what the app's own tools are doing. */
 export function doingOf(

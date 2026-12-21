@@ -23,6 +23,11 @@ export const WIRE: readonly (readonly [route: string, sent: string, body?: objec
   ['DELETE /memories/:id', 'DELETE /api/me/memories/a_b-1?words=1', {}],
   ['DELETE /memories', 'DELETE /api/me/memories', { confirm: true }],
   ['POST /actions/:id', 'POST /api/me/actions/a_b-1', { approve: false }],
+  ['POST /mcp-approvals/:id', 'POST /api/me/mcp-approvals/a_b-1', { approve: false }],
+  ['GET /connections', 'GET /api/me/connections'],
+  ['POST /connections', 'POST /api/me/connections', { name: 'calendar', url: 'https://calendar.example/mcp' }],
+  ['PATCH /connections/:id', 'PATCH /api/me/connections/a_b-1', { enabledTools: ['list_events'] }],
+  ['DELETE /connections/:id', 'DELETE /api/me/connections/a_b-1', {}],
   ['GET /profile', 'GET /api/me/profile'],
   ['PATCH /profile', 'PATCH /api/me/profile', { callMe: 'Jo' }],
   [

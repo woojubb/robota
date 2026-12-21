@@ -2,6 +2,7 @@
 import { bounded } from '@robota-sdk/service-kit';
 
 import { LIMITS } from '../../shared/contract';
+import { words as threadWords } from '../messages/thread';
 import type { ICore } from '../person/core';
 import { refuse, type IFeature } from '../person/feature';
 import type { IHost, IPorts, ITurns } from '../person/ports';
@@ -54,6 +55,28 @@ export function createTurns(core: ICore, ports: IPorts, host: IHost) {
       if (turn && !turn.reason) drives.asked.go();
     },
 
+    connectionChanged(name) {
+      const turn = store.open('asked');
+      if (!turn || (turn.state !== 'ready' && turn.state !== 'sent')) return;
+      let contains = false;
+      try {
+        const body = JSON.parse(turn.request) as { request?: { mcpServers?: { name: string }[] } };
+        contains = body.request?.mcpServers?.some((server) => server.name === name) === true;
+      } catch {
+        // An older malformed request cannot be used to grant this connection.
+      }
+      if (contains) {
+        drives.asked.stop(turn.id);
+        ports.thread.add({
+          who: 'assistant',
+          cause: 'notice',
+          text: threadWords[ports.profile.locale()].connectionChanged,
+          turn: turn.id,
+          deliver: { urgency: 'own' },
+        });
+      }
+    },
+
     view() {
       const turn = store.lastAsked();
       if (!turn || turn.state === 'done' || turn.state === 'stopped') return undefined;
@@ -92,6 +115,7 @@ export function createTurns(core: ICore, ports: IPorts, host: IHost) {
         for (const lane of LANES) {
           const turn = store.open(lane);
           if (!turn) continue;
+          ports.mcpApprovals.cancelRun(turn.run);
           drops.abandoned(turn.run, turn.state === 'sent');
           // A ready PUT may have arrived; cleanup needs its exact body to prove ownership.
           store.end(
@@ -101,6 +125,7 @@ export function createTurns(core: ICore, ports: IPorts, host: IHost) {
             undefined,
             turn.state === 'ready' || turn.state === 'sent',
           );
+          ports.mcpApprovals.finishRun(turn.run);
         }
       });
       // A restarted object has no in-memory queue for rows an earlier attempt left behind.

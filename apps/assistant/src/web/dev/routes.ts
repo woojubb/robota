@@ -160,6 +160,32 @@ export const HANDLERS: THandlers = {
     );
     return { action };
   },
+  'POST /mcp-approvals/:id'(world, { id, body }) {
+    const card = world.items
+      .flatMap(({ cards = [] }) => cards)
+      .find((one) => one.kind === 'mcp' && one.approval.id === id);
+    if (card?.kind !== 'mcp') throw new Refused('not_found');
+    const approval = {
+      ...card.approval,
+      state: body.approve ? ('approved' as const) : ('declined' as const),
+      decidedAt: new Date().toISOString(),
+    };
+    showCards(world, (one) =>
+      one.kind === 'mcp' && one.approval.id === id ? { kind: 'mcp', approval } : one,
+    );
+    return { approval };
+  },
+  'GET /connections': () => ({ connections: [] }),
+  // The development world cannot prove discovery against an external server.
+  'POST /connections': () => {
+    throw new Refused('unavailable');
+  },
+  'PATCH /connections/:id': () => {
+    throw new Refused('not_found');
+  },
+  'DELETE /connections/:id': () => {
+    throw new Refused('not_found');
+  },
   'GET /profile': (world) => ({ profile: world.profile }),
   'PATCH /profile'(world, { body }) {
     world.profile = { ...world.profile, ...body };

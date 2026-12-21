@@ -112,6 +112,12 @@ export function createEnds(
       return;
     }
     const made = store.made(turn.run);
+    if (made.external) {
+      if (made.changed) answer(turn, made, { text: own().externalUncertain });
+      else say(turn, { cause: 'notice', text: own().externalUncertain });
+      store.end(turn, 'done', core.now(), undefined, retainRequest);
+      return;
+    }
     if (made.changed) {
       answer(turn, made, { text: ownOf(made, 'saved') });
       store.end(turn, 'done', core.now(), undefined, retainRequest);
@@ -126,7 +132,7 @@ export function createEnds(
   function known(turn: ITurn, run: TAgentRun): string[] | undefined {
     if (!readsWeb(run)) return undefined;
     const theirs = turn.work ? [turn.work.title] : input.wordsOf(turn.id).map(({ text }) => text);
-    return [...foundBy(run).map(({ url }) => url), ...theirs.flatMap(addressesIn)];
+    return [...foundBy(run, turn.request).map(({ url }) => url), ...theirs.flatMap(addressesIn)];
   }
 
   /** The same words go to a second run at once, which is told what the first one only said. */
@@ -151,7 +157,7 @@ export function createEnds(
     const refs = ports.agent.refs(turn.refs);
     const { text, used } = ports.agent.read(answerOf(run), refs, known(turn, run));
     const shown = cut(text, ANSWER_CHARS);
-    const sources = shownSources(run);
+    const sources = shownSources(run, turn.request);
     if (turn.work) {
       if (shown === '') return fail(turn, 'unavailable');
       store.end(turn, 'done', core.now());
@@ -166,9 +172,9 @@ export function createEnds(
     if (shown === '' && !made.changed) return fail(turn, 'unavailable');
     const isCut = run.result?.cut === true || shown.length < text.length;
     const said: ISaid = { text: shown, used, sources, ...(isCut ? { cut: true } : {}) };
-    const isUntrue = !made.changed && ports.agent.claims(shown, made);
+    const isUntrue = !made.changed && !made.external && ports.agent.claims(shown, made);
     // What holds for a run that read the web would have to hold for the second one, which knows nothing of it.
-    const mayRepeat = !turn.undone && !readsWeb(run) && !isUsedUp(core);
+    const mayRepeat = !turn.undone && !readsWeb(run) && !made.external && !isUsedUp(core);
     if (isUntrue && mayRepeat) return onceMore(turn, said);
     tell(turn, made, said, isUntrue);
   }
@@ -191,8 +197,12 @@ export function createEnds(
   return {
     /** The run is over. `false`: the turn is not, and waits a little. */
     over(turn: ITurn, run: TAgentRun): boolean {
-      const again = wasLeftAlone(run) && !store.made(turn.run).changed;
+      const effects = store.made(turn.run);
+      const again = wasLeftAlone(run) && !effects.changed && !effects.external;
       end(turn, () => {
+        if (run.id === turn.run) ports.connections.recordResults(run, turn.request);
+        ports.mcpApprovals.cancelRun(turn.run);
+        ports.mcpApprovals.finishRun(turn.run);
         drops.finished(turn.run, useOf(run));
         if (run.status === 'succeeded') succeed(turn, run);
         else if (again) renew(turn);
@@ -204,6 +214,8 @@ export function createEnds(
     /** The platform has another request under this id, so what that run asks is not for this turn. */
     replace(turn: ITurn): void {
       end(turn, () => {
+        ports.mcpApprovals.cancelRun(turn.run);
+        ports.mcpApprovals.finishRun(turn.run);
         drops.taken(turn.run);
         renew(turn);
       });
@@ -212,6 +224,8 @@ export function createEnds(
     /** The old id is fenced and absent, so release its reservation and compose under a fresh id now. */
     refresh(turn: ITurn): void {
       end(turn, () => {
+        ports.mcpApprovals.cancelRun(turn.run);
+        ports.mcpApprovals.finishRun(turn.run);
         drops.taken(turn.run);
         renew(turn, true);
       });
@@ -220,6 +234,8 @@ export function createEnds(
     /** Nothing more is expected of the run. */
     giveUp(turn: ITurn, reason: TErrorCode): void {
       end(turn, () => {
+        ports.mcpApprovals.cancelRun(turn.run);
+        ports.mcpApprovals.finishRun(turn.run);
         drops.abandoned(turn.run, turn.state === 'sent');
         fail(turn, reason, turn.state === 'ready' || turn.state === 'sent');
       });
@@ -228,9 +244,15 @@ export function createEnds(
     /** The person wants no answer, or took the words back. */
     stop(turn: ITurn): void {
       end(turn, () => {
+        ports.mcpApprovals.cancelRun(turn.run);
+        ports.mcpApprovals.finishRun(turn.run);
         drops.abandoned(turn.run, turn.state === 'sent');
         const made = store.made(turn.run);
-        if (made.changed) answer(turn, made, { text: ownOf(made, 'stopped') });
+        if (made.external) {
+          if (made.changed) answer(turn, made, { text: own().externalUncertain });
+          else say(turn, { cause: 'notice', text: own().externalUncertain });
+        }
+        else if (made.changed) answer(turn, made, { text: ownOf(made, 'stopped') });
         store.end(
           turn,
           'stopped',
