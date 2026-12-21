@@ -16,6 +16,8 @@ export const ERROR_CODES = [
   /** The thing was changed or decided elsewhere in the meantime. */
   'conflict',
   'unavailable',
+  /** A service asked for credentials this no-auth connection cannot provide. */
+  'sign_in_required',
 ] as const;
 export type TErrorCode = (typeof ERROR_CODES)[number];
 

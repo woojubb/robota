@@ -1,5 +1,7 @@
 {
   "first": "Hello, I am Desk. If there is one thing you must not forget tomorrow, what is it?",
+  "mcpApproval": "An external service is asking to receive a tool request. Review the service and exact information below before allowing it.",
+  "connectionChanged": "I stopped this answer because the external service connection changed. Please ask again if you still want it.",
   "announces": [
     "i'll",
     "i will",
@@ -12,6 +14,7 @@
   ],
   "plain": {
     "failed": "I could not answer what you said earlier. Please say it once more.",
+    "externalUncertain": "I could not confirm what happened at the external service. Check there before trying again.",
     "saved": "I could not finish my answer. What you see below is saved, the rest is not done yet. Tell me again if something is missing.",
     "stopped": "Stopped. What was saved before that is below.",
     "done": "Done. Please check it below.",

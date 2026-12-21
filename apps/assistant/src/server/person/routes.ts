@@ -32,6 +32,7 @@ export const STATUS: Readonly<Record<TErrorCode, number>> = {
   person_daily_limit: 429,
   service_daily_limit: 429,
   unavailable: 503,
+  sign_in_required: 422,
 };
 
 export function refusalBody(code: TErrorCode): IErrorBody {

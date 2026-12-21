@@ -11,9 +11,11 @@ import { ROUTES, type TRouteName } from '../../shared/contract';
 import { createActions } from '../actions';
 import { createAgenda } from '../agenda';
 import { createAgent } from '../agent';
+import { createConnections } from '../connections';
 import { createData } from '../data';
 import { createDelivery } from '../delivery';
 import { createMemory } from '../memory';
+import { createMcpApprovals } from '../mcp-approval';
 import { createOwn } from '../own';
 import { createProfile, type IOpening } from '../profile';
 import { createThread } from '../thread';
@@ -50,6 +52,8 @@ export function createPerson(sql: ISql, runtime: IObjectRuntime, host: IHost): I
   const agenda = createAgenda(core, ports, host);
   const memory = createMemory(core, ports, host);
   const actions = createActions(core, ports, host);
+  const connections = createConnections(core, ports);
+  const mcpApprovals = createMcpApprovals(core, ports);
   const delivery = createDelivery(core, ports, host);
   const profile = createProfile(core, ports, host);
   // In the order in which due work is done: what the person set a time for comes first.
@@ -59,6 +63,8 @@ export function createPerson(sql: ISql, runtime: IObjectRuntime, host: IHost): I
     agenda.feature,
     delivery.feature,
     actions.feature,
+    connections.feature,
+    mcpApprovals.feature,
     own.feature,
     turns.feature,
     memory.feature,
@@ -72,6 +78,8 @@ export function createPerson(sql: ISql, runtime: IObjectRuntime, host: IHost): I
     ...agenda.feature.routes,
     ...delivery.feature.routes,
     ...actions.feature.routes,
+    ...connections.feature.routes,
+    ...mcpApprovals.feature.routes,
     ...turns.feature.routes,
     ...memory.feature.routes,
     ...data.feature.routes,
@@ -83,6 +91,8 @@ export function createPerson(sql: ISql, runtime: IObjectRuntime, host: IHost): I
     agenda: agenda.port,
     memory: memory.port,
     actions: actions.port,
+    connections: connections.port,
+    mcpApprovals: mcpApprovals.port,
     delivery: delivery.port,
     profile: profile.port,
     agent: agent.port,

@@ -1,5 +1,5 @@
 /** The rows of turns and of the tool calls they carried out. Every change happens inside `core.change`. */
-import type { IWebSource } from '@robota-sdk/agent-platform-robota/contract';
+import type { IAgentToolDecision, IWebSource } from '@robota-sdk/agent-platform-robota/contract';
 import { numberOf, textOf, type ISql, type TRow, type TSqlValue } from '@robota-sdk/service-kit';
 
 import type { TDoing, TErrorCode } from '../../shared/contract';
@@ -52,7 +52,15 @@ export interface IMade {
   entries: string[];
   memories: string[];
   actions: string[];
+  /** An approved remote call may have happened even when its final result was lost. */
+  external?: boolean;
+  /** Kept only on the call row to reconstruct an MCP decision after a lost answer. */
+  approved?: boolean;
 }
+
+type TKeptResult =
+  | (ICarriedOut & Pick<IMade, 'changed' | 'refused'>)
+  | (IAgentToolDecision & Pick<IMade, 'changed' | 'refused' | 'entries' | 'memories' | 'actions' | 'external'>);
 
 const OPEN = "state IN ('new', 'ready', 'sent')";
 const KEPT_MS = 30 * 86_400_000;
@@ -188,7 +196,7 @@ export function createStore(sql: ISql) {
     results(
       run: string,
       action: string,
-    ): { toolCallId: string; output: string; isError?: true }[] | undefined {
+    ): ({ toolCallId: string; output: string; isError?: true } | IAgentToolDecision)[] | undefined {
       const rows = sql.all(
         'SELECT * FROM calls WHERE run = ? AND action = ? ORDER BY n',
         run,
@@ -196,17 +204,22 @@ export function createStore(sql: ISql) {
       );
       if (rows.length === 0) return undefined;
       if (rows[0]?.['n'] === -1) return [];
-      return rows.map((row) => ({
-        toolCallId: textOf(row, 'call'),
-        output: textOf(row, 'output'),
-        ...(row['error'] === 1 ? { isError: true as const } : {}),
-      }));
+      return rows.map((row) => {
+        const made = JSON.parse(textOf(row, 'made')) as IMade;
+        if (made.approved !== undefined)
+          return { toolCallId: textOf(row, 'call'), approve: made.approved };
+        return {
+          toolCallId: textOf(row, 'call'),
+          output: textOf(row, 'output'),
+          ...(row['error'] === 1 ? { isError: true as const } : {}),
+        };
+      });
     },
 
     keepResults(
       run: string,
       action: string,
-      results: readonly (ICarriedOut & Pick<IMade, 'changed' | 'refused'>)[],
+      results: readonly TKeptResult[],
     ): void {
       // An empty action still needs a receipt: a lost answer must find that it was handled.
       if (results.length === 0)
@@ -226,7 +239,28 @@ export function createStore(sql: ISql) {
             actions: [],
           } satisfies IMade),
         );
-      results.forEach(({ toolCallId, output, isError, ...made }, n) =>
+      results.forEach((result, n) => {
+        const { toolCallId, ...rest } = result;
+        const decision = 'approve' in rest;
+        const output = decision ? '' : rest.output;
+        const isError = decision ? false : rest.isError;
+        const made: IMade = decision
+          ? {
+              changed: false,
+              refused: !rest.approve,
+              entries: [],
+              memories: [],
+              actions: [],
+              external: rest.approve,
+              approved: rest.approve,
+            }
+          : {
+              changed: rest.changed,
+              refused: rest.refused,
+              entries: rest.entries,
+              memories: rest.memories,
+              actions: rest.actions,
+            };
         sql.run(
           'INSERT INTO calls (run, action, n, call, output, error, made) VALUES (?, ?, ?, ?, ?, ?, ?)',
           run,
@@ -236,8 +270,8 @@ export function createStore(sql: ISql) {
           output,
           isError ? 1 : 0,
           JSON.stringify(made satisfies IMade),
-        ),
-      );
+        );
+      });
     },
 
     made(run: string): IMade {
@@ -253,6 +287,7 @@ export function createStore(sql: ISql) {
         entries: every('entries'),
         memories: every('memories'),
         actions: every('actions'),
+        external: all.some(({ external }) => external === true),
       };
     },
 

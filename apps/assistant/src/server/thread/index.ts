@@ -109,6 +109,10 @@ export function createThread(core: ICore, ports: IPorts, _host: IHost) {
           `SELECT DISTINCT ref FROM cards WHERE kind = 'action' AND pos ${AMONG}`,
           which,
         );
+        const approvals = sql.all(
+          `SELECT DISTINCT ref FROM cards WHERE kind = 'mcp' AND pos ${AMONG}`,
+          which,
+        );
         const removed = sql.all(
           `UPDATE thread SET who = 'gone', text = '', extra = '{}', turn = NULL, rev = ?, gone_at = ?
            WHERE who != 'gone' AND pos ${AMONG} RETURNING pos`,
@@ -119,6 +123,8 @@ export function createThread(core: ICore, ports: IPorts, _host: IHost) {
         sql.run(`DELETE FROM cards WHERE pos ${AMONG}`, which);
         sql.run('DELETE FROM thread WHERE gone_at < ?', now - GONE_KEPT_MS);
         if (actions.length > 0) ports.actions.forget(actions.map((row) => textOf(row, 'ref')));
+        if (approvals.length > 0)
+          ports.mcpApprovals.forget(approvals.map((row) => textOf(row, 'ref')));
         return removed.length;
       });
     },

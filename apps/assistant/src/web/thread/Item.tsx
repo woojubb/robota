@@ -4,6 +4,7 @@ import { memo, useState } from 'react';
 import type { IEntryInput, IItem, INamedMemory } from '../../shared/contract';
 import { LIMITS } from '../../shared/contract';
 import { ActionCard } from '../actions';
+import { McpCard } from '../actions/McpCard';
 import { EntryCard } from '../agenda';
 import { addressOf } from '../app/address';
 import { fill, useWords } from '../app/words';
@@ -55,6 +56,7 @@ function Cards({ cards }: { cards: NonNullable<IItem['cards']> }) {
     if (card.kind === 'entry')
       return <EntryCard key={`${card.entry.id} ${card.occurrence ?? ''}`} card={card} />;
     if (card.kind === 'action') return <ActionCard key={card.action.id} card={card} />;
+    if (card.kind === 'mcp') return <McpCard key={card.approval.id} approval={card.approval} />;
     return card.kind === 'push' ? <PushCard key="push" /> : null;
   });
 }

@@ -22,7 +22,7 @@ import {
   type IAgentRunRequest,
   type IAgentRunResult,
   type IAgentToolCall,
-  type IAgentToolOutput,
+  type IAgentToolResult,
   type TAgentStep,
 } from '../contract/index.js';
 
@@ -32,7 +32,7 @@ export interface IStage {
   units?: number;
   /** Written beside the calls of this stage. */
   text?: string;
-  calls?: Pick<IAgentToolCall, 'name' | 'arguments'>[];
+  calls?: Pick<IAgentToolCall, 'name' | 'arguments' | 'server'>[];
   output?: string;
   /** The answer reached its longest length. */
   cut?: boolean;
@@ -55,11 +55,11 @@ interface IFakeRun {
   steps: TAgentStep[];
   cut?: boolean;
   error?: { code: TRunErrorCode; message: string; reason?: string };
-  answered: { actionId: string; toolResults: IAgentToolOutput<string>[] }[];
+  answered: { actionId: string; toolResults: IAgentToolResult[] }[];
 }
 
 const CREATED_AT = '2026-12-19T00:00:00.000Z';
-const EXPIRES_AT = '2026-12-19T00:15:00.000Z';
+const EXPIRES_AT = '2026-12-19T00:56:00.000Z';
 
 /** A stand-in for the platform's HTTP API: statuses, actions, conflicts, quota and deletion. */
 export function fakePlatform(options: { dailyUnitLimit?: number; units?: number } = {}) {
@@ -300,16 +300,25 @@ export function fakePlatform(options: { dailyUnitLimit?: number; units?: number 
       const { actionId, answer } = JSON.parse(String(init?.body)) as IAnswerRunBody;
       if (run.status !== 'requires_action' || run.action?.id !== actionId)
         return refusal(409, 'run_conflict', 'not waiting for that');
-      const toolResults = (answer as IAgentRunAnswer).toolResults as IAgentToolOutput<string>[];
+      const toolResults = (answer as IAgentRunAnswer).toolResults;
       const { toolCalls } = run.action.request;
       const asked = toolCalls.map((call) => call.id).sort();
       const given = toolResults.map((result) => result.toolCallId).sort();
       if (asked.join() !== given.join())
         return refusal(400, 'invalid_request', 'answer each asked tool call exactly once');
       run.answered.push({ actionId, toolResults });
-      for (const { toolCallId: id, output, isError } of toolResults) {
-        const name = toolCalls.find((call) => call.id === id)?.name ?? '';
-        run.steps.push({ type: 'tool_result', id, name, output, ...(isError ? { isError } : {}) });
+      for (const result of toolResults) {
+        const { toolCallId: id } = result;
+        const call = toolCalls.find((entry) => entry.id === id);
+        const name = call?.name ?? '';
+        const approved = 'approve' in result ? result.approve : undefined;
+        run.steps.push({
+          type: 'tool_result', id, name,
+          output: approved === undefined ? ('output' in result ? String(result.output) : '') :
+            approved ? 'External service replied.' : 'Declined.',
+          ...((('isError' in result && result.isError) || approved === false) ? { isError: true } : {}),
+          ...(call?.server ? { server: call.server } : {}),
+        });
       }
       advance(run);
       return reply(200, view(run));

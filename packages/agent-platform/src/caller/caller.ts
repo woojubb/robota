@@ -47,6 +47,8 @@ export interface ICallerParts<C extends ICall, TEffect, TKept, R extends IRunVie
     isCurrent(call: C): boolean;
     /** Release a fenced id's reservation and compose under a fresh id. */
     refresh(call: C): void;
+    /** Keep a caller-owned decision before any effects of this action run. False leaves it waiting. */
+    ready?(call: C, run: R): boolean;
     /** Effects are synchronous and run inside the same transaction as `rows.keep`. */
     carryOut(call: C, run: R): TEffect;
     answerOf(kept: TKept): unknown;
@@ -133,14 +135,17 @@ export function createCaller<C extends ICall, TEffect, TKept, R extends IRunView
     const action = run.action;
     if (!action) throw new Error('A run waiting for an action did not name it');
     let kept = rows.kept(call.run, action.id);
-    if (kept === undefined)
+    if (kept === undefined) {
       kept = ground.change(() => {
+        if (host.ready && !host.ready(call, run)) return undefined;
         const effect = host.carryOut(call, run);
         rows.keep(call.run, action.id, effect);
         const saved = rows.kept(call.run, action.id);
         if (saved === undefined) throw new Error('The action was not kept');
         return saved;
       });
+      if (kept === undefined) return false;
+    }
     const next = await client.answerRun(call.run, {
       actionId: action.id,
       answer: host.answerOf(kept),
