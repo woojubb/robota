@@ -24,6 +24,27 @@
   margin-block: 1rem 1.5rem;
 }
 
+.connections-suggestions {
+  display: grid;
+  gap: 0.625rem;
+  min-width: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+}
+
+.connections-suggestions legend {
+  padding-inline: 0.25rem;
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+
+.connections-suggestion-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
 .connections-list {
   display: grid;
   gap: 0.875rem;

@@ -39,6 +39,38 @@ describe('personal connections', () => {
     expect(calls.map(({ route }) => route)).toEqual(['GET /connections']);
   });
 
+  it('fills public server examples without connecting or granting tools', async () => {
+    const { calls } = renderOnDesk(<Connections />, {}, {
+      'GET /connections': () => ({ connections: [] }),
+      'POST /connections': () => ({ connection: discovered }),
+    });
+    await screen.findByText('No external services have been added.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Fill in DeepWiki' }));
+    expect((screen.getByLabelText('Connection name') as HTMLInputElement).value).toBe('deepwiki');
+    expect((screen.getByLabelText('MCP server URL') as HTMLInputElement).value).toBe(
+      'https://mcp.deepwiki.com/mcp',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Fill in Cloudflare Docs' }));
+    expect((screen.getByLabelText('Connection name') as HTMLInputElement).value).toBe(
+      'cloudflare-docs',
+    );
+    expect((screen.getByLabelText('MCP server URL') as HTMLInputElement).value).toBe(
+      'https://docs.mcp.cloudflare.com/mcp',
+    );
+    expect(calls.map(({ route }) => route)).toEqual(['GET /connections']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Check server' }));
+    expect(await screen.findByText('Tools were found. No tool has returned a result yet.')).toBeTruthy();
+    expect(calls.find((call) => call.route === 'POST /connections')).toEqual({
+      route: 'POST /connections',
+      body: { name: 'cloudflare-docs', url: 'https://docs.mcp.cloudflare.com/mcp' },
+    });
+    expect(screen.queryByRole('checkbox', { name: /current_weather/u })).toBeTruthy();
+    expect(screen.queryByText('Available tools saved.')).toBeNull();
+    expect(screen.queryByText(/@weather Tell me/u)).toBeNull();
+  });
+
   it('shows a discovered server as unproven and grants only the selected tools', async () => {
     const { calls } = renderOnDesk(
       <Connections />,
