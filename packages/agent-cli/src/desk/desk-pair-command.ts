@@ -69,8 +69,13 @@ function alreadyPaired(path: string): boolean {
   if (!stat.isFile() || (process.platform !== 'win32' &&
       (stat.uid !== (process.getuid?.() ?? 0) || (stat.mode & 0o077) !== 0)))
     throw new Error('The local pairing file is not private.');
+  if (process.platform === 'win32') assertWindowsPrivatePath(path, false);
   return true;
 }
+
+const UNCERTAIN_PAIRING =
+  'Desk may have paired this computer. Inspect paired computers in Desk Settings, ' +
+  'revoke the matching device, then generate a new code and retry.\n';
 
 async function answer(response: Response): Promise<Record<string, unknown> | undefined> {
   if (Number(response.headers.get('content-length') ?? 0) > MAX_RESPONSE_BYTES) return undefined;
@@ -109,6 +114,7 @@ export async function runDeskPairCommand(
     stderr(`Usage: ${runtime.config.identity.cliName} desk pair [--url <https-origin>] [--name <device-name>]\n`);
     return 1;
   }
+  let claimMayHaveSucceeded = false;
   try {
     const file = pairedFile(runtime.layout.userRoot);
     if (alreadyPaired(file)) {
@@ -126,6 +132,7 @@ export async function runDeskPairCommand(
       return 1;
     }
     const fetchImpl = deps.fetchImpl ?? globalThis.fetch;
+    claimMayHaveSucceeded = true;
     const response = await fetchImpl(`${input.origin}/api/companion/claim`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -134,9 +141,13 @@ export async function runDeskPairCommand(
       signal: AbortSignal.timeout(PAIR_TIMEOUT_MS),
     });
     const body = await answer(response);
-    if (!response.ok || !body || typeof body['id'] !== 'string' || !ID.test(body['id']) ||
-        typeof body['token'] !== 'string' || CODE.exec(body['token'])?.[1] !== person) {
+    if (!response.ok) {
       stderr('Desk did not accept the pairing code. Generate a new code in Settings.\n');
+      return 1;
+    }
+    if (!body || typeof body['id'] !== 'string' || !ID.test(body['id']) ||
+        typeof body['token'] !== 'string' || CODE.exec(body['token'])?.[1] !== person) {
+      stderr(UNCERTAIN_PAIRING);
       return 1;
     }
     const token = body['token'];
@@ -149,15 +160,24 @@ export async function runDeskPairCommand(
     });
     await verified.body?.cancel().catch(() => undefined);
     if (!verified.ok) {
-      stderr('Desk could not verify the new pairing. Revoke it in Settings and try again.\n');
+      stderr(UNCERTAIN_PAIRING);
       return 1;
     }
     const saved: IStoredPairing = { origin: input.origin, id: body['id'], token };
     writeFileSync(file, JSON.stringify(saved), { flag: 'wx', mode: 0o600 });
+    if (process.platform === 'win32') {
+      try { assertWindowsPrivatePath(file, false); }
+      catch (error) {
+        unlinkSync(file);
+        throw error;
+      }
+    }
     stdout('This computer is paired with Desk. No external service is connected yet.\n');
     return 0;
   } catch {
-    stderr('Desk pairing could not finish. Check the network and local private storage.\n');
+    stderr(claimMayHaveSucceeded
+      ? UNCERTAIN_PAIRING
+      : 'Desk pairing could not finish. Check the network and local private storage.\n');
     return 1;
   }
 }

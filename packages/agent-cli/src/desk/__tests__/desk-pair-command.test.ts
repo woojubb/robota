@@ -1,4 +1,5 @@
-import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -77,4 +78,36 @@ it('refuses unsafe destinations and never prints a failed claim credential', asy
   expect(JSON.stringify(c.output())).not.toContain(c.token);
   expect(JSON.stringify(c.output())).not.toContain(c.code);
   expect(existsSync(join(c.runtime.layout.userRoot, 'desk-companion', 'pairing.json'))).toBe(false);
+});
+
+it('explains remote revocation when a claim reply or the local write may have been lost', async () => {
+  const lost = context();
+  const noReply = (async () => { throw new Error('network gone after claim'); }) as typeof globalThis.fetch;
+  expect(await runDeskPairCommand([], lost.runtime, { ...lost.deps, fetchImpl: noReply })).toBe(1);
+  expect(lost.output().err).toContain('Inspect paired computers in Desk Settings');
+  expect(lost.output().err).toContain('revoke the matching device');
+  expect(JSON.stringify(lost.output())).not.toContain(lost.code);
+
+  const noFile = context();
+  const file = join(noFile.runtime.layout.userRoot, 'desk-companion', 'pairing.json');
+  const occupied = (async (url: string | URL | Request, init?: RequestInit) => {
+    if (new URL(String(url)).pathname === '/api/companion/verify') {
+      writeFileSync(file, 'occupied', { flag: 'wx', mode: 0o600 });
+      return new Response('{}', { status: 200 });
+    }
+    return noFile.deps.fetchImpl(url, init);
+  }) as typeof globalThis.fetch;
+  expect(await runDeskPairCommand([], noFile.runtime, { ...noFile.deps, fetchImpl: occupied })).toBe(1);
+  expect(noFile.output().err).toContain('Inspect paired computers in Desk Settings');
+  expect(JSON.stringify(noFile.output())).not.toContain(noFile.token);
+});
+
+it.runIf(process.platform === 'win32')('rejects a pairing file whose Windows ACL is public', async () => {
+  const c = context();
+  expect(await runDeskPairCommand([], c.runtime, c.deps)).toBe(0);
+  const file = join(c.runtime.layout.userRoot, 'desk-companion', 'pairing.json');
+  execFileSync('icacls.exe', [file, '/grant', '*S-1-1-0:R']);
+  expect(() => readDeskPairing(c.runtime)).toThrow(/not private/);
+  vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+  expect(runDeskForgetCommand([], c.runtime)).toBe(1);
 });
