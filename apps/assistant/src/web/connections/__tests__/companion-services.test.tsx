@@ -45,7 +45,7 @@ it('shows a registered service as unproven and grants only selected read tools',
   });
   expect(await screen.findByText('Tools were registered. No tool has returned a result yet.'))
     .toBeTruthy();
-  expect(screen.queryByText('A read tool on this computer returned a result.')).toBeNull();
+  expect(screen.queryByText('A read tool returned a result earlier.')).toBeNull();
   expect(screen.getByText('Computer: My Mac')).toBeTruthy();
   expect(screen.getByText(`Local manifest fingerprint: ${service.manifestDigest}`)).toBeTruthy();
   expect(screen.getByText('Paired computer · local MCP')).toBeTruthy();
@@ -59,6 +59,24 @@ it('shows a registered service as unproven and grants only selected read tools',
   });
   expect(screen.getByText('@notes Tell me what this service can help me find.')).toBeTruthy();
   expect(screen.getByText(/Each read waits for your approval/u)).toBeTruthy();
+  expect(screen.getByText(/run robota desk serve on My Mac and keep it open/u)).toBeTruthy();
+  expect(screen.getByText(/Desk cannot confirm that it is running/u)).toBeTruthy();
+});
+
+it('labels a successful read and last contact as historical, without claiming the computer is online', async () => {
+  renderOnDesk(<CompanionServices />, {}, {
+    'GET /companion-services': () => ({ services: [{
+      ...service,
+      state: 'responded',
+      enabledTools: ['search_notes'],
+      companionLastSeenAt: '2026-12-21T00:00:00Z',
+      lastUsedAt: '2026-12-21T00:00:00Z',
+    }] }),
+  });
+  expect(await screen.findByText('A read tool returned a result earlier.')).toBeTruthy();
+  expect(screen.getByText(/Last authenticated contact:.*past activity, not an online status/u))
+    .toBeTruthy();
+  expect(screen.getByText(/run robota desk serve on My Mac and keep it open/u)).toBeTruthy();
 });
 
 it('removes only the Desk service record and explains that the local manifest remains', async () => {

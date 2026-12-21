@@ -55,6 +55,9 @@ export function McpCard({ approval: shown }: { approval: IMcpApprovalView }) {
         <p>{t.arguments}</p>
         <pre className="mcp-arguments">{args === '{}' ? t.empty : args}</pre>
       </div>
+      {approval.method === 'companion' && (waits || approval.state === 'approved') ? (
+        <p className="action-until">{t.localRun}</p>
+      ) : null}
       {waits ? (
         <>
           <p className="action-until">

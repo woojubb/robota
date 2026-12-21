@@ -279,7 +279,7 @@ export interface ICompanionServices {
   cancelRun(run: string): void;
   finishRun(run: string): void;
   revoke(alias: string): void;
-  revokeDevice(id: string): void;
+  revokeDevice(id: string): string[];
   forget(ids: readonly string[]): void;
   successfulSources(run: string): string[];
 }

@@ -35,6 +35,7 @@ describe('paired read services', () => {
   it('requires a paired token and browser grant, then records one exact read after approval', async () => {
     const { s, token, service } = await paired();
     expect(service.state).toBe('discovered');
+    expect(service.companionLastSeenAt).toBeDefined();
     expect(service.enabledTools).toEqual([]);
     expect((await s.request('POST /companion-service', {
       session: '', body: { token: 'person-1.invalid', ...declaration },
@@ -209,11 +210,57 @@ describe('paired read services', () => {
     await s.until(s.world.now + 2 * 60_000 + 1);
     expect(s.sql.all('SELECT state FROM companion_jobs')).toMatchObject([{ state: 'unknown' }]);
     expect(run?.answered[0]?.toolResults[0]).toMatchObject({ isError: true });
+    expect(run?.answered[0]?.toolResults[0]?.output).toContain('Check the local service before requesting it again');
     expect((await s.request<{ job: unknown }>('POST /companion-job-claim', {
       session: '', body: { token },
     })).body.job).toBeNull();
     expect((await s.request(`POST /companion-job-complete/${claimed.body.job.id}`, {
       session: '', body: { token, attemptId: claimed.body.job.attemptId, output: 'too late' },
     })).status).toBe(409);
+  });
+
+  it('declines arguments the local companion would reject before issuing a job', async () => {
+    const { s, token, service } = await paired();
+    await s.request(`PATCH /companion-services/${service.id}`, { body: { enabledTools: ['search'] } });
+    s.platform.state.script = () => [
+      { calls: [{ name: 'companion_notes_0', arguments: { query: 'x'.repeat(8_192) } }] },
+      { output: 'The read was not run.' },
+    ];
+    await s.request('POST /messages', {
+      body: { id: 'message-large', text: '@notes Find a note', at: new Date(s.world.now).toISOString() },
+    });
+    await s.calm();
+    expect(s.sql.all('SELECT state FROM companion_approvals')).toMatchObject([{ state: 'declined' }]);
+    expect(s.sql.all('SELECT id FROM companion_jobs')).toEqual([]);
+    expect((await s.request<{ job: unknown }>('POST /companion-job-claim', {
+      session: '', body: { token },
+    })).body.job).toBeNull();
+    expect((await s.request<{ services: ICompanionServiceView[] }>('GET /companion-services'))
+      .body.services[0]?.state).toBe('discovered');
+  });
+
+  it('withdraws an active approval immediately when its paired computer is revoked', async () => {
+    const { s, token, service, companionId } = await paired();
+    await s.request(`PATCH /companion-services/${service.id}`, { body: { enabledTools: ['search'] } });
+    s.platform.state.script = () => [
+      { calls: [{ name: 'companion_notes_0', arguments: { query: 'private' } }] },
+      { output: 'No external read happened.' },
+    ];
+    await s.request('POST /messages', {
+      body: { id: 'message-device-revoke', text: '@notes Search private',
+        at: new Date(s.world.now).toISOString() },
+    });
+    await s.calm();
+    expect(s.sql.all('SELECT state FROM companion_approvals')).toMatchObject([{ state: 'waiting' }]);
+    expect((await s.request(`DELETE /companions/${companionId}`)).status).toBe(200);
+    await s.calm();
+    expect(s.sql.all('SELECT state FROM companion_approvals')).toMatchObject([{ state: 'declined' }]);
+    expect(s.sql.all('SELECT id FROM companion_jobs')).toEqual([]);
+    expect(s.sql.all("SELECT state FROM turns WHERE state IN ('ready','sent')")).toEqual([]);
+    expect((await s.request<{ services: ICompanionServiceView[] }>('GET /companion-services'))
+      .body.services).toEqual([]);
+    expect((await s.request('POST /companion-job-claim', {
+      session: '', body: { token },
+    })).status).toBe(403);
   });
 });

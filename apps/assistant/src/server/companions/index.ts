@@ -79,11 +79,14 @@ export function createCompanions(core: ICore, host: IHost, ports: IPorts) {
       },
       'DELETE /companions/:id': ({ session, params: [id = ''] }) => {
         if (!session) refuse('forbidden');
-        return core.change(() => {
-          ports.companions.revokeDevice(id);
+        const affected = core.change(() => {
+          const aliases = ports.companions.revokeDevice(id);
           core.sql.run('DELETE FROM companions WHERE id = ?', id);
-          return { removed: true as const };
+          return aliases;
         });
+        affected.forEach((alias) => ports.turns.connectionChanged(alias));
+        if (affected.length > 0) ports.turns.kick();
+        return { removed: true as const };
       },
       'POST /companion-claim': async ({ session, body }) => {
         if (session) refuse('forbidden');

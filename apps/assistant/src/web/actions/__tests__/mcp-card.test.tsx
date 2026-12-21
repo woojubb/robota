@@ -55,6 +55,7 @@ it('names a paired computer as the method without presenting a fictitious URL', 
   expect(screen.queryByText('On your paired computer')).toBeNull();
   expect(screen.getByText('search_notes')).toBeTruthy();
   expect(screen.getByText(/"query": "meeting"/u)).toBeTruthy();
+  expect(screen.getByText(/Local reads need robota desk serve/u)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Do not allow' }));
   expect(await screen.findByText('This request was not sent.')).toBeTruthy();
   expect(calls).toEqual([{

@@ -5,6 +5,7 @@ import type { ICompanionServiceView } from '../../shared/contract';
 import { Problem, useAttempt, useProblemWords } from '../actions/attempt';
 import { failureOf, type TFailure } from '../app/client';
 import { useDesk } from '../app/desk';
+import { clock, dateOf } from '../app/times';
 import { fill, useWords } from '../app/words';
 import { words } from '../messages/companion-services';
 import { Button } from '../ui';
@@ -142,6 +143,13 @@ function CompanionService({
         </span>
       </div>
       <p className="connection-destination">{fill(t.device, { name: service.companionName })}</p>
+      {service.companionLastSeenAt ? (
+        <p className="connection-note">
+          {fill(t.lastContact, {
+            date: `${dateOf(service.companionLastSeenAt, desk.profile.zone)} ${clock(service.companionLastSeenAt, desk.profile.zone)}`,
+          })}
+        </p>
+      ) : null}
       <p className="connection-destination companion-digest">
         {fill(t.digest, { digest: service.manifestDigest })}
       </p>
@@ -168,6 +176,7 @@ function CompanionService({
         <p className="connection-note">{t.noneEnabled}</p>
       ) : null}
       <p className="connection-note">{t.approval}</p>
+      <p className="connection-note">{fill(t.run, { name: service.companionName })}</p>
       {service.enabledTools.length > 0 ? (
         <div className="connection-use">
           <p>{t.use}</p>

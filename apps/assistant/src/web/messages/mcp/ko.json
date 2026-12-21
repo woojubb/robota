@@ -4,6 +4,7 @@
   "address": "주소",
   "method": "방식",
   "localMethod": "페어링한 컴퓨터 · 로컬 MCP",
+  "localRun": "로컬 읽기에는 페어링한 컴퓨터에서 robota desk serve를 실행해야 해요. 아직 대기 중이면 실행하고 켜 두세요. Desk는 실행 중인지 확인할 수 없어요.",
   "tool": "도구",
   "arguments": "전송할 내용",
   "empty": "전송할 인자가 없어요",

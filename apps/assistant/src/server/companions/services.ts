@@ -20,7 +20,8 @@ const ATTEMPT = /^[A-Za-z0-9_-]{22}$/u;
 const MAX_SERVICES = 8;
 const MAX_TOOLS = 16;
 const MAX_SCHEMA_BYTES = 6_000;
-const MAX_ARGUMENT_BYTES = 16_000;
+const MAX_CATALOG_BYTES = 48 * 1_024;
+const MAX_ARGUMENT_BYTES = 8_192;
 const MAX_OUTPUT_BYTES = 16 * 1_024;
 const DECISION_MS = 60 * 60_000;
 const JOB_MS = 2 * 60_000;
@@ -123,7 +124,8 @@ function checkedSchema(value: unknown): Record<string, unknown> {
 }
 
 function checkedTools(value: unknown): ICompanionTool[] {
-  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_TOOLS) refuse('invalid');
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_TOOLS ||
+      bytes(value) > MAX_CATALOG_BYTES) refuse('invalid');
   const names = new Set<string>();
   return value.map((entry: unknown) => {
     if (!object(entry) || typeof entry['name'] !== 'string' || !TOOL.test(entry['name']) ||
@@ -150,6 +152,9 @@ function serviceOf(row: TRow): ICompanionServiceView {
     displayName: textOf(row, 'display_name'),
     companionId: textOf(row, 'companion_id'),
     companionName: textOf(row, 'companion_name'),
+    ...(row['companion_last_seen_at'] === null ? {} : {
+      companionLastSeenAt: new Date(numberOf(row, 'companion_last_seen_at')).toISOString(),
+    }),
     manifestDigest: textOf(row, 'manifest_digest'),
     state: used === null ? 'discovered' : 'responded',
     tools: JSON.parse(textOf(row, 'tools')) as ICompanionTool[],
@@ -189,7 +194,7 @@ export function createCompanionServices(
 ) {
   const { sql } = core;
   const listed = (): ICompanionServiceView[] => sql.all(
-    `SELECT s.*, c.name AS companion_name FROM companion_services s
+    `SELECT s.*, c.name AS companion_name, c.last_seen_at AS companion_last_seen_at FROM companion_services s
      JOIN companions c ON c.id = s.companion_id ORDER BY s.alias`,
   ).map(serviceOf);
   const byId = (id: string) => listed().find((service) => service.id === id);
@@ -361,7 +366,9 @@ export function createCompanionServices(
       const answer = valid && done?.state === 'completed'
         ? { output: done.output ?? '', isError: done.isError === true }
         : { output: done?.state === 'unknown'
-          ? 'The paired computer may have performed this read, but its result is unknown.'
+          ? done.attemptId
+            ? 'The paired computer may have performed this read, but its result is unknown. Check the local service before requesting it again.'
+            : 'The paired computer did not claim this read. Start robota desk serve on the paired computer, then make a new request.'
           : 'The local service call was not approved or its connection changed.', isError: true };
       return {
         toolCallId: call.id,
@@ -417,6 +424,7 @@ export function createCompanionServices(
         .map((row) => textOf(row, 'alias'));
       aliases.forEach(revoke);
       sql.run('DELETE FROM companion_services WHERE companion_id = ?', id);
+      return aliases;
     },
     forget(ids) {
       for (const id of ids) {

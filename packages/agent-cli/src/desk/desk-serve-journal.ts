@@ -11,7 +11,7 @@ import { assertWindowsPrivatePath, createWindowsPrivateDirectory } from '@robota
 
 import { deskCompanionDirectory } from './desk-pair-command.js';
 
-const ID = /^[A-Za-z0-9_-]{1,80}$/u;
+const ID = /^[A-Za-z0-9_-]{1,64}$/u;
 const DIGEST = /^[a-f0-9]{64}$/u;
 const MAX_BYTES = 20 * 1024;
 

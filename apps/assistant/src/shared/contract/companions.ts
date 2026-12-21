@@ -25,6 +25,8 @@ export interface ICompanionServiceView {
   displayName: string;
   companionId: string;
   companionName: string;
+  /** Last authenticated companion request, which does not prove it is still running. */
+  companionLastSeenAt?: string;
   manifestDigest: string;
   state: 'discovered' | 'responded';
   tools: ICompanionTool[];

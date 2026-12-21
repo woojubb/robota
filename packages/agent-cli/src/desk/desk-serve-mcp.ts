@@ -22,12 +22,14 @@ export interface IDeskReadTool {
 
 function safeSchema(value: unknown, depth = 0): boolean {
   if (depth > 8) return false;
-  if (value === null || typeof value === 'string' || typeof value === 'boolean' ||
+  if (value === null || (typeof value === 'string' && value.length <= 500) || typeof value === 'boolean' ||
       (typeof value === 'number' && Number.isFinite(value))) return true;
   if (Array.isArray(value))
     return value.length <= 32 && value.every((part) => safeSchema(part, depth + 1));
   if (!value || typeof value !== 'object') return false;
-  return Object.entries(value).every(([key, part]) =>
+  const entries = Object.entries(value);
+  return entries.length <= 40 && entries.every(([key, part]) =>
+    key.length <= 100 &&
     !['$ref', '$defs', 'pattern', 'patternProperties'].includes(key) &&
     safeSchema(part, depth + 1));
 }

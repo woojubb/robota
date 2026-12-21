@@ -15,7 +15,7 @@ import type { ICliRuntimeContext } from '../product/runtime-context.js';
 const TIMEOUT_MS = 10_000;
 const POLL_MS = 2_000;
 const MAX_REPLY_BYTES = 32 * 1024;
-const ID = /^[A-Za-z0-9_-]{1,80}$/u;
+const ID = /^[A-Za-z0-9_-]{1,64}$/u;
 const ALIAS = /^[a-z][a-z0-9-]{0,31}$/u;
 const TOOL = /^[A-Za-z][A-Za-z0-9_.-]{0,127}$/u;
 const DIGEST = /^[a-f0-9]{64}$/u;
