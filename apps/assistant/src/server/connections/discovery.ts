@@ -8,6 +8,9 @@ const REQUEST_MS = 4_000;
 const MAX_PAGES = 4;
 const SUPPORTED = new Set(['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25']);
 
+/** Worker fetch needs its global receiver, even when the transport keeps it as a method. */
+const outboundFetch: typeof globalThis.fetch = (input, init) => globalThis.fetch(input, init);
+
 export type TMcpDiscoveryFailure = 'invalid_url' | 'sign_in' | 'unavailable';
 
 /** Fixed error words: a remote response or a URL path may contain somebody's credential. */
@@ -183,7 +186,7 @@ export interface IMcpDiscovery {
 /** Discover is an actual protocol round trip; saving a URL alone is not proof of a connection. */
 export async function discoverMcp(
   raw: string,
-  fetchImpl: typeof globalThis.fetch = globalThis.fetch,
+  fetchImpl: typeof globalThis.fetch = outboundFetch,
 ): Promise<IMcpDiscovery> {
   const url = validateMcpUrl(raw);
   const controller = new AbortController();
