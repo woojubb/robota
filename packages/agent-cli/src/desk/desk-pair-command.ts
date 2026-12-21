@@ -47,7 +47,7 @@ function parse(args: readonly string[]): { origin: string; name: string } | unde
   return { origin: url.origin, name };
 }
 
-function privateDirectory(root: string): string {
+export function deskCompanionDirectory(root: string): string {
   const path = join(root, 'desk-companion');
   if (process.platform === 'win32') {
     createWindowsPrivateDirectory(path);
@@ -60,7 +60,7 @@ function privateDirectory(root: string): string {
 }
 
 function pairedFile(root: string): string {
-  return join(privateDirectory(root), 'pairing.json');
+  return join(deskCompanionDirectory(root), 'pairing.json');
 }
 
 function alreadyPaired(path: string): boolean {
