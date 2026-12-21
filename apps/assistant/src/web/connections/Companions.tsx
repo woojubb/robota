@@ -63,6 +63,8 @@ export function Companions() {
   async function makeCode(): Promise<void> {
     forget();
     setNotice('');
+    // The server invalidates the previous code even if this response is lost.
+    setPair(undefined);
     const answer = await attempt(() => desk.call('POST /companion-pair-code'));
     if (answer) setPair(answer);
   }

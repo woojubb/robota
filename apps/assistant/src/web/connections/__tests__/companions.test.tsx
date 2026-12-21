@@ -46,3 +46,25 @@ it('does not call a failed catalog load an empty list', async () => {
   expect(await screen.findByRole('alert')).toBeTruthy();
   expect(screen.queryByText('No local computers are paired.')).toBeNull();
 });
+
+it('hides the previous code before reissue when the replacement response is lost', async () => {
+  let issued = 0;
+  const { calls } = renderOnDesk(<CompanionsSetting />, {}, {
+    'GET /companions': () => ({ companions: [] }),
+    'POST /companion-pair-code': () => {
+      issued += 1;
+      if (issued === 2) throw new CallError('unavailable');
+      return { code: `person_1.${'a'.repeat(43)}`, expiresAt: new Date(Date.now() + 300_000).toISOString() };
+    },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Manage local companions' }));
+  await screen.findByText('No local computers are paired.');
+  fireEvent.click(screen.getByRole('button', { name: 'Get pairing code' }));
+  expect(await screen.findByLabelText('One-use pairing code')).toBeTruthy();
+  const button = screen.getByRole<HTMLButtonElement>('button', { name: 'Get pairing code' });
+  await vi.waitFor(() => expect(button.disabled).toBe(false));
+  fireEvent.click(button);
+  expect(await screen.findByRole('alert')).toBeTruthy();
+  expect(screen.queryByLabelText('One-use pairing code')).toBeNull();
+  expect(calls.filter(({ route }) => route === 'POST /companion-pair-code')).toHaveLength(2);
+});
