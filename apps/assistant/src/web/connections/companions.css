@@ -1,0 +1,5 @@
+.companions { margin-block: 1.5rem; }
+.companions-actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-block: 1rem; }
+.companions-code, .companions-item { border: 1px solid var(--line); border-radius: .75rem; padding: 1rem; margin-block: 1rem; }
+.companions-code input { font-family: ui-monospace, monospace; }
+.companions-code p, .companions-item p { margin-block: .5rem; }

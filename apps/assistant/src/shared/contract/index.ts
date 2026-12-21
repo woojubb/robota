@@ -2,6 +2,7 @@
 export * from './actions';
 export * from './agenda';
 export * from './connections';
+export * from './companions';
 export * from './errors';
 export * from './limits';
 export * from './memory';
@@ -15,6 +16,7 @@ import type { IRoute } from '@robota-sdk/service-kit/contract';
 import type { IEntryInput, IEntryView, TReminderAnswer } from './agenda';
 import type { IActionView, ILetter } from './actions';
 import type { IConnectionView } from './connections';
+import type { ICompanionPairCode, ICompanionView } from './companions';
 import type { IMemoryInput, IMemoryView } from './memory';
 import type { IMcpApprovalView } from './mcp-approval';
 import type { IDeviceInput, IProfile, TProfileChange } from './profile';
@@ -98,6 +100,21 @@ export const ROUTES = {
     takes<{ enabledTools: string[] }>(),
   ),
   'DELETE /connections/:id': del('/connections/:id', answers<{ removed: true }>()),
+  'GET /companions': get('/companions', answers<{ companions: ICompanionView[] }>()),
+  'POST /companion-pair-code': post('/companion-pair-code', answers<ICompanionPairCode>()),
+  'DELETE /companions/:id': del('/companions/:id', answers<{ removed: true }>()),
+  /** Only the public bearer endpoint calls this route, without a browser session. */
+  'POST /companion-claim': post(
+    '/companion-claim',
+    answers<{ id: string; token: string }>(),
+    takes<{ code: string; name: string }>(),
+  ),
+  /** A paired process checks that its stored credential has not been revoked. */
+  'POST /companion-verify': post(
+    '/companion-verify',
+    answers<{ paired: true }>(),
+    takes<{ token: string }>(),
+  ),
   'GET /profile': get('/profile', answers<{ profile: IProfile }>()),
   'PATCH /profile': patch('/profile', answers<{ profile: IProfile }>(), takes<TProfileChange>()),
   'PUT /devices': put('/devices', answers<{ devices: number }>(), takes<IDeviceInput>()),

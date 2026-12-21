@@ -17,6 +17,7 @@ import {
 } from '@robota-sdk/service-kit';
 
 import { LOCALES, PERSON_HEADER, type ISessionView, type TErrorCode } from '../../shared/contract';
+import { companionPerson } from '../companions';
 import { SESSION_LIFE, type IPerson } from '../directory/people';
 import { composeCode } from '../messages/mail/code';
 import { STATUS } from '../person/routes';
@@ -153,6 +154,27 @@ export function createApi(deps: IApiDeps): (request: Request) => Promise<Respons
     return json({ ok: true }, 200, { 'set-cookie': cookies.issue(url, token) });
   };
 
+  /** The code and token each name exactly one person's object; neither is a browser session. */
+  const companionClaim: THandler = async ({ request }) => {
+    const body = await readBody(request);
+    const person = companionPerson(body['code']);
+    if (!person || !(await directory.hasPerson(person))) return refuse('code_expired');
+    const answer = await deps.person(person).request({
+      method: 'POST', path: '/companion-claim', query: {}, body, session: '',
+    });
+    return json(answer.body, answer.status);
+  };
+
+  const companionVerify: THandler = async ({ request }) => {
+    const token = /^Bearer (\S+)$/u.exec(request.headers.get('authorization') ?? '')?.[1];
+    const person = companionPerson(token);
+    if (!person || !(await directory.hasPerson(person))) return refuse('forbidden');
+    const answer = await deps.person(person).request({
+      method: 'POST', path: '/companion-verify', query: {}, body: { token }, session: '',
+    });
+    return json(answer.body, answer.status);
+  };
+
   const health: THandler = async () =>
     json({ ok: true, schema: SCHEMA_VERSION, late: await directory.late() });
 
@@ -163,6 +185,8 @@ export function createApi(deps: IApiDeps): (request: Request) => Promise<Respons
     ['DELETE', /^\/api\/session$/u, signOut],
     ...signIn.routes,
     ['POST', /^\/api\/check\/session$/u, check, { bearer: true }],
+    ['POST', /^\/api\/companion\/claim$/u, companionClaim, { bearer: true }],
+    ['POST', /^\/api\/companion\/verify$/u, companionVerify, { bearer: true }],
     ['DELETE', /^\/api\/account$/u, leave],
     ...stopRoutes({ secret, directory }),
     ...['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].map((method): TRoute => [

@@ -28,6 +28,11 @@ export const WIRE: readonly (readonly [route: string, sent: string, body?: objec
   ['POST /connections', 'POST /api/me/connections', { name: 'calendar', url: 'https://calendar.example/mcp' }],
   ['PATCH /connections/:id', 'PATCH /api/me/connections/a_b-1', { enabledTools: ['list_events'] }],
   ['DELETE /connections/:id', 'DELETE /api/me/connections/a_b-1', {}],
+  ['GET /companions', 'GET /api/me/companions'],
+  ['POST /companion-pair-code', 'POST /api/me/companion-pair-code', {}],
+  ['DELETE /companions/:id', 'DELETE /api/me/companions/a_b-1', {}],
+  ['POST /companion-claim', 'POST /api/me/companion-claim', { code: 'x.y', name: 'Mac' }],
+  ['POST /companion-verify', 'POST /api/me/companion-verify', { token: 'x.y' }],
   ['GET /profile', 'GET /api/me/profile'],
   ['PATCH /profile', 'PATCH /api/me/profile', { callMe: 'Jo' }],
   [

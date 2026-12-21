@@ -186,6 +186,19 @@ export const HANDLERS: THandlers = {
   'DELETE /connections/:id': () => {
     throw new Refused('not_found');
   },
+  'GET /companions': () => ({ companions: [] }),
+  'POST /companion-pair-code': () => {
+    throw new Refused('unavailable');
+  },
+  'DELETE /companions/:id': () => {
+    throw new Refused('not_found');
+  },
+  'POST /companion-claim': () => {
+    throw new Refused('forbidden');
+  },
+  'POST /companion-verify': () => {
+    throw new Refused('forbidden');
+  },
   'GET /profile': (world) => ({ profile: world.profile }),
   'PATCH /profile'(world, { body }) {
     world.profile = { ...world.profile, ...body };

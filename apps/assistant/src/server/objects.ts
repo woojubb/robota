@@ -19,6 +19,7 @@ export interface IDirectoryObject extends Pick<
   'issueCode' | 'confirmCode' | 'withdrawCode' | 'redeemCode'
 > {
   getSession(session: string, now: number): IPerson | undefined;
+  hasPerson(person: string): boolean;
   endSession(session: string): void;
   /** Opens a session of the live check's own account and ends the one before. */
   checkSession(session: string): IPerson;

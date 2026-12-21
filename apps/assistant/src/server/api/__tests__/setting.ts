@@ -59,7 +59,7 @@ export function setting(options: { signUp?: boolean; check?: boolean } = {}) {
   function person(id: string): IObject {
     const known = objects.get(id);
     if (known) return known;
-    let inside = stage({ opened: false }).person;
+    let inside = stage({ opened: false, host: { person: () => id } }).person;
     const object: IObject = {
       asked: [],
       openings: [],
@@ -77,7 +77,7 @@ export function setting(options: { signUp?: boolean; check?: boolean } = {}) {
         return inside.request(request);
       },
       erase() {
-        inside = stage({ opened: false }).person;
+        inside = stage({ opened: false, host: { person: () => id } }).person;
         return Promise.resolve(true);
       },
       sessionEnded: () => Promise.resolve(),
