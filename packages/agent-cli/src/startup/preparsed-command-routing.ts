@@ -64,6 +64,7 @@ import type { ICliWorkspaceComposition } from './workspace-project-composition.j
 import { runMcpLoginCommand, runMcpLogoutCommand } from './mcp-login-command.js';
 import { runMcpAddCommand } from './mcp-add-server.js';
 import { runDeskForgetCommand, runDeskPairCommand } from '../desk/desk-pair-command.js';
+import { runDeskServeCommand } from '../desk/desk-serve-command.js';
 import { resolveMcpApprovalStore } from './mcp-approval-file-store.js';
 import { runWorkspaceTrustCommand } from './workspace-trust-command.js';
 import { sealedConversationRefusal } from './sealed-conversation-refusal.js';
@@ -258,9 +259,11 @@ export async function runPreparsedCliCommand(
       ? await runDeskPairCommand(argv.slice(SUBCOMMAND_ARGUMENT_INDEX), productRuntime)
       : action === 'forget'
         ? runDeskForgetCommand(argv.slice(SUBCOMMAND_ARGUMENT_INDEX), productRuntime)
+        : action === 'serve'
+          ? await runDeskServeCommand(argv.slice(SUBCOMMAND_ARGUMENT_INDEX), productRuntime)
         : 1;
-    if (action !== 'pair' && action !== 'forget')
-      process.stderr.write(`Usage: ${productRuntime.config.identity.cliName} desk pair [--url <https-origin>] [--name <device-name>]\n       ${productRuntime.config.identity.cliName} desk forget\n`);
+    if (action !== 'pair' && action !== 'forget' && action !== 'serve')
+      process.stderr.write(`Usage: ${productRuntime.config.identity.cliName} desk pair [--url <https-origin>] [--name <device-name>]\n       ${productRuntime.config.identity.cliName} desk serve [--once|--example]\n       ${productRuntime.config.identity.cliName} desk forget\n`);
     return true;
   }
   // the doctor is matched BEFORE the shared composition below, and composes its

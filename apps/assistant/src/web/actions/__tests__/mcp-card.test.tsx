@@ -37,3 +37,28 @@ it('shows the destination and exact arguments before a one-call approval', async
     route: 'POST /mcp-approvals/:id', params: ['approval-1'], body: { approve: true },
   }]);
 });
+
+it('names a paired computer as the method without presenting a fictitious URL', async () => {
+  const local = {
+    ...approval,
+    service: 'My notes',
+    url: 'On your paired computer',
+    method: 'companion' as const,
+    tool: 'search_notes',
+    arguments: { query: 'meeting' },
+  };
+  const { calls } = renderOnDesk(<McpCard approval={local} />, {}, {
+    'POST /mcp-approvals/:id': () => ({ approval: { ...local, state: 'declined' as const } }),
+  });
+  expect(screen.getByText('Method')).toBeTruthy();
+  expect(screen.getByText('Paired computer · local MCP')).toBeTruthy();
+  expect(screen.queryByText('On your paired computer')).toBeNull();
+  expect(screen.getByText('search_notes')).toBeTruthy();
+  expect(screen.getByText(/"query": "meeting"/u)).toBeTruthy();
+  expect(screen.getByText(/Local reads need robota desk serve/u)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Do not allow' }));
+  expect(await screen.findByText('This request was not sent.')).toBeTruthy();
+  expect(calls).toEqual([{
+    route: 'POST /mcp-approvals/:id', params: ['approval-1'], body: { approve: false },
+  }]);
+});

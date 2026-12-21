@@ -16,7 +16,13 @@ import type { IRoute } from '@robota-sdk/service-kit/contract';
 import type { IEntryInput, IEntryView, TReminderAnswer } from './agenda';
 import type { IActionView, ILetter } from './actions';
 import type { IConnectionView } from './connections';
-import type { ICompanionPairCode, ICompanionView } from './companions';
+import type {
+  ICompanionJob,
+  ICompanionPairCode,
+  ICompanionServiceView,
+  ICompanionTool,
+  ICompanionView,
+} from './companions';
 import type { IMemoryInput, IMemoryView } from './memory';
 import type { IMcpApprovalView } from './mcp-approval';
 import type { IDeviceInput, IProfile, TProfileChange } from './profile';
@@ -114,6 +120,36 @@ export const ROUTES = {
     '/companion-verify',
     answers<{ paired: true }>(),
     takes<{ token: string }>(),
+  ),
+  'GET /companion-services': get(
+    '/companion-services', answers<{ services: ICompanionServiceView[] }>(),
+  ),
+  'PATCH /companion-services/:id': patch(
+    '/companion-services/:id',
+    answers<{ service: ICompanionServiceView }>(),
+    takes<{ enabledTools: string[] }>(),
+  ),
+  'DELETE /companion-services/:id': del(
+    '/companion-services/:id', answers<{ removed: true }>(),
+  ),
+  /** These routes are reachable only through a paired bearer, never a browser session. */
+  'POST /companion-service': post(
+    '/companion-service',
+    answers<{ service: ICompanionServiceView }>(),
+    takes<{
+      token: string; alias: string; displayName: string; manifestDigest: string;
+      tools: ICompanionTool[];
+    }>(),
+  ),
+  'POST /companion-job-claim': post(
+    '/companion-job-claim',
+    answers<{ job: ICompanionJob | null }>(),
+    takes<{ token: string }>(),
+  ),
+  'POST /companion-job-complete/:id': post(
+    '/companion-job-complete/:id',
+    answers<{ accepted: true }>(),
+    takes<{ token: string; attemptId: string; output: string; isError?: boolean }>(),
   ),
   'GET /profile': get('/profile', answers<{ profile: IProfile }>()),
   'PATCH /profile': patch('/profile', answers<{ profile: IProfile }>(), takes<TProfileChange>()),

@@ -10,4 +10,6 @@ export interface IMcpApprovalView {
   createdAt: string;
   expiresAt: string;
   decidedAt?: string;
+  /** A paired computer runs this read; the address field is a local method label. */
+  method?: 'companion';
 }

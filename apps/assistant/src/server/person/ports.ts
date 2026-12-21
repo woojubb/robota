@@ -3,6 +3,7 @@ import type { PlatformClient } from '@robota-sdk/agent-platform/client';
 import type {
   IAgentMcpServer,
   IAgentRunRequest,
+  IAgentTool,
   IAgentToolCall,
   IAgentToolDecision,
   TAgentRun,
@@ -11,6 +12,7 @@ import type {
 import type {
   IActionView,
   IConnectionView,
+  ICompanionServiceView,
   IDeviceInput,
   IEntryView,
   IItem,
@@ -131,6 +133,8 @@ export interface IOwn {
 
 export interface IComposed {
   request: IAgentRunRequest;
+  /** Paired local services chosen by an explicit alias in this request. */
+  companionAliases: string[];
   /** To be kept with the turn: `IAgent.refs` makes them usable again. */
   refs: string;
   /** Rough size, to reserve. */
@@ -259,6 +263,27 @@ export interface IConnections {
   recordResults(run: TAgentRun, submitted: string): void;
 }
 
+/** Public metadata and durable jobs for services declared by a user-owned paired process. */
+export interface ICompanionServices {
+  byAlias(alias: string): ICompanionServiceView | undefined;
+  forRun(): { alias: string; tools: IAgentTool[] }[];
+  snapshot(run: string, aliases: readonly string[]): void;
+  current(run: string): boolean;
+  handles(run: string, tool: string): boolean;
+  ensure(run: string, action: string, expiresAt: string, call: IAgentToolCall): boolean;
+  result(run: string, action: string, call: IAgentToolCall): ICarriedOut & {
+    changed: false; refused: boolean; external: boolean;
+  };
+  approvalView(id: string): IMcpApprovalView | undefined;
+  decide(id: string, approve: boolean): IMcpApprovalView;
+  cancelRun(run: string): void;
+  finishRun(run: string): void;
+  revoke(alias: string): void;
+  revokeDevice(id: string): string[];
+  forget(ids: readonly string[]): void;
+  successfulSources(run: string): string[];
+}
+
 export interface IMcpApprovals {
   snapshot(run: string, servers: readonly IAgentMcpServer[]): void;
   current(run: string, servers: readonly IAgentMcpServer[]): boolean;
@@ -282,6 +307,7 @@ export interface IPorts {
   delivery: IDelivery;
   profile: IProfiles;
   connections: IConnections;
+  companions: ICompanionServices;
   mcpApprovals: IMcpApprovals;
 }
 

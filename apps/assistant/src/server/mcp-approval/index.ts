@@ -130,7 +130,7 @@ export function createMcpApprovals(core: ICore, ports: IPorts) {
     },
     view: (id: string): IMcpApprovalView | undefined => {
       const row = get(id);
-      return row && viewOf(row);
+      return row ? viewOf(row) : ports.companions.approvalView(id);
     },
     /** An action's calls are checked in one database change before any local effect is performed. */
     ensure(run: string, action: string, expiresAt: string, call: TCall): boolean {
@@ -213,6 +213,7 @@ export function createMcpApprovals(core: ICore, ports: IPorts) {
       return { toolCallId: call, approve };
     },
     cancelRun(run: string): void {
+      ports.companions.cancelRun(run);
       const pending = sql
         .all("SELECT * FROM mcp_approvals WHERE run = ? AND state = 'waiting'", run)
         .map(rowOf);
@@ -220,6 +221,7 @@ export function createMcpApprovals(core: ICore, ports: IPorts) {
     },
     /** The run no longer needs its connection identity; visible cards keep their decisions. */
     finishRun(run: string): void {
+      ports.companions.finishRun(run);
       sql.run('DELETE FROM mcp_run_connections WHERE run = ?', run);
       sql.run(
         "DELETE FROM mcp_approvals WHERE run = ? AND id NOT IN (SELECT ref FROM cards WHERE kind = 'mcp')",
@@ -233,6 +235,7 @@ export function createMcpApprovals(core: ICore, ports: IPorts) {
       pending.forEach((row) => set(row, 'declined'));
     },
     forget(ids: readonly string[]): void {
+      ports.companions.forget(ids);
       for (const id of ids) {
         const row = get(id);
         if (!row) continue;
@@ -252,6 +255,7 @@ export function createMcpApprovals(core: ICore, ports: IPorts) {
   function decide(id: string, body: Record<string, unknown>): IMcpApprovalView {
     const approve = body['approve'];
     if (typeof approve !== 'boolean') refuse('invalid');
+    if (!get(id)) return ports.companions.decide(id, approve);
     const decided = core.change(() => {
       const row = get(id) ?? refuse('not_found');
       if (row.state !== 'waiting') {
