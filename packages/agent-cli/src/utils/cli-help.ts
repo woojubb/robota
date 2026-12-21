@@ -133,6 +133,8 @@ const OPTIONS = `  -p <prompt>                Run in print (headless) mode with 
 Commands:
   {{cli}} desk pair [--url <https-origin>] [--name <device-name>]
                                   Pair this computer using a code from Desk Settings. It grants no service access yet.
+  {{cli}} desk serve [--once|--example]
+                                  Serve owner-declared read-only MCP tools from this computer
   {{cli}} desk forget              Remove this computer's Desk pairing token after revoking it in Settings
   {{cli}} init                      Initialize AGENTS.md and {{projectSettings}}
   {{cli}} doctor                    Diagnose configuration and runtime readiness (aliases: checkup, diagnose)

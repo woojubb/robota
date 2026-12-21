@@ -33,6 +33,12 @@ export const WIRE: readonly (readonly [route: string, sent: string, body?: objec
   ['DELETE /companions/:id', 'DELETE /api/me/companions/a_b-1', {}],
   ['POST /companion-claim', 'POST /api/me/companion-claim', { code: 'x.y', name: 'Mac' }],
   ['POST /companion-verify', 'POST /api/me/companion-verify', { token: 'x.y' }],
+  ['GET /companion-services', 'GET /api/me/companion-services'],
+  ['PATCH /companion-services/:id', 'PATCH /api/me/companion-services/a_b-1', { enabledTools: ['read_note'] }],
+  ['DELETE /companion-services/:id', 'DELETE /api/me/companion-services/a_b-1', {}],
+  ['POST /companion-service', 'POST /api/me/companion-service', { token: 'x.y' }],
+  ['POST /companion-job-claim', 'POST /api/me/companion-job-claim', { token: 'x.y' }],
+  ['POST /companion-job-complete/:id', 'POST /api/me/companion-job-complete/a_b-1', { token: 'x.y' }],
   ['GET /profile', 'GET /api/me/profile'],
   ['PATCH /profile', 'PATCH /api/me/profile', { callMe: 'Jo' }],
   [

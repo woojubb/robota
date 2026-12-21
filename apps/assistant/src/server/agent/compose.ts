@@ -192,8 +192,12 @@ export function createCompose(
       ),
     );
     const mcpServers = own ? [] : ports.connections.forRun().filter(({ name }) => selected.has(name));
+    const companionServices = own ? [] : ports.companions.forRun().filter(({ alias }) => selected.has(alias));
     const external = !own && selected.size > 0;
-    const unavailable = [...selected].filter((name) => !mcpServers.some((server) => server.name === name));
+    const unavailable = [...selected].filter((name) =>
+      !mcpServers.some((server) => server.name === name) &&
+      !companionServices.some((service) => service.alias === name),
+    );
     const all = ports.memory.views();
     const said = ports.thread.history(kind.history);
     const withhold = () => {
@@ -217,10 +221,13 @@ export function createCompose(
         memoriesInAll: all.length,
       }),
       input: cut(wellFormed(input), INPUT_CHARS),
-      tools: offered(
-        external ? tools().filter(({ doing }) => doing === 'recalling') : tools(),
-        own !== undefined,
-      ),
+      tools: [
+        ...offered(
+          external ? tools().filter(({ doing }) => doing === 'recalling') : tools(),
+          own !== undefined,
+        ),
+        ...companionServices.flatMap(({ tools: local }) => local),
+      ],
       ...(mcpServers.length > 0 ? { mcpServers } : {}),
       ...(searches > 0 ? { web: { searches, pages: PAGES, withhold: withhold() } } : {}),
       maxModelCalls: kind.maxModelCalls,
@@ -228,6 +235,9 @@ export function createCompose(
     };
     const history = newest(timed(said, zone), MAX_BODY_BYTES - ENVELOPE_BYTES - bytesOf(request));
     const whole = { ...request, ...(history.length > 0 ? { history } : {}) };
-    return { request: whole, refs: refs.keep(), units: size(whole, kind), searches };
+    return {
+      request: whole, companionAliases: companionServices.map(({ alias }) => alias),
+      refs: refs.keep(), units: size(whole, kind), searches,
+    };
   };
 }

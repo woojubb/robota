@@ -2,6 +2,7 @@
   "first": "Hello, I am Desk. If there is one thing you must not forget tomorrow, what is it?",
   "mcpApproval": "An external service is asking to receive a tool request. Review the service and exact information below before allowing it.",
   "connectionChanged": "I stopped this answer because the external service connection changed. Please ask again if you still want it.",
+  "companionSource": "Source on your paired computer",
   "announces": [
     "i'll",
     "i will",

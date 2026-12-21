@@ -60,8 +60,11 @@ export function createTurns(core: ICore, ports: IPorts, host: IHost) {
       if (!turn || (turn.state !== 'ready' && turn.state !== 'sent')) return;
       let contains = false;
       try {
-        const body = JSON.parse(turn.request) as { request?: { mcpServers?: { name: string }[] } };
-        contains = body.request?.mcpServers?.some((server) => server.name === name) === true;
+        const body = JSON.parse(turn.request) as {
+          request?: { mcpServers?: { name: string }[]; tools?: { name: string }[] };
+        };
+        contains = body.request?.mcpServers?.some((server) => server.name === name) === true ||
+          body.request?.tools?.some((tool) => tool.name.startsWith(`companion_${name}_`)) === true;
       } catch {
         // An older malformed request cannot be used to grant this connection.
       }

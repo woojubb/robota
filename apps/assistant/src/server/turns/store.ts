@@ -59,7 +59,7 @@ export interface IMade {
 }
 
 type TKeptResult =
-  | (ICarriedOut & Pick<IMade, 'changed' | 'refused'>)
+  | (ICarriedOut & Pick<IMade, 'changed' | 'refused'> & { external?: boolean })
   | (IAgentToolDecision & Pick<IMade, 'changed' | 'refused' | 'entries' | 'memories' | 'actions' | 'external'>);
 
 const OPEN = "state IN ('new', 'ready', 'sent')";
@@ -260,6 +260,7 @@ export function createStore(sql: ISql) {
               entries: rest.entries,
               memories: rest.memories,
               actions: rest.actions,
+              ...(rest.external ? { external: true } : {}),
             };
         sql.run(
           'INSERT INTO calls (run, action, n, call, output, error, made) VALUES (?, ?, ?, ?, ?, ?, ?)',

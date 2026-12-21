@@ -212,7 +212,9 @@ describe('a turn that finds nobody', () => {
 
   it('is not repeated when the platform says that the request is wrong', async () => {
     const t = talk();
-    t.s.ports.agent.compose = () => ({ request: { input: '' }, refs: '{}', units: 1, searches: 0 });
+    t.s.ports.agent.compose = () => ({
+      request: { input: '' }, companionAliases: [], refs: '{}', units: 1, searches: 0,
+    });
     await t.say('Hello');
     expect(t.turn()).toMatchObject({ state: 'failed', reason: 'unavailable' });
     expect(t.seen.bodies).toHaveLength(1);

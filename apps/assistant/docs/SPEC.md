@@ -45,14 +45,17 @@ anything that is hard to undo. It runs on the hosted platform as any customer wo
 ## Design decisions
 
 - **The app keeps the conversation and hands it to each run**; a run is deleted on the platform once its result
-  is kept here. A memory or an account can then be deleted without searching for copies.
+  is kept here. A paired computer's executable and credentials never enter that run; a model-consumed tool
+  result does enter it temporarily and is removed with the run. A memory or an account can then be deleted
+  without searching for copies.
 - **No summary of earlier conversation is kept.** It would be a memory nobody can see or correct; a run
   gets the recent words, the memories, and a tool to look further back.
 - **Reminders are worded by the app** from the title and the time, so that nothing a model read somewhere is
   later sent in the assistant's name.
 - **Approvals are kept in the person's object.** Local actions may wait for days without holding a run.
-  An external tool waits in its run because the executor must receive the person's decision before it can
-  send the call; the kept decision survives a lost answer receipt.
+  An external tool waits in its run for the person's exact decision. A paired read goes to its declared
+  computer once after approval; an unconfirmed attempt is never sent again. The kept result or decision
+  survives a lost answer receipt.
 - **Letters and reminder mails leave from another address than sign-in codes**, so that a complaint about one
   never keeps anybody out of their account.
 - **An object is also woken by the directory** when its own alarm was lost.

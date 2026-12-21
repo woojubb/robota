@@ -69,7 +69,10 @@ export function talk(options: IStageOptions = {}) {
       });
       const instructions = [new Date(s.world.now).toISOString(), undone ?? ''].join(' ').trim();
       const request = { input: words, instructions };
-      return { request, refs: '{"kept":0}', units: 5_000, searches: Math.min(searches, 2) };
+      return {
+        request, companionAliases: [], refs: '{"kept":0}', units: 5_000,
+        searches: Math.min(searches, 2),
+      };
     },
     refs(kept) {
       const { kept: before } = JSON.parse(kept) as { kept: number };

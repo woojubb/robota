@@ -4,7 +4,7 @@ import { pauseAfter } from '@robota-sdk/agent-platform/caller';
 import { cut } from '@robota-sdk/service-kit';
 
 import type { TErrorCode } from '../../shared/contract';
-import { voiceFor } from '../messages/thread';
+import { voiceFor, words } from '../messages/thread';
 import type { ICore } from '../person/core';
 import type { INewItem, IPorts, TCardRef } from '../person/ports';
 import { isUsedUp } from './amounts';
@@ -156,7 +156,12 @@ export function createEnds(
   function succeed(turn: ITurn, run: TAgentRun): void {
     const refs = ports.agent.refs(turn.refs);
     const { text, used } = ports.agent.read(answerOf(run), refs, known(turn, run));
-    const shown = cut(text, ANSWER_CHARS);
+    const local = ports.companions.successfulSources(run.id);
+    const named = local.length > 0
+      ? `\n${words[ports.profile.locale()].companionSource}: ${local.join(', ')}`
+      : '';
+    const shownText = cut(text, Math.max(0, ANSWER_CHARS - named.length));
+    const shown = shownText + named;
     const sources = shownSources(run, turn.request);
     if (turn.work) {
       if (shown === '') return fail(turn, 'unavailable');
@@ -170,7 +175,7 @@ export function createEnds(
     }
     const made = store.made(turn.run);
     if (shown === '' && !made.changed) return fail(turn, 'unavailable');
-    const isCut = run.result?.cut === true || shown.length < text.length;
+    const isCut = run.result?.cut === true || shownText.length < text.length;
     const said: ISaid = { text: shown, used, sources, ...(isCut ? { cut: true } : {}) };
     const isUntrue = !made.changed && !made.external && ports.agent.claims(shown, made);
     // What holds for a run that read the web would have to hold for the second one, which knows nothing of it.

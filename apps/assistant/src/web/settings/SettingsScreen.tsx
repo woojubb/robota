@@ -4,6 +4,7 @@ import { useId, type ReactNode } from 'react';
 import { useWords } from '../app/words';
 import { ConnectionsSetting } from '../connections/Connections';
 import { CompanionsSetting } from '../connections/Companions';
+import { CompanionServicesSetting } from '../connections/CompanionServices';
 import { BrowserHandoff } from '../connections/BrowserHandoff';
 import { words } from '../messages/settings';
 import { PushRow } from '../push';
@@ -35,6 +36,7 @@ export function SettingsScreen() {
       </Group>
       <ConnectionsSetting />
       <CompanionsSetting />
+      <CompanionServicesSetting />
       <BrowserHandoff />
       <Group title={t.mine.title}>
         <Download />
