@@ -189,7 +189,7 @@ export class GoalController {
   recordStart(
     goalId: string,
     startedFrom: IGoalSource | undefined,
-    startedSettings?: Readonly<Record<string, string>>,
+    startedSettings?: IGoalState['startedSettings'],
   ): IGoalState | null {
     if (this.goal?.id !== goalId || this.goal.status !== 'active') return null;
     this.goal = {

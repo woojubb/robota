@@ -168,7 +168,7 @@ function createExistingRecord(): IInteractiveSessionRecord {
       progress: [{ iteration: 1, signal: 'continue', reason: 'still working' }],
       requirements: { checks: ['pnpm test', 'pnpm lint'], commit: true },
       startedFrom: { commit: 'c0', tree: 't0', committed: true, branch: 'feat/x' },
-      startedSettings: { 'core.bare': 'd1', 'lib: remote.origin.url': 'd2' },
+      startedSettings: { '': { 'filter.x.clean': 'd1' }, lib: { 'remote.origin.url': 'd2' } },
       endedAt: '2026-08-01T00:08:30.000Z',
       verification: {
         iteration: 1,

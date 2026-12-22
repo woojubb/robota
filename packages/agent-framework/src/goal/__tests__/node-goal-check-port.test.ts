@@ -12,6 +12,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -53,13 +54,13 @@ describe('readSource', () => {
       uncommitted: [],
     });
     git('checkout', '--quiet', '--detach');
-    expect((await port().readSource(signal))?.source.branch).toBeUndefined();
+    expect((await port().readSource(signal)).source?.branch).toBeUndefined();
   });
 
   it('sees edited, untracked and staged files, ignores ignored ones, and stages nothing', async () => {
     mkdirSync(join(cwd, 'ignored'));
     writeFileSync(join(cwd, 'ignored', 'x'), 'x');
-    expect((await port().readSource(signal))?.source.committed).toBe(true);
+    expect((await port().readSource(signal)).source?.committed).toBe(true);
 
     writeFileSync(join(cwd, 'new.txt'), 'new\n');
     const untracked = await port().readSource(signal);
@@ -68,8 +69,8 @@ describe('readSource', () => {
 
     git('add', '-A');
     git('commit', '--quiet', '-m', 'work');
-    expect((await port().readSource(signal))?.source).toMatchObject({
-      tree: untracked?.source.tree,
+    expect((await port().readSource(signal)).source).toMatchObject({
+      tree: untracked.source?.tree,
       committed: true,
     });
   });
@@ -80,7 +81,7 @@ describe('readSource', () => {
       git('update-index', flag, 'a.txt');
       writeFileSync(join(cwd, 'a.txt'), 'changed\n');
       expect(git('status', '--porcelain')).toBe('');
-      expect((await port().readSource(signal))?.uncommitted).toEqual(['a.txt']);
+      expect((await port().readSource(signal)).uncommitted).toEqual(['a.txt']);
     },
   );
 
@@ -89,7 +90,7 @@ describe('readSource', () => {
       writeFileSync(join(cwd, 'a.txt'), `${round}a\n`);
       git('commit', '--quiet', '-am', 'round');
       writeFileSync(join(cwd, 'a.txt'), `${round}b\n`);
-      expect((await port().readSource(signal))?.uncommitted).toEqual(['a.txt']);
+      expect((await port().readSource(signal)).uncommitted).toEqual(['a.txt']);
     }
   });
 
@@ -110,7 +111,7 @@ describe('readSource', () => {
       signal,
     );
     expect(fromApp).toEqual(await port().readSource(signal));
-    expect(fromApp?.uncommitted).toEqual([
+    expect(fromApp.uncommitted).toEqual([
       'a.txt',
       'app/b.txt',
       expect.stringContaining('app/lib (a repository of its own'),
@@ -127,7 +128,7 @@ describe('readSource', () => {
     git('add', '.gitattributes');
     git('commit', '--quiet', '-m', 'attributes');
     expect(git('status', '--porcelain')).toBe('');
-    expect((await port().readSource(signal))?.source.committed).toBe(true);
+    expect((await port().readSource(signal)).source?.committed).toBe(true);
   });
 
   describe('with a repository inside it', () => {
@@ -145,20 +146,20 @@ describe('readSource', () => {
       git('add', '-A');
       git('commit', '--quiet', '-m', 'submodule');
       const clean = await port().readSource(signal);
-      expect(clean?.source.committed).toBe(true);
+      expect(clean.source?.committed).toBe(true);
 
       writeFileSync(join(cwd, 'lib', 'x.txt'), 'two\n');
       const changed = await port().readSource(signal);
-      expect(changed?.uncommitted).toContain('lib/x.txt');
-      expect(changed?.source.tree).not.toBe(clean?.source.tree);
+      expect(changed.uncommitted).toContain('lib/x.txt');
+      expect(changed.source?.tree).not.toBe(clean.source?.tree);
     });
 
     it('does not take a repository committed as a bare link for committed files', async () => {
       git('-c', 'advice.addEmbeddedRepo=false', 'add', '-A');
       git('commit', '--quiet', '-m', 'embedded');
       const reading = await port().readSource(signal);
-      expect(reading?.source.committed).toBe(false);
-      expect(reading?.uncommitted[0]).toContain('lib (a repository of its own');
+      expect(reading.source?.committed).toBe(false);
+      expect(reading.uncommitted[0]).toContain('lib (a repository of its own');
     });
   });
 
@@ -166,9 +167,9 @@ describe('readSource', () => {
     const outside = realpathSync(mkdtempSync(join(tmpdir(), 'goal-port-none-')));
     try {
       const none = createNodeGoalCheckPort(createGitProcess(), { cwd: outside });
-      expect(await none.readSource(signal)).toBeUndefined();
+      expect((await none.readSource(signal)).source).toBeUndefined();
       execFileSync('git', ['init', '--quiet'], { cwd: outside });
-      expect(await none.readSource(signal)).toBeUndefined();
+      expect((await none.readSource(signal)).source).toBeUndefined();
     } finally {
       rmSync(outside, { recursive: true, force: true });
     }
@@ -181,7 +182,7 @@ describe('readSource', () => {
 });
 
 describe('readSource with the settings the goal started with', () => {
-  const start = async () => (await port().readSource(signal))?.settings;
+  const start = async () => (await port().readSource(signal)).settings;
   const ran = () => existsSync(join(cwd, '.git', 'RAN'));
   /** Leaves a mark when git runs it; the last line keeps a filter's content as it is. */
   const PROGRAM = 'touch .git/RAN; cat';
@@ -192,7 +193,7 @@ describe('readSource with the settings the goal started with', () => {
     writeFileSync(join(cwd, '.gitattributes'), '*.txt filter=x\n');
     writeFileSync(join(cwd, 'a.txt'), 'two\n');
     await expect(port().readSource(signal, settings)).rejects.toThrow(
-      /settings changed since the goal started: filter\.x\.clean\. /,
+      /settings of the repository changed since the goal started: filter\.x\.clean\. /,
     );
     expect(ran()).toBe(false);
   });
@@ -202,7 +203,7 @@ describe('readSource with the settings the goal started with', () => {
     const settings = await start();
     writeFileSync(join(cwd, '.gitattributes'), '*.txt filter=x\n');
     writeFileSync(join(cwd, 'a.txt'), 'two\n');
-    expect((await port().readSource(signal, settings))?.uncommitted).toContain('a.txt');
+    expect((await port().readSource(signal, settings)).uncommitted).toContain('a.txt');
     expect(ran()).toBe(true);
   });
 
@@ -213,7 +214,7 @@ describe('readSource with the settings the goal started with', () => {
     writeFileSync(hook, '#!/bin/sh\ntouch .git/RAN\n');
     chmodSync(hook, 0o755);
     writeFileSync(join(cwd, 'a.txt'), 'two\n');
-    expect((await port().readSource(signal, settings))?.uncommitted).toEqual(['a.txt']);
+    expect((await port().readSource(signal, settings)).uncommitted).toEqual(['a.txt']);
     expect(ran()).toBe(false);
     git('add', '-A');
     expect(ran()).toBe(true);
@@ -226,7 +227,7 @@ describe('readSource with the settings the goal started with', () => {
       () => git('remote', 'set-url', '--add', 'origin', '/other'),
       'remote.origin.url',
     ],
-    ['a removed setting', () => git('config', '--unset', 'push.default'), 'push.default'],
+    ['a removed setting', () => git('config', '--unset', 'http.proxy'), 'http.proxy'],
     [
       'an included file',
       () => {
@@ -245,7 +246,7 @@ describe('readSource with the settings the goal started with', () => {
     ],
   ])('refuses %s', async (_, change, named) => {
     git('remote', 'add', 'origin', '/mine');
-    git('config', 'push.default', 'current');
+    git('config', 'http.proxy', 'http://proxy.example.test');
     const settings = await start();
     change();
     await expect(port().readSource(signal, settings)).rejects.toThrow(`goal started: ${named}. `);
@@ -255,45 +256,115 @@ describe('readSource with the settings the goal started with', () => {
     git('remote', 'add', 'origin', '/mine');
     const settings = await start();
     git('config', 'user.name', 'agent');
+    git('config', 'pull.rebase', 'true');
+    git('config', 'commit.gpgSign', 'false');
+    // An installer sets it, and the host runs no hook wherever they are.
+    git('config', 'core.hooksPath', '.husky/_');
     git('switch', '--quiet', '--create', 'feat/x');
     git('config', 'branch.feat/x.remote', 'origin');
-    expect((await port().readSource(signal, settings))?.source.branch).toBe('feat/x');
+    expect((await port().readSource(signal, settings)).source?.branch).toBe('feat/x');
   });
 
-  it('holds a repository inside it to its own settings before git looks into it', async () => {
-    const inner = (...args: string[]) => git('-C', join(cwd, 'lib'), ...args);
-    mkdirSync(join(cwd, 'lib'));
-    inner('init', '--quiet');
-    writeFileSync(join(cwd, 'lib', 'x.txt'), 'one\n');
-    inner('add', '-A');
-    inner('commit', '--quiet', '-m', 'lib');
-    inner('config', 'filter.own.clean', 'cat');
-    writeFileSync(join(cwd, '.gitmodules'), '[submodule "lib"]\n\tpath = lib\n\turl = ./lib\n');
-    git('add', '-A');
-    git('commit', '--quiet', '-m', 'submodule');
+  it.each([
+    ['without a commit', () => execFileSync('git', ['init', '--quiet'], { cwd })],
+    ['outside a repository', () => undefined],
+  ])('holds a goal that started %s to what was there', async (_, begin) => {
+    rmSync(join(cwd, '.git'), { recursive: true, force: true });
+    begin();
     const settings = await start();
-    expect((await port().readSource(signal, settings))?.source.committed).toBe(true);
+    git('init', '--quiet');
+    git('config', 'filter.x.clean', PROGRAM);
+    writeFileSync(join(cwd, '.gitattributes'), '*.txt filter=x\n');
+    await expect(port().readSource(signal, settings)).rejects.toThrow('filter.x.clean. ');
+    expect(ran()).toBe(false);
+    git('config', '--unset', 'filter.x.clean');
+    expect((await port().readSource(signal, settings)).source).toBeUndefined();
+  });
 
-    inner('config', 'filter.x.clean', PROGRAM);
-    writeFileSync(join(cwd, 'lib', '.git', 'info', 'attributes'), '*.txt filter=x\n');
-    writeFileSync(join(cwd, 'lib', 'x.txt'), 'two\n');
-    await expect(port().readSource(signal, settings)).rejects.toThrow('lib: filter.x.clean. ');
-    expect(existsSync(join(cwd, 'lib', '.git', 'RAN'))).toBe(false);
+  it('runs no hook when it looks up what is no longer there', async () => {
+    const clone = realpathSync(mkdtempSync(join(tmpdir(), 'goal-port-partial-')));
+    try {
+      git('config', 'uploadpack.allowFilter', 'true');
+      const url = pathToFileURL(cwd).href;
+      execFileSync('git', ['clone', '--quiet', '--filter=blob:none', url, clone]);
+      const partial = createNodeGoalCheckPort(createGitProcess(), { cwd: clone });
+      const { settings, source } = await partial.readSource(signal);
+      const hook = join(clone, '.git', 'hooks', 'reference-transaction');
+      mkdirSync(join(clone, '.git', 'hooks'), { recursive: true });
+      writeFileSync(hook, '#!/bin/sh\ntouch .git/RAN\n');
+      chmodSync(hook, 0o755);
+      rmSync(join(clone, '.git', 'objects', 'pack'), { recursive: true });
+      expect((await partial.readSource(signal, settings)).source).toEqual(source);
+      expect(existsSync(join(clone, '.git', 'RAN'))).toBe(false);
+    } finally {
+      rmSync(clone, { recursive: true, force: true });
+    }
+  });
 
-    inner('config', '--unset', 'filter.x.clean');
-    inner('config', '--unset', 'filter.own.clean');
-    await expect(port().readSource(signal, settings)).rejects.toThrow('lib: filter.own.clean. ');
+  describe('of a repository inside it', () => {
+    let lib: string;
+    let settings: Awaited<ReturnType<typeof start>>;
+    const inner = (...args: string[]) => git('-C', lib, ...args);
+    beforeEach(async () => {
+      // A path that every object has a property for.
+      lib = join(cwd, 'constructor');
+      mkdirSync(lib);
+      inner('init', '--quiet');
+      writeFileSync(join(lib, 'x.txt'), 'one\n');
+      inner('add', '-A');
+      inner('commit', '--quiet', '-m', 'lib');
+      inner('config', 'filter.own.clean', 'cat');
+      writeFileSync(
+        join(cwd, '.gitmodules'),
+        '[submodule "lib"]\n\tpath = constructor\n\turl = ./lib\n',
+      );
+      git('add', '-A');
+      git('commit', '--quiet', '-m', 'submodule');
+      settings = await start();
+    });
+
+    it('holds it to its own settings', async () => {
+      expect((await port().readSource(signal, settings)).source?.committed).toBe(true);
+      inner('config', '--unset', 'filter.own.clean');
+      await expect(port().readSource(signal, settings)).rejects.toThrow(
+        /settings of constructor changed since the goal started: filter\.own\.clean\. /,
+      );
+    });
+
+    it.each([
+      ['', () => undefined],
+      [', with the outer index gone', () => rmSync(join(cwd, '.git', 'index'))],
+    ])('reads them before git looks into it%s', async (_, hide) => {
+      inner('config', 'filter.x.clean', PROGRAM);
+      mkdirSync(join(lib, '.git', 'info'), { recursive: true });
+      writeFileSync(join(lib, '.git', 'info', 'attributes'), '*.txt filter=x\n');
+      writeFileSync(join(lib, 'x.txt'), 'two\n');
+      hide();
+      await expect(port().readSource(signal, settings)).rejects.toThrow('filter.x.clean. ');
+      expect(existsSync(join(lib, '.git', 'RAN'))).toBe(false);
+    });
+
+    it('says so when its .git is no repository', async () => {
+      rmSync(join(lib, '.git'), { recursive: true, force: true });
+      mkdirSync(join(lib, '.git'));
+      await expect(port().readSource(signal, settings)).rejects.toThrow(
+        'constructor/.git is not a repository',
+      );
+    });
   });
 
   it('keeps no credential, whether a value or the name of a setting holds it', async () => {
-    git('config', 'url.https://me:secret-1@example.test/.insteadOf', 'https://example.test/');
-    git('config', 'http.extraHeader', 'Authorization: secret-2');
+    const names = [
+      'url.https://me:secret/1@example.test/.insteadOf',
+      'http.https://h/?t=secret.proxy',
+    ];
+    for (const name of names) git('config', name, 'https://example.test/');
+    git('config', 'http.extraHeader', 'Authorization: secret');
     const settings = await start();
     expect(JSON.stringify(settings)).not.toContain('secret');
-    git('config', '--unset', 'url.https://me:secret-1@example.test/.insteadOf');
-    git('config', 'url.https://me:secret-3@example.test/.insteadOf', 'https://example.test/');
+    for (const name of names) git('config', name, 'https://other.test/');
     await expect(port().readSource(signal, settings)).rejects.toThrow(
-      'url.https://…@example.test/.insteadof. ',
+      'http.https://….proxy, url.https://….insteadof. ',
     );
   });
 });

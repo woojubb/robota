@@ -2837,7 +2837,7 @@ export class InteractiveSession
       );
       const problem = requirements.commit ? commitStartProblem(reading) : undefined;
       if (problem !== undefined) throw new Error(problem);
-      const recorded = this.goalController.recordStart(goal.id, reading?.source, reading?.settings);
+      const recorded = this.goalController.recordStart(goal.id, reading.source, reading.settings);
       if (recorded === null) throw new Error('The goal was cancelled before it started.');
       return recorded;
     } catch (error) {

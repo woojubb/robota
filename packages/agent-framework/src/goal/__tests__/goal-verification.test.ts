@@ -23,7 +23,8 @@ function port(
     readSource: vi.fn(async () => {
       const source = sources[Math.min(reads++, sources.length - 1)];
       if (source instanceof Error) throw source;
-      return source && { source, uncommitted: source.committed ? [] : ['a.ts', 'lib/b.ts'] };
+      if (source === undefined) return { uncommitted: [] };
+      return { source, uncommitted: source.committed ? [] : ['a.ts', 'lib/b.ts'] };
     }),
     isPartOf: vi.fn(async (commit: string) => ['c0', 'older'].includes(commit)),
     runCheck: vi.fn(async (command: string) => ({
@@ -149,7 +150,7 @@ describe('commitStartProblem', () => {
       { source: { commit: 'c', tree: 't', committed: true }, uncommitted: [] },
       /branch/,
     ],
-    ['no repository', undefined, /git repository/],
+    ['no repository', { uncommitted: [] }, /git repository/],
   ])('judges %s', (_, reading, problem) => {
     if (problem === undefined) expect(commitStartProblem(reading)).toBeUndefined();
     else expect(commitStartProblem(reading)).toMatch(problem);

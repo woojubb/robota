@@ -271,7 +271,14 @@ export function decodeGoalState(
       raw['startedSettings'],
       atKey(path, 'startedSettings'),
       issues,
-      (member, memberPath, sink) => decodeOpenMap(member, memberPath, sink, decodeString),
+      (repositories, repositoriesPath, repositoriesSink) =>
+        decodeOpenMap(
+          repositories,
+          repositoriesPath,
+          repositoriesSink,
+          (settings, settingsPath, sink) =>
+            decodeOpenMap(settings, settingsPath, sink, decodeString),
+        ),
     ),
   );
   setOptional(
