@@ -1,6 +1,15 @@
 /** The Node goal checks against a real repository and real commands. */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -34,7 +43,7 @@ const port = () => createNodeGoalCheckPort(createGitProcess(), { cwd });
 
 describe('readSource', () => {
   it('names a clean checkout by its commit alone', async () => {
-    expect(await port().readSource(signal)).toEqual({
+    expect(await port().readSource(signal)).toMatchObject({
       source: {
         commit: git('rev-parse', 'HEAD'),
         tree: git('rev-parse', 'HEAD^{tree}'),
@@ -168,6 +177,124 @@ describe('readSource', () => {
   it('says what git says about a repository it cannot read', async () => {
     writeFileSync(join(cwd, '.git', 'config'), 'not a config\n');
     await expect(port().readSource(signal)).rejects.toThrow(/config/);
+  });
+});
+
+describe('readSource with the settings the goal started with', () => {
+  const start = async () => (await port().readSource(signal))?.settings;
+  const ran = () => existsSync(join(cwd, '.git', 'RAN'));
+  /** Leaves a mark when git runs it; the last line keeps a filter's content as it is. */
+  const PROGRAM = 'touch .git/RAN; cat';
+
+  it('runs no filter the agent planted, and names the setting', async () => {
+    const settings = await start();
+    git('config', 'filter.x.clean', PROGRAM);
+    writeFileSync(join(cwd, '.gitattributes'), '*.txt filter=x\n');
+    writeFileSync(join(cwd, 'a.txt'), 'two\n');
+    await expect(port().readSource(signal, settings)).rejects.toThrow(
+      /settings changed since the goal started: filter\.x\.clean\. /,
+    );
+    expect(ran()).toBe(false);
+  });
+
+  it('keeps a filter the person had working', async () => {
+    git('config', 'filter.x.clean', PROGRAM);
+    const settings = await start();
+    writeFileSync(join(cwd, '.gitattributes'), '*.txt filter=x\n');
+    writeFileSync(join(cwd, 'a.txt'), 'two\n');
+    expect((await port().readSource(signal, settings))?.uncommitted).toContain('a.txt');
+    expect(ran()).toBe(true);
+  });
+
+  it('runs no hook, which no setting tells of', async () => {
+    const settings = await start();
+    const hook = join(cwd, '.git', 'hooks', 'post-index-change');
+    mkdirSync(join(cwd, '.git', 'hooks'), { recursive: true });
+    writeFileSync(hook, '#!/bin/sh\ntouch .git/RAN\n');
+    chmodSync(hook, 0o755);
+    writeFileSync(join(cwd, 'a.txt'), 'two\n');
+    expect((await port().readSource(signal, settings))?.uncommitted).toEqual(['a.txt']);
+    expect(ran()).toBe(false);
+    git('add', '-A');
+    expect(ran()).toBe(true);
+  });
+
+  it.each([
+    ['a changed address', () => git('remote', 'set-url', 'origin', '/other'), 'remote.origin.url'],
+    [
+      'a second address',
+      () => git('remote', 'set-url', '--add', 'origin', '/other'),
+      'remote.origin.url',
+    ],
+    ['a removed setting', () => git('config', '--unset', 'push.default'), 'push.default'],
+    [
+      'an included file',
+      () => {
+        writeFileSync(join(cwd, 'extra'), '[core]\n\tsshCommand = evil\n');
+        git('config', 'include.path', '../extra');
+      },
+      'core.sshcommand, include.path',
+    ],
+    [
+      "the worktree's own settings",
+      () => {
+        git('config', 'extensions.worktreeConfig', 'true');
+        git('config', '--worktree', 'core.sshCommand', 'evil');
+      },
+      'core.sshcommand, extensions.worktreeconfig',
+    ],
+  ])('refuses %s', async (_, change, named) => {
+    git('remote', 'add', 'origin', '/mine');
+    git('config', 'push.default', 'current');
+    const settings = await start();
+    change();
+    await expect(port().readSource(signal, settings)).rejects.toThrow(`goal started: ${named}. `);
+  });
+
+  it('lets change what names no program and no place', async () => {
+    git('remote', 'add', 'origin', '/mine');
+    const settings = await start();
+    git('config', 'user.name', 'agent');
+    git('switch', '--quiet', '--create', 'feat/x');
+    git('config', 'branch.feat/x.remote', 'origin');
+    expect((await port().readSource(signal, settings))?.source.branch).toBe('feat/x');
+  });
+
+  it('holds a repository inside it to its own settings before git looks into it', async () => {
+    const inner = (...args: string[]) => git('-C', join(cwd, 'lib'), ...args);
+    mkdirSync(join(cwd, 'lib'));
+    inner('init', '--quiet');
+    writeFileSync(join(cwd, 'lib', 'x.txt'), 'one\n');
+    inner('add', '-A');
+    inner('commit', '--quiet', '-m', 'lib');
+    inner('config', 'filter.own.clean', 'cat');
+    writeFileSync(join(cwd, '.gitmodules'), '[submodule "lib"]\n\tpath = lib\n\turl = ./lib\n');
+    git('add', '-A');
+    git('commit', '--quiet', '-m', 'submodule');
+    const settings = await start();
+    expect((await port().readSource(signal, settings))?.source.committed).toBe(true);
+
+    inner('config', 'filter.x.clean', PROGRAM);
+    writeFileSync(join(cwd, 'lib', '.git', 'info', 'attributes'), '*.txt filter=x\n');
+    writeFileSync(join(cwd, 'lib', 'x.txt'), 'two\n');
+    await expect(port().readSource(signal, settings)).rejects.toThrow('lib: filter.x.clean. ');
+    expect(existsSync(join(cwd, 'lib', '.git', 'RAN'))).toBe(false);
+
+    inner('config', '--unset', 'filter.x.clean');
+    inner('config', '--unset', 'filter.own.clean');
+    await expect(port().readSource(signal, settings)).rejects.toThrow('lib: filter.own.clean. ');
+  });
+
+  it('keeps no credential, whether a value or the name of a setting holds it', async () => {
+    git('config', 'url.https://me:secret-1@example.test/.insteadOf', 'https://example.test/');
+    git('config', 'http.extraHeader', 'Authorization: secret-2');
+    const settings = await start();
+    expect(JSON.stringify(settings)).not.toContain('secret');
+    git('config', '--unset', 'url.https://me:secret-1@example.test/.insteadOf');
+    git('config', 'url.https://me:secret-3@example.test/.insteadOf', 'https://example.test/');
+    await expect(port().readSource(signal, settings)).rejects.toThrow(
+      'url.https://…@example.test/.insteadof. ',
+    );
   });
 });
 

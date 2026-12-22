@@ -423,6 +423,11 @@ export interface IGoalState {
   requirements?: IGoalRequirements;
   /** The source the goal started from; recorded for a goal with requirements in a git repository. */
   startedFrom?: IGoalSource;
+  /**
+   * The git settings the repository had when the goal started, each with a digest of its value. The
+   * host runs its own git there only while they hold.
+   */
+  startedSettings?: Record<string, string>;
   /** The latest verification of a goal with requirements. */
   verification?: IGoalVerification;
 }

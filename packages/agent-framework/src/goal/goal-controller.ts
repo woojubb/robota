@@ -169,6 +169,11 @@ export class GoalController {
       startedAt: this.deps.now(),
       progress: [],
       ...(requirements !== undefined ? { requirements } : {}),
+      // An earlier goal's agent worked in the same repository: what it changed is not the person's
+      // setting now, so the new goal is held to the settings that one started with.
+      ...(this.goal?.startedSettings !== undefined
+        ? { startedSettings: this.goal.startedSettings }
+        : {}),
     };
     return { goal: this.goal, prompt: buildGoalStartPrompt(this.goal) };
   }
@@ -180,10 +185,18 @@ export class GoalController {
     this.consecutiveIdleTurns = 0;
   }
 
-  /** Records the source a goal starts from; `null` when it was cancelled or replaced meanwhile. */
-  recordStart(goalId: string, startedFrom: IGoalSource | undefined): IGoalState | null {
+  /** Records what a goal starts from; `null` when it was cancelled or replaced meanwhile. */
+  recordStart(
+    goalId: string,
+    startedFrom: IGoalSource | undefined,
+    startedSettings?: Readonly<Record<string, string>>,
+  ): IGoalState | null {
     if (this.goal?.id !== goalId || this.goal.status !== 'active') return null;
-    if (startedFrom !== undefined) this.goal = { ...this.goal, startedFrom };
+    this.goal = {
+      ...this.goal,
+      ...(startedFrom !== undefined ? { startedFrom } : {}),
+      ...(startedSettings !== undefined ? { startedSettings } : {}),
+    };
     return this.goal;
   }
 

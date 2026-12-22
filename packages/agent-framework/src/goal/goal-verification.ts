@@ -24,6 +24,8 @@ export interface IVerifyGoalInput {
   requirements: IGoalRequirements;
   iteration: number;
   startedFrom?: IGoalSource;
+  /** The git settings the goal started with. */
+  startedSettings?: Readonly<Record<string, string>>;
   signal: AbortSignal;
 }
 
@@ -76,7 +78,7 @@ export async function verifyGoal(
   port: IGoalCheckPort,
   input: IVerifyGoalInput,
 ): Promise<IGoalVerification> {
-  const { requirements, iteration, startedFrom, signal } = input;
+  const { requirements, iteration, startedFrom, startedSettings, signal } = input;
   const checks: IGoalCheckResult[] = [];
   let reading: IGoalSourceReading | undefined;
   const verification = (passed: boolean, problem?: string): IGoalVerification => ({
@@ -87,7 +89,7 @@ export async function verifyGoal(
     checks,
   });
   try {
-    reading = await port.readSource(signal);
+    reading = await port.readSource(signal, startedSettings);
     const problem = requirements.commit
       ? await commitProblem(port, reading, startedFrom, signal)
       : undefined;
@@ -107,7 +109,7 @@ export async function verifyGoal(
 
   let after: IGoalSourceReading | undefined;
   try {
-    after = await port.readSource(signal);
+    after = await port.readSource(signal, startedSettings);
   } catch (error) {
     signal.throwIfAborted();
     return verification(false, error instanceof Error ? error.message : String(error));

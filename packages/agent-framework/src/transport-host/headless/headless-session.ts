@@ -30,6 +30,8 @@ export interface IHeadlessSession
     Omit<ISessionIdentity, 'getSession'> {
   /** Resolves once the session can be read, or rejects with why it never will be; absent, it already can. */
   whenInitialized?(): Promise<void>;
+  /** Rejects when git may no longer be used in the workspace as the goal found it; absent, nothing tells. */
+  confirmGoalSettings?(signal: AbortSignal): Promise<void>;
   /** The effort source is read only when the run reports effort. */
   getSession(): ReturnType<ISessionIdentity['getSession']> & Partial<IHeadlessEffortSource>;
 }
