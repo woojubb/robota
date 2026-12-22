@@ -187,8 +187,8 @@ that passed and opens a pull request into `<base>`, using your own `git` and `gh
 states the commit, the model, the tool calls, the cost, each check with its result, and the known
 limits. Start such a run in a clone whose git directory lies outside the clone, not in a linked worktree.
 A linked worktree shares one repository directory with your other worktrees, so git commands in it
-can reach their stashes, branches, configuration and worktree list. With the OS sandbox on, the
-agent can commit only if the clone's git directory is in `filesystem.allowWrite`. Put in your user
+can reach their stashes, branches, configuration and worktree list. With the OS sandbox on, a
+confined `git commit` needs the clone's git directory in `filesystem.allowWrite`. Put in your user
 settings (`<user-state>/settings.json`) only this run's git directory, not a shared parent folder.
 That setting applies to every session you start, so an agent can write each directory listed there.
 Replace the entry before the next run, and remove it when you are done. A later settings file that
