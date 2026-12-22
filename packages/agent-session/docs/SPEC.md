@@ -132,8 +132,9 @@ round trip — a local round trip must be lossless.
 - An omitted `sessionId` generates a fresh id; a provided one is reused for persistence and core
   turn ownership, so a resumed session's execution remains tied to the same identity.
 - A provided idle-timeout value bounds how long a provider may stay silent, for either kind of provider:
-  per call for a model-step provider, whose timer refreshes on streamed reply and reasoning text, since a
-  model that is only reasoning is still working; for a managed run, across the whole native run, where
+  per call for a model-step provider, whose timer refreshes on every stream event the provider reports,
+  with or without text, since a model that is only reasoning or writing a tool input is still working;
+  for a managed run, across the whole native run, where
   its activity, usage and reasoning reports refresh it and a tool the host is running, an approval
   included, stops it, because that wait is the host's and not the run's silence.
 - A provider call that settles is handed to the host's `onProviderCall` as the observation agent-core's reader
