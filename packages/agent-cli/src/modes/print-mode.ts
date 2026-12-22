@@ -21,6 +21,7 @@ import type {
 } from '@robota-sdk/agent-framework';
 import type { createProjectSessionStore } from '@robota-sdk/agent-framework/node';
 import { HeadlessInteractionChannel } from '@robota-sdk/agent-framework';
+import { goalRunOptions } from '../goal/goal-run-options.js';
 import { presetSessionFields } from '../startup/preset-session-fields.js';
 import { describeRefusal } from '../startup/refusal-remedy.js';
 import type { IBackgroundTaskRunner } from '@robota-sdk/agent-executor';
@@ -106,9 +107,10 @@ export async function runPrintMode(
   resolveProviderCredential?: TProviderCredentialResolver,
 ): Promise<void> {
   const goalObjective = args.goal?.trim();
+  const isGoalRun = Boolean(goalObjective) || args.goalContinue === true;
   let prompt = args.positional.join(' ').trim();
 
-  if (!goalObjective && !prompt && !process.stdin.isTTY) {
+  if (!isGoalRun && !prompt && !process.stdin.isTTY) {
     const chunks: Buffer[] = [];
     for await (const chunk of process.stdin) {
       chunks.push(chunk as Buffer);
@@ -116,7 +118,7 @@ export async function runPrintMode(
     prompt = Buffer.concat(chunks).toString('utf-8').trim();
   }
 
-  if (!goalObjective && !prompt) {
+  if (!isGoalRun && !prompt) {
     process.stderr.write('Print mode (-p) requires a prompt argument (or --goal <objective>).\n');
     await beforeExit?.();
     process.exit(1);
@@ -137,6 +139,7 @@ export async function runPrintMode(
     },
   };
 
+  const permissionMode = args.permissionMode ?? presetOptions.permissionMode ?? 'default';
   const channel = new HeadlessInteractionChannel({
     host,
     cwd,
@@ -169,7 +172,7 @@ export async function runPrintMode(
     ...(presetOptions.outputStyle !== undefined ? { outputStyle: presetOptions.outputStyle } : {}),
     // `default`, not bypass. Print mode has no approver, so anything that would ask is
     // denied; `--permission-mode` (or a preset) states a wider mode where one is wanted.
-    permissionMode: args.permissionMode ?? presetOptions.permissionMode ?? 'default',
+    permissionMode,
     baselinePermissionAllow: productRuntime.layout.baselinePermissionAllow,
     maxTurns: args.maxTurns,
     sessionStore: args.noSessionPersistence ? undefined : sessionStore,
@@ -242,11 +245,22 @@ export async function runPrintMode(
   // instead of leaving the process to an unhandled rejection. `process.exit(getExitCode())` stays OUTSIDE the
   // try so a NORMAL exit (including code 0) is not caught by the error branch.
   try {
-    if (goalObjective) {
-      await channel.runGoal(
-        goalObjective,
-        args.goalMaxIterations ? { maxIterations: args.goalMaxIterations } : {},
-      );
+    if (isGoalRun) {
+      const interruption = new AbortController();
+      const interrupt = (): void => interruption.abort();
+      // The first signal ends the run with its state saved and reported; a second one just ends it.
+      for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, interrupt);
+      const options = goalRunOptions({
+        productRuntime,
+        cwd,
+        args,
+        permissionMode,
+        restricted: projectAccess?.status !== 'trusted',
+        signal: interruption.signal,
+      });
+      await (goalObjective
+        ? channel.runGoal(goalObjective, options)
+        : channel.continueGoal(options));
     } else {
       await channel.run(prompt);
     }

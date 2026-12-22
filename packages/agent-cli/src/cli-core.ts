@@ -62,6 +62,7 @@ import {
 import { readUserSettingsOrExit } from './startup/user-settings.js';
 import { runShellCommand } from './startup/shell-exec.js';
 import { commandEnvironment, withholdEnvironmentVariables } from './product/command-environment.js';
+import { GITHUB_TOKEN_VARIABLES } from './goal/goal-pull-request.js';
 import { admitStartupTrustDecision } from './startup/admit-trust-decision.js';
 import {
   buildPresetSurfaceOptions,
@@ -431,6 +432,8 @@ async function runCliCore(
     `${productRuntime.config.identity.envPrefix}HTTP_TOKEN`,
     'PRODUCT_OBSERVER_TOKEN',
     `${productRuntime.config.identity.envPrefix}OBSERVER_TOKEN`,
+    // The host publishes the pull request, so the agent's commands need no GitHub sign-in.
+    ...(args.goalPr !== undefined ? GITHUB_TOKEN_VARIABLES : []),
   ]);
   if (args.help) {
     process.stdout.write(printHelp(productRuntime));
