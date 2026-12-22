@@ -186,15 +186,22 @@ must commit all of its work on the branch that was checked out. `__PRODUCT_CLI_N
 that passed and opens a pull request into `<base>`, using your own `git` and `gh`. The pull request
 states the commit, the model, the tool calls, the cost, each check with its result, and the known
 limits. With the OS sandbox on, add `git` to its `excludedCommands`, or the agent cannot commit.
-Start on a branch of its own, for example in a fresh
-worktree:
+Start such a run in a clone of its own, not in a linked worktree. A linked worktree shares one
+repository directory with your other worktrees, so git commands that run outside the sandbox can
+reach their stashes, branches, configuration and worktree list. Clone the repository, branch from
+`<base>` and run the project's setup first:
 
 ```bash
-git worktree add ../fix-date-parser -b fix/date-parser origin/main
+git clone <repository-url> ../fix-date-parser
 cd ../fix-date-parser
+git switch -c fix/date-parser origin/main
+npm install
 __PRODUCT_CLI_NAME__ --goal "$(cat issue.md)" --goal-check "npm test" --goal-pr main \
   --permission-mode acceptEdits --allowed-tools Bash --name date-parser
 ```
+
+The clone's `origin` is the repository that the pull request goes to. Checks run under the OS sandbox
+as the agent's commands do, so a check that needs a Unix socket or the network cannot pass there.
 
 The agent's commands do not see your `GH_TOKEN` or `GITHUB_TOKEN` during such a run. Nothing is
 merged: your review and CI decide that. To hand back a finding, resume the session with a new goal and
