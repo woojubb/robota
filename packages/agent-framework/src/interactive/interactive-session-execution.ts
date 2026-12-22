@@ -46,40 +46,57 @@ export function isAbortError(err: unknown): boolean {
  * Extract tool call summaries from a session history slice.
  *
  * Scans history entries from `historyBefore` onwards and collects tool call records from
- * assistant messages, cross-referenced against tool-result messages so each summary carries the
- * actual execution outcome: `'executed'` when the tool body ran and returned a result (the tool
- * message has `metadata.success === true`), `'not-executed'` when the call was refused before the
- * body ran (denied by a permission rule, argument-decode error, etc.).
+ * assistant messages, cross-referenced against tool-result messages and the tool-body observations
+ * of the turn, so each summary says how far its call got: `'executed'` when the tool message has
+ * `metadata.success === true`; `'failed'` when the result is an error but the body had started
+ * (a timeout, a signal, a thrown or reported error — it may have had effects), which also covers a
+ * body that started and left no result; `'not-executed'` when the call was refused before its body
+ * started (denied by a rule or a hook, unknown tool, invalid arguments, skipped). A call with
+ * neither a result nor a started body has no outcome.
  *
  * ID reuse across rounds is handled by matching the Nth requested call with the Nth result that
- * shares its ID: a per-ID ordered queue of outcomes is built from tool-result messages in document
- * order, then drained in the same order the assistant requested each call.
+ * shares its ID, and the Nth body observation that shares it, in document order. A failed result
+ * takes the next observed non-success body of its ID; with a reused ID that cannot be told apart
+ * from a refusal, the earlier failure takes it.
  */
-function extractToolSummaries(history: TUniversalMessage[], historyBefore: number): IToolSummary[] {
-  // First pass: build a per-ID queue of outcomes from tool-result messages (role === 'tool'),
-  // preserving document order so the Nth result for a given ID matches the Nth request.
-  const outcomeQueues = new Map<string, Array<'executed' | 'not-executed'>>();
+function extractToolSummaries(
+  history: TUniversalMessage[],
+  historyBefore: number,
+  toolBodies: readonly IToolBodyTraceObservation[],
+): IToolSummary[] {
+  // First pass: per-ID ordered queues of results (role === 'tool') and of started bodies.
+  const resultQueues = new Map<string, boolean[]>();
   for (let i = historyBefore; i < history.length; i++) {
     const msg = history[i];
     if (msg?.role === 'tool') {
       // TypeScript narrows msg to IToolMessage here; toolCallId is string.
       const id = msg.toolCallId;
-      const success = (msg.metadata as Record<string, unknown> | undefined)?.['success'];
-      const outcome: 'executed' | 'not-executed' = success === true ? 'executed' : 'not-executed';
-      const queue = outcomeQueues.get(id);
+      const success = (msg.metadata as Record<string, unknown> | undefined)?.['success'] === true;
+      const queue = resultQueues.get(id);
       if (queue) {
-        queue.push(outcome);
+        queue.push(success);
       } else {
-        outcomeQueues.set(id, [outcome]);
+        resultQueues.set(id, [success]);
       }
     }
   }
+  const bodyQueues = new Map<string, Array<IToolBodyTraceObservation['outcome']>>();
+  for (const body of toolBodies) {
+    if (typeof body.toolCallId !== 'string') continue;
+    const queue = bodyQueues.get(body.toolCallId);
+    if (queue) {
+      queue.push(body.outcome);
+    } else {
+      bodyQueues.set(body.toolCallId, [body.outcome]);
+    }
+  }
 
-  // Cursors track how many results for each ID have already been consumed.
-  const cursors = new Map<string, number>();
+  // Cursors track how many results and bodies for each ID have already been consumed.
+  const resultCursors = new Map<string, number>();
+  const bodyCursors = new Map<string, number>();
 
   // Second pass: collect assistant tool calls with their resolved outcome, consuming from each
-  // ID's queue in document order so a reused ID is matched call-by-call, not set-membership.
+  // ID's queues in document order so a reused ID is matched call-by-call, not set-membership.
   const summaries: IToolSummary[] = [];
   for (let i = historyBefore; i < history.length; i++) {
     const msg = history[i];
@@ -88,10 +105,21 @@ function extractToolSummaries(history: TUniversalMessage[], historyBefore: numbe
         id: string;
         function: { name: string; arguments: string };
       }>) {
-        const queue = outcomeQueues.get(tc.id);
-        const cursor = cursors.get(tc.id) ?? 0;
-        const outcome: IToolSummary['outcome'] = queue?.[cursor];
-        cursors.set(tc.id, cursor + 1);
+        const cursor = resultCursors.get(tc.id) ?? 0;
+        resultCursors.set(tc.id, cursor + 1);
+        const succeeded = resultQueues.get(tc.id)?.[cursor];
+        const bodyCursor = bodyCursors.get(tc.id) ?? 0;
+        const body = bodyQueues.get(tc.id)?.[bodyCursor];
+        let outcome: IToolSummary['outcome'];
+        if (succeeded === true) {
+          outcome = 'executed';
+          if (body === 'success') bodyCursors.set(tc.id, bodyCursor + 1);
+        } else {
+          const started = body !== undefined && body !== 'success';
+          if (started) bodyCursors.set(tc.id, bodyCursor + 1);
+          if (started) outcome = 'failed';
+          else if (succeeded === false) outcome = 'not-executed';
+        }
         summaries.push({ name: tc.function.name, args: tc.function.arguments, outcome });
       }
     }
@@ -111,8 +139,9 @@ export function buildResult(
   promptFileReferences?: readonly IPromptFileReferenceRecord[],
   modelId?: string,
   providerCalls: readonly TProviderCallObservation[] = [],
+  toolBodies: readonly IToolBodyTraceObservation[] = [],
 ): IExecutionResult {
-  const toolSummaries = extractToolSummaries(sessionHistory, historyBefore);
+  const toolSummaries = extractToolSummaries(sessionHistory, historyBefore, toolBodies);
   const usage = extractTurnUsage(contextState, providerCalls);
   return {
     response,
@@ -137,8 +166,9 @@ export function buildInterruptedResult(
   contextState: IContextWindowState,
   modelId?: string,
   providerCalls: readonly TProviderCallObservation[] = [],
+  toolBodies: readonly IToolBodyTraceObservation[] = [],
 ): IExecutionResult {
-  const toolSummaries = extractToolSummaries(sessionHistory, historyBefore);
+  const toolSummaries = extractToolSummaries(sessionHistory, historyBefore, toolBodies);
   const parts: string[] = [];
   for (let i = historyBefore; i < sessionHistory.length; i++) {
     const msg = sessionHistory[i];

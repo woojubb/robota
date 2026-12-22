@@ -78,11 +78,10 @@ function parseSignalArgs(args: string): IGoalSignal | null {
  * `report_goal_status` call's validated payload, or `null` when the agent did not signal. The
  * payload is schema-validated at the tool layer, so this is deterministic — never prose parsing.
  *
- * Requires positive proof of execution: only a summary whose `outcome` is explicitly `'executed'`
- * constitutes a valid completion report. A call with `outcome: 'not-executed'` (denied by a
- * permission rule, invalid arguments, etc.) never ran the tool body and cannot satisfy a goal.
- * A call with `outcome` absent lacks an execution receipt and is treated the same way — no
- * unverified call can mark a goal satisfied.
+ * Requires positive proof of success: only a summary whose `outcome` is explicitly `'executed'`
+ * constitutes a valid completion report. A call that was refused (`'not-executed'`) or failed
+ * (`'failed'`) cannot satisfy a goal, and neither can a call with `outcome` absent, which lacks a
+ * receipt — no unverified call can mark a goal satisfied.
  */
 export function extractGoalSignal(toolSummaries: readonly IToolSummary[]): IGoalSignal | null {
   for (let i = toolSummaries.length - 1; i >= 0; i--) {
@@ -106,12 +105,15 @@ function requirementsOf(options: IGoalStartOptions): IGoalRequirements | undefin
 }
 
 /**
- * Work is a non-signal tool call whose body ran. A call refused by a permission rule or failed
- * before its body ran has `outcome: 'not-executed'`, or no receipt at all, and does not count.
+ * Work is a non-signal tool call that started: it ran, or ran and then failed (a timeout, a
+ * signal, an error it reported or threw), and so may have had effects. A call refused by a
+ * permission rule or a hook, an unknown tool, invalid arguments or a skipped call is
+ * `'not-executed'`, and a call with no receipt at all is unknown; neither counts.
  */
-function countExecutedWorkCalls(toolSummaries: readonly IToolSummary[]): number {
-  return toolSummaries.filter((s) => s.name !== GOAL_SIGNAL_TOOL_NAME && s.outcome === 'executed')
-    .length;
+function countStartedWorkCalls(toolSummaries: readonly IToolSummary[]): number {
+  return toolSummaries.filter(
+    (s) => s.name !== GOAL_SIGNAL_TOOL_NAME && (s.outcome === 'executed' || s.outcome === 'failed'),
+  ).length;
 }
 
 /**
@@ -220,7 +222,7 @@ export class GoalController {
       return this.stop('satisfied');
     }
 
-    const didWork = countExecutedWorkCalls(result.toolSummaries) > 0;
+    const didWork = countStartedWorkCalls(result.toolSummaries) > 0;
     this.consecutiveIdleTurns = didWork ? 0 : this.consecutiveIdleTurns + 1;
     if (signal?.status === 'satisfied' && requirements !== undefined) {
       return { action: 'verify', requirements, goal: this.goal };

@@ -9,7 +9,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { buildResult } from '../interactive-session-execution.js';
+import { buildResult, type IToolBodyTraceObservation } from '../interactive-session-execution.js';
 
 import type { IContextWindowState, TUniversalMessage } from '@robota-sdk/agent-core';
 
@@ -47,9 +47,20 @@ function toolResult(callId: string, success: boolean, content = 'ok'): TUniversa
   };
 }
 
+/** A tool-body observation: the body of call `callId` started and ended with `outcome`. */
+function body(callId: string, outcome: IToolBodyTraceObservation['outcome']) {
+  return {
+    toolCallId: callId,
+    startedAt: TS.toISOString(),
+    endedAt: TS.toISOString(),
+    outcome,
+  } satisfies IToolBodyTraceObservation;
+}
+
 /** Build an IExecutionResult from a flat history array starting at offset 0. */
-function extract(history: TUniversalMessage[]) {
-  return buildResult('', history, [], 0, CONTEXT).toolSummaries;
+function extract(history: TUniversalMessage[], toolBodies: IToolBodyTraceObservation[] = []) {
+  return buildResult('', history, [], 0, CONTEXT, undefined, undefined, [], toolBodies)
+    .toolSummaries;
 }
 
 describe('extractToolSummaries outcome assignment', () => {
@@ -90,6 +101,38 @@ describe('extractToolSummaries outcome assignment', () => {
     expect(summaries).toHaveLength(2);
     expect(summaries[0]?.outcome).toBe('executed');
     expect(summaries[1]?.outcome).toBe('not-executed');
+  });
+});
+
+describe('extractToolSummaries — a call whose body started and then failed', () => {
+  it.each(['failure', 'interrupted'] as const)(
+    'assigns failed when the body ended with %s and the result is an error',
+    (ended) => {
+      const history = [assistantCall('c1', 'Bash'), toolResult('c1', false, 'Error: timed out')];
+      expect(extract(history, [body('c1', ended)])[0]?.outcome).toBe('failed');
+    },
+  );
+
+  it('assigns failed to a started body that left no result', () => {
+    expect(extract([assistantCall('c1', 'Bash')], [body('c1', 'interrupted')])[0]?.outcome).toBe(
+      'failed',
+    );
+  });
+
+  it('keeps not-executed for a refusal, which never starts a body', () => {
+    const history = [assistantCall('c1', 'Bash'), toolResult('c1', false, 'Error: denied')];
+    expect(extract(history, [body('other', 'failure')])[0]?.outcome).toBe('not-executed');
+  });
+
+  it('matches bodies to calls one by one when an ID is reused', () => {
+    const history = [
+      assistantCall('x', 'Bash'),
+      toolResult('x', true),
+      assistantCall('x', 'Write'),
+      toolResult('x', false, 'Error: denied'),
+    ];
+    const summaries = extract(history, [body('x', 'success')]);
+    expect(summaries.map((s) => s.outcome)).toEqual(['executed', 'not-executed']);
   });
 });
 

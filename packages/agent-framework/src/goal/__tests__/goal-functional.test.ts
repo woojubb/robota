@@ -106,7 +106,7 @@ describe('autonomous goal refused by a permission rule (framework functional)', 
         { text: 'retrying' },
       ];
       harness = scriptedSession({
-        permissions: { deny: ['Bash'] },
+        permissions: { deny: ['Bash(echo *)'] },
         turns: [
           ...refusedIteration(),
           ...refusedIteration(),
@@ -121,6 +121,43 @@ describe('autonomous goal refused by a permission rule (framework functional)', 
       expect(goal.stopReason).toBe('no-progress');
       expect(goal.iterations).toBe(2);
       expect(harness.exists('log.txt')).toBe(false);
+    },
+    TEST_TIMEOUT,
+  );
+});
+
+describe('autonomous goal whose calls take effect and then time out (framework functional)', () => {
+  it(
+    'counts the timed-out calls as progress and runs to the iteration bound',
+    async () => {
+      const timedOutIteration = () => [
+        {
+          toolCalls: [
+            {
+              name: 'Bash',
+              args: { command: 'echo step >> {{cwd}}/log.txt; sleep 5', timeout: 700 },
+            },
+          ],
+        },
+        {
+          toolCalls: [
+            { name: 'report_goal_status', args: { status: 'continue', reason: 'still building' } },
+          ],
+        },
+        { text: 'waiting' },
+      ];
+      harness = scriptedSession({
+        turns: [...timedOutIteration(), ...timedOutIteration(), ...timedOutIteration()],
+      });
+
+      const goal = await harness.runGoal('a long build', { maxIterations: 3 });
+
+      expect(goal.status).toBe('stopped');
+      expect(goal.stopReason).toBe('max-iterations');
+      expect(goal.iterations).toBe(3);
+      expect(harness.readFile('log.txt').trim().split('\n')).toHaveLength(3);
+      const bash = harness.toolCalls().filter((call) => call.name === 'Bash');
+      expect(bash.map((call) => call.outcome)).toEqual(['failed', 'failed', 'failed']);
     },
     TEST_TIMEOUT,
   );
