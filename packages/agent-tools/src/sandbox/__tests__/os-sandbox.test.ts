@@ -286,6 +286,9 @@ describe('OsSandboxClient', () => {
     expect(wrapped.afterExit?.(`one\n${refused}`)).toContain('.git is read-only');
     expect(wrapped.afterExit?.(refused)).toContain("The user's settings run git itself on the host");
     expect(wrapped.afterExit?.(refused)).toContain('joined by `&&` or `;` in plain words and quotes');
+    expect(wrapped.afterExit?.(refused)).toContain(
+      'a double-quoted part may not contain `$`, a backtick or a backslash',
+    );
     expect(wrapped.afterExit?.('sh: .mcp.json: Read-only file system')).toBe(
       '[sandbox] .mcp.json is read-only for a confined command. ' +
         'Only the user can change that, in the sandbox settings.',
@@ -364,6 +367,9 @@ describe('the confinement the shell tools describe', () => {
     expect(text).toContain('run these programs on the host, outside the sandbox');
     expect(text).toContain('git');
     expect(text).toContain('joined by `&&` or `;` in plain words and quotes');
+    expect(text).toContain(
+      'a double-quoted part may not contain `$`, a backtick or a backslash and a single-quoted part may not contain a backslash',
+    );
     expect(text).toContain('any other shell syntax keeps such a line confined');
     expect(text).toContain('no cd');
     expect(text).toContain('git add -A && git commit -m "message"');
