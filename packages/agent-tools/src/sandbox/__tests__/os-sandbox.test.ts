@@ -257,6 +257,39 @@ describe('OsSandboxClient', () => {
     expect(client.confines('git status # touch x')).toBe(false);
   });
 
+  it('confines a line with an excluded program whose text hides a second command', () => {
+    const client = testSandbox({
+      root: '/w',
+      availability: available,
+      settings: { enabled: true, excludedCommands: ['git'] },
+    });
+    for (const line of [
+      'git status ${x:- # }; touch ran',
+      'git status ${x/ #/}; touch ran',
+      'git status a\r# ; touch ran',
+      'git status a\v# ; touch ran',
+      'git status a\f# ; touch ran',
+      'git status a\u00a0# ; touch ran',
+      'git status `ls # c`; touch ran',
+      'git status x=a; echo $(( #x )); touch ran',
+      'git status <# c #>; touch ran',
+      'git status # note\ntouch ran',
+      'git status # note\nls',
+    ]) {
+      expect(client.confines(line), JSON.stringify(line)).toBe(true);
+    }
+  });
+
+  it('keeps a line of git commands alone on the host', () => {
+    const client = testSandbox({
+      root: '/w',
+      availability: available,
+      settings: { enabled: true, excludedCommands: ['git'] },
+    });
+    expect(client.confines('git status; git log')).toBe(false);
+    expect(client.confines('git status && git log')).toBe(false);
+  });
+
   it.each([
     'git log "$(git status; touch x)"',
     '$(git config x.y)',

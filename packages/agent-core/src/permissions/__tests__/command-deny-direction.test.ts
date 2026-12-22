@@ -119,6 +119,46 @@ describe('the separator rule is an ALLOW-side rule only', () => {
     ).toBe('deny');
   });
 
+  it('a deny sees the last command of a line whose comment-like text hid it', () => {
+    const deny = { deny: ['Bash(touch *)'] };
+    for (const command of [
+      'echo ${x:- # }; touch ran',
+      'echo ${x/ #/}; touch ran',
+      'cat <<EOF\n# $(touch ran)\nEOF',
+      'echo `ls # c`; touch ran',
+      'echo a\r# ; touch ran',
+      'echo a\v# ; touch ran',
+      'echo a\f# ; touch ran',
+      'echo a\u00a0# ; touch ran',
+      'x=a; echo $(( #x )); touch ran',
+      'Get-Date <# c #>; touch ran',
+      'dir # & touch ran',
+      "echo `# it's\ntouch ran`",
+      "echo a \\\n# it's\ntouch ran",
+      'echo "$(echo # it\'s\ntouch ran)"',
+    ]) {
+      expect(
+        evaluatePermission('Bash', { command }, 'bypassPermissions', deny),
+        JSON.stringify(command),
+      ).toBe('deny');
+    }
+  });
+
+  it('asks for a critical-path removal that is the last command of such a line', () => {
+    for (const command of [
+      'echo ${x:- # }; rm -rf /',
+      'echo `ls # c`; rm -rf /',
+      'echo a\r# ; rm -rf /',
+      'x=a; echo $(( #x )); rm -rf /',
+      'cat <<EOF\n# $(rm -rf /)\nEOF',
+    ]) {
+      expect(
+        evaluatePermission('Bash', { command }, 'bypassPermissions', {}),
+        JSON.stringify(command),
+      ).toBe('approve');
+    }
+  });
+
   it('does not deny quoted text as a command, but asks when a deny cannot be ruled out', () => {
     expect(
       evaluatePermission('Bash', { command: 'echo "rm -rf /"' }, 'bypassPermissions', {
