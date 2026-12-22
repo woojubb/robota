@@ -188,20 +188,24 @@ states the commit, the model, the tool calls, the cost, each check with its resu
 limits. With the OS sandbox on, add `git` to its `excludedCommands`, or the agent cannot commit.
 Start such a run in a clone of its own, not in a linked worktree. A linked worktree shares one
 repository directory with your other worktrees, so git commands that run outside the sandbox can
-reach their stashes, branches, configuration and worktree list. Clone the repository, branch from
-`<base>` and run the project's setup first:
+reach their stashes, branches, configuration and worktree list. Write the issue text to `issue.md`
+in the folder you start from, outside the clone, then paste this block there. It clones the
+repository, branches from `origin/main`, runs the project's setup, trusts the clone and starts the run:
 
 ```bash
-git clone <repository-url> ../fix-date-parser
-cd ../fix-date-parser
+ISSUE="$PWD/issue.md"
+git clone <repository-url> fix-date-parser
+cd fix-date-parser
 git switch -c fix/date-parser origin/main
 npm install
-__PRODUCT_CLI_NAME__ --goal "$(cat issue.md)" --goal-check "npm test" --goal-pr main \
+__PRODUCT_CLI_NAME__ trust --yes
+__PRODUCT_CLI_NAME__ --goal "$(cat "$ISSUE")" --goal-check "npm test" --goal-pr main \
   --permission-mode acceptEdits --allowed-tools Bash --name date-parser
 ```
 
-The clone's `origin` is the repository that the pull request goes to. Checks run under the OS sandbox
-as the agent's commands do, so a check that needs a Unix socket or the network cannot pass there.
+Granting trust needs a person at that terminal, even with `--yes`. The clone's `origin` is the
+repository that the pull request goes to. Checks run as the agent's commands do. If the OS sandbox
+is on and `network.enabled` is off, a check that needs a Unix socket or the network cannot pass there.
 
 The agent's commands do not see your `GH_TOKEN` or `GITHUB_TOKEN` during such a run. Nothing is
 merged: your review and CI decide that. To hand back a finding, resume the session with a new goal and
