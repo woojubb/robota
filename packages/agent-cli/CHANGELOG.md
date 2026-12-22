@@ -1,5 +1,16 @@
 # @robota-sdk/agent-cli
 
+## 4.3.0
+### Minor Changes
+
+- 3bf1437: `--goal-check <command>` ends a goal only when the command passes: Robota runs it itself when the agent reports the goal done, and a failure goes back to the agent. `--goal-pr <base>` pushes exactly the checked commit and opens or updates a pull request that states what was recorded: commit, model, tool calls, cost, checks and limits. `--goal-continue` with `--resume` or `--continue` goes on with an interrupted goal.
+  
+  A `--goal` run exits 0 only for a satisfied goal: an interrupted run, and a completion report that was refused or invalid, no longer count as success. `--output-format json` prints one JSON line with the goal, the last reply, the tool calls and the cost.
+
+### Patch Changes
+
+- With `git` in the OS sandbox's `excludedCommands`, a line like `git add . && git commit -m "fix"` runs on the host as documented, and a git write refused inside the sandbox says why, so an agent can commit its work. A shell command killed from outside is reported as a failure instead of exit code 0.
+
 ## 4.2.4
 ### Patch Changes
 
