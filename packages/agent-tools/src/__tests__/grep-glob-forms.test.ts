@@ -116,6 +116,18 @@ describe('Grep glob forms', () => {
     ]);
   });
 
+  it('groups inside the alternatives of a group add up, and do not multiply', async () => {
+    const glob =
+      '{apps/{web,api,docs},packages/{one,two,core},tools/{x,y,z},src/{deep,lib,__tests__}}/**/*.{ts,tsx}';
+    expect(await matchedFiles(root, { glob })).toEqual([
+      'packages/one/src/g.ts',
+      'packages/two/src/h.ts',
+      'packages/two/src/nested/i.ts',
+      'src/__tests__/k.ts',
+      'src/deep/f.ts',
+    ]);
+  });
+
   it('a group can hold globs with and without a folder part', async () => {
     expect(await matchedFiles(root, { glob: '{*.yml,src/*.tsx}' })).toEqual([
       '.github/workflows/l.yml',

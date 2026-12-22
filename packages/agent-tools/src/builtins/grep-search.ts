@@ -14,27 +14,32 @@ import { isWithinCwd } from './path-guard.js';
 /** Most globs one with braces may stand for: each is asked for every file, on the caller's event loop. */
 const MAX_GLOB_ALTERNATIVES = 256;
 
-/** The globs that the first closed `{a,b}` stands for; braces without a comma are part of a name. */
-function expandFirstGroup(glob: string): string[] | undefined {
+/**
+ * The globs that the outermost `{a,b}` stands for; braces without a comma are part of a name. A group
+ * inside an alternative is expanded with that one alone, so those of two alternatives add up.
+ */
+function expandGroup(glob: string): string[] | undefined {
   const open: number[][] = [];
+  let outer: number[] = [];
   for (let i = 0; i < glob.length; i++) {
     if (glob[i] === '{') open.push([i]);
     else if (glob[i] === ',') open.at(-1)?.push(i);
     else if (glob[i] === '}') {
       const marks = open.pop();
       if (marks === undefined || marks.length === 1) continue;
-      const [before, after] = [glob.slice(0, marks[0]), glob.slice(i + 1)];
-      return marks.map((at, k) => before + glob.slice(at + 1, marks[k + 1] ?? i) + after);
+      if (outer.length === 0 || marks[0]! < outer[0]!) outer = [...marks, i];
     }
   }
-  return undefined;
+  if (outer.length === 0) return undefined;
+  const [before, after] = [glob.slice(0, outer[0]), glob.slice(outer.at(-1)! + 1)];
+  return outer.slice(1).map((end, k) => before + glob.slice(outer[k]! + 1, end) + after);
 }
 
 function expandBraces(glob: string): string[] {
   const expanded: string[] = [];
   const pending = [glob];
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    const group = expandFirstGroup(next);
+    const group = expandGroup(next);
     if (group === undefined) expanded.push(next);
     else pending.push(...group);
     if (expanded.length + pending.length > MAX_GLOB_ALTERNATIVES) {
