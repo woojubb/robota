@@ -37,6 +37,7 @@ import {
   bubblewrapArguments,
   protectedWorkspaceEntries,
   seatbeltProfile,
+  writableContainers,
 } from './os-sandbox-policy.js';
 import { unixSocketSeccompFilter } from './os-sandbox-seccomp.js';
 
@@ -280,10 +281,14 @@ export class OsSandboxClient implements ISandboxClient {
    */
   describeConfinement(): string | undefined {
     if (!this.status().active) return undefined;
+    const extra = this.policy().allowWrite;
+    const worktrees = writableContainers(this.pathProtection);
     const lines = [
-      'Commands run under the OS sandbox. A command may write only inside the workspace, the temporary ' +
-        'directories and the extra write paths the settings allow.',
-      `Inside the workspace these entries are read-only for a command, so a write to one is refused: ${protectedWorkspaceEntries(this.pathProtection).join(', ')}.`,
+      'Commands run under the OS sandbox. A command may write only inside the workspace and the temporary ' +
+        'directories' +
+        (extra.length > 0 ? `, and inside these extra write paths the settings allow: ${extra.join(', ')}.` : '.'),
+      `Inside the workspace these entries are read-only for a command, so a write to one is refused: ${protectedWorkspaceEntries(this.pathProtection).join(', ')}. ` +
+        `The worktree folders ${worktrees.join(', ')} stay writable, but a worktree's own \`.git\` file is read-only.`,
       this.current.network
         ? 'Commands have network access.'
         : 'Commands have no network access.',
@@ -292,8 +297,11 @@ export class OsSandboxClient implements ISandboxClient {
       lines.push(
         "The user's settings run these programs on the host, outside the sandbox, under the usual " +
           `permission rules: ${this.current.excludedCommands.join(', ')}. To run one of them on the host, ` +
-          'send a line made only of commands that start those programs, joined by `&&` or `;`, with no cd ' +
-          'and no other program (for example `git add -A && git commit -m "message"`).',
+          'send a line made only of commands that start those programs, with no cd and no other program, ' +
+          'joined by `&&` or `;` in plain words and quotes; any other shell syntax keeps such a line confined.' +
+          (this.current.excludedCommands.includes('git')
+            ? ' For example: `git add -A && git commit -m "message"`.'
+            : ''),
       );
     }
     return lines.join('\n');
@@ -423,8 +431,8 @@ export class OsSandboxClient implements ISandboxClient {
     const remedy =
       refused === '.git' && this.current.excludedCommands.includes('git')
         ? "The user's settings run git itself on the host, under the usual permission rules, for a " +
-          'line made only of git commands joined by `&&` or `;`: send the git command on its own, ' +
-          'without cd or any other program.'
+          'line made only of git commands joined by `&&` or `;` in plain words and quotes: send the git ' +
+          'command on its own, or joined that way, without cd or any other program.'
         : 'Only the user can change that, in the sandbox settings.';
     return `[sandbox] ${refused} is read-only for a confined command. ${remedy}`;
   }

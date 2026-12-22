@@ -285,7 +285,7 @@ describe('OsSandboxClient', () => {
     const refused = "fatal: Unable to create '/w/.git/index.lock': Operation not permitted";
     expect(wrapped.afterExit?.(`one\n${refused}`)).toContain('.git is read-only');
     expect(wrapped.afterExit?.(refused)).toContain("The user's settings run git itself on the host");
-    expect(wrapped.afterExit?.(refused)).toContain('joined by `&&` or `;`');
+    expect(wrapped.afterExit?.(refused)).toContain('joined by `&&` or `;` in plain words and quotes');
     expect(wrapped.afterExit?.('sh: .mcp.json: Read-only file system')).toBe(
       '[sandbox] .mcp.json is read-only for a confined command. ' +
         'Only the user can change that, in the sandbox settings.',
@@ -363,8 +363,41 @@ describe('the confinement the shell tools describe', () => {
     const text = descriptionOf(client);
     expect(text).toContain('run these programs on the host, outside the sandbox');
     expect(text).toContain('git');
-    expect(text).toContain('joined by `&&` or `;`');
+    expect(text).toContain('joined by `&&` or `;` in plain words and quotes');
+    expect(text).toContain('any other shell syntax keeps such a line confined');
     expect(text).toContain('no cd');
+    expect(text).toContain('git add -A && git commit -m "message"');
+  });
+
+  it('shows the git example only when git is excluded', () => {
+    const client = testSandbox({
+      root: '/w',
+      availability: available,
+      settings: { enabled: true, excludedCommands: ['docker'] },
+    });
+    const text = descriptionOf(client);
+    expect(text).toContain('run these programs on the host');
+    expect(text).not.toContain('git add -A');
+  });
+
+  it('names the worktree folders that stay writable', () => {
+    const client = testSandbox({ root: '/w', availability: available, settings: { enabled: true } });
+    const text = descriptionOf(client);
+    expect(text).toContain('.claude/worktrees');
+    expect(text).toContain('.test-product/worktrees');
+    expect(text).toContain("a worktree's own `.git` file is read-only");
+  });
+
+  it('names the extra write paths the settings allow, and omits the clause when there are none', () => {
+    const withPaths = testSandbox({
+      root: '/w',
+      availability: available,
+      settings: { enabled: true, allowWrite: ['/home/me/.cache'] },
+    });
+    expect(descriptionOf(withPaths)).toContain('extra write paths the settings allow: /home/me/.cache.');
+
+    const without = testSandbox({ root: '/w', availability: available, settings: { enabled: true } });
+    expect(descriptionOf(without)).not.toContain('extra write paths');
   });
 
   it('follows a settings change in a running session, with no stale text', () => {

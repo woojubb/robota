@@ -47,6 +47,7 @@ import type { ICommandModule } from '../command-api/index.js';
 import type { TWorkspaceProjectAccess } from '../workspace-trust/index.js';
 import type {
   IAIProvider,
+  IChatOptions,
   IToolWithEventService,
   IUserInteraction,
   THooksConfig,
@@ -185,6 +186,8 @@ export class ScriptedSessionHarness {
   readonly session: InteractiveSession;
   /** Message arrays of every provider chat() call, in order, for request assertions. */
   readonly requests: TUniversalMessage[][];
+  /** The tool schemas each provider chat() call carried, in order, as the provider was sent them. */
+  readonly requestTools: Array<IChatOptions['tools']>;
 
   private readonly events = new Map<TInteractiveEventName, unknown[][]>();
   private readonly completions: IExecutionResult[] = [];
@@ -227,10 +230,12 @@ export class ScriptedSessionHarness {
     }
     // Capture every scripted or cassette request uniformly.
     this.requests = [];
+    this.requestTools = [];
     const provider: IAIProvider = {
       ...base,
       chat: async (messages, chatOptions) => {
         this.requests.push([...messages]);
+        this.requestTools.push(chatOptions?.tools?.map((tool) => ({ ...tool })));
         await options.beforeProviderCall?.();
         return base.chat(messages, chatOptions);
       },
