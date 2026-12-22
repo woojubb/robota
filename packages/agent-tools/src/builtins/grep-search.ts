@@ -7,23 +7,78 @@
  */
 
 import { readdir, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 
 import { isWithinCwd } from './path-guard.js';
 
-/** Convert a simple glob to a RegExp for file name filtering. */
-function globToRegex(glob: string): RegExp {
-  const escaped = glob
-    .replace(/[.+^${}()|[\]\\]/g, '\\$&')
-    .replace(/\*\*/g, '.+')
-    .replace(/\*/g, '[^/]*');
-  return new RegExp(`^${escaped}$`);
+/** Most globs one with braces may stand for: each is asked for every file, on the caller's event loop. */
+const MAX_GLOB_ALTERNATIVES = 256;
+
+/**
+ * The globs that the outermost `{a,b}` stands for; braces without a comma are part of a name. A group
+ * inside an alternative is expanded with that one alone, so those of two alternatives add up.
+ */
+function expandGroup(glob: string): string[] | undefined {
+  const open: number[][] = [];
+  let outer: number[] = [];
+  for (let i = 0; i < glob.length; i++) {
+    if (glob[i] === '{') open.push([i]);
+    else if (glob[i] === ',') open.at(-1)?.push(i);
+    else if (glob[i] === '}') {
+      const marks = open.pop();
+      if (marks === undefined || marks.length === 1) continue;
+      if (outer.length === 0 || marks[0]! < outer[0]!) outer = [...marks, i];
+    }
+  }
+  if (outer.length === 0) return undefined;
+  const [before, after] = [glob.slice(0, outer[0]), glob.slice(outer.at(-1)! + 1)];
+  return outer.slice(1).map((end, k) => before + glob.slice(outer[k]! + 1, end) + after);
 }
 
-/** Check if a file name matches an optional glob filter. */
-function matchesGlob(filename: string, glob: string | undefined): boolean {
-  if (glob === undefined) return true;
-  return globToRegex(glob).test(filename);
+function expandBraces(glob: string): string[] {
+  const expanded: string[] = [];
+  const pending = [glob];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const group = expandGroup(next);
+    if (group === undefined) expanded.push(next);
+    else pending.push(...group);
+    if (expanded.length + pending.length > MAX_GLOB_ALTERNATIVES) {
+      throw new Error(
+        `The glob stands for more than ${MAX_GLOB_ALTERNATIVES} globs; use fewer braces.`,
+      );
+    }
+  }
+  return expanded;
+}
+
+/**
+ * One glob without braces. `**` followed by `/` stands for any number of folders, none included, any
+ * other `**` for any text, `*` for text within one name and `?` for one character of it.
+ */
+function globToRegex(glob: string): RegExp {
+  const source = glob.replace(/(?:\*\*\/)+|\*\*|[*?.+^${}()|[\]\\]/g, (part) => {
+    if (part.startsWith('**')) return part.endsWith('/') ? '(?:.*/)?' : '.*';
+    if (part === '*') return '[^/]*';
+    return part === '?' ? '[^/]' : `\\${part}`;
+  });
+  return new RegExp(`^${source}$`, 's');
+}
+
+/**
+ * Whether a file is one the glob selects, told by its `/`-separated path below the searched folder.
+ * A glob without `/` is compared with the file name alone, so `*.ts` selects that name in any folder.
+ * A leading `!` selects the files the rest does not.
+ */
+function globMatcher(glob: string): (path: string) => boolean {
+  const negated = glob.startsWith('!');
+  const globs = expandBraces(negated ? glob.slice(1) : glob).map((one) => ({
+    regex: globToRegex(one),
+    nameOnly: !one.includes('/'),
+  }));
+  return (path) => {
+    const name = path.slice(path.lastIndexOf('/') + 1);
+    return globs.some(({ regex, nameOnly }) => regex.test(nameOnly ? name : path)) !== negated;
+  };
 }
 
 /**
@@ -56,6 +111,7 @@ export async function collectFiles(
   containmentRoot: string | undefined,
   maxFiles: number = DEFAULT_MAX_COLLECTED_FILES,
 ): Promise<ICollectFilesResult> {
+  const selects = glob === undefined ? undefined : globMatcher(glob);
   const results: string[] = [];
   let visited = 0;
   let truncated = false;
@@ -92,7 +148,7 @@ export async function collectFiles(
       if (fileStat.isDirectory()) {
         await walk(fullPath);
       } else if (fileStat.isFile()) {
-        if (matchesGlob(name, glob)) {
+        if (selects === undefined || selects(relative(dirPath, fullPath).split(sep).join('/'))) {
           results.push(fullPath);
         }
       }
