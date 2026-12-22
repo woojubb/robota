@@ -7,23 +7,78 @@
  */
 
 import { readdir, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 
 import { isWithinCwd } from './path-guard.js';
 
-/** Convert a simple glob to a RegExp for file name filtering. */
-function globToRegex(glob: string): RegExp {
-  const escaped = glob
-    .replace(/[.+^${}()|[\]\\]/g, '\\$&')
-    .replace(/\*\*/g, '.+')
-    .replace(/\*/g, '[^/]*');
-  return new RegExp(`^${escaped}$`);
+/** Expand the first `{a,b}` group (recursively), so every alternative is a brace-free glob. */
+function expandBraces(glob: string): string[] {
+  const open = glob.indexOf('{');
+  if (open === -1) return [glob];
+  let depth = 0;
+  let close = -1;
+  for (let i = open; i < glob.length && close === -1; i++) {
+    if (glob[i] === '{') depth++;
+    else if (glob[i] === '}' && --depth === 0) close = i;
+  }
+  if (close === -1) return [glob];
+  const prefix = glob.slice(0, open);
+  const suffix = glob.slice(close + 1);
+  const options: string[] = [];
+  let itemDepth = 0;
+  let start = open + 1;
+  for (let i = open + 1; i < close; i++) {
+    if (glob[i] === '{') itemDepth++;
+    else if (glob[i] === '}') itemDepth--;
+    else if (glob[i] === ',' && itemDepth === 0) {
+      options.push(glob.slice(start, i));
+      start = i + 1;
+    }
+  }
+  options.push(glob.slice(start, close));
+  return options.flatMap((option) => expandBraces(prefix + option + suffix));
 }
 
-/** Check if a file name matches an optional glob filter. */
-function matchesGlob(filename: string, glob: string | undefined): boolean {
+/**
+ * Convert one brace-free glob to a RegExp. `**` followed by `/` matches zero or more folders,
+ * other `**` any text, and `*` any text within one path segment.
+ */
+function globToRegex(glob: string): RegExp {
+  let source = '';
+  for (let i = 0; i < glob.length; i++) {
+    if (glob.startsWith('**/', i)) {
+      source += '(?:.*/)?';
+      i += 2;
+    } else if (glob.startsWith('**', i)) {
+      source += '.*';
+      i += 1;
+    } else if (glob[i] === '*') {
+      source += '[^/]*';
+    } else {
+      source += glob[i].replace(/[.+^${}()|[\]\\]/g, '\\$&');
+    }
+  }
+  return new RegExp(`^${source}$`);
+}
+
+/**
+ * Check whether a file matches an optional glob filter.
+ *
+ * `relativePath` is the file's `/`-separated path below the searched folder. A glob without `/`
+ * is compared with the file name alone, so `*.ts` selects that name in any folder; a glob with
+ * `/` is compared with the whole relative path. A leading `!` selects the files the rest does not.
+ */
+function matchesGlob(relativePath: string, glob: string | undefined): boolean {
   if (glob === undefined) return true;
-  return globToRegex(glob).test(filename);
+  const negated = glob.startsWith('!');
+  const alternatives = expandBraces(negated ? glob.slice(1) : glob).map((alternative) => {
+    const subject = alternative.includes('/')
+      ? relativePath
+      : relativePath.slice(relativePath.lastIndexOf('/') + 1);
+    return globToRegex(alternative).test(subject);
+  });
+  const matched = alternatives.some(Boolean);
+  return negated ? !matched : matched;
 }
 
 /**
@@ -92,7 +147,7 @@ export async function collectFiles(
       if (fileStat.isDirectory()) {
         await walk(fullPath);
       } else if (fileStat.isFile()) {
-        if (matchesGlob(name, glob)) {
+        if (matchesGlob(relative(dirPath, fullPath).split(sep).join('/'), glob)) {
           results.push(fullPath);
         }
       }

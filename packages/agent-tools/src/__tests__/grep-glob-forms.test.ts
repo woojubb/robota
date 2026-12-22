@@ -1,0 +1,140 @@
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createGrepTool } from '../builtins/grep-tool.js';
+
+interface IGrepResult {
+  success: boolean;
+  output: string;
+  error?: string;
+}
+
+/** Run the Grep tool on `root` and return the matched files as root-relative, sorted paths. */
+async function matchedFiles(root: string, args: Record<string, unknown>): Promise<string[]> {
+  const tool = createGrepTool({ cwd: root });
+  const wrapper = await tool.execute({ pattern: 'needle', path: root, ...args } as Parameters<
+    typeof tool.execute
+  >[0]);
+  const data = (wrapper as { data: unknown }).data;
+  const result = (typeof data === 'string' ? JSON.parse(data) : data) as IGrepResult;
+  expect(result.success).toBe(true);
+  if (result.output === '(no matches)') return [];
+  return result.output
+    .split('\n')
+    .map((line) => line.slice(root.length + 1))
+    .sort();
+}
+
+describe('Grep glob forms', () => {
+  let root: string;
+
+  beforeAll(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), 'grep-glob-forms-')));
+    const files: Record<string, string> = {
+      'a.ts': 'needle\n',
+      'b.tsx': 'needle\n',
+      'c.md': 'needle\n',
+      'src/d.ts': 'needle\n',
+      'src/e.tsx': 'needle\n',
+      'src/deep/f.ts': 'needle\n',
+      'packages/one/src/g.ts': 'needle\n',
+      'packages/two/src/h.ts': 'needle\n',
+      'packages/two/src/nested/i.ts': 'needle\n',
+      '__tests__/j.ts': 'needle\n',
+      'src/__tests__/k.ts': 'needle\n',
+      'src/__tests__/k.md': 'needle\n',
+      '.github/workflows/l.yml': 'needle\n',
+      '.github/m.ts': 'needle\n',
+    };
+    for (const [relative, content] of Object.entries(files)) {
+      const full = join(root, relative);
+      mkdirSync(join(full, '..'), { recursive: true });
+      writeFileSync(full, content);
+    }
+  });
+
+  afterAll(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it('a glob without a folder part matches the file name in any folder', async () => {
+    expect(await matchedFiles(root, { glob: '*.ts' })).toEqual([
+      '.github/m.ts',
+      '__tests__/j.ts',
+      'a.ts',
+      'packages/one/src/g.ts',
+      'packages/two/src/h.ts',
+      'packages/two/src/nested/i.ts',
+      'src/__tests__/k.ts',
+      'src/d.ts',
+      'src/deep/f.ts',
+    ]);
+  });
+
+  it('brace alternatives select each listed extension', async () => {
+    expect(await matchedFiles(root, { glob: '*.{ts,tsx}' })).toEqual(
+      expect.arrayContaining(['a.ts', 'b.tsx', 'src/e.tsx', 'src/d.ts']),
+    );
+    expect(await matchedFiles(root, { glob: '*.{ts,tsx}' })).not.toContain('c.md');
+  });
+
+  it('nested braces expand into every alternative', async () => {
+    expect(await matchedFiles(root, { glob: '*.{md,{ts,tsx}}' })).toEqual(
+      expect.arrayContaining(['a.ts', 'b.tsx', 'c.md']),
+    );
+  });
+
+  it('**/*.tsx selects the file directly in the searched folder and below it', async () => {
+    expect(await matchedFiles(root, { glob: '**/*.tsx' })).toEqual(['b.tsx', 'src/e.tsx']);
+  });
+
+  it('a folder-anchored glob compares the path below the searched folder', async () => {
+    expect(await matchedFiles(root, { glob: 'src/**/*.ts' })).toEqual([
+      'src/__tests__/k.ts',
+      'src/d.ts',
+      'src/deep/f.ts',
+    ]);
+  });
+
+  it('a single-segment wildcard in a folder part does not cross folders', async () => {
+    expect(await matchedFiles(root, { glob: 'packages/*/src/*.ts' })).toEqual([
+      'packages/one/src/g.ts',
+      'packages/two/src/h.ts',
+    ]);
+  });
+
+  it('**/__tests__/** selects the files inside any __tests__ folder', async () => {
+    expect(await matchedFiles(root, { glob: '**/__tests__/**' })).toEqual([
+      '__tests__/j.ts',
+      'src/__tests__/k.md',
+      'src/__tests__/k.ts',
+    ]);
+  });
+
+  it('a leading ! selects the files the rest of the glob does not', async () => {
+    const withoutTests = await matchedFiles(root, { glob: '!**/__tests__/**' });
+    expect(withoutTests).toContain('a.ts');
+    expect(withoutTests).toContain('src/d.ts');
+    expect(withoutTests).not.toContain('__tests__/j.ts');
+    expect(withoutTests).not.toContain('src/__tests__/k.ts');
+  });
+
+  it('!*.md excludes markdown files in any folder', async () => {
+    const result = await matchedFiles(root, { glob: '!*.md' });
+    expect(result).toContain('a.ts');
+    expect(result).not.toContain('c.md');
+    expect(result).not.toContain('src/__tests__/k.md');
+  });
+
+  it('a folder that starts with a dot is searched with a glob', async () => {
+    expect(await matchedFiles(root, { glob: '**/*.ts' })).toContain('.github/m.ts');
+    expect(await matchedFiles(root, { glob: '.github/**/*.yml' })).toEqual([
+      '.github/workflows/l.yml',
+    ]);
+  });
+
+  it('a folder that starts with a dot is searched without a glob', async () => {
+    expect(await matchedFiles(root, {})).toContain('.github/workflows/l.yml');
+  });
+});
