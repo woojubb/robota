@@ -141,12 +141,15 @@ __PRODUCT_CLI_NAME__ -p "Summarize this repository" --output-format json   # JSO
 cat task.md | __PRODUCT_CLI_NAME__ -p                                      # stdin에서 프롬프트 읽기
 __PRODUCT_CLI_NAME__ -p "Review this diff" --bare                          # AGENTS.md, CLAUDE.md, 플러그인 없이 실행
 __PRODUCT_CLI_NAME__ --goal "make the failing tests pass"                  # 여러 턴에 걸쳐 목표를 향해 작업
+__PRODUCT_CLI_NAME__ --goal "fix the parser" --goal-check "npm test"         # 이 검사가 통과해야 끝남
 ```
 
 `--output-format`은 `text`(기본값), `json`, `stream-json` 중 하나입니다. `--json-schema`는 스키마에
 맞는 JSON 응답을 요청하고, `--system-prompt` / `--append-system-prompt`는 이번 실행의 시스템
 프롬프트를 바꿉니다. 종료 코드는 성공이면 `0`, 오류면 `1`입니다. 사용할 수 있는 제공자 설정이
-없으면 `-p`는 `3`으로 끝나고, 목표에 도달하지 못하고 멈춘 `--goal` 실행은 `2`로 끝납니다. 신뢰하지
+없으면 `-p`는 `3`으로 끝나고, 목표에 도달하지 못하고 끝난 `--goal` 실행은 `2`로 끝납니다.
+`--goal-pr <base>`를 붙이면 검사를 통과한 커밋을 풀 리퀘스트로 올리고, `--resume <id> --goal-continue`는
+끝나지 않은 목표를 이어서 진행합니다. 신뢰하지
 않은 Git 저장소에서는 프린트 모드, `--goal`, `--serve`, `__PRODUCT_CLI_NAME__ mcp serve`, `__PRODUCT_CLI_NAME__ daemon start`,
 `__PRODUCT_CLI_NAME__ session start`가 시작을 거부합니다. 앞의 네 가지는 `--safe-mode`나 `--restricted-workspace`를 붙이면
 대신 Restricted 상태로 실행되고, `__PRODUCT_CLI_NAME__ daemon start --restricted-workspace`와

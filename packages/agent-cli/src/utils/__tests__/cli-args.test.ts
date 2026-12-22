@@ -1,6 +1,7 @@
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
+  continueGoalArgv,
   parsePermissionMode,
   parseMaxTurns,
   parseOutputFormat,
@@ -56,6 +57,52 @@ describe('parseMaxTurns', () => {
 });
 
 describe('parseCliArgs', () => {
+  it('reads the checks of a goal in order and where its verified commit goes', () => {
+    expect(
+      parseCliArgs([
+        '--goal', 'ship it', '--goal-check', 'pnpm lint', '--goal-check', 'pnpm test',
+        '--goal-pr', 'develop',
+      ]),
+    ).toMatchObject({ goalChecks: ['pnpm lint', 'pnpm test'], goalPr: 'develop' });
+  });
+
+  it('goes on with a goal as a headless run of the named session', () => {
+    expect(parseCliArgs(['--resume', 'x', '--goal-continue', '--goal-pr', 'develop'])).toMatchObject(
+      { printMode: true, goalContinue: true, resumeId: 'x', goalPr: 'develop' },
+    );
+  });
+
+  it('goes on with a goal under the flags the run had, and without what the goal keeps or a secret', () => {
+    const argv = [
+      ...['-r', 'old', '--goal', 'g', '--goal-check', 'x', '--goal-pr', 'main', '--name', 'n'],
+      ...['--permission-mode', 'acceptEdits', '--allowed-tools', 'Bash', '--api-key', 'sk'],
+      '--restricted-workspace',
+    ];
+    const continued = continueGoalArgv(argv, 'id1');
+    expect(continued).toEqual([
+      ...['--resume', 'id1', '--goal-continue', '--goal-pr=main'],
+      ...['--permission-mode=acceptEdits', '--allowed-tools=Bash', '--restricted-workspace'],
+    ]);
+    expect(parseCliArgs(continued)).toMatchObject({ goalContinue: true, resumeId: 'id1' });
+  });
+
+  it.each([
+    [['--goal-check', 'x'], /needs --goal with an objective/],
+    [['--goal=', '--goal-check', 'x'], /needs --goal with an objective/],
+    [['--goal', 'g', '--goal-check', ' '], /needs a command/],
+    [['--goal-continue'], /needs the session/],
+    [['-c', '--goal-continue', '--goal', 'g'], /takes no goal or prompt/],
+    [['-c', '--goal-continue', 'hello'], /takes no goal or prompt/],
+    [['--goal', 'g', '--goal-pr', 'main'], /--goal-check/],
+    [['--goal', 'g', '--goal-check', 'x', '--goal-pr', ''], /merged into/],
+    [['-p', 'hi', '--goal', ' ', '--goal-check', 'x'], /needs an objective/],
+    [['-c', '--goal-continue', '--fork-session'], /cannot fork/],
+    [['-c', '--goal-continue', '--goal-max-iterations', '9'], /turn budget/],
+  ])('refuses %j', (argv, reason) => {
+    expect(() => parseCliArgs(argv)).toThrow(reason);
+  });
+
+
   it('accepts a bounded supervised session identity only in serve mode', () => {
     const id = '8bf9bc27-d773-4e88-b88f-f7a43e9eb1f4';
     expect(parseCliArgs(['--serve', '--supervised-session-id', id]).supervisedSessionId).toBe(id);

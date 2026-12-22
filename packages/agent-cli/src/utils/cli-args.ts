@@ -82,6 +82,12 @@ export interface IParsedCliArgs {
   goal: string | undefined;
   /** Per-goal turn budget (--goal-max-iterations). */
   goalMaxIterations: number | undefined;
+  /** Commands the host runs before the goal may end satisfied (--goal-check, repeated). */
+  goalChecks?: readonly string[];
+  /** Go on with the resumed session's unfinished goal (--goal-continue). */
+  goalContinue?: boolean;
+  /** Publish the verified commit as a pull request into this branch (--goal-pr). */
+  goalPr?: string;
   forkSession: boolean;
   /** This run is the target of a `/cd` from this directory (internal flag). */
   movedFrom?: string;
@@ -201,6 +207,9 @@ const PARSE_ARGS_CONFIG = {
     'max-turns': { type: 'string' },
     goal: { type: 'string' },
     'goal-max-iterations': { type: 'string' },
+    'goal-check': { type: 'string', multiple: true },
+    'goal-continue': { type: 'boolean', default: false },
+    'goal-pr': { type: 'string' },
     'fork-session': { type: 'boolean', default: false },
     // Set only by `/cd` when it starts the session in the target directory; not in help.
     'moved-from': { type: 'string' },
@@ -367,7 +376,8 @@ function mapParsedValues(
     positional: positionals,
     ...(literalPositionals ? { literalPositionals: true as const } : {}),
     help: values['help'] ?? false,
-    printMode: values['p'] ?? false,
+    // Going on with a goal is a headless run like the one that started it.
+    printMode: values['p'] === true || values['goal-continue'] === true,
     serve: values['serve'] ?? false,
     supervisedSessionId: values['supervised-session-id'],
     ...(values['supervised-external-event-grants'] === true
@@ -404,6 +414,9 @@ function mapParsedValues(
     maxTurns: parseMaxTurns(values['max-turns']),
     goal: values['goal'],
     goalMaxIterations: parseMaxTurns(values['goal-max-iterations']),
+    ...(values['goal-check'] !== undefined ? { goalChecks: values['goal-check'] } : {}),
+    ...(values['goal-continue'] === true ? { goalContinue: true } : {}),
+    ...(values['goal-pr'] !== undefined ? { goalPr: values['goal-pr'] } : {}),
     forkSession: values['fork-session'] ?? false,
     movedFrom: values['moved-from'],
     sessionName: values['name'],
@@ -447,6 +460,44 @@ function mapParsedValues(
   };
 }
 
+/** The goal flags that only mean something beside another one. */
+function assertGoalArgs(args: IParsedCliArgs): void {
+  // `--goal=` is no goal at all, which a caller that always passes the flag relies on.
+  if (args.goal && args.goal.trim() === '') throw new Error('--goal needs an objective');
+  if (args.goalChecks !== undefined && !args.goal) {
+    throw new Error(
+      '--goal-check needs --goal with an objective; a continued goal keeps the checks it was given',
+    );
+  }
+  if (args.goalChecks?.some((command) => command.trim() === '')) {
+    throw new Error('--goal-check needs a command');
+  }
+  if (args.goalContinue === true) {
+    if (args.goal || args.positional.length > 0) {
+      throw new Error('--goal-continue takes no goal or prompt: it goes on with the one in the session');
+    }
+    if (!args.continueMode && args.resumeId === undefined) {
+      throw new Error('--goal-continue needs the session: --resume <id|name> or --continue');
+    }
+    if (args.forkSession) {
+      throw new Error('--goal-continue cannot fork: a goal stays with the session it was given to');
+    }
+    if (args.goalMaxIterations !== undefined) {
+      throw new Error(
+        '--goal-continue keeps the turn budget of the goal; give --goal again to set another',
+      );
+    }
+  }
+  if (args.goalPr !== undefined) {
+    if (args.goalPr.trim() === '' || args.goalPr.startsWith('-')) {
+      throw new Error('--goal-pr needs the branch the pull request is to be merged into');
+    }
+    if (args.goalChecks === undefined && args.goalContinue !== true) {
+      throw new Error('--goal-pr publishes verified work only: name what verifies it with --goal-check');
+    }
+  }
+}
+
 export function parseCliArgs(argv = process.argv.slice(2)): IParsedCliArgs {
   const { values, positionals } = parseArgs({ ...PARSE_ARGS_CONFIG, args: argv });
   if (values['external-event-allow'] !== undefined) {
@@ -462,6 +513,7 @@ export function parseCliArgs(argv = process.argv.slice(2)): IParsedCliArgs {
     ...resolveScreenReaderArgs(values),
     ...resolveReducedMotionArgs(values),
   };
+  assertGoalArgs(args);
   if (
     args.httpPort !== undefined &&
     (!Number.isInteger(args.httpPort) || args.httpPort < 1 || args.httpPort > 65535)
@@ -581,7 +633,49 @@ const WORKSPACE_MOVE_DROPPED_OPTIONS = new Set([
   'p',
   'goal',
   'goal-max-iterations',
+  'goal-check',
+  'goal-continue',
+  'goal-pr',
 ]);
+
+/** Flags a continued goal run does not repeat: what the goal itself keeps, and which session it is. */
+const GOAL_CONTINUATION_DROPPED_OPTIONS = new Set([
+  'continue',
+  'resume',
+  'fork-session',
+  'name',
+  'session-log',
+  'p',
+  'goal',
+  'goal-max-iterations',
+  'goal-check',
+  'goal-continue',
+  // Shown to the person, so never a secret.
+  'api-key',
+]);
+
+/** The arguments that go on with this run's goal under this run's own flags, its publishing included. */
+export function continueGoalArgv(argv: readonly string[], sessionId: string): string[] {
+  return [
+    '--resume',
+    sessionId,
+    '--goal-continue',
+    ...ownFlags(argv, GOAL_CONTINUATION_DROPPED_OPTIONS),
+  ];
+}
+
+/** The flags of `argv` that are not dropped, each in one argument, without positional input. */
+function ownFlags(argv: readonly string[], dropped: ReadonlySet<string>): string[] {
+  const { tokens } = parseArgs({ ...PARSE_ARGS_CONFIG, args: [...argv], tokens: true });
+  const kept: string[] = [];
+  for (const token of tokens) {
+    if (token.kind === 'positional' || token.kind === 'option-terminator') continue;
+    if (dropped.has(token.name)) continue;
+    // Inline form: a value that begins with `-` would otherwise read as a flag in the target run.
+    kept.push(token.value === undefined ? `--${token.name}` : `--${token.name}=${token.value}`);
+  }
+  return kept;
+}
 
 /**
  * The argv for the session a `/cd` starts: this run's own flags — provider, model,
@@ -593,16 +687,8 @@ export function buildWorkspaceMoveArgv(
   argv: readonly string[],
   move: { readonly resumeId: string; readonly movedFrom: string; readonly restricted: boolean },
 ): string[] {
-  const { tokens } = parseArgs({ ...PARSE_ARGS_CONFIG, args: [...argv], tokens: true });
-  const kept: string[] = [];
-  for (const token of tokens) {
-    if (token.kind === 'positional' || token.kind === 'option-terminator') continue;
-    if (WORKSPACE_MOVE_DROPPED_OPTIONS.has(token.name)) continue;
-    // Inline form: a value that begins with `-` would otherwise read as a flag in the target run.
-    kept.push(token.value === undefined ? `--${token.name}` : `--${token.name}=${token.value}`);
-  }
   return [
-    ...kept,
+    ...ownFlags(argv, WORKSPACE_MOVE_DROPPED_OPTIONS),
     '--resume',
     move.resumeId,
     '--moved-from',
