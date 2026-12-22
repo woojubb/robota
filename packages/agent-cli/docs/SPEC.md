@@ -846,14 +846,16 @@ surface starts, so the terminal UI never meets it in its first render.
 Whoever starts a goal names its checks; the agent cannot add, change or skip one, and the framework
 decides from their results whether the goal is satisfied. Publishing belongs to the CLI, not the
 agent: with `--goal-pr` the goal also requires a commit, and the CLI pushes exactly the commit the
-checks ran on, never the branch's later state, and never certifies more than it recorded — the agent's
-summary is quoted as its own account beside the host's record of source, model, calls, cost, checks
-and limits. The agent's commands run without the GitHub token variables, and the push runs none of the
-repository's hooks, because a hook is a file the agent could have changed and this process holds the
-token. That keeps tokens out of ordinary reach; it is no boundary against an unconfined
-shell, which the OS sandbox is. Merging stays with the repository's own gates. An unfinished run keeps
-its work and names the command that continues it, and a satisfied goal whose publishing failed fails
-the run but can repeat that step alone.
+checks ran on, never the branch's later state. It goes only where the repository's settings led when
+the person started the run, because the agent can change those settings. The CLI never certifies more
+than it recorded: the agent's summary stands apart, as inert text, beside the host's record of source,
+model, calls, cost, checks and limits. The agent's commands run without the GitHub token variables,
+and the push runs none of the repository's hooks, because a hook is a file the agent could have
+changed and this process holds the token. That keeps tokens out of ordinary reach; it is no boundary
+against an unconfined shell, which the OS sandbox is. Merging stays with the repository's own gates.
+An interrupted run keeps its work and names the command that continues it; a goal that stopped at its
+limits keeps its work and is over, so the session takes a new one; a satisfied goal whose publishing
+failed fails the run but can repeat that step alone.
 
 ### Destructive actions
 

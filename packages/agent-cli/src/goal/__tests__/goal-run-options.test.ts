@@ -67,7 +67,7 @@ function setting(overrides: Partial<IGoalRunSetting> = {}, branch = 'feat/x'): I
           : line.startsWith('pr list')
             ? '[]'
             : line.startsWith('pr view')
-              ? '{"headRefOid":"c1","comments":[]}'
+              ? '{"headRefOid":"c1","body":"","comments":[]}'
               : 'https://example.test/pull/1',
       ),
       wait: vi.fn(),
@@ -97,6 +97,37 @@ describe('goalRunOptions', () => {
     expect(await onEnded?.(ended())).toMatchObject({
       data: { pullRequest: { url: 'https://example.test/pull/1', commit: 'c1', opened: true } },
     });
+  });
+
+  it('publishes only where the person pointed the run when it started', async () => {
+    const started = setting();
+    const tools = started.publishTools!;
+    let remote = 'git@example.test:acme/app.git';
+    const git: IGitProcessPort = {
+      run: async (args, options) =>
+        args[0] === 'remote'
+          ? { kind: 'exited', stdout: remote, stderr: '', exitCode: 0 }
+          : tools.git.run(args, options),
+    };
+    const push = vi.fn(tools.push.run);
+    const { onEnded } = await goalRunOptions({
+      ...started,
+      publishTools: { ...tools, git, push: { run: push } },
+    });
+    remote = 'git@example.test:other/app.git';
+    const addition = await onEnded?.(ended());
+    expect(addition).toMatchObject({ failed: true });
+    expect(addition?.text).toContain('changed while the goal ran');
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it('says that a goal at its limits is over, and how the session goes on', async () => {
+    const { onEnded } = await goalRunOptions(setting());
+    const stopped = ended({ status: 'stopped', stopReason: 'max-iterations' });
+    const addition = await onEnded?.(stopped);
+    expect(addition?.text).toContain('this goal is over');
+    expect(addition?.text).toContain('--resume s1 --goal <objective>');
+    expect(addition?.data).not.toHaveProperty('continueWith');
   });
 
   it('names a command that goes on with the same goal the same way, publishing included', async () => {

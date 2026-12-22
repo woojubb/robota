@@ -2,6 +2,7 @@
 import { runtimeVersion } from '../startup/version.js';
 import { continueGoalArgv } from '../utils/cli-args.js';
 import {
+  confirmPullRequestTarget,
   createPublishTools,
   publishGoalPullRequest,
   resolvePullRequestTarget,
@@ -16,7 +17,7 @@ import type {
 import type { IGoalState } from '@robota-sdk/agent-interface/session';
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
 import type { IParsedCliArgs } from '../utils/cli-args.js';
-import type { IPublishTools } from './goal-pull-request.js';
+import type { IPublishTools, IPullRequestTarget } from './goal-pull-request.js';
 import type { IGoalRunEvidence } from './goal-run-evidence.js';
 
 export interface IGoalRunSetting {
@@ -44,6 +45,7 @@ export async function goalRunOptions(
   resumed?: IGoalState,
 ): Promise<IHeadlessGoalOptions> {
   const { goalMaxIterations, goalChecks, goalPr } = setting.args;
+  let target: IPullRequestTarget | undefined;
   if (goalPr !== undefined) {
     if (resumed !== undefined && resumed.requirements?.commit !== true) {
       throw new Error(
@@ -51,7 +53,12 @@ export async function goalRunOptions(
           'Resume the session with --goal, --goal-check and --goal-pr instead.',
       );
     }
-    await resolvePullRequestTarget(publishTools(setting), setting.cwd, goalPr, setting.signal);
+    target = await resolvePullRequestTarget(
+      publishTools(setting),
+      setting.cwd,
+      goalPr,
+      setting.signal,
+    );
   }
   const startedAt = Date.now();
   return {
@@ -65,7 +72,7 @@ export async function goalRunOptions(
         }
       : {}),
     signal: setting.signal,
-    onEnded: (run) => finishGoalRun(run, setting, startedAt),
+    onEnded: (run) => finishGoalRun(run, setting, startedAt, target),
   };
 }
 
@@ -80,6 +87,7 @@ async function finishGoalRun(
   run: IHeadlessGoalRun,
   setting: IGoalRunSetting,
   startedAt: number,
+  target: IPullRequestTarget | undefined,
 ): Promise<IHeadlessGoalAddition> {
   const { productRuntime, args, argv, permissionMode, restricted } = setting;
   const { goal, sessionId } = run;
@@ -106,16 +114,21 @@ async function finishGoalRun(
       ? answer('\nThe work so far is kept in the working tree; its session was not saved.')
       : answer(`\nThe work so far is kept. Go on with: ${repeat}`, { continueWith: repeat });
   }
-  if (goal.status !== 'satisfied') return answer('');
+  if (goal.status !== 'satisfied') {
+    const next = args.noSessionPersistence
+      ? ''
+      : ` To go on, resume the session with a new one and the same flags: --resume ${sessionId} --goal <objective>`;
+    return answer(`\nThe work so far is kept, but this goal is over.${next}`);
+  }
   const { commit, branch } = goal.verification?.source ?? {};
-  if (args.goalPr === undefined) {
+  if (target === undefined) {
     return goal.requirements?.commit === true
       ? answer(`\nCommit ${commit} on ${branch} is not published; --goal-pr <base> publishes it.`)
       : answer('');
   }
 
   try {
-    const pullRequest = await publish(run, setting, args.goalPr, evidence);
+    const pullRequest = await publish(run, setting, target, evidence);
     const done = pullRequest.opened ? 'opened' : 'updated';
     return answer(`\nPull request ${done}: ${pullRequest.url}`, { pullRequest });
   } catch (error) {
@@ -137,20 +150,20 @@ async function finishGoalRun(
 async function publish(
   run: IHeadlessGoalRun,
   setting: IGoalRunSetting,
-  base: string,
+  target: IPullRequestTarget,
   evidence: IGoalRunEvidence,
 ): Promise<Awaited<ReturnType<typeof publishGoalPullRequest>>> {
   const { cwd, signal } = setting;
   const { verification, startedFrom } = run.goal;
   const body = renderGoalEvidence(run, evidence);
   const tools = publishTools(setting);
-  const target = await resolvePullRequestTarget(tools, cwd, base, signal);
   const source = verification?.source;
   if (source === undefined || target.branch !== source.branch) {
     throw new Error(
       `${target.branch} is checked out, but the work was verified on ${source?.branch}.`,
     );
   }
+  await confirmPullRequestTarget(tools, cwd, target, signal);
   return publishGoalPullRequest(tools, {
     cwd,
     target,

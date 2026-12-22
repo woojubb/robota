@@ -44,6 +44,8 @@ export interface IPullRequestTarget {
   readonly base: string;
   readonly branch: string;
   readonly remote: string;
+  /** The address behind `remote`. It may carry a credential, so it is compared and never shown. */
+  readonly pushUrl: string;
   /** Who owns the repository `remote` pushes to: another one than `repository`'s for a fork. */
   readonly headOwner: string;
 }
@@ -57,7 +59,11 @@ export interface IGoalPullRequest {
 }
 
 export function createPublishTools(environment: TConfigEnvironment): IPublishTools {
-  const plain: NodeJS.ProcessEnv = commandEnvironment(environment);
+  // Nobody is there to answer a sign-in prompt.
+  const plain: NodeJS.ProcessEnv = {
+    ...commandEnvironment(environment),
+    GIT_TERMINAL_PROMPT: '0',
+  };
   const signedIn: NodeJS.ProcessEnv = { ...plain, GH_PROMPT_DISABLED: '1' };
   for (const name of GITHUB_TOKEN_VARIABLES) {
     delete plain[name];
@@ -103,10 +109,12 @@ async function configured(
   return undefined;
 }
 
+const urlPath = (name: string): string => name.split('/').map(encodeURIComponent).join('/');
+
 /**
  * Works out where the checked-out branch is published, and refuses what would not be a pull request:
- * no branch, a base that does not exist, or a branch that is itself a base. Asked before the goal
- * starts, so a run that could never be published does not spend a turn.
+ * no branch, a base that does not exist, or a branch others build on. Asked before the goal starts, so
+ * a run that could never be published does not spend a turn.
  */
 export async function resolvePullRequestTarget(
   tools: IPublishTools,
@@ -126,9 +134,8 @@ export async function resolvePullRequestTarget(
   if (branch === base || branch === defaultBranchRef?.name) {
     throw new Error(`${branch} is checked out; a pull request needs a branch of its own.`);
   }
-  const path = base.split('/').map(encodeURIComponent).join('/');
   try {
-    await read('gh', 'api', `repos/${repository}/git/ref/heads/${path}`);
+    await read('gh', 'api', `repos/${repository}/git/ref/heads/${urlPath(base)}`);
   } catch (error) {
     signal.throwIfAborted();
     const said = error instanceof Error ? error.message : String(error);
@@ -141,10 +148,52 @@ export async function resolvePullRequestTarget(
       'remote.pushDefault',
       `branch.${branch}.remote`,
     ])) ?? 'origin';
-  const url = await read('git', 'remote', 'get-url', '--push', remote);
-  const owner = /[/:]([^/:]+)\/[^/]+?\/?$/.exec(url)?.[1] ?? '';
-  const baseOwner = repository.split('/')[0] ?? '';
-  return { repository, base, branch, remote, headOwner: owner === '' ? baseOwner : owner };
+  const pushUrl = await read('git', 'remote', 'get-url', '--push', remote);
+  const [baseOwner = ''] = repository.split('/');
+  const [, headOwner = baseOwner, name] =
+    /[/:]([^/:]+)\/([^/]+?)(?:\.git)?\/?$/.exec(pushUrl) ?? [];
+  const pushedTo = sameName(headOwner, baseOwner) ? repository : `${headOwner}/${name}`;
+  if (await isProtected(read, pushedTo, branch)) {
+    throw new Error(
+      `${branch} is a protected branch of ${pushedTo}; a pull request needs a branch of its own.`,
+    );
+  }
+  return { repository, base, branch, remote, pushUrl, headOwner };
+}
+
+const sameName = (one: string, other: string): boolean => one.toLowerCase() === other.toLowerCase();
+
+/** A branch that is not published yet is not protected either. */
+async function isProtected(read: TRead, repository: string, branch: string): Promise<boolean> {
+  try {
+    const path = `repos/${repository}/branches/${urlPath(branch)}`;
+    return (await read('gh', 'api', path, '--jq', '.protected')) === 'true';
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('HTTP 404')) return false;
+    throw error;
+  }
+}
+
+/**
+ * The target again, as the goal leaves it. The agent can change the repository's settings, so one that
+ * no longer leads where it did when the person started the run is refused.
+ */
+export async function confirmPullRequestTarget(
+  tools: IPublishTools,
+  cwd: string,
+  target: IPullRequestTarget,
+  signal: AbortSignal,
+): Promise<void> {
+  const now = await resolvePullRequestTarget(tools, cwd, target.base, signal);
+  const changed = (Object.keys(target) as (keyof IPullRequestTarget)[]).filter(
+    (key) => now[key] !== target[key],
+  );
+  if (changed.length > 0) {
+    throw new Error(
+      `Where this branch is published changed while the goal ran (${changed.join(', ')}). ` +
+        'Check the repository settings before you repeat this step.',
+    );
+  }
 }
 
 export interface IPublishInput {
@@ -168,12 +217,15 @@ export async function publishGoalPullRequest(
   const title = await titleOf(read, commit, startCommit);
 
   // The repository's hooks are files the agent could have changed, and this one call holds the
-  // token; the checks have run, and the repository's own gates judge the pull request.
+  // token; the checks have run, and the repository's own gates judge the pull request. Settings that
+  // push tags or submodules along are overruled: nobody verified those.
   await read(
     'push',
     '-c',
     'core.hooksPath=/dev/null',
     'push',
+    '--no-follow-tags',
+    '--recurse-submodules=no',
     remote,
     `${commit}:refs/heads/${branch}`,
   );
@@ -184,8 +236,7 @@ export async function publishGoalPullRequest(
     await writeFile(bodyFile, body, 'utf8');
     const existing = await openPullRequest(read, target);
     if (existing === undefined) {
-      const [baseOwner] = repository.split('/');
-      const sameOwner = headOwner.toLowerCase() === baseOwner?.toLowerCase();
+      const sameOwner = sameName(headOwner, repository.split('/')[0] ?? '');
       const created = await read(
         'gh',
         ...['pr', 'create', '--repo', repository, '--base', base],
@@ -196,9 +247,9 @@ export async function publishGoalPullRequest(
       await untilAtCommit(tools, read, url, commit, signal);
       return { url, branch, commit, opened: true };
     }
-    const comments = await untilAtCommit(tools, read, existing, commit, signal);
+    const said = await untilAtCommit(tools, read, existing, commit, signal);
     // A step repeated after it had already spoken does not speak twice.
-    if (!comments.some((comment) => comment.body === body)) {
+    if (!said.some((text) => text.replaceAll('\r\n', '\n').trim() === body.trim())) {
       await read('gh', 'pr', 'comment', existing, '--body-file', bodyFile);
     }
     return { url: existing, branch, commit, opened: false };
@@ -228,26 +279,24 @@ async function openPullRequest(
       ...['--state', 'open', '--json', 'url,headRepositoryOwner'],
     ),
   ) as { url: string; headRepositoryOwner: { login: string } | null }[];
-  return found.find(
-    (one) => one.headRepositoryOwner?.login.toLowerCase() === headOwner.toLowerCase(),
-  )?.url;
+  return found.find((one) => sameName(one.headRepositoryOwner?.login ?? '', headOwner))?.url;
 }
 
-/** Waits until GitHub shows the pull request at the verified commit, and gives its comments. */
+/** Waits until GitHub shows the pull request at the verified commit, and gives all it says. */
 async function untilAtCommit(
   tools: IPublishTools,
   read: TRead,
   url: string,
   commit: string,
   signal: AbortSignal,
-): Promise<readonly { body: string }[]> {
+): Promise<readonly string[]> {
   let head = '';
   for (let attempt = 0; attempt < HEAD_POLL_ATTEMPTS; attempt++) {
     if (attempt > 0) await tools.wait(signal);
     const seen = JSON.parse(
-      await read('gh', 'pr', 'view', url, '--json', 'headRefOid,comments'),
-    ) as { headRefOid: string; comments: { body: string }[] };
-    if (seen.headRefOid === commit) return seen.comments;
+      await read('gh', 'pr', 'view', url, '--json', 'headRefOid,body,comments'),
+    ) as { headRefOid: string; body: string; comments: { body: string }[] };
+    if (seen.headRefOid === commit) return [seen.body, ...seen.comments.map(({ body }) => body)];
     head = seen.headRefOid;
   }
   throw new Error(`${url} is at ${head}, not at the verified commit ${commit}.`);

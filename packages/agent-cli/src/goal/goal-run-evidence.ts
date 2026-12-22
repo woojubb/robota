@@ -14,7 +14,7 @@ import type { IGoalState } from '@robota-sdk/agent-interface/session';
 
 const MS_PER_SECOND = 1_000;
 /** GitHub refuses a longer pull request text whole, so what the agent and the goal say is shortened. */
-const REPLY_LIMIT = 20_000;
+const REPLY_LIMIT = 15_000;
 const OBJECTIVE_LIMIT = 1_000;
 
 export interface IGoalRunEvidence {
@@ -99,21 +99,26 @@ function shorten(text: string, limit: number): string {
   return text.length <= limit ? text : `${text.slice(0, limit)} … (shortened)`;
 }
 
+const longestTicks = (text: string): number =>
+  Math.max(0, ...[...text.matchAll(/`+/g)].map(([ticks]) => ticks.length));
+
 /** A code span that survives whatever the text holds. */
 function code(text: string): string {
   const line = text.replace(/\s+/g, ' ');
-  const longest = Math.max(0, ...[...line.matchAll(/`+/g)].map(([ticks]) => ticks.length));
+  const longest = longestTicks(line);
   const fence = '`'.repeat(longest + 1);
   const pad = longest > 0 ? ' ' : '';
   return `${fence}${pad}${line}${pad}${fence}`;
 }
 
-/** Quoted line by line, so no fence or comment the agent left open reaches what the host says. */
+/**
+ * As plain text in a fence of its own: the reply may hold what the agent read somewhere, and no
+ * heading, HTML, mention or closing keyword in it may act, or pass for what the host says.
+ */
 function quote(text: string): string {
-  return shorten(text, REPLY_LIMIT)
-    .split('\n')
-    .map((line) => `> ${line}`.trimEnd())
-    .join('\n');
+  const lines = shorten(text.replace(/\r\n?/g, '\n'), REPLY_LIMIT);
+  const fence = '`'.repeat(Math.max(2, longestTicks(lines)) + 1);
+  return `${fence}text\n${lines}\n${fence}`;
 }
 
 /** The pull request text: the agent's account, then what the host can vouch for, and its limits. */

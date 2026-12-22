@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  confirmPullRequestTarget,
   createPublishTools,
   publishGoalPullRequest,
   resolvePullRequestTarget,
@@ -46,9 +47,10 @@ function toolsWith(git: TAnswers = {}, gh: TAnswers = {}, push: TAnswers = {}) {
     push: tool(push),
     gh: tool({
       'repo view': '{"nameWithOwner":"acme/app","defaultBranchRef":{"name":"main"}}',
+      'api repos/acme/app/branches/': { exitCode: 1, stderr: 'gh: Branch not found (HTTP 404)' },
       'pr list': '[]',
       'pr create': 'https://example.test/pull/7\n',
-      'pr view': '{"headRefOid":"c1","comments":[]}',
+      'pr view': '{"headRefOid":"c1","body":"evidence","comments":[]}',
       ...gh,
     }),
     wait: vi.fn(async () => undefined),
@@ -66,6 +68,7 @@ describe('resolvePullRequestTarget', () => {
       base: 'develop',
       branch: 'feat/x',
       remote: 'origin',
+      pushUrl: 'git@github.com:acme/app.git',
       headOwner: 'acme',
     });
     const fork = toolsWith({
@@ -86,9 +89,39 @@ describe('resolvePullRequestTarget', () => {
       { 'api repos/acme/app/git/ref/heads/develop': { exitCode: 1, stderr: 'Not Found' } },
       /has no branch develop.*Not Found/,
     ],
+    [
+      'the branch is one others build on',
+      { 'branch --show-current': 'release/next' },
+      { 'api repos/acme/app/branches/release/next --jq .protected': 'true\n' },
+      /release\/next is a protected branch of acme\/app/,
+    ],
+    [
+      'GitHub does not say whether it is',
+      {},
+      { 'api repos/acme/app/branches/': { exitCode: 1, stderr: 'gh: HTTP 502' } },
+      /HTTP 502/,
+    ],
     ['gh is not signed in', {}, { 'repo view': { exitCode: 4, stderr: 'gh auth login' } }, /auth/],
   ])('refuses when %s', async (_, git, gh, reason) => {
     await expect(resolveTarget(toolsWith(git, gh as TAnswers))).rejects.toThrow(reason);
+  });
+});
+
+describe('confirmPullRequestTarget', () => {
+  it('refuses a target the repository settings no longer lead to, without showing its address', async () => {
+    const chosen = await resolveTarget(toolsWith());
+    await confirmPullRequestTarget(toolsWith(), '/w', chosen, signal);
+
+    const moved = [
+      toolsWith({ 'config --get remote.pushDefault': 'mine\n' }),
+      toolsWith({}, { 'repo view': '{"nameWithOwner":"other/app","defaultBranchRef":null}' }),
+      toolsWith({ 'remote get-url': 'https://me:hunter2@elsewhere.test/acme/app.git' }),
+    ];
+    for (const [index, named] of ['remote', 'repository', 'pushUrl'].entries()) {
+      const refusal = confirmPullRequestTarget(moved[index]!, '/w', chosen, signal);
+      await expect(refusal).rejects.toThrow(named);
+      await expect(refusal).rejects.not.toThrow('hunter2');
+    }
   });
 });
 
@@ -97,6 +130,7 @@ const target: IPullRequestTarget = {
   base: 'develop',
   branch: 'feat/x',
   remote: 'origin',
+  pushUrl: 'git@github.com:acme/app.git',
   headOwner: 'acme',
 };
 const publish = (tools: IPublishTools, overrides: object = {}) =>
@@ -111,7 +145,7 @@ const publish = (tools: IPublishTools, overrides: object = {}) =>
   });
 
 describe('publishGoalPullRequest', () => {
-  it('pushes the verified commit itself, without repository hooks, and opens a pull request', async () => {
+  it('pushes the verified commit and nothing else, and opens a pull request', async () => {
     const tools = toolsWith();
     expect(await publish(tools)).toEqual({
       url: 'https://example.test/pull/7',
@@ -120,7 +154,7 @@ describe('publishGoalPullRequest', () => {
       opened: true,
     });
     expect(tools.push.calls).toEqual([
-      '-c core.hooksPath=/dev/null push origin c1:refs/heads/feat/x',
+      '-c core.hooksPath=/dev/null push --no-follow-tags --recurse-submodules=no origin c1:refs/heads/feat/x',
     ]);
     expect(tools.gh.calls.join('\n')).toMatch(
       /pr create --repo acme\/app --base develop --head feat\/x --title First subject --body-file /,
@@ -142,7 +176,10 @@ describe('publishGoalPullRequest', () => {
       {},
       {
         'pr list': list,
-        'pr view': ['{"headRefOid":"c0","comments":[]}', '{"headRefOid":"c1","comments":[]}'],
+        'pr view': [
+          '{"headRefOid":"c0","body":"","comments":[]}',
+          '{"headRefOid":"c1","body":"","comments":[]}',
+        ],
       },
     );
     expect(await publish(tools)).toMatchObject({
@@ -155,12 +192,15 @@ describe('publishGoalPullRequest', () => {
     expect(said[0]).toContain('pull/3');
   });
 
-  it('does not repeat evidence that is already there', async () => {
+  it.each([
+    ['a comment', { body: '', comments: [{ body: 'evidence' }] }],
+    ['the pull request itself', { body: 'evidence\r\n', comments: [] }],
+  ])('does not repeat evidence that is already there as %s', async (_, seen) => {
     const tools = toolsWith(
       {},
       {
         'pr list': '[{"url":"u","headRepositoryOwner":{"login":"acme"}}]',
-        'pr view': '{"headRefOid":"c1","comments":[{"body":"evidence"}]}',
+        'pr view': JSON.stringify({ headRefOid: 'c1', ...seen }),
       },
     );
     await publish(tools);
@@ -188,7 +228,7 @@ describe('publishGoalPullRequest', () => {
   });
 
   it('fails when the pull request never shows the verified commit', async () => {
-    const tools = toolsWith({}, { 'pr view': '{"headRefOid":"zz","comments":[]}' });
+    const tools = toolsWith({}, { 'pr view': '{"headRefOid":"zz","body":"","comments":[]}' });
     await expect(publish(tools)).rejects.toThrow(/is at zz, not at the verified commit/);
   });
 });

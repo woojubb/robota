@@ -201,7 +201,8 @@ merged: your review and CI decide that. To hand back a finding, resume the sessi
 the same flags; the open pull request is updated.
 
 A run that is interrupted or fails keeps its work, its session and its checks. Go on with it with
-`__PRODUCT_CLI_NAME__ --resume <id|name> --goal-continue`. If only the pull request step failed, the same command with
+`__PRODUCT_CLI_NAME__ --resume <id|name> --goal-continue`. A goal that stopped at its turn budget or without
+progress is over: resume the session with a new `--goal` and the same flags. If only the pull request step failed, the same command with
 `--goal-pr <base>` repeats that step without asking the model again.
 
 With `--output-format json` the one result line carries the whole goal under `data.goal`, including

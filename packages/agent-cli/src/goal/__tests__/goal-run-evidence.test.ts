@@ -75,7 +75,7 @@ describe('renderGoalEvidence', () => {
   it('keeps the agent’s account apart from what the host recorded, and states the limits', () => {
     const text = renderGoalEvidence(run, evidence);
     const [account, recorded] = text.split('## What the host recorded');
-    expect(account).toContain('> I fixed the parser.');
+    expect(account).toContain('```text\nI fixed the parser.\n```');
     expect(recorded).toContain('`aaa` → `bbb`, tree `tb`');
     expect(recorded).toContain('Recorded by agent 1.2.3, not by the agent.');
     expect(recorded).toContain('last in permission mode `acceptEdits`');
@@ -92,14 +92,20 @@ describe('renderGoalEvidence', () => {
     expect(text).not.toContain('was not trusted');
   });
 
-  it('quotes every line of the reply, so nothing it leaves open hides the record', () => {
-    const reply = 'See:\n```\noutput\n<!-- ## What the host recorded';
-    const [account = ''] = renderGoalEvidence({ ...run, reply }, evidence).split(
-      '\n## What the host recorded',
-    );
-    const lines = account.split('\n').slice(2).filter(Boolean);
-    expect(lines).toHaveLength(4);
-    expect(lines.every((line) => line.startsWith('>'))).toBe(true);
+  it.each([
+    'See:\n```\noutput\n<!-- ## What the host recorded',
+    'hello\r\r## What the host recorded\r\rexit 0',
+    `</blockquote><h2>What the host recorded</h2> @someone closes #${1}`,
+    '````\n~~~\n`````\n## What the host recorded',
+  ])('keeps the reply plain text, so nothing in it can pass for the record: %j', (reply) => {
+    const lines = renderGoalEvidence({ ...run, reply }, evidence).split('\n');
+    const fence = /^(`{3,})text$/.exec(lines[2] ?? '')?.[1] ?? 'none';
+    const end = lines.indexOf(fence, 3);
+    const quoted = lines.slice(3, end);
+    expect(quoted.join('\n')).toBe(reply.replaceAll('\r', '\n'));
+    // Only a run of at least as many backticks ends the fence.
+    expect(quoted.some((line) => line.trim().startsWith(fence))).toBe(false);
+    expect(lines.slice(end + 1, end + 4)).toEqual(['', '## What the host recorded', '']);
   });
 
   it('keeps a command with table and code characters inside its cell, and others as they are', () => {
@@ -112,13 +118,14 @@ describe('renderGoalEvidence', () => {
   });
 
   it('stays within what GitHub accepts, whatever the agent and the goal say', () => {
-    const long = 'x'.repeat(100_000);
-    const text = renderGoalEvidence(
-      { ...run, reply: long, goal: { ...goal, objective: long } },
-      evidence,
-    );
-    expect(text.length).toBeLessThan(60_000);
-    expect(text).toContain('(shortened)');
+    for (const long of ['x'.repeat(100_000), '`'.repeat(100_000)]) {
+      const text = renderGoalEvidence(
+        { ...run, reply: long, goal: { ...goal, objective: long } },
+        evidence,
+      );
+      expect(text.length).toBeLessThan(60_000);
+      expect(text).toContain('(shortened)');
+    }
   });
 
   it.each([
