@@ -223,6 +223,7 @@ export async function executePromptTurn(
       preparedPrompt.promptFileReferenceRecords,
       ctx.getSession().getModelId(),
       spanCollector.providerCalls,
+      spanCollector.toolBodies,
     );
     history.push(messageToHistoryEntry(createAssistantMessage(result.response)));
     // Drain the turn's spans before its usage observation, which the reducer takes as the turn
@@ -240,6 +241,7 @@ export async function executePromptTurn(
         ctx.getSession().getContextState(),
         ctx.getSession().getModelId(),
         spanCollector.providerCalls,
+        spanCollector.toolBodies,
       );
       pushToolSummaryToHistory({ activeTools: ctx.getActiveTools(), history });
       ctx.clearStreaming();
