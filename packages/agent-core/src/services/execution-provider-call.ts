@@ -77,6 +77,7 @@ export async function callProviderWithIdleTimeout(
 
   const originalOnTextDelta = options.onTextDelta;
   const originalOnThinkingDelta = options.onThinkingDelta;
+  const originalOnRawPayload = options.onProviderNativeRawPayload;
   const guardedOptions: IChatOptions = {
     ...options,
     signal: controller.signal,
@@ -93,6 +94,12 @@ export async function callProviderWithIdleTimeout(
     onThinkingDelta: (delta: string): void => {
       resetIdleTimer();
       originalOnThinkingDelta?.(delta);
+    },
+    // Neither is a stream silent that carries no text: a model that thinks without showing it, or
+    // writes a long tool input, sends events for minutes before the first delta anyone reads.
+    onProviderNativeRawPayload: (payload): void => {
+      resetIdleTimer();
+      originalOnRawPayload?.(payload);
     },
   };
 
