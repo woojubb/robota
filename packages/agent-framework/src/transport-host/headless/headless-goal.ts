@@ -103,6 +103,8 @@ export async function continueHeadlessGoal(
     return writeGoalEnd(context, end, options);
   }
   let error: Error | undefined;
+  // The product's step uses git in the workspace, so it is not taken where that is no longer safe.
+  let step = options;
   try {
     await initialized();
     if (goal === null) error = new Error('This session has no goal to continue.');
@@ -111,7 +113,15 @@ export async function continueHeadlessGoal(
   }
   const reply =
     goal === null || error !== undefined ? '' : lastReply(goal, session.getFullHistory());
-  return writeGoalEnd(context, { goal, reply, ...(error !== undefined ? { error } : {}) }, options);
+  if (error === undefined) {
+    try {
+      await session.confirmGoalSettings?.(options.signal ?? new AbortController().signal);
+    } catch (refusal) {
+      error = toError(refusal);
+      step = {};
+    }
+  }
+  return writeGoalEnd(context, { goal, reply, ...(error !== undefined ? { error } : {}) }, step);
 }
 
 function toError(error: unknown): Error {

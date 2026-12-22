@@ -2831,10 +2831,13 @@ export class InteractiveSession
     const abort = new AbortController();
     this.goalChecksAbort = abort;
     try {
-      const reading = await this.createGoalCheckPort().readSource(abort.signal);
+      const reading = await this.createGoalCheckPort().readSource(
+        abort.signal,
+        goal.startedSettings,
+      );
       const problem = requirements.commit ? commitStartProblem(reading) : undefined;
       if (problem !== undefined) throw new Error(problem);
-      const recorded = this.goalController.recordStart(goal.id, reading?.source);
+      const recorded = this.goalController.recordStart(goal.id, reading.source, reading.settings);
       if (recorded === null) throw new Error('The goal was cancelled before it started.');
       return recorded;
     } catch (error) {
@@ -2847,6 +2850,15 @@ export class InteractiveSession
     } finally {
       this.goalChecksAbort = undefined;
     }
+  }
+
+  /**
+   * Throws when the repository no longer has the git settings the goal started with. Asked before the
+   * host does anything more with a goal that has ended, since other turns may have run meanwhile.
+   */
+  async confirmGoalSettings(signal: AbortSignal): Promise<void> {
+    const settings = this.goalController.getState()?.startedSettings;
+    if (settings !== undefined) await this.createGoalCheckPort().readSource(signal, settings);
   }
 
   /** The current goal state, or `null` when no goal has been set. */
@@ -2994,6 +3006,7 @@ export class InteractiveSession
         requirements,
         iteration: goal.iterations,
         ...(goal.startedFrom !== undefined ? { startedFrom: goal.startedFrom } : {}),
+        ...(goal.startedSettings !== undefined ? { startedSettings: goal.startedSettings } : {}),
         signal: abort.signal,
       });
       this.histTracker.append(

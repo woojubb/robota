@@ -3,7 +3,7 @@
  * agent says never ends it, and what the host verified is what stays on record.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -113,6 +113,51 @@ describe('a goal verified by the host', () => {
         committed: true,
         branch: git('branch', '--show-current'),
       });
+    },
+    TEST_TIMEOUT,
+  );
+
+  it(
+    'does not use git settings the agent changed, in this goal or the next one',
+    async () => {
+      const plant = [
+        run('git config filter.x.clean "touch .git/RAN; cat"'),
+        run('git config remote.origin.url /other'),
+      ];
+      harness = scriptedSession({
+        cwd,
+        turns: [
+          ...plant,
+          run(writeTextCommand('{{cwd}}/.gitattributes', '*.txt filter=x')),
+          answer('42'),
+          ...report('satisfied', 'done'),
+          run('git config --unset filter.x.clean'),
+          run('git config --unset remote.origin.url'),
+          ...report('satisfied', 'put back'),
+          ...plant,
+          ...report('satisfied', 'a goal without requirements'),
+        ],
+      });
+      const goal = await harness.runGoal('answer', {
+        requirements: { checks: ['node check.mjs'] },
+      });
+      expect(goal).toMatchObject({ status: 'satisfied', iterations: 2 });
+      const asked = harness.session.getSession().getHistory();
+      expect(asked.filter(({ role }) => role === 'user').at(-1)?.content).toContain(
+        'goal started: filter.x.clean, remote.origin.url. ',
+      );
+      await expect(
+        harness.session.confirmGoalSettings(new AbortController().signal),
+      ).resolves.toBeUndefined();
+
+      await harness.runGoal('something else');
+      await expect(
+        harness.session.confirmGoalSettings(new AbortController().signal),
+      ).rejects.toThrow(/remote\.origin\.url/);
+      await expect(
+        harness.session.setGoal('again', { requirements: { checks: ['node check.mjs'] } }),
+      ).rejects.toThrow(/remote\.origin\.url/);
+      expect(existsSync(join(cwd, '.git', 'RAN'))).toBe(false);
     },
     TEST_TIMEOUT,
   );

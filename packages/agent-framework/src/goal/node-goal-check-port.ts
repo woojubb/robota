@@ -13,6 +13,13 @@ import { createShellTool } from '@robota-sdk/agent-tools/node';
 
 import { gitFailureMessage } from '../git/git-process.js';
 import { isNotAGitRepositoryFailure } from '../git/project-status-read.js';
+import {
+  innerPath,
+  linkedRepositories,
+  readInnerSettings,
+  readSettings,
+  withoutHooks,
+} from '../git/repository-settings.js';
 
 import type {
   IGoalCheckPort,
@@ -20,12 +27,12 @@ import type {
   IGoalSourceReading,
 } from './goal-check-port.js';
 import type { IGitProcessPort } from '../git/git-process.js';
+import type { ISettingsReading } from '../git/repository-settings.js';
 import type { IToolInvocationResult } from '@robota-sdk/agent-tools';
 
 /** The longest the shell tool lets one command run. */
 const GOAL_CHECK_TIMEOUT_MS = 600_000;
 const PATHS_PER_CALL = 200;
-const GITLINK_MODE = '160000';
 /** What stands between the two streams in the shell tool's output. */
 const STDERR_MARK = '\nstderr:\n';
 const STREAM_TAIL_LENGTH = 1_900;
@@ -66,14 +73,17 @@ async function readRepository(
   port: IGitProcessPort,
   cwd: string,
   signal: AbortSignal,
-): Promise<IGoalSourceReading | undefined> {
+  settings: ISettingsReading,
+  path = '',
+): Promise<Omit<IGoalSourceReading, 'settings'>> {
+  if (path === '') await readSettings(port, cwd, path, settings, signal);
   const head = await port.run(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], {
     cwd,
     signal,
   });
   // Exit code 1 is a repository without a commit; anything else git says is a repository it cannot read.
   if (head.kind === 'exited' && (head.exitCode === 1 || isNotAGitRepositoryFailure(head.stderr))) {
-    return undefined;
+    return { uncommitted: [] };
   }
   const directory = await mkdtemp(join(tmpdir(), 'goal-source-'));
   const indexFile = join(directory, 'index');
@@ -81,11 +91,7 @@ async function readRepository(
   // every path is told from there, wherever in it the session works.
   let root = cwd;
   const run = async (args: readonly string[], options: { indexFile?: string }): Promise<string> => {
-    const outcome = await port.run(['-c', 'core.fsmonitor=false', ...args], {
-      cwd: root,
-      signal,
-      ...options,
-    });
+    const outcome = await port.run(args, { cwd: root, signal, ...options });
     const failure = gitFailureMessage(args[0] ?? '', outcome);
     if (failure !== undefined || outcome.kind !== 'exited') {
       throw new Error(`The working tree cannot be read: ${failure}`);
@@ -94,6 +100,8 @@ async function readRepository(
   };
   const line = async (...args: string[]): Promise<string> => (await run(args, {})).trim();
   const git: TGit = (...args) => run(args, { indexFile });
+  const links = async (): Promise<string[]> =>
+    linkedRepositories(root, await git('ls-files', '--stage', '-z'));
   try {
     root = await line('rev-parse', '--show-toplevel');
     const commit = await line('rev-parse', '--verify', 'HEAD^{commit}');
@@ -107,6 +115,10 @@ async function readRepository(
       await utimes(indexFile, atime, mtime);
     } else {
       await git('read-tree', commit);
+    }
+    // Those of the index about to be compared: the repository's own one may be gone.
+    for (const link of await links()) {
+      await readInnerSettings(port, join(root, link), innerPath(path, link), settings, signal);
     }
     await showHiddenEntries(git, root);
     await git('add', '--all');
@@ -138,20 +150,18 @@ async function readRepository(
         ? declared.stdout.split('\n').map((entry) => entry.slice(entry.indexOf(' ') + 1))
         : [],
     );
-    for (const entry of paths(await git('ls-files', '--stage', '-z'))) {
-      if (!entry.startsWith(GITLINK_MODE)) continue;
-      const path = entry.slice(entry.indexOf('\t') + 1);
-      const inner = join(root, path);
-      if (!existsSync(join(inner, '.git'))) continue;
-      const reading = await readRepository(port, inner, signal);
-      const undeclared = !modules.has(path);
-      if (reading === undefined || (reading.source.committed && !undeclared)) continue;
+    for (const link of await links()) {
+      const inner = join(root, link);
+      await readInnerSettings(port, inner, innerPath(path, link), settings, signal);
+      const reading = await readRepository(port, inner, signal, settings, innerPath(path, link));
+      const undeclared = !modules.has(link);
+      if (reading.source === undefined || (reading.source.committed && !undeclared)) continue;
       uncommitted.push(
         ...(undeclared
-          ? [`${path} (a repository of its own, so its files are not in this commit)`]
-          : reading.uncommitted.map((file) => `${path}/${file}`)),
+          ? [`${link} (a repository of its own, so its files are not in this commit)`]
+          : reading.uncommitted.map((file) => `${link}/${file}`)),
       );
-      tree = createHash('sha256').update(`${tree}\0${path}\0${reading.source.tree}`).digest('hex');
+      tree = createHash('sha256').update(`${tree}\0${link}\0${reading.source.tree}`).digest('hex');
     }
     return {
       source: {
@@ -177,9 +187,10 @@ function endOfStreams(output: string): string {
 }
 
 export function createNodeGoalCheckPort(
-  git: IGitProcessPort,
+  gitProcess: IGitProcessPort,
   context: IGoalCheckPortContext,
 ): IGoalCheckPort {
+  const git = withoutHooks(gitProcess);
   const { cwd, sandboxClient, shellExecutable } = context;
   if (sandboxClient !== undefined && sandboxClient.filesystem !== 'shared') {
     throw new Error(
@@ -193,7 +204,11 @@ export function createNodeGoalCheckPort(
   });
 
   return {
-    readSource: (signal) => readRepository(git, cwd, signal),
+    async readSource(signal, expected) {
+      const settings: ISettingsReading = { expected, found: new Map() };
+      const reading = await readRepository(git, cwd, signal, settings);
+      return { ...reading, settings: Object.fromEntries(settings.found) };
+    },
 
     async isPartOf(commit, tip, signal) {
       const outcome = await git.run(['merge-base', '--is-ancestor', commit, tip], { cwd, signal });

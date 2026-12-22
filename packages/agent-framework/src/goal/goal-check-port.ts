@@ -5,21 +5,32 @@
  */
 
 import type { ISandboxClient } from '@robota-sdk/agent-tools';
-import type { IGoalCheckResult, IGoalSource } from '@robota-sdk/agent-interface/session';
+import type {
+  IGoalCheckResult,
+  IGoalSource,
+  IGoalState,
+} from '@robota-sdk/agent-interface/session';
 
 /** The source, with what the framework needs to judge it beside what it records. */
 export interface IGoalSourceReading {
-  readonly source: IGoalSource;
-  /** Paths whose content the commit does not hold; empty exactly when `source.committed`. */
+  /** Absent where there is no repository or no commit yet. */
+  readonly source?: IGoalSource;
+  /** Paths whose content the commit does not hold; empty when `source.committed`. */
   readonly uncommitted: readonly string[];
+  /** The settings the repository and those inside it were read with, as `IGoalState` keeps them. */
+  readonly settings?: IGoalState['startedSettings'];
 }
 
 export interface IGoalCheckPort {
   /**
-   * The commit and working tree now, submodules included; undefined where there is no repository or
-   * no commit yet. Throws, with git's own words, when there is one that cannot be read.
+   * The commit and working tree now, submodules included. Throws, with git's own words, when there is
+   * a repository that cannot be read. With `settings`, it also throws, before git can run or reach
+   * anything they name, when the git settings are no longer those.
    */
-  readSource(signal: AbortSignal): Promise<IGoalSourceReading | undefined>;
+  readSource(
+    signal: AbortSignal,
+    settings?: IGoalState['startedSettings'],
+  ): Promise<IGoalSourceReading>;
   /** Whether `commit` was already part of the history that ends at `tip`. */
   isPartOf(commit: string, tip: string, signal: AbortSignal): Promise<boolean>;
   /** Runs one command as the session's own shell commands run: same shell, sandbox and environment. */

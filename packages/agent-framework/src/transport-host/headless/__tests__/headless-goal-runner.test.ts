@@ -370,6 +370,19 @@ describe('headless runGoal', () => {
       ).toBe(GOAL_NOT_SATISFIED_EXIT_CODE);
     });
 
+    it('takes no product step with an ended goal whose git settings changed', async () => {
+      const onEnded = vi.fn();
+      const goal = goalState({ stopReason: 'satisfied' });
+      const session = Object.assign(
+        createFakeSession(() => undefined, { getGoalState: () => goal }),
+        { confirmGoalSettings: () => Promise.reject(new Error('settings changed')) },
+      );
+      const runner = createHeadlessRunner({ session, outputFormat: 'text', output: processOutput });
+      expect(await runner.continueGoal({ onEnded })).toBe(1);
+      expect(stderrChunks.join('')).toContain('settings changed');
+      expect(onEnded).not.toHaveBeenCalled();
+    });
+
     it('refuses a session without a goal', async () => {
       expect(await continued(null).continueGoal()).toBe(1);
     });

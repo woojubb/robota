@@ -69,8 +69,10 @@ export function createPublishTools(environment: TConfigEnvironment): IPublishToo
     delete plain[name];
     if (environment[name] !== undefined) signedIn[name] = environment[name];
   }
+  const git = createGitProcess({ env: plain });
   return {
-    git: createGitProcess({ env: plain }),
+    // What git looks up can be missing and fetched, which runs hooks the agent could have written.
+    git: { run: (args, options) => git.run(['-c', 'core.hooksPath=/dev/null', ...args], options) },
     push: createGitProcess({ env: signedIn }),
     gh: createGitProcess({ executable: 'gh', env: signedIn }),
     wait: (signal) => delay(HEAD_POLL_MS, undefined, { signal }),

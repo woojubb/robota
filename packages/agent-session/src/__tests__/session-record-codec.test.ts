@@ -307,6 +307,7 @@ function maximalRecord(): IInteractiveSessionRecord {
       progress: [{ iteration: 1, signal: 'continue', reason: 'more to do' }],
       requirements: { checks: ['pnpm test', 'pnpm lint'], commit: true },
       startedFrom: { commit: 'c0', tree: 't0', committed: true, branch: 'feat/x' },
+      startedSettings: { '': { 'filter.x.clean': 'd1' }, lib: { 'remote.origin.url': 'd2' } },
       endedAt: '2026-08-01T00:08:30.000Z',
       verification: {
         iteration: 1,
@@ -690,6 +691,7 @@ describe('decodeInteractiveSessionRecord — every nested family reports its pat
     ['goal requirement', 'goal.requirements.checks[0]', 7],
     ['goal commit requirement', 'goal.requirements.commit', false],
     ['goal source', 'goal.startedFrom.committed', 'yes'],
+    ['goal settings', 'goal.startedSettings.lib.setting', 7],
     ['goal check', 'goal.verification.checks[0].exitCode', 'zero'],
     ['plan', 'plan.phase', 'pending'],
     ['plan step', 'plan.steps[0].status', 'started'],
