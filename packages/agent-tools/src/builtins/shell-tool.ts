@@ -290,7 +290,7 @@ async function runShell(
       });
     });
 
-    child.on('close', (code: number | null) => {
+    child.on('close', (code: number | null, killedBy: NodeJS.Signals | null) => {
       child.stdin?.end();
       ownerPipe?.end();
       // Always, even after a timeout or an abort already settled: the sandbox undoes what it must.
@@ -308,14 +308,19 @@ async function runShell(
       const stdout = stdoutOutput.toString();
       const stderr = stderrOutput.toString();
 
-      const exitCode = code ?? 0;
       const combined = stderr ? `${stdout}\nstderr:\n${stderr}` : stdout;
       const output = note === undefined ? combined : `${combined}\n${note}`;
+      if (code === null) {
+        // Killed from outside (out of memory, a kill of its group): it has no exit code, and must
+        // not read as one that ended well.
+        settle({ success: false, output, error: `Command was terminated by ${killedBy ?? 'a signal'}` });
+        return;
+      }
 
       settle({
         success: true,
         output,
-        exitCode,
+        exitCode: code,
       });
     });
   });

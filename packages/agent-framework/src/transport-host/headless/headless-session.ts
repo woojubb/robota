@@ -1,9 +1,12 @@
 import type { TExecutionProvider, TModelEffortSelection } from '@robota-sdk/agent-core';
 import type {
   ISessionCommands,
+  ISessionConversationRead,
   ISessionEvents,
+  ISessionExecutionState,
   ISessionGoal,
   ISessionIdentity,
+  ISessionTurnControl,
   ISessionTurnSubmission,
 } from '@robota-sdk/agent-interface/session';
 
@@ -21,6 +24,9 @@ export interface IHeadlessSession
     ISessionEvents,
     ISessionCommands,
     ISessionGoal,
+    Pick<ISessionTurnControl, 'abort'>,
+    Pick<ISessionExecutionState, 'isExecuting'>,
+    Pick<ISessionConversationRead, 'getFullHistory'>,
     Omit<ISessionIdentity, 'getSession'> {
   /** The effort source is read only when the run reports effort. */
   getSession(): ReturnType<ISessionIdentity['getSession']> & Partial<IHeadlessEffortSource>;

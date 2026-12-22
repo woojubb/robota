@@ -4,22 +4,24 @@ import {
   formatEffortResolution,
   getSessionId,
   readSessionEffort,
-  writeGoalStoppedResult,
   writeJsonResult,
 } from './headless-output.js';
+import { continueHeadlessGoal, runHeadlessGoal } from './headless-goal.js';
 import { executeSlashCommandIfPresent, subscribeStreamJsonEvents } from './headless-stream-json.js';
 import { humanizeApiError } from '../../utils/error-humanizer.js';
-export {
-  getSessionId,
-  GOAL_NOT_SATISFIED_EXIT_CODE,
-  resolveErrorCode,
-  writeJsonResult,
-} from './headless-output.js';
+export { getSessionId, resolveErrorCode, writeJsonResult } from './headless-output.js';
+export { GOAL_NOT_SATISFIED_EXIT_CODE } from './headless-goal.js';
+export type {
+  IHeadlessGoalAddition,
+  IHeadlessGoalOptions,
+  IHeadlessGoalRun,
+} from './headless-goal.js';
 
+import type { IHeadlessGoalContext, IHeadlessGoalOptions } from './headless-goal.js';
 import type { IHeadlessOutput, TEffortReader } from './headless-output.js';
 import type { IHeadlessSession } from './headless-session.js';
 import type { IProviderErrorGuidance } from '../../utils/error-humanizer.js';
-import type { IExecutionResult, IGoalEvent } from '@robota-sdk/agent-interface/session';
+import type { IExecutionResult } from '@robota-sdk/agent-interface/session';
 import type { TOutputFormat } from './headless-output-format.js';
 
 export { OUTPUT_FORMATS } from './headless-output-format.js';
@@ -29,11 +31,6 @@ export type { IHeadlessOutput, IHeadlessTextSink } from './headless-output.js';
 /** Normalize a caught unknown into an Error for the error/exit-code handlers. */
 function toError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
-}
-
-/** Options for an autonomous headless goal run. */
-export interface IHeadlessGoalOptions {
-  maxIterations?: number;
 }
 
 export interface IHeadlessRunnerOptions {
@@ -49,10 +46,18 @@ export interface IHeadlessRunnerOptions {
 export function createHeadlessRunner(options: IHeadlessRunnerOptions): {
   run: (prompt: string) => Promise<number>;
   runGoal: (objective: string, goalOptions?: IHeadlessGoalOptions) => Promise<number>;
+  continueGoal: (goalOptions?: Pick<IHeadlessGoalOptions, 'signal' | 'onEnded'>) => Promise<number>;
 } {
   const { session, output, outputFormat, reportEffort, providerErrorGuidance } = options;
   const readEffort: TEffortReader | undefined =
     reportEffort === true ? () => readSessionEffort(session) : undefined;
+  const goalContext: IHeadlessGoalContext = {
+    session,
+    output,
+    outputFormat,
+    readEffort,
+    providerErrorGuidance,
+  };
   return {
     run: (prompt: string): Promise<number> => {
       if (outputFormat === 'text')
@@ -60,61 +65,9 @@ export function createHeadlessRunner(options: IHeadlessRunnerOptions): {
       if (outputFormat === 'json') return runJsonFormat(output, session, prompt, readEffort);
       return runStreamJsonFormat(output, session, prompt, readEffort);
     },
-    runGoal: (objective: string, goalOptions: IHeadlessGoalOptions = {}): Promise<number> =>
-      runGoalFormat(
-        output,
-        session,
-        objective,
-        goalOptions,
-        outputFormat,
-        readEffort,
-        providerErrorGuidance,
-      ),
+    runGoal: (objective, goalOptions = {}) => runHeadlessGoal(goalContext, objective, goalOptions),
+    continueGoal: (goalOptions = {}) => continueHeadlessGoal(goalContext, goalOptions),
   };
-}
-
-/**
- * Drive an autonomous goal to completion in headless mode. Streams each turn's response
- * for progress, then resolves when the goal stops: exit 0 if satisfied, {@link GOAL_NOT_SATISFIED_EXIT_CODE}
- * if it stopped at a bound (max-iterations / no-progress / cancelled), or 1 on a turn error.
- */
-function runGoalFormat(
-  output: IHeadlessOutput,
-  session: IHeadlessSession,
-  objective: string,
-  goalOptions: IHeadlessGoalOptions,
-  outputFormat: TOutputFormat,
-  readEffort?: TEffortReader,
-  providerErrorGuidance?: IProviderErrorGuidance,
-): Promise<number> {
-  return new Promise<number>((resolve) => {
-    const cleanup = (): void => {
-      session.off('complete', onComplete);
-      session.off('error', onError);
-      session.off('goal_event', onGoal);
-    };
-    const onComplete = (result: IExecutionResult): void => {
-      if (result.response) output.stdout.write(result.response + '\n');
-    };
-    const onError = (error: Error): void => {
-      cleanup();
-      if (outputFormat === 'text')
-        output.stderr.write(humanizeApiError(error, providerErrorGuidance) + '\n');
-      else writeJsonResult(output, getSessionId(session), '', 'error', error);
-      resolve(1);
-    };
-    const onGoal = (event: IGoalEvent): void =>
-      writeGoalStoppedResult(output, session, event, outputFormat, readEffort, cleanup, resolve);
-
-    session.on('complete', onComplete);
-    session.on('error', onError);
-    session.on('goal_event', onGoal);
-
-    void session.setGoal(
-      objective,
-      goalOptions.maxIterations ? { maxIterations: goalOptions.maxIterations } : {},
-    );
-  });
 }
 
 /**

@@ -11,19 +11,27 @@
 import { atKey, setOptional } from './decode-outcome.js';
 import {
   decodeArray,
+  decodeBoolean,
   decodeDeclaredObject,
   decodeInteger,
   decodeLiteral,
+  decodeNumber,
   decodeOptional,
   decodeString,
+  decodeStringArray,
   decodeTimestampString,
+  decodeTrue,
 } from './scalars.js';
 
 import type { TDecodeIssues } from './decode-outcome.js';
 import type {
   IActiveBranchPointer,
+  IGoalCheckResult,
   IGoalProgressEntry,
+  IGoalRequirements,
+  IGoalSource,
   IGoalState,
+  IGoalVerification,
   IPlanArtifact,
   IPlanStep,
   TGoalStatus,
@@ -73,6 +81,99 @@ function decodeGoalProgressEntry(
   return { iteration, signal, reason };
 }
 
+function decodeGoalSource(
+  value: unknown,
+  path: string,
+  issues: TDecodeIssues,
+): IGoalSource | undefined {
+  const raw = decodeDeclaredObject(value, path, issues, ['commit', 'tree', 'committed']);
+  if (raw === undefined) return undefined;
+  const commit = decodeString(raw['commit'], atKey(path, 'commit'), issues);
+  const tree = decodeString(raw['tree'], atKey(path, 'tree'), issues);
+  const committed = decodeBoolean(raw['committed'], atKey(path, 'committed'), issues);
+  if (commit === undefined || tree === undefined || committed === undefined) return undefined;
+  return { commit, tree, committed };
+}
+
+function decodeGoalCheckResult(
+  value: unknown,
+  path: string,
+  issues: TDecodeIssues,
+): IGoalCheckResult | undefined {
+  const raw = decodeDeclaredObject(value, path, issues, [
+    'command',
+    'exitCode',
+    'durationMs',
+    'output',
+  ]);
+  if (raw === undefined) return undefined;
+  const command = decodeString(raw['command'], atKey(path, 'command'), issues);
+  const exitCode =
+    raw['exitCode'] === null
+      ? null
+      : decodeInteger(raw['exitCode'], atKey(path, 'exitCode'), issues);
+  const durationMs = decodeNumber(raw['durationMs'], atKey(path, 'durationMs'), issues);
+  const output = decodeString(raw['output'], atKey(path, 'output'), issues);
+  if (
+    command === undefined ||
+    exitCode === undefined ||
+    durationMs === undefined ||
+    output === undefined
+  ) {
+    return undefined;
+  }
+  return { command, exitCode, durationMs, output };
+}
+
+function decodeGoalVerification(
+  value: unknown,
+  path: string,
+  issues: TDecodeIssues,
+): IGoalVerification | undefined {
+  const raw = decodeDeclaredObject(value, path, issues, [
+    'iteration',
+    'passed',
+    'problem',
+    'source',
+    'checks',
+  ]);
+  if (raw === undefined) return undefined;
+  const iteration = decodeInteger(raw['iteration'], atKey(path, 'iteration'), issues);
+  const passed = decodeBoolean(raw['passed'], atKey(path, 'passed'), issues);
+  const checks = decodeArray(raw['checks'], atKey(path, 'checks'), issues, decodeGoalCheckResult);
+  if (iteration === undefined || passed === undefined || checks === undefined) return undefined;
+  const verification: IGoalVerification = { iteration, passed, checks };
+  setOptional(
+    verification,
+    'problem',
+    decodeOptional(raw['problem'], atKey(path, 'problem'), issues, decodeString),
+  );
+  setOptional(
+    verification,
+    'source',
+    decodeOptional(raw['source'], atKey(path, 'source'), issues, decodeGoalSource),
+  );
+  return verification;
+}
+
+function decodeGoalRequirements(
+  value: unknown,
+  path: string,
+  issues: TDecodeIssues,
+): IGoalRequirements | undefined {
+  const raw = decodeDeclaredObject(value, path, issues, ['checks', 'commit']);
+  if (raw === undefined) return undefined;
+  const checks = decodeStringArray(raw['checks'], atKey(path, 'checks'), issues);
+  if (checks === undefined) return undefined;
+  const requirements: IGoalRequirements = { checks };
+  setOptional(
+    requirements,
+    'commit',
+    decodeOptional(raw['commit'], atKey(path, 'commit'), issues, decodeTrue),
+  );
+  return requirements;
+}
+
 export function decodeGoalState(
   value: unknown,
   path: string,
@@ -87,6 +188,9 @@ export function decodeGoalState(
     'maxIterations',
     'startedAt',
     'progress',
+    'requirements',
+    'startedFrom',
+    'verification',
   ]);
   if (raw === undefined) return undefined;
   const id = decodeString(raw['id'], atKey(path, 'id'), issues);
@@ -129,6 +233,31 @@ export function decodeGoalState(
       atKey(path, 'stopReason'),
       issues,
       (member, memberPath, sink) => decodeLiteral(member, GOAL_STOP_REASONS, memberPath, sink),
+    ),
+  );
+  setOptional(
+    goal,
+    'requirements',
+    decodeOptional(
+      raw['requirements'],
+      atKey(path, 'requirements'),
+      issues,
+      decodeGoalRequirements,
+    ),
+  );
+  setOptional(
+    goal,
+    'startedFrom',
+    decodeOptional(raw['startedFrom'], atKey(path, 'startedFrom'), issues, decodeGoalSource),
+  );
+  setOptional(
+    goal,
+    'verification',
+    decodeOptional(
+      raw['verification'],
+      atKey(path, 'verification'),
+      issues,
+      decodeGoalVerification,
     ),
   );
   return goal;

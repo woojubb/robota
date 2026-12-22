@@ -348,11 +348,52 @@ export type TInteractiveEventName = keyof IInteractiveSessionEvents;
 export type TGoalStatus = 'active' | 'satisfied' | 'stopped';
 
 /**
- * Why an autonomous goal stopped. `satisfied` = the agent signalled completion;
+ * Why an autonomous goal stopped. `satisfied` = the agent signalled completion and every
+ * requirement of the goal held;
  * `max-iterations` = the turn budget was exhausted; `cancelled` = the user stopped it;
  * `no-progress` = consecutive idle turns detected a stall (convergence guard).
  */
 export type TGoalStopReason = 'satisfied' | 'max-iterations' | 'cancelled' | 'no-progress';
+
+/** What a check ran on: a commit and the content of the working tree, untracked files included. */
+export interface IGoalSource {
+  commit: string;
+  /** The tree the working directory would commit as. */
+  tree: string;
+  /** Whether the working tree is exactly the commit's, so the commit alone is what was checked. */
+  committed: boolean;
+}
+
+/** One check command the host ran, as the process ended and not as anyone described it. */
+export interface IGoalCheckResult {
+  command: string;
+  /** Null when the command did not end by itself: it timed out, was killed or never started. */
+  exitCode: number | null;
+  durationMs: number;
+  /** The end of what the command printed, or why it has no exit code. */
+  output: string;
+}
+
+/** One host-run verification of a goal the agent reported satisfied. */
+export interface IGoalVerification {
+  /** The iteration whose report asked for it. */
+  iteration: number;
+  passed: boolean;
+  /** Why it did not pass although no check failed: the source changed meanwhile, or is not committed. */
+  problem?: string;
+  /** Absent when the workspace is not a git repository. */
+  source?: IGoalSource;
+  /** In the order given; the first failure ends the run, so a check after it is not listed. */
+  checks: IGoalCheckResult[];
+}
+
+/** What the person assigning a goal requires before it may end `satisfied`. */
+export interface IGoalRequirements {
+  /** Commands the host runs in the workspace, each of which must exit 0. */
+  checks: string[];
+  /** The checked source must also be committed, on a commit made since the goal started. */
+  commit?: true;
+}
 
 /** One recorded iteration of goal pursuit. */
 export interface IGoalProgressEntry {
@@ -374,6 +415,12 @@ export interface IGoalState {
   maxIterations: number;
   startedAt: string;
   progress: IGoalProgressEntry[];
+  /** Absent when the agent's own report decides. */
+  requirements?: IGoalRequirements;
+  /** The source the goal started from; recorded for a goal with requirements in a git repository. */
+  startedFrom?: IGoalSource;
+  /** The latest verification of a goal with requirements. */
+  verification?: IGoalVerification;
 }
 
 /** Observability event for the goal loop. */

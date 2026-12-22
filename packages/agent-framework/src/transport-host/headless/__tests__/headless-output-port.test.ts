@@ -135,7 +135,12 @@ describe('createHeadlessRunner output port', () => {
     const goalEvent = (stopReason: string): IGoalEvent =>
       ({
         type: 'goal_stopped',
-        goal: { stopReason, iterations: 2 },
+        goal: {
+          status: stopReason === 'satisfied' ? 'satisfied' : 'stopped',
+          stopReason,
+          iterations: 2,
+          progress: [],
+        },
       }) as unknown as IGoalEvent;
 
     const met = capture();

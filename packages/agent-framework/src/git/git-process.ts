@@ -13,6 +13,8 @@ export interface IGitProcessRunOptions {
   cwd: string;
   timeoutMs?: number;
   signal?: AbortSignal;
+  /** Use this index file instead of the repository's, so a tree can be built without staging. */
+  indexFile?: string;
 }
 
 /**

@@ -11,6 +11,9 @@ export type { IHeadlessInteractionChannelOptions } from './transport-host/headle
 export { createHeadlessRunner, OUTPUT_FORMATS } from './transport-host/headless/headless-runner.js';
 export type {
   IHeadlessOutput,
+  IHeadlessGoalAddition,
+  IHeadlessGoalOptions,
+  IHeadlessGoalRun,
   IHeadlessRunnerOptions,
   IHeadlessTextSink,
   TOutputFormat,
@@ -120,6 +123,9 @@ export {
   type IGoalSignal,
   type TGoalDecision,
   type IGoalStartOptions,
+  formatGoalVerification,
+  type IGoalCheckPort,
+  type IGoalCheckPortContext,
 } from './goal/index.js';
 
 // ── Explicit plan-mode ───────────────────────
@@ -560,18 +566,6 @@ export type {
   IEditCheckpointUnreadableCounts,
   TEditCheckpointFileRestoreAction,
 } from './checkpoints/index.js';
-
-// ── Self-hosting verification ─────────────────────────────
-export { planSelfHostingVerification, transitionSelfHostingLoop } from './self-hosting/index.js';
-export type {
-  ISelfHostingCommandTemplates,
-  ISelfHostingVerificationPlan,
-  ISelfHostingVerificationPlanInput,
-  ISelfHostingVerificationStep,
-  TSelfHostingLoopEvent,
-  TSelfHostingLoopState,
-  TSelfHostingVerificationPhase,
-} from './self-hosting/index.js';
 
 // ── Evals ─────────────────────────────────────────────────
 export { defineEval, runEval, createSessionRunFn } from './evals/index.js';

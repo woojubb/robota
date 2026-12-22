@@ -121,6 +121,7 @@ export function createGitProcess(options: ICreateGitProcessOptions = {}): IGitPr
     run(args, runOptions) {
       const timeoutMs = runOptions.timeoutMs ?? GIT_DEFAULT_TIMEOUT_MS;
       const env = gitEnvironment(options.env ?? process.env);
+      if (runOptions.indexFile !== undefined) env.GIT_INDEX_FILE = runOptions.indexFile;
       return new Promise<TGitProcessOutcome>((resolve) => {
         const child = execFileInChildSession(
           executable,

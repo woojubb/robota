@@ -23,6 +23,7 @@ import {
 import { NodeFileSystem, NodeFileSystemAsync } from './adapters/node-file-system.js';
 import { createGitProcess } from './git/node-git-process.js';
 import { readNodeGitRemotes } from './git/read-git-remotes.js';
+import { createNodeGoalCheckPort } from './goal/node-goal-check-port.js';
 import { validateWorkspaceSessionReplayLog } from './interactive/workspace-session-replay-validation.js';
 import { canonicalRealPath } from './workspace-trust/canonical-real-path.js';
 import { supportsWorkspaceProjectMutation } from './workspace-trust/project-relative-writer.js';
@@ -47,6 +48,7 @@ export function createNodeFrameworkHost(options: ICreateNodeFrameworkHostOptions
         '`() => []` for sessions with no default tier.',
     );
   }
+  const git = createGitProcess();
   return {
     homeDirectory: homedir(),
     createWorkspacePathResolver: (cwd) => createNodeWorkspacePathResolver(cwd),
@@ -59,7 +61,8 @@ export function createNodeFrameworkHost(options: ICreateNodeFrameworkHostOptions
       async: new NodeFileSystemAsync(),
       isPathInside,
     },
-    git: createGitProcess(),
+    git,
+    createGoalCheckPort: (context) => createNodeGoalCheckPort(git, context),
     readGitRemotes: readNodeGitRemotes,
     createHookExecutors: ({ shell }) => [new CommandExecutor(shell), new HttpExecutor()],
     createBackgroundTaskRunners: createDefaultBackgroundTaskRunners,

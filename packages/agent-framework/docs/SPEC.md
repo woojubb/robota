@@ -13,8 +13,8 @@ Node-only too).
 
 This package owns config loading, context loading (AGENTS.md/CLAUDE.md discovery), command
 infrastructure (contracts, registry, sources, common APIs consumed by command modules), permission
-prompting, edit checkpointing, reversible execution policy, project memory, self-hosting verification
-planning, skill discovery, background job orchestration, subagent assembly, bundle plugin management,
+prompting, edit checkpointing, reversible execution policy, project memory,
+skill discovery, background job orchestration, subagent assembly, bundle plugin management,
 and the SDK-specific type definitions that tie these together.
 
 It does not own provider implementations, the generic session run loop, tool infrastructure,
@@ -147,7 +147,7 @@ happens inside the SDK; the provider instance itself always comes from the consu
 
 Within the package, `command-api/` is the stable, render-agnostic layer command modules build
 against; `interactive/` holds the event-driven session wrapper; `assembly/` is the internal session
-factory; `config/`, `context/`, `memory/`, `checkpoints/`, `self-hosting/`, `subagents/`,
+factory; `config/`, `context/`, `memory/`, `checkpoints/`, `subagents/`,
 `background-tasks/`, and `transport-host/` are the SDK-specific feature areas described below.
 
 ## Guarantees and invariants
@@ -484,12 +484,18 @@ These are behaviors a caller cannot infer from a type signature alone.
   is: if handing off to the background manager itself fails, the wrapper keeps awaiting the same
   in-flight call in the foreground and reports the refusal once, rather than retrying or dropping the
   call.
-- **Goal completion is a deterministic signal, never parsed from prose.** While a goal is active the
-  model reports status through a dedicated, schema-validated tool; the loop reads only the last such
-  call from the completed turn's structured tool summaries. A missing or malformed signal is always
-  "no signal", never treated as satisfaction — there is no keyword or prose matching anywhere in the
-  loop. Only agent-driven wakeup turns count toward the goal's iteration and no-progress bounds; a
-  user's own interjected message never counts as a goal iteration.
+- **A goal ends satisfied on evidence, never on prose.** While a goal is active the model reports
+  status through a dedicated, schema-validated tool, and only a report that call's execution
+  confirmed is read — a missing, malformed or refused one is "no signal". A goal assigned with
+  requirements treats that report as a request to verify: the host, not the model, runs the assigner's
+  checks as the session's own shell commands run, on one commit and working tree that must be the same
+  before and after, and a failure is the next iteration inside the same bounds. The requirements and
+  the latest verification are part of the goal's saved state, so a resumed goal is held to them, and
+  a host that cannot verify refuses the goal instead of taking the model's word. Checks prove only what
+  they check: the agent can edit the tests they run, so judging the change stays with a reviewer.
+  Only the turn started for the goal's current iteration advances it; a person's own message, or a
+  turn left from another goal, never does. An interrupted or failed turn leaves the goal unfinished
+  and resumable, and a headless goal run reports success only for a satisfied goal.
 - **The main model's tool list changes mid-session only on an explicit user action.** The main
   model's prompt cache is keyed on its tools, so the list changes only when the user does something
   that makes a tool usable — signing in to a server — and then only at a turn boundary, accepting

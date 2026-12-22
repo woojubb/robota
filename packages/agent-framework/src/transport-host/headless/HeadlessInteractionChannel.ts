@@ -5,7 +5,12 @@
  * not in the caller. print-mode.ts constructs this and calls run().
  */
 
-import { createHeadlessRunner, type IHeadlessOutput, type TOutputFormat } from './headless-runner.js';
+import {
+  createHeadlessRunner,
+  type IHeadlessGoalOptions,
+  type IHeadlessOutput,
+  type TOutputFormat,
+} from './headless-runner.js';
 import { requireFrameworkHost } from '../../host/require-framework-host.js';
 import { sessionProviderOptions } from '../../assembly/session-provider-options.js';
 import { buildRuntimeSession } from '../../runtime/runtime-host.js';
@@ -168,34 +173,38 @@ export class HeadlessInteractionChannel {
     this.opts = options;
   }
 
-  async run(prompt: string): Promise<void> {
-    const session = this.createSession();
-    const runner = createHeadlessRunner({
-      session,
-      output: this.opts.output,
-      outputFormat: this.opts.outputFormat,
-      providerErrorGuidance: this.opts.providerErrorGuidance,
-      reportEffort: this.opts.reportEffort,
-    });
-    this.exitCode = await runner.run(prompt);
-    await session.shutdown({ reason: 'prompt_input_exit', message: 'Headless transport complete' });
+  run(prompt: string): Promise<void> {
+    return this.drive((runner) => runner.run(prompt), 'Headless transport complete');
   }
 
   /**
    * Run an autonomous goal to completion (or a stop condition) in headless mode.
    * Mirrors {@link run} but drives the framework goal loop instead of a single prompt.
    */
-  async runGoal(objective: string, options: { maxIterations?: number } = {}): Promise<void> {
+  runGoal(objective: string, options: IHeadlessGoalOptions = {}): Promise<void> {
+    return this.drive((runner) => runner.runGoal(objective, options), 'Headless goal complete');
+  }
+
+  /** Go on with the unfinished goal of the session named by `resumeSessionId`. */
+  continueGoal(options: Pick<IHeadlessGoalOptions, 'signal' | 'onEnded'> = {}): Promise<void> {
+    return this.drive((runner) => runner.continueGoal(options), 'Headless goal complete');
+  }
+
+  private async drive(
+    start: (runner: ReturnType<typeof createHeadlessRunner>) => Promise<number>,
+    shutdownMessage: string,
+  ): Promise<void> {
     const session = this.createSession();
-    const runner = createHeadlessRunner({
-      session,
-      output: this.opts.output,
-      outputFormat: this.opts.outputFormat,
-      providerErrorGuidance: this.opts.providerErrorGuidance,
-      reportEffort: this.opts.reportEffort,
-    });
-    this.exitCode = await runner.runGoal(objective, options);
-    await session.shutdown({ reason: 'prompt_input_exit', message: 'Headless goal complete' });
+    this.exitCode = await start(
+      createHeadlessRunner({
+        session,
+        output: this.opts.output,
+        outputFormat: this.opts.outputFormat,
+        providerErrorGuidance: this.opts.providerErrorGuidance,
+        reportEffort: this.opts.reportEffort,
+      }),
+    );
+    await session.shutdown({ reason: 'prompt_input_exit', message: shutdownMessage });
   }
 
   private createSession(): InteractiveSession {

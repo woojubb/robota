@@ -5,8 +5,9 @@
  * goal state machine: it reads the deterministic completion signal from a finished turn, advances
  * the goal, and decides whether to continue (with a continuation prompt) or stop (with a reason).
  *
- * Stop conditions, all mandatory: explicit `satisfied` signal, max-iterations (turn budget),
- * no-progress convergence guard (consecutive idle turns), and user cancellation.
+ * Stop conditions, all mandatory: an explicit `satisfied` signal that also meets the goal's
+ * requirements when it has any, max-iterations (turn budget), no-progress convergence guard
+ * (consecutive idle turns), and user cancellation.
  */
 
 import { buildGoalStartPrompt, buildGoalContinuationPrompt } from './goal-prompts.js';
@@ -14,7 +15,10 @@ import { GOAL_SIGNAL_TOOL_NAME } from './goal-status-tool.js';
 
 import type {
   IExecutionResult,
+  IGoalRequirements,
+  IGoalSource,
   IGoalState,
+  IGoalVerification,
   IToolSummary,
   TGoalStopReason,
 } from '@robota-sdk/agent-interface/session';
@@ -28,15 +32,23 @@ export interface IGoalSignal {
   reason: string;
 }
 
-/** The controller's decision after a goal-driven turn completes. */
+/**
+ * The controller's decision after a goal-driven turn completes. `verify` means the agent reported a
+ * goal with requirements satisfied: the host checks them and answers with `onVerified`.
+ */
 export type TGoalDecision =
   | { action: 'continue'; prompt: string; goal: IGoalState }
+  | { action: 'verify'; requirements: IGoalRequirements; goal: IGoalState }
   | { action: 'stop'; reason: TGoalStopReason; goal: IGoalState };
 
 /** Options for {@link GoalController.start}. */
 export interface IGoalStartOptions {
   maxIterations?: number;
   noProgressLimit?: number;
+  /** What must hold, established by the host, before the goal ends `satisfied`. */
+  requirements?: IGoalRequirements;
+  /** The source the goal starts from. */
+  startedFrom?: IGoalSource;
 }
 
 /** Injected seams so the controller stays deterministic and testable. */
@@ -85,6 +97,16 @@ export function extractGoalSignal(toolSummaries: readonly IToolSummary[]): IGoal
   return null;
 }
 
+/** The requirements to keep, or undefined when they ask for nothing. Throws on a blank command. */
+function requirementsOf(options: IGoalStartOptions): IGoalRequirements | undefined {
+  if (options.requirements === undefined) return undefined;
+  const checks = options.requirements.checks.map((command) => command.trim());
+  if (checks.includes('')) throw new Error('A goal check must be a non-empty command.');
+  const commit = options.requirements.commit === true;
+  if (checks.length === 0 && !commit) return undefined;
+  return { checks, ...(commit ? { commit } : {}) };
+}
+
 function countNonSignalToolCalls(toolSummaries: readonly IToolSummary[]): number {
   return toolSummaries.filter((s) => s.name !== GOAL_SIGNAL_TOOL_NAME).length;
 }
@@ -131,6 +153,7 @@ export class GoalController {
       options.noProgressLimit && options.noProgressLimit > 0
         ? Math.floor(options.noProgressLimit)
         : DEFAULT_GOAL_NO_PROGRESS_LIMIT;
+    const requirements = requirementsOf(options);
     this.consecutiveIdleTurns = 0;
     this.goal = {
       id: this.deps.createId(),
@@ -140,13 +163,15 @@ export class GoalController {
       maxIterations,
       startedAt: this.deps.now(),
       progress: [],
+      ...(requirements !== undefined ? { requirements } : {}),
+      ...(options.startedFrom !== undefined ? { startedFrom: options.startedFrom } : {}),
     };
-    return { goal: this.goal, prompt: buildGoalStartPrompt(trimmed) };
+    return { goal: this.goal, prompt: buildGoalStartPrompt(this.goal) };
   }
 
-  /** Restore a persisted goal on resume. Only an `active` goal resumes pursuit. */
+  /** Restore a persisted goal on resume. Only an `active` goal resumes pursuit; an ended one is kept as the record of how it ended. */
   restore(goal: IGoalState, noProgressLimit = DEFAULT_GOAL_NO_PROGRESS_LIMIT): void {
-    this.goal = goal.status === 'active' ? goal : null;
+    this.goal = goal;
     this.noProgressLimit = noProgressLimit;
     this.consecutiveIdleTurns = 0;
   }
@@ -176,21 +201,34 @@ export class GoalController {
       ],
     };
 
-    if (signal?.status === 'satisfied') {
+    const { requirements } = this.goal;
+    if (signal?.status === 'satisfied' && requirements === undefined) {
       return this.stop('satisfied');
     }
 
     const didWork = countNonSignalToolCalls(result.toolSummaries) > 0;
     this.consecutiveIdleTurns = didWork ? 0 : this.consecutiveIdleTurns + 1;
-    if (this.consecutiveIdleTurns >= this.noProgressLimit) {
-      return this.stop('no-progress');
+    if (signal?.status === 'satisfied' && requirements !== undefined) {
+      return { action: 'verify', requirements, goal: this.goal };
     }
+    return this.stopAtBoundOrContinue(this.goal);
+  }
 
-    if (iteration >= this.goal.maxIterations) {
-      return this.stop('max-iterations');
-    }
+  /**
+   * What the host found when it verified the goal. Only a pass ends it `satisfied`; anything else is
+   * one more iteration of remaining work, inside the same bounds. `null` when the goal was cancelled
+   * or replaced meanwhile.
+   */
+  onVerified(goalId: string, verification: IGoalVerification): TGoalDecision | null {
+    if (this.goal?.id !== goalId || this.goal.status !== 'active') return null;
+    this.goal = { ...this.goal, verification };
+    return verification.passed ? this.stop('satisfied') : this.stopAtBoundOrContinue(this.goal);
+  }
 
-    return { action: 'continue', prompt: buildGoalContinuationPrompt(this.goal), goal: this.goal };
+  private stopAtBoundOrContinue(goal: IGoalState): TGoalDecision {
+    if (this.consecutiveIdleTurns >= this.noProgressLimit) return this.stop('no-progress');
+    if (goal.iterations >= goal.maxIterations) return this.stop('max-iterations');
+    return { action: 'continue', prompt: buildGoalContinuationPrompt(goal), goal };
   }
 
   private stop(reason: TGoalStopReason): TGoalDecision {

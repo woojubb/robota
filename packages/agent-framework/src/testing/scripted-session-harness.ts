@@ -24,6 +24,7 @@ import {
 } from '@robota-sdk/agent-core/testing';
 import { createDefaultBackgroundTaskRunners } from '@robota-sdk/agent-executor/node';
 import { NodeSessionLogSink, NodeSessionStore } from '@robota-sdk/agent-session/node';
+import type { IGoalStartOptions } from '../goal/index.js';
 import type { IContributionSource } from '../contributions/contribution-source.js';
 import type { ISkillRootDescriptor } from '../commands/skill-source.js';
 
@@ -362,7 +363,7 @@ export class ScriptedSessionHarness {
    * Assign an autonomous goal and resolve with the FINAL stopped goal state once the loop ends
    * (satisfied or a bound). Rejects if the session emits `error` first.
    */
-  async runGoal(objective: string, options: { maxIterations?: number } = {}): Promise<IGoalState> {
+  async runGoal(objective: string, options: IGoalStartOptions = {}): Promise<IGoalState> {
     const stopped = new Promise<IGoalState>((resolve, reject) => {
       const onGoal = (event: { type: string; goal: IGoalState }): void => {
         if (event.type !== 'goal_stopped') return;
@@ -380,10 +381,7 @@ export class ScriptedSessionHarness {
       this.session.on('goal_event', onGoal as IInteractiveSessionEvents['goal_event']);
       this.session.on('error', onError);
     });
-    await this.session.setGoal(
-      objective,
-      options.maxIterations ? { maxIterations: options.maxIterations } : {},
-    );
+    await this.session.setGoal(objective, options);
     return stopped;
   }
 

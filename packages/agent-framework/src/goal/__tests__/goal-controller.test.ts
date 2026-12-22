@@ -11,6 +11,7 @@ import type {
   IExecutionResult,
   IToolSummary,
   IGoalState,
+  IGoalVerification,
 } from '@robota-sdk/agent-interface/session';
 
 const deps = { now: () => '2026-06-27T00:00:00.000Z', createId: () => 'goal_test' };
@@ -320,5 +321,90 @@ describe('GoalController.cancel and restore', () => {
     const c2 = new GoalController(deps);
     c2.restore(done);
     expect(c2.isActive()).toBe(false);
+    // How it ended stays on record through the next save of the resumed session.
+    expect(c2.getState()).toEqual(done);
+    expect(c2.onTurnComplete(turn([work, signal('satisfied')]))).toBeNull();
+  });
+});
+
+describe('a goal with requirements', () => {
+  const requirements = { checks: [' pnpm test '], commit: true as const };
+  const verification = (passed: boolean): IGoalVerification => ({
+    iteration: 1,
+    passed,
+    checks: [{ command: 'pnpm test', exitCode: passed ? 0 : 1, durationMs: 1, output: 'E: boom' }],
+  });
+
+  it('tells the agent up front what the host will verify', () => {
+    const { goal, prompt } = new GoalController(deps).start('x', { requirements });
+    expect(goal.requirements).toEqual({ checks: ['pnpm test'], commit: true });
+    expect(prompt).toContain('- pnpm test');
+    expect(prompt).toContain('Commit the finished work');
+  });
+
+  it('asks for nothing when the requirements are empty, and refuses a blank check', () => {
+    const c = new GoalController(deps);
+    expect(c.start('x', { requirements: { checks: [] } }).goal.requirements).toBeUndefined();
+    expect(() => c.start('x', { requirements: { checks: ['  '] } })).toThrow(/non-empty/);
+  });
+
+  it('a satisfied report only asks for the verification; a pass ends the goal', () => {
+    const c = new GoalController(deps);
+    const { goal } = c.start('x', { requirements });
+    expect(c.onTurnComplete(turn([work, signal('satisfied')]))).toMatchObject({
+      action: 'verify',
+      requirements: { checks: ['pnpm test'] },
+    });
+    expect(c.isActive()).toBe(true);
+    expect(c.onVerified(goal.id, verification(true))).toMatchObject({
+      action: 'stop',
+      reason: 'satisfied',
+      goal: { verification: { passed: true } },
+    });
+  });
+
+  it('a failure is the next iteration, told what failed', () => {
+    const c = new GoalController(deps);
+    const { goal } = c.start('x', { requirements });
+    c.onTurnComplete(turn([work, signal('satisfied', 'all done')]));
+    const decision = c.onVerified(goal.id, verification(false));
+    expect(decision).toMatchObject({ action: 'continue' });
+    const prompt = decision?.action === 'continue' ? decision.prompt : '';
+    expect(prompt).toContain('exited 1: pnpm test');
+    expect(prompt).toContain('E: boom');
+
+    // A later report of remaining work is not blamed on the old failure.
+    const next = c.onTurnComplete(turn([work, signal('continue', 'fixing')]));
+    expect(next?.action === 'continue' ? next.prompt : '').not.toContain('E: boom');
+  });
+
+  it('a failure at the iteration bound stops the goal unsatisfied', () => {
+    const c = new GoalController(deps);
+    const { goal } = c.start('x', { requirements, maxIterations: 1 });
+    c.onTurnComplete(turn([work, signal('satisfied')]));
+    expect(c.onVerified(goal.id, verification(false))).toMatchObject({
+      action: 'stop',
+      reason: 'max-iterations',
+      goal: { status: 'stopped' },
+    });
+  });
+
+  it('claiming success again without working runs into the no-progress guard', () => {
+    const c = new GoalController(deps);
+    const { goal } = c.start('x', { requirements, noProgressLimit: 2 });
+    c.onTurnComplete(turn([signal('satisfied')]));
+    expect(c.onVerified(goal.id, verification(false))).toMatchObject({ action: 'continue' });
+    c.onTurnComplete(turn([signal('satisfied')]));
+    expect(c.onVerified(goal.id, verification(false))).toMatchObject({ reason: 'no-progress' });
+  });
+
+  it('a verdict for a goal cancelled or replaced meanwhile decides nothing', () => {
+    let ids = 0;
+    const c = new GoalController({ ...deps, createId: () => `goal_${++ids}` });
+    const { goal } = c.start('x', { requirements });
+    c.start('y');
+    expect(c.onVerified(goal.id, verification(true))).toBeNull();
+    c.cancel();
+    expect(c.onVerified('goal_2', verification(true))).toBeNull();
   });
 });

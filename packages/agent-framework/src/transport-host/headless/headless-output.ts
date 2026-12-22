@@ -2,13 +2,9 @@ import { isManagedRunProvider, resolveModelEffort } from '@robota-sdk/agent-core
 
 import { EFFORT_LEVEL_LABELS } from '../../effort/effort-resolution.js';
 
-import type { TOutputFormat } from './headless-output-format.js';
 import type { IHeadlessSession } from './headless-session.js';
 import type { IModelEffortResolution } from '@robota-sdk/agent-core';
-import type { IExecutionResult, IGoalEvent } from '@robota-sdk/agent-interface/session';
-
-/** Exit code for a goal that stopped cleanly without being satisfied. */
-export const GOAL_NOT_SATISFIED_EXIT_CODE = 2;
+import type { IExecutionResult } from '@robota-sdk/agent-interface/session';
 
 /** Somewhere text can be written; a Node `process.stdout` is one. */
 export interface IHeadlessTextSink {
@@ -64,39 +60,6 @@ export function effortData(
   resolution: IModelEffortResolution | undefined,
 ): { effort: IModelEffortResolution } | undefined {
   return resolution === undefined ? undefined : { effort: resolution };
-}
-
-export function writeGoalStoppedResult(
-  output: IHeadlessOutput,
-  session: IHeadlessSession,
-  event: IGoalEvent,
-  outputFormat: TOutputFormat,
-  readEffort: TEffortReader | undefined,
-  cleanup: () => void,
-  resolve: (code: number) => void,
-): void {
-  if (event.type !== 'goal_stopped') return;
-  cleanup();
-  const goal = event.goal;
-  const satisfied = goal.stopReason === 'satisfied';
-  const summary = satisfied
-    ? `Goal satisfied after ${goal.iterations} iteration(s).`
-    : `Goal stopped: ${goal.stopReason} (after ${goal.iterations} iteration(s)).`;
-  if (outputFormat === 'text') {
-    (satisfied ? output.stdout : output.stderr).write(summary + '\n');
-    const effort = satisfied ? readEffort?.() : undefined;
-    if (effort !== undefined) output.stdout.write(formatEffortResolution(effort) + '\n');
-  } else {
-    writeJsonResult(
-      output,
-      getSessionId(session),
-      summary,
-      satisfied ? 'success' : 'error',
-      undefined,
-      effortData(readEffort?.()),
-    );
-  }
-  resolve(satisfied ? 0 : GOAL_NOT_SATISFIED_EXIT_CODE);
 }
 
 export interface IJsonFormatHandlers {
