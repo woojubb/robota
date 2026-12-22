@@ -77,9 +77,12 @@ async function readRepository(
   }
   const directory = await mkdtemp(join(tmpdir(), 'goal-source-'));
   const indexFile = join(directory, 'index');
+  // Everything after the first question is asked at the repository's root, so it covers all of it and
+  // every path is told from there, wherever in it the session works.
+  let root = cwd;
   const run = async (args: readonly string[], options: { indexFile?: string }): Promise<string> => {
     const outcome = await port.run(['-c', 'core.fsmonitor=false', ...args], {
-      cwd,
+      cwd: root,
       signal,
       ...options,
     });
@@ -92,10 +95,10 @@ async function readRepository(
   const line = async (...args: string[]): Promise<string> => (await run(args, {})).trim();
   const git: TGit = (...args) => run(args, { indexFile });
   try {
+    root = await line('rev-parse', '--show-toplevel');
     const commit = await line('rev-parse', '--verify', 'HEAD^{commit}');
-    const root = await line('rev-parse', '--show-toplevel');
     const branch = await line('branch', '--show-current');
-    const ownIndex = resolve(cwd, await line('rev-parse', '--git-path', 'index'));
+    const ownIndex = resolve(root, await line('rev-parse', '--git-path', 'index'));
     if (existsSync(ownIndex)) {
       await copyFile(ownIndex, indexFile);
       // git compares a file's time with the index's to tell whether it may have changed since; a copy
@@ -106,7 +109,7 @@ async function readRepository(
       await git('read-tree', commit);
     }
     await showHiddenEntries(git, root);
-    await git('add', '--all', ':/');
+    await git('add', '--all');
 
     const uncommitted = paths(
       await git(
@@ -135,7 +138,7 @@ async function readRepository(
         ? declared.stdout.split('\n').map((entry) => entry.slice(entry.indexOf(' ') + 1))
         : [],
     );
-    for (const entry of paths(await git('ls-files', '--stage', '-z', ':/'))) {
+    for (const entry of paths(await git('ls-files', '--stage', '-z'))) {
       if (!entry.startsWith(GITLINK_MODE)) continue;
       const path = entry.slice(entry.indexOf('\t') + 1);
       const inner = join(root, path);
