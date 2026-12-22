@@ -13,15 +13,21 @@ import type { IUsageBySourceReport } from '@robota-sdk/agent-session-analytics';
 import type { IGoalState } from '@robota-sdk/agent-interface/session';
 
 const MS_PER_SECOND = 1_000;
+/** GitHub refuses a longer pull request text whole, so what the agent and the goal say is shortened. */
+const REPLY_LIMIT = 20_000;
+const OBJECTIVE_LIMIT = 1_000;
 
 export interface IGoalRunEvidence {
   /** The product and version that ran the goal. */
   readonly agent: string;
   /** Every `provider/model` that answered, in the order first heard. */
   readonly models: readonly string[];
-  readonly permissionMode: string;
-  /** Restricted: the project's own settings, hooks, plugins, skills and MCP servers were off. */
-  readonly workspace: 'trusted' | 'restricted';
+  /** How this process ran the agent; absent when the goal had ended before it, in another run. */
+  readonly setting?: {
+    readonly permissionMode: string;
+    /** Restricted: the project's own settings, hooks, plugins, skills and MCP servers were off. */
+    readonly workspace: 'trusted' | 'restricted';
+  };
   readonly toolCalls: Readonly<Record<string, IToolCallCount>>;
   readonly usage: Pick<
     IUsageBySourceReport,
@@ -38,11 +44,14 @@ export interface IToolCallCount {
 
 export function collectGoalRunEvidence(
   run: IHeadlessGoalRun,
-  setting: Pick<IGoalRunEvidence, 'agent' | 'permissionMode' | 'workspace'>,
+  recorder: Pick<IGoalRunEvidence, 'agent' | 'setting'>,
 ): IGoalRunEvidence {
-  const startedAt = Date.parse(run.goal.startedAt);
-  // A resumed session's record also holds what came before this goal.
-  const history = run.history.filter((entry) => entry.timestamp.getTime() >= startedAt);
+  const from = Date.parse(run.goal.startedAt);
+  const to = Date.parse(run.goal.endedAt ?? '');
+  // A session's record also holds what came before this goal, and after it ended.
+  const history = run.history.filter(
+    ({ timestamp }) => timestamp.getTime() >= from && !(timestamp.getTime() > to),
+  );
   const toolCalls: Record<string, IToolCallCount> = {};
   const models = new Set<string>();
   for (const entry of history) {
@@ -67,7 +76,7 @@ export function collectGoalRunEvidence(
     history,
   });
   return {
-    ...setting,
+    ...recorder,
     models: [...models],
     toolCalls,
     usage: { promptTokens, completionTokens, totalTokens, cost },
@@ -86,15 +95,28 @@ export function formatRunUsage({ usage, models }: IGoalRunEvidence): string {
   return `${models.join(', ') || 'unknown model'}: ${usage.totalTokens} tokens, cost ${formatUsageCost(usage.cost)}`;
 }
 
-/** A code span that survives whatever the text holds, in a table cell too. */
-function code(text: string): string {
-  const longest = Math.max(0, ...[...text.matchAll(/`+/g)].map(([ticks]) => ticks.length));
-  const fence = '`'.repeat(longest + 1);
-  const pad = longest > 0 ? ' ' : '';
-  return `${fence}${pad}${text.replaceAll('|', '\\|').replace(/\s+/g, ' ')}${pad}${fence}`;
+function shorten(text: string, limit: number): string {
+  return text.length <= limit ? text : `${text.slice(0, limit)} … (shortened)`;
 }
 
-/** The pull request text: the agent's account first, then what the host can vouch for, and its limits. */
+/** A code span that survives whatever the text holds. */
+function code(text: string): string {
+  const line = text.replace(/\s+/g, ' ');
+  const longest = Math.max(0, ...[...line.matchAll(/`+/g)].map(([ticks]) => ticks.length));
+  const fence = '`'.repeat(longest + 1);
+  const pad = longest > 0 ? ' ' : '';
+  return `${fence}${pad}${line}${pad}${fence}`;
+}
+
+/** Quoted line by line, so no fence or comment the agent left open reaches what the host says. */
+function quote(text: string): string {
+  return shorten(text, REPLY_LIMIT)
+    .split('\n')
+    .map((line) => `> ${line}`.trimEnd())
+    .join('\n');
+}
+
+/** The pull request text: the agent's account, then what the host can vouch for, and its limits. */
 export function renderGoalEvidence(
   run: Pick<IHeadlessGoalRun, 'sessionId' | 'reply'> & { readonly goal: IGoalState },
   evidence: IGoalRunEvidence,
@@ -107,41 +129,44 @@ export function renderGoalEvidence(
       'This goal ended without a verified commit, so there is no evidence to publish.',
     );
   }
+  const { setting } = evidence;
   const tools = countTools(evidence.toolCalls);
   const claims = goal.progress.filter((entry) => entry.signal === 'satisfied').length;
   const limits = [
-    'Only these checks were run, on the agent’s own computer. The agent could change what they run, so read the tests and scripts in this diff too.',
+    'Only these checks were run. The agent could change what they run, so read the tests and scripts in this diff too.',
+    'They ran in the agent’s working directory, where files the repository ignores, such as installed dependencies and build output, can differ from a fresh checkout.',
     'Nobody has reviewed this change.',
     ...(claims > 1
-      ? [
-          `The agent reported the goal done ${claims} times; only the last report passed the checks.`,
-        ]
+      ? [`The agent reported the goal done ${claims} times; only the last report passed.`]
       : []),
     ...(tools.denied > 0
       ? [`${tools.denied} tool call(s) were refused by the permission rules.`]
       : []),
-    ...(evidence.workspace === 'restricted'
+    ...(setting?.workspace === 'restricted'
       ? ['The workspace was not trusted, so its own settings, hooks and skills were not used.']
       : []),
   ];
   return [
-    run.reply.trim() || '(The agent wrote no summary.)',
+    '## What the agent says',
     '',
-    '## Recorded by the host',
+    quote(run.reply.trim() || '(No summary was recorded.)'),
     '',
-    `The text above is the agent’s own account. ${evidence.agent} recorded what follows.`,
+    '## What the host recorded',
     '',
-    `- Goal: ${code(goal.objective)}`,
+    `Recorded by ${evidence.agent}, not by the agent.`,
+    '',
+    `- Goal: ${code(shorten(goal.objective, OBJECTIVE_LIMIT))}`,
     `- Source: ${startedFrom ? `${code(startedFrom.commit)} → ` : ''}${code(source.commit)}, tree ${code(source.tree)}`,
-    `- Run: session ${code(run.sessionId)}, ${goal.iterations} iteration(s), permission mode ${code(evidence.permissionMode)}`,
+    `- Run: session ${code(run.sessionId)}, ${goal.iterations} iteration(s)` +
+      (setting ? `, last in permission mode ${code(setting.permissionMode)}` : ''),
     `- Model: ${formatRunUsage(evidence)}`,
     `- Tool calls: ${tools.text}`,
     '',
-    '| Check on that commit | Result | Time |',
+    '| Check | Result | Time |',
     '| --- | --- | --- |',
     ...verification.checks.map(
       ({ command, exitCode, durationMs }) =>
-        `| ${code(command)} | exit ${exitCode} | ${(durationMs / MS_PER_SECOND).toFixed(1)}s |`,
+        `| ${code(command).replaceAll('|', '\\|')} | exit ${exitCode} | ${(durationMs / MS_PER_SECOND).toFixed(1)}s |`,
     ),
     '',
     'Limits:',

@@ -22,8 +22,10 @@ import type {
 import type { createProjectSessionStore } from '@robota-sdk/agent-framework/node';
 import { HeadlessInteractionChannel } from '@robota-sdk/agent-framework';
 import { goalRunOptions } from '../goal/goal-run-options.js';
+import { optionArgv } from '../utils/option-argv.js';
 import { presetSessionFields } from '../startup/preset-session-fields.js';
 import { describeRefusal } from '../startup/refusal-remedy.js';
+import type { IGoalState } from '@robota-sdk/agent-interface/session';
 import type { IBackgroundTaskRunner } from '@robota-sdk/agent-executor';
 import type { createChildProcessSubagentRunnerFactory } from '@robota-sdk/agent-subagent-runner';
 import type { IParsedCliArgs } from '../utils/cli-args.js';
@@ -250,14 +252,20 @@ export async function runPrintMode(
       const interrupt = (): void => interruption.abort();
       // The first signal ends the run with its state saved and reported; a second one just ends it.
       for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, interrupt);
-      const options = goalRunOptions({
-        productRuntime,
-        cwd,
-        args,
-        permissionMode,
-        restricted: projectAccess?.status !== 'trusted',
-        signal: interruption.signal,
-      });
+      const options = await goalRunOptions(
+        {
+          productRuntime,
+          cwd,
+          args,
+          argv: optionArgv(process.argv).slice(2),
+          permissionMode,
+          restricted: projectAccess?.status !== 'trusted',
+          signal: interruption.signal,
+        },
+        args.goalContinue === true
+          ? savedGoal(sessionStore, sessionResolution.resumeSessionId)
+          : undefined,
+      );
       await (goalObjective
         ? channel.runGoal(goalObjective, options)
         : channel.continueGoal(options));
@@ -271,6 +279,15 @@ export async function runPrintMode(
   }
   await beforeExit?.();
   await exitAfterFlush(channel.getExitCode());
+}
+
+/** The goal in the record a run resumes; what is wrong with an unreadable one the session says itself. */
+function savedGoal(
+  store: ReturnType<typeof createProjectSessionStore>,
+  sessionId: string | undefined,
+): IGoalState | undefined {
+  const outcome = sessionId === undefined ? undefined : store.load(sessionId);
+  return outcome?.status === 'valid' ? outcome.record.goal : undefined;
 }
 
 /**

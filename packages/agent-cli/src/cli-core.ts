@@ -433,7 +433,7 @@ async function runCliCore(
     'PRODUCT_OBSERVER_TOKEN',
     `${productRuntime.config.identity.envPrefix}OBSERVER_TOKEN`,
     // The host publishes the pull request, so the agent's commands need no GitHub sign-in.
-    ...(args.goalPr !== undefined ? GITHUB_TOKEN_VARIABLES : []),
+    ...(args.goalPr !== undefined || args.goalContinue === true ? GITHUB_TOKEN_VARIABLES : []),
   ]);
   if (args.help) {
     process.stdout.write(printHelp(productRuntime));

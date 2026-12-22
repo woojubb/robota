@@ -5,10 +5,9 @@ import { collectGoalRunEvidence, renderGoalEvidence } from '../goal-run-evidence
 import type { IHeadlessGoalRun } from '@robota-sdk/agent-framework';
 import type { IGoalState } from '@robota-sdk/agent-interface/session';
 
-const SETTING = {
+const RECORDER = {
   agent: 'agent 1.2.3',
-  permissionMode: 'acceptEdits',
-  workspace: 'restricted',
+  setting: { permissionMode: 'acceptEdits', workspace: 'restricted' },
 } as const;
 
 const goal: IGoalState = {
@@ -19,6 +18,7 @@ const goal: IGoalState = {
   iterations: 2,
   maxIterations: 5,
   startedAt: '2026-01-02T00:00:00.000Z',
+  endedAt: '2026-01-02T02:00:00.000Z',
   progress: [
     { iteration: 1, signal: 'satisfied', reason: 'done' },
     { iteration: 2, signal: 'satisfied', reason: 'really done' },
@@ -52,13 +52,14 @@ const run = {
     toolEnd('Bash', 'success'),
     toolEnd('Bash', 'denied'),
     toolEnd('Edit', 'error'),
+    toolEnd('Bash', 'success', '2026-01-03T00:00:00.000Z'),
   ],
 } as unknown as IHeadlessGoalRun;
 
 describe('collectGoalRunEvidence', () => {
-  it('counts this goal’s tool calls by how they ended, and nothing before it', () => {
-    expect(collectGoalRunEvidence(run, SETTING)).toMatchObject({
-      ...SETTING,
+  it('counts this goal’s tool calls by how they ended, and nothing before or after it', () => {
+    expect(collectGoalRunEvidence(run, RECORDER)).toMatchObject({
+      ...RECORDER,
       toolCalls: {
         Bash: { calls: 2, failed: 0, denied: 1 },
         Edit: { calls: 1, failed: 1, denied: 0 },
@@ -69,24 +70,55 @@ describe('collectGoalRunEvidence', () => {
 });
 
 describe('renderGoalEvidence', () => {
-  const evidence = collectGoalRunEvidence(run, SETTING);
+  const evidence = collectGoalRunEvidence(run, RECORDER);
 
   it('keeps the agent’s account apart from what the host recorded, and states the limits', () => {
     const text = renderGoalEvidence(run, evidence);
-    const [account, recorded] = text.split('## Recorded by the host');
-    expect(account).toContain('I fixed the parser.');
+    const [account, recorded] = text.split('## What the host recorded');
+    expect(account).toContain('> I fixed the parser.');
     expect(recorded).toContain('`aaa` → `bbb`, tree `tb`');
-    expect(recorded).toContain('agent 1.2.3 recorded');
+    expect(recorded).toContain('Recorded by agent 1.2.3, not by the agent.');
+    expect(recorded).toContain('last in permission mode `acceptEdits`');
     expect(recorded).toContain('exit 0 | 61.5s |');
     expect(recorded).toContain('reported the goal done 2 times');
     expect(recorded).toContain('1 tool call(s) were refused');
     expect(recorded).toContain('was not trusted');
   });
 
-  it('keeps a command with table and code characters inside its cell', () => {
-    expect(renderGoalEvidence(run, evidence)).toContain(
-      '| `` pnpm test \\| tee `log` `` | exit 0 |',
+  it('claims nothing about how the agent ran when another process ran it', () => {
+    const { setting: _, ...unknown } = evidence;
+    const text = renderGoalEvidence(run, unknown);
+    expect(text).not.toContain('permission mode');
+    expect(text).not.toContain('was not trusted');
+  });
+
+  it('quotes every line of the reply, so nothing it leaves open hides the record', () => {
+    const reply = 'See:\n```\noutput\n<!-- ## What the host recorded';
+    const [account = ''] = renderGoalEvidence({ ...run, reply }, evidence).split(
+      '\n## What the host recorded',
     );
+    const lines = account.split('\n').slice(2).filter(Boolean);
+    expect(lines).toHaveLength(4);
+    expect(lines.every((line) => line.startsWith('>'))).toBe(true);
+  });
+
+  it('keeps a command with table and code characters inside its cell, and others as they are', () => {
+    const text = renderGoalEvidence(
+      { ...run, goal: { ...goal, objective: 'support a|b' } },
+      evidence,
+    );
+    expect(text).toContain('| `` pnpm test \\| tee `log` `` | exit 0 |');
+    expect(text).toContain('- Goal: `support a|b`');
+  });
+
+  it('stays within what GitHub accepts, whatever the agent and the goal say', () => {
+    const long = 'x'.repeat(100_000);
+    const text = renderGoalEvidence(
+      { ...run, reply: long, goal: { ...goal, objective: long } },
+      evidence,
+    );
+    expect(text.length).toBeLessThan(60_000);
+    expect(text).toContain('(shortened)');
   });
 
   it.each([

@@ -1,6 +1,7 @@
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
+  continueGoalArgv,
   parsePermissionMode,
   parseMaxTurns,
   parseOutputFormat,
@@ -71,6 +72,20 @@ describe('parseCliArgs', () => {
     );
   });
 
+  it('goes on with a goal under the flags the run had, and without what the goal keeps or a secret', () => {
+    const argv = [
+      ...['-r', 'old', '--goal', 'g', '--goal-check', 'x', '--goal-pr', 'main', '--name', 'n'],
+      ...['--permission-mode', 'acceptEdits', '--allowed-tools', 'Bash', '--api-key', 'sk'],
+      '--restricted-workspace',
+    ];
+    const continued = continueGoalArgv(argv, 'id1');
+    expect(continued).toEqual([
+      ...['--resume', 'id1', '--goal-continue', '--goal-pr=main'],
+      ...['--permission-mode=acceptEdits', '--allowed-tools=Bash', '--restricted-workspace'],
+    ]);
+    expect(parseCliArgs(continued)).toMatchObject({ goalContinue: true, resumeId: 'id1' });
+  });
+
   it.each([
     [['--goal-check', 'x'], /goes with --goal/],
     [['--goal', 'g', '--goal-check', ' '], /needs a command/],
@@ -79,6 +94,9 @@ describe('parseCliArgs', () => {
     [['-c', '--goal-continue', 'hello'], /takes no goal or prompt/],
     [['--goal', 'g', '--goal-pr', 'main'], /--goal-check/],
     [['--goal', 'g', '--goal-check', 'x', '--goal-pr', ''], /merged into/],
+    [['-p', 'hi', '--goal', ' ', '--goal-check', 'x'], /needs an objective/],
+    [['-c', '--goal-continue', '--fork-session'], /cannot fork/],
+    [['-c', '--goal-continue', '--goal-max-iterations', '9'], /turn budget/],
   ])('refuses %j', (argv, reason) => {
     expect(() => parseCliArgs(argv)).toThrow(reason);
   });
