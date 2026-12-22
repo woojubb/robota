@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { collectGoalRunEvidence, renderGoalEvidence } from '../goal-run-evidence.js';
+import {
+  collectGoalRunEvidence,
+  formatVerifiedSource,
+  renderGoalEvidence,
+} from '../goal-run-evidence.js';
 
 import type { IHeadlessGoalRun } from '@robota-sdk/agent-framework';
 import type { IGoalState } from '@robota-sdk/agent-interface/session';
@@ -76,7 +80,8 @@ describe('renderGoalEvidence', () => {
     const text = renderGoalEvidence(run, evidence);
     const [account, recorded] = text.split('## What the host recorded');
     expect(account).toContain('```text\nI fixed the parser.\n```');
-    expect(recorded).toContain('`aaa` → `bbb`, tree `tb`');
+    expect(recorded).toContain('- Source: `aaa` → `bbb`, tree `tb`');
+    expect(recorded).toContain(formatVerifiedSource(goal));
     expect(recorded).toContain('Recorded by agent 1.2.3, not by the agent.');
     expect(recorded).toContain('last in permission mode `acceptEdits`');
     expect(recorded).toContain('exit 0 | 61.5s |');

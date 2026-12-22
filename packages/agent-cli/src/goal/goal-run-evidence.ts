@@ -121,15 +121,20 @@ function quote(text: string): string {
   return `${fence}text\n${lines}\n${fence}`;
 }
 
+/** The line of the pull request text that names what was verified, the same whoever renders it. */
+export function formatVerifiedSource({ startedFrom, verification }: IGoalState): string {
+  const { commit = '', tree = '' } = verification?.source ?? {};
+  return `- Source: ${startedFrom ? `${code(startedFrom.commit)} → ` : ''}${code(commit)}, tree ${code(tree)}`;
+}
+
 /** The pull request text: the agent's account, then what the host can vouch for, and its limits. */
 export function renderGoalEvidence(
   run: Pick<IHeadlessGoalRun, 'sessionId' | 'reply'> & { readonly goal: IGoalState },
   evidence: IGoalRunEvidence,
 ): string {
   const { goal } = run;
-  const { verification, startedFrom } = goal;
-  const source = verification?.source;
-  if (verification?.passed !== true || source?.committed !== true) {
+  const { verification } = goal;
+  if (verification?.passed !== true || verification.source?.committed !== true) {
     throw new Error(
       'This goal ended without a verified commit, so there is no evidence to publish.',
     );
@@ -161,7 +166,7 @@ export function renderGoalEvidence(
     `Recorded by ${evidence.agent}, not by the agent.`,
     '',
     `- Goal: ${code(shorten(goal.objective, OBJECTIVE_LIMIT))}`,
-    `- Source: ${startedFrom ? `${code(startedFrom.commit)} → ` : ''}${code(source.commit)}, tree ${code(source.tree)}`,
+    formatVerifiedSource(goal),
     `- Run: session ${code(run.sessionId)}, ${goal.iterations} iteration(s)` +
       (setting ? `, last in permission mode ${code(setting.permissionMode)}` : ''),
     `- Model: ${formatRunUsage(evidence)}`,

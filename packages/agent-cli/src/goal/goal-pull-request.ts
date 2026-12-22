@@ -44,8 +44,8 @@ export interface IPullRequestTarget {
   readonly base: string;
   readonly branch: string;
   readonly remote: string;
-  /** The address behind `remote`. It may carry a credential, so it is compared and never shown. */
-  readonly pushUrl: string;
+  /** Every address a push to `remote` goes to. They may carry a credential, so they are never shown. */
+  readonly pushUrls: string;
   /** Who owns the repository `remote` pushes to: another one than `repository`'s for a fork. */
   readonly headOwner: string;
 }
@@ -148,17 +148,17 @@ export async function resolvePullRequestTarget(
       'remote.pushDefault',
       `branch.${branch}.remote`,
     ])) ?? 'origin';
-  const pushUrl = await read('git', 'remote', 'get-url', '--push', remote);
+  const pushUrls = await read('git', 'remote', 'get-url', '--push', '--all', remote);
   const [baseOwner = ''] = repository.split('/');
   const [, headOwner = baseOwner, name] =
-    /[/:]([^/:]+)\/([^/]+?)(?:\.git)?\/?$/.exec(pushUrl) ?? [];
+    /[/:]([^/:]+)\/([^/]+?)(?:\.git)?\/?$/.exec(pushUrls.split('\n')[0] ?? '') ?? [];
   const pushedTo = sameName(headOwner, baseOwner) ? repository : `${headOwner}/${name}`;
   if (await isProtected(read, pushedTo, branch)) {
     throw new Error(
       `${branch} is a protected branch of ${pushedTo}; a pull request needs a branch of its own.`,
     );
   }
-  return { repository, base, branch, remote, pushUrl, headOwner };
+  return { repository, base, branch, remote, pushUrls, headOwner };
 }
 
 const sameName = (one: string, other: string): boolean => one.toLowerCase() === other.toLowerCase();
@@ -202,12 +202,14 @@ export interface IPublishInput {
   readonly startCommit?: string;
   readonly commit: string;
   readonly body: string;
+  /** The line of `body` that names the verified source: a pull request that has it is told nothing. */
+  readonly sourceLine: string;
   readonly signal: AbortSignal;
 }
 
 export async function publishGoalPullRequest(
   tools: IPublishTools,
-  { cwd, target, commit, startCommit, body, signal }: IPublishInput,
+  { cwd, target, commit, startCommit, body, sourceLine, signal }: IPublishInput,
 ): Promise<IGoalPullRequest> {
   const read = reader(tools, cwd, signal);
   const { repository, base, branch, remote, headOwner } = target;
@@ -249,7 +251,7 @@ export async function publishGoalPullRequest(
     }
     const said = await untilAtCommit(tools, read, existing, commit, signal);
     // A step repeated after it had already spoken does not speak twice.
-    if (!said.some((text) => text.replaceAll('\r\n', '\n').trim() === body.trim())) {
+    if (!said.some((text) => text.includes(sourceLine))) {
       await read('gh', 'pr', 'comment', existing, '--body-file', bodyFile);
     }
     return { url: existing, branch, commit, opened: false };

@@ -7,7 +7,12 @@ import {
   publishGoalPullRequest,
   resolvePullRequestTarget,
 } from './goal-pull-request.js';
-import { collectGoalRunEvidence, formatRunUsage, renderGoalEvidence } from './goal-run-evidence.js';
+import {
+  collectGoalRunEvidence,
+  formatRunUsage,
+  formatVerifiedSource,
+  renderGoalEvidence,
+} from './goal-run-evidence.js';
 
 import type {
   IHeadlessGoalAddition,
@@ -170,6 +175,7 @@ async function publish(
     commit: source.commit,
     ...(startedFrom !== undefined ? { startCommit: startedFrom.commit } : {}),
     body,
+    sourceLine: formatVerifiedSource(run.goal),
     signal,
   });
 }

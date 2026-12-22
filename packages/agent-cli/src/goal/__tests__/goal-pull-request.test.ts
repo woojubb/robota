@@ -68,13 +68,13 @@ describe('resolvePullRequestTarget', () => {
       base: 'develop',
       branch: 'feat/x',
       remote: 'origin',
-      pushUrl: 'git@github.com:acme/app.git',
+      pushUrls: 'git@github.com:acme/app.git',
       headOwner: 'acme',
     });
     const fork = toolsWith({
       'config --get remote.pushDefault': 'mine\n',
       'config --get branch.feat/x.remote': 'origin\n',
-      'remote get-url --push mine': 'https://github.com/me/app',
+      'remote get-url --push --all mine': 'https://github.com/me/app\nhttps://github.com/other/copy',
     });
     expect(await resolveTarget(fork)).toMatchObject({ remote: 'mine', headOwner: 'me' });
   });
@@ -116,8 +116,9 @@ describe('confirmPullRequestTarget', () => {
       toolsWith({ 'config --get remote.pushDefault': 'mine\n' }),
       toolsWith({}, { 'repo view': '{"nameWithOwner":"other/app","defaultBranchRef":null}' }),
       toolsWith({ 'remote get-url': 'https://me:hunter2@elsewhere.test/acme/app.git' }),
+      toolsWith({ 'remote get-url': 'git@github.com:acme/app.git\n/hunter2/app.git' }),
     ];
-    for (const [index, named] of ['remote', 'repository', 'pushUrl'].entries()) {
+    for (const [index, named] of ['remote', 'repository', 'pushUrls', 'pushUrls'].entries()) {
       const refusal = confirmPullRequestTarget(moved[index]!, '/w', chosen, signal);
       await expect(refusal).rejects.toThrow(named);
       await expect(refusal).rejects.not.toThrow('hunter2');
@@ -130,7 +131,7 @@ const target: IPullRequestTarget = {
   base: 'develop',
   branch: 'feat/x',
   remote: 'origin',
-  pushUrl: 'git@github.com:acme/app.git',
+  pushUrls: 'git@github.com:acme/app.git',
   headOwner: 'acme',
 };
 const publish = (tools: IPublishTools, overrides: object = {}) =>
@@ -139,7 +140,8 @@ const publish = (tools: IPublishTools, overrides: object = {}) =>
     target,
     startCommit: 'c0',
     commit: 'c1',
-    body: 'evidence',
+    body: 'evidence for the commit',
+    sourceLine: 'for the commit',
     signal,
     ...overrides,
   });
@@ -193,8 +195,8 @@ describe('publishGoalPullRequest', () => {
   });
 
   it.each([
-    ['a comment', { body: '', comments: [{ body: 'evidence' }] }],
-    ['the pull request itself', { body: 'evidence\r\n', comments: [] }],
+    ['a comment', { body: '', comments: [{ body: 'recorded earlier for the commit' }] }],
+    ['the pull request itself', { body: 'one\r\nfor the commit\r\n', comments: [] }],
   ])('does not repeat evidence that is already there as %s', async (_, seen) => {
     const tools = toolsWith(
       {},
