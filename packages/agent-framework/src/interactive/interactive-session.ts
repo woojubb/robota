@@ -3126,7 +3126,7 @@ export class InteractiveSession
     // cancel-queue, it must work WHILE the goal's own turn is running, exactly when a runaway goal
     // needs stopping (the base class's mid-turn gate below would otherwise refuse it with "Another
     // prompt or command is already running"). Cancel the goal FIRST, so the still-running turn's
-    // `handleGoalTurnComplete` sees it inactive and schedules no further iteration, THEN abort the
+    // `finalizeGoalIteration` sees it inactive and schedules no further iteration, THEN abort the
     // turn. A goal cancel with no active goal, or any other command, keeps the unchanged refusal.
     if (
       name === 'goal' &&

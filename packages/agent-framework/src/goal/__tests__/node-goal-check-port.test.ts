@@ -84,11 +84,28 @@ describe('readSource', () => {
     }
   });
 
-  it('covers the whole repository from a subdirectory', async () => {
-    mkdirSync(join(cwd, 'sub'));
+  it('covers the whole repository from a subdirectory, hidden and embedded changes included', async () => {
+    const app = join(cwd, 'app');
+    mkdirSync(join(app, 'lib'), { recursive: true });
+    writeFileSync(join(app, 'b.txt'), 'one\n');
+    git('-C', join(app, 'lib'), 'init', '--quiet');
+    writeFileSync(join(app, 'lib', 'x.txt'), 'one\n');
+    git('-C', join(app, 'lib'), 'add', '-A');
+    git('-C', join(app, 'lib'), 'commit', '--quiet', '-m', 'lib');
+    git('-c', 'advice.addEmbeddedRepo=false', 'add', '-A');
+    git('commit', '--quiet', '-m', 'app');
+    git('update-index', '--skip-worktree', 'app/b.txt');
+    writeFileSync(join(app, 'b.txt'), 'two\n');
     writeFileSync(join(cwd, 'a.txt'), 'two\n');
-    const fromSub = createNodeGoalCheckPort(createGitProcess(), { cwd: join(cwd, 'sub') });
-    expect((await fromSub.readSource(signal))?.uncommitted).toEqual(['a.txt']);
+    const fromApp = await createNodeGoalCheckPort(createGitProcess(), { cwd: app }).readSource(
+      signal,
+    );
+    expect(fromApp).toEqual(await port().readSource(signal));
+    expect(fromApp?.uncommitted).toEqual([
+      'a.txt',
+      'app/b.txt',
+      expect.stringContaining('app/lib (a repository of its own'),
+    ]);
   });
 
   it('takes a file git calls clean for clean, though its line endings would be written anew', async () => {
