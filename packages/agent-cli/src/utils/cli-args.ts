@@ -462,17 +462,18 @@ function mapParsedValues(
 
 /** The goal flags that only mean something beside another one. */
 function assertGoalArgs(args: IParsedCliArgs): void {
-  if (args.goal !== undefined && args.goal.trim() === '') {
-    throw new Error('--goal needs an objective');
-  }
-  if (args.goalChecks !== undefined && args.goal === undefined) {
-    throw new Error('--goal-check goes with --goal; a continued goal keeps the checks it was given');
+  // `--goal=` is no goal at all, which a caller that always passes the flag relies on.
+  if (args.goal && args.goal.trim() === '') throw new Error('--goal needs an objective');
+  if (args.goalChecks !== undefined && !args.goal) {
+    throw new Error(
+      '--goal-check needs --goal with an objective; a continued goal keeps the checks it was given',
+    );
   }
   if (args.goalChecks?.some((command) => command.trim() === '')) {
     throw new Error('--goal-check needs a command');
   }
   if (args.goalContinue === true) {
-    if (args.goal !== undefined || args.positional.length > 0) {
+    if (args.goal || args.positional.length > 0) {
       throw new Error('--goal-continue takes no goal or prompt: it goes on with the one in the session');
     }
     if (!args.continueMode && args.resumeId === undefined) {

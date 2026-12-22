@@ -87,7 +87,8 @@ describe('parseCliArgs', () => {
   });
 
   it.each([
-    [['--goal-check', 'x'], /goes with --goal/],
+    [['--goal-check', 'x'], /needs --goal with an objective/],
+    [['--goal=', '--goal-check', 'x'], /needs --goal with an objective/],
     [['--goal', 'g', '--goal-check', ' '], /needs a command/],
     [['--goal-continue'], /needs the session/],
     [['-c', '--goal-continue', '--goal', 'g'], /takes no goal or prompt/],
