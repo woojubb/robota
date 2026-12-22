@@ -86,7 +86,14 @@ import { SessionStatusPush, STATUS_CHANGING_EVENTS } from './session-status-push
 import { stopWaitingSelfPacedLoop } from './session-waiting-loop.js';
 import { retrieveSessionBackgroundTaskManager } from '../background-tasks/session-background-store.js';
 import { formatOrgPolicyViolationMessage } from '../command-api/org-policy/org-policy-format.js';
-import { GoalController, buildGoalContinuationPrompt, isGoalCancelVerb } from '../goal/index.js';
+import {
+  GoalController,
+  buildGoalContinuationPrompt,
+  commitStartProblem,
+  formatGoalVerification,
+  isGoalCancelVerb,
+  verifyGoal,
+} from '../goal/index.js';
 import { createUserInteractionPort } from '../interaction/user-interaction-port.js';
 import { PlanController } from '../plan/index.js';
 import { retrieveAgentToolDeps } from '../tools/agent-tool.js';
@@ -139,7 +146,7 @@ import type {
 import type { IContextFileEntry } from '../context/context-file-tracker.js';
 import type { IHostSettingsSource } from '../config/settings-source.js';
 import type { IOutputStylePrompt } from '../context/output-style-prompt.js';
-import type { IGoalStartOptions } from '../goal/index.js';
+import type { IGoalCheckPort, IGoalStartOptions, TGoalDecision } from '../goal/index.js';
 import type { IAutomaticMemoryConfig } from '../memory/automatic-memory-types.js';
 import type { IMemoryStore, IPerTurnRecallConfig } from '../memory/types.js';
 import type { IProviderErrorGuidance } from '../utils/error-humanizer.js';
@@ -164,12 +171,12 @@ import type {
   IExecutionPendingRequest,
 } from '@robota-sdk/agent-interface/execution';
 import type {
+  IGoalRequirements,
   IGoalState,
   IRuntimeToolInvokeOptions,
   ITurnHandle,
   IPlanArtifact,
   ISubmitOptions,
-  TTurnSource,
   TDriverId,
   TPermissionResultValue,
   ISessionLoopState,
@@ -272,6 +279,7 @@ export class InteractiveSession
   private externalEventIngress?: ExternalEventIngress;
   private readonly peerTurnRate = new PeerTurnRateLimiter();
   private readonly sandboxClient?: ISandboxClient;
+  private readonly commandHookShell?: string;
   // The durable-memory port for this session — the store the surface injected (absent: getMemoryStore()
   // throws). Exposed to the `/memory` command host context via getMemoryStore() so command reads/writes
   // hit the SAME store as startup + capture.
@@ -316,8 +324,10 @@ export class InteractiveSession
   private readonly goalController = new GoalController();
   /** Plan-mode phase controller (inert until a plan is started). */
   private readonly planController = new PlanController();
-  /** Origin of the most recently started turn — gates goal-loop advancement. */
-  private currentTurnSource: TTurnSource = 'user';
+  /** A goal that had already ended in the record this session resumed. */
+  private endedBeforeResume: IGoalState | null = null;
+  /** Stops the goal's checks while they run; set only then. */
+  private goalChecksAbort: AbortController | undefined;
   /** Exclusivity + fast-fail over the transport-provided handoff capability. */
   private readonly terminalHandoffGate: SessionTerminalHandoffGate;
   private readonly externalEventVerifierFactory?: TExternalEventVerifierFactory;
@@ -476,6 +486,7 @@ export class InteractiveSession
     this.resumeSessionId = options.resumeSessionId;
     this.startedAsFork = options.forkSession ?? false;
     this.sandboxClient = 'sandboxClient' in options ? options.sandboxClient : undefined;
+    this.commandHookShell = 'commandHookShell' in options ? options.commandHookShell : undefined;
     this.injectedMemoryStore = 'memoryStore' in options ? options.memoryStore : undefined;
     this.hostProviderCall = options.onProviderCall;
     this.startupMemoryEnabled = !('bare' in options && options.bare === true);
@@ -614,8 +625,12 @@ export class InteractiveSession
         if (this.sessionStore) this.persistCurrentSession(true);
       },
       ...(options.livePromptTrace ? { livePromptTrace: options.livePromptTrace } : {}),
-      onWakeTurnFinalizing: (wakeTaskId, result, outcome, toolExecutions) =>
-        this.finalizeSelfPacedIteration(wakeTaskId, result, outcome, toolExecutions),
+      onWakeTurnFinalizing: async (wakeTaskId, result, outcome, toolExecutions) => {
+        await this.finalizeSelfPacedIteration(wakeTaskId, result, outcome, toolExecutions);
+        return outcome === 'success' && result
+          ? this.finalizeGoalIteration(wakeTaskId, result)
+          : undefined;
+      },
       // Adapter-gated — only wire capture when the surface supplied an `automaticMemory`
       // policy (absent ⇒ undefined ⇒ capture OFF, zero behavior change).
       ...(this.automaticMemory
@@ -661,11 +676,6 @@ export class InteractiveSession
       }
     }
 
-    // Observe turn origin and completion to drive the autonomous goal loop.
-    this.on('turn_source', (source) => {
-      this.currentTurnSource = source;
-    });
-    this.on('complete', (result) => this.handleGoalTurnComplete(result));
     // Status pushes and self-naming are their own modules; the session only wires them.
     this.statusPush = new SessionStatusPush({
       read: () => (this.session ? this.getStatusSnapshot() : undefined),
@@ -845,7 +855,10 @@ export class InteractiveSession
     }
     this.sandboxSnapshotId = this.startedAsFork ? undefined : restored.sandboxSnapshotId;
     // A fork starts fresh; a true resume restores any in-flight goal so pursuit continues.
-    if (!this.startedAsFork && restored.goal) this.goalController.restore(restored.goal);
+    if (!this.startedAsFork && restored.goal) {
+      this.goalController.restore(restored.goal);
+      if (restored.goal.status !== 'active') this.endedBeforeResume = restored.goal;
+    }
     // Likewise restore an in-flight plan artifact on a true resume (not a fork).
     if (!this.startedAsFork && restored.plan) this.planController.restore(restored.plan);
     if (!this.startedAsFork) this.selfPacedLoops.restore(restored.sessionLoops);
@@ -2103,6 +2116,7 @@ export class InteractiveSession
     // Deny/cancel every parked prompt so an aborted turn never leaves the enforcer's
     // `await` (or a wrapped tool) hanging — reproduces the TUI's cancel-all-permissions/actions semantics.
     this.promptRegistry.drain();
+    this.goalChecksAbort?.abort();
     this.session?.abort();
   }
 
@@ -2133,6 +2147,7 @@ export class InteractiveSession
         await this.ensureInitialized();
         this.execCtrl.clearPendingQueue();
         const session = this.session;
+        this.goalChecksAbort?.abort();
         session?.abort();
         const moduleShutdownErrors = await this.skillRouter.shutdownModules();
         await this.runtimeTools.drain();
@@ -2188,6 +2203,7 @@ export class InteractiveSession
       this.execCtrl.failPendingQueue(new Error('Session writer claim was lost.'));
     if (this.recordClaim && this.execCtrl.executing) {
       this.promptRegistry.drain();
+      this.goalChecksAbort?.abort();
       this.session?.abort();
     }
     this.clearAutonomousTimers();
@@ -2526,7 +2542,8 @@ export class InteractiveSession
       permissionMode: session.getPermissionMode(),
       effort: session.getModelEffort(),
       context: session.getContextState(),
-      goal: this.getGoalState(),
+      // How a goal ended before this session was resumed is on record, not work in progress.
+      goal: this.getGoalState() === this.endedBeforeResume ? null : this.getGoalState(),
       capabilities: session.getExecutionCapabilities(),
       ...(this.setupRequired ? { setupRequired: true } : {}),
       ...(workspace !== undefined ? { workspace } : {}),
@@ -2776,20 +2793,59 @@ export class InteractiveSession
   /**
    * Assign an autonomous goal and begin pursuing it. The agent takes follow-up turns
    * on its own until it signals the goal satisfied or a bound fires (max iterations, no-progress,
-   * or {@link cancelGoal}). Returns the seeded goal state. Throws on an empty objective.
+   * or {@link cancelGoal}). With `requirements`, that signal only asks the host to verify them, and
+   * the goal ends satisfied when they hold. Returns the seeded goal state. Throws on an empty
+   * objective, or on requirements this host cannot verify.
    */
   async setGoal(objective: string, options: IGoalStartOptions = {}): Promise<IGoalState> {
     const leave = this.enterActivity();
     try {
       await this.ensureInitialized();
       this.assertAutonomyAllowed();
-      const { goal, prompt } = this.goalController.start(objective, options);
+      // The new goal takes the place of any other at once, so nothing the other still had scheduled
+      // runs while the source is read.
+      const previous = this.goalController.getState();
+      const started = this.goalController.start(objective, options);
+      const { prompt } = started;
+      const goal = started.goal.requirements
+        ? await this.recordGoalStart(started.goal, started.goal.requirements, previous)
+        : started.goal;
       this.emit('goal_event', { type: 'goal_started', goal });
       this.persistCurrentSession();
       this.scheduleGoalTurn(prompt, goal);
       return goal;
     } finally {
       leave?.();
+    }
+  }
+
+  /**
+   * Reads the source a goal with requirements starts from. A goal this host or this checkout cannot
+   * verify is refused before it costs a turn, and the goal it would have replaced is put back.
+   */
+  private async recordGoalStart(
+    goal: IGoalState,
+    requirements: IGoalRequirements,
+    previous: IGoalState | null,
+  ): Promise<IGoalState> {
+    const abort = new AbortController();
+    this.goalChecksAbort = abort;
+    try {
+      const reading = await this.createGoalCheckPort().readSource(abort.signal);
+      const problem = requirements.commit ? commitStartProblem(reading) : undefined;
+      if (problem !== undefined) throw new Error(problem);
+      const recorded = this.goalController.recordStart(goal.id, reading?.source);
+      if (recorded === null) throw new Error('The goal was cancelled before it started.');
+      return recorded;
+    } catch (error) {
+      const current = this.goalController.getState();
+      if (current?.id === goal.id && current.status === 'active') {
+        this.goalController.restore(previous);
+        this.resumeGoalIfActive();
+      }
+      throw error;
+    } finally {
+      this.goalChecksAbort = undefined;
     }
   }
 
@@ -2859,12 +2915,12 @@ export class InteractiveSession
   /** Schedule the next goal-driven turn via the wakeup primitive. */
   private scheduleGoalTurn(prompt: string, goal: IGoalState): void {
     if (this.execCtrl.shuttingDown) return;
-    const wakeId = `goal:${goal.id}:${goal.iterations}`;
+    const wakeId = this.goalWakeId(goal);
     // The model gets the full instruction; every surface shows one line naming the goal —
     // the same split a self-paced `/loop` iteration makes between its prompt and its display.
     const display = `Goal: ${goal.objective} (iteration ${goal.iterations + 1} of ${goal.maxIterations})`;
-    // A wake the host admission holds back runs only while this is still the goal's current
-    // iteration: a goal cancelled, replaced or advanced meanwhile wants no such turn.
+    // A wake runs only while this is still the goal's current iteration: a goal cancelled, replaced
+    // or advanced meanwhile wants no such turn.
     const wanted = (): boolean => {
       const current = this.goalController.getState();
       return (
@@ -2875,22 +2931,80 @@ export class InteractiveSession
     };
     // Defer past the current turn's finalization so the wakeup is not coalesced away and the
     // just-completed turn's bookkeeping (executing flag, wake ids) has settled.
-    setTimeout(() => this.admitWakeup(prompt, wakeId, display, wanted), 0);
+    setTimeout(() => {
+      if (wanted()) this.admitWakeup(prompt, wakeId, display, wanted);
+    }, 0);
   }
 
-  /** Advance the goal loop after an agent-driven turn completes. */
-  private handleGoalTurnComplete(result: IExecutionResult): void {
-    if (!this.goalController.isActive()) return;
-    // Only agent-driven turns advance the goal; a user's own message is not a goal iteration.
-    if (this.currentTurnSource !== 'agent-wakeup') return;
-    const decision = this.goalController.onTurnComplete(result);
-    if (!decision) return;
+  private goalWakeId(goal: IGoalState): string {
+    return `goal:${goal.id}:${goal.iterations}`;
+  }
+
+  private createGoalCheckPort(): IGoalCheckPort {
+    const create = this.frameworkHost.createGoalCheckPort;
+    if (create === undefined) {
+      throw new Error("This host cannot run a goal's checks, so the goal cannot be verified here.");
+    }
+    return create({
+      cwd: this.getCwd(),
+      ...(this.sandboxClient !== undefined ? { sandboxClient: this.sandboxClient } : {}),
+      ...(this.commandHookShell !== undefined ? { shellExecutable: this.commandHookShell } : {}),
+    });
+  }
+
+  /**
+   * Advance the goal loop as its own turn ends, while the turn still holds the session: only the turn
+   * of the current goal's current iteration counts, never a person's message or another goal's turn.
+   * Answers `'interrupted'` when the goal's checks were stopped, which leaves the goal unfinished.
+   */
+  private async finalizeGoalIteration(
+    wakeId: string,
+    result: IExecutionResult,
+  ): Promise<'interrupted' | undefined> {
+    const current = this.goalController.getState();
+    if (current?.status !== 'active' || wakeId !== this.goalWakeId(current)) return undefined;
+    const reported = this.goalController.onTurnComplete(result);
+    const decision =
+      reported?.action === 'verify' ? await this.verifyReportedGoal(reported) : reported;
+    if (decision === 'interrupted') return decision;
+    if (!decision || decision.action === 'verify') return undefined;
     this.persistCurrentSession();
-    if (decision.action === 'continue') {
-      this.emit('goal_event', { type: 'goal_progress', goal: decision.goal });
-      this.scheduleGoalTurn(decision.prompt, decision.goal);
-    } else {
-      this.emit('goal_event', { type: 'goal_stopped', goal: decision.goal });
+    // Announced after the turn itself is: whoever hears that the goal ended has its last reply.
+    setTimeout(() => {
+      this.emit('goal_event', {
+        type: decision.action === 'continue' ? 'goal_progress' : 'goal_stopped',
+        goal: decision.goal,
+      });
+    }, 0);
+    if (decision.action === 'continue') this.scheduleGoalTurn(decision.prompt, decision.goal);
+    return undefined;
+  }
+
+  /** Runs the host's verification of a goal reported satisfied, and says what it found. */
+  private async verifyReportedGoal({
+    goal,
+    requirements,
+  }: Extract<TGoalDecision, { action: 'verify' }>): Promise<TGoalDecision | 'interrupted' | null> {
+    // Checks can take minutes; what the turn did is on record before they start.
+    this.persistCurrentSession();
+    const abort = new AbortController();
+    this.goalChecksAbort = abort;
+    try {
+      const verification = await verifyGoal(this.createGoalCheckPort(), {
+        requirements,
+        iteration: goal.iterations,
+        ...(goal.startedFrom !== undefined ? { startedFrom: goal.startedFrom } : {}),
+        signal: abort.signal,
+      });
+      this.histTracker.append(
+        messageToHistoryEntry(createSystemMessage(formatGoalVerification(verification))),
+      );
+      return this.goalController.onVerified(goal.id, verification);
+    } catch (error) {
+      if (!abort.signal.aborted) throw error;
+      return 'interrupted';
+    } finally {
+      this.goalChecksAbort = undefined;
     }
   }
 
@@ -2901,7 +3015,7 @@ export class InteractiveSession
     // Route a detached init/goal-resume rejection to reportBackgroundError rather than dropping it.
     void this.ensureInitialized()
       .then(() => {
-        if (!this.goalController.isActive() || this.execCtrl.shuttingDown) return;
+        if (this.goalController.getState() !== goal || this.execCtrl.shuttingDown) return;
         this.scheduleGoalTurn(buildGoalContinuationPrompt(goal), goal);
       })
       .catch((error) =>
@@ -3012,7 +3126,7 @@ export class InteractiveSession
     // cancel-queue, it must work WHILE the goal's own turn is running, exactly when a runaway goal
     // needs stopping (the base class's mid-turn gate below would otherwise refuse it with "Another
     // prompt or command is already running"). Cancel the goal FIRST, so the still-running turn's
-    // `handleGoalTurnComplete` sees it inactive and schedules no further iteration, THEN abort the
+    // `finalizeGoalIteration` sees it inactive and schedules no further iteration, THEN abort the
     // turn. A goal cancel with no active goal, or any other command, keeps the unchanged refusal.
     if (
       name === 'goal' &&

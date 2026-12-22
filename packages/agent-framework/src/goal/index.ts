@@ -21,3 +21,16 @@ export {
 export { createGoalStatusTool, GOAL_SIGNAL_TOOL_NAME } from './goal-status-tool.js';
 
 export { buildGoalStartPrompt, buildGoalContinuationPrompt } from './goal-prompts.js';
+
+export {
+  GOAL_CHECK_OUTPUT_LIMIT,
+  commitStartProblem,
+  formatGoalVerification,
+  verifyGoal,
+  type IVerifyGoalInput,
+} from './goal-verification.js';
+export type {
+  IGoalCheckPort,
+  IGoalCheckPortContext,
+  IGoalSourceReading,
+} from './goal-check-port.js';

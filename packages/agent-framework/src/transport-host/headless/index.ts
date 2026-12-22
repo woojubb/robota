@@ -1,5 +1,8 @@
 export { createHeadlessRunner } from './headless-runner.js';
 export type {
+  IHeadlessGoalAddition,
+  IHeadlessGoalOptions,
+  IHeadlessGoalRun,
   IHeadlessOutput,
   IHeadlessRunnerOptions,
   IHeadlessTextSink,

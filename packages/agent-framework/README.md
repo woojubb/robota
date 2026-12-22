@@ -184,7 +184,8 @@ path; an omitted location means that feature is off.
 - `resolvePermission(id, result)` and `resolveAsk(id, response)` answer pending requests.
 - `getMessages()`, `getContextState()`, `getStreamingText()`, `getActiveTools()`, `isExecuting()`.
 - `compactContext(instructions?)` summarizes the conversation to free context space.
-- `setGoal(objective)` pursues an objective over several turns; `setPlan(objective)` and
+- `setGoal(objective)` pursues an objective over several turns. With `requirements` (check commands, a
+  commit), it ends satisfied only once the host has verified them on the current source; `setPlan(objective)` and
   `approvePlan()` drive explicit plan mode.
 - `getName()` / `setName(name)`, `getSession()` (the underlying `Session`), `shutdown()`. `setName`
   renames the stored record too: it throws `SessionRenameUnavailableError` when that record cannot
@@ -448,7 +449,6 @@ that supports snapshots, `shutdown()` stores the sandbox snapshot ID, and resumi
 | Evals                       | `defineEval`, `runEval`, `createSessionRunFn`, matchers such as `exactMatch` and `usedTool`                             |
 | Bundle plugins              | `BundlePluginLoader`, `BundlePluginInstaller`, `MarketplaceClient`                                                      |
 | Settings                    | `inspectSettingsLayers`, `createWorkspaceProjectSettingsStore`, `applyAppearanceSettings`                               |
-| Self-hosting verification   | `planSelfHostingVerification`, `transitionSelfHostingLoop`                                                              |
 
 The plugin classes (`BundlePluginLoader`, `BundlePluginInstaller`, `MarketplaceClient`,
 `NodeHostPluginSettingsStore`) and the user-local memory and storage functions take the file system

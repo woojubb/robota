@@ -204,10 +204,30 @@ function isSymbolicLink(path: string): boolean {
   }
 }
 
-/** The program a shell line starts first — what `excludedCommands` names. */
-function firstProgram(shellCommand: string): string | undefined {
-  return shellCommand.trim().split(/\s+/)[0];
+/** The program a command starts first — what `excludedCommands` names. */
+function firstProgram(command: string): string {
+  return command.trim().split(/\s+/)[0]!;
 }
+
+/** Quoted text every shell ends at the same quote and expands nothing in. */
+const LITERAL_QUOTE = /'[^'\\]*'|"[^"$`\\]*"/g;
+/** Words joined by `&&` or `;`. `"` stands for a literal quote. */
+const PLAIN_LIST = /^(?:[\w \t./:=@%+,~^*?;"-]|&&)*$/;
+
+/**
+ * The commands of a line that is nothing but plain words and literal quotes joined by `&&` or `;`,
+ * and `undefined` for any other line. What leaves the sandbox is decided by the syntax this knows, not
+ * by the syntax it can name as dangerous: a substitution, a function definition or a here-document
+ * starts programs that cutting a line at its separators does not show.
+ */
+function plainCommands(shellCommand: string): string[] | undefined {
+  if (/['"]/.test(shellCommand.replace(LITERAL_QUOTE, ''))) return undefined;
+  const words = shellCommand.replace(LITERAL_QUOTE, '"');
+  return PLAIN_LIST.test(words) ? words.split(/&&|;/) : undefined;
+}
+
+/** What a refused write says: Seatbelt denies it, and a read-only bubblewrap mount rejects it. */
+const REFUSED_WRITE = /Operation not permitted|Read-only file system/;
 
 export class OsSandboxClient implements ISandboxClient {
   readonly filesystem = 'shared' as const;
@@ -273,9 +293,13 @@ export class OsSandboxClient implements ISandboxClient {
   confines(shellCommand: string): boolean {
     if (!this.status().active) return false;
     // An exclusion names one program; a line that runs anything else with it stays confined.
-    if (splitCommandSegments(shellCommand).length !== 1) return true;
-    const program = firstProgram(shellCommand);
-    return program === undefined || !this.current.excludedCommands.includes(program);
+    const commands =
+      splitCommandSegments(shellCommand).length === 1
+        ? [shellCommand]
+        : plainCommands(shellCommand);
+    return !commands?.every((command) =>
+      this.current.excludedCommands.includes(firstProgram(command)),
+    );
   }
 
   autoApproves(shellCommand: string): boolean {
@@ -298,6 +322,7 @@ export class OsSandboxClient implements ISandboxClient {
         command: executable,
         args: ['-p', seatbeltProfile(policy), invocation.command, ...invocation.args],
         cwd: invocation.cwd,
+        afterExit: (output) => this.explainRefusedWrite(output),
       };
     }
     const filter = policy.network ? undefined : unixSocketSeccompFilter();
@@ -341,13 +366,40 @@ export class OsSandboxClient implements ISandboxClient {
       ...(filter !== undefined ? { inputDescriptors: [filter] } : {}),
       // Restores against the burst's baseline as each command ends, so a planted entry lives no
       // longer than the command that planted it; the baseline itself resets once none is running.
-      afterExit: () => {
+      afterExit: (output) => {
         if (finished) return undefined;
         finished = true;
         this.inFlight -= 1;
-        return this.restoreProtectedEntries(this.baseline);
+        const notes = [
+          this.restoreProtectedEntries(this.baseline),
+          this.explainRefusedWrite(output),
+        ].filter((note) => note !== undefined);
+        return notes.length > 0 ? notes.join('\n') : undefined;
       },
     };
+  }
+
+  /**
+   * Why a protected entry refused a write, for whoever reads the output: the error itself looks like
+   * a broken repository, and nothing else tells the model that the line, not the command, is confined.
+   * It names the user's setting as what lets git run on the host: a careful model takes a bare hint
+   * that git works outside the sandbox for an invitation to get around it, and rightly declines.
+   */
+  private explainRefusedWrite(output: string): string | undefined {
+    const entries = protectedWorkspaceEntries(this.pathProtection);
+    const refused = output
+      .split('\n')
+      .filter((line) => REFUSED_WRITE.test(line))
+      .flatMap((line) => line.split(/[\s'"`:/]+/))
+      .find((part) => entries.includes(part));
+    if (refused === undefined) return undefined;
+    const remedy =
+      refused === '.git' && this.current.excludedCommands.includes('git')
+        ? "The user's settings run git itself on the host, under the usual permission rules, when " +
+          'the line starts nothing else: send the git command on its own, without cd or any other ' +
+          'program.'
+        : 'Only the user can change that, in the sandbox settings.';
+    return `[sandbox] ${refused} is read-only for a confined command. ${remedy}`;
   }
 
   /**
@@ -510,7 +562,7 @@ export class OsSandboxClient implements ISandboxClient {
           ),
         );
       } catch (error) {
-        invocation.afterExit?.();
+        invocation.afterExit?.('');
         reject(error instanceof Error ? error : new Error(String(error)));
         return;
       }
@@ -525,11 +577,11 @@ export class OsSandboxClient implements ISandboxClient {
       child.stdout?.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
       child.stderr?.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
       child.on('error', (error) => {
-        invocation.afterExit?.();
+        invocation.afterExit?.('');
         reject(error);
       });
       child.on('close', (code) => {
-        const note = invocation.afterExit?.();
+        const note = invocation.afterExit?.(`${stdout}\n${stderr}`);
         const out = note === undefined ? stdout : `${stdout}\n${note}`;
         resolveRun({ stdout: out, ...(stderr ? { stderr } : {}), exitCode: code ?? 1 });
       });

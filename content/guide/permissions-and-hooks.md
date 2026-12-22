@@ -173,8 +173,11 @@ start.
 - `off`: commands run on the host.
 
 `excludedCommands` names programs that run unconfined and take the ordinary permission path; it
-applies to a line that runs only that program, so `docker ps; rm -rf build` stays confined. The model
-cannot ask to leave the sandbox.
+applies to a line that starts only those programs, so `docker ps; rm -rf build` and
+`cd app && docker ps` stay confined. Several of them may be joined by `&&` or `;` in plain words and
+quotes; any other shell syntax keeps such a line confined. The model cannot ask to leave the sandbox. When `.git` or another
+read-only entry refuses a confined command's write, the output says so and, with `git` excluded, how
+to send the git command.
 
 **When it cannot run.** If `bwrap` is missing or cannot create a sandbox (for example where user
 namespaces are disabled), `__PRODUCT_CLI_NAME__` prints a warning at startup and runs commands unconfined;

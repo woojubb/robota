@@ -6,6 +6,7 @@ import type {
   TProjectStatusRead,
 } from './session-project-contracts.js';
 import type {
+  IGoalRequirements,
   IGoalState,
   IHistoryDisplaySegment,
   IInteractiveSessionEvents,
@@ -75,7 +76,11 @@ export interface ISessionTurnControl {
 export interface ISessionGoal {
   setGoal(
     objective: string,
-    options?: { maxIterations?: number; noProgressLimit?: number },
+    options?: {
+      maxIterations?: number;
+      noProgressLimit?: number;
+      requirements?: IGoalRequirements;
+    },
   ): Promise<IGoalState>;
   getGoalState(): IGoalState | null;
   cancelGoal(): IGoalState | null;

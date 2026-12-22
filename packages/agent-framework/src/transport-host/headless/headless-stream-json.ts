@@ -5,7 +5,7 @@ import type { IHeadlessSession } from './headless-session.js';
 import type { ICommandResult } from '@robota-sdk/agent-interface/command';
 import type { TBackgroundJobGroupEvent } from '@robota-sdk/agent-interface/execution';
 import type { TBackgroundTaskEvent } from '@robota-sdk/agent-interface/execution';
-import type { IExecutionResult } from '@robota-sdk/agent-interface/session';
+import type { IExecutionResult, IGoalEvent } from '@robota-sdk/agent-interface/session';
 
 type TSlashCommandExecution =
   | { readonly kind: 'not-slash' }
@@ -54,18 +54,13 @@ type TStreamJsonEvent =
   | {
       type: 'background_job_group_event';
       background_job_group_event: TBackgroundJobGroupEvent;
+    }
+  | {
+      type: 'goal_event';
+      goal_event: IGoalEvent;
     };
 
-interface IStreamJsonHandlers {
-  onTextDelta: (text: string) => void;
-  onBackgroundTaskEvent: (event: TBackgroundTaskEvent) => void;
-  onBackgroundJobGroupEvent: (event: TBackgroundJobGroupEvent) => void;
-  onComplete: (result: IExecutionResult) => void;
-  onInterrupted: (result: IExecutionResult) => void;
-  onError: (error: Error) => void;
-}
-
-function writeStreamJsonEvent(
+export function writeStreamJsonEvent(
   output: IHeadlessOutput,
   session: IHeadlessSession,
   getSessionId: (s: IHeadlessSession) => string,
@@ -80,6 +75,31 @@ function writeStreamJsonEvent(
   output.stdout.write(line + '\n');
 }
 
+/** Writes the session's live events as stream-json lines until the returned function is called. */
+export function streamSessionEvents(
+  output: IHeadlessOutput,
+  session: IHeadlessSession,
+  getSessionId: (s: IHeadlessSession) => string,
+): () => void {
+  const emit = (event: TStreamJsonEvent): void =>
+    writeStreamJsonEvent(output, session, getSessionId, event);
+  const onTextDelta = (text: string): void =>
+    emit({ type: 'content_block_delta', delta: { type: 'text_delta', text } });
+  const onBackgroundTaskEvent = (event: TBackgroundTaskEvent): void =>
+    emit({ type: 'background_task_event', background_task_event: event });
+  const onBackgroundJobGroupEvent = (event: TBackgroundJobGroupEvent): void =>
+    emit({ type: 'background_job_group_event', background_job_group_event: event });
+
+  session.on('text_delta', onTextDelta);
+  session.on('background_task_event', onBackgroundTaskEvent);
+  session.on('background_job_group_event', onBackgroundJobGroupEvent);
+  return () => {
+    session.off('text_delta', onTextDelta);
+    session.off('background_task_event', onBackgroundTaskEvent);
+    session.off('background_job_group_event', onBackgroundJobGroupEvent);
+  };
+}
+
 export function subscribeStreamJsonEvents(
   output: IHeadlessOutput,
   session: IHeadlessSession,
@@ -92,32 +112,15 @@ export function subscribeStreamJsonEvents(
   ) => void,
   resolve: (exitCode: number) => void,
 ): () => void {
-  const emit = (event: TStreamJsonEvent): void =>
-    writeStreamJsonEvent(output, session, getSessionId, event);
-
-  const onTextDelta = (text: string): void =>
-    emit({ type: 'content_block_delta', delta: { type: 'text_delta', text } });
-  const onBackgroundTaskEvent = (event: TBackgroundTaskEvent): void =>
-    emit({ type: 'background_task_event', background_task_event: event });
-  const onBackgroundJobGroupEvent = (event: TBackgroundJobGroupEvent): void =>
-    emit({ type: 'background_job_group_event', background_job_group_event: event });
-
-  const cleanup = (): void =>
-    unsubscribeStreamJsonEvents(session, {
-      onTextDelta,
-      onBackgroundTaskEvent,
-      onBackgroundJobGroupEvent,
-      onComplete,
-      onInterrupted,
-      onError,
-    });
-
-  const onComplete = (result: IExecutionResult): void => {
-    cleanup();
-    writeJsonResult(getSessionId(session), result.response, 'success');
-    resolve(0);
+  const stopStream = streamSessionEvents(output, session, getSessionId);
+  const cleanup = (): void => {
+    stopStream();
+    session.off('complete', onEnded);
+    session.off('interrupted', onEnded);
+    session.off('error', onError);
   };
-  const onInterrupted = (result: IExecutionResult): void => {
+
+  const onEnded = (result: IExecutionResult): void => {
     cleanup();
     writeJsonResult(getSessionId(session), result.response, 'success');
     resolve(0);
@@ -128,23 +131,8 @@ export function subscribeStreamJsonEvents(
     resolve(1);
   };
 
-  session.on('text_delta', onTextDelta);
-  session.on('background_task_event', onBackgroundTaskEvent);
-  session.on('background_job_group_event', onBackgroundJobGroupEvent);
-  session.on('complete', onComplete);
-  session.on('interrupted', onInterrupted);
+  session.on('complete', onEnded);
+  session.on('interrupted', onEnded);
   session.on('error', onError);
   return cleanup;
-}
-
-function unsubscribeStreamJsonEvents(
-  session: IHeadlessSession,
-  handlers: IStreamJsonHandlers,
-): void {
-  session.off('text_delta', handlers.onTextDelta);
-  session.off('background_task_event', handlers.onBackgroundTaskEvent);
-  session.off('background_job_group_event', handlers.onBackgroundJobGroupEvent);
-  session.off('complete', handlers.onComplete);
-  session.off('interrupted', handlers.onInterrupted);
-  session.off('error', handlers.onError);
 }
