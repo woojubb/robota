@@ -9,23 +9,12 @@ import { describe, expect, it, vi } from 'vitest';
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const isPosix = process.platform === 'linux' || process.platform === 'darwin';
 
-/**
- * Whether a process (or any member of a process group, for a negative pid) still exists. `kill 0`
- * needs no `ps`, which some sandboxes forbid; a zombie is treated as gone when `ps` can say so.
- */
 function running(pid: number): boolean {
   try {
-    process.kill(pid, 0);
+    const state = execFileSync('/bin/ps', ['-p', String(pid), '-o', 'stat='], { encoding: 'utf8' }).trim();
+    return state.length > 0 && !state.startsWith('Z');
   } catch {
     return false;
-  }
-  try {
-    const state = execFileSync('/bin/ps', ['-p', String(Math.abs(pid)), '-o', 'stat='], {
-      encoding: 'utf8',
-    }).trim();
-    return !state.startsWith('Z');
-  } catch {
-    return true;
   }
 }
 

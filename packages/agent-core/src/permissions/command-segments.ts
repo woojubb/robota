@@ -3,255 +3,405 @@
  *
  * Split out of `argument-matchers.ts`, which owns HOW a pattern of a declared kind is compared with
  * an argument; this module owns the one question underneath the `command` kind — where a shell line
- * stops being ONE command. Two answers over the same quoting rules: whether a line carries a second
- * command at all ({@link hasUnquotedCommandSeparator}, the ALLOW direction's refusal), and what the
- * individual commands are ({@link splitCommandSegments}, which the DENY direction judges one by
- * one). Keeping both here is what keeps them agreeing on what a separator IS.
+ * stops being ONE command. One scanner answers every question about a line ({@link scanCommandLine}),
+ * so the answers agree on what a separator IS: whether a line carries a second command at all
+ * ({@link hasUnquotedCommandSeparator}, the ALLOW direction's refusal), what the individual commands
+ * are ({@link splitCommandSegments}, which the DENY direction judges one by one), and whether the
+ * line has a comment ({@link hasShellComment}).
  *
  * No Node builtin: `agent-core` ships a browser bundle, and this is pure string work.
  */
 
+type TQuote = "'" | '"';
+
+/** A here-document whose body starts after the line that opens it. */
+interface IHeredoc {
+  delimiter: string;
+  stripTabs: boolean;
+}
+
+/**
+ * A context the scanner is inside. `subst` covers `$(…)`, `<(…)` and `>(…)`; `brace` a `${…}`;
+ * `backtick` a `` `…` ``; `heredoc` the body of a here-document, which is expanded but not quoted.
+ * Closing a frame resumes the quote that was open when it opened.
+ */
+interface IFrame {
+  kind: 'subst' | 'brace' | 'backtick' | 'heredoc';
+  resume: TQuote | undefined;
+  /** Open parentheses a `subst` frame has seen, which its `)` must balance first. */
+  parens: number;
+  /** A `subst` frame opened by `$((`: arithmetic, where `#` is text. */
+  arithmetic?: boolean;
+  heredoc?: IHeredoc;
+}
+
+/** The scanner's whole state: what has been cut off, what is being accumulated, and where it is. */
+interface IScan {
+  segments: string[];
+  current: string;
+  quote: TQuote | undefined;
+  frames: IFrame[];
+  /** Inside a comment: the text runs to the newline, and quotes and backticks in it are text. */
+  comment: boolean;
+  commented: boolean;
+  /** A separator or substitution was seen outside single quotes. */
+  separated: boolean;
+  /** The character before the next one, as the shell reads word boundaries (a backslash escapes). */
+  previous: string;
+  /** Here-documents opened on the current line, whose bodies follow its newline in order. */
+  pendingHeredocs: IHeredoc[];
+  /** Where the line being read starts, for matching a here-document's delimiter line. */
+  lineStart: number;
+}
+
+interface IScanResult {
+  segments: string[];
+  separated: boolean;
+  commented: boolean;
+}
+
+/** A here-document operator (`<<`, `<<-`) and its delimiter word, quoted or not. */
+const HEREDOC_OPERATOR = /<<(-?)[ \t]*(?:'([^'\n]*)'|"([^"\n]*)"|([^\s;&|()<>'"\\\n]+))/y;
+
 /**
  * Does the command line carry a second command? A separator (`;`, `&`, `&&`, `|`, `||`, newline)
  * outside quotes, or a substitution (`$(`, backtick, `<(`, `>(`) outside SINGLE quotes — double
- * quotes do not stop the shell from running what is inside `\"$(…)\"`. A backslash outside single
- * quotes escapes the next character. A comment (`#` starting a word) is refused when its text holds
- * any of those, since its quotes would otherwise hide a separator on the next line. `Bash(git *)`
- * then does not match `git status; rm -rf /`.
+ * quotes do not stop the shell from running what is inside `"$(…)"`. A backslash outside single
+ * quotes escapes the next character. A comment ends at its newline, and a separator or substitution
+ * in its text refuses too, since some shells do not read `#` as a comment at all. `Bash(git *)` then
+ * does not match `git status; rm -rf /`.
  *
  * The anti-goal: refusal comes from RECOGNISING a separator, not from escaping more
  * characters in the glob — `*` in a pattern still stands for any run of characters, so the
- * pattern's author keeps writing `git *` and the gate keeps `git commit -m \"a; b\"` matchable.
+ * pattern's author keeps writing `git *` and the gate keeps `git commit -m "a; b"` matchable.
  */
 export function hasUnquotedCommandSeparator(command: string): boolean {
-  let quote: "'" | '"' | undefined;
-  for (let index = 0; index < command.length; index += 1) {
-    const char = command[index]!;
-    if (quote === undefined && startsComment(command, index)) {
-      return COMMENT_REFUSAL.test(command.slice(index));
-    }
-    if (quote === "'") {
-      if (char === "'") quote = undefined;
-      continue;
-    }
-    if (char === '\\') {
-      index += 1;
-      continue;
-    }
-    const next = command[index + 1];
-    if (char === '`' || (char === '$' && next === '(')) return true;
-    if (quote === '"') {
-      if (char === '"') quote = undefined;
-      continue;
-    }
-    if (char === "'" || char === '"') {
-      quote = char;
-      continue;
-    }
-    if (char === ';' || char === '|' || char === '\n') return true;
-    if ((char === '<' || char === '>') && next === '(') return true;
-    // `2>&1`, `<&0` and `&>log` are redirections, not a second command.
-    if (char === '&') {
-      const previous = command[index - 1];
-      if (previous !== '>' && previous !== '<' && next !== '>') return true;
-    }
-  }
-  return false;
+  return scanCommandLine(command).separated;
 }
 
 /**
  * Cut a command line into the individual commands it runs: at every unquoted separator, and at
  * every substitution boundary — `$(…)`, `` `…` ``, `<(…)`, `>(…)` — whose contents are a command of
- * their own even inside double quotes. The quoting rules are `hasUnquotedCommandSeparator`'s, so
- * the two functions agree on what a separator IS; a separator the shell would treat as literal text
- * (single- or double-quoted, or backslash-escaped) does not cut, and a redirection (`2>&1`, `&>log`)
- * is not a cut either. A comment is not a command: its text is dropped, and the newline that ends it
- * still cuts.
+ * their own even inside double quotes. The quoting rules are the scanner's, so this and
+ * `hasUnquotedCommandSeparator` agree on what a separator IS; a separator the shell would treat as
+ * literal text (single- or double-quoted, backslash-escaped, or inside `${…}`) does not cut, and a
+ * redirection (`2>&1`, `&>log`) is not a cut either.
  *
+ * Text is never dropped. A comment's text stays in its segment, because the scanner does not know
+ * every shell's comment rule and a command it cannot rule out must stay visible to the deny rules.
  * Segment text is kept RAW (quotes included, ends trimmed): the pattern glob is written against the
  * command line as the caller wrote it, so unquoting here would change what `Bash(rm *)` compares
  * with. Empty segments are dropped.
  */
 export function splitCommandSegments(command: string): string[] {
-  const scan: IScanState = { segments: [], current: '', quote: undefined, substitutionDepth: 0 };
-  for (let index = 0; index < command.length; index += 1) {
-    // The order below IS the rule: single-quoted text and backslash escapes are literal first, a
-    // comment is skipped up to its newline, a substitution runs whatever quoting surrounds it next,
-    // double quotes only then suppress the remaining separators.
-    // `hasUnquotedCommandSeparator` asks the same questions in the same order.
-    const literal = consumeLiteralText(scan, command, index);
-    if (literal !== undefined) {
-      index = literal;
-      continue;
-    }
-    if (scan.quote === undefined && startsComment(command, index)) {
-      // Stop one short of the newline, so the loop's next step reads it as the separator it is.
-      const newline = command.indexOf('\n', index);
-      index = (newline === -1 ? command.length : newline) - 1;
-      continue;
-    }
-    const substitution = consumeSubstitutionOpen(scan, command, index);
-    if (substitution !== undefined) {
-      index = substitution;
-      continue;
-    }
-    if (consumeQuote(scan, command[index]!)) continue;
-    const separator = consumeSeparator(scan, command, index);
-    if (separator !== undefined) {
-      index = separator;
-      continue;
-    }
-    scan.current += command[index]!;
-  }
-  cut(scan);
-  return scan.segments;
+  return scanCommandLine(command).segments;
 }
 
 /**
- * Whether the command line has a comment: a `#` outside quotes that starts a word. The read-only
+ * Whether the command line has a comment: a `#` the shell reads as the start of one. The read-only
  * check refuses such a line outright, since the comment's text is not inspected.
  */
 export function hasShellComment(command: string): boolean {
-  let quote: "'" | '"' | undefined;
+  return scanCommandLine(command).commented;
+}
+
+/** One pass over the line; every exported question above is an answer read off this scan. */
+function scanCommandLine(command: string): IScanResult {
+  const scan: IScan = {
+    segments: [],
+    current: '',
+    quote: undefined,
+    frames: [],
+    comment: false,
+    commented: false,
+    separated: false,
+    previous: '',
+    pendingHeredocs: [],
+    lineStart: 0,
+  };
   for (let index = 0; index < command.length; index += 1) {
-    const char = command[index]!;
-    if (quote === "'") {
-      if (char === "'") quote = undefined;
-      continue;
-    }
-    if (char === '\\') {
-      index += 1;
-      continue;
-    }
-    if (quote === '"') {
-      if (char === '"') quote = undefined;
-      continue;
-    }
-    if (char === "'" || char === '"') {
-      quote = char;
-      continue;
-    }
-    if (startsComment(command, index)) return true;
+    index = step(scan, command, index);
   }
-  return false;
-}
-
-/** The text that makes a comment's line refuse the ALLOW side: a line break, a separator, or a substitution. */
-const COMMENT_REFUSAL = /[\n;|&`]|\$\(|[<>]\(/;
-
-/**
- * Whether the `#` at `index` starts a comment: it begins a word, so it follows whitespace, an
- * operator or the start of the line, and no backslash escapes that whitespace (`a\ #b` is one word).
- * The caller has already checked that `index` is outside quotes.
- */
-function startsComment(command: string, index: number): boolean {
-  if (command[index] !== '#') return false;
-  if (index === 0) return true;
-  const previous = command[index - 1]!;
-  if (!/[\s;&|()<>]/.test(previous)) return false;
-  let backslashes = 0;
-  for (let back = index - 2; back >= 0 && command[back] === '\\'; back -= 1) backslashes += 1;
-  return backslashes % 2 === 0;
-}
-
-/** The scanner's whole state: what has been cut off, what is being accumulated, and where it is. */
-interface IScanState {
-  segments: string[];
-  current: string;
-  quote: "'" | '"' | undefined;
-  substitutionDepth: number;
-}
-
-/** End the segment under construction. An empty one is dropped, so `a ;; b` is two commands. */
-function cut(scan: IScanState): void {
-  const trimmed = scan.current.trim();
-  if (trimmed !== '') scan.segments.push(trimmed);
-  scan.current = '';
+  cut(scan);
+  return { segments: scan.segments, separated: scan.separated, commented: scan.commented };
 }
 
 /**
- * Text that cannot be a boundary whatever follows: the body of a single-quoted run, and a
- * backslash with the character it escapes (which the shell honours inside double quotes too).
- * Returns the last index consumed, or `undefined` when this character is not literal text.
+ * Consume the character at `index` (and any it takes with it) and return the last index consumed.
+ * The order below IS the rule: a here-document body and a comment each have their own reading; a
+ * single-quoted body is literal; a backslash escapes the next character; a substitution or a
+ * parameter expansion runs whatever quoting surrounds it; double quotes only then suppress the
+ * remaining separators.
  */
-function consumeLiteralText(scan: IScanState, command: string, index: number): number | undefined {
+function step(scan: IScan, command: string, index: number): number {
   const char = command[index]!;
+  const previous = scan.previous;
+  scan.previous = char;
+  const top = scan.frames[scan.frames.length - 1];
+  if (top?.heredoc !== undefined) return heredocStep(scan, command, index, top);
+  if (scan.comment) return commentStep(scan, command, index, top);
   if (scan.quote === "'") {
     scan.current += char;
     if (char === "'") scan.quote = undefined;
     return index;
   }
-  if (char === '\\') {
-    const escaped = command[index + 1];
-    scan.current += escaped === undefined ? char : char + escaped;
-    return index + 1;
-  }
-  return undefined;
-}
-
-/**
- * A substitution runs its contents whatever quoting surrounds it — `"$(…)"` included — so it cuts
- * before the double-quote rule is consulted. Returns the last index consumed, else `undefined`.
- */
-function consumeSubstitutionOpen(
-  scan: IScanState,
-  command: string,
-  index: number,
-): number | undefined {
-  const char = command[index]!;
+  if (char === '\\') return escape(scan, command, index, previous);
   if (char === '`') {
-    cut(scan);
+    backtick(scan);
     return index;
   }
-  if (char === '$' && command[index + 1] === '(') {
-    cut(scan);
-    scan.substitutionDepth += 1;
+  if (scan.quote === undefined && char === '#' && startsComment(top, previous)) {
+    scan.comment = true;
+    scan.commented = true;
+    scan.current += char;
+    return index;
+  }
+  const next = command[index + 1];
+  if (char === '$' && next === '(') {
+    // `$((` is arithmetic, where zsh and bash read `#` as a number sign, not a comment, and it
+    // starts no command, so it is text: no cut, and its `#` is not a comment.
+    if (command[index + 2] === '(') {
+      scan.current += '$((';
+      pushFrame(scan, 'subst', true);
+      scan.previous = '(';
+      return index + 2;
+    }
+    separate(scan);
+    pushFrame(scan, 'subst');
+    scan.previous = '(';
     return index + 1;
   }
-  return undefined;
-}
-
-/** Enter or leave a quoted run, keeping the quote character in the segment text. */
-function consumeQuote(scan: IScanState, char: string): boolean {
+  if (char === '$' && next === '{') {
+    scan.current += '${';
+    pushFrame(scan, 'brace');
+    scan.previous = '{';
+    return index + 1;
+  }
   if (scan.quote === '"') {
     scan.current += char;
     if (char === '"') scan.quote = undefined;
-    return true;
+    return index;
   }
   if (char === "'" || char === '"') {
     scan.quote = char;
     scan.current += char;
-    return true;
-  }
-  return false;
-}
-
-/**
- * The boundaries that only apply outside quotes: process substitution (`<(`, `>(`), the `)` that
- * closes one, and the plain separators `;` `|` `&` and newline. Returns the last index consumed,
- * else `undefined`.
- */
-function consumeSeparator(scan: IScanState, command: string, index: number): number | undefined {
-  const char = command[index]!;
-  if ((char === '<' || char === '>') && command[index + 1] === '(') {
-    cut(scan);
-    scan.substitutionDepth += 1;
-    return index + 1;
-  }
-  if (char === ')' && scan.substitutionDepth > 0) {
-    cut(scan);
-    scan.substitutionDepth -= 1;
     return index;
   }
-  if (char === ';' || char === '|' || char === '\n') {
-    cut(scan);
+  if ((char === '<' || char === '>') && next === '(') {
+    separate(scan);
+    pushFrame(scan, 'subst');
+    scan.previous = '(';
+    return index + 1;
+  }
+  if (char === '<' && next === '<' && command[index + 2] !== '<') {
+    const heredoc = readHeredocOperator(scan, command, index);
+    if (heredoc !== undefined) return heredoc;
+  }
+  return plainStep(scan, command, index, top);
+}
+
+/** Characters outside every quoted or nested context: separators, a `)` or `}` that closes a frame, and text. */
+function plainStep(scan: IScan, command: string, index: number, top: IFrame | undefined): number {
+  const char = command[index]!;
+  if (char === ';' || char === '|') {
+    separate(scan);
+    return index;
+  }
+  if (char === '\n') {
+    separate(scan);
+    startPendingHeredoc(scan, index);
     return index;
   }
   if (char === '&' && startsASecondCommand(command, index)) {
-    cut(scan);
+    separate(scan);
     return index;
   }
-  return undefined;
+  if (char === '(' && top?.kind === 'subst') top.parens += 1;
+  if (char === ')' && top?.kind === 'subst' && top.parens === 0) {
+    if (top.arithmetic) {
+      // `$((…))` ends at its second `)`; the text stays in the segment, and no command is cut.
+      if (command[index + 1] === ')') {
+        popFrame(scan);
+        scan.current += '))';
+        scan.previous = ')';
+        return index + 1;
+      }
+    } else {
+      popFrame(scan);
+      separate(scan);
+      return index;
+    }
+  }
+  if (char === ')' && top?.kind === 'subst' && top.parens > 0) top.parens -= 1;
+  if (char === '}' && top?.kind === 'brace') popFrame(scan);
+  scan.current += char;
+  return index;
+}
+
+/**
+ * Inside a comment the text is inert except where the shell still acts on it: a newline ends the
+ * comment, a separator still cuts (cmd reads `dir # & del x` as two commands), and a backtick or a
+ * substitution is still reported as a boundary. A quote in the text is not a quote.
+ */
+function commentStep(scan: IScan, command: string, index: number, top: IFrame | undefined): number {
+  const char = command[index]!;
+  const next = command[index + 1];
+  if (char === '\n') {
+    scan.comment = false;
+    separate(scan);
+    startPendingHeredoc(scan, index);
+    return index;
+  }
+  if (char === '`') {
+    if (top?.kind === 'backtick') {
+      scan.comment = false;
+      backtick(scan);
+    } else {
+      separate(scan);
+    }
+    return index;
+  }
+  if ((char === '$' || char === '<' || char === '>') && next === '(') {
+    separate(scan);
+    return index + 1;
+  }
+  if (char === ';' || char === '|' || (char === '&' && startsASecondCommand(command, index))) {
+    separate(scan);
+    return index;
+  }
+  scan.current += char;
+  return index;
+}
+
+/**
+ * A here-document body is expanded like double-quoted text, except that its quotes are literal: a
+ * `$(…)` or backtick in it runs a command, and its separators still cut. The body ends at a line
+ * that is the delimiter (leading tabs ignored for `<<-`); a quoted delimiter is not expanded, which
+ * is stricter here than the shell, so a command in it is still seen.
+ */
+function heredocStep(scan: IScan, command: string, index: number, frame: IFrame): number {
+  const char = command[index]!;
+  const next = command[index + 1];
+  if (char === '\n') {
+    const line = command.slice(scan.lineStart, index);
+    const heredoc = frame.heredoc!;
+    const text = heredoc.stripTabs ? line.replace(/^\t+/, '') : line;
+    separate(scan);
+    if (text === heredoc.delimiter) {
+      popFrame(scan);
+      startPendingHeredoc(scan, index);
+    } else {
+      scan.lineStart = index + 1;
+    }
+    return index;
+  }
+  if (char === '$' && next === '(') {
+    separate(scan);
+    pushFrame(scan, 'subst');
+    scan.previous = '(';
+    return index + 1;
+  }
+  if (char === '`') {
+    backtick(scan);
+    return index;
+  }
+  if (char === '\\' && next !== undefined && '$`\\\n'.includes(next)) {
+    scan.current += char + next;
+    scan.previous = '\\';
+    return index + 1;
+  }
+  if (char === ';' || char === '|' || (char === '&' && startsASecondCommand(command, index))) {
+    separate(scan);
+    return index;
+  }
+  scan.current += char;
+  return index;
+}
+
+/**
+ * Record a here-document operator and keep its text. Returns the index of the operator's last
+ * character, or `undefined` when no delimiter follows, so the caller reads the `<` as text.
+ */
+function readHeredocOperator(scan: IScan, command: string, index: number): number | undefined {
+  HEREDOC_OPERATOR.lastIndex = index;
+  const match = HEREDOC_OPERATOR.exec(command);
+  if (match === null) return undefined;
+  const delimiter = match[2] ?? match[3] ?? match[4] ?? '';
+  scan.pendingHeredocs.push({ delimiter, stripTabs: match[1] === '-' });
+  scan.current += match[0];
+  scan.previous = match[0][match[0].length - 1]!;
+  return index + match[0].length - 1;
+}
+
+/** A backslash escapes the next character, which stays literal text. A backslash-newline joins two lines. */
+function escape(scan: IScan, command: string, index: number, previous: string): number {
+  const next = command[index + 1];
+  if (next === undefined) {
+    scan.current += '\\';
+    return index;
+  }
+  scan.current += `\\${next}`;
+  // A joined line reads as the line it continues: `a \⏎# x` keeps the blank before the `#`.
+  scan.previous = next === '\n' ? previous : '\\';
+  return index + 1;
+}
+
+/**
+ * A backtick opens a substitution, or closes the one open. Inside a comment only a closing backtick
+ * acts (see {@link commentStep}).
+ */
+function backtick(scan: IScan): void {
+  separate(scan);
+  const top = scan.frames[scan.frames.length - 1];
+  if (top?.kind === 'backtick') {
+    popFrame(scan);
+  } else {
+    pushFrame(scan, 'backtick');
+  }
+}
+
+/** Open a context: its contents start outside quotes, and the quote interrupted resumes at its close. */
+function pushFrame(scan: IScan, kind: IFrame['kind'], arithmetic = false): void {
+  scan.frames.push({ kind, resume: scan.quote, parens: 0, arithmetic });
+  scan.quote = undefined;
+}
+
+/** Close the innermost context, restoring the quote it interrupted. */
+function popFrame(scan: IScan): void {
+  const frame = scan.frames.pop();
+  scan.quote = frame?.resume;
+}
+
+/** Start the next pending here-document body after the newline at `index`. */
+function startPendingHeredoc(scan: IScan, index: number): void {
+  const heredoc = scan.pendingHeredocs.shift();
+  if (heredoc === undefined) return;
+  scan.frames.push({ kind: 'heredoc', resume: undefined, parens: 0, heredoc });
+  scan.lineStart = index + 1;
+}
+
+/**
+ * Whether the `#` starts a comment: it begins a word, so the character before it is blank, an
+ * operator, `(` or a backtick, or nothing. Other characters — `\r`, NBSP, vertical tab, form feed,
+ * a backslash — are not blanks to the shell, so the `#` is part of a word. Inside `${…}` a `#` is
+ * text. Only a `#` that is a comment in every shell this matches is read as one.
+ */
+function startsComment(top: IFrame | undefined, previous: string): boolean {
+  if (top?.kind === 'brace' || top?.arithmetic === true) return false;
+  return previous === '' || /[ \t\n;&|()<>`]/.test(previous);
+}
+
+/** End the segment under construction. An empty one is dropped, so `a ;; b` is two commands. */
+function cut(scan: IScan): void {
+  const trimmed = scan.current.trim();
+  if (trimmed !== '') scan.segments.push(trimmed);
+  scan.current = '';
+}
+
+/** A boundary the shell acts on: the segment ends, and the line is separated. */
+function separate(scan: IScan): void {
+  cut(scan);
+  scan.separated = true;
 }
 
 /** `2>&1`, `<&0` and `&>log` are redirections, not a second command. */
