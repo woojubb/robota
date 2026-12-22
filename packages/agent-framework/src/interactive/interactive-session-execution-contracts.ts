@@ -67,13 +67,16 @@ export interface IExecutionControllerCallbacks {
   recordPrompt?: TPromptHistoryRecorder;
   /** Keep the title source separate when a turn's display also includes attached filenames. */
   setAttachmentTitleInput?: (input: string) => void;
-  /** Runs after turn history is final but before the turn handle settles or the next input drains. */
+  /**
+   * Runs after turn history is final but before the turn handle settles or the next input drains.
+   * `'interrupted'` ends a completed turn as interrupted: what followed its work was stopped.
+   */
   onWakeTurnFinalizing?: (
     wakeTaskId: string,
     result: IExecutionResult | undefined,
     outcome: 'success' | 'failure' | 'interrupted',
     toolExecutions: readonly ICompletedToolExecution[],
-  ) => Promise<void>;
+  ) => Promise<'interrupted' | undefined>;
   /**
    * Provider tool name → source `/command` name, for the projected model-command tools this
    * session assembled (`model-command-tool-projection.ts`). Read at `tool_start` so the emitted

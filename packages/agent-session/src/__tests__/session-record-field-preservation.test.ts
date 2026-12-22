@@ -166,6 +166,19 @@ function createExistingRecord(): IInteractiveSessionRecord {
       maxIterations: 3,
       startedAt: CREATED_AT,
       progress: [{ iteration: 1, signal: 'continue', reason: 'still working' }],
+      requirements: { checks: ['pnpm test', 'pnpm lint'], commit: true },
+      startedFrom: { commit: 'c0', tree: 't0', committed: true, branch: 'feat/x' },
+      endedAt: '2026-08-01T00:08:30.000Z',
+      verification: {
+        iteration: 1,
+        passed: false,
+        problem: 'The checks changed the working tree.',
+        source: { commit: 'c1', tree: 't1', committed: false },
+        checks: [
+          { command: 'pnpm test', exitCode: 0, durationMs: 12.5, output: 'ok' },
+          { command: 'pnpm lint', exitCode: null, durationMs: 3, output: 'Aborted' },
+        ],
+      },
     },
     plan: {
       id: 'plan-1',

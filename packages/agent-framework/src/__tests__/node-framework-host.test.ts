@@ -25,6 +25,7 @@ const MEMBERS: Record<keyof IFrameworkHost, true> = {
   env: true,
   files: true,
   git: true,
+  createGoalCheckPort: true,
   readGitRemotes: true,
   createHookExecutors: true,
   createBackgroundTaskRunners: true,

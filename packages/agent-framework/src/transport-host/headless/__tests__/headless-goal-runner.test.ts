@@ -1,6 +1,6 @@
 /**
- * Headless autonomous goal runner. A fake session emits goal lifecycle events; the
- * runner resolves to exit 0 when satisfied, GOAL_NOT_SATISFIED_EXIT_CODE at a bound, and 1 on error.
+ * Headless autonomous goal runner. A fake session emits goal lifecycle events; the runner writes one
+ * result and exits 0 only for a satisfied goal, whatever else ended the run.
  */
 import { createTestInteractiveSession } from '@robota-sdk/agent-interface/session/testing';
 
@@ -35,6 +35,7 @@ function goalState(overrides: Partial<IGoalState> = {}): IGoalState {
 /** Minimal fake session whose setGoal drives a scripted sequence of events. */
 function createFakeSession(
   script: (emit: (e: string, ...a: unknown[]) => void) => void,
+  overrides: Partial<IInteractiveSession> = {},
 ): IInteractiveSession {
   const listeners = new Map<string, Set<TListener>>();
   const emit = (event: string, ...args: unknown[]): void => {
@@ -47,10 +48,14 @@ function createFakeSession(
     },
     off: (event: string, handler: TListener) => listeners.get(event)?.delete(handler),
     setGoal: async () => {
-      queueMicrotask(() => script(emit));
+      queueMicrotask(() => {
+        emit('goal_event', { type: 'goal_started', goal: goalState({ status: 'active' }) });
+        script(emit);
+      });
       return goalState();
     },
     getSession: () => ({ getSessionId: () => 'sess' }),
+    ...overrides,
   });
 }
 
@@ -77,10 +82,6 @@ describe('headless runGoal', () => {
   it('exits 0 and prints turn responses when the goal is satisfied', async () => {
     const session = createFakeSession((emit) => {
       emit('complete', { response: 'did step 1' });
-      emit('goal_event', {
-        type: 'goal_started',
-        goal: goalState({ status: 'active' }),
-      } as IGoalEvent);
       emit('goal_event', {
         type: 'goal_stopped',
         goal: goalState({ stopReason: 'satisfied' }),
@@ -121,5 +122,256 @@ describe('headless runGoal', () => {
       outputFormat: 'text',
     }).runGoal('do it');
     expect(code).toBe(1);
+  });
+
+  const activeGoal = goalState({ status: 'active', iterations: 1 });
+
+  function lastJsonLine(): Record<string, unknown> {
+    for (const chunk of stdoutChunks) expect(() => JSON.parse(chunk) as unknown).not.toThrow();
+    return JSON.parse(stdoutChunks.at(-1) ?? '') as Record<string, unknown>;
+  }
+
+  it('an interrupted goal turn ends the run without success and says the goal is unfinished', async () => {
+    const session = createFakeSession((emit) => emit('interrupted', { response: 'half done' }), {
+      getGoalState: () => activeGoal,
+    });
+    const code = await createHeadlessRunner({
+      session,
+      output: processOutput,
+      outputFormat: 'json',
+    }).runGoal('do it');
+    expect(code).toBe(GOAL_NOT_SATISFIED_EXIT_CODE);
+    expect(lastJsonLine()).toMatchObject({
+      subtype: 'error',
+      result: 'Goal unfinished after 1 iteration(s).',
+      data: { goal: { status: 'active' }, reply: 'half done' },
+    });
+  });
+
+  it('an abort signal interrupts a running turn, and ends a run that is between turns', async () => {
+    const controller = new AbortController();
+    const abort = vi.fn();
+    const between = createFakeSession(() => controller.abort(), {
+      getGoalState: () => activeGoal,
+      isExecuting: () => false,
+      abort,
+    });
+    const code = await createHeadlessRunner({
+      session: between,
+      output: processOutput,
+      outputFormat: 'text',
+    }).runGoal('do it', { signal: controller.signal });
+    expect(abort).toHaveBeenCalledOnce();
+    expect(code).toBe(GOAL_NOT_SATISFIED_EXIT_CODE);
+    expect(stderrChunks.join('')).toContain('Goal unfinished');
+  });
+
+  it('a goal the session refuses to start is an error, not a wait', async () => {
+    const session = createFakeSession(() => undefined, {
+      setGoal: () => Promise.reject(new Error('no checks here')),
+    });
+    const code = await createHeadlessRunner({
+      session,
+      output: processOutput,
+      outputFormat: 'json',
+    }).runGoal('do it');
+    expect(code).toBe(1);
+    expect(lastJsonLine()).toMatchObject({
+      subtype: 'error',
+      error_code: expect.any(String),
+      data: { error: 'no checks here' },
+    });
+  });
+
+  it('json output is one line with the goal and the last reply, and never a loose reply', async () => {
+    const session = createFakeSession((emit) => {
+      emit('complete', { response: 'first' });
+      emit('complete', { response: 'second' });
+      emit('goal_event', {
+        type: 'goal_stopped',
+        goal: goalState({ stopReason: 'satisfied' }),
+      } as IGoalEvent);
+    });
+    await createHeadlessRunner({
+      session,
+      output: processOutput,
+      outputFormat: 'json',
+    }).runGoal('do it');
+    expect(stdoutChunks).toHaveLength(1);
+    expect(lastJsonLine()).toMatchObject({
+      subtype: 'success',
+      data: { reply: 'second', goal: { stopReason: 'satisfied' } },
+    });
+  });
+
+  it('stream-json output is JSON lines that carry the goal events', async () => {
+    const session = createFakeSession((emit) => {
+      emit('text_delta', 'wor');
+      emit('complete', { response: 'work' });
+      emit('goal_event', {
+        type: 'goal_stopped',
+        goal: goalState({ stopReason: 'satisfied' }),
+      } as IGoalEvent);
+    });
+    await createHeadlessRunner({
+      session,
+      output: processOutput,
+      outputFormat: 'stream-json',
+    }).runGoal('do it');
+    expect(lastJsonLine()).toMatchObject({ type: 'result', subtype: 'success' });
+    const events = stdoutChunks.map((line) => JSON.parse(line) as { event?: { type: string } });
+    expect(events.map((line) => line.event?.type)).toEqual([
+      'goal_event',
+      'content_block_delta',
+      'goal_event',
+      undefined,
+    ]);
+  });
+
+  describe('in a session that still holds an earlier, satisfied goal', () => {
+    const earlier = goalState({ id: 'earlier', objective: 'before', stopReason: 'satisfied' });
+
+    it.each([
+      [
+        'is interrupted before its goal starts',
+        true,
+        () => new Promise<IGoalState>(() => undefined),
+      ],
+      ['is refused its goal', false, () => Promise.reject(new Error('not here'))],
+    ])('a run that %s never reports the earlier one', async (_, interrupt, setGoal) => {
+      const controller = new AbortController();
+      const onEnded = vi.fn();
+      const session = createFakeSession(() => undefined, {
+        getGoalState: () => earlier,
+        isExecuting: () => false,
+        setGoal,
+      });
+      const run = createHeadlessRunner({
+        session,
+        output: processOutput,
+        outputFormat: 'json',
+      }).runGoal('do it', { signal: controller.signal, onEnded });
+      if (interrupt) controller.abort();
+      expect(await run).toBe(interrupt ? GOAL_NOT_SATISFIED_EXIT_CODE : 1);
+      expect(onEnded).not.toHaveBeenCalled();
+      expect(lastJsonLine()).toMatchObject({ subtype: 'error' });
+      expect(JSON.stringify(lastJsonLine())).not.toContain('before"');
+    });
+
+    it('does not end with a goal that is not its own', async () => {
+      const session = createFakeSession((emit) => {
+        emit('goal_event', { type: 'goal_stopped', goal: earlier });
+        emit('complete', { response: 'mine' });
+        emit('goal_event', {
+          type: 'goal_stopped',
+          goal: goalState({ status: 'stopped', stopReason: 'max-iterations' }),
+        });
+      });
+      const code = await createHeadlessRunner({
+        session,
+        output: processOutput,
+        outputFormat: 'json',
+      }).runGoal('do it');
+      expect(code).toBe(GOAL_NOT_SATISFIED_EXIT_CODE);
+    });
+  });
+
+  it('what fails because the run was stopped is the interruption, not an error', async () => {
+    const controller = new AbortController();
+    const session = createFakeSession(
+      (emit) => {
+        controller.abort();
+        emit('error', new Error('the turn has ended'));
+      },
+      { getGoalState: () => activeGoal, isExecuting: () => true },
+    );
+    const code = await createHeadlessRunner({
+      session,
+      output: processOutput,
+      outputFormat: 'json',
+    }).runGoal('do it', { signal: controller.signal });
+    expect(code).toBe(GOAL_NOT_SATISFIED_EXIT_CODE);
+    expect(lastJsonLine()).not.toHaveProperty('error_code');
+  });
+
+  describe('what the product does once the goal ended', () => {
+    const satisfiedSession = (): IInteractiveSession =>
+      createFakeSession((emit) => {
+        emit('complete', { response: 'done' });
+        emit('goal_event', {
+          type: 'goal_stopped',
+          goal: goalState({ stopReason: 'satisfied' }),
+        } as IGoalEvent);
+      });
+
+    it('sees the ended run and adds to its result', async () => {
+      const onEnded = vi.fn(async () => ({ data: { delivery: 'opened' } }));
+      const code = await createHeadlessRunner({
+        session: satisfiedSession(),
+        output: processOutput,
+        outputFormat: 'json',
+      }).runGoal('do it', { onEnded });
+      expect(onEnded).toHaveBeenCalledWith(
+        expect.objectContaining({ sessionId: 'sess', reply: 'done', history: [] }),
+      );
+      expect(code).toBe(0);
+      expect(lastJsonLine()).toMatchObject({ data: { delivery: 'opened' } });
+    });
+
+    it.each([
+      ['reports a failure', async () => ({ failed: true, text: 'not delivered' })],
+      ['throws', () => Promise.reject(new Error('not delivered'))],
+    ])('fails the run when it %s, although the goal was satisfied', async (_, onEnded) => {
+      const code = await createHeadlessRunner({
+        session: satisfiedSession(),
+        output: processOutput,
+        outputFormat: 'text',
+      }).runGoal('do it', { onEnded });
+      expect(code).toBe(1);
+      expect(stderrChunks.join('')).toContain('not delivered');
+    });
+  });
+
+  describe('continueGoal', () => {
+    const continued = (goal: IGoalState | null): ReturnType<typeof createHeadlessRunner> =>
+      createHeadlessRunner({
+        session: createFakeSession(() => undefined, { getGoalState: () => goal }),
+        output: processOutput,
+        outputFormat: 'json',
+      });
+
+    it('waits for the goal the session is already going on with, and sets no new one', async () => {
+      const listeners = new Map<string, TListener>();
+      const setGoal = vi.fn();
+      const session = createFakeSession(() => undefined, {
+        getGoalState: () => activeGoal,
+        setGoal,
+        on: ((event: string, handler: TListener) => listeners.set(event, handler)) as never,
+      });
+      const run = createHeadlessRunner({
+        session,
+        output: processOutput,
+        outputFormat: 'json',
+      }).continueGoal();
+      listeners.get('goal_event')?.({
+        type: 'goal_stopped',
+        goal: goalState({ stopReason: 'satisfied' }),
+      });
+      expect(await run).toBe(0);
+      expect(setGoal).not.toHaveBeenCalled();
+    });
+
+    it('reports an ended goal as it ended', async () => {
+      expect(await continued(goalState({ stopReason: 'satisfied' })).continueGoal()).toBe(0);
+      expect(
+        await continued(
+          goalState({ status: 'stopped', stopReason: 'max-iterations' }),
+        ).continueGoal(),
+      ).toBe(GOAL_NOT_SATISFIED_EXIT_CODE);
+    });
+
+    it('refuses a session without a goal', async () => {
+      expect(await continued(null).continueGoal()).toBe(1);
+    });
   });
 });

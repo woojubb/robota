@@ -24,6 +24,7 @@ import type { IFileSessionLoggerOptions } from '@robota-sdk/agent-session';
 import type { ISandboxClient } from '@robota-sdk/agent-tools';
 import type { ICommandSessionReplayValidationReport } from '../command-api/host-context-types.js';
 import type { IGitProcessPort } from '../git/git-process.js';
+import type { IGoalCheckPort, IGoalCheckPortContext } from '../goal/goal-check-port.js';
 import type { TWorkspaceProjectAccess } from '../workspace-trust/types.js';
 
 /**
@@ -77,6 +78,8 @@ export interface IFrameworkHost {
     cwd: string;
     sandboxClient?: ISandboxClient;
   }) => IToolWithEventService[];
+  /** Builds what verifies a goal's requirements; absent, a goal that has any is refused. */
+  readonly createGoalCheckPort?: (context: IGoalCheckPortContext) => IGoalCheckPort;
   /** Reports a failed background observer; absent, the executor writes its own log line. */
   readonly reportObserverFailure?: <TEvent>(
     failure: IObserverFailure<TEvent>,
