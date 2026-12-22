@@ -54,6 +54,57 @@ describe('parseMaxTurns', () => {
   it('parses string with leading zeros', () => {
     expect(parseMaxTurns('05')).toBe(5);
   });
+
+  it.each(['0', '-3', '1.5', '1e3', '3x', 'abc', ''])('refuses %j and names --max-turns', (raw) => {
+    expect(() => parseMaxTurns(raw)).toThrow(`Invalid --max-turns "${raw}". Must be a positive integer.`);
+  });
+
+  it.each(['0', '-3', '1.5', '1e3', '3x', 'abc', ''])(
+    'refuses %j and names --goal-max-iterations',
+    (raw) => {
+      expect(() => parseMaxTurns(raw, 'goal-max-iterations')).toThrow(
+        `Invalid --goal-max-iterations "${raw}". Must be a positive integer.`,
+      );
+    },
+  );
+});
+
+describe('count options on the command line', () => {
+  it.each([
+    ['--max-turns', 'maxTurns'],
+    ['--goal-max-iterations', 'goalMaxIterations'],
+  ])('%s accepts a valid positive whole number', (flag, field) => {
+    expect(parseCliArgs([flag, '1000'])).toMatchObject({ [field]: 1000 });
+    expect(parseCliArgs([flag, '05'])).toMatchObject({ [field]: 5 });
+  });
+
+  it.each([
+    ['0'],
+    ['-3'],
+    ['1.5'],
+    ['1e3'],
+    ['3x'],
+    ['abc'],
+    [''],
+  ])('refuses %j for --goal-max-iterations and names that option', (raw) => {
+    expect(() => parseCliArgs(['--goal', 'g', `--goal-max-iterations=${raw}`])).toThrow(
+      `Invalid --goal-max-iterations "${raw}". Must be a positive integer.`,
+    );
+  });
+
+  it.each([
+    ['0'],
+    ['-3'],
+    ['1.5'],
+    ['1e3'],
+    ['3x'],
+    ['abc'],
+    [''],
+  ])('refuses %j for --max-turns and names that option', (raw) => {
+    expect(() => parseCliArgs([`--max-turns=${raw}`])).toThrow(
+      `Invalid --max-turns "${raw}". Must be a positive integer.`,
+    );
+  });
 });
 
 describe('parseCliArgs', () => {

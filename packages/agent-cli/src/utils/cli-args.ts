@@ -185,12 +185,19 @@ export function parsePermissionMode(raw: string | undefined): TPermissionMode | 
   return raw as TPermissionMode;
 }
 
-/** Validate and return a positive integer from a raw CLI string, or throw on error. */
-export function parseMaxTurns(raw: string | undefined): number | undefined {
+/**
+ * Validate and return a positive whole number from a raw CLI string, or throw on error.
+ * The error names the option that was given. Only plain digits are accepted, so `1.5`, `1e3`
+ * and `3x` are refused rather than cut to a number.
+ */
+export function parseMaxTurns(
+  raw: string | undefined,
+  option: 'max-turns' | 'goal-max-iterations' = 'max-turns',
+): number | undefined {
   if (raw === undefined) return undefined;
-  const n = parseInt(raw, 10);
-  if (isNaN(n) || n <= 0) {
-    throw new Error(`Invalid --max-turns "${raw}". Must be a positive integer.`);
+  const n = Number(raw);
+  if (!/^[0-9]+$/u.test(raw) || !Number.isSafeInteger(n) || n <= 0) {
+    throw new Error(`Invalid --${option} "${raw}". Must be a positive integer.`);
   }
   return n;
 }
@@ -413,7 +420,7 @@ function mapParsedValues(
     permissionMode: parsePermissionMode(values['permission-mode']),
     maxTurns: parseMaxTurns(values['max-turns']),
     goal: values['goal'],
-    goalMaxIterations: parseMaxTurns(values['goal-max-iterations']),
+    goalMaxIterations: parseMaxTurns(values['goal-max-iterations'], 'goal-max-iterations'),
     ...(values['goal-check'] !== undefined ? { goalChecks: values['goal-check'] } : {}),
     ...(values['goal-continue'] === true ? { goalContinue: true } : {}),
     ...(values['goal-pr'] !== undefined ? { goalPr: values['goal-pr'] } : {}),
