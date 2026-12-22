@@ -42,7 +42,7 @@ const GrepSchema = z.object({
     .string()
     .optional()
     .describe(
-      'Glob pattern to filter files (e.g. "*.ts", "*.{ts,tsx}"). Only files matching this pattern will be searched',
+      'Glob pattern to filter files (e.g. "*.ts", "*.{ts,tsx}", "**/*.tsx", "!**/__tests__/**"). Only files matching this pattern will be searched. A glob without a folder part matches the file name in any folder; a glob with one matches the path below the searched folder, and a leading "!" excludes the files it matches',
     ),
   contextLines: z
     .number()
@@ -273,7 +273,7 @@ export interface IGrepToolOptions extends IContainedBuiltinToolOptions {
 
 /** Build the default description, referencing the actually-registered shell tool by name. */
 function buildGrepDescription(shellToolName: string): string {
-  return `A powerful search tool built on regex matching.\n\nSupports full regex syntax (e.g., 'log.*Error', 'function\\\\s+\\\\w+'). Filter files with glob parameter (e.g., '*.js', '**/*.tsx').\n\nOutput modes: 'content' shows matching lines with context, 'files_with_matches' shows only file paths (default), 'count' shows per-file match counts.\n\nPrefer this tool over running grep or rg through the ${shellToolName} tool — it returns structured results directly.\n\nUse headLimit to control result size and save context space.`;
+  return `A powerful search tool built on regex matching.\n\nSupports full regex syntax (e.g., 'log.*Error', 'function\\\\s+\\\\w+'). Filter files with glob parameter (e.g., '*.js', '*.{ts,tsx}', '**/*.tsx', '!**/__tests__/**'). A glob without a folder part matches the file name in any folder; a glob with one matches the path below the searched folder, and a leading '!' excludes the files it matches.\n\nOutput modes: 'content' shows matching lines with context, 'files_with_matches' shows only file paths (default), 'count' shows per-file match counts.\n\nPrefer this tool over running grep or rg through the ${shellToolName} tool — it returns structured results directly.\n\nUse headLimit to control result size and save context space.`;
 }
 
 /**
