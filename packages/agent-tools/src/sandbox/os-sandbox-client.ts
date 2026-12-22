@@ -209,8 +209,8 @@ function firstProgram(command: string): string {
   return command.trim().split(/\s+/)[0]!;
 }
 
-/** Quoted text in which no shell expands anything. */
-const LITERAL_QUOTE = /'[^']*'|"[^"$`\\]*"/g;
+/** Quoted text every shell ends at the same quote and expands nothing in. */
+const LITERAL_QUOTE = /'[^'\\]*'|"[^"$`\\]*"/g;
 /** Words joined by `&&` or `;`. `"` stands for a literal quote. */
 const PLAIN_LIST = /^(?:[\w \t./:=@%+,~^*?;"-]|&&)*$/;
 
