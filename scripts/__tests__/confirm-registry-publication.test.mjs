@@ -9,9 +9,10 @@ import {
 
 const pkg = { name: '@robota-sdk/agent-core', version: '3.3.1', integrity: 'sha512-reviewed' };
 const registry = 'https://registry.example/';
+const tarballUrl = 'https://registry.example/@robota-sdk/agent-core/-/agent-core-3.3.1.tgz';
 
 const ready = {
-  versions: { [pkg.version]: { dist: { integrity: pkg.integrity } } },
+  versions: { [pkg.version]: { dist: { integrity: pkg.integrity, tarball: tarballUrl } } },
   'dist-tags': { latest: pkg.version },
 };
 const lagging = {
@@ -25,12 +26,19 @@ const otherBytes = {
 };
 const http = (status) => ({ ok: false, status });
 
-/** A registry that answers the scripted observations in order, then repeats the last one. */
-function scenario(observations, options = {}) {
+/** A registry that answers the scripted observations and tarball answers in order, then repeats the last one. */
+function scenario(observations, options = {}, tarballs = [{ ok: true, status: 200 }]) {
   const clock = { time: 0 };
   const requests = [];
+  const tarballRequests = [];
   const sleeps = [];
   const fetchImpl = async (url, init) => {
+    if (url === tarballUrl) {
+      const answer = tarballs[Math.min(tarballRequests.length, tarballs.length - 1)];
+      tarballRequests.push(init.method);
+      if (answer instanceof Error) throw answer;
+      return answer;
+    }
     const next = observations[Math.min(requests.length, observations.length - 1)];
     requests.push({ url: String(url), accept: init.headers.accept });
     if (next instanceof Error) throw next;
@@ -49,12 +57,12 @@ function scenario(observations, options = {}) {
       now: () => clock.time,
       ...options,
     });
-  return { confirm, requests, sleeps };
+  return { confirm, requests, tarballRequests, sleeps };
 }
 
 describe('registry publication confirmation', () => {
-  it('returns after one request when the registry already serves the version as latest', async () => {
-    const { confirm, requests, sleeps } = scenario([ready]);
+  it('returns at once when the registry already serves the version, latest and the tarball', async () => {
+    const { confirm, requests, tarballRequests, sleeps } = scenario([ready]);
     await confirm();
     expect(requests).toEqual([
       {
@@ -62,6 +70,7 @@ describe('registry publication confirmation', () => {
         accept: 'application/vnd.npm.install-v1+json',
       },
     ]);
+    expect(tarballRequests).toEqual(['HEAD']);
     expect(sleeps).toEqual([]);
   });
 
@@ -80,6 +89,17 @@ describe('registry publication confirmation', () => {
     const { confirm, requests } = scenario([staleLatest, staleLatest, ready]);
     await confirm();
     expect(requests).toHaveLength(3);
+  });
+
+  it('waits while the listed tarball cannot be fetched yet', async () => {
+    const { confirm, tarballRequests, sleeps } = scenario([staleLatest, ready], {}, [
+      http(404),
+      new Error('socket hang up'),
+      { ok: true, status: 200 },
+    ]);
+    await confirm();
+    expect(tarballRequests).toHaveLength(3);
+    expect(sleeps).toHaveLength(3);
   });
 
   it('treats an HTTP error and a network failure as lag', async () => {
@@ -120,7 +140,7 @@ describe('registry publication confirmation', () => {
       limitMs: 60_000,
     });
     await expect(confirm()).rejects.toThrow(
-      '@robota-sdk/agent-core@3.3.1: registry integrity/latest not yet confirmed after waiting 60 s ' +
+      '@robota-sdk/agent-core@3.3.1: registry publication not yet confirmed after waiting 60 s ' +
         '(version not listed yet); resume this run without repacking.',
     );
     expect(requests).toHaveLength(5);
@@ -132,6 +152,10 @@ describe('registry publication confirmation', () => {
     await expect(confirm()).rejects.toThrow(/after waiting 30 s \(registry returned 503\)/u);
     const stale = scenario([staleLatest], { limitMs: 30_000 });
     await expect(stale.confirm()).rejects.toThrow(/after waiting 30 s \(latest is 3\.3\.0\)/u);
+    const missing = scenario([ready], { limitMs: 30_000 }, [http(404)]);
+    await expect(missing.confirm()).rejects.toThrow(/after waiting 30 s \(tarball returned 404\)/u);
+    const cut = scenario([ready], { limitMs: 30_000 }, [new Error('socket hang up')]);
+    await expect(cut.confirm()).rejects.toThrow(/\(tarball request failed: socket hang up\)/u);
   });
 
   it('waits twenty minutes by default', async () => {
