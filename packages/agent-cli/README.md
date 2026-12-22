@@ -145,12 +145,15 @@ robota -p "Summarize this repository" --output-format json   # one JSON object: 
 cat task.md | robota -p                                      # prompt from stdin
 robota -p "Review this diff" --bare                          # without AGENTS.md, CLAUDE.md or plugins
 robota --goal "make the failing tests pass"                  # work toward a goal over several turns
+robota --goal "fix the parser" --goal-check "npm test"         # end it only when this passes
 ```
 
 `--output-format` is `text` (default), `json` or `stream-json`. `--json-schema` asks for JSON matching
 a schema, and `--system-prompt` / `--append-system-prompt` change the system prompt for the run. The
 exit code is `0` on success and `1` on an error; `-p` exits `3` when no usable provider is
-configured, and a `--goal` run that stops without reaching its goal exits `2`. In a Git repository
+configured, and a `--goal` run that ends without reaching its goal exits `2`. `--goal-pr <base>` also
+publishes the checked commit as a pull request, and `--resume <id> --goal-continue` goes on with an
+unfinished goal. In a Git repository
 you have not trusted, print mode, `--goal`, `--serve`, `robota mcp serve`, `robota daemon start` and
 `robota session start` refuse to start; with `--safe-mode` or `--restricted-workspace` the first four
 run Restricted instead, and `robota daemon start --restricted-workspace` and

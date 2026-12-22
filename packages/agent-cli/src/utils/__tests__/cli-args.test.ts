@@ -56,6 +56,34 @@ describe('parseMaxTurns', () => {
 });
 
 describe('parseCliArgs', () => {
+  it('reads the checks of a goal in order and where its verified commit goes', () => {
+    expect(
+      parseCliArgs([
+        '--goal', 'ship it', '--goal-check', 'pnpm lint', '--goal-check', 'pnpm test',
+        '--goal-pr', 'develop',
+      ]),
+    ).toMatchObject({ goalChecks: ['pnpm lint', 'pnpm test'], goalPr: 'develop' });
+  });
+
+  it('goes on with a goal as a headless run of the named session', () => {
+    expect(parseCliArgs(['--resume', 'x', '--goal-continue', '--goal-pr', 'develop'])).toMatchObject(
+      { printMode: true, goalContinue: true, resumeId: 'x', goalPr: 'develop' },
+    );
+  });
+
+  it.each([
+    [['--goal-check', 'x'], /goes with --goal/],
+    [['--goal', 'g', '--goal-check', ' '], /needs a command/],
+    [['--goal-continue'], /needs the session/],
+    [['-c', '--goal-continue', '--goal', 'g'], /takes no goal or prompt/],
+    [['-c', '--goal-continue', 'hello'], /takes no goal or prompt/],
+    [['--goal', 'g', '--goal-pr', 'main'], /--goal-check/],
+    [['--goal', 'g', '--goal-check', 'x', '--goal-pr', ''], /merged into/],
+  ])('refuses %j', (argv, reason) => {
+    expect(() => parseCliArgs(argv)).toThrow(reason);
+  });
+
+
   it('accepts a bounded supervised session identity only in serve mode', () => {
     const id = '8bf9bc27-d773-4e88-b88f-f7a43e9eb1f4';
     expect(parseCliArgs(['--serve', '--supervised-session-id', id]).supervisedSessionId).toBe(id);

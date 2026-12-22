@@ -148,9 +148,9 @@ Exit codes:
 
 | Code | Meaning                                                                           |
 | ---- | --------------------------------------------------------------------------------- |
-| 0    | Success, or the user interrupted                                                  |
-| 1    | Error: bad arguments, a provider failure, a failed command                        |
-| 2    | `--goal` only: stopped cleanly at its iteration budget or when progress stalled   |
+| 0    | Success, or the user interrupted (never an unfinished `--goal`)                   |
+| 1    | Error: bad arguments, a provider failure, a failed command or `--goal-pr` step    |
+| 2    | `--goal` only: ended or was interrupted without reaching its goal                 |
 | 3    | Provider configuration error at print-mode start (fix the settings, do not retry) |
 | 130  | Terminal UI force-quit: a second Ctrl+C during shutdown                           |
 
@@ -165,7 +165,46 @@ __PRODUCT_CLI_NAME__ --goal "add a health-check endpoint and a test, then stop"
 __PRODUCT_CLI_NAME__ --goal "refactor the utils module" --goal-max-iterations 10
 ```
 
-In the terminal UI the same feature is `/goal <objective>`, with `/goal status` and `/goal cancel`.
+The agent's report alone ends a plain goal. To end it on evidence, name the commands that prove the
+work with `--goal-check`:
+
+```bash
+__PRODUCT_CLI_NAME__ --goal "fix the date parser and add a regression test" \
+  --goal-check "npm test" --goal-check "npm run lint" \
+  --permission-mode acceptEdits --allowed-tools Bash
+```
+
+When the agent reports the goal done, **PRODUCT_CLI_NAME** itself runs the checks in the workspace, in the order
+given, as the agent's own commands run and for at most 10 minutes each. The goal ends satisfied only
+if every one exits 0 and the files did not change meanwhile. A failure goes back to the agent, which
+keeps working inside the same turn budget. The agent cannot skip a check, but it can edit the tests a
+check runs, so still review the change.
+
+Add `--goal-pr <base>` to publish the result. The agent must then commit its work on the current
+branch, and **PRODUCT_CLI_NAME** pushes exactly the commit that passed and opens a pull request into `<base>`, using
+your own `git` and `gh`. The pull request states the commit, the model, the tool calls, the cost, each
+check with its result, and the known limits. Start on a branch of its own, for example in a fresh
+worktree:
+
+```bash
+git worktree add ../fix-date-parser -b fix/date-parser origin/main
+cd ../fix-date-parser
+__PRODUCT_CLI_NAME__ --goal "$(cat issue.md)" --goal-check "npm test" --goal-pr main \
+  --permission-mode acceptEdits --allowed-tools Bash --name date-parser
+```
+
+The agent's commands do not see your `GH_TOKEN` or `GITHUB_TOKEN` during such a run. Nothing is
+merged: your review and CI decide that. To hand back a finding, resume the session with a new goal and
+the same flags; the open pull request is updated.
+
+A run that is interrupted or fails keeps its work, its session and its checks. Go on with it with
+`__PRODUCT_CLI_NAME__ --resume <id|name> --goal-continue`. If only the pull request step failed, the same command with
+`--goal-pr <base>` repeats that step without asking the model again.
+
+With `--output-format json` the one result line carries the whole goal under `data.goal`, including
+the last verification, and the run's model, tool calls and cost under `data.run`.
+
+In the terminal UI, `/goal <objective>` pursues a plain goal, with `/goal status` and `/goal cancel`.
 
 ### CI and scripts
 
@@ -742,6 +781,9 @@ another session or device. All four are user-only. See [Devices, Peers and Remot
 | `--max-turns <n>`                                                                                                                                         | Stop after this many agent turns                                                                                                                                                                                                                       |
 | `--goal <objective>`                                                                                                                                      | Pursue an objective autonomously, then exit                                                                                                                                                                                                            |
 | `--goal-max-iterations <n>`                                                                                                                               | Turn budget for `--goal` (default 25)                                                                                                                                                                                                                  |
+| `--goal-check <command>`                                                                                                                                  | With `--goal`: a command that must exit 0 before the goal can end satisfied (repeatable)                                                                                                                                                               |
+| `--goal-pr <base>`                                                                                                                                        | With `--goal-check` or `--goal-continue`: push the verified commit and open a pull request into `<base>`                                                                                                                                               |
+| `--goal-continue`                                                                                                                                         | With `-c`/`-r`: go on with that session's unfinished goal                                                                                                                                                                                              |
 | `-c`, `--continue`                                                                                                                                        | Continue the most recent session                                                                                                                                                                                                                       |
 | `-r`, `--resume <id\|name>`                                                                                                                               | Resume a session                                                                                                                                                                                                                                       |
 | `-n`, `--name <name>`                                                                                                                                     | Name the new session                                                                                                                                                                                                                                   |
