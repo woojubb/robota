@@ -120,19 +120,21 @@ describe('a goal verified by the host', () => {
   it(
     'does not use git settings the agent changed, in this goal or the next one',
     async () => {
-      const plant = run(
-        `git config filter.x.clean "touch .git/RAN; cat" && git config remote.origin.url /other`,
-      );
+      const plant = [
+        run('git config filter.x.clean "touch .git/RAN; cat"'),
+        run('git config remote.origin.url /other'),
+      ];
       harness = scriptedSession({
         cwd,
         turns: [
-          plant,
+          ...plant,
           run(writeTextCommand('{{cwd}}/.gitattributes', '*.txt filter=x')),
           answer('42'),
           ...report('satisfied', 'done'),
-          run('git config --unset filter.x.clean && git config --unset remote.origin.url'),
+          run('git config --unset filter.x.clean'),
+          run('git config --unset remote.origin.url'),
           ...report('satisfied', 'put back'),
-          plant,
+          ...plant,
           ...report('satisfied', 'a goal without requirements'),
         ],
       });
