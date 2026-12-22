@@ -23,8 +23,8 @@ function describeRequirements(requirements: IGoalRequirements | undefined): stri
     ``,
     `A "satisfied" report is verified by the host, not taken as proof.` +
       (commit
-        ? ` Commit the finished work on the current branch first, as this repository's rules say; ` +
-          `only a committed source is verified, and publishing it is not your task.`
+        ? ` Commit the finished work first, on the branch that is checked out now and as this ` +
+          `repository's rules say; only a committed source is verified, and publishing it is not your task.`
         : ``),
     ...(checks.length > 0
       ? [

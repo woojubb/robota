@@ -136,6 +136,7 @@ describe('createHeadlessRunner output port', () => {
       ({
         type: 'goal_stopped',
         goal: {
+          id: 'goal',
           status: stopReason === 'satisfied' ? 'satisfied' : 'stopped',
           stopReason,
           iterations: 2,
@@ -144,7 +145,9 @@ describe('createHeadlessRunner output port', () => {
       }) as unknown as IGoalEvent;
 
     const met = capture();
+    const started = { type: 'goal_started', goal: goalEvent('satisfied').goal };
     const satisfied = sessionThatEmits((handlers) => {
+      handlers.get('goal_event')?.forEach((h) => h(started));
       handlers.get('complete')?.forEach((h) => h(RESULT));
       handlers.get('goal_event')?.forEach((h) => h(goalEvent('satisfied')));
     });
@@ -159,9 +162,10 @@ describe('createHeadlessRunner output port', () => {
     expect(met.stderr).toEqual([]);
 
     const unmet = capture();
-    const bounded = sessionThatEmits((handlers) =>
-      handlers.get('goal_event')?.forEach((h) => h(goalEvent('max-iterations'))),
-    );
+    const bounded = sessionThatEmits((handlers) => {
+      handlers.get('goal_event')?.forEach((h) => h(started));
+      handlers.get('goal_event')?.forEach((h) => h(goalEvent('max-iterations')));
+    });
     expect(
       await createHeadlessRunner({
         session: bounded,

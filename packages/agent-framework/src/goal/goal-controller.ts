@@ -47,8 +47,6 @@ export interface IGoalStartOptions {
   noProgressLimit?: number;
   /** What must hold, established by the host, before the goal ends `satisfied`. */
   requirements?: IGoalRequirements;
-  /** The source the goal starts from. */
-  startedFrom?: IGoalSource;
 }
 
 /** Injected seams so the controller stays deterministic and testable. */
@@ -164,22 +162,33 @@ export class GoalController {
       startedAt: this.deps.now(),
       progress: [],
       ...(requirements !== undefined ? { requirements } : {}),
-      ...(options.startedFrom !== undefined ? { startedFrom: options.startedFrom } : {}),
     };
     return { goal: this.goal, prompt: buildGoalStartPrompt(this.goal) };
   }
 
   /** Restore a persisted goal on resume. Only an `active` goal resumes pursuit; an ended one is kept as the record of how it ended. */
-  restore(goal: IGoalState, noProgressLimit = DEFAULT_GOAL_NO_PROGRESS_LIMIT): void {
+  restore(goal: IGoalState | null, noProgressLimit = DEFAULT_GOAL_NO_PROGRESS_LIMIT): void {
     this.goal = goal;
     this.noProgressLimit = noProgressLimit;
     this.consecutiveIdleTurns = 0;
   }
 
+  /** Records the source a goal starts from; `null` when it was cancelled or replaced meanwhile. */
+  recordStart(goalId: string, startedFrom: IGoalSource | undefined): IGoalState | null {
+    if (this.goal?.id !== goalId || this.goal.status !== 'active') return null;
+    if (startedFrom !== undefined) this.goal = { ...this.goal, startedFrom };
+    return this.goal;
+  }
+
   /** User-requested cancellation. Returns the stopped state, or `null` when no goal is active. */
   cancel(): IGoalState | null {
     if (!this.goal || this.goal.status !== 'active') return null;
-    this.goal = { ...this.goal, status: 'stopped', stopReason: 'cancelled' };
+    this.goal = {
+      ...this.goal,
+      status: 'stopped',
+      stopReason: 'cancelled',
+      endedAt: this.deps.now(),
+    };
     return this.goal;
   }
 
@@ -233,7 +242,7 @@ export class GoalController {
 
   private stop(reason: TGoalStopReason): TGoalDecision {
     const status = reason === 'satisfied' ? 'satisfied' : 'stopped';
-    this.goal = { ...this.goal!, status, stopReason: reason };
+    this.goal = { ...this.goal!, status, stopReason: reason, endedAt: this.deps.now() };
     return { action: 'stop', reason, goal: this.goal };
   }
 }

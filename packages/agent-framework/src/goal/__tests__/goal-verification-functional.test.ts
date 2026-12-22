@@ -111,6 +111,7 @@ describe('a goal verified by the host', () => {
         commit: git('rev-parse', 'HEAD'),
         tree: git('rev-parse', 'HEAD^{tree}'),
         committed: true,
+        branch: git('branch', '--show-current'),
       });
     },
     TEST_TIMEOUT,
@@ -136,13 +137,44 @@ describe('a goal verified by the host', () => {
   );
 
   it(
-    'a new goal in a resumed session is not credited with the turn of the unfinished one',
+    'aborting while a check runs interrupts the turn, keeps its reply, and leaves the goal unfinished',
     async () => {
-      harness = scriptedSession({
-        cwd,
-        persistence: true,
-        turns: [run('git status'), { error: new Error('the provider went away') } as never],
-      });
+      writeFileSync(join(cwd, 'slow.mjs'), 'setTimeout(() => {}, 60_000);\n');
+      harness = scriptedSession({ cwd, turns: [...report('satisfied', 'done')] });
+      const { session } = harness;
+      const errors: Error[] = [];
+      session.on('error', (error) => errors.push(error));
+      const interrupted = harness.awaitEvent('interrupted');
+      await session.setGoal('answer', { requirements: { checks: ['node slow.mjs'] } });
+      await expect.poll(() => session.getGoalState()?.progress.length, { timeout: 10_000 }).toBe(1);
+      session.abort();
+      expect((await interrupted)[0].response).toBe('reported satisfied');
+      expect(errors).toEqual([]);
+      expect(session.getGoalState()?.status).toBe('active');
+    },
+    TEST_TIMEOUT,
+  );
+
+  it(
+    'refuses to start a goal that commits its work on top of work it did not do',
+    async () => {
+      writeFileSync(join(cwd, 'notes.txt'), 'mine');
+      harness = scriptedSession({ cwd, turns: [] });
+      await expect(
+        harness.session.setGoal('answer', { requirements: { checks: [], commit: true } }),
+      ).rejects.toThrow(/clean checkout; not committed: notes\.txt/);
+      expect(harness.session.getGoalState()).toBeNull();
+    },
+    TEST_TIMEOUT,
+  );
+
+  it.each([
+    ['a plain goal', {}],
+    ['a goal with checks', { requirements: { checks: ['git --version'] } }],
+  ])(
+    '%s in a resumed session takes the place of the unfinished one, whose turn never runs',
+    async (_, options) => {
+      harness = scriptedSession({ cwd, persistence: true, turns: [] });
       await expect(harness.runGoal('the old goal')).rejects.toThrow();
       const sessionId = harness.session.getSession().getSessionId();
       await harness.dispose();
@@ -157,10 +189,29 @@ describe('a goal verified by the host', () => {
         objective: 'the old goal',
         status: 'active',
       });
-      const goal = await harness.runGoal('the new goal');
+      const goal = await harness.runGoal('the new goal', options);
       expect(goal).toMatchObject({ objective: 'the new goal', status: 'satisfied', iterations: 1 });
       const asked = harness.history().filter((message) => message.role === 'user');
-      expect(asked.at(-1)?.content).toContain('Goal: the new goal');
+      expect(asked.map((message) => message.content)).toEqual([
+        'Goal: the old goal (iteration 1 of 25)',
+        'Goal: the new goal (iteration 1 of 25)',
+      ]);
+    },
+    TEST_TIMEOUT,
+  );
+
+  it(
+    'a resumed session knows how its goal ended, and does not show it as work in progress',
+    async () => {
+      harness = scriptedSession({ cwd, persistence: true, turns: [...report('satisfied', 'ok')] });
+      const ended = await harness.runGoal('answer');
+      const sessionId = harness.session.getSession().getSessionId();
+      await harness.dispose();
+
+      harness = scriptedSession({ cwd, persistence: true, resumeSessionId: sessionId, turns: [] });
+      await harness.session.whenInitialized();
+      expect(harness.session.getGoalState()).toEqual(ended);
+      expect(harness.session.getStatusSnapshot().goal).toBeNull();
     },
     TEST_TIMEOUT,
   );

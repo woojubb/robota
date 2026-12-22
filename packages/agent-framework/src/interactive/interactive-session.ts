@@ -89,6 +89,7 @@ import { formatOrgPolicyViolationMessage } from '../command-api/org-policy/org-p
 import {
   GoalController,
   buildGoalContinuationPrompt,
+  commitStartProblem,
   formatGoalVerification,
   isGoalCancelVerb,
   verifyGoal,
@@ -170,6 +171,7 @@ import type {
   IExecutionPendingRequest,
 } from '@robota-sdk/agent-interface/execution';
 import type {
+  IGoalRequirements,
   IGoalState,
   IRuntimeToolInvokeOptions,
   ITurnHandle,
@@ -322,6 +324,8 @@ export class InteractiveSession
   private readonly goalController = new GoalController();
   /** Plan-mode phase controller (inert until a plan is started). */
   private readonly planController = new PlanController();
+  /** A goal that had already ended in the record this session resumed. */
+  private endedBeforeResume: IGoalState | null = null;
   /** Stops the goal's checks while they run; set only then. */
   private goalChecksAbort: AbortController | undefined;
   /** Exclusivity + fast-fail over the transport-provided handoff capability. */
@@ -623,7 +627,9 @@ export class InteractiveSession
       ...(options.livePromptTrace ? { livePromptTrace: options.livePromptTrace } : {}),
       onWakeTurnFinalizing: async (wakeTaskId, result, outcome, toolExecutions) => {
         await this.finalizeSelfPacedIteration(wakeTaskId, result, outcome, toolExecutions);
-        if (outcome === 'success' && result) await this.finalizeGoalIteration(wakeTaskId, result);
+        return outcome === 'success' && result
+          ? this.finalizeGoalIteration(wakeTaskId, result)
+          : undefined;
       },
       // Adapter-gated — only wire capture when the surface supplied an `automaticMemory`
       // policy (absent ⇒ undefined ⇒ capture OFF, zero behavior change).
@@ -849,7 +855,10 @@ export class InteractiveSession
     }
     this.sandboxSnapshotId = this.startedAsFork ? undefined : restored.sandboxSnapshotId;
     // A fork starts fresh; a true resume restores any in-flight goal so pursuit continues.
-    if (!this.startedAsFork && restored.goal) this.goalController.restore(restored.goal);
+    if (!this.startedAsFork && restored.goal) {
+      this.goalController.restore(restored.goal);
+      if (restored.goal.status !== 'active') this.endedBeforeResume = restored.goal;
+    }
     // Likewise restore an in-flight plan artifact on a true resume (not a fork).
     if (!this.startedAsFork && restored.plan) this.planController.restore(restored.plan);
     if (!this.startedAsFork) this.selfPacedLoops.restore(restored.sessionLoops);
@@ -2533,7 +2542,8 @@ export class InteractiveSession
       permissionMode: session.getPermissionMode(),
       effort: session.getModelEffort(),
       context: session.getContextState(),
-      goal: this.getGoalState(),
+      // How a goal ended before this session was resumed is on record, not work in progress.
+      goal: this.getGoalState() === this.endedBeforeResume ? null : this.getGoalState(),
       capabilities: session.getExecutionCapabilities(),
       ...(this.setupRequired ? { setupRequired: true } : {}),
       ...(workspace !== undefined ? { workspace } : {}),
@@ -2792,20 +2802,50 @@ export class InteractiveSession
     try {
       await this.ensureInitialized();
       this.assertAutonomyAllowed();
-      const startedFrom =
-        options.requirements === undefined
-          ? undefined
-          : await this.createGoalCheckPort().readSource(new AbortController().signal);
-      const { goal, prompt } = this.goalController.start(objective, {
-        ...options,
-        ...(startedFrom !== undefined ? { startedFrom } : {}),
-      });
+      // The new goal takes the place of any other at once, so nothing the other still had scheduled
+      // runs while the source is read.
+      const previous = this.goalController.getState();
+      const started = this.goalController.start(objective, options);
+      const { prompt } = started;
+      const goal = started.goal.requirements
+        ? await this.recordGoalStart(started.goal, started.goal.requirements, previous)
+        : started.goal;
       this.emit('goal_event', { type: 'goal_started', goal });
       this.persistCurrentSession();
       this.scheduleGoalTurn(prompt, goal);
       return goal;
     } finally {
       leave?.();
+    }
+  }
+
+  /**
+   * Reads the source a goal with requirements starts from. A goal this host or this checkout cannot
+   * verify is refused before it costs a turn, and the goal it would have replaced is put back.
+   */
+  private async recordGoalStart(
+    goal: IGoalState,
+    requirements: IGoalRequirements,
+    previous: IGoalState | null,
+  ): Promise<IGoalState> {
+    const abort = new AbortController();
+    this.goalChecksAbort = abort;
+    try {
+      const reading = await this.createGoalCheckPort().readSource(abort.signal);
+      const problem = requirements.commit ? commitStartProblem(reading) : undefined;
+      if (problem !== undefined) throw new Error(problem);
+      const recorded = this.goalController.recordStart(goal.id, reading?.source);
+      if (recorded === null) throw new Error('The goal was cancelled before it started.');
+      return recorded;
+    } catch (error) {
+      const current = this.goalController.getState();
+      if (current?.id === goal.id && current.status === 'active') {
+        this.goalController.restore(previous);
+        this.resumeGoalIfActive();
+      }
+      throw error;
+    } finally {
+      this.goalChecksAbort = undefined;
     }
   }
 
@@ -2915,14 +2955,19 @@ export class InteractiveSession
   /**
    * Advance the goal loop as its own turn ends, while the turn still holds the session: only the turn
    * of the current goal's current iteration counts, never a person's message or another goal's turn.
+   * Answers `'interrupted'` when the goal's checks were stopped, which leaves the goal unfinished.
    */
-  private async finalizeGoalIteration(wakeId: string, result: IExecutionResult): Promise<void> {
+  private async finalizeGoalIteration(
+    wakeId: string,
+    result: IExecutionResult,
+  ): Promise<'interrupted' | undefined> {
     const current = this.goalController.getState();
-    if (current?.status !== 'active' || wakeId !== this.goalWakeId(current)) return;
+    if (current?.status !== 'active' || wakeId !== this.goalWakeId(current)) return undefined;
     const reported = this.goalController.onTurnComplete(result);
     const decision =
       reported?.action === 'verify' ? await this.verifyReportedGoal(reported) : reported;
-    if (!decision || decision.action === 'verify') return;
+    if (decision === 'interrupted') return decision;
+    if (!decision || decision.action === 'verify') return undefined;
     this.persistCurrentSession();
     // Announced after the turn itself is: whoever hears that the goal ended has its last reply.
     setTimeout(() => {
@@ -2932,13 +2977,14 @@ export class InteractiveSession
       });
     }, 0);
     if (decision.action === 'continue') this.scheduleGoalTurn(decision.prompt, decision.goal);
+    return undefined;
   }
 
   /** Runs the host's verification of a goal reported satisfied, and says what it found. */
   private async verifyReportedGoal({
     goal,
     requirements,
-  }: Extract<TGoalDecision, { action: 'verify' }>): Promise<TGoalDecision | null> {
+  }: Extract<TGoalDecision, { action: 'verify' }>): Promise<TGoalDecision | 'interrupted' | null> {
     // Checks can take minutes; what the turn did is on record before they start.
     this.persistCurrentSession();
     const abort = new AbortController();
@@ -2956,8 +3002,7 @@ export class InteractiveSession
       return this.goalController.onVerified(goal.id, verification);
     } catch (error) {
       if (!abort.signal.aborted) throw error;
-      if (!this.goalController.isActive()) return null;
-      throw new Error("The goal's checks were stopped before they finished; the goal is unfinished.");
+      return 'interrupted';
     } finally {
       this.goalChecksAbort = undefined;
     }

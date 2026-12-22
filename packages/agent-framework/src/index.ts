@@ -126,6 +126,7 @@ export {
   formatGoalVerification,
   type IGoalCheckPort,
   type IGoalCheckPortContext,
+  type IGoalSourceReading,
 } from './goal/index.js';
 
 // ── Explicit plan-mode ───────────────────────

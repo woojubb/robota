@@ -24,8 +24,13 @@ export { buildGoalStartPrompt, buildGoalContinuationPrompt } from './goal-prompt
 
 export {
   GOAL_CHECK_OUTPUT_LIMIT,
+  commitStartProblem,
   formatGoalVerification,
   verifyGoal,
   type IVerifyGoalInput,
 } from './goal-verification.js';
-export type { IGoalCheckPort, IGoalCheckPortContext } from './goal-check-port.js';
+export type {
+  IGoalCheckPort,
+  IGoalCheckPortContext,
+  IGoalSourceReading,
+} from './goal-check-port.js';

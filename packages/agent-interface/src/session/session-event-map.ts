@@ -362,6 +362,8 @@ export interface IGoalSource {
   tree: string;
   /** Whether the working tree is exactly the commit's, so the commit alone is what was checked. */
   committed: boolean;
+  /** Absent on a detached commit. */
+  branch?: string;
 }
 
 /** One check command the host ran, as the process ended and not as anyone described it. */
@@ -379,7 +381,7 @@ export interface IGoalVerification {
   /** The iteration whose report asked for it. */
   iteration: number;
   passed: boolean;
-  /** Why it did not pass although no check failed: the source changed meanwhile, or is not committed. */
+  /** Why it did not pass although no check failed: what is wrong with the source itself. */
   problem?: string;
   /** Absent when the workspace is not a git repository. */
   source?: IGoalSource;
@@ -391,7 +393,7 @@ export interface IGoalVerification {
 export interface IGoalRequirements {
   /** Commands the host runs in the workspace, each of which must exit 0. */
   checks: string[];
-  /** The checked source must also be committed, on a commit made since the goal started. */
+  /** The checked source must also be committed since the goal started, on the branch it started on. */
   commit?: true;
 }
 
@@ -414,6 +416,8 @@ export interface IGoalState {
   iterations: number;
   maxIterations: number;
   startedAt: string;
+  /** When it stopped being pursued; absent while it is active. */
+  endedAt?: string;
   progress: IGoalProgressEntry[];
   /** Absent when the agent's own report decides. */
   requirements?: IGoalRequirements;

@@ -7,9 +7,21 @@
 import type { ISandboxClient } from '@robota-sdk/agent-tools';
 import type { IGoalCheckResult, IGoalSource } from '@robota-sdk/agent-interface/session';
 
+/** The source, with what the framework needs to judge it beside what it records. */
+export interface IGoalSourceReading {
+  readonly source: IGoalSource;
+  /** Paths whose content the commit does not hold; empty exactly when `source.committed`. */
+  readonly uncommitted: readonly string[];
+}
+
 export interface IGoalCheckPort {
-  /** The commit and working tree now; undefined where there is no repository or no commit yet. */
-  readSource(signal: AbortSignal): Promise<IGoalSource | undefined>;
+  /**
+   * The commit and working tree now, submodules included; undefined where there is no repository or
+   * no commit yet. Throws, with git's own words, when there is one that cannot be read.
+   */
+  readSource(signal: AbortSignal): Promise<IGoalSourceReading | undefined>;
+  /** Whether `commit` was already part of the history that ends at `tip`. */
+  isPartOf(commit: string, tip: string, signal: AbortSignal): Promise<boolean>;
   /** Runs one command as the session's own shell commands run: same shell, sandbox and environment. */
   runCheck(command: string, signal: AbortSignal): Promise<Omit<IGoalCheckResult, 'command'>>;
 }
