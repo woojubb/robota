@@ -171,6 +171,7 @@ const KNOWN_CHAT_OPTIONS = new Set<string>([
   'onTextDelta',
   'onThinkingDelta',
   'onProviderNativeRawPayload',
+  'onConnectionActivity',
   'signal',
   'outboundTraceContext',
   'executionId',

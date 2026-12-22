@@ -130,6 +130,32 @@ it.each([true, false])(
   },
 );
 
+it('keeps a call alive while its connection delivers something, and no longer', async () => {
+  vi.useFakeTimers();
+  try {
+    const work = callProviderWithIdleTimeout(
+      async (_messages, options) => {
+        for (let i = 0; i < 6; i += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 60));
+          options.onConnectionActivity?.();
+        }
+        return new Promise<TUniversalMessage>(() => {});
+      },
+      [],
+      {},
+      100,
+    ).catch((error: unknown) => error);
+    let settled = false;
+    void work.then(() => (settled = true));
+    await vi.advanceTimersByTimeAsync(450);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(await work).toMatchObject({ message: 'Provider call idle timeout after 100ms' });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('still times out a provider that goes silent after its last reasoning delta', async () => {
   vi.useFakeTimers();
   try {
