@@ -11,59 +11,69 @@ import { join, relative, sep } from 'node:path';
 
 import { isWithinCwd } from './path-guard.js';
 
-/** What each `{`, `,` and `}` of a group with alternatives becomes; any other brace is itself. */
-function alternatives(glob: string): Map<number, string> {
-  const roles = new Map<number, string>();
-  const open: { at: number; commas: number[] }[] = [];
+/** Most globs one with braces may stand for: each is asked for every file, on the caller's event loop. */
+const MAX_GLOB_ALTERNATIVES = 256;
+
+/** The globs that the first closed `{a,b}` stands for; braces without a comma are part of a name. */
+function expandFirstGroup(glob: string): string[] | undefined {
+  const open: number[][] = [];
   for (let i = 0; i < glob.length; i++) {
-    if (glob[i] === '{') open.push({ at: i, commas: [] });
-    else if (glob[i] === ',') open.at(-1)?.commas.push(i);
+    if (glob[i] === '{') open.push([i]);
+    else if (glob[i] === ',') open.at(-1)?.push(i);
     else if (glob[i] === '}') {
-      const group = open.pop();
-      if (group === undefined || group.commas.length === 0) continue;
-      roles.set(group.at, '(?:').set(i, ')');
-      for (const comma of group.commas) roles.set(comma, '|');
+      const marks = open.pop();
+      if (marks === undefined || marks.length === 1) continue;
+      const [before, after] = [glob.slice(0, marks[0]), glob.slice(i + 1)];
+      return marks.map((at, k) => before + glob.slice(at + 1, marks[k + 1] ?? i) + after);
     }
   }
-  return roles;
+  return undefined;
+}
+
+function expandBraces(glob: string): string[] {
+  const expanded: string[] = [];
+  const pending = [glob];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const group = expandFirstGroup(next);
+    if (group === undefined) expanded.push(next);
+    else pending.push(...group);
+    if (expanded.length + pending.length > MAX_GLOB_ALTERNATIVES) {
+      throw new Error(
+        `The glob stands for more than ${MAX_GLOB_ALTERNATIVES} globs; use fewer braces.`,
+      );
+    }
+  }
+  return expanded;
+}
+
+/**
+ * One glob without braces. `**` followed by `/` stands for any number of folders, none included, any
+ * other `**` for any text, `*` for text within one name and `?` for one character of it.
+ */
+function globToRegex(glob: string): RegExp {
+  const source = glob.replace(/(?:\*\*\/)+|\*\*|[*?.+^${}()|[\]\\]/g, (part) => {
+    if (part.startsWith('**')) return part.endsWith('/') ? '(?:.*/)?' : '.*';
+    if (part === '*') return '[^/]*';
+    return part === '?' ? '[^/]' : `\\${part}`;
+  });
+  return new RegExp(`^${source}$`, 's');
 }
 
 /**
  * Whether a file is one the glob selects, told by its `/`-separated path below the searched folder.
- * A glob without `/` is about the file name alone, in any folder. `**` followed by `/` stands for any
- * number of folders, none included, any other `**` for any text, `*` for text within one name and `?`
- * for one character of it.
- *
- * One regular expression for the whole search: the walk asks it for every file, on the caller's
- * event loop.
+ * A glob without `/` is compared with the file name alone, so `*.ts` selects that name in any folder.
+ * A leading `!` selects the files the rest does not.
  */
 function globMatcher(glob: string): (path: string) => boolean {
   const negated = glob.startsWith('!');
-  const pattern = negated ? glob.slice(1) : glob;
-  const roles = alternatives(pattern);
-  let source = '';
-  for (let i = 0; i < pattern.length; i++) {
-    const folders = /^(?:\*\*\/)+/.exec(pattern.slice(i))?.[0];
-    if (folders !== undefined) {
-      source += '(?:.*/)?';
-      i += folders.length - 1;
-    } else if (pattern.startsWith('**', i)) {
-      source += '.*';
-      i += 1;
-    } else if (pattern[i] === '*') {
-      source += '[^/]*';
-    } else if (pattern[i] === '?') {
-      source += '[^/]';
-    } else if (pattern[i] === '/' && roles.get(i - 1) === ')') {
-      // A group can end in `**`, which stands for no folder as well.
-      source += '(?:/|(?<=/|^))';
-    } else {
-      source += roles.get(i) ?? pattern[i]!.replace(/[.+^${}()|[\]\\]/, '\\$&');
-    }
-  }
-  const regex = new RegExp(`^${source}$`, 's');
-  const nameOnly = !pattern.includes('/');
-  return (path) => regex.test(nameOnly ? path.slice(path.lastIndexOf('/') + 1) : path) !== negated;
+  const globs = expandBraces(negated ? glob.slice(1) : glob).map((one) => ({
+    regex: globToRegex(one),
+    nameOnly: !one.includes('/'),
+  }));
+  return (path) => {
+    const name = path.slice(path.lastIndexOf('/') + 1);
+    return globs.some(({ regex, nameOnly }) => regex.test(nameOnly ? name : path)) !== negated;
+  };
 }
 
 /**

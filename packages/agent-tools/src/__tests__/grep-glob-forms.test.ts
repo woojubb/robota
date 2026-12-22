@@ -110,6 +110,17 @@ describe('Grep glob forms', () => {
       'src/deep/f.ts',
     ]);
     expect(await matchedFiles(root, { glob: '{src,**}/a.ts' })).toEqual(['a.ts']);
+    expect(await matchedFiles(root, { glob: '{src/*,packages/*}/{d,f,src/g}.ts' })).toEqual([
+      'packages/one/src/g.ts',
+      'src/deep/f.ts',
+    ]);
+  });
+
+  it('a group can hold globs with and without a folder part', async () => {
+    expect(await matchedFiles(root, { glob: '{*.yml,src/*.tsx}' })).toEqual([
+      '.github/workflows/l.yml',
+      'src/e.tsx',
+    ]);
   });
 
   it('a glob that repeats groups or folders is judged at once', async () => {
@@ -118,7 +129,9 @@ describe('Grep glob forms', () => {
       mkdirSync(join(deep, 'x/'.repeat(12)), { recursive: true });
       writeFileSync(join(deep, 'x/'.repeat(12), 'z.ts'), 'needle\n');
       const startedAt = performance.now();
-      expect(await matchedFiles(deep, { glob: `${'{a,b}'.repeat(20)}.ts` })).toEqual([]);
+      await expect(matchedFiles(deep, { glob: `${'{a,b}'.repeat(40)}.ts` })).rejects.toThrow(
+        /use fewer braces/,
+      );
       expect(await matchedFiles(deep, { glob: `${'**/'.repeat(25)}none.ts` })).toEqual([]);
       expect(performance.now() - startedAt).toBeLessThan(2_000);
     } finally {
