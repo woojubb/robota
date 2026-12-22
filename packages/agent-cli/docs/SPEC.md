@@ -797,7 +797,8 @@ __PRODUCT_CLI_NAME__ -r <id> | --resume [id]               # Resume a session by
 __PRODUCT_CLI_NAME__ -c --fork-session                     # Fork from the last session (new id, restored context)
 __PRODUCT_CLI_NAME__ --name <name> | --reset | --model <model> | --language <lang>
 __PRODUCT_CLI_NAME__ --permission-mode <plan|default|acceptEdits|bypassPermissions|auto>
-__PRODUCT_CLI_NAME__ --max-turns <n> | --goal <objective> [--goal-max-iterations <n>]
+__PRODUCT_CLI_NAME__ --max-turns <n> | --goal <objective> [--goal-max-iterations <n>] [--goal-check <command>]... [--goal-pr <base>]
+__PRODUCT_CLI_NAME__ -r <id> --goal-continue [--goal-pr <base>]  # Go on with a session's unfinished goal
 __PRODUCT_CLI_NAME__ --allowed-tools <list> | --denied-tools <list>
 __PRODUCT_CLI_NAME__ --json-schema <schema> | --output-format <text|json|stream-json>
 __PRODUCT_CLI_NAME__ --system-prompt <text> | --append-system-prompt <text>
@@ -840,6 +841,22 @@ refused wherever no one can be asked. Accepting raises nothing until the session
 those bytes, so a resume that does not go ahead leaves them as they were. The CLI says so before any
 surface starts, so the terminal UI never meets it in its first render.
 
+### Goal runs that publish
+
+Whoever starts a goal names its checks; the agent cannot add, change or skip one, and the framework
+decides from their results whether the goal is satisfied. Publishing belongs to the CLI, not the
+agent: with `--goal-pr` the goal also requires a commit, and the CLI pushes exactly the commit the
+checks ran on, never the branch's later state. It goes only where the repository's settings led when
+the person started the run, because the agent can change those settings. The CLI never certifies more
+than it recorded: the agent's summary stands apart, as inert text, beside the host's record of source,
+model, calls, cost, checks and limits. The agent's commands run without the GitHub token variables,
+and the push runs none of the repository's hooks, because a hook is a file the agent could have
+changed and this process holds the token. That keeps tokens out of ordinary reach; it is no boundary
+against an unconfined shell, which the OS sandbox is. Merging stays with the repository's own gates.
+An interrupted run keeps its work and names the command that continues it; a goal that stopped at its
+limits keeps its work and is over, so the session takes a new one; a satisfied goal whose publishing
+failed fails the run but can repeat that step alone.
+
 ### Destructive actions
 
 Every destructive CLI flag (e.g. `--reset`) follows one contract: nothing is deleted without consent.
@@ -850,14 +867,14 @@ overwrites existing files even with `--yes`.
 
 ### Exit codes
 
-| Code | Meaning                                                                                                                                   |
-| ---- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | Success or user interruption                                                                                                              |
-| 1    | Execution error — argument parse errors, provider API failures, user-local command errors                                                 |
-| 2    | A `--goal` run that stops without reaching its goal; `secure verify` and `secure change-passphrase` after repairing a swapped sealing key |
-| 3    | Provider configuration error at print-mode session start — reconfigure, do not retry                                                      |
-| 4    | `secure verify` and `secure change-passphrase` found a swapped sealing key and could not repair it                                        |
-| 130  | Interactive TUI force-quit — a second Ctrl+C/signal while a graceful shutdown is in progress                                              |
+| Code | Meaning                                                                                                                                                    |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | Success or user interruption, but never a `--goal` run whose goal is not satisfied                                                                         |
+| 1    | Execution error — argument parse errors, provider API failures, user-local command errors                                                                  |
+| 2    | A `--goal` run that ends or is interrupted without reaching its goal; `secure verify` and `secure change-passphrase` after repairing a swapped sealing key |
+| 3    | Provider configuration error at print-mode session start — reconfigure, do not retry                                                                       |
+| 4    | `secure verify` and `secure change-passphrase` found a swapped sealing key and could not repair it                                                         |
+| 130  | Interactive TUI force-quit — a second Ctrl+C/signal while a graceful shutdown is in progress                                                               |
 
 A provider API failure during a model call must never exit 0. The default `/loop` prompt resolves
 from trusted project content before the user's own file and finally a built-in default; project

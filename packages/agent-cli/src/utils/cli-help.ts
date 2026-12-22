@@ -33,6 +33,17 @@ const OPTIONS = `  -p <prompt>                Run in print (headless) mode with 
   --max-turns <n>            Maximum agent turns before stopping
   --goal <objective>         Pursue an objective across turns without a person, then exit
   --goal-max-iterations <n>  Turn budget for --goal (default 25)
+  --goal-check <command>     With --goal: a command that must exit 0 before the goal can end
+                             satisfied (repeat for more). The host runs it in the workspace when the
+                             agent reports the goal done, as the agent's own commands run and for at
+                             most 10 minutes; a failure goes back to the agent
+  --goal-pr <base>           With --goal-check or --goal-continue: the agent must also commit its
+                             work, and the verified commit is then pushed and opened as a pull
+                             request into <base> with your git and gh, stating what was checked (an
+                             open pull request of the branch is updated). The agent's commands run
+                             without your GitHub token variables
+  --goal-continue            With --resume or --continue: go on with that session's unfinished goal
+                             and its checks, or repeat only the --goal-pr step of a satisfied one
   -c, --continue             Continue the most recent session
   -r, --resume <id>          Resume a session by ID or name
   -n, --name <name>          Name for the new session
