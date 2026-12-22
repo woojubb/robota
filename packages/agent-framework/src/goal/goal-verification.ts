@@ -11,6 +11,7 @@ import type {
   IGoalCheckResult,
   IGoalRequirements,
   IGoalSource,
+  IGoalState,
   IGoalVerification,
 } from '@robota-sdk/agent-interface/session';
 
@@ -24,6 +25,8 @@ export interface IVerifyGoalInput {
   requirements: IGoalRequirements;
   iteration: number;
   startedFrom?: IGoalSource;
+  /** The git settings the goal started with. */
+  startedSettings?: IGoalState['startedSettings'];
   signal: AbortSignal;
 }
 
@@ -33,25 +36,27 @@ function listPaths(paths: readonly string[]): string {
 }
 
 /** Why a goal that must commit its work cannot start here: what is uncommitted would end up in it. */
-export function commitStartProblem(reading: IGoalSourceReading | undefined): string | undefined {
-  if (reading === undefined)
+export function commitStartProblem({
+  source,
+  uncommitted,
+}: IGoalSourceReading): string | undefined {
+  if (source === undefined)
     return 'A goal that commits its work needs a git repository with a commit.';
-  if (reading.source.branch === undefined)
+  if (source.branch === undefined)
     return 'A goal that commits its work needs a branch checked out.';
-  if (!reading.source.committed) {
-    return `A goal that commits its work must start from a clean checkout; not committed: ${listPaths(reading.uncommitted)}.`;
+  if (!source.committed) {
+    return `A goal that commits its work must start from a clean checkout; not committed: ${listPaths(uncommitted)}.`;
   }
   return undefined;
 }
 
 async function commitProblem(
   port: IGoalCheckPort,
-  reading: IGoalSourceReading | undefined,
+  { source, uncommitted }: IGoalSourceReading,
   startedFrom: IGoalSource | undefined,
   signal: AbortSignal,
 ): Promise<string | undefined> {
-  if (reading === undefined) return 'The workspace has no commit to check.';
-  const { source, uncommitted } = reading;
+  if (source === undefined) return 'The workspace has no commit to check.';
   if (source.branch !== startedFrom?.branch) {
     return `The goal started on branch ${startedFrom?.branch}, but the checkout is on ${source.branch ?? 'no branch'}. Commit the work on ${startedFrom?.branch}.`;
   }
@@ -76,18 +81,18 @@ export async function verifyGoal(
   port: IGoalCheckPort,
   input: IVerifyGoalInput,
 ): Promise<IGoalVerification> {
-  const { requirements, iteration, startedFrom, signal } = input;
+  const { requirements, iteration, startedFrom, startedSettings, signal } = input;
   const checks: IGoalCheckResult[] = [];
   let reading: IGoalSourceReading | undefined;
   const verification = (passed: boolean, problem?: string): IGoalVerification => ({
     iteration,
     passed,
     ...(problem !== undefined ? { problem } : {}),
-    ...(reading !== undefined ? { source: reading.source } : {}),
+    ...(reading?.source !== undefined ? { source: reading.source } : {}),
     checks,
   });
   try {
-    reading = await port.readSource(signal);
+    reading = await port.readSource(signal, startedSettings);
     const problem = requirements.commit
       ? await commitProblem(port, reading, startedFrom, signal)
       : undefined;
@@ -105,17 +110,17 @@ export async function verifyGoal(
     if (result.exitCode !== 0) return verification(false);
   }
 
-  let after: IGoalSourceReading | undefined;
+  let after: IGoalSourceReading;
   try {
-    after = await port.readSource(signal);
+    after = await port.readSource(signal, startedSettings);
   } catch (error) {
     signal.throwIfAborted();
     return verification(false, error instanceof Error ? error.message : String(error));
   }
   const same =
-    after?.source.commit === reading?.source.commit &&
-    after?.source.tree === reading?.source.tree &&
-    after?.source.branch === reading?.source.branch;
+    after.source?.commit === reading.source?.commit &&
+    after.source?.tree === reading.source?.tree &&
+    after.source?.branch === reading.source?.branch;
   return same
     ? verification(true)
     : verification(

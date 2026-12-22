@@ -493,9 +493,11 @@ These are behaviors a caller cannot infer from a type signature alone.
   cannot be read, since the agent made it so. A goal that must commit its work starts only from a clean
   checkout of a branch and ends only on a new commit of that branch, so nothing of the person's is
   swept into it and the agent cannot choose where the work lands. A repository inside the workspace
-  counts as uncommitted where the outer commit does not hold its content. The requirements and the
-  latest verification are part of the goal's saved state, so a resumed goal is held to them, and
-  a host that cannot verify refuses the goal instead of taking the model's word. Checks prove only what
+  counts as uncommitted where the outer commit does not hold its content. git runs programs and goes
+  to places that a repository's settings name, and the agent can change those, so the host uses git
+  there only while the settings are the ones the goal started with. The requirements, these settings
+  and the latest verification are part of the goal's saved state, so a resumed goal is held to them,
+  and a host that cannot verify refuses the goal instead of taking the model's word. Checks prove only what
   they check, in the workspace as it is: the agent can edit the tests they run, and ignored files take
   part, so judging the change stays with a reviewer.
   Only the turn started for the goal's current iteration advances it; a person's own message, or a

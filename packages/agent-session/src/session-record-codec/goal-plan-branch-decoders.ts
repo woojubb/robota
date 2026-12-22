@@ -16,6 +16,7 @@ import {
   decodeInteger,
   decodeLiteral,
   decodeNumber,
+  decodeOpenMap,
   decodeOptional,
   decodeString,
   decodeStringArray,
@@ -197,6 +198,7 @@ export function decodeGoalState(
     'progress',
     'requirements',
     'startedFrom',
+    'startedSettings',
     'verification',
   ]);
   if (raw === undefined) return undefined;
@@ -261,6 +263,23 @@ export function decodeGoalState(
     goal,
     'startedFrom',
     decodeOptional(raw['startedFrom'], atKey(path, 'startedFrom'), issues, decodeGoalSource),
+  );
+  setOptional(
+    goal,
+    'startedSettings',
+    decodeOptional(
+      raw['startedSettings'],
+      atKey(path, 'startedSettings'),
+      issues,
+      (repositories, repositoriesPath, repositoriesSink) =>
+        decodeOpenMap(
+          repositories,
+          repositoriesPath,
+          repositoriesSink,
+          (settings, settingsPath, sink) =>
+            decodeOpenMap(settings, settingsPath, sink, decodeString),
+        ),
+    ),
   );
   setOptional(
     goal,
