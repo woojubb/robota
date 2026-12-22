@@ -16,7 +16,7 @@
  * No Node builtin: `agent-core` ships a browser bundle, and this is pure string work.
  */
 
-import { splitCommandSegments } from './command-segments.js';
+import { hasShellComment, splitCommandSegments } from './command-segments.js';
 
 /** Past this length a line is not inspected at all. */
 const MAX_INSPECTED_LENGTH = 10_000;
@@ -454,6 +454,8 @@ export function isReadOnlyCommandLine(
   if (line.length > MAX_INSPECTED_LENGTH || hasActiveExpansion(line)) return false;
   // Other shells read some non-ASCII characters as syntax (PowerShell's curly quotes and dashes).
   if (/[^\t\n\x20-\x7e]/.test(line)) return false;
+  // The splitter drops a comment's text; a comment is not inspected, so a line with one is not read-only.
+  if (hasShellComment(line)) return false;
   const segments = splitCommandSegments(line);
   if (segments.length === 0) return false;
   const scanned = segments.map(scanSegment);

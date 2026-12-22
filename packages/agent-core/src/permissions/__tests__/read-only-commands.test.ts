@@ -84,6 +84,7 @@ describe('isReadOnlyCommandLine', () => {
     ['echo hi 1>&2file', 'same, with a descriptor number'],
     ["echo x #'\ntouch pwned #'", 'a quote inside a comment hides a second command'],
     ["echo $'\\'' ; touch pwned #'", 'ANSI-C quoting'],
+    ['ls # note', 'a comment is not inspected'],
     ['find t -maxdepth 0 {-delete,-true}', 'brace expansion reaches find'],
     ['git log -1 {--output=pwned,--oneline}', 'brace expansion reaches git'],
     ['cat ~/.ssh/id_rsa', 'home directory'],

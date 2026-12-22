@@ -246,6 +246,17 @@ describe('OsSandboxClient', () => {
     }
   });
 
+  it('confines a line whose comment hides a second command after a quote', () => {
+    const client = testSandbox({
+      root: '/w',
+      availability: available,
+      settings: { enabled: true, excludedCommands: ['git'] },
+    });
+    expect(client.confines("git status # '\ntouch ran #'")).toBe(true);
+    expect(client.confines("git status # it's\ntouch ran")).toBe(true);
+    expect(client.confines('git status # touch x')).toBe(false);
+  });
+
   it.each([
     'git log "$(git status; touch x)"',
     '$(git config x.y)',

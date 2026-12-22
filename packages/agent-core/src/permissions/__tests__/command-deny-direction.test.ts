@@ -86,6 +86,39 @@ describe('the separator rule is an ALLOW-side rule only', () => {
     ).toBe('deny');
   });
 
+  it('a deny sees a command that follows a shell comment holding a quote', () => {
+    const deny = { deny: ['Bash(touch *)'] };
+    for (const command of [
+      "git status # '\ntouch ran #'",
+      'git status # it\'s\ntouch ran',
+      'git status # "\ntouch ran',
+      'git status # `\ntouch ran',
+      'git status # $(\ntouch ran',
+      'git status #\'\ntouch ran',
+    ]) {
+      expect(
+        evaluatePermission('Bash', { command }, 'bypassPermissions', deny),
+        JSON.stringify(command),
+      ).toBe('deny');
+    }
+  });
+
+  it('a comment is not a command, and text that only looks like one is still a word', () => {
+    const deny = { deny: ['Bash(touch *)'] };
+    expect(
+      evaluatePermission('Bash', { command: 'git status # touch x' }, 'bypassPermissions', deny),
+    ).not.toBe('deny');
+    expect(
+      evaluatePermission('Bash', { command: 'echo a#b; touch x' }, 'bypassPermissions', deny),
+    ).toBe('deny');
+    expect(
+      evaluatePermission('Bash', { command: 'echo "#"; touch x' }, 'bypassPermissions', deny),
+    ).toBe('deny');
+    expect(
+      evaluatePermission('Bash', { command: 'echo \\#; touch x' }, 'bypassPermissions', deny),
+    ).toBe('deny');
+  });
+
   it('does not deny quoted text as a command, but asks when a deny cannot be ruled out', () => {
     expect(
       evaluatePermission('Bash', { command: 'echo "rm -rf /"' }, 'bypassPermissions', {
@@ -143,6 +176,18 @@ describe('the separator rule is an ALLOW-side rule only', () => {
         { parentAllow: ['Bash'], parentDeny: ['Bash(rm *)'] },
       ),
     ).toBe('deny');
+  });
+
+  it('the ALLOW side does not approve a line whose comment hides a second command', () => {
+    for (const command of [
+      "git status # '\ntouch ran #'",
+      'git status # it\'s\ntouch ran',
+      'git status # $(touch x)',
+    ]) {
+      expect(matchesAnyPattern('Bash', { command }, ['Bash(git *)']), JSON.stringify(command)).toBe(
+        false,
+      );
+    }
   });
 
   it('the ALLOW side keeps the rule: a chained command is not blessed by `Bash(git *)`', () => {

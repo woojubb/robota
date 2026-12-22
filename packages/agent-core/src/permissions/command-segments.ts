@@ -14,17 +14,22 @@
 /**
  * Does the command line carry a second command? A separator (`;`, `&`, `&&`, `|`, `||`, newline)
  * outside quotes, or a substitution (`$(`, backtick, `<(`, `>(`) outside SINGLE quotes — double
- * quotes do not stop the shell from running what is inside `"$(…)"`. A backslash outside single
- * quotes escapes the next character. `Bash(git *)` then does not match `git status; rm -rf /`.
+ * quotes do not stop the shell from running what is inside `\"$(…)\"`. A backslash outside single
+ * quotes escapes the next character. A comment (`#` starting a word) is refused when its text holds
+ * any of those, since its quotes would otherwise hide a separator on the next line. `Bash(git *)`
+ * then does not match `git status; rm -rf /`.
  *
  * The anti-goal: refusal comes from RECOGNISING a separator, not from escaping more
  * characters in the glob — `*` in a pattern still stands for any run of characters, so the
- * pattern's author keeps writing `git *` and the gate keeps `git commit -m "a; b"` matchable.
+ * pattern's author keeps writing `git *` and the gate keeps `git commit -m \"a; b\"` matchable.
  */
 export function hasUnquotedCommandSeparator(command: string): boolean {
   let quote: "'" | '"' | undefined;
   for (let index = 0; index < command.length; index += 1) {
     const char = command[index]!;
+    if (quote === undefined && startsComment(command, index)) {
+      return COMMENT_REFUSAL.test(command.slice(index));
+    }
     if (quote === "'") {
       if (char === "'") quote = undefined;
       continue;
@@ -60,7 +65,8 @@ export function hasUnquotedCommandSeparator(command: string): boolean {
  * their own even inside double quotes. The quoting rules are `hasUnquotedCommandSeparator`'s, so
  * the two functions agree on what a separator IS; a separator the shell would treat as literal text
  * (single- or double-quoted, or backslash-escaped) does not cut, and a redirection (`2>&1`, `&>log`)
- * is not a cut either.
+ * is not a cut either. A comment is not a command: its text is dropped, and the newline that ends it
+ * still cuts.
  *
  * Segment text is kept RAW (quotes included, ends trimmed): the pattern glob is written against the
  * command line as the caller wrote it, so unquoting here would change what `Bash(rm *)` compares
@@ -70,11 +76,18 @@ export function splitCommandSegments(command: string): string[] {
   const scan: IScanState = { segments: [], current: '', quote: undefined, substitutionDepth: 0 };
   for (let index = 0; index < command.length; index += 1) {
     // The order below IS the rule: single-quoted text and backslash escapes are literal first, a
-    // substitution runs whatever quoting surrounds it next, double quotes only then suppress the
-    // remaining separators. `hasUnquotedCommandSeparator` asks the same questions in the same order.
+    // comment is skipped up to its newline, a substitution runs whatever quoting surrounds it next,
+    // double quotes only then suppress the remaining separators.
+    // `hasUnquotedCommandSeparator` asks the same questions in the same order.
     const literal = consumeLiteralText(scan, command, index);
     if (literal !== undefined) {
       index = literal;
+      continue;
+    }
+    if (scan.quote === undefined && startsComment(command, index)) {
+      // Stop one short of the newline, so the loop's next step reads it as the separator it is.
+      const newline = command.indexOf('\n', index);
+      index = (newline === -1 ? command.length : newline) - 1;
       continue;
     }
     const substitution = consumeSubstitutionOpen(scan, command, index);
@@ -92,6 +105,53 @@ export function splitCommandSegments(command: string): string[] {
   }
   cut(scan);
   return scan.segments;
+}
+
+/**
+ * Whether the command line has a comment: a `#` outside quotes that starts a word. The read-only
+ * check refuses such a line outright, since the comment's text is not inspected.
+ */
+export function hasShellComment(command: string): boolean {
+  let quote: "'" | '"' | undefined;
+  for (let index = 0; index < command.length; index += 1) {
+    const char = command[index]!;
+    if (quote === "'") {
+      if (char === "'") quote = undefined;
+      continue;
+    }
+    if (char === '\\') {
+      index += 1;
+      continue;
+    }
+    if (quote === '"') {
+      if (char === '"') quote = undefined;
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      quote = char;
+      continue;
+    }
+    if (startsComment(command, index)) return true;
+  }
+  return false;
+}
+
+/** The text that makes a comment's line refuse the ALLOW side: a line break, a separator, or a substitution. */
+const COMMENT_REFUSAL = /[\n;|&`]|\$\(|[<>]\(/;
+
+/**
+ * Whether the `#` at `index` starts a comment: it begins a word, so it follows whitespace, an
+ * operator or the start of the line, and no backslash escapes that whitespace (`a\ #b` is one word).
+ * The caller has already checked that `index` is outside quotes.
+ */
+function startsComment(command: string, index: number): boolean {
+  if (command[index] !== '#') return false;
+  if (index === 0) return true;
+  const previous = command[index - 1]!;
+  if (!/[\s;&|()<>]/.test(previous)) return false;
+  let backslashes = 0;
+  for (let back = index - 2; back >= 0 && command[back] === '\\'; back -= 1) backslashes += 1;
+  return backslashes % 2 === 0;
 }
 
 /** The scanner's whole state: what has been cut off, what is being accumulated, and where it is. */
