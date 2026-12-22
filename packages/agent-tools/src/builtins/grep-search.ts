@@ -30,8 +30,9 @@ function alternatives(glob: string): Map<number, string> {
 
 /**
  * Whether a file is one the glob selects, told by its `/`-separated path below the searched folder.
- * A glob without `/` is about the file name in any folder. `**` followed by `/` stands for any number
- * of folders, none included, any other `**` for any text and `*` for text within one folder's name.
+ * A glob without `/` is about the file name alone, in any folder. `**` followed by `/` stands for any
+ * number of folders, none included, any other `**` for any text, `*` for text within one name and `?`
+ * for one character of it.
  *
  * One regular expression for the whole search: the walk asks it for every file, on the caller's
  * event loop.
@@ -40,7 +41,7 @@ function globMatcher(glob: string): (path: string) => boolean {
   const negated = glob.startsWith('!');
   const pattern = negated ? glob.slice(1) : glob;
   const roles = alternatives(pattern);
-  let source = pattern.includes('/') ? '' : '(?:.*/)?';
+  let source = '';
   for (let i = 0; i < pattern.length; i++) {
     const folders = /^(?:\*\*\/)+/.exec(pattern.slice(i))?.[0];
     if (folders !== undefined) {
@@ -51,12 +52,18 @@ function globMatcher(glob: string): (path: string) => boolean {
       i += 1;
     } else if (pattern[i] === '*') {
       source += '[^/]*';
+    } else if (pattern[i] === '?') {
+      source += '[^/]';
+    } else if (pattern[i] === '/' && roles.get(i - 1) === ')') {
+      // A group can end in `**`, which stands for no folder as well.
+      source += '(?:/|(?<=/|^))';
     } else {
       source += roles.get(i) ?? pattern[i]!.replace(/[.+^${}()|[\]\\]/, '\\$&');
     }
   }
-  const regex = new RegExp(`^${source}$`);
-  return (path) => regex.test(path) !== negated;
+  const regex = new RegExp(`^${source}$`, 's');
+  const nameOnly = !pattern.includes('/');
+  return (path) => regex.test(nameOnly ? path.slice(path.lastIndexOf('/') + 1) : path) !== negated;
 }
 
 /**

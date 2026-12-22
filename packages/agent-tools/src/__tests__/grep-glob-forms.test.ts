@@ -98,11 +98,32 @@ describe('Grep glob forms', () => {
     }
   });
 
+  it('a glob without a folder part never selects by the name of a folder', async () => {
+    expect(await matchedFiles(root, { glob: 'src**' })).toEqual([]);
+    expect(await matchedFiles(root, { glob: '!src**' })).toContain('src/d.ts');
+  });
+
+  it('a group can end in folders, none included', async () => {
+    expect(await matchedFiles(root, { glob: '{src/**,packages/**}/{d,f,g}.ts' })).toEqual([
+      'packages/one/src/g.ts',
+      'src/d.ts',
+      'src/deep/f.ts',
+    ]);
+    expect(await matchedFiles(root, { glob: '{src,**}/a.ts' })).toEqual(['a.ts']);
+  });
+
   it('a glob that repeats groups or folders is judged at once', async () => {
-    const startedAt = performance.now();
-    expect(await matchedFiles(root, { glob: `${'{a,b}'.repeat(25)}.ts` })).toEqual([]);
-    expect(await matchedFiles(root, { glob: `${'**/'.repeat(25)}none.ts` })).toEqual([]);
-    expect(performance.now() - startedAt).toBeLessThan(5_000);
+    const deep = realpathSync(mkdtempSync(join(tmpdir(), 'grep-glob-deep-')));
+    try {
+      mkdirSync(join(deep, 'x/'.repeat(12)), { recursive: true });
+      writeFileSync(join(deep, 'x/'.repeat(12), 'z.ts'), 'needle\n');
+      const startedAt = performance.now();
+      expect(await matchedFiles(deep, { glob: `${'{a,b}'.repeat(20)}.ts` })).toEqual([]);
+      expect(await matchedFiles(deep, { glob: `${'**/'.repeat(25)}none.ts` })).toEqual([]);
+      expect(performance.now() - startedAt).toBeLessThan(2_000);
+    } finally {
+      rmSync(deep, { recursive: true, force: true });
+    }
   });
 
   it('**/*.tsx selects the file directly in the searched folder and below it', async () => {
