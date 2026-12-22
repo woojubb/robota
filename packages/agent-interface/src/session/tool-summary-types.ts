@@ -8,4 +8,10 @@
 export interface IToolSummary {
   name: string;
   args: string;
+  /**
+   * Whether the tool call body actually ran and returned a result (`'executed'`), or was
+   * never dispatched — denied by a permission rule, invalid arguments, etc. (`'not-executed'`).
+   * Absent means the outcome is unknown (legacy construction or external test fixture).
+   */
+  outcome?: 'executed' | 'not-executed';
 }

@@ -45,18 +45,54 @@ export function isAbortError(err: unknown): boolean {
 /**
  * Extract tool call summaries from a session history slice.
  *
- * Scans history entries from `historyBefore` onwards and collects
- * tool call records from assistant messages.
+ * Scans history entries from `historyBefore` onwards and collects tool call records from
+ * assistant messages, cross-referenced against tool-result messages so each summary carries the
+ * actual execution outcome: `'executed'` when the tool body ran and returned a result (the tool
+ * message has `metadata.success === true`), `'not-executed'` when the call was refused before the
+ * body ran (denied by a permission rule, argument-decode error, etc.).
+ *
+ * ID reuse across rounds is handled by matching the Nth requested call with the Nth result that
+ * shares its ID: a per-ID ordered queue of outcomes is built from tool-result messages in document
+ * order, then drained in the same order the assistant requested each call.
  */
 function extractToolSummaries(history: TUniversalMessage[], historyBefore: number): IToolSummary[] {
+  // First pass: build a per-ID queue of outcomes from tool-result messages (role === 'tool'),
+  // preserving document order so the Nth result for a given ID matches the Nth request.
+  const outcomeQueues = new Map<string, Array<'executed' | 'not-executed'>>();
+  for (let i = historyBefore; i < history.length; i++) {
+    const msg = history[i];
+    if (msg?.role === 'tool') {
+      // TypeScript narrows msg to IToolMessage here; toolCallId is string.
+      const id = msg.toolCallId;
+      const success = (msg.metadata as Record<string, unknown> | undefined)?.['success'];
+      const outcome: 'executed' | 'not-executed' = success === true ? 'executed' : 'not-executed';
+      const queue = outcomeQueues.get(id);
+      if (queue) {
+        queue.push(outcome);
+      } else {
+        outcomeQueues.set(id, [outcome]);
+      }
+    }
+  }
+
+  // Cursors track how many results for each ID have already been consumed.
+  const cursors = new Map<string, number>();
+
+  // Second pass: collect assistant tool calls with their resolved outcome, consuming from each
+  // ID's queue in document order so a reused ID is matched call-by-call, not set-membership.
   const summaries: IToolSummary[] = [];
   for (let i = historyBefore; i < history.length; i++) {
     const msg = history[i];
     if (msg?.role === 'assistant' && msg.toolCalls) {
       for (const tc of msg.toolCalls as Array<{
+        id: string;
         function: { name: string; arguments: string };
       }>) {
-        summaries.push({ name: tc.function.name, args: tc.function.arguments });
+        const queue = outcomeQueues.get(tc.id);
+        const cursor = cursors.get(tc.id) ?? 0;
+        const outcome: IToolSummary['outcome'] = queue?.[cursor];
+        cursors.set(tc.id, cursor + 1);
+        summaries.push({ name: tc.function.name, args: tc.function.arguments, outcome });
       }
     }
   }
@@ -208,7 +244,13 @@ function observeToolCall(
   phase: unknown,
 ): void {
   if (typeof toolCallId !== 'string' || !options.onToolCallObserved) return;
-  if (phase !== 'allowed' && phase !== 'denied' && phase !== 'hook-blocked' && phase !== 'body-completed') return;
+  if (
+    phase !== 'allowed' &&
+    phase !== 'denied' &&
+    phase !== 'hook-blocked' &&
+    phase !== 'body-completed'
+  )
+    return;
   try {
     options.onToolCallObserved(toolCallId, phase);
   } catch {
@@ -240,7 +282,9 @@ export function collectSpanEntries(
       observeToolCall(options, data['executionId'], data['decision']);
       if (
         typeof data['decidedAt'] === 'string' &&
-        (data['decision'] === 'allowed' || data['decision'] === 'denied' || data['decision'] === 'hook-blocked')
+        (data['decision'] === 'allowed' ||
+          data['decision'] === 'denied' ||
+          data['decision'] === 'hook-blocked')
       ) {
         const observation: IToolPermissionDecisionObservation = {
           ...(data['executionId'] !== undefined ? { toolCallId: data['executionId'] } : {}),
@@ -286,7 +330,9 @@ export function collectSpanEntries(
     completions.push({ kind: 'provider', observation });
   });
   return {
-    get queueSummary() { return queue.finish(); },
+    get queueSummary() {
+      return queue.finish();
+    },
     entries,
     providerCalls,
     toolBodies,
