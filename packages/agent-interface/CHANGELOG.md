@@ -1,5 +1,11 @@
 # @robota-sdk/agent-interface
 
+## 3.5.1
+### Patch Changes
+
+- 9b40ce9: A goal's verification and pull request no longer use git settings the agent changed. git runs programs its settings name, such as a clean filter, and the host runs git outside the sandbox. The settings the repository, and each one inside it, had when the goal started are saved with the goal as digests. When one was added, changed or removed, the goal does not end satisfied, nothing is pushed, and the message names the setting. A goal that is continued later is held to the same settings. Common settings that name neither a program nor a place, such as `user.name` or `pull.rebase`, may change, and so may the person's own settings outside the repository. The host runs no hook of the repository. A goal with requirements now needs git 2.26 or newer.
+- 03307e9: An autonomous goal turn counts as progress only when a tool call other than the goal report started. A turn whose calls were all refused (by a permission rule or a hook, unknown tool, invalid arguments or skipped) now counts toward the no-progress limit, so a goal stops with `no-progress` instead of running to its iteration limit. A call that started and then failed (a timeout, a signal, an error it reported or threw, or a body that completed with no result) is still progress. `IToolSummary.outcome` gains `'failed'` for such a call: `'executed'` is a call that succeeded, `'not-executed'` one that never started. Only a report that succeeded can satisfy a goal.
+
 ## 3.5.0
 ### Minor Changes
 
