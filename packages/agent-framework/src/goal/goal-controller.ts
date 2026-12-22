@@ -67,11 +67,19 @@ function parseSignalArgs(args: string): IGoalSignal | null {
  * Read the structured completion signal from a finished turn's tool summaries. Returns the LAST
  * `report_goal_status` call's validated payload, or `null` when the agent did not signal. The
  * payload is schema-validated at the tool layer, so this is deterministic — never prose parsing.
+ *
+ * Requires positive proof of execution: only a summary whose `outcome` is explicitly `'executed'`
+ * constitutes a valid completion report. A call with `outcome: 'not-executed'` (denied by a
+ * permission rule, invalid arguments, etc.) never ran the tool body and cannot satisfy a goal.
+ * A call with `outcome` absent lacks an execution receipt and is treated the same way — no
+ * unverified call can mark a goal satisfied.
  */
 export function extractGoalSignal(toolSummaries: readonly IToolSummary[]): IGoalSignal | null {
   for (let i = toolSummaries.length - 1; i >= 0; i--) {
     const summary = toolSummaries[i];
     if (!summary || summary.name !== GOAL_SIGNAL_TOOL_NAME) continue;
+    // Only a confirmed-executed call can carry a valid completion report.
+    if (summary.outcome !== 'executed') return null;
     return parseSignalArgs(summary.args);
   }
   return null;

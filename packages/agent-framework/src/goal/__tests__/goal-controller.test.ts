@@ -29,11 +29,17 @@ function turn(toolSummaries: IToolSummary[]): IExecutionResult {
   };
 }
 
+/** Executed signal — outcome is 'executed' so it carries a valid completion receipt. */
 function signal(status: 'continue' | 'satisfied', reason = ''): IToolSummary {
-  return { name: GOAL_SIGNAL_TOOL_NAME, args: JSON.stringify({ status, reason }) };
+  return {
+    name: GOAL_SIGNAL_TOOL_NAME,
+    args: JSON.stringify({ status, reason }),
+    outcome: 'executed',
+  };
 }
 
-const work: IToolSummary = { name: 'Write', args: '{}' };
+/** Non-signal work tool — outcome is 'executed'; used as a work-present indicator. */
+const work: IToolSummary = { name: 'Write', args: '{}', outcome: 'executed' };
 
 describe('extractGoalSignal', () => {
   it('reads the last report_goal_status call', () => {
@@ -125,6 +131,160 @@ describe('GoalController.onTurnComplete', () => {
   it('returns null for turns when no goal is active', () => {
     const c = new GoalController(deps);
     expect(c.onTurnComplete(turn([work]))).toBeNull();
+  });
+});
+
+describe('extractGoalSignal — outcome-aware (issue: denied/invalid call must not satisfy goal)', () => {
+  it('returns null when the signal call outcome is not-executed (denied by permission)', () => {
+    const denied: IToolSummary = {
+      name: GOAL_SIGNAL_TOOL_NAME,
+      args: JSON.stringify({ status: 'satisfied', reason: 'done' }),
+      outcome: 'not-executed',
+    };
+    expect(extractGoalSignal([denied])).toBeNull();
+  });
+
+  it('returns null when signal call has invalid args AND was not executed', () => {
+    const invalid: IToolSummary = {
+      name: GOAL_SIGNAL_TOOL_NAME,
+      args: 'not-valid-json',
+      outcome: 'not-executed',
+    };
+    expect(extractGoalSignal([invalid])).toBeNull();
+  });
+
+  it('returns the signal when the call was actually executed', () => {
+    const executed: IToolSummary = {
+      name: GOAL_SIGNAL_TOOL_NAME,
+      args: JSON.stringify({ status: 'satisfied', reason: 'task complete' }),
+      outcome: 'executed',
+    };
+    expect(extractGoalSignal([executed])).toEqual({ status: 'satisfied', reason: 'task complete' });
+  });
+
+  it('returns null for invalid args even when the call was executed (malformed tool body)', () => {
+    const badArgs: IToolSummary = {
+      name: GOAL_SIGNAL_TOOL_NAME,
+      args: 'not-valid-json',
+      outcome: 'executed',
+    };
+    // parseSignalArgs returns null on bad JSON — this was already the existing behaviour
+    expect(extractGoalSignal([badArgs])).toBeNull();
+  });
+
+  it('returns null for a signal with absent outcome — no execution receipt, cannot satisfy goal', () => {
+    const noReceipt: IToolSummary = {
+      name: GOAL_SIGNAL_TOOL_NAME,
+      args: JSON.stringify({ status: 'satisfied', reason: 'no-receipt' }),
+      // outcome absent: extractToolSummaries could not find a matching tool-result message
+    };
+    expect(extractGoalSignal([noReceipt])).toBeNull();
+  });
+
+  it('returns null when the last signal call was denied, even if an earlier one was executed', () => {
+    const executed: IToolSummary = {
+      name: GOAL_SIGNAL_TOOL_NAME,
+      args: JSON.stringify({ status: 'continue', reason: 'keep going' }),
+      outcome: 'executed',
+    };
+    const denied: IToolSummary = {
+      name: GOAL_SIGNAL_TOOL_NAME,
+      args: JSON.stringify({ status: 'satisfied', reason: 'done' }),
+      outcome: 'not-executed',
+    };
+    // The scan reads from the end; the last call was denied — no valid signal for this turn.
+    expect(extractGoalSignal([executed, denied])).toBeNull();
+  });
+});
+
+describe('GoalController.onTurnComplete — denied completion report does not satisfy goal', () => {
+  it('continues when the only signal call was denied (not-executed)', () => {
+    const c = new GoalController(deps);
+    c.start('goal', { maxIterations: 10, noProgressLimit: 99 });
+    const deniedSignal: IToolSummary = {
+      name: GOAL_SIGNAL_TOOL_NAME,
+      args: JSON.stringify({ status: 'satisfied', reason: 'done' }),
+      outcome: 'not-executed',
+    };
+    // Work is present so no-progress guard does not trip
+    const decision = c.onTurnComplete(turn([work, deniedSignal]));
+    expect(decision?.action).toBe('continue');
+  });
+
+  it('continues when the signal call had invalid args and was not executed', () => {
+    const c = new GoalController(deps);
+    c.start('goal', { maxIterations: 10, noProgressLimit: 99 });
+    const invalidSignal: IToolSummary = {
+      name: GOAL_SIGNAL_TOOL_NAME,
+      args: 'not-valid-json',
+      outcome: 'not-executed',
+    };
+    const decision = c.onTurnComplete(turn([work, invalidSignal]));
+    expect(decision?.action).toBe('continue');
+  });
+
+  it('stops as satisfied when an executed signal reports satisfied', () => {
+    const c = new GoalController(deps);
+    c.start('goal', { maxIterations: 10 });
+    const executedSignal: IToolSummary = {
+      name: GOAL_SIGNAL_TOOL_NAME,
+      args: JSON.stringify({ status: 'satisfied', reason: 'done' }),
+      outcome: 'executed',
+    };
+    const decision = c.onTurnComplete(turn([work, executedSignal]));
+    expect(decision).toMatchObject({ action: 'stop', reason: 'satisfied' });
+  });
+
+  it('preserves the iteration bound when denied signals prevent early satisfaction', () => {
+    const c = new GoalController(deps);
+    c.start('goal', { maxIterations: 2, noProgressLimit: 99 });
+    const deniedSignal: IToolSummary = {
+      name: GOAL_SIGNAL_TOOL_NAME,
+      args: JSON.stringify({ status: 'satisfied', reason: 'done' }),
+      outcome: 'not-executed',
+    };
+    // iteration 1: denied signal + work → continue
+    expect(c.onTurnComplete(turn([work, deniedSignal]))?.action).toBe('continue');
+    // iteration 2: denied signal + work → max-iterations (not satisfied)
+    const second = c.onTurnComplete(turn([work, deniedSignal]));
+    expect(second).toMatchObject({ action: 'stop', reason: 'max-iterations' });
+  });
+});
+
+describe('extractToolSummaries — ID-reuse regression via extractGoalSignal', () => {
+  // This group tests the OUTCOME produced by extractToolSummaries when a provider reuses the same
+  // tool-call ID across rounds. The function is private, so we drive it through buildResult
+  // (interactive-session-execution.ts) in the companion test file
+  // `interactive-session-tool-summary-outcome.test.ts`. Here we verify that
+  // extractGoalSignal correctly rejects the outcome that would be produced in the bad case.
+
+  it('a signal whose outcome is not-executed is rejected even if a prior call with the same ID succeeded', () => {
+    // Simulates what extractToolSummaries must produce when:
+    //   round A: Read(id="x")  → tool message id="x", success=true
+    //   round B: report_goal_status(id="x") → tool message id="x", success=false (denied)
+    // The Nth-occurrence matching assigns outcome='executed' to Read and 'not-executed' to signal.
+    const readSummary: IToolSummary = { name: 'Read', args: '{}', outcome: 'executed' };
+    const signalSummary: IToolSummary = {
+      name: GOAL_SIGNAL_TOOL_NAME,
+      args: JSON.stringify({ status: 'satisfied', reason: 'done' }),
+      outcome: 'not-executed', // correctly assigned by per-ID queue matching
+    };
+    expect(extractGoalSignal([readSummary, signalSummary])).toBeNull();
+  });
+
+  it('a signal is accepted when it has outcome executed even if another call shares the ID', () => {
+    // round A: Read(id="x")  → success=false
+    // round B: report_goal_status(id="x") → success=true (actually executed)
+    const readSummary: IToolSummary = { name: 'Read', args: '{}', outcome: 'not-executed' };
+    const signalSummary: IToolSummary = {
+      name: GOAL_SIGNAL_TOOL_NAME,
+      args: JSON.stringify({ status: 'satisfied', reason: 'done' }),
+      outcome: 'executed',
+    };
+    expect(extractGoalSignal([readSummary, signalSummary])).toEqual({
+      status: 'satisfied',
+      reason: 'done',
+    });
   });
 });
 
