@@ -161,11 +161,11 @@ async function runShell(
   // The invocation's clean-up runs exactly once on every path out — the close below, a spawn that
   // throws, or an abort before start — and never throws into the host.
   let released = false;
-  const release = (): string | undefined => {
+  const release = (output = ''): string | undefined => {
     if (released) return undefined;
     released = true;
     try {
-      return invocation.afterExit?.();
+      return invocation.afterExit?.(output);
     } catch (error) {
       // allow-fallback: a sandbox's clean-up must never take the host down; it is reported
       return `[sandbox] clean-up failed: ${error instanceof Error ? error.message : String(error)}`;
@@ -293,22 +293,21 @@ async function runShell(
     child.on('close', (code: number | null, killedBy: NodeJS.Signals | null) => {
       child.stdin?.end();
       ownerPipe?.end();
+      const stdout = stdoutOutput.toString();
+      const stderr = stderrOutput.toString();
+      const combined = stderr ? `${stdout}\nstderr:\n${stderr}` : stdout;
       // Always, even after a timeout or an abort already settled: the sandbox undoes what it must.
-      const note = release();
+      const note = release(combined);
       if (timedOut) {
         settle({
           success: false,
-          output: stdoutOutput.toString(),
+          output: stdout,
           error: `Command timed out after ${timeout}ms`,
           exitCode: code ?? undefined,
         });
         return;
       }
 
-      const stdout = stdoutOutput.toString();
-      const stderr = stderrOutput.toString();
-
-      const combined = stderr ? `${stdout}\nstderr:\n${stderr}` : stdout;
       const output = note === undefined ? combined : `${combined}\n${note}`;
       if (code === null) {
         // Killed from outside (out of memory, a kill of its group): it has no exit code, and must

@@ -225,6 +225,40 @@ describe('OsSandboxClient', () => {
     });
     expect(client.confines('docker ps')).toBe(false);
     expect(client.confines('docker ps; rm -rf ~')).toBe(true);
+    expect(client.confines('cd app && docker ps')).toBe(true);
+    expect(client.confines('docker run "$(cat name)"')).toBe(true);
+    expect(client.confines('')).toBe(true);
+  });
+
+  it('runs a line of several excluded programs unconfined', () => {
+    const client = testSandbox({
+      root: '/w',
+      availability: available,
+      settings: { enabled: true, excludedCommands: ['docker', 'git'] },
+    });
+    expect(client.confines('docker build . && docker push image')).toBe(false);
+    expect(client.confines('git add a; docker ps')).toBe(false);
+  });
+
+  it('explains a write a protected entry refused, and only that', () => {
+    const client = testSandbox({
+      root: '/w',
+      availability: { backend: 'seatbelt', executable: 'sandbox-exec', missing: [] },
+      settings: { enabled: true, excludedCommands: ['git'] },
+    });
+    const wrapped = client.wrapCommand({ command: 'sh', args: [], cwd: '/w' }, 'cd a && git add b');
+    const refused = "fatal: Unable to create '/w/.git/index.lock': Operation not permitted";
+    expect(wrapped.afterExit?.(`one\n${refused}`)).toContain('.git is read-only');
+    expect(wrapped.afterExit?.(refused)).toContain('starts only git runs outside the sandbox');
+    expect(wrapped.afterExit?.('sh: .mcp.json: Read-only file system')).toBe(
+      '[sandbox] .mcp.json is read-only for a confined command. ' +
+        'Only the user can change that, in the sandbox settings.',
+    );
+    expect(wrapped.afterExit?.('touch: /etc/x: Operation not permitted')).toBeUndefined();
+    expect(wrapped.afterExit?.('On branch main\n.git/config read')).toBeUndefined();
+
+    client.configure({ excludedCommands: [] });
+    expect(wrapped.afterExit?.(refused)).toContain('Only the user can change that');
   });
 
   it('is inactive where the backend cannot run, and says what is missing', () => {
@@ -282,6 +316,45 @@ describe('detectOsSandbox', () => {
 
 const bubblewrap = detectOsSandbox();
 const canConfine = bubblewrap.executable !== undefined && process.platform === 'linux';
+
+describe.runIf(bubblewrap.executable !== undefined)('git under the sandbox (any backend)', () => {
+  it(
+    'tells why a confined line could not commit, and commits when the line starts only git',
+    async () => {
+      const root = realpathSync(mkdtempSync(join(tmpdir(), 'agent-test-os-sandbox-git-')));
+      const home = realpathSync(mkdtempSync(join(tmpdir(), 'agent-test-os-sandbox-home-')));
+      try {
+        execFileSync('git', ['init', '-q', root]);
+        execFileSync('git', ['-C', root, 'config', 'user.name', 'Test']);
+        execFileSync('git', ['-C', root, 'config', 'user.email', 'test@example.test']);
+        writeFileSync(join(root, 'file'), 'text');
+        const client = testSandbox({
+          root,
+          homeDirectory: home,
+          availability: bubblewrap,
+          settings: { enabled: true, excludedCommands: ['git'] },
+        });
+        const tool = createBashTool({ cwd: root, sandboxClient: client });
+        const bash = async (command: string): Promise<IToolInvocationResult> => {
+          const raw = await tool.execute({ command }, { toolName: 'Bash', parameters: { command } });
+          return JSON.parse(raw.data as string) as IToolInvocationResult;
+        };
+
+        const confined = await bash('cd . && git add file; echo "status $?"');
+        expect(confined.output).toContain('status 128');
+        expect(confined.output).toContain('[sandbox] .git is read-only');
+
+        const committed = await bash('git add file && git commit -q -m "add file"');
+        expect(committed).toMatchObject({ success: true, exitCode: 0 });
+        expect(execFileSync('git', ['-C', root, 'status', '--porcelain'], { encoding: 'utf8' })).toBe('');
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+        rmSync(home, { recursive: true, force: true });
+      }
+    },
+    SPAWN_TIMEOUT_MS,
+  );
+});
 
 describe.runIf(canConfine)('a confined Bash command (real bubblewrap)', () => {
   let root: string;

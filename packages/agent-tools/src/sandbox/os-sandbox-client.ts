@@ -204,10 +204,13 @@ function isSymbolicLink(path: string): boolean {
   }
 }
 
-/** The program a shell line starts first — what `excludedCommands` names. */
-function firstProgram(shellCommand: string): string | undefined {
-  return shellCommand.trim().split(/\s+/)[0];
+/** The program one command of a shell line starts — what `excludedCommands` names. */
+function firstProgram(segment: string): string {
+  return segment.trim().split(/\s+/)[0]!;
 }
+
+/** What a refused write says: Seatbelt denies it, and a read-only bubblewrap mount rejects it. */
+const REFUSED_WRITE = /Operation not permitted|Read-only file system/;
 
 export class OsSandboxClient implements ISandboxClient {
   readonly filesystem = 'shared' as const;
@@ -272,10 +275,12 @@ export class OsSandboxClient implements ISandboxClient {
   /** Whether `shellCommand` would run confined. */
   confines(shellCommand: string): boolean {
     if (!this.status().active) return false;
-    // An exclusion names one program; a line that runs anything else with it stays confined.
-    if (splitCommandSegments(shellCommand).length !== 1) return true;
-    const program = firstProgram(shellCommand);
-    return program === undefined || !this.current.excludedCommands.includes(program);
+    // A line that starts anything but excluded programs stays confined as a whole.
+    const segments = splitCommandSegments(shellCommand);
+    return (
+      segments.length === 0 ||
+      !segments.every((segment) => this.current.excludedCommands.includes(firstProgram(segment)))
+    );
   }
 
   autoApproves(shellCommand: string): boolean {
@@ -298,6 +303,7 @@ export class OsSandboxClient implements ISandboxClient {
         command: executable,
         args: ['-p', seatbeltProfile(policy), invocation.command, ...invocation.args],
         cwd: invocation.cwd,
+        afterExit: (output) => this.explainRefusedWrite(output),
       };
     }
     const filter = policy.network ? undefined : unixSocketSeccompFilter();
@@ -341,13 +347,37 @@ export class OsSandboxClient implements ISandboxClient {
       ...(filter !== undefined ? { inputDescriptors: [filter] } : {}),
       // Restores against the burst's baseline as each command ends, so a planted entry lives no
       // longer than the command that planted it; the baseline itself resets once none is running.
-      afterExit: () => {
+      afterExit: (output) => {
         if (finished) return undefined;
         finished = true;
         this.inFlight -= 1;
-        return this.restoreProtectedEntries(this.baseline);
+        const notes = [
+          this.restoreProtectedEntries(this.baseline),
+          this.explainRefusedWrite(output),
+        ].filter((note) => note !== undefined);
+        return notes.length > 0 ? notes.join('\n') : undefined;
       },
     };
+  }
+
+  /**
+   * Why a protected entry refused a write, for whoever reads the output: the error itself looks like
+   * a broken repository, and nothing else tells the model that the line, not the command, is confined.
+   */
+  private explainRefusedWrite(output: string): string | undefined {
+    const entries = protectedWorkspaceEntries(this.pathProtection);
+    const refused = output
+      .split('\n')
+      .filter((line) => REFUSED_WRITE.test(line))
+      .flatMap((line) => line.split(/[\s'"`:/]+/))
+      .find((part) => entries.includes(part));
+    if (refused === undefined) return undefined;
+    const remedy =
+      refused === '.git' && this.current.excludedCommands.includes('git')
+        ? 'A line that starts only git runs outside the sandbox: send the git command on its own, ' +
+          'without cd or any other program.'
+        : 'Only the user can change that, in the sandbox settings.';
+    return `[sandbox] ${refused} is read-only for a confined command. ${remedy}`;
   }
 
   /**
@@ -510,7 +540,7 @@ export class OsSandboxClient implements ISandboxClient {
           ),
         );
       } catch (error) {
-        invocation.afterExit?.();
+        invocation.afterExit?.('');
         reject(error instanceof Error ? error : new Error(String(error)));
         return;
       }
@@ -525,11 +555,11 @@ export class OsSandboxClient implements ISandboxClient {
       child.stdout?.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
       child.stderr?.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
       child.on('error', (error) => {
-        invocation.afterExit?.();
+        invocation.afterExit?.('');
         reject(error);
       });
       child.on('close', (code) => {
-        const note = invocation.afterExit?.();
+        const note = invocation.afterExit?.(`${stdout}\n${stderr}`);
         const out = note === undefined ? stdout : `${stdout}\n${note}`;
         resolveRun({ stdout: out, ...(stderr ? { stderr } : {}), exitCode: code ?? 1 });
       });
