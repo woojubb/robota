@@ -1,9 +1,12 @@
 # @robota-sdk/agent-framework
 
-## 3.5.1
+## 3.6.0
+### Minor Changes
+
+- 9b40ce9: A goal's verification and pull request no longer use git settings the agent changed. git runs programs its settings name, such as a clean filter, and the host runs git outside the sandbox. The settings the repository, and each one inside it, had when the goal started are saved with the goal as digests. When one was added, changed or removed, the goal does not end satisfied, nothing is pushed, and the message names the setting. A goal that is continued later is held to the same settings. Common settings that name neither a program nor a place, such as `user.name` or `pull.rebase`, may change, and so may the person's own settings outside the repository. The host runs no hook of the repository. A goal with requirements now needs git 2.26 or newer. A host with its own `IGoalCheckPort` has to follow the contract: `readSource(signal, settings?)` always returns a reading, and one without `source` where there is no repository; `settings` are the ones the goal started with, and a reading names those that changed.
+
 ### Patch Changes
 
-- 9b40ce9: A goal's verification and pull request no longer use git settings the agent changed. git runs programs its settings name, such as a clean filter, and the host runs git outside the sandbox. The settings the repository, and each one inside it, had when the goal started are saved with the goal as digests. When one was added, changed or removed, the goal does not end satisfied, nothing is pushed, and the message names the setting. A goal that is continued later is held to the same settings. Common settings that name neither a program nor a place, such as `user.name` or `pull.rebase`, may change, and so may the person's own settings outside the repository. The host runs no hook of the repository. A goal with requirements now needs git 2.26 or newer.
 - 03307e9: An autonomous goal turn counts as progress only when a tool call other than the goal report started. A turn whose calls were all refused (by a permission rule or a hook, unknown tool, invalid arguments or skipped) now counts toward the no-progress limit, so a goal stops with `no-progress` instead of running to its iteration limit. A call that started and then failed (a timeout, a signal, an error it reported or threw, or a body that completed with no result) is still progress. `IToolSummary.outcome` gains `'failed'` for such a call: `'executed'` is a call that succeeded, `'not-executed'` one that never started. Only a report that succeeded can satisfy a goal.
 - b2f46e5: `ScriptedSessionHarness` in `@robota-sdk/agent-framework/testing` gains `requestTools`, the tool schemas each provider request carried, as the provider was sent them. A test can now check the tool text a request received after a sandbox or settings change.
 - Updated dependencies [70b529b]
