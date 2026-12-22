@@ -18,12 +18,14 @@ export function filesUnder(root: string): Array<{ path: string; text: string }> 
 
 /**
  * The fragments that would give the phrase away: the phrase itself (spaced, joined, any case), every
- * adjacent pair of its words, and each word as numbered on the screen it is shown on — so a partial,
- * reformatted or screen-copied phrase is caught as well as a whole one.
+ * run of three of its words, and each word as numbered on the screen it is shown on — so a partial,
+ * reformatted or screen-copied phrase is caught as well as a whole one. Two words are no evidence:
+ * the phrase is drawn at random from ordinary words, and a draw can hold a pair such as
+ * "exact match" that the product's own text contains.
  */
 export function phraseFragments(words: readonly string[], passphrase?: string): string[] {
   const fragments = [words.join(' '), words.join(''), words.join(',')];
-  for (let i = 0; i + 1 < words.length; i += 1) fragments.push(`${words[i]} ${words[i + 1]}`);
+  for (let i = 0; i + 2 < words.length; i += 1) fragments.push(words.slice(i, i + 3).join(' '));
   words.forEach((word, i) => fragments.push(`${i + 1}. ${word}`));
   if (passphrase !== undefined && passphrase.length > 0) fragments.push(passphrase);
   return fragments;

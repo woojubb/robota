@@ -329,6 +329,10 @@ describe('OsSandboxClient', () => {
     const refused = "fatal: Unable to create '/w/.git/index.lock': Operation not permitted";
     expect(wrapped.afterExit?.(`one\n${refused}`)).toContain('.git is read-only');
     expect(wrapped.afterExit?.(refused)).toContain("The user's settings run git itself on the host");
+    expect(wrapped.afterExit?.(refused)).toContain('joined by `&&` or `;` in plain words and quotes');
+    expect(wrapped.afterExit?.(refused)).toContain(
+      'a double-quoted part may not contain `$`, a backtick or a backslash',
+    );
     expect(wrapped.afterExit?.('sh: .mcp.json: Read-only file system')).toBe(
       '[sandbox] .mcp.json is read-only for a confined command. ' +
         'Only the user can change that, in the sandbox settings.',
@@ -351,6 +355,126 @@ describe('OsSandboxClient', () => {
     });
     expect(client.status().active).toBe(false);
     expect(client.autoApproves('ls')).toBe(false);
+  });
+});
+
+describe('the confinement the shell tools describe', () => {
+  const available = { backend: 'bubblewrap' as const, executable: 'bwrap', missing: [] };
+  const descriptionOf = (client: OsSandboxClient): string =>
+    createBashTool({ cwd: '/w', sandboxClient: client }).schema.description;
+
+  it('is absent when the sandbox is off or cannot run', () => {
+    const off = testSandbox({ root: '/w', availability: available, settings: { enabled: false } });
+    expect(off.describeConfinement()).toBeUndefined();
+    expect(descriptionOf(off)).not.toMatch(/sandbox|read-only/i);
+
+    const unavailable = testSandbox({
+      root: '/w',
+      availability: { backend: 'bubblewrap', missing: ['bubblewrap'] },
+      settings: { enabled: true },
+    });
+    expect(unavailable.describeConfinement()).toBeUndefined();
+    expect(descriptionOf(unavailable)).not.toMatch(/sandbox/i);
+  });
+
+  it('states the read-only entries and the network, with no excluded programs', () => {
+    const client = testSandbox({
+      root: '/w',
+      availability: available,
+      settings: { enabled: true, network: false },
+    });
+    const text = descriptionOf(client);
+    expect(text).toContain('Commands run under the OS sandbox');
+    expect(text).toContain('.git');
+    expect(text).toContain('read-only');
+    expect(text).toContain('Commands have no network access.');
+    expect(text).not.toContain('run these programs on the host');
+  });
+
+  it('says network is reachable when the settings allow it', () => {
+    const client = testSandbox({
+      root: '/w',
+      availability: available,
+      settings: { enabled: true, network: true },
+    });
+    expect(descriptionOf(client)).toContain('Commands have network access.');
+    expect(descriptionOf(client)).not.toContain('no network access');
+  });
+
+  it('gives the form a line needs when programs are excluded', () => {
+    const client = testSandbox({
+      root: '/w',
+      availability: available,
+      settings: { enabled: true, excludedCommands: ['git'] },
+    });
+    const text = descriptionOf(client);
+    expect(text).toContain('run these programs on the host, outside the sandbox');
+    expect(text).toContain('git');
+    expect(text).toContain('joined by `&&` or `;` in plain words and quotes');
+    expect(text).toContain(
+      'a double-quoted part may not contain `$`, a backtick or a backslash and a single-quoted part may not contain a backslash',
+    );
+    expect(text).toContain('any other shell syntax keeps such a line confined');
+    expect(text).toContain('no cd');
+    expect(text).toContain('git add -A && git commit -m "message"');
+  });
+
+  it('shows the git example only when git is excluded', () => {
+    const client = testSandbox({
+      root: '/w',
+      availability: available,
+      settings: { enabled: true, excludedCommands: ['docker'] },
+    });
+    const text = descriptionOf(client);
+    expect(text).toContain('run these programs on the host');
+    expect(text).not.toContain('git add -A');
+  });
+
+  it('names the worktree folders that stay writable', () => {
+    const client = testSandbox({ root: '/w', availability: available, settings: { enabled: true } });
+    const text = descriptionOf(client);
+    expect(text).toContain('.claude/worktrees');
+    expect(text).toContain('.test-product/worktrees');
+    expect(text).toContain("a worktree's own `.git` file is read-only");
+  });
+
+  it('names the extra write paths the settings allow, and omits the clause when there are none', () => {
+    const withPaths = testSandbox({
+      root: '/w',
+      availability: available,
+      settings: { enabled: true, allowWrite: ['/home/me/.cache'] },
+    });
+    expect(descriptionOf(withPaths)).toContain('extra write paths the settings allow: /home/me/.cache.');
+
+    const without = testSandbox({ root: '/w', availability: available, settings: { enabled: true } });
+    expect(descriptionOf(without)).not.toContain('extra write paths');
+  });
+
+  it('follows a settings change in a running session, with no stale text', () => {
+    const client = testSandbox({
+      root: '/w',
+      availability: available,
+      settings: { enabled: true, network: false, excludedCommands: ['git'] },
+    });
+    const tool = createBashTool({ cwd: '/w', sandboxClient: client });
+    expect(tool.schema.description).toContain('run these programs on the host');
+
+    client.configure({ enabled: false });
+    expect(tool.schema.description).not.toMatch(/sandbox|read-only|run these programs/i);
+
+    client.configure({ enabled: true, network: true, excludedCommands: [] });
+    expect(tool.schema.description).toContain('Commands have network access.');
+    expect(tool.schema.description).not.toContain('run these programs on the host');
+  });
+
+  it('keeps a product description verbatim', () => {
+    const client = testSandbox({
+      root: '/w',
+      availability: available,
+      settings: { enabled: true, excludedCommands: ['git'] },
+    });
+    const tool = createBashTool({ cwd: '/w', sandboxClient: client, description: 'custom text' });
+    expect(tool.schema.description).toBe('custom text');
   });
 });
 

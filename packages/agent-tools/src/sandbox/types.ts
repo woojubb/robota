@@ -167,6 +167,12 @@ export interface ISandboxClient {
    * never-auto set.
    */
   autoApproves?(shellCommand: string): boolean;
+  /**
+   * What the `Shell` and `Bash` descriptions say while this client confines commands, read at each
+   * model request so a settings change reaches the next one. Undefined when it confines nothing, and
+   * absent for a client that does not confine commands in place: its description stays as it is.
+   */
+  describeConfinement?(): string | undefined;
   run(command: string, options?: ISandboxRunOptions): Promise<ISandboxRunResult>;
   readFile(path: string): Promise<string>;
   writeFile(path: string, content: string): Promise<void>;

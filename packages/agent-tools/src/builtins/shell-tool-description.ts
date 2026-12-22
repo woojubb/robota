@@ -29,6 +29,7 @@ const SIBLING_ROUTING_HINTS: ReadonlyArray<{ toolName: string; hint: string }> =
 export function buildShellToolDescription(
   shell: IPlatformShell,
   availableTools?: readonly string[],
+  confinement?: string,
 ): string {
   const hints = availableTools
     ? SIBLING_ROUTING_HINTS.filter((entry) => availableTools.includes(entry.toolName))
@@ -51,6 +52,7 @@ export function buildShellToolDescription(
     `Active shell: ${shell.label}. ${shell.syntaxHint}`,
     ``,
     `Each command runs in a fresh shell in workingDirectory (default: the configured working directory); no shell state carries over between calls.`,
+    ...(confinement === undefined ? [] : [``, confinement]),
     ``,
     ...routingBlock,
   ].join('\n');

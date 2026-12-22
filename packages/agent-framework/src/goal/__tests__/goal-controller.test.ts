@@ -408,3 +408,57 @@ describe('a goal with requirements', () => {
     expect(c.onVerified('goal_2', verification(true))).toBeNull();
   });
 });
+
+describe('GoalController.onTurnComplete — refused tool calls are not progress', () => {
+  const failed: IToolSummary = { name: 'Bash', args: '{}', outcome: 'failed' };
+  const refused: IToolSummary = { name: 'Write', args: '{}', outcome: 'not-executed' };
+  const noReceipt: IToolSummary = { name: 'Write', args: '{}' };
+
+  it('stops with no-progress when every turn only had refused calls', () => {
+    const c = new GoalController(deps);
+    c.start('goal', { maxIterations: 99, noProgressLimit: 2 });
+    expect(c.onTurnComplete(turn([refused, signal('continue')]))?.action).toBe('continue');
+    expect(c.onTurnComplete(turn([refused, signal('continue')]))).toMatchObject({
+      action: 'stop',
+      reason: 'no-progress',
+    });
+  });
+
+  it('treats a call that failed without an execution receipt as no progress', () => {
+    const c = new GoalController(deps);
+    c.start('goal', { maxIterations: 99, noProgressLimit: 2 });
+    expect(c.onTurnComplete(turn([noReceipt]))?.action).toBe('continue');
+    expect(c.onTurnComplete(turn([noReceipt]))).toMatchObject({
+      action: 'stop',
+      reason: 'no-progress',
+    });
+  });
+
+  it('counts a turn as progress when at least one call executed, though others were refused', () => {
+    const c = new GoalController(deps);
+    c.start('goal', { maxIterations: 99, noProgressLimit: 2 });
+    expect(c.onTurnComplete(turn([refused, work]))?.action).toBe('continue');
+    expect(c.onTurnComplete(turn([refused]))?.action).toBe('continue');
+    expect(c.onTurnComplete(turn([refused]))).toMatchObject({
+      action: 'stop',
+      reason: 'no-progress',
+    });
+  });
+
+  it('counts a call that started and then failed as progress', () => {
+    const c = new GoalController(deps);
+    c.start('goal', { maxIterations: 99, noProgressLimit: 2 });
+    for (let i = 0; i < 5; i++) {
+      expect(c.onTurnComplete(turn([failed, signal('continue')]))?.action).toBe('continue');
+    }
+  });
+
+  it('does not let a failed report satisfy the goal', () => {
+    const failedReport: IToolSummary = {
+      name: GOAL_SIGNAL_TOOL_NAME,
+      args: JSON.stringify({ status: 'satisfied', reason: 'done' }),
+      outcome: 'failed',
+    };
+    expect(extractGoalSignal([failedReport])).toBeNull();
+  });
+});

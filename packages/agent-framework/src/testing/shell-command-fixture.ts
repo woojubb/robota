@@ -31,6 +31,26 @@ export function writeTextCommand(file: string, text: string): string {
 }
 
 /**
+ * Appends `text` and a line break to `file`. PowerShell's `>>` writes UTF-16 as well, so every
+ * line after the first would not split on `\n` when read back as UTF-8; PowerShell gets the .NET
+ * writer, which appends UTF-8 without a mark.
+ */
+export function appendLineCommand(file: string, text: string): string {
+  return isPowerShell()
+    ? `[System.IO.File]::AppendAllText(${quoted(file)}, ${quoted(text)} + [System.Environment]::NewLine)`
+    : `echo ${quoted(text)} >> ${quoted(file)}`;
+}
+
+/**
+ * The Shell tool timeout for a command that writes a line and then outlives the timeout. It must
+ * be long enough for the write to finish (PowerShell starts far slower than a POSIX shell) and
+ * shorter than the command's sleep, so the timeout still kills it.
+ */
+export function timedOutCommandTimeoutMs(): number {
+  return isPowerShell() ? 4_000 : 700;
+}
+
+/**
  * Writes `message` to standard error. PowerShell 5.1 parses neither `>&2` nor `1>&2`, so it goes
  * through the console's error writer.
  */

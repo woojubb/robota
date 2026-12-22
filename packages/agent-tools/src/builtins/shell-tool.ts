@@ -345,7 +345,7 @@ export interface IShellToolOptions extends ISandboxBuiltinToolOptions {
  */
 function createHostShellTool(name: string, options: IShellToolOptions): FunctionTool {
   const shell = resolvePlatformShell({ executable: options.shellExecutable });
-  return createZodFunctionTool(
+  const tool = createZodFunctionTool(
     name,
     options.description ?? buildShellToolDescription(shell, options.availableTools),
     ShellSchema,
@@ -354,6 +354,17 @@ function createHostShellTool(name: string, options: IShellToolOptions): Function
     },
     { resultMode: 'invocation-json' },
   );
+  // Without a product description, the text states the confinement in force at each model request,
+  // so a `/sandbox` change reaches the next request. A product description is kept verbatim.
+  if (options.description === undefined && options.sandboxClient?.describeConfinement !== undefined) {
+    const client = options.sandboxClient;
+    Object.defineProperty(tool.schema, 'description', {
+      enumerable: true,
+      get: () =>
+        buildShellToolDescription(shell, options.availableTools, client.describeConfinement!()),
+    });
+  }
+  return tool;
 }
 
 /**

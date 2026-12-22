@@ -5,21 +5,48 @@ import { awaitWithRequestId } from './provider-request-id';
 import { AnthropicUsageTracker } from './usage';
 
 import type { TStatedUsage } from './usage';
-import type Anthropic from '@anthropic-ai/sdk';
+import type { default as Anthropic, Middleware } from '@anthropic-ai/sdk';
 import type {
   TProviderNativeRawPayloadCallback,
   TUniversalMessage,
   TTextDeltaCallback,
 } from '@robota-sdk/agent-core';
 
-/** SDK request options, or none at all when there is neither a signal nor a header to send. */
+/** SDK request options, or none at all when there is no signal, header or observer to pass. */
 export function anthropicRequestOptions(
   signal: AbortSignal | undefined,
   headers: Readonly<Record<string, string>>,
+  onConnectionActivity?: () => void,
 ): Anthropic.RequestOptions | undefined {
   const hasHeaders = Object.keys(headers).length > 0;
-  if (!signal && !hasHeaders) return undefined;
-  return { ...(signal ? { signal } : {}), ...(hasHeaders ? { headers: { ...headers } } : {}) };
+  if (!signal && !hasHeaders && !onConnectionActivity) return undefined;
+  return {
+    ...(signal ? { signal } : {}),
+    ...(hasHeaders ? { headers: { ...headers } } : {}),
+    ...(onConnectionActivity ? { middleware: [reportArrivals(onConnectionActivity)] } : {}),
+  };
+}
+
+/**
+ * Reports every piece of a response body as it arrives. While a model thinks unseen the API sends
+ * only `ping` events, about 30 seconds apart, and the SDK drops them before anyone iterating the
+ * stream could tell the call from a dead one.
+ */
+function reportArrivals(onConnectionActivity: () => void): Middleware {
+  return async (request, next) => {
+    const response = await next(request);
+    // A client's own fetch may answer with a body that is no web stream; the SDK reads it all the same.
+    if (typeof response.body?.pipeThrough !== 'function') return response;
+    const body = response.body.pipeThrough(
+      new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+          onConnectionActivity();
+          controller.enqueue(chunk);
+        },
+      }),
+    );
+    return new Response(body, response);
+  };
 }
 
 /** What the endpoint showed about one answered call, for the provider to state. */
@@ -46,6 +73,7 @@ export async function streamAndAssemble(
   onProviderNativeRawPayload?: TProviderNativeRawPayloadCallback,
   /** Per-request headers (trusted `traceparent`), added after the request payload was captured. */
   requestHeaders: Readonly<Record<string, string>> = {},
+  onConnectionActivity?: () => void,
 ): Promise<{ message: TUniversalMessage; evidence: IAnthropicCallEvidence }> {
   const streamParams: Anthropic.MessageCreateParamsStreaming = {
     ...params,
@@ -59,7 +87,10 @@ export async function streamAndAssemble(
     payload: streamParams,
   });
   const { data: stream, requestId } = await awaitWithRequestId(
-    client.messages.create(streamParams, anthropicRequestOptions(signal, requestHeaders)),
+    client.messages.create(
+      streamParams,
+      anthropicRequestOptions(signal, requestHeaders, onConnectionActivity),
+    ),
   );
 
   // Accumulate the full response from stream events
