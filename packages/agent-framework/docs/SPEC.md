@@ -489,13 +489,19 @@ These are behaviors a caller cannot infer from a type signature alone.
   confirmed is read — a missing, malformed or refused one is "no signal". A goal assigned with
   requirements treats that report as a request to verify: the host, not the model, runs the assigner's
   checks as the session's own shell commands run, on one commit and working tree that must be the same
-  before and after, and a failure is the next iteration inside the same bounds. The requirements and
-  the latest verification are part of the goal's saved state, so a resumed goal is held to them, and
+  before and after, and a failure is the next iteration inside the same bounds; so is a source that
+  cannot be read, since the agent made it so. A goal that must commit its work starts only from a clean
+  checkout of a branch and ends only on a new commit of that branch, so nothing of the person's is
+  swept into it and the agent cannot choose where the work lands. A repository inside the workspace
+  counts as uncommitted where the outer commit does not hold its content. The requirements and the
+  latest verification are part of the goal's saved state, so a resumed goal is held to them, and
   a host that cannot verify refuses the goal instead of taking the model's word. Checks prove only what
-  they check: the agent can edit the tests they run, so judging the change stays with a reviewer.
+  they check, in the workspace as it is: the agent can edit the tests they run, and ignored files take
+  part, so judging the change stays with a reviewer.
   Only the turn started for the goal's current iteration advances it; a person's own message, or a
   turn left from another goal, never does. An interrupted or failed turn leaves the goal unfinished
-  and resumable, and a headless goal run reports success only for a satisfied goal.
+  and resumable, and a headless goal run reports success only when the goal it started or continued is
+  satisfied, whatever an earlier goal of the session came to.
 - **The main model's tool list changes mid-session only on an explicit user action.** The main
   model's prompt cache is keyed on its tools, so the list changes only when the user does something
   that makes a tool usable — signing in to a server — and then only at a turn boundary, accepting

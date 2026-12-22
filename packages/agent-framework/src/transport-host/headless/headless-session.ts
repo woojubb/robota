@@ -28,6 +28,8 @@ export interface IHeadlessSession
     Pick<ISessionExecutionState, 'isExecuting'>,
     Pick<ISessionConversationRead, 'getFullHistory'>,
     Omit<ISessionIdentity, 'getSession'> {
+  /** Resolves once the session can be read, or rejects with why it never will be; absent, it already can. */
+  whenInitialized?(): Promise<void>;
   /** The effort source is read only when the run reports effort. */
   getSession(): ReturnType<ISessionIdentity['getSession']> & Partial<IHeadlessEffortSource>;
 }

@@ -86,13 +86,19 @@ function decodeGoalSource(
   path: string,
   issues: TDecodeIssues,
 ): IGoalSource | undefined {
-  const raw = decodeDeclaredObject(value, path, issues, ['commit', 'tree', 'committed']);
+  const raw = decodeDeclaredObject(value, path, issues, ['commit', 'tree', 'committed', 'branch']);
   if (raw === undefined) return undefined;
   const commit = decodeString(raw['commit'], atKey(path, 'commit'), issues);
   const tree = decodeString(raw['tree'], atKey(path, 'tree'), issues);
   const committed = decodeBoolean(raw['committed'], atKey(path, 'committed'), issues);
   if (commit === undefined || tree === undefined || committed === undefined) return undefined;
-  return { commit, tree, committed };
+  const source: IGoalSource = { commit, tree, committed };
+  setOptional(
+    source,
+    'branch',
+    decodeOptional(raw['branch'], atKey(path, 'branch'), issues, decodeString),
+  );
+  return source;
 }
 
 function decodeGoalCheckResult(
@@ -187,6 +193,7 @@ export function decodeGoalState(
     'iterations',
     'maxIterations',
     'startedAt',
+    'endedAt',
     'progress',
     'requirements',
     'startedFrom',
@@ -234,6 +241,11 @@ export function decodeGoalState(
       issues,
       (member, memberPath, sink) => decodeLiteral(member, GOAL_STOP_REASONS, memberPath, sink),
     ),
+  );
+  setOptional(
+    goal,
+    'endedAt',
+    decodeOptional(raw['endedAt'], atKey(path, 'endedAt'), issues, decodeTimestampString),
   );
   setOptional(
     goal,

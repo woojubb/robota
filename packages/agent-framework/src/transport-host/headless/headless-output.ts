@@ -29,7 +29,13 @@ export type TEffortReader = () => IModelEffortResolution | undefined;
  * model, or undefined when the session cannot say.
  */
 export function readSessionEffort(session: IHeadlessSession): IModelEffortResolution | undefined {
-  const source = session.getSession();
+  let source: ReturnType<IHeadlessSession['getSession']>;
+  try {
+    source = session.getSession();
+  } catch {
+    // allow-fallback: a session that ended before it was initialized has no effort to report
+    return undefined;
+  }
   if (
     source.getModelId === undefined ||
     source.getModelEffort === undefined ||

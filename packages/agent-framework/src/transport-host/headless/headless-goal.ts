@@ -64,6 +64,7 @@ export interface IHeadlessGoalContext {
 }
 
 interface IGoalEnd {
+  /** The goal this run pursued; null when it ended before there was one. */
   readonly goal: IGoalState | null;
   readonly reply: string;
   readonly error?: Error;
@@ -76,7 +77,7 @@ export async function runHeadlessGoal(
   options: IHeadlessGoalOptions,
 ): Promise<number> {
   const { maxIterations, requirements } = options;
-  const end = await untilGoalEnds(context, options.signal, () =>
+  const end = await untilGoalEnds(context, options.signal, undefined, () =>
     context.session.setGoal(objective, {
       ...(maxIterations ? { maxIterations } : {}),
       ...(requirements !== undefined ? { requirements } : {}),
@@ -87,49 +88,74 @@ export async function runHeadlessGoal(
 
 /**
  * Go on with the resumed session's unfinished goal, whose next turn the session has already
- * scheduled. A satisfied goal is reported again as it ended, so a product step that failed after it
- * can be repeated without repeating the work.
+ * scheduled. An ended goal is reported again as it ended, so a product step that failed after it can
+ * be repeated without repeating the work.
  */
 export async function continueHeadlessGoal(
   context: IHeadlessGoalContext,
   options: Pick<IHeadlessGoalOptions, 'signal' | 'onEnded'>,
 ): Promise<number> {
-  const goal = context.session.getGoalState();
-  if (goal === null) {
-    return writeGoalEnd(
-      context,
-      { goal, reply: '', error: new Error('This session has no goal to continue.') },
-      options,
-    );
+  const { session } = context;
+  const goal = session.getGoalState();
+  const initialized = async (): Promise<void> => session.whenInitialized?.();
+  if (goal?.status === 'active') {
+    const end = await untilGoalEnds(context, options.signal, goal.id, initialized);
+    return writeGoalEnd(context, end, options);
   }
-  const end =
-    goal.status === 'active'
-      ? await untilGoalEnds(context, options.signal, () => Promise.resolve())
-      : { goal, reply: '' };
-  return writeGoalEnd(context, end, options);
+  let error: Error | undefined;
+  try {
+    await initialized();
+    if (goal === null) error = new Error('This session has no goal to continue.');
+  } catch (failure) {
+    error = toError(failure);
+  }
+  const reply =
+    goal === null || error !== undefined ? '' : lastReply(goal, session.getFullHistory());
+  return writeGoalEnd(context, { goal, reply, ...(error !== undefined ? { error } : {}) }, options);
 }
 
+function toError(error: unknown): Error {
+  return error instanceof Error ? error : new Error(String(error));
+}
+
+/** What the agent said last while it pursued a goal that has since ended. */
+function lastReply(goal: IGoalState, history: readonly IHistoryEntry[]): string {
+  const [from, to] = [Date.parse(goal.startedAt), Date.parse(goal.endedAt ?? '')];
+  const said = history
+    .filter(
+      ({ type, timestamp }) =>
+        type === 'assistant' && timestamp.getTime() >= from && !(timestamp.getTime() > to),
+    )
+    .at(-1)?.data as { content?: unknown } | undefined;
+  return typeof said?.content === 'string' ? said.content : '';
+}
+
+/** `goalId` is the goal being continued; a new one is known by its own `goal_started`. */
 function untilGoalEnds(
   { session, output, outputFormat }: IHeadlessGoalContext,
   signal: AbortSignal | undefined,
+  goalId: string | undefined,
   begin: () => Promise<unknown>,
 ): Promise<IGoalEnd> {
   return new Promise<IGoalEnd>((resolve) => {
+    let pursued = goalId;
     let reply = '';
     const stopStream =
       outputFormat === 'stream-json'
         ? streamSessionEvents(output, session, getSessionId)
         : undefined;
 
-    const end = (error?: Error, goal = session.getGoalState()): void => {
+    const end = (error?: Error, stopped?: IGoalState): void => {
       stopStream?.();
       session.off('complete', takeReply);
       session.off('interrupted', onInterrupted);
       session.off('error', onError);
       session.off('goal_event', onGoal);
       signal?.removeEventListener('abort', onAbort);
+      // The session may still hold an earlier goal, and how that one ended says nothing of this run.
+      const current = stopped ?? session.getGoalState();
       resolve({
-        goal,
+        goal: pursued !== undefined && current?.id === pursued ? current : null,
         reply,
         ...(error !== undefined ? { error } : {}),
       });
@@ -144,6 +170,8 @@ function untilGoalEnds(
       end();
     };
     const onGoal = (event: IGoalEvent): void => {
+      if (event.type === 'goal_started') pursued ??= event.goal.id;
+      if (event.goal.id !== pursued) return;
       if (outputFormat === 'stream-json')
         writeStreamJsonEvent(output, session, getSessionId, {
           type: 'goal_event',
@@ -151,7 +179,8 @@ function untilGoalEnds(
         });
       if (event.type === 'goal_stopped') end(undefined, event.goal);
     };
-    const onError = (error: Error): void => end(error);
+    // What fails because the run was told to stop is the interruption, not a failure of its own.
+    const onError = (error: Error): void => end(signal?.aborted ? undefined : error);
     const onAbort = (): void => {
       session.abort();
       // A running turn announces its own interruption; between turns there is nothing to wait for.
@@ -164,9 +193,7 @@ function untilGoalEnds(
     session.on('goal_event', onGoal);
     signal?.addEventListener('abort', onAbort, { once: true });
     if (signal?.aborted) return onAbort();
-    begin().catch((error: unknown) =>
-      end(error instanceof Error ? error : new Error(String(error))),
-    );
+    begin().catch((error: unknown) => onError(toError(error)));
   });
 }
 
@@ -195,36 +222,57 @@ async function writeGoalEnd(
 ): Promise<number> {
   const { session, output, outputFormat, readEffort, providerErrorGuidance } = context;
   const sessionId = getSessionId(session);
-  const addition = goal === null ? undefined : await endedRun(goal);
+  const addition =
+    goal === null
+      ? undefined
+      : await addToResult(onEnded, {
+          sessionId,
+          goal,
+          reply,
+          history: session.getFullHistory(),
+        });
   const satisfied =
     error === undefined && goal?.status === 'satisfied' && addition?.failed !== true;
-  const summary = goal === null ? '' : describeGoalEnd(goal);
+  const summary =
+    goal !== null
+      ? describeGoalEnd(goal)
+      : error === undefined
+        ? 'Interrupted before the goal started.'
+        : 'The goal did not start.';
+  const reason = error === undefined ? undefined : humanizeApiError(error, providerErrorGuidance);
 
   if (outputFormat === 'text') {
     const report = satisfied ? output.stdout : output.stderr;
-    if (error !== undefined) report.write(humanizeApiError(error, providerErrorGuidance) + '\n');
-    const lines = goal === null ? [] : [summary, ...describeRemaining(goal)];
+    const lines = [
+      ...(reason !== undefined ? [reason] : []),
+      summary,
+      ...(goal !== null ? describeRemaining(goal) : []),
+      ...(addition?.text ? [addition.text] : []),
+    ];
     for (const line of lines) report.write(line + '\n');
-    if (addition?.text) report.write(addition.text + '\n');
     const effort = satisfied ? readEffort?.() : undefined;
     if (effort !== undefined) output.stdout.write(formatEffortResolution(effort) + '\n');
   } else {
     writeJsonResult(output, sessionId, summary, satisfied ? 'success' : 'error', error, {
       ...effortData(readEffort?.()),
+      ...(reason !== undefined ? { error: reason } : {}),
       ...(goal !== null ? { goal, reply } : {}),
       ...addition?.data,
     });
   }
   if (satisfied) return 0;
   return error !== undefined || addition?.failed === true ? 1 : GOAL_NOT_SATISFIED_EXIT_CODE;
+}
 
-  async function endedRun(ended: IGoalState): Promise<IHeadlessGoalAddition | undefined> {
-    try {
-      return await onEnded?.({ sessionId, goal: ended, reply, history: session.getFullHistory() });
-    } catch (failure) {
-      // The product's step failed after the work was done; the result still has to be written.
-      const message = failure instanceof Error ? failure.message : String(failure);
-      return { failed: true, text: message, data: { error: message } };
-    }
+async function addToResult(
+  onEnded: IHeadlessGoalOptions['onEnded'],
+  run: IHeadlessGoalRun,
+): Promise<IHeadlessGoalAddition | undefined> {
+  try {
+    return await onEnded?.(run);
+  } catch (failure) {
+    // The product's step failed after the work was done; the result still has to be written.
+    const message = toError(failure).message;
+    return { failed: true, text: message, data: { error: message } };
   }
 }

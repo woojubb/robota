@@ -752,12 +752,13 @@ export class SessionExecutionController {
       });
       if (turnOptions.wakeTaskId !== undefined && this.callbacks.onWakeTurnFinalizing) {
         try {
-          await this.callbacks.onWakeTurnFinalizing(
+          const ending = await this.callbacks.onWakeTurnFinalizing(
             turnOptions.wakeTaskId,
             terminalResult,
             turnOutcome,
             this.completedToolExecutions,
           );
+          if (ending !== undefined) turnOutcome = ending;
         } catch (error) {
           turnError = error instanceof Error ? error : new Error(String(error));
           terminalResult = undefined;

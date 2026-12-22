@@ -167,7 +167,8 @@ function createExistingRecord(): IInteractiveSessionRecord {
       startedAt: CREATED_AT,
       progress: [{ iteration: 1, signal: 'continue', reason: 'still working' }],
       requirements: { checks: ['pnpm test', 'pnpm lint'], commit: true },
-      startedFrom: { commit: 'c0', tree: 't0', committed: true },
+      startedFrom: { commit: 'c0', tree: 't0', committed: true, branch: 'feat/x' },
+      endedAt: '2026-08-01T00:08:30.000Z',
       verification: {
         iteration: 1,
         passed: false,
