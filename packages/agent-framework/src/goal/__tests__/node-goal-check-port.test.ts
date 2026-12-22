@@ -198,13 +198,16 @@ describe('readSource with the settings the goal started with', () => {
     expect(ran()).toBe(false);
   });
 
-  it('keeps a filter the person had working', async () => {
-    git('config', 'filter.x.clean', PROGRAM);
+  it('keeps a filter the person had working, also one that notes something in the settings', async () => {
+    git('config', 'filter.x.clean', `git config lfs.repositoryformatversion 0; ${PROGRAM}`);
     const settings = await start();
     writeFileSync(join(cwd, '.gitattributes'), '*.txt filter=x\n');
     writeFileSync(join(cwd, 'a.txt'), 'two\n');
-    expect((await port().readSource(signal, settings)).uncommitted).toContain('a.txt');
+    for (const _ of ['before the checks', 'after them']) {
+      expect((await port().readSource(signal, settings)).uncommitted).toContain('a.txt');
+    }
     expect(ran()).toBe(true);
+    expect(git('config', 'lfs.repositoryformatversion')).toBe('0');
   });
 
   it('runs no hook, which no setting tells of', async () => {

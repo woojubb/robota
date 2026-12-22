@@ -41,6 +41,8 @@ const MAY_CHANGE = new RegExp(
     'commit\\.(?:gpgsign|verbose)',
     'fetch\\.prune(?:tags)?',
     'init\\.defaultbranch',
+    // The filter for large files writes them itself, the first even when the host's git runs it.
+    'lfs\\.(?:repositoryformatversion|.*\\.access)',
     'merge\\.(?:ff|conflictstyle)',
     'pull\\.(?:ff|rebase)',
     'push\\.(?:default|autosetupremote)',
