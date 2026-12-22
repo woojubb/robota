@@ -26,7 +26,7 @@ export interface IOsSandboxPolicy {
 }
 
 /** An isolated worktree's files are ordinary workspace files. */
-function writableContainers(policy?: IPathProtectionPolicy): readonly string[] {
+export function writableContainers(policy?: IPathProtectionPolicy): readonly string[] {
   return [...new Set(['.claude/worktrees', ...(policy?.writableWorktreeContainers ?? [])])];
 }
 

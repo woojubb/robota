@@ -187,7 +187,9 @@ silently degrades.
   material) are unreadable whatever the settings say, since a settings change must not expose them.
   Everything else in the workspace is the command's to change, as it is the
   file tools'; a nested repository or build script it writes is workspace content, and the sandbox
-  does not make running host tools over it safe.
+  does not make running host tools over it safe. While it confines commands, the `Shell` and `Bash`
+  descriptions state that confinement as the settings in force at each model request have it, and
+  say nothing about a sandbox that is off or cannot run.
 - `IWorkspaceManifest` / its applicator declare fresh-session sandbox contents (inline/local files,
   directories, Git clones) through `ISandboxClient`, reading local files through the injected host
   files; provider-specific storage mounts are
