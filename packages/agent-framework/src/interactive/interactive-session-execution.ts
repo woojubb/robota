@@ -48,9 +48,9 @@ export function isAbortError(err: unknown): boolean {
  * Scans history entries from `historyBefore` onwards and collects tool call records from
  * assistant messages, cross-referenced against tool-result messages and the tool-body observations
  * of the turn, so each summary says how far its call got: `'executed'` when the tool message has
- * `metadata.success === true`; `'failed'` when the result is an error but the body had started
- * (a timeout, a signal, a thrown or reported error — it may have had effects), which also covers a
- * body that started and left no result; `'not-executed'` when the call was refused before its body
+ * `metadata.success === true`; `'failed'` when the body started and the call did not succeed (a timeout,
+ * a signal, a thrown or reported error, or a body that completed with no result — it may have had effects),
+ * which also covers a body that started and left no result; `'not-executed'` when the call was refused before its body
  * started (denied by a rule or a hook, unknown tool, invalid arguments, skipped). A call with
  * neither a result nor a started body has no outcome.
  *
@@ -115,9 +115,10 @@ function extractToolSummaries(
           outcome = 'executed';
           if (body === 'success') bodyCursors.set(tc.id, bodyCursor + 1);
         } else {
-          const started = body !== undefined && body !== 'success';
-          if (started) bodyCursors.set(tc.id, bodyCursor + 1);
-          if (started) outcome = 'failed';
+          // A body that started is recorded whatever it returned: a body that succeeded with no
+          // result (`undefined`) still started, so it is 'failed' here, never 'not-executed'.
+          if (body !== undefined) bodyCursors.set(tc.id, bodyCursor + 1);
+          if (body !== undefined) outcome = 'failed';
           else if (succeeded === false) outcome = 'not-executed';
         }
         summaries.push({ name: tc.function.name, args: tc.function.arguments, outcome });

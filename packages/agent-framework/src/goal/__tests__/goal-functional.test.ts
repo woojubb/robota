@@ -8,7 +8,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { scriptedSession, type ScriptedSessionHarness } from '../../testing/index.js';
-import { writeTextCommand } from '../../testing/shell-command-fixture.js';
+import {
+  appendLineCommand,
+  timedOutCommandTimeoutMs,
+  writeTextCommand,
+} from '../../testing/shell-command-fixture.js';
 
 const TEST_TIMEOUT = 20_000;
 
@@ -135,7 +139,10 @@ describe('autonomous goal whose calls take effect and then time out (framework f
           toolCalls: [
             {
               name: 'Bash',
-              args: { command: 'echo step >> {{cwd}}/log.txt; sleep 5', timeout: 700 },
+              args: {
+                command: `${appendLineCommand('{{cwd}}/log.txt', 'step')}; sleep 5`,
+                timeout: timedOutCommandTimeoutMs(),
+              },
             },
           ],
         },

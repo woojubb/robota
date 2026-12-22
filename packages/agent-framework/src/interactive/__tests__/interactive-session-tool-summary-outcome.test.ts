@@ -119,6 +119,12 @@ describe('extractToolSummaries — a call whose body started and then failed', (
     );
   });
 
+  it('assigns failed to a body that succeeded with no result, because it started', () => {
+    // The execution service refused the empty result after the body had run to completion.
+    const history = [assistantCall('c1', 'Custom'), toolResult('c1', false, 'Error: empty result')];
+    expect(extract(history, [body('c1', 'success')])[0]?.outcome).toBe('failed');
+  });
+
   it('keeps not-executed for a refusal, which never starts a body', () => {
     const history = [assistantCall('c1', 'Bash'), toolResult('c1', false, 'Error: denied')];
     expect(extract(history, [body('other', 'failure')])[0]?.outcome).toBe('not-executed');
