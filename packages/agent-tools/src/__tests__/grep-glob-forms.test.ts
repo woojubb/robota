@@ -1,6 +1,6 @@
 import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createGrepTool } from '../builtins/grep-tool.js';
 
@@ -22,7 +22,7 @@ async function matchedFiles(root: string, args: Record<string, unknown>): Promis
   if (result.output === '(no matches)') return [];
   return result.output
     .split('\n')
-    .map((line) => line.slice(root.length + 1))
+    .map((line) => relative(root, line).replaceAll('\\', '/'))
     .sort();
 }
 
@@ -47,8 +47,8 @@ describe('Grep glob forms', () => {
       '.github/workflows/l.yml': 'needle\n',
       '.github/m.ts': 'needle\n',
     };
-    for (const [relative, content] of Object.entries(files)) {
-      const full = join(root, relative);
+    for (const [file, content] of Object.entries(files)) {
+      const full = join(root, file);
       mkdirSync(join(full, '..'), { recursive: true });
       writeFileSync(full, content);
     }
@@ -83,6 +83,26 @@ describe('Grep glob forms', () => {
     expect(await matchedFiles(root, { glob: '*.{md,{ts,tsx}}' })).toEqual(
       expect.arrayContaining(['a.ts', 'b.tsx', 'c.md']),
     );
+  });
+
+  it('braces without alternatives are part of a name', async () => {
+    const other = realpathSync(mkdtempSync(join(tmpdir(), 'grep-glob-braces-')));
+    try {
+      for (const name of ['{id}.ts', 'a{1}.ts', 'id.ts'])
+        writeFileSync(join(other, name), 'needle\n');
+      expect(await matchedFiles(other, { glob: '{id}.ts' })).toEqual(['{id}.ts']);
+      expect(await matchedFiles(other, { glob: '{a{1},id}.ts' })).toEqual(['a{1}.ts', 'id.ts']);
+      expect(await matchedFiles(other, { glob: '{id.ts' })).toEqual([]);
+    } finally {
+      rmSync(other, { recursive: true, force: true });
+    }
+  });
+
+  it('a glob that repeats groups or folders is judged at once', async () => {
+    const startedAt = performance.now();
+    expect(await matchedFiles(root, { glob: `${'{a,b}'.repeat(25)}.ts` })).toEqual([]);
+    expect(await matchedFiles(root, { glob: `${'**/'.repeat(25)}none.ts` })).toEqual([]);
+    expect(performance.now() - startedAt).toBeLessThan(5_000);
   });
 
   it('**/*.tsx selects the file directly in the searched folder and below it', async () => {

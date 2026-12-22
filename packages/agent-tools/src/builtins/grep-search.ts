@@ -11,74 +11,52 @@ import { join, relative, sep } from 'node:path';
 
 import { isWithinCwd } from './path-guard.js';
 
-/** Expand the first `{a,b}` group (recursively), so every alternative is a brace-free glob. */
-function expandBraces(glob: string): string[] {
-  const open = glob.indexOf('{');
-  if (open === -1) return [glob];
-  let depth = 0;
-  let close = -1;
-  for (let i = open; i < glob.length && close === -1; i++) {
-    if (glob[i] === '{') depth++;
-    else if (glob[i] === '}' && --depth === 0) close = i;
-  }
-  if (close === -1) return [glob];
-  const prefix = glob.slice(0, open);
-  const suffix = glob.slice(close + 1);
-  const options: string[] = [];
-  let itemDepth = 0;
-  let start = open + 1;
-  for (let i = open + 1; i < close; i++) {
-    if (glob[i] === '{') itemDepth++;
-    else if (glob[i] === '}') itemDepth--;
-    else if (glob[i] === ',' && itemDepth === 0) {
-      options.push(glob.slice(start, i));
-      start = i + 1;
+/** What each `{`, `,` and `}` of a group with alternatives becomes; any other brace is itself. */
+function alternatives(glob: string): Map<number, string> {
+  const roles = new Map<number, string>();
+  const open: { at: number; commas: number[] }[] = [];
+  for (let i = 0; i < glob.length; i++) {
+    if (glob[i] === '{') open.push({ at: i, commas: [] });
+    else if (glob[i] === ',') open.at(-1)?.commas.push(i);
+    else if (glob[i] === '}') {
+      const group = open.pop();
+      if (group === undefined || group.commas.length === 0) continue;
+      roles.set(group.at, '(?:').set(i, ')');
+      for (const comma of group.commas) roles.set(comma, '|');
     }
   }
-  options.push(glob.slice(start, close));
-  return options.flatMap((option) => expandBraces(prefix + option + suffix));
+  return roles;
 }
 
 /**
- * Convert one brace-free glob to a RegExp. `**` followed by `/` matches zero or more folders,
- * other `**` any text, and `*` any text within one path segment.
+ * Whether a file is one the glob selects, told by its `/`-separated path below the searched folder.
+ * A glob without `/` is about the file name in any folder. `**` followed by `/` stands for any number
+ * of folders, none included, any other `**` for any text and `*` for text within one folder's name.
+ *
+ * One regular expression for the whole search: the walk asks it for every file, on the caller's
+ * event loop.
  */
-function globToRegex(glob: string): RegExp {
-  let source = '';
-  for (let i = 0; i < glob.length; i++) {
-    if (glob.startsWith('**/', i)) {
+function globMatcher(glob: string): (path: string) => boolean {
+  const negated = glob.startsWith('!');
+  const pattern = negated ? glob.slice(1) : glob;
+  const roles = alternatives(pattern);
+  let source = pattern.includes('/') ? '' : '(?:.*/)?';
+  for (let i = 0; i < pattern.length; i++) {
+    const folders = /^(?:\*\*\/)+/.exec(pattern.slice(i))?.[0];
+    if (folders !== undefined) {
       source += '(?:.*/)?';
-      i += 2;
-    } else if (glob.startsWith('**', i)) {
+      i += folders.length - 1;
+    } else if (pattern.startsWith('**', i)) {
       source += '.*';
       i += 1;
-    } else if (glob[i] === '*') {
+    } else if (pattern[i] === '*') {
       source += '[^/]*';
     } else {
-      source += glob[i].replace(/[.+^${}()|[\]\\]/g, '\\$&');
+      source += roles.get(i) ?? pattern[i]!.replace(/[.+^${}()|[\]\\]/, '\\$&');
     }
   }
-  return new RegExp(`^${source}$`);
-}
-
-/**
- * Check whether a file matches an optional glob filter.
- *
- * `relativePath` is the file's `/`-separated path below the searched folder. A glob without `/`
- * is compared with the file name alone, so `*.ts` selects that name in any folder; a glob with
- * `/` is compared with the whole relative path. A leading `!` selects the files the rest does not.
- */
-function matchesGlob(relativePath: string, glob: string | undefined): boolean {
-  if (glob === undefined) return true;
-  const negated = glob.startsWith('!');
-  const alternatives = expandBraces(negated ? glob.slice(1) : glob).map((alternative) => {
-    const subject = alternative.includes('/')
-      ? relativePath
-      : relativePath.slice(relativePath.lastIndexOf('/') + 1);
-    return globToRegex(alternative).test(subject);
-  });
-  const matched = alternatives.some(Boolean);
-  return negated ? !matched : matched;
+  const regex = new RegExp(`^${source}$`);
+  return (path) => regex.test(path) !== negated;
 }
 
 /**
@@ -111,6 +89,7 @@ export async function collectFiles(
   containmentRoot: string | undefined,
   maxFiles: number = DEFAULT_MAX_COLLECTED_FILES,
 ): Promise<ICollectFilesResult> {
+  const selects = glob === undefined ? undefined : globMatcher(glob);
   const results: string[] = [];
   let visited = 0;
   let truncated = false;
@@ -147,7 +126,7 @@ export async function collectFiles(
       if (fileStat.isDirectory()) {
         await walk(fullPath);
       } else if (fileStat.isFile()) {
-        if (matchesGlob(relative(dirPath, fullPath).split(sep).join('/'), glob)) {
+        if (selects === undefined || selects(relative(dirPath, fullPath).split(sep).join('/'))) {
           results.push(fullPath);
         }
       }
