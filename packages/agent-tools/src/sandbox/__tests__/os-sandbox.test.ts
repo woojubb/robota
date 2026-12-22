@@ -264,6 +264,7 @@ describe('OsSandboxClient', () => {
     'git status & touch x',
     'git status && X=1 git log',
     "git status && git log 'unfinished",
+    "git 'a\\' ; git 'b; touch x; git ' c '\\'",
     'git status && git log "a\\"; touch x #"',
   ])('keeps a line that may start something else confined: %s', (line) => {
     const client = testSandbox({
