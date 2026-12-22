@@ -65,33 +65,86 @@ export function hasUnquotedCommandSeparator(command: string): boolean {
  * Segment text is kept RAW (quotes included, ends trimmed): the pattern glob is written against the
  * command line as the caller wrote it, so unquoting here would change what `Bash(rm *)` compares
  * with. Empty segments are dropped.
+ *
+ * A shell comment gets a second reading ({@link commandsAfterComments}), because a quote in its text
+ * opens nothing for the shell. Its commands are only ever added: not every shell takes `#` for a
+ * comment, so what the line holds without that reading is judged as well.
  */
 export function splitCommandSegments(command: string): string[] {
-  const scan: IScanState = { segments: [], current: '', quote: undefined, substitutionDepth: 0 };
+  const segments = readSegments(command);
+  const after = commandsAfterComments(command);
+  return after.length === 0 ? segments : [...new Set([...segments, ...after])];
+}
+
+/** The commands of a line in which a `#` is a character like any other. */
+function readSegments(command: string): string[] {
+  const scan = newScan();
   for (let index = 0; index < command.length; index += 1) {
-    // The order below IS the rule: single-quoted text and backslash escapes are literal first, a
-    // substitution runs whatever quoting surrounds it next, double quotes only then suppress the
-    // remaining separators. `hasUnquotedCommandSeparator` asks the same questions in the same order.
-    const literal = consumeLiteralText(scan, command, index);
-    if (literal !== undefined) {
-      index = literal;
-      continue;
-    }
-    const substitution = consumeSubstitutionOpen(scan, command, index);
-    if (substitution !== undefined) {
-      index = substitution;
-      continue;
-    }
-    if (consumeQuote(scan, command[index]!)) continue;
-    const separator = consumeSeparator(scan, command, index);
-    if (separator !== undefined) {
-      index = separator;
-      continue;
-    }
-    scan.current += command[index]!;
+    index = step(scan, command, index);
   }
   cut(scan);
   return scan.segments;
+}
+
+/**
+ * The commands that follow the first comment of a line, read with every comment's text left out. A
+ * comment runs to the end of its line, or to the backtick that closes the substitution it is in.
+ */
+function commandsAfterComments(command: string): string[] {
+  let scan = newScan();
+  let commented = false;
+  let inBackticks = false;
+  for (let index = 0; index < command.length; index += 1) {
+    // Double quotes around a substitution do not reach into it: a comment in there is one all the same.
+    const readsComments =
+      scan.quote === undefined ||
+      (scan.quote === '"' && (inBackticks || scan.substitutionDepth > 0));
+    if (readsComments && startsComment(command, index)) {
+      while (index < command.length && command[index] !== '\n') {
+        if (inBackticks && command[index] === '`') break;
+        index += 1;
+      }
+      // The commands before the first comment are in the plain reading already. Inside double quotes
+      // the text goes on after the comment, so it stays one command with what came before.
+      if (!commented) {
+        scan = { ...scan, segments: [], current: scan.quote === undefined ? '' : scan.current };
+      }
+      commented = true;
+      if (index >= command.length) break;
+    }
+    if (command[index] === '`' && scan.quote !== "'") inBackticks = !inBackticks;
+    index = step(scan, command, index);
+  }
+  if (!commented) return [];
+  cut(scan);
+  return scan.segments;
+}
+
+/** A `#` starts a comment where it starts a word. */
+function startsComment(command: string, index: number): boolean {
+  return command[index] === '#' && (index === 0 || /[ \t\n;&|()<>`]/.test(command[index - 1]!));
+}
+
+/**
+ * Consume the character at `index`, with any it takes with it, and return the last index consumed.
+ * The order below IS the rule: single-quoted text and backslash escapes are literal first, a
+ * substitution runs whatever quoting surrounds it next, double quotes only then suppress the
+ * remaining separators. `hasUnquotedCommandSeparator` asks the same questions in the same order.
+ */
+function step(scan: IScanState, command: string, index: number): number {
+  const literal = consumeLiteralText(scan, command, index);
+  if (literal !== undefined) return literal;
+  const substitution = consumeSubstitutionOpen(scan, command, index);
+  if (substitution !== undefined) return substitution;
+  if (consumeQuote(scan, command[index]!)) return index;
+  const separator = consumeSeparator(scan, command, index);
+  if (separator !== undefined) return separator;
+  scan.current += command[index]!;
+  return index;
+}
+
+function newScan(): IScanState {
+  return { segments: [], current: '', quote: undefined, substitutionDepth: 0 };
 }
 
 /** The scanner's whole state: what has been cut off, what is being accumulated, and where it is. */
