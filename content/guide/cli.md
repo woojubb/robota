@@ -174,16 +174,19 @@ __PRODUCT_CLI_NAME__ --goal "fix the date parser and add a regression test" \
   --permission-mode acceptEdits --allowed-tools Bash
 ```
 
-When the agent reports the goal done, **PRODUCT_CLI_NAME** itself runs the checks in the workspace, in the order
+When the agent reports the goal done, `__PRODUCT_CLI_NAME__` itself runs the checks in the workspace, in the order
 given, as the agent's own commands run and for at most 10 minutes each. The goal ends satisfied only
-if every one exits 0 and the files did not change meanwhile. A failure goes back to the agent, which
-keeps working inside the same turn budget. The agent cannot skip a check, but it can edit the tests a
+if every one exits 0 and the files did not change meanwhile. A check must end by itself, and it sees
+the workspace as it is, ignored files included. A failure goes back to the agent, which keeps working
+inside the same turn budget. The agent cannot skip a check, but it can edit the tests a
 check runs, so still review the change.
 
-Add `--goal-pr <base>` to publish the result. The agent must then commit its work on the current
-branch, and **PRODUCT_CLI_NAME** pushes exactly the commit that passed and opens a pull request into `<base>`, using
-your own `git` and `gh`. The pull request states the commit, the model, the tool calls, the cost, each
-check with its result, and the known limits. Start on a branch of its own, for example in a fresh
+Add `--goal-pr <base>` to publish the result. The run then starts from a clean checkout, and the agent
+must commit all of its work on the branch that was checked out. `__PRODUCT_CLI_NAME__` pushes exactly the commit
+that passed and opens a pull request into `<base>`, using your own `git` and `gh`. The pull request
+states the commit, the model, the tool calls, the cost, each check with its result, and the known
+limits. With the OS sandbox on, add `git` to its `excludedCommands`, or the agent cannot commit.
+Start on a branch of its own, for example in a fresh
 worktree:
 
 ```bash

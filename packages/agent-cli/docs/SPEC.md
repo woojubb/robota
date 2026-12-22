@@ -848,9 +848,9 @@ decides from their results whether the goal is satisfied. Publishing belongs to 
 agent: with `--goal-pr` the goal also requires a commit, and the CLI pushes exactly the commit the
 checks ran on, never the branch's later state, and never certifies more than it recorded — the agent's
 summary is quoted as its own account beside the host's record of source, model, calls, cost, checks
-and limits. The agent's commands run without the GitHub token variables, and the push skips the
-repository's push hook, because that hook is a file the agent could have changed and this process
-holds the token. That keeps tokens out of ordinary reach; it is no boundary against an unconfined
+and limits. The agent's commands run without the GitHub token variables, and the push runs none of the
+repository's hooks, because a hook is a file the agent could have changed and this process holds the
+token. That keeps tokens out of ordinary reach; it is no boundary against an unconfined
 shell, which the OS sandbox is. Merging stays with the repository's own gates. An unfinished run keeps
 its work and names the command that continues it, and a satisfied goal whose publishing failed fails
 the run but can repeat that step alone.
