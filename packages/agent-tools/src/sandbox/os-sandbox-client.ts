@@ -204,9 +204,26 @@ function isSymbolicLink(path: string): boolean {
   }
 }
 
-/** The program one command of a shell line starts — what `excludedCommands` names. */
-function firstProgram(segment: string): string {
-  return segment.trim().split(/\s+/)[0]!;
+/** The program a command starts first — what `excludedCommands` names. */
+function firstProgram(command: string): string {
+  return command.trim().split(/\s+/)[0]!;
+}
+
+/** Quoted text in which no shell expands anything. */
+const LITERAL_QUOTE = /'[^']*'|"[^"$`\\]*"/g;
+/** Words joined by `&&` or `;`. `"` stands for a literal quote. */
+const PLAIN_LIST = /^(?:[\w \t./:=@%+,~^*?;"-]|&&)*$/;
+
+/**
+ * The commands of a line that is nothing but plain words and literal quotes joined by `&&` or `;`,
+ * and `undefined` for any other line. What leaves the sandbox is decided by the syntax this knows, not
+ * by the syntax it can name as dangerous: a substitution, a function definition or a here-document
+ * starts programs that cutting a line at its separators does not show.
+ */
+function plainCommands(shellCommand: string): string[] | undefined {
+  if (/['"]/.test(shellCommand.replace(LITERAL_QUOTE, ''))) return undefined;
+  const words = shellCommand.replace(LITERAL_QUOTE, '"');
+  return PLAIN_LIST.test(words) ? words.split(/&&|;/) : undefined;
 }
 
 /** What a refused write says: Seatbelt denies it, and a read-only bubblewrap mount rejects it. */
@@ -275,11 +292,13 @@ export class OsSandboxClient implements ISandboxClient {
   /** Whether `shellCommand` would run confined. */
   confines(shellCommand: string): boolean {
     if (!this.status().active) return false;
-    // A line that starts anything but excluded programs stays confined as a whole.
-    const segments = splitCommandSegments(shellCommand);
-    return (
-      segments.length === 0 ||
-      !segments.every((segment) => this.current.excludedCommands.includes(firstProgram(segment)))
+    // An exclusion names one program; a line that runs anything else with it stays confined.
+    const commands =
+      splitCommandSegments(shellCommand).length === 1
+        ? [shellCommand]
+        : plainCommands(shellCommand);
+    return !commands?.every((command) =>
+      this.current.excludedCommands.includes(firstProgram(command)),
     );
   }
 

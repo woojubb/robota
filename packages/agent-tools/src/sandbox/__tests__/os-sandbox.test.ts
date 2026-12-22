@@ -236,8 +236,42 @@ describe('OsSandboxClient', () => {
       availability: available,
       settings: { enabled: true, excludedCommands: ['docker', 'git'] },
     });
-    expect(client.confines('docker build . && docker push image')).toBe(false);
-    expect(client.confines('git add a; docker ps')).toBe(false);
+    for (const line of [
+      'docker build . && docker push image',
+      'git add a; docker ps',
+      `git add -A && git commit -m "fix(x): a; b & c" -m 'it costs $5'`,
+      'git add a && git commit -m "one\n\ntwo"',
+    ]) {
+      expect(client.confines(line), line).toBe(false);
+    }
+  });
+
+  it.each([
+    'git log "$(git status; touch x)"',
+    '$(git config x.y)',
+    '`git config x.y`',
+    'git status && $(git config x.y)',
+    'git status && git log "$(git config x.y)"',
+    'git status && git log "`git config x.y`"',
+    'git () ( touch x ); git',
+    "git status <<E\ngit '\nE\ntouch x #'",
+    "git status && git log # '\ntouch x #'",
+    'git status && git log\ntouch x',
+    "git status &''& touch x",
+    `git status && "git" log`,
+    'git status && git"x" log',
+    'git status && git log | touch x',
+    'git status & touch x',
+    'git status && X=1 git log',
+    "git status && git log 'unfinished",
+    'git status && git log "a\\"; touch x #"',
+  ])('keeps a line that may start something else confined: %s', (line) => {
+    const client = testSandbox({
+      root: '/w',
+      availability: available,
+      settings: { enabled: true, excludedCommands: ['git'] },
+    });
+    expect(client.confines(line)).toBe(true);
   });
 
   it('explains a write a protected entry refused, and only that', () => {
