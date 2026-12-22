@@ -204,9 +204,26 @@ function isSymbolicLink(path: string): boolean {
   }
 }
 
-/** The program one command of a shell line starts — what `excludedCommands` names. */
-function firstProgram(segment: string): string {
-  return segment.trim().split(/\s+/)[0]!;
+/** The program a command starts first — what `excludedCommands` names. */
+function firstProgram(command: string): string {
+  return command.trim().split(/\s+/)[0]!;
+}
+
+/** Quoted text in which no shell expands anything. */
+const LITERAL_QUOTE = /'[^']*'|"[^"$`\\]*"/g;
+/** Words joined by `&&` or `;`. `"` stands for a literal quote. */
+const PLAIN_LIST = /^(?:[\w \t./:=@%+,~^*?;"-]|&&)*$/;
+
+/**
+ * The commands of a line that is nothing but plain words and literal quotes joined by `&&` or `;`,
+ * and `undefined` for any other line. What leaves the sandbox is decided by the syntax this knows, not
+ * by the syntax it can name as dangerous: a substitution, a function definition or a here-document
+ * starts programs that cutting a line at its separators does not show.
+ */
+function plainCommands(shellCommand: string): string[] | undefined {
+  if (/['"]/.test(shellCommand.replace(LITERAL_QUOTE, ''))) return undefined;
+  const words = shellCommand.replace(LITERAL_QUOTE, '"');
+  return PLAIN_LIST.test(words) ? words.split(/&&|;/) : undefined;
 }
 
 /** What a refused write says: Seatbelt denies it, and a read-only bubblewrap mount rejects it. */
@@ -275,11 +292,13 @@ export class OsSandboxClient implements ISandboxClient {
   /** Whether `shellCommand` would run confined. */
   confines(shellCommand: string): boolean {
     if (!this.status().active) return false;
-    // A line that starts anything but excluded programs stays confined as a whole.
-    const segments = splitCommandSegments(shellCommand);
-    return (
-      segments.length === 0 ||
-      !segments.every((segment) => this.current.excludedCommands.includes(firstProgram(segment)))
+    // An exclusion names one program; a line that runs anything else with it stays confined.
+    const commands =
+      splitCommandSegments(shellCommand).length === 1
+        ? [shellCommand]
+        : plainCommands(shellCommand);
+    return !commands?.every((command) =>
+      this.current.excludedCommands.includes(firstProgram(command)),
     );
   }
 
@@ -363,6 +382,8 @@ export class OsSandboxClient implements ISandboxClient {
   /**
    * Why a protected entry refused a write, for whoever reads the output: the error itself looks like
    * a broken repository, and nothing else tells the model that the line, not the command, is confined.
+   * It names the user's setting as what lets git run on the host: a careful model takes a bare hint
+   * that git works outside the sandbox for an invitation to get around it, and rightly declines.
    */
   private explainRefusedWrite(output: string): string | undefined {
     const entries = protectedWorkspaceEntries(this.pathProtection);
@@ -374,8 +395,9 @@ export class OsSandboxClient implements ISandboxClient {
     if (refused === undefined) return undefined;
     const remedy =
       refused === '.git' && this.current.excludedCommands.includes('git')
-        ? 'A line that starts only git runs outside the sandbox: send the git command on its own, ' +
-          'without cd or any other program.'
+        ? "The user's settings run git itself on the host, under the usual permission rules, when " +
+          'the line starts nothing else: send the git command on its own, without cd or any other ' +
+          'program.'
         : 'Only the user can change that, in the sandbox settings.';
     return `[sandbox] ${refused} is read-only for a confined command. ${remedy}`;
   }

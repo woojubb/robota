@@ -236,8 +236,42 @@ describe('OsSandboxClient', () => {
       availability: available,
       settings: { enabled: true, excludedCommands: ['docker', 'git'] },
     });
-    expect(client.confines('docker build . && docker push image')).toBe(false);
-    expect(client.confines('git add a; docker ps')).toBe(false);
+    for (const line of [
+      'docker build . && docker push image',
+      'git add a; docker ps',
+      `git add -A && git commit -m "fix(x): a; b & c" -m 'it costs $5'`,
+      'git add a && git commit -m "one\n\ntwo"',
+    ]) {
+      expect(client.confines(line), line).toBe(false);
+    }
+  });
+
+  it.each([
+    'git log "$(git status; touch x)"',
+    '$(git config x.y)',
+    '`git config x.y`',
+    'git status && $(git config x.y)',
+    'git status && git log "$(git config x.y)"',
+    'git status && git log "`git config x.y`"',
+    'git () ( touch x ); git',
+    "git status <<E\ngit '\nE\ntouch x #'",
+    "git status && git log # '\ntouch x #'",
+    'git status && git log\ntouch x',
+    "git status &''& touch x",
+    `git status && "git" log`,
+    'git status && git"x" log',
+    'git status && git log | touch x',
+    'git status & touch x',
+    'git status && X=1 git log',
+    "git status && git log 'unfinished",
+    'git status && git log "a\\"; touch x #"',
+  ])('keeps a line that may start something else confined: %s', (line) => {
+    const client = testSandbox({
+      root: '/w',
+      availability: available,
+      settings: { enabled: true, excludedCommands: ['git'] },
+    });
+    expect(client.confines(line)).toBe(true);
   });
 
   it('explains a write a protected entry refused, and only that', () => {
@@ -249,7 +283,7 @@ describe('OsSandboxClient', () => {
     const wrapped = client.wrapCommand({ command: 'sh', args: [], cwd: '/w' }, 'cd a && git add b');
     const refused = "fatal: Unable to create '/w/.git/index.lock': Operation not permitted";
     expect(wrapped.afterExit?.(`one\n${refused}`)).toContain('.git is read-only');
-    expect(wrapped.afterExit?.(refused)).toContain('starts only git runs outside the sandbox');
+    expect(wrapped.afterExit?.(refused)).toContain("The user's settings run git itself on the host");
     expect(wrapped.afterExit?.('sh: .mcp.json: Read-only file system')).toBe(
       '[sandbox] .mcp.json is read-only for a confined command. ' +
         'Only the user can change that, in the sandbox settings.',
