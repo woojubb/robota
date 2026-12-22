@@ -185,22 +185,30 @@ Add `--goal-pr <base>` to publish the result. The run then starts from a clean c
 must commit all of its work on the branch that was checked out. `__PRODUCT_CLI_NAME__` pushes exactly the commit
 that passed and opens a pull request into `<base>`, using your own `git` and `gh`. The pull request
 states the commit, the model, the tool calls, the cost, each check with its result, and the known
-limits. Start such a run in a clone whose git directory lies outside the clone, not in a linked
-worktree. A linked worktree shares one repository directory with your other worktrees. With the OS
-sandbox on, that directory has to sit under `filesystem.allowWrite` for the agent to commit, so put
-the clone's git directory in its own folder there, and keep the setting in your user settings
-(`<user-state>/settings.json`), since a trusted project's settings can widen `allowWrite` too.
-A git command that runs outside the sandbox, from `excludedCommands` or a plain shell, can read any
-file you can read, run any command through a git alias or `-c`, and change any repository you can
-reach. Write the issue text to `issue.md` in the folder you start from, outside the clone, then
-paste this block there. It clones the repository with its git directory under
-`~/.robota-goal-git`, branches from `origin/main`, runs the project's setup, trusts the clone and
-starts the run:
+limits. Start such a run in a clone whose git directory lies outside the clone, not in a linked worktree.
+A linked worktree shares one repository directory with your other worktrees, so git commands in it
+can reach their stashes, branches, configuration and worktree list. With the OS sandbox on, the
+agent can commit only if the clone's git directory is in `filesystem.allowWrite`. Give each run its
+own entry for its own git directory, not a shared parent folder, because one run's agent could
+otherwise write another run's git directory. Put the entry in your user settings
+(`<user-state>/settings.json`): a later settings file that sets `sandbox.filesystem`, such as a
+trusted project's, replaces the whole object, `allowWrite` and `denyRead` included.
+
+A git command that runs outside the sandbox, from `excludedCommands` or with the sandbox off, can
+read any file you can read, run any command through a git alias or `-c`, and change any repository
+you can reach. The agent can also write this clone's git configuration, and git runs the programs
+that configuration names, so a git command you later run there outside the sandbox can run a program
+the agent chose. Before you run one, look at the `config` file and the `hooks` folder of that git
+directory, or work with the pushed branch in another clone.
+
+Write the issue text to `issue.md` in the folder you start from, outside the clone, then paste this
+block there. It clones the repository with its git directory under `~/goal-git`, branches from
+`origin/main`, runs the project's setup, trusts the clone and starts the run:
 
 ```bash
 ISSUE="$PWD/issue.md"
-mkdir -p "$HOME/.robota-goal-git"
-git clone --separate-git-dir "$HOME/.robota-goal-git/fix-date-parser.git" <repository-url> fix-date-parser
+mkdir -p "$HOME/goal-git"
+git clone --separate-git-dir "$HOME/goal-git/fix-date-parser.git" <repository-url> fix-date-parser
 cd fix-date-parser
 git switch -c fix/date-parser origin/main
 npm install
@@ -209,13 +217,16 @@ __PRODUCT_CLI_NAME__ --goal "$(cat "$ISSUE")" --goal-check "npm test" --goal-pr 
   --permission-mode acceptEdits --allowed-tools Bash --name date-parser
 ```
 
-The example needs the sandbox on, with `~/.robota-goal-git` writable, in `<user-state>/settings.json`:
+The settings below confine the agent's commands. Set them before the run starts. With the sandbox
+off, the example runs unconfined. Add this run's git directory, and only that one, to `allowWrite`
+in `<user-state>/settings.json`:
 
 ```json
 {
   "sandbox": {
     "enabled": true,
-    "filesystem": { "allowWrite": ["~/.robota-goal-git"] }
+    "failIfUnavailable": true,
+    "filesystem": { "allowWrite": ["~/goal-git/fix-date-parser.git"] }
   }
 }
 ```
