@@ -122,9 +122,10 @@ Inside the sandbox:
 - the whole filesystem is readable, except the paths in `filesystem.denyRead`;
 - writes are allowed only in the working directory, the temporary folders (`/tmp` and the folder
   `TMPDIR` names, or `TMP` then `TEMP` when `TMPDIR` is unset) and `filesystem.allowWrite`.
-  Everything in the temporary folders is writable, whoever put it there, except the entries in the
-  next bullet, which stay read-only there too. On macOS, `filesystem.denyRead` only hides a path from reading, so a hidden
-  path inside a writable folder can still be written;
+  Everything in the temporary folders is writable, whoever put it there. When the working directory
+  is itself in one of them, only its own entries in the next bullet stay read-only. On macOS,
+  `filesystem.denyRead` only hides a path from reading, so a hidden path inside a writable folder
+  can still be written;
 - inside the working directory, `.git`, `<project-state>`, `.claude`, `.agents`, `.mcp.json` and shell or
   npm config files stay read-only (isolated worktrees under `<project-state>/worktrees` stay writable).
   `.git` is read-only as a whole, so git commands that write — `commit`, `checkout`, `fetch` —
