@@ -37,6 +37,7 @@ import {
   bubblewrapArguments,
   protectedWorkspaceEntries,
   seatbeltProfile,
+  writableContainers,
 } from './os-sandbox-policy.js';
 import { unixSocketSeccompFilter } from './os-sandbox-seccomp.js';
 
@@ -272,6 +273,41 @@ export class OsSandboxClient implements ISandboxClient {
     };
   }
 
+  /**
+   * What the shell tools tell the model about confinement, from the settings in force now. Empty while
+   * the sandbox is off or cannot run, so the model is never told about a boundary that is not there.
+   * The same sentences the refused-write note relies on: a model that reads them up front does not
+   * have to learn the sandbox from a failed write.
+   */
+  describeConfinement(): string | undefined {
+    if (!this.status().active) return undefined;
+    const extra = this.policy().allowWrite;
+    const worktrees = writableContainers(this.pathProtection);
+    const lines = [
+      'Commands run under the OS sandbox. A command may write only inside the workspace and the temporary ' +
+        'directories' +
+        (extra.length > 0 ? `, and inside these extra write paths the settings allow: ${extra.join(', ')}.` : '.'),
+      `Inside the workspace these entries are read-only for a command, so a write to one is refused: ${protectedWorkspaceEntries(this.pathProtection).join(', ')}. ` +
+        `The worktree folders ${worktrees.join(', ')} stay writable, but a worktree's own \`.git\` file is read-only.`,
+      this.current.network
+        ? 'Commands have network access.'
+        : 'Commands have no network access.',
+    ];
+    if (this.current.excludedCommands.length > 0) {
+      lines.push(
+        "The user's settings run these programs on the host, outside the sandbox, under the usual " +
+          `permission rules: ${this.current.excludedCommands.join(', ')}. To run one of them on the host, ` +
+          'send a line made only of commands that start those programs, with no cd and no other program, ' +
+          'joined by `&&` or `;` in plain words and quotes, where a double-quoted part may not contain `$`, a backtick or a backslash and a single-quoted part may not contain a backslash; ' +
+          'any other shell syntax keeps such a line confined.' +
+          (this.current.excludedCommands.includes('git')
+            ? ' For example: `git add -A && git commit -m "message"`.'
+            : ''),
+      );
+    }
+    return lines.join('\n');
+  }
+
   /** Change the settings for the next command, and tell whoever watches them. */
   configure(settings: Partial<IOsSandboxSettings>): void {
     this.current = { ...this.current, ...settings };
@@ -395,9 +431,10 @@ export class OsSandboxClient implements ISandboxClient {
     if (refused === undefined) return undefined;
     const remedy =
       refused === '.git' && this.current.excludedCommands.includes('git')
-        ? "The user's settings run git itself on the host, under the usual permission rules, when " +
-          'the line starts nothing else: send the git command on its own, without cd or any other ' +
-          'program.'
+        ? "The user's settings run git itself on the host, under the usual permission rules, for a " +
+          'line made only of git commands joined by `&&` or `;` in plain words and quotes, where a ' +
+          'double-quoted part may not contain `$`, a backtick or a backslash and a single-quoted part may ' +
+          'not contain a backslash: send the git command on its own, or joined that way, without cd or any other program.'
         : 'Only the user can change that, in the sandbox settings.';
     return `[sandbox] ${refused} is read-only for a confined command. ${remedy}`;
   }

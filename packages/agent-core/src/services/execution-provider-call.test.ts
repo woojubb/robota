@@ -90,6 +90,72 @@ it('treats a streamed reasoning delta as provider activity for the idle timeout'
   }
 });
 
+it.each([true, false])(
+  'treats a stream event without text as provider activity, listened to: %s',
+  async (listened) => {
+    vi.useFakeTimers();
+    try {
+      const seen: number[] = [];
+      const reply: TUniversalMessage = {
+        id: 'r',
+        role: 'assistant',
+        content: 'done',
+        state: 'complete',
+        timestamp: new Date(),
+      };
+      const work = callProviderWithIdleTimeout(
+        async (_messages, options) => {
+          // A hidden thought or a long tool input: events all along, and nothing to show for them.
+          for (let sequence = 0; sequence < 6; sequence += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 60));
+            options.onProviderNativeRawPayload?.({
+              provider: 'p',
+              payloadKind: 'stream_event',
+              sequence,
+              payload: {},
+            });
+          }
+          return reply;
+        },
+        [],
+        listened ? { onProviderNativeRawPayload: (event) => seen.push(event.sequence ?? -1) } : {},
+        100,
+      );
+      await vi.advanceTimersByTimeAsync(400);
+      await expect(work).resolves.toBe(reply);
+      expect(seen).toEqual(listened ? [0, 1, 2, 3, 4, 5] : []);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it('keeps a call alive while its connection delivers something, and no longer', async () => {
+  vi.useFakeTimers();
+  try {
+    const work = callProviderWithIdleTimeout(
+      async (_messages, options) => {
+        for (let i = 0; i < 6; i += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 60));
+          options.onConnectionActivity?.();
+        }
+        return new Promise<TUniversalMessage>(() => {});
+      },
+      [],
+      {},
+      100,
+    ).catch((error: unknown) => error);
+    let settled = false;
+    void work.then(() => (settled = true));
+    await vi.advanceTimersByTimeAsync(450);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(await work).toMatchObject({ message: 'Provider call idle timeout after 100ms' });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('still times out a provider that goes silent after its last reasoning delta', async () => {
   vi.useFakeTimers();
   try {

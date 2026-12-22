@@ -172,6 +172,13 @@ export interface IChatOptions extends IProviderSpecificOptions {
   onThinkingDelta?: TThinkingDeltaCallback;
   /** Callback for provider-owned native SDK request/response/stream payload capture. */
   onProviderNativeRawPayload?: TProviderNativeRawPayloadCallback;
+  /**
+   * Local-only observer: an adapter that can see its connection calls it whenever something arrives,
+   * keep-alives included. A model that thinks without showing it sends nothing else for minutes, and
+   * a vendor SDK drops those events. Core installs it for the idle timeout; it is never part of a
+   * request's identity.
+   */
+  onConnectionActivity?: () => void;
   /** AbortSignal for cancelling the provider call */
   signal?: AbortSignal;
   /**
