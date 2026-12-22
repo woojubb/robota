@@ -382,6 +382,8 @@ export class OsSandboxClient implements ISandboxClient {
   /**
    * Why a protected entry refused a write, for whoever reads the output: the error itself looks like
    * a broken repository, and nothing else tells the model that the line, not the command, is confined.
+   * It names the user's setting as what lets git run on the host: a careful model takes a bare hint
+   * that git works outside the sandbox for an invitation to get around it, and rightly declines.
    */
   private explainRefusedWrite(output: string): string | undefined {
     const entries = protectedWorkspaceEntries(this.pathProtection);
@@ -393,8 +395,9 @@ export class OsSandboxClient implements ISandboxClient {
     if (refused === undefined) return undefined;
     const remedy =
       refused === '.git' && this.current.excludedCommands.includes('git')
-        ? 'A line that starts only git runs outside the sandbox: send the git command on its own, ' +
-          'without cd or any other program.'
+        ? "The user's settings run git itself on the host, under the usual permission rules, when " +
+          'the line starts nothing else: send the git command on its own, without cd or any other ' +
+          'program.'
         : 'Only the user can change that, in the sandbox settings.';
     return `[sandbox] ${refused} is read-only for a confined command. ${remedy}`;
   }

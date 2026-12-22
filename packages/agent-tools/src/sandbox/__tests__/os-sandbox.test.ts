@@ -283,7 +283,7 @@ describe('OsSandboxClient', () => {
     const wrapped = client.wrapCommand({ command: 'sh', args: [], cwd: '/w' }, 'cd a && git add b');
     const refused = "fatal: Unable to create '/w/.git/index.lock': Operation not permitted";
     expect(wrapped.afterExit?.(`one\n${refused}`)).toContain('.git is read-only');
-    expect(wrapped.afterExit?.(refused)).toContain('starts only git runs outside the sandbox');
+    expect(wrapped.afterExit?.(refused)).toContain("The user's settings run git itself on the host");
     expect(wrapped.afterExit?.('sh: .mcp.json: Read-only file system')).toBe(
       '[sandbox] .mcp.json is read-only for a confined command. ' +
         'Only the user can change that, in the sandbox settings.',
