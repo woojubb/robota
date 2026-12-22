@@ -121,8 +121,9 @@ Inside the sandbox:
 
 - the whole filesystem is readable, except the paths in `filesystem.denyRead`;
 - writes are allowed only in the working directory, the temporary folders (`/tmp` and the folder
-  `TMPDIR` names) and `filesystem.allowWrite`. Everything in the temporary folders is writable,
-  whoever put it there. On macOS, `filesystem.denyRead` only hides a path from reading, so a hidden
+  `TMPDIR` names, or `TMP` then `TEMP` when `TMPDIR` is unset) and `filesystem.allowWrite`.
+  Everything in the temporary folders is writable, whoever put it there, except the entries in the
+  next bullet, which stay read-only there too. On macOS, `filesystem.denyRead` only hides a path from reading, so a hidden
   path inside a writable folder can still be written;
 - inside the working directory, `.git`, `<project-state>`, `.claude`, `.agents`, `.mcp.json` and shell or
   npm config files stay read-only (isolated worktrees under `<project-state>/worktrees` stay writable).
@@ -139,7 +140,7 @@ Inside the sandbox:
   `<project-state>` directory), and a symlink it replaced is restored, with a note in its output.
   Until that command exits the entry is on disk, so a session started meanwhile could read it. If an
   entry cannot be moved, commands ask until it is gone. While one of these entries is a symlink into
-  a writable place (the working directory, a temporary directory, `allowWrite`) or points nowhere,
+  a writable place (the working directory, a temporary folder, `allowWrite`) or points nowhere,
   commands are confined but never approved automatically;
 - everything else in the working directory is the command's to change, just as it is the file
   tools'. A nested repository, a `package.json` script or a `Makefile` it writes is project content:
