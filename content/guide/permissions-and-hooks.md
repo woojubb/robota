@@ -128,8 +128,8 @@ Inside the sandbox:
   fail inside the sandbox. To let them write, keep the git directory outside the working directory
   (`git clone --separate-git-dir`) and add only that folder to `allowWrite`; the commands then stay
   confined. The agent can then also write that repository's git configuration, and git runs the
-  programs it names, so look at its `config` file and `hooks` folder before a git command runs
-  outside the sandbox, or work with the pushed branch in another clone. Adding `git` to
+  programs it names, so do not run git in that repository outside the sandbox; work with the pushed
+  branch in another clone. Adding `git` to
   `excludedCommands` instead runs them on the host through the ordinary prompt, where a git command
   can read any file the user can read, run any command through a git alias or `-c`, and change any
   repository the user can reach. On Linux, when a command exits, one of these entries it created

@@ -188,18 +188,32 @@ states the commit, the model, the tool calls, the cost, each check with its resu
 limits. Start such a run in a clone whose git directory lies outside the clone, not in a linked worktree.
 A linked worktree shares one repository directory with your other worktrees, so git commands in it
 can reach their stashes, branches, configuration and worktree list. With the OS sandbox on, the
-agent can commit only if the clone's git directory is in `filesystem.allowWrite`. Give each run its
-own entry for its own git directory, not a shared parent folder, because one run's agent could
-otherwise write another run's git directory. Put the entry in your user settings
-(`<user-state>/settings.json`): a later settings file that sets `sandbox.filesystem`, such as a
-trusted project's, replaces the whole object, `allowWrite` and `denyRead` included.
+agent can commit only if the clone's git directory is in `filesystem.allowWrite`. Put in your user
+settings (`<user-state>/settings.json`) only this run's git directory, not a shared parent folder.
+That setting applies to every session you start, so an agent can write each directory listed there.
+Replace the entry before the next run, and remove it when you are done. A later settings file that
+sets `sandbox.filesystem`, such as a trusted project's, replaces the whole object, `allowWrite` and
+`denyRead` included.
 
 A git command that runs outside the sandbox, from `excludedCommands` or with the sandbox off, can
 read any file you can read, run any command through a git alias or `-c`, and change any repository
 you can reach. The agent can also write this clone's git configuration, and git runs the programs
-that configuration names, so a git command you later run there outside the sandbox can run a program
-the agent chose. Before you run one, look at the `config` file and the `hooks` folder of that git
-directory, or work with the pushed branch in another clone.
+that configuration names, so do not run git in that clone outside the sandbox. Work with the pushed
+branch in another clone.
+
+The settings below confine the agent's commands. Set them before the run starts. With the sandbox
+off, the example runs unconfined. Add this run's git directory, and only that one, to `allowWrite`
+in `<user-state>/settings.json`:
+
+```json
+{
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "filesystem": { "allowWrite": ["~/goal-git/fix-date-parser.git"] }
+  }
+}
+```
 
 Write the issue text to `issue.md` in the folder you start from, outside the clone, then paste this
 block there. It clones the repository with its git directory under `~/goal-git`, branches from
@@ -215,20 +229,6 @@ npm install
 __PRODUCT_CLI_NAME__ trust --yes
 __PRODUCT_CLI_NAME__ --goal "$(cat "$ISSUE")" --goal-check "npm test" --goal-pr main \
   --permission-mode acceptEdits --allowed-tools Bash --name date-parser
-```
-
-The settings below confine the agent's commands. Set them before the run starts. With the sandbox
-off, the example runs unconfined. Add this run's git directory, and only that one, to `allowWrite`
-in `<user-state>/settings.json`:
-
-```json
-{
-  "sandbox": {
-    "enabled": true,
-    "failIfUnavailable": true,
-    "filesystem": { "allowWrite": ["~/goal-git/fix-date-parser.git"] }
-  }
-}
 ```
 
 Granting trust needs a person at that terminal, even with `--yes`. The clone's `origin` is the
