@@ -105,8 +105,13 @@ function requirementsOf(options: IGoalStartOptions): IGoalRequirements | undefin
   return { checks, ...(commit ? { commit } : {}) };
 }
 
-function countNonSignalToolCalls(toolSummaries: readonly IToolSummary[]): number {
-  return toolSummaries.filter((s) => s.name !== GOAL_SIGNAL_TOOL_NAME).length;
+/**
+ * Work is a non-signal tool call whose body ran. A call refused by a permission rule or failed
+ * before its body ran has `outcome: 'not-executed'`, or no receipt at all, and does not count.
+ */
+function countExecutedWorkCalls(toolSummaries: readonly IToolSummary[]): number {
+  return toolSummaries.filter((s) => s.name !== GOAL_SIGNAL_TOOL_NAME && s.outcome === 'executed')
+    .length;
 }
 
 /**
@@ -215,7 +220,7 @@ export class GoalController {
       return this.stop('satisfied');
     }
 
-    const didWork = countNonSignalToolCalls(result.toolSummaries) > 0;
+    const didWork = countExecutedWorkCalls(result.toolSummaries) > 0;
     this.consecutiveIdleTurns = didWork ? 0 : this.consecutiveIdleTurns + 1;
     if (signal?.status === 'satisfied' && requirements !== undefined) {
       return { action: 'verify', requirements, goal: this.goal };

@@ -91,3 +91,37 @@ describe('autonomous goal (framework functional)', () => {
     TEST_TIMEOUT,
   );
 });
+
+describe('autonomous goal refused by a permission rule (framework functional)', () => {
+  it(
+    'stops with no-progress instead of running to the iteration bound when every call is denied',
+    async () => {
+      const refusedIteration = () => [
+        { toolCalls: [{ name: 'Bash', args: { command: 'echo step >> {{cwd}}/log.txt' } }] },
+        {
+          toolCalls: [
+            { name: 'report_goal_status', args: { status: 'continue', reason: 'retry' } },
+          ],
+        },
+        { text: 'retrying' },
+      ];
+      harness = scriptedSession({
+        permissions: { deny: ['Bash'] },
+        turns: [
+          ...refusedIteration(),
+          ...refusedIteration(),
+          ...refusedIteration(),
+          ...refusedIteration(),
+        ],
+      });
+
+      const goal = await harness.runGoal('an objective the rules refuse', { maxIterations: 10 });
+
+      expect(goal.status).toBe('stopped');
+      expect(goal.stopReason).toBe('no-progress');
+      expect(goal.iterations).toBe(2);
+      expect(harness.exists('log.txt')).toBe(false);
+    },
+    TEST_TIMEOUT,
+  );
+});
