@@ -125,8 +125,11 @@ Inside the sandbox:
 - inside the working directory, `.git`, `<project-state>`, `.claude`, `.agents`, `.mcp.json` and shell or
   npm config files stay read-only (isolated worktrees under `<project-state>/worktrees` stay writable).
   `.git` is read-only as a whole, so git commands that write — `commit`, `checkout`, `fetch` —
-  fail inside the sandbox; add `git` to `excludedCommands` to run them on the host through the
-  ordinary prompt. On Linux, when a command exits, one of these entries it created where none
+  fail inside the sandbox. To let them write, keep the git directory outside the working directory
+  (`git clone --separate-git-dir`) and add that folder to `allowWrite`; the commands then stay
+  confined. Adding `git` to `excludedCommands` instead runs them on the host through the ordinary
+  prompt, where a git command can read any file the user can read, run any command through a git
+  alias or `-c`, and change any repository the user can reach. On Linux, when a command exits, one of these entries it created where none
   existed is moved to `<project-state>/sandbox-quarantine` (or `<user-state>/sandbox-quarantine` when the
   project has no `<project-state>` directory), and a symlink it replaced is restored, with a note in its
   output. Until that command exits the entry is on disk, so a session started meanwhile could read
