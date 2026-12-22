@@ -192,6 +192,7 @@ export class AnthropicProvider extends AbstractAIProvider {
         resolvedOptions.signal,
         resolvedOptions.onProviderNativeRawPayload,
         this.traceRequestHeaders(resolvedOptions),
+        resolvedOptions.onConnectionActivity,
       );
       this.publishModelEffortOutcome(resolvedOptions);
       this.stateCall(resolvedOptions, evidence);
@@ -283,6 +284,7 @@ export class AnthropicProvider extends AbstractAIProvider {
       const requestOptions = anthropicRequestOptions(
         resolvedOptions.signal,
         this.traceRequestHeaders(resolvedOptions),
+        resolvedOptions.onConnectionActivity,
       );
       const awaited = await awaitWithRequestId(
         requestOptions
