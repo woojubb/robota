@@ -1,5 +1,18 @@
 # @robota-sdk/agent-cli
 
+## 4.3.1
+### Patch Changes
+
+- 3990626: `--goal-max-iterations` and `--max-turns` each refuse a value that is not a positive whole number, before anything runs, and the message names the option that was given. `0`, a negative number, `1.5`, `1e3`, `3x`, `abc` and an empty value are refused; previously `--goal-max-iterations 0` was reported as an invalid `--max-turns`, and `1.5`, `1e3` and `3x` were cut to `1`, `1` and `3`. A valid value, `05` included, works as before.
+- 362e190: A goal's checks, commit and pull request no longer use git settings the agent changed. git runs programs its settings name, such as a clean filter, and the CLI runs git outside the sandbox. When a setting of the repository was added, changed or removed since the goal started, the goal does not end satisfied, nothing is pushed, and the message names the setting. A few common ones that name neither a program nor a place, such as `user.name` or `pull.rebase`, may change. A goal continued with `--goal-continue` is held to the same settings. The CLI runs no hook of the repository for a goal. A goal with `--goal-check` or `--goal-pr` now needs git 2.26 or newer.
+- Corrections that come with the released SDK:
+  
+  - A quote, a backtick or `$(` in a shell comment no longer hides the commands on the lines after it from your deny rules and the critical-path check.
+  - A provider call is no longer cut off after 120 seconds while its stream is alive, for example while the model thinks.
+  - A goal whose tool calls are all refused stops at the no-progress limit instead of using up its iterations.
+  - `Grep` finds the files that globs such as `*.{ts,tsx}`, `**/*.tsx` and `src/**/*.ts` stand for; before, it found none and said so.
+  - While the OS sandbox confines commands, the model is told where they may write and whether they have network access.
+
 ## 4.3.0
 ### Minor Changes
 
