@@ -116,6 +116,26 @@ describe('connection activity', () => {
     expect(text.join('')).toBe('hi');
   });
 
+  it('leaves a body alone that is no web stream', async () => {
+    const encoder = new TextEncoder();
+    const body = (async function* () {
+      yield encoder.encode(START + REPLY);
+    })();
+    const fetch = async (): Promise<Response> => {
+      const response = new Response(null, { headers: { 'content-type': 'text/event-stream' } });
+      Object.defineProperty(response, 'body', { value: body });
+      return response;
+    };
+    const provider = new AnthropicProvider({
+      client: new Anthropic({ apiKey: 'test-key', fetch, maxRetries: 0 }),
+    });
+    const reply = await provider.chat(messages, {
+      model: 'claude-haiku-5-5',
+      onConnectionActivity: () => {},
+    });
+    expect(reply.content).toBe('hi');
+  });
+
   it('still lets the caller abort a call that is being watched', async () => {
     const { provider, send } = served();
     const controller = new AbortController();

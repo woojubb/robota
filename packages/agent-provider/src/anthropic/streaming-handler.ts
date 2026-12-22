@@ -35,7 +35,8 @@ export function anthropicRequestOptions(
 function reportArrivals(onConnectionActivity: () => void): Middleware {
   return async (request, next) => {
     const response = await next(request);
-    if (response.body === null) return response;
+    // A client's own fetch may answer with a body that is no web stream; the SDK reads it all the same.
+    if (typeof response.body?.pipeThrough !== 'function') return response;
     const body = response.body.pipeThrough(
       new TransformStream<Uint8Array, Uint8Array>({
         transform(chunk, controller) {
