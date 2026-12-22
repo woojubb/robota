@@ -8,7 +8,8 @@ const REQUEST_TIMEOUT_MS = 15_000;
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// Returns what is still pending, or undefined once the registry serves the reviewed version as `latest`.
+// Returns what is still pending, or undefined once the registry serves the reviewed version as `latest` and its
+// tarball: the metadata can list both while the tarball still answers 404, and nothing can install it until then.
 // Throws when the version is listed with other bytes: that is a mismatch, not lag.
 async function observe(pkg, url, fetchImpl) {
   let metadata;
@@ -29,13 +30,22 @@ async function observe(pkg, url, fetchImpl) {
       `${pkg.name}@${pkg.version}: registry integrity ${published.dist?.integrity ?? 'missing'} differs from the reviewed tarball ${pkg.integrity}; refusing to certify it.`,
     );
   const latest = metadata['dist-tags']?.latest;
-  return latest === pkg.version ? undefined : `latest is ${latest ?? 'unset'}`;
+  if (latest !== pkg.version) return `latest is ${latest ?? 'unset'}`;
+  try {
+    const tarball = await fetchImpl(published.dist.tarball, {
+      method: 'HEAD',
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    return tarball.ok ? undefined : `tarball returned ${tarball.status}`;
+  } catch (error) {
+    return `tarball request failed: ${error.message}`;
+  }
 }
 
 /**
- * Resolves once the registry serves `pkg.version` with the reviewed tarball integrity and as `latest`.
- * Lag (a failed request, a missing version, a stale `latest`) is retried until the limit; a version
- * listed with different bytes fails at once.
+ * Resolves once the registry serves `pkg.version` with the reviewed tarball integrity, as `latest`, and its tarball.
+ * Lag (a failed request, a missing version, a stale `latest`, a missing tarball) is retried until the limit;
+ * a version listed with different bytes fails at once.
  */
 export async function confirmRegistryPublication(pkg, registry, options = {}) {
   const {
@@ -53,7 +63,7 @@ export async function confirmRegistryPublication(pkg, registry, options = {}) {
     const waited = now() - started;
     if (waited >= limitMs)
       throw new Error(
-        `${pkg.name}@${pkg.version}: registry integrity/latest not yet confirmed after waiting ${Math.round(waited / 1000)} s (${pending}); resume this run without repacking.`,
+        `${pkg.name}@${pkg.version}: registry publication not yet confirmed after waiting ${Math.round(waited / 1000)} s (${pending}); resume this run without repacking.`,
       );
     await sleep(intervalMs);
   }
