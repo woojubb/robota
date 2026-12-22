@@ -95,13 +95,20 @@ function commandsAfterComments(command: string): string[] {
   let commented = false;
   let inBackticks = false;
   for (let index = 0; index < command.length; index += 1) {
-    if (scan.quote === undefined && startsComment(command, index)) {
+    // Double quotes around a substitution do not reach into it: a comment in there is one all the same.
+    const readsComments =
+      scan.quote === undefined ||
+      (scan.quote === '"' && (inBackticks || scan.substitutionDepth > 0));
+    if (readsComments && startsComment(command, index)) {
       while (index < command.length && command[index] !== '\n') {
         if (inBackticks && command[index] === '`') break;
         index += 1;
       }
-      // What came before the first comment is in the plain reading already.
-      if (!commented) scan = { ...newScan(), substitutionDepth: scan.substitutionDepth };
+      // The commands before the first comment are in the plain reading already. Inside double quotes
+      // the text goes on after the comment, so it stays one command with what came before.
+      if (!commented) {
+        scan = { ...scan, segments: [], current: scan.quote === undefined ? '' : scan.current };
+      }
       commented = true;
       if (index >= command.length) break;
     }

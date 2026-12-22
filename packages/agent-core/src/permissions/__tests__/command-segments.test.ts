@@ -20,6 +20,9 @@ describe('a shell comment in a command line', () => {
     ["echo $(true # it's\n) ; touch ran"],
     ["echo `# it's\ntouch ran`"],
     ["echo `ls # it's`; touch ran"],
+    ['git status "$(echo a # 5" wide\necho b)"; touch ran'],
+    ['git status "$(true # say "hi\n)"; touch ran'],
+    ['git status "`true # a " b\n`"; touch ran'],
   ])('hides no command that follows it: %j', (command) => {
     expect(splitCommandSegments(command)).toContain('touch ran');
   });
@@ -27,6 +30,11 @@ describe('a shell comment in a command line', () => {
   it('adds nothing when no line follows it', () => {
     expect(splitCommandSegments('git status # touch x')).toEqual(['git status # touch x']);
     expect(splitCommandSegments("git status # it's")).toEqual(["git status # it's"]);
+  });
+
+  it('takes no line of a commit message with a heading for a command', () => {
+    const command = `git commit -m "$(cat <<'EOF'\n# Don't\n\ntouch b is denied\nEOF\n)"`;
+    expect(splitCommandSegments(command).some((segment) => segment.startsWith('touch'))).toBe(false);
   });
 
   it('names a command once that both readings see', () => {
