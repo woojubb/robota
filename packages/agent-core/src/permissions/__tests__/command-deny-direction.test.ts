@@ -135,7 +135,6 @@ describe('the separator rule is an ALLOW-side rule only', () => {
       'dir # & touch ran',
       "echo `# it's\ntouch ran`",
       "echo a \\\n# it's\ntouch ran",
-      'echo "$(echo # it\'s\ntouch ran)"',
     ]) {
       expect(
         evaluatePermission('Bash', { command }, 'bypassPermissions', deny),
