@@ -185,16 +185,44 @@ Add `--goal-pr <base>` to publish the result. The run then starts from a clean c
 must commit all of its work on the branch that was checked out. `__PRODUCT_CLI_NAME__` pushes exactly the commit
 that passed and opens a pull request into `<base>`, using your own `git` and `gh`. The pull request
 states the commit, the model, the tool calls, the cost, each check with its result, and the known
-limits. With the OS sandbox on, add `git` to its `excludedCommands`, or the agent cannot commit.
-Start such a run in a clone of its own, not in a linked worktree. A linked worktree shares one
-repository directory with your other worktrees, so git commands that run outside the sandbox can
-reach their stashes, branches, configuration and worktree list. Write the issue text to `issue.md`
-in the folder you start from, outside the clone, then paste this block there. It clones the
-repository, branches from `origin/main`, runs the project's setup, trusts the clone and starts the run:
+limits. Start such a run in a clone whose git directory lies outside the clone, not in a linked worktree.
+A linked worktree shares one repository directory with your other worktrees, so git commands in it
+can reach their stashes, branches, configuration and worktree list. With the OS sandbox on, a
+confined `git commit` needs the clone's git directory in `filesystem.allowWrite`. Put in your user
+settings (`<user-state>/settings.json`) only this run's git directory, not a shared parent folder.
+That setting applies to every session you start, so an agent can write each directory listed there.
+Replace the entry before the next run, and remove it when you are done. A later settings file that
+sets `sandbox.filesystem`, such as a trusted project's, replaces the whole object, `allowWrite` and
+`denyRead` included.
+
+A git command that runs outside the sandbox, from `excludedCommands` or with the sandbox off, can
+read any file you can read, run any command through a git alias or `-c`, and change any repository
+you can reach. The agent can also write this clone's git configuration, and git runs the programs
+that configuration names, so do not run git in that clone outside the sandbox. Work with the pushed
+branch in another clone.
+
+The settings below confine the agent's commands. Set them before the run starts. With the sandbox
+off, the example runs unconfined. Add this run's git directory, and only that one, to `allowWrite`
+in `<user-state>/settings.json`:
+
+```json
+{
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "filesystem": { "allowWrite": ["~/goal-git/fix-date-parser.git"] }
+  }
+}
+```
+
+Write the issue text to `issue.md` in the folder you start from, outside the clone, then paste this
+block there. It clones the repository with its git directory under `~/goal-git`, branches from
+`origin/main`, runs the project's setup, trusts the clone and starts the run:
 
 ```bash
 ISSUE="$PWD/issue.md"
-git clone <repository-url> fix-date-parser
+mkdir -p "$HOME/goal-git"
+git clone --separate-git-dir "$HOME/goal-git/fix-date-parser.git" <repository-url> fix-date-parser
 cd fix-date-parser
 git switch -c fix/date-parser origin/main
 npm install
