@@ -199,9 +199,11 @@ describe.each([
     expect(closed.history.at(-1)?.text).toBe('The person had already reset the password.');
   });
 
-  it('opens a case for a connector whose random id reads as a card number', async () => {
+  it.each([
+    'connector-mail-4111111111111111abcdefabcdefabcd',
+    'connector-password-manager-90f41a2b3c4d4e5f8a9b0c1d2e3f4a5b',
+  ])('opens a case for a connector whose id reads as a secret: %s', async (connectorId) => {
     const { book } = makeWorld();
-    const connectorId = 'connector-mail-4111111111111111abcdefabcdefabcd';
     expect(carriesSecretValue(connectorId)).toBe(true);
     const { case: opened } = await book.open({ ...SIGN_IN, connectorId });
     expect(opened.origin.connectorId).toBe(connectorId);

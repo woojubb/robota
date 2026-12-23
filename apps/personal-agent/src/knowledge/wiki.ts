@@ -40,8 +40,9 @@ export class KnowledgeWiki extends Wiki {
    * and checks for secret values, so security vocabulary in an external fact is not refused. It is
    * deliberately not exposed through the model-facing wiki tool; that path remains strict.
    *
-   * The connector's id is random, and its digits can happen to read as a card number: judging it would
-   * refuse every fact of that connector for good. Only what was written about the item is judged.
+   * The connector's id is its name and random digits, which can read as a secret ("password-manager-90f4")
+   * or a card number: judging it would refuse every fact of that connector for good. Only what was
+   * written about the item is judged.
    */
   async rememberConnectorFact(raw: IRememberInput): Promise<IRememberResult> {
     const reference = raw.source.reference?.trim();

@@ -115,11 +115,14 @@ describe('what a connector’s content becomes in the library', () => {
     expect(await wiki.read('secrets')).toBeUndefined();
   });
 
-  it('keeps the facts of a connector whose random id reads as a card number', async () => {
+  it.each([
+    ['its random digits read as a card number', 'Mail', '41111111-1111-1111-abcd-efabcdefabcd'],
+    ['its name reads as a secret', 'Password manager', '90f41a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b'],
+  ] as const)('keeps the facts of a connector when %s', async (_why, title, unique) => {
     const { book, wiki } = await setup();
-    vi.spyOn(crypto, 'randomUUID').mockReturnValueOnce('41111111-1111-1111-abcd-efabcdefabcd');
+    vi.spyOn(crypto, 'randomUUID').mockReturnValueOnce(unique);
     const mail = await book.create({
-      title: 'Mail',
+      title,
       kind: 'mail',
       protocol: 'mcp',
       endpoint: 'https://mail.example/mcp',
