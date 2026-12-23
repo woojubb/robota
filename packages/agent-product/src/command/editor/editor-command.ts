@@ -73,7 +73,12 @@ export async function executeEditorCommand(
     }
     return { message: content, success: true, data: { content } };
   } finally {
-    directory.remove();
-    cancelExitRemoval();
+    try {
+      directory.remove();
+      cancelExitRemoval();
+    } catch {
+      // allow-fallback: a buffer that cannot be removed now must not cost the composed message; the
+      // removal registered for the end of the process still stands and takes the folder then.
+    }
   }
 }
