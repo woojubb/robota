@@ -16,8 +16,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { PROCESS_OWNER_RECORD_NAME } from '@robota-sdk/agent-core/node';
-import { goneProcessOwner, leaveProcessScopedDirectory } from '@robota-sdk/agent-core/testing';
+import { PROCESS_OWNER_RECORD_NAME } from '@robota-sdk/agent-os/node-lock';
+import {
+  holdProcessScopedDirectory,
+  leaveProcessScopedDirectory,
+} from '@robota-sdk/agent-os/node-lock/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { expectKilled } from './__tests__/killed-child-helpers.js';
@@ -34,7 +37,7 @@ function parent(): string {
   return path;
 }
 
-/** The results a store directory holds, without the owner record every such directory carries. */
+/** The results a store directory holds, without the owner's marker every such directory carries. */
 function spilled(directory: string): string[] {
   return readdirSync(directory).filter((name) => name !== PROCESS_OWNER_RECORD_NAME);
 }
@@ -212,25 +215,40 @@ describe('NodeToolResultSpillStore', () => {
 });
 
 describe('a spill directory left by a process that is gone', () => {
+  const PREFIX = 'agent-tool-results-';
   const DEAD_PID = 2_147_000_000;
 
   it('is removed by the next start, and a live store beside it is not', async () => {
     const root = parent();
     const live = new NodeToolResultSpillStore({ sealing: 'plain', parentDirectory: root });
     const { reference } = await live.write('still in use');
-    const stale = leaveProcessScopedDirectory(
-      root,
-      'agent-tool-results-',
-      goneProcessOwner(DEAD_PID),
-    );
+    const stale = leaveProcessScopedDirectory(root, PREFIX, { pid: DEAD_PID });
 
-    expect(sweepStaleToolResultSpillDirectories(root)).toEqual([
-      `agent-tool-results-${DEAD_PID}-abc123`,
-    ]);
+    expect(sweepStaleToolResultSpillDirectories(root)).toEqual([`${PREFIX}${DEAD_PID}-abc123`]);
 
     expect(existsSync(stale)).toBe(false);
     expect(await live.read(reference)).toBe('still in use');
     await live.shutdown();
+  });
+
+  it('is left alone while another process holds it, or when another machine may', () => {
+    const root = parent();
+    const running = holdProcessScopedDirectory(root, PREFIX, { pid: 4242 }, 'aaaaaa');
+    const elsewhere = leaveProcessScopedDirectory(
+      root,
+      PREFIX,
+      { pid: 4343, hostname: 'another-host', bootId: 'another-boot' },
+      'bbbbbb',
+    );
+
+    expect(sweepStaleToolResultSpillDirectories(root)).toEqual([]);
+    expect(existsSync(join(running.path, 'content.txt'))).toBe(true);
+    expect(existsSync(join(elsewhere, 'content.txt'))).toBe(true);
+
+    // The process that held it was killed: the next start takes what it left.
+    running.abandon();
+    expect(sweepStaleToolResultSpillDirectories(root)).toEqual([`${PREFIX}4242-aaaaaa`]);
+    expect(existsSync(elsewhere)).toBe(true);
   });
 });
 

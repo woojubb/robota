@@ -467,8 +467,10 @@ is a sealer writes it sealed and bound to that reference, so the file holds no p
 moved to another reference does not open. No path, digest or payload appears in references or
 diagnostics, failures carry no secret material, and spilled results are removed on expiry and on
 shutdown. They are also removed when the process ends without reaching shutdown, and a directory
-whose recorded owner can no longer be alive is removed by the host's next start. The directory
-prefix is product-neutral and does not disclose the host product's name.
+a killed process left is removed by the host's next start: the owner keeps a marker inside it
+locked, so a directory is taken only once nobody holds that lock, never while its owner runs or may
+run on another machine. The directory prefix is product-neutral and does not disclose the host
+product's name.
 
 ## Error Taxonomy
 
