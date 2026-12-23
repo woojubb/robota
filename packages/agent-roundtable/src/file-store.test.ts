@@ -134,6 +134,19 @@ describe('FileConversationStore layout and validation', () => {
     await expect(reopen().load('room/é')).rejects.toBeInstanceOf(FileStoreCorruptionError);
   });
 
+  it('leaves a scratch file it did not write, whose writer may run where this process cannot see it', async () => {
+    const { directory, claim, reopen } = await seeded();
+    // Whatever a scratch file's name says, nothing here can tell whether its writer still runs.
+    const left = ['revisions', 'claims'].map((folder) =>
+      join(directory, folder, '.tmp-2147000000-0b9d6c1e-5a3f-4c7e-9d2a-7f1e3b5c9a10'),
+    );
+    for (const path of left) await writeFile(path, '{"schemaVersion":1');
+    const store = reopen();
+    expect(await store.load('room/é')).toMatchObject({ revision: 1 });
+    await store.renew(claim, 10_000);
+    for (const path of left) await expect(stat(path)).resolves.toMatchObject({ size: 18 });
+  });
+
   it('refuses a damaged claim record instead of resetting the fence', async () => {
     const { directory, reopen } = await seeded();
     await writeFile(

@@ -18,7 +18,6 @@ import {
   isTempName,
   linkExclusive,
   syncDirectory,
-  sweepDeadTemps,
   tempPath,
   writeSyncedTemp,
 } from './file-store-io';
@@ -246,11 +245,6 @@ export class FileConversationStore implements ConversationStore {
     let known = this.known.get(conversationId);
     const numbers = await this.listRevisions(revisions, directory, known !== undefined);
     if (numbers === undefined) return undefined;
-    if (!known) {
-      await Promise.all(
-        [directory, revisions, join(directory, 'claims')].map((path) => sweepDeadTemps(path)),
-      );
-    }
     const top = numbers[numbers.length - 1];
     if (known && top < known.head.revision) {
       throw new FileStoreCorruptionError(revisions, 'a known revision disappeared');
