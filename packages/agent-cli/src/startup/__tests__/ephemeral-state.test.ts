@@ -7,8 +7,10 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } fr
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
-import { readCurrentProcessIdentity } from '@robota-sdk/agent-core/node';
-import { goneProcessOwner, leaveProcessScopedDirectory } from '@robota-sdk/agent-core/testing';
+import {
+  holdProcessScopedDirectory,
+  leaveProcessScopedDirectory,
+} from '@robota-sdk/agent-os/node-lock/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
@@ -18,7 +20,6 @@ import {
   sweepStaleEphemeralState,
 } from '../ephemeral-state.js';
 
-const DEAD_PID = 2_147_000_000;
 const roots: string[] = [];
 let previousUmask: number;
 
@@ -35,12 +36,6 @@ function runtimeWithState() {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-ephemeral-state-')));
   roots.push(home);
   return createTestProductRuntime('test-product', { HOME: home });
-}
-
-/** A scratch directory holding conversation content, as `pid`'s run would have left it. */
-function leave(parent: string, prefix: string, pid: number): string {
-  const owner = pid === process.pid ? readCurrentProcessIdentity() : goneProcessOwner(pid);
-  return leaveProcessScopedDirectory(parent, prefix, owner);
 }
 
 describe('prepareSpillParentDirectory', () => {
@@ -60,25 +55,28 @@ describe('prepareSpillParentDirectory', () => {
 });
 
 describe('sweepStaleEphemeralState', () => {
-  it('removes what dead processes left in every scratch parent, and keeps what a live one owns', () => {
+  it('removes what processes that ended left in every scratch parent, and keeps what a running one owns', () => {
     const runtime = runtimeWithState();
     const { spill, editor, ephemeralCheckpoints } = runtime.layout.userPaths;
     const editorPrefix = basename(runtime.vocabulary.editorTemporaryDirectoryPrefix);
-    const stale = [
-      leave(spill, 'agent-tool-results-', DEAD_PID),
-      leave(editor, editorPrefix, DEAD_PID),
-      leave(ephemeralCheckpoints, EPHEMERAL_CHECKPOINT_DIRECTORY_PREFIX, DEAD_PID),
+    const scratch: readonly (readonly [string, string])[] = [
+      [spill, 'agent-tool-results-'],
+      [editor, editorPrefix],
+      [ephemeralCheckpoints, EPHEMERAL_CHECKPOINT_DIRECTORY_PREFIX],
     ];
-    const live = [
-      leave(spill, 'agent-tool-results-', process.pid),
-      leave(editor, editorPrefix, process.pid),
-      leave(ephemeralCheckpoints, EPHEMERAL_CHECKPOINT_DIRECTORY_PREFIX, process.pid),
-    ];
+    const stale = scratch.map(([parent, prefix]) => leaveProcessScopedDirectory(parent, prefix));
+    const live = scratch.map(([parent, prefix]) =>
+      holdProcessScopedDirectory(parent, prefix, {}, 'live01'),
+    );
 
-    sweepStaleEphemeralState(runtime);
+    try {
+      sweepStaleEphemeralState(runtime);
+    } finally {
+      for (const held of live) held.abandon();
+    }
 
     for (const directory of stale) expect(existsSync(directory), directory).toBe(false);
-    for (const directory of live) expect(existsSync(directory), directory).toBe(true);
+    for (const { path } of live) expect(existsSync(path), path).toBe(true);
   });
 
   it('starts cleanly in a state root that has none of them yet', () => {

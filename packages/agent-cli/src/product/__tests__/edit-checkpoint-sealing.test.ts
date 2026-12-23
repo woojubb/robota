@@ -19,7 +19,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 
 import { isArtifactCorruptError } from '@robota-sdk/agent-core';
-import { PROCESS_OWNER_RECORD_NAME } from '@robota-sdk/agent-core/node';
+import { PROCESS_OWNER_RECORD_NAME } from '@robota-sdk/agent-os/node-lock';
 import { WorkspaceTrustService } from '@robota-sdk/agent-framework';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -156,15 +156,15 @@ function processSealerOf(runtime: ICliRuntimeContext): IArtifactSealer {
   return sealing.sealer;
 }
 
-/** The writer lease's lock file stays beside a session after release; a lock stores no state to seal. */
-const WRITER_LEASE_LOCK = join('.writer', 'active.guard');
+/** The writer lease's marker stands beside a session while a turn is open; it names its holder and stores no state to seal. */
+const WRITER_LEASE_MARKER = join('.writer', 'active.owner');
 
 function expectSealed(files: readonly string[]): void {
   expect(files.length).toBeGreaterThan(0);
   for (const file of files) {
     const stored = readFileSync(file);
-    if (file.endsWith(WRITER_LEASE_LOCK)) {
-      expect(stored.length, file).toBe(0);
+    if (file.endsWith(WRITER_LEASE_MARKER)) {
+      expect(stored.includes(Buffer.from(CANARY)), file).toBe(false);
       continue;
     }
     expect(stored.subarray(0, 4).toString('latin1'), file).toBe('RSL1');

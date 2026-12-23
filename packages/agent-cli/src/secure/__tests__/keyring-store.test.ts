@@ -16,7 +16,8 @@ import {
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { readBootId, readPidNamespace } from '@robota-sdk/agent-core/node';
+import { readPidNamespace } from '@robota-sdk/agent-core/node';
+import { readBootId } from '@robota-sdk/agent-os/node-lock';
 import { changePassphrase, serializeKeyring, type IKeyring } from '@robota-sdk/agent-keyring';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -472,9 +473,7 @@ describe('keyring store — one writer at a time', () => {
     writeKeyringFile(keyring);
     writeFileSync(lockPath(), lockOf(deadPid(), thisMachine()), { mode: 0o600 });
     if (readBootId() === undefined) {
-      expect(
-        refusal(() => storeFor().save(reordered(keyring), keyring)).code,
-      ).toBe('busy');
+      expect(refusal(() => storeFor().save(reordered(keyring), keyring)).code).toBe('busy');
       ageFile(lockPath(), 10 * 60_000);
     }
 

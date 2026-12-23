@@ -357,14 +357,15 @@ editor is unavailable for a secure conversation because it would put a plaintext
 
 Being the one construction point, the factory is also where a process records that it uses the
 stores: the first store it builds (or, for a subagent worker, the grant it binds) creates its
-presence under the state root (owner record and mode, removed when the process ends, swept once its
-owner is gone), and a `secure migrate` or `secure compact` writes its own marker before it looks. So
+presence under the state root (a folder it owns through a marker it keeps locked, with its mode;
+removed when the process ends, and nobody's from the moment that process is gone), and a
+`secure migrate` or `secure compact` writes its own marker before it looks. So
 whichever comes second sees the first and at least one side refuses, two of them both refuse, and no
 lock file is needed; a compaction holds no store, since writers append to the history by path and it
 catches them up, so only a migration's marker stops a store. A marker whose owner cannot be checked
-counts as running, since a migration that may be running must be treated as one that is; one that
-never got the owner record its creation writes at once, and flushes, is a crash's once that moment
-is past, and counts as gone. A presence that cannot be created prevents the store from opening;
+counts as running, since a migration that may be running must be treated as one that is; a folder
+that never got the marker its creation publishes at once is a crash's once that moment is past, and
+counts as gone. A presence that cannot be created prevents the store from opening;
 otherwise a migration could miss a writer. Builds without presence remain invisible to it.
 `secure migrate` and `secure compact` unlock before writing anything, since before an unlock the
 sealing key is whatever the same-user-writable file holds; they run only in secure mode, at a
@@ -680,8 +681,8 @@ flag those checkpoints — lives in owner-only per-process directories of the st
 shared temporary directory: spilled results and the composed message are conversation content whether
 or not the flag is set. Whatever ends a run — an exit, a hangup, an interrupt, a termination
 request or a crash the crash policy rethrows — removes them without changing how the process ends; a
-run killed outright leaves its directory, and the next start removes those whose recorded owner can no
-longer be alive, by the rule `@robota-sdk/agent-core` states for process-scoped directories.
+run killed outright leaves its directory, and the next start removes those whose owner is gone, which
+`@robota-sdk/agent-os` asks of the marker each owner keeps locked.
 
 ### Destination-scoped telemetry headers
 
