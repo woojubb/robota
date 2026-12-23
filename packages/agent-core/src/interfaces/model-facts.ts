@@ -11,6 +11,8 @@ export interface ISourceDated {
 /** How much one request to a model may carry. An absent member was stated by nobody. */
 export interface IModelLimits {
   readonly contextWindow?: number;
+  /** The most input one request may carry, where the source states one: it can be less than the window. */
+  readonly maxInput?: number;
   readonly maxOutput?: number;
 }
 
@@ -134,8 +136,8 @@ function readPrice(
 }
 
 /**
- * Reads a profile's options.models: an object keyed by model ID whose values carry contextWindow and maxOutput
- * (positive safe integers) and price (IModelPrice). It reads only the options it is handed.
+ * Reads a profile's options.models: an object keyed by model ID whose values carry contextWindow, maxInput and
+ * maxOutput (positive safe integers) and price (IModelPrice). It reads only the options it is handed.
  * An unknown key or a mistyped value throws, naming the provider and the key.
  */
 export function readStatedModelsOption(
@@ -150,10 +152,10 @@ export function readStatedModelsOption(
   const result: Record<string, IStatedModelFacts> = Object.create(null);
   for (const [model, entry] of Object.entries(value)) {
     if (!isPlainObject(entry)) return fail(providerName, model, 'must be an object');
-    const facts: { contextWindow?: number; maxOutput?: number; price?: IModelPrice } = {};
+    const facts: { -readonly [K in keyof IStatedModelFacts]: IStatedModelFacts[K] } = {};
     for (const [key, field] of Object.entries(entry)) {
       const path = `${model}.${key}`;
-      if (key === 'contextWindow' || key === 'maxOutput') {
+      if (key === 'contextWindow' || key === 'maxInput' || key === 'maxOutput') {
         facts[key] = readCount(providerName, path, field);
       } else if (key === 'price') {
         facts.price = readPrice(providerName, path, field);

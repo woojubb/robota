@@ -24,7 +24,8 @@ export type TModelEffortSelection = TModelEffort | 'auto';
 /** The verified effort facts an adapter declares for one exact model identifier. */
 export interface IModelEffortCapability {
   supportedEfforts: readonly TModelEffort[];
-  defaultEffort: TModelEffort;
+  /** The effort the model uses when none is sent; absent where its source does not say. */
+  defaultEffort?: TModelEffort;
   /** Adapter-owned opaque identity for the verified native control. */
   nativeControlId: string;
 }
@@ -39,6 +40,7 @@ export type TModelEffortDisposition = 'exact' | 'clamped' | 'model-default' | 'n
 /** Serializable output of resolving a selection against a verified provider table. */
 export interface IModelEffortResolution {
   selection: TModelEffortSelection;
+  /** Null when no effort applies, and for a model default nobody stated. */
   effective: TModelEffort | null;
   disposition: TModelEffortDisposition;
   fingerprint: string;
@@ -93,18 +95,22 @@ export function resolveModelEffort(
   const capability = table?.models[modelId];
   if (!capability) return unresolved(selection, modelId);
 
-  const fingerprint = (effective: TModelEffort, disposition: TModelEffortDisposition): string =>
+  const fingerprint = (
+    effective: TModelEffort | null,
+    disposition: TModelEffortDisposition,
+  ): string =>
     `${modelId}|${selection}|${effective}|${disposition}|${capability.nativeControlId}|${table.verifiedAt}`;
 
   if (selection === 'auto') {
-    if (!capability.supportedEfforts.includes(capability.defaultEffort)) {
+    const { defaultEffort = null, supportedEfforts } = capability;
+    if (defaultEffort !== null && !supportedEfforts.includes(defaultEffort)) {
       return unresolved(selection, modelId);
     }
     return {
       selection,
-      effective: capability.defaultEffort,
+      effective: defaultEffort,
       disposition: 'model-default',
-      fingerprint: fingerprint(capability.defaultEffort, 'model-default'),
+      fingerprint: fingerprint(defaultEffort, 'model-default'),
     };
   }
 

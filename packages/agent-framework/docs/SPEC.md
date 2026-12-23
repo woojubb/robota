@@ -449,7 +449,7 @@ These are behaviors a caller cannot infer from a type signature alone.
   and reasoning already shown does not hold it back, because it is not the answer and the next
   model's reasoning simply follows it. An entry that cannot be built is passed over rather than
   ending the turn. A run stays on the model that accepted it and the next run starts on the primary,
-  and compaction moves only to a model whose context window is known to be at least the primary's,
+  and compaction moves only to a model known to accept at least as much input as the primary,
   since its input was sized to the primary and an unknown window on either side proves nothing. The
   chain belongs to the session, so switching the provider reads it again for the new primary under
   the same policy, and a turn that ran on more than one model is charged to each model for its own

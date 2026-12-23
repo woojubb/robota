@@ -182,7 +182,7 @@ async function runJsonFormat(
         cleanup();
         writeJsonResult(
           output,
-          getSessionId(session),
+          session,
           cmd.result.message,
           cmd.result.success ? 'success' : 'error',
           undefined,
@@ -213,8 +213,8 @@ async function runStreamJsonFormat(
     output,
     session,
     getSessionId,
-    (sessionId, result, subtype, error) =>
-      writeJsonResult(output, sessionId, result, subtype, error, effortData(readEffort?.())),
+    (result, subtype, error) =>
+      writeJsonResult(output, session, result, subtype, error, effortData(readEffort?.())),
     settleFromEvent,
   );
 
@@ -225,7 +225,7 @@ async function runStreamJsonFormat(
         cleanup();
         writeJsonResult(
           output,
-          getSessionId(session),
+          session,
           cmd.result.message,
           cmd.result.success ? 'success' : 'error',
           undefined,
@@ -240,7 +240,7 @@ async function runStreamJsonFormat(
     // Route a thrown slash-command / failed submit to a non-zero exit instead of hanging.
     latch.finalize(1, () => {
       cleanup();
-      writeJsonResult(output, getSessionId(session), '', 'error', toError(error));
+      writeJsonResult(output, session, '', 'error', toError(error));
     });
   }
   return latch.value();

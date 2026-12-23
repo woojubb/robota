@@ -183,6 +183,25 @@ describe('InteractiveSession', () => {
     await expect(second.completed).rejects.toThrow('render failed');
   });
 
+  it('settles a failed turn with its own error too when an error listener throws', async () => {
+    const providerError = new Error('service unavailable');
+    const session = new InteractiveSession({
+      host: testHost,
+      session: createMockSession({ runError: providerError }) as never,
+      cwd: '/tmp',
+    });
+    const listenerError = new Error('render failed');
+    session.on('error', () => {
+      throw listenerError;
+    });
+
+    const failed = await session.submit('first');
+    await expect(failed.completed).rejects.toMatchObject({
+      errors: [providerError, listenerError],
+    });
+    expect(session.isExecuting()).toBe(false);
+  });
+
   it('adds user message to messages on submit', async () => {
     const mockSession = createMockSession();
     const session = new InteractiveSession({

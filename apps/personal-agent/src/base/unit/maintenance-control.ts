@@ -6,10 +6,10 @@
  * the browser is closed, every other process of the unit's user is cleared, every session is
  * checkpointed durably and the state directory is flushed. The unit is then sealed, so that no write
  * but the stop's own can change what was flushed, and idle is decided once more before admission
- * closes for good. A step that fails leaves the unit quiesced under its lease and not stopped, but once
- * the ingress is closed it cannot be opened again, so the outcome of a step that fails from there on says
- * so and the caller ends the unit. Nothing here exits the process or listens on a channel: the caller
- * answers the host and exits after a `stopping` outcome.
+ * closes for good and the sessions' records are let go. A step that fails leaves the unit quiesced
+ * under its lease and not stopped, but once the ingress is closed it cannot be opened again, so the
+ * outcome of a step that fails from there on says so and the caller ends the unit. Nothing here exits
+ * the process or listens on a channel: the caller answers the host and exits after a `stopping` outcome.
  */
 import { clearOtherProcesses, killProcess, procfsProcessTable } from './processes.js';
 import { syncStateDirectory } from './state-sync.js';
@@ -49,6 +49,8 @@ export interface IMaintenanceEffects {
   checkpointSessions(): void;
   /** Flushes the whole state directory, or throws. */
   syncState(): Promise<unknown>;
+  /** Lets the sessions' records go, for whoever runs them next. */
+  releaseSessions(): void;
 }
 
 export interface IMaintenanceController {
@@ -155,6 +157,9 @@ export async function stopUnit(
     }
     hold.complete();
     stopped = true;
+    // The process ends without closing its sessions, and a next start in another container cannot tell
+    // that it is gone: a conversation still held would be left alone as open elsewhere.
+    effects.releaseSessions();
     return { status: 'stopping' };
   } finally {
     if (!stopped) hold.abort();
@@ -168,6 +173,8 @@ export interface IMaintenanceControllerOptions {
   readonly closeIngress?: () => Promise<void>;
   readonly closeBrowser: () => Promise<void>;
   readonly checkpointSessions: () => void;
+  /** Lets the sessions' records go, last thing once the unit has stopped for good; nothing when absent. */
+  readonly releaseSessions?: () => void;
   /** Replace what clears the process table or flushes the state; the real ones when absent. */
   readonly clearProcesses?: () => Promise<TClearOutcome>;
   readonly syncState?: () => Promise<unknown>;
@@ -195,6 +202,7 @@ export function createMaintenanceController(
           now: Date.now,
         })),
     syncState: options.syncState ?? (() => syncStateDirectory(options.stateDir)),
+    releaseSessions: options.releaseSessions ?? (() => undefined),
   };
   /** The stop in progress, or the one that succeeded, so a repeated request gets the same answer. */
   let current:

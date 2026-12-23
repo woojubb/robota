@@ -109,7 +109,7 @@ A pattern or argument that cannot be evaluated in its declared kind is a distinc
 
 ## Model Limits
 
-Who owns the answer to "how big is this model's context window." A window is stated by the profile or declared by the provider that serves the model, and is never guessed: core holds no table, no registry and no default number, because a default is one vendor's figure applied to another's models. A model nobody states has no known window, and the consumers say so instead of planning against a borrowed value.
+Who owns the answer to "how big is this model's context window." A window is stated by the profile or declared by the provider that serves the model, beside the most input the model accepts where the source states one, and a run is planned against the smaller; neither is ever guessed: core holds no table, no registry and no default number, because a default is one vendor's figure applied to another's models. A model nobody states has no known window, and the consumers say so instead of planning against a borrowed value.
 
 ## Diagnostic Sink
 

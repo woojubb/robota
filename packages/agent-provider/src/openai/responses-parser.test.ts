@@ -46,6 +46,17 @@ describe('OpenAI Responses usage', () => {
     });
   });
 
+  it('reads the input tokens written to the cache beside the ones read from it', () => {
+    expect(
+      readResponsesWireUsage({
+        input_tokens: 12_000,
+        output_tokens: 20,
+        total_tokens: 12_020,
+        input_tokens_details: { cached_tokens: 4_000, cache_write_tokens: 7_000 },
+      }),
+    ).toMatchObject({ promptTokens: 12_000, cacheReadTokens: 4_000, cacheWriteTokens: 7_000 });
+  });
+
   it('adds no cacheReadTokens when the usage carries no cached-token details', () => {
     const usage = readResponsesWireUsage({
       input_tokens: 1000,

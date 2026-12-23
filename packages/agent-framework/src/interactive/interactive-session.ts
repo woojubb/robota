@@ -36,7 +36,10 @@ import { createRefusedSaveReporter, persistSession } from './interactive-session
 import { createPromptHistoryRecorder } from './interactive-session-prompt-history.js';
 import { createProjectPermissionPersistence } from './project-permission-persistence.js';
 import { resolveUserSettingsProviderSwitchAsync } from './interactive-session-provider-switch.js';
-import { readMergedProviderSettings } from '../command-api/provider/provider-factory.js';
+import {
+  ProviderConfigError,
+  readMergedProviderSettings,
+} from '../command-api/provider/provider-factory.js';
 import { buildModelListSnapshot } from '../command-api/provider/provider-model-catalog.js';
 import { FallbackProvider } from '../routing/fallback-provider.js';
 import { applyModelFallback } from '../routing/model-fallback-chain.js';
@@ -1333,7 +1336,7 @@ export class InteractiveSession
     // placeholder provider. A client shows a setup screen instead of a composer while this holds
     // (see `getStatusSnapshot().setupRequired`); this is the backstop for one that submits anyway.
     if (this.setupRequired) {
-      throw new Error('Connect a model provider to start.');
+      throw new ProviderConfigError('Connect a model provider to start.');
     }
     // This public attribution surface is not source admission. Reserve the namespace so an SDK
     // caller cannot replace an authenticated external sender's pending queue entry by id collision.

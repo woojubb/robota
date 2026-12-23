@@ -1,5 +1,20 @@
-import { isManagedRunProvider, resolveModelEffort } from '@robota-sdk/agent-core';
+import {
+  AgentRuntimeError,
+  ConfigurationError,
+  ExecutionCapabilityError,
+  isExecutionControlError,
+  isManagedRunProvider,
+  NetworkError,
+  resolveModelEffort,
+  ToolResultAdmissionError,
+} from '@robota-sdk/agent-core';
+import {
+  ExecutionJournalStoreError,
+  ManagedContinuationEndedError,
+} from '@robota-sdk/agent-session';
 
+import { ProviderConfigError } from '../../command-api/provider/provider-factory.js';
+import { SettingsParseError } from '../../config/settings-parse-error.js';
 import { EFFORT_LEVEL_LABELS } from '../../effort/effort-resolution.js';
 
 import type { IHeadlessSession } from './headless-session.js';
@@ -85,7 +100,7 @@ export function createJsonFormatHandlers(
     cleanup();
     writeJsonResult(
       output,
-      getSessionId(session),
+      session,
       result.response,
       'success',
       undefined,
@@ -98,25 +113,72 @@ export function createJsonFormatHandlers(
     onError: (error: Error): void =>
       finalize(1, () => {
         cleanup();
-        writeJsonResult(output, getSessionId(session), '', 'error', error);
+        writeJsonResult(output, session, '', 'error', error);
       }),
   };
 }
 
-export function resolveErrorCode(error: Error): string {
-  const msg = error.message.toLowerCase();
-  if (msg.includes('api key') || msg.includes('no provider') || msg.includes('provider')) {
+const MAX_WRAP_DEPTH = 8;
+
+/** The code an error's own type states, or undefined when it does not say what failed. */
+function codeOfType(error: Error): 'config_error' | 'tool_error' | undefined {
+  if (
+    error instanceof ConfigurationError ||
+    error instanceof ExecutionCapabilityError ||
+    error instanceof ProviderConfigError ||
+    error instanceof SettingsParseError
+  ) {
     return 'config_error';
   }
-  if (msg.includes('tool') || msg.includes('execution')) {
+  if (error instanceof ManagedContinuationEndedError) return 'tool_error';
+  if (error instanceof AgentRuntimeError) {
+    // `user` says who can act on a failure, not what failed; a lost network is the call's.
+    return error.category === 'system' && !(error instanceof NetworkError)
+      ? 'tool_error'
+      : undefined;
+  }
+  if (
+    isExecutionControlError(error) ||
+    error instanceof ExecutionJournalStoreError ||
+    error instanceof ToolResultAdmissionError
+  ) {
     return 'tool_error';
   }
-  return 'api_error';
+  return undefined;
+}
+
+type TSessionLookup = Pick<IHeadlessSession, 'getSession'>;
+
+/** Whether `error` is why there is no session. A session says so itself when it is asked for. */
+function keptSessionFromStarting(error: Error, session: TSessionLookup): boolean {
+  try {
+    session.getSession();
+    return false;
+  } catch (reason) {
+    return reason === error;
+  }
+}
+
+/**
+ * What failed the run: `config_error` for a setup no call can be made with, `tool_error` for the
+ * host's own execution, and `api_error` for the provider call. Told by the type of the error, or of
+ * the nearest one it wraps that states one. Any other error is the setup's when it kept the session
+ * from starting, because no call was made, and the call's when it did not, because a provider may
+ * throw anything.
+ */
+export function resolveErrorCode(error: Error, session: TSessionLookup): string {
+  let layer: unknown = error;
+  for (let depth = 0; depth < MAX_WRAP_DEPTH && layer instanceof Error; depth++) {
+    const code = codeOfType(layer);
+    if (code !== undefined) return code;
+    layer = layer.cause ?? (layer as { originalError?: unknown }).originalError;
+  }
+  return keptSessionFromStarting(error, session) ? 'config_error' : 'api_error';
 }
 
 export function writeJsonResult(
   output: IHeadlessOutput,
-  sessionId: string,
+  session: IHeadlessSession,
   result: string,
   subtype: 'success' | 'error',
   error?: Error,
@@ -125,11 +187,11 @@ export function writeJsonResult(
   const payload: Record<string, unknown> = {
     type: 'result',
     result,
-    session_id: sessionId,
+    session_id: getSessionId(session),
     subtype,
   };
   if (subtype === 'error' && error !== undefined) {
-    payload['error_code'] = resolveErrorCode(error);
+    payload['error_code'] = resolveErrorCode(error, session);
   }
   if (data !== undefined) payload['data'] = data;
   const line = JSON.stringify(payload);

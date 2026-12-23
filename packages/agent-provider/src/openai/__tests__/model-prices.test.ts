@@ -123,6 +123,36 @@ describe('OpenAI model prices', () => {
     },
   );
 
+  it.each([
+    // 100 000 uncached, 100 000 cached and 50 000 written input tokens, and 1 000 output tokens.
+    { input: 250_000, micro: 10_000 + 1_000 + 6_250 + 500 },
+    // Above 272 000 input tokens the long rates apply to the whole request.
+    { input: 300_000, micro: 30_000 + 2_000 + 12_500 + 750 },
+  ])('prices a Responses reply of $input input tokens with its cache writes', async (row) => {
+    const usage = {
+      input_tokens: row.input,
+      input_tokens_details: { cached_tokens: 100_000, cache_write_tokens: 50_000 },
+      output_tokens: 1_000,
+      total_tokens: row.input + 1_000,
+    };
+    const response = { id: 'r', model: 'gpt-6-luna', output_text: 'ok', output: [], usage };
+    const provider = new OpenAIProvider({
+      client: new OpenAI({
+        apiKey: 'test-key',
+        maxRetries: 0,
+        fetch: async () => Response.json(response),
+      }),
+      defaultModel: 'gpt-6-luna',
+    });
+    const states: Parameters<NonNullable<IChatOptions['onSettlement']>>[0][] = [];
+    await provider.chat([createUserMessage('hi')], {
+      onSettlement: (statement) => states.push(statement),
+    });
+    expect(states.map(({ cost }) => cost)).toEqual([
+      { status: 'estimated', amountMicroUsd: row.micro },
+    ]);
+  });
+
   it('does not borrow a family price for an unlisted model', () => {
     for (const model of ['gpt-4-turbo', 'o1', 'o3-mini']) {
       expect(lookup(model)).toBeUndefined();

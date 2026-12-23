@@ -263,7 +263,7 @@ async function writeGoalEnd(
     const effort = satisfied ? readEffort?.() : undefined;
     if (effort !== undefined) output.stdout.write(formatEffortResolution(effort) + '\n');
   } else {
-    writeJsonResult(output, sessionId, summary, satisfied ? 'success' : 'error', error, {
+    writeJsonResult(output, session, summary, satisfied ? 'success' : 'error', error, {
       ...effortData(readEffort?.()),
       ...(reason !== undefined ? { error: reason } : {}),
       ...(goal !== null ? { goal, reply } : {}),

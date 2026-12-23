@@ -39,6 +39,26 @@ describe('resolveModelEffort', () => {
     });
   });
 
+  it('leaves the default unnamed where nobody stated it, and still applies a chosen tier', () => {
+    const silent = {
+      ...table,
+      models: {
+        'silent-model': {
+          supportedEfforts: ['low', 'high'] as const,
+          nativeControlId: 'responses.reasoning.effort',
+        },
+      },
+    };
+    expect(resolveModelEffort(silent, 'silent-model', 'auto')).toMatchObject({
+      effective: null,
+      disposition: 'model-default',
+    });
+    expect(resolveModelEffort(silent, 'silent-model', 'high')).toMatchObject({
+      effective: 'high',
+      disposition: 'exact',
+    });
+  });
+
   it('does not invent an outcome for an undeclared model or an upward-only request', () => {
     expect(resolveModelEffort(table, 'missing-model', 'high')).toEqual({
       selection: 'high',
