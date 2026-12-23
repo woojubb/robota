@@ -2132,10 +2132,11 @@ async function lifecycleChecks() {
   await check(
     'lifecycle: suspend leaves no container and no process, only the volume and the unit network; the agent stopped cleanly; the address answers 503',
     async () => {
-      const present = async () =>
-        (await onVolume(account, 'ls /s/.agent-presence')).stdout
-          .split('\n')
-          .filter((entry) => entry.endsWith('.live')).length;
+      const present = async () => {
+        const listed = await onVolume(account, 'ls /s/.agent-presence');
+        expect(listed.code === 0, `the presence markers cannot be listed: ${listed.stderr}`);
+        return listed.stdout.split('\n').filter((entry) => entry.endsWith('.live')).length;
+      };
       expect((await present()) === 1, 'the running agent has no presence marker (the control)');
       await cliJson(['suspend', account]);
       expect((await present()) === 0, 'the agent was killed: its presence marker is still there');

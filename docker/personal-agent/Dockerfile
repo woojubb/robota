@@ -34,8 +34,8 @@ RUN apt-get update \
 
 # Those packages give every build a random machine id, by which the agent recognises what its own
 # earlier start left open. With another id, a rebuilt image takes its account's saved conversations for
-# ones another machine is writing and does not open them, so the id is fixed and must never change; the
-# host name tells accounts apart.
+# ones another machine is writing and does not open them, so the id is fixed and must never change: it is
+# the one the images already in use carry. The host name tells accounts apart.
 RUN printf '%s\n' fabbc515660c46bfb634512712dabb68 | tee /var/lib/dbus/machine-id > /etc/machine-id
 
 # The agent and the ingress forwarder run from a copy of Node that their user can execute but not read.
