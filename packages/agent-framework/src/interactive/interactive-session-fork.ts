@@ -6,6 +6,7 @@
 
 import { getBuiltInAgent } from '../agents/built-in-agents.js';
 import { createSubagentSession } from '../assembly/create-subagent-session.js';
+import { ForkExecutionUnavailableError } from '../commands/fork-execution-unavailable-error.js';
 import { retrieveAgentToolDeps } from '../tools/agent-tool.js';
 import {
   parentConfigWithEffectiveRules,
@@ -48,7 +49,7 @@ export async function runSkillInFork(
   options.signal?.throwIfAborted();
   const deps = retrieveAgentToolDeps(parentSession);
   if (!deps) {
-    throw new Error('Fork execution is not available. Agent runtime deps may not be initialized.');
+    throw new ForkExecutionUnavailableError();
   }
   const agentType = options.agent ?? 'general-purpose';
   const agentDefinition = resolveForkAgentDefinition(agentType, options, parentSession);

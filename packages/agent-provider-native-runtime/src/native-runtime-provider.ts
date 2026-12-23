@@ -23,7 +23,7 @@ import {
   type INativeRestartPosition,
   type TNativeRestartStorage,
 } from './native-restart.js';
-import { refusal } from './refusal.js';
+import { causedBySetup, refusal } from './refusal.js';
 import { createToolNameMapping, type IToolNameMapping } from './tool-name-mapping.js';
 
 import type { INativeSpawnOptions, INativeSpawnedProcess } from './native-sdk.js';
@@ -249,14 +249,14 @@ export class NativeRuntimeProvider implements IManagedRunProvider {
     const { binding } = input;
     const credential = this.#options.credential;
     if (credential === undefined || credential.length === 0)
-      throw refusal(provider, 'no credential is configured');
+      throw causedBySetup(refusal(provider, 'no credential is configured'));
     const mapping = createToolNameMapping(provider, input.tools);
     this.#assertRoom(binding.connectionId);
-    const runtime = await this.#dependencies.loadRuntime(
-      provider,
-      this.#options.nativeRoot,
-      this.#options.hints,
-    );
+    const runtime = await this.#dependencies
+      .loadRuntime(provider, this.#options.nativeRoot, this.#options.hints)
+      .catch((error: unknown) => {
+        throw causedBySetup(error);
+      });
     signal.throwIfAborted();
     // The same checks stand again when the turn runs: another conversation may have taken the room.
     this.#assertRoom(binding.connectionId);

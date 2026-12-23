@@ -3,6 +3,7 @@
  * Handles both fork-based (subagent) and inject-based (user message) execution.
  */
 
+import { ForkExecutionUnavailableError } from './fork-execution-unavailable-error.js';
 import {
   preprocessShellCommands,
   substituteVariables,
@@ -183,9 +184,7 @@ async function executeLoadedSkill(
   // Fork execution: isolated subagent session
   if (skill.context === 'fork') {
     if (!callbacks.runInFork) {
-      throw new Error(
-        'Fork execution is not available. Agent runtime deps may not be initialized.',
-      );
+      throw new ForkExecutionUnavailableError();
     }
 
     const content = await buildProcessedContent(
