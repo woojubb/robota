@@ -125,7 +125,9 @@ Neither constrains programs that do not participate, including older versions, o
 replace or remove the files: this is coordination between cooperating processes of one account, not
 a security boundary. A marker left by another machine that shares the folder, or by a container that
 got another host name and then lost its machine to a restart, stays unknown by nature. Virtual
-machines cloned from one running snapshot share a boot and are not told apart.
+machines cloned from one running snapshot share a boot and are not told apart. A process killed while
+it publishes a marker can leave a temporary file beside the markers: it is never read as a marker,
+and nothing removes it.
 
 ### Design decisions
 
