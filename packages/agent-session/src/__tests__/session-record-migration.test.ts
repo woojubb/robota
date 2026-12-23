@@ -23,8 +23,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createTestArtifactSealer } from '@robota-sdk/agent-core/testing';
-import { createProcessMarkers } from '@robota-sdk/agent-core/node';
-import { createProcessOperationLock } from '@robota-sdk/agent-os/node-lock';
+import { createProcessMarkers } from '@robota-sdk/agent-os/node-lock';
+import { holdProcessMarker, leaveProcessMarker } from '@robota-sdk/agent-os/node-lock/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { SESSION_RECORD_ENVELOPE_VERSION } from '../session-record-codec/index.js';
@@ -284,25 +284,51 @@ describe('migrateNodeSessionStore', () => {
     expect(statSync(backup).nlink).toBe(2);
   });
 
-  it('keeps a forced release from crossing a migration replacement', () => {
+  it('refuses a forced release while it replaces a record, whose marker it holds for the replace', () => {
     const dir = directory();
     const id = 'migrating_one';
     new NodeSessionStore(dir, { sealing: 'plain' }).save(record(id));
-    const claims = join(dir, 'claims');
-    const breaker = createProcessMarkers(claims, {
-      operationLock: createProcessOperationLock(claims),
-      lockWaitMs: 0,
-    });
-    let forced: string | undefined;
+    const breaker = createProcessMarkers(join(dir, 'claims'));
+    let forced: ReturnType<typeof breaker.remove> | undefined;
     const result = migrateNodeSessionStore(dir, {
       sealer: createTestArtifactSealer(),
       apply: true,
       beforeCommit: () => {
-        forced = breaker.remove(id, { force: true }).status;
+        forced = breaker.remove(id, { force: true });
       },
     });
-    expect(forced).toBe('busy');
+    expect(forced).toMatchObject({ status: 'held', holder: { self: true, liveness: 'alive' } });
     expect(result.sealed).toBe(1);
+    expect(breaker.inspect(id)).toEqual({ status: 'absent' });
+  });
+
+  it('leaves a record whose writer is alive or unknown, and seals one whose writer is gone', () => {
+    const dir = directory();
+    const store = new NodeSessionStore(dir, { sealing: 'plain' });
+    for (const id of ['open_here', 'open_elsewhere', 'closed_by_a_kill']) store.save(record(id));
+    const claims = join(dir, 'claims');
+    const running = holdProcessMarker(claims, 'open_here');
+    leaveProcessMarker(claims, 'open_elsewhere', { hostname: 'another-host', bootId: 'another' });
+    leaveProcessMarker(claims, 'closed_by_a_kill');
+    const sealer = createTestArtifactSealer();
+
+    const planned = migrateNodeSessionStore(dir, { sealer, apply: false });
+    const result = migrateNodeSessionStore(dir, { sealer, apply: true });
+
+    for (const run of [planned, result]) {
+      expect(run.sealed).toBe(1);
+      expect([...run.held].sort()).toEqual(['open_elsewhere', 'open_here']);
+    }
+    expect(readFileSync(join(dir, 'open_here.json'), 'utf8')).toContain(CANARY);
+    expect(readFileSync(join(dir, 'open_elsewhere.json'), 'utf8')).toContain(CANARY);
+    expect(readFileSync(join(dir, 'closed_by_a_kill.json'), 'utf8')).not.toContain(CANARY);
+
+    // The process that had it open has closed it: the next run seals it.
+    running.abandon();
+    expect(migrateNodeSessionStore(dir, { sealer, apply: true })).toMatchObject({
+      sealed: 1,
+      held: ['open_elsewhere'],
+    });
   });
 
   it('writes and flushes every sealed record beside its file before it puts any in place', () => {

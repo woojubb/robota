@@ -258,7 +258,7 @@ durable Roundtable execution. Unresolved forks and workspace copies are refused 
 | Export                                                  | Kind            | Description                                                                                             |
 | ------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------- |
 | `NodeSessionStore`, `SESSION_CLAIMS_DIRECTORY`          | Class, const    | File-system JSON store for session records, and the directory beside them that holds its writer markers |
-| `createProcessOperationLock`                            | Function        | The crash-released lock a store's writer markers share (from `@robota-sdk/agent-os/node-lock`)          |
+| `createProcessMarkers`, `createProcessScopedDirectory`  | Functions       | Markers, process-owned folders and the operation lock of `@robota-sdk/agent-os/node-lock`               |
 | `NodeSessionLogSink`, `NodeSessionLogSource`            | Classes         | File-system log writer and reader                                                                       |
 | `NodeExternalPayloadSource`                             | Class           | Reads a log's payload files from a base directory                                                       |
 | `NodeToolResultSpillStore`, `ToolResultSpillError`      | Class, error    | Stores oversized tool results in files for the life of the session                                      |
@@ -353,8 +353,9 @@ checks the conversion on disposable files without touching your sessions.
 - `@robota-sdk/agent-interface/execution` — background task contracts stored in the session record
 - `@robota-sdk/agent-os/file-authority` — bounded, root-relative file reads for log payloads, used only
   by `@robota-sdk/agent-session/node`
-- `@robota-sdk/agent-os/node-lock` — the process operation lock for writer markers, used only by
-  `@robota-sdk/agent-session/node`
+- `@robota-sdk/agent-os/node-lock` — the writer markers of the session store and the folder a spill
+  store owns, each a file its process keeps locked; used only by `@robota-sdk/agent-session/node`,
+  which passes the markers, the folders and the operation lock on to its hosts
 - `koffi` — the native binding those two `agent-os` subpaths load
 
 ## Documentation
