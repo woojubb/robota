@@ -2130,9 +2130,15 @@ async function lifecycleChecks() {
   );
 
   await check(
-    'lifecycle: suspend leaves no container and no process, only the volume and the unit network; the address answers 503',
+    'lifecycle: suspend leaves no container and no process, only the volume and the unit network; the agent stopped cleanly; the address answers 503',
     async () => {
+      const present = async () =>
+        (await onVolume(account, 'ls /s/.agent-presence')).stdout
+          .split('\n')
+          .filter((entry) => entry.endsWith('.live')).length;
+      expect((await present()) === 1, 'the running agent has no presence marker (the control)');
       await cliJson(['suspend', account]);
+      expect((await present()) === 0, 'the agent was killed: its presence marker is still there');
       const objects = await labelled(account);
       expect(
         !objects.some((line) => line.startsWith('container')),
@@ -2149,7 +2155,7 @@ async function lifecycleChecks() {
         `the address answered ${answer.status ?? answer.error}`,
       );
       expect((await accessCode(account)) === codeBefore, 'the access code changed while suspended');
-      return `left: ${objects.join(', ')}; 0 processes; 503 suspended; the access code is still readable`;
+      return `left: ${objects.join(', ')}; 0 processes; no presence marker; 503 suspended; the access code is still readable`;
     },
   );
 

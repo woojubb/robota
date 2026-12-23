@@ -24,11 +24,19 @@ ARG ROBOTA_MODEL_OPERATIONS=off
 ENV ROBOTA_MODEL_OPERATIONS=${ROBOTA_MODEL_OPERATIONS}
 
 
-# Chromium for the agent's own browser comes from the distribution; tini reaps the browser's
-# children and forwards stop signals.
+# Chromium for the agent's own browser comes from the distribution. dumb-init runs the agent: it reaps
+# the browser's children and forwards stop signals. The host's one-off commands run under tini, which
+# cannot run the agent: it installs no signal handler, and a VM runtime kills a first process without
+# one instead of asking it to stop.
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends chromium tini ca-certificates fonts-noto-cjk \
+  && apt-get install -y --no-install-recommends chromium dumb-init tini ca-certificates fonts-noto-cjk \
   && rm -rf /var/lib/apt/lists/*
+
+# Those packages give every build a random machine id, by which the agent recognises what its own
+# earlier start left open. With another id, a rebuilt image takes its account's saved conversations for
+# ones another machine is writing and does not open them, so the id is fixed and must never change; the
+# host name tells accounts apart.
+RUN printf '%s\n' fabbc515660c46bfb634512712dabb68 | tee /var/lib/dbus/machine-id > /etc/machine-id
 
 # The agent and the ingress forwarder run from a copy of Node that their user can execute but not read.
 # The kernel starts a program it may not read as non-dumpable, so another process of the same user (the
@@ -103,4 +111,4 @@ EOF
 USER node
 WORKDIR /home/node
 VOLUME ["/home/node/.personal"]
-ENTRYPOINT ["tini", "--", "personal-agent-entrypoint"]
+ENTRYPOINT ["dumb-init", "--single-child", "--", "personal-agent-entrypoint"]
