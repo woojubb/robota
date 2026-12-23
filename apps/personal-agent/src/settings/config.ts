@@ -21,8 +21,8 @@ export interface IProviderProfile {
   readonly apiKeyEnv?: string;
   /**
    * What the operator states to the provider, read by its definition. `models` is keyed by model ID and
-   * states `contextWindow`, `maxOutput` and `price`: the way to give a window to a model no provider
-   * table lists, such as one reached through a gateway or a local server.
+   * states `contextWindow`, `maxInput`, `maxOutput` and `price`: the way to give a window to a model no
+   * provider table lists, such as one reached through a gateway or a local server.
    */
   readonly options?: Readonly<Record<string, TUniversalValue>>;
 }

@@ -49,6 +49,30 @@ describe('/effort', () => {
     });
   });
 
+  it('offers the levels of a model whose default nobody states, without naming one', async () => {
+    const applyModelOptions = vi.fn();
+    const host = createTestCommandHost({
+      session: {
+        applyModelOptions,
+        getModelEffort: () => 'auto',
+        getModelEffortCapability: () => ({
+          supportedEfforts: ['low', 'high'],
+          nativeControlId: 'test-control',
+        }),
+      },
+    });
+
+    const reported = await executeEffortCommand(host, '');
+    const chosen = await executeEffortCommand(host, 'high');
+
+    expect(reported.message).toBe('Effort: Auto');
+    expect(reported.data).toEqual({
+      effort: { selection: 'auto', effective: null, disposition: 'model-default' },
+    });
+    expect(chosen.message).toBe('Effort: High');
+    expect(applyModelOptions).toHaveBeenCalledWith({ effort: 'high' });
+  });
+
   it('reports the current explicit selection without changing it when there is no argument', async () => {
     const applyModelOptions = vi.fn();
     const host = createTestCommandHost({
@@ -103,7 +127,7 @@ describe('/effort', () => {
     expect(applyModelOptions).not.toHaveBeenCalled();
   });
 
-  it('follows a model switch: the choices are the new model\'s', async () => {
+  it("follows a model switch: the choices are the new model's", async () => {
     let capability = MEDIUM_DEFAULT;
     const applyModelOptions = vi.fn();
     const host = createTestCommandHost({
@@ -168,9 +192,7 @@ describe('/effort command entry', () => {
   it('lists the whole selection vocabulary, validated against the active model when it runs', () => {
     const entry = createEffortCommandEntry();
 
-    expect(entry.argumentHint).toBe(
-      'auto | none | minimal | low | medium | high | xhigh | max',
-    );
+    expect(entry.argumentHint).toBe('auto | none | minimal | low | medium | high | xhigh | max');
     expect(entry.subcommands?.map((subcommand) => subcommand.name)).toEqual([
       'auto',
       'none',

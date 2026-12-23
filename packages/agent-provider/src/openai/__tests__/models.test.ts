@@ -3,32 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { OPENAI_MODELS, OPENAI_TABLES } from '../models';
 import { createOpenAIProviderDefinition } from '../provider-definition';
 
-import type { IProviderModelEffortTable } from '@robota-sdk/agent-core';
-
-/** The effort literal as it stood before the facts moved into model rows. */
-const PREVIOUS_EFFORT_TABLE: IProviderModelEffortTable = {
-  verifiedAt: '2026-09-11',
-  sourceUrl: 'https://platform.openai.com/docs/api-reference/responses',
-  models: {
-    'gpt-5.1': {
-      supportedEfforts: ['none', 'low', 'medium', 'high'],
-      defaultEffort: 'none',
-      nativeControlId: 'responses.reasoning.effort',
-    },
-  },
-};
-
 describe('OpenAI model rows', () => {
-  it('projects the effort table the adapter published before the rows existed, plus the snapshot of its row', () => {
-    expect(OPENAI_TABLES.effort).toEqual({
-      ...PREVIOUS_EFFORT_TABLE,
-      models: {
-        ...PREVIOUS_EFFORT_TABLE.models,
-        'gpt-5.1-2025-11-13': PREVIOUS_EFFORT_TABLE.models['gpt-5.1'],
-      },
-    });
-  });
-
   it('dates each kind of fact by its own source', () => {
     const { sources, rows } = OPENAI_MODELS;
     const kinds = {
@@ -39,7 +14,7 @@ describe('OpenAI model rows', () => {
     for (const [kind, present] of Object.entries(kinds)) {
       if (present) expect(sources[kind as keyof typeof kinds]).toBeDefined();
     }
-    expect(OPENAI_TABLES.limits?.verifiedAt).toBe('2026-12-14');
+    expect(OPENAI_TABLES.limits?.verifiedAt).toBe('2026-12-24');
     expect(OPENAI_TABLES.price?.sourceUrl).toBe('https://developers.openai.com/api/docs/pricing');
   });
 
@@ -58,7 +33,18 @@ describe('OpenAI model rows', () => {
       expect(OPENAI_TABLES.limits?.models[entry.id]?.contextWindow).toBeGreaterThan(0);
       expect(OPENAI_MODELS.snapshots?.[entry.id]).toBeUndefined();
     }
-    expect(OPENAI_TABLES.catalog.find((entry) => entry.id === 'o3')?.lifecycle).toBe('unavailable');
+    const withLifecycle = (lifecycle: string): string[] =>
+      OPENAI_TABLES.catalog.filter((entry) => entry.lifecycle === lifecycle).map(({ id }) => id);
+    expect(withLifecycle('unavailable')).toEqual(['o3']);
+    expect(withLifecycle('deprecated')).toEqual([
+      'gpt-5.4-nano',
+      'gpt-5.3-codex',
+      'gpt-5.1',
+      'gpt-4.1',
+      'gpt-4.1-mini',
+      'gpt-4o',
+      'gpt-4o-mini',
+    ]);
   });
 
   it('still discovers models live instead of offering a catalog', () => {

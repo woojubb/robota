@@ -235,10 +235,14 @@ export abstract class AbstractAIProvider<TConfig = IProviderRuntimeConfig> imple
     const stated = ownEntry(this.statedModels, model);
     const table = ownEntry(this.limitsTable()?.models, model);
     const contextWindow = stated?.contextWindow ?? table?.contextWindow;
+    const maxInput = stated?.maxInput ?? table?.maxInput;
     const maxOutput = stated?.maxOutput ?? table?.maxOutput;
-    if (contextWindow === undefined && maxOutput === undefined) return undefined;
+    if (contextWindow === undefined && maxInput === undefined && maxOutput === undefined) {
+      return undefined;
+    }
     return {
       ...(contextWindow !== undefined ? { contextWindow } : {}),
+      ...(maxInput !== undefined ? { maxInput } : {}),
       ...(maxOutput !== undefined ? { maxOutput } : {}),
     };
   }

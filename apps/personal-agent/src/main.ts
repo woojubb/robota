@@ -13,6 +13,8 @@ import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
+import { resolveContextWindow } from '@robota-sdk/agent-core';
+
 import { createConnectedWebSearchTool } from './connectors/tools.js';
 
 import { ensureStateDir, resolveStateDir } from './base/host/node/state-dir.js';
@@ -267,7 +269,7 @@ async function runAgent(options: IRunAgentOptions): Promise<number> {
     stateDir,
     managedProvider === undefined ? merged : environment,
   );
-  const contextWindow = serving.provider.modelLimits?.(profile.model)?.contextWindow;
+  const contextWindow = resolveContextWindow(undefined, serving.provider, profile.model);
   const activity = channel === undefined ? undefined : createUnitActivity();
   const capabilities = createPersonalCapabilities({
     stateDir,

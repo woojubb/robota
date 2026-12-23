@@ -296,15 +296,26 @@ export class OpenAIProvider extends AbstractAIProvider {
     return OPENAI_TABLES.limits;
   }
 
-  /** The table is the standard tier's list price: a selected service tier has no price here. */
+  /**
+   * The table is the standard tier's list price with the default cache lifetime: another service tier
+   * or cache lifetime has no price here.
+   */
   protected override priceTable(): IProviderModelPriceTable | undefined {
-    return this.selectsNonStandardServiceTier() ? undefined : OPENAI_TABLES.price;
+    return this.selectsNonStandardServiceTier() || this.selectsLongerCacheLifetime()
+      ? undefined
+      : OPENAI_TABLES.price;
   }
 
   /** The tier is chosen through the extra request body; unset, null and `default` are the standard tier. */
   private selectsNonStandardServiceTier(): boolean {
     const tier = this.extraBody?.['service_tier'];
     return tier !== undefined && tier !== null && tier !== 'default';
+  }
+
+  /** The lifetime is chosen there too; unset and `30m` are the default, and a longer one costs more to write. */
+  private selectsLongerCacheLifetime(): boolean {
+    const cache = this.extraBody?.['prompt_cache_options'] as { ttl?: unknown } | null | undefined;
+    return cache?.ttl != null && cache.ttl !== '30m';
   }
 
   private resolveEffortOptions(options: IChatOptions | undefined): IChatOptions | undefined {

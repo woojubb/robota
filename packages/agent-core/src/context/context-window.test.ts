@@ -24,6 +24,16 @@ describe('resolveContextWindow', () => {
     ).toBeUndefined();
   });
 
+  it('plans against the most input the model accepts where that is less than its window', () => {
+    const declares = (contextWindow: number | undefined, maxInput: number) => ({
+      modelLimits: () => ({ ...(contextWindow !== undefined && { contextWindow }), maxInput }),
+    });
+    expect(resolveContextWindow(undefined, declares(400_000, 272_000), 'm')).toBe(272_000);
+    expect(resolveContextWindow(undefined, declares(200_000, 272_000), 'm')).toBe(200_000);
+    expect(resolveContextWindow(undefined, declares(undefined, 272_000), 'm')).toBe(272_000);
+    expect(resolveContextWindow(300_000, declares(400_000, 272_000), 'm')).toBe(300_000);
+  });
+
   it('treats a non-positive or non-finite number as no statement', () => {
     expect(resolveContextWindow(0, { modelLimits: () => ({ contextWindow: 9_000 }) }, 'm')).toBe(
       9_000,

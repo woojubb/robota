@@ -89,7 +89,7 @@ The provider definition states the vendor SDK's default endpoint host/port on th
 
 #### Reasoning effort is verified per-model, not assumed
 
-The framework threads a per-call reasoning-effort selection through chat options. This package owns a source-dated exact-model table and applies native effort control only for the official Responses endpoint against a verified model. `auto` resolves to the documented model default but omits the native effort field entirely. An unknown model, a Chat Completions surface, or a custom base URL is reported `not-applied` and emits no native control — support is never inferred from protocol compatibility alone.
+The framework threads a per-call reasoning-effort selection through chat options. This package owns a source-dated exact-model table and applies native effort control only for the official Responses endpoint against a verified model. `auto` resolves to the model default, named only where the vendor documents it, and omits the native effort field entirely. An unknown model, a Chat Completions surface, or a custom base URL is reported `not-applied` and emits no native control — support is never inferred from protocol compatibility alone.
 
 When a selection resolves to `auto`/model-default or `not-applied`, a statically-set native effort field is treated as a conflict and rejected: silently keeping it would send a native control while reporting that none was sent.
 

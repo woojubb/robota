@@ -20,18 +20,18 @@ const NO_EFFORT_LEVELS = 'This model has no effort levels, so it uses its defaul
 function effortChoices(
   capability: IModelEffortCapability | undefined,
 ): readonly TEffortSelection[] {
-  if (capability === undefined || !capability.supportedEfforts.includes(capability.defaultEffort)) {
-    return [];
-  }
-  return ['auto', ...capability.supportedEfforts];
+  if (capability === undefined) return [];
+  const { supportedEfforts, defaultEffort } = capability;
+  if (defaultEffort !== undefined && !supportedEfforts.includes(defaultEffort)) return [];
+  return ['auto', ...supportedEfforts];
 }
 
-/** The tier the selection means for this model: `auto` is the model's own default. */
+/** The tier the selection means for this model: `auto` is the model's own default, null if not stated. */
 function effectiveEffort(
   selection: TEffortSelection,
   capability: IModelEffortCapability,
 ): TModelEffort | null {
-  if (selection === 'auto') return capability.defaultEffort;
+  if (selection === 'auto') return capability.defaultEffort ?? null;
   return capability.supportedEfforts.includes(selection) ? selection : null;
 }
 
@@ -40,10 +40,12 @@ function formatEffortMessage(
   capability: IModelEffortCapability,
 ): string {
   const effective = effectiveEffort(selection, capability);
+  if (selection === 'auto') {
+    return effective === null ? 'Effort: Auto' : `Effort: Auto (${EFFORT_LEVEL_LABELS[effective]})`;
+  }
   if (effective === null) {
     return `Effort: ${EFFORT_LEVEL_LABELS[selection]}, which this model does not offer (it supports: ${effortChoices(capability).join(', ')}).`;
   }
-  if (selection === 'auto') return `Effort: Auto (${EFFORT_LEVEL_LABELS[effective]})`;
   return `Effort: ${EFFORT_LEVEL_LABELS[selection]}`;
 }
 
@@ -57,7 +59,7 @@ function effortData(
       selection,
       effective,
       disposition:
-        effective === null ? 'not-applied' : selection === 'auto' ? 'model-default' : 'exact',
+        selection === 'auto' ? 'model-default' : effective === null ? 'not-applied' : 'exact',
     },
   };
 }

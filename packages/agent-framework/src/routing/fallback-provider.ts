@@ -10,7 +10,11 @@
  * same run go straight to that model, and the next run starts on the primary again.
  */
 
-import { classifyProviderFailure, ExecutionCapabilityError } from '@robota-sdk/agent-core';
+import {
+  classifyProviderFailure,
+  ExecutionCapabilityError,
+  resolveContextWindow,
+} from '@robota-sdk/agent-core';
 
 import { runWithRoleFallback } from './role-model-routing.js';
 
@@ -283,8 +287,8 @@ export class FallbackProvider implements IAIProvider {
    * candidate states for its own model.
    */
   private keepsContextWindow(requested: string, candidate: string, provider: IAIProvider): boolean {
-    const candidateWindow = provider.modelLimits?.(candidate)?.contextWindow;
-    const requestedWindow = this.primary.modelLimits?.(requested)?.contextWindow;
+    const candidateWindow = resolveContextWindow(undefined, provider, candidate);
+    const requestedWindow = resolveContextWindow(undefined, this.primary, requested);
     if (candidateWindow === undefined || requestedWindow === undefined) return false;
     return candidateWindow >= requestedWindow;
   }
