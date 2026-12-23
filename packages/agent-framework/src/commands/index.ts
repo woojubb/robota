@@ -91,7 +91,6 @@ export { resolveProviderEnvironment } from '../command-api/provider/provider-env
 export type { TProviderEnvironment } from '../command-api/provider/provider-environment.js';
 export {
   createProviderFromSettings,
-  ProviderConfigError,
   readMergedProviderSettings,
   readProviderSettings,
   resolveEnvDefaultProvider,

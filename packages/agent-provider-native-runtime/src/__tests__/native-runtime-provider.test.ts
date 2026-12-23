@@ -14,7 +14,12 @@ import { dirname, join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 
-import { advanceManagedBinding, ManagedTurnRefusedError } from '@robota-sdk/agent-core';
+import {
+  advanceManagedBinding,
+  ConfigurationError,
+  ManagedTurnRefusedError,
+  ProviderError,
+} from '@robota-sdk/agent-core';
 import { runProcessEndNow } from '@robota-sdk/agent-core/node';
 import type {
   IManagedConnectionBinding,
@@ -623,6 +628,33 @@ describe('NativeRuntimeProvider', () => {
       'no credential is configured',
     );
     expect(fake.queries).toEqual([]);
+  });
+
+  it('names the setup as the cause of a refusal that stands until the setup changes', async () => {
+    const { fake } = provider({ frames: [], final: 'Done.' });
+    const prepared = (
+      credential: string | undefined,
+      dependencies: Partial<typeof fake.dependencies>,
+    ) =>
+      new NativeRuntimeProvider(
+        {
+          name: 'native-runtime',
+          credential,
+          nativeRoot: '/fake/root',
+          scratchRoot,
+          maxLiveConnections: 4,
+        },
+        { ...fake.dependencies, ...dependencies },
+      ).prepare(turnInput(), fakeHost().host.signal);
+    const cause = expect.any(ConfigurationError) as unknown;
+    await expect(prepared(undefined, {})).rejects.toMatchObject({
+      message: 'Provider Error (native-runtime): no credential is configured',
+      cause,
+    });
+    const notInstalled = new ProviderError('the root is not installed', 'native-runtime');
+    await expect(
+      prepared('key', { loadRuntime: () => Promise.reject(notInstalled) }),
+    ).rejects.toMatchObject({ message: notInstalled.message, cause });
   });
 
   it('refuses parts on the system text of a first turn before starting a process', async () => {

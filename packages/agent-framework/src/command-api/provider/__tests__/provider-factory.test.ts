@@ -11,7 +11,8 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { ProviderConfigError, readProviderSettings } from '../provider-factory.js';
+import { ProviderConfigError } from '../../../config/provider-config-error.js';
+import { readProviderSettings } from '../provider-factory.js';
 
 describe('readProviderSettings error typing', () => {
   let cwd: string | undefined;

@@ -6,6 +6,7 @@ import {
 
 import { resolveProviderEnvironment } from './provider-environment.js';
 import { readMergedProviderSettingsFromSources, resolveActiveProvider } from './provider-merge.js';
+import { ProviderConfigError } from '../../config/provider-config-error.js';
 
 import type { TProviderEnvironment } from './provider-environment.js';
 import type { TProviderSettingsDocument } from './provider-settings.js';
@@ -26,17 +27,6 @@ export interface IReadProviderSettingsOptions<P extends TExecutionProvider = IAI
    * as unset: no env-default provider is found and a profile's environment credential comes up empty.
    */
   env?: TProviderEnvironment;
-}
-
-/**
- * Missing or unusable provider configuration at session start.
- * Typed so callers can map it to a distinct exit code without message matching.
- */
-export class ProviderConfigError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'ProviderConfigError';
-  }
 }
 
 export function readMergedProviderSettings(
@@ -102,7 +92,9 @@ export function readProviderSettings(
     return envDefault;
   }
 
-  throw new ProviderConfigError('No provider configuration found. Configure a provider before starting a session.');
+  throw new ProviderConfigError(
+    'No provider configuration found. Configure a provider before starting a session.',
+  );
 }
 
 export function createProviderFromSettings<D extends TProviderDefinition = IProviderDefinition>(

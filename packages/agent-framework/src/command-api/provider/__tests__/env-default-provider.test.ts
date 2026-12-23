@@ -13,11 +13,8 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import {
-  ProviderConfigError,
-  readProviderSettings,
-  resolveEnvDefaultProvider,
-} from '../provider-factory.js';
+import { ProviderConfigError } from '../../../config/provider-config-error.js';
+import { readProviderSettings, resolveEnvDefaultProvider } from '../provider-factory.js';
 import { createTrustedProjectAccessFixture } from '../../../testing/trusted-project-state-fixture.js';
 import { TEST_PROJECT_SETTINGS_PATHS } from '../../../testing/project-settings-path-fixture.js';
 import { createWorkspaceProjectSettingsSources } from '../../../config/settings-source.js';

@@ -18,6 +18,7 @@ import type {
 } from '@robota-sdk/agent-session';
 
 import { hostSessionPorts } from './host-session-ports.js';
+import { ProviderConfigError } from '../config/provider-config-error.js';
 import { requireFrameworkHost } from '../host/require-framework-host.js';
 import { sandboxApprovalFor } from './sandbox-approval.js';
 import { sessionAdvisorAccess } from '../advisor/advisor-tool.js';
@@ -110,13 +111,13 @@ function sessionExecution(options: ICreateSessionOptions, sessionId: string): TS
       : { providerOwnership: execution.providerOwnership };
   if (isManagedRunProvider(provider)) {
     if (journals === undefined)
-      throw new Error(
+      throw new ProviderConfigError(
         'A managed provider needs `execution.journals`: the durable journals its turns are recorded in.',
       );
     return { provider, ...ownership, executionJournal: journalPort(options, sessionId, journals) };
   }
   if (execution?.helperProvider !== undefined)
-    throw new Error(
+    throw new ProviderConfigError(
       'A helper provider is for a managed provider: a model-step provider runs its own side requests.',
     );
   return {
@@ -159,7 +160,7 @@ export async function createSession(
 ): Promise<ICreateSessionResult> {
   requireFrameworkHost(options.host, 'createSession');
   if (!options.provider) {
-    throw new Error(
+    throw new ProviderConfigError(
       'provider is required. SDK is provider-neutral — consumer must create and pass a provider instance.',
     );
   }

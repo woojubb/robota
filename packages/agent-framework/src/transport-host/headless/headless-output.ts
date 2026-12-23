@@ -1,5 +1,18 @@
-import { isManagedRunProvider, resolveModelEffort } from '@robota-sdk/agent-core';
+import {
+  AgentRuntimeError,
+  AuthenticationError,
+  isExecutionControlError,
+  isManagedRunProvider,
+  ModelNotAvailableError,
+  NetworkError,
+  resolveModelEffort,
+  ToolResultAdmissionError,
+} from '@robota-sdk/agent-core';
+import { ExecutionJournalStoreError } from '@robota-sdk/agent-session';
 
+import { ProviderConfigError } from '../../config/provider-config-error.js';
+import { SettingsParseError } from '../../config/settings-parse-error.js';
+import { SettingsSchemaError } from '../../config/settings-schema-error.js';
 import { EFFORT_LEVEL_LABELS } from '../../effort/effort-resolution.js';
 
 import type { IHeadlessSession } from './headless-session.js';
@@ -103,13 +116,51 @@ export function createJsonFormatHandlers(
   };
 }
 
-export function resolveErrorCode(error: Error): string {
-  const msg = error.message.toLowerCase();
-  if (msg.includes('api key') || msg.includes('no provider') || msg.includes('provider')) {
+const MAX_WRAP_DEPTH = 8;
+
+/** The code an error's own type states, or undefined when it leaves the failure to the provider. */
+function codeOfType(error: Error): 'config_error' | 'tool_error' | undefined {
+  // Their categories say who can act on them; each is still how a provider call failed.
+  if (
+    error instanceof AuthenticationError ||
+    error instanceof ModelNotAvailableError ||
+    error instanceof NetworkError
+  ) {
+    return undefined;
+  }
+  if (error instanceof AgentRuntimeError) {
+    if (error.category === 'provider') return undefined;
+    return error.category === 'user' ? 'config_error' : 'tool_error';
+  }
+  if (
+    error instanceof ProviderConfigError ||
+    error instanceof SettingsParseError ||
+    error instanceof SettingsSchemaError
+  ) {
     return 'config_error';
   }
-  if (msg.includes('tool') || msg.includes('execution')) {
+  if (
+    isExecutionControlError(error) ||
+    error instanceof ExecutionJournalStoreError ||
+    error instanceof ToolResultAdmissionError
+  ) {
     return 'tool_error';
+  }
+  return undefined;
+}
+
+/**
+ * What failed the run: `config_error` for a setup no call can be made with, `tool_error` for the
+ * host's own execution, and `api_error` for the provider call. Told by the type of the error, or of
+ * the nearest one it wraps that states one. A provider may throw any error, so one that states
+ * nothing is the call's.
+ */
+export function resolveErrorCode(error: Error): string {
+  let layer: unknown = error;
+  for (let depth = 0; depth < MAX_WRAP_DEPTH && layer instanceof Error; depth++) {
+    const code = codeOfType(layer);
+    if (code !== undefined) return code;
+    layer = layer.cause ?? (layer as { originalError?: unknown }).originalError;
   }
   return 'api_error';
 }

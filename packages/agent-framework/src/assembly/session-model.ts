@@ -1,3 +1,5 @@
+import { ProviderConfigError } from '../config/provider-config-error.js';
+
 import type { ICreateSessionOptions } from './create-session-types.js';
 
 /**
@@ -12,7 +14,7 @@ export function requireSessionModel(
 ): string {
   const model = options.model ?? options.config.provider?.model;
   if (model === undefined || model === '') {
-    throw new Error(
+    throw new ProviderConfigError(
       'createSession requires a model: pass `model`, or name one in the current provider profile ' +
         'of the settings. The framework has no default model.',
     );

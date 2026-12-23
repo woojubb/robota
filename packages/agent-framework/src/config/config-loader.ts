@@ -17,8 +17,10 @@
  * lists to none.
  */
 import { mergeSettingsWithHookSources } from './config-merge.js';
+import { ProviderConfigError } from './provider-config-error.js';
 import { readSettingsLayers } from './settings-inspection.js';
 import { SettingsParseError } from './settings-parse-error.js';
+import { SettingsSchemaError } from './settings-schema-error.js';
 
 import type { IHookDefinitionSource } from './config-merge.js';
 import type { TSettings, TEnvResolvedSettings, IResolvedConfig } from './config-types.js';
@@ -133,7 +135,7 @@ function resolveProvider(merged: TEnvResolvedSettings): IResolvedConfig['provide
     return resolveActiveProviderProfile(merged);
   }
   if (merged.provider !== undefined) {
-    throw new Error(
+    throw new ProviderConfigError(
       'Legacy flat "provider" settings are not supported. Migrate to "currentProvider" + "providers" format.',
     );
   }
@@ -145,14 +147,16 @@ function resolveActiveProviderProfile(
 ): NonNullable<IResolvedConfig['provider']> {
   const currentProvider = merged.currentProvider;
   if (currentProvider === undefined) {
-    throw new Error('currentProvider is required');
+    throw new ProviderConfigError('currentProvider is required');
   }
   const profile = merged.providers?.[currentProvider];
   if (profile === undefined) {
-    throw new Error(`currentProvider "${currentProvider}" was not found in providers`);
+    throw new ProviderConfigError(
+      `currentProvider "${currentProvider}" was not found in providers`,
+    );
   }
   if (profile.type === undefined) {
-    throw new Error(`Provider profile "${currentProvider}" is missing type`);
+    throw new ProviderConfigError(`Provider profile "${currentProvider}" is missing type`);
   }
   return {
     name: profile.type,
@@ -216,7 +220,7 @@ export async function loadConfigWithHookSources(
   for (const layer of layers) {
     if (layer.state === 'absent') continue;
     if (layer.state === 'schema-invalid' || layer.settings === undefined) {
-      throw new Error(`Invalid settings in ${layer.source.displayName}: ${layer.schemaMessage}`);
+      throw new SettingsSchemaError(layer.source.displayName, layer.schemaMessage);
     }
     parsedLayers.push({
       settings: resolveEnvRefs(layer.settings, environment),

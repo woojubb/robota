@@ -18,7 +18,8 @@ import { createTrustedProjectAccessFixture } from '../../../testing/trusted-proj
 import { TEST_PROJECT_SETTINGS_PATHS } from '../../../testing/project-settings-path-fixture.js';
 import { getWorkspaceProjectReader } from '../../../workspace-trust/index.js';
 import { readMergedProviderSettingsFromSources } from '../provider-merge.js';
-import { readProviderSettings, ProviderConfigError } from '../provider-factory.js';
+import { ProviderConfigError } from '../../../config/provider-config-error.js';
+import { readProviderSettings } from '../provider-factory.js';
 
 import type { TSettingsSource } from '../../../config/settings-source.js';
 
