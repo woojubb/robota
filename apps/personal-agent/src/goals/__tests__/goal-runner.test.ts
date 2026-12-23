@@ -1,5 +1,10 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { GoalBook } from '../book.js';
 import { createMemoryGoalStore } from '../../testing/goals-memory-store.js';
+import { startHarness } from '../../testing/harness.js';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createApprovalRegistry } from '../approvals.js';
@@ -17,7 +22,8 @@ type THandler = (event: never) => void;
 
 /**
  * A session that raises one permission prompt when it runs, then waits until that prompt is settled
- * (answered, refused by a backstop, or aborted) before it ends its turn, as a real session does.
+ * (answered, refused by a backstop, or aborted) before it ends its turn, as a real session does. An
+ * aborted turn resolves too, with the partial result it says was interrupted.
  */
 function promptingSession(
   request: { toolName: string; toolArgs: Record<string, unknown>; executionId?: string } = {
@@ -32,6 +38,7 @@ function promptingSession(
   let settle: (approved: boolean) => void = () => undefined;
   const settled = new Promise<boolean>((resolve) => (settle = resolve));
   let open = true;
+  let aborted = false;
   const resolve = (approved: boolean): void => {
     if (!open) return;
     open = false;
@@ -51,11 +58,18 @@ function promptingSession(
       );
       return {
         turnId: 't1',
-        completed: settled.then((approved) => ({ response: approved ? 'Bought.' : 'Not bought.' })),
+        completed: settled.then((approved) =>
+          aborted
+            ? { response: '', interrupted: true }
+            : { response: approved ? 'Bought.' : 'Not bought.' },
+        ),
       };
     },
     resolvePermission: (_id: string, approved: boolean) => resolve(approved),
-    abort: () => resolve(false),
+    abort: () => {
+      aborted = true;
+      resolve(false);
+    },
     shutdown: async () => undefined,
   };
   return { session: session as unknown as TRunSession, backstop: () => resolve(false) };
@@ -875,7 +889,7 @@ describe('goal runner', () => {
         new Promise<false>((resolve) => setTimeout(() => resolve(false), 100)),
       ]);
       expect(settled).toBe(true);
-      expect((await book.get(runningGoal.id))?.status).toBe('done');
+      expect((await book.runs(runningGoal.id))[0]?.outcome).toBe('interrupted');
     } finally {
       runner.interrupt(otherGoal.id);
       release();
@@ -977,7 +991,12 @@ describe('goal runner', () => {
     await pendingApproval(book);
     runner.interrupt();
     await runner.settled();
-    expect((await book.runs(goal.id))[0]?.report).toBe('Not bought.');
+    expect((await book.runs(goal.id))[0]).toMatchObject({
+      outcome: 'interrupted',
+      report: 'The run was stopped.',
+    });
+    // What the person stopped does not start again by itself.
+    expect((await book.get(goal.id))?.status).toBe('failed');
     // Not stopped: a goal made afterwards still runs.
     stub = promptingSession();
     await book.create({ title: 'Again', instructions: 'Buy more tickets' });
@@ -1027,7 +1046,7 @@ describe('goal runner', () => {
     const approval = await pendingApproval(book);
     await runner.stop();
     expect((await book.feedItem(approval.id))?.approval?.state).toBe('expired');
-    expect((await book.runs(goal.id))[0]?.report).toBe('Not bought.');
+    expect((await book.runs(goal.id))[0]?.outcome).toBe('interrupted');
     expect(await runner.runDue()).toBe(0);
   });
 
@@ -1058,6 +1077,83 @@ describe('goal runner', () => {
 });
 
 describe('goal runner stopping', () => {
+  it.each([
+    ['runs once', {}],
+    ['repeats', { everyMinutes: 1440 }],
+  ])(
+    'keeps the work of a goal that %s for the next start, and tells nobody',
+    async (_which, rhythm) => {
+      const root = mkdtempSync(join(tmpdir(), 'personal-goal-stopped-'));
+      let harness = await startHarness({ stateDir: root });
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      try {
+        const goals = harness.capabilities.goals;
+        const goal = await goals.create({ title: 'Report', instructions: 'Report.', ...rhythm });
+        const asked = new Promise<void>((reached) => {
+          harness.model.script(async () => {
+            reached();
+            await held;
+            return { text: 'Too late.' };
+          });
+        });
+        expect(await harness.capabilities.runner()!.runDue()).toBe(1);
+        await asked;
+        const closing = harness.close();
+        release();
+        await closing;
+        expect((await goals.runs(goal.id)).map((run) => run.outcome)).toEqual(['interrupted']);
+        expect((await goals.get(goal.id))?.status).toBe('active');
+        expect(await goals.feed()).toEqual([]);
+
+        harness = await startHarness({ stateDir: root });
+        harness.model.script({ text: 'The report.' });
+        expect(await harness.capabilities.runner()!.runDue()).toBe(1);
+        await harness.capabilities.runner()!.settled();
+        expect((await harness.capabilities.goals.feed()).map((item) => item.body)).toEqual([
+          'The report.',
+        ]);
+      } finally {
+        release();
+        await harness.close();
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+    20_000,
+  );
+
+  it('keeps the report of a turn that ended before the stop, though its records were not written', async () => {
+    const book = new GoalBook({ store: createMemoryGoalStore() });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const setApproval = book.setApproval.bind(book);
+    vi.spyOn(book, 'setApproval').mockImplementation(async (...args) => {
+      await held;
+      return setApproval(...args);
+    });
+    const onReport = vi.fn();
+    const stub = promptingSession();
+    const runner = createGoalRunner({
+      action: CONNECTOR_ACTION_CALLS,
+      runs: createRunList(),
+      activity: createUnitActivity(),
+      book,
+      approvals: createApprovalRegistry(book),
+      openSession: () => stub.session,
+      onReport,
+    });
+    const goal = await book.create({ title: 'Buy', instructions: 'Buy tickets' });
+    await runner.runDue();
+    await pendingApproval(book);
+    stub.backstop();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const stopping = runner.stop();
+    release();
+    await stopping;
+    expect((await book.runs(goal.id))[0]).toMatchObject({ outcome: 'done', report: 'Not bought.' });
+    expect(onReport).toHaveBeenCalledTimes(1);
+  });
+
   it('does not start the work of a run that was opening while the runner stopped', async () => {
     const book = new GoalBook({ store: createMemoryGoalStore() });
     let submitted = 0;

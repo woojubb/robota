@@ -163,7 +163,7 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
       run,
       'interrupted',
       'The run was stopped.',
-      stopped ? { resumeCaseOwner: options.ownerId ?? 'local' } : {},
+      stopped ? { resumeOwner: options.ownerId ?? 'local' } : {},
     );
 
   /** A goal waits while any of its approvals does, and works again once none is left. */
@@ -371,16 +371,18 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
     session.on('prompt_resolved', onResolved as never);
     let outcome: 'done' | 'failed' | 'interrupted' = 'done';
     let report: string;
-    let settledBeforeShutdown = false;
+    // What ended a turn before its work was done: the agent stopping, or the person's Stop.
+    let cutShort: 'agent-stop' | 'interrupt' | undefined;
     try {
       // A run that was starting while the runner stopped ends here instead of working unwatched.
       if (stopped) throw new Error('the agent was stopping');
       const handle = await session.submit(goal.instructions);
       const result = await handle.completed;
-      settledBeforeShutdown = !stopped;
+      if (result.interrupted === true) cutShort = stopped ? 'agent-stop' : 'interrupt';
       report = result.response.trim() === '' ? EMPTY_REPORT : result.response.trim();
     } catch (error) {
-      settledBeforeShutdown = !stopped;
+      if (stopped) cutShort = 'agent-stop';
+      else if (control.cancelled) cutShort = 'interrupt';
       outcome = 'failed';
       report = `The run failed: ${error instanceof Error ? error.message : String(error)}`;
     } finally {
@@ -389,12 +391,7 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
       session.off('prompt_resolved', onResolved as never);
     }
     await chain;
-    if (
-      stopped &&
-      !settledBeforeShutdown &&
-      goal.caseId !== undefined &&
-      run.caseAnswerId !== undefined
-    ) {
+    if (cutShort === 'agent-stop' || (cutShort === 'interrupt' && !approvalFailed)) {
       outcome = 'interrupted';
       report = 'The run was stopped.';
     } else if (approvalFailed) {
@@ -407,12 +404,14 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
     }
     // Judged once, before the report is announced: a host's bookkeeping about the run may depend on it.
     const quiet = outcome === 'done' && (await kindOf(goal)?.quiet?.(goal)) === true;
+    // Work the agent's stop cut short goes on at its next start, so there is nothing to tell yet.
+    const resumes = cutShort === 'agent-stop';
     await book.finishRun(run, outcome, report, {
       quiet,
-      ...(outcome === 'interrupted' ? { resumeCaseOwner: options.ownerId ?? 'local' } : {}),
+      ...(resumes && { resumeOwner: options.ownerId ?? 'local' }),
     });
     try {
-      options.onReport?.(goal, report, { quiet });
+      if (!resumes) options.onReport?.(goal, report, { quiet });
     } catch {
       // allow-fallback: telling the person elsewhere must never undo a finished run.
     }
