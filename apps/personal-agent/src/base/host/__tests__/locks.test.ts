@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { leaveProcessMarker } from '@robota-sdk/agent-os/node-lock/testing';
+import { holdProcessMarker, leaveProcessMarker } from '@robota-sdk/agent-os/node-lock/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RefusedError } from '../../kernel/refused.js';
@@ -198,6 +198,43 @@ describe('what an agent that ended left behind', () => {
     expect(recover).not.toHaveBeenCalled();
     agent.close();
   });
+
+  // An agent stops looking at nobody: whichever of the two marks the folder lists first, the one that
+  // ended is recorded as ended beside one that runs.
+  it.each([
+    [
+      'before',
+      '11111111-1111-4111-8111-111111111111.live',
+      '99999999-9999-4999-8999-999999999999.live',
+    ],
+    [
+      'after',
+      '99999999-9999-4999-8999-999999999999.live',
+      '11111111-1111-4111-8111-111111111111.live',
+    ],
+  ])(
+    'is cleared when its mark is named %s that of an agent that runs',
+    async (_order, ended, running) => {
+      const held = [ended, running]
+        .sort()
+        .map((name) => [name, holdProcessMarker(presenceLocks(), name)] as const);
+      held.find(([name]) => name === ended)?.[1].abandon();
+      const agent = createAgentPresence(root);
+      const recover = vi.fn(async () => undefined);
+      try {
+        await agent.enter(recover);
+        expect(agent.others()).toBe(true);
+        expect(recover).not.toHaveBeenCalled();
+        expect(agent.stoppedOwners()).toEqual([ended]);
+        expect(
+          [...createStateFiles(join(root, '.agent-presence'), { tighten: false }).locks()].sort(),
+        ).toEqual([agent.id, running].sort());
+      } finally {
+        agent.close();
+        for (const [, mark] of held) mark.abandon();
+      }
+    },
+  );
 
   it('is kept when its file does not say who held it', async () => {
     mkdirSync(presenceLocks(), { recursive: true });

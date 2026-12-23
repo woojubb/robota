@@ -32,13 +32,11 @@ export function createAgentPresence(stateDir: string) {
       return files.exists(stoppedName(id));
     }
   };
+  /** Whether another agent may still run. Every mark is looked at, whatever the folder lists first. */
   const others = (): boolean => {
     try {
-      for (const entry of files.locks()) {
-        if (entry === name || !entry.endsWith('.live')) continue;
-        if (!markExited(entry)) return true;
-      }
-      return false;
+      const marks = files.locks().filter((entry) => entry !== name && entry.endsWith('.live'));
+      return marks.filter((entry) => !markExited(entry)).length > 0;
     } catch {
       // An unobservable agent may still own a prompt.
       return true;
