@@ -31,7 +31,7 @@ import type {
 export const PROCESS_MARKER_SUFFIX = '.owner';
 /** A name is one path component: letters, digits, dot, underscore or hyphen, starting with a letter or digit. */
 const MARKER_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
-/** Publish, look and remove again at most this often before answering with what stands. */
+/** Look, remove and publish again at most this often before answering with what stands. */
 const MAX_ATTEMPTS = 8;
 
 /** Raised for a name that is not one path component, or a marker folder that is not a real one. */
@@ -58,15 +58,16 @@ class FolderProcessMarkers implements IProcessMarkers {
     }
     const path = this.#markerPath(name, true);
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
-      const handle = publishMarker(path, leaseDigest);
-      if (handle !== undefined) return { status: 'acquired', handle };
+      // Looked at before anything is written: a refusal creates no file, however often it is asked.
       const look = lookAtMarker(path);
-      if (look.state === 'absent') continue;
       if (look.state === 'free' && look.holder.liveness === 'gone') {
         removeFreeMarker(path, look.file);
-        continue;
+      } else if (look.state !== 'absent') {
+        return { status: 'held', holder: holderFound(look) };
       }
-      return { status: 'held', holder: holderFound(look) };
+      // Nothing stands there now. Another publisher may still be first, and then the look starts over.
+      const handle = publishMarker(path, leaseDigest);
+      if (handle !== undefined) return { status: 'acquired', handle };
     }
     return { status: 'held', holder: { self: false, liveness: 'unknown' } };
   }

@@ -111,6 +111,31 @@ describe('a marker one process holds', () => {
     });
   });
 
+  it('creates nothing in the folder when it is refused a name that stands', () => {
+    const directory = folder();
+    const markers = createProcessMarkers(directory);
+    acquired(markers.acquire('held_here'));
+    const other = holdProcessMarker(directory, 'held_elsewhere');
+    cleanups.push(() => other.abandon());
+    leaveProcessMarker(directory, 'unknown', { hostname: 'another-machine', bootId: 'its-boot' });
+    const standing = readdirSync(directory).sort();
+    // A file created and removed again still moves the folder's modification time on. The pause
+    // puts that change past the coarsest clock a filesystem stamps a folder with.
+    const modified = (): bigint => statSync(directory, { bigint: true }).mtimeNs;
+    const before = modified();
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30);
+
+    for (const [name, holder] of [
+      ['held_here', { self: true, liveness: 'alive' }],
+      ['held_elsewhere', { self: false, liveness: 'alive' }],
+      ['unknown', { self: false, liveness: 'unknown' }],
+    ] as const) {
+      expect(markers.acquire(name)).toMatchObject({ status: 'held', holder });
+    }
+    expect(modified()).toBe(before);
+    expect(readdirSync(directory).sort()).toEqual(standing);
+  });
+
   it('answers for a marker of its own from the files it holds open, and asks the kernel about another', () => {
     const directory = folder();
     const markers = createProcessMarkers(directory);
