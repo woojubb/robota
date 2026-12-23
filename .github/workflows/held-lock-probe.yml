@@ -1,6 +1,6 @@
 name: Held lock probe
 # Temporary: runs the personal agent's image smoke and the host's acceptance script on hosted runners,
-# on the container backend and on a VM backend. Removed before the pull request merges. Run marker: 1
+# on the container backend and on a VM backend. Removed before the pull request merges. Run marker: 2
 on:
   push:
     branches: [refactor/ownership-is-a-held-lock]
@@ -47,8 +47,69 @@ jobs:
         env:
           BACKEND: ${{ matrix.backend }}
         run: |
-          if [ "$BACKEND" = vm ]; then export ACCEPTANCE_VM_RUNTIME=io.containerd.kata.v2; fi
-          sudo -E env "PATH=$PATH" node docker/personal-agent-host/acceptance.mjs
+          keep=''
+          if [ "$BACKEND" = vm ]; then
+            export ACCEPTANCE_VM_RUNTIME=io.containerd.kata.v2
+            keep=--keep
+          fi
+          sudo -E env "PATH=$PATH" node docker/personal-agent-host/acceptance.mjs $keep
+      - name: What was left when it failed
+        if: failure()
+        run: |
+          docker ps -a --format '{{.Names}}\t{{.Image}}\t{{.Status}}'
+          docker events --since 40m --until 0s --filter type=container --filter event=die --filter event=start --filter event=kill --filter event=stop \
+            --format '{{.Time}} {{.Action}} {{.Actor.Attributes.name}} exit={{.Actor.Attributes.exitCode}}' | tail -120 || true
+          for name in $(docker ps -a --format '{{.Names}}' | grep -E 'erin|control' || true); do
+            echo "== $name"
+            docker logs --tail 150 "$name" 2>&1 | grep -v -i -E 'access code|bearer' | tail -150 || true
+          done
+  live-change-on-develop:
+    # The same section on develop's own sources, to tell a failure of this branch from one of the runner.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: develop
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+      - name: Newest Docker
+        run: |
+          set -eux
+          sudo install -m 0755 -d /etc/apt/keyrings
+          curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+          echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu noble stable" | sudo tee /etc/apt/sources.list.d/docker.list
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq docker-ce docker-ce-cli containerd.io docker-compose-plugin >/dev/null
+          sudo systemctl restart docker
+      - name: Install the VM runtime
+        run: |
+          set -euxo pipefail
+          sudo chmod 666 /dev/kvm
+          gh release download 4.4.0 --repo kata-containers/kata-containers --pattern 'kata-static-4.4.0-amd64.tar.zst' --dir /tmp
+          sudo tar --zstd -xf /tmp/kata-static-4.4.0-amd64.tar.zst -C /
+          rm /tmp/kata-static-4.4.0-amd64.tar.zst
+          sudo ln -sf /opt/kata/runtime-rs/bin/containerd-shim-kata-v2 /usr/local/bin/containerd-shim-kata-v2
+          docker run --rm --runtime io.containerd.kata.v2 alpine:3.22 cat /proc/sys/kernel/osrelease
+      - name: Engine
+        run: docker version --format '{{.Server.Version}} api {{.Server.APIVersion}}'
+      - name: The live change section on the VM backend
+        run: |
+          export ACCEPTANCE_VM_RUNTIME=io.containerd.kata.v2 ACCEPTANCE_ONLY=live-change
+          sudo -E env "PATH=$PATH" node docker/personal-agent-host/acceptance.mjs --keep
+      - name: What was left when it failed
+        if: failure()
+        run: |
+          docker ps -a --format '{{.Names}}\t{{.Image}}\t{{.Status}}'
+          docker events --since 40m --until 0s --filter type=container --filter event=die --filter event=start --filter event=kill --filter event=stop \
+            --format '{{.Time}} {{.Action}} {{.Actor.Attributes.name}} exit={{.Actor.Attributes.exitCode}}' | tail -120 || true
+          for name in $(docker ps -a --format '{{.Names}}' | grep -E 'erin|control' || true); do
+            echo "== $name"
+            docker logs --tail 150 "$name" 2>&1 | grep -v -i -E 'access code|bearer' | tail -150 || true
+          done
   smoke:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
