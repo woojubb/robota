@@ -222,11 +222,12 @@ export function lookAtMarker(path: string): TMarkerLook {
     if (file === 'obstructed') return { state: 'obstructed', holder: NOBODY_READABLE };
     let keep = false;
     try {
-      const free = lockSoon(file, 'exclusive');
+      // A marker this process holds is held: its own open files say so, and the kernel is not asked.
+      const self = heldByThisProcess.has(file.identity);
+      const free = !self && lockSoon(file, 'exclusive');
       if (!file.isAt(path)) continue;
       const record = recordOf(file);
       if (!free) {
-        const self = heldByThisProcess.has(file.identity);
         return { state: 'held', holder: { ...ownerOf(record), self, liveness: 'alive' } };
       }
       const liveness = record === undefined ? 'unknown' : judgeFreeMarker(record, file.device);

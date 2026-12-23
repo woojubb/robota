@@ -15,15 +15,15 @@ import {
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   PROCESS_MARKER_SUFFIX,
   ProcessMarkerError,
   createProcessMarkers,
   createProcessMarkersInOpenDirectory,
-  readBootId,
 } from '../index.js';
+import { readBootId } from '../machine-identity.js';
 import { holdProcessMarker, leaveProcessMarker } from '../testing/index.js';
 
 import type { IProcessMarkerHandle, TProcessMarkerAcquireResult } from '../index.js';
@@ -109,6 +109,24 @@ describe('a marker one process holds', () => {
       status: 'held',
       holder: { self: false, liveness: 'alive' },
     });
+  });
+
+  it('answers for a marker of its own from the files it holds open, and asks the kernel about another', () => {
+    const directory = folder();
+    const markers = createProcessMarkers(directory);
+    acquired(markers.acquire('session_a'));
+    const other = holdProcessMarker(directory, 'session_b');
+    cleanups.push(() => other.abandon());
+    // A refused probe is asked again after a pause, which is the only thing here that waits.
+    const pauses = vi.spyOn(Atomics, 'wait');
+    cleanups.push(() => pauses.mockRestore());
+
+    expect(markers.inspect('session_a')).toMatchObject({ holder: { self: true } });
+    expect(markers.acquire('session_a')).toMatchObject({ status: 'held', holder: { self: true } });
+    expect(pauses).not.toHaveBeenCalled();
+
+    expect(markers.inspect('session_b')).toMatchObject({ holder: { self: false } });
+    expect(pauses).toHaveBeenCalled();
   });
 
   it('runs a guarded operation only while the marker is still its own', () => {
