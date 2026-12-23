@@ -8,8 +8,6 @@
  * override X" has somewhere to look.
  */
 
-import { ProviderConfigError } from './provider-config-error.js';
-
 import type { TEnvResolvedSettings } from './config-types.js';
 import type { THooksConfig, TProviderCredentialReference } from '@robota-sdk/agent-core';
 
@@ -298,7 +296,7 @@ function mergeProviderValues<
     override?.apiKeyRef !== undefined &&
     (override.apiKey !== undefined || override.apiKeyEnv !== undefined)
   ) {
-    throw new ProviderConfigError('Provider settings have conflicting credential origins');
+    throw new Error('Provider settings have conflicting credential origins');
   }
   const result = { ...base, ...override } as T;
   if (override?.apiKeyRef !== undefined) {

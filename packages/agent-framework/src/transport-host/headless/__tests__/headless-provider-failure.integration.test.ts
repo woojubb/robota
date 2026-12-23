@@ -12,7 +12,7 @@ import { join } from 'node:path';
 
 import { ConfigurationError, toProviderError } from '@robota-sdk/agent-core';
 import { createScriptedManagedProvider } from '@robota-sdk/agent-core/testing';
-import { NodeExecutionJournalStore } from '@robota-sdk/agent-session/node';
+import { NodeExecutionJournalStore, NodeSessionStore } from '@robota-sdk/agent-session/node';
 import { InteractiveSession } from '../../../interactive/interactive-session.js';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -242,10 +242,10 @@ describe('error_code of a failed headless run', () => {
     return root;
   }
 
-  /** The result line of one `--output-format json` run of a real session. */
+  /** The result line of one `--output-format json` run of a real session, after what `before` does. */
   async function runJson(
     options: Partial<TInteractiveSessionOptions>,
-    prompt = 'say hi',
+    before?: (session: InteractiveSession) => Promise<unknown>,
   ): Promise<{ exitCode: number; result: Record<string, unknown> }> {
     const stdout: string[] = [];
     const session = new InteractiveSession({
@@ -260,8 +260,9 @@ describe('error_code of a failed headless run', () => {
     const transport = createHeadlessTransport({
       output: { stdout: { write: (text) => stdout.push(text) }, stderr: { write: () => true } },
       outputFormat: 'json',
-      prompt,
+      prompt: 'say hi',
     });
+    await before?.(session);
     session.attachTransport(transport);
     await transport.start();
     await transport.waitForCompletion();
@@ -271,6 +272,14 @@ describe('error_code of a failed headless run', () => {
       exitCode: transport.getExitCode(),
       result: JSON.parse(stdout.join('')) as Record<string, unknown>,
     };
+  }
+
+  function runWithSettings(read: () => string): ReturnType<typeof runJson> {
+    return runJson({
+      provider: createAuthFailingProvider(),
+      config: undefined,
+      userSettingsSources: [{ kind: 'host', scope: 'user', displayName: 'settings', read }],
+    });
   }
 
   // The messages carry the words of the other two codes: what failed is told by the error, not by them.
@@ -337,20 +346,36 @@ describe('error_code of a failed headless run', () => {
     ],
     ['settings that are not JSON', '{'],
     ['settings that do not hold', '{"permissions":{"allow":"Read"}}'],
+    [
+      'a hook the session cannot run',
+      JSON.stringify({
+        currentProvider: 'main',
+        providers: { main: { type: 'x', model: 'm' } },
+        hooks: { PreToolUse: [{ matcher: '', hooks: [{ type: 'prompt', prompt: 'ok?' }] }] },
+      }),
+    ],
   ])('reports %s as config_error', async (_setup, text) => {
-    const { result } = await runJson({
-      provider: createAuthFailingProvider(),
-      config: undefined,
-      userSettingsSources: [
-        { kind: 'host', scope: 'user', displayName: 'settings', read: () => text },
-      ],
+    expect((await runWithSettings(() => text)).result['error_code']).toBe('config_error');
+  });
+
+  it('reports settings that cannot be read as config_error', async () => {
+    const { result } = await runWithSettings(() => {
+      throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
     });
     expect(result['error_code']).toBe('config_error');
   });
 
-  it('reports a provider that has no API key to call with as config_error', async () => {
+  it('reports a tool list that names no tool as config_error', async () => {
+    const { result } = await runJson({
+      provider: createAuthFailingProvider(),
+      allowedTools: ['*'],
+    });
+    expect(result['error_code']).toBe('config_error');
+  });
+
+  it('reports a provider whose call finds its configuration unusable as config_error', async () => {
     const provider = createThrowingProvider(
-      new ConfigurationError('Either a client, apiKey, or executor is required'),
+      new ConfigurationError('No output token limit is known for this model'),
     );
     expect((await runJson({ provider })).result['error_code']).toBe('config_error');
   });
@@ -374,6 +399,24 @@ describe('error_code of a failed headless run', () => {
       provider,
       execution: { journals: { forSession: () => journals.forSession('crashed') } },
     } as Partial<TInteractiveSessionOptions>);
+    expect(result['error_code']).toBe('tool_error');
+  });
+
+  it('reports a conversation its failed turn ended as tool_error', async () => {
+    const sessions = join(tempRoot(), 'sessions');
+    const { provider } = createScriptedManagedProvider([{ fail: new Error('connection lost') }], {
+      name: 'managed',
+      version: '1',
+      continuation: 'live',
+    });
+    const { result } = await runJson(
+      {
+        provider,
+        sessionStore: new NodeSessionStore(sessions, { sealing: 'plain' }),
+        execution: { journals: new NodeExecutionJournalStore(sessions, { sealing: 'plain' }) },
+      } as Partial<TInteractiveSessionOptions>,
+      (session) => session.submit('say hi').catch(() => undefined),
+    );
     expect(result['error_code']).toBe('tool_error');
   });
 });

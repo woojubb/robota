@@ -179,6 +179,7 @@ export { resolveProviderEnvironment } from './provider/provider-environment.js';
 export type { TProviderEnvironment } from './provider/provider-environment.js';
 export {
   createProviderFromSettings,
+  ProviderConfigError,
   readMergedProviderSettings,
   readProviderSettings,
   resolveEnvDefaultProvider,

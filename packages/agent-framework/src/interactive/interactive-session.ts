@@ -36,8 +36,10 @@ import { createRefusedSaveReporter, persistSession } from './interactive-session
 import { createPromptHistoryRecorder } from './interactive-session-prompt-history.js';
 import { createProjectPermissionPersistence } from './project-permission-persistence.js';
 import { resolveUserSettingsProviderSwitchAsync } from './interactive-session-provider-switch.js';
-import { readMergedProviderSettings } from '../command-api/provider/provider-factory.js';
-import { ProviderConfigError } from '../config/provider-config-error.js';
+import {
+  ProviderConfigError,
+  readMergedProviderSettings,
+} from '../command-api/provider/provider-factory.js';
 import { buildModelListSnapshot } from '../command-api/provider/provider-model-catalog.js';
 import { FallbackProvider } from '../routing/fallback-provider.js';
 import { applyModelFallback } from '../routing/model-fallback-chain.js';

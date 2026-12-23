@@ -1,4 +1,4 @@
-import { ProviderConfigError } from '../config/provider-config-error.js';
+import { ProviderConfigError } from '../command-api/provider/provider-factory.js';
 
 /**
  * Short model names a host teaches the framework.

@@ -328,6 +328,7 @@ export {
   readMergedProviderSettingsFromSources,
   resolveActiveProvider,
   createProviderFromSettings,
+  ProviderConfigError,
   readMergedProviderSettings,
   readProviderSettings,
   resolveEnvDefaultProvider,
@@ -891,7 +892,6 @@ export type {
   ISkillSourceSkip,
   TSkillSkipReason,
 } from './commands/index.js';
-export { ProviderConfigError } from './config/provider-config-error.js';
 export { SettingsParseError } from './config/settings-parse-error.js';
 export { NoCurrentProviderProfileError } from './config/no-current-provider-profile-error.js';
 
