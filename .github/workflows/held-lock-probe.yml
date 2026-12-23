@@ -1,0 +1,92 @@
+name: Held lock probe
+# Temporary: runs the personal agent's image smoke and the host's acceptance script on hosted runners,
+# on the container backend and on a VM backend. Removed before the pull request merges. Run marker: 1
+on:
+  push:
+    branches: [refactor/ownership-is-a-held-lock]
+    paths: [.github/workflows/held-lock-probe.yml]
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [container, vm]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+      - name: Newest Docker
+        run: |
+          set -eux
+          sudo install -m 0755 -d /etc/apt/keyrings
+          curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+          echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu noble stable" | sudo tee /etc/apt/sources.list.d/docker.list
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq docker-ce docker-ce-cli containerd.io docker-compose-plugin >/dev/null
+          sudo systemctl restart docker
+      - name: Install the VM runtime
+        if: matrix.backend == 'vm'
+        run: |
+          set -euxo pipefail
+          sudo chmod 666 /dev/kvm
+          gh release download 4.4.0 --repo kata-containers/kata-containers --pattern 'kata-static-4.4.0-amd64.tar.zst' --dir /tmp
+          sudo tar --zstd -xf /tmp/kata-static-4.4.0-amd64.tar.zst -C /
+          rm /tmp/kata-static-4.4.0-amd64.tar.zst
+          sudo ln -sf /opt/kata/runtime-rs/bin/containerd-shim-kata-v2 /usr/local/bin/containerd-shim-kata-v2
+          docker run --rm --runtime io.containerd.kata.v2 alpine:3.22 cat /proc/sys/kernel/osrelease
+      - name: Engine
+        run: docker version --format '{{.Server.Version}} api {{.Server.APIVersion}}'
+      - name: Acceptance
+        env:
+          BACKEND: ${{ matrix.backend }}
+        run: |
+          if [ "$BACKEND" = vm ]; then export ACCEPTANCE_VM_RUNTIME=io.containerd.kata.v2; fi
+          sudo -E env "PATH=$PATH" node docker/personal-agent-host/acceptance.mjs
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+      - name: Engine
+        run: docker version --format '{{.Server.Version}} api {{.Server.APIVersion}}'
+      - name: Build the image
+        run: docker build -q -f docker/personal-agent/Dockerfile -t personal-agent:local .
+      - name: Smoke
+        run: docker/personal-agent/smoke.sh personal-agent:local
+  windows-churn:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+      - name: Install
+        shell: bash
+        run: |
+          for attempt in 1 2 3 4; do
+            pnpm install --frozen-lockfile --filter robota-monorepo --filter "{packages/agent-os}..." && break
+            if [ "$attempt" = 4 ]; then exit 1; fi
+            sleep $((attempt * 20))
+          done
+          pnpm --filter "{packages/agent-os}..." run build
+      - name: Markers across processes, twenty times
+        shell: bash
+        working-directory: packages/agent-os
+        run: |
+          set -euo pipefail
+          for round in $(seq 1 20); do
+            echo "round $round"
+            pnpm exec vitest run --no-file-parallelism src/node-lock/__tests__/process-markers-across-processes.test.ts
+          done
