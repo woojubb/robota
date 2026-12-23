@@ -2,8 +2,7 @@ import { hostname } from 'node:os';
 
 import { expect, it } from 'vitest';
 
-import { readBootId } from '../index.js';
-import { readMachineIdentity } from '../machine-identity.js';
+import { readBootId, readMachineIdentity } from '../machine-identity.js';
 
 it.runIf(process.platform === 'linux' || process.platform === 'darwin')(
   'states the boot of the running kernel, the same on every reading (Linux and macOS state one)',

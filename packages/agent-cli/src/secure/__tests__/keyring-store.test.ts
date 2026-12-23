@@ -16,8 +16,7 @@ import {
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { readPidNamespace } from '@robota-sdk/agent-core/node';
-import { readBootId } from '@robota-sdk/agent-os/node-lock';
+import { readBootId, readPidNamespace } from '@robota-sdk/agent-core/node';
 import { changePassphrase, serializeKeyring, type IKeyring } from '@robota-sdk/agent-keyring';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 

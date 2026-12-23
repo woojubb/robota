@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 
 import { describe, expect, it } from 'vitest';
 
-import { readPidNamespace, readProcessStartTime } from './process-identity.js';
+import { readBootId, readPidNamespace, readProcessStartTime } from './process-identity.js';
 
 const POSIX = process.platform === 'linux' || process.platform === 'darwin';
 
@@ -40,6 +40,21 @@ describe('readProcessStartTime', () => {
         readProcessStartTime(pid, { platform: 'darwin', readDarwin: () => 'x' }),
       ).toBeUndefined();
     }
+  });
+});
+
+describe('readBootId', () => {
+  it.runIf(POSIX)('names the current boot the same way on every read', () => {
+    const boot = readBootId();
+
+    expect(boot).toMatch(
+      /^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$/u,
+    );
+    expect(readBootId()).toBe(boot);
+  });
+
+  it('has no boot identity on a platform that offers none', () => {
+    expect(readBootId('win32')).toBeUndefined();
   });
 });
 

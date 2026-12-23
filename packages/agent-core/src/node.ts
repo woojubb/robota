@@ -58,6 +58,7 @@ export {
 } from './utils/child-session.js';
 export type { IReadProcessStartTimeOptions } from './utils/process-identity.js';
 export {
+  readBootId,
   readDarwinStartTime,
   readPidNamespace,
   readProcessStartTime,

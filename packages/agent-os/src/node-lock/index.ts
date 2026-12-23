@@ -34,4 +34,3 @@ export type {
   IProcessScopedDirectory,
   IProcessScopedDirectoryEntry,
 } from './process-scoped-directory.js';
-export { readBootId } from './machine-identity.js';

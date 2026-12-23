@@ -170,9 +170,6 @@ holder of each, and `sweepStaleProcessScopedDirectories(parent, prefix)` removes
 returns their names. `PROCESS_OWNER_RECORD_NAME` is the marker's file name inside a folder, for a caller that
 lists what else the folder holds.
 
-`readBootId()` returns the boot of the running kernel, which a marker's record states, or `undefined` where the
-platform offers none (Windows).
-
 The `node-lock/testing` subpath leaves markers and folders as another process or machine would, for the tests
 of a store or a command that meets one: `leaveProcessMarker` and `leaveProcessScopedDirectory` (nobody holds
 them), `holdProcessMarker` and `holdProcessScopedDirectory` (held until `abandon()`, which ends the hold as a
