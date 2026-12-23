@@ -1,7 +1,8 @@
 /**
  * What a marker says and what its operations answer. `@robota-sdk/agent-core` declares the same
- * shapes as the port a store takes; this package depends on no other of this repository, so it states
- * them itself and the two meet structurally.
+ * shapes as the port a store takes, and is where a consumer takes the types from. This package
+ * depends on no other of this repository, so it states them for its own use and exports none: the
+ * two meet structurally.
  */
 
 /** The process a marker's record names, and where the lock it held lives. */

@@ -26,7 +26,7 @@ import {
 import { readBootId } from '../machine-identity.js';
 import { holdProcessMarker, leaveProcessMarker } from '../testing/index.js';
 
-import type { IProcessMarkerHandle, TProcessMarkerAcquireResult } from '../index.js';
+import type { IProcessMarkerHandle, TProcessMarkerAcquireResult } from '../process-marker-types.js';
 
 const roots: string[] = [];
 const cleanups: (() => void)[] = [];

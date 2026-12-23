@@ -37,6 +37,34 @@ describe('agent-os primitive isolation', () => {
     },
   );
 
+  it('node-lock exports no type of the marker port: `@robota-sdk/agent-core` declares it and is its one public home', () => {
+    const read = (file: string): string => readFileSync(path.join(SRC, 'node-lock', file), 'utf8');
+    const port = [...read('process-marker-types.ts').matchAll(/^export (?:interface|type) (\w+)/gm)]
+      .map((match) => match[1])
+      .sort();
+    expect(port).toEqual([
+      'IProcessIdentity',
+      'IProcessMarkerAcquireOptions',
+      'IProcessMarkerHandle',
+      'IProcessMarkerHolder',
+      'IProcessMarkerRemoveOptions',
+      'IProcessMarkers',
+      'TProcessMarkerAcquireResult',
+      'TProcessMarkerGuardResult',
+      'TProcessMarkerJoinResult',
+      'TProcessMarkerRemoveResult',
+      'TProcessMarkerState',
+      'TProcessOwnerLiveness',
+    ]);
+    for (const entry of ['index.ts', path.join('testing', 'index.ts')]) {
+      const text = read(entry);
+      expect(text, entry).not.toContain('process-marker-types');
+      for (const name of port) {
+        expect(text, `${entry} names ${name}`).not.toMatch(new RegExp(`\\b${name}\\b`));
+      }
+    }
+  });
+
   it('process loads no native binding', () => {
     for (const file of sourceFilesOf('process')) {
       expect(specifiersOf(file), file).not.toContain('koffi');

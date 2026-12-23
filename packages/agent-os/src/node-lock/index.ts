@@ -9,20 +9,6 @@ export {
   createProcessMarkers,
   createProcessMarkersInOpenDirectory,
 } from './process-markers.js';
-export type {
-  IProcessIdentity,
-  IProcessMarkerAcquireOptions,
-  IProcessMarkerHandle,
-  IProcessMarkerHolder,
-  IProcessMarkerRemoveOptions,
-  IProcessMarkers,
-  TProcessMarkerAcquireResult,
-  TProcessMarkerGuardResult,
-  TProcessMarkerJoinResult,
-  TProcessMarkerRemoveResult,
-  TProcessMarkerState,
-  TProcessOwnerLiveness,
-} from './process-marker-types.js';
 export {
   PROCESS_OWNER_RECORD_NAME,
   createProcessScopedDirectory,

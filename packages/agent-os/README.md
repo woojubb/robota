@@ -132,7 +132,9 @@ if (claim.status === 'held') {
 | `handle.release()`         | Lets go; the last holder removes the marker                                                                   |
 
 The markers of a folder are the files `<name>.owner` in it; the folder is created for its owner alone on first
-use and must hold nothing else. A name follows the same rule as an operation lock's.
+use and must hold nothing else. A name follows the same rule as an operation lock's. The types of what these
+calls take and answer are the marker port's, `IProcessMarkers` and the shapes it names: `@robota-sdk/agent-core`
+declares and exports them, and this package exports none of them.
 
 A marker's record states which kernel and which filesystem its lock lives on, because a lock is only known to
 the kernel that granted it. A marker whose lock is free is therefore `gone` when it names this kernel and
