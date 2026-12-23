@@ -120,11 +120,9 @@ function within(root: string, cwd: string): boolean {
 }
 
 /**
- * A checkpoint writer lease the broker holds for this process. The broker owns the marker, so no other
- * process can take it over while the broker runs, and it releases the lease when this process ends. The
- * marker's operation lock cannot stay held across the process boundary (the framework hands the guard a
- * closure), so a guarded operation runs only while the lease still holds, which is the same protection:
- * only the broker changes this marker.
+ * A checkpoint writer lease the broker holds for this process. The broker holds the marker, so nobody
+ * else takes it while the broker runs, and it releases the lease when this process ends. A guarded
+ * operation runs here only while the broker says the lease still holds.
  */
 function brokeredWriterLease(
   sync: (request: Parameters<SyncWorkspaceRootBrokerClient['request']>[0]) => TWorkspaceRootBrokerResponse,

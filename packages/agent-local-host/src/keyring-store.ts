@@ -51,6 +51,7 @@ import { basename, dirname, join } from 'node:path';
 
 import {
   createProcessOperationLock,
+  readBootId,
   type IProcessOperationLockHandle,
 } from '@robota-sdk/agent-os/node-lock';
 
@@ -64,7 +65,6 @@ import {
   OWNER_ONLY_FILE_MODE,
   OwnerOnlyWriteUnconfirmedError,
   ensureOwnerOnlyDirectory,
-  readBootId,
   readPidNamespace,
   writeOwnerOnlyFile,
   type IOwnerOnlyDurability,
