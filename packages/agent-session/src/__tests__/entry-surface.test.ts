@@ -30,6 +30,13 @@ describe('session entry surfaces', () => {
     'migrateNodeSessionStore',
     'migrateSessionLogDirectory',
     'compactPromptHistoryFile',
+    // Passed on from `@robota-sdk/agent-os/node-lock` for hosts that build their own stores on it.
+    'createProcessMarkers',
+    'createProcessMarkersInOpenDirectory',
+    'createProcessScopedDirectory',
+    'inspectProcessScopedDirectories',
+    'sweepStaleProcessScopedDirectories',
+    'createProcessOperationLock',
   ];
 
   it.each(nodeOnly)('%s is on ./node and not on the main entry', (name) => {
