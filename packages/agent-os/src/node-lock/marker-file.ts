@@ -25,6 +25,7 @@ import { linkSync, unlinkSync } from 'node:fs';
 
 import { createLockFile, openLockFile } from './host-lock-file.js';
 import { readMachineIdentity } from './machine-identity.js';
+import { pauseSync } from './sync-pause.js';
 
 import type { ILockFile } from './lock-file.js';
 import type {
@@ -49,13 +50,6 @@ const LOCK_ATTEMPTS = 5;
 const LOCK_PAUSE_MS = 5;
 /** Each restart answers a change another process made in between; this many in a row is not expected. */
 const MAX_LOOKS = 16;
-
-const SLEEP_CELL = new Int32Array(new SharedArrayBuffer(4));
-
-/** Waits synchronously: every operation here is synchronous, as the stores that call it are. */
-function sleepSync(ms: number): void {
-  Atomics.wait(SLEEP_CELL, 0, 0, ms);
-}
 
 export function isLeaseDigest(value: unknown): value is string {
   return typeof value === 'string' && SHA256_HEX.test(value);
@@ -132,7 +126,7 @@ function lockSoon(file: ILockFile, kind: 'shared' | 'exclusive'): boolean {
   for (let attempt = 1; ; attempt += 1) {
     if (file.tryLock(kind)) return true;
     if (attempt === LOCK_ATTEMPTS) return false;
-    sleepSync(LOCK_PAUSE_MS);
+    pauseSync(LOCK_PAUSE_MS);
   }
 }
 

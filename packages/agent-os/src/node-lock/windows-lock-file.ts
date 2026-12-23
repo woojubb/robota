@@ -2,6 +2,8 @@ import { toNamespacedPath } from 'node:path';
 
 import * as koffi from 'koffi';
 
+import { pauseSync } from './sync-pause.js';
+
 import type { ILockFile } from './lock-file.js';
 
 type THandle = bigint | null;
@@ -26,6 +28,13 @@ const ERROR_IO_PENDING = 997;
 const ATTRIBUTE_TAG_INFO_CLASS = 9;
 const ID_INFO_CLASS = 18;
 const FILE_ID_BYTES = 16;
+/**
+ * A refused open is asked for again this often, this far apart: about 20 ms in all. Windows refuses to
+ * open a name that is being removed until the last handle on its file is closed, which a holder does
+ * right after it unlinks; the name is then gone, or another file stands there.
+ */
+const OPEN_ATTEMPTS = 5;
+const OPEN_PAUSE_MS = 5;
 /**
  * The one byte that is locked, far past any content: a byte-range lock on Windows refuses reads of
  * the range to every other handle, and the record at the start of the file must stay readable.
@@ -309,18 +318,22 @@ export function createWindowsLockFile(path: string): ILockFile {
 
 export function openWindowsLockFile(path: string): ILockFile | 'absent' | 'obstructed' {
   const windows = windowsApi();
-  const handle = windows.open(
-    toNamespacedPath(path),
-    READ_AND_WRITE,
-    SHARE_ALL,
-    null,
-    OPEN_EXISTING,
-    ATTRIBUTE_NORMAL | OPEN_REPARSE_POINT,
-    null,
-  );
-  if (isInvalid(handle)) {
+  let handle: THandle;
+  for (let attempt = 1; ; attempt += 1) {
+    handle = windows.open(
+      toNamespacedPath(path),
+      READ_AND_WRITE,
+      SHARE_ALL,
+      null,
+      OPEN_EXISTING,
+      ATTRIBUTE_NORMAL | OPEN_REPARSE_POINT,
+      null,
+    );
+    if (!isInvalid(handle)) break;
     const code = windows.lastError();
-    return code === ERROR_FILE_NOT_FOUND || code === ERROR_PATH_NOT_FOUND ? 'absent' : 'obstructed';
+    if (code === ERROR_FILE_NOT_FOUND || code === ERROR_PATH_NOT_FOUND) return 'absent';
+    if (attempt === OPEN_ATTEMPTS) return 'obstructed';
+    pauseSync(OPEN_PAUSE_MS);
   }
   const tag: { FileAttributes?: number } = {};
   if (!windows.attributes(handle, ATTRIBUTE_TAG_INFO_CLASS, tag, windows.attributesSize)) {
