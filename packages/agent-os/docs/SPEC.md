@@ -128,7 +128,9 @@ made on, so three leftovers stay unknown by nature: one another machine left in 
 one left before a restart by a machine or a container that now answers to another host name, and one
 on a filesystem that has since been mounted anew under another device number, as a container's own
 writable layer is. Virtual machines cloned from one running snapshot share a boot and are not told
-apart. A process killed while it publishes a marker can leave a temporary file beside the markers:
+apart. Two kernels that answer to one host name and one machine id are told apart by their boot
+alone, so each reads what the other holds as left before a restart: a host that names its machines
+alike lets one of them use a folder at a time. A process killed while it publishes a marker can leave a temporary file beside the markers:
 it is never read as a marker, and nothing removes it.
 
 ### Design decisions
