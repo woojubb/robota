@@ -442,6 +442,20 @@ describe('FallbackProvider', () => {
       expect(small.calls).toHaveLength(0);
     });
 
+    it('passes over a candidate that accepts less input than the primary, whatever its window', async () => {
+      const thrown = overloaded();
+      const primary = new ScriptedProvider('anthropic', fail(thrown));
+      primary.limits = { 'claude-primary': { contextWindow: 400_000 } };
+      const less = new ScriptedProvider('openai', answer('less'));
+      less.limits = { 'less-input': { contextWindow: 400_000, maxInput: 272_000 } };
+      const provider = new FallbackProvider(primary, [target(less, 'less-input')]);
+
+      await expect(
+        provider.chat(MESSAGES, { model: 'claude-primary', preserveContextWindow: true }),
+      ).rejects.toBe(thrown);
+      expect(less.calls).toHaveLength(0);
+    });
+
     it('does not move at all when the requested model’s window is unknown', async () => {
       const thrown = overloaded();
       const primary = new ScriptedProvider('anthropic', fail(thrown));

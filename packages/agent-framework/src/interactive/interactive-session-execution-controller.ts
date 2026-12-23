@@ -56,7 +56,7 @@ import type { ICreatedInteractiveSession } from './interactive-session-init.js';
 import type { LivePromptContentAccumulator } from './interactive-session-live-prompt-content.js';
 import type { SessionSkillRouter } from './interactive-session-skill-router.js';
 import type { IToolState } from './types.js';
-import type { IExecutionResult } from './types.js';
+import type { IExecutionResult, IUsageSnapshot } from './types.js';
 import type { TExecutionWorkspaceUpdateCause } from '../background-tasks/index.js';
 import type { ICommand, ICommandResult, ISkillExecutionResult } from '../commands/index.js';
 import type { ISkillActivationEvent } from '../commands/skill-activation-events.js';
@@ -413,7 +413,11 @@ export class SessionExecutionController {
     // What this turn ended with. `completedResult` cannot stand in — it is the
     // COMPLETED path only, and a handle must settle for an interrupted turn too.
     let terminalResult: IExecutionResult | undefined;
+    // What its calls spent, however the turn ended: a failed one has no result to carry it.
+    let turnUsage: IUsageSnapshot | undefined;
     let turnError: Error | undefined;
+    // The error the turn ran into, held until its record is complete.
+    let failure: Error | undefined;
     let turnOutcome: 'success' | 'failure' | 'interrupted' = 'failure';
     let promptRoot:
       | {
@@ -535,6 +539,7 @@ export class SessionExecutionController {
           closePromptRoot('success');
           completedResult = result; // stash for post-turn capture in the `finally`
           terminalResult = result;
+          turnUsage = result.usage;
           liveContent?.addResponse(result.response, false);
           turnOutcome = 'success';
         },
@@ -643,13 +648,15 @@ export class SessionExecutionController {
           closePromptRoot('interrupted');
           // An interrupted turn RAN — resolve, do not reject.
           terminalResult = result;
+          turnUsage = result.usage;
           liveContent?.addResponse(result.response, true);
           turnOutcome = 'interrupted';
         },
-        onError: (err: Error) => {
+        onError: (err, usage) => {
           closePromptRoot('failure');
           turnError = err;
-          this.callbacks.emit('error', err);
+          failure = err;
+          turnUsage = usage;
         },
         onContextUpdate: () => {
           this.callbacks.emit('context_update', this.callbacks.getContextState());
@@ -747,9 +754,11 @@ export class SessionExecutionController {
           : {}),
         ...(turnOptions.driverId ? { driverId: turnOptions.driverId } : {}),
         ...(turnOptions.surface ? { surface: turnOptions.surface } : {}),
-        ...(terminalResult?.usage ? { usage: terminalResult.usage } : {}),
+        ...(turnUsage ? { usage: turnUsage } : {}),
         attribution: attributeTurnModels(turnCalls),
       });
+      // Whoever hears that the turn failed can already read what it spent, as on its other endings.
+      if (failure !== undefined) turnError = this.announceTurnError(failure);
       if (turnOptions.wakeTaskId !== undefined && this.callbacks.onWakeTurnFinalizing) {
         try {
           const ending = await this.callbacks.onWakeTurnFinalizing(
@@ -771,16 +780,10 @@ export class SessionExecutionController {
         try {
           emitTerminalTurnEvent(this.callbacks, turnOutcome, terminalResult);
         } catch (error) {
-          turnError = error instanceof Error ? error : new Error(String(error));
           terminalResult = undefined;
-          try {
-            this.callbacks.emit('error', turnError);
-          } catch (notificationError) {
-            turnError = new AggregateError(
-              [turnError, notificationError],
-              'Turn completion notification failed',
-            );
-          }
+          turnError = this.announceTurnError(
+            error instanceof Error ? error : new Error(String(error)),
+          );
         }
       }
       // Settled BEFORE draining, in the `finally` that always runs — so a caller is
@@ -792,6 +795,16 @@ export class SessionExecutionController {
       // The wake for this task id is no longer in flight; allow future wakes to inject.
       if (turnOptions.wakeTaskId !== undefined) this.wakeTaskIds.delete(turnOptions.wakeTaskId);
       this.executionClaim.complete(executionClaim, () => this.drainPendingQueue(resumeQueuedTurn));
+    }
+  }
+
+  /** Emit a turn's error, and return what its handle rejects with: a listener that throws adds to it. */
+  private announceTurnError(error: Error): Error {
+    try {
+      this.callbacks.emit('error', error);
+      return error;
+    } catch (notificationError) {
+      return new AggregateError([error, notificationError], 'Turn completion notification failed');
     }
   }
 

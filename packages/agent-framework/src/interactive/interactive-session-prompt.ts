@@ -18,6 +18,7 @@ import {
   buildResult,
   buildInterruptedResult,
   collectSpanEntries,
+  extractTurnUsage,
 } from './interactive-session-execution.js';
 import { preparePromptInput } from './interactive-session-prepare-prompt.js';
 import { pushToolSummaryToHistory } from './interactive-session-streaming.js';
@@ -26,7 +27,7 @@ import { withPeerTurnStatement } from './peer-turn-statement.js';
 import { describeModelFallback } from '../routing/model-fallback-chain.js';
 import { humanizeApiError } from '../utils/error-humanizer.js';
 
-import type { IToolState, IExecutionResult } from './types.js';
+import type { IToolState, IExecutionResult, IUsageSnapshot } from './types.js';
 import type { IContextReferenceItem } from '../context/context-reference-inventory.js';
 import type { IPromptFileReferenceRecord } from '../context/prompt-file-references.js';
 import type { IProviderErrorGuidance } from '../utils/error-humanizer.js';
@@ -112,7 +113,8 @@ export interface IPromptTurnContext {
   onToolCallObserved?: ISpanCollectorOptions['onToolCallObserved'];
   onCompletionsOmitted?: (counts: { readonly tool: number; readonly permission: number }) => void;
   onInterrupted: (result: IExecutionResult) => void;
-  onError: (err: Error) => void;
+  /** A turn that failed has no result, so what its calls spent comes beside the error. */
+  onError: (err: Error, usage: IUsageSnapshot | undefined) => void;
   onContextUpdate: () => void;
   onWorkspaceUpdated: () => void;
 }
@@ -270,7 +272,10 @@ export async function executePromptTurn(
           createSystemMessage(`Error: ${errMsg}`, { metadata: { kind: 'error' } }),
         ),
       );
-      ctx.onError(errObj);
+      ctx.onError(
+        errObj,
+        extractTurnUsage(ctx.getSession().getContextState(), spanCollector.providerCalls),
+      );
     }
   } finally {
     for (const completion of spanCollector.completions) {

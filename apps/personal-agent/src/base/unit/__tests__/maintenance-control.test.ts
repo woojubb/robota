@@ -18,6 +18,7 @@ function setup(
     clearProcesses?: () => Promise<TClearOutcome>;
     checkpointSessions?: () => void;
     syncState?: () => Promise<unknown>;
+    releaseSessions?: () => void;
   } = {},
   unit = testUnit(),
   settle: IStopSettle = { rounds: 3, waitMs: 10, sleep: async () => undefined },
@@ -53,6 +54,7 @@ function setup(
       (async () => {
         steps.push('state');
       }),
+    ...(overrides.releaseSessions !== undefined && { releaseSessions: overrides.releaseSessions }),
   });
   return { ...unit, controller, steps };
 }
@@ -130,6 +132,26 @@ describe('stop', () => {
     await controller.quiesce('op-1', 5_000);
     expect(await controller.stop('op-1')).toEqual({ status: 'stopping' });
     expect(steps).toEqual(['ingress', 'browser', 'processes', 'checkpoint', 'state']);
+  });
+
+  it('lets the sessions go only once the unit is sealed and has stopped for good', async () => {
+    const unit = testUnit();
+    const sealedAtRelease: boolean[] = [];
+    let flushes = 0;
+    const { controller } = setup(
+      {
+        syncState: async () => {
+          if ((flushes += 1) === 1) throw new Error('flush failed');
+        },
+        releaseSessions: () => sealedAtRelease.push(unit.activity.sealed),
+      },
+      unit,
+    );
+    await controller.quiesce('op-1', 5_000);
+    expect(await controller.stop('op-1')).toMatchObject({ status: 'conflict' });
+    expect(sealedAtRelease).toEqual([]);
+    expect(await controller.stop('op-1')).toEqual({ status: 'stopping' });
+    expect(sealedAtRelease).toEqual([true]);
   });
 
   it('closes admission for good, and a repeated stop gets the same answer without running again', async () => {

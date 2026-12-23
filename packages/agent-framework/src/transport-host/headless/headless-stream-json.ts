@@ -104,12 +104,7 @@ export function subscribeStreamJsonEvents(
   output: IHeadlessOutput,
   session: IHeadlessSession,
   getSessionId: (s: IHeadlessSession) => string,
-  writeJsonResult: (
-    sessionId: string,
-    result: string,
-    subtype: 'success' | 'error',
-    error?: Error,
-  ) => void,
+  writeJsonResult: (result: string, subtype: 'success' | 'error', error?: Error) => void,
   resolve: (exitCode: number) => void,
 ): () => void {
   const stopStream = streamSessionEvents(output, session, getSessionId);
@@ -122,12 +117,12 @@ export function subscribeStreamJsonEvents(
 
   const onEnded = (result: IExecutionResult): void => {
     cleanup();
-    writeJsonResult(getSessionId(session), result.response, 'success');
+    writeJsonResult(result.response, 'success');
     resolve(0);
   };
   const onError = (error: Error): void => {
     cleanup();
-    writeJsonResult(getSessionId(session), '', 'error', error);
+    writeJsonResult('', 'error', error);
     resolve(1);
   };
 

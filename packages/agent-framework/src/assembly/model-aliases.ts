@@ -1,3 +1,5 @@
+import { ProviderConfigError } from '../command-api/provider/provider-factory.js';
+
 /**
  * Short model names a host teaches the framework.
  *
@@ -29,7 +31,7 @@ export function resolveModelAlias(
     (provider) => aliases[provider]?.[name] !== undefined,
   );
   if (definedFor.length === 0) return name;
-  throw new Error(
+  throw new ProviderConfigError(
     `Model alias "${name}" is not defined for provider "${providerName}" (defined for: ` +
       `${definedFor.join(', ')}). Use a full model ID for this provider.`,
   );

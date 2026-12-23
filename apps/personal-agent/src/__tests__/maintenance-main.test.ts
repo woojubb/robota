@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ensureStateDir } from '../base/host/node/state-dir.js';
+import { createPersonalSessionStore } from '../base/sessions/session-stores.js';
 import { loadConfig, saveConfig } from '../settings/config.js';
 import { main } from '../main.js';
 import { startMaintenanceChannel } from '../base/unit/maintenance-channel.js';
@@ -270,7 +271,7 @@ function reach(port: number): Promise<string> {
 }
 
 describe('a stop that reaches the running agent', () => {
-  it('closes what takes clients once the unit is idle, answers stopping, and exits when the host has hung up', async () => {
+  it('closes what takes clients once the unit is idle, lets its chat go, answers stopping, and exits when the host has hung up', async () => {
     const binder = recordingBinder();
     const exited = main(startArguments(), managedEnvironment(), { bindMaintenance: binder.bind });
     await started();
@@ -278,6 +279,9 @@ describe('a stop that reaches the running agent', () => {
     const port = binder.port()!;
     const operationId = '5d2c7f91-3e4a-4b68-8c15-9a0e6d3b7f24';
     expect(await reach(httpPort)).toBe('connected');
+    const chats = createPersonalSessionStore(stateDir);
+    const chatId = chats.list()[0]!.id;
+    expect(chats.hasWriter(chatId)).toBe(true);
 
     // Not inside a lease of its own operation: refused, and nothing was closed.
     expect((await ask(port, key.request({ action: 'stop', operationId }))).status).toBe('conflict');
@@ -291,6 +295,8 @@ describe('a stop that reaches the running agent', () => {
     client.end(key.request({ action: 'stop', operationId }));
     await vi.waitFor(() => expect(answer).toContain('"stopping"'));
     expect(await reach(httpPort)).toBe('ECONNREFUSED');
+    // The process exits without closing its chats, so the next start could not tell this one was free.
+    expect(chats.hasWriter(chatId)).toBe(false);
     expect(binder.exit).not.toHaveBeenCalled();
     client.destroy();
     await vi.waitFor(() => expect(binder.exit).toHaveBeenCalledExactlyOnceWith(0));

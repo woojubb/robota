@@ -34,7 +34,7 @@ class FactsProvider extends AbstractAIProvider {
   }
 
   protected override limitsTable(): IProviderModelLimitsTable {
-    return { ...SOURCE, models: { m: { contextWindow: 1000, maxOutput: 100 } } };
+    return { ...SOURCE, models: { m: { contextWindow: 1000, maxInput: 900, maxOutput: 100 } } };
   }
 
   protected override priceTable(): IProviderModelPriceTable {
@@ -49,7 +49,16 @@ class FactsProvider extends AbstractAIProvider {
 describe('AbstractAIProvider model facts', () => {
   it('lets a stated window win per field over the table', () => {
     const provider = new FactsProvider({ m: { contextWindow: 500 } });
-    expect(provider.modelLimits('m')).toEqual({ contextWindow: 500, maxOutput: 100 });
+    expect(provider.modelLimits('m')).toEqual({
+      contextWindow: 500,
+      maxInput: 900,
+      maxOutput: 100,
+    });
+    expect(new FactsProvider({ m: { maxInput: 950 } }).modelLimits('m')).toEqual({
+      contextWindow: 1000,
+      maxInput: 950,
+      maxOutput: 100,
+    });
   });
 
   it('answers the table price only while the provider serves the vendor endpoint', () => {
@@ -97,6 +106,7 @@ describe('readStatedModelsOption', () => {
       models: {
         a: {
           contextWindow: 2000,
+          maxInput: 1500,
           maxOutput: 10,
           price: {
             inputPerMillion: 1,
@@ -107,7 +117,7 @@ describe('readStatedModelsOption', () => {
         },
       },
     });
-    expect(parsed?.['a']?.contextWindow).toBe(2000);
+    expect(parsed?.['a']).toMatchObject({ contextWindow: 2000, maxInput: 1500, maxOutput: 10 });
     expect(parsed?.['a']?.price?.longPrompt?.aboveInputTokens).toBe(200000);
   });
 

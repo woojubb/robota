@@ -32,6 +32,10 @@ export interface IHeadlessSession
   whenInitialized?(): Promise<void>;
   /** Rejects when git may no longer be used in the workspace as the goal found it; absent, nothing tells. */
   confirmGoalSettings?(signal: AbortSignal): Promise<void>;
-  /** The effort source is read only when the run reports effort. */
+  /**
+   * The effort source is read only when the run reports effort. A session that never started throws
+   * the very error that ended its start, which is how a result tells a setup that failed from a call
+   * that did.
+   */
   getSession(): ReturnType<ISessionIdentity['getSession']> & Partial<IHeadlessEffortSource>;
 }
