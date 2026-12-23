@@ -310,6 +310,7 @@ async function runAgent(options: IRunAgentOptions): Promise<number> {
         closeIngress: () => local.closeIngress(),
         closeBrowser: () => capabilities.browser.close(),
         checkpointSessions: () => local.checkpoint(),
+        releaseSessions: () => local.releaseSessions(),
       }),
     );
   }
