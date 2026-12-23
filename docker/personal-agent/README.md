@@ -6,7 +6,8 @@ agent's own browser. How to use the agent is in [content/guide/personal-agent.md
 ```sh
 docker build -f docker/personal-agent/Dockerfile -t personal-agent:local .
 docker/personal-agent/smoke.sh personal-agent:local
-OPENAI_API_KEY=... PERSONAL_AGENT_MODEL=<model> docker compose -f docker/personal-agent/compose.yaml up
+export OPENAI_API_KEY=... PERSONAL_AGENT_MODEL=...   # the key, and a model your provider serves
+docker compose -f docker/personal-agent/compose.yaml up
 ```
 
 - **Configuration** comes from the environment at each start: `PERSONAL_AGENT_PROVIDER`,

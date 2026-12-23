@@ -1,7 +1,8 @@
 # The personal agent on this machine. Local mode serves only loopback, so the container shares the
 # host's network: the web UI and the HTTP API are on the host's 127.0.0.1 and nowhere else.
 #
-#   OPENAI_API_KEY=... PERSONAL_AGENT_MODEL=<model> docker compose -f docker/personal-agent/compose.yaml up --build
+#   export OPENAI_API_KEY=... PERSONAL_AGENT_MODEL=...   # the key, and a model your provider serves
+#   docker compose -f docker/personal-agent/compose.yaml up --build
 #
 # The access code and the HTTP bearer are printed to the container log at each start.
 services:
