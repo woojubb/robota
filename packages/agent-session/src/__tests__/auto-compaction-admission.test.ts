@@ -104,6 +104,18 @@ describe('automatic compaction admission', () => {
     expect(requests[1].options.toolChoice).toBe('none');
   });
 
+  it('compacts before the most input the model accepts, where that is less than its window', async () => {
+    const declared = () => ({ contextWindow: 400_000, maxInput: 272_000 });
+    const { session, requests } = fixture({ model: 'less-input-than-window' }, declared);
+    seed(session, 227_000);
+    expect(session.getContextState()).toMatchObject({ maxTokens: 272_000, usedTokens: 227_000 });
+    await session.run('continue');
+    expect(requests).toHaveLength(1);
+    seed(session, 228_000);
+    await session.run('continue');
+    expect(requests[1].options.toolChoice).toBe('none');
+  });
+
   it('runs without a maximum or automatic compaction when nothing states a window', async () => {
     const { session, requests } = fixture({ model: 'silent-model' }, () => undefined);
     seed(session, 900_000);

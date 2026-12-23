@@ -381,11 +381,13 @@ export function readResponsesWireUsage(
 ): TResponsesStatementUsage | undefined {
   if (usage === undefined) return undefined;
   const cachedTokens = usage.input_tokens_details?.cached_tokens;
+  const cacheWriteTokens = usage.input_tokens_details?.cache_write_tokens;
   return {
     ...(usage.input_tokens !== undefined && { promptTokens: usage.input_tokens }),
     ...(usage.output_tokens !== undefined && { completionTokens: usage.output_tokens }),
     ...(usage.total_tokens !== undefined && { totalTokens: usage.total_tokens }),
     ...(typeof cachedTokens === 'number' && { cacheReadTokens: cachedTokens }),
+    ...(typeof cacheWriteTokens === 'number' && { cacheWriteTokens }),
   };
 }
 

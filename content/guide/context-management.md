@@ -27,9 +27,9 @@ The session emits `context_update` with the same `IContextWindowState` whenever 
 ### Model context sizes
 
 A window is stated by the profile or declared by the provider that serves the model; the SDK never
-guesses one. The numbers live with the model: the Anthropic provider declares the limits of the
-Claude models it lists, and a profile states the facts of any other model, such as a local or
-gateway-routed one, in the profile entry `options.models`:
+guesses one. The numbers live with the model: the Anthropic and OpenAI providers, for example,
+declare the limits of the models they list, and a profile states the facts of any other model, such as
+a local or gateway-routed one, in the profile entry `options.models`:
 
 ```json
 {
@@ -60,7 +60,8 @@ matters.
 ### Automatic compaction
 
 Before each new turn, the session checks usage. If it has passed the threshold — about 83.5% of the
-context window by default — it compacts first, then runs the turn. The sequence:
+context window by default, or of the most input the model accepts where that is less — it compacts
+first, then runs the turn. The sequence:
 
 1. The `PreCompact` hook runs.
 2. The full conversation is sent to the model with a summarization prompt.

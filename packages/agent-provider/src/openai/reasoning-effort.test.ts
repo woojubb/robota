@@ -171,6 +171,19 @@ describe('reasoning-effort wiring', () => {
     expect(requestParams).not.toHaveProperty('reasoning');
   });
 
+  it('sends a chosen effort to a model whose default the vendor does not state, and nothing for auto', async () => {
+    const provider = new OpenAIProvider({ apiKey: 'sk-test' });
+    const client = getResponsesClient(provider);
+    stubResponsesResolve(client.responses.create);
+
+    for (const effort of ['max', 'auto'] as const) {
+      await provider.chat([createUserMessage('Hello')], { model: 'gpt-6.2-sol', effort });
+    }
+
+    const sent = client.responses.create.mock.calls.map(([params]) => params.reasoning);
+    expect(sent).toEqual([{ effort: 'max' }, undefined]);
+  });
+
   it('publishes one terminal outcome with separate resolution, native-control, and dispatch facts', async () => {
     const provider = new OpenAIProvider({ apiKey: 'sk-test' });
     const client = getResponsesClient(provider);
