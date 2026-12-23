@@ -51,6 +51,10 @@ echo "ok: the entrypoint and the forwarder start from the execute-only Node"
   || { echo "FAIL: the execute-only Node is not mode 0111 owned by root"; exit 1; }
 echo "ok: the execute-only Node is mode 0111 and owned by root"
 
+[ "$(docker run --rm --entrypoint cat "$image" /etc/machine-id)" = fabbc515660c46bfb634512712dabb68 ] \
+  || { echo "FAIL: the image does not carry the fixed machine id"; exit 1; }
+echo "ok: the image carries the machine id every build shares"
+
 # What the agent sees as its Node options is written by a preload into the agent alone, since the
 # agent's own environment cannot be read from outside once it is protected.
 cat >"$preload" <<'JS'
@@ -92,6 +96,9 @@ grep -q 'HTTP API at' "$log" || { echo "FAIL: the agent did not start"; cat "$lo
 
 docker exec -i "$container_id" node - <<'NODE'
 const fs = require('node:fs');
+const caught = BigInt('0x' + /^SigCgt:\s*([0-9a-f]+)$/m.exec(fs.readFileSync('/proc/1/status', 'utf8'))[1]);
+if ((caught & (1n << 14n)) === 0n) throw new Error('the first process has no SIGTERM handler, so a VM runtime kills it');
+console.log('ok: the first process handles SIGTERM');
 const agents = [];
 for (const pid of fs.readdirSync('/proc').filter((value) => /^\d+$/.test(value))) {
   try {
