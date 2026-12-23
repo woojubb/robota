@@ -9,18 +9,17 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
-  renameSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { readCurrentProcessIdentity } from '@robota-sdk/agent-core/node';
+import { holdProcessMarker, leaveProcessMarker } from '@robota-sdk/agent-os/node-lock/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createOAuthAuthenticator } from '../client/oauth/authenticator.js';
@@ -773,50 +772,11 @@ function authorize(
 }
 
 describe('OAuth refresh lock', () => {
-  const lockPath = (directory: string): string =>
-    join(directory, `${credentialKeyDigest(KEY)}.lock`);
-  const owner = (pid: number, token: string) => ({
-    token,
-    identity: { ...readCurrentProcessIdentity(), pid },
-  });
-  const putGuard = (path: string, pid: number, token: string): void => {
-    mkdirSync(path);
-    writeFileSync(join(path, 'owner.json'), JSON.stringify(owner(pid, token)));
-  };
+  const NAME = credentialKeyDigest(KEY);
+  const markerPath = (directory: string): string => join(directory, `${NAME}.owner`);
 
-  it('never takes over from a live holder merely because time has passed', async () => {
-    const directory = temporaryDirectory();
-    let entered!: () => void;
-    let finish!: () => void;
-    const waiting = new Promise<void>((resolve) => (entered = resolve));
-    const gate = new Promise<void>((resolve) => (finish = resolve));
-    const first = createFileOAuthRefreshLock(directory).withLock(KEY, async () => {
-      entered();
-      await gate;
-      return 'first';
-    });
-    await waiting;
-    try {
-      expect(() => readFileSync(lockPath(directory))).toThrow();
-      const contender = createFileOAuthRefreshLock(directory, {
-        staleMs: 0,
-        timeoutMs: 100,
-        pollMs: 5,
-      });
-      expect((await failure(contender.withLock(KEY, async () => 'second'))).reason).toBe(
-        'lock-timeout',
-      );
-    } finally {
-      finish();
-    }
-    await expect(first).resolves.toBe('first');
-    await expect(
-      createFileOAuthRefreshLock(directory).withLock(KEY, async () => 'next'),
-    ).resolves.toBe('next');
-  });
-
-  it('keeps a separate process out until the holder exits', async () => {
-    const directory = temporaryDirectory();
+  /** A process that holds the lock of `directory` until it is told to finish, or is killed. */
+  async function holderProcess(directory: string): Promise<ChildProcess> {
     const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
     const module = pathToFileURL(
       fileURLToPath(new URL('../node/oauth-refresh-lock.ts', import.meta.url)),
@@ -835,14 +795,14 @@ describe('OAuth refresh lock', () => {
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     let stderr = '';
-    child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString('utf8')));
+    child.stderr!.on('data', (chunk: Buffer) => (stderr += chunk.toString('utf8')));
     try {
       await new Promise<void>((resolve, reject) => {
         const timeout = setTimeout(
           () => reject(new Error(`holder did not start: ${stderr}`)),
           5_000,
         );
-        child.stdout.on('data', (chunk: Buffer) => {
+        child.stdout!.on('data', (chunk: Buffer) => {
           if (!chunk.toString('utf8').includes('held')) return;
           clearTimeout(timeout);
           resolve();
@@ -852,80 +812,125 @@ describe('OAuth refresh lock', () => {
           reject(new Error(`holder exited before acquiring (${code}): ${stderr}`));
         });
       });
-      const contender = createFileOAuthRefreshLock(directory, {
-        staleMs: 0,
-        timeoutMs: 100,
-        pollMs: 5,
-      });
+    } catch (error) {
+      child.kill('SIGKILL');
+      throw error;
+    }
+    return child;
+  }
+
+  const contenderOf = (directory: string): IMCPOAuthRefreshLock =>
+    createFileOAuthRefreshLock(directory, { timeoutMs: 100, pollMs: 5 });
+
+  it('keeps a second refresh out for as long as one runs in this process, however long', async () => {
+    const directory = temporaryDirectory();
+    let entered!: () => void;
+    let finish!: () => void;
+    const waiting = new Promise<void>((resolve) => (entered = resolve));
+    const gate = new Promise<void>((resolve) => (finish = resolve));
+    const first = createFileOAuthRefreshLock(directory).withLock(KEY, async () => {
+      entered();
+      await gate;
+      return 'first';
+    });
+    await waiting;
+    try {
+      expect(
+        (await failure(contenderOf(directory).withLock(KEY, async () => 'second'))).reason,
+      ).toBe('lock-timeout');
+    } finally {
+      finish();
+    }
+    await expect(first).resolves.toBe('first');
+    await expect(
+      createFileOAuthRefreshLock(directory).withLock(KEY, async () => 'next'),
+    ).resolves.toBe('next');
+  });
+
+  it('leaves nothing in the directory once the refresh is over, also when it failed', async () => {
+    const directory = temporaryDirectory();
+    const lock = createFileOAuthRefreshLock(directory);
+    await lock.withLock(KEY, async () => {
+      expect(readdirSync(directory)).toEqual([`${NAME}.owner`]);
+    });
+    expect(readdirSync(directory)).toEqual([]);
+    await expect(
+      lock.withLock(KEY, async () => {
+        throw new Error('the refresh failed');
+      }),
+    ).rejects.toThrow('the refresh failed');
+    expect(readdirSync(directory)).toEqual([]);
+  });
+
+  it('keeps a separate process out until it has finished', async () => {
+    const directory = temporaryDirectory();
+    const child = await holderProcess(directory);
+    try {
+      const contender = contenderOf(directory);
       expect((await failure(contender.withLock(KEY, async () => 'overlap'))).reason).toBe(
         'lock-timeout',
       );
       const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
-      child.stdin.end('release\n');
+      child.stdin!.end('release\n');
       expect(await exited).toBe(0);
       await expect(contender.withLock(KEY, async () => 'next')).resolves.toBe('next');
     } finally {
-      child.kill();
+      child.kill('SIGKILL');
     }
   }, 15_000);
 
-  it('recovers a provably exited owner', async () => {
+  it('takes the lock at once after the process that held it was killed', async () => {
     const directory = temporaryDirectory();
-    mkdirSync(directory);
-    const path = lockPath(directory);
-    putGuard(path, 2_147_483_647, 'a'.repeat(32));
-    await expect(
-      createFileOAuthRefreshLock(directory, { timeoutMs: 500, pollMs: 5 }).withLock(
-        KEY,
-        async () => 'recovered',
-      ),
-    ).resolves.toBe('recovered');
-    expect(readFileSync(join(`${path}.${'a'.repeat(32)}.stale`, 'owner.json'), 'utf8')).toContain(
-      '"token"',
-    );
-  });
+    const child = await holderProcess(directory);
+    try {
+      const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
+      child.kill('SIGKILL');
+      await exited;
+      expect(readdirSync(directory)).toEqual([`${NAME}.owner`]);
+      await expect(contenderOf(directory).withLock(KEY, async () => 'next')).resolves.toBe('next');
+      expect(readdirSync(directory)).toEqual([]);
+    } finally {
+      child.kill('SIGKILL');
+    }
+  }, 15_000);
 
-  it('leaves an unidentifiable legacy lock in place for offline recovery', async () => {
-    const directory = temporaryDirectory();
-    mkdirSync(directory);
-    const path = lockPath(directory);
-    writeFileSync(path, 'legacy-lock');
-    const lock = createFileOAuthRefreshLock(directory, { staleMs: 0, timeoutMs: 50, pollMs: 5 });
-    expect((await failure(lock.withLock(KEY, async () => undefined))).reason).toBe('lock-timeout');
-    expect(readFileSync(path, 'utf8')).toBe('legacy-lock');
-  });
-
-  it('does not displace a new holder during a delayed recovery', async () => {
-    const directory = temporaryDirectory();
-    mkdirSync(directory);
-    const path = lockPath(directory);
-    putGuard(path, 2_147_483_647, 'a'.repeat(32));
-    let interleaved = false;
-    const lock = createFileOAuthRefreshLock(directory, {
-      timeoutMs: 100,
-      pollMs: 5,
-      fs: {
-        rename: (from, to) => {
-          if (!interleaved && from === path) {
-            interleaved = true;
-            renameSync(from, to);
-            putGuard(path, process.pid, 'b'.repeat(32));
-          }
-          renameSync(from, to);
-        },
+  it('waits out, and leaves in place, a lock of another machine and a file that is no marker', async () => {
+    for (const leave of [
+      (directory: string): void => {
+        leaveProcessMarker(directory, NAME, { hostname: 'another-host', bootId: 'another-boot' });
       },
-    });
-    expect((await failure(lock.withLock(KEY, async () => undefined))).reason).toBe('lock-timeout');
-    expect(interleaved).toBe(true);
-    expect(JSON.parse(readFileSync(join(path, 'owner.json'), 'utf8')).token).toBe('b'.repeat(32));
+      (directory: string): void => {
+        mkdirSync(directory);
+        writeFileSync(markerPath(directory), 'not a marker');
+      },
+    ]) {
+      const directory = temporaryDirectory();
+      leave(directory);
+      const before = readFileSync(markerPath(directory), 'utf8');
+      const lock = createFileOAuthRefreshLock(directory, { timeoutMs: 50, pollMs: 5 });
+      expect((await failure(lock.withLock(KEY, async () => undefined))).reason).toBe(
+        'lock-timeout',
+      );
+      expect(readFileSync(markerPath(directory), 'utf8')).toBe(before);
+    }
   });
 
-  it('does not release a guard whose owner changed', async () => {
+  it('stops waiting when its signal is aborted', async () => {
     const directory = temporaryDirectory();
-    const path = lockPath(directory);
-    await createFileOAuthRefreshLock(directory).withLock(KEY, async () => {
-      writeFileSync(join(path, 'owner.json'), JSON.stringify(owner(process.pid, 'c'.repeat(32))));
-    });
-    expect(JSON.parse(readFileSync(join(path, 'owner.json'), 'utf8')).token).toBe('c'.repeat(32));
+    const held = holdProcessMarker(directory, NAME);
+    try {
+      const controller = new AbortController();
+      const waiting = failure(
+        createFileOAuthRefreshLock(directory, { pollMs: 5 }).withLock(
+          KEY,
+          async () => undefined,
+          controller.signal,
+        ),
+      );
+      controller.abort();
+      expect((await waiting).reason).toBe('cancelled');
+    } finally {
+      held.abandon();
+    }
   });
 });

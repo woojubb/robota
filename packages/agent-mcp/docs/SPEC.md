@@ -92,9 +92,9 @@ authoritative, so each guarantee below is stated, and held, once.
   URL together, so a shadowing definition cannot use another's sign-in; a refresh goes only to the
   endpoint the tokens came from and runs once per credential across processes, because a rotating
   refresh token spent twice signs the user out — and a refused refresh never clears a token someone
-  else rotated in meanwhile. The file lock displaces a holder only when its process is provably
-  gone, because elapsed time alone cannot distinguish a stalled holder from an exited one; shared
-  credential directories require all participating processes to use its current lock protocol.
+  else rotated in meanwhile. The file lock is a marker its holder keeps locked, so a holder that
+  runs is never displaced, however long it takes, one that ended is out of the way at once, and a
+  marker whose lock this machine cannot see keeps the refresh waiting until it times out.
   Signing out deletes the credential before asking the stored issuer to
   revoke it, so an authorization server that is down or refuses cannot keep the user signed in. A
   sign-in state shown to the user is a fixed word, never derived from a token. Storage is a
