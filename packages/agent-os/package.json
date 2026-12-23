@@ -1,7 +1,7 @@
 {
   "name": "@robota-sdk/agent-os",
   "version": "3.3.3",
-  "description": "Node host primitives for the Robota SDK: rooted file authority, nonblocking operation locks and child-process tree termination, one subpath per primitive",
+  "description": "Node host primitives for the Robota SDK: rooted file authority, locks a process holds on files (operation locks, ownership markers and process-owned folders) and child-process tree termination, one subpath per primitive",
   "type": "module",
   "exports": {
     "./file-authority": {
@@ -38,6 +38,18 @@
       "require": {
         "types": "./dist/node-lock/index.d.cts",
         "default": "./dist/node-lock/index.cjs"
+      }
+    },
+    "./node-lock/testing": {
+      "source": "./src/node-lock/testing/index.ts",
+      "browser": null,
+      "import": {
+        "types": "./dist/node-lock/testing/index.d.ts",
+        "default": "./dist/node-lock/testing/index.js"
+      },
+      "require": {
+        "types": "./dist/node-lock/testing/index.d.cts",
+        "default": "./dist/node-lock/testing/index.cjs"
       }
     },
     "./process": {

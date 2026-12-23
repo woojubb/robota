@@ -8,6 +8,7 @@ export default defineConfig({
     'file-authority/index': 'src/file-authority/index.ts',
     'file-authority/testing/index': 'src/file-authority/testing/index.ts',
     'node-lock/index': 'src/node-lock/index.ts',
+    'node-lock/testing/index': 'src/node-lock/testing/index.ts',
     'process/index': 'src/process/index.ts',
   },
   format: { esm: {}, cjs: {} },

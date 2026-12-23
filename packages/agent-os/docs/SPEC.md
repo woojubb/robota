@@ -3,9 +3,10 @@
 ## Purpose
 
 Node host primitives that several Robota packages need and none should re-implement: rooted file
-access that a path swap cannot redirect, a nonblocking operation lock for cooperating processes, and
-reliable termination of a spawned process and its descendants. Each primitive is domain-free and has
-a single responsibility; this package is deliberately not a catch-all for host utilities.
+access that a path swap cannot redirect, the locks a process holds on files (an operation lock, and
+the markers by which it owns a name or a folder), and reliable termination of a spawned process and
+its descendants. Each primitive is domain-free and has a single responsibility; this package is
+deliberately not a catch-all for host utilities.
 
 The primitives share no code. They live in one package to save a manifest, a build and a release
 receipt each, and they stay separate subpaths so that importing one never loads another.
@@ -13,7 +14,7 @@ receipt each, and they stay separate subpaths so that importing one never loads 
 ## Contract
 
 - There is no root export. A primitive is imported through its own subpath: `file-authority`
-  (with `file-authority/testing`), `node-lock` or `process`.
+  (with `file-authority/testing`), `node-lock` (with `node-lock/testing`) or `process`.
 - A subpath never imports another subpath.
 - The package has no `@robota-sdk` dependency, so any package can depend on it without a cycle.
 - Every subpath is Node only and maps `browser: null`.
@@ -86,23 +87,64 @@ command are owned and recorded by `@robota-sdk/agent-session`.
 
 ### Purpose
 
-Coordinate cooperating Node processes while a shared local operation commits.
+What a Node process holds on a file for as long as it runs: an operation lock while a shared local
+operation commits, and a marker that says a name or a folder is owned.
 
 ### Contract
 
-An acquired guard excludes other participating holders of the same namespace until release or process exit. Acquisition does not wait.
+An acquired operation lock excludes other participating holders of the same namespace until release
+or process exit. Acquisition does not wait.
+
+A marker is a file its owner keeps locked for as long as it owns. Alive means locked: a marker whose
+lock is held stands, whoever its record names, and is never removed, not even by force. A marker
+whose lock is free is gone only where its holder would hold that lock, which its record tells:
+
+| The record names                                             | The holder is                               |
+| ------------------------------------------------------------ | ------------------------------------------- |
+| this kernel (same boot) and this filesystem (same device)    | gone: it would hold the lock                |
+| this kernel, another filesystem                              | unknown: its lock is not visible here       |
+| another boot of this machine (same host name and machine id) | gone: nothing survives a restart            |
+| anything else, or nothing readable                           | unknown: another machine keeps its own lock |
+
+Where a platform states no boot, the machine stands in for the kernel. A gone marker is removed by
+the next acquire; an unknown one stands until it is removed by force. Every holder of a marker holds
+it alike, so a marker that was lent stands until the lender and the borrower have both let go, in
+either order, and the last one out removes it. A process-owned folder is owned through a marker
+inside it, and a folder whose owner is gone is removed by a sweep.
 
 ### Invariants
 
-The guard file remains in place while its namespace is in use. A holder releases its guard even when its operation fails.
+A marker is complete and locked from the moment its name exists, and two creators never both hold
+one name. A marker is removed only under its exclusive lock, which nobody is granted while anyone
+holds. A process started by a holder never inherits the hold. The operation lock's file remains in
+place while its namespace is in use, and a holder releases it even when its operation fails.
 
 ### Non-goals
 
-The guard does not constrain programs that do not participate, including older versions, or programs able to replace its path. Network filesystem behavior is not qualified.
+Neither constrains programs that do not participate, including older versions, or programs able to
+replace or remove the files: this is coordination between cooperating processes of one account, not
+a security boundary. A marker left by another machine that shares the folder, or by a container that
+got another host name and then lost its machine to a restart, stays unknown by nature. Virtual
+machines cloned from one running snapshot share a boot and are not told apart.
 
 ### Design decisions
 
-An operating-system handle carries the guard so process termination releases it without treating a slow live holder as abandoned.
+- The kernel carries the answer to "does its owner still run": it drops a lock when the process that
+  held it ends, however it ends, and it never takes a slow live holder for an abandoned one. Nothing
+  is inferred from a process id, a start time or a namespace, which is what makes a process that
+  crashed in a container recognisable from the next container of the same kernel.
+- A marker is published by linking a flushed, already locked file into place, because `link` is
+  refused when anything stands there and the lock follows the file under any name: no reader ever
+  meets a marker that is partial or unlocked, also on a filesystem two machines share.
+- A lock is only known to the kernel that granted it, so the record names that kernel and the
+  filesystem and a free lock is believed nowhere else.
+- Holders share the lock and a probe asks for it exclusively, so "is anyone there" needs no second
+  file, no wait and no "busy" answer. Two probes can meet, so a refused probe is repeated for a
+  moment before it is believed.
+- On Windows the lock is one byte far past the content, on a handle opened with full sharing: a
+  byte-range lock there refuses reads of the range, and the record must stay readable while held.
+- The boot and the machine are read through the C library on macOS, so stating them starts no child
+  process.
 
 ## process
 
