@@ -415,11 +415,12 @@ TLS proxy that sends `/ws/` to port 7361 and everything else to port 7360 on loo
 The image builds from this repository and includes Chromium for the agent's browser:
 
 ```sh
-OPENAI_API_KEY=... docker compose -f docker/personal-agent/compose.yaml up --build
+OPENAI_API_KEY=... PERSONAL_AGENT_MODEL=<model> docker compose -f docker/personal-agent/compose.yaml up --build
 docker compose -f docker/personal-agent/compose.yaml logs   # the URL, access code and HTTP bearer
 ```
 
-The container takes its model from the `PERSONAL_AGENT_PROVIDER`, `PERSONAL_AGENT_MODEL`,
+`PERSONAL_AGENT_MODEL` names a model your provider serves; the bundle has no default, so a start
+without it stops and says so. The container takes its model from the `PERSONAL_AGENT_PROVIDER`, `PERSONAL_AGENT_MODEL`,
 `PERSONAL_AGENT_BASE_URL` and `PERSONAL_AGENT_API_KEY_ENV` variables at every start, which replaces a
 model chosen in Settings before it takes effect: change the variables instead.
 `PERSONAL_AGENT_CONTEXT_WINDOW` states the model's context window in tokens for a model no provider
