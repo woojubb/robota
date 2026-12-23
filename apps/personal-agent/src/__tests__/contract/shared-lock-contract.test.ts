@@ -205,7 +205,7 @@ describe('the shared lock', () => {
     mkdirSync(foreign);
     writeFileSync(
       join(foreign, 'owner.json'),
-      `${JSON.stringify({ host: 'another-host', pid: 1, token: randomUUID() })}\n`,
+      `${JSON.stringify({ hostname: 'another-host', pid: 1, token: randomUUID() })}\n`,
     );
     results['held by a guard of another host'] = await recordAt(
       () => lockOf('.foreign.lock')(async () => 'ran'),
@@ -277,7 +277,7 @@ describe('the shared lock', () => {
         lockOf('.replaced.lock')(async () => {
           writeFileSync(
             join(replaced, 'owner.json'),
-            `${JSON.stringify({ host: 'another-host', pid: process.pid, token: randomUUID() })}\n`,
+            `${JSON.stringify({ hostname: 'another-host', pid: process.pid, token: randomUUID() })}\n`,
           );
           return 'ran';
         }),

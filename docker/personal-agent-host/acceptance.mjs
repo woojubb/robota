@@ -2132,14 +2132,15 @@ async function lifecycleChecks() {
   await check(
     'lifecycle: suspend leaves no container and no process, only the volume and the unit network; the agent stopped cleanly; the address answers 503',
     async () => {
-      const present = async () => {
-        const listed = await onVolume(account, 'ls /s/.agent-presence');
-        expect(listed.code === 0, `the presence markers cannot be listed: ${listed.stderr}`);
-        return listed.stdout.split('\n').filter((entry) => entry.endsWith('.live')).length;
-      };
-      expect((await present()) === 1, 'the running agent has no presence marker (the control)');
+      expect(
+        (await presenceMarkers(account)) === 1,
+        'the running agent has no presence marker (the control)',
+      );
       await cliJson(['suspend', account]);
-      expect((await present()) === 0, 'the agent was killed: its presence marker is still there');
+      expect(
+        (await presenceMarkers(account)) === 0,
+        'the agent was killed: its presence marker is still there',
+      );
       const objects = await labelled(account);
       expect(
         !objects.some((line) => line.startsWith('container')),
@@ -2368,6 +2369,8 @@ async function limitChecks() {
           ) ?? []
         ).length;
       const restartsBefore = await restarts();
+      const markersBefore = await presenceMarkers(account);
+      expect(markersBefore > 0, 'the running agent has no presence marker (the control)');
       const killedAt = Date.now();
       await dockerOk(['kill', container]);
       for (;;) {
@@ -2401,7 +2404,13 @@ async function limitChecks() {
         (await restarts()) > restartsBefore,
         'the audit log has no new reconcile start for alice',
       );
-      return `killed; restarted by the reconcile loop after ${seconds} s (audited); the same access code; served with 200`;
+      const markers = await presenceMarkers(account);
+      // Two containers share the kernel's boot, so only a VM's next start always knows the last one is gone.
+      expect(
+        !VM_RUNTIME || markers === markersBefore,
+        `the restarted agent takes the killed one for running: ${markersBefore} -> ${markers} presence markers`,
+      );
+      return `killed; restarted by the reconcile loop after ${seconds} s (audited); the same access code; served with 200; presence markers ${markersBefore} -> ${markers}`;
     },
   );
 }
@@ -2472,6 +2481,13 @@ const onVolume = (account, script) =>
     '-c',
     script,
   );
+
+/** How many agents an account's state folder takes for running. */
+async function presenceMarkers(account) {
+  const listed = await onVolume(account, 'ls /s/.agent-presence');
+  expect(listed.code === 0, `the presence markers cannot be listed: ${listed.stderr}`);
+  return listed.stdout.split('\n').filter((entry) => entry.endsWith('.live')).length;
+}
 
 /** A command as the unit's own user (it owns the state), in a throwaway container with one account's volume. */
 const ownerOnVolume = (account, script) =>
