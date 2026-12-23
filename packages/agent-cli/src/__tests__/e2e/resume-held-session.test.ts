@@ -1,21 +1,27 @@
 /**
  * Resuming a session another process has open, through the real CLI (print mode over the scripted
  * provider, and the real terminal UI): `-r <id>` and `-c` are refused with the store's own words,
- * which name the process that has the session open, or the machine that may have and the command
- * that releases its marker, and they start nothing over it. Once that process has ended, the same
- * resume runs. The terminal UI builds its session in its first render, where a refusal must end the
- * run with those words, not with Ink's error screen.
+ * which name the process that holds the session and the command that releases a marker whose process
+ * ended, and they start nothing over it. Once that process lets go, the same resume runs. The
+ * terminal UI builds its session in its first render, where a refusal must end the run with those
+ * words, not with Ink's error screen.
  *
  * The workspace is trusted, so the sessions live in the project's store on Linux and in the user's
  * store elsewhere (project writes are Linux-only); the CLI composes whichever applies.
  */
 
+import { createProcessOperationLock } from '@robota-sdk/agent-session/node';
+
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
-import { holdProcessMarker, leaveProcessMarker } from '@robota-sdk/agent-os/node-lock/testing';
+import {
+  createProcessMarkers,
+  readCurrentProcessIdentity,
+  readProcessStartTime,
+} from '@robota-sdk/agent-core/node';
+import { createScriptedProvider, leaveProcessMarker } from '@robota-sdk/agent-core/testing';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 import { createNodeHostSessionStore } from '@robota-sdk/agent-framework/node';
 import {
@@ -109,15 +115,17 @@ async function run(
   return { exitCode, stdout: stdout.join(''), stderr: stderr.join(''), failure };
 }
 
-/** A pid no test process has: a marker's record names it for messages only. */
-const OTHER_PID = 4242;
+/** A live process other than this one: the one that started this test worker. */
+function liveOther() {
+  const { startTime: _ignored, ...here } = readCurrentProcessIdentity();
+  const startTime = readProcessStartTime(process.ppid);
+  return { ...here, pid: process.ppid, ...(startTime === undefined ? {} : { startTime }) };
+}
 
 describe('resuming a session another process has open', () => {
   let project: string;
   let sessionsDirectory: string;
   let before: string;
-  /** The writer marker of the session, held as another process that runs holds it. */
-  let held: { abandon(): void };
 
   beforeEach(() => {
     project = join(TMP_BASE, `project-${Math.random().toString(36).slice(2)}`);
@@ -148,43 +156,22 @@ describe('resuming a session another process has open', () => {
       messages: [],
     });
     before = readFileSync(join(sessionsDirectory, `${HELD_ID}.json`), 'utf8');
-    held = holdProcessMarker(join(sessionsDirectory, 'claims'), HELD_ID, { pid: OTHER_PID });
+    leaveProcessMarker(join(sessionsDirectory, 'claims'), HELD_ID, liveOther());
   });
 
   afterEach(() => {
-    held.abandon();
     vi.restoreAllMocks();
     process.argv = ORIGINAL_ARGV;
     process.env.HOME = ORIGINAL_HOME;
     rmSync(TMP_BASE, { recursive: true, force: true });
   });
 
-  it('-r <id> is refused in the store’s words, naming the process that has it open', async () => {
+  it('-r <id> is refused in the store’s words, naming the process and the release command', async () => {
     const result = await run(project, ['-p', 'hi', '-r', HELD_ID]);
 
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain(
-      `Session ${HELD_ID} is open in another process (pid ${OTHER_PID}`,
-    );
-    // Nothing releases a session a process has open, so no release command is offered.
-    expect(result.stderr).not.toContain('session release');
-    expect(result.stdout).not.toContain('RESUMED_REPLY');
-    expect(readFileSync(join(sessionsDirectory, `${HELD_ID}.json`), 'utf8')).toBe(before);
-  });
-
-  it('-r <id> of a session another machine may have open names that machine and the release command', async () => {
-    held.abandon();
-    rmSync(join(sessionsDirectory, 'claims', `${HELD_ID}.owner`));
-    leaveProcessMarker(join(sessionsDirectory, 'claims'), HELD_ID, {
-      hostname: 'another-host',
-      bootId: 'another-boot',
-    });
-
-    const result = await run(project, ['-p', 'hi', '-r', HELD_ID]);
-
-    expect(result.exitCode).toBe(1);
-    expect(result.stderr).toContain(
-      `Session ${HELD_ID} may be open on another machine (another-host)`,
+      `Session ${HELD_ID} is open in another process (pid ${process.ppid}`,
     );
     expect(result.stderr).toContain(`test-product session release ${HELD_ID} --force`);
     expect(result.stdout).not.toContain('RESUMED_REPLY');
@@ -202,8 +189,9 @@ describe('resuming a session another process has open', () => {
       const result = await run(project, argv, ui);
 
       expect(result.failure?.message).toContain(
-        `Session ${HELD_ID} is open in another process (pid ${OTHER_PID}`,
+        `Session ${HELD_ID} is open in another process (pid ${process.ppid}`,
       );
+      expect(result.failure?.message).toContain(`test-product session release ${HELD_ID} --force`);
       expect(result.exitCode).toBe(-1);
       expect(result.stdout).not.toContain('ERROR');
       expect(result.stdout).not.toMatch(/\.tsx?:\d+/);
@@ -212,13 +200,14 @@ describe('resuming a session another process has open', () => {
     },
   );
 
-  it('-c is refused the same way for the latest session, and both run once that process has ended', async () => {
+  it('-c is refused the same way for the latest session, and both run once the process lets go', async () => {
     const refused = await run(project, ['-p', 'hi', '-c']);
     expect(refused.exitCode).toBe(1);
     expect(refused.stderr).toContain(`Session ${HELD_ID} is open in another process`);
 
-    // Ended as a killed process ends: its marker stays, and nobody holds it.
-    held.abandon();
+    createProcessMarkers(join(sessionsDirectory, 'claims'), {
+      operationLock: createProcessOperationLock(join(sessionsDirectory, 'claims')),
+    }).remove(HELD_ID, { force: true });
     const resumed = await run(project, ['-p', 'hi', '-r', HELD_ID]);
 
     expect(resumed.exitCode).toBe(0);

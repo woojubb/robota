@@ -472,7 +472,9 @@ describe('keyring store — one writer at a time', () => {
     writeKeyringFile(keyring);
     writeFileSync(lockPath(), lockOf(deadPid(), thisMachine()), { mode: 0o600 });
     if (readBootId() === undefined) {
-      expect(refusal(() => storeFor().save(reordered(keyring), keyring)).code).toBe('busy');
+      expect(
+        refusal(() => storeFor().save(reordered(keyring), keyring)).code,
+      ).toBe('busy');
       ageFile(lockPath(), 10 * 60_000);
     }
 

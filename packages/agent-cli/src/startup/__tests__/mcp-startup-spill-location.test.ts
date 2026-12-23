@@ -21,7 +21,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { PROCESS_OWNER_RECORD_NAME } from '@robota-sdk/agent-os/node-lock';
+import { PROCESS_OWNER_RECORD_NAME } from '@robota-sdk/agent-core/node';
 import { WorkspaceTrustService } from '@robota-sdk/agent-framework';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 

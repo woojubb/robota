@@ -14,7 +14,10 @@
 import { dirname } from 'node:path';
 
 import { ArtifactLockedError } from '@robota-sdk/agent-core';
-import { removeDirectoryOnProcessExit } from '@robota-sdk/agent-core/node';
+import {
+  createProcessScopedDirectory,
+  removeDirectoryOnProcessExit,
+} from '@robota-sdk/agent-core/node';
 import {
   createWorkspaceProjectMutation,
   getWorkspaceProjectStateStorage,
@@ -28,7 +31,6 @@ import {
   createUserSessionStore,
   removeSubagentLogs,
 } from '@robota-sdk/agent-framework/node';
-import { createProcessScopedDirectory } from '@robota-sdk/agent-os/node-lock';
 import {
   NodeExecutionJournalStore,
   compactPromptHistoryFile,
@@ -348,11 +350,10 @@ function ephemeralCheckpointState(runtime: ICliRuntimeContext): () => IEditCheck
   let state: IEditCheckpointStateStorage | undefined;
   return () => {
     if (state === undefined) {
-      // Owned for as long as this process runs, through the marker the folder's handle keeps.
       const directory = createProcessScopedDirectory(
         runtime.layout.userPaths.ephemeralCheckpoints,
         EPHEMERAL_CHECKPOINT_DIRECTORY_PREFIX,
-      ).path;
+      );
       removeDirectoryOnProcessExit(directory);
       state = createDirectoryEditCheckpointState(directory);
     }

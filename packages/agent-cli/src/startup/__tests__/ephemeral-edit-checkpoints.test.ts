@@ -20,8 +20,10 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { runProcessEndNow } from '@robota-sdk/agent-core/node';
-import { PROCESS_OWNER_RECORD_NAME } from '@robota-sdk/agent-os/node-lock';
+import {
+  PROCESS_OWNER_RECORD_NAME,
+  runProcessEndNow,
+} from '@robota-sdk/agent-core/node';
 import { WorkspaceTrustService } from '@robota-sdk/agent-framework';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 

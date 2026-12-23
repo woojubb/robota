@@ -156,16 +156,19 @@ function count(amount: number, noun: string, plural = `${noun}s`): string {
   return `${amount} ${amount === 1 ? noun : plural}`;
 }
 
-const WHY_UNCHECKED: Record<NonNullable<IPresenceEntry['unknownBecause']>, string> = {
-  'lock-elsewhere': '; may be running on another machine, or through another mount of this one',
-  'no-owner-record': '; no readable owner record',
+const WHERE: Partial<Record<NonNullable<IPresenceEntry['unknownBecause']>, string>> = {
+  'other-pid-namespace': '; another pid namespace, same boot',
+  'other-pid-namespace-unknown-boot': '; another pid namespace',
 };
 
 function describeProcess(entry: IPresenceEntry): string {
-  const host = entry.ownerHostname === undefined ? '' : ` on ${entry.ownerHostname}`;
-  const who = entry.pid === undefined ? 'a process' : `pid ${entry.pid}${host}`;
-  const why = entry.unknownBecause === undefined ? '' : WHY_UNCHECKED[entry.unknownBecause];
-  return `${who} (${entry.mode}${why})`;
+  const where =
+    entry.unknownBecause === 'other-machine'
+      ? `; on another machine, ${entry.ownerHostname ?? 'host name not recorded'}`
+      : entry.unknownBecause === undefined
+        ? ''
+        : (WHERE[entry.unknownBecause] ?? '');
+  return `pid ${entry.pid} (start time ${entry.startTime ?? 'not recorded'}, ${entry.mode}${where})`;
 }
 
 const HISTORY_REPLACED =
@@ -230,10 +233,7 @@ function describeCompaction(
   }
   return {
     lines,
-    complete:
-      result.carriedOver === 0 &&
-      result.plainLinesAfter === 0 &&
-      result.catchUpFailed === undefined,
+    complete: result.carriedOver === 0 && result.plainLinesAfter === 0 && result.catchUpFailed === undefined,
   };
 }
 
@@ -244,8 +244,7 @@ const promptHistoryStep: IMigrationStep = {
     const inspection = inspectProductPromptHistory(context.productRuntime, context.holder);
     return {
       lines: describeInspection(inspection, userPaths(context.productRuntime).history),
-      complete:
-        inspection.status === 'missing' ||
+      complete: inspection.status === 'missing' ||
         (inspection.status === 'present' && inspection.unreadableLines === 0),
     };
   },
@@ -290,9 +289,7 @@ function renderPlan(
   action: 'migrate' | 'enable' = 'migrate',
 ): string {
   const runtime = options.productRuntime;
-  const lines = [
-    `${runtime.vocabulary.cliName} secure ${action}${dryRun ? ' --dry-run' : ''}: plan`,
-  ];
+  const lines = [`${runtime.vocabulary.cliName} secure ${action}${dryRun ? ' --dry-run' : ''}: plan`];
   for (const report of reports) lines.push(...report.lines.map((line) => `  ${line}`));
   const alive = others.filter((entry) => entry.liveness === 'alive');
   const unknown = others.filter((entry) => entry.liveness === 'unknown');
@@ -304,7 +301,7 @@ function renderPlan(
   }
   if (unknown.length > 0) {
     lines.push(
-      'These processes could not be checked from here (their lock is kept on another machine or mount, or their owner record cannot be read); continuing past them takes typing proceed:',
+      'These processes could not be checked (another machine or container, or no start time); continuing past them takes typing proceed:',
     );
     lines.push(...unknown.map((entry) => `  ${describeProcess(entry)}`));
   }
@@ -432,9 +429,9 @@ async function dryRun(
   const incomplete = reports.some((report) => report.complete === false);
   options.stdout(
     `${incomplete ? 'Migration would remain incomplete. ' : ''}` +
-      (repaired
-        ? 'Dry run: nothing else was changed; unlocking repaired the keyring file, as the warning says.\n'
-        : 'Dry run: nothing was changed.\n'),
+    (repaired
+      ? 'Dry run: nothing else was changed; unlocking repaired the keyring file, as the warning says.\n'
+      : 'Dry run: nothing was changed.\n'),
   );
   return incomplete ? EXIT_INCOMPLETE : EXIT_OK;
 }
@@ -648,9 +645,7 @@ async function migrateUnder(
   const runtime = options.productRuntime;
   const found = marker.others();
   if (activation !== undefined && found.length > 0) {
-    options.stderr(
-      'Secure conversations cannot be enabled while another product process or migration is active or uncertain. Close every current-version process and try again.\n',
-    );
+    options.stderr('Secure conversations cannot be enabled while another product process or migration is active or uncertain. Close every current-version process and try again.\n');
     return EXIT_FAILED;
   }
   if (activation !== undefined) {
@@ -682,9 +677,7 @@ async function migrateUnder(
     planSteps(steps, context),
   );
   if (reports === EXIT_FAILED) return EXIT_FAILED;
-  options.stdout(
-    renderPlan(options, reports, found, false, activation === undefined ? 'migrate' : 'enable'),
-  );
+  options.stdout(renderPlan(options, reports, found, false, activation === undefined ? 'migrate' : 'enable'));
   const needsProceed = found.length > 0;
   const answer = await orFailed(options, 'The answer could not be read', async () =>
     (
@@ -707,9 +700,7 @@ async function migrateUnder(
         await activation.afterRun(context);
       } catch (error) {
         options.stdout(renderSummary(options, results, 'incomplete', 'enable'));
-        options.stderr(
-          `Secure conversation activation remains in preparation (${error instanceof Error ? error.message : 'unknown error'}). Run secure enable again after resolving it.\n`,
-        );
+        options.stderr(`Secure conversation activation remains in preparation (${error instanceof Error ? error.message : 'unknown error'}). Run secure enable again after resolving it.\n`);
         return EXIT_INCOMPLETE;
       }
       options.stdout('Secure conversations are on. New conversations use the sealed archive.\n');
@@ -732,9 +723,7 @@ export async function runSecureEnable(
 ): Promise<number> {
   const runtime = options.productRuntime;
   if (process.platform !== 'darwin' && process.platform !== 'linux') {
-    options.stderr(
-      'Secure conversations require a supported workspace-root adapter on this platform.\n',
-    );
+    options.stderr('Secure conversations require a supported workspace-root adapter on this platform.\n');
     return EXIT_FAILED;
   }
   if (runtime.conversationMode === 'secure') {

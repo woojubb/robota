@@ -91,11 +91,10 @@ describe('a crash the CLI crash policy rethrows', () => {
         entry,
         [
           `import { installCliCrashPolicy } from ${JSON.stringify(source('../cli-crash-policy.ts'))};`,
-          `import { removeDirectoryOnProcessExit } from ${JSON.stringify(sdk('@robota-sdk/agent-core/node'))};`,
-          `import { createProcessScopedDirectory } from ${JSON.stringify(sdk('@robota-sdk/agent-os/node-lock'))};`,
+          `import { createProcessScopedDirectory, removeDirectoryOnProcessExit } from ${JSON.stringify(sdk('@robota-sdk/agent-core/node'))};`,
           "import { writeFileSync } from 'node:fs';",
           "installCliCrashPolicy('test-product');",
-          `const directory = createProcessScopedDirectory(${JSON.stringify(parent)}, 'agent-tool-results-').path;`,
+          `const directory = createProcessScopedDirectory(${JSON.stringify(parent)}, 'agent-tool-results-');`,
           "writeFileSync(directory + '/result.txt', 'conversation content');",
           'removeDirectoryOnProcessExit(directory);',
           "setTimeout(() => { throw new Error('boom from a headless run'); }, 10);",

@@ -7,11 +7,9 @@ import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
-import {
-  holdProcessScopedDirectory,
-  leaveProcessScopedDirectory,
-} from '@robota-sdk/agent-os/node-lock/testing';
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { readCurrentProcessIdentity } from '@robota-sdk/agent-core/node';
+import { goneProcessOwner, leaveProcessScopedDirectory } from '@robota-sdk/agent-core/testing';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { startCli } from '../cli.js';
 import { createTestProductRuntime } from './helpers/product-runtime.js';
@@ -19,6 +17,7 @@ import { createTestProductRuntime } from './helpers/product-runtime.js';
 import type { IProviderDefinition } from '@robota-sdk/agent-core';
 import { scriptedReplies } from './helpers/scripted-replies.js';
 
+const DEAD_PID = 2_147_000_000;
 const originalArgv = process.argv;
 const originalHome = process.env.HOME;
 const originalKey = process.env['PRODUCT_SCRATCH_SWEEP_TEST_KEY'];
@@ -35,6 +34,12 @@ function tempRoot(prefix: string): string {
   const root = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
   roots.push(root);
   return root;
+}
+
+/** A scratch directory holding conversation content, as `pid`'s run would have left it. */
+function leave(parent: string, prefix: string, pid: number): string {
+  const owner = pid === process.pid ? readCurrentProcessIdentity() : goneProcessOwner(pid);
+  return leaveProcessScopedDirectory(parent, prefix, owner);
 }
 
 beforeEach(() => {
@@ -61,13 +66,11 @@ describe('starting a print run', () => {
     });
     const { spill, editor } = productRuntime.layout.userPaths;
     const editorPrefix = basename(productRuntime.vocabulary.editorTemporaryDirectoryPrefix);
-    // Scratch holding conversation content: of runs that ended, and of one that still runs.
     const stale = [
-      leaveProcessScopedDirectory(spill, 'agent-tool-results-'),
-      leaveProcessScopedDirectory(editor, editorPrefix),
+      leave(spill, 'agent-tool-results-', DEAD_PID),
+      leave(editor, editorPrefix, DEAD_PID),
     ];
-    const live = holdProcessScopedDirectory(spill, 'agent-tool-results-', {}, 'live01');
-    onTestFinished(() => live.abandon());
+    const live = leave(spill, 'agent-tool-results-', process.pid);
     vi.spyOn(process, 'cwd').mockReturnValue(project);
     vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
       throw new Error(`process.exit:${String(code ?? 0)}`);
@@ -81,6 +84,6 @@ describe('starting a print run', () => {
     ).rejects.toThrow('process.exit:0');
 
     for (const directory of stale) expect(existsSync(directory), directory).toBe(false);
-    expect(existsSync(live.path)).toBe(true);
+    expect(existsSync(live)).toBe(true);
   });
 });

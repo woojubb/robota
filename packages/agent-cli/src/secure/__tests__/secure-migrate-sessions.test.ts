@@ -9,11 +9,12 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { holdProcessMarker } from '@robota-sdk/agent-os/node-lock/testing';
+import { readCurrentProcessIdentity, readProcessStartTime } from '@robota-sdk/agent-core/node';
+import { leaveProcessMarker } from '@robota-sdk/agent-core/testing';
 import { createNodeWorkspaceTrustService } from '@robota-sdk/agent-framework/node';
 import { serializeKeyring } from '@robota-sdk/agent-keyring';
 import { NodeSessionStore } from '@robota-sdk/agent-session/node';
-import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { approveTestWorkspace } from '../../__tests__/helpers/approve-test-workspace.js';
@@ -57,10 +58,7 @@ afterEach(async () => {
   await broker?.close();
   broker = undefined;
   if (process.platform !== 'win32')
-    rmSync(dirname(workspaceRootBrokerEndpoint(runtime.layout.userRoot)), {
-      recursive: true,
-      force: true,
-    });
+    rmSync(dirname(workspaceRootBrokerEndpoint(runtime.layout.userRoot)), { recursive: true, force: true });
   rmSync(home, { recursive: true, force: true });
 });
 
@@ -126,16 +124,11 @@ async function trustedProject(): Promise<string> {
     runtime.layout.projectStateDirectories,
   ).grant(root);
   const endpoint = workspaceRootBrokerEndpoint(runtime.layout.userRoot);
-  const brokerDirectory =
-    process.platform === 'win32' ? join(runtime.layout.userRoot, 'root-broker') : dirname(endpoint);
+  const brokerDirectory = process.platform === 'win32'
+    ? join(runtime.layout.userRoot, 'root-broker') : dirname(endpoint);
   mkdirSync(brokerDirectory, { recursive: true, mode: 0o700 });
-  broker = await startTestBroker(
-    endpoint,
-    brokerDirectory,
-    runtime.layout.userPaths.workspaceTrust,
-  );
-  if ((await approveTestWorkspace(root, runtime)) !== 0)
-    throw new Error('live project approval failed');
+  broker = await startTestBroker(endpoint, brokerDirectory, runtime.layout.userPaths.workspaceTrust);
+  if (await approveTestWorkspace(root, runtime) !== 0) throw new Error('live project approval failed');
   return root;
 }
 
@@ -194,17 +187,13 @@ describe('the sessions a migration sealed from plaintext', () => {
     const { code } = await secure(['enable'], 'y', { interactive: false });
 
     expect(code, `${out()}\n${err()}`).toBe(0);
-    expect(
-      resolveCliRuntimeContext({
-        productConfig: runtime.config,
-        environment: runtime.environment,
-      }).conversationMode,
-    ).toBe('secure');
+    expect(resolveCliRuntimeContext({
+      productConfig: runtime.config,
+      environment: runtime.environment,
+    }).conversationMode).toBe('secure');
     for (const id of ['plain_one', 'plain_two']) {
       const source = readFileSync(join(runtime.layout.userPaths.sessions, `${id}.json`));
-      const archive = readFileSync(
-        join(runtime.layout.userRoot, 'secure-v1', 'sessions', `${id}.json`),
-      );
+      const archive = readFileSync(join(runtime.layout.userRoot, 'secure-v1', 'sessions', `${id}.json`));
       expect(archive).toEqual(source);
       expect(archive.toString('utf8')).not.toContain(id);
     }
@@ -221,30 +210,21 @@ describe('the sessions a migration sealed from plaintext', () => {
     const first = await secure(['enable'], 'y', { interactive: false });
 
     expect(first.code).toBe(5);
-    expect(
-      resolveCliRuntimeContext({
-        productConfig: runtime.config,
-        environment: runtime.environment,
-      }).conversationMode,
-    ).toBe('preparing');
+    expect(resolveCliRuntimeContext({
+      productConfig: runtime.config,
+      environment: runtime.environment,
+    }).conversationMode).toBe('preparing');
     expect(readFileSync(target, 'utf8')).toBe('different existing bytes');
-    expect(
-      readFileSync(join(runtime.layout.userPaths.sessions, 'plain_one.json'), 'utf8'),
-    ).not.toContain('plain_one');
+    expect(readFileSync(join(runtime.layout.userPaths.sessions, 'plain_one.json'), 'utf8')).not.toContain('plain_one');
 
     rmSync(target);
     const preparing = resolveCliRuntimeContext({
       productConfig: runtime.config,
       environment: runtime.environment,
     });
-    const resumed = await secure(['enable'], 'y', {
-      interactive: false,
-      productRuntime: preparing,
-    });
+    const resumed = await secure(['enable'], 'y', { interactive: false, productRuntime: preparing });
     expect(resumed.code, `${out()}\n${err()}`).toBe(0);
-    expect(readFileSync(target)).toEqual(
-      readFileSync(join(runtime.layout.userPaths.sessions, 'plain_one.json')),
-    );
+    expect(readFileSync(target)).toEqual(readFileSync(join(runtime.layout.userPaths.sessions, 'plain_one.json')));
   });
 
   it('are offered once, at the end of a finished run, and a yes marks exactly them as yours', async () => {
@@ -262,9 +242,14 @@ describe('the sessions a migration sealed from plaintext', () => {
   it('leave a session open in another process plain, naming it, and seal the rest', async () => {
     await installFixtureKeyring();
     seedPlainSessions();
-    // Another process that runs holds plain_two's writer marker.
-    const open = holdProcessMarker(join(runtime.layout.userPaths.sessions, 'claims'), 'plain_two');
-    onTestFinished(() => open.abandon());
+    // A live process other than this one holds plain_two's writer marker.
+    const { startTime: _ignored, ...here } = readCurrentProcessIdentity();
+    const startTime = readProcessStartTime(process.ppid);
+    leaveProcessMarker(join(runtime.layout.userPaths.sessions, 'claims'), 'plain_two', {
+      ...here,
+      pid: process.ppid,
+      ...(startTime === undefined ? {} : { startTime }),
+    });
     const before = readFileSync(join(runtime.layout.userPaths.sessions, 'plain_two.json'));
 
     await migrate(['y', 'y'], true);

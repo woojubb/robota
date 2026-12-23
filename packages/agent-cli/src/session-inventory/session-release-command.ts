@@ -1,25 +1,26 @@
 /**
  * `session release <id> [--force]` — the user's way to remove a session's writer marker.
  *
- * Every process that opens a session holds its writer marker beside the records: a file it keeps
- * locked for as long as the session is open. A marker whose holder ended is nobody's, and the next
- * opener takes it on its own. What stands in the way is a marker whose lock this machine cannot see
- * (one another machine left in a store both share, or a file that is no marker, which any program of
- * the same user can plant), and this is its remedy.
+ * Every process that opens a session holds its writer marker beside the records, and a second opener
+ * is refused while the marker's owner runs or cannot be told running. A process that crashed leaves
+ * its marker behind: where the start time of a process can be read, a later opener breaks it on its
+ * own, but on Windows (no start time) or when the machine cannot be told, it stands until released.
+ * Any program of the same user can plant a marker, so a planted one is a denial of service and this
+ * is its remedy.
  *
- * Without `--force` only a marker whose holder is gone is removed. `--force` also removes one whose
- * holder cannot be checked from here, which takes the fence away from a writer that may still be
- * running there, so it is asked on the controlling terminal, never from standard input or a flag
- * alone: an agent or a script cannot answer it. A marker whose holder runs on this machine is never
- * removed, forced or not: the answer names the process to stop. The command is the user's own, never
- * a model-invocable command.
+ * Without `--force` only a marker whose owner is provably gone is removed. `--force` removes whatever
+ * stands, which takes the fence away from a writer that may still be running, so it is asked on the
+ * controlling terminal, never from standard input or a flag alone: an agent or a script cannot answer
+ * it. The command is the user's own, never a model-invocable command.
  */
+
+import { createProcessOperationLock } from '@robota-sdk/agent-session/node';
 
 import { join } from 'node:path';
 
+import { createProcessMarkers } from '@robota-sdk/agent-core/node';
 import { getWorkspaceProjectStateStorage } from '@robota-sdk/agent-framework';
 import { projectSessionClaimsDirectory } from '@robota-sdk/agent-framework/node';
-import { createProcessMarkers } from '@robota-sdk/agent-os/node-lock';
 import { isSafeSessionId } from '@robota-sdk/agent-session';
 import { SESSION_CLAIMS_DIRECTORY } from '@robota-sdk/agent-session/node';
 
@@ -27,7 +28,7 @@ import { openSecretTerminal } from '../devices/secret-terminal.js';
 import { isYes } from '../remote-control/operator-approval.js';
 
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
-import type { IProcessMarkerHolder } from '@robota-sdk/agent-core';
+import type { IProcessMarkerHolder, IProcessMarkers } from '@robota-sdk/agent-core';
 import type { TWorkspaceProjectAccess } from '@robota-sdk/agent-framework';
 
 /** Where a session store keeps its writer markers, named for the user. */
@@ -44,6 +45,8 @@ export interface ISessionReleaseCommandOptions {
   readonly isTTY?: boolean;
   /** Asks the user on the controlling terminal; reads the terminal by default. */
   readonly confirm?: (question: string) => Promise<boolean>;
+  /** The markers of a directory; the file markers by default. */
+  readonly markersOf?: (directory: string) => IProcessMarkers;
   readonly write?: (text: string) => void;
   readonly writeError?: (text: string) => void;
 }
@@ -75,17 +78,20 @@ export function productSessionClaimsLocations(
   ];
 }
 
-/** `" (pid N on HOST)"`, as far as the marker names its holder. */
-function processText(holder: IProcessMarkerHolder): string {
+function holderText(holder: IProcessMarkerHolder): string {
   const owner = holder.owner;
-  if (owner === undefined) return '';
-  return ` (pid ${owner.pid}${owner.hostname === undefined ? '' : ` on ${owner.hostname}`})`;
-}
-
-/** `" (HOST)"`, when the marker names its machine. */
-function machineText(holder: IProcessMarkerHolder): string {
-  const hostname = holder.owner?.hostname;
-  return hostname === undefined ? '' : ` (${hostname})`;
+  if (owner === undefined) return 'a writer this process cannot read';
+  const parts = [`pid ${owner.pid}`];
+  if (owner.hostname !== undefined) parts.push(`on ${owner.hostname}`);
+  if (owner.startTime !== undefined) parts.push(`started ${owner.startTime}`);
+  const state = holder.self
+    ? 'this process'
+    : holder.liveness === 'alive'
+      ? 'running'
+      : holder.liveness === 'gone'
+        ? 'no longer running'
+        : 'cannot be told running or not';
+  return `${parts.join(' ')} (${state})`;
 }
 
 /** Asks on the controlling terminal; no interactive terminal, Ctrl-C or EOF mean no. */
@@ -125,8 +131,12 @@ export async function runSessionReleaseCommand(
     writeError(USAGE(cliName));
     return 1;
   }
+  const markersOf =
+    options.markersOf ??
+    ((directory: string) =>
+      createProcessMarkers(directory, { operationLock: createProcessOperationLock(directory) }));
   const standing = options.locations.flatMap((location) => {
-    const markers = createProcessMarkers(location.directory);
+    const markers = markersOf(location.directory);
     const state = markers.inspect(id);
     return state.status === 'held' ? [{ location, markers, holder: state.holder }] : [];
   });
@@ -134,10 +144,8 @@ export async function runSessionReleaseCommand(
     write(`Session ${id} has no writer marker; nothing to release.\n`);
     return 0;
   }
-  // Only a marker whose holder cannot be checked from here is released by force, and that is asked.
   if (
     force &&
-    standing.some(({ holder }) => holder.liveness === 'unknown') &&
     !(options.isTTY ?? (process.stdin.isTTY === true && process.stdout.isTTY === true))
   ) {
     writeError(
@@ -148,59 +156,42 @@ export async function runSessionReleaseCommand(
     return 1;
   }
   let exitCode = 0;
-  /** A holder that runs on this machine: nothing releases its marker, so the answer names it. */
-  const refuseRunning = (where: string, holder: IProcessMarkerHolder): void => {
-    writeError(
-      `Session ${id} ${where} is open in another process${processText(holder)} that runs on this ` +
-        `machine, so it cannot be released${force ? ', with --force either' : ''}. ` +
-        'Close the session there, or stop that process.\n',
-    );
-    exitCode = 1;
-  };
   for (const { location, markers, holder } of standing) {
     const where = `in ${location.label}`;
-    if (holder.liveness === 'alive') {
-      refuseRunning(where, holder);
-      continue;
-    }
-    if (holder.liveness === 'unknown') {
-      const may = `Session ${id} ${where} may be open on another machine${machineText(holder)}, which this one cannot check`;
-      if (!force) {
+    if (!force) {
+      if (holder.liveness !== 'gone') {
         writeError(
-          `${may}. Close it there; if it is not open there, release it with: ` +
-            `${cliName} session release ${id} --force\n`,
+          `Session ${id} ${where} is held by ${holderText(holder)}. Close it there; if that process is ` +
+            `no longer running, release it with: ${cliName} session release ${id} --force\n`,
         );
         exitCode = 1;
         continue;
       }
-      const question =
-        `${may}.\r\n` +
-        'A writer that still runs there, and child processes it started, go on working after the ' +
-        'release. Stop them first; releasing the marker does not stop them.';
-      if (!(await (options.confirm ?? confirmOnTerminal)(question))) {
-        writeError(`Session ${id} ${where} was not released.\n`);
+      const removed = markers.remove(id);
+      if (removed.status === 'removed' || removed.status === 'absent') {
+        write(`Released session ${id} ${where}: its writer, ${holderText(holder)}, had ended.\n`);
+      } else {
+        writeError(`Session ${id} ${where} is changing right now; try again.\n`);
         exitCode = 1;
-        continue;
       }
+      continue;
     }
-    const removed = markers.remove(id, { force });
-    if (removed.status !== 'held') {
-      write(
-        holder.liveness === 'gone'
-          ? `Released session ${id} ${where}: its writer${processText(holder)} had ended.\n`
-          : `Released session ${id} ${where}.\n`,
-      );
-    } else if (removed.holder.liveness === 'alive') {
-      // A process took the id between the look and the removal.
-      refuseRunning(where, removed.holder);
-    } else {
-      writeError(
-        `Session ${id} ${where} was not released: what stands at its marker's place in ` +
-          `${location.directory} is not a marker this command can remove. Remove it yourself if you ` +
-          'are sure no session uses it.\n',
-      );
+    const question =
+      `Session ${id} ${where} is held by ${holderText(holder)}.\r\n` +
+      'The writer and already running child processes may continue doing work after release. ' +
+      'Stop the writer and its children first; releasing the marker does not stop them.';
+    if (!(await (options.confirm ?? confirmOnTerminal)(question))) {
+      writeError(`Session ${id} ${where} was not released.\n`);
       exitCode = 1;
+      continue;
     }
+    const removed = markers.remove(id, { force: true });
+    if (removed.status === 'busy') {
+      writeError(`Session ${id} ${where} is changing right now; try again.\n`);
+      exitCode = 1;
+      continue;
+    }
+    write(`Released session ${id} ${where}.\n`);
   }
   return exitCode;
 }

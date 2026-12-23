@@ -4,7 +4,7 @@
  * turned on through the predicate's own seam for legacy migration tests; real
  * child processes stand in for the other product processes a migration must see.
  */
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import {
   appendFileSync,
   chmodSync,
@@ -25,11 +25,12 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { inspectProcessScopedDirectories } from '@robota-sdk/agent-os/node-lock';
 import {
-  holdProcessScopedDirectory,
-  leaveProcessScopedDirectory,
-} from '@robota-sdk/agent-os/node-lock/testing';
+  inspectProcessScopedDirectories,
+  readCurrentProcessIdentity,
+  readProcessStartTime,
+} from '@robota-sdk/agent-core/node';
+import { goneProcessOwner, leaveProcessScopedDirectory } from '@robota-sdk/agent-core/testing';
 import { createNodeWorkspaceTrustService } from '@robota-sdk/agent-framework/node';
 import {
   createKeyring,
@@ -78,6 +79,7 @@ import {
   type IScriptedSecureTerminal,
 } from './helpers.js';
 
+import type { IProcessIdentity } from '@robota-sdk/agent-core/node';
 import type { IPromptHistoryEntry } from '@robota-sdk/agent-interface/session';
 import type { ICliRuntimeContext } from '../../product/runtime-context.js';
 
@@ -102,9 +104,7 @@ const posixOnly = process.platform === 'win32';
 let home: string;
 let runtime: ICliRuntimeContext;
 let log: Array<readonly ['out' | 'err', string]>;
-/** The presences and markers held as processes that run hold theirs, until a test ends them. */
-const running: { abandon(): void }[] = [];
-let folders = 0;
+const children: ChildProcess[] = [];
 let broker: Awaited<ReturnType<typeof startTestBroker>> | undefined;
 
 beforeEach(() => {
@@ -119,14 +119,11 @@ afterEach(async () => {
   vi.restoreAllMocks();
   keyOpenings.mockClear();
   compactions.mockClear();
-  endRunningProcesses();
+  for (const child of children.splice(0)) child.kill('SIGKILL');
   await broker?.close();
   broker = undefined;
   if (process.platform !== 'win32')
-    rmSync(dirname(workspaceRootBrokerEndpoint(runtime.layout.userRoot)), {
-      recursive: true,
-      force: true,
-    });
+    rmSync(dirname(workspaceRootBrokerEndpoint(runtime.layout.userRoot)), { recursive: true, force: true });
   rmSync(home, { recursive: true, force: true });
 });
 
@@ -260,28 +257,19 @@ function age(path: string, milliseconds: number): void {
   utimesSync(path, at, at);
 }
 
-type TOwnerFields = NonNullable<Parameters<typeof leaveProcessScopedDirectory>[2]>;
-/** A process that runs: its marker is held. The pid is what the marker names, for messages only. */
-interface IRunningOwner {
-  readonly runs: true;
-  readonly pid: number;
-}
-/** Whose presence a test leaves: a process that runs, or what a marker nobody holds states. */
-type TOwner = IRunningOwner | TOwnerFields;
-
-/** A process that ended on this machine: nobody holds its marker, where its lock would be seen. */
-const ENDED: TOwnerFields = {};
-/** A process of another machine: nobody holds its marker here, and its lock would not be seen here. */
-const ELSEWHERE: TOwnerFields = {
-  pid: 4242,
-  hostname: 'another-machine.example',
-  bootId: 'another-boot',
-};
-const WHY_ELSEWHERE = 'may be running on another machine, or through another mount of this one';
-
-/** Ends every process a test left running, as a kill does: its markers stay, and nobody holds them. */
-function endRunningProcesses(): void {
-  for (const held of running.splice(0)) held.abandon();
+/**
+ * Another container's process on this machine, whose record carries no start time: neither alive nor
+ * gone here.
+ */
+function otherContainerOwner(): IProcessIdentity {
+  const { bootId, hostname, machineId } = readCurrentProcessIdentity();
+  return {
+    pid: 4242,
+    ...(bootId === undefined ? {} : { bootId }),
+    ...(hostname === undefined ? {} : { hostname }),
+    ...(machineId === undefined ? {} : { machineId }),
+    pidNamespace: 'pid:[4026531999]',
+  };
 }
 
 /** A git worktree under home holding plain project state, trusted, with its trust store left at 0644. */
@@ -297,16 +285,11 @@ async function trustedProject(): Promise<string> {
     runtime.layout.projectStateDirectories,
   ).grant(root);
   const endpoint = workspaceRootBrokerEndpoint(runtime.layout.userRoot);
-  const brokerDirectory =
-    process.platform === 'win32' ? join(runtime.layout.userRoot, 'root-broker') : dirname(endpoint);
+  const brokerDirectory = process.platform === 'win32'
+    ? join(runtime.layout.userRoot, 'root-broker') : dirname(endpoint);
   mkdirSync(brokerDirectory, { recursive: true, mode: 0o700 });
-  broker = await startTestBroker(
-    endpoint,
-    brokerDirectory,
-    runtime.layout.userPaths.workspaceTrust,
-  );
-  if ((await approveTestWorkspace(root, runtime)) !== 0)
-    throw new Error('live project approval failed');
+  broker = await startTestBroker(endpoint, brokerDirectory, runtime.layout.userPaths.workspaceTrust);
+  if (await approveTestWorkspace(root, runtime) !== 0) throw new Error('live project approval failed');
   return root;
 }
 
@@ -335,8 +318,12 @@ async function seedEverything(): Promise<void> {
   const aside = join(runtime.layout.userRoot, 'handoff', 'device_1');
   mkdirSync(aside, { recursive: true });
   writeFileSync(join(aside, 'h-1.json'), CANARY);
-  leavePresence('process-', ENDED, 'print');
-  leaveProcessScopedDirectory(runtime.layout.userPaths.spill, 'agent-tool-results-');
+  leavePresence('process-', goneProcessOwner(), 'print');
+  leaveProcessScopedDirectory(
+    runtime.layout.userPaths.spill,
+    'agent-tool-results-',
+    goneProcessOwner(),
+  );
   const editor = join(home, 'shared-tmp', 'test-product-editor-AbC123');
   mkdirSync(editor, { recursive: true });
   writeFileSync(join(editor, 'buffer.md'), CANARY);
@@ -344,30 +331,25 @@ async function seedEverything(): Promise<void> {
   age(editor, 2 * 24 * 60 * 60 * 1000);
 }
 
-/** Another process that runs. */
-function liveProcess(): IRunningOwner {
-  return { runs: true, pid: 5000 + (folders += 1) };
+async function liveProcess(): Promise<IProcessIdentity> {
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+  children.push(child);
+  await new Promise<void>((resolve, reject) => {
+    child.once('spawn', resolve);
+    child.once('error', reject);
+  });
+  const pid = child.pid as number;
+  const startTime = readProcessStartTime(pid);
+  if (startTime === undefined) throw new Error('the start time of a live child could not be read');
+  return { ...readCurrentProcessIdentity(), pid, startTime };
 }
 
-/** A presence (or marker, with `migration-`) as `owner` keeps or left it. */
-function leavePresence(prefix: string, owner: TOwner, mode?: string): string {
-  const suffix = `t${String((folders += 1)).padStart(5, '0')}`;
-  let directory: string;
-  if ('runs' in owner) {
-    const held = holdProcessScopedDirectory(presence(), prefix, { pid: owner.pid }, suffix);
-    running.push(held);
-    directory = held.path;
-  } else {
-    directory = leaveProcessScopedDirectory(presence(), prefix, owner, suffix);
-  }
+function leavePresence(prefix: string, owner: IProcessIdentity, mode?: string): string {
+  const directory = leaveProcessScopedDirectory(presence(), prefix, owner);
   rmSync(join(directory, 'content.txt'));
   if (mode !== undefined) writeFileSync(join(directory, 'mode'), mode);
   return directory;
 }
-
-/** `pid N on HOST (words)`, whatever host name a marker of this machine states. */
-const described = (pid: number, words: string): RegExp =>
-  new RegExp(`pid ${pid}(?: on \\S+)? \\(${words.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}\\)`, 'u');
 
 const normalized = (text: string): string => text.replace(/\s+/gu, ' ');
 
@@ -416,14 +398,7 @@ describe.skipIf(posixOnly)('secure migrate', () => {
     const journals = join(runtime.layout.userPaths.sessions, 'journals');
     const managed = join(journals, 'managed-session', '657865637574696f6e.jsonl');
     const native = join(
-      journals,
-      'native-session',
-      'native',
-      'connection',
-      'route',
-      'config',
-      'projects',
-      'workspace',
+      journals, 'native-session', 'native', 'connection', 'route', 'config', 'projects', 'workspace',
       'native.jsonl',
     );
     for (const artifact of [managed, native]) {
@@ -437,11 +412,10 @@ describe.skipIf(posixOnly)('secure migrate', () => {
       '4459df06-a299-4877-954a-fd09aeb36a31',
     );
     mkdirSync(scaffold, { mode: 0o700, recursive: true });
-    const current = () =>
-      resolveCliRuntimeContext({
-        productConfig: runtime.config,
-        environment: runtime.environment,
-      });
+    const current = () => resolveCliRuntimeContext({
+      productConfig: runtime.config,
+      environment: runtime.environment,
+    });
 
     const { code, questions } = await secure(['enable'], undefined, undefined, {
       productRuntime: current(),
@@ -460,52 +434,35 @@ describe.skipIf(posixOnly)('secure migrate', () => {
     // The owner removed the data they reviewed. A failed native launch's empty scaffold can stay.
     rmSync(join(journals, 'managed-session'), { recursive: true });
     rmSync(join(journals, 'native-session'), { recursive: true });
-    expect(
-      (
-        await secure(['enable'], 'y', undefined, {
-          productRuntime: current(),
-          interactive: false,
-        })
-      ).code,
-    ).toBe(0);
+    expect((await secure(['enable'], 'y', undefined, {
+      productRuntime: current(),
+      interactive: false,
+    })).code).toBe(0);
     expect(current().conversationMode).toBe('secure');
     expect(readdirSync(scaffold)).toEqual([]);
   });
 
-  it.each([true, false])(
-    'preserves legacy managed data during secure migrate, dry run %s',
-    async (dryRun) => {
-      await installFixtureKeyring();
-      const legacy = join(
-        runtime.layout.userPaths.sessions,
-        'journals',
-        'legacy-session',
-        'native',
-      );
-      mkdirSync(legacy, { recursive: true });
-      const transcript = join(legacy, 'transcript');
-      writeFileSync(transcript, CANARY);
-      writeProductConversationMode(runtime.layout.userRoot, 'plain', 'secure');
-      const sealed = resolveCliRuntimeContext({
-        productConfig: runtime.config,
-        environment: runtime.environment,
-      });
+  it.each([true, false])('preserves legacy managed data during secure migrate, dry run %s', async (dryRun) => {
+    await installFixtureKeyring();
+    const legacy = join(runtime.layout.userPaths.sessions, 'journals', 'legacy-session', 'native');
+    mkdirSync(legacy, { recursive: true });
+    const transcript = join(legacy, 'transcript');
+    writeFileSync(transcript, CANARY);
+    writeProductConversationMode(runtime.layout.userRoot, 'plain', 'secure');
+    const sealed = resolveCliRuntimeContext({
+      productConfig: runtime.config,
+      environment: runtime.environment,
+    });
 
-      const { code } = await secure(
-        dryRun ? ['migrate', '--dry-run'] : ['migrate'],
-        'y',
-        undefined,
-        {
-          productRuntime: sealed,
-        },
-      );
+    const { code } = await secure(dryRun ? ['migrate', '--dry-run'] : ['migrate'], 'y', undefined, {
+      productRuntime: sealed,
+    });
 
-      expect(code).toBe(EXIT_INCOMPLETE);
-      expect(out()).toContain(dirname(legacy));
-      expect(out()).not.toContain(CANARY);
-      expect(readFileSync(transcript, 'utf8')).toBe(CANARY);
-    },
-  );
+    expect(code).toBe(EXIT_INCOMPLETE);
+    expect(out()).toContain(dirname(legacy));
+    expect(out()).not.toContain(CANARY);
+    expect(readFileSync(transcript, 'utf8')).toBe(CANARY);
+  });
 
   it('refuses a linked legacy journal boundary and preserves its target', async () => {
     await installFixtureKeyring();
@@ -535,12 +492,10 @@ describe.skipIf(posixOnly)('secure migrate', () => {
     const { code } = await secure(['enable'], 'y', undefined, { interactive: false });
 
     expect(code, out()).toBe(EXIT_INCOMPLETE);
-    expect(
-      resolveCliRuntimeContext({
-        productConfig: runtime.config,
-        environment: runtime.environment,
-      }).conversationMode,
-    ).toBe('preparing');
+    expect(resolveCliRuntimeContext({
+      productConfig: runtime.config,
+      environment: runtime.environment,
+    }).conversationMode).toBe('preparing');
     expect(out()).toContain(spill);
     expect(readFileSync(join(spill, 'result.json'), 'utf8')).toBe(CANARY);
   });
@@ -552,12 +507,10 @@ describe.skipIf(posixOnly)('secure migrate', () => {
 
     const first = await secure(['enable'], 'y', undefined, { interactive: false });
     expect(first.code).toBe(0);
-    expect(
-      resolveCliRuntimeContext({
-        productConfig: runtime.config,
-        environment: runtime.environment,
-      }).conversationMode,
-    ).toBe('secure');
+    expect(resolveCliRuntimeContext({
+      productConfig: runtime.config,
+      environment: runtime.environment,
+    }).conversationMode).toBe('secure');
     expect((await readBack(archive)).texts).toEqual(texts);
     expect(readFileSync(historyPath(), 'utf8')).not.toContain(CANARY);
     expect(readFileSync(archive, 'utf8')).not.toContain(CANARY);
@@ -566,9 +519,7 @@ describe.skipIf(posixOnly)('secure migrate', () => {
       productConfig: runtime.config,
       environment: runtime.environment,
     });
-    expect((await secure(['disable'], 'yes', undefined, { productRuntime: selected })).code).toBe(
-      0,
-    );
+    expect((await secure(['disable'], 'yes', undefined, { productRuntime: selected })).code).toBe(0);
     new NodePromptHistoryFile(historyPath(), { sealing: 'plain' }).append(entry(6));
 
     const second = await secure(['enable'], 'y', undefined, { interactive: false });
@@ -737,11 +688,11 @@ describe.skipIf(posixOnly)('secure migrate', () => {
     expect(markers()).toEqual([]);
   });
 
-  it('refuses while another product process is alive, naming its pid and mode', async () => {
+  it('refuses while another product process is alive, naming its pid, start time and mode', async () => {
     await installFixtureKeyring();
     seedHistory();
     const before = readFileSync(historyPath(), 'utf8');
-    const other = liveProcess();
+    const other = await liveProcess();
     leavePresence('process-', other, 'interactive');
 
     const { code, questions } = await secure(['migrate'], 'y');
@@ -750,7 +701,7 @@ describe.skipIf(posixOnly)('secure migrate', () => {
     expect(err()).toContain(
       'Other test-product Agent processes are using the stored conversations',
     );
-    expect(err()).toMatch(described(other.pid, 'interactive'));
+    expect(err()).toContain(`pid ${other.pid} (start time ${other.startTime}, interactive)`);
     expect(questions).toEqual([]);
     expect(readFileSync(historyPath(), 'utf8')).toBe(before);
     expect(markers()).toEqual([]);
@@ -759,25 +710,24 @@ describe.skipIf(posixOnly)('secure migrate', () => {
   it('refuses while another migration runs; and while it runs itself, its marker is what another sees', async () => {
     await installFixtureKeyring();
     seedHistory();
-    const other = liveProcess();
-    const theirs = leavePresence('migration-', other);
+    const other = await liveProcess();
+    leavePresence('migration-', other);
 
     const { code } = await secure(['migrate'], 'y');
     expect(code).toBe(1);
-    expect(err()).toMatch(described(other.pid, 'secure migrate'));
+    expect(err()).toContain(`pid ${other.pid} (start time ${other.startTime}, secure migrate)`);
 
-    // The other migration was killed: its marker is nobody's from that moment, and is swept.
-    endRunningProcesses();
+    children.splice(0).forEach((child) => child.kill('SIGKILL'));
+    rmSync(presence(), { recursive: true, force: true });
     log = [];
     let seenByAnother: string | undefined;
     const second = await secure(['migrate'], undefined, undefined, {
       confirm: async () => {
         const [mine] = inspectProcessScopedDirectories(presence(), 'migration-');
-        seenByAnother = mine?.holder.liveness;
+        seenByAnother = mine?.liveness;
         return 'n';
       },
     });
-    expect(existsSync(theirs)).toBe(false);
     expect(second.code).toBe(1);
     expect(seenByAnother).toBe('alive');
   });
@@ -786,15 +736,15 @@ describe.skipIf(posixOnly)('secure migrate', () => {
     await installFixtureKeyring();
     seedHistory();
     const before = readFileSync(historyPath(), 'utf8');
-    // A process of another machine, whose lock this one cannot see: neither alive nor gone here.
-    leavePresence('process-', ELSEWHERE);
+    // Another container's process, whose record carries no start time: neither alive nor gone here.
+    leavePresence('process-', otherContainerOwner());
 
     const declined = await secure(['migrate'], 'y');
     expect(declined.code).toBe(1);
     expect(declined.questions[0]).toMatch(/Type proceed to migrate anyway/u);
-    expect(out()).toContain('These processes could not be checked from here');
+    expect(out()).toContain('These processes could not be checked');
     expect(out()).toContain(
-      `pid 4242 on another-machine.example (mode not recorded; ${WHY_ELSEWHERE})`,
+      'pid 4242 (start time not recorded, mode not recorded; another pid namespace, same boot)',
     );
     expect(readFileSync(historyPath(), 'utf8')).toBe(before);
 
@@ -804,74 +754,94 @@ describe.skipIf(posixOnly)('secure migrate', () => {
     expect(readFileSync(historyPath(), 'utf8')).not.toContain(CANARY);
   });
 
-  it('says of a process whose lock it cannot see what its marker states: the host when it names one', async () => {
+  it('labels a process left by another machine as such, with the host name its record carries', async () => {
     await installFixtureKeyring();
     seedHistory();
-    leavePresence('process-', ELSEWHERE, 'serve');
-    leavePresence('process-', { pid: 4343, hostname: undefined, bootId: 'another-boot' }, 'print');
+    // Its pid namespace and boot match this process's, so only the host name tells it apart: pids and
+    // boots of another machine mean nothing here, and this must not read as "same boot".
+    leavePresence('process-', { ...otherContainerOwner(), hostname: 'another-machine.example' }, 'serve');
 
     const declined = await secure(['migrate'], 'no');
 
     expect(declined.code).toBe(1);
+    expect(out()).toContain('These processes could not be checked (another machine or container');
     expect(out()).toContain(
-      'These processes could not be checked from here (their lock is kept on another machine or mount, or their owner record cannot be read)',
+      'pid 4242 (start time not recorded, serve; on another machine, another-machine.example)',
     );
-    expect(out()).toContain(`pid 4242 on another-machine.example (serve; ${WHY_ELSEWHERE})`);
-    expect(out()).toContain(`pid 4343 (print; ${WHY_ELSEWHERE})`);
+    expect(out()).not.toContain('another pid namespace');
   });
 
-  it('says the same of a process of this kernel whose marker is reached through another filesystem', async () => {
+  it('labels a process of another machine whose host name was not recorded', async () => {
     await installFixtureKeyring();
     seedHistory();
-    leavePresence('process-', { pid: 4444, device: 'another-device' }, 'serve');
+    const { hostname: _recorded, ...withoutHostname } = otherContainerOwner();
+    leavePresence('process-', withoutHostname, 'serve');
 
     await secure(['migrate'], 'no');
 
-    expect(out()).toMatch(described(4444, `serve; ${WHY_ELSEWHERE}`));
-  });
-
-  it('says of a presence whose owner record it cannot read only that, naming no process', async () => {
-    await installFixtureKeyring();
-    seedHistory();
-    const unreadable = leavePresence('process-', ELSEWHERE, 'serve');
-    // As an earlier build recorded its owner: no device, so not a record this one judges.
-    writeFileSync(
-      join(unreadable, '.owner.json'),
-      JSON.stringify({ pid: 4545, startTime: 'then' }),
+    expect(out()).toContain(
+      'pid 4242 (start time not recorded, serve; on another machine, host name not recorded)',
     );
-
-    await secure(['migrate'], 'no');
-
-    expect(out()).toContain('a process (serve; no readable owner record)');
-    expect(out()).not.toContain('4545');
   });
 
   it('refuses past another migration it cannot check, and never offers proceed for one', async () => {
     await installFixtureKeyring();
     seedHistory();
     const before = readFileSync(historyPath(), 'utf8');
-    leavePresence('migration-', ELSEWHERE);
+    leavePresence('migration-', otherContainerOwner());
 
     const { code, questions } = await secure(['migrate'], 'proceed');
 
     expect(code).toBe(1);
     expect(questions).toEqual([]);
-    expect(err()).toContain('pid 4242 on another-machine.example (secure migrate; ');
+    expect(err()).toContain('pid 4242 (start time not recorded, secure migrate');
     expect(readFileSync(historyPath(), 'utf8')).toBe(before);
+  });
+
+  it('labels a process of another pid namespace in the same boot as such', async () => {
+    await installFixtureKeyring();
+    seedHistory();
+    leavePresence('process-', otherContainerOwner(), 'serve');
+
+    await secure(['migrate'], 'no');
+
+    expect(out()).toContain(
+      'pid 4242 (start time not recorded, serve; another pid namespace, same boot)',
+    );
+  });
+
+  it('does not call a process of another pid namespace one of the same boot when the boots were not compared', async () => {
+    await installFixtureKeyring();
+    seedHistory();
+    const { hostname, machineId } = readCurrentProcessIdentity();
+    leavePresence(
+      'process-',
+      {
+        pid: 4242,
+        ...(hostname === undefined ? {} : { hostname }),
+        ...(machineId === undefined ? {} : { machineId }),
+        pidNamespace: 'pid:[4026531999]',
+      },
+      'serve',
+    );
+
+    await secure(['migrate'], 'no');
+
+    expect(out()).toContain('pid 4242 (start time not recorded, serve; another pid namespace)');
   });
 
   it('refuses while a compaction runs, as a compaction refuses while it runs', async () => {
     await installFixtureKeyring();
     seedHistory();
     const before = readFileSync(historyPath(), 'utf8');
-    const other = liveProcess();
+    const other = await liveProcess();
     leavePresence('migration-', other, 'secure compact');
 
     const { code, questions } = await secure(['migrate'], 'y');
 
     expect(code).toBe(1);
     expect(questions).toEqual([]);
-    expect(err()).toMatch(described(other.pid, 'secure compact'));
+    expect(err()).toContain(`pid ${other.pid} (start time ${other.startTime}, secure compact)`);
     expect(readFileSync(historyPath(), 'utf8')).toBe(before);
   });
 
@@ -903,9 +873,7 @@ describe.skipIf(posixOnly)('secure migrate', () => {
         `Not followed or replaced (links, files with another name, or not regular files), so what they hold is still there: ${refused}.`,
       );
     }
-    expect(
-      summary.split('Move each aside, or remove its other name, yourself; then run this again.'),
-    ).toHaveLength(3);
+    expect(summary.split('Move each aside, or remove its other name, yourself; then run this again.')).toHaveLength(3);
     expect(readFileSync(otherName, 'utf8')).toContain('user_linked');
     expect(readFileSync(target, 'utf8')).toContain(CANARY);
   });
@@ -937,12 +905,7 @@ describe.skipIf(posixOnly)('secure migrate', () => {
 
     expect(code, out()).toBe(EXIT_INCOMPLETE);
     expect(out()).toContain(`Project ${project}: left as it is`);
-    expect(
-      readFileSync(
-        join(project, runtime.layout.projectStateDirectories.sessions, 'project_one.json'),
-        'utf8',
-      ),
-    ).toContain(CANARY);
+    expect(readFileSync(join(project, runtime.layout.projectStateDirectories.sessions, 'project_one.json'), 'utf8')).toContain(CANARY);
   });
 
   it('does not call a run complete while a recent editor buffer remains plain', async () => {
@@ -964,11 +927,7 @@ describe.skipIf(posixOnly)('secure migrate', () => {
       await installFixtureKeyring();
       seedHistory();
       const project = await trustedProject();
-      const record = join(
-        project,
-        runtime.layout.projectStateDirectories.sessions,
-        'project_one.json',
-      );
+      const record = join(project, runtime.layout.projectStateDirectories.sessions, 'project_one.json');
       linkSync(record, join(home, 'a-backup-of-the-project-record.json'));
       const memory = join(project, runtime.layout.projectStateDirectories.memory);
       mkdirSync(memory, { recursive: true });
@@ -1010,7 +969,7 @@ describe.skipIf(posixOnly)('secure migrate', () => {
       mkdirSync(join(pending, '..'), { recursive: true });
       writeFileSync(pending, JSON.stringify({ version: 1, records: [{ text: CANARY }] }));
     }
-    leavePresence('process-', ELSEWHERE);
+    leavePresence('process-', otherContainerOwner());
 
     const { code } = await secure(['migrate'], 'proceed');
 
@@ -1026,7 +985,7 @@ describe.skipIf(posixOnly)('secure migrate', () => {
   });
 
   it.each([
-    ["a crashed write's temp file", 'temp'],
+    ['a crashed write\'s temp file', 'temp'],
     ['a kept-aside hand-off', 'handoff'],
   ] as const)(
     'ends incomplete when proceed past an unchecked process leaves only %s',
@@ -1040,7 +999,7 @@ describe.skipIf(posixOnly)('secure migrate', () => {
       mkdirSync(join(left, '..'), { recursive: true });
       writeFileSync(left, CANARY);
       age(left, 10 * 60 * 1000);
-      leavePresence('process-', ELSEWHERE);
+      leavePresence('process-', otherContainerOwner());
 
       const { code } = await secure(['migrate'], 'proceed');
 
@@ -1058,7 +1017,7 @@ describe.skipIf(posixOnly)('secure migrate', () => {
       const pending = join(project, runtime.layout.projectStateDirectories.memory, 'pending.json');
       mkdirSync(join(pending, '..'), { recursive: true });
       writeFileSync(pending, JSON.stringify({ version: 1, records: [{ text: CANARY }] }));
-      leavePresence('process-', ELSEWHERE);
+      leavePresence('process-', otherContainerOwner());
 
       const { code } = await secure(['migrate'], 'proceed');
 
@@ -1071,7 +1030,7 @@ describe.skipIf(posixOnly)('secure migrate', () => {
   it('still completes past an unchecked process when there is nothing for it to have left', async () => {
     await installFixtureKeyring();
     seedHistory();
-    leavePresence('process-', ELSEWHERE);
+    leavePresence('process-', otherContainerOwner());
 
     const { code } = await secure(['migrate'], 'proceed');
 
@@ -1160,7 +1119,7 @@ describe.skipIf(posixOnly)('secure migrate', () => {
   it('sweeps the presence of processes that are gone', async () => {
     await installFixtureKeyring();
     seedHistory();
-    const gone = leavePresence('process-', ENDED, 'print');
+    const gone = leavePresence('process-', goneProcessOwner(), 'print');
 
     const { code } = await secure(['migrate'], 'y');
 
@@ -1186,12 +1145,13 @@ describe.skipIf(posixOnly)('secure migrate', () => {
 
   it('stops with exit 5, naming it, when a product process appears before a commit point', async () => {
     await installFixtureKeyring();
-    const appeared = liveProcess();
+    let appeared: IProcessIdentity | undefined;
     let changed = false;
     const step: IMigrationStep = {
       title: 'the test store',
       plan: () => ({ lines: ['Test store: 1 plain file.'] }),
       run: async (context) => {
+        appeared = await liveProcess();
         leavePresence('process-', appeared, 'serve');
         context.recheckPresence();
         changed = true;
@@ -1204,7 +1164,7 @@ describe.skipIf(posixOnly)('secure migrate', () => {
     expect(code).toBe(EXIT_INCOMPLETE);
     expect(changed).toBe(false);
     expect(out()).toContain('Stopped before changing the test store: 1 process started meanwhile:');
-    expect(out()).toMatch(described(appeared.pid, 'serve'));
+    expect(out()).toContain(`pid ${appeared?.pid} (start time ${appeared?.startTime}, serve)`);
   });
 });
 
@@ -1239,13 +1199,13 @@ describe.skipIf(posixOnly)('secure compact', () => {
     await installFixtureKeyring();
     seedHistory();
     const before = readFileSync(historyPath(), 'utf8');
-    const other = liveProcess();
+    const other = await liveProcess();
     leavePresence('migration-', other);
 
     const { code } = await secure(['compact']);
 
     expect(code).toBe(1);
-    expect(err()).toMatch(described(other.pid, 'secure migrate'));
+    expect(err()).toContain(`pid ${other.pid} (start time ${other.startTime}, secure migrate)`);
     expect(readFileSync(historyPath(), 'utf8')).toBe(before);
     expect(compactions).not.toHaveBeenCalled();
   });

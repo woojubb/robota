@@ -139,7 +139,7 @@ describe.skipIf(process.platform !== 'linux')('deleting a project session in the
 
     store.delete('session-a');
     const after = files(state);
-    expect(ofA(after)).toEqual([]);
+    expect(ofA(after)).toEqual(['sessions/claims/session-a.guard']);
     expect(after.filter((path) => path.includes('session-b'))).toEqual(ofB);
     expect(store.load('session-a').status).toBe('missing');
     expect(store.list().map((entry) => entry.id)).toEqual(['session-b']);
@@ -153,6 +153,6 @@ describe.skipIf(process.platform !== 'linux')('deleting a project session in the
     sink.append('session-a', '{"type":"late"}\n');
     const late = JSON.stringify({ late: true });
     sink.writeJson('session-a', createHash('sha256').update(late).digest('hex'), late);
-    expect(ofA(files(state))).toEqual([]);
+    expect(ofA(files(state))).toEqual(['sessions/claims/session-a.guard']);
   }, 60_000);
 });
