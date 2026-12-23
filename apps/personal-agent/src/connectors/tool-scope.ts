@@ -380,8 +380,12 @@ export function createCaseActionScope(files: IStateFiles): ICaseActionScope {
           try {
             folder.create(`${name}.done`, '');
           } catch (error) {
-            // The file may have been made and only the flush after it failed: the change is done then.
-            if (folder.exists(`${name}.done`)) completed = true;
+            // The file may have been made and only the flush after it failed: the change is done then,
+            // and its mark is let go here, because a caller this throws at may never let go itself.
+            if (folder.exists(`${name}.done`)) {
+              completed = true;
+              held.release();
+            }
             throw error;
           }
           completed = true;
