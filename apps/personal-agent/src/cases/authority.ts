@@ -62,7 +62,7 @@ type TBindingState =
     };
 
 const CASE_ID = /^case-[a-z0-9]{1,40}$/u;
-const CONNECTOR_ID = /^connector-[a-z0-9-]{1,60}$/u;
+export const CONNECTOR_ID = /^connector-[a-z0-9-]{1,60}$/u;
 const REVISION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
 /**
