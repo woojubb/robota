@@ -381,7 +381,7 @@ export function collectSpanEntries(
  * keyed by call ID. The turn is `exact` when every counted call had complete usage. Its cost is the
  * fold of its calls' costs: the sum of the priced calls, with how many calls could not be priced.
  */
-function extractTurnUsage(
+export function extractTurnUsage(
   contextState: IContextWindowState,
   providerCalls: readonly TProviderCallObservation[],
 ): IUsageSnapshot | undefined {
