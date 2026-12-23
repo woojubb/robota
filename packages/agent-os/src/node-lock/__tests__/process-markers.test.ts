@@ -120,7 +120,8 @@ describe('a marker one process holds', () => {
     leaveProcessMarker(directory, 'unknown', { hostname: 'another-machine', bootId: 'its-boot' });
     const standing = readdirSync(directory).sort();
     // A file created and removed again still moves the folder's modification time on. The pause
-    // puts that change past the coarsest clock a filesystem stamps a folder with.
+    // puts that change past the folder clock of the filesystems this suite runs on, which count in
+    // milliseconds or finer; on a coarser clock the check passes without showing anything.
     const modified = (): bigint => statSync(directory, { bigint: true }).mtimeNs;
     const before = modified();
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30);
