@@ -54,6 +54,7 @@ export type { IProcessOwnerProbes } from './utils/process-owner-record.js';
 export {
   classifyProcessOwner,
   ownerOnThisMachine,
+  parseProcessOwnerRecord,
   serializeProcessOwnerRecord,
 } from './utils/process-owner-record.js';
 export type {
