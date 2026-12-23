@@ -258,7 +258,8 @@ durable Roundtable execution. Unresolved forks and workspace copies are refused 
 | Export                                                  | Kind            | Description                                                                                             |
 | ------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------- |
 | `NodeSessionStore`, `SESSION_CLAIMS_DIRECTORY`          | Class, const    | File-system JSON store for session records, and the directory beside them that holds its writer markers |
-| `createProcessMarkers`, `createProcessScopedDirectory`  | Functions       | Markers, process-owned folders and the operation lock of `@robota-sdk/agent-os/node-lock`               |
+| `createProcessOperationLock`                            | Function        | The operation lock of `@robota-sdk/agent-os/node-lock`, passed on                                       |
+| `createProcessScopedDirectory`                          | Function        | A folder this process owns, of the same package, passed on                                              |
 | `NodeSessionLogSink`, `NodeSessionLogSource`            | Classes         | File-system log writer and reader                                                                       |
 | `NodeExternalPayloadSource`                             | Class           | Reads a log's payload files from a base directory                                                       |
 | `NodeToolResultSpillStore`, `ToolResultSpillError`      | Class, error    | Stores oversized tool results in files for the life of the session                                      |
