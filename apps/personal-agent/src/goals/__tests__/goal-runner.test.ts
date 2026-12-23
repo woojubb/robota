@@ -1122,6 +1122,26 @@ describe('goal runner stopping', () => {
     20_000,
   );
 
+  it('does not start again what the person stopped just before the agent stopped', async () => {
+    const book = new GoalBook({ store: createMemoryGoalStore() });
+    const stub = promptingSession();
+    const runner = createGoalRunner({
+      action: CONNECTOR_ACTION_CALLS,
+      runs: createRunList(),
+      activity: createUnitActivity(),
+      book,
+      approvals: createApprovalRegistry(book),
+      openSession: () => stub.session,
+    });
+    const goal = await book.create({ title: 'Buy', instructions: 'Buy tickets' });
+    await runner.runDue();
+    await pendingApproval(book);
+    runner.interrupt(goal.id);
+    await runner.stop();
+    expect((await book.runs(goal.id))[0]?.outcome).toBe('interrupted');
+    expect(await book.due()).toEqual([]);
+  });
+
   it('keeps the report of a turn that ended before the stop, though its records were not written', async () => {
     const book = new GoalBook({ store: createMemoryGoalStore() });
     let release!: () => void;

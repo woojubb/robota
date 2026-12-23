@@ -506,7 +506,7 @@ export class GoalBook {
    * End a run, schedule the next one or close the goal, and report to the feed. A `quiet` run that went
    * well is kept in the goal's history but is not posted to the feed, so a goal that mostly finds nothing
    * does not fill it; a run that did not go well is posted. A run interrupted with a `resumeOwner`, the
-   * agent that is stopping, is due again at once, as after a crash, and is not reported.
+   * agent that is stopping, is due again at once, as after a crash, and only a case records it.
    */
   finishRun(
     run: IGoalRun,

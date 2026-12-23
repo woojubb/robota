@@ -158,12 +158,16 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
   const kindOf = (goal: IGoal): IRunKind | undefined => kinds.find((kind) => kind.owns(goal));
   const { approvals } = options;
   let stopped = false;
-  const finishInterrupted = (run: IGoalRun): Promise<IGoalRun> =>
+  /** What the person stopped stays stopped, also when the agent stops before the run has ended. */
+  const finishInterrupted = (
+    run: IGoalRun,
+    { cancelled }: { readonly cancelled: boolean },
+  ): Promise<IGoalRun> =>
     book.finishRun(
       run,
       'interrupted',
       'The run was stopped.',
-      stopped ? { resumeOwner: options.ownerId ?? 'local' } : {},
+      stopped && !cancelled ? { resumeOwner: options.ownerId ?? 'local' } : {},
     );
 
   /** A goal waits while any of its approvals does, and works again once none is left. */
@@ -194,11 +198,11 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
       shape = await kindOf(goal)?.shape(goal, run);
     } catch (error) {
       if (!stopped && !control.cancelled) throw error;
-      await finishInterrupted(run);
+      await finishInterrupted(run, control);
       return;
     }
     if (stopped || control.cancelled) {
-      await finishInterrupted(run);
+      await finishInterrupted(run, control);
       return;
     }
     if (
@@ -226,7 +230,7 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
     if (stopped || control.cancelled) {
       session.abort();
       try {
-        await finishInterrupted(run);
+        await finishInterrupted(run, control);
       } finally {
         sessions.delete(session);
         await session.shutdown().catch(() => undefined);
@@ -378,11 +382,12 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
       if (stopped) throw new Error('the agent was stopping');
       const handle = await session.submit(goal.instructions);
       const result = await handle.completed;
-      if (result.interrupted === true) cutShort = stopped ? 'agent-stop' : 'interrupt';
+      if (result.interrupted === true)
+        cutShort = stopped && !control.cancelled ? 'agent-stop' : 'interrupt';
       report = result.response.trim() === '' ? EMPTY_REPORT : result.response.trim();
     } catch (error) {
-      if (stopped) cutShort = 'agent-stop';
-      else if (control.cancelled) cutShort = 'interrupt';
+      if (control.cancelled) cutShort = 'interrupt';
+      else if (stopped) cutShort = 'agent-stop';
       outcome = 'failed';
       report = `The run failed: ${error instanceof Error ? error.message : String(error)}`;
     } finally {
@@ -477,7 +482,7 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
       }
       if (claim.cancelled || stopped) {
         try {
-          await finishInterrupted(run);
+          await finishInterrupted(run, claim);
         } finally {
           claiming.delete(goal.id);
           claim.finish();
@@ -555,7 +560,6 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
     async stop() {
       stopped = true;
       if (timer !== undefined) clearInterval(timer);
-      for (const control of controls.values()) control.cancelled = true;
       // Abort every running turn: its prompts are refused, so nothing waits on a person who is gone.
       const cancelling = [...sessions.keys()].map((session) => approvals.cancelSession(session));
       for (const session of sessions.keys()) session.abort();
