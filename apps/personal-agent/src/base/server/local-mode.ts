@@ -17,6 +17,7 @@ import {
   buildRuntimeSession,
   createMemoryTransportSettingsRepository,
   createServeSessionDirectory,
+  resolveReusableEmptySessionId,
   startRuntimeHost,
 } from '@robota-sdk/agent-framework';
 import { createHttpTransport } from '@robota-sdk/agent-transport/http';
@@ -30,7 +31,7 @@ import { GUI_LABELS, guiHeadHtml, resolveGuiRoot } from './page.js';
 import { createOwedRedactions } from '../sessions/owed-redactions.js';
 import { assertUnsealed, createUnitActivity } from '../unit/activity.js';
 
-import type { IHeldConversations, ILiveConversation } from '../sessions/live-sessions.js';
+import type { IHeldConversations } from '../sessions/live-sessions.js';
 import type { IUnitActivity } from '../unit/activity.js';
 import type { TPersonalApi } from './router.js';
 
@@ -41,6 +42,7 @@ import type { IPersonalAgent, IPersonalContributions } from '../sessions/agent.j
 import type {
   IRuntimeHostHandle,
   InteractiveSession,
+  SessionRecipe,
   SessionSlot,
 } from '@robota-sdk/agent-framework';
 import type { ILoopbackGuiServer, ILoopbackGuiServerOptions } from '@robota-sdk/agent-local-host';
@@ -141,6 +143,11 @@ export interface ILocalMode {
   readonly conversations: IHeldConversations;
   /** Saves every live chat's record durably, or throws; for a host that has stopped admitting work. */
   checkpoint(): void;
+  /**
+   * Lets every conversation's record go, after which none of them is saved again: for a host that ends
+   * the process without `stop`, since the next start may be unable to tell that this one is gone.
+   */
+  releaseSessions(): void;
   /**
    * Stops taking connections on the web UI, the WebSocket and the HTTP API and drops the ones open, so
    * nothing outside the process can reach the agent's state any more. The sessions keep running.
@@ -270,8 +277,18 @@ export async function startLocalMode(options: ILocalModeOptions): Promise<ILocal
       await registry.stopAll();
     });
     ingress.push(stopTransports);
+    /** A chat of this start, on the saved record it continues when there is one. */
+    const chat = (resumeSessionId?: string): SessionRecipe => ({
+      ...agent.chatRecipe(),
+      ...(resumeSessionId !== undefined && { resumeSessionId }),
+    });
+    // A start continues the empty chat an earlier one left, or each start would add one to the list.
+    // One another agent of this state directory is in is skipped: its writer claim would be refused.
+    const emptyChat = resolveReusableEmptySessionId(store, agent.workspace, {
+      isBusy: (sessionId) => store.hasWriter(sessionId),
+    });
     const host: IRuntimeHostHandle = await startRuntimeHost({
-      session: agent.chatRecipe(),
+      session: chat(emptyChat),
       transportRegistry: registry,
       bindTransports: (slot) => {
         const live = new SessionPool<InteractiveSession>({
@@ -279,10 +296,7 @@ export async function startLocalMode(options: ILocalModeOptions): Promise<ILocal
           build: (resumeSessionId) => {
             // A chat opened or resumed once the stop has flushed the state would write it again.
             assertUnsealed(activity);
-            return buildRuntimeSession({
-              ...agent.chatRecipe(),
-              ...(resumeSessionId !== undefined && { resumeSessionId }),
-            });
+            return buildRuntimeSession(chat(resumeSessionId));
           },
           maxLive: SESSION_POOL_MAX_LIVE,
         });
@@ -351,6 +365,13 @@ export async function startLocalMode(options: ILocalModeOptions): Promise<ILocal
     throw error;
   }
 
+  /** Every session this process runs: the chats clients are on, goal runs and messenger conversations. */
+  const live = (): readonly InteractiveSession[] => [
+    ...new Set([
+      ...agent.liveSessions(),
+      ...(pool?.listLive() ?? []).map((entry) => entry.session),
+    ]),
+  ];
   let stopped = false;
   return {
     agent,
@@ -359,17 +380,13 @@ export async function startLocalMode(options: ILocalModeOptions): Promise<ILocal
     httpUrl,
     httpToken,
     ...(gui !== undefined && { gui }),
-    conversations: {
-      owed,
-      live: () => {
-        const sessions = new Set<ILiveConversation>(agent.liveSessions());
-        for (const entry of pool?.listLive() ?? []) sessions.add(entry.session);
-        return [...sessions];
-      },
-    },
+    conversations: { owed, live },
     checkpoint() {
       if (pool === undefined) throw new Error('The agent keeps no session pool to checkpoint');
       pool.checkpointAll();
+    },
+    releaseSessions() {
+      for (const session of live()) session.releaseSessionClaim();
     },
     async closeIngress() {
       const outcomes = await Promise.allSettled(ingress.map((close) => close()));
