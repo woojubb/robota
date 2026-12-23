@@ -1,6 +1,6 @@
 {
   "held by another holder": {
-    "lock": ".held.lock",
+    "lock": ".locks/held.owner",
     "waitedMs": 5000,
     "thrown": {
       "name": "GoalRefusedError",
@@ -9,8 +9,8 @@
       "message": "The example is busy; stop all agents and follow the case-request recovery instructions in the Personal Agent guide"
     }
   },
-  "held by a guard of another host": {
-    "lock": ".foreign.lock",
+  "left by an agent of another machine": {
+    "lock": ".locks/foreign.owner",
     "waitedMs": 5000,
     "thrown": {
       "name": "GoalRefusedError",
@@ -18,6 +18,11 @@
       "connectorRefused": false,
       "message": "The example is busy; stop all agents and follow the case-request recovery instructions in the Personal Agent guide"
     }
+  },
+  "left by an agent that ended here": {
+    "lock": ".locks/left.owner",
+    "waitedMs": 0,
+    "returned": "ran"
   },
   "freed during the wait": {
     "waitedMs": 150,
@@ -34,22 +39,13 @@
     },
     "freeAfterwards": true
   },
-  "the lock directory is missing": {
+  "the lock cannot be made": {
     "waitedMs": 0,
     "thrown": {
       "name": "GoalRefusedError",
       "goalRefused": true,
       "connectorRefused": false,
-      "message": "The settings lock cannot be created"
-    }
-  },
-  "the guard is replaced during the work": {
-    "waitedMs": 0,
-    "thrown": {
-      "name": "GoalRefusedError",
-      "goalRefused": true,
-      "connectorRefused": false,
-      "message": "The settings lock changed"
+      "message": "The example cannot be locked"
     }
   }
 }

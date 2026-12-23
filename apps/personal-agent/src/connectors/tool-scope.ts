@@ -1,7 +1,7 @@
 /** Owner-selected connector tools a case may propose, kept separately from service content. */
 import { ConnectorRefusedError } from './book.js';
 
-import type { IStateFiles } from '../base/host/host.js';
+import type { IHeldLock, IStateFiles } from '../base/host/host.js';
 
 export interface ICaseActionSnapshot {
   readonly revision: string;
@@ -26,7 +26,7 @@ export interface ICaseActionScope {
   pendingSnapshot(connectorId: string): ICaseActionSnapshot | undefined;
   /** Issue a stable recovery revision while this connector's scope is unreadable. Caller holds the lock. */
   errorRevision(connectorId: string): string;
-  /** Mark a disconnect immediately and keep the marker locked until the attempt ends. */
+  /** Mark a disconnect immediately and hold the mark until the attempt ends. */
   beginDisconnect(connectorId: string): { complete(): void; release(): void };
   /** Serialize the final synchronous dispatch with the start of a connection change. */
   withDispatch<T>(connectorId: string, work: () => T): T;
@@ -74,20 +74,21 @@ const refuse = (reason: string): ConnectorRefusedError => new ConnectorRefusedEr
 /** A missing scope grants nothing; an unreadable or malformed scope is never replaced by a guess. */
 export function createCaseActionScope(files: IStateFiles): ICaseActionScope {
   // Keep the lock beside scope data so an unreadable scope cannot stop the owner blocking a tool.
-  // Atomic directory creation works across the host and a Linux VM sharing this volume.
   const beside = files.neighbours();
-  const lockName = `.${beside.name}-connector-settings.lock`;
+  const lockName = `${beside.name}-connector-settings`;
   const recovery = beside.files.folder(`.${beside.name}-recovery`, { lazy: true });
   const transitions = beside.files.folder(`.${beside.name}-transitions`, { lazy: true });
   const fallback = files.folder('.connection-transitions', { lazy: true });
-  /** A marker is a lock held while a connection changes: the folder it is in, and its name there. */
+  /**
+   * What a connection change shows of itself in a folder. While it goes on it is a lock its agent holds
+   * (`active`), named after the connector and the change; when it is over, a file of that name says how it
+   * ended (`done` or `interrupted`).
+   */
   interface IMarker {
     readonly folder: IStateFiles;
     readonly name: string;
+    readonly state: 'active' | 'done' | 'interrupted';
   }
-  const keyOf = (marker: IMarker): string =>
-    `${marker.folder === fallback ? 'fallback' : 'primary'}:${marker.name}`;
-  const abandonedMarkers = new Set<string>();
   const settingsLock = (name: string, attempts: number) =>
     beside.files.lockWith(name, {
       busy: 'Connector settings are busy or require recovery. If they remain unavailable, stop every agent using this state folder and follow the case-request recovery instructions in the Personal Agent guide.',
@@ -173,27 +174,35 @@ export function createCaseActionScope(files: IStateFiles): ICaseActionScope {
   };
   const transitionMarkers = (connectorId: string): IMarker[] => {
     checked(connectorId);
-    const mine = (name: string): boolean =>
-      name.startsWith(`${connectorId}.`) &&
-      (name.endsWith('.active') || name.endsWith('.done') || name.endsWith('.interrupted'));
+    const markersIn = (folder: IStateFiles): IMarker[] => {
+      const mine = (name: string): boolean => name.startsWith(`${connectorId}.`);
+      const ended = folder
+        .list()
+        .filter(mine)
+        .flatMap((name): IMarker[] =>
+          name.endsWith('.done')
+            ? [{ folder, name, state: 'done' }]
+            : name.endsWith('.interrupted')
+              ? [{ folder, name, state: 'interrupted' }]
+              : [],
+        );
+      const active = folder
+        .locks()
+        .filter(mine)
+        .map((name): IMarker => ({ folder, name, state: 'active' }));
+      return [...ended, ...active];
+    };
     try {
       // If a disconnect marker could not be created, authority cannot be confirmed.
       beside.files.checkWritable();
       let primary: IMarker[] = [];
       try {
         transitions.checkWritable();
-        primary = transitions
-          .list()
-          .filter(mine)
-          .map((name) => ({ folder: transitions, name }));
+        primary = markersIn(transitions);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       }
-      const elsewhere = fallback
-        .list()
-        .filter(mine)
-        .map((name) => ({ folder: fallback, name }));
-      return [...primary, ...elsewhere];
+      return [...primary, ...markersIn(fallback)];
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
       throw new ConnectorRefusedError('Connector transition settings cannot be read');
@@ -326,7 +335,7 @@ export function createCaseActionScope(files: IStateFiles): ICaseActionScope {
   };
   const withDispatch = <T>(connectorId: string, work: () => T): T => {
     checked(connectorId);
-    const gate = beside.files.tryLock(`.${beside.name}-${connectorId}.dispatch.lock`, refuse);
+    const gate = beside.files.tryLock(`${beside.name}-${connectorId}.dispatch`, refuse);
     if (gate === undefined)
       throw new ConnectorRefusedError('The connector is starting an action; try again');
     try {
@@ -337,31 +346,28 @@ export function createCaseActionScope(files: IStateFiles): ICaseActionScope {
   };
   const beginDisconnect = (connectorId: string): { complete(): void; release(): void } =>
     withDispatch(connectorId, () => {
-      const token = crypto.randomUUID();
-      const createMarker = (folder: IStateFiles, name: string): void => {
+      const name = `${connectorId}.${crypto.randomUUID()}`;
+      /** The change's mark in that folder, on the disk before anything is changed. */
+      const markIn = (folder: IStateFiles): IHeldLock => {
         folder.ensure();
-        const guard = folder.tryLock(name, refuse);
-        if (guard === undefined) throw new Error('marker already exists');
+        const held = folder.tryLock(name, refuse);
+        if (held === undefined) throw new Error('marker already exists');
         try {
-          folder.flushLock(name);
+          folder.flushLocks();
         } catch (error) {
-          try {
-            guard.release();
-          } catch {
-            abandonedMarkers.add(keyOf({ folder, name }));
-          }
+          held.release();
           throw error;
         }
+        return held;
       };
-      const prefix = `${connectorId}.${token}`;
-      const name = `${prefix}.active`;
       let folder = transitions;
+      let held: IHeldLock;
       try {
-        createMarker(transitions, name);
+        held = markIn(transitions);
       } catch {
         folder = fallback;
         try {
-          createMarker(fallback, name);
+          held = markIn(fallback);
         } catch {
           throw new ConnectorRefusedError(
             'The connection change did not start. Restore access to the state folder and retry on this agent. If it remains blocked, stop every agent and follow the case-request recovery instructions.',
@@ -372,16 +378,19 @@ export function createCaseActionScope(files: IStateFiles): ICaseActionScope {
       return {
         complete: () => {
           try {
-            folder.rename(name, `${prefix}.done`);
+            folder.create(`${name}.done`, '');
           } catch (error) {
-            // The rename may have happened and only the flush after it failed: the marker is done then.
-            if (folder.exists(`${prefix}.done`)) completed = true;
+            // The file may have been made and only the flush after it failed: the change is done then.
+            if (folder.exists(`${name}.done`)) completed = true;
             throw error;
           }
           completed = true;
         },
+        // A change that cannot say how it ended keeps its mark, which closes the settings as long as this
+        // agent runs and reads as interrupted once it has ended.
         release: () => {
-          if (!completed) folder.rename(name, `${prefix}.interrupted`);
+          if (!completed) folder.create(`${name}.interrupted`, '');
+          held.release();
         },
       };
     });
@@ -390,26 +399,20 @@ export function createCaseActionScope(files: IStateFiles): ICaseActionScope {
     const markers = transitionMarkers(connectorId);
     if (markers.length === 0 && !disconnected) return;
     try {
-      const pairedFailures = new Set(
+      // The file a change left says how it ended, also when its agent ended before letting go of its mark.
+      const ended = new Set(
         markers
-          .filter(
-            (marker) =>
-              marker.folder === fallback &&
-              (marker.name.endsWith('.done') ||
-                (disconnected && marker.name.endsWith('.interrupted'))),
-          )
-          .map((marker) => `primary:${marker.name.replace(/\.(?:done|interrupted)$/u, '')}.active`),
+          .filter((marker) => marker.state !== 'active')
+          .map((marker) => marker.name.slice(0, marker.name.lastIndexOf('.'))),
+      );
+      const left = markers.filter(
+        (marker) => marker.state === 'active' && marker.folder.lockWasLeft(marker.name),
       );
       for (const marker of markers) {
-        if (marker.name.endsWith('.done')) continue;
-        if (
-          disconnected &&
-          (marker.name.endsWith('.interrupted') ||
-            abandonedMarkers.has(keyOf(marker)) ||
-            pairedFailures.has(keyOf(marker)) ||
-            marker.folder.lockOwnerHasExited(marker.name))
-        )
+        if (marker.state === 'done' || (marker.state === 'active' && ended.has(marker.name)))
           continue;
+        // A mark whose agent ended without a word is a change that was interrupted.
+        if (disconnected && (marker.state === 'interrupted' || left.includes(marker))) continue;
         throw new ConnectorRefusedError(
           'The connector change is still in progress or was interrupted',
         );
@@ -422,10 +425,10 @@ export function createCaseActionScope(files: IStateFiles): ICaseActionScope {
           generation: crypto.randomUUID(),
           ...(disconnected && { tools: [] }),
         });
-      for (const marker of markers) {
-        marker.folder.removeLock(marker.name, refuse);
-        abandonedMarkers.delete(keyOf(marker));
-      }
+      // A mark that is still held is let go by its own agent, which has said how the change ended.
+      for (const marker of left) marker.folder.removeLock(marker.name, refuse);
+      for (const marker of markers)
+        if (marker.state !== 'active') marker.folder.remove(marker.name);
     } catch (error) {
       if (error instanceof ConnectorRefusedError) throw error;
       throw new ConnectorRefusedError('The connector transition could not be settled');
@@ -507,7 +510,7 @@ export function createCaseActionScope(files: IStateFiles): ICaseActionScope {
     },
     exclusiveConnector: (connectorId, work) => {
       checked(connectorId);
-      return settingsLock(`.${beside.name}-${connectorId}.lock`, 300)(work);
+      return settingsLock(`${beside.name}-${connectorId}`, 300)(work);
     },
     tools: async (connectorId) => authorized(connectorId).tools,
     snapshot: (connectorId) => authorized(connectorId),

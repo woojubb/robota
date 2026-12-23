@@ -296,7 +296,7 @@ export function createPersonalCapabilities(
   });
   const goals = new GoalBook({
     store: goalStore,
-    withWriteLock: root.lock('.goal-write.lock', 'Goals', (reason) => new GoalRefusedError(reason)),
+    withWriteLock: root.lock('goal-write', 'Goals', (reason) => new GoalRefusedError(reason)),
     withRemoveLock: answerOutbox.withRemoveLock,
   });
   const ideas = new IdeaBook({ store: createFileIdeaStore(host.files('ideas')) });

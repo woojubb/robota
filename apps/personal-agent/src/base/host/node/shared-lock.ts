@@ -1,6 +1,5 @@
-/** A bounded shared filesystem lock; unknown owners are never displaced. */
-import { tryDirectoryLock } from './directory-lock.js';
-
+/** A bounded wait for a lock that another agent holds, or may hold: it is never taken from one. */
+import type { IHeldLock } from '../host.js';
 import type { TRefuse } from '../../kernel/refused.js';
 
 export interface ISharedLockOptions {
@@ -13,16 +12,20 @@ export interface ISharedLockOptions {
   readonly attempts: number;
 }
 
-export function createSharedLock(path: string, options: ISharedLockOptions) {
+/** Runs each piece of work while holding the lock that `take` gives, once it gives one. */
+export function createSharedLock(take: () => IHeldLock | undefined, options: ISharedLockOptions) {
   return async <T>(work: () => Promise<T>): Promise<T> => {
-    let held: { release(): void } | undefined;
-    for (let attempt = 0; attempt <= options.attempts; attempt += 1) {
-      held = tryDirectoryLock(path, options.refuse);
+    let held: IHeldLock | undefined;
+    for (let attempt = 0; held === undefined; attempt += 1) {
+      try {
+        held = take();
+      } catch {
+        throw options.refuse(options.unavailable);
+      }
       if (held !== undefined) break;
       if (attempt === options.attempts) throw options.refuse(options.busy);
       await new Promise<void>((resolve) => setTimeout(resolve, 50));
     }
-    if (held === undefined) throw options.refuse(options.unavailable);
     try {
       return await work();
     } finally {

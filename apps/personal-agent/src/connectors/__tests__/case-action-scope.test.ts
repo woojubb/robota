@@ -16,6 +16,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
+import { leaveProcessMarker } from '@robota-sdk/agent-os/node-lock/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { ConnectorBook, createFileConnectorStore } from '../book.js';
@@ -26,6 +27,37 @@ import { createCaseActionScope } from '../tool-scope.js';
 import type { ChildProcess } from 'node:child_process';
 
 const stateFilesUrl = new URL('../../base/host/node/state-files.ts', import.meta.url).href;
+
+/**
+ * The start of a worker in which, once `fail` is set, the mark of a connection change in the primary folder
+ * is neither written to the disk nor removed again: what is left there is a lock that nobody holds.
+ */
+const FAILING_PRIMARY_MARK = `
+      import fs from 'node:fs';
+      import { syncBuiltinESMExports } from 'node:module';
+      const open = fs.openSync, sync = fs.fsyncSync, unlink = fs.unlinkSync;
+      const opened = new Map();
+      const primaryLocks = '-transitions/.locks';
+      let fail = false, failRelease = false;
+      fs.openSync = (path, ...rest) => {
+        const fd = open(path, ...rest);
+        opened.set(fd, String(path));
+        return fd;
+      };
+      fs.fsyncSync = fd => {
+        if (fail && opened.get(fd)?.endsWith(primaryLocks)) {
+          fail = false; failRelease = true; throw Object.assign(new Error('sync failed'), { code: 'EIO' });
+        }
+        return sync(fd);
+      };
+      fs.unlinkSync = path => {
+        if (failRelease && String(path).includes(primaryLocks + '/') && String(path).endsWith('.owner')) {
+          failRelease = false; throw Object.assign(new Error('release failed'), { code: 'EIO' });
+        }
+        return unlink(path);
+      };
+      syncBuiltinESMExports();
+`;
 
 const directories: string[] = [];
 afterEach(() => {
@@ -105,38 +137,27 @@ describe('the owner’s case action scope', () => {
     }
   });
 
-  it('lets another instance settle a partially created primary marker', async () => {
+  it('lets another instance settle a primary mark that was made and then left', async () => {
     if (process.platform === 'win32') return;
     const root = directory();
     const moduleUrl = new URL('../tool-scope.ts', import.meta.url).href;
     const program = `
-      import fs from 'node:fs';
-      import { syncBuiltinESMExports } from 'node:module';
-      const sync = fs.fsyncSync, rename = fs.renameSync;
-      let fail = false, failRelease = false;
-      fs.fsyncSync = fd => {
-        if (fail) { fail = false; failRelease = true; throw Object.assign(new Error('sync failed'), { code: 'EIO' }); }
-        return sync(fd);
-      };
-      fs.renameSync = (source, target) => {
-        if (failRelease && String(source).endsWith('.active') && String(target).endsWith('.retired')) {
-          failRelease = false; throw Object.assign(new Error('release failed'), { code: 'EIO' });
-        }
-        return rename(source, target);
-      };
-      syncBuiltinESMExports();
-      const { createCaseActionScope } = await import(${JSON.stringify(moduleUrl)});
+${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JSON.stringify(moduleUrl)});
       const { createStateFiles } = await import(${JSON.stringify(stateFilesUrl)});
       const scope = createCaseActionScope(createStateFiles(${JSON.stringify(root)}));
       const other = createCaseActionScope(createStateFiles(${JSON.stringify(root)}));
       await scope.exclusive(() => scope.initialize('connector-mail'));
       await scope.exclusive(() => scope.set('connector-mail', 'send', true));
+      const primary = ${JSON.stringify(join(dirname(root), '.scope-transitions', '.locks'))};
       fail = true;
       const transition = scope.beginDisconnect('connector-mail');
       transition.complete();
       transition.release();
+      const left = fs.readdirSync(primary).length;
       await other.exclusive(() => other.settleDisconnects('connector-mail', true));
-      fs.writeSync(1, JSON.stringify(other.snapshot('connector-mail').tools));
+      fs.writeSync(1, JSON.stringify({
+        left, cleared: fs.readdirSync(primary).length === 0, tools: other.snapshot('connector-mail').tools,
+      }));
     `;
     const child = spawn(
       process.execPath,
@@ -158,45 +179,34 @@ describe('the owner’s case action scope', () => {
       child.once('error', reject);
     });
     expect(code, errors).toBe(0);
-    expect(JSON.parse(output)).toEqual([]);
+    expect(JSON.parse(output)).toEqual({ left: 1, cleared: true, tools: [] });
   }, 15_000);
 
-  it('recovers an abandoned primary marker by retrying on its owner', async () => {
+  it('recovers from a primary mark that was made and then left by retrying on its agent', async () => {
     if (process.platform === 'win32') return;
     const root = directory();
     const moduleUrl = new URL('../tool-scope.ts', import.meta.url).href;
     const program = `
-      import fs from 'node:fs';
-      import { syncBuiltinESMExports } from 'node:module';
-      const sync = fs.fsyncSync, rename = fs.renameSync;
-      let fail = false, failRelease = false;
-      fs.fsyncSync = fd => {
-        if (fail) { fail = false; failRelease = true; throw Object.assign(new Error('sync failed'), { code: 'EIO' }); }
-        return sync(fd);
-      };
-      fs.renameSync = (source, target) => {
-        if (failRelease && String(source).endsWith('.active') && String(target).endsWith('.retired')) {
-          failRelease = false; throw Object.assign(new Error('release failed'), { code: 'EIO' });
-        }
-        return rename(source, target);
-      };
-      syncBuiltinESMExports();
-      const { createCaseActionScope } = await import(${JSON.stringify(moduleUrl)});
+${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JSON.stringify(moduleUrl)});
       const { createStateFiles } = await import(${JSON.stringify(stateFilesUrl)});
       const scope = createCaseActionScope(createStateFiles(${JSON.stringify(root)}));
       await scope.exclusive(() => scope.initialize('connector-mail'));
       await scope.exclusive(() => scope.set('connector-mail', 'send', true));
       const fallback = ${JSON.stringify(join(root, '.connection-transitions'))};
+      const primary = ${JSON.stringify(join(dirname(root), '.scope-transitions', '.locks'))};
       fs.writeFileSync(fallback, 'unavailable');
       fail = true;
       let reason = '';
       try { scope.beginDisconnect('connector-mail'); } catch (error) { reason = error.message; }
+      const left = fs.readdirSync(primary).length;
       fs.rmSync(fallback);
       const retry = scope.beginDisconnect('connector-mail');
       retry.complete();
       retry.release();
       await scope.exclusive(() => scope.settleDisconnects('connector-mail', true));
-      fs.writeSync(1, JSON.stringify({ reason, tools: scope.snapshot('connector-mail').tools }));
+      fs.writeSync(1, JSON.stringify({
+        reason, left, cleared: fs.readdirSync(primary).length === 0, tools: scope.snapshot('connector-mail').tools,
+      }));
     `;
     const child = spawn(
       process.execPath,
@@ -220,6 +230,8 @@ describe('the owner’s case action scope', () => {
     expect(code, errors).toBe(0);
     expect(JSON.parse(output)).toEqual({
       reason: expect.stringMatching(/retry on this agent/u),
+      left: 1,
+      cleared: true,
       tools: [],
     });
   }, 15_000);
@@ -482,7 +494,7 @@ describe('the owner’s case action scope', () => {
       import { createStateFiles } from ${JSON.stringify(stateFilesUrl)};
       createCaseActionScope(createStateFiles(${JSON.stringify(root)})).beginDisconnect('connector-mail');
       process.send({ ready: true });
-      await new Promise(() => {});
+      setInterval(() => undefined, 60_000);
     `;
     const child = spawn(
       process.execPath,
@@ -507,6 +519,38 @@ describe('the owner’s case action scope', () => {
       child.kill();
     }
   }, 15_000);
+
+  it('takes a change for done when its file says so, though its agent ended still holding its mark', async () => {
+    const root = directory();
+    const scope = createCaseActionScope(createStateFiles(root));
+    await scope.exclusive(() => scope.initialize('connector-mail'));
+    const before = scope.version('connector-mail', 'send');
+    const transitions = join(dirname(root), '.scope-transitions');
+    const change = `connector-mail.${randomUUID()}`;
+    leaveProcessMarker(join(transitions, '.locks'), change);
+    writeFileSync(join(transitions, `${change}.done`), '');
+    await expect(scope.tools('connector-mail')).rejects.toThrow(/disconnecting/u);
+    await scope.exclusive(() => scope.initialize('connector-mail'));
+    expect(scope.version('connector-mail', 'send')).not.toBe(before);
+    expect(readdirSync(transitions)).toEqual(['.locks']);
+    expect(readdirSync(join(transitions, '.locks'))).toEqual([]);
+  });
+
+  it('keeps the settings closed for a change that another machine may still be making', async () => {
+    const root = directory();
+    const scope = createCaseActionScope(createStateFiles(root));
+    await scope.exclusive(() => scope.initialize('connector-mail'));
+    const locks = join(dirname(root), '.scope-transitions', '.locks');
+    leaveProcessMarker(locks, `connector-mail.${randomUUID()}`, {
+      hostname: 'another-host',
+      bootId: 'another-boot',
+    });
+    await expect(scope.tools('connector-mail')).rejects.toThrow(/disconnecting/u);
+    await expect(
+      scope.exclusive(() => scope.settleDisconnects('connector-mail', true)),
+    ).rejects.toThrow(/progress|interrupted/u);
+    expect(readdirSync(locks)).toHaveLength(1);
+  });
 
   it('starts empty, preserves simultaneous choices, and persists only for that connector', async () => {
     const root = directory();

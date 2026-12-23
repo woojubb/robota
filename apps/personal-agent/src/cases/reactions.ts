@@ -118,7 +118,7 @@ export function createCaseReactions(options: {
   const now = options.now ?? (() => new Date());
   const { files } = options;
   const locked = files.lock(
-    '.write.lock',
+    'write',
     'The case reactions',
     (reason) => new GoalRefusedError(reason),
   );

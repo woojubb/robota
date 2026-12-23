@@ -1,16 +1,15 @@
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { readCurrentProcessIdentity } from '@robota-sdk/agent-core/node';
+import { leaveProcessMarker } from '@robota-sdk/agent-os/node-lock/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RefusedError } from '../../kernel/refused.js';
-import { tryDirectoryLock } from '../node/directory-lock.js';
 import { createAgentPresence } from '../node/presence.js';
-import { createStateFiles } from '../node/state-files.js';
+import { LOCK_FOLDER, createStateFiles } from '../node/state-files.js';
 
 class AskedForRefusal extends RefusedError {}
 const refuse = (reason: string): RefusedError => new AskedForRefusal(reason);
@@ -26,63 +25,149 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
+/** The folder the locks of a state folder are kept in, and the file of one of them. */
+const locksOf = (folder: string): string => join(folder, LOCK_FOLDER);
+const lockFile = (folder: string, name: string): string => join(locksOf(folder), `${name}.owner`);
+
 describe('the locks of the host', () => {
-  // The directory lock itself is not available on Windows: its own suites fail there before and after.
-  it.skipIf(!posix)('hands a held lock to nobody else until it is released', () => {
-    const path = join(root, '.held.lock');
-    const first = tryDirectoryLock(path, refuse);
+  it('hands a held lock to nobody else until it is released', () => {
+    const files = createStateFiles(root, { tighten: false });
+    const another = createStateFiles(root, { tighten: false });
+    const first = files.tryLock('held', refuse);
     expect(first).toBeDefined();
-    expect(tryDirectoryLock(path, refuse)).toBeUndefined();
+    expect(existsSync(lockFile(root, 'held'))).toBe(true);
+    expect(files.tryLock('held', refuse)).toBeUndefined();
+    expect(another.tryLock('held', refuse)).toBeUndefined();
     first?.release();
-    const again = tryDirectoryLock(path, refuse);
+    expect(existsSync(lockFile(root, 'held'))).toBe(false);
+    const again = another.tryLock('held', refuse);
     expect(again).toBeDefined();
     again?.release();
   });
 
+  it('lists the locks that stand, says which were left behind, and removes only those', () => {
+    const files = createStateFiles(root, { tighten: false });
+    expect(files.locks()).toEqual([]);
+    const held = files.tryLock('held', refuse);
+    leaveProcessMarker(locksOf(root), 'left');
+    expect([...files.locks()].sort()).toEqual(['held', 'left']);
+    expect(files.lockWasLeft('held')).toBe(false);
+    expect(files.lockWasLeft('left')).toBe(true);
+    expect(files.lockWasLeft('never-taken')).toBe(false);
+
+    expect(() => files.removeLock('held', refuse)).toThrow(AskedForRefusal);
+    files.removeLock('left', refuse);
+    files.removeLock('never-taken', refuse);
+    expect(files.locks()).toEqual(['held']);
+    held?.release();
+    expect(files.locks()).toEqual([]);
+  });
+
   it.skipIf(!posix || process.getuid?.() === 0)(
-    'raises the error of whoever asks when the lock folder cannot be made, whichever feature that is',
+    'raises the error of whoever asks when the lock cannot be made, whichever feature that is',
     async () => {
       mkdirSync(join(root, 'closed'));
       chmodSync(join(root, 'closed'), 0o500);
-      const path = join(root, 'closed', '.write.lock');
-      expect(() => tryDirectoryLock(path, refuse)).toThrow(AskedForRefusal);
-      const locked = createStateFiles(join(root, 'closed'), { tighten: false }).lock(
-        '.write.lock',
-        'The example',
-        refuse,
-      );
-      await expect(locked(async () => 'never')).rejects.toBeInstanceOf(AskedForRefusal);
+      try {
+        const closed = createStateFiles(join(root, 'closed'), { tighten: false });
+        expect(() => closed.tryLock('write', refuse)).toThrow(AskedForRefusal);
+        const locked = closed.lock('write', 'The example', refuse);
+        const failure = await locked(async () => 'never').catch((error: unknown) => error);
+        expect(failure).toBeInstanceOf(AskedForRefusal);
+        expect((failure as Error).message).toBe('The example cannot be locked');
+      } finally {
+        chmodSync(join(root, 'closed'), 0o700);
+      }
     },
   );
 });
 
-/** What an agent that ended without closing leaves: the guard, naming who held it. */
-function leftBehind(path: string, owner: Record<string, unknown>): string {
-  mkdirSync(path, { recursive: true });
-  const record = { ...readCurrentProcessIdentity(), ...owner, token: randomUUID() };
-  writeFileSync(join(path, 'owner.json'), JSON.stringify(record));
-  return path;
-}
-/** The pid of a process that has ended. */
-const endedPid = (): number => spawnSync(process.execPath, ['-e', '']).pid;
+const stateFilesUrl = new URL('../node/state-files.ts', import.meta.url).href;
+const presenceUrl = new URL('../node/presence.ts', import.meta.url).href;
 
-// A platform that names no boot cannot tell a restarted machine from a running one.
-describe.skipIf(!posix)('what an agent that crashed left behind', () => {
-  const presence = (name: string): string => join(root, '.agent-presence', name);
+/** Another agent on this state folder, in a process of its own: it holds the write lock and its presence. */
+async function agentInAnotherProcess(): Promise<{ readonly id: string; kill(): Promise<void> }> {
+  const program = `
+    import { createStateFiles } from ${JSON.stringify(stateFilesUrl)};
+    import { createAgentPresence } from ${JSON.stringify(presenceUrl)};
+    const refuse = (reason) => new Error(reason);
+    const held = createStateFiles(${JSON.stringify(root)}, { tighten: false }).tryLock('write', refuse);
+    const presence = createAgentPresence(${JSON.stringify(root)});
+    await presence.enter(async () => undefined);
+    process.send({ held: held !== undefined, id: presence.id });
+    setInterval(() => undefined, 60_000);
+  `;
+  const child = spawn(
+    process.execPath,
+    ['--conditions=source', '--import', 'tsx', '--input-type=module', '-e', program],
+    { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] },
+  );
+  const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
+  const ready = await new Promise<{ held: boolean; id: string }>((resolve, reject) => {
+    child.once('message', (value) => resolve(value as { held: boolean; id: string }));
+    child.once('exit', (code) => reject(new Error(`the other agent exited with ${code}`)));
+    child.once('error', reject);
+  });
+  if (!ready.held) throw new Error('the other agent did not get the write lock');
+  return {
+    id: ready.id,
+    kill: async () => {
+      child.kill('SIGKILL');
+      await exited;
+    },
+  };
+}
+
+describe('what another agent holds, and what it leaves when it is killed', () => {
+  it('keeps the lock and the work of an agent that runs, and takes both at once when it was killed', async () => {
+    const other = await agentInAnotherProcess();
+    const files = createStateFiles(root, { tighten: false });
+    const agent = createAgentPresence(root);
+    const recover = vi.fn(async () => undefined);
+    try {
+      expect(files.tryLock('write', refuse)).toBeUndefined();
+      expect(files.lockWasLeft('write')).toBe(false);
+      await agent.enter(recover);
+      expect(agent.others()).toBe(true);
+      expect(agent.ownerExited(other.id)).toBe(false);
+      expect(recover).not.toHaveBeenCalled();
+
+      await other.kill();
+
+      expect(files.lockWasLeft('write')).toBe(true);
+      const taken = files.tryLock('write', refuse);
+      expect(taken).toBeDefined();
+      taken?.release();
+      expect(agent.others()).toBe(false);
+      expect(agent.ownerExited(other.id)).toBe(true);
+      // What the killed agent held is now a file that says it has ended.
+      expect(agent.stoppedOwners()).toEqual([other.id]);
+      expect(files.folder('.agent-presence').locks()).toEqual([agent.id]);
+    } finally {
+      await other.kill();
+      agent.close();
+    }
+    const next = createAgentPresence(root);
+    await next.enter(recover);
+    expect(recover).toHaveBeenCalledTimes(1);
+    next.close();
+  }, 30_000);
+});
+
+describe('what an agent that ended left behind', () => {
+  const presenceLocks = (): string => locksOf(join(root, '.agent-presence'));
 
   it.each([
-    ['in an earlier boot of this machine', () => ({ bootId: 'an-earlier-boot' })],
-    ['in this boot, its process gone', () => ({ pid: endedPid() })],
-    ['in this boot, its pid used again', () => ({ startTime: 'an-earlier-start' })],
+    ['in this start of this machine', {}],
+    ['before this machine restarted', { bootId: 'an-earlier-boot' }],
   ])('is cleared when it ran %s', async (_where, owner) => {
-    const lock = leftBehind(join(root, '.write.lock'), owner());
-    expect(tryDirectoryLock(lock, refuse), 'a guard is set aside before it is taken').toBe(
-      undefined,
-    );
-    expect(tryDirectoryLock(lock, refuse)).toBeDefined();
+    leaveProcessMarker(locksOf(root), 'write', owner);
+    const taken = createStateFiles(root, { tighten: false }).tryLock('write', refuse);
+    expect(taken).toBeDefined();
+    taken?.release();
 
-    leftBehind(presence(`${randomUUID()}.live`), owner());
-    leftBehind(presence('startup.lock'), owner());
+    leaveProcessMarker(presenceLocks(), `${randomUUID()}.live`, owner);
+    leaveProcessMarker(presenceLocks(), 'startup', owner);
     const agent = createAgentPresence(root);
     const recover = vi.fn(async () => undefined);
     await agent.enter(recover);
@@ -92,21 +177,34 @@ describe.skipIf(!posix)('what an agent that crashed left behind', () => {
   });
 
   it.each([
-    ['on another host', { hostname: 'another-host' }],
-    ['on another machine of the same name', { machineId: 'another-machine' }],
-    ['on a machine its record does not name', { hostname: undefined }],
+    ['on another machine', { hostname: 'another-host', bootId: 'another-boot' }],
     [
-      'in another container of this machine in this boot',
-      { pidNamespace: 'pid:[1]', bootId: readCurrentProcessIdentity().bootId },
+      'on another machine of the same name',
+      { machineId: 'another-machine', bootId: 'another-boot' },
     ],
-  ])('is kept when it ran %s', async (_where, elsewhere) => {
-    // Its pid and its boot say nothing here.
-    const owner = { pid: endedPid(), bootId: 'another-boot', ...elsewhere };
-    const lock = leftBehind(join(root, '.write.lock'), owner);
-    expect(tryDirectoryLock(lock, refuse)).toBeUndefined();
-    expect(tryDirectoryLock(lock, refuse)).toBeUndefined();
+    ['on this machine through another mount of the folder', { device: 'another-device' }],
+  ])('is kept when it ran %s', async (_where, owner) => {
+    leaveProcessMarker(locksOf(root), 'write', owner);
+    const files = createStateFiles(root, { tighten: false });
+    expect(files.tryLock('write', refuse)).toBeUndefined();
+    expect(files.lockWasLeft('write')).toBe(false);
+    expect(() => files.removeLock('write', refuse)).toThrow(AskedForRefusal);
 
-    leftBehind(presence(`${randomUUID()}.live`), owner);
+    leaveProcessMarker(presenceLocks(), `${randomUUID()}.live`, owner);
+    const agent = createAgentPresence(root);
+    const recover = vi.fn(async () => undefined);
+    await agent.enter(recover);
+    expect(agent.others()).toBe(true);
+    expect(recover).not.toHaveBeenCalled();
+    agent.close();
+  });
+
+  it('is kept when its file does not say who held it', async () => {
+    mkdirSync(presenceLocks(), { recursive: true });
+    writeFileSync(
+      join(presenceLocks(), `${randomUUID()}.live.owner`),
+      JSON.stringify({ pid: 4242, hostname: 'this-host' }),
+    );
     const agent = createAgentPresence(root);
     const recover = vi.fn(async () => undefined);
     await agent.enter(recover);
