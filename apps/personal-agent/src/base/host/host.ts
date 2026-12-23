@@ -106,7 +106,7 @@ export interface IStateFiles {
   tryLock(name: string, refuse: TRefuse): IHeldLock | undefined;
   /** Write the folder's locks, as they stand, to the disk: a power cut then leaves a held one standing. */
   flushLocks(): void;
-  /** The names of the locks that stand in this folder: held, or left by an agent that has ended. */
+  /** The names of the locks that stand in this folder, whoever holds them or left them. */
   locks(): readonly string[];
   /** Whether the lock of that name was left by an agent that has ended. */
   lockWasLeft(name: string): boolean;
