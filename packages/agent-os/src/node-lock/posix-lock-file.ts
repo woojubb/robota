@@ -9,20 +9,11 @@ import {
   writeSync,
 } from 'node:fs';
 
-import { tryFlock } from './posix-libc.js';
+import { CLOSE_ON_EXEC, tryFlock } from './posix-libc.js';
 
 import type { BigIntStats } from 'node:fs';
 
 import type { ILockFile } from './lock-file.js';
-
-/**
- * Node sets close-on-exec on every descriptor it opens and Bun does not, so the flag is passed: a
- * child that inherited the descriptor would keep the lock after its parent ended. Node's constants
- * do not name the flag.
- */
-const CLOSE_ON_EXEC =
-  (constants as { readonly O_CLOEXEC?: number }).O_CLOEXEC ??
-  (process.platform === 'darwin' ? 0x0100_0000 : 0x0008_0000);
 
 class PosixLockFile implements ILockFile {
   readonly device: string;

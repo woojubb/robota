@@ -15,15 +15,17 @@ import {
   createStableRootedFileReader,
   StableFileAuthorityError,
 } from '../dist/file-authority/index.js';
-import { createProcessMarkers } from '../dist/node-lock/index.js';
+import { createProcessMarkers, createProcessOperationLock } from '../dist/node-lock/index.js';
 
 // This program again, as a script or as the executable it was compiled into.
 const self = existsSync(process.argv[1] ?? '') ? [process.argv[1]] : [];
 
-/** Holds the marker, starts a process that outlives this one, and ends without releasing. */
+/** Holds the marker and the operation lock, starts a process that outlives this one, and ends without releasing. */
 function holdMarkerAndEnd(directory) {
   const held = createProcessMarkers(directory).acquire('qualification');
   if (held.status !== 'acquired') process.exit(2);
+  if (createProcessOperationLock(directory).tryAcquire('qualification') === undefined)
+    process.exit(2);
   const sleeper = spawn(process.execPath, [...self, '--marker', 'sleep'], {
     stdio: 'ignore',
     detached: true,
@@ -60,6 +62,11 @@ function qualifyMarkers(directory) {
     const taken = markers.acquire('qualification');
     if (taken.status !== 'acquired') throw new Error('A gone holder was not replaced.');
     taken.handle.release();
+    const operation = createProcessOperationLock(directory).tryAcquire('qualification');
+    if (operation === undefined) {
+      throw new Error('An operation lock outlived its holder: a process it started inherited it.');
+    }
+    operation.release();
   } finally {
     try {
       process.kill(sleeper, 'SIGKILL');
@@ -126,6 +133,7 @@ function qualify() {
         'finalLink=refused',
         'boundedRead=refused',
         'marker=held-then-free',
+        'operationLock=free-after-holder',
       ].join('; ') + '\n',
     );
   } finally {

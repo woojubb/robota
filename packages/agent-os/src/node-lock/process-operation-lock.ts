@@ -1,7 +1,7 @@
 import { closeSync, constants, fchmodSync, fstatSync, lstatSync, openSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-import { tryFlock } from './posix-libc.js';
+import { CLOSE_ON_EXEC, tryFlock } from './posix-libc.js';
 import { tryWindowsOperationLock } from './windows-process-operation-lock.js';
 
 /** A held OS lock; releasing it twice is harmless. */
@@ -19,7 +19,7 @@ const VALID_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
 function posixLock(path: string): IProcessOperationLockHandle | undefined {
   const descriptor = openSync(
     path,
-    constants.O_RDWR | constants.O_CREAT | (constants.O_NOFOLLOW ?? 0),
+    constants.O_RDWR | constants.O_CREAT | (constants.O_NOFOLLOW ?? 0) | CLOSE_ON_EXEC,
     0o600,
   );
   try {

@@ -1,4 +1,16 @@
+import { constants } from 'node:fs';
+
 import * as koffi from 'koffi';
+
+/**
+ * The open flag that keeps a descriptor out of every process this one starts. Node sets close-on-exec
+ * on every descriptor it opens and Bun does not, so each lock file is opened with it: a child that
+ * inherited the descriptor would keep the lock after its parent ended. Node's constants do not name
+ * the flag.
+ */
+export const CLOSE_ON_EXEC =
+  (constants as { readonly O_CLOEXEC?: number }).O_CLOEXEC ??
+  (process.platform === 'darwin' ? 0x0100_0000 : 0x0008_0000);
 
 let library: koffi.LibraryHandle | undefined;
 
