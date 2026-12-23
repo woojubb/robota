@@ -50,6 +50,7 @@ import {
   existsSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   statSync,
   unlinkSync,
@@ -702,10 +703,14 @@ const PROBES = {
     return { address: address.address, status };
   },
 
-  /** Which kernel this runs on: its release and the boot id that every boot of a kernel draws anew. */
+  /**
+   * Which kernel this runs on, and where in it: its release, the boot id that every boot of a kernel draws
+   * anew, and the PID namespace this process is numbered in.
+   */
   kernel: async () => ({
     release: readText('/proc/sys/kernel/osrelease').trim(),
     bootId: readText('/proc/sys/kernel/random/boot_id').trim(),
+    pidNamespace: readlinkSync('/proc/self/ns/pid'),
   }),
 
   /**
@@ -2358,7 +2363,7 @@ async function limitChecks() {
   });
 
   await check(
-    'limits: after the unit dies the reconcile loop restarts it with the same access code and it is served again',
+    'limits: after the unit dies the reconcile loop restarts it with the same access code and it is served again; the new agent, in another PID namespace or on another boot, does not take the killed one for running',
     async () => {
       const codeBefore = await accessCode(account);
       const idBefore = (await dockerJson(['inspect', container]))[0].Id;
@@ -2369,10 +2374,30 @@ async function limitChecks() {
           ) ?? []
         ).length;
       const restartsBefore = await restarts();
-      const markersBefore = await presenceMarkers(account);
-      expect(markersBefore > 0, 'the running agent has no presence marker (the control)');
+      const before = await probe(where.exec(container), 'kernel');
+      expect(
+        (await presenceMarkers(account)) === 1,
+        'the running agent does not hold exactly one presence mark (the control)',
+      );
       const killedAt = Date.now();
       await dockerOk(['kill', container]);
+      // Another container starts between the kill and the restart. The kernel gives the number of a PID
+      // namespace that ended to the next one made, so without it the restarted unit can get the number
+      // the killed one had, and the step would not show a restart in another namespace.
+      await docker(['wait', idBefore]);
+      const between = NAME('between');
+      state.containers.push(between);
+      await dockerOk([
+        'run',
+        '-d',
+        '--rm',
+        '--name',
+        between,
+        ...LOCKDOWN,
+        BASE_IMAGE,
+        'sleep',
+        '600',
+      ]);
       for (;;) {
         await sleep(3000);
         const view = await show(account);
@@ -2391,6 +2416,8 @@ async function limitChecks() {
         );
       }
       const seconds = Math.round((Date.now() - killedAt) / 1000);
+      const after = await probe(where.exec(container), 'kernel');
+      await docker(['rm', '-f', between]);
       expect(
         (await accessCode(account)) === codeBefore,
         'the access code changed across the restart',
@@ -2404,13 +2431,26 @@ async function limitChecks() {
         (await restarts()) > restartsBefore,
         'the audit log has no new reconcile start for alice',
       );
-      const markers = await presenceMarkers(account);
-      // Two containers share the kernel's boot, so only a VM's next start always knows the last one is gone.
+      // What sets the new start apart from the killed one: a kernel of its own in the vm backend, and a
+      // PID namespace of its own on the kernel that the units of the container backend share.
+      const apart = VM_RUNTIME
+        ? after.bootId !== before.bootId
+        : after.bootId === before.bootId && after.pidNamespace !== before.pidNamespace;
       expect(
-        !VM_RUNTIME || markers === markersBefore,
-        `the restarted agent takes the killed one for running: ${markersBefore} -> ${markers} presence markers`,
+        apart,
+        VM_RUNTIME
+          ? `the restarted unit runs on the boot of the killed one (${after.bootId})`
+          : `the restarted unit is in ${after.pidNamespace} on boot ${after.bootId}; the killed one was in ${before.pidNamespace} on boot ${before.bootId}: this run does not show a restart in another PID namespace of the same boot, run it again`,
       );
-      return `killed; restarted by the reconcile loop after ${seconds} s (audited); the same access code; served with 200; presence markers ${markersBefore} -> ${markers}`;
+      const markers = await presenceMarkers(account);
+      expect(
+        markers === 1,
+        `the restarted agent takes the killed one for running: ${markers} presence marks, one expected`,
+      );
+      const setApart = VM_RUNTIME
+        ? `on another boot (${before.bootId} -> ${after.bootId})`
+        : `in another PID namespace of the same boot (${before.pidNamespace} -> ${after.pidNamespace})`;
+      return `killed; another container started in between; restarted by the reconcile loop after ${seconds} s (audited) ${setApart}; the same access code; served with 200; one presence mark`;
     },
   );
 }
@@ -2482,11 +2522,14 @@ const onVolume = (account, script) =>
     script,
   );
 
-/** How many agents an account's state folder takes for running. */
+/**
+ * How many agents an account's state folder takes for running: each holds a mark while it runs, and one
+ * that was killed leaves its mark until the next agent finds that nobody holds it.
+ */
 async function presenceMarkers(account) {
-  const listed = await onVolume(account, 'ls /s/.agent-presence');
-  expect(listed.code === 0, `the presence markers cannot be listed: ${listed.stderr}`);
-  return listed.stdout.split('\n').filter((entry) => entry.endsWith('.live')).length;
+  const listed = await onVolume(account, 'ls /s/.agent-presence/.locks');
+  expect(listed.code === 0, `the presence marks cannot be listed: ${listed.stderr}`);
+  return listed.stdout.split('\n').filter((entry) => entry.endsWith('.live.owner')).length;
 }
 
 /** A command as the unit's own user (it owns the state), in a throwaway container with one account's volume. */

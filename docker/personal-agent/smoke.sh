@@ -2,7 +2,9 @@
 # Smoke test of the personal agent image against a loopback provider fixture: a turn over the HTTP
 # API, the web UI's access-code page, the browser the agent acts through, owner-only state, and the
 # protections a managed unit's live changes rest on: the agent runs from an execute-only Node that its
-# own user cannot read through, and its signed maintenance channel answers (and stops the unit).
+# own user cannot read through, and its signed maintenance channel answers (and stops the unit). Last,
+# agents in containers of their own on one state volume: one that runs is never taken for ended, and one
+# that was killed is.
 # Usage: docker/personal-agent/smoke.sh [image]   (default personal-agent:local; Linux, host network;
 # the unit's maintenance channel takes 127.0.0.1:7362 of the host's network while it runs)
 set -eu
@@ -11,6 +13,7 @@ image="${1:-personal-agent:local}"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 port="${SMOKE_PROVIDER_PORT:-18490}"
 name="personal-agent-smoke-$$"
+shared_volume="$name-shared"
 container_id=''
 log="$(mktemp)"
 fixture_log="$(mktemp)"
@@ -19,6 +22,8 @@ keydir="$(mktemp -d)"
 
 cleanup() {
   [ -n "$container_id" ] && docker rm -fv "$container_id" >/dev/null 2>&1 || true
+  docker rm -fv "$name-shared-a" "$name-shared-b" "$name-shared-c" >/dev/null 2>&1 || true
+  docker volume rm "$shared_volume" >/dev/null 2>&1 || true
   [ -n "${fixture_pid:-}" ] && kill "$fixture_pid" 2>/dev/null || true
   rm -rf "$log" "$fixture_log" "$preload" "$keydir"
 }
@@ -245,5 +250,59 @@ echo "ok: a replayed request and one for another start are refused"
   || { echo "FAIL: the signed stop was not answered stopping"; docker logs "$container_id" 2>&1 | tail -20; exit 1; }
 [ "$(docker wait "$container_id")" = 0 ] || { echo "FAIL: the unit did not exit with status 0 after the stop"; exit 1; }
 echo "ok: the unit stops itself and exits with status 0"
+
+# Agents that share a state volume, each in a container of its own: a PID namespace and a host name of
+# its own on the kernel they share. Each holds a presence mark for as long as it runs.
+start_on_shared_volume() {
+  docker run -d --name "$1" --network none \
+    -e PERSONAL_AGENT_PROVIDER=openai -e PERSONAL_AGENT_MODEL=smoke-model \
+    -e PERSONAL_AGENT_BASE_URL="http://127.0.0.1:$port/v1" \
+    -e PERSONAL_AGENT_API_KEY_ENV=SMOKE_KEY -e SMOKE_KEY=smoke-secret-key \
+    -v "$shared_volume:/home/node/.personal" \
+    --cap-drop ALL --security-opt no-new-privileges:true --read-only --tmpfs /tmp \
+    "$image" >/dev/null
+  for _ in $(seq 1 60); do
+    docker logs "$1" 2>&1 | grep -q 'HTTP API at' && return 0
+    sleep 1
+  done
+  echo "FAIL: an agent on the shared volume did not start"; docker logs "$1" 2>&1 | tail -20; exit 1
+}
+# The presence marks that stand on the volume, as the running container $1 lists them.
+marks() {
+  docker exec "$1" ls /home/node/.personal/.agent-presence/.locks | grep '\.live\.owner$' | sort
+}
+count() { printf '%s\n' "$1" | grep -c . || true; }
+
+docker volume create "$shared_volume" >/dev/null
+start_on_shared_volume "$name-shared-a"
+first="$(marks "$name-shared-a")"
+[ "$(count "$first")" = 1 ] || { echo "FAIL: the first agent on the volume does not hold one presence mark"; exit 1; }
+
+start_on_shared_volume "$name-shared-b"
+for _ in $(seq 1 30); do
+  [ "$(count "$(marks "$name-shared-b")")" = 2 ] && break
+  sleep 1
+done
+# The second agent has looked at the first by now; had it taken it for ended, its mark would be gone.
+sleep 3
+both="$(marks "$name-shared-b")"
+{ [ "$(count "$both")" = 2 ] && printf '%s\n' "$both" | grep -qxF "$first"; } \
+  || { echo "FAIL: a second agent took the first, which runs in another container, for ended"; printf '%s\n' "$both"; exit 1; }
+echo "ok: an agent that runs in another container on the same volume is never taken for ended"
+
+docker kill "$name-shared-a" >/dev/null
+start_on_shared_volume "$name-shared-c"
+for _ in $(seq 1 30); do
+  after="$(marks "$name-shared-b")"
+  printf '%s\n' "$after" | grep -qxF "$first" || break
+  sleep 1
+done
+if printf '%s\n' "$after" | grep -qxF "$first"; then
+  echo "FAIL: the mark of a killed agent still stands after the next agent started"; printf '%s\n' "$after"; exit 1
+fi
+second="$(printf '%s\n' "$both" | grep -vxF "$first")"
+{ [ "$(count "$after")" = 2 ] && printf '%s\n' "$after" | grep -qxF "$second"; } \
+  || { echo "FAIL: the agents that run do not each hold their own presence mark"; printf '%s\n' "$after"; exit 1; }
+echo "ok: a killed agent is taken for ended by the next one, and the one that runs keeps its mark"
 
 echo "PASS"
