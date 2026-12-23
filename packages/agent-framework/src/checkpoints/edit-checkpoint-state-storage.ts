@@ -14,11 +14,10 @@ import { dirname, join } from 'node:path';
 import {
   OWNER_ONLY_FILE_MODE,
   assertUnlinkedOwnerDirectory,
-  createProcessMarkers,
   ensureOwnerOnlyDirectory,
   writeOwnerOnlyFile,
 } from '@robota-sdk/agent-core/node';
-import { createProcessOperationLock } from '@robota-sdk/agent-session/node';
+import { createProcessMarkers } from '@robota-sdk/agent-os/node-lock';
 
 import {
   refuseProjectRead,
@@ -129,9 +128,7 @@ class DirectoryEditCheckpointState implements IEditCheckpointStateStorage {
   acquireTurn(sessionId: string, _purpose: string): IProcessMarkerHandle | undefined {
     const directory = this.resolve(join(sessionId, '.writer'));
     assertUnlinkedOwnerDirectory(directory, this.root);
-    const result = createProcessMarkers(directory, {
-      operationLock: createProcessOperationLock(directory),
-    }).acquire('active');
+    const result = createProcessMarkers(directory).acquire('active');
     return result.status === 'acquired' ? result.handle : undefined;
   }
 

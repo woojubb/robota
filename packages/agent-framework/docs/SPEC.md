@@ -200,8 +200,8 @@ These are behaviors a caller cannot infer from a type signature alone.
   program of the user can seal a record that opens. Accepted bytes become the owner's only once the
   session restored from them and never through a copy, so a refused resume or a fork leaves the
   record as it was, and what an unverified record says of itself never decides what a run resumes.
-  The claim fences every save of the id and ends however the session ends; the marker check and
-  record mutation share an operation lock with cooperating forced releases, so a session its host
+  The claim fences every save of the id and ends however the session ends, and no release, forced
+  or not, takes a writer marker from a holder that runs on this machine, so a session its host
   stopped waiting for cannot overwrite the next one, and no surface opens a second session on an id
   that has a writer, in this process or another: a served pool tells its client to try again only for
   a session of its own that is still closing, and names whoever holds the id otherwise, a fork's
@@ -216,8 +216,8 @@ These are behaviors a caller cannot infer from a type signature alone.
   session whose host says what the session leaves removes its log, payloads, checkpoints (under their
   writer lease, which a writer holding refuses the delete) and subagent logs before its record, since
   a log alone would list the session again: a delete that stops part-way keeps the record, so the
-  session stays listed and deleting it again finishes it. Only the claim markers' zero-byte lock file
-  stays, because it is their lock identity and removing it would reopen a race between lockers. A
+  session stays listed and deleting it again finishes it, and a finished one leaves nothing of the
+  session, its writer marker included. A
   link, FIFO, socket or other entry planted under any of the session's own names (record, log,
   payloads, checkpoints, subagent logs) is removed by name, never followed, so nothing makes a
   session undeletable. A log write that arrives after the delete is meant to create nothing; the

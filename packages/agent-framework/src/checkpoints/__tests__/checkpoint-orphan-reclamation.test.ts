@@ -133,7 +133,7 @@ describe('orphan reclamation at the first turn of a session', () => {
     expect(existsSync(at(SESSION, 'turn-00005'))).toBe(true);
     expect(existsSync(at(SESSION, 'notes'))).toBe(true);
     expect(readFileSync(at(SESSION, 'turn-0009'), 'utf8')).toBe('a file under a turn name');
-    expect(existsSync(at(SESSION, '.writer', 'active.guard'))).toBe(true);
+    expect(existsSync(at(SESSION, '.writer', 'active.owner'))).toBe(true);
     expect(readFileSync(at(SIBLING, 'turn-0001', 'files', '000001.content'), 'utf8')).toBe(
       'another session',
     );
@@ -237,7 +237,7 @@ describe('orphan reclamation at the first turn of a session', () => {
 });
 
 describe('reclaimOrphanTurns', () => {
-  const lease = (status: 'ran' | 'lost' | 'busy' = 'ran'): IProcessMarkerHandle => ({
+  const lease = (status: 'ran' | 'lost' = 'ran'): IProcessMarkerHandle => ({
     holds: () => true,
     withGuard: <T>(operation: () => T) =>
       status === 'ran' ? { status, value: operation() } : { status },
@@ -292,15 +292,13 @@ describe('reclaimOrphanTurns', () => {
     expect(remove.mock.calls.map(([path]) => path)).toEqual([join('s', 'turn-0005')]);
   });
 
-  it('stops at once when the lease guard does not run the removal', () => {
-    for (const status of ['lost', 'busy'] as const) {
-      const { state, remove } = listedState({
-        'turn-0001': { entries: [] },
-        'turn-0002': { entries: [] },
-      });
-      reclaimOrphanTurns(state, 's', lease(status));
-      expect(remove).not.toHaveBeenCalled();
-    }
+  it('stops at once when the lease is lost and its guard does not run the removal', () => {
+    const { state, remove } = listedState({
+      'turn-0001': { entries: [] },
+      'turn-0002': { entries: [] },
+    });
+    reclaimOrphanTurns(state, 's', lease('lost'));
+    expect(remove).not.toHaveBeenCalled();
   });
 
   it('retries a partial removal a bounded number of times, then leaves it', () => {

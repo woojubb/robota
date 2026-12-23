@@ -22,8 +22,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createTestArtifactSealer } from '@robota-sdk/agent-core/testing';
-import { createProcessMarkers } from '@robota-sdk/agent-core/node';
-import { createProcessOperationLock } from '@robota-sdk/agent-session/node';
+import { createProcessMarkers } from '@robota-sdk/agent-os/node-lock';
+import { holdProcessMarker, leaveProcessMarker } from '@robota-sdk/agent-os/node-lock/testing';
 import { FileSessionLogger } from '@robota-sdk/agent-session';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -323,24 +323,43 @@ describe.runIf(process.platform === 'linux')('migrating a trusted project sessio
     expect(result.records.sealed).toBe(2);
   });
 
-  it('keeps a forced release from crossing a project record replacement', () => {
+  it('refuses a forced release of the record it is replacing, and seals it', () => {
     const id = 'migrating_one';
     createProjectSessionStore(sessions, logs, { sealing: 'plain' }).save(record(id));
-    const claims = projectSessionClaimsDirectory(sessions);
-    const breaker = createProcessMarkers(claims, {
-      operationLock: createProcessOperationLock(claims),
-      lockWaitMs: 0,
-    });
-    let forced: string | undefined;
+    const breaker = createProcessMarkers(projectSessionClaimsDirectory(sessions));
+    let forced: unknown;
     const result = migrateWorkspaceProjectSessionRecords(sessions, {
       sealer: createTestArtifactSealer(),
       apply: true,
       beforeCommit: () => {
-        forced = breaker.remove(id, { force: true }).status;
+        forced = breaker.remove(id, { force: true });
       },
     });
-    expect(forced).toBe('busy');
+    expect(forced).toMatchObject({ status: 'held', holder: { liveness: 'alive', self: true } });
     expect(result.sealed).toBe(1);
+  });
+
+  it('leaves a record whose writer is alive or unknown, and seals one whose writer is gone', () => {
+    const store = createProjectSessionStore(sessions, logs, { sealing: 'plain' });
+    for (const id of ['open_elsewhere', 'other_machine', 'crashed_one']) store.save(record(id));
+    const claims = projectSessionClaimsDirectory(sessions);
+    const open = holdProcessMarker(claims, 'open_elsewhere');
+    leaveProcessMarker(claims, 'other_machine', {
+      hostname: 'another-host',
+      bootId: 'another-boot',
+    });
+    leaveProcessMarker(claims, 'crashed_one');
+    try {
+      const result = migrateWorkspaceProjectSessionRecords(sessions, {
+        sealer: createTestArtifactSealer(),
+        apply: true,
+      });
+      expect([...result.held].sort()).toEqual(['open_elsewhere', 'other_machine']);
+      expect(result.sealed).toBe(1);
+      expect(result.sealedRecords.map((sealed) => sealed.id)).toEqual(['crashed_one']);
+    } finally {
+      open.abandon();
+    }
   });
 
   it('writes and flushes every sealed record beside its file before it puts any in place', () => {

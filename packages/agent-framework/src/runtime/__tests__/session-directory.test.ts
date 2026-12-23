@@ -3,13 +3,11 @@
  * not leave its session, and that a switch or a new session moves that client alone.
  */
 
-import { createHash } from 'node:crypto';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { readCurrentProcessIdentity, readProcessStartTime } from '@robota-sdk/agent-core/node';
-import { leaveProcessMarker } from '@robota-sdk/agent-core/testing';
+import { holdProcessMarker } from '@robota-sdk/agent-os/node-lock/testing';
 import { withHoldReadClaim } from '@robota-sdk/agent-interface/session/testing';
 import { SessionAuthorshipRefusedError } from '../../interactive/session-authorship-gate.js';
 import { SessionPool } from '../session-pool.js';
@@ -166,11 +164,17 @@ async function deleteRefusalOf(change: Promise<void>): Promise<TSessionDeleteRef
   return error.code;
 }
 
-/** A live process other than this one: the one that started this test worker. */
-function anotherLiveProcess() {
-  const { startTime: _ignored, ...here } = readCurrentProcessIdentity();
-  const startTime = readProcessStartTime(process.ppid);
-  return { ...here, pid: process.ppid, ...(startTime === undefined ? {} : { startTime }) };
+/** A pid no test process has: a marker's record names it for messages only. */
+const OTHER_PID = 4242;
+const heldElsewhere: { abandon(): void }[] = [];
+
+afterEach(() => {
+  for (const held of heldElsewhere.splice(0)) held.abandon();
+});
+
+/** Holds the writer marker of `id` in `claims` as another process that runs does. */
+function holdAsAnotherProcess(claims: string, id: string): void {
+  heldElsewhere.push(holdProcessMarker(claims, id, { pid: OTHER_PID }));
 }
 
 /**
@@ -234,25 +238,40 @@ function realStoresHarness() {
 describe('serve session directory', () => {
   it('offers a safe local terminal remedy before asking about a sandbox snapshot', async () => {
     const digest = 'a'.repeat(64);
-    const store = storeOf([{
-      id: 'planted',
-      outcome: { status: 'valid', record: { ...record('planted', '2026-09-02T00:00:00Z'), sandboxSnapshotId: 'snapshot' }, authorship: 'unverified', digest },
-    }]);
+    const store = storeOf([
+      {
+        id: 'planted',
+        outcome: {
+          status: 'valid',
+          record: { ...record('planted', '2026-09-02T00:00:00Z'), sandboxSnapshotId: 'snapshot' },
+          authorship: 'unverified',
+          digest,
+        },
+      },
+    ]);
     const { directory } = served(fakeSession('primary'), store);
     const binding = directory.bindOwner('drive');
     expect(await binding.ownerDirectory.question('planted')).toEqual({
       kind: 'refused',
-      message: 'This session requires sandbox setup that cannot be cancelled while attached. Review it in a local interactive terminal with --resume and its session ID.',
+      message:
+        'This session requires sandbox setup that cannot be cancelled while attached. Review it in a local interactive terminal with --resume and its session ID.',
     });
     binding.release();
   });
 
   it('cannot use a cancelled answer for a later question about the same bytes', async () => {
     const digest = 'a'.repeat(64);
-    const store = storeOf([{
-      id: 'planted',
-      outcome: { status: 'valid', record: record('planted', '2026-09-02T00:00:00Z'), authorship: 'unverified', digest },
-    }]);
+    const store = storeOf([
+      {
+        id: 'planted',
+        outcome: {
+          status: 'valid',
+          record: record('planted', '2026-09-02T00:00:00Z'),
+          authorship: 'unverified',
+          digest,
+        },
+      },
+    ]);
     const buildAccepted = vi.fn((id: string) => fakeSession(id));
     const { directory } = served(fakeSession('primary'), store, undefined, { buildAccepted });
     const binding = directory.bindOwner('drive');
@@ -261,18 +280,37 @@ describe('serve session directory', () => {
     const second = await binding.ownerDirectory.question('planted');
     if (first.kind !== 'accept' || second.kind !== 'accept') throw new Error('Expected questions');
     expect(first.questionId).not.toBe(second.questionId);
-    await expect(binding.ownerDirectory.openAccepted('planted', digest, first.questionId, new AbortController().signal)).rejects.toThrow();
+    await expect(
+      binding.ownerDirectory.openAccepted(
+        'planted',
+        digest,
+        first.questionId,
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow();
     expect(buildAccepted).not.toHaveBeenCalled();
-    await binding.ownerDirectory.openAccepted('planted', digest, second.questionId, new AbortController().signal);
+    await binding.ownerDirectory.openAccepted(
+      'planted',
+      digest,
+      second.questionId,
+      new AbortController().signal,
+    );
     expect(binding.session.current.getSession().getSessionId()).toBe('planted');
     binding.release();
   });
   it('accepts only the exact question for this owner binding, once', async () => {
     const digest = 'a'.repeat(64);
-    const store = storeOf([{
-      id: 'planted',
-      outcome: { status: 'valid', record: record('planted', '2026-09-02T00:00:00Z'), authorship: 'unverified', digest },
-    }]);
+    const store = storeOf([
+      {
+        id: 'planted',
+        outcome: {
+          status: 'valid',
+          record: record('planted', '2026-09-02T00:00:00Z'),
+          authorship: 'unverified',
+          digest,
+        },
+      },
+    ]);
     const buildAccepted = vi.fn((id: string) => fakeSession(id));
     const { directory } = served(fakeSession('primary'), store, undefined, { buildAccepted });
     const binding = directory.bindOwner('drive');
@@ -283,22 +321,35 @@ describe('serve session directory', () => {
     if (question.kind !== 'accept') throw new Error('Expected owner question');
     expect(JSON.stringify(question)).not.toContain('reply in planted');
     const other = directory.bindOwner('drive');
-    await expect(other.ownerDirectory.openAccepted('planted', digest, question.questionId, signal)).rejects.toThrow();
+    await expect(
+      other.ownerDirectory.openAccepted('planted', digest, question.questionId, signal),
+    ).rejects.toThrow();
     other.release();
-    await expect(binding.ownerDirectory.openAccepted('planted', 'b'.repeat(64), question.questionId, signal)).rejects.toThrow();
+    await expect(
+      binding.ownerDirectory.openAccepted('planted', 'b'.repeat(64), question.questionId, signal),
+    ).rejects.toThrow();
     expect(buildAccepted).not.toHaveBeenCalled();
     await binding.ownerDirectory.openAccepted('planted', digest, question.questionId, signal);
     expect(binding.session.current.getSession().getSessionId()).toBe('planted');
-    await expect(binding.ownerDirectory.openAccepted('planted', digest, question.questionId, signal)).rejects.toThrow();
+    await expect(
+      binding.ownerDirectory.openAccepted('planted', digest, question.questionId, signal),
+    ).rejects.toThrow();
     binding.release();
   });
 
   it('invalidates a question when the owner binding ends', async () => {
     const digest = 'a'.repeat(64);
-    const store = storeOf([{
-      id: 'planted',
-      outcome: { status: 'valid', record: record('planted', '2026-09-02T00:00:00Z'), authorship: 'unverified', digest },
-    }]);
+    const store = storeOf([
+      {
+        id: 'planted',
+        outcome: {
+          status: 'valid',
+          record: record('planted', '2026-09-02T00:00:00Z'),
+          authorship: 'unverified',
+          digest,
+        },
+      },
+    ]);
     const buildAccepted = vi.fn((id: string) => fakeSession(id));
     const { directory } = served(fakeSession('primary'), store, undefined, { buildAccepted });
     const binding = directory.bindOwner('drive');
@@ -306,7 +357,14 @@ describe('serve session directory', () => {
     if (question.kind !== 'accept') throw new Error('Expected owner question');
     binding.release();
 
-    await expect(binding.ownerDirectory.openAccepted('planted', digest, question.questionId, new AbortController().signal)).rejects.toThrow();
+    await expect(
+      binding.ownerDirectory.openAccepted(
+        'planted',
+        digest,
+        question.questionId,
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow();
     expect(buildAccepted).not.toHaveBeenCalled();
   });
   it("lists this workspace's sessions newest first, which are live, and the unreadable ids", () => {
@@ -836,7 +894,7 @@ describe('serve session directory', () => {
           record('full', '2026-09-01T00:00:00Z'),
           emptied('empty', '2026-09-02T00:00:00Z'),
         ]);
-        leaveProcessMarker(claims, 'empty', anotherLiveProcess());
+        holdAsAnotherProcess(claims, 'empty');
         const { directory, buildSession } = runtimeOver(mine, 'full');
         const binding = directory.bind('drive');
 
@@ -1139,8 +1197,7 @@ describe('serve session directory', () => {
 
       it('is refused to rename and to delete with has_writer, naming the process that holds it', async () => {
         const { store, claims } = realStore();
-        const holder = anotherLiveProcess();
-        leaveProcessMarker(claims, 'b', holder);
+        holdAsAnotherProcess(claims, 'b');
         const { directory } = served(fakeSession('a'), store);
         const binding = directory.bind('drive');
 
@@ -1149,11 +1206,11 @@ describe('serve session directory', () => {
           (reason: unknown) => reason,
         );
         expect(rename).toMatchObject({ name: 'SessionChangeRefusal', code: 'has_writer' });
-        expect((rename as Error).message).toContain(`pid ${holder.pid}`);
+        expect((rename as Error).message).toContain(`pid ${OTHER_PID}`);
 
         const deletion = await refusalOfDelete(binding.directory.deleteSession('b'));
         expect(deletion).toMatchObject({ name: 'SessionDeleteRefusal', code: 'has_writer' });
-        expect((deletion as Error).message).toContain(`pid ${holder.pid}`);
+        expect((deletion as Error).message).toContain(`pid ${OTHER_PID}`);
         expect(store.load('b')).toMatchObject({ status: 'valid', record: { id: 'b' } });
       });
 
@@ -1180,31 +1237,21 @@ describe('serve session directory', () => {
         expect(store.load('b')).toEqual({ status: 'missing' });
       });
 
-      it('names the child of a lent fork the same way, and lets go once the lease ends', async () => {
-        const { store, claims } = realStore();
+      it('refuses a lent fork as one a subagent of this process writes, and lets go once the lease ends', async () => {
+        const { store } = realStore();
         const lease = store.lend('b');
         const { directory } = served(fakeSession('a'), store);
         const binding = directory.bind('drive');
 
-        // The child has not taken the marker over yet: a subagent this process started holds it.
-        const early = await binding.directory.renameSession('b', 'renamed').then(
+        const rename = await binding.directory.renameSession('b', 'renamed').then(
           () => undefined,
           (reason: unknown) => reason,
         );
-        expect(early).toMatchObject({ code: 'has_writer' });
-        expect((early as Error).message).toContain('subagent this process started');
-
-        // The child took it over: the refusal names its pid.
-        const child = anotherLiveProcess();
-        leaveProcessMarker(
-          claims,
-          'b',
-          child,
-          createHash('sha256').update(lease.nonce).digest('hex'),
-        );
+        expect(rename).toMatchObject({ code: 'has_writer' });
+        expect((rename as Error).message).toContain('subagent this process started');
         const deletion = await refusalOfDelete(binding.directory.deleteSession('b'));
         expect(deletion).toMatchObject({ code: 'has_writer' });
-        expect((deletion as Error).message).toContain(`pid ${child.pid}`);
+        expect((deletion as Error).message).toBe((rename as Error).message);
 
         lease.end();
         await binding.directory.deleteSession('b');
@@ -1235,7 +1282,7 @@ describe('serve session directory', () => {
         [
           'the writer marker of another live process',
           ({ claims }) => {
-            leaveProcessMarker(claims, 'held', anotherLiveProcess());
+            holdAsAnotherProcess(claims, 'held');
           },
         ],
         [
@@ -1278,7 +1325,7 @@ describe('serve session directory', () => {
           record('held-by-process', '2026-09-04T00:00:00Z'),
         ]);
         claimed.push(theirs.claim('held-by-store'));
-        leaveProcessMarker(claims, 'held-by-process', anotherLiveProcess());
+        holdAsAnotherProcess(claims, 'held-by-process');
         const { directory, buildSession } = runtimeOver(mine, 'primary');
         const binding = await clientOn(directory, 'current');
 
