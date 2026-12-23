@@ -25,11 +25,31 @@ function escapePattern(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 }
 
-/** Removes everything in `directory` but its owner marker. */
+function isMissing(error: unknown): boolean {
+  return (error as NodeJS.ErrnoException).code === 'ENOENT';
+}
+
+/** Removes everything in `directory` but its owner marker; a folder that is already gone holds nothing. */
 function removeContents(directory: string): void {
-  for (const name of readdirSync(directory)) {
+  let names: string[];
+  try {
+    names = readdirSync(directory);
+  } catch (error) {
+    if (isMissing(error)) return;
+    throw error;
+  }
+  for (const name of names) {
     if (name === PROCESS_OWNER_RECORD_NAME) continue;
     rmSync(join(directory, name), { recursive: true, force: true });
+  }
+}
+
+/** Removes `directory` once it is empty; one that is already gone is removed. */
+function removeEmptied(directory: string): void {
+  try {
+    rmdirSync(directory);
+  } catch (error) {
+    if (!isMissing(error)) throw error;
   }
 }
 
@@ -46,7 +66,8 @@ export interface IProcessScopedDirectory {
   readonly path: string;
   /**
    * Removes the folder: what it holds first and the owner's marker last, so a removal that stops
-   * part-way leaves a folder a later sweep still takes. Idempotent.
+   * part-way leaves a folder a later sweep still takes. Idempotent, also when the folder is already
+   * gone.
    */
   remove(): void;
 }
@@ -76,7 +97,7 @@ export function createProcessScopedDirectory(
         if (removed) return;
         removeContents(path);
         marker.release();
-        rmdirSync(path);
+        removeEmptied(path);
         removed = true;
       },
     });
@@ -158,9 +179,9 @@ export function sweepStaleProcessScopedDirectories(
     try {
       const marker = join(path, PROCESS_OWNER_RECORD_NAME);
       const look = lookAtMarker(marker);
-      if (look.state === 'absent') continue;
-      if (look.state !== 'free' || look.holder.liveness !== 'gone') {
-        holderFound(look);
+      if (look.state !== 'free') continue;
+      if (look.holder.liveness !== 'gone') {
+        look.file.close();
         continue;
       }
       try {
@@ -170,7 +191,7 @@ export function sweepStaleProcessScopedDirectories(
         throw error;
       }
       removeFreeMarker(marker, look.file);
-      rmdirSync(path);
+      removeEmptied(path);
       removed.push(name);
     } catch {
       // allow-fallback: one folder that cannot be removed must not stop the others or the start.

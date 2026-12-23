@@ -77,6 +77,21 @@ it('is removed by its owner with everything in it, once', () => {
   expect(inspectProcessScopedDirectories(parent, PREFIX)).toEqual([]);
 });
 
+it('lets go of a folder that something else already removed', () => {
+  const parent = parentFolder();
+  const scoped = createProcessScopedDirectory(parent, PREFIX);
+  writeFileSync(join(scoped.path, 'result.txt'), 'conversation content');
+  // What a process registers for removal at its end is removed with its marker still held.
+  rmSync(scoped.path, { recursive: true, force: true });
+
+  expect(() => scoped.remove()).not.toThrow();
+  const again = createProcessScopedDirectory(parent, PREFIX);
+  cleanups.push(() => again.remove());
+  expect(inspectProcessScopedDirectories(parent, PREFIX)).toMatchObject([
+    { path: again.path, holder: { self: true, liveness: 'alive' } },
+  ]);
+});
+
 it.runIf(process.platform !== 'win32')(
   'uses a parent as it is when told not to prepare it (POSIX modes)',
   () => {
