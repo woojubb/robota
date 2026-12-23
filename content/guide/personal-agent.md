@@ -253,12 +253,12 @@ holds its marks and locks for as long as it runs, and the system lets go of them
 however it ends. The next agent therefore clears what a crashed one left at once: in another container
 of the same machine too, and after the machine or its virtual machine restarted. Three things cannot be
 judged from here: what an agent on another machine left in a folder both machines share; what an agent
-left in a container that has since been made again under another host name, on a machine that was
-restarted in between; and what an agent left in a state folder that is not on a volume, because a mark
-is believed only on the filesystem it was made on and a container's own files can count as another
-filesystem once it starts again. Keep the state on a volume, as the bundles in `docker/personal-agent`
-do. In those three cases the settings can stay closed, interrupted work is left alone, and both need
-offline recovery:
+left before its machine restarted, if the agent now runs under another host name, as it does on a
+machine that was renamed or takes its name from the network and in a container that was made again; and
+what an agent left in a state folder that is not on a volume, because a mark is believed only on the
+filesystem it was made on and a container's own files can count as another filesystem once it starts
+again. Keep the state on a volume, as the bundles in `docker/personal-agent` do. In those three cases
+the settings can stay closed, interrupted work is left alone, and both need offline recovery:
 
 If the feed reports an uncertain commit, stop all agents and preserve `goals/feed.json`,
 `goals/feed-commit-uncertain.json`, and the case records. Compare the current and previous feed with the
