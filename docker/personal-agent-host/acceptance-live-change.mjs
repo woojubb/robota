@@ -907,7 +907,7 @@ async function liveChangeSection(h) {
           after.id !== before.id &&
             after.view.runtime.state === 'running' &&
             after.view.runtime.healthy === true,
-          'the unit was not restarted',
+          `the unit was not restarted: it is ${after.view.runtime.state}, ${after.view.runtime.healthy === true ? 'healthy' : 'not healthy'}, in ${after.id === before.id ? 'the same container' : 'a new container'}`,
         );
         const end = endOf(await eventsOf(h, before.id));
         expect(end.die?.exitCode === '1', `the unit ended with ${end.die?.exitCode}, not 1`);
