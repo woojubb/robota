@@ -251,9 +251,11 @@ Manually added connectors remain available through the regular connector tools.
 
 If a case-request choice is still being confirmed, use **Cancel pending choice** on its connector card.
 If an interrupted connection change keeps the settings closed, choose **Finish disconnect**. An agent
-that crashed leaves its locks behind, and the next one clears them once it can tell that the first runs no
-more, also after the machine restarted. It cannot tell for an agent that ran on another machine or in
-another container. In that case the settings stay closed and may need offline recovery:
+that crashed leaves its marks and locks behind, and the next one clears them once it can tell that the
+first runs no more, also after the machine or its virtual machine restarted. It may be unable to tell for
+an agent that ran on another machine, in another container, in the same container before that restarted,
+on Windows, or in a version that did not yet note its machine. In that case the settings can stay closed,
+interrupted work is left alone, and both need offline recovery:
 
 If the feed reports an uncertain commit, stop all agents and preserve `goals/feed.json`,
 `goals/feed-commit-uncertain.json`, and the case records. Compare the current and previous feed with the
