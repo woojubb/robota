@@ -7,6 +7,7 @@ import {
   evaluatePermission,
   getToolPermissionProfile,
 } from '@robota-sdk/agent-core';
+import { carriesSecretValue } from '@robota-sdk/knowledge-wiki';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { CASE_TOOL_NAMES, createCaseTools } from '../tools.js';
@@ -196,6 +197,17 @@ describe.each([
     const closed = await book.close(opened.id, 'The person had already reset the password.');
     expect(closed.state).toBe('closed');
     expect(closed.history.at(-1)?.text).toBe('The person had already reset the password.');
+  });
+
+  it.each([
+    'connector-mail-4111111111111111abcdefabcdefabcd',
+    'connector-password-manager-90f41a2b3c4d4e5f8a9b0c1d2e3f4a5b',
+  ])('opens a case for a connector whose id reads as a secret: %s', async (connectorId) => {
+    const { book } = makeWorld();
+    expect(carriesSecretValue(connectorId)).toBe(true);
+    const { case: opened } = await book.open({ ...SIGN_IN, connectorId });
+    expect(opened.origin.connectorId).toBe(connectorId);
+    expect((await book.open({ ...SIGN_IN, connectorId })).existing).toBe(true);
   });
 
   it('refuses a secret value in every text a case takes, says the words themselves are fine, and writes nothing', async () => {

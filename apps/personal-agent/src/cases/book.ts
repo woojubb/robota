@@ -15,6 +15,7 @@
  */
 import { RefusedError } from '../base/kernel/refused.js';
 import { carriesSecretValue } from '@robota-sdk/knowledge-wiki';
+import { CONNECTOR_ID } from './authority.js';
 
 import type { GoalBook } from '../goals/book.js';
 import type { IFeedItem } from '../goals/types.js';
@@ -197,9 +198,11 @@ export class CaseBook {
       const title = kept(input.title, 'The title', TITLE_LIMIT);
       const noticed = kept(input.noticed, 'What was noticed', NOTE_LIMIT);
       const source = kept(input.source, 'The source reference', SOURCE_LIMIT);
+      // Text of the form this agent gives an id is taken as one: a name and random digits can read as a
+      // secret or a card number, and no case could then be opened for that connector.
       const connectorId =
-        input.connectorId === undefined
-          ? undefined
+        input.connectorId === undefined || CONNECTOR_ID.test(input.connectorId)
+          ? input.connectorId
           : kept(input.connectorId, 'The connector id', CONNECTOR_LIMIT);
       const cases = await this.store.list();
       const existing = cases.find(
