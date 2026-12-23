@@ -9,6 +9,7 @@ import { join, resolve } from 'node:path';
 
 import {
   holderFound,
+  holderKeptTaking,
   isLeaseDigest,
   joinMarker,
   lookAtMarker,
@@ -69,7 +70,8 @@ class FolderProcessMarkers implements IProcessMarkers {
       const handle = publishMarker(path, leaseDigest);
       if (handle !== undefined) return { status: 'acquired', handle };
     }
-    return { status: 'held', holder: { self: false, liveness: 'unknown' } };
+    // Each time nothing stood there another publisher was first: the name is in use, not unreadable.
+    return { status: 'held', holder: holderKeptTaking() };
   }
 
   join(name: string, nonce: string): TProcessMarkerJoinResult {

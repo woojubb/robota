@@ -200,7 +200,7 @@ export type TMarkerLook =
   | { readonly state: 'held'; readonly holder: IProcessMarkerHolder }
   /** Nobody holds it, and this look holds its exclusive lock until it closes `file`. */
   | { readonly state: 'free'; readonly holder: IProcessMarkerHolder; readonly file: ILockFile }
-  /** What stands there is not a marker file, or kept changing while it was looked at. */
+  /** What stands there cannot be opened as a regular file. */
   | { readonly state: 'obstructed'; readonly holder: IProcessMarkerHolder };
 
 const NOBODY_READABLE: IProcessMarkerHolder = { self: false, liveness: 'unknown' };
@@ -212,10 +212,20 @@ function ownerOf(record: IMarkerRecord | undefined): Pick<IProcessMarkerHolder, 
 }
 
 /**
+ * The holder of a name that kept being taken for as long as it was looked at or asked for: whoever
+ * takes it and lets it go again is running, so the answer is alive and never the `unknown` of a
+ * marker another machine left. `record` is the last one read there, if any was.
+ */
+export function holderKeptTaking(record?: IMarkerRecord): IProcessMarkerHolder {
+  return { ...ownerOf(record), self: false, liveness: 'alive' };
+}
+
+/**
  * Probes the marker at `path`. A `free` answer leaves the exclusive lock with the caller, who may
  * remove the marker under it ({@link removeFreeMarker}) and must close the file either way.
  */
 export function lookAtMarker(path: string): TMarkerLook {
+  let replaced: IMarkerRecord | undefined;
   for (let look = 0; look < MAX_LOOKS; look += 1) {
     const file = openLockFile(path);
     if (file === 'absent') return { state: 'absent' };
@@ -225,8 +235,11 @@ export function lookAtMarker(path: string): TMarkerLook {
       // A marker this process holds is held: its own open files say so, and the kernel is not asked.
       const self = heldByThisProcess.has(file.identity);
       const free = !self && lockSoon(file, 'exclusive');
-      if (!file.isAt(path)) continue;
       const record = recordOf(file);
+      if (!file.isAt(path)) {
+        replaced = record ?? replaced;
+        continue;
+      }
       if (!free) {
         return { state: 'held', holder: { ...ownerOf(record), self, liveness: 'alive' } };
       }
@@ -237,7 +250,8 @@ export function lookAtMarker(path: string): TMarkerLook {
       if (!keep) file.close();
     }
   }
-  return { state: 'obstructed', holder: NOBODY_READABLE };
+  // Every file found there was replaced before it could be judged: the name is in use, not unreadable.
+  return { state: 'held', holder: holderKeptTaking(replaced) };
 }
 
 /** Removes the marker a `free` look holds the exclusive lock of, and closes the look. */

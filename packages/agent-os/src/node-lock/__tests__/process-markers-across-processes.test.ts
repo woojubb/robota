@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -164,4 +164,59 @@ it('never removes the marker another process published while this one was lookin
     if (mine.status === 'acquired') expect(mine.handle.holds()).toBe(true);
     await other.kill();
   }
+});
+
+it.runIf(process.platform !== 'win32')(
+  'names an alive holder when the file at a name is another each time it is asked (POSIX: the stand-in moves a file over an open one)',
+  async () => {
+    const directory = folder();
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    const other = await otherProcess();
+    // What a look meets when a name is handed on faster than a refused probe is repeated: the name
+    // is held at every moment, and never twice through the same file.
+    const path = join(directory, `session_a${PROCESS_MARKER_SUFFIX}`);
+    expect(await other.request({ op: 'relay', path, files: 80, everyMs: 3 })).toEqual({
+      status: 'relaying',
+    });
+
+    const markers = createProcessMarkers(directory);
+    const alive = {
+      status: 'held',
+      holder: { owner: { pid: other.pid }, self: false, liveness: 'alive' },
+    };
+    expect(markers.inspect('session_a')).toMatchObject(alive);
+    expect(markers.acquire('session_a')).toMatchObject(alive);
+  },
+);
+
+it('answers alive, never unknown, to whoever is refused a name that processes keep taking and letting go', async () => {
+  const directory = folder();
+  const churners = await Promise.all(Array.from({ length: 6 }, () => otherProcess()));
+  // Each hold is far shorter than the moment a refused probe is repeated for, so nobody meets a
+  // holder that persists: a refusal here comes only from looks or attempts that ran out.
+  const holdMs = 4;
+  let taken = 0;
+  const refused = new Map<string, number>();
+  // One round nearly always refuses somebody; another is run when it did not, so the answers
+  // judged below are never none.
+  for (let round = 0; round < 4 && refused.size === 0; round += 1) {
+    const from = Date.now() + 30;
+    const until = from + 300;
+    const replies = await Promise.all(
+      churners.map((churner) =>
+        churner.request({ op: 'churn', directory, name: 'session_a', from, until, holdMs }),
+      ),
+    );
+    for (const reply of replies) {
+      taken += reply.taken ?? 0;
+      for (const [liveness, count] of Object.entries(reply.refused ?? {})) {
+        refused.set(liveness, (refused.get(liveness) ?? 0) + count);
+      }
+    }
+  }
+
+  // Whoever was refused was refused by a process of this kernel that held the name or was taking
+  // it: that is alive, and never worded like a marker another machine left.
+  expect(taken).toBeGreaterThan(0);
+  expect([...refused.keys()]).toEqual(['alive']);
 });

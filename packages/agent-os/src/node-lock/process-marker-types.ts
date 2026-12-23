@@ -20,7 +20,7 @@ export interface IProcessIdentity {
 
 /** What can be told about the holder of a marker. */
 export type TProcessOwnerLiveness =
-  /** The marker's lock is held. */
+  /** The marker's lock is held, or the name kept being taken for as long as it was looked at. */
   | 'alive'
   /** The lock is free where it would be held: on this kernel and filesystem, or since a restart of this machine. */
   | 'gone'
