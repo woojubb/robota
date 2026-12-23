@@ -37,38 +37,6 @@ export {
   tightenExistingFile,
   writeOwnerOnlyFile,
 } from './utils/owner-only-store.js';
-export type {
-  ICreateProcessScopedDirectoryOptions,
-  IProcessScopedDirectoryEntry,
-  ISweepProcessScopedDirectoriesOptions,
-  TProcessOwnerLiveness,
-} from './utils/process-scoped-directory.js';
-export {
-  PROCESS_OWNER_RECORD_NAME,
-  createProcessScopedDirectory,
-  inspectProcessScopedDirectories,
-  processScopedDirectoryPrefix,
-  sweepStaleProcessScopedDirectories,
-} from './utils/process-scoped-directory.js';
-export type { IProcessOwnerProbes } from './utils/process-owner-record.js';
-export {
-  classifyProcessOwner,
-  ownerOnThisMachine,
-  parseProcessOwnerRecord,
-  serializeProcessOwnerRecord,
-} from './utils/process-owner-record.js';
-export type {
-  IProcessMarkerSteps,
-  IProcessMarkersOptions,
-  TProcessMarkerMemory,
-} from './utils/process-marker.js';
-export {
-  PROCESS_MARKER_SUFFIX,
-  ProcessMarkerError,
-  createProcessMarkerMemory,
-  createProcessMarkers,
-  createProcessMarkersInOpenDirectory,
-} from './utils/process-marker.js';
 export {
   endProcessGroupOnProcessExit,
   removeDirectoryOnProcessExit,
@@ -88,16 +56,9 @@ export {
   signalChildGroup,
   withChildSession,
 } from './utils/child-session.js';
-export type {
-  IProcessIdentity,
-  IReadMachineIdOptions,
-  IReadProcessStartTimeOptions,
-} from './utils/process-identity.js';
+export type { IReadProcessStartTimeOptions } from './utils/process-identity.js';
 export {
-  readBootId,
-  readCurrentProcessIdentity,
   readDarwinStartTime,
-  readMachineId,
   readPidNamespace,
   readProcessStartTime,
 } from './utils/process-identity.js';

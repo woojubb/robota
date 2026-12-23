@@ -1,0 +1,7 @@
+---
+'@robota-sdk/agent-core': minor
+---
+
+The process marker port describes a lock its owner holds. `IProcessMarkers` has `acquire`, `join`, `inspect` and `remove`: `join` replaces `takeOver` (and `TProcessMarkerJoinResult` replaces `TProcessMarkerTakeOverResult`), a lend ends when the lender releases its handle, so `endLease` is removed, and no operation answers `busy`. A marker whose holder is alive is never removed, not even by force. `IProcessIdentity` loses `startTime` and `pidNamespace` and states `device`; `IProcessMarkerOperationLock` is removed.
+
+The file implementation moved to `@robota-sdk/agent-os/node-lock`. Removed from `@robota-sdk/agent-core/node`: `createProcessMarkers`, `createProcessMarkersInOpenDirectory`, `createProcessMarkerMemory`, `ProcessMarkerError`, `PROCESS_MARKER_SUFFIX`, `createProcessScopedDirectory`, `inspectProcessScopedDirectories`, `sweepStaleProcessScopedDirectories`, `processScopedDirectoryPrefix`, `PROCESS_OWNER_RECORD_NAME`, `classifyProcessOwner`, `ownerOnThisMachine`, `parseProcessOwnerRecord`, `serializeProcessOwnerRecord`, `readCurrentProcessIdentity`, `readMachineId`, `readBootId` and the types that went with them. Removed from `@robota-sdk/agent-core/testing`: `leaveProcessMarker`, `leaveProcessScopedDirectory` and `goneProcessOwner`; `@robota-sdk/agent-os/node-lock/testing` has their successors. `readProcessStartTime`, `readDarwinStartTime` and `readPidNamespace` stay.
