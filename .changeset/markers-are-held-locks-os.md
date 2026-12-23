@@ -1,0 +1,9 @@
+---
+'@robota-sdk/agent-os': minor
+---
+
+`@robota-sdk/agent-os/node-lock` keeps ownership markers: a marker is a file its owner keeps locked for as long as it owns, so whether the owner still runs is asked of the kernel and no longer inferred from a process id, a start time or a namespace. A process that crashed in a container is recognised as gone by the next container of the same machine, and a live one in another container is never displaced.
+
+`createProcessMarkers(directory)`, and `createProcessMarkersInOpenDirectory(descriptor)` on Linux, give `acquire`, `join`, `inspect` and `remove`. `createProcessScopedDirectory`, `inspectProcessScopedDirectories` and `sweepStaleProcessScopedDirectories` keep folders a process owns through such a marker; `createProcessScopedDirectory` returns the folder's `path` and `remove()`. `readBootId` states the boot of the running kernel. These replace what `@robota-sdk/agent-core/node` exported. `@robota-sdk/agent-os/node-lock/testing` leaves markers and folders as another process or machine would, for tests.
+
+A marker or a process-owned folder written by an earlier version reads as unknown: it stands until it is removed by hand or by force.

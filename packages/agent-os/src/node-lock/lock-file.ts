@@ -7,9 +7,6 @@
  * never inherits the open file.
  */
 
-import { createPosixLockFile, openPosixLockFile } from './posix-lock-file.js';
-import { createWindowsLockFile, openWindowsLockFile } from './windows-lock-file.js';
-
 export interface ILockFile {
   /** The mounted filesystem the file is on, as this open file states it. */
   readonly device: string;
@@ -28,27 +25,4 @@ export interface ILockFile {
   write(bytes: Uint8Array): void;
   /** Closes the file, which drops its lock. Idempotent. */
   close(): void;
-}
-
-function unsupported(): never {
-  throw new Error('File locking is unsupported on this platform.');
-}
-
-/** Creates the file at `path`, which must not exist, readable by its owner alone. */
-export function createLockFile(path: string): ILockFile {
-  if (process.platform === 'win32') return createWindowsLockFile(path);
-  if (process.platform === 'darwin' || process.platform === 'linux') {
-    return createPosixLockFile(path);
-  }
-  return unsupported();
-}
-
-/**
- * Opens the file at `path`: `absent` when nothing is there, `obstructed` when what is there cannot be
- * opened as a regular file (a link, a directory, a file of another account).
- */
-export function openLockFile(path: string): ILockFile | 'absent' | 'obstructed' {
-  if (process.platform === 'win32') return openWindowsLockFile(path);
-  if (process.platform === 'darwin' || process.platform === 'linux') return openPosixLockFile(path);
-  return unsupported();
 }

@@ -12,7 +12,7 @@ import { join } from 'node:path';
 
 import { afterEach, expect, it } from 'vitest';
 
-import { createLockFile, openLockFile } from '../lock-file.js';
+import { createLockFile, openLockFile } from '../host-lock-file.js';
 
 import type { ILockFile } from '../lock-file.js';
 

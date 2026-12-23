@@ -23,7 +23,7 @@
 import { randomBytes } from 'node:crypto';
 import { linkSync, unlinkSync } from 'node:fs';
 
-import { createLockFile, openLockFile } from './lock-file.js';
+import { createLockFile, openLockFile } from './host-lock-file.js';
 import { readMachineIdentity } from './machine-identity.js';
 
 import type { ILockFile } from './lock-file.js';

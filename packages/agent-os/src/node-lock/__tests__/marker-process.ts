@@ -10,7 +10,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { createProcessMarkers, createProcessScopedDirectory } from '../index.js';
-import { openLockFile } from '../lock-file.js';
+import { openLockFile } from '../host-lock-file.js';
 import { publishMarker } from '../marker-file.js';
 
 import type { ChildProcess } from 'node:child_process';
