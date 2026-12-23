@@ -250,9 +250,10 @@ Manually added connectors remain available through the regular connector tools.
 ## Recover case-request settings
 
 If a case-request choice is still being confirmed, use **Cancel pending choice** on its connector card.
-If an interrupted connection change keeps the settings closed, choose **Finish disconnect**. After a
-machine restart or a failure on another machine, the agent may be unable to prove that the old lock is
-unused. In that case the settings stay closed and may need offline recovery:
+If an interrupted connection change keeps the settings closed, choose **Finish disconnect**. An agent
+that crashed leaves its locks behind, and the next one clears them once it can tell that the first runs no
+more, also after the machine restarted. It cannot tell for an agent that ran on another machine or in
+another container. In that case the settings stay closed and may need offline recovery:
 
 If the feed reports an uncertain commit, stop all agents and preserve `goals/feed.json`,
 `goals/feed-commit-uncertain.json`, and the case records. Compare the current and previous feed with the
