@@ -22,6 +22,8 @@ export class SensitiveContentRefusedError extends RefusedError {
 }
 
 const CONNECTOR_ORIGINS: ReadonlySet<TClaimOrigin> = new Set(['mail', 'peer', 'tool']);
+/** The start of a connector's reference: the id this agent made for it. */
+const OWN_ID = /^connector:connector-[a-z0-9-]{1,60}(?= |$)/u;
 
 export class KnowledgeWiki extends Wiki {
   constructor(options: Omit<IKnowledgeWikiOptions, 'refuses' | 'refusal'>) {
@@ -37,6 +39,9 @@ export class KnowledgeWiki extends Wiki {
    * File a fact through the validated connector adapter. This path only accepts connector provenance
    * and checks for secret values, so security vocabulary in an external fact is not refused. It is
    * deliberately not exposed through the model-facing wiki tool; that path remains strict.
+   *
+   * The connector's id is random, and its digits can happen to read as a card number: judging it would
+   * refuse every fact of that connector for good. Only what was written about the item is judged.
    */
   async rememberConnectorFact(raw: IRememberInput): Promise<IRememberResult> {
     const reference = raw.source.reference?.trim();
@@ -48,6 +53,8 @@ export class KnowledgeWiki extends Wiki {
     ) {
       throw new Error('A connector fact needs a connector origin and reference');
     }
-    return this.file(raw, carriesSecretValue);
+    return this.file(raw, (text) =>
+      carriesSecretValue(text === reference ? text.replace(OWN_ID, '') : text),
+    );
   }
 }

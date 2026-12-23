@@ -3,7 +3,8 @@ import {
   evaluatePermission,
   getToolPermissionProfile,
 } from '@robota-sdk/agent-core';
-import { describe, expect, it } from 'vitest';
+import { carriesSecretValue } from '@robota-sdk/knowledge-wiki';
+import { describe, expect, it, vi } from 'vitest';
 
 import { CONNECTOR_TOOL_NAMES } from '../../connectors/tools.js';
 import {
@@ -112,6 +113,27 @@ describe('what a connector’s content becomes in the library', () => {
     });
     expect(refused['kept']).toBe(false);
     expect(await wiki.read('secrets')).toBeUndefined();
+  });
+
+  it('keeps the facts of a connector whose random id reads as a card number', async () => {
+    const { book, wiki } = await setup();
+    vi.spyOn(crypto, 'randomUUID').mockReturnValueOnce('41111111-1111-1111-abcd-efabcdefabcd');
+    const mail = await book.create({
+      title: 'Mail',
+      kind: 'mail',
+      protocol: 'mcp',
+      endpoint: 'https://mail.example/mcp',
+    });
+    expect(carriesSecretValue(mail.id)).toBe(true);
+    const tool = createConnectorKeepTool({ book, wiki });
+    const fact = { connector: mail.id, page: 'Trips', claim: 'Busan on May 3' };
+    expect((await keep(tool, { ...fact, reference: 'Plans' }))['kept']).toBe(true);
+    expect((await keep(tool, { ...fact, claim: 'Pack a coat' }))['kept']).toBe(true);
+    expect(await countPulled(wiki, mail.id)).toBe(2);
+    // What was written about the item is still judged.
+    for (const reference of ['4111 1111 1111 1111', 'Password: hunter2'])
+      expect((await keep(tool, { ...fact, claim: 'Bring tea', reference }))['kept']).toBe(false);
+    expect(await countPulled(wiki, mail.id)).toBe(2);
   });
 
   it('keeps a fact once, and never rewrites what the person said', async () => {
