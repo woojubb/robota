@@ -175,8 +175,6 @@ each tool records your own decision over that; **Blocked** holds the tools you s
 Case requests remain read-only on Windows while the required approval storage guarantees are unavailable.
 Windows syncs answer recovery files but does not sync their parent directories, so recovery after an
 abrupt power loss has weaker guarantees than recovery after an ordinary process restart.
-After an unclean Windows process exit, the agent may be unable to verify that a lock is unused; stop
-every agent and use the offline recovery steps below before restarting.
 
 Turn on **sync** on a connected card to have the agent check it every 15 minutes, hour, 6 hours or day
 (or press **Check now**). Each check is a goal of its own: it reads what is new and files the durable
@@ -251,11 +249,12 @@ Manually added connectors remain available through the regular connector tools.
 
 If a case-request choice is still being confirmed, use **Cancel pending choice** on its connector card.
 If an interrupted connection change keeps the settings closed, choose **Finish disconnect**. An agent
-that crashed leaves its marks and locks behind, and the next one clears them once it can tell that the
-first runs no more, also after the machine or its virtual machine restarted. It may be unable to tell for
-an agent that ran on another machine, in another container, in the same container before that restarted,
-on Windows, or in a version that did not yet note its machine. In that case the settings can stay closed,
-interrupted work is left alone, and both need offline recovery:
+holds its marks and locks for as long as it runs, and the system lets go of them when the agent ends,
+however it ends. The next agent therefore clears what a crashed one left at once: in another container
+of the same machine too, and after the machine or its virtual machine restarted. Only what an agent on
+another machine left, in a state folder the machines share over a network, cannot be judged from here.
+In that case the settings can stay closed, interrupted work is left alone, and both need offline
+recovery:
 
 If the feed reports an uncertain commit, stop all agents and preserve `goals/feed.json`,
 `goals/feed-commit-uncertain.json`, and the case records. Compare the current and previous feed with the
@@ -271,8 +270,9 @@ records; do not delete the answer recovery record while its outcome is uncertain
    sign-in) before restarting. Otherwise a scheduled sync may start before you disconnect.
 2. Set `PERSONAL_AGENT_RECOVERY_STATE_DIR` below to the actual state folder (`--state-dir`, then
    `PERSONAL_AGENT_STATE_DIR`, or `~/.robota/personal` by default), and run the command. It moves all
-   case-request settings, case-service choices, pending choices, case-write, goal-write and feed-write locks and connection-change
-   markers into a new owner-only folder inside the state folder. It clears
+   case-request settings, case-service choices, pending choices, the state folder's locks (`.locks`, which
+   holds the case-write, goal-write and feed-write locks), the agents' marks and the connection-change
+   marks into a new owner-only folder inside the state folder. It clears
    case-request choices for **all** connectors and cases; it does not remove cases, sign-ins or tokens.
    Approved case-action records are kept separately in the owner-only `case-approvals` folder; this
    recovery leaves them in place. They contain the action details shown at approval.
@@ -294,12 +294,10 @@ records; do not delete the answer recovery record while its outcome is uncertain
    for (const name of fs.readdirSync(state)) {
      const settings = ['case-action-scope', 'case-connector-bindings', '.case-action-scope-recovery',
        '.case-action-scope-transitions', '.agent-presence'].includes(name);
-     const lock = name.startsWith('.case-action-scope-') && /\.lock(?:\.|$)/.test(name);
-     const oldLock = name.startsWith('.case-action-scope-connector-settings.sqlite');
-     const caseLock = name.startsWith('.cases-connector-settings.lock') ||
+     const locks = name === '.locks';
+     const oldLock = name.startsWith('.case-action-scope-connector-settings.sqlite') ||
        name.startsWith('.cases-connector-settings.sqlite');
-     const workLock = name.startsWith('.feed-write.lock') || name.startsWith('.goal-write.lock');
-     if (settings || lock || oldLock || caseLock || workLock)
+     if (settings || locks || oldLock)
        fs.renameSync(path.join(state, name), path.join(backup, name));
    }
    console.log(`Moved case-request state to ${backup}`);
@@ -318,12 +316,10 @@ records; do not delete the answer recovery record while its outcome is uncertain
    for (const name of fs.readdirSync(state)) {
      const settings = ['case-action-scope', 'case-connector-bindings', '.case-action-scope-recovery',
        '.case-action-scope-transitions', '.agent-presence'].includes(name);
-     const lock = name.startsWith('.case-action-scope-') && /\.lock(?:\.|$)/.test(name);
-     const oldLock = name.startsWith('.case-action-scope-connector-settings.sqlite');
-     const caseLock = name.startsWith('.cases-connector-settings.lock') ||
+     const locks = name === '.locks';
+     const oldLock = name.startsWith('.case-action-scope-connector-settings.sqlite') ||
        name.startsWith('.cases-connector-settings.sqlite');
-     const workLock = name.startsWith('.feed-write.lock') || name.startsWith('.goal-write.lock');
-     if (settings || lock || oldLock || caseLock || workLock)
+     if (settings || locks || oldLock)
        fs.renameSync(path.join(state, name), path.join(backup, name));
    }
    console.log(`Moved case-request state to ${backup}`);
