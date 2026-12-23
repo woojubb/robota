@@ -58,6 +58,7 @@
   },
   "devDependencies": {
     "@homebridge/node-pty-prebuilt-multiarch": "^0.14.1",
+    "@robota-sdk/agent-os": "workspace:^",
     "@robota-sdk/agent-product": "workspace:^",
     "@types/react": "^19.2.17",
     "ink-testing-library": "^4.0.0",

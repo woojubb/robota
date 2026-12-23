@@ -2566,6 +2566,9 @@ importers:
       '@homebridge/node-pty-prebuilt-multiarch':
         specifier: ^0.14.1
         version: 0.14.1
+      '@robota-sdk/agent-os':
+        specifier: workspace:^
+        version: link:../agent-os
       '@robota-sdk/agent-product':
         specifier: workspace:^
         version: link:../agent-product
