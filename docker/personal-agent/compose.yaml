@@ -1,8 +1,10 @@
 # The personal agent on this machine. Local mode serves only loopback, so the container shares the
 # host's network: the web UI and the HTTP API are on the host's 127.0.0.1 and nowhere else.
 #
-#   OPENAI_API_KEY=... docker compose -f docker/personal-agent/compose.yaml up --build
+#   export OPENAI_API_KEY=... PERSONAL_AGENT_MODEL=...
+#   docker compose -f docker/personal-agent/compose.yaml up --build
 #
+# The first line sets the key and a model your provider serves: the file names no model of its own.
 # The access code and the HTTP bearer are printed to the container log at each start.
 services:
   personal-agent:
@@ -13,7 +15,8 @@ services:
     network_mode: host
     environment:
       PERSONAL_AGENT_PROVIDER: ${PERSONAL_AGENT_PROVIDER:-openai}
-      PERSONAL_AGENT_MODEL: ${PERSONAL_AGENT_MODEL:-gpt-5-mini}
+      # No default: a model name written here would outlive the model.
+      PERSONAL_AGENT_MODEL: ${PERSONAL_AGENT_MODEL:?set PERSONAL_AGENT_MODEL to a model your provider serves}
       PERSONAL_AGENT_BASE_URL: ${PERSONAL_AGENT_BASE_URL:-}
       PERSONAL_AGENT_API_KEY_ENV: ${PERSONAL_AGENT_API_KEY_ENV:-OPENAI_API_KEY}
       PERSONAL_AGENT_CONTEXT_WINDOW: ${PERSONAL_AGENT_CONTEXT_WINDOW:-}
