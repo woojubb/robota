@@ -20,7 +20,7 @@ interface IPublishedFacts {
   readonly maxInput?: number;
   readonly price: TRates;
   readonly longPrice?: TRates;
-  readonly efforts?: readonly TModelEffort[];
+  readonly efforts: readonly TModelEffort[];
   readonly defaultEffort?: TModelEffort;
 }
 
@@ -53,6 +53,7 @@ const PUBLISHED: readonly IPublishedFacts[] = [
     maxInput: 922_000,
     price: [8, 0.4, 40, 10],
     longPrice: [16, 0.8, 60, 20],
+    efforts: LOW_TO_MAX,
   },
   {
     ids: ['gpt-6.1-sol'],
@@ -250,13 +251,11 @@ describe('OpenAI model facts', () => {
         unitRates: { webSearchCall: 0.01 },
         ...(longPrice && { longPrompt: { aboveInputTokens: 272_000, ...ratesOf(longPrice) } }),
       });
-      expect(provider.effortTable()?.models[id]).toStrictEqual(
-        efforts && {
-          supportedEfforts: efforts,
-          ...(defaultEffort !== undefined && { defaultEffort }),
-          nativeControlId: 'responses.reasoning.effort',
-        },
-      );
+      expect(provider.effortTable()?.models[id]).toStrictEqual({
+        supportedEfforts: efforts,
+        ...(defaultEffort !== undefined && { defaultEffort }),
+        nativeControlId: 'responses.reasoning.effort',
+      });
     },
   );
 

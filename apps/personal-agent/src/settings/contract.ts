@@ -11,7 +11,7 @@ export interface IProviderSettings {
 export interface ISettings {
   readonly provider?: IProviderSettings;
   readonly activeProvider?: Pick<IProviderSettings, 'type' | 'model'>;
-  /** The window the serving provider states for the active model. */
+  /** The window a run on the active model is planned against, as the serving provider states it. */
   readonly contextWindow?: number;
   /** Present when nobody states a window for the active model: what that means and where to state it. */
   readonly contextWindowNote?: string;

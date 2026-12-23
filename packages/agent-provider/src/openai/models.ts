@@ -17,6 +17,9 @@ const LARGE_WINDOW_WITH_INPUT: IModelLimits = { ...LARGE_WINDOW, maxInput: 922_0
 /**
  * Standard-tier list prices, USD per million tokens. A rate the vendor does not list is left out: the
  * tokens it would cover bill as input. The cache write rate is the 30-minute one, the vendor's default.
+ * It applies to the writes the Responses usage counts: the vendor calls the Chat Completions count
+ * unadjusted and does not say how it relates to the cached tokens, so there written tokens bill as
+ * input and the estimate is that much low.
  */
 function rates(
   inputPerMillion: number,
@@ -75,13 +78,14 @@ const ROWS: Readonly<Record<string, IModelRow>> = {
     displayName: 'GPT-6.2 Sol',
     limits: LARGE_WINDOW_WITH_INPUT,
     price: priceWithSearch(rates(2, 0.1, 10, 2.5), rates(4, 0.2, 15, 5)),
+    // Stated, as for gpt-6.2-astra, by https://developers.openai.com/api/docs/guides/deployment-checklist
     effort: effort(LOW_TO_MAX),
   },
-  // No effort: the vendor says only that it rejects `none`.
   'gpt-6.2-astra': {
     displayName: 'GPT-6.2 Astra',
     limits: LARGE_WINDOW_WITH_INPUT,
     price: priceWithSearch(rates(8, 0.4, 40, 10), rates(16, 0.8, 60, 20)),
+    effort: effort(LOW_TO_MAX),
   },
   'gpt-6.1-sol': {
     displayName: 'GPT-6.1 Sol',

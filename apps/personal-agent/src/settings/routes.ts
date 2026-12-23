@@ -14,7 +14,7 @@ import type { SETTINGS_ROUTES } from './contract.js';
 export interface IProviderAuthority {
   readonly managed: boolean;
   readonly active?: IProviderProfile;
-  /** The context window the serving provider states for the active model; absent when nobody does. */
+  /** The window a run on the active model is planned against; absent when nobody states one. */
   readonly contextWindow?: number;
 }
 
