@@ -955,10 +955,10 @@ async function liveChangeSection(h) {
         const end = endOf(events);
         expect(end.die?.exitCode === '1', `the unit ended with ${end.die?.exitCode}, not 1`);
         expect(
-          end.helperExits.includes('4'),
-          `no helper exited 4 (conflict): ${end.helperExits.join(',')}`,
+          end.helperExits.includes('6'),
+          `no helper exited 6 (failed): ${end.helperExits.join(',')}`,
         );
-        return `the stop failed on the state directory, the unit ended with exit 1 (the helper exited 4) and was started again from the recorded configuration: receipt rolled_back, model ${after.model}; execute answered after ${answeredAfter} ms; ${timelineOf(events, executedAt)}`;
+        return `the stop failed on the state directory, the unit ended with exit 1 (the helper exited 6) and was started again from the recorded configuration: receipt rolled_back, model ${after.model}; execute answered after ${answeredAfter} ms; ${timelineOf(events, executedAt)}`;
       } finally {
         const cleaned = await h.ownerOnVolume(
           'erin',

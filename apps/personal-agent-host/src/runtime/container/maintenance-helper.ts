@@ -10,9 +10,10 @@ const ANSWER_LIMIT = 4_096;
  * from its environment (never its arguments), sends it to the literal loopback address, closes its
  * side of the connection, and exits with the one status the host trusts: 0 for the answer the
  * action hoped for (`idle`, `released`, `stopping`), 2 for `busy`, 3, 4 and 5 for the three ways
- * the unit turns a request down (`unsupported`, `conflict`, `denied`), and 1 for everything else,
- * which includes a unit that never answers or hangs up first. After `stopping` it exits only once
- * its connection is closed, so the unit may wait for that before it exits.
+ * the unit turns a request down (`unsupported`, `conflict`, `denied`), 6 for a stop that `failed`
+ * and ends the unit, and 1 for everything else, which includes a unit that never answers or hangs
+ * up first. It exits only once its connection is closed, so a unit that ends may wait for that
+ * before it exits.
  */
 export function maintenanceHelperScript(port: number, timeoutMs: number): string {
   return `
@@ -20,7 +21,7 @@ const net = require('node:net');
 const expected = {
   quiesce: { idle: 0, busy: 2 },
   resume: { released: 0 },
-  stop: { stopping: 0, busy: 2 },
+  stop: { stopping: 0, busy: 2, failed: 6 },
 };
 const turnedDown = { unsupported: 3, conflict: 4, denied: 5 };
 const request = process.env.PERSONAL_AGENT_MAINTENANCE_REQUEST;

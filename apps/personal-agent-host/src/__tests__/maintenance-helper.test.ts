@@ -117,6 +117,20 @@ describe('the maintenance helper run with a real node against a unit channel', (
     }
   });
 
+  it('exits 6 for a stop that failed, which no other action can be answered with', async () => {
+    expect((await helper('stop', reply('failed'))).code).toBe(6);
+    expect((await helper('quiesce', reply('failed'))).code).toBe(1);
+    expect((await helper('resume', reply('failed'))).code).toBe(1);
+  });
+
+  it('exits 6 for a failed stop without waiting for the unit to close, which the unit may itself be waiting for', async () => {
+    const result = await helper('stop', ({ socket }) => {
+      socket.write(JSON.stringify({ status: 'failed' }));
+    });
+    expect(result.code).toBe(6);
+    expect(result.ms).toBeLessThan(4_000);
+  });
+
   it('exits 0 for stopping without waiting for the unit to close, which the unit may itself be waiting for', async () => {
     const result = await helper('stop', ({ socket }) => {
       // The unit answers and keeps the connection open: the helper must close its own side.

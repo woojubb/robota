@@ -578,7 +578,7 @@ describe('a unit that turns a request down says why, in a typed error of its own
     });
   }
 
-  it('is a conflict that rolls the change back and reopens the unit when it cannot finish the stop', async () => {
+  it('is a conflict that rolls the change back and reopens the unit when it lost the change before the stop', async () => {
     const { host, operationId, generation } = await prepared();
     loseLeaseBeforeStop(host);
     const done = await host.plane.executeProviderOperation(ID, operationId, {});
@@ -602,13 +602,75 @@ describe('a unit that turns a request down says why, in a typed error of its own
       }),
     ).rejects.toMatchObject({
       code: 'unit-conflict',
-      // Says what became of the unit in each case: it stayed, or it ended and the host restarts it.
+      // A conflict says one thing: nothing was stopped.
       message: expect.stringMatching(
-        /could not finish stopping.*still running and open to work again.*restarts it from the recorded configuration/u,
+        /lost the change that was draining it.*Nothing was stopped.*still running and open to work again/u,
       ) as string,
     });
     expect(stops(host)).toBe(0);
     expect(await host.runtime.inspect(ID)).toMatchObject({ state: 'running', generation });
+    expect(host.store.get(ID)?.provider).toEqual(RELAY);
+  });
+});
+
+describe('a unit whose stop fails after it closed its listeners', () => {
+  it('ends, is waited for and removed, and the rollback starts the recorded configuration again', async () => {
+    const { host, operationId, generation } = await prepared();
+    host.runtime.unitControl(ID).stopFails = true;
+    const mark = host.runtime.calls.length;
+    const done = await host.plane.executeProviderOperation(ID, operationId, {});
+    expect(done).toMatchObject({ status: 'rolled_back', changed: false, reason: 'runtime_failed' });
+    // The unit said that it ends, so it is not asked to reopen: there is nobody left to ask.
+    expect(answers(host)).toEqual(['idle', 'failed']);
+    const calls = touched(host, mark).filter((c) =>
+      /^(stop|provision|verifyProvider|start):/u.test(c),
+    );
+    // What was left of it is removed before anything is decided, and the candidate is never tried.
+    expect(calls[0]).toBe(`stop:${ID}`);
+    expect(calls.slice(-2)).toEqual([`provision:${ID}`, `start:${ID}`]);
+    expect(calls).not.toContain(`verifyProvider:${ID}`);
+    const after = await host.runtime.inspect(ID);
+    expect(after.state).toBe('running');
+    expect(after.generation).not.toBe(generation);
+    expect(host.store.get(ID)?.provider).toEqual(RELAY);
+  });
+
+  it('is waited for through the grace period when it does not end by itself, then stopped by the engine', async () => {
+    const timers = manualTimers();
+    const { host, operationId, generation } = await prepared({ schedule: timers.schedule });
+    Object.assign(host.runtime.unitControl(ID), { stopFails: true, afterStop: 'lingers' });
+    const mark = host.runtime.calls.length;
+    const done = await expireUntilDone(
+      host.plane.executeProviderOperation(ID, operationId, {}),
+      timers,
+      EXIT_POLL_MS,
+    );
+    expect(done).toMatchObject({ status: 'rolled_back', reason: 'runtime_failed' });
+    const calls = host.runtime.calls.slice(mark);
+    const polls = calls.slice(0, calls.indexOf(`stop:${ID}`)).filter((c) => c === `inspect:${ID}`);
+    expect(polls.length).toBeGreaterThanOrEqual(40);
+    expect((await host.runtime.inspect(ID)).generation).not.toBe(generation);
+  });
+
+  it('fails the direct change with what happened, and the previous provider runs again', async () => {
+    const { host, generation } = await prepared();
+    const operations = host.store.listProviderOperations();
+    await host.plane.cancelProviderOperation(ID, operations[0]?.operationId ?? '');
+    host.runtime.unitControl(ID).stopFails = true;
+    await expect(
+      host.plane.changeProvider(ID, {
+        provider: { ...RELAY, model: NEW_MODEL },
+        expectedRevision: null,
+      }),
+    ).rejects.toMatchObject({
+      code: 'runtime-failed',
+      message: expect.stringMatching(
+        /could not finish stopping after it had closed its listeners.*the previous provider is running again/u,
+      ) as string,
+    });
+    const after = await host.runtime.inspect(ID);
+    expect(after.state).toBe('running');
+    expect(after.generation).not.toBe(generation);
     expect(host.store.get(ID)?.provider).toEqual(RELAY);
   });
 });

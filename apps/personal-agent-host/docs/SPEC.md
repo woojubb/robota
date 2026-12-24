@@ -28,8 +28,10 @@ units and never links the agent's code, so the root-level daemon's trusted surfa
   their recorded images and support in-place adoption without replacing a live unit.
 - **A live model change stops a unit only after the unit proved itself idle, and the unit stops itself.** The
   unit closes admission and settles every admitted piece of work, and the host acts on the volume only once the
-  unit's container has exited. A unit that is busy, refuses or gives no answer is left running as it was; the
-  host's own stop is only the fallback for a unit that proved idle and then did not exit.
+  unit's container has exited. A unit that is busy, refuses or gives no answer is left running as it was. One
+  that ends says so, whether it stopped in order or could not finish after it had closed its listeners, and
+  the host decides nothing about it until its container is gone: an engine can still report an ending unit as
+  running. The host's own stop is only the fallback for a unit that said it ends and then did not exit.
 - **A backup is a consistent copy that never holds a key, and a restore changes nothing until the whole archive
   is proven.** Only a stopped unit gives a consistent copy, so the unit is stopped for it and started again from
   its recorded image. The archive is the account's state plus a manifest with a content hash; restore targets an
@@ -95,7 +97,8 @@ Self-signup, billing, live migration, GPU, and disk quotas. Accounts are created
   can close or stop it, and a request holds for one container, one account and one short moment. The runtime
   carries the request and never holds the key, and a unit that answers nothing is `unknown` to the host, never
   success, because only the exit status of a helper run as an unrelated user is believed from inside it. That
-  status keeps unsupported, conflict and denied apart, because each is cured differently.
+  status keeps a stop that failed apart from the three refusals that touched nothing (unsupported, conflict
+  and denied), because each is cured differently.
 - **The control plane holds each key and hands it over only at start.** A suspended account's key then exists
   only in the store; there is no encryption at rest, because its key would sit beside the file. Root on the
   runtime host can see a running unit's key, and the guide says so.
