@@ -497,11 +497,13 @@ describe.each(STORAGES)('deleting runs over %s storage', (_name, make) => {
       const asked = await mine!.runToCompletion('run-mine-00002', ask);
       expect(await mine!.deleteEndUserRuns(ANN)).toEqual(GONE);
       const answer = { actionId: asked.action?.id ?? '', answer: { ok: true } };
+      // Each call is made when it is awaited: one made earlier can be refused before anything waits
+      // for it, which the process reports as a rejection nobody handled.
       for (const call of [
-        mine!.getRun('run-mine-00002', 5),
-        mine!.answerRun('run-mine-00002', answer),
+        () => mine!.getRun('run-mine-00002', 5),
+        () => mine!.answerRun('run-mine-00002', answer),
       ])
-        await expect(call).rejects.toMatchObject({ code: 'not_found', status: 404 });
+        await expect(call()).rejects.toMatchObject({ code: 'not_found', status: 404 });
       await expect(mine!.deleteEndUserRuns('ann@example.com')).rejects.toThrow(/^endUserId: /);
       await expect(h.client.deleteRun('run-mine-00001')).rejects.toBeInstanceOf(PlatformApiError);
     } finally {
