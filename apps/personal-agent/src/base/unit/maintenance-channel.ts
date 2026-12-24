@@ -27,8 +27,13 @@ export const MAINTENANCE_ADDRESS = '127.0.0.1';
 /** Domain separation: a signature made for anything else never verifies as a maintenance request. */
 export const MAINTENANCE_SIGNING_DOMAIN = 'robota.personal-agent.maintenance.v1\n';
 
+/**
+ * What a request is answered with. Each answer means one thing: `conflict` is a request turned down
+ * with nothing touched, so the unit goes on as it was, and `failed` is a stop that could not finish
+ * after the listeners closed, so the unit ends.
+ */
 export type TMaintenanceStatus =
-  'idle' | 'busy' | 'released' | 'stopping' | 'conflict' | 'unsupported' | 'denied';
+  'idle' | 'busy' | 'released' | 'stopping' | 'failed' | 'conflict' | 'unsupported' | 'denied';
 
 const REQUEST_LIMIT_BYTES = 4_096;
 const CONNECTION_LIMIT = 32;
@@ -37,7 +42,7 @@ const REQUEST_TIMEOUT_MS = 5_000;
 const MAX_EXPIRY_AHEAD_MS = 300_000;
 const MIN_LEASE_MS = 1_000;
 const MAX_LEASE_MS = 300_000;
-/** After `stopping`, how long the unit waits for the host's helper to take the answer and hang up. */
+/** After an answer that ends the unit, how long it waits for the host's helper to take the answer and hang up. */
 const EXIT_WAIT_MS = 2_000;
 /** How often a held `stop` connection is probed for the client having gone. */
 const PROBE_MS = 25;
@@ -246,13 +251,13 @@ export async function startMaintenanceChannel(
     if (outcome.status === 'stopping') return { status: 'stopping', exitCode: 0 };
     if (outcome.status === 'busy') return { status: 'busy' };
     const refused = `A stop was refused at "${outcome.failure.step}": ${outcome.failure.message}`;
-    if (outcome.ingressClosed !== true) {
+    if (outcome.status === 'conflict') {
       log(refused);
       return { status: 'conflict' };
     }
-    // The unit no longer takes clients and cannot again, so it ends and is started anew.
+    // The unit no longer takes clients and cannot again, so it says that it ends, and is started anew.
     log(`${refused}. The unit's listeners are closed, so it ends.`);
-    return { status: 'conflict', exitCode: 1 };
+    return { status: 'failed', exitCode: 1 };
   };
 
   const answerFor = async (body: Buffer): Promise<IAnswer> => {

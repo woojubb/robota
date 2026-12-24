@@ -117,9 +117,8 @@ describe('stop', () => {
   it('is refused outside an active lease of the same operation, and runs nothing', async () => {
     const { controller, steps, timers } = setup();
     const refused = await controller.stop('op-1');
-    expect(refused).toMatchObject({ status: 'conflict', failure: { step: 'lease' } });
     // Nothing was closed, so the unit goes on serving as it was.
-    expect(refused).not.toHaveProperty('ingressClosed');
+    expect(refused).toMatchObject({ status: 'conflict', failure: { step: 'lease' } });
     await controller.quiesce('op-1', 1_000);
     expect(await controller.stop('op-2')).toMatchObject({ status: 'conflict' });
     timers.advance(1_000);
@@ -148,7 +147,7 @@ describe('stop', () => {
       unit,
     );
     await controller.quiesce('op-1', 5_000);
-    expect(await controller.stop('op-1')).toMatchObject({ status: 'conflict' });
+    expect(await controller.stop('op-1')).toMatchObject({ status: 'failed' });
     expect(sealedAtRelease).toEqual([]);
     expect(await controller.stop('op-1')).toEqual({ status: 'stopping' });
     expect(sealedAtRelease).toEqual([true]);
@@ -210,7 +209,7 @@ describe('stop', () => {
     expect(activity.sealed).toBe(true);
   });
 
-  it('answers a conflict that says the ingress is closed, with the lease kept, when work outlasts the rounds', async () => {
+  it('answers failed, with the lease kept, when work outlasts the rounds', async () => {
     const unit = testUnit();
     let pending = 0;
     let flushes = 0;
@@ -227,9 +226,8 @@ describe('stop', () => {
     );
     await controller.quiesce('op-1', 5_000);
     expect(await controller.stop('op-1')).toMatchObject({
-      status: 'conflict',
+      status: 'failed',
       failure: { step: 'idle' },
-      ingressClosed: true,
     });
     // The first look and three more, with the wait between each.
     expect(waits).toEqual([10, 10, 10]);
@@ -287,13 +285,13 @@ describe('stop', () => {
       /flush failed at \/state\/x/u,
     ],
   ] as const)('a failing %s step', (step, effect, message) => {
-    it('answers conflict, names the step, and leaves the unit quiesced under its lease and not stopped', async () => {
+    it('answers failed, names the step, and leaves the unit quiesced under its lease and not stopped', async () => {
       const { controller, activity, timers } = setup(effect);
       await controller.quiesce('op-1', 1_000);
       const outcome = await controller.stop('op-1');
       // The ingress cannot be reopened, so the outcome says so and the caller ends the unit.
-      expect(outcome).toMatchObject({ status: 'conflict', failure: { step }, ingressClosed: true });
-      expect(outcome.status === 'conflict' && outcome.failure.message).toMatch(message);
+      expect(outcome).toMatchObject({ status: 'failed', failure: { step } });
+      expect(outcome.status === 'failed' && outcome.failure.message).toMatch(message);
       expect(activity.holds('op-1')).toBe(true);
       expect(activity.enter()).toBeUndefined();
       // Quiesce renews the same lease, so the unit was not stopped.
@@ -323,11 +321,10 @@ describe('stop', () => {
       .mockResolvedValue(undefined);
     const { controller, steps, activity } = setup({ closeIngress });
     await controller.quiesce('op-1', 5_000);
+    // Closing is not atomic: a listener may be gone, so a failure to close counts as closed.
     expect(await controller.stop('op-1')).toMatchObject({
-      status: 'conflict',
+      status: 'failed',
       failure: { step: 'ingress' },
-      // Closing is not atomic: a listener may be gone, so a failure to close counts as closed.
-      ingressClosed: true,
     });
     expect(steps).toEqual([]);
     expect(activity.sealed).toBe(false);
@@ -376,7 +373,7 @@ describe('stop', () => {
       );
       await controller.quiesce('op-1', 5_000);
       expect(await controller.stop('op-1')).toMatchObject({
-        status: 'conflict',
+        status: 'failed',
         failure: { step: 'idle' },
       });
       expect(activity.sealed).toBe(false);
@@ -405,7 +402,7 @@ describe('stop', () => {
       .mockImplementation(() => undefined);
     const { controller } = setup({ checkpointSessions: checkpoint });
     await controller.quiesce('op-1', 5_000);
-    expect(await controller.stop('op-1')).toMatchObject({ status: 'conflict' });
+    expect(await controller.stop('op-1')).toMatchObject({ status: 'failed' });
     expect(await controller.stop('op-1')).toEqual({ status: 'stopping' });
     expect(checkpoint).toHaveBeenCalledTimes(2);
   });

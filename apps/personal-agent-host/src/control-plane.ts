@@ -77,7 +77,7 @@ import type {
   RuntimeBackend,
 } from './runtime/port.js';
 import { RuntimePortError } from './runtime/port.js';
-import { UNIT_BUSY_MESSAGE, UnitMaintenance } from './unit-maintenance.js';
+import { STOP_FAILED_MESSAGE, UNIT_BUSY_MESSAGE, UnitMaintenance } from './unit-maintenance.js';
 import { runtimeReleaseRevision, unitSpecOf } from './unit-spec.js';
 
 export interface IControlPlaneDeps {
@@ -2041,7 +2041,9 @@ export class ControlPlane {
    * admitted work is in flight; a unit that is busy, refuses, or does not answer is not touched.
    * `committed` then records the point of no return (the caller's durable mark). The unit stops
    * itself, and the container is then removed, which stops it by the engine only if it is still
-   * running after its grace period. A failure on the way reopens the unit.
+   * running after its grace period. A unit that was not touched is reopened. One that could not
+   * finish its stop has closed its listeners and ends, so it is waited for and removed like one that
+   * stopped, and only then is the failure thrown: whoever puts the previous unit back finds none.
    */
   private async drainAndStop(
     record: IAccountRecord,
@@ -2051,14 +2053,18 @@ export class ControlPlane {
     const drained = await this.maintenance.drain(record.id, operationId);
     if (drained.state === 'busy') throw new HostError('unit-busy', UNIT_BUSY_MESSAGE);
     const { generation } = drained;
+    let ended: 'stopped' | 'failed' = 'stopped';
     try {
       await committed();
-      if (generation !== undefined) await this.maintenance.stop(record.id, generation, operationId);
+      if (generation !== undefined) {
+        ended = await this.maintenance.stop(record.id, generation, operationId);
+      }
     } catch (error) {
       await this.maintenance.resume(record.id, operationId, generation);
       throw error;
     }
     await this.stopUnit(record.id);
+    if (ended === 'failed') throw new HostError('runtime-failed', STOP_FAILED_MESSAGE);
   }
 
   /**

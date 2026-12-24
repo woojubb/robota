@@ -129,7 +129,7 @@ describe('every action and every answer', () => {
 
   it.each([
     ['busy', { status: 'busy' }],
-    ['conflict', { status: 'conflict', failure: { step: 'checkpoint', message: 'disk full' } }],
+    ['conflict', { status: 'conflict', failure: { step: 'lease', message: 'no lease' } }],
   ] as const)('answers a signed stop with %s and does not exit', async (status, outcome) => {
     const unit = await setup({ answers: { stop: outcome as TStopOutcome } });
     const result = await unit.send(unit.key.request({ action: 'stop', operationId: OPERATION }));
@@ -142,12 +142,12 @@ describe('every action and every answer', () => {
   it('keeps the reason of a refused stop in the unit log and out of the answer', async () => {
     const unit = await setup({
       answers: {
-        stop: { status: 'conflict', failure: { step: 'checkpoint', message: 'disk full' } },
+        stop: { status: 'conflict', failure: { step: 'lease', message: 'no lease' } },
       },
     });
     const result = await unit.send(unit.key.request({ action: 'stop' }));
-    expect(result.text).not.toContain('disk full');
-    expect(unit.logs.join('\n')).toContain('"checkpoint": disk full');
+    expect(result.text).not.toContain('no lease');
+    expect(unit.logs.join('\n')).toContain('"lease": no lease');
   });
 
   it('accepts a request that expires right now and one that expires at the far edge of the window', async () => {
@@ -524,15 +524,15 @@ describe('after a stop is answered', () => {
 
 describe('a stop that fails once the listeners are closed', () => {
   const failed: TStopOutcome = {
-    status: 'conflict',
+    status: 'failed',
     failure: { step: 'checkpoint', message: 'disk full' },
-    ingressClosed: true,
   };
 
-  it('answers conflict, logs the step, and ends the unit with status 1 once the client has hung up', async () => {
+  it('answers failed, logs the step, and ends the unit with status 1 once the client has hung up', async () => {
     const unit = await setup({ answers: { stop: failed } });
-    const { client, text } = await stopAndKeepOpen(unit, 'conflict');
-    expect(JSON.parse(text())).toEqual({ status: 'conflict' });
+    const { client, text } = await stopAndKeepOpen(unit, 'failed');
+    expect(JSON.parse(text())).toEqual({ status: 'failed' });
+    expect(text()).not.toContain('disk full');
     expect(unit.logs.join('\n')).toMatch(/"checkpoint": disk full.*ends/u);
     expect(unit.exit).not.toHaveBeenCalled();
     client.destroy();
@@ -542,7 +542,7 @@ describe('a stop that fails once the listeners are closed', () => {
 
   it('ends the unit with status 1 at the 2 second bound when the client stays connected', async () => {
     const unit = await setup({ answers: { stop: failed } });
-    await stopAndKeepOpen(unit, 'conflict');
+    await stopAndKeepOpen(unit, 'failed');
     unit.timers.advance(1_999);
     expect(unit.exit).not.toHaveBeenCalled();
     unit.timers.advance(1);
@@ -621,16 +621,16 @@ describe('a stop that fails once the listeners are closed', () => {
         },
       ],
       ['state flush', { syncState: () => Promise.reject(new Error('flush failed')) }],
-    ])('a failing %s answers conflict and ends the unit with status 1', async (_step, effects) => {
+    ])('a failing %s answers failed and ends the unit with status 1', async (_step, effects) => {
       const unit = await serving(effects);
-      const { client } = await stopAndKeepOpen(unit, 'conflict');
+      const { client } = await stopAndKeepOpen(unit, 'failed');
       expect(unit.exit).not.toHaveBeenCalled();
       client.destroy();
       await untilExit(unit);
       expect(unit.exit).toHaveBeenCalledExactlyOnceWith(1);
     });
 
-    it('a last look that still finds work after its rounds answers conflict and ends the unit with status 1', async () => {
+    it('a last look that still finds work after its rounds answers failed and ends the unit with status 1', async () => {
       const gate = testUnit();
       let pending = 0;
       let flushes = 0;
@@ -644,7 +644,7 @@ describe('a stop that fails once the listeners are closed', () => {
         },
         gate,
       );
-      const { client } = await stopAndKeepOpen(unit, 'conflict');
+      const { client } = await stopAndKeepOpen(unit, 'failed');
       client.destroy();
       await untilExit(unit);
       expect(unit.exit).toHaveBeenCalledExactlyOnceWith(1);

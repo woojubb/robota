@@ -1433,8 +1433,9 @@ describe.each([
     [3, 'unsupported'],
     [4, 'conflict'],
     [5, 'denied'],
+    [6, 'failed'],
     [1, 'unknown'],
-    [6, 'unknown'],
+    [7, 'unknown'],
     [137, 'unknown'],
     [255, 'unknown'],
   ] as const)('reads helper exit status %i as %s and nothing else', async (exitCode, outcome) => {

@@ -22,11 +22,12 @@ const CONFLICT_DRAIN =
   'Another change, or an earlier attempt that was interrupted, still holds the unit. Wait up to ' +
   'two minutes for it to end (or cancel that operation), then retry';
 const CONFLICT_STOP =
-  'The unit could not finish stopping. If it lost the change that was draining it, it is still ' +
-  'running and open to work again. Otherwise it had already closed its listeners (a process of ' +
-  'the agent would not end, its state could not be saved, or work was still in flight), so it ' +
-  'ended and the host restarts it from the recorded configuration; look at its logs, wait for ' +
-  'it to run again, then retry';
+  'The unit lost the change that was draining it (another change took it, or its two minutes ' +
+  'ran out) before it was told to stop. Nothing was stopped: it is still running and open to ' +
+  'work again. Retry';
+export const STOP_FAILED_MESSAGE =
+  'The unit could not finish stopping after it had closed its listeners (a process of the agent ' +
+  'would not end, its state could not be saved, or work was still in flight), so it ended';
 const DENIED =
   'The unit rejected the request as not genuine: it was started under another signing key or ' +
   'generation, or the clocks of the host and the unit disagree. Suspend and resume the account ' +
@@ -106,7 +107,8 @@ export class UnitMaintenance {
     if (generation === undefined) throw new HostError('unit-unsupported', NO_IDENTITY);
     const outcome = await this.send(account, generation, 'quiesce', operationId);
     if (outcome === 'busy') return { state: 'busy', generation };
-    if (outcome === 'unknown') {
+    // Only a stop is answered `failed`; an answer that does not fit a drain is no answer.
+    if (outcome === 'unknown' || outcome === 'failed') {
       throw new HostError('runtime-failed', 'The unit did not answer the drain request');
     }
     if (outcome !== 'ok') throw turnedDown(outcome, CONFLICT_DRAIN);
@@ -125,23 +127,32 @@ export class UnitMaintenance {
 
   /**
    * Has the unit it proved idle stop itself, and waits for its container to be gone from the
-   * running ones. The unit's answer is not trusted either way: a lost answer and a good one are
-   * alike, and the container is what is looked at. Resolves when the container is no longer
-   * running, or after the grace period; the caller then removes it, which stops it by the engine
-   * if it still runs (safe: it was idle within the lease).
+   * running ones. A unit that ends says so, whether it stopped in order (`stopped`) or could not
+   * finish after it had closed its listeners (`failed`); one that turns the request down was not
+   * touched, and that is thrown. A lost answer and a good one are alike, and the container is what
+   * is looked at. Resolves when the container is no longer running, or after the grace period; the
+   * caller then removes it, which stops it by the engine if it still runs (safe: it was idle
+   * within the lease, and one that failed no longer serves anyone).
    */
-  async stop(account: string, generation: string, operationId: string): Promise<void> {
+  async stop(
+    account: string,
+    generation: string,
+    operationId: string,
+  ): Promise<'stopped' | 'failed'> {
     const outcome = await this.send(account, generation, 'stop', operationId);
     if (outcome === 'busy') throw new HostError('unit-busy', UNIT_BUSY_MESSAGE);
-    if (outcome !== 'ok' && outcome !== 'unknown') throw turnedDown(outcome, CONFLICT_STOP);
+    if (outcome === 'unsupported' || outcome === 'conflict' || outcome === 'denied') {
+      throw turnedDown(outcome, CONFLICT_STOP);
+    }
+    const ended = outcome === 'failed' ? 'failed' : 'stopped';
     for (let polls = 0; ; polls += 1) {
       const unit = await this.running(account);
-      if (unit === undefined) return;
+      if (unit === undefined) return ended;
       // Another container is running: it was never proven idle, so it is not ours to stop.
       if (unit.generation !== generation) {
         throw new HostError('runtime-failed', 'The unit was replaced while it was stopping');
       }
-      if (polls >= EXIT_WAIT_MS / EXIT_POLL_MS) return;
+      if (polls >= EXIT_WAIT_MS / EXIT_POLL_MS) return ended;
       await this.deps.sleep(EXIT_POLL_MS);
     }
   }

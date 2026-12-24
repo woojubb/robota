@@ -5,7 +5,7 @@ import type { MaintenanceOutcome } from './port.js';
 
 /** What a unit's channel says back, as the maintenance protocol defines it. */
 export type FakeAnswer =
-  'idle' | 'busy' | 'released' | 'stopping' | 'conflict' | 'unsupported' | 'denied';
+  'idle' | 'busy' | 'released' | 'stopping' | 'failed' | 'conflict' | 'unsupported' | 'denied';
 
 /** What a test decides about the unit behind the channel. */
 export interface IFakeUnitControl {
@@ -13,14 +13,16 @@ export interface IFakeUnitControl {
   supported: boolean;
   /** Admitted work that has not settled; the unit is busy while it is above zero. */
   work: number;
-  /** After it answers `stopping` the container exits (as the real unit does) or stays up. */
+  /** A stop it takes cannot finish after its listeners closed: it answers `failed` and ends. */
+  stopFails: boolean;
+  /** After it answers `stopping` or `failed` the container exits (as the real unit does) or stays up. */
   afterStop: 'exits' | 'lingers';
   /** The unit acts on these requests but its answer never reaches the host. */
   loseAnswersTo: MaintenanceAction[];
 }
 
 export function defaultUnitControl(): IFakeUnitControl {
-  return { supported: true, work: 0, afterStop: 'exits', loseAnswersTo: [] };
+  return { supported: true, work: 0, stopFails: false, afterStop: 'exits', loseAnswersTo: [] };
 }
 
 /** A request the unit accepted and what it answered, for a test to read. */
@@ -156,10 +158,11 @@ export class FakeUnitChannel {
       return control.work > 0 ? 'busy' : 'idle';
     }
     if (this.lease?.operationId !== operationId) return 'conflict';
-    return control.work > 0 ? 'busy' : 'stopping';
+    if (control.work > 0) return 'busy';
+    return control.stopFails ? 'failed' : 'stopping';
   }
 
-  /** Handles one request; `exits` is true when the unit has just stopped itself. */
+  /** Handles one request; `exits` is true when the unit has just ended itself. */
   handle(
     text: string,
     control: IFakeUnitControl,
@@ -170,7 +173,7 @@ export class FakeUnitChannel {
       : request === undefined
         ? 'denied'
         : this.decide(request, control);
-    const exits = answer === 'stopping' && control.afterStop === 'exits';
+    const exits = (answer === 'stopping' || answer === 'failed') && control.afterStop === 'exits';
     const lost = request !== undefined && control.loseAnswersTo.includes(request.action);
     return {
       outcome: lost ? 'unknown' : outcomeOf(answer),
@@ -190,6 +193,7 @@ export class FakeUnitChannel {
 /** The helper's exit status, as the contract maps an answer. */
 export function outcomeOf(answer: FakeAnswer): MaintenanceOutcome {
   if (answer === 'busy') return 'busy';
+  if (answer === 'failed') return 'failed';
   if (answer === 'conflict' || answer === 'unsupported' || answer === 'denied') return answer;
   return 'ok';
 }
