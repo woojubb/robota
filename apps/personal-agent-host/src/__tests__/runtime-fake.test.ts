@@ -168,6 +168,14 @@ describe('the fake unit answers a maintenance request as a real unit does', () =
     expect((await lossy.runtime.inspect('a')).state).toBe('exited');
   });
 
+  it('answers failed and ends when its stop cannot finish', async () => {
+    const { runtime, send } = await unit();
+    runtime.unitControl('a').stopFails = true;
+    await send('quiesce');
+    expect(await send('stop')).toBe('failed');
+    expect((await runtime.inspect('a')).state).toBe('exited');
+  });
+
   it('turns every request down when its image does not support maintenance', async () => {
     const { runtime, send } = await unit();
     runtime.unitControl('a').supported = false;

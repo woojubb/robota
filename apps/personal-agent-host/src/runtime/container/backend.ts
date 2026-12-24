@@ -171,6 +171,7 @@ function outcomeOfExit(exitCode: number | null): MaintenanceOutcome {
   if (exitCode === 3) return 'unsupported';
   if (exitCode === 4) return 'conflict';
   if (exitCode === 5) return 'denied';
+  if (exitCode === 6) return 'failed';
   return 'unknown';
 }
 
