@@ -30,8 +30,9 @@ const ID_INFO_CLASS = 18;
 const FILE_ID_BYTES = 16;
 /**
  * A refused open is asked for again this often, this far apart: about 20 ms in all. Windows refuses to
- * open a name that is being removed until the last handle on its file is closed, which a holder does
- * right after it unlinks; the name is then gone, or another file stands there.
+ * open a name that is being removed until every handle on its file is closed. The holder closes its own
+ * right after it unlinks and a process that was looking at the file lets go within a moment; the name is
+ * then gone, or another file stands there. A handle kept open for longer leaves the name refused.
  */
 const OPEN_ATTEMPTS = 5;
 const OPEN_PAUSE_MS = 5;
