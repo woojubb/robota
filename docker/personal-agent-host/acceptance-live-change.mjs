@@ -31,7 +31,7 @@
 //     unit exits; a unit started from an ordinary Node answers `unsupported` (helper status 3, exit 8).
 //  4. Failure rollback: the candidate fails its inference check after the unit stopped; the previous unit
 //     runs again and the receipt says `rolled_back`, once. A stop that fails after the listeners closed
-//     ends the unit (exit 1, the helper exits 4) and the host restarts it from the recorded configuration.
+//     ends the unit (exit 1, the helper exits 6) and the host restarts it from the recorded configuration.
 //  5. Host crash: the host is killed after `running` was recorded, with the previous unit stopped and
 //     the candidate not started; restarted, it converges to `rolled_back` with the previous unit running.
 //  6. Upgrade from the host build just before the drain work (ACCEPTANCE_BASELINE_COMMIT): the new host
@@ -167,6 +167,36 @@ export function endOf(events) {
     execRaw: execs.slice(-8).map((event) => event.raw ?? event.action),
     gapMs: die !== undefined && helper !== undefined ? die.ms - helper.ms : undefined,
   };
+}
+
+/**
+ * The order in which a unit's container saw the host's helpers and its own end, each as milliseconds
+ * after `fromMs`: what tells a unit that ended late from a host that looked early.
+ */
+export function timelineOf(events, fromMs) {
+  const started = new Map(
+    events
+      .filter((event) => event.action.startsWith('exec_start'))
+      .map((event) => [event.execId, event]),
+  );
+  const helper = (event) =>
+    (started.get(event.execId)?.action ?? event.action).includes(
+      'PERSONAL_AGENT_MAINTENANCE_REQUEST',
+    );
+  const at = (event) => `+${Math.round(event.ms - fromMs)} ms`;
+  return events
+    .filter((event) => event.ms >= fromMs)
+    .flatMap((event) => {
+      if (event.action === 'die') return [`${at(event)} the unit ended (exit ${event.exitCode})`];
+      if (event.action === 'kill') return [`${at(event)} the engine signalled it`];
+      if (!helper(event)) return [];
+      if (event.action.startsWith('exec_start')) return [`${at(event)} a helper started`];
+      if (event.action.startsWith('exec_die')) {
+        return [`${at(event)} a helper ended (exit ${event.exitCode})`];
+      }
+      return [];
+    })
+    .join(', ');
 }
 
 /**
@@ -896,26 +926,39 @@ async function liveChangeSection(h) {
       expect(broke.code === 0, `cannot make the unreadable directory: ${broke.stderr.trim()}`);
       try {
         const operation = await prepareAndDrain(h, 'erin', MODELS.four);
+        const executedAt = Date.now();
         const done = await admin(h, 'POST', `${operation}/execute`, {});
+        const answeredAfter = Date.now() - executedAt;
         expect(
           done.status === 200 && done.result?.status === 'rolled_back',
           `execute: ${done.status} ${JSON.stringify(done.result ?? done.error).slice(0, 300)}`,
         );
         const after = await facts(h, 'erin');
         expect(after.model === MODELS.three, `the model is ${after.model}`);
-        expect(
+        const events = await eventsOf(h, before.id);
+        const restarted =
           after.id !== before.id &&
-            after.view.runtime.state === 'running' &&
-            after.view.runtime.healthy === true,
-          'the unit was not restarted',
+          after.view.runtime.state === 'running' &&
+          after.view.runtime.healthy === true;
+        // The unit says in its log which step refused the stop; the old container is still there to ask
+        // only when it was not replaced.
+        const said = restarted
+          ? ''
+          : ((await containerLog(h, before.id))
+              .split('\n')
+              .filter((line) => line.includes('A stop was refused'))
+              .at(-1) ?? 'the unit logged no refused stop');
+        expect(
+          restarted,
+          `the unit was not restarted: it is ${after.view.runtime.state}, ${after.view.runtime.healthy === true ? 'healthy' : 'not healthy'}, in ${after.id === before.id ? 'the same container' : 'a new container'}; execute answered after ${answeredAfter} ms; ${timelineOf(events, executedAt)}; ${said.slice(0, 300)}`,
         );
-        const end = endOf(await eventsOf(h, before.id));
+        const end = endOf(events);
         expect(end.die?.exitCode === '1', `the unit ended with ${end.die?.exitCode}, not 1`);
         expect(
-          end.helperExits.includes('4'),
-          `no helper exited 4 (conflict): ${end.helperExits.join(',')}`,
+          end.helperExits.includes('6'),
+          `no helper exited 6 (failed): ${end.helperExits.join(',')}`,
         );
-        return `the stop failed on the state directory, the unit ended with exit 1 (the helper exited 4) and was started again from the recorded configuration: receipt rolled_back, model ${after.model}`;
+        return `the stop failed on the state directory, the unit ended with exit 1 (the helper exited 6) and was started again from the recorded configuration: receipt rolled_back, model ${after.model}; execute answered after ${answeredAfter} ms; ${timelineOf(events, executedAt)}`;
       } finally {
         const cleaned = await h.ownerOnVolume(
           'erin',
