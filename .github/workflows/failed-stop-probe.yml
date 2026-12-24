@@ -1,6 +1,6 @@
 name: Failed stop probe
 # Temporary: runs the live change section of the host's acceptance script on hosted runners, on the
-# container backend and three times on a VM backend. Removed before the pull request merges. Run marker: 1
+# container backend and three times on a VM backend. Removed before the pull request merges. Run marker: 2
 on:
   push:
     branches: [fix/failed-stop-says-it-ends]
