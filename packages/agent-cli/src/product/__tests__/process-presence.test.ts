@@ -1,10 +1,14 @@
 /**
  * Presence: a process that builds a conversation store marks itself under the state root's
  * `presence/` the first time it does, and a migration marks itself before it looks, so whichever comes
- * second sees the first. Real child processes stand in for the other side, so liveness is judged by
- * the same probes production uses.
+ * second sees the first.
+ *
+ * A presence is a folder its process owns through a marker it keeps locked. The other side is a real
+ * folder with a real marker: held through the testing entry it stands in for a process that runs,
+ * left there for one that ended, and one case kills a real process that held its own.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
 import {
   existsSync,
   mkdirSync,
@@ -19,12 +23,11 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { inspectProcessScopedDirectories } from '@robota-sdk/agent-os/node-lock';
 import {
-  inspectProcessScopedDirectories,
-  readCurrentProcessIdentity,
-  readProcessStartTime,
-} from '@robota-sdk/agent-core/node';
-import { goneProcessOwner, leaveProcessScopedDirectory } from '@robota-sdk/agent-core/testing';
+  holdProcessScopedDirectory,
+  leaveProcessScopedDirectory,
+} from '@robota-sdk/agent-os/node-lock/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
@@ -45,15 +48,18 @@ import {
   createProductUserSessionStore,
 } from '../session-stores.js';
 
-import type { IProcessIdentity } from '@robota-sdk/agent-core/node';
 import type { ICliRuntimeContext } from '../runtime-context.js';
 
 const posixOnly = process.platform === 'win32';
-const OWNER_RECORD = '.owner.json';
+const OWNER_MARKER = '.owner.json';
+/** A record of another machine: nobody holds its lock here, and its lock would not be seen here. */
+const ANOTHER_MACHINE = { hostname: 'another-machine.example', bootId: 'another-boot' };
 
 let home: string;
 let runtime: ICliRuntimeContext;
+let folders = 0;
 const children: ChildProcess[] = [];
+const heldElsewhere: { abandon(): void }[] = [];
 
 beforeEach(() => {
   home = realpathSync(mkdtempSync(join(tmpdir(), 'process-presence-')));
@@ -62,6 +68,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  for (const held of heldElsewhere.splice(0)) held.abandon();
   for (const child of children.splice(0)) child.kill('SIGKILL');
   rmSync(home, { recursive: true, force: true });
 });
@@ -72,47 +79,78 @@ const entries = (prefix: string): string[] =>
     ? readdirSync(presenceDirectory()).filter((name) => name.startsWith(prefix))
     : [];
 
-/** Stand-in pid for a process in another container: above every platform's maximum pid, so no spawned child can share its directory name. */
-const OTHER_NAMESPACE_PID = 4_194_305;
+/** A folder name suffix of its own for each folder a test leaves. */
+const nextSuffix = (): string => `t${String((folders += 1)).padStart(5, '0')}`;
 
-/** A real process that stays alive until the test ends, with its identity as its own record would state it. */
-async function liveProcess(): Promise<IProcessIdentity> {
-  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
-    stdio: 'ignore',
-  });
-  children.push(child);
-  await new Promise<void>((resolve, reject) => {
-    child.once('spawn', resolve);
-    child.once('error', reject);
-  });
-  const pid = child.pid as number;
-  const startTime = readProcessStartTime(pid);
-  if (startTime === undefined) throw new Error('the start time of a live child could not be read');
-  return { ...readCurrentProcessIdentity(), pid, startTime };
-}
-
-/** Another process's presence (or marker, with `migration-`), exactly as its run would leave it. */
-function leavePresence(prefix: string, owner: IProcessIdentity, mode?: string): string {
-  const directory = leaveProcessScopedDirectory(presenceDirectory(), prefix, owner);
+function withMode(directory: string, mode?: string): string {
   rmSync(join(directory, 'content.txt'));
   if (mode !== undefined) writeFileSync(join(directory, 'mode'), mode);
   return directory;
 }
 
-/** A presence (or marker) as a crash between creating it and writing its owner record left it, `ageMs` ago. */
+/** The presence (or marker, with `migration-`) of another process that runs. */
+function holdPresence(prefix: string, mode?: string): string {
+  const held = holdProcessScopedDirectory(presenceDirectory(), prefix, {}, nextSuffix());
+  heldElsewhere.push(held);
+  return withMode(held.path, mode);
+}
+
+/**
+ * The presence (or marker) a process left that nobody holds: of a process that ended by default, of
+ * another machine or filesystem with `fields`.
+ */
+function leavePresence(
+  prefix: string,
+  mode?: string,
+  fields: Parameters<typeof leaveProcessScopedDirectory>[2] = {},
+): string {
+  return withMode(
+    leaveProcessScopedDirectory(presenceDirectory(), prefix, fields, nextSuffix()),
+    mode,
+  );
+}
+
+/** A presence (or marker) as a crash between creating it and publishing its marker left it, `ageMs` ago. */
 function leaveOwnerless(prefix: string, suffix: string, ageMs: number): string {
-  const directory = join(presenceDirectory(), `${prefix}${OTHER_NAMESPACE_PID}-${suffix}`);
+  const directory = join(presenceDirectory(), `${prefix}4194305-${suffix}`);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const at = new Date(Date.now() - ageMs);
   utimesSync(directory, at, at);
   return directory;
 }
 
+/** A real process that owns a presence of its own until it is killed; resolves to the folder. */
+async function presenceOfRealProcess(
+  prefix: string,
+): Promise<{ child: ChildProcess; path: string }> {
+  const script = [
+    "import { createProcessScopedDirectory } from '@robota-sdk/agent-os/node-lock';",
+    'const folder = createProcessScopedDirectory(process.argv[1], process.argv[2]);',
+    "process.stdout.write(folder.path + '\\n');",
+    'setInterval(() => {}, 1000);',
+  ].join('\n');
+  const child = spawn(
+    process.execPath,
+    ['--input-type=module', '-e', script, presenceDirectory(), prefix],
+    { stdio: ['ignore', 'pipe', 'inherit'] },
+  );
+  children.push(child);
+  const path = await new Promise<string>((resolve, reject) => {
+    let out = '';
+    child.stdout!.on('data', (chunk: Buffer) => {
+      out += chunk.toString('utf8');
+      if (out.includes('\n')) resolve(out.trim());
+    });
+    child.once('exit', (code) => reject(new Error(`the owning process ended early (${code})`)));
+  });
+  return { child, path };
+}
+
 describe.skipIf(posixOnly)('presence at store construction', () => {
   it('keeps secure mode on when another process still owns a conversation store', async () => {
     writeProductConversationMode(runtime.layout.userRoot, 'plain', 'preparing');
     writeProductConversationMode(runtime.layout.userRoot, 'preparing', 'secure');
-    leavePresence('process-', await liveProcess(), 'interactive');
+    holdPresence('process-', 'interactive');
     const selected = resolveCliRuntimeContext({
       productConfig: runtime.config,
       environment: runtime.environment,
@@ -146,12 +184,18 @@ describe.skipIf(posixOnly)('presence at store construction', () => {
     expect(others).toEqual([]);
     expect(name).toMatch(new RegExp(`^process-${process.pid}-[A-Za-z0-9]{6}$`));
     const directory = join(presenceDirectory(), name as string);
-    const owner = JSON.parse(
-      readFileSync(join(directory, OWNER_RECORD), 'utf8'),
-    ) as IProcessIdentity;
-    expect(owner).toEqual(readCurrentProcessIdentity());
+    const owner = JSON.parse(readFileSync(join(directory, OWNER_MARKER), 'utf8')) as {
+      pid: number;
+      device: string;
+    };
+    expect(owner.pid).toBe(process.pid);
+    expect(owner.device).toMatch(/\S/u);
     expect(readFileSync(join(directory, 'mode'), 'utf8')).toBe('command');
-    expect(readdirSync(directory).sort()).toEqual([OWNER_RECORD, 'mode']);
+    expect(readdirSync(directory).sort()).toEqual([OWNER_MARKER, 'mode']);
+    // The marker is this process's own, held for as long as it runs.
+    expect(
+      inspectProcessScopedDirectories(presenceDirectory(), 'process-').map((entry) => entry.holder),
+    ).toEqual([expect.objectContaining({ self: true, liveness: 'alive' })]);
   });
 
   it('is not created by a command that builds no store', async () => {
@@ -187,8 +231,8 @@ describe.skipIf(posixOnly)('presence at store construction', () => {
     expect(existsSync(runtime.layout.userPaths.sessions)).toBe(false);
   });
 
-  it('refuses to open stores while a migration is running, and takes its presence back', async () => {
-    const migration = leavePresence('migration-', await liveProcess());
+  it('refuses to open stores while a migration is running, and takes its presence back', () => {
+    const migration = holdPresence('migration-');
 
     expect(() => createProductUserSessionStore(runtime)).toThrow(ProductMigrationRunningError);
     expect(() => createProductPromptHistoryFile(runtime)).toThrow(MIGRATION_RUNNING_MESSAGE);
@@ -198,32 +242,46 @@ describe.skipIf(posixOnly)('presence at store construction', () => {
   });
 
   it('opens stores past the marker of a migration that is gone', () => {
-    leavePresence('migration-', goneProcessOwner());
+    leavePresence('migration-');
 
     expect(() => createProductUserSessionStore(runtime)).not.toThrow();
     expect(entries('process-')).toHaveLength(1);
   });
 
-  it('refuses to open stores past a migration marker whose owner cannot be checked from here', () => {
-    const marker = leavePresence('migration-', {
-      ...readCurrentProcessIdentity(),
-      pid: OTHER_NAMESPACE_PID,
-      pidNamespace: 'pid:[4026531999]',
-    });
+  it('opens stores the moment a migration that held its marker was killed', async () => {
+    const migration = await presenceOfRealProcess('migration-');
+    expect(() => createProductUserSessionStore(runtime)).toThrow(MIGRATION_RUNNING_MESSAGE);
 
-    expect(() => createProductUserSessionStore(runtime)).toThrow(ProductMigrationRunningError);
-    expect(() => createProductPromptHistoryFile(runtime)).toThrow(marker);
-    expect(entries('process-')).toEqual([]);
-  });
-
-  it('opens stores while a compaction runs, since only a migration holds them', async () => {
-    leavePresence('migration-', await liveProcess(), 'secure compact');
+    const ended = once(migration.child, 'exit');
+    migration.child.kill('SIGKILL');
+    await ended;
 
     expect(() => createProductUserSessionStore(runtime)).not.toThrow();
     expect(entries('process-')).toHaveLength(1);
   });
 
-  it('passes, and the startup sweep removes, a marker its owner record never reached once its creation is long past', () => {
+  it.each([
+    ['another machine', ANOTHER_MACHINE],
+    ['this machine through another filesystem', { device: 'another-device' }],
+  ])(
+    'refuses to open stores past a migration marker of %s, whose lock cannot be seen from here',
+    (_where, fields) => {
+      const marker = leavePresence('migration-', undefined, fields);
+
+      expect(() => createProductUserSessionStore(runtime)).toThrow(ProductMigrationRunningError);
+      expect(() => createProductPromptHistoryFile(runtime)).toThrow(marker);
+      expect(entries('process-')).toEqual([]);
+    },
+  );
+
+  it('opens stores while a compaction runs, since only a migration holds them', () => {
+    holdPresence('migration-', 'secure compact');
+
+    expect(() => createProductUserSessionStore(runtime)).not.toThrow();
+    expect(entries('process-')).toHaveLength(1);
+  });
+
+  it('passes, and the startup sweep removes, a marker folder its marker never reached once its creation is long past', () => {
     const crashed = leaveOwnerless('migration-', 'CrAsh1', 10 * 60 * 1000);
     const creating = leaveOwnerless('migration-', 'N0wN0w', 0);
 
@@ -235,48 +293,48 @@ describe.skipIf(posixOnly)('presence at store construction', () => {
     expect(existsSync(crashed)).toBe(false);
   });
 
-  it('at startup removes only presences whose pid has ended, reading no start time; a migration looks fully', async () => {
-    const recycled = leavePresence(
+  it('is never swept while its process runs, at startup or by a migration, whatever its marker names', () => {
+    const running = holdPresence('process-', 'print');
+    // Its marker names another machine, and its lock is held all the same: alive means locked.
+    const held = holdProcessScopedDirectory(
+      presenceDirectory(),
       'process-',
-      { ...(await liveProcess()), startTime: 'not-when-that-pid-started' },
-      'print',
+      ANOTHER_MACHINE,
+      nextSuffix(),
     );
+    heldElsewhere.push(held);
 
     sweepStaleEphemeralState(runtime);
-    expect(existsSync(recycled)).toBe(true);
-
     const marker = writeProductMigrationMarker(runtime);
-    expect(marker.others()).toEqual([]);
-    expect(existsSync(recycled)).toBe(false);
+    const others = marker.others();
     marker.release();
+
+    expect(existsSync(running)).toBe(true);
+    expect(existsSync(held.path)).toBe(true);
+    expect(others.map((entry) => entry.liveness)).toEqual(['alive', 'alive']);
   });
 
   it('is swept at startup once its process is gone, with gone migration markers', () => {
-    const goneProcess = leavePresence('process-', goneProcessOwner(), 'print');
-    const goneMigration = leavePresence('migration-', goneProcessOwner());
-    const otherContainer = leavePresence('process-', {
-      ...readCurrentProcessIdentity(),
-      pid: OTHER_NAMESPACE_PID,
-      pidNamespace: 'pid:[4026531999]',
-    });
+    const goneProcess = leavePresence('process-', 'print');
+    const goneMigration = leavePresence('migration-');
+    const earlierBoot = leavePresence('process-', 'serve', { bootId: 'an-earlier-boot' });
+    const otherMachine = leavePresence('process-', undefined, ANOTHER_MACHINE);
 
     sweepStaleEphemeralState(runtime);
 
     expect(existsSync(goneProcess)).toBe(false);
     expect(existsSync(goneMigration)).toBe(false);
-    expect(existsSync(otherContainer)).toBe(true);
+    // Nothing of this machine survives a restart: a marker of an earlier boot is nobody's.
+    expect(existsSync(earlierBoot)).toBe(false);
+    expect(existsSync(otherMachine)).toBe(true);
   });
 });
 
 describe.skipIf(posixOnly)('a migration marker', () => {
-  it('is written before anything is looked at, and lists every other process alive or unknown', async () => {
-    const live = leavePresence('process-', await liveProcess(), 'interactive');
-    const otherContainer = leavePresence('process-', {
-      ...readCurrentProcessIdentity(),
-      pid: OTHER_NAMESPACE_PID,
-      pidNamespace: 'pid:[4026531999]',
-    });
-    const gone = leavePresence('process-', goneProcessOwner(), 'serve');
+  it('is written before anything is looked at, and lists every other process alive or unknown', () => {
+    const live = holdPresence('process-', 'interactive');
+    const otherMachine = leavePresence('process-', undefined, ANOTHER_MACHINE);
+    const gone = leavePresence('process-', 'serve');
 
     const marker = writeProductMigrationMarker(runtime);
     const others = marker.others();
@@ -287,52 +345,49 @@ describe.skipIf(posixOnly)('a migration marker', () => {
     ).toEqual(
       expect.arrayContaining([
         { path: live, kind: 'process', liveness: 'alive', mode: 'interactive' },
-        { path: otherContainer, kind: 'process', liveness: 'unknown', mode: 'mode not recorded' },
+        { path: otherMachine, kind: 'process', liveness: 'unknown', mode: 'mode not recorded' },
       ]),
     );
     expect(others).toHaveLength(2);
-    expect(others.find((entry) => entry.path === live)?.startTime).toMatch(/\S/u);
-    expect(others.find((entry) => entry.path === otherContainer)?.unknownBecause).toBe(
-      'other-pid-namespace',
+    expect(others.find((entry) => entry.path === live)?.unknownBecause).toBeUndefined();
+    expect(others.find((entry) => entry.path === otherMachine)?.unknownBecause).toBe(
+      'lock-elsewhere',
     );
     expect(existsSync(gone)).toBe(false);
     marker.release();
     expect(entries('migration-')).toEqual([]);
   });
 
-  it('names a presence another machine left by its host, ahead of any pid namespace or boot', () => {
-    // Same namespace and boot as this process, so only the host name says it is not ours: a pid and a
-    // boot id of another machine mean nothing here.
-    const elsewhere = leavePresence('process-', {
-      ...readCurrentProcessIdentity(),
-      pid: OTHER_NAMESPACE_PID,
-      hostname: 'another-machine.example',
-    });
-    const unnamed = leavePresence('process-', {
-      ...readCurrentProcessIdentity(),
-      pid: 4343,
-      hostname: undefined,
-    });
+  it('names a presence whose lock it cannot see by the host and pid its marker states', () => {
+    const elsewhere = leavePresence('process-', undefined, { ...ANOTHER_MACHINE, pid: 4343 });
+    // This kernel, reached through another mount: the marker says where its lock is, and it is not here.
+    const otherMount = leavePresence('process-', undefined, { device: 'another-device' });
+    const unreadable = leaveOwnerless('process-', 'N0rec0', 0);
+    writeFileSync(join(unreadable, OWNER_MARKER), JSON.stringify({ pid: 4444, startTime: 'then' }));
 
     const marker = writeProductMigrationMarker(runtime);
     const others = marker.others();
+    marker.release();
 
     expect(others.find((entry) => entry.path === elsewhere)).toMatchObject({
       liveness: 'unknown',
-      unknownBecause: 'other-machine',
+      unknownBecause: 'lock-elsewhere',
       ownerHostname: 'another-machine.example',
+      pid: 4343,
     });
-    // A record that names no host cannot be shown to be this machine's either.
-    expect(others.find((entry) => entry.path === unnamed)).toMatchObject({
+    expect(others.find((entry) => entry.path === otherMount)).toMatchObject({
       liveness: 'unknown',
-      unknownBecause: 'other-machine',
+      unknownBecause: 'lock-elsewhere',
     });
-    expect(others.find((entry) => entry.path === unnamed)?.ownerHostname).toBeUndefined();
-    marker.release();
+    // A record this build cannot read, as an earlier one wrote it, names nobody and is never swept.
+    const unread = others.find((entry) => entry.path === unreadable);
+    expect(unread).toMatchObject({ liveness: 'unknown', unknownBecause: 'no-owner-record' });
+    expect(unread?.pid).toBeUndefined();
+    expect(existsSync(unreadable)).toBe(true);
   });
 
-  it('sees another migration, which in turn sees this one: both refuse', async () => {
-    const other = leavePresence('migration-', await liveProcess());
+  it('sees another migration, which in turn sees this one: both refuse', () => {
+    const other = holdPresence('migration-');
 
     const marker = writeProductMigrationMarker(runtime);
 
@@ -348,26 +403,12 @@ describe.skipIf(posixOnly)('a migration marker', () => {
     expect(
       inspectProcessScopedDirectories(presenceDirectory(), 'migration-').find(
         (entry) => entry.path === marker.directory,
-      )?.liveness,
+      )?.holder.liveness,
     ).toBe('alive');
     marker.release();
   });
 
-  it('flushes its owner record and the directory holding it before it returns', () => {
-    const flushed: string[] = [];
-
-    const marker = writeProductMigrationMarker(runtime, {
-      durability: {
-        syncFile: () => flushed.push('owner record'),
-        syncDirectory: (directory) => flushed.push(directory),
-      },
-    });
-
-    expect(flushed).toEqual(['owner record', marker.directory]);
-    marker.release();
-  });
-
-  it('passes over, and sweeps, a presence its owner record never reached once its creation is long past', () => {
+  it('passes over, and sweeps, a presence folder its marker never reached once its creation is long past', () => {
     const crashed = leaveOwnerless('process-', 'CrAsh2', 10 * 60 * 1000);
     const creating = leaveOwnerless('process-', 'N0wN0w', 0);
     const marker = writeProductMigrationMarker(runtime);
@@ -384,7 +425,7 @@ describe.skipIf(posixOnly)('a migration marker', () => {
   });
 
   it('is never listed among the others by the process that wrote it, and a read-only listing sweeps nothing', () => {
-    const gone = leavePresence('process-', goneProcessOwner());
+    const gone = leavePresence('process-');
     const marker = writeProductMigrationMarker(runtime);
 
     expect(listProductPresence(runtime, { sweep: false })).toEqual([]);

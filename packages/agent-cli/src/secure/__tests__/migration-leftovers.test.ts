@@ -19,7 +19,10 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { goneProcessOwner, leaveProcessScopedDirectory } from '@robota-sdk/agent-core/testing';
+import {
+  holdProcessScopedDirectory,
+  leaveProcessScopedDirectory,
+} from '@robota-sdk/agent-os/node-lock/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
@@ -180,23 +183,30 @@ describe.skipIf(posixOnly)('sweepMigrationLeftovers', () => {
     expect(readFileSync(join(outside, 'result.json'), 'utf8')).toBe(CANARY);
   });
 
-  it('removes the scratch directories of processes that are gone, by their owner records', () => {
-    const gone = leaveProcessScopedDirectory(
-      runtime.layout.userPaths.spill,
+  it('removes the scratch directories of processes that are gone, by the markers they left', () => {
+    const { spill, editor: editorParent } = runtime.layout.userPaths;
+    const gone = leaveProcessScopedDirectory(spill, 'agent-tool-results-');
+    const editor = leaveProcessScopedDirectory(editorParent, 'test-product-editor-');
+    // Never counted or removed: one whose process runs, and one whose lock another machine keeps.
+    const running = holdProcessScopedDirectory(spill, 'agent-tool-results-', {}, 'live01');
+    const elsewhere = leaveProcessScopedDirectory(
+      spill,
       'agent-tool-results-',
-      goneProcessOwner(),
-    );
-    const editor = leaveProcessScopedDirectory(
-      runtime.layout.userPaths.editor,
-      'test-product-editor-',
-      goneProcessOwner(),
+      { hostname: 'another-host', bootId: 'another-boot' },
+      'else01',
     );
 
-    expect(sweep(false).deadProcessDirectories).toBe(2);
-    expect(existsSync(gone)).toBe(true);
-    expect(sweep(true).deadProcessDirectories).toBe(2);
+    try {
+      expect(sweep(false).deadProcessDirectories).toBe(2);
+      expect(existsSync(gone)).toBe(true);
+      expect(sweep(true).deadProcessDirectories).toBe(2);
+    } finally {
+      running.abandon();
+    }
     expect(existsSync(gone)).toBe(false);
     expect(existsSync(editor)).toBe(false);
+    expect(existsSync(running.path)).toBe(true);
+    expect(existsSync(elsewhere)).toBe(true);
   });
 
   it('never follows a planted link: a handoff root, a sender, a payload or an editor directory', () => {

@@ -1,18 +1,16 @@
 /**
  * Scratch a run keeps in directories of its own, inside the product state root rather than the shared
  * temporary directory: spilled tool results, the `/editor` buffer, and — when the run persists no
- * session — the edit checkpoints that keep `/rewind` working. Each directory is owner-only, records the
- * process that owns it, and is removed when that process ends; one left by a process that was killed
- * outright is removed by the next start, as is the presence such a process left
- * (`process-presence.ts`).
+ * session — the edit checkpoints that keep `/rewind` working. Each directory is owner-only, is owned
+ * through a marker its process keeps locked, and is removed when that process ends; one left by a
+ * process that was killed outright is removed by the next start, as is the presence such a process
+ * left (`process-presence.ts`).
  */
 import { basename } from 'node:path';
 
-import {
-  ensureOwnerOnlyDirectory,
-  sweepStaleProcessScopedDirectories,
-} from '@robota-sdk/agent-core/node';
+import { ensureOwnerOnlyDirectory } from '@robota-sdk/agent-core/node';
 import { sweepStaleToolResultSpillDirectories } from '@robota-sdk/agent-framework/node';
+import { sweepStaleProcessScopedDirectories } from '@robota-sdk/agent-os/node-lock';
 
 import { sweepGoneProductPresence } from '../product/process-presence.js';
 
