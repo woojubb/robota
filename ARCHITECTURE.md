@@ -114,10 +114,14 @@ SDK packages develop against workspace dependencies. Standalone examples use pub
 A released product contains only released SDK code: the CLI, the desktop app and the private packages
 they bundle (their product modules, whatever row those sit in) consume exact published SDK versions,
 resolved to one version of each SDK package; their product-to-product links remain local. A product
-module uses only what its pins export and never re-declares a port; a change that needs a newer SDK
-export lands in the change that moves the pins, which sets every pin to its package's workspace
-version. A product that has never been released (the personal agent) builds on the workspace SDK until
-its first release pins it; the product modules it shares with the CLI keep their own published pins.
+module uses only what its pins export and never re-declares a port, so its sources follow its pins,
+not the SDK of the checkout: its part of an SDK change that adds an export it needs or removes one it
+imports lands in the change that moves the pins, which sets every pin to its package's workspace
+version. Until that change, sources that import a removed export cannot link on the SDK of the
+checkout, and a check that starts them there asserts that refusal by the export it names instead of
+running what it checks; sources that still start stay checked as they are. A product that has never
+been released (the personal agent) builds on the workspace SDK until its first release pins it; the
+product modules it shares with the CLI keep their own published pins.
 Coordinated changes can be checked against packed SDK artifacts in an isolated workspace.
 
 **Where product code lives.** Product code means something only inside one product: its domain rules,
