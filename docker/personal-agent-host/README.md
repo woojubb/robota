@@ -392,7 +392,7 @@ unit is healthy if the account is active. Four refusals say that the unit was no
 
 A unit that could not finish stopping after it had closed its listeners says so and ends. That is no
 refusal: the host waits for it to be gone, starts the previous configuration again, and the change fails with
-`runtime-failed` and a message that names what happened; the unit's log names the step.
+`runtime-failed` and a message that names what happened.
 
 An exact retry that already matches the stored configuration returns the current revision. A different
 request with a stale revision returns `409`; reread the account before deciding what to do. Any route

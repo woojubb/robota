@@ -27,8 +27,7 @@ const CONFLICT_STOP =
   'work again. Retry';
 export const STOP_FAILED_MESSAGE =
   'The unit could not finish stopping after it had closed its listeners (a process of the agent ' +
-  'would not end, its state could not be saved, or work was still in flight), so it ended; its ' +
-  'log names the step';
+  'would not end, its state could not be saved, or work was still in flight), so it ended';
 const DENIED =
   'The unit rejected the request as not genuine: it was started under another signing key or ' +
   'generation, or the clocks of the host and the unit disagree. Suspend and resume the account ' +

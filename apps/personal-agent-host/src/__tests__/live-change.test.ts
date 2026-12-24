@@ -620,8 +620,10 @@ describe('a unit whose stop fails after it closed its listeners', () => {
     const mark = host.runtime.calls.length;
     const done = await host.plane.executeProviderOperation(ID, operationId, {});
     expect(done).toMatchObject({ status: 'rolled_back', changed: false, reason: 'runtime_failed' });
-    // The unit said that it ends, so it is not asked to reopen: there is nobody left to ask.
     expect(answers(host)).toEqual(['idle', 'failed']);
+    // The unit said that it ends, so it is not asked to reopen: the drain and the stop are all it is sent.
+    const sent = host.runtime.calls.slice(mark).filter((c) => c === `maintenance:${ID}`);
+    expect(sent).toHaveLength(2);
     const calls = touched(host, mark).filter((c) =>
       /^(stop|provision|verifyProvider|start):/u.test(c),
     );
