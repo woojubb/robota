@@ -107,11 +107,8 @@ describe('compaction honours the turn abort', () => {
   });
 
   it('checks the signal even when there is nothing to summarise', async () => {
-    // With the empty-history early return BEFORE the abort check, the orchestrator returns `''` for
-    // an already-cancelled turn — and the caller replaces history with whatever it returns, so a
-    // cancel could still clear the conversation and inject an empty summary. Narrow to reach (the
-    // caller filters system messages, so a system-only history takes this path), but a real hole in
-    // the invariant that a cancelled compaction changes nothing.
+    // The abort check comes before the emptiness check, so a cancelled turn is reported as
+    // cancelled and not as a `CompactionError` for an empty history.
     const controller = new AbortController();
     controller.abort();
 

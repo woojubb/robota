@@ -79,7 +79,7 @@ describe('isReadOnlyCommandLine', () => {
     ['$CMD', 'expanded command name'],
     ['echo "unterminated', 'unbalanced quote'],
     ['', 'nothing to run'],
-    // Findings from review: each of these ran a command or wrote a file in bash, or read outside.
+    // Each of these runs a command or writes a file in bash, or reads outside.
     ['echo hi >&out.txt', 'a descriptor duplication naming a file writes it'],
     ['echo hi 1>&2file', 'same, with a descriptor number'],
     ["echo x #'\ntouch pwned #'", 'a quote inside a comment hides a second command'],
@@ -102,7 +102,7 @@ describe('isReadOnlyCommandLine', () => {
     ['cd .. && ls', 'cd climbs out'],
     ['git branch -a newb', 'a name without a list option creates a branch'],
     ['ls \\; touch x', 'backslash escape'],
-    // Second review: globs that match `..`, symlinks, and PowerShell syntax.
+    // Globs that match `..`, symlinks, and PowerShell syntax.
     ['cat .?/secret', 'a glob matching .. under dash'],
     ['cat .[.]/secret', 'a bracket glob matching ..'],
     ['cat sub/.?/.?/secret', 'a glob in a middle segment'],
@@ -124,7 +124,7 @@ describe('isReadOnlyCommandLine', () => {
     ['cat C:secret', 'another drive'],
     ['echo /etc/*', 'echo lists another directory'],
     ['echo %PATH%', 'cmd.exe expansion'],
-    // Third review: operands the resolver never saw.
+    // Operands the resolver does not see.
     ['diff a b', 'diff reads through symlinks inside directory operands'],
     ['git blame --contents=a/f t.txt', 'git reads a file option'],
     ['git blame t.txt', 'blame is not in the set'],
@@ -137,14 +137,14 @@ describe('isReadOnlyCommandLine', () => {
     ['du -D *', 'a glob could expand to option-named files'],
     ['wc --files0-from=names', 'a list of files named elsewhere'],
     ['find . -files0-from=names', 'same, for find'],
-    // Fourth review: abbreviations and operand-first parsing.
+    // Abbreviations and operand-first parsing.
     ['grep -r --deref x src', 'an abbreviated --dereference-recursive'],
     ['grep --derefer -r x src', 'same, before the pattern'],
     ['du --files0=names', 'an abbreviated --files0-from'],
     ['git log --out=x', 'an abbreviated --output'],
     ['cat t.txt -sl', 'a dash-named file after an operand, under BSD parsing'],
     ['grep x t.txt -sl', 'same, for grep'],
-    // Fifth review: BSD grep's -S follows every symlink with -r.
+    // BSD grep's -S follows every symlink with -r.
     ['grep -rS x src', 'BSD grep follows symlinks'],
     ['grep -r -S x src', 'same, as its own word'],
     ['ls -H src', 'a letter not on the allowlist'],

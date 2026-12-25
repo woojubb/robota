@@ -134,7 +134,7 @@ export function admitPeerMessage(
   // had itself reported — deliver 1, receive 3 (gap at 2 reported), then 2 arrives and is rejected
   // as "already used" although it was never delivered. That contradicted this module's own stated
   // rule that a gap is reported so the SESSION layer can decide, since the session never got the
-  // chance. Found in review.
+  // chance.
   if (record.delivered.has(message.sequence)) {
     const ack: IPeerMessageAck = {
       id: message.id,
