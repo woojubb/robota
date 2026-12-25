@@ -2,55 +2,28 @@
  * A served runtime's launch reuses an empty saved session of its workspace unless another process
  * holds that session's writer claim: then it starts a fresh one instead of landing on a session it
  * would be refused. The stores are real plain stores over a temporary directory; a claim another
- * runtime holds is its owner record, left for a process that is running, gone, or on another host.
+ * runtime holds is a real marker: held for a runtime that runs, left for one that ended or for one
+ * on another machine.
  */
-import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { readCurrentProcessIdentity, readProcessStartTime } from '@robota-sdk/agent-core/node';
-import { leaveProcessMarker } from '@robota-sdk/agent-core/testing';
 import { createNodeHostSessionStore } from '@robota-sdk/agent-framework/node';
+import { holdProcessMarker, leaveProcessMarker } from '@robota-sdk/agent-os/node-lock/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { resolveStartupResume, type IStartupResumeInput } from '../startup-resume.js';
 
-import type { IProcessIdentity } from '@robota-sdk/agent-core';
 import type { IInteractiveSessionStore } from '@robota-sdk/agent-interface/session';
 
 const CWD = '/work/project';
 const roots: string[] = [];
-const children: ChildProcess[] = [];
+const heldElsewhere: { abandon(): void }[] = [];
 afterEach(() => {
+  for (const held of heldElsewhere.splice(0)) held.abandon();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
-  for (const child of children.splice(0)) child.kill('SIGKILL');
 });
-
-/** The identity of the process `pid` as a claim's owner record names it, on this machine. */
-function identityOf(pid: number): IProcessIdentity {
-  const { startTime: _own, ...here } = readCurrentProcessIdentity();
-  const startTime = readProcessStartTime(pid);
-  return { ...here, pid, ...(startTime === undefined ? {} : { startTime }) };
-}
-
-/** A process other than this one that is running now. */
-async function runningProcess(): Promise<IProcessIdentity> {
-  const child = spawn(process.execPath, ['-e', 'setInterval(() => undefined, 1000)'], {
-    stdio: 'ignore',
-  });
-  children.push(child);
-  await new Promise<void>((resolve) => child.once('spawn', () => resolve()));
-  return identityOf(child.pid!);
-}
-
-/** A process that has exited, as a runtime that was killed leaves behind. */
-async function exitedProcess(): Promise<IProcessIdentity> {
-  const child = spawn(process.execPath, ['-e', ''], { stdio: 'ignore' });
-  children.push(child);
-  await new Promise<void>((resolve) => child.once('exit', () => resolve()));
-  return identityOf(child.pid!);
-}
 
 /** A plain store over a fresh directory holding the empty sessions `ids`, the last one the newest. */
 function emptySessions(ids: readonly string[]) {
@@ -67,10 +40,16 @@ function emptySessions(ids: readonly string[]) {
       messages: [],
     }),
   );
-  /** Leaves the writer claim of session `id` held by `owner`; returns the claim's file. */
-  const hold = (id: string, owner: IProcessIdentity): string =>
-    leaveProcessMarker(join(dir, 'claims'), id, owner);
-  return { store, hold };
+  /** Holds the writer claim of session `id` as another runtime that runs does; returns the claim's file. */
+  const hold = (id: string): string => {
+    const held = holdProcessMarker(join(dir, 'claims'), id);
+    heldElsewhere.push(held);
+    return held.path;
+  };
+  /** Leaves the writer claim of session `id` with nobody holding it: of a runtime that ended, or as `fields` say. */
+  const leave = (id: string, fields?: Parameters<typeof leaveProcessMarker>[2]): string =>
+    leaveProcessMarker(join(dir, 'claims'), id, fields);
+  return { store, hold, leave };
 }
 
 function launchOver(store: IInteractiveSessionStore | undefined) {
@@ -97,7 +76,7 @@ const notFound = (idOrName: string): string => `Session not found: ${idOrName}`;
 describe('a served runtime’s launch beside another runtime of the workspace', () => {
   it('skips an empty session another live runtime holds, and starts a fresh one', async () => {
     const w = emptySessions(['sess_held']);
-    const claim = w.hold('sess_held', await runningProcess());
+    const claim = w.hold('sess_held');
     const before = readFileSync(claim);
     const run = launchOver(w.store);
 
@@ -110,7 +89,7 @@ describe('a served runtime’s launch beside another runtime of the workspace', 
 
   it('reuses a free empty session when a newer one is held', async () => {
     const w = emptySessions(['sess_free', 'sess_held']);
-    w.hold('sess_held', await runningProcess());
+    w.hold('sess_held');
     const run = launchOver(w.store);
 
     expect(await resolveStartupResume(run.value, notFound)).toEqual({
@@ -124,9 +103,8 @@ describe('a served runtime’s launch beside another runtime of the workspace', 
 
   it('starts fresh when every empty session is held', async () => {
     const w = emptySessions(['sess_a', 'sess_b']);
-    const owner = await runningProcess();
-    w.hold('sess_a', owner);
-    w.hold('sess_b', owner);
+    w.hold('sess_a');
+    w.hold('sess_b');
     const run = launchOver(w.store);
 
     expect(await resolveStartupResume(run.value, notFound)).toEqual({ kind: 'start' });
@@ -144,17 +122,17 @@ describe('a served runtime’s launch beside another runtime of the workspace', 
     }
   });
 
-  it('skips a session whose claim cannot be told running: it may be a live runtime elsewhere', async () => {
+  it('skips a session whose claim cannot be checked from here: it may be a live runtime elsewhere', async () => {
     const w = emptySessions(['sess_elsewhere']);
-    w.hold('sess_elsewhere', { ...identityOf(process.pid), hostname: 'another-host.invalid' });
+    w.leave('sess_elsewhere', { hostname: 'another-host.invalid', bootId: 'another-boot' });
     const run = launchOver(w.store);
 
     expect(await resolveStartupResume(run.value, notFound)).toEqual({ kind: 'start' });
   });
 
-  it('reuses the empty session of a runtime that is gone, whose claim is then taken over', async () => {
+  it('reuses the empty session of a runtime that is gone, whose claim is then taken', async () => {
     const w = emptySessions(['sess_left_behind']);
-    w.hold('sess_left_behind', await exitedProcess());
+    w.leave('sess_left_behind');
     const run = launchOver(w.store);
 
     expect(await resolveStartupResume(run.value, notFound)).toEqual({

@@ -169,11 +169,11 @@ describe('resuming a sealed session this process holds no keys for', () => {
     expect(readFileSync(join(sessionsDirectory, `${LOCKED_ID}.json`)).equals(sealedBefore)).toBe(
       true,
     );
-    // The refused resume releases its writer marker and retains the cooperative operation guard.
+    // The refused resume let its writer marker go, and nothing of it stays.
     expect(readdirSync(sessionsDirectory).filter((name) => name !== 'claims')).toEqual([
       `${LOCKED_ID}.json`,
     ]);
-    expect(readdirSync(join(sessionsDirectory, 'claims'))).toEqual([`${LOCKED_ID}.guard`]);
+    expect(readdirSync(join(sessionsDirectory, 'claims'))).toEqual([]);
   });
 
   it('-r <id> still says not found for an id that is not there, when no session is locked', async () => {

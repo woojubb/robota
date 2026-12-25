@@ -184,25 +184,7 @@ async function exit(terminal: TestTerminal): Promise<void> {
   expect(terminal.exited?.exitCode, terminal.diagnosticTail(800)).toBe(0);
 }
 
-/**
- * The command line's sources follow its pins. This checkout's SDK no longer exports part of what
- * those pins give them, so they cannot link here, and each replay holds that it is refused for
- * exactly that export. The change that moves the pins brings the command line's part and deletes
- * this function: a replay that links fails here until it does.
- */
-function awaitingPins(title: string, replay: () => Promise<void>, timeout: number): void {
-  it.skipIf(process.platform === 'win32')(
-    `cannot link this checkout's SDK until the pins move: ${title}`,
-    async () => {
-      await expect(replay()).rejects.toThrow(
-        "The requested module '@robota-sdk/agent-core/node' does not provide an export named 'createProcessScopedDirectory'",
-      );
-    },
-    timeout,
-  );
-}
-
-awaitingPins(
+it.skipIf(process.platform === 'win32')(
   'replays final-delta cache usage through the source CLI and /cost',
   async () => {
     const prompt = 'Exercise the streaming usage replay.';
@@ -283,7 +265,7 @@ awaitingPins(
   150_000,
 );
 
-awaitingPins(
+it.skipIf(process.platform === 'win32')(
   'approves a tool, cancels a stream, and follows up in terminal and print mode',
   async () => {
     const note = 'APPROVED_NOTE_CANARY';

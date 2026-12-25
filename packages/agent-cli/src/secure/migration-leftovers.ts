@@ -8,7 +8,7 @@
  *   temporary directory under this product's prefix, owned by this account and untouched for a day
  *   (judged by the directory and the newest entry in it);
  * - the scratch directories of product processes that are gone (spilled tool results, `/editor`
- *   buffers, the edit checkpoints of a run that persisted no session), by the owner record each holds.
+ *   buffers, the edit checkpoints of a run that persisted no session), by the owner's marker each holds.
  *
  * The SDK's default tool-result spill directories in the shared temporary directory are counted and
  * listed, never deleted: their names do not say which program made them. A link is never followed:
@@ -19,11 +19,11 @@ import { lstatSync, readdirSync, rmSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
+import { sweepStaleToolResultSpillDirectories } from '@robota-sdk/agent-framework/node';
 import {
   inspectProcessScopedDirectories,
   sweepStaleProcessScopedDirectories,
-} from '@robota-sdk/agent-core/node';
-import { sweepStaleToolResultSpillDirectories } from '@robota-sdk/agent-framework/node';
+} from '@robota-sdk/agent-os/node-lock';
 import { SESSION_JOURNALS_DIRECTORY } from '@robota-sdk/agent-session/node';
 
 import { EPHEMERAL_CHECKPOINT_DIRECTORY_PREFIX } from '../startup/ephemeral-state.js';
@@ -238,7 +238,11 @@ function editorLeftovers(
   return { removed: idle, recent };
 }
 
-function sdkSpillDirectories(temporaryDirectory: string, names: readonly string[], refused: string[]): string[] {
+function sdkSpillDirectories(
+  temporaryDirectory: string,
+  names: readonly string[],
+  refused: string[],
+): string[] {
   const directories: string[] = [];
   for (const name of names) {
     if (!name.startsWith(SDK_SPILL_PREFIX)) continue;
@@ -249,7 +253,7 @@ function sdkSpillDirectories(temporaryDirectory: string, names: readonly string[
   return directories;
 }
 
-/** The scratch directories of gone processes, by the owner record each holds; removed only with `apply`. */
+/** The scratch directories of gone processes, by the owner's marker each holds; removed only with `apply`. */
 function deadProcessDirectories(runtime: ICliRuntimeContext, apply: boolean): number {
   const { spill, editor, ephemeralCheckpoints } = runtime.layout.userPaths;
   const editorPrefix = basename(runtime.vocabulary.editorTemporaryDirectoryPrefix);
@@ -262,7 +266,7 @@ function deadProcessDirectories(runtime: ICliRuntimeContext, apply: boolean): nu
     let gone = 0;
     for (const [parent, prefix] of scoped) {
       gone += inspectProcessScopedDirectories(parent, prefix).filter(
-        (entry) => entry.liveness === 'gone',
+        (entry) => entry.holder.liveness === 'gone',
       ).length;
     }
     return gone;
