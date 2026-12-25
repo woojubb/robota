@@ -13,7 +13,8 @@ import { createHostedOrganizationModelAction } from '../hosted/hosted-organizati
 import { createHostedOrganizationGateway } from '../hosted/hosted-organization-gateway.js';
 import { createHostedOrganizationInputTokenCounter } from '../hosted/hosted-organization-token-counter.js';
 
-it.each(['chat-completions', 'responses'] as const)('runs the stock hosted worker through durable company admission, HTTP provider, audit and final accounting: %s', async (apiSurface) => {
+// A hosted runtime proves its files from the POSIX owner and mode; Windows has neither.
+it.skipIf(process.platform === 'win32').each(['chat-completions', 'responses'] as const)('runs the stock hosted worker through durable company admission, HTTP provider, audit and final accounting: %s', async (apiSurface) => {
   const token = 'task-only-credential-'.padEnd(48, 'x');
   const fixture = await hostedWorkerCliFixture({ providers: { openai: {
     type: 'openai', model: 'gpt-test', apiKey: '$ENV:OPENAI_API_KEY', options: { durableOperations: true, apiSurface },

@@ -91,7 +91,8 @@ async function liveSession(sessionId: string, turns: readonly TScriptedTurn[]) {
   return { session, adapters, scripted, scriptPlayed, messaging, report, asked };
 }
 
-describe('peer_reply end to end', () => {
+// A local peer is admitted by the POSIX owner and mode of its directory; Windows has neither.
+describe.skipIf(process.platform === 'win32')('peer_reply end to end', () => {
   it('delivers B’s answer to A, idle, as a peer turn', async () => {
     const a = await liveSession('A', [{ text: 'thanks' }]);
     const b = await liveSession('B', [

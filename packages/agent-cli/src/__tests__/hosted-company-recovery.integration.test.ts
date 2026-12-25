@@ -16,7 +16,8 @@ import { createHostedOrganizationModelAction } from '../hosted/hosted-organizati
 import { createHostedOrganizationInputTokenCounter } from '../hosted/hosted-organization-token-counter.js';
 import { createHostedOrganizationGateway } from '../hosted/hosted-organization-gateway.js';
 
-it('revokes old authority, restores task files through the stock CLI, and uses fresh workload credentials under current accounting', async () => {
+// A hosted runtime proves its files from the POSIX owner and mode; Windows has neither.
+it.skipIf(process.platform === 'win32')('revokes old authority, restores task files through the stock CLI, and uses fresh workload credentials under current accounting', async () => {
   const token = 'fresh-task-only-'.padEnd(48, 'x');
   const fixture = await hostedWorkerCliFixture({ providers: { openai: { type: 'openai', model: 'gpt-test', apiKey: '$ENV:OPENAI_API_KEY', options: { durableOperations: true, apiSurface: 'chat-completions' } } } }, { taskToken: token });
   // The company side of this test runs here and signs for the runtime: both read the same instant.

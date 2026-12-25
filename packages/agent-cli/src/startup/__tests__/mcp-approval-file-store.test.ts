@@ -88,13 +88,19 @@ describe('the file-backed MCP approval store', () => {
     expect(service.admit(otherRepository).allowed).toBe(true);
   });
 
-  it('writes a file only its owner can read', () => {
-    if (process.platform === 'win32') return;
+  it('keeps the server address out of the file', () => {
+    const path = storePath();
+    new MCPActivationAdmissionService(createFileMcpApprovalStore(path)).approve(request());
+
+    expect(readFileSync(path, 'utf8')).not.toContain('https://mcp.example.test');
+  });
+
+  // The store is closed to others by its mode, which Windows does not have.
+  it.skipIf(process.platform === 'win32')('writes a file only its owner can read', () => {
     const path = storePath();
     new MCPActivationAdmissionService(createFileMcpApprovalStore(path)).approve(request());
 
     expect(statSync(path).mode & 0o777).toBe(0o600);
-    expect(readFileSync(path, 'utf8')).not.toContain('https://mcp.example.test');
   });
 
   it.each([

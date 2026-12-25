@@ -46,9 +46,10 @@ function pruneOldest(directory: string): void {
   for (const file of files.slice(MAX_FILES)) rmSync(join(directory, file.name), { force: true });
 }
 
-function writeAll(fd: number, bytes: Buffer): void {
+function writeAll(fd: number, bytes: Buffer, position: number): void {
   let written = 0;
-  while (written < bytes.length) written += writeSync(fd, bytes, written, bytes.length - written);
+  while (written < bytes.length)
+    written += writeSync(fd, bytes, written, bytes.length - written, position + written);
 }
 
 /**
@@ -56,9 +57,8 @@ function writeAll(fd: number, bytes: Buffer): void {
  * Everything goes through `fd`, the file already open and checked, so the path is never
  * resolved a second time and nothing swapped in at it can be rotated or written.
  *
- * Copy-then-truncate relies on one writer per trail: the serve process of that one session,
- * writing synchronously, so nothing appends between the copy and the truncate. A second writer
- * could lose the lines it appended in that gap.
+ * The trail has one writer: the serve process of that one session, writing synchronously at the
+ * end it just measured. A second writer could overwrite lines or lose them in a rotation.
  */
 function rotate(fd: number, previous: string): void {
   rmSync(previous, { force: true });
@@ -73,7 +73,7 @@ function rotate(fd: number, previous: string): void {
     for (;;) {
       const read = readSync(fd, chunk, 0, chunk.length, position);
       if (read === 0) break;
-      writeAll(out, chunk.subarray(0, read));
+      writeAll(out, chunk.subarray(0, read), position);
       position += read;
     }
   } finally {
@@ -102,15 +102,20 @@ export function createExternalEventAuditRing(
   return (record) => {
     const text = line(record);
     try {
+      // Not opened for appending: Windows refuses to truncate such a file, so it could never rotate.
       const fd = openSync(
         current,
-        constants.O_RDWR | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW,
+        constants.O_RDWR | constants.O_CREAT | constants.O_NOFOLLOW,
         0o600,
       );
       try {
         const bytes = Buffer.from(text);
-        if (fstatSync(fd).size + bytes.length > MAX_FILE_BYTES) rotate(fd, previous);
-        writeAll(fd, bytes);
+        let end = fstatSync(fd).size;
+        if (end + bytes.length > MAX_FILE_BYTES) {
+          rotate(fd, previous);
+          end = 0;
+        }
+        writeAll(fd, bytes, end);
       } finally {
         closeSync(fd);
       }

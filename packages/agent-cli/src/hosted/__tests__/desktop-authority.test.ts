@@ -188,7 +188,8 @@ it('keeps operator approval distinct from drive credentials and fails closed on 
     await revoked.close();
   }
 });
-it('durably consumes pairing and connection credentials, replaces reconnect generations and rejects authority-store rollback', () => {
+// The authority store of hosted execution is proven from the POSIX owner and mode; Windows has neither.
+it.skipIf(process.platform === 'win32')('durably consumes pairing and connection credentials, replaces reconnect generations and rejects authority-store rollback', () => {
   const directory = mkdtempSync(join(tmpdir(), 'desktop-state-'));
   const custody = mkdtempSync(join(tmpdir(), 'desktop-state-anchor-'));
   const anchor = new OrganizationFileLedgerAnchor({ directory: custody, ledger: 'desktop' });

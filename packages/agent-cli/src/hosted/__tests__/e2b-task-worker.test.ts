@@ -63,7 +63,8 @@ async function fixture() {
   };
 }
 
-describe('E2B admitted worker SDK composition', () => {
+// A hosted runtime proves its files from the POSIX owner and mode; Windows has neither.
+describe.skipIf(process.platform === 'win32')('E2B admitted worker SDK composition', () => {
   it('refuses timeout pause even when admission has no checkpoint', async () => {
     const f = await fixture();
     try {

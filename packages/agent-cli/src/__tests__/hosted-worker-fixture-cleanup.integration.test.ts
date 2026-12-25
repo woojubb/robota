@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { hostedWorkerCliFixture } from './helpers/hosted-worker-cli.js';
 
-describe('hosted worker fixture cleanup', () => {
+// A hosted runtime proves its files from the POSIX owner and mode; Windows has neither.
+describe.skipIf(process.platform === 'win32')('hosted worker fixture cleanup', () => {
   it('drains an active run on close', async () => {
     const fixture = await hostedWorkerCliFixture();
     const program = join(fixture.worker, 'heartbeat.mjs');

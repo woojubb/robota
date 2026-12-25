@@ -190,12 +190,16 @@ export function decodeHostedRuntimeConfig(value: unknown): IHostedRuntimeConfig 
 /** Missing hosted capabilities never become the local opt-out or an OS sandbox. */
 export function readHostedRuntimeConfig(
   environment: TConfigEnvironment,
+  platform: string = process.platform,
 ): IHostedRuntimeConfig | undefined {
   const posture = environment.PRODUCT_RUNTIME_POSTURE;
   const file = environment.PRODUCT_HOSTED_RUNTIME_CONFIG;
   if ((posture === undefined || posture === 'local') && file === undefined) return undefined;
   if (posture !== 'hosted')
     throw hostedAdmissionError('deployment configuration cannot opt out of hosted posture');
+  // Deployment files and stores are proven from the POSIX owner and mode; Windows reports neither.
+  if (platform === 'win32')
+    throw hostedAdmissionError('hosted posture needs a Linux or macOS host; Windows cannot run it');
   if (typeof file !== 'string' || file.length === 0) {
     throw hostedAdmissionError('mandatory worker and broker deployment configuration is missing');
   }
