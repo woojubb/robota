@@ -127,10 +127,9 @@ describe('createHttpTransport', () => {
 
 describe('the decision is resolved once', () => {
   it('requires the credential it minted, not a second one', async () => {
-    // The transport resolved admission at construction and then rebuilt a CONFIG for the routes to
-    // resolve again. Two resolutions of one decision: harmless while a token was given, and a fresh
-    // mint on the second pass if the first had opened without a reason — so the credential the host
-    // was handed by `getAdmissionToken()` would not be the one the routes required.
+    // The transport resolves admission once, at construction, and passes that resolution on to the
+    // routes. Resolving the config again for them would mint a second token, so the credential the
+    // host is handed by `getAdmissionToken()` would not be the one the routes require.
     const transport = createHttpTransport();
     transport.attach(createMockSession());
     await transport.start();

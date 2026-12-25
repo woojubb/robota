@@ -1,8 +1,8 @@
 /**
  * The replay path's backpressure budget REACHES production.
  *
- * `attachSession` gives the bridge its channel's backpressure reading. Without it the replay burst
- * would run unbudgeted while every other outbound path on the same connection is guarded.
+ * `attachSession` gives the bridge its channel's backpressure reading. Without it nothing the
+ * bridge sends on that channel would have a budget, the replay burst included.
  *
  * This case asserts the BEHAVIOUR, not the wiring: that an option is handed over does not show that
  * anything acts on it. What can fail is a peer over budget going unclosed.

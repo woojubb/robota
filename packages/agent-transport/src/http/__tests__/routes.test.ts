@@ -12,18 +12,6 @@ import type { IHttpTransportSession } from '../http-session.js';
 import type { IInteractiveSession, ITurnHandle } from '@robota-sdk/agent-interface/session';
 
 /**
- * Built on the PUBLISHED conformant double, not a cast.
- *
- * It WAS a cast — `{ … } as unknown as IInteractiveSession` — and `/submit` refusing a session that
- * cannot name itself is what exposed it: the cast omitted `getSession`, so five cases got a 500.
- * That is the cast working exactly as this file's other double already warns it does — "a partial
- * re-implementation nothing checks against the real thing", compiling whatever it happens to
- * contain and silently missing whatever the contract gains later.
- *
- * The overrides are typed at their own sites for the same reason `createHonestSession` narrows
- * each: `as never` or a blanket cast would defeat what the published double is for.
- */
-/**
  * `submit` answers with a TURN HANDLE whose `completed` always settles. The honest stubs answer
  * with one too — an empty result, since no case here reads the handle (the route relays EVENTS) —
  * so the suite compiles against the contract.
@@ -40,6 +28,17 @@ function stubHandle(turnId: string): ITurnHandle {
   };
 }
 
+/**
+ * Built on the PUBLISHED conformant double, not a cast.
+ *
+ * A cast — `{ … } as unknown as IInteractiveSession` — is a partial re-implementation nothing
+ * checks against the real thing: it compiles whatever it happens to contain and silently misses
+ * whatever the contract gains later. One that left out `getSession`, for example, would get a 500
+ * from `/submit`, which refuses a session that cannot name itself.
+ *
+ * The overrides are typed at their own sites for the same reason `createHonestSession` narrows
+ * each: `as never` or a blanket cast would defeat what the published double is for.
+ */
 function createMockSession(overrides?: Partial<IInteractiveSession>) {
   return createTestInteractiveSession({
     submit: vi.fn() as unknown as IInteractiveSession['submit'],
@@ -530,9 +529,9 @@ describe('HTTP Transport Routes', () => {
 
   /**
    * The load-bearing case: a client that disconnects MID-STREAM (before any terminal event). The
-   * pre-fix code ran cleanup only after `await done`, and `done` resolved solely on complete/interrupted/error
-   * — so a disconnect leaked every listener forever. The fix's `stream.onAbort` must cancel the run
-   * (`session.abort()`) and unblock `done` so the `finally` teardown runs.
+   * teardown runs after `await done`, and no complete/interrupted/error need come to settle it. So
+   * `stream.onAbort` must cancel the run (`session.abort()`) and settle `done` itself; otherwise a
+   * disconnect could leak every listener and hold the claim forever.
    */
   it('POST /submit tears down + aborts the run when the client disconnects mid-stream', async () => {
     const handlers = new Map<string, Set<(data: unknown) => void>>();

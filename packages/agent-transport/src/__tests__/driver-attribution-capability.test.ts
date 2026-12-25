@@ -10,8 +10,9 @@ import type { IInteractiveSession, TDriverId } from '@robota-sdk/agent-interface
 /**
  * Why driver attribution is a REQUIRED member of the contract.
  *
- * With an optional `getActiveDriverId?()`, a consumer reading `session.getActiveDriverId?.()` would
- * get the same `undefined` for two entirely different situations:
+ * With an optional `getActiveDriverId?()`, a consumer that wants the id or nothing reads
+ * `session.getActiveDriverId?.() ?? undefined`, and gets the same `undefined` for two entirely
+ * different situations:
  *
  * - the host DOES attribute turns and no driver is active right now, and
  * - the host does not implement attribution at all.

@@ -214,8 +214,8 @@ describe('`open` takes a written reason here too', () => {
   });
 
   it('accepts one that says why', () => {
-    // Without this, a transport that refused every open config would pass too, and that is not the
-    // decision — an open transport is legitimate, it just has to be chosen out loud.
+    // The case above alone would also pass for a transport that refused every open config. That is
+    // not the decision — an open transport is legitimate, it just has to be chosen out loud.
     expect(
       () => new WsTransport({ port: 0, open: true, openReason: 'loopback only — no remote peer' }),
     ).not.toThrow();
