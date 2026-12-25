@@ -1,12 +1,14 @@
 /** @jest-environment node */
-import { waitFor } from '../../test-support/wait-for';
 import { createIdentityContext } from '@robota-sdk/agent-remote-pairing';
 const testIdentity = createIdentityContext('test-product');
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-
-import { createRtcSessionClient, type TRtcConnectionStatus } from '../rtc-session-client';
+import {
+  createRtcSessionClient,
+  type TDeviceCredentialOutcome,
+  type TRtcConnectionStatus,
+} from '../rtc-session-client';
 
 import {
   exportPublicKey,
@@ -15,7 +17,7 @@ import {
 } from '@robota-sdk/agent-remote-pairing';
 
 import type { IDeviceCredential, IDeviceCredentialStore } from '../device-credential-store';
-import type { ISignalMessage, ISignalingClient } from '../rtc-signaling';
+import type { ISignalMessage } from '../rtc-signaling';
 import type { startPairingHandshake, TPairingFrame } from '@robota-sdk/agent-remote-pairing';
 import type { TServerMessage } from '@robota-sdk/agent-transport';
 
@@ -48,140 +50,62 @@ function makeFakePeer() {
 }
 
 function makeHandshakeStub(sessionKey = 'k') {
-  let resolveResult!: (v: { sessionKey: string }) => void;
+  const { promise: result, resolve } = Promise.withResolvers<{ sessionKey: string }>();
   const start: typeof startPairingHandshake = (_cryptoContext, options) => {
     options.send({ t: 'pair-nonce', nonce: 'stub' });
-    return {
-      result: new Promise<{ sessionKey: string }>((res) => (resolveResult = res)),
-      onFrame: (_f: TPairingFrame) => {},
-    };
+    return { result, onFrame: (_f: TPairingFrame) => {} };
   };
-  return { start, accept: () => resolveResult({ sessionKey }) };
+  /** Settles after the client, which waits on the same result, has acted on it. */
+  const accept = async (): Promise<void> => {
+    resolve({ sessionKey });
+    await result;
+  };
+  return { start, accept };
 }
 
+/** What a client reported, in order; `next` settles in the report that brings a matching item. */
+function log<T>() {
+  const items: T[] = [];
+  const watchers = new Set<(item: T) => void>();
+  return {
+    items,
+    add(item: T): void {
+      items.push(item);
+      for (const watch of [...watchers]) watch(item);
+    },
+    next(matches: (item: T) => boolean = () => true): Promise<T> {
+      return new Promise((resolve) => {
+        const watch = (item: T): void => {
+          if (!matches(item)) return;
+          watchers.delete(watch);
+          resolve(item);
+        };
+        watchers.add(watch);
+      });
+    },
+  };
+}
+
+/** Every microtask queued so far, and every one those queue, has run once this settles. */
+const macrotask = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
 describe('createRtcSessionClient (answerer glue)', () => {
-  it('answers the offer, pairs, and exposes the session only post-accept', async () => {
-    let onSignal: ((m: ISignalMessage) => void) | null = null;
-    const sentSignals: ISignalMessage[] = [];
-    const fakeSignaling: ISignalingClient = {
-      send: (m) => sentSignals.push(m),
-      onSignal: (h) => {
-        onSignal = h;
-        return () => {};
-      },
-      close: jest.fn(),
-    };
-    const { peer, fireDataChannel } = makeFakePeer();
-    const hs = makeHandshakeStub();
-    const statuses: TRtcConnectionStatus[] = [];
-    const messages: TServerMessage[] = [];
-
-    const client = createRtcSessionClient(
-      {cryptoContext: testIdentity,
-        relayUrl: 'wss://r',
-        rendezvous: 'rv',
-        secret: 's',
-        createSignaling: () => fakeSignaling,
-        createPeer: () => peer as unknown as RTCPeerConnection,
-        startHandshake: hs.start,
-      },
-      { onMessage: (m) => messages.push(m), onStatusChange: (s) => statuses.push(s) },
-    );
-
-    client.connect();
-    expect(statuses).toContain('connecting');
-
-    // Host sends the offer → the client answers.
-    onSignal!({ kind: 'offer', data: { type: 'offer', sdp: OFFER_SDP } });
-    await new Promise((r) => setTimeout(r, 0)); // let the async answer chain run
-    const answer = sentSignals.find((s) => s.kind === 'answer');
-    expect(answer).toBeDefined();
-    expect(peer.createAnswer).toHaveBeenCalled();
-
-    // Data channel opens → pairing phase; nothing exposed yet.
-    const channel = { send: jest.fn(), close: jest.fn(), onmessage: null as unknown };
-    fireDataChannel(channel);
-    expect(statuses).toContain('pairing');
-    (channel.onmessage as (e: { data: string }) => void)({
-      data: JSON.stringify({ type: 'messages', messages: [] }),
-    });
-    expect(messages).toHaveLength(0); // pre-accept non-pairing frame dropped
-
-    // Pairing accepts → get-messages sent; the host operator has not admitted the connection yet.
-    hs.accept();
-    await Promise.resolve();
-    expect(statuses.at(-1)).toBe('awaiting-approval');
-    expect(statuses).not.toContain('connected');
-    expect(JSON.parse((channel.send as ReturnType<typeof jest.fn>).mock.calls.at(-1)![0])).toEqual({
-      type: 'get-messages',
-    });
-    // The host's first session frame is its admission → connected, and session frames are delivered.
-    (channel.onmessage as (e: { data: string }) => void)({
-      data: JSON.stringify({ type: 'text_delta', delta: 'hi' }),
-    });
-    expect(statuses.at(-1)).toBe('connected');
-    expect(messages).toContainEqual({ type: 'text_delta', delta: 'hi' });
-
-    client.disconnect();
-    expect(statuses.at(-1)).toBe('disconnected');
-  });
-
-  it('says the host refused when the channel closes before the host admitted it', async () => {
-    let onSignal: ((m: ISignalMessage) => void) | null = null;
-    const fakeSignaling: ISignalingClient = {
-      send: jest.fn(),
-      onSignal: (h) => {
-        onSignal = h;
-        return () => {};
-      },
-      close: jest.fn(),
-    };
-    const { peer, fireDataChannel } = makeFakePeer();
-    const hs = makeHandshakeStub();
-    const statuses: TRtcConnectionStatus[] = [];
-    const client = createRtcSessionClient(
-      {cryptoContext: testIdentity,
-        relayUrl: 'wss://r',
-        rendezvous: 'rv',
-        secret: 's',
-        createSignaling: () => fakeSignaling,
-        createPeer: () => peer as unknown as RTCPeerConnection,
-        startHandshake: hs.start,
-      },
-      { onMessage: jest.fn(), onStatusChange: (s) => statuses.push(s) },
-    );
-    client.connect();
-    onSignal!({ kind: 'offer', data: { type: 'offer', sdp: OFFER_SDP } });
-    await new Promise((r) => setTimeout(r, 0));
-    const channel = {
-      send: jest.fn(),
-      close: jest.fn(),
-      onmessage: null as unknown,
-      onclose: null as unknown,
-    };
-    fireDataChannel(channel);
-    hs.accept();
-    await Promise.resolve();
-    expect(statuses.at(-1)).toBe('awaiting-approval');
-    // The host operator said no: the host closes the channel without a session frame.
-    (channel.onclose as () => void)();
-    expect(statuses.at(-1)).toBe('refused');
-    expect(statuses).not.toContain('connected');
-    client.disconnect();
-  });
-
   /** A client whose signaling, peers and data channels the test drives, one connection at a time. */
   function harness(extra: Partial<Parameters<typeof createRtcSessionClient>[0]> = {}) {
     const rooms: ((m: ISignalMessage) => void)[] = [];
     const peers: ReturnType<typeof makeFakePeer>[] = [];
-    const statuses: TRtcConnectionStatus[] = [];
+    const signals = log<ISignalMessage>();
+    const statuses = log<TRtcConnectionStatus>();
+    const credentials = log<TDeviceCredentialOutcome>();
+    const messages: TServerMessage[] = [];
     const client = createRtcSessionClient(
-      {cryptoContext: testIdentity,
+      {
+        cryptoContext: testIdentity,
         relayUrl: 'wss://r',
         rendezvous: 'rv',
         secret: 's',
         createSignaling: () => ({
-          send: jest.fn(),
+          send: signals.add,
           onSignal: (h) => {
             rooms.push(h);
             return () => {};
@@ -195,14 +119,22 @@ describe('createRtcSessionClient (answerer glue)', () => {
         },
         ...extra,
       },
-      { onMessage: jest.fn(), onStatusChange: (st) => statuses.push(st) },
+      {
+        onMessage: (m) => messages.push(m),
+        onStatusChange: statuses.add,
+        onCredentialSettled: credentials.add,
+      },
     );
-    /** Offer on the latest room, then open a data channel on the latest peer. */
+    const status = (): TRtcConnectionStatus | undefined => statuses.items.at(-1);
+    const nextStatus = (wanted: TRtcConnectionStatus) => statuses.next((st) => st === wanted);
+    /** Offer on the latest room, and once it is answered, open a data channel on the latest peer. */
     const open = async () => {
+      const answered = signals.next((m) => m.kind === 'answer');
       rooms.at(-1)!({ kind: 'offer', data: { type: 'offer', sdp: OFFER_SDP } });
-      await new Promise((r) => setTimeout(r, 0));
+      await answered;
+      const sent = log<unknown>();
       const channel = {
-        send: jest.fn(),
+        send: (data: string) => sent.add(JSON.parse(data)),
         close: jest.fn(),
         onmessage: null as unknown,
         onclose: null as unknown,
@@ -210,8 +142,6 @@ describe('createRtcSessionClient (answerer glue)', () => {
       peers.at(-1)!.fireDataChannel(channel);
       const deliver = (frame: unknown) =>
         (channel.onmessage as (e: { data: string }) => void)({ data: JSON.stringify(frame) });
-      const sent = () =>
-        (channel.send as ReturnType<typeof jest.fn>).mock.calls.map(([d]) => JSON.parse(d as string));
       return { channel, deliver, sent };
     };
     /** The latest peer's connection moves to `state`. */
@@ -223,20 +153,72 @@ describe('createRtcSessionClient (answerer glue)', () => {
       fake.connectionState = state;
       fake.onconnectionstatechange();
     };
-    return { client, statuses, peers, rooms, open, drop };
+    return {
+      client,
+      statuses,
+      status,
+      nextStatus,
+      credentials,
+      messages,
+      peers,
+      rooms,
+      open,
+      drop,
+    };
   }
+
+  it('answers the offer, pairs, and exposes the session only post-accept', async () => {
+    const hs = makeHandshakeStub();
+    const h = harness({ startHandshake: hs.start });
+
+    h.client.connect();
+    expect(h.statuses.items).toContain('connecting');
+
+    // Host sends the offer → the client answers; the data channel opens → pairing, nothing exposed yet.
+    const { deliver, sent } = await h.open();
+    expect(h.peers[0]!.peer.createAnswer).toHaveBeenCalled();
+    expect(h.status()).toBe('pairing');
+    deliver({ type: 'messages', messages: [] });
+    expect(h.messages).toHaveLength(0); // pre-accept non-pairing frame dropped
+
+    // Pairing accepts → get-messages sent; the host operator has not admitted the connection yet.
+    await hs.accept();
+    expect(h.status()).toBe('awaiting-approval');
+    expect(h.statuses.items).not.toContain('connected');
+    expect(sent.items.at(-1)).toEqual({ type: 'get-messages' });
+    // The host's first session frame is its admission → connected, and session frames are delivered.
+    deliver({ type: 'text_delta', delta: 'hi' });
+    expect(h.status()).toBe('connected');
+    expect(h.messages).toContainEqual({ type: 'text_delta', delta: 'hi' });
+
+    h.client.disconnect();
+    expect(h.status()).toBe('disconnected');
+  });
+
+  it('says the host refused when the channel closes before the host admitted it', async () => {
+    const hs = makeHandshakeStub();
+    const h = harness({ startHandshake: hs.start });
+    h.client.connect();
+    const { channel } = await h.open();
+    await hs.accept();
+    expect(h.status()).toBe('awaiting-approval');
+    // The host operator said no: the host closes the channel without a session frame.
+    (channel.onclose as () => void)();
+    expect(h.status()).toBe('refused');
+    expect(h.statuses.items).not.toContain('connected');
+    h.client.disconnect();
+  });
 
   it('a first connection lost before the host admitted it fails; a passing blip does not', async () => {
     const hs = makeHandshakeStub();
     const h = harness({ startHandshake: hs.start });
     h.client.connect();
     const { deliver } = await h.open();
-    hs.accept();
-    await Promise.resolve();
+    await hs.accept();
     h.drop('disconnected');
-    expect(h.statuses.at(-1)).toBe('awaiting-approval');
+    expect(h.status()).toBe('awaiting-approval');
     deliver({ type: 'messages', messages: [] });
-    expect(h.statuses.at(-1)).toBe('connected');
+    expect(h.status()).toBe('connected');
 
     h.client.disconnect();
 
@@ -244,34 +226,40 @@ describe('createRtcSessionClient (answerer glue)', () => {
     const lost = harness({ startHandshake: hs2.start });
     lost.client.connect();
     await lost.open();
-    hs2.accept();
-    await Promise.resolve();
+    await hs2.accept();
     lost.drop('failed');
-    expect(lost.statuses.at(-1)).toBe('failed');
-    expect(lost.statuses).not.toContain('refused');
+    expect(lost.status()).toBe('failed');
+    expect(lost.statuses.items).not.toContain('refused');
   });
 
-  /** A device paired, enrolled and admitted once, so a drop reconnects warm. */
-  async function warmPaired(extra: Partial<Parameters<typeof createRtcSessionClient>[0]> = {}) {
-    const hostKey = await generateIdentityKeyPair(true);
-    const hostSpki = await exportPublicKey(hostKey.publicKey);
+  /** A credential store in memory; `save` can be made to fail. */
+  function memoryCredentials() {
     const saved = new Map<string, IDeviceCredential>();
-    const deviceCredentials: IDeviceCredentialStore = {
+    const store: IDeviceCredentialStore = {
       get: async (origin, host) => saved.get(`${origin}|${host}`),
       save: async (origin, host, credential) => void saved.set(`${origin}|${host}`, credential),
       remove: async (origin, host) => void saved.delete(`${origin}|${host}`),
     };
+    return { saved, store };
+  }
+
+  /** A device paired and admitted once, its enrollment settled, so a drop reconnects warm. */
+  async function warmPaired(extra: Partial<Parameters<typeof createRtcSessionClient>[0]> = {}) {
+    const hostKey = await generateIdentityKeyPair(true);
+    const hostSpki = await exportPublicKey(hostKey.publicKey);
     // A real session key: the reconnect seed is derived from it.
     const hs = makeHandshakeStub('A'.repeat(43));
     const startReconnect = (() => ({
       result: Promise.resolve(),
       onFrame: () => {},
     })) as unknown as typeof startDeviceReconnect;
+    // Each room wait ends only when the test releases it.
+    const waits = log<() => void>();
     const h = harness({
       startHandshake: hs.start,
-      deviceCredentials,
+      deviceCredentials: memoryCredentials().store,
       startReconnect,
-      reconnectRoomWaitMs: 50,
+      sleep: () => new Promise<void>((resolve) => waits.add(resolve)),
       ...extra,
     });
 
@@ -279,164 +267,170 @@ describe('createRtcSessionClient (answerer glue)', () => {
     h.client.connect();
     const first = await h.open();
     // The device keypair is built async; the gate starts pairing once it exists.
-    await waitFor(() => expect(first.sent()).toContainEqual({ t: 'pair-nonce', nonce: 'stub' }));
-    hs.accept();
-    await Promise.resolve();
+    await first.sent.next((frame) => (frame as { t?: string }).t === 'pair-nonce');
+    await hs.accept();
+    const accepted = h.nextStatus('awaiting-approval');
+    const enrolled = h.credentials.next();
     first.deliver({ t: 'enroll-key', spki: hostSpki });
-    await waitFor(() => expect(h.statuses.at(-1)).toBe('awaiting-approval'));
+    await accepted;
     first.deliver({ type: 'messages', messages: [] });
-    expect(h.statuses.at(-1)).toBe('connected');
-    await waitFor(() => expect(saved.size).toBe(1));
-    await new Promise((r) => setTimeout(r, 0)); // the reconnect context is captured after the save
+    expect(h.status()).toBe('connected');
+    const enrollment = await enrolled;
 
-    return { h, first };
+    /** The link drops; settles once the client waits in the room it opened to find the host again. */
+    const dropAndReopen = async () => {
+      const waiting = waits.next();
+      h.drop('disconnected');
+      await waiting;
+    };
+    /** The host answers in the latest room and this side accepts it. */
+    const reaccept = async () => {
+      const reaccepted = h.nextStatus('awaiting-approval');
+      const connection = await h.open();
+      await reaccepted;
+      return connection;
+    };
+    return { h, first, waits, enrollment, dropAndReopen, reaccept };
   }
 
   it('a warm reconnect waits for the host to admit it too, and asks something the host answers', async () => {
-    const { h, first } = await warmPaired();
+    const { h, first, dropAndReopen, reaccept } = await warmPaired();
 
     // The link drops; the client rediscovers the host and reconnects as this device.
-    h.drop('disconnected');
-    await waitFor(() => expect(h.rooms).toHaveLength(2));
-    const second = await h.open();
-    await waitFor(() => expect(h.statuses.at(-1)).toBe('awaiting-approval'));
-    expect(second.sent().slice(-2)).toEqual([
+    await dropAndReopen();
+    expect(h.rooms).toHaveLength(2);
+    const second = await reaccept();
+    expect(second.sent.items.slice(-2)).toEqual([
       { type: 'resume', lastSeq: 0 },
       { type: 'get-executing' },
     ]);
     // The old channel closing late says nothing about this connection.
     (first.channel.onclose as () => void)();
-    expect(h.statuses.at(-1)).toBe('awaiting-approval');
+    expect(h.status()).toBe('awaiting-approval');
     second.deliver({ type: 'executing', executing: false });
-    expect(h.statuses.at(-1)).toBe('connected');
+    expect(h.status()).toBe('connected');
     h.client.disconnect();
   });
 
   it('a link that keeps dropping while approval is pending gives up, instead of asking the operator forever', async () => {
-    const { h } = await warmPaired();
+    const { h, dropAndReopen, reaccept } = await warmPaired();
     // Each reconnect is accepted by this side and then drops before the host answers.
-    for (let cycle = 0; cycle < 12 && h.statuses.at(-1) !== 'failed'; cycle++) {
-      const rooms = h.rooms.length;
-      h.drop('disconnected');
-      await waitFor(() =>
-        expect(h.rooms.length > rooms || h.statuses.at(-1) === 'failed').toBe(true),
-      );
-      if (h.statuses.at(-1) === 'failed') break;
-      await h.open();
-      await waitFor(() => expect(h.statuses.at(-1)).toBe('awaiting-approval'));
+    const failed = h.nextStatus('failed');
+    for (let cycle = 0; cycle < 12 && h.status() !== 'failed'; cycle++) {
+      await Promise.race([dropAndReopen(), failed]);
+      if (h.status() !== 'failed') await reaccept();
     }
-    expect(h.statuses.at(-1)).toBe('failed');
+    expect(h.status()).toBe('failed');
     h.client.disconnect();
   });
 
   it('a drop during an older reconnect loop leaves one live loop, and the current peer survives', async () => {
-    // Each room wait ends only when the test releases it, so the order below is exact.
-    const waits: (() => void)[] = [];
-    const sleep = () => new Promise<void>((resolve) => waits.push(resolve));
-    const { h } = await warmPaired({ sleep });
-    const flush = () => new Promise((r) => setTimeout(r, 0));
+    // Nothing a loop awaits between two rooms leaves the microtask queue, so one macrotask is enough
+    // to see everything a woken loop would do.
+    const deriveRendezvous = jest.fn(
+      async (_context: unknown, _seed: string, counter: number) => `room-${counter}`,
+    );
+    const { h, waits, dropAndReopen, reaccept } = await warmPaired({ deriveRendezvous });
 
     // Loop A reconnects and this side accepts; A is still in its room wait.
-    h.drop('disconnected');
-    await waitFor(() => expect(waits).toHaveLength(1));
+    await dropAndReopen();
     expect(h.rooms).toHaveLength(2);
-    await h.open();
-    await waitFor(() => expect(h.statuses.at(-1)).toBe('awaiting-approval'));
+    await reaccept();
 
     // That link drops too: loop B opens a room of its own and waits in it.
-    h.drop('disconnected');
-    await waitFor(() => expect(waits).toHaveLength(2));
+    await dropAndReopen();
     expect(h.rooms).toHaveLength(3);
     const current = h.peers[2]!.peer;
+    expect(deriveRendezvous).toHaveBeenCalledTimes(2);
 
     // A wakes while B is still waiting: A stops instead of moving on and replacing B's peer.
-    waits[0]!();
-    for (let i = 0; i < 5; i++) await flush();
+    waits.items[0]!();
+    await macrotask();
+    expect(deriveRendezvous).toHaveBeenCalledTimes(2);
     expect(h.rooms).toHaveLength(3);
-    expect(waits).toHaveLength(2);
     expect(current.close).not.toHaveBeenCalled();
 
     // B's connection goes on and is admitted; B's own wait then ends with nothing more to do.
-    const second = await h.open();
-    await waitFor(() => expect(h.statuses.at(-1)).toBe('awaiting-approval'));
+    const second = await reaccept();
     second.deliver({ type: 'executing', executing: false });
-    expect(h.statuses.at(-1)).toBe('connected');
-    waits[1]!();
-    for (let i = 0; i < 5; i++) await flush();
+    expect(h.status()).toBe('connected');
+    waits.items[1]!();
+    await macrotask();
+    expect(deriveRendezvous).toHaveBeenCalledTimes(2);
     expect(h.rooms).toHaveLength(3);
     expect(current.close).not.toHaveBeenCalled();
     h.client.disconnect();
   });
 
+  it('reports a pairing it could not save, and the session goes on', async () => {
+    const error = new Error('storage is full');
+    const { store } = memoryCredentials();
+    const { h, enrollment } = await warmPaired({
+      deviceCredentials: { ...store, save: () => Promise.reject(error) },
+    });
+    expect(enrollment).toEqual({ saved: false, error });
+    expect(h.status()).toBe('connected');
+    h.client.disconnect();
+  });
+
+  it('reports a reconnect whose moved counter it could not save', async () => {
+    const error = new Error('storage is full');
+    const { saved, store } = memoryCredentials();
+    const save = jest.fn(store.save);
+    const { h, enrollment, dropAndReopen, reaccept } = await warmPaired({
+      deviceCredentials: { ...store, save },
+    });
+    expect(enrollment).toEqual({ saved: true });
+
+    let settled = h.credentials.next();
+    await dropAndReopen();
+    await reaccept();
+    expect(await settled).toEqual({ saved: true });
+    expect([...saved.values()]).toMatchObject([{ reconnectCounter: 1 }]);
+
+    save.mockRejectedValueOnce(error);
+    settled = h.credentials.next();
+    await dropAndReopen();
+    await reaccept();
+    expect(await settled).toEqual({ saved: false, error });
+    h.client.disconnect();
+  });
+
   it('takes one offer per connection and ignores any later one', async () => {
-    let onSignal: ((m: ISignalMessage) => void) | null = null;
-    const fakeSignaling: ISignalingClient = {
-      send: jest.fn(),
-      onSignal: (h) => {
-        onSignal = h;
-        return () => {};
-      },
-      close: jest.fn(),
-    };
-    const { peer } = makeFakePeer();
-    const client = createRtcSessionClient(
-      {cryptoContext: testIdentity,
-        relayUrl: 'wss://r',
-        rendezvous: 'rv',
-        secret: 's',
-        createSignaling: () => fakeSignaling,
-        createPeer: () => peer as unknown as RTCPeerConnection,
-        startHandshake: makeHandshakeStub().start,
-      },
-      { onMessage: jest.fn(), onStatusChange: jest.fn() },
-    );
-    client.connect();
+    const h = harness({ startHandshake: makeHandshakeStub().start });
+    h.client.connect();
+    const { peer } = h.peers[0]!;
+    const candidateAdded = new Promise<void>((resolve) => {
+      peer.addIceCandidate.mockImplementation(async () => resolve());
+    });
     // A later offer would add fingerprints the DTLS layer would also accept.
-    onSignal!({ kind: 'offer', data: { type: 'offer', sdp: OFFER_SDP } });
-    onSignal!({ kind: 'offer', data: { type: 'offer', sdp: OFFER_SDP } });
-    await new Promise((r) => setTimeout(r, 0));
+    h.rooms[0]!({ kind: 'offer', data: { type: 'offer', sdp: OFFER_SDP } });
+    h.rooms[0]!({ kind: 'offer', data: { type: 'offer', sdp: OFFER_SDP } });
+    // Signals are handled one at a time, so the candidate is taken after both offers.
+    h.rooms[0]!({ kind: 'ice', data: {} });
+    await candidateAdded;
     expect(peer.setRemoteDescription).toHaveBeenCalledTimes(1);
-    client.disconnect();
+    h.client.disconnect();
   });
 
   it('fails closed on an offer that advertises two different fingerprints', async () => {
-    let onSignal: ((m: ISignalMessage) => void) | null = null;
-    const fakeSignaling: ISignalingClient = {
-      send: jest.fn(),
-      onSignal: (h) => {
-        onSignal = h;
-        return () => {};
-      },
-      close: jest.fn(),
-    };
-    const { peer } = makeFakePeer();
-    const statuses: TRtcConnectionStatus[] = [];
-    const client = createRtcSessionClient(
-      {cryptoContext: testIdentity,
-        relayUrl: 'wss://r',
-        rendezvous: 'rv',
-        secret: 's',
-        createSignaling: () => fakeSignaling,
-        createPeer: () => peer as unknown as RTCPeerConnection,
-        startHandshake: makeHandshakeStub().start,
-      },
-      { onMessage: jest.fn(), onStatusChange: (s) => statuses.push(s) },
-    );
-    client.connect();
-    onSignal!({
+    const h = harness({ startHandshake: makeHandshakeStub().start });
+    h.client.connect();
+    const failed = h.nextStatus('failed');
+    h.rooms[0]!({
       kind: 'offer',
       data: { type: 'offer', sdp: `${OFFER_SDP}a=fingerprint:sha-256 CC:DD\r\n` },
     });
-    await new Promise((r) => setTimeout(r, 0));
-    expect(peer.setRemoteDescription).not.toHaveBeenCalled();
-    expect(statuses.at(-1)).toBe('failed');
+    await failed;
+    expect(h.peers[0]!.peer.setRemoteDescription).not.toHaveBeenCalled();
   });
 
   it('threads iceServers + forceTurn (iceTransportPolicy: relay) into the peer config', () => {
     const iceServers = [{ urls: 'turn:turn.example:3478', username: 'u', credential: 'p' }];
     let peerConfig: RTCConfiguration | undefined;
     createRtcSessionClient(
-      {cryptoContext: testIdentity,
+      {
+        cryptoContext: testIdentity,
         relayUrl: 'wss://r',
         rendezvous: 'rv',
         secret: 's',
@@ -457,7 +451,8 @@ describe('createRtcSessionClient (answerer glue)', () => {
     const statuses: TRtcConnectionStatus[] = [];
     let capturedOnError: (() => void) | undefined;
     const client = createRtcSessionClient(
-      {cryptoContext: testIdentity,
+      {
+        cryptoContext: testIdentity,
         relayUrl: 'wss://r',
         rendezvous: 'rv',
         secret: 's',
