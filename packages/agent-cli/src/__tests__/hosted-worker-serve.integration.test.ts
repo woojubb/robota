@@ -78,5 +78,4 @@ it.skipIf(process.platform === 'win32').each(['normal', 'stdout', 'stderr'] as c
       await fixture.close();
     }
   },
-  60_000,
 );

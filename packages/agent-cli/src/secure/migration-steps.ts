@@ -59,6 +59,8 @@ export interface IStoreMigrationStepOptions {
   readonly platform?: NodeJS.Platform;
   /** Now, in milliseconds, for judging leftovers' age; defaults to the clock. */
   readonly now?: () => number;
+  /** How long git may take to answer for one project root before it counts as unreachable; see {@link discoverProjectRoots}. */
+  readonly statTimeoutMs?: number;
 }
 
 type TTense = 'plan' | 'done';
@@ -456,6 +458,7 @@ function projectsStep(options: IStoreMigrationStepOptions): IMigrationStep {
       const runtime = context.productRuntime;
       const roots = await discoverProjectRoots(runtime, sealer, {
         ...(options.platform === undefined ? {} : { platform: options.platform }),
+        ...(options.statTimeoutMs === undefined ? {} : { statTimeoutMs: options.statTimeoutMs }),
       });
       const tense: TTense = apply ? 'done' : 'plan';
       const lines: string[] = [];

@@ -30,6 +30,7 @@ import {
 } from './helpers/product-runtime.js';
 import { enableSecureConversations } from './helpers/secure-product-state.js';
 import { endSourceRuns, runSource } from './helpers/source-run.js';
+import { startTestRuntimeBroker } from './helpers/test-workspace-root-broker.js';
 
 const repoRoot = fileURLToPath(new URL('../../../..', import.meta.url));
 const launcher = path.join(repoRoot, 'scripts', 'dev', 'agent');
@@ -46,6 +47,8 @@ const repo = path.join(scratch, 'repo');
 const state = path.join(home, '.robota');
 const sessions = path.join(state, 'secure-v1', 'sessions');
 
+let broker: Awaited<ReturnType<typeof startTestRuntimeBroker>> | undefined;
+
 beforeAll(async () => {
   mkdirSync(state, { recursive: true });
   writeFileSync(
@@ -59,6 +62,8 @@ beforeAll(async () => {
     }),
   );
   execFileSync('git', ['init', '--quiet', repo], { env: { ...process.env, HOME: home } });
+  // The commands ask the workspace broker of this state: this one, in place of a start that has a limit.
+  broker = await startTestRuntimeBroker(createBuiltInBinaryRuntime(home));
   await enableSecureConversations(createBuiltInBinaryRuntime(home));
   // One saved session, sealed by print mode, which the commands below must leave alone.
   const seed = await runSource(
@@ -72,6 +77,7 @@ beforeAll(async () => {
 afterEach(endSourceRuns);
 afterAll(async () => {
   await endSourceRuns();
+  await broker?.close();
   rmSync(scratch, { recursive: true, force: true });
 });
 

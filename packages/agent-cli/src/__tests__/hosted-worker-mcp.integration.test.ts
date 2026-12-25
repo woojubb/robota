@@ -154,7 +154,6 @@ startCli({environment:process.env,mcpApprovalStore:store,mcpStdioAuthorities:aut
         await fixture.close();
       }
     },
-    75000,
   );
 });
 
@@ -298,6 +297,5 @@ startCli({environment:process.env,mcpApprovalStore:store, mcpHttpTransportDeps:$
         );
       }
     },
-    75000,
   );
 });

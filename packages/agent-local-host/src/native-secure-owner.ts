@@ -58,6 +58,11 @@ export interface INativeSecureOwnerOptions {
   readonly restrictedHold?: string;
   readonly secret: TNativeOwnerSecret;
   readonly signal: AbortSignal;
+  /**
+   * Until when a runtime may answer, start and admit its owner, in place of the limit each of those
+   * steps has of its own. Opening a link, asking the broker and waiting for another start keep theirs.
+   */
+  readonly deadline?: AbortSignal;
 }
 
 /** The authenticated owner link, and what the caller keeps until its relay is closed. */
@@ -98,6 +103,7 @@ export async function openNativeSecureOwner(options: INativeSecureOwnerOptions):
     throw new Error('Secure conversations are not active for this product state.');
   }
   if (options.signal.aborted) throw new Error('The desktop window is no longer available.');
+  const { deadline } = options;
   const workspace = canonicalDirectory(options.workspace);
   const fencedRoot = secureWorkspaceRoot(workspace);
   if (options.restricted && !options.restrictedHold) {
@@ -132,8 +138,8 @@ export async function openNativeSecureOwner(options: INativeSecureOwnerOptions):
     let selected: { readonly id: string; readonly generation: string };
     try {
       if (options.signal.aborted) throw new Error('The desktop window is no longer available.');
-      const candidates = daemonCandidates(await listSupervisedRuntimes(root));
-      const found = await proveWorkspaceDaemon({ root, workspace, candidates, handover });
+      const candidates = daemonCandidates(await listSupervisedRuntimes(root, { deadline }));
+      const found = await proveWorkspaceDaemon({ root, workspace, candidates, handover, deadline });
       if (found) {
         if ((found.restricted === true) !== options.restricted) {
           throw new Error('The secure daemon uses a different workspace access choice.');
@@ -145,7 +151,9 @@ export async function openNativeSecureOwner(options: INativeSecureOwnerOptions):
           root,
           handover,
           daemonRole: true,
+          deadline,
           start: () => startSpawnerRuntime(workspace, {
+            deadline,
             command: options.command,
             layout: options.runtimeLayout,
             environment: options.environment,
@@ -158,7 +166,7 @@ export async function openNativeSecureOwner(options: INativeSecureOwnerOptions):
     }
     if (options.signal.aborted) throw new Error('The desktop window is no longer available.');
     const { link, grantNeeded } = await openPreparedOwnerLink({
-      root, ...selected, handover, signal: options.signal,
+      root, ...selected, handover, signal: options.signal, deadline,
     });
     if (options.signal.aborted) {
       link.close();
