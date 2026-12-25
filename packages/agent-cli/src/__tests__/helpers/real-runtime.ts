@@ -3,12 +3,19 @@ import { once } from 'node:events';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { listSupervisedRuntimes, stopSupervisedSession } from '@robota-sdk/agent-local-host';
+import {
+  listRegisteredCandidates,
+  stopStartedSupervisedSession,
+  stopSupervisedSession,
+} from '@robota-sdk/agent-local-host';
+import { createSupervisedTestRoot } from '@robota-sdk/agent-local-host/testing';
+import { onTestFinished } from 'vitest';
 
 import { createTestBinaryEnvironment } from './product-runtime.js';
 
 import type { ChildProcess } from 'node:child_process';
 
+import type { ISupervisedTestRoot } from '@robota-sdk/agent-local-host/testing';
 import type { TConfigEnvironment } from '@robota-sdk/product-config';
 
 /**
@@ -56,11 +63,34 @@ export async function stopRuntime(id: string, root: string, deadline: AbortSigna
 }
 
 /**
- * Stops every runtime registered in `root`. A runtime that another process started is no child of the test,
- * and a test that failed early has not learned its id: its registration is what tells of it.
+ * Stops every runtime registered in `root` and waits until each is gone. A runtime that another process
+ * started is no child of the test, and a test that failed early has not learned its id: its registration is
+ * what tells of it. One that is already ending answers no stop, so its exit decides; one that stays is told
+ * after the others have had their turn. `deadline` is the test's own.
  */
-export async function stopRegisteredRuntimes(root: string): Promise<void> {
-  for (const { id, liveness } of await listSupervisedRuntimes(root, { cleanup: true })) {
-    if (liveness === 'alive') await stopSupervisedSession(id, root, undefined, { cleanup: true });
+export async function stopRegisteredRuntimes(root: string, deadline?: AbortSignal): Promise<void> {
+  const stayed: unknown[] = [];
+  for (const { id, liveness, generation } of await listRegisteredCandidates(root)) {
+    if (liveness !== 'alive' || generation === undefined) continue;
+    try {
+      await stopStartedSupervisedSession(id, root, generation, { deadline, cleanup: true });
+    } catch (error) {
+      const now = (await listRegisteredCandidates(root)).find((candidate) => candidate.id === id);
+      if (now?.liveness === 'alive') stayed.push(error);
+    }
   }
+  if (stayed.length > 0) throw new AggregateError(stayed, 'A runtime of the test did not end.');
+}
+
+/** A root for the supervised runtimes of one test: the runner stops those registered in it, then removes it. */
+export function openSupervisedTestRoot(deadline: AbortSignal): Omit<ISupervisedTestRoot, 'remove'> {
+  const { scratch, root, remove } = createSupervisedTestRoot();
+  onTestFinished(async () => {
+    try {
+      await stopRegisteredRuntimes(root, deadline);
+    } finally {
+      remove();
+    }
+  });
+  return { scratch, root };
 }

@@ -1,7 +1,8 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { HostedRuntimeController } from '../hosted-runtime-controller.js';
+import { endChild } from '../../__tests__/helpers/real-runtime.js';
 import { drivenClock, hostedFixture } from './hosted-fixture.js';
 import type { IHostedRuntimeExecutor } from '../hosted-runtime-types.js';
 
@@ -9,6 +10,7 @@ import type { IHostedRuntimeExecutor } from '../hosted-runtime-types.js';
 const REFRESH_MS = 5000;
 
 const fixtures: Awaited<ReturnType<typeof hostedFixture>>[] = [];
+const children: ChildProcess[] = [];
 async function fixture() {
   const clock = drivenClock();
   const value = await hostedFixture({ now: clock.now });
@@ -18,6 +20,8 @@ async function fixture() {
   return { ...value, clock, options };
 }
 afterEach(async () => {
+  // A child runs in the directory of its fixture, so it ends first.
+  for (const child of children.splice(0)) await endChild(child);
   for (const value of fixtures.splice(0)) await value.close();
   vi.restoreAllMocks();
 });
@@ -195,6 +199,7 @@ describe.skipIf(process.platform === 'win32')('hosted runtime ownership and life
       env: {},
       stdio: 'ignore',
     });
+    children.push(child);
     const exited = new Promise<void>((resolve, reject) => {
       child.once('error', reject);
       child.once('exit', () => resolve());
@@ -209,20 +214,15 @@ describe.skipIf(process.platform === 'win32')('hosted runtime ownership and life
       ...value.options,
       createExecutor: async () => ({ run: run.mock, stop, release }),
     });
-    try {
-      const running = controller.run().catch((error: Error) => error);
-      await run.first;
-      value.clock.advance(149);
-      expect(controller.status().state).toBe('running');
-      value.clock.advance(1);
-      expect(((await running) as Error).message).toContain('lifetime exhausted');
-      expect(stop).toHaveBeenCalledOnce();
-      expect(release).toHaveBeenCalledOnce();
-      expect(() => process.kill(child.pid!, 0)).toThrow();
-    } finally {
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-      await exited;
-    }
+    const running = controller.run().catch((error: Error) => error);
+    await run.first;
+    value.clock.advance(149);
+    expect(controller.status().state).toBe('running');
+    value.clock.advance(1);
+    expect(((await running) as Error).message).toContain('lifetime exhausted');
+    expect(stop).toHaveBeenCalledOnce();
+    expect(release).toHaveBeenCalledOnce();
+    expect(() => process.kill(child.pid!, 0)).toThrow();
   });
 
   it('stops active execution when a current broker epoch cannot be verified', async () => {
@@ -272,6 +272,7 @@ describe.skipIf(process.platform === 'win32')('hosted runtime ownership and life
       const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
         cwd: value.directory, env: {}, stdio: 'ignore',
       });
+      children.push(child);
       const exited = new Promise<void>((resolve, reject) => {
         child.once('error', reject); child.once('exit', () => resolve());
       });
@@ -281,19 +282,14 @@ describe.skipIf(process.platform === 'win32')('hosted runtime ownership and life
       const controller = new HostedRuntimeController({ ...value.options,
         createExecutor: async () => ({ run: run.mock, stop, release }),
       });
-      try {
-        const running = controller.run().catch((error: Error) => error);
-        await run.first;
-        value.setUsage({ ...value.usage(), [key]: 2 });
-        value.clock.advance(REFRESH_MS);
-        expect(((await running) as Error).message).toContain('usage limit exhausted');
-        expect(controller.status().usage[key]).toBe(2);
-        expect(stop).toHaveBeenCalledOnce(); expect(release).toHaveBeenCalledOnce();
-        expect(() => process.kill(child.pid!, 0)).toThrow();
-      } finally {
-        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-        await exited;
-      }
+      const running = controller.run().catch((error: Error) => error);
+      await run.first;
+      value.setUsage({ ...value.usage(), [key]: 2 });
+      value.clock.advance(REFRESH_MS);
+      expect(((await running) as Error).message).toContain('usage limit exhausted');
+      expect(controller.status().usage[key]).toBe(2);
+      expect(stop).toHaveBeenCalledOnce(); expect(release).toHaveBeenCalledOnce();
+      expect(() => process.kill(child.pid!, 0)).toThrow();
     },
   );
 

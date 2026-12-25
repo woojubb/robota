@@ -6,18 +6,28 @@ import {
 } from '@robota-sdk/agent-local-host/testing';
 import { afterEach } from 'vitest';
 
+import { stopTestWorkspaceBroker } from '../../__tests__/helpers/approve-test-workspace.js';
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 
 let state: ISupervisedTestRoot | undefined;
-afterEach(() => {
-  state?.remove();
+afterEach(async () => {
+  const ended = state;
   state = undefined;
+  if (ended === undefined) return;
+  await stopTestWorkspaceBroker(inventoryRuntime(ended.scratch));
+  ended.remove();
 });
 
-/** One explicit, disposable product state root per test; no shared durable user state. */
+/**
+ * One explicit, disposable product state root per test; no shared durable user state. A broker that a test
+ * starts for it ends with it.
+ */
 export function createInventoryRuntime() {
   state ??= createSupervisedTestRoot();
-  const root = state.scratch;
+  return inventoryRuntime(state.scratch);
+}
+
+function inventoryRuntime(root: string) {
   return createTestProductRuntime('test-product', {
     PRODUCT_USER_STATE_DIR: root,
     PRODUCT_CACHE_DIR: join(root, 'cache'),

@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { request as httpRequest } from 'node:http';
-import { expect, it, vi } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { organizationGatewayFixture } from './organization-gateway-fixture.js';
 
 function worker(origin: string, token: string) {
@@ -16,6 +16,7 @@ process.on('message', async ({ origin, token, key }) => {
 });
 process.send({ ready: true });
 `], { env: {}, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+  onTestFinished(() => stop(child));
   const ready = new Promise<void>((resolve) => child.once('message', () => resolve()));
   return { child, async call(key = 'duplicate') {
     await ready;

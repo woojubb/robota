@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 vi.mock('../supervised-session-launch.js', () => ({
   launchSupervisedSession: vi.fn(async () => {
@@ -25,8 +25,6 @@ import { launchSupervisedSession } from '../supervised-session-launch.js';
 import { runPreparsedCliCommand } from '../../startup/preparsed-command-routing.js';
 import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 
-import type { ITestBrokerProcess } from '@robota-sdk/agent-local-host/testing';
-
 async function route(
   argv: readonly string[],
   command = 'daemon',
@@ -36,35 +34,32 @@ async function route(
   if (options.launchSucceeds) vi.mocked(launchSupervisedSession).mockResolvedValue({ id: 'synthetic-session' });
   else vi.mocked(launchSupervisedSession).mockRejectedValue(new Error('launch reached'));
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'rs-daemon-restricted-')));
+  onTestFinished(() => rmSync(scratch, { recursive: true, force: true }));
   const cwd = join(scratch, 'project');
   const previousExitCode = process.exitCode;
   vi.stubEnv('HOME', scratch);
   vi.stubEnv('XDG_RUNTIME_DIR', '');
   const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
   const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
-  let broker: ITestBrokerProcess | undefined;
-  try {
-    mkdirSync(cwd);
-    broker = await startTestRuntimeBroker(createTestProductRuntime());
-    if (options.git !== false) execFileSync('git', ['init', '--quiet', cwd]);
-    await runPreparsedCliCommand(
-      { productRuntime: createTestProductRuntime(), providerDefinitions: [] },
-      ['node', 'test-product', command, ...argv],
-      cwd,
-    );
-    return {
-      code: process.exitCode,
-      err: stderr.mock.calls.map(([text]) => String(text)).join(''),
-      out: stdout.mock.calls.map(([text]) => String(text)).join(''),
-    };
-  } finally {
+  onTestFinished(() => {
     stdout.mockRestore();
     stderr.mockRestore();
-    await broker?.close();
     vi.unstubAllEnvs();
     process.exitCode = previousExitCode;
-    rmSync(scratch, { recursive: true, force: true });
-  }
+  });
+  mkdirSync(cwd);
+  await startTestRuntimeBroker(createTestProductRuntime());
+  if (options.git !== false) execFileSync('git', ['init', '--quiet', cwd]);
+  await runPreparsedCliCommand(
+    { productRuntime: createTestProductRuntime(), providerDefinitions: [] },
+    ['node', 'test-product', command, ...argv],
+    cwd,
+  );
+  return {
+    code: process.exitCode,
+    err: stderr.mock.calls.map(([text]) => String(text)).join(''),
+    out: stdout.mock.calls.map(([text]) => String(text)).join(''),
+  };
 }
 
 /** Where this product looks for a project's settings, in the spelling its notice has. */

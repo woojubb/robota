@@ -3,6 +3,7 @@ import { sign } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { onTestFinished } from 'vitest';
 import { OrganizationAudit, OrganizationFileLedgerAnchor } from '@robota-sdk/agent-organization-host';
 import { organizationClock, organizationOwnerAuditFixture, organizationOwnerFixture } from './organization-owner-fixture.js';
 import { HostedOrganizationControl } from '../hosted-organization-control.js';
@@ -29,7 +30,9 @@ export async function organizationGatewayFixture(options: { idempotency?: boolea
   const address = ingress.address(); if (!address || typeof address === 'string') throw new Error('missing address');
   const origin = `http://127.0.0.1:${address.port}`;
   const custody = mkdtempSync(join(tmpdir(), 'company-anchor-'));
+  onTestFinished(() => rmSync(custody, { recursive: true, force: true }));
   const content = mkdtempSync(join(tmpdir(), 'company-content-'));
+  onTestFinished(() => rmSync(content, { recursive: true, force: true }));
   const owner = organizationOwnerFixture(new OrganizationFileLedgerAnchor({ directory: custody, ledger: 'company' }), { audience: origin, modelResource: 'model' });
   const a = organizationOwnerAuditFixture();
   const incidents: Array<{ kind: string; resources: readonly string[]; operationDigest?: string }> = []; const terminations: string[] = [];

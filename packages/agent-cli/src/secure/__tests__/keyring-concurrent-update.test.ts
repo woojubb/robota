@@ -7,8 +7,9 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { readBootId } from '@robota-sdk/agent-core/node';
-import { expect, it } from 'vitest';
+import { expect, it, onTestFinished } from 'vitest';
 import { createKeyringFileStore, KeyringStoreError } from '@robota-sdk/agent-local-host';
+import { endChild } from '../../__tests__/helpers/real-runtime.js';
 import { fixtureKeyring } from './helpers.js';
 
 const source = new URL('../../../../agent-local-host/src/index.ts', import.meta.url).href;
@@ -32,6 +33,7 @@ async function insideItsWrite(child: ReturnType<typeof spawn>): Promise<void> {
 
 it('does not admit a second update while a slow live writer holds the lock', async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'keyring-concurrent-update-')));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   const path = join(root, 'secure', 'keyring.json');
   const { keyring } = await fixtureKeyring();
   createKeyringFileStore({ root, path }).create(keyring);
@@ -57,31 +59,25 @@ it('does not admit a second update while a slow live writer holds the lock', asy
     ['--import', tsx, '--conditions=product-source', '--input-type=module', '-e', slow, root, path],
     { cwd: root, env, stdio: ['pipe', 'pipe', 'pipe', 'pipe'] },
   );
+  onTestFinished(() => endChild(child));
   const completion = once(child, 'close');
   // Every lock is past this bound, so only the writer being alive keeps the second update out.
   const contender = createKeyringFileStore({ root, path, lockStaleAfterMs: -1 });
-  let exitCode: number | null = null;
-  try {
-    await insideItsWrite(child);
-    const current = contender.load();
-    if (current.status !== 'present') throw new Error('The keyring is missing.');
-    const changed = { ...current.keyring, slots: [...current.keyring.slots].reverse() };
-    expect(() => contender.save(changed, current.keyring)).toThrow(
-      expect.objectContaining<Partial<KeyringStoreError>>({ code: 'busy' }),
-    );
-  } finally {
-    child.stdin?.end('x');
-    try {
-      [exitCode] = await completion;
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  }
+  await insideItsWrite(child);
+  const current = contender.load();
+  if (current.status !== 'present') throw new Error('The keyring is missing.');
+  const changed = { ...current.keyring, slots: [...current.keyring.slots].reverse() };
+  expect(() => contender.save(changed, current.keyring)).toThrow(
+    expect.objectContaining<Partial<KeyringStoreError>>({ code: 'busy' }),
+  );
+  child.stdin?.end('x');
+  const [exitCode] = await completion;
   expect(exitCode).toBe(0);
 });
 
 it('recovers a keyring update after a process holding the guard is terminated', async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'keyring-process-exit-')));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   const path = join(root, 'secure', 'keyring.json');
   const { keyring } = await fixtureKeyring();
   const store = createKeyringFileStore({ root, path });
@@ -116,35 +112,31 @@ it('recovers a keyring update after a process holding the guard is terminated', 
     ],
     { cwd: root, env, stdio: ['pipe', 'pipe', 'pipe', 'pipe'] },
   );
+  onTestFinished(() => endChild(child));
   const completion = once(child, 'close');
-  try {
-    await insideItsWrite(child);
-    child.kill('SIGKILL');
-    await completion;
-    const changed = { ...keyring, slots: [...keyring.slots].reverse() };
-    if (readBootId() === undefined) {
-      // Where the system names no boot (Windows), nothing proves that the dead writer ran on this
-      // machine, so what it left holds the next update off until it is old. No lock is old to `patient`.
-      const patient = createKeyringFileStore({
-        root,
-        path,
-        lockStaleAfterMs: Number.POSITIVE_INFINITY,
-      });
-      expect(() => patient.save(changed, keyring)).toThrow(
-        expect.objectContaining<Partial<KeyringStoreError>>({ code: 'busy' }),
-      );
-      for (const name of readdirSync(join(root, 'secure'))) {
-        if (!/\.(?:lock|tmp)$/u.test(name)) continue;
-        const left = join(root, 'secure', name);
-        const longAgo = new Date(statSync(left).mtimeMs - 10 * 60_000);
-        utimesSync(left, longAgo, longAgo);
-      }
+  await insideItsWrite(child);
+  child.kill('SIGKILL');
+  await completion;
+  const changed = { ...keyring, slots: [...keyring.slots].reverse() };
+  if (readBootId() === undefined) {
+    // Where the system names no boot (Windows), nothing proves that the dead writer ran on this
+    // machine, so what it left holds the next update off until it is old. No lock is old to `patient`.
+    const patient = createKeyringFileStore({
+      root,
+      path,
+      lockStaleAfterMs: Number.POSITIVE_INFINITY,
+    });
+    expect(() => patient.save(changed, keyring)).toThrow(
+      expect.objectContaining<Partial<KeyringStoreError>>({ code: 'busy' }),
+    );
+    for (const name of readdirSync(join(root, 'secure'))) {
+      if (!/\.(?:lock|tmp)$/u.test(name)) continue;
+      const left = join(root, 'secure', name);
+      const longAgo = new Date(statSync(left).mtimeMs - 10 * 60_000);
+      utimesSync(left, longAgo, longAgo);
     }
-    store.save(changed, keyring);
-    expect(store.load()).toEqual({ status: 'present', keyring: changed });
-    expect(readdirSync(join(root, 'secure')).sort()).toEqual(['keyring.guard', 'keyring.json']);
-  } finally {
-    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-    rmSync(root, { recursive: true, force: true });
   }
+  store.save(changed, keyring);
+  expect(store.load()).toEqual({ status: 'present', keyring: changed });
+  expect(readdirSync(join(root, 'secure')).sort()).toEqual(['keyring.guard', 'keyring.json']);
 });

@@ -3,7 +3,7 @@ import { sign } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, onTestFinished } from 'vitest';
 import { z } from 'zod';
 import { createAgentSystemCommand } from '@robota-sdk/agent-product/command';
 import { createProviderSafeModelCommandToolName } from '@robota-sdk/agent-framework';
@@ -96,7 +96,9 @@ hostedIt(
     // The company side of this test runs here and signs for the runtime: both read the same instant.
     const clock = organizationClock(fixture.now);
     const custody = mkdtempSync(join(tmpdir(), 'public-child-anchor-'));
+    onTestFinished(() => rmSync(custody, { recursive: true, force: true }));
     const content = mkdtempSync(join(tmpdir(), 'public-child-payload-'));
+    onTestFinished(() => rmSync(content, { recursive: true, force: true }));
     const target = join(fixture.worker, 'public-child.txt');
     writeFileSync(target, 'before-public-child');
     const command = createAgentSystemCommand();
@@ -118,6 +120,7 @@ hostedIt(
         modelResource: 'model',
       },
     );
+    onTestFinished(() => owner.cleanup());
     const a = organizationOwnerAuditFixture();
     const calls: Array<{
       key: string | undefined;
@@ -266,6 +269,10 @@ hostedIt(
         response.end(JSON.stringify({ error: { message: 'unexpected public child probe stage' } }));
       }
     });
+    onTestFinished(() => {
+      upstream.closeAllConnections();
+      return new Promise<void>((resolve) => upstream.close(() => resolve()));
+    });
     await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve));
     const address = upstream.address();
     if (!address || typeof address === 'string') throw new Error('no address');
@@ -323,6 +330,7 @@ hostedIt(
         },
       },
     });
+    onTestFinished(() => control.close());
     const gateway = createHostedOrganizationGateway({
       control,
       ledger: owner.ledger,
@@ -343,125 +351,115 @@ hostedIt(
     fixture.f.setModelHandler(async (request, response) => {
       gateway(request, response);
     });
-    try {
-      const result = await fixture.run([
-        '-p',
-        'PARENT_PUBLIC_CHILD_PROBE: delegate one child and wait for its result',
-        '--permission-mode',
-        'bypassPermissions',
-        '--no-session-persistence',
-        '--max-turns',
-        '8',
-      ]);
-      expect(failures, `${result.stdout}\n${result.stderr}`).toEqual([]);
-      expect(result.status, result.stderr).toBe(0);
-      expect(result.stdout).toContain('PARENT_PUBLIC_CHILD_DONE');
-      expect(stages.sort()).toEqual([
-        'child:0',
-        'child:1',
-        'child:2',
-        'parent:0',
-        'parent:1',
-        'parent:2',
-      ]);
-      expect(readFileSync(target, 'utf8')).toBe('after-public-child');
-      expect(calls).toHaveLength(6);
-      expect(countedBodies).toHaveLength(6);
-      expect(countedBodies).toEqual(expect.arrayContaining(calls.map((call) => call.body)));
-      expect(new Set(calls.map((call) => call.key)).size).toBe(6);
-      for (const call of calls) {
-        expect(call.key).toMatch(/^[a-f0-9]{64}$/u);
-        expect(call.authorization).toBe('Bearer private-upstream-canary');
-        expect(call.body.stream).toBe(false);
-      }
-      expect(owner.ledger.grantOperationCount(owner.grant.id)).toBe(6);
-      const budgets = [
-        owner.ledger.budgetState('grant', owner.grant.id),
-        owner.ledger.budgetState('task', owner.grant.tenant, owner.grant.task),
-        owner.ledger.budgetState('tenant', owner.grant.tenant),
-        owner.ledger.budgetState('global'),
-      ];
-      for (const budget of budgets) {
-        expect(budget.spent).toEqual({
-          tokens: 12,
-          costMicros: 12,
-          timeMs: 2 * TIMED_CALL_MS,
-        });
-        expect(budget.held).toEqual({ tokens: 0, timeMs: 0, costMicros: 0 });
-        expect(budget.active).toBe(0);
-      }
-      const dispatches = a.entries.filter((entry) => entry.event.phase === 'dispatch');
-      expect(dispatches).toHaveLength(6);
-      expect(a.entries).toHaveLength(12);
-      expect(incidents).toEqual([]);
-      for (const dispatch of dispatches) {
-        expect(
-          a.entries
-            .filter((entry) => entry.event.operationDigest === dispatch.event.operationDigest)
-            .map((entry) => entry.event.phase),
-        ).toEqual(['dispatch', 'complete']);
-        const operation = await payloads.operation(owner.grant.id, dispatch.event.operationDigest);
-        expect(operation).toMatchObject({
-          grantId: owner.grant.id,
-          actor: config.identity.actor,
-          tenant: config.identity.tenant,
-          task: config.identity.task,
-        });
-      }
-      expect(new Set(dispatches.map((entry) => entry.event.operationDigest)).size).toBe(6);
-      expect(JSON.parse(readFileSync(fixture.usageReceipt, 'utf8'))).toEqual({
-        state: 'stopped',
-        usage: { sessions: 1, modelCalls: 6, modelTokens: 12, costMicros: 12 },
-      });
-      const processText = readFileSync(fixture.processes, 'utf8');
-      const processes = processText
-        .trim()
-        .split('\n')
-        .map((line) => processRecord.parse(JSON.parse(line)));
-      const children = processes.filter((record) => record.ipc);
-      expect(children).toHaveLength(1);
-      const child = children[0];
-      expect(child).toBeDefined();
-      expect(processes.some((record) => record.pid === child?.ppid && !record.ipc)).toBe(true);
-      for (const record of processes) {
-        expect(record.cwd).toBe(fixture.worker);
-        if (record.environment.PRODUCT_CONFIG_FILE !== undefined)
-          expect(
-            record.environment.PRODUCT_CONFIG_FILE.startsWith(`${fixture.f.directory}${sep}`),
-          ).toBe(true);
-        // The process probe runs before the main worker loads its explicit product config file.
-        const runtime = resolveCliRuntimeContext({ environment: record.environment });
-        for (const key of [
-          'HOME',
-          'PRODUCT_USER_STATE_DIR',
-          'PRODUCT_CACHE_DIR',
-          'PRODUCT_LOG_DIR',
-        ]) {
-          const value = runtime.environment[key];
-          expect(typeof value, `${record.ipc ? 'child' : 'worker'} ${key}`).toBe('string');
-          expect(value?.startsWith(`${fixture.f.directory}${sep}`)).toBe(true);
-        }
-        expect(record.environment.OPENAI_API_KEY).toBe(token);
-        expect(record.environment.OPENAI_BASE_URL).toBe(
-          new URL('/v1', config.broker.endpoint).href,
-        );
-        expect(record.environment).not.toHaveProperty('ROBOTA_USER_STATE_DIR');
-      }
-      expect(
-        `${processText}${JSON.stringify(a.entries)}${result.stdout}${result.stderr}`,
-      ).not.toContain('private-upstream-canary');
-      expect(`${processText}${result.stdout}${result.stderr}`).not.toContain(
-        'runtime-upstream-canary',
-      );
-      expect(processText).not.toContain(upstreamEndpoint);
-    } finally {
-      await control.close();
-      owner.cleanup();
-      await fixture.close();
-      upstream.closeAllConnections();
-      await new Promise<void>((resolve) => upstream.close(() => resolve()));
-      rmSync(custody, { recursive: true, force: true });
-      rmSync(content, { recursive: true, force: true });
+    const result = await fixture.run([
+      '-p',
+      'PARENT_PUBLIC_CHILD_PROBE: delegate one child and wait for its result',
+      '--permission-mode',
+      'bypassPermissions',
+      '--no-session-persistence',
+      '--max-turns',
+      '8',
+    ]);
+    expect(failures, `${result.stdout}\n${result.stderr}`).toEqual([]);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('PARENT_PUBLIC_CHILD_DONE');
+    expect(stages.sort()).toEqual([
+      'child:0',
+      'child:1',
+      'child:2',
+      'parent:0',
+      'parent:1',
+      'parent:2',
+    ]);
+    expect(readFileSync(target, 'utf8')).toBe('after-public-child');
+    expect(calls).toHaveLength(6);
+    expect(countedBodies).toHaveLength(6);
+    expect(countedBodies).toEqual(expect.arrayContaining(calls.map((call) => call.body)));
+    expect(new Set(calls.map((call) => call.key)).size).toBe(6);
+    for (const call of calls) {
+      expect(call.key).toMatch(/^[a-f0-9]{64}$/u);
+      expect(call.authorization).toBe('Bearer private-upstream-canary');
+      expect(call.body.stream).toBe(false);
     }
+    expect(owner.ledger.grantOperationCount(owner.grant.id)).toBe(6);
+    const budgets = [
+      owner.ledger.budgetState('grant', owner.grant.id),
+      owner.ledger.budgetState('task', owner.grant.tenant, owner.grant.task),
+      owner.ledger.budgetState('tenant', owner.grant.tenant),
+      owner.ledger.budgetState('global'),
+    ];
+    for (const budget of budgets) {
+      expect(budget.spent).toEqual({
+        tokens: 12,
+        costMicros: 12,
+        timeMs: 2 * TIMED_CALL_MS,
+      });
+      expect(budget.held).toEqual({ tokens: 0, timeMs: 0, costMicros: 0 });
+      expect(budget.active).toBe(0);
+    }
+    const dispatches = a.entries.filter((entry) => entry.event.phase === 'dispatch');
+    expect(dispatches).toHaveLength(6);
+    expect(a.entries).toHaveLength(12);
+    expect(incidents).toEqual([]);
+    for (const dispatch of dispatches) {
+      expect(
+        a.entries
+          .filter((entry) => entry.event.operationDigest === dispatch.event.operationDigest)
+          .map((entry) => entry.event.phase),
+      ).toEqual(['dispatch', 'complete']);
+      const operation = await payloads.operation(owner.grant.id, dispatch.event.operationDigest);
+      expect(operation).toMatchObject({
+        grantId: owner.grant.id,
+        actor: config.identity.actor,
+        tenant: config.identity.tenant,
+        task: config.identity.task,
+      });
+    }
+    expect(new Set(dispatches.map((entry) => entry.event.operationDigest)).size).toBe(6);
+    expect(JSON.parse(readFileSync(fixture.usageReceipt, 'utf8'))).toEqual({
+      state: 'stopped',
+      usage: { sessions: 1, modelCalls: 6, modelTokens: 12, costMicros: 12 },
+    });
+    const processText = readFileSync(fixture.processes, 'utf8');
+    const processes = processText
+      .trim()
+      .split('\n')
+      .map((line) => processRecord.parse(JSON.parse(line)));
+    const children = processes.filter((record) => record.ipc);
+    expect(children).toHaveLength(1);
+    const child = children[0];
+    expect(child).toBeDefined();
+    expect(processes.some((record) => record.pid === child?.ppid && !record.ipc)).toBe(true);
+    for (const record of processes) {
+      expect(record.cwd).toBe(fixture.worker);
+      if (record.environment.PRODUCT_CONFIG_FILE !== undefined)
+        expect(
+          record.environment.PRODUCT_CONFIG_FILE.startsWith(`${fixture.f.directory}${sep}`),
+        ).toBe(true);
+      // The process probe runs before the main worker loads its explicit product config file.
+      const runtime = resolveCliRuntimeContext({ environment: record.environment });
+      for (const key of [
+        'HOME',
+        'PRODUCT_USER_STATE_DIR',
+        'PRODUCT_CACHE_DIR',
+        'PRODUCT_LOG_DIR',
+      ]) {
+        const value = runtime.environment[key];
+        expect(typeof value, `${record.ipc ? 'child' : 'worker'} ${key}`).toBe('string');
+        expect(value?.startsWith(`${fixture.f.directory}${sep}`)).toBe(true);
+      }
+      expect(record.environment.OPENAI_API_KEY).toBe(token);
+      expect(record.environment.OPENAI_BASE_URL).toBe(
+        new URL('/v1', config.broker.endpoint).href,
+      );
+      expect(record.environment).not.toHaveProperty('ROBOTA_USER_STATE_DIR');
+    }
+    expect(
+      `${processText}${JSON.stringify(a.entries)}${result.stdout}${result.stderr}`,
+    ).not.toContain('private-upstream-canary');
+    expect(`${processText}${result.stdout}${result.stderr}`).not.toContain(
+      'runtime-upstream-canary',
+    );
+    expect(processText).not.toContain(upstreamEndpoint);
   },
 );

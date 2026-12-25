@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { createRestrictedWorkspaceProjectAccess } from '@robota-sdk/agent-framework';
 
@@ -13,8 +13,6 @@ import { approveTestWorkspace } from '../../__tests__/helpers/approve-test-works
 import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import { launchSupervisedSession } from '../supervised-session-launch.js';
 import { runSessionViewCommand } from '../session-view-command.js';
-
-import type { ITestBrokerProcess } from '@robota-sdk/agent-local-host/testing';
 
 vi.mock('../session-view-command.js', () => ({ runSessionViewCommand: vi.fn() }));
 vi.mock('../supervised-session-launch.js', () => ({ launchSupervisedSession: vi.fn() }));
@@ -33,6 +31,7 @@ const snapshot = Object.freeze({
 describe('supervised session telemetry handover', () => {
   it('hands the removed telemetry settings only to the supervised runtime it launches', async () => {
     const scratch = mkdtempSync(join(tmpdir(), 'rs-telemetry-handover-'));
+    onTestFinished(() => rmSync(scratch, { recursive: true, force: true }));
     const cwd = join(scratch, 'project');
     const home = join(scratch, 'home');
     for (const directory of [cwd, home]) mkdirSync(directory);
@@ -42,38 +41,34 @@ describe('supervised session telemetry handover', () => {
     process.env['HOME'] = home;
     process.env['RS_HANDOVER_MARKER'] = 'kept';
     const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
-    vi.mocked(launchSupervisedSession).mockResolvedValue({ id: ID });
-    vi.mocked(runSessionViewCommand).mockImplementation(async (_argv, options) => {
-      await expect(options?.start?.(cwd)).resolves.toBe(ID);
-      return 0;
-    });
-    let broker: ITestBrokerProcess | undefined;
-    try {
-      broker = await startTestRuntimeBroker(createTestProductRuntime());
-      expect(await approveTestWorkspace(cwd, createTestProductRuntime())).toBe(0);
-      const options = { productRuntime: createTestProductRuntime(),
-        providerDefinitions: [], projectAccess: createRestrictedWorkspaceProjectAccess('untrusted', cwd),
-      };
-      expect(await runPreparsedCliCommand(options, ['node', 'test-product', 'session', 'view'], cwd, snapshot)).toBe(true);
-      expect(await runPreparsedCliCommand({ productRuntime: createTestProductRuntime(), providerDefinitions: [] },
-        ['node', 'test-product', 'session', 'start', '--background', '--name', 'Morning'], cwd, snapshot)).toBe(true);
-      expect(launchSupervisedSession).toHaveBeenCalledTimes(2);
-      for (const [target, launchOptions] of vi.mocked(launchSupervisedSession).mock.calls) {
-        expect(target).toBe(cwd);
-        expect(launchOptions?.env).toMatchObject({ ...snapshot, HOME: home });
-        expect(launchOptions.env?.['RS_HANDOVER_MARKER']).toBeUndefined();
-      }
-      expect(vi.mocked(launchSupervisedSession).mock.calls[1]?.[1]?.name).toBe('Morning');
-      expect(process.env['PRODUCT_TELEMETRY_OTLP_HEADERS']).toBeUndefined();
-    } finally {
-      await broker?.close();
+    onTestFinished(() => {
       if (previousHome === undefined) delete process.env['HOME'];
       else process.env['HOME'] = previousHome;
       delete process.env['RS_HANDOVER_MARKER'];
       process.exitCode = previousExitCode;
       stdout.mockRestore();
       vi.clearAllMocks();
-      rmSync(scratch, { recursive: true, force: true });
+    });
+    vi.mocked(launchSupervisedSession).mockResolvedValue({ id: ID });
+    vi.mocked(runSessionViewCommand).mockImplementation(async (_argv, options) => {
+      await expect(options?.start?.(cwd)).resolves.toBe(ID);
+      return 0;
+    });
+    await startTestRuntimeBroker(createTestProductRuntime());
+    expect(await approveTestWorkspace(cwd, createTestProductRuntime())).toBe(0);
+    const options = { productRuntime: createTestProductRuntime(),
+      providerDefinitions: [], projectAccess: createRestrictedWorkspaceProjectAccess('untrusted', cwd),
+    };
+    expect(await runPreparsedCliCommand(options, ['node', 'test-product', 'session', 'view'], cwd, snapshot)).toBe(true);
+    expect(await runPreparsedCliCommand({ productRuntime: createTestProductRuntime(), providerDefinitions: [] },
+      ['node', 'test-product', 'session', 'start', '--background', '--name', 'Morning'], cwd, snapshot)).toBe(true);
+    expect(launchSupervisedSession).toHaveBeenCalledTimes(2);
+    for (const [target, launchOptions] of vi.mocked(launchSupervisedSession).mock.calls) {
+      expect(target).toBe(cwd);
+      expect(launchOptions?.env).toMatchObject({ ...snapshot, HOME: home });
+      expect(launchOptions.env?.['RS_HANDOVER_MARKER']).toBeUndefined();
     }
+    expect(vi.mocked(launchSupervisedSession).mock.calls[1]?.[1]?.name).toBe('Morning');
+    expect(process.env['PRODUCT_TELEMETRY_OTLP_HEADERS']).toBeUndefined();
   });
 });

@@ -15,7 +15,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import {
   CLI_UPDATE_CACHE_TTL_MS,
@@ -41,6 +41,13 @@ function cleanup(): void {
 }
 
 afterAll(cleanup);
+
+/** A directory of one test, removed with it. */
+function temporaryDirectory(prefix: string): string {
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
+  return directory;
+}
 
 function jsonResponse(body: unknown): Response {
   return {
@@ -283,17 +290,16 @@ describe('writeUpdateCheckCache owner-only mode', () => {
   }
 
   it('writes the cache into a directory it has to make', () => {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-update-check-new-')));
+    const dir = temporaryDirectory('test-product-update-check-new-');
     const cachePath = join(dir, '.test-product', 'update-check.json');
 
     writeUpdateCheckCache(cachePath, { ...CACHE });
 
     expect(JSON.parse(readFileSync(cachePath, 'utf8'))).toEqual(CACHE);
-    rmSync(dir, { recursive: true, force: true });
   });
 
   it('replaces the content of a cache an older version left behind', () => {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-update-check-old-')));
+    const dir = temporaryDirectory('test-product-update-check-old-');
     const cachePath = join(dir, '.test-product', 'update-check.json');
     mkdirSync(join(dir, '.test-product'), { recursive: true });
     writeFileSync(cachePath, '{}\n', 'utf8');
@@ -301,24 +307,22 @@ describe('writeUpdateCheckCache owner-only mode', () => {
     writeUpdateCheckCache(cachePath, { ...CACHE });
 
     expect(JSON.parse(readFileSync(cachePath, 'utf8'))).toEqual(CACHE);
-    rmSync(dir, { recursive: true, force: true });
   });
 
   // The cache is closed to others by its mode, which Windows does not have.
   it.skipIf(process.platform === 'win32')('writes 0600 into a 0700 directory under a permissive umask', () => {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-update-check-mode-')));
+    const dir = temporaryDirectory('test-product-update-check-mode-');
     const cachePath = join(dir, '.test-product', 'update-check.json');
 
     withPermissiveUmask(() => writeUpdateCheckCache(cachePath, { ...CACHE }));
 
     expect(statSync(cachePath).mode & 0o777).toBe(0o600);
     expect(statSync(join(dir, '.test-product')).mode & 0o777).toBe(0o700);
-    rmSync(dir, { recursive: true, force: true });
   });
 
   // The cache is closed to others by its mode, which Windows does not have.
   it.skipIf(process.platform === 'win32')('repairs a 0644 cache an older version left behind', () => {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-update-check-repair-')));
+    const dir = temporaryDirectory('test-product-update-check-repair-');
     const cachePath = join(dir, '.test-product', 'update-check.json');
 
     withPermissiveUmask(() => {
@@ -338,6 +342,5 @@ describe('writeUpdateCheckCache owner-only mode', () => {
     } finally {
       closeSync(fd);
     }
-    rmSync(dir, { recursive: true, force: true });
   });
 });

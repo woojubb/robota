@@ -241,6 +241,8 @@ secureIt('refuses untrusted project startup after forwarding without granting tr
   expect(spawnSync('git', ['init', '-q', root]).status).toBe(0);
   const env = createTestBinaryEnvironment(root, { PRODUCT_TELEMETRY_ENABLED: '0' });
   const runtime = createTestProductRuntime('test-product', env);
+  // The start is to be refused; one that is not leaves its runtime here.
+  supervisedRoots.push(resolveSupervisedDirectory(runtime));
   brokers.push(await startTestRuntimeBroker(runtime));
   const child = spawn(process.execPath, ['--import', tsx, '--import', recorder, '--conditions=product-source', fixture, 'daemon', 'start', '--spawner-fd=4', '--json'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe', 'ipc', 'pipe'] });
   const closed = follow(child);
