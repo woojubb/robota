@@ -27,7 +27,8 @@ const customJestConfig = {
       statements: 70,
     },
   },
-  testTimeout: 10000,
+  // The same bound as every vitest suite (vitest.hang-bound.ts): it bounds a hang, it is not a speed allowance.
+  testTimeout: 120_000,
 };
 
 // createJestConfig is exported this way to ensure that next/jest can load the Next.js config which is async

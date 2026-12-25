@@ -57,6 +57,7 @@ export type {
   ITurnQuotas,
   ITurnServerOptions,
   IUnauthenticatedLimits,
+  TTurnDatagramOutcome,
 } from './turn-server.js';
 export { MeshLinkEndedError } from './mesh-peer-link.js';
 export type {

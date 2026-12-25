@@ -5,6 +5,8 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 
 import { WsTransport } from '../ws-transport-configurable.js';
 
+import { openWsClient } from './ws-test-client.js';
+
 import type { IInteractiveSession } from '@robota-sdk/agent-interface/session';
 
 /**
@@ -45,13 +47,11 @@ interface IStartConfig {
 
 /** Start a transport and return its port + the resolved token (auto-minted when none was configured). */
 async function startOn(config: IStartConfig = {}): Promise<{ port: number; token?: string }> {
-  // Use a high, unlikely-occupied base port; retry covers rare collisions.
-  const port = 17000 + Math.floor((started.length + 1) * 7);
-  const t = new WsTransport({ port, maxRetries: 30, ...config });
+  const t = new WsTransport({ port: 0, ...config });
   t.attach(mockSession());
   await t.start();
   started.push(t);
-  return { port, token: t.resolvedToken };
+  return { port: t.boundPort!, token: t.resolvedToken };
 }
 
 afterEach(async () => {
@@ -59,8 +59,9 @@ afterEach(async () => {
 });
 
 /**
- * Connect and resolve with the outcome: `'messages'` if a `messages` frame arrives first, or `'closed'`
- * with the close code if the socket closes before any frame. 1.5s guard so a hang fails loudly.
+ * Connect and resolve with what the server did: `'messages'` if a `messages` frame arrives, `'closed:<code>'`
+ * if the socket closes before one, `'refused:<status>'` if the upgrade is answered over HTTP, or
+ * `'error:<code>'` if no server answers at all.
  */
 function probe(
   port: number,
@@ -73,40 +74,30 @@ function probe(
     : new WebSocket(url, wsOpts);
   return new Promise<string>((resolve) => {
     const done = (v: string): void => {
-      try {
-        ws.close();
-      } catch {
-        /* already closing */
-      }
       resolve(v);
+      ws.close();
     };
-    const timer = setTimeout(() => done('timeout'), 1500);
     ws.on('message', (data) => {
       const msg = JSON.parse(String(data)) as { type: string };
-      if (msg.type === 'messages') {
-        clearTimeout(timer);
-        done('messages');
-      }
+      if (msg.type === 'messages') done('messages');
     });
-    ws.on('close', (code) => {
-      clearTimeout(timer);
-      done(`closed:${code}`);
+    ws.on('unexpected-response', (request, response) => {
+      done(`refused:${response.statusCode}`);
+      request.destroy();
     });
-    ws.on('error', () => {
-      clearTimeout(timer);
-      done('closed:error');
-    });
+    ws.on('close', (code) => done(`closed:${code}`));
+    ws.on('error', (error: NodeJS.ErrnoException) => done(`error:${error.code}`));
   });
 }
 
 describe('WsTransport loopback auth', () => {
   it('attributes submissions with the trusted server-side surface driver id', async () => {
-    const port = 17650;
-    const submit = vi.fn().mockResolvedValue(undefined);
+    let submitted!: () => void;
+    const submission = new Promise<void>((resolve) => (submitted = resolve));
+    const submit = vi.fn(async () => submitted());
     const session = Object.assign(mockSession(), { submit });
     const transport = new WsTransport({
-      port,
-      maxRetries: 30,
+      port: 0,
       open: true,
       openReason: 'surface-attribution regression test',
       driverId: 'app',
@@ -115,22 +106,17 @@ describe('WsTransport loopback auth', () => {
     transport.attach(session);
     await transport.start();
     started.push(transport);
-    const ws = new WebSocket(`ws://127.0.0.1:${transport.boundPort}`);
-    await new Promise<void>((resolve, reject) => {
-      ws.on('open', resolve);
-      ws.on('error', reject);
-    });
+    const client = openWsClient(transport.boundPort);
+    await client.opened;
 
-    ws.send(JSON.stringify({ type: 'submit', prompt: 'attribute me' }));
-    await vi.waitFor(() => expect(submit).toHaveBeenCalled());
+    client.send({ type: 'submit', prompt: 'attribute me' });
+    await submission;
 
     expect(submit).toHaveBeenCalledWith('attribute me', undefined, undefined, {
       driverId: 'app',
       surface: 'desktop-app',
     });
-    const closed = new Promise<void>((resolve) => ws.once('close', () => resolve()));
-    ws.close();
-    await closed;
+    await client.close();
   });
 
   it('carries the driver id on the connection-open messages frame, so a client can learn its own id', async () => {
@@ -138,10 +124,8 @@ describe('WsTransport loopback auth', () => {
     // learns which of every subsequent `authored` message is its own. This is the one place that
     // sets it — decode-shape validation and the client reducer are covered elsewhere, but neither
     // would catch this specific line being broken or reverted.
-    const port = 17660;
     const transport = new WsTransport({
-      port,
-      maxRetries: 30,
+      port: 0,
       open: true,
       openReason: 'own-driver-id regression test',
       driverId: 'browser',
@@ -150,20 +134,10 @@ describe('WsTransport loopback auth', () => {
     transport.attach(mockSession());
     await transport.start();
     started.push(transport);
-    const ws = new WebSocket(`ws://127.0.0.1:${transport.boundPort}`);
-    const firstMessagesFrame = await new Promise<{ type: string; driverId?: string }>(
-      (resolve, reject) => {
-        ws.on('error', reject);
-        ws.on('message', (data) => {
-          const msg = JSON.parse(String(data)) as { type: string; driverId?: string };
-          if (msg.type === 'messages') resolve(msg);
-        });
-      },
-    );
-    expect(firstMessagesFrame.driverId).toBe('browser');
-    const closed = new Promise<void>((resolve) => ws.once('close', () => resolve()));
-    ws.close();
-    await closed;
+    const client = openWsClient(transport.boundPort);
+    const [firstMessagesFrame] = await client.next('messages');
+    expect(firstMessagesFrame?.driverId).toBe('browser');
+    await client.close();
   });
 
   it('accepts a connection presenting the correct token via query param', async () => {
@@ -205,9 +179,7 @@ describe('WsTransport loopback auth', () => {
 
   it('rejects a non-loopback Host at the upgrade (DNS-rebinding defense)', async () => {
     const { port, token } = await startOn({ token: 'secret-nonce' });
-    expect(await probe(port, { token, headers: { host: 'evil.example.com' } })).not.toBe(
-      'messages',
-    );
+    expect(await probe(port, { token, headers: { host: 'evil.example.com' } })).toBe('refused:403');
   });
 
   it('accepts a loopback Host on a port-agnostic match', async () => {
@@ -217,8 +189,8 @@ describe('WsTransport loopback auth', () => {
 
   it('rejects a non-allowed browser Origin at the upgrade', async () => {
     const { port, token } = await startOn({ token: 'secret-nonce' });
-    expect(await probe(port, { token, headers: { origin: 'https://evil.example.com' } })).not.toBe(
-      'messages',
+    expect(await probe(port, { token, headers: { origin: 'https://evil.example.com' } })).toBe(
+      'refused:403',
     );
   });
 
@@ -239,15 +211,14 @@ describe('`open` takes a written reason here too', () => {
   // found that: a reason invented on the caller's behalf reads, to the next person, as a decision
   // somebody made, and the whole point of requiring it is that nobody can produce one by accident.
   it('refuses an opt-out with no reason', () => {
-    expect(() => new WsTransport({ port: 17999, open: true })).toThrow(/openReason/);
+    expect(() => new WsTransport({ port: 0, open: true })).toThrow(/openReason/);
   });
 
   it('accepts one that says why', () => {
     // Without this the fix would be "refuse every open transport", which is not the decision — an
     // open transport is legitimate, it just has to be chosen out loud.
     expect(
-      () =>
-        new WsTransport({ port: 17999, open: true, openReason: 'loopback only — no remote peer' }),
+      () => new WsTransport({ port: 0, open: true, openReason: 'loopback only — no remote peer' }),
     ).not.toThrow();
   });
 });
