@@ -1,7 +1,8 @@
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { expect, it, vi } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 
 import { openPreparedOwnerLink } from '@robota-sdk/agent-local-host';
 import { openSecureAttach } from '../secure-attach-client.js';
@@ -48,7 +49,9 @@ it('binds owner decisions to the driver returned by this exact link and signals 
     close: finishClose,
   };
   vi.mocked(openPreparedOwnerLink).mockResolvedValue({ link, grantNeeded: true });
-  const attach = await openSecureAttach({ root: tmpdir(), workspace: tmpdir(), brokerEndpoint: join(tmpdir(), 'broker'),
+  const root = mkdtempSync(join(tmpdir(), 'owner-decisions-'));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const attach = await openSecureAttach({ root, workspace: root, brokerEndpoint: join(root, 'broker'),
     id: 'runtime', generation: 'generation', mode: 'drive', handover: {} as IOwnerHandover });
   const owner = attach.ownerSessions;
   expect(owner).toBeDefined();

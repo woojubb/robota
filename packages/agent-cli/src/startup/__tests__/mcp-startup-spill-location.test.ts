@@ -123,7 +123,11 @@ async function spillOneResult(
         allowedRoot: cwd,
         generation: 'host-1',
         executables: [{ command: process.execPath, args: [args] }],
-        environment: { HOME: userHome },
+        environment: {
+          HOME: userHome,
+          // The server gets this environment and nothing else, and no Windows process starts without its root.
+          ...(process.env.SystemRoot === undefined ? {} : { SystemRoot: process.env.SystemRoot }),
+        },
       },
     },
   });
