@@ -1,6 +1,6 @@
 /**
- * The Settings screen's server-side read/write. Every field but the removal of a permission rule
- * applies through `session.executeCommand` — the exact call a `/language`, `/mode`, `/output-style`,
+ * The Settings screen's server-side read/write. Every field applies through
+ * `session.executeCommand` — the exact call a `/language`, `/mode`, `/permissions`, `/output-style`,
  * `/preset`, `/sandbox`, `/provider` or `/model` command would make — so a refusal a command gives is
  * the refusal the Settings screen gives. `/language` runs without the restart it asks for.
  *
@@ -398,47 +398,17 @@ describe('createSettingsReporter', () => {
     expect(executeCommand).not.toHaveBeenCalled();
   });
 
-  it('removes a permission rule through the adapter and leaves other rules and files untouched', async () => {
+  it('removes a permission rule through /permissions remove, and never through the adapter', async () => {
+    const removeRule = vi.fn(() => true);
     const executeCommand = vi.fn(async (name: string, args: string) => {
+      if (name === 'permissions') return { success: true, message: 'removed' };
       if (name === 'output-style' && args === 'list') return listResult({ outputStyles: [] });
       if (name === 'preset' && args === 'list') return listResult({ presets: [] });
       return null;
     });
-    const userStore = fakeStore('user', {
-      permissions: { allow: ['Bash(git push:*)'], deny: ['Bash(rm -rf *)'] },
-    });
     const { session, reporter } = setup({
       executeCommand,
-      commandHostAdapters: {
-        permissionRules: {
-          readLayers: () => [
-            {
-              source: 'user.json',
-              scope: 'user',
-              allow: ['Bash(git push:*)'],
-              deny: ['Bash(rm -rf *)'],
-              ask: [],
-            },
-          ],
-          removeRule: (removal) => {
-            const data = userStore.read() as {
-              permissions: { allow: string[]; deny: string[]; ask: string[] };
-            };
-            const kind = removal.kind;
-            const list = data.permissions[kind];
-            if (!list.includes(removal.pattern)) return false;
-            userStore.write({
-              ...data,
-              permissions: {
-                ...data.permissions,
-                [kind]: list.filter((p) => p !== removal.pattern),
-              },
-            });
-            return true;
-          },
-        },
-      },
-      settingsStores: [userStore],
+      commandHostAdapters: { permissionRules: { readLayers: () => [], removeRule } },
     });
 
     const outcome = await reporter.updateSettings(session, {
@@ -449,18 +419,35 @@ describe('createSettingsReporter', () => {
     });
 
     expect(outcome.ok).toBe(true);
-    expect(userStore.read()).toEqual({
-      permissions: { allow: [], deny: ['Bash(rm -rf *)'] },
-    });
+    expect(executeCommand).toHaveBeenCalledWith(
+      'permissions',
+      'remove user allow Bash(git push:*)',
+      'remote',
+    );
+    expect(removeRule).not.toHaveBeenCalled();
   });
 
-  it('answers not_available for a rule removal when the host cannot rewrite rules', async () => {
-    const executeCommand = vi.fn(async (name: string, args: string) => {
-      if (name === 'output-style' && args === 'list') return listResult({ outputStyles: [] });
-      if (name === 'preset' && args === 'list') return listResult({ presets: [] });
-      return null;
-    });
+  it('removes no rule for one a command line cannot name exactly', async () => {
+    const executeCommand = vi.fn(async () => ({ success: true, message: 'removed' }));
     const { session, reporter } = setup({ executeCommand });
+
+    const outcome = await reporter.updateSettings(session, {
+      field: 'removePermissionRule',
+      scope: 'user',
+      kind: 'deny',
+      pattern: ' Read',
+    });
+
+    // Trimmed, it would name the rule `Read`.
+    expect(outcome).toMatchObject({ ok: false, code: 'invalid' });
+    expect(executeCommand).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the command's refusal", { success: false, message: 'There is no such rule.' }],
+    ['a session without the command', null],
+  ])('answers a rule removal with a refusal on %s', async (_label, result) => {
+    const { session, reporter } = setup({ executeCommand: vi.fn(async () => result) });
 
     const outcome = await reporter.updateSettings(session, {
       field: 'removePermissionRule',
@@ -471,8 +458,8 @@ describe('createSettingsReporter', () => {
 
     expect(outcome).toEqual({
       ok: false,
-      code: 'not_available',
-      message: 'Permission rules cannot be edited on this host.',
+      code: 'refused',
+      message: result?.message ?? 'Could not remove that permission rule.',
     });
   });
 

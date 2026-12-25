@@ -4,15 +4,14 @@
  * its list read from `buildProviderProfilesSnapshot`, its writes (`providerProfile`, `providerModel`,
  * `deleteProviderProfile`) routed through `/provider switch|delete` and `/model`.
  *
- * Every write but one goes through the SAME path its slash command uses (`session.executeCommand`),
- * so "the behavior matches the TUI" is structural, not a promise kept by hand — a refusal a command
- * would give (an unknown id, a guarded permission mode) is the same refusal reported here, and an
- * optional `remoteCommandPolicy` gates a Settings-screen write exactly as it would the command.
- * Removing a permission rule goes to the host's rule adapter instead, which that policy does not
- * gate. And language's restart does not happen: `/language`'s host action always restarts the
- * process (the language is baked into the system prompt at startup), and a Settings-screen change
- * must not — a restart would drop every connected window — so `applyPatch`'s `language` case runs it
- * through `createWithoutRestart`.
+ * Every write goes through the SAME path its slash command uses (`session.executeCommand`), so
+ * "the behavior matches the TUI" is structural, not a promise kept by hand — a refusal a command
+ * would give (an unknown id, a guarded permission mode, an organization's policy) is the same refusal
+ * reported here, and an optional `remoteCommandPolicy` gates a Settings-screen write exactly as it
+ * would the command. The one exception is language's restart: `/language`'s host action always
+ * restarts the process (the language is baked into the system prompt at startup), and a
+ * Settings-screen change must not — a restart would drop every connected window — so `applyPatch`'s
+ * `language` case runs it through `createWithoutRestart`.
  */
 import { createPresetRegistry } from '@robota-sdk/agent-product/preset';
 import {
@@ -354,14 +353,15 @@ async function applyPatch(
           'The language cannot be changed before this session has started. Try again in a moment.',
         );
       }
-      // Routes through its slash command, like the other fields that have one, so an optional
+      // Routes through its slash command, like every other field, so an optional
       // `remoteCommandPolicy` gates a Settings-screen language change identically to a typed
       // `/language` — the one thing still special-cased is the restart `/language`'s host action
       // always requests afterward (the language is baked into the system prompt at startup): a
       // Settings-screen change must never restart the shared process, since that would drop every
       // connected window. Given a non-empty language (always true here — the Settings screen never
-      // sends an empty patch), `/language` has no interactive ask and no real I/O. All it can wait
-      // for is the session's own initialization, so only a restart asked for in that wait is lost.
+      // sends an empty patch), `/language` asks nothing and writes the settings file at once. All it
+      // can wait for is the session's own initialization, so only a restart asked for in that wait is
+      // lost.
       const result = await withoutRestart(() =>
         session.executeCommand('language', patch.language, 'remote'),
       );
@@ -400,12 +400,15 @@ async function applyPatch(
       return succeed(session, options, locality);
     }
     case 'removePermissionRule': {
-      const removeRule = commandHostAdapters.permissionRules?.removeRule;
-      if (!removeRule) {
-        return failure('not_available', 'Permission rules cannot be edited on this host.');
+      // A command drops the space around its arguments, and such a rule would then name another one.
+      if (patch.pattern !== patch.pattern.trim()) {
+        return failure('invalid', 'This rule starts or ends with a space. Delete it in its file.');
       }
-      const removed = removeRule({ scope: patch.scope, kind: patch.kind, pattern: patch.pattern });
-      if (!removed) return failure('invalid', 'That rule was already gone.');
+      const rule = `${patch.scope} ${patch.kind} ${patch.pattern}`;
+      const result = await session.executeCommand('permissions', `remove ${rule}`, 'remote');
+      if (!result || !result.success) {
+        return failure('refused', result?.message ?? 'Could not remove that permission rule.');
+      }
       return succeed(session, options, locality);
     }
     // MCP servers and plugins. Every write below goes through the exact command

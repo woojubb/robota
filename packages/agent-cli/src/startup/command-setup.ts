@@ -287,8 +287,8 @@ export function buildCommandSetup(
       delete: () => deleteSettings(productUserSettingsPath(productRuntime)),
     },
     plugin: createDefaultPluginCommandAdapter(cwd, productRuntime),
-    // `settingsStores` gives the adapter a WRITE target per scope, so the Settings
-    // screen's rule Remove button rewrites the same file `/permissions` reads the rule from.
+    // `settingsStores` gives the adapter a WRITE target per scope, so `/permissions remove`, which
+    // the Settings screen's Remove button runs too, rewrites the file `/permissions` reads from.
     permissionRules: createSettingsPermissionRulesAdapter(
       workspaceComposition.settingsSources,
       workspaceComposition.settingsStores,

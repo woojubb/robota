@@ -1,6 +1,6 @@
 /**
- * The Settings screen's rule Remove button rewrites the same settings document
- * `/permissions` reads the rule from — `removePermissionRule` is the one function both paths call.
+ * `/permissions remove`, which the Settings screen's Remove button runs too, rewrites the settings
+ * document `/permissions` reads the rule from — `removePermissionRule` is the function behind it.
  */
 import { describe, expect, it } from 'vitest';
 

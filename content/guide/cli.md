@@ -938,7 +938,7 @@ available in the current session.
 | `/output-style [list\|<id>]`                                               | List or switch response styles                                        |
 | `/language <code>`                                                         | Set the response language                                             |
 | **Permissions**                                                            |                                                                       |
-| `/permissions [mode\|retry <n>]`                                           | Rules, recent refusals, or change mode                                |
+| `/permissions [mode\|retry <n>\|remove <scope> <kind> <rule>]`             | Rules, recent refusals, change mode, or delete a rule                 |
 | `/mode [mode]`                                                             | Show or change the permission mode                                    |
 | `/sandbox [auto-allow\|regular\|off]`                                      | How shell commands are confined                                       |
 | `/unlock`, `/lock`                                                         | Open or drop the keys of secure conversations (secure sessions only)  |

@@ -229,6 +229,13 @@ github__*            # a tool-name glob: every tool of one MCP server
 
 Each list is the union of every settings layer that sets it: a project file adds to the user's rules and never replaces them.
 
+`/permissions` lists the rules in force and the file each comes from. To delete one, name it as listed:
+`/permissions remove <scope> <allow|deny|ask> <rule>`, or use Remove in the Settings screen. The CLI
+changes `<user-state>/settings.json`; for a rule in another file it names the file to edit. Sessions
+that start afterwards no longer have the rule, and the running one keeps it. A person runs this
+command, never the model, and an organization blocks both ways with
+`"blockedCommands": ["permissions"]` in the org policy file.
+
 ## Hook System
 
 Lifecycle hooks for extending session behavior. Defined in `agent-core` and `agent-framework`, consumed by `agent-session`.
