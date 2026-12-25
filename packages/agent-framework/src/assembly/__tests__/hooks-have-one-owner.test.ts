@@ -6,6 +6,7 @@
  * A hook here ends only when the test releases it. That the shutdown still waits for it is shown by
  * order: the shutdown of a session that holds nothing is asked for later and goes all the way first.
  */
+import { FunctionTool } from '@robota-sdk/agent-core';
 import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
 import { createWorktreeSubagentRunner } from '@robota-sdk/agent-executor';
 import { describe, expect, it } from 'vitest';
@@ -17,6 +18,7 @@ import { createSession } from '../create-session.js';
 
 import type { ICreateSessionOptions } from '../create-session-types.js';
 import type { IHookTypeExecutor, THookEvent } from '@robota-sdk/agent-core';
+import type { TScriptedTurn } from '@robota-sdk/agent-core/testing';
 import type { ISubagentRunner } from '@robota-sdk/agent-executor';
 
 const terminal: ICreateSessionOptions['terminal'] = {
@@ -39,14 +41,21 @@ const answersAtOnce: ISubagentRunner = {
   }),
 };
 
-/** A parent session one subagent of which has run, with an `event` hook that waits for `hold`. */
-async function afterASubagent(event: THookEvent, order: string[], hold: Promise<void>) {
+interface IParentOptions {
+  readonly event: THookEvent;
+  /** What the `event` hook does before it ends. */
+  readonly hook: () => Promise<void>;
+  readonly turns: readonly TScriptedTurn[];
+  readonly tools?: ICreateSessionOptions['additionalTools'];
+}
+
+/** A parent session with a subagent at work, which runs `turns` unless it is given a worktree. */
+async function parentWithSubagent({ event, hook, turns, tools }: IParentOptions) {
   const inWorktree = event === 'WorktreeCreate' || event === 'WorktreeRemove';
   const executor: IHookTypeExecutor = {
     type: 'command',
     execute: async () => {
-      await hold;
-      order.push(`${event} ended`);
+      await hook();
       return { outcome: 'allow', source: 'command', stdout: '' };
     },
   };
@@ -56,13 +65,14 @@ async function afterASubagent(event: THookEvent, order: string[], hold: Promise<
     config: {
       defaultTrustLevel: 'safe',
       provider: { name: 'test', model: 'test-model', apiKey: undefined },
-      permissions: { allow: [], deny: [] },
+      permissions: { allow: ['Held'], deny: [] },
       env: {},
       hooks: { [event]: [{ matcher: '', hooks: [{ type: 'command', command: 'noop' }] }] },
     },
     context: { agentsMd: '', projectNotesMd: '' },
     terminal,
-    provider: createScriptedProvider([{ text: 'done' }]).provider,
+    provider: createScriptedProvider(turns).provider,
+    ...(tools !== undefined ? { additionalTools: tools } : {}),
     defaultTools: [],
     enableAgentRuntime: true,
     subagentRunnerFactory: (deps) =>
@@ -96,7 +106,20 @@ async function afterASubagent(event: THookEvent, order: string[], hold: Promise<
     permissionPolicy: 'inherit-allowlist',
     ...(inWorktree ? { isolation: 'worktree' as const } : {}),
   });
-  await expect(tasks.wait(task.id)).resolves.toMatchObject({ output: 'done' });
+  return { session, tasks, taskId: task.id };
+}
+
+/** A parent session whose subagent has answered, with an `event` hook that waits for `hold`. */
+async function afterASubagent(event: THookEvent, order: string[], hold: Promise<void>) {
+  const { session, tasks, taskId } = await parentWithSubagent({
+    event,
+    hook: async () => {
+      await hold;
+      order.push(`${event} ended`);
+    },
+    turns: [{ text: 'done' }],
+  });
+  await expect(tasks.wait(taskId)).resolves.toMatchObject({ output: 'done' });
   return session;
 }
 
@@ -123,5 +146,39 @@ describe('a shutdown of the parent session', () => {
     await down;
 
     expect(order).toEqual(['released', `${event} ended`, 'shut down']);
+  });
+
+  it('is over only after the hooks a cancelled subagent fires as its run ends', async () => {
+    const order: string[] = [];
+    let running!: () => void;
+    const isRunning = new Promise<void>((resolve) => (running = resolve));
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    const held = new FunctionTool(
+      { name: 'Held', description: 'Held', parameters: { type: 'object', properties: {} } },
+      async () => {
+        running();
+        await released;
+        return 'held';
+      },
+    );
+    const { session, tasks } = await parentWithSubagent({
+      event: 'StopFailure',
+      hook: async () => void order.push('StopFailure ended'),
+      turns: [{ toolCalls: [{ name: 'Held', args: {} }] }],
+      tools: [held],
+    });
+    const unheld = await afterASubagent('StopFailure', [], Promise.resolve());
+    await isRunning;
+
+    // As a host does it: the background tasks first, then the session.
+    await tasks.shutdown();
+    const down = session.shutdown().then(() => order.push('shut down'));
+    await unheld.shutdown();
+    order.push('released');
+    release();
+    await down;
+
+    expect(order).toEqual(['released', 'StopFailure ended', 'shut down']);
   });
 });

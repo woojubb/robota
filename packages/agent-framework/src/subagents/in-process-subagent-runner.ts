@@ -471,6 +471,9 @@ export function createInProcessSubagentRunner(deps: IInProcessSubagentRunnerDeps
         turns.end();
         log.clear();
         session.abort();
+        // The run is still ending, and fires its last hooks as it does: the parent's owner of hooks
+        // follows it to its end, or a shutdown would find none and be over before they run.
+        deps.trackBackgroundHook?.(turns.result);
         return Promise.resolve();
       },
       send: (prompt) => turns.send(prompt),
