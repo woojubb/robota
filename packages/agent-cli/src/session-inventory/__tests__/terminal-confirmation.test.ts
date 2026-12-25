@@ -6,7 +6,10 @@ import { openSecureTerminal } from '../../secure/secure-terminal.js';
 import { confirmAtTerminal } from '../terminal-confirmation.js';
 
 /** Asks on a Windows console, which has no `/dev/tty`, and types `keys` once the question is there. */
-async function answer(keys: string, isTTY = true): Promise<{ yes: boolean; shown: string }> {
+async function answer(
+  keys: string,
+  { isTTY = true, question = 'Attach to the session.' } = {},
+): Promise<{ yes: boolean; shown: string }> {
   const input = Object.assign(new PassThrough(), { isTTY, setRawMode: () => undefined });
   let shown = '';
   const output = Object.assign(new PassThrough(), { isTTY: true });
@@ -15,7 +18,7 @@ async function answer(keys: string, isTTY = true): Promise<{ yes: boolean; shown
     shown += chunk.toString();
     if (!asked && shown.includes('Sure? ')) input.write(keys);
   });
-  const yes = await confirmAtTerminal('Attach to the session.', 'Sure? ', () =>
+  const yes = await confirmAtTerminal(question, 'Sure? ', () =>
     openSecureTerminal({ platform: 'win32', console: { input, output } }),
   );
   return { yes, shown };
@@ -28,6 +31,13 @@ it('takes a yes that is typed under the question on a Windows console', async ()
   });
 });
 
+it('shows the lines of a question without the control sequences in them', async () => {
+  const question = 'Attach to \u001b[2Kthe session.\r\nIt \u009b8mstays.';
+  expect((await answer('no\r', { question })).shown).toBe(
+    'Attach to the session.\r\nIt stays.\r\nSure? no\r\n',
+  );
+});
+
 it.each([
   ['another answer', 'no\r'],
   ['an empty line', '\r'],
@@ -37,5 +47,5 @@ it.each([
 });
 
 it('takes no answer from a pipe, and asks nothing there', async () => {
-  expect(await answer('yes\r', false)).toEqual({ yes: false, shown: '' });
+  expect(await answer('yes\r', { isTTY: false })).toEqual({ yes: false, shown: '' });
 });

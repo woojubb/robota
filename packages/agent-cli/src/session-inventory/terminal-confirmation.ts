@@ -1,5 +1,6 @@
 import { isYes } from '../remote-control/operator-approval.js';
 import { openSecureTerminal } from '../secure/secure-terminal.js';
+import { forTerminal } from '../terminal-error.js';
 
 import type { ISecretTerminalSession } from '../devices/secret-terminal.js';
 
@@ -17,7 +18,7 @@ export async function confirmAtTerminal(
   if (terminal === undefined) return false;
   try {
     return await terminal.run(async (io) => {
-      io.write(`${question}\r\n`);
+      io.write(`${forTerminal(question)}\n`.replaceAll('\n', '\r\n'));
       return isYes(await io.readLine(prompt, { echo: true }));
     });
   } catch {

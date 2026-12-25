@@ -14,7 +14,7 @@ import { productSecureMode } from '../product/session-sealing.js';
 import { canonicalDirectory, createKeyringFileStore, proveWorkspaceDaemon } from '@robota-sdk/agent-local-host';
 import { openOwnerAtTerminal } from '../secure/owner-at-terminal.js';
 import { openSecureTerminal } from '../secure/secure-terminal.js';
-import { writeTerminalError } from '../terminal-error.js';
+import { writeErrorLine, writeTerminalError } from '../terminal-error.js';
 import { confirmAttachOnTerminal, type IAttachConfirmation } from './attach-confirmation.js';
 import { findWorkspaceDaemon } from './daemon-command.js';
 import { runConfirmedAttach, type TAttachedAppRender } from './session-attach-command.js';
@@ -130,7 +130,7 @@ export async function runDaemonAttachCommand(
   }
   // Before the terminal check: a script learns the step it can take itself.
   if (daemon === undefined && !productSecureMode(options.productRuntime)) {
-    process.stderr.write(`No daemon is running in ${workspace}. Start one with: ${cliName} daemon start\n`);
+    writeErrorLine(`No daemon is running in ${workspace}. Start one with: ${cliName} daemon start`);
     return 1;
   }
   if (!(options.isTTY ?? (process.stdin.isTTY === true && process.stdout.isTTY === true))) {

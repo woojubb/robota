@@ -23,6 +23,7 @@ import { createProcessMarkers } from '@robota-sdk/agent-os/node-lock';
 import { isSafeSessionId } from '@robota-sdk/agent-session';
 import { SESSION_CLAIMS_DIRECTORY } from '@robota-sdk/agent-session/node';
 
+import { forTerminal, nameForTerminal } from '../terminal-error.js';
 import { confirmAtTerminal } from './terminal-confirmation.js';
 
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
@@ -78,13 +79,13 @@ export function productSessionClaimsLocations(
 function processText(holder: IProcessMarkerHolder): string {
   const owner = holder.owner;
   if (owner === undefined) return '';
-  return ` (pid ${owner.pid}${owner.hostname === undefined ? '' : ` on ${owner.hostname}`})`;
+  return ` (pid ${owner.pid}${owner.hostname === undefined ? '' : ` on ${nameForTerminal(owner.hostname)}`})`;
 }
 
 /** `" (HOST)"`, when the marker names its machine. */
 function machineText(holder: IProcessMarkerHolder): string {
   const hostname = holder.owner?.hostname;
-  return hostname === undefined ? '' : ` (${hostname})`;
+  return hostname === undefined ? '' : ` (${nameForTerminal(hostname)})`;
 }
 
 function confirmOnTerminal(question: string): Promise<boolean> {
@@ -96,8 +97,9 @@ export async function runSessionReleaseCommand(
   argv: readonly string[],
   options: ISessionReleaseCommandOptions,
 ): Promise<number> {
-  const write = options.write ?? ((text: string) => void process.stdout.write(text));
-  const writeError = options.writeError ?? ((text: string) => void process.stderr.write(text));
+  const write = options.write ?? ((text: string) => void process.stdout.write(forTerminal(text)));
+  const writeError =
+    options.writeError ?? ((text: string) => void process.stderr.write(forTerminal(text)));
   const { cliName } = options;
   if (argv.length === 1 && (argv[0] === '--help' || argv[0] === '-h')) {
     write(USAGE(cliName));

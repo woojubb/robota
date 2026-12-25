@@ -1,8 +1,8 @@
 /**
- * An error of the startup quotes what a file of the project or a child process holds. The CLI starts
- * here with the real file and the real child, and what reaches the terminal is read from stderr.
+ * An error or a notice of the startup quotes what a file or a child process holds. The CLI starts here
+ * with the real file and the real child, and what reaches the terminal is read from stderr.
  */
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { startCli } from '../cli.js';
-import { OUTSIDE, OUTSIDE_SHOWN } from './helpers/failing-interface.js';
+import { muteStdout, OUTSIDE, OUTSIDE_SHOWN } from './helpers/failing-interface.js';
 import { createTestProductRuntime } from './helpers/product-runtime.js';
 import { scriptedReplies } from './helpers/scripted-replies.js';
 import { openTestHome } from './helpers/test-home.js';
@@ -27,21 +27,36 @@ const DYING_CHILD = fileURLToPath(
 
 const provider: IProviderDefinition = {
   type: 'fake',
-  defaults: { model: 'fake-model' },
+  // With the variable set, a start without a profile uses this provider.
+  defaults: { model: 'fake-model', apiKey: '$ENV:FAKE_KEY' },
   requiresApiKey: false,
   createProvider: () => scriptedReplies('done').provider,
 };
 
+const PROFILE = {
+  currentProvider: 'fake',
+  providers: { fake: { type: 'fake', model: 'fake-model' } },
+};
+
 /** Starts the CLI in a folder the person trusts; answers its exit code and what it wrote to stderr. */
-async function start(argv: readonly string[], projectSettings: object = {}) {
+async function start(
+  argv: readonly string[],
+  files: { readonly home?: object; readonly project?: object; readonly preset?: object } = {},
+) {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'startup-errors-')));
+  onTestFinished(() => rmSync(scratch, { recursive: true, force: true }));
   const [home, project] = [join(scratch, 'home'), join(scratch, 'project')];
   for (const [folder, settings] of [
-    [home, { currentProvider: 'fake', providers: { fake: { type: 'fake', model: 'fake-model' } } }],
-    [project, projectSettings],
+    [home, files.home ?? PROFILE],
+    [project, files.project ?? {}],
   ] as const) {
     mkdirSync(join(folder, '.test-product'), { recursive: true });
     writeFileSync(join(folder, '.test-product', 'settings.json'), JSON.stringify(settings));
+  }
+  if (files.preset !== undefined) {
+    const presets = join(home, '.test-product', 'presets');
+    mkdirSync(presets);
+    writeFileSync(join(presets, 'own.json'), JSON.stringify(files.preset));
   }
   await openTestHome(home);
 
@@ -53,7 +68,7 @@ async function start(argv: readonly string[], projectSettings: object = {}) {
   });
   process.argv = [process.execPath, ...argv];
   vi.spyOn(process, 'cwd').mockReturnValue(project);
-  vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+  muteStdout();
   vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
     written.push(String(chunk));
     return true;
@@ -62,7 +77,10 @@ async function start(argv: readonly string[], projectSettings: object = {}) {
     throw new Error(`exit ${String(code)}`);
   });
 
-  const productRuntime = createTestProductRuntime('test-product', { HOME: home });
+  const productRuntime = createTestProductRuntime('test-product', {
+    HOME: home,
+    FAKE_KEY: 'fake-key',
+  });
   const projectAccess = await createTrustedWorkspaceProjectAccess(project);
   const ended = await startCli({
     productRuntime,
@@ -75,11 +93,23 @@ async function start(argv: readonly string[], projectSettings: object = {}) {
   return { ended, stderr: written.join('') };
 }
 
-describe('an error of the startup is printed without the control sequences of what it quotes', () => {
+describe('the startup prints what it quotes without its control sequences', () => {
   it('a value in the settings of a trusted project', async () => {
-    const { ended, stderr } = await start(['test-product', '-p', 'hello'], { effort: OUTSIDE });
+    const { ended, stderr } = await start(['test-product', '-p', 'hello'], {
+      project: { effort: OUTSIDE },
+    });
     expect(ended).toBe('exit 1');
     expect(stderr).toContain(`Invalid settings.effort "${OUTSIDE_SHOWN}"`);
+    expect(stderr).not.toContain('\u001b');
+  });
+
+  it('the model that a preset file names, in the notice of a print run', async () => {
+    const { ended, stderr } = await start(['test-product', '-p', 'hello'], {
+      home: { preset: 'own' },
+      preset: { id: 'own', title: 'Own', description: 'A preset of the user', model: OUTSIDE },
+    });
+    expect(ended).toBe('exit 0');
+    expect(stderr).toContain(`Using fake (${OUTSIDE_SHOWN}) via FAKE_KEY`);
     expect(stderr).not.toContain('\u001b');
   });
 

@@ -937,12 +937,9 @@ async function runCliCore(
     else terminal.writeLine(notice.trimEnd());
   }
   if (providerSettings.source === 'env-default' && providerSettings.sourceEnvVar !== undefined) {
-    const notice = `Using ${providerSettings.name} (${modelId}) via ${providerSettings.sourceEnvVar} — run \`${productRuntime.config.identity.cliName} --configure\` to persist a profile.\n`;
-    if (args.printMode) {
-      process.stderr.write(notice);
-    } else {
-      terminal.writeLine(notice.trimEnd());
-    }
+    const notice = `Using ${providerSettings.name} (${modelId}) via ${providerSettings.sourceEnvVar} — run \`${productRuntime.config.identity.cliName} --configure\` to persist a profile.`;
+    if (args.printMode) writeErrorLine(notice);
+    else terminal.writeLine(notice);
   }
   // These are the fold's INPUTS. The modes below never read them — they bind
   // to the identities `assembleProduct` returns (`bindAssembledCollaborators`), like every other

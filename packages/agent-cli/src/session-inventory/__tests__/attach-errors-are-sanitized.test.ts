@@ -3,7 +3,11 @@
  * outside text the error quotes. The runtime at the other end is a double; the interface that fails
  * while it renders is the real one.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import {
   muteStdout,
@@ -107,6 +111,17 @@ describe('an attach that fails', () => {
     expect(await runDaemonAttachCommand(['--attach'], options)).toBe(1);
     expect(connect).toHaveBeenCalledOnce();
     expect(stderr).toEqual([PRINTED]);
+  });
+
+  it('prints the folder in which `--attach` found no daemon', async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'attach-errors-')));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    // In the 8-bit spelling, which every platform takes in a name.
+    const cwd = join(root, 'pla\u009b31min');
+    mkdirSync(cwd);
+    const options = { ...owner, productRuntime: plain, cwd, render, list: async () => [] };
+    expect(await runDaemonAttachCommand(['--attach'], options)).toBe(1);
+    expect(stderr.join('')).toMatch(/^No daemon is running in .*plain\. Start one with: /u);
   });
 
   it('prints why `--attach` found no daemon', async () => {
