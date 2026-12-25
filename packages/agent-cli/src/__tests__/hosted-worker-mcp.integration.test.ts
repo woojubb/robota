@@ -96,8 +96,6 @@ const authorities = ${
                     generation: 'operator-1',
                     executables: [{ command: process.execPath, args: [[server]] }],
                     environment: { HOME: join(worker, '.home') },
-                    startupMs: 5000,
-                    cleanupMs: 6000,
                   },
                 })
               : '{}'
