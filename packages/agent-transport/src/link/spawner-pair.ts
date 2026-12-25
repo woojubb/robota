@@ -130,24 +130,48 @@ function writeAll(io: ISpawnerPairIo, fd: number, bytes: Uint8Array): void {
   }
 }
 
+export interface IAnswerSpawnerPairOptions {
+  /** The descriptor of the pair; {@link SPAWNER_PAIR_FD} when absent. */
+  readonly fd?: number;
+  readonly io?: ISpawnerPairIo;
+  /**
+   * Told why the exchange could not be done, before the descriptor closes. The spawner takes the end of
+   * the pair as the end of the runtime and may end it at once, so the runtime says its reason here, and
+   * synchronously: a write that is only queued is lost with the process. It must not start a process,
+   * which could hold the descriptor. An error it throws does not replace the reason.
+   */
+  readonly onFailure?: (error: unknown) => void;
+}
+
 /**
- * The runtime's end: reads the spawner's first message from `fd`, answers it with `identity`
- * (which keeps the spawner key it derives), and closes `fd`, on every path once it is known to be the
- * pair. Throws {@link SpawnerPairError} when the descriptor is not the pair (and then leaves it
- * alone) or the spawner does not do its part, and the identity's own refusal when it will not answer
+ * The runtime's end: reads the spawner's first message from the pair, answers it with `identity`
+ * (which keeps the spawner key it derives), and closes the descriptor, on every path once it is known
+ * to be the pair. Throws {@link SpawnerPairError} when the descriptor is not the pair (and then leaves
+ * it alone) or the spawner does not do its part, and the identity's own refusal when it will not answer
  * (a message that is no key, a second exchange). Synchronous, so no other work starts in between.
  */
 export function answerSpawnerPair(
   identity: IRuntimeIdentity,
-  fd: number = SPAWNER_PAIR_FD,
-  io: ISpawnerPairIo = NODE_IO,
+  { fd = SPAWNER_PAIR_FD, io = NODE_IO, onFailure }: IAnswerSpawnerPairOptions = {},
 ): void {
+  const failed = (error: unknown): void => {
+    try {
+      onFailure?.(error);
+    } catch {
+      // allow-fallback: the exchange already failed, and that is what the caller is told below.
+    }
+  };
   if (!io.isHandedOverPair(fd)) {
-    throw new SpawnerPairError(`Descriptor ${fd} is not the pair a spawner hands over.`);
+    const error = new SpawnerPairError(`Descriptor ${fd} is not the pair a spawner hands over.`);
+    failed(error);
+    throw error;
   }
   try {
     const message = readExactly(io, fd, SPAWNER_EXCHANGE_MESSAGE_BYTES);
     writeAll(io, fd, identity.answerSpawnerExchange(message));
+  } catch (error) {
+    failed(error);
+    throw error;
   } finally {
     try {
       io.close(fd);

@@ -9,7 +9,7 @@ import { closeSync, fstatSync, readSync, writeSync } from 'node:fs';
 
 import { createRuntimeIdentity } from '@robota-sdk/agent-keyring';
 
-import { SPAWNER_PAIR_FD, answerSpawnerPair, type ISpawnerPairIo } from '../../spawner-pair.js';
+import { answerSpawnerPair, type ISpawnerPairIo } from '../../spawner-pair.js';
 import { controlEndpoint, listen, recordingRuntime } from '../harness.js';
 
 const startGrandchild = (): number | undefined =>
@@ -29,7 +29,7 @@ if (process.argv.includes('--spawn-before-close')) {
       closeSync(fd);
     },
   };
-  answerSpawnerPair(identity, SPAWNER_PAIR_FD, io);
+  answerSpawnerPair(identity, { io });
 } else {
   answerSpawnerPair(identity);
   if (process.argv.includes('--grandchild')) grandchild = startGrandchild();
