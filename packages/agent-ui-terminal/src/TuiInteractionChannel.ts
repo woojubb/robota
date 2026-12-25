@@ -9,8 +9,6 @@ import { createSystemMessage, messageToHistoryEntry } from '@robota-sdk/agent-co
 import { CommandRegistry, buildRuntimeSession } from '@robota-sdk/agent-framework';
 
 import { AttentionCoordinator } from './attention/attention-coordinator.js';
-import { MS_PER_SECOND } from './attention/time-units.js';
-import { createSessionInitPoller } from './flows/session-init-poller.js';
 import { applySystemCommandResult } from './hooks/command-result-handler.js';
 import { parseSlashCommandInput } from './slash-command-input.js';
 import {
@@ -24,7 +22,6 @@ import { TuiStateManager, toTuiContextState } from './tui-state-manager.js';
 import { WAITING_LOOP_STOP_REASON, waitingLoopStopNotice } from './waiting-loop-stop-notice.js';
 
 import type { IAttentionSource } from './attention/attention-tracker.js';
-import type { ISessionInitPoller, TSessionInitFailure } from './flows/session-init-poller.js';
 import type { TerminalHandoffController } from './terminal-handoff-controller.js';
 import type {
   ITuiAppChannelPort,
@@ -53,8 +50,6 @@ import type {
 } from '@robota-sdk/agent-interface/execution';
 import type { ICommandInfo, TPermissionResultValue } from '@robota-sdk/agent-interface/session';
 
-const SESSION_INIT_POLL_MS = 200;
-const SESSION_INIT_TIMEOUT_MS = 15000;
 /** Upper bound on the graceful session shutdown so a wedged subsystem cannot block process exit
  * (api-boundary "safely cancelled within a configurable timeout"). */
 const SHUTDOWN_TIMEOUT_MS = 5000;
@@ -79,7 +74,9 @@ export class TuiInteractionChannel implements ITuiAppChannelPort {
   availableCommands: ICommandInfo[] = [];
   sessionName: string | undefined;
 
-  private initPoller: ISessionInitPoller | null = null;
+  /** The initialization a started channel follows; undefined once the channel lets go of the session. */
+  private followedInit: Promise<void> | undefined;
+  private sessionReady: Promise<void> | undefined;
 
   /** The App registers its Ink suspend/resume hooks into this controller. */
   get terminalHandoffController(): TerminalHandoffController | undefined {
@@ -132,12 +129,14 @@ export class TuiInteractionChannel implements ITuiAppChannelPort {
           this.eventProjector.unwire();
           this.cancelAllPermissions();
           this.cancelAllUserActions();
-          this.stopInitCheck();
+          this.followedInit = undefined;
           this.onChange = null;
           this.stateManager.dispose();
           await this.stopTransports();
         },
         beginShutdown: () => {
+          // A session shut down before it was initialized did not fail.
+          this.followedInit = undefined;
           this.cancelAllUserActions();
           this.cancelAllPermissions();
           this.stateManager.addEntry(
@@ -159,7 +158,7 @@ export class TuiInteractionChannel implements ITuiAppChannelPort {
     try {
       this.eventProjector.wire();
       this.syncRestoredHistory();
-      this.startInitCheck();
+      this.followSessionInit();
       if (this.opts.transportRegistry) {
         transportStartAttempted = true;
         await this.opts.bindTransports?.(this.interactiveSession);
@@ -167,7 +166,7 @@ export class TuiInteractionChannel implements ITuiAppChannelPort {
       }
     } catch (startError) {
       this.eventProjector.unwire();
-      this.stopInitCheck();
+      this.followedInit = undefined;
       if (transportStartAttempted && this.opts.transportRegistry) {
         try {
           await this.stopTransports();
@@ -240,13 +239,22 @@ export class TuiInteractionChannel implements ITuiAppChannelPort {
   }
 
   /**
-   * Full, idempotent channel teardown. Unwires every session listener, drains both
-   * request queues, stops the init poller, disposes the render-state manager, stops transports, and
+   * Full, idempotent channel teardown. Unwires every session listener, drains both request queues,
+   * lets go of a session still initializing, disposes the render-state manager, stops transports, and
    * — unless a graceful `shutdown()` already ran — shuts the underlying session down so a discarded
    * or switched-away channel releases its background tasks, subagent processes, and timers.
    */
   async stop(): Promise<void> {
     await this.lifecycle.stop();
+  }
+
+  /**
+   * Settles once the session of a started channel is initialized and what it restored is shown, or
+   * rejects with the reason it could not be; the reason is then in the transcript too. `start()` does
+   * not wait for it.
+   */
+  whenSessionReady(): Promise<void> {
+    return this.sessionReady ?? Promise.reject(new Error('The channel has not been started.'));
   }
 
   // ── Additional methods for App.tsx ───────────────────────────
@@ -461,20 +469,22 @@ export class TuiInteractionChannel implements ITuiAppChannelPort {
     }
   }
 
-  private startInitCheck(): void {
-    this.stopInitCheck();
-    this.initPoller = createSessionInitPoller({
-      check: () => this.runInitCheck(),
-      intervalMs: SESSION_INIT_POLL_MS,
-      timeoutMs: SESSION_INIT_TIMEOUT_MS,
-      onReady: () => undefined,
-      onFailure: (failure) => this.onInitFailure(failure),
-    });
-    this.initPoller.start();
+  private followSessionInit(): void {
+    const init = this.interactiveSession.whenInitialized();
+    this.followedInit = init;
+    this.sessionReady = init
+      .then(() => {
+        if (this.followedInit === init) this.syncInitializedSession();
+      })
+      .catch((cause: unknown) => {
+        if (this.followedInit === init) this.onInitFailure(cause);
+        throw cause;
+      });
+    // The transcript reports a failure; a caller that also waits for it gets it as well.
+    this.sessionReady.catch(() => undefined);
   }
 
-  /** Throws while the session is not ready; the init poller classifies the error. */
-  private runInitCheck(): void {
+  private syncInitializedSession(): void {
     const ctx = this.interactiveSession.getContextState();
     const restoredSessionName = this.interactiveSession.getName();
     if (restoredSessionName && restoredSessionName !== this.sessionName) {
@@ -498,13 +508,9 @@ export class TuiInteractionChannel implements ITuiAppChannelPort {
     });
   }
 
-  private onInitFailure(failure: TSessionInitFailure): void {
-    const message =
-      failure.kind === 'timeout'
-        ? `Session initialization timed out after ${SESSION_INIT_TIMEOUT_MS / MS_PER_SECOND}s${
-            failure.lastError ? ` (last error: ${failure.lastError.message})` : ''
-          }`
-        : `Session initialization failed: ${failure.error.message}`;
+  private onInitFailure(cause: unknown): void {
+    const reason = cause instanceof Error ? cause.message : String(cause);
+    const message = `Session initialization failed: ${reason}`;
     this.stateManager.onError();
     this.stateManager.addEntry({
       id: `session-init-error-${Date.now()}`,
@@ -513,11 +519,6 @@ export class TuiInteractionChannel implements ITuiAppChannelPort {
       type: 'session-init-error',
       data: { message },
     });
-  }
-
-  private stopInitCheck(): void {
-    this.initPoller?.stop();
-    this.initPoller = null;
   }
 
   private syncExecutionWorkspace(): void {

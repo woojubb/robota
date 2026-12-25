@@ -33,6 +33,7 @@ vi.mock('@robota-sdk/agent-framework', async () => {
         getName: vi.fn().mockReturnValue(undefined),
         getPermissionMode: vi.fn().mockReturnValue('default'),
         isInitialized: false,
+        whenInitialized: vi.fn().mockResolvedValue(undefined),
         on: vi.fn().mockImplementation((event: string, handler: (...args: unknown[]) => void) => {
           if (!handlers.has(event)) handlers.set(event, []);
           handlers.get(event)!.push(handler);
