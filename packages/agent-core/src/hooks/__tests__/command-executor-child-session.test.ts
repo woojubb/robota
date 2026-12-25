@@ -71,6 +71,28 @@ describe.skipIf(process.platform === 'win32')('a command hook and the terminal s
     await started.gone;
   });
 
+  it.each(['plain', 'secure'])(
+    'ends a hook that ignores the polite signal once the grace has passed, in %s mode',
+    async (mode) => {
+      if (mode === 'secure') enableOwnChildSessions();
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const program = `process.on('SIGTERM', () => {}); ${beacon.program}`;
+      const outcome = new CommandExecutor('/bin/sh').execute(
+        { type: 'command', command: 'exec "$NODE" -e "$PROGRAM"', timeout: 1 },
+        { ...input, env: { NODE: process.execPath, PROGRAM: program } },
+      );
+      const started = await beacon.next();
+
+      vi.advanceTimersByTime(1000);
+      expect(await outcome).toMatchObject({ outcome: 'error', kind: 'timeout' });
+
+      vi.advanceTimersByTime(1999);
+      await started.answers();
+      vi.advanceTimersByTime(1);
+      await started.gone;
+    },
+  );
+
   // Guard: without a controlling terminal (CI, this runner) the hook fails either way; agent-cli's pty
   // test shows the same hook opening the terminal in plain mode. The open runs in a subshell and the
   // hook exits 1 when it fails: dash (Linux's /bin/sh) exits a shell whose `exec` redirection fails

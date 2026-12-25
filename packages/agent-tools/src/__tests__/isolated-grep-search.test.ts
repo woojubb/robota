@@ -74,3 +74,13 @@ it('gives a search two seconds when its caller sets no deadline', async () => {
     await search.stop();
   }
 });
+
+it('tells whoever comes too late why the search is over', async () => {
+  const search = new IsolatedGrepSearch('x', undefined, { timers: NO_DEADLINE });
+  const stopped = search.stop(new Error('Grep search worker failed'));
+  expect(search.over.reason).toMatchObject({ message: 'Grep search worker failed' });
+  await expect(search.search('x', 'late.txt', 0, 'count')).rejects.toThrow(
+    'Grep search worker failed',
+  );
+  await stopped;
+});
