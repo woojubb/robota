@@ -5,7 +5,7 @@ import { DEFAULT_GEMINI_PROVIDER_MODEL } from '../provider-definition';
 
 import type { IProviderModelEffortTable } from '@robota-sdk/agent-core';
 
-/** The effort literal as it stood before the facts moved into model rows. */
+/** The effort table the rows must project to. */
 const PREVIOUS_EFFORT_TABLE: IProviderModelEffortTable = {
   verifiedAt: '2026-12-02',
   sourceUrl: 'https://ai.google.dev/gemini-api/docs/thinking',

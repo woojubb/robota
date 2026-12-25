@@ -48,7 +48,7 @@ describe('decodeHookVerdict', () => {
     });
   });
 
-  // The truthy half — each of these USED to be read as allow, silently disabling the gate.
+  // The truthy half — read as allow, each of these would silently disable the gate.
   describe('a truthy non-boolean `ok` is error, never allow', () => {
     it.each([
       ['string "false"', { ok: 'false' }],
@@ -64,8 +64,8 @@ describe('decodeHookVerdict', () => {
     });
   });
 
-  // The falsy half — each of these USED to be read as deny, blocking a tool call on a verdict no
-  // hook rendered. This is the direction that is easy to miss, because "it blocked" looks safe.
+  // The falsy half — read as deny, each of these would block a tool call on a verdict no hook
+  // rendered. This is the direction that is easy to miss, because "it blocked" looks safe.
   describe('a falsy or absent `ok` is error, never deny', () => {
     it.each([
       ['empty object', {}],
