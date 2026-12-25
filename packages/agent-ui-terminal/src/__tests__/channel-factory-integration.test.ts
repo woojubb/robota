@@ -25,9 +25,6 @@ import type { IInteractiveSessionStore } from '@robota-sdk/agent-interface/sessi
 
 const testHost = createTestFrameworkHost();
 
-const RESTORE_DEADLINE_MS = 10_000;
-const POLL_MS = 50;
-
 function fakeCliAdapter(settingsPath: string): ITuiCliAdapter {
   return {
     getUserSettingsPath: () => settingsPath,
@@ -101,25 +98,12 @@ describe('channel factory restores persisted context', () => {
     };
     channel = new TuiInteractionChannel(toChannelOptions(options, sessionId));
     await channel.start();
-
-    // Restoration is asynchronous (pendingRestoreMessages inject after init).
-    const deadline = Date.now() + RESTORE_DEADLINE_MS;
-    let usedTokens = 0;
-    while (Date.now() < deadline) {
-      try {
-        // allow-fallback: session init is asynchronous; poll until it is ready
-        usedTokens = channel.getSession().getContextState().usedTokens;
-        if (usedTokens > 0) break;
-      } catch {
-        // allow-fallback: session init is asynchronous; poll until it is ready
-      }
-      await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-    }
+    await channel.whenSessionReady();
 
     // The persisted messages were injected into the model context — the exact
     // signal that was 0 in the 2026-05-31 bug. (getFullHistory() is the display
     // log restored from record.history, which this record intentionally omits.)
-    expect(usedTokens).toBeGreaterThan(0);
+    expect(channel.getSession().getContextState().usedTokens).toBeGreaterThan(0);
   });
 
   it('a channel created WITHOUT resumeSessionId starts with an empty context (control)', async () => {
@@ -137,21 +121,9 @@ describe('channel factory restores persisted context', () => {
     };
     channel = new TuiInteractionChannel(toChannelOptions(options, undefined));
     await channel.start();
+    await channel.whenSessionReady();
 
-    const deadline = Date.now() + RESTORE_DEADLINE_MS;
-    let ready = false;
-    while (Date.now() < deadline && !ready) {
-      try {
-        // allow-fallback: session init is asynchronous; poll until it is ready
-        channel.getSession().getContextState();
-        ready = true;
-      } catch {
-        // allow-fallback: session init is asynchronous; poll until it is ready
-        await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-      }
-    }
-
-    expect(ready).toBe(true);
+    expect(channel.getSession().getContextState().usedTokens).toBe(0);
     expect(channel.getSession().getFullHistory()).toHaveLength(0);
   });
 });
