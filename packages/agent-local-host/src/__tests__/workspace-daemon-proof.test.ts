@@ -139,9 +139,10 @@ describe('authenticated workspace daemon proof', () => {
   it('times out a status request that ignores link closure', async () => {
     const pending = deferred<typeof status>();
     const first = link();
-    first.control.mockReturnValueOnce(pending.promise);
+    const deadline = new AbortController();
+    first.control.mockImplementationOnce(() => { queueMicrotask(() => deadline.abort()); return pending.promise; });
     await expect(proveWorkspaceDaemon({ workspace: '/workspace', open: async () => first,
-      candidates: [row], timeoutMs: 20 })).rejects.toThrow(/timed out/i);
+      candidates: [row], deadline: deadline.signal })).rejects.toThrow(/timed out/i);
     expect(first.close).toHaveBeenCalledOnce();
     pending.resolve(status);
   });
@@ -213,7 +214,9 @@ describe('authenticated workspace daemon proof', () => {
   it('reports a late close failure after the proof deadline', async () => {
     const pending = deferred<ReturnType<typeof link>>();
     const prover = createWorkspaceDaemonProver({ open: () => pending.promise });
-    const attempt = prover.start({ workspace: '/workspace', candidates: [row], timeoutMs: 20 });
+    const deadline = new AbortController();
+    const attempt = prover.start({ workspace: '/workspace', candidates: [row], deadline: deadline.signal });
+    deadline.abort();
     await expect(attempt.result).rejects.toThrow(/timed out/i);
     expect(() => prover.start({ workspace: '/workspace', candidates: [row] })).toThrow(/busy/i);
     const late = link();
@@ -270,7 +273,7 @@ describe('authenticated workspace daemon proof', () => {
     const first = link();
     Object.assign(first, { closed: undefined });
     const prover = createWorkspaceDaemonProver({ open: async () => first });
-    const attempt = prover.start({ workspace: '/workspace', candidates: [row], timeoutMs: 20 });
+    const attempt = prover.start({ workspace: '/workspace', candidates: [row] });
     await expect(attempt.failure).resolves.toMatchObject({ message: expect.stringMatching(/cleanup/i) });
     await expect(attempt.result).rejects.toThrow(/cleanup/i);
     let settled = false;
@@ -285,7 +288,7 @@ describe('authenticated workspace daemon proof', () => {
     const first = link();
     first.closed = Promise.reject(new Error('closure unavailable'));
     const prover = createWorkspaceDaemonProver({ open: async () => first });
-    const attempt = prover.start({ workspace: '/workspace', candidates: [row], timeoutMs: 20 });
+    const attempt = prover.start({ workspace: '/workspace', candidates: [row] });
     await expect(attempt.failure).resolves.toMatchObject({ message: expect.stringMatching(/cleanup/i) });
     await expect(attempt.result).rejects.toThrow(/cleanup/i);
     let settled = false;

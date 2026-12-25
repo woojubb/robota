@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { createKeyring, openOwnerHandover, serializeKeyring } from '@robota-sdk/agent-keyring';
-import { createWorkspaceDaemonProver, listRegisteredCandidates, openRegisteredOwnerLink, stopSupervisedSession } from '@robota-sdk/agent-local-host';
+import { createWorkspaceDaemonProver, deadlineOfCleanup, listRegisteredCandidates, openRegisteredOwnerLink, stopSupervisedSession } from '@robota-sdk/agent-local-host';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { createTestBinaryEnvironment, createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
@@ -26,7 +26,7 @@ const isWindows = process.platform === 'win32';
 const secureIt = it.skipIf(isWindows);
 
 /** `daemon start` in secure mode, as the person types it, with the runtime started from source in `workspace`. */
-async function startSecureDaemon(workspace?: string) {
+async function startSecureDaemon(deadline: AbortSignal, workspace?: string) {
   const home = realpathSync(mkdtempSync(join(isWindows ? tmpdir() : realpathSync('/tmp'), 'cert-')));
   roots.push(home);
   const env = createTestBinaryEnvironment(home, { PRODUCT_TELEMETRY_ENABLED: '0' });
@@ -37,20 +37,20 @@ async function startSecureDaemon(workspace?: string) {
   const output: string[] = [];
   const errors: string[] = [];
   const code = await runDaemonCommand(['start', '--json', '--restricted-workspace'], {
-    productRuntime: runtime, cwd: workspace ?? home, root, env: () => env, admit: async () => {}, trusted: async () => false,
+    productRuntime: runtime, cwd: workspace ?? home, root, deadline, env: () => env, admit: async () => {}, trusted: async () => false,
     stdout: (s) => output.push(s), stderr: (s) => errors.push(s),
     openSecureOwner: () => openOwnerHandover(keyring, { type: 'passphrase', passphrase: FIXTURE_PASSPHRASE }),
-    launchSecure: (cwd, options) => launchCertifiedRuntime(cwd, { ...options, deadline: noStartDeadline(),
+    launchSecure: (cwd, options) => launchCertifiedRuntime(cwd, { ...options,
       entrypoint: fileURLToPath(new URL('../../testing/secure-runtime-entry.ts', import.meta.url)),
       execArgs: ['--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href, '--conditions=product-source'] }),
   });
   return { root, code, output: output.join(''), errors: errors.join('') };
 }
 
-it.runIf(isWindows)('says at a daemon start that secure conversations are not for Windows, and leaves no runtime', async () => {
+it.runIf(isWindows)('says at a daemon start that secure conversations are not for Windows, and leaves no runtime', async ({ signal }) => {
   // Not a directory this test removes: the source loader's compiler runs in the runtime's directory and can
   // outlive it for a moment, and Windows does not remove a directory a process runs in.
-  const { root, code, output, errors } = await startSecureDaemon(process.cwd());
+  const { root, code, output, errors } = await startSecureDaemon(signal, process.cwd());
 
   expect(code).toBe(1);
   expect(errors).toContain('Secure conversations are unavailable on Windows in this release.');
@@ -58,7 +58,7 @@ it.runIf(isWindows)('says at a daemon start that secure conversations are not fo
   expect(await listSupervisedSessions(root)).toEqual([]);
 });
 
-secureIt('certifies a real launched runtime and assigns its daemon role under owner proof', async () => {
+secureIt('certifies a real launched runtime and assigns its daemon role under owner proof', async ({ signal }) => {
   const home = realpathSync(mkdtempSync(join(realpathSync('/tmp'), 'cert-')));
   roots.push(home);
   const env = createTestBinaryEnvironment(home, { PRODUCT_TELEMETRY_ENABLED: '0' });
@@ -79,17 +79,17 @@ secureIt('certifies a real launched runtime and assigns its daemon role under ow
       const prover = createWorkspaceDaemonProver({
         open: ({ id, generation }, signal) => openRegisteredOwnerLink({ root, id, generation, handover, signal }),
       });
-      const proof = prover.start({ workspace: home, candidates });
+      const proof = prover.start({ workspace: home, candidates, deadline: signal });
       await expect(proof.result).resolves.toMatchObject({ id: started.id, generation: started.generation, daemon: true, control: 'available', restricted: true });
       await proof.settled;
-      const rows = await listSupervisedSessions(root, undefined, { includeGeneration: true, includeDaemon: true, includeSecure: true });
+      const rows = await listSupervisedSessions(root, undefined, { includeGeneration: true, includeDaemon: true, includeSecure: true, deadline: signal });
       expect(rows.find((row) => row.id === started.id)).toMatchObject({ daemon: true, secure: { certified: true }, generation: started.generation });
       overrideProductSecureMode(runtime, true);
       const output: string[] = [];
       const errors: string[] = [];
       const stranger = await createKeyring({ passphrase: 'another strong passphrase' });
       stranger.unlocked.lock();
-      const base = { productRuntime: runtime, cwd: home, root, env: () => env, admit: async () => { throw new Error('Unexpected launch'); },
+      const base = { productRuntime: runtime, cwd: home, root, deadline: signal, env: () => env, admit: async () => { throw new Error('Unexpected launch'); },
         trusted: async () => false, stdout: (s: string) => output.push(s), stderr: (s: string) => errors.push(s) };
       const refused = await runDaemonCommand(['start', '--json'], { ...base, openSecureOwner: () => openOwnerHandover(stranger.keyring, { type: 'passphrase', passphrase: 'another strong passphrase' }) });
       expect(refused).toBe(1);
@@ -103,7 +103,7 @@ secureIt('certifies a real launched runtime and assigns its daemon role under ow
       const outputSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
       try {
         const spoofName: typeof listSupervisedSessions = async (...args) => (await listSupervisedSessions(...args)).map((row) => ({ ...row, name: 'spoofed public name' }));
-        const attached = await runDaemonAttachCommand(['--attach'], { productRuntime: runtime, cwd: home, root, list: spoofName, isTTY: true, render, confirm, openSecureOwner: async () => attachOwner });
+        const attached = await runDaemonAttachCommand(['--attach'], { productRuntime: runtime, cwd: home, root, deadline: signal, list: spoofName, isTTY: true, render, confirm, openSecureOwner: async () => attachOwner });
         expect(attached).toBe(0);
         expect(render).toHaveBeenCalledOnce();
         expect(render).toHaveBeenCalledWith(expect.objectContaining({ sessionLabel: started.id }));
@@ -112,23 +112,23 @@ secureIt('certifies a real launched runtime and assigns its daemon role under ow
       } finally { outputSpy.mockRestore(); }
     } finally {
       owner.close();
-      await stopSupervisedSession(started.id, root, started.generation);
+      await stopSupervisedSession(started.id, root, started.generation, { deadline: deadlineOfCleanup(signal) });
     }
   } finally { handover.dispose(); }
-}, 60_000);
+});
 
-secureIt('starts and certifies a daemon through the secure daemon command', async () => {
-  const { root, code, output, errors } = await startSecureDaemon();
+secureIt('starts and certifies a daemon through the secure daemon command', async ({ signal }) => {
+  const { root, code, output, errors } = await startSecureDaemon(signal);
   expect(code, errors).toBe(0);
   const result = JSON.parse(output) as { id: string; generation: string; mode: string };
   expect(result.mode).toBe('secure');
   try {
-    const rows = await listSupervisedSessions(root, undefined, { includeGeneration: true, includeDaemon: true, includeSecure: true });
+    const rows = await listSupervisedSessions(root, undefined, { includeGeneration: true, includeDaemon: true, includeSecure: true, deadline: signal });
     expect(rows.find((row) => row.id === result.id)).toMatchObject({ daemon: true, secure: { certified: true }, generation: result.generation });
-  } finally { await stopSupervisedSession(result.id, root, result.generation); }
-}, 60_000);
+  } finally { await stopSupervisedSession(result.id, root, result.generation, { deadline: deadlineOfCleanup(signal) }); }
+});
 
-secureIt('stops a proved runtime when certification fails', async () => {
+secureIt('stops a proved runtime when certification fails', async ({ signal }) => {
   const home = realpathSync(mkdtempSync(join(realpathSync('/tmp'), 'cert-')));
   roots.push(home);
   const env = createTestBinaryEnvironment(home, { PRODUCT_TELEMETRY_ENABLED: '0' });
@@ -144,4 +144,4 @@ secureIt('stops a proved runtime when certification fails', async () => {
       handover, daemonRole: true })).rejects.toThrow(/certification refused/i);
     expect(await listSupervisedSessions(root)).toEqual([]);
   } finally { handover.dispose(); }
-}, 60_000);
+});

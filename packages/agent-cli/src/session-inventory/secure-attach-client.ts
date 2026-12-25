@@ -1,4 +1,4 @@
-import { SecureWorkspaceRootFence, openPreparedOwnerLink, secureWorkspaceRoot } from '@robota-sdk/agent-local-host';
+import { SecureWorkspaceRootFence, deadlineOfCleanup, openPreparedOwnerLink, secureWorkspaceRoot, withinDeadline } from '@robota-sdk/agent-local-host';
 
 import { MAX_EARLY_FRAMES, type ISupervisedAttachConnection } from './supervised-attach-client.js';
 
@@ -17,7 +17,13 @@ export async function openSecureAttach(options: {
   readonly mode: 'drive' | 'observe';
   readonly handover: IOwnerHandover;
   readonly onMismatch?: () => void;
+  /**
+   * Ends each limited wait for the runtime, in the attach and in the detach, in place of the step's
+   * default. Opening the link keeps the limit of the link itself.
+   */
+  readonly deadline?: AbortSignal;
 }): Promise<ISupervisedAttachConnection> {
+  const { deadline } = options;
   const root = secureWorkspaceRoot(options.workspace);
   const fence = new SecureWorkspaceRootFence(root, options.brokerEndpoint, false);
   let prepared: Awaited<ReturnType<typeof openPreparedOwnerLink>>;
@@ -58,7 +64,6 @@ export async function openSecureAttach(options: {
     for (const listener of [...closedListeners]) listener();
     closedListeners.clear();
   });
-  let timer: ReturnType<typeof setTimeout> | undefined;
   let cancelled = false;
   async function lockAndClose(global: boolean): Promise<void> {
     if (closed) { fence.close(); return; }
@@ -69,7 +74,7 @@ export async function openSecureAttach(options: {
       fence.close();
       return;
     }
-    let deadline: ReturnType<typeof setTimeout> | undefined;
+    const limit = () => ({ deadline: deadlineOfCleanup(deadline), defaultMs: 5_000, expired: 'Secure detach timed out.' });
     let failed = false;
     detaching = true;
     listeners.clear();
@@ -77,30 +82,20 @@ export async function openSecureAttach(options: {
     try {
       if (global) {
         link.revokeToCleanup();
-        await Promise.race([link.lock('fault'), new Promise<never>((_resolve, reject) => {
-          deadline = setTimeout(() => reject(new Error('Secure detach timed out.')), 5_000);
-        })]);
+        await withinDeadline(link.lock('fault'), limit());
       } else {
-        const answer = await Promise.race([link.control({ command: 'owner-detach', fields: {} }),
-          new Promise<never>((_resolve, reject) => {
-            deadline = setTimeout(() => reject(new Error('Secure detach timed out.')), 5_000);
-          })]);
+        const answer = await withinDeadline(link.control({ command: 'owner-detach', fields: {} }), limit());
         if (answer.status !== 'detached') throw new Error('The runtime did not confirm owner detach.');
       }
     } catch {
       failed = true;
     } finally {
-      if (deadline !== undefined) clearTimeout(deadline);
       link.revokeToCleanup();
       link.close();
       fence.close();
     }
-    try {
-      await Promise.race([link.closed, new Promise<never>((_resolve, reject) => {
-        deadline = setTimeout(() => reject(new Error('Secure link closure timed out.')), 5_000);
-      })]);
-    } catch { failed = true; }
-    finally { if (deadline !== undefined) clearTimeout(deadline); }
+    try { await withinDeadline(link.closed, limit()); }
+    catch { failed = true; }
     if (failed) throw new Error('Secure detach could not confirm the runtime disposition.');
   }
   try {
@@ -110,7 +105,7 @@ export async function openSecureAttach(options: {
         remote.generation !== local.generation || remote.trustTag !== local.trustTag) {
       throw new Error('The secure runtime workspace root does not match this terminal.');
     }
-    const attached = await Promise.race([(async () => {
+    const attached = await withinDeadline((async () => {
       assertFence();
       let outcome: 'verified' | 'mismatch' = 'verified';
       if (grantNeeded) {
@@ -126,9 +121,7 @@ export async function openSecureAttach(options: {
         options.onMismatch();
       }
       return link.control({ command: 'attach', fields: { mode: options.mode } });
-    })(), new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => reject(new Error('Secure attach timed out.')), 10_000);
-    })]);
+    })(), { deadline, defaultMs: 10_000, expired: 'Secure attach timed out.' });
     if (attached.status !== 'attached' || typeof attached.driverId !== 'string' || attached.driverId.length === 0) {
       throw new Error('The secure runtime refused attach.');
     }
@@ -193,7 +186,5 @@ export async function openSecureAttach(options: {
     }
     else { link.close(); fence.close(); }
     throw error;
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
   }
 }

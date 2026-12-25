@@ -1,8 +1,6 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
+import { createSupervisedTestRoot } from '@robota-sdk/agent-local-host/testing';
 
 import { askControl, generationOf } from './control-client.js';
 import {
@@ -19,8 +17,7 @@ async function withControl(
   daemon: ISupervisedDaemon | undefined,
   run: (root: string) => Promise<void>,
 ): Promise<void> {
-  const scratch = mkdtempSync(join(tmpdir(), 'rs-dmn-'));
-  const root = join(scratch, 'supervised');
+  const { root, remove } = createSupervisedTestRoot();
   const control = await startSupervisedControl({
     id: ID,
     onStop: () => undefined,
@@ -35,7 +32,7 @@ async function withControl(
     await run(root);
   } finally {
     await control.close();
-    rmSync(scratch, { recursive: true, force: true });
+    remove();
   }
 }
 

@@ -54,11 +54,11 @@ function options(entrypoint = fixture) {
 // Secure conversations are unavailable on Windows: the runtime the pair is for refuses to start there.
 const secureIt = it.skipIf(process.platform === 'win32');
 
-secureIt('exchanges the spawner key before reporting a real secure runtime ready', async () => {
+secureIt('exchanges the spawner key before reporting a real secure runtime ready', async ({ signal }) => {
   const { root, runtime, launch } = options();
   const started = await launchRuntimeProcess(root, { ...launch, mode: 'spawner' });
   const supervisedRoot = resolveSupervisedDirectory(runtime);
-  const rows = await listSupervisedSessions(supervisedRoot, undefined, { includeGeneration: true });
+  const rows = await listSupervisedSessions(supervisedRoot, undefined, { includeGeneration: true, deadline: signal });
   const row = rows.find((item) => item.id === started.id);
   expect(row?.generation).toBeDefined();
   if (!row?.generation) throw new Error('Secure runtime has no generation');
@@ -70,9 +70,9 @@ secureIt('exchanges the spawner key before reporting a real secure runtime ready
   link.close();
   started.spawnerKey.wipe();
   await stopped;
-}, 60_000);
+});
 
-secureIt('uses an explicit desktop sidecar command instead of this process entry', async () => {
+secureIt('uses an explicit desktop sidecar command instead of this process entry', async ({ signal }) => {
   const { root, runtime, launch } = options('/missing/electron-main.js');
   const started = await launchRuntimeProcess(root, {
     ...launch,
@@ -83,12 +83,12 @@ secureIt('uses an explicit desktop sidecar command instead of this process entry
     },
   });
   const supervisedRoot = resolveSupervisedDirectory(runtime);
-  const rows = await listSupervisedSessions(supervisedRoot, undefined, { includeGeneration: true });
+  const rows = await listSupervisedSessions(supervisedRoot, undefined, { includeGeneration: true, deadline: signal });
   const row = rows.find((item) => item.id === started.id);
   expect(row?.generation).toBeDefined();
-  if (row?.generation) await stopSupervisedSession(started.id, supervisedRoot, row.generation);
+  if (row?.generation) await stopSupervisedSession(started.id, supervisedRoot, row.generation, { deadline: signal });
   started.spawnerKey.wipe();
-}, 60_000);
+});
 
 it('ends a child that never answers the exchange at the deadline, without accepting readiness', async () => {
   const { root, launch } = options(noAnswer);
@@ -105,7 +105,7 @@ it('ends a child that never answers the exchange at the deadline, without accept
   })).rejects.toThrow('No answer will come.');
   const child = children[children.length - 1];
   expect(child?.exitCode !== null || child?.signalCode !== null).toBe(true);
-}, 15_000);
+});
 
 it('redacts every passed reference from a secure child startup failure', async () => {
   const entrypoint = fileURLToPath(new URL('../../testing/spawner-stderr-child.ts', import.meta.url));
@@ -115,10 +115,10 @@ it('redacts every passed reference from a secure child startup failure', async (
     const message = error instanceof Error ? error.message : '';
     return message.includes('startup failure') && !message.includes('synthetic-spawner-reference-value') && !message.includes('xY');
   });
-}, 30_000);
+});
 
 
-secureIt('forwards an inherited pair to a secure grandchild and closes its own copy', async () => {
+secureIt('forwards an inherited pair to a secure grandchild and closes its own copy', async ({ signal }) => {
   const { root, env, runtime } = options();
   const forwarder = fileURLToPath(new URL('../../testing/forward-spawner-pair.ts', import.meta.url));
   const child = spawn(process.execPath, ['--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href, '--conditions=product-source', forwarder], { cwd: root, env, stdio: ['ignore', 'ignore', 'pipe', 'ipc', 'pipe'] });
@@ -130,12 +130,12 @@ secureIt('forwards an inherited pair to a secure grandchild and closes its own c
   if (typeof reply !== 'object' || reply === null || !('id' in reply) || typeof reply.id !== 'string') throw new Error('Forwarder failed');
   expect(reply).toHaveProperty('pairClosed', true);
   const supervisedRoot = resolveSupervisedDirectory(runtime);
-  const rows = await listSupervisedSessions(supervisedRoot, undefined, { includeGeneration: true });
+  const rows = await listSupervisedSessions(supervisedRoot, undefined, { includeGeneration: true, deadline: signal });
   const row = rows.find((item) => item.id === reply.id);
   if (!row?.generation) throw new Error('Forwarded runtime has no generation');
   const link = await openRegisteredSpawnerLink({ root: supervisedRoot, id: reply.id, generation: row.generation, ...pair });
   expect(link.standing).toBe('spawner');
-  await stopSupervisedSession(reply.id, supervisedRoot, row.generation);
+  await stopSupervisedSession(reply.id, supervisedRoot, row.generation, { deadline: signal });
   link.close();
   pair.spawnerKey.wipe();
-}, 60_000);
+});
