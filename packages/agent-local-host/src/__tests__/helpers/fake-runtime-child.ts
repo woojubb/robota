@@ -29,6 +29,8 @@ export class FakeRuntimeChild extends EventEmitter {
   unref: () => void = vi.fn();
   kill: (signal?: NodeJS.Signals) => boolean = vi.fn(() => {
     this.signalCode = 'SIGTERM';
+    // A process that is gone holds its stderr no longer.
+    this.stderr.end();
     queueMicrotask(() => this.emit('exit'));
     return true;
   });
