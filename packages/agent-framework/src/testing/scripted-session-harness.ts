@@ -357,11 +357,9 @@ export class ScriptedSessionHarness {
 
   // ── Drivers ────────────────────────────────────────────────
 
-  /** Submit a user prompt and resolve with the completed turn result (rejects on `error`). */
+  /** Submit a user prompt and resolve with that turn's result; rejects when that turn fails. */
   async submit(prompt: string): Promise<IExecutionResult> {
-    const settled = this.nextSettledTurn();
-    await this.session.submit(prompt);
-    return settled;
+    return (await this.session.submit(prompt)).completed;
   }
 
   /**
@@ -412,9 +410,8 @@ export class ScriptedSessionHarness {
 
   /** Deliver a message from ANOTHER SESSION; see `peerTurnOptions`. */
   async submitPeer(text: string, peerSessionId: string): Promise<IExecutionResult> {
-    const settled = this.nextSettledTurn();
-    await this.session.submit(text, undefined, undefined, peerTurnOptions(peerSessionId));
-    return settled;
+    const options = peerTurnOptions(peerSessionId);
+    return (await this.session.submit(text, undefined, undefined, options)).completed;
   }
 
   /** Resolve with the args of the next `event` (optionally matching `predicate`). */
@@ -433,6 +430,7 @@ export class ScriptedSessionHarness {
     });
   }
 
+  /** The next turn that ends, whichever it is: a wake says only whether it was queued. */
   private nextSettledTurn(): Promise<IExecutionResult> {
     return new Promise((resolve, reject) => {
       const onComplete = (result: IExecutionResult): void => {
@@ -539,11 +537,9 @@ export class ScriptedSessionHarness {
     this.disposed = true;
     await this.session.shutdown({ reason: 'other', message: 'functional test complete' });
     // Only remove a workspace this harness created — a shared/injected `cwd` (resume/fork) is the
-    // caller's to clean up. `maxRetries` rides out the occasional ENOTEMPTY race when a just-written
-    // file (e.g. a tool wrote into the workspace) is still settling at teardown.
-    if (this.ownsWorkspace) {
-      rmSync(this.cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
-    }
+    // caller's to clean up. Nothing the session started writes there after its shutdown, so a removal
+    // that fails is a defect to see, not to retry.
+    if (this.ownsWorkspace) rmSync(this.cwd, { recursive: true, force: true });
   }
 }
 

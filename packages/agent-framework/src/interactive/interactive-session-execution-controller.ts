@@ -123,6 +123,8 @@ export class SessionExecutionController {
   /** The ACTIVE peer turn's reply route (undefined outside one) — what `peer_reply` answers. */
   activePeerTurn: IPeerTurnContext | undefined = undefined;
   shuttingDown = false;
+  /** Stops the running turn; there is one only while a turn runs. */
+  private turnStop: AbortController | undefined;
 
   /** Background task ids with an in-flight wake turn (coalesces duplicate wakes). */
   readonly wakeTaskIds = new Set<string>();
@@ -141,6 +143,19 @@ export class SessionExecutionController {
 
   /** The registry that makes `ITurnHandle.completed` able to promise it settles. */
   readonly turns = new TurnSettlerRegistry();
+
+  /** Whether the turn that runs now has been asked to stop. */
+  get turnStopped(): boolean {
+    return this.turnStop?.signal.aborted === true;
+  }
+
+  /**
+   * Asks the running turn to stop, whatever part of it runs: `Session.abort()` reaches only its model
+   * run, which starts after the prompt is prepared and is over before the turn is finalized.
+   */
+  stopTurn(): void {
+    this.turnStop?.abort();
+  }
 
   get executing(): boolean {
     return this.executionClaim.active;
@@ -406,6 +421,8 @@ export class SessionExecutionController {
     this.activeDriverId = turnOptions.driverId ?? null;
     this.activePeerTurn = turnOptions.turnSource === 'peer' ? turnOptions.peer : undefined;
     this.runningTurnId = turnId;
+    const stop = new AbortController();
+    this.turnStop = stop;
     this.completedToolExecutions = [];
     // Stash the completed turn's result so post-turn capture can run in the `finally`
     // BEFORE persistSession() (awaiting inside `onComplete` would not order there — it is not awaited).
@@ -502,7 +519,12 @@ export class SessionExecutionController {
         spanId: randomOtelId(8),
       };
       const traceContext = this.promptTraceContext(promptRoot);
-      await this.skillRouter.validateTurnSkillActivations(turnId);
+      try {
+        await this.skillRouter.validateTurnSkillActivations(turnId);
+      } catch (error) {
+        // A stop ends the activations too; the turn it stopped ends below as interrupted.
+        if (!stop.signal.aborted) throw error;
+      }
       await executePromptTurn(input, displayInput, rawInput, {
         ...(turnOptions.textAttachments !== undefined && {
           textAttachments: turnOptions.textAttachments,
@@ -513,6 +535,7 @@ export class SessionExecutionController {
         ...(turnOptions.peer !== undefined ? { peer: turnOptions.peer } : {}),
         ...promptTurnAttribution(ephemeralSystemContext, turnOptions.driverId),
         ...(turnOptions.signal ? { signal: turnOptions.signal } : {}),
+        stop: stop.signal,
         ...(traceContext ? { traceContext } : {}),
         getSession: () => this.callbacks.getSessionOrThrow(),
         getCwd: () => this.callbacks.getCwd(),
@@ -790,6 +813,7 @@ export class SessionExecutionController {
       // answered by ITS turn, and a turn that threw where onError never saw still settles.
       if (terminalResult !== undefined) this.turns.settle(turnId, terminalResult);
       else this.turns.fail(turnId, turnError ?? new Error('the turn ended without a result'));
+      this.turnStop = undefined;
       this.activeDriverId = null; // Turn ended — events after this are not turn-authored
       this.activePeerTurn = undefined;
       // The wake for this task id is no longer in flight; allow future wakes to inject.

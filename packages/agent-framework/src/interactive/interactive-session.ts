@@ -2119,6 +2119,12 @@ export class InteractiveSession
     // Deny/cancel every parked prompt so an aborted turn never leaves the enforcer's
     // `await` (or a wrapped tool) hanging — reproduces the TUI's cancel-all-permissions/actions semantics.
     this.promptRegistry.drain();
+    this.stopTurn();
+  }
+
+  /** Stops the turn that runs now, wherever it is, and the checks of a goal that is starting. */
+  private stopTurn(): void {
+    this.execCtrl.stopTurn();
     this.goalChecksAbort?.abort();
     this.session?.abort();
   }
@@ -2150,13 +2156,17 @@ export class InteractiveSession
         await this.ensureInitialized();
         this.execCtrl.clearPendingQueue();
         const session = this.session;
-        this.goalChecksAbort?.abort();
-        session?.abort();
+        // A prompt still parked fails closed, so the turn that asked can end.
+        this.promptRegistry.drain();
+        this.stopTurn();
         const moduleShutdownErrors = await this.skillRouter.shutdownModules();
         await this.runtimeTools.drain();
         const preservedSchedules =
           this.sessionStore !== undefined && this.bgTracker.preserveSchedulesForShutdown();
         await this.getBackgroundTaskManager()?.shutdown(options.message ?? 'Session shutdown');
+        // After the background tasks, one of which the turn may be waiting for. The record saved below
+        // then holds the whole turn, and nothing of it writes to the workspace any more.
+        await this.execCtrl.executionClaim.turnEnded;
         this.bgTracker.dispose();
         if (!this.discardedAcceptedAdmission) {
           await this.captureSandboxSnapshot();
@@ -2206,8 +2216,7 @@ export class InteractiveSession
       this.execCtrl.failPendingQueue(new Error('Session writer claim was lost.'));
     if (this.recordClaim && this.execCtrl.executing) {
       this.promptRegistry.drain();
-      this.goalChecksAbort?.abort();
-      this.session?.abort();
+      this.stopTurn();
     }
     this.clearAutonomousTimers();
     if (this.recordClaim)
@@ -3002,6 +3011,7 @@ export class InteractiveSession
   }: Extract<TGoalDecision, { action: 'verify' }>): Promise<TGoalDecision | 'interrupted' | null> {
     // Checks can take minutes; what the turn did is on record before they start.
     this.persistCurrentSession();
+    if (this.execCtrl.turnStopped) return 'interrupted';
     const abort = new AbortController();
     this.goalChecksAbort = abort;
     try {
