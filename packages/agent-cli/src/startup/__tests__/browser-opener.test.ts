@@ -235,7 +235,7 @@ describe('opening the browser', () => {
     expect(await report()).toBe('started\nreleased\n');
   });
 
-  it('rejects when the opener cannot start (guard)', async () => {
+  it('rejects when the opener cannot start', async () => {
     process.env.PATH = join(bin, 'empty');
 
     await expect(openInBrowser(url, { platform: 'linux' })).rejects.toThrow(

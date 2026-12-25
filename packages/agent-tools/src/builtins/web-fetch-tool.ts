@@ -89,8 +89,8 @@ function stripElement(html: string, tag: string): string {
  * Replace every `<…>` tag with a space — the linear equivalent of `replace(/<[^>]+>/g, ' ')`.
  *
  * In that regex `[^>]+` cannot cross a `>`, so a `<` with no `>` after it consumes the rest of the
- * document and then backtracks over it, once per `<`: quadratic on a page of `<` characters. `close
- * === open + 1` reproduces the regex's `+` (a tag body must be at least one character), so a
+ * document and then backtracks over it, once per `<`: quadratic on a page of `<` characters.
+ * `close === open + 1` reproduces the regex's `+` (a tag body must be at least one character), so a
  * literal `<>` is left in the text.
  */
 function stripTags(html: string): string {

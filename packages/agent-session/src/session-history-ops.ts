@@ -108,11 +108,9 @@ export async function compact(
 
   // Exclude system messages from compaction — they are preserved and re-injected after
   const nonSystemHistory = history.filter((msg) => msg.role !== 'system');
-  // Guard on what will actually be compacted, not on the full history. Guarding on
-  // `history` and then compacting `nonSystemHistory` let a system-messages-only conversation through
-  // — a fresh session before its first turn holds exactly that — and the replacement below wrote an
-  // empty `[Context Summary]` over it. There is nothing to summarise here, and nothing to summarise
-  // is a no-op, not a failure: the conversation is left exactly as it was found.
+  // Guard on what will actually be compacted, not on the full history: a fresh session before its
+  // first turn holds system messages only, and the orchestrator refuses an empty history. Nothing
+  // to summarise is a no-op, not a failure: the conversation is left exactly as it was found.
   if (nonSystemHistory.length === 0) return;
 
   ctx.contextTracker.updateFromHistory(history);

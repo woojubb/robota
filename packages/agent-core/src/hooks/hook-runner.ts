@@ -155,7 +155,7 @@ export async function runHooks(
             )
           : await executor.execute(hook, groupInput);
 
-      // An explicit denial blocks, exactly as exit code 2 did.
+      // An explicit denial blocks.
       if (outcome.outcome === 'deny') {
         return {
           blocked: true,

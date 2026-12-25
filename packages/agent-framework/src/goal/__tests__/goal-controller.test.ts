@@ -252,12 +252,12 @@ describe('GoalController.onTurnComplete — denied completion report does not sa
   });
 });
 
-describe('extractToolSummaries — ID-reuse regression via extractGoalSignal', () => {
+describe('extractToolSummaries — a reused call ID, seen through extractGoalSignal', () => {
   // This group tests the OUTCOME produced by extractToolSummaries when a provider reuses the same
   // tool-call ID across rounds. The function is private, so we drive it through buildResult
   // (interactive-session-execution.ts) in the companion test file
   // `interactive-session-tool-summary-outcome.test.ts`. Here we verify that
-  // extractGoalSignal correctly rejects the outcome that would be produced in the bad case.
+  // extractGoalSignal rejects the outcome a refused signal gets.
 
   it('a signal whose outcome is not-executed is rejected even if a prior call with the same ID succeeded', () => {
     // Simulates what extractToolSummaries must produce when:

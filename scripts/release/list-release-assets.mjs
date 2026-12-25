@@ -2,14 +2,13 @@
 /**
  * One shared glob-matcher for release-desktop-app.yml's two asset-matching steps ("Assert
  * packaged artifacts exist and are non-trivial" and "Generate SHA-256 checksums for this OS's
- * installers"), so that neither carries a loop of its own such as `for pattern in $ASSETS; do for f
- * in $pattern; do found+=("$f"); done; done`.
+ * installers"), so that neither carries a loop of its own such as
+ * `for pattern in $ASSETS; do for f in $pattern; do found+=("$f"); done; done`.
  *
- * That idiom has a real failure mode: `for f in $pattern` glob-expands correctly, but then
- * WORD-SPLITS the result, so a matched filename containing a space (electron-builder's default
- * artifact names do — e.g. "My App-1.2.3.dmg" is fine, but a product name with a space in it is not
- * unheard of) becomes two array entries instead of one, and every later `sha256sum "$f"` or `wc -c
- * <"$f"` operates on the wrong, nonexistent halves.
+ * That idiom has a real failure mode: the outer loop already glob-expands `$ASSETS`, so `$pattern`
+ * holds a filename, and the inner `for f in $pattern` WORD-SPLITS it. A filename containing a space
+ * ("My App-1.2.3.dmg", for a product name with a space in it) becomes two array entries instead of
+ * one, and every later `sha256sum "$f"` or `wc -c <"$f"` operates on the wrong, nonexistent halves.
  *
  * Matching in Node instead of bash sidesteps the whole class: `glob` returns real filenames as an
  * array, never re-parses them as shell words. The CLI still hands them to bash as a NUL-separated

@@ -142,9 +142,9 @@ describe('session artifact — schema-version guard', () => {
     );
   });
 
-  // The rejection is now LOCATED. The assertion moved from "the message says malformed"
-  // to "the message names where", because a decoder that refuses without saying where leaves the
-  // holder of an unimportable artifact with a boolean and no next step.
+  // The message names WHERE, not only that the artifact is malformed: a decoder that refuses
+  // without saying where leaves the holder of an unimportable artifact with a boolean and no next
+  // step.
   it('rejects a degenerate/crafted record (array, {}, or missing id) and names the field', () => {
     for (const record of [[], {}, { name: 'no-id' }]) {
       expect(() =>

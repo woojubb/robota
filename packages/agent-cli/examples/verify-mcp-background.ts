@@ -237,7 +237,7 @@ async function run(): Promise<void> {
           timeouts: { startupMs: 5000, perCallMs: 5000 },
           signal,
         }),
-      // S2: the supervisor's OWN `toolCallMs` is the one enforcer of the call's actual budget — set
+      // The supervisor's OWN `toolCallMs` is the one enforcer of the call's actual budget — set
       // well above `TOOL_DELAY_MS` so the handoff (not a supervisor timeout) is what this proves.
       timeouts: {
         startupMs: 5000,

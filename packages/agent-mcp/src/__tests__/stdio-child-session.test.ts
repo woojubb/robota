@@ -119,7 +119,7 @@ async function transportFor(kind: keyof typeof STUBS): Promise<MCPStdioTransport
 
 // Process groups and sessions are POSIX: Windows has neither.
 describe.skipIf(process.platform === 'win32')('a stdio MCP server and the terminal session', () => {
-  it('runs in this process group in plain mode (guard)', async () => {
+  it('runs in this process group in plain mode', async () => {
     const transport = await transportFor('eof');
     await transport.start();
     const server = await beacon.next();
@@ -153,7 +153,7 @@ describe.skipIf(process.platform === 'win32')('a stdio MCP server and the termin
     await Promise.all(started.map(({ gone }) => gone));
   });
 
-  it('ends on stdin EOF when this process is SIGKILLed in secure mode (guard)', async () => {
+  it('ends on stdin EOF when this process is SIGKILLed in secure mode', async () => {
     const here = (path: string): string =>
       JSON.stringify(pathToFileURL(fileURLToPath(new URL(path, import.meta.url))).href);
     const script = [

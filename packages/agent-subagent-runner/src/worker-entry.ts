@@ -1,11 +1,10 @@
 /**
  * How a subagent worker process is STARTED, stated by the composition root.
  *
- * The seam this replaces asked a library "where is my worker file on disk?" — a question it cannot
- * answer, because the answer is a property of the packaging step, not of the library. It was wrong
- * twice for the same reason: once when the worker had no bundle entry at all, and again when a
- * downstream bundler inlined this package into another artifact and moved the resolver's notion of
- * "next to me" one package along.
+ * "Where is my worker file on disk?" is a question a library cannot answer, because the answer is a
+ * property of the packaging step, not of the library: a bundle may have no entry for the worker at
+ * all, and a downstream bundler that inlines this package into another artifact moves "next to me"
+ * one package along.
  *
  * The only party that knows how a process is packaged is that process. So the composition root
  * states how to start a copy of itself, and this package owns nothing but the IPC contract.

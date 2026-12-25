@@ -104,7 +104,7 @@ describe('GlobTool', () => {
     expect(result.success).toBe(true);
   });
 
-  // --- P1: limit parameter truncation ---
+  // --- limit parameter truncation ---
 
   it('respects limit parameter and shows truncation message', async () => {
     const result = await run({ pattern: '**/*', path: tmpDir, limit: 2 });
@@ -115,7 +115,7 @@ describe('GlobTool', () => {
     expect(fileLines.length).toBeLessThanOrEqual(2);
   });
 
-  // --- P1: mtime sort order (most recent first) ---
+  // --- mtime sort order (most recent first) ---
 
   it('returns results sorted by modification time (most recent first)', async () => {
     // Enough files, in an order of their own, that no directory lists them this way unsorted.
@@ -138,7 +138,7 @@ describe('GlobTool', () => {
     ).toEqual(newestFirst);
   });
 
-  // --- P1: non-existent path ---
+  // --- non-existent path ---
 
   it('returns empty or error for non-existent path', async () => {
     const result = await run({ pattern: '**/*', path: join(tmpDir, 'no_such_dir') });

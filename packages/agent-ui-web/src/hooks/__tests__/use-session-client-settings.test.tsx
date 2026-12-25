@@ -8,7 +8,7 @@
  * - A successful `/provider` command run through the raw command path (Add, Edit, Duplicate — Use/
  *   Model/Delete already return a fresh snapshot from their own `update-settings` reply) refreshes
  *   the snapshot while Settings is open, without resetting which section is showing or re-opening it.
- * - Regression coverage for a WebSocket-reconnect bug this section's own logic once caused: reading
+ * - Opening or closing Settings must not reconnect the WebSocket: reading
  *   `settingsOpen` directly inside `handleMessage` (instead of through `settingsOpenRef`) would give
  *   `handleMessage` a new identity on every Settings open/close, which sits in the connection
  *   `useEffect`'s own dependency array — tearing the WebSocket down and rebuilding it underneath a
@@ -135,7 +135,7 @@ describe('refreshing after a successful /provider command', () => {
   });
 });
 
-describe('regression: Settings never tears down and rebuilds the WebSocket', () => {
+describe('Settings never tears down and rebuilds the WebSocket', () => {
   it('opening, closing and reopening Settings never recreates the WS client', () => {
     const { result, makeClientCalls } = setup();
     expect(makeClientCalls()).toBe(1);

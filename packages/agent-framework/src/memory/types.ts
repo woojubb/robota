@@ -1,5 +1,5 @@
 /**
- * The neutral durable-memory port (P1R: async + role-segregated).
+ * The neutral durable-memory port (async, role-segregated).
  *
  * `IMemoryStore` is the single DIP seam for the memory capability, mirroring the STRUCTURE of the
  * sandbox precedent (`ISandboxClient` in `@robota-sdk/agent-tools`): the port + its neutral reference
@@ -11,11 +11,11 @@
  * its slice.
  *
  * The surface is **async** (`Promise`-returning), matching the repo's I/O-capability port precedents
- * (`ISandboxClient`, `IRetrievalAdapter`) so a remote/heavy backend fits behind the same port. v1's recall
- * backend is the neutral keyword/FTS fs reference adapter (`FileSystemMemoryStore`, which wraps its sync fs
- * calls in resolved Promises — zero behavior change). The heavy semantic/vector backend is the SEPARATE,
- * duck-typed, async `ISemanticMemoryAdapter` (mirroring `IE2BSandboxAdapter`) — now injectable behind this
- * async port without a breaking migration; no vector-DB SDK becomes an `agent-framework` dependency.
+ * (`ISandboxClient`, `IRetrievalAdapter`) so a remote/heavy backend fits behind the same port. The
+ * recall backend here is the neutral keyword-scoring fs reference adapter (`WorkspaceMemoryStore`,
+ * which wraps its sync fs calls in resolved Promises). A heavy semantic/vector backend is the
+ * SEPARATE, duck-typed, async `ISemanticMemoryAdapter` (mirroring `IE2BSandboxAdapter`); no
+ * vector-DB SDK becomes an `agent-framework` dependency.
  *
  * Library-neutrality: this port and its fs reference adapter are neutral MECHANISMS. Memory CONTENT lives
  * only in the consumer workspace (the `memory/` folder of its project-state directory), and
@@ -68,9 +68,9 @@ export interface IPerTurnRecallConfig {
  * a reader (startup injection needs only this), a writer, a recaller, and a curation queue. `IMemoryStore`
  * composes all four; a consumer depends only on the slice it uses. Every method is **async**
  * (`Promise`-returning), matching the repo's I/O-capability port precedents (`ISandboxClient`,
- * `IRetrievalAdapter`) so a remote/heavy backend — including the async `ISemanticMemoryAdapter` — fits
- * behind the same port without a breaking migration. The fs reference adapter wraps its synchronous `fs`
- * calls in already-resolved Promises (zero behavior change).
+ * `IRetrievalAdapter`) so a remote/heavy backend — including the async `ISemanticMemoryAdapter` —
+ * fits behind the same port. The fs reference adapter wraps its synchronous `fs` calls in
+ * already-resolved Promises.
  */
 export interface IDurableMemoryReader {
   /** The startup-memory index (budget-limited), injected into the system prompt. */
@@ -129,18 +129,18 @@ export interface IMemoryTopicMutationResult {
   indexPath: string;
 }
 
-/** A single semantic recall hit (deferred backend). */
+/** What a semantic query answers: the recalled text and the references it came from. */
 export interface ISemanticMemoryQueryResult {
   content: string;
   references: IMemoryReference[];
 }
 
 /**
- * DEFERRED duck-typed port for a heavy semantic/vector memory backend, mirroring the way
+ * Duck-typed port for a heavy semantic/vector memory backend, mirroring the way
  * `E2BSandboxClient` duck-types the E2B SDK via `IE2BSandboxAdapter` — so a concrete vector-DB SDK is
- * NEVER an `agent-framework` dependency. v1 defines the shape only; no library code consumes it yet.
- * A surface injecting one of these upgrades recall from keyword/FTS to embedding nearest-neighbor
- * without any change to the neutral library (this port may be revised when the backend actually lands).
+ * NEVER an `agent-framework` dependency. `SemanticMemoryStore` recalls through it, and no library
+ * code implements it. A surface injecting one upgrades recall from keyword scoring to embedding
+ * nearest-neighbor without any change to the neutral library.
  */
 export interface ISemanticMemoryAdapter {
   /** Index a durable memory entry into the vector backend. */

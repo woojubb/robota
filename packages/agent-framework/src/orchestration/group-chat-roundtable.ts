@@ -92,7 +92,7 @@ function toJsonData(value: unknown, seen: Set<object>): JsonValue | undefined {
 }
 
 /**
- * Convert a Roundtable snapshot's published messages into the legacy `IOrchestrationStepResult[]`
+ * Convert a Roundtable snapshot's published messages into the `IOrchestrationStepResult[]`
  * shape: one entry per turn, in publication order, with usage read back from the settled ledger
  * record sharing that turn's id (the raw {@link ITokenUsage} recorded by {@link createGroupChatParticipants}).
  */
@@ -109,7 +109,7 @@ export function toStepResults(snapshot: ConversationSnapshot): IOrchestrationSte
 
 /**
  * Pure decision, shared by every turn (including the first): `next` is either the initial pick
- * (`firstStepId ?? steps[0]?.id`, turn 1) or the legacy `selectNextStep`'s return value (later
+ * (`firstStepId ?? steps[0]?.id`, turn 1) or `selectNextStep`'s return value (later
  * turns). A bound breach wins over an unknown id. `maxTurns` is compared as it is, non-finite or
  * fractional too (unclamped, unlike the core's own `limits.maxTurnsPerRun`; see {@link
  * toRoundtableOptions}).
@@ -128,9 +128,9 @@ export function decide(
 
 /**
  * The `TurnSelector` adapter: on the first turn (`context.turns.length === 0`) it picks
- * `firstId` directly, WITHOUT calling the legacy `selectNextStep`; on every later turn it calls
+ * `firstId` directly, WITHOUT calling `selectNextStep`; on every later turn it calls
  * `selectNextStep(history, lastStepId)` and feeds the result through {@link decide}. Synchronous,
- * like the legacy policy it wraps. Declares `modelCalls: 'none'` — the selection itself makes no
+ * like the policy it wraps. Declares `modelCalls: 'none'` — the selection itself makes no
  * model call.
  */
 export function createGroupChatSelector(

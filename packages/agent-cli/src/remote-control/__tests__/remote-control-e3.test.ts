@@ -106,9 +106,8 @@ function build(
         name: 'webrtc',
         // The real `WebRtcTransport` declares `lifecycle: { kind: 'service' }` and has no
         // `waitForCompletion`, and `TransportRegistry.register` refuses a transport whose shape
-        // disagrees. This stub omitted it and nothing noticed, because `register` was a no-op double
-        // — the `as unknown as` cast hid the missing member from the compiler, and the no-op hid it
-        // from the runtime.
+        // disagrees. So this stub declares it too: the `as unknown as` cast hides a missing member
+        // from the compiler, and only the real registry would catch it.
         lifecycle: { kind: 'service' as const },
         defaultEnabled: false,
         attach: vi.fn(),

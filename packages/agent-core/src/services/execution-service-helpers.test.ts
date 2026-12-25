@@ -60,8 +60,8 @@ describe('buildFinalResult provider-error marking', () => {
   });
 
   it('the ORIGINAL provider error survives to result.error, not a prose reconstruction', () => {
-    // The round trip through `Request failed: ${message}` destroyed the failure's class, code,
-    // category, recoverable flag, stack and cause — result.error was a bare Error rebuilt from
+    // A round trip through `Request failed: ${message}` would destroy the failure's class, code,
+    // category, recoverable flag, stack and cause: result.error would be a bare Error rebuilt from
     // display text. The original object must arrive by identity.
     class ProviderHttpError extends Error {
       code = 'ECONNRESET';

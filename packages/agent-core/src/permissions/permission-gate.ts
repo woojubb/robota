@@ -105,12 +105,6 @@ export function parsePattern(pattern: string): {
 }
 
 /**
- * What a tool's owner declares about it for permission purposes.
- *
- * It is declared by the package that defines the tool: a table of product tool names here would
- * have nothing coupling it to those tools.
- */
-/**
  * The argument a tool's permission patterns are scoped to, and what kind of thing it is. One
  * object, so a key cannot be declared without its kind — a key alone would leave the tool on the
  * string glob that matched a URL's query as its host.
@@ -124,6 +118,12 @@ export interface IToolPermissionArgument {
   kind: TArgumentKind;
 }
 
+/**
+ * What is declared about a tool for permission purposes.
+ *
+ * The package that defines the tool declares it, except `parameters`: a table of product tool names
+ * here would have nothing coupling it to those tools.
+ */
 export interface IToolPermissionProfile {
   /**
    * Which argument this tool's permission patterns are scoped to, and its kind.

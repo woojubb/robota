@@ -5,8 +5,6 @@
  * something the runtime can actually call: an {@link IToolWithEventService}, the SAME generic
  * dynamic-tool contract every other tool in this repo satisfies. Nothing MCP-specific is added to
  * that contract.
- *
- * It implements the contract directly and does not extend `AbstractTool`.
  */
 
 import { admitToolResult, settleAgainstJsonSchema } from '@robota-sdk/agent-core';

@@ -315,7 +315,7 @@ describe('command-api contracts', () => {
 
   it('exposes memory command common APIs without command implementation imports', async () => {
     const context = createCommandHostContext();
-    // P1R: createCommandMemoryStores returns the single injected IMemoryStore.
+    // `createCommandMemoryStores` returns the single injected IMemoryStore.
     const store = createCommandMemoryStores(context);
 
     expect(buildMemoryCommandSubcommands().map((command) => command.name)).toEqual([

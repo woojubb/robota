@@ -134,7 +134,7 @@ describe('GrepTool', () => {
     expect(result.output).toContain('beta.ts');
   });
 
-  // --- P0: glob filter with subdirectory files ---
+  // --- glob filter with subdirectory files ---
 
   it('glob filter *.ts includes files in subdirectories', async () => {
     const result = await run({ pattern: 'hello', path: tmpDir, glob: '*.ts' });
@@ -143,7 +143,7 @@ describe('GrepTool', () => {
     expect(result.output).toContain('gamma.ts');
   });
 
-  // --- P1: context separator between non-adjacent matches ---
+  // --- context separator between non-adjacent matches ---
 
   it('content mode shows -- separator between non-adjacent context blocks', async () => {
     const filePath = join(tmpDir, 'separated.txt');

@@ -17,8 +17,9 @@
  * left at 0777 by an earlier version, by a shared CI checkout, or by another local user who
  * pre-created it, becomes ours with no signal.
  *
- * A session log directory pre-created at 0777 stays 0777 through `mkdirSync(dir, { recursive: true,
- * mode: 0o700 })`, and any local account can then remove and replace its 0600 records.
+ * A session log directory pre-created at 0777 stays 0777 through
+ * `mkdirSync(dir, { recursive: true, mode: 0o700 })`, and any local account can then remove and
+ * replace its 0600 records.
  *
  * The same holds for files. `writeFileSync(path, data, { mode })` applies the mode only when the
  * file is CREATED; an existing 0644 record keeps 0644 forever, so a store written by an older

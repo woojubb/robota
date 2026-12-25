@@ -145,7 +145,7 @@ describe('an excluded command is caught before the session sees it', () => {
   });
 
   it('a client-only command excluded only by its catalog declaration (no curated name yet) is caught the same way', () => {
-    // Regression: the exclusion check must read the SAME catalog entry `command-menu.ts` reads to
+    // The exclusion check must read the SAME catalog entry `command-menu.ts` reads to
     // filter the `/` menu — a command left out only because of `runner`/`surfaces`, not yet given a
     // name in `excluded-commands.ts`, must still be caught here, or a hand-typed instance of it would
     // sail past this interception straight to the session (exactly what this mechanism exists to stop).

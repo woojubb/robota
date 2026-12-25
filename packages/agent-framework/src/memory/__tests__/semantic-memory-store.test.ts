@@ -164,7 +164,7 @@ describe('SemanticMemoryStore decorator', () => {
     expect(result.content).toContain('<durable body>');
   });
 
-  it('exposes the class + factory (public mechanism, mirrors createFileSystemMemoryStore)', () => {
+  it('the factory composes a base store and an adapter into a SemanticMemoryStore', () => {
     const store = createSemanticMemoryStore(
       createFakeBase(),
       createFakeAdapter(async () => SEMANTIC_HIT),

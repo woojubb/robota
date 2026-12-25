@@ -1,14 +1,13 @@
 /**
  * Making a structured request survive a provider that cannot carry the schema.
  *
- * Two defects, one seam. The turn asked every provider for `responseFormat: 'json_schema'`; a
- * provider whose surface cannot express that accepted the option and dropped it. And the only place
- * the schema was ever stated in words is `buildRetryFeedbackInput` — which runs on ATTEMPT TWO. So
- * for a provider without a schema parameter, attempt one was sent with nothing describing the shape
- * at all, and was therefore guaranteed to fail. The advertised "3 attempts" were really two, and the
- * first was spent discovering something the capability table already knew.
+ * A structured turn asks every provider for `responseFormat: 'json_schema'`; one whose surface
+ * cannot express that would accept the option and drop it. And the only other place the schema is
+ * stated in words is `buildRetryFeedbackInput`, which runs from the SECOND attempt on. So without
+ * this module, the first attempt for such a provider would go out with nothing describing the
+ * shape, and be spent discovering something the capability table already knows.
  *
- * Both are fixed where the request is assembled, because that is the only point that holds the
+ * It is settled where the request is assembled, because that is the only point that holds the
  * resolved provider AND the outgoing messages at once. `agentRunStructured` holds neither: it
  * composes a turn out of the public API and never learns which model will serve it.
  */
@@ -63,11 +62,10 @@ function schemaInstruction(schema: Record<string, unknown>): string {
 /**
  * Align a structured request with what the provider can actually honour.
  *
- * Mutates `chatOptions` and appends to `messages` in place, matching `applyModelToolCapability`
- * alongside it — the request is assembled once per turn, and a second assembly path is how the
- * capability answers drifted apart before.
+ * Mutates `chatOptions`, as `applyModelToolCapability` alongside it does, and never `messages`: an
+ * added instruction goes into the NEW array the plan carries.
  *
- * Returns the outcome, or `undefined` when the request was not structured at all.
+ * The plan's `outcome` is `undefined` when the request was not structured at all.
  */
 export function applyStructuredOutputTransport(
   chatOptions: IChatOptions,

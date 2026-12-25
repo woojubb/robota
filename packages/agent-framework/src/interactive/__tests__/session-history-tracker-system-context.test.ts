@@ -114,7 +114,7 @@ describe('SessionHistoryTracker — system context files', () => {
     expect(allRefs).toHaveLength(2);
   });
 
-  it('regression: system refs cannot be duplicated as manual by simulated prompt execution', () => {
+  it('system refs cannot be duplicated as manual by simulated prompt execution', () => {
     // The execution controller hands a turn `listInjectionContextReferences()`, which holds no
     // system refs. With `listContextReferences()`, which does, `preparePromptInput` would resolve
     // them as 'manual' and `recordContextReferenceUsage` would add AGENTS.md again with

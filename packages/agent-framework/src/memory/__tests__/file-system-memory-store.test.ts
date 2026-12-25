@@ -114,7 +114,7 @@ describe('budgeted recall (ranked, never over budget)', () => {
 describe('recall seam cleaned: injected clock reaches the recall read path', () => {
   // Project mutation is Linux-only (stable root-anchored host); refused elsewhere.
   it.runIf(process.platform === 'linux')(
-    'FileSystemMemoryStore holds one ProjectMemoryStore honoring the injected now',
+    'WorkspaceMemoryStore holds one ProjectMemoryStore honoring the injected now',
     async () => {
       const cwd = makeWorkspace();
       const fixed = new Date('2026-07-18T09:00:00.000Z');

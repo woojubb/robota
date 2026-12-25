@@ -1,5 +1,5 @@
 /**
- * Red-first `/rename` host-side persistence proof.
+ * `/rename` is applied and persisted by the host.
  *
  * `executeRenameCommand` only RETURNS the `session-renamed` effect; the HOST executes the rename
  * inside the `executeCommand` pipeline, so a session with NO TUI attached still renames. The host

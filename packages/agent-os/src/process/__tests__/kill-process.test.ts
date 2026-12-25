@@ -3,8 +3,7 @@
  *
  * These spawn actual processes (some SIGTERM-ignoring via `trap '' TERM`) and assert the
  * SIGTERM → grace → SIGKILL escalation settles on the real exit event, and that a detached
- * child's grandchild is reaped by the process-group kill (the grandchild-survival
- * regression this helper exists to fix).
+ * child's grandchild is reaped by the process-group kill.
  */
 import { spawn, spawnSync } from 'node:child_process';
 

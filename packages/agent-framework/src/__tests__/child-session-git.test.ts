@@ -60,7 +60,7 @@ async function gitProcessRole(): Promise<string | undefined> {
 }
 
 describe.skipIf(!POSIX)('git and the terminal session', () => {
-  it('runs the /git verbs and the remote read in this process group in plain mode (guard)', async () => {
+  it('runs the /git verbs and the remote read in this process group in plain mode', async () => {
     expect(await gitProcessRole()).toBe('member');
     expect(await readNodeGitRemotes(bin)).toEqual(['member']);
   });

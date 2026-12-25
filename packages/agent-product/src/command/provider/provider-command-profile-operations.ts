@@ -65,9 +65,9 @@ export async function buildProviderSwitch(
   const refusal = reconfigurationRefusal(host.getSession(), `switch to "${profileName}"`);
   if (refusal !== undefined) return refusal;
   const profile = providers[profileName];
-  // The hot-swap this returns as a `hostActions` entry builds this exact profile against
-  // these exact definitions (`resolveUserSettingsProviderSwitch` in agent-framework). Validating it
-  // HERE, before anything is written, means a switch that would fail changes nothing on disk.
+  // The swap `saveThenSwapProvider` performs below builds the provider from this profile, read back
+  // from the saved settings (`resolveUserSettingsProviderSwitch` in agent-framework). Validating it
+  // HERE, before anything is written, means a profile that fails changes nothing on disk.
   try {
     await validateProviderConnection(profileName, profile, options);
   } catch (error) {

@@ -80,15 +80,15 @@ function interpretApproval(result: TPermissionResult): IApprovalOutcome {
  * allow lists.
  *
  * A human-approval prompt is a wait with NO NATURAL END, which is why the signal matters here more
- * than anywhere else in the permission path: without it an aborted turn parked on a prompt ran until
- * somebody answered, and the session stayed claimed. Cancelling DENIES — a cancelled approval must
- * never read as approval, or aborting a turn becomes a way to run an unapproved tool.
+ * than anywhere else in the permission path: without it an aborted turn parked on a prompt would
+ * run until somebody answered, and the session would stay claimed. Cancelling DENIES — a cancelled
+ * approval must never read as approval, or aborting a turn becomes a way to run an unapproved tool.
  */
 export interface IApprovalRequest {
   toolName: string;
   toolArgs: TToolArgs;
   alreadyAllowed: boolean;
-  /** A consumer-supplied handler. Takes precedence over `injectedPrompt`, as it always did. */
+  /** A consumer-supplied handler. Takes precedence over `injectedPrompt`. */
   handler?: TPermissionHandler;
   injectedPrompt?: (
     terminal: ITerminalOutput,

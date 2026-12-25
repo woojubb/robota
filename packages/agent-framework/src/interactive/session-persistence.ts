@@ -110,7 +110,7 @@ export function listResumableSessions(
  *
  * `listResumableSessionSummaries` returns only what can be resumed, which is what its name promises
  * — an unreadable session is genuinely not resumable. What it must not do is make those sessions
- * DISAPPEAR: a damaged or older-format session must not read as gone rather than as unreadable. A
+ * DISAPPEAR: a damaged or older-format session must read as unreadable, not as gone. A
  * surface that wants to say "3 sessions here were written by a different build" asks this.
  *
  * Not filtered by `cwd`: an unreadable entry has no record, so it has no `cwd` to compare in general

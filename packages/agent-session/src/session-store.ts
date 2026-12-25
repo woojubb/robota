@@ -238,10 +238,10 @@ export class NodeSessionStore implements IInteractiveSessionStore {
    *
    * `assertSafeSessionId` is the guard, and it is sound — no separator, no `.`/`..`
    * can pass it. But it is a regex reject behind a helper, which static analysis does not model as
-   * a path sanitizer, so `js/path-injection` re-opened on `load` every time this function changed
-   * length. The containment check below is the shape such tools DO recognise: the resolved path
-   * must stay inside the resolved base directory. It is unreachable after the assertion and costs
-   * one `resolve`; it exists so the guard is visible where the sink is, not to replace the guard.
+   * a path sanitizer, so on its own it leaves `js/path-injection` reported. The containment check
+   * below is the shape such tools DO recognise: the resolved path must stay inside the resolved
+   * base directory. It is unreachable after the assertion and costs one `resolve`; it exists so the
+   * guard is visible where the sink is, not to replace the guard.
    */
   private filePath(id: string): string {
     assertSafeSessionId(id);
@@ -473,11 +473,10 @@ export class NodeSessionStore implements IInteractiveSessionStore {
    * `load` validates the id, because an id reaching it is a caller's value and a malformed one is a
    * bug or an attack. A name read out of the directory is neither: the store did not
    * choose it, and one file it cannot use as an id must not take the whole listing down with it.
-   * Routing `list` through `load` made exactly that happen — a single `my session.json` in the
-   * sessions directory threw, and the resume picker went with it.
+   * Routing `list` through `load` would do exactly that — a single `my session.json` in the
+   * sessions directory would throw, and the resume picker would go with it.
    *
-   * Reporting it is the same answer `list` gives for every other file it cannot read, which is the
-   * property this work exists to establish.
+   * Reporting it is the same answer `list` gives for every other file it cannot read.
    */
   private outcomeForListedId(id: string): TSessionLoadOutcome {
     if (!isSafeSessionId(id)) {

@@ -1114,10 +1114,10 @@ try {
     await sidebar.locator('[aria-current="true"]', { hasText: 'What did we decide' }).waitFor();
   });
 
-  // Regression for the MUST fix: `session_switched` clears the status before `get-status` answers, so
-  // every switch passes through a transient no-session-id moment, not only the very first one. A
-  // composer that mistook that moment for "no session has ever been known" would leak keystrokes
-  // typed mid-switch into whichever session answered next (or the pre-session fallback key).
+  // `session_switched` clears the status before `get-status` answers, so every switch passes
+  // through a transient no-session-id moment, not only the very first one. A composer that mistook
+  // that moment for "no session has ever been known" would leak keystrokes typed mid-switch into
+  // whichever session answered next (or the pre-session fallback key).
   await scenario('switching between two sidebar sessions keeps each one\'s own draft', async () => {
     // Currently on "What did we decide about the parser?" (the previous scenario switched to it).
     await page.getByLabel('message').fill('draft for the parser session');

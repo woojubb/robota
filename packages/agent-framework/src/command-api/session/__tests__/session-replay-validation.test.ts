@@ -66,11 +66,11 @@ describe('session replay validation has one owner', () => {
   });
 
   it('the caller carries no second computation, not even an unreachable one', () => {
-    // Measured limitation of the case above, and the reason this one exists: an `if (hostReport !==
-    // undefined) … else recompute` fallback would leave every behavioural case GREEN, because
-    // a required member never returns undefined so the branch would never run. An unreachable
-    // second path is still a second path — it is where two implementations would drift apart the
-    // moment someone makes it reachable. So this reads the source.
+    // Measured limitation of the case above, and the reason this one exists: an
+    // `if (hostReport !== undefined) … else recompute` fallback would leave every behavioural case
+    // GREEN, because a required member never returns undefined so the branch would never run. An
+    // unreachable second path is still a second path — it is where two implementations would drift
+    // apart the moment someone makes it reachable. So this reads the source.
     const source = readFileSync(
       fileURLToPath(new URL('../session-command-api.ts', import.meta.url)),
       'utf8',

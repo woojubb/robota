@@ -1,9 +1,8 @@
 /**
  * The published library must not serialize THIS repository's process.
  *
- * Red-first floor: no framework source file may embed ConversationAgent repo-process literals
- * (`pnpm harness:verify`, `origin/develop`, `pnpm --filter`). The repo-specific
- * a composition root injects its own command templates.
+ * No framework source file may embed this repository's process literals (`pnpm harness:verify`,
+ * `origin/develop`, `pnpm --filter`): a composition root injects its own command templates.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -33,7 +32,7 @@ function collectSourceFiles(dir: string): string[] {
 }
 
 describe('repo-process neutrality', () => {
-  it('framework source carries no ConversationAgent repo-process literals', () => {
+  it("framework source carries none of this repository's process literals", () => {
     const offenders: string[] = [];
     for (const file of collectSourceFiles(SRC_ROOT)) {
       const content = readFileSync(file, 'utf8');

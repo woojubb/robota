@@ -33,7 +33,7 @@ vi.mock('node:child_process', async (importOriginal) => {
 });
 afterEach(removeAfterChildren);
 
-// The fixture stands in for the composition root's own entry — the runner now spawns
+// The fixture stands in for the composition root's own entry — the runner spawns
 // `execPath args… --flag`, so a test worker is named the same way the real one is.
 const FIXTURE_WORKER_ENTRY = {
   execPath: process.execPath,
@@ -471,7 +471,7 @@ describe('ChildProcessSubagentRunner forwards a child permission request to the 
     });
   });
 
-  it('regression guard: with no approver attached the request is denied immediately, fail-closed', async () => {
+  it('with no approver attached the request is denied immediately, fail-closed', async () => {
     const runner = new ChildProcessSubagentRunner(createDeps(), {
       logSealing: 'plain',
       workerEntry: FIXTURE_WORKER_ENTRY,
@@ -696,10 +696,9 @@ describe('ChildProcessSubagentRunner — injected built-in agents', () => {
   });
 
   it('fails CLOSED when neither an injection nor a roster names the type', async () => {
-    // The behaviour change, stated rather than absorbed: with no import to fall back on, a
-    // composition root that offers nothing gets an error instead of a set it never chose. Silently
-    // supplying the framework's built-ins is exactly what made the runner's surface differ from the
-    // product's.
+    // With no import to fall back on, a composition root that offers nothing gets an error instead
+    // of a set it never chose. Silently supplying the framework's built-ins would make the runner's
+    // surface differ from the product's.
     await expect(startWith(depsWithBuiltIns(undefined), 'general-purpose').result).rejects.toThrow(
       /Unknown agent type: general-purpose/,
     );

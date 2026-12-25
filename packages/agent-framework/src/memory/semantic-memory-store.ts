@@ -161,7 +161,7 @@ export class SemanticMemoryStore implements IMemoryStore {
 
 /**
  * Compose a base `IMemoryStore` with a semantic adapter into a semantic-upgraded store (mirrors
- * `createFileSystemMemoryStore`). The surface supplies the concrete `ISemanticMemoryAdapter`.
+ * `createWorkspaceMemoryStore`). The surface supplies the concrete `ISemanticMemoryAdapter`.
  */
 export function createSemanticMemoryStore(
   base: IMemoryStore,

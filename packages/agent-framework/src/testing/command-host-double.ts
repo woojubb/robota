@@ -112,16 +112,15 @@ const EMPTY_MEMORY_STORE: IMemoryStore = {
 let doublesCreated = 0;
 
 /**
- * The session-runtime half of the double, published for the same reason the host half is: three
- * fixtures hand-rolled this 18-member contract, and making its members required turned each of
- * those into a compile error with nothing honest to reach for.
+ * The session-runtime half of the double, published for the same reason the host half is: without
+ * it a fixture that needs this contract has nothing honest to reach for.
  */
 export function createTestSessionRuntime(
   overrides?: TOverrides<ICommandSessionRuntime>,
 ): ICommandSessionRuntime {
-  // No cast here either. `as ICommandSessionRuntime` over members of an 18-member contract is the
-  // exact defect this double exists to remove, inside the file that removes it. A double built
-  // through a helper that casts satisfies a cast check and guarantees nothing.
+  // No cast here either. `as ICommandSessionRuntime` over a partial literal is the exact defect
+  // this double exists to remove, inside the file that removes it. A double built through a helper
+  // that casts satisfies a cast check and guarantees nothing.
   const appliedPresetToolLists: {
     allowedTools?: readonly string[];
     deniedTools?: readonly string[];
@@ -195,7 +194,7 @@ export function createTestCommandHost(
   const sessionRuntime = createTestSessionRuntime(options.session);
 
   // No assertion anywhere in this object. The compiler refuses it the moment the contract gains a
-  // member this file does not answer — which is the entire property the 21 hand-rolled partials lack.
+  // member this file does not answer — which is the property a hand-rolled partial lacks.
   const base: ICommandHostContext = {
     getSession: () => sessionRuntime,
     getFullHistory: () => [],

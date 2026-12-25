@@ -129,7 +129,7 @@ describe('RemoteControlController', () => {
     expect(status.state).toBe('awaiting-pairing');
   });
 
-  it('D5: unset clientUrl fails closed — reports, constructs/starts nothing, status untouched (no dead link)', async () => {
+  it('unset clientUrl fails closed — reports, constructs/starts nothing, status untouched (no dead link)', async () => {
     const createTransport = vi.fn();
     const { deps, registered } = makeDeps({ readClientUrl: () => undefined, createTransport });
     const controller = new RemoteControlController(deps);

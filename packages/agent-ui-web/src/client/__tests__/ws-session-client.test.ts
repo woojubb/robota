@@ -1,5 +1,5 @@
 /**
- * Regression tests: a malformed server frame must not throw inside
+ * A malformed server frame must not throw inside
  * the WebSocket onmessage handler (which would freeze the UI) — it is surfaced as
  * a protocol_error via the normal callback path.
  */

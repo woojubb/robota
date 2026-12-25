@@ -1095,8 +1095,7 @@ export class InteractiveSession
 
   protected async ensureInitialized(): Promise<void> {
     if (!this.initialized && this.initPromise) await this.initPromise;
-    // Only a session with a journal waits here, so every other session's admission takes the same
-    // number of ticks it always did.
+    // Only a session with a journal waits here; any other session's admission takes no extra tick.
     const held = this.refreshUnresolvedExecutions();
     if (held !== undefined) await held;
   }
@@ -2918,10 +2917,9 @@ export class InteractiveSession
   }
 
   /**
-   * Approve the current plan. The controller decides the mode flip (`plan →
-   * acceptEdits`); THIS method applies it via `setPermissionMode` — the controller never does.
-   * Approving auto-applies edits while shell stays per-call confirmed
-   * (`RISK_CLASS_POLICY.acceptEdits`).
+   * Approve the current plan. The controller decides the mode flip (`plan → acceptEdits`); THIS
+   * method applies it via `setPermissionMode` — the controller never does. Approving auto-applies
+   * edits while shell stays per-call confirmed (`RISK_CLASS_POLICY.acceptEdits`).
    */
   approvePlan(): IPlanArtifact {
     const session = this.getSessionOrThrow(); // fail fast before mutating controller phase
@@ -3178,11 +3176,11 @@ export class InteractiveSession
     }
     // `/loop stop <id>` is a CONTROL action too — it must reach the loop mid-turn, since a
     // runaway loop is exactly when stopping it matters (the base class's mid-turn gate below would
-    // otherwise refuse it with "Another prompt or command is already running"). Unlike `/goal
-    // cancel`, this does NOT abort the running turn: `stopSelfPacedLoop`/`cancelBackgroundTask` (the
-    // command's own logic, reached the ordinary way below) already let an already-running turn
-    // finish — only its FUTURE iterations stop. Any other `/loop` invocation, or a "stop" with no
-    // turn running, keeps the unchanged path.
+    // otherwise refuse it with "Another prompt or command is already running"). Unlike
+    // `/goal cancel`, this does NOT abort the running turn: `stopSelfPacedLoop` and
+    // `cancelBackgroundTask` (the command's own logic, reached the ordinary way below) let an
+    // already-running turn finish — only its FUTURE iterations stop. Any other `/loop` invocation,
+    // or a "stop" with no turn running, goes through that gate.
     const bypassMidTurnGate = name === 'loop' && isLoopStopVerb(args) && this.execCtrl.executing;
     const result = bypassMidTurnGate
       ? await this.skillRouter.executeCommand(name, args, source, originDriverId, locality, options)

@@ -65,7 +65,7 @@ async function grepSpawnOptions(): Promise<unknown> {
 }
 
 describe.skipIf(!POSIX)('the sandbox and the terminal session', () => {
-  it('runs a sandbox command in this process group in plain mode (guard)', async () => {
+  it('runs a sandbox command in this process group in plain mode', async () => {
     const { group } = await sandboxRunReport();
 
     expect(group).toBe(
@@ -112,7 +112,7 @@ describe.skipIf(!POSIX)('the grep worker Bun uses', () => {
 });
 
 describe.skipIf(!POSIX)('the shell tool', () => {
-  it('starts with the same options in both modes, in its own session (guard)', async () => {
+  it('starts with the same options in both modes, in its own session', async () => {
     const run = async (): Promise<unknown> => {
       await createShellTool({ cwd: root }).execute({ command: 'true' });
       return vi.mocked(spawn).mock.calls.at(-1)?.[2];

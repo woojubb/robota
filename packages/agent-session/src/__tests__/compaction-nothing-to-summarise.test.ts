@@ -194,8 +194,8 @@ describe('nothing to summarise is a no-op, not a summary', () => {
       }),
     } as unknown as IAIProvider;
 
-    // The value that made the overwrite possible was `''` — a string the caller happily wrote over
-    // the conversation with. It must not come back at all.
+    // `''` is a string the caller would write over the conversation as its summary. It must not
+    // come back at all.
     await expect(orchestrator.compact(provider, [])).rejects.toBeInstanceOf(CompactionError);
   });
 });

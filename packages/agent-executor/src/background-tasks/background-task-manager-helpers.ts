@@ -275,7 +275,7 @@ function cloneBackgroundTaskResult<K extends TBackgroundTaskKind>(
 }
 
 /**
- * `state.result` is now `IBackgroundTaskResult<K>` — correlated with `state.kind` — so a
+ * `state.result` is `IBackgroundTaskResult<K>` — correlated with `state.kind` — so a
  * clone built by spreading `state` and then overwriting `result`/`schedule` generically would let
  * TypeScript re-widen `result` to the full union and lose that correlation. The switch keeps each
  * branch's `state` (and its `result`) narrowed to its own kind throughout.

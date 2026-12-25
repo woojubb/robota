@@ -14,7 +14,7 @@ import {
 } from '../../workspace-trust/index.js';
 
 /**
- * Regression: on the STANDARD construction path the checkpoint store is injected
+ * On the STANDARD construction path the checkpoint store is injected
  * (setEditCheckpointStore) DURING async init, BEFORE the underlying session is assigned, so applying a
  * resume pointer there would throw (getSessionId not ready). The pointer must be STASHED and applied
  * lazily on the first checkpoint operation (when the session is ready) — otherwise `--resume` silently

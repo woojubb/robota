@@ -95,8 +95,8 @@ export interface ILoggerOptions {
   /**
    * This logger's own threshold, so a component can be quieter or louder than the process.
    *
-   * Without it the only knob was `setGlobalLogLevel`, which is why a per-agent `logging` config
-   * ended up silencing the whole process.
+   * Without it the only knob would be `setGlobalLogLevel`, and a per-agent `logging` config would
+   * silence the whole process.
    */
   level?: TUtilLogLevel;
 }
@@ -109,10 +109,8 @@ export class ConsoleLogger implements ILogger {
   /**
    * This logger's own threshold. `undefined` means "follow the process-wide level".
    *
-   * The field existed and nothing ever set it, so the only way to change a level was
-   * `setGlobalLogLevel` — and `ConversationAgent`'s constructor called it from `config.logging`, which meant one
-   * agent's per-agent setting silenced every other agent AND every other package in the process.
-   * A per-agent option has to reach a per-agent logger.
+   * A per-agent option has to reach a per-agent logger: applied through `setGlobalLogLevel`, one
+   * agent's setting would silence every other agent AND every other package in the process.
    */
   private level?: TUtilLogLevel;
   private packageName: string;

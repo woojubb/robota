@@ -48,8 +48,8 @@ describe('containment is fail-closed without a root', () => {
 
     expect(parsed.success).toBe(false);
     expect(parsed.error).toMatch(/no containment root/i);
-    // The file must not come back either: without the guard this returns `[File: /etc/hostname (1
-    // lines)]` and what the file holds, on a host that has it.
+    // The file must not come back either: without the guard this returns
+    // `[File: /etc/hostname (1 lines)]` and what the file holds, on a host that has it.
     expect(parsed.output ?? '').not.toMatch(/etc\/hostname/);
   });
 });
