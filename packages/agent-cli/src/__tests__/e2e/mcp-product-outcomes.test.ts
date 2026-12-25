@@ -14,7 +14,7 @@ import {
 } from '../helpers/product-runtime.js';
 import { fromSource } from '../helpers/source-run.js';
 import { makeCanonicalTempDir } from '../helpers/temporary-directory.js';
-import { removeTestHome } from '../helpers/test-home.js';
+import { removeTestHome, startTestHomeBroker } from '../helpers/test-home.js';
 import {
   respond,
   wireReceipts,
@@ -148,6 +148,7 @@ let diagnostics = '';
 /** Ready once the product has answered the MCP handshake over its own stdio. */
 async function startProduct(): Promise<void> {
   mkdirSync(join(home, '.test-product'), { recursive: true });
+  await startTestHomeBroker(home);
   writeFileSync(join(root, 'observation.txt'), 'BUILTIN_OBSERVATION');
   const standIn = createStandIn();
   server = standIn;

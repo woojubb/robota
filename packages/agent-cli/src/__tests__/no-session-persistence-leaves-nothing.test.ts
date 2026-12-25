@@ -26,7 +26,7 @@ import { createProductSubagentRunnerFactory } from '../product/subagent-composit
 import { sweepStaleEphemeralState } from '../startup/ephemeral-state.js';
 import { stopTestWorkspaceBroker } from './helpers/approve-test-workspace.js';
 import { createTestProductRuntime } from './helpers/product-runtime.js';
-import { removeTestHome } from './helpers/test-home.js';
+import { removeTestHome, startTestHomeBroker } from './helpers/test-home.js';
 
 import type { IProviderDefinition } from '@robota-sdk/agent-core';
 import { scriptedReplies } from './helpers/scripted-replies.js';
@@ -113,10 +113,11 @@ async function printRun(flags: readonly string[]) {
     HOME: home,
     PRODUCT_NO_PERSISTENCE_TEST_KEY: 'test-only-key',
   });
+  await startTestHomeBroker(home, productRuntime);
   await expect(
     startCli({ productRuntime, providerDefinitions: [providerDefinition] }),
   ).rejects.toThrow('process.exit:0');
-  // The broker the run started keeps its guard file open, and Windows lets nobody read it until then.
+  // The broker keeps its guard file open, and Windows lets nobody read it until then.
   await stopTestWorkspaceBroker(productRuntime);
 
   return {

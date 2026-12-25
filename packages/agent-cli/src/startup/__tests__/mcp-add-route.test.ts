@@ -10,7 +10,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { removeTestHome } from '../../__tests__/helpers/test-home.js';
+import { removeTestHome, startTestHomeBroker } from '../../__tests__/helpers/test-home.js';
 import { WEB_SEARCH_MCP_CATALOG } from '../mcp-add-server.js';
 import { runPreparsedCliCommand } from '../preparsed-command-routing.js';
 import { printHelp, subcommandHelpFor } from '../../utils/cli-help.js';
@@ -43,6 +43,7 @@ async function route(...args: string[]) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-mcp-add-route-')));
   homes.push(home);
   const runtime = createTestProductRuntime('test-product', { HOME: home });
+  await startTestHomeBroker(home, runtime);
   let out = '';
   let err = '';
   vi.spyOn(process.stdout, 'write').mockImplementation((text) => ((out += String(text)), true));

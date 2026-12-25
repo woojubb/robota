@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { createBrokeredWorkspaceTrust } from '../../startup/workspace-root-broker-composition.js';
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
-import { removeTestHome } from '../../__tests__/helpers/test-home.js';
+import { removeTestHome, startTestHomeBroker } from '../../__tests__/helpers/test-home.js';
 import { createCliWorkspaceComposition } from '../../startup/workspace-project-composition.js';
 import { createProductSubagentComposition } from '../subagent-composition.js';
 
@@ -28,6 +28,7 @@ async function fixture() {
   const cwd = join(root, 'project');
   execFileSync('git', ['init', '-q', cwd]);
   const runtime = createTestProductRuntime('test-product', { HOME: root });
+  await startTestHomeBroker(root, runtime);
   const trust = await createBrokeredWorkspaceTrust(runtime);
   trustServices.push(trust);
   const access = await trust.grant(cwd, await trust.prepare(cwd));

@@ -91,8 +91,8 @@ export function createBuiltInBinaryEnvironment(home: string, overrides: TConfigE
   );
 }
 
-export function createBuiltInBinaryRuntime(home: string): ICliRuntimeContext {
-  const environment = createBuiltInBinaryEnvironment(home);
+export function createBuiltInBinaryRuntime(home: string, overrides: TConfigEnvironment = {}): ICliRuntimeContext {
+  const environment = createBuiltInBinaryEnvironment(home, overrides);
   return testRuntime(environment);
 }
 

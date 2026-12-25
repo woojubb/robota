@@ -1,5 +1,5 @@
 import { createBuiltInBinaryEnvironment, createBuiltInBinaryRuntime } from '../helpers/product-runtime.js';
-import { removeTestHome } from '../helpers/test-home.js';
+import { removeTestHome, startTestHomeBroker } from '../helpers/test-home.js';
 /**
  * The provider-free route to a real `PreToolUse` denial, through the CLI.
  *
@@ -146,8 +146,9 @@ describe('the provider-free route to a PreToolUse denial', () => {
   let homeDir: string;
   let projectDir: string;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     homeDir = mkdtempSync(join(tmpdir(), 'test-product-denial-home-'));
+    await startTestHomeBroker(homeDir, createBuiltInBinaryRuntime(homeDir));
     projectDir = mkdtempSync(join(tmpdir(), 'test-product-denial-proj-'));
     writeFileSync(join(projectDir, PROBE_NAME), `${PROBE_CONTENT}\n`, 'utf8');
   });

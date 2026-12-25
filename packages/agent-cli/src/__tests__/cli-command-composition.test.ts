@@ -1,6 +1,6 @@
 import { scriptedReplies } from './helpers/scripted-replies.js';
 import { createTestProductRuntime } from './helpers/product-runtime.js';
-import { removeTestHome } from './helpers/test-home.js';
+import { removeTestHome, startTestHomeBroker } from './helpers/test-home.js';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -117,6 +117,7 @@ describe('default CLI command composition', () => {
     }) as typeof process.stdout.write;
 
     try {
+      await startTestHomeBroker(home);
       await startCli({
         productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'] }),
         providerDefinitions: [],
@@ -192,6 +193,7 @@ describe('default CLI command composition', () => {
     }) as typeof process.stdout.write;
 
     try {
+      await startTestHomeBroker(home);
       await startCli({
         productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'] }),
         providerDefinitions: [],

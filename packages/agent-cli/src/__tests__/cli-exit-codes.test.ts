@@ -1,6 +1,6 @@
 import { scriptedReplies } from './helpers/scripted-replies.js';
 import { createTestProductRuntime } from './helpers/product-runtime.js';
-import { removeTestHome } from './helpers/test-home.js';
+import { removeTestHome, startTestHomeBroker } from './helpers/test-home.js';
 /**
  * Exit-code contract tests.
  *
@@ -46,7 +46,8 @@ describe('provider config error exit codes', () => {
   let project: string;
   let savedEnvKeys: Record<string, string | undefined>;
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    await startTestHomeBroker(HOME);
     project = join(TMP_BASE, `project-${Math.random().toString(36).slice(2)}`);
     mkdirSync(project, { recursive: true });
     process.env.HOME = HOME;

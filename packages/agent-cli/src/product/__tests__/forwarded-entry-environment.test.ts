@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
-import { removeTestHome } from '../../__tests__/helpers/test-home.js';
+import { removeTestHome, startTestHomeBroker } from '../../__tests__/helpers/test-home.js';
 import { validateForwardedEnvironment } from '../../startup/early-forwarded-daemon.js';
 import { resolveCliRuntimeContext } from '../../startup/product-bootstrap.js';
 import { childProductEnvironment } from '../child-environment.js';
@@ -90,6 +90,7 @@ describe('the variables an entry declares reach every child and restart environm
   it('declares the native install root for the published entry and the secure forwarding admits it', async () => {
     expect(nativeRuntimeProviderAdditions.childEnvironment).toEqual(['NATIVE_RUNTIME_ROOT']);
     const runtime = runtimeWith(['ENTRY_ROOT']);
+    await startTestHomeBroker(runtime.userHome!, runtime);
     await expect(
       validateForwardedEnvironment(runtime, productProviderDefinitions(), runtime.userHome!, true, {
         ENTRY_ROOT: '/entry/root',
