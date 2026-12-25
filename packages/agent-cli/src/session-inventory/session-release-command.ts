@@ -9,7 +9,7 @@
  *
  * Without `--force` only a marker whose holder is gone is removed. `--force` also removes one whose
  * holder cannot be checked from here, which takes the fence away from a writer that may still be
- * running there, so it is asked on the controlling terminal, never from standard input or a flag
+ * running there, so it is asked at the terminal itself, never answered from a pipe or by a flag
  * alone: an agent or a script cannot answer it. A marker whose holder runs on this machine is never
  * removed, forced or not: the answer names the process to stop. The command is the user's own, never
  * a model-invocable command.
@@ -41,7 +41,7 @@ export interface ISessionReleaseCommandOptions {
   readonly locations: readonly ISessionClaimsLocation[];
   /** Whether standard input and output are a terminal; read from the process by default. */
   readonly isTTY?: boolean;
-  /** Asks the user on the controlling terminal; reads the terminal by default. */
+  /** Asks the user; at this process's terminal by default. */
   readonly confirm?: (question: string) => Promise<boolean>;
   readonly write?: (text: string) => void;
   readonly writeError?: (text: string) => void;
