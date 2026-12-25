@@ -5,12 +5,12 @@
  * or not. Without a holder (secure mode off) it reads the store exactly as before and never asks.
  */
 import { withHoldReadClaim } from '@robota-sdk/agent-interface/session/testing';
-import { render } from 'ink-testing-library';
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { useForkAttach } from '../hooks/useForkAttach.js';
 import { TuiCliAdapterProvider } from '../tui-cli-adapter-context.js';
+import { mount, settle } from './helpers/ink-input.js';
 
 import type {
   IKeyCustodyPort,
@@ -83,7 +83,7 @@ function custody(answer: TReadability, onAsk: () => void = () => undefined) {
   return { port: { ensureReadable } satisfies IKeyCustodyPort, ensureReadable };
 }
 
-function attachWith(
+async function attachWith(
   store: IInteractiveSessionStore,
   keyCustody?: IKeyCustodyPort,
   initialSnapshot?: IExecutionWorkspaceSnapshot,
@@ -107,24 +107,27 @@ function attachWith(
     return <></>;
   }
   const adapter = (keyCustody === undefined ? {} : { keyCustody }) as ITuiCliAdapter;
-  const view = render(
+  const view = await mount(
     <TuiCliAdapterProvider value={adapter}>
       <Probe />
     </TuiCliAdapterProvider>,
   );
   return {
-    attach: (entry: IExecutionWorkspaceEntry) => attach(entry),
+    attach: (entry: IExecutionWorkspaceEntry) => settle(() => attach(entry)),
     said: () => addEntry.mock.calls.map(([entry]) => JSON.stringify(entry)).join('\n'),
     addEntry,
     onSessionSwitch,
     select,
     question: () => question,
+    answer: (yes: boolean) => settle(() => question!.answer(yes)),
     update: (next: IExecutionWorkspaceSnapshot) => {
       currentSnapshot = next;
-      view.rerender(
-        <TuiCliAdapterProvider value={adapter}>
-          <Probe />
-        </TuiCliAdapterProvider>,
+      return settle(() =>
+        view.rerender(
+          <TuiCliAdapterProvider value={adapter}>
+            <Probe />
+          </TuiCliAdapterProvider>,
+        ),
       );
     },
     done: () => view.unmount(),
@@ -138,10 +141,10 @@ describe('attaching to a fork sealed with the keys locked', () => {
     const keys = custody('readable', () => {
       unlocked = true;
     });
-    const probe = attachWith(store, keys.port);
+    const probe = await attachWith(store, keys.port);
 
-    probe.attach(forkEntry());
-    await vi.waitFor(() => expect(probe.onSessionSwitch).toHaveBeenCalledWith(FORK));
+    await probe.attach(forkEntry());
+    expect(probe.onSessionSwitch).toHaveBeenCalledWith(FORK);
     probe.done();
 
     expect(keys.ensureReadable).toHaveBeenCalledTimes(1);
@@ -152,10 +155,10 @@ describe('attaching to a fork sealed with the keys locked', () => {
   it('does not attach when the unlock is declined or cannot be asked, and names /unlock', async () => {
     for (const answer of ['declined', 'unavailable'] as const) {
       const { store } = storeOf(() => ({ status: 'locked' }));
-      const probe = attachWith(store, custody(answer).port);
+      const probe = await attachWith(store, custody(answer).port);
 
-      probe.attach(forkEntry());
-      await vi.waitFor(() => expect(probe.addEntry).toHaveBeenCalled());
+      await probe.attach(forkEntry());
+      expect(probe.addEntry).toHaveBeenCalled();
       probe.done();
 
       expect(probe.onSessionSwitch, answer).not.toHaveBeenCalled();
@@ -169,10 +172,10 @@ describe('attaching to a fork sealed with the keys locked', () => {
     // A job still writing the fork's record: attach would add a second writer.
     store.claim(FORK);
     const keys = custody('readable');
-    const probe = attachWith(store, keys.port);
+    const probe = await attachWith(store, keys.port);
 
-    probe.attach(forkEntry());
-    await vi.waitFor(() => expect(probe.addEntry).toHaveBeenCalled());
+    await probe.attach(forkEntry());
+    expect(probe.addEntry).toHaveBeenCalled();
     probe.done();
 
     expect(keys.ensureReadable).not.toHaveBeenCalled();
@@ -183,10 +186,10 @@ describe('attaching to a fork sealed with the keys locked', () => {
   it('asks nothing for a fork sealed with keys this process does not have', async () => {
     const { store } = storeOf(() => ({ status: 'locked', reason: 'no-keys' }));
     const keys = custody('readable');
-    const probe = attachWith(store, keys.port);
+    const probe = await attachWith(store, keys.port);
 
-    probe.attach(forkEntry());
-    await vi.waitFor(() => expect(probe.addEntry).toHaveBeenCalled());
+    await probe.attach(forkEntry());
+    expect(probe.addEntry).toHaveBeenCalled();
     probe.done();
 
     expect(keys.ensureReadable).not.toHaveBeenCalled();
@@ -203,13 +206,14 @@ describe('attaching to a fork sealed with the keys locked', () => {
           finish = resolve;
         }),
     );
-    const probe = attachWith(store, { ensureReadable });
-    probe.attach(forkEntry());
-    await vi.waitFor(() => expect(ensureReadable).toHaveBeenCalledOnce());
+    const probe = await attachWith(store, { ensureReadable });
+    await probe.attach(forkEntry());
+    expect(ensureReadable).toHaveBeenCalledOnce();
+    expect(probe.addEntry).not.toHaveBeenCalled();
     const claim = store.claim(FORK);
     unlocked = true;
-    finish('readable');
-    await vi.waitFor(() => expect(probe.addEntry).toHaveBeenCalled());
+    await settle(() => finish('readable'));
+    expect(probe.addEntry).toHaveBeenCalled();
     expect(probe.onSessionSwitch).not.toHaveBeenCalled();
     expect(probe.said()).toContain('still has a writer');
     claim.release();
@@ -232,16 +236,17 @@ describe('attaching to a fork sealed with the keys locked', () => {
       updatedAt: '2026-11-05',
       entries,
     });
-    const probe = attachWith(store, { ensureReadable }, snapshot([forkEntry()]));
-    probe.attach(forkEntry());
-    await vi.waitFor(() => expect(ensureReadable).toHaveBeenCalledOnce());
+    const probe = await attachWith(store, { ensureReadable }, snapshot([forkEntry()]));
+    await probe.attach(forkEntry());
+    expect(ensureReadable).toHaveBeenCalledOnce();
     const sibling = { ...forkEntry('running'), id: 'task:other', sourceId: 'other' };
-    probe.update(snapshot([forkEntry(), sibling]));
+    await probe.update(snapshot([forkEntry(), sibling]));
+    expect(probe.question()).toBeUndefined();
     unlocked = true;
-    finish('readable');
-    await vi.waitFor(() => expect(probe.question()?.message).toContain('1 background job'));
+    await settle(() => finish('readable'));
+    expect(probe.question()?.message).toContain('1 background job');
     expect(probe.onSessionSwitch).not.toHaveBeenCalled();
-    probe.question()?.answer(true);
+    await probe.answer(true);
     // What the person agreed to travels with the switch, so the switch does not ask it again.
     expect(probe.onSessionSwitch).toHaveBeenCalledWith(FORK, { liveJobsApproved: 1 });
     probe.done();
@@ -256,9 +261,9 @@ describe('following a fork that is still running, whatever the lock', () => {
     ]) {
       const { store, calls } = storeOf(() => outcome);
       const keys = custody('readable');
-      const probe = attachWith(store, keys.port);
+      const probe = await attachWith(store, keys.port);
 
-      probe.attach(forkEntry('running'));
+      await probe.attach(forkEntry('running'));
       probe.done();
 
       expect(probe.select).toHaveBeenCalledWith('task:agent_1');
@@ -271,14 +276,15 @@ describe('following a fork that is still running, whatever the lock', () => {
 });
 
 describe('attaching with secure mode off', () => {
-  it('reads the store and switches at once', () => {
+  it('reads the store and switches at once', async () => {
     const { store, calls } = storeOf(() => READABLE);
-    const probe = attachWith(store);
+    const probe = await attachWith(store);
 
-    probe.attach(forkEntry());
+    const attached = probe.attach(forkEntry());
+    expect(probe.onSessionSwitch).toHaveBeenCalledWith(FORK);
+    await attached;
     probe.done();
 
-    expect(probe.onSessionSwitch).toHaveBeenCalledWith(FORK);
     expect(calls).toContain(`load:${FORK}`);
   });
 });

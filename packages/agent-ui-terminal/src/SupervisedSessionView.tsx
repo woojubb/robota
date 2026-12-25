@@ -1,8 +1,9 @@
-import { Box, render, useApp, useStdout } from 'ink';
+import { Box, render, useApp } from 'ink';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import stringWidth from 'string-width';
 
 import { useNumberedSelection } from './hooks/useNumberedSelection.js';
+import { useTerminalSize } from './hooks/useTerminalSize.js';
 import { useKeyInput } from './key-input.js';
 import { formatNumberedSelectionPrompt, numberedRowPrefix } from './numbered-list.js';
 import { Text } from './SafeText.js';
@@ -258,8 +259,8 @@ export default function SupervisedSessionView({
   initialGroupByDirectory = false,
 }: ISupervisedSessionViewProps): React.ReactElement {
   const { exit } = useApp();
-  const { stdout } = useStdout();
-  const columns = Math.max(12, stdout.columns ?? 80);
+  const terminal = useTerminalSize();
+  const columns = Math.max(12, terminal.columns);
   const screenReader = useScreenReader();
   const [rows, setRows] = useState<readonly ISupervisedViewRow[]>([]);
   const [observedAtMs, setObservedAtMs] = useState(Date.now);
@@ -633,7 +634,7 @@ export default function SupervisedSessionView({
       : '';
   const selectedPr = status === 'ready' && isControllable(selectedRow) ? selectedRow.pr : undefined;
 
-  const height = Math.max(8, stdout.rows ?? 24);
+  const height = Math.max(8, terminal.rows);
   const helpLines = [
     'Keys:',
     screenReader ? 'Number+Enter Select' : '↑/↓ Select',
