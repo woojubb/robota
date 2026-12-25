@@ -16,13 +16,14 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { PROMPT, spawnTui, thenPrompt, writeTuiProviderSettings } from './pty-driver.js';
+import { PROMPT, spawnTui, thenIdle, writeTuiProviderSettings } from './pty-driver.js';
 
 import type { IPtySession } from './pty-driver.js';
 
 /** The shell works the number out, so what the child prints is never what was typed. */
 const COMMAND = '/shell echo HANDOFF_$((40+2))';
-const CHILD_OUTPUT = /HANDOFF_42/;
+/** The child's own line, then the command's report, which follows the return of the terminal. */
+const CHILD_OUTPUT = /HANDOFF_42[\s\S]*Command exited \(code 0\)/;
 
 describe('terminal handoff through the real binary', () => {
   let projectDir: string;
@@ -51,7 +52,7 @@ describe('terminal handoff through the real binary', () => {
 
     // The child's output appears on the real (inherited) terminal during the handoff, and then the
     // TUI reclaims the screen: the prompt frame redraws (clean resume, no hang).
-    await session.waitForSince(ran, thenPrompt(CHILD_OUTPUT));
+    await session.waitForSince(ran, thenIdle(CHILD_OUTPUT));
   });
 
   it('committed history (Static) is not re-printed after a /shell handoff', async () => {
@@ -66,7 +67,7 @@ describe('terminal handoff through the real binary', () => {
     expect(beforeCount).toBeGreaterThanOrEqual(1);
 
     const ran = await session.submit(COMMAND);
-    await session.waitForSince(ran, thenPrompt(CHILD_OUTPUT));
+    await session.waitForSince(ran, thenIdle(CHILD_OUTPUT));
 
     // The app keeps <Static> mounted at a stable tree position across suspend/resume, so the
     // committed banner is NOT re-printed on return.

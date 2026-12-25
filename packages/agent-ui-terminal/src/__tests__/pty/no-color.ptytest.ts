@@ -25,7 +25,8 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { PROMPT, spawnTui, thenPrompt, writeTuiProviderSettings } from './pty-driver.js';
+import { PROMPT, spawnTui, thenIdle, writeTuiProviderSettings } from './pty-driver.js';
+import { stripAnsi } from './spawn-pty.js';
 import { DARK_THEME } from '../../theme/built-in-themes.js';
 import { background, foreground } from '../../theme/index.js';
 
@@ -82,7 +83,7 @@ describe('color/motion through the real binary', () => {
     const sent = await session.submit('hello');
 
     // The replayed turn completes and the output stays legible (content + labels present).
-    await session.waitForSince(sent, thenPrompt(/You:[\s\S]*REPLAYED_ANSWER_42/));
+    await session.waitForSince(sent, thenIdle(/You:[\s\S]*REPLAYED_ANSWER_42/));
 
     // Zero SGR color sequences in the ENTIRE raw transcript — which also proves the
     // waiting-state (WaveText) frames carried zero color churn under NO_COLOR.
@@ -103,12 +104,12 @@ describe('color/motion through the real binary', () => {
     // Its keys answer once it is armed, which the selection cursor shows.
     await session.waitForSince(sent, /Permission Required[\s\S]*> Allow \[y\]/);
 
-    // The turn continues: the second replayed response carries the markdown diff block,
-    // and the persisted tool summary lands at turn end, above it.
-    await session.press('y', thenPrompt(/✓ Shell[\s\S]*DIFF_DONE/));
+    // The turn continues: the second replayed response carries the markdown diff block, and at turn
+    // end the persisted tool summary lands above it under `Tool:` (a running turn says `Tools:`).
+    await session.press('y', thenIdle(/Tool:\s+✓ Shell[\s\S]*DIFF_DONE/));
 
-    const stripped = session.snapshot();
-    const raw = session.raw();
+    // Only what was persisted: the running turn drew the same glyph, label and diff before it.
+    const raw = session.raw().slice(session.raw().lastIndexOf('Tool:'));
 
     // Persisted tool summary: SSOT glyph + the theme's status colour (success → green, ESC[32m)
     // rendered by the unified MessageList path (STATUS_SYMBOL + statusGlyphColor).
@@ -124,6 +125,6 @@ describe('color/motion through the real binary', () => {
     const addedBackground = background(DARK_THEME.markdown.diffAddedBackground)('x').split('x')[0];
     const addedForeground = foreground(DARK_THEME.markdown.diffAdded)('x').split('x')[0];
     expect(raw).toContain(`${addedBackground}${addedForeground}`);
-    expect(stripped).toContain('+ added line');
+    expect(stripAnsi(raw)).toContain('+ added line');
   });
 });

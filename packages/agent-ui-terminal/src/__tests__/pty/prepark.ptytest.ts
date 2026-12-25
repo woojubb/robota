@@ -11,18 +11,22 @@ import {
   FRAME_END,
   FRAME_START,
   PROMPT,
+  REPORTED_ENTER,
   spawnTui,
   writeTuiProviderSettings,
 } from './pty-driver.js';
-import { stripAnsi } from './spawn-pty.js';
+import { drawnInput, stripAnsi } from './spawn-pty.js';
 
 import type { IPtySession } from './pty-driver.js';
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), 'fixtures');
 const REPLAY_FIXTURE = join(FIXTURES, 'replay-conversation.jsonl');
 
-const PARK_MS = 1000;
+/** The longest interval there is, so an echo that the park held would come behind the title. */
+const PARK_MS = 5000;
 const ANSWER = 'REPLAYED_ANSWER_42';
+/** The status line that carries the new session name. */
+const RENAMED_STATUS = /\| {2}renamed-session {2}\|/;
 // eslint-disable-next-line no-control-regex -- matching the escapes IS the point here
 const OSC_133 = /\x1b\]133;[ABCD]\x07/g;
 
@@ -78,18 +82,12 @@ describe('the pre-write park through the real binary', () => {
     rmSync(projectDir, { recursive: true, force: true });
   });
 
-  it('the turn commit waits the interval after the echo, its chunks are contiguous, and the marks stay in order', async () => {
-    const running = spawnScenario(projectDir, PARK_MS);
+  it('under the park the chunks of a commit are contiguous, and the marks stay in order', async () => {
+    const running = spawnScenario(projectDir, 1000);
     session = running;
     await running.waitFor(PROMPT);
 
-    // The echo is written after this moment and the turn commit an interval after the echo, so the
-    // interval bounds the wait from below: a slow machine only adds to it.
-    const typedAt = Date.now();
-    const submitted = await running.submit('hello');
-    await running.waitForSince(submitted, ANSWER.slice(0, 'REPLAYED'.length));
-    expect(Date.now() - typedAt).toBeGreaterThanOrEqual(PARK_MS);
-
+    await running.submit('hello');
     await running.waitUntil(
       'the end of the answer’s synchronized-output window',
       () => answerWindow(running.raw()) !== undefined,
@@ -98,17 +96,33 @@ describe('the pre-write park through the real binary', () => {
     expectMarksOrderedWithTheTurn(running.raw());
   });
 
-  it('with a zero interval a commit is written before what follows it', async () => {
-    const running = spawnScenario(projectDir, 0);
-    session = running;
+  /**
+   * Rename the session and return what was on the terminal when its title came. A new name is committed
+   * to the status line, and the title is then written straight to the terminal. The park writes a
+   * commit only after the run that made it, so behind the title; without the park it is written first.
+   * That order says which way a commit went, not for how long the park held it.
+   */
+  async function shownBeforeTheTitle(running: IPtySession): Promise<string> {
     await running.waitFor(PROMPT);
-
-    // A new session name is committed to the status line, and the terminal's title is then written
-    // past the park. A commit that is held at all therefore comes behind the title.
-    await running.submit('/rename renamed-session');
+    // Once this is drawn, nothing that is still held stands in front of what is typed next. The rest
+    // goes in one write, so nothing outside the CLI decides when the commit follows the echo.
+    await running.type('/rename renamed');
+    running.write(`-session${REPORTED_ENTER}`);
     const titleAt = (): number => running.raw().indexOf('renamed-session\x07');
     await running.waitUntil('the new title', () => titleAt() >= 0);
-    expect(stripAnsi(running.raw().slice(0, titleAt()))).toMatch(/\| {2}renamed-session {2}\|/);
+    return stripAnsi(running.raw().slice(0, titleAt()));
+  }
+
+  it('a commit goes through the park, and the echo of a key is not held by it', async () => {
+    session = spawnScenario(projectDir, PARK_MS);
+    const shown = await shownBeforeTheTitle(session);
+    expect(shown).toMatch(drawnInput('/rename renamed-session'));
+    expect(shown).not.toMatch(RENAMED_STATUS);
+  });
+
+  it('with a zero interval a commit does not go through the park', async () => {
+    session = spawnScenario(projectDir, 0);
+    expect(await shownBeforeTheTitle(session)).toMatch(RENAMED_STATUS);
   });
 
   it('reads a window that is cut short, unopened or interleaved as what it is', () => {

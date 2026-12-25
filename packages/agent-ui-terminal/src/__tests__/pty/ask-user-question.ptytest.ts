@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, it } from 'vitest';
 
-import { PROMPT, spawnTui, thenPrompt, writeTuiProviderSettings } from './pty-driver.js';
+import { PROMPT, spawnTui, thenIdle, writeTuiProviderSettings } from './pty-driver.js';
 
 import type { IPtySession } from './pty-driver.js';
 
@@ -59,6 +59,6 @@ describe('AskUserQuestion dialog through the real binary', () => {
 
     // Enter picks the highlighted first option (Red) → the tool result resolves → the replayed
     // follow-up assistant text renders (the turn continued with the user's answer), above the prompt.
-    await session.press('\r', thenPrompt(/FINAL_AFTER_ANSWER/));
+    await session.press('\r', thenIdle(/FINAL_AFTER_ANSWER/));
   });
 });

@@ -22,7 +22,7 @@ import {
   ESCAPE,
   PROMPT,
   spawnTui,
-  thenPrompt,
+  thenIdle,
   writeTuiProviderSettings,
 } from './pty-driver.js';
 import { stripAnsi } from './spawn-pty.js';
@@ -145,7 +145,7 @@ describe('themes through the real binary', () => {
 
     // `/theme list` sees the built-ins AND both files, each with where it came from.
     const listMark = await session.submit('/theme list');
-    await session.waitForSince(listMark, thenPrompt(/Available themes:/));
+    await session.waitForSince(listMark, thenIdle(/Available themes:/));
     const listed = session.snapshotSince(listMark);
     expect(listed).toContain('dark — Dark');
     expect(listed).toContain('custom:mine — Mine (dark, user)');
@@ -198,7 +198,7 @@ describe('themes through the real binary', () => {
     expect(previewed.filter((sequence) => restored.has(sequence))).toEqual([]);
     // Commands run in order, so an applied theme would have been reported before this answer.
     const listMark = await session.submit('/theme list');
-    await session.waitForSince(listMark, thenPrompt(/Available themes:/));
+    await session.waitForSince(listMark, thenIdle(/Available themes:/));
     expect(session.snapshotSince(escapeMark)).not.toContain('Applied: theme');
   });
 
@@ -213,7 +213,7 @@ describe('themes through the real binary', () => {
 
     const firstMark = await session.submit('show me a snippet');
     const firstRawMark = session.raw().length;
-    await session.waitForSince(firstMark, thenPrompt(/SNIPPET_DONE/));
+    await session.waitForSince(firstMark, thenIdle(/SNIPPET_DONE/));
     const highlighted = session.raw().slice(firstRawMark);
     // The TEXT is read from the stripped transcript: a highlighted block carries SGR BETWEEN its
     // tokens, so the source line is not contiguous in the raw bytes — which is the point.
@@ -222,11 +222,11 @@ describe('themes through the real binary', () => {
     expect(sgrVocabulary(highlighted).size).toBeGreaterThan(MINIMUM_SGR_VARIETY);
 
     const offMark = await session.submit('/theme syntax off');
-    await session.waitForSince(offMark, thenPrompt(/syntax highlighting off/));
+    await session.waitForSince(offMark, thenIdle(/syntax highlighting off/));
 
     const secondMark = await session.submit('show me a snippet');
     const secondRawMark = session.raw().length;
-    await session.waitForSince(secondMark, thenPrompt(/SNIPPET_DONE/));
+    await session.waitForSince(secondMark, thenIdle(/SNIPPET_DONE/));
 
     // The same source, rendered again. Asserting only that the TEXT is there would pass whether
     // or not `/theme syntax off` reached a render site — which is the defect this package has
@@ -255,7 +255,7 @@ describe('themes through the real binary', () => {
 
     const mark = await session.submit('/theme list');
     const rawMark = session.raw().length;
-    await session.waitForSince(mark, thenPrompt(/Available themes:/));
+    await session.waitForSince(mark, thenIdle(/Available themes:/));
     const listed = session.snapshotSince(mark);
     // The pin is reported, not silently obeyed.
     // What THIS RUN does, and what is saved — two facts, never one in place of the other. This

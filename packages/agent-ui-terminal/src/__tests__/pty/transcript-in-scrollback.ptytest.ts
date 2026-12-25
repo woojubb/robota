@@ -15,7 +15,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { spawnTui, thenPrompt, writeTuiProviderSettings } from './pty-driver.js';
+import { spawnTui, thenIdle, writeTuiProviderSettings } from './pty-driver.js';
 
 import type { IPtySession } from './pty-driver.js';
 
@@ -98,7 +98,7 @@ describe('the resumed transcript lives in native scrollback', () => {
       args: ['--resume', SESSION_ID, '--name', 'transcript-fixture'],
     });
     // The prompt may be drawn before the restored messages, so wait for one drawn below the last.
-    await session.waitFor(thenPrompt(new RegExp(messageText(TURNS, 'assistant'))));
+    await session.waitFor(thenIdle(new RegExp(messageText(TURNS, 'assistant'))));
 
     const snapshot = session.snapshot();
     const missing: string[] = [];

@@ -11,7 +11,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { exitTui, PROMPT, spawnTui, thenPrompt, writeTuiProviderSettings } from './pty-driver.js';
+import { exitTui, PROMPT, spawnTui, thenIdle, writeTuiProviderSettings } from './pty-driver.js';
 import { drawnInput } from './spawn-pty.js';
 
 import type { IPtySession } from './pty-driver.js';
@@ -45,7 +45,7 @@ describe('TUI through a real PTY', () => {
     for (const typed of ['/h', '/he', '/hel', '/help']) {
       await session.type(typed.slice(-1), drawnInput(typed));
     }
-    await session.press('\r', thenPrompt(/Available commands:/));
+    await session.press('\r', thenIdle(/Available commands:/));
     expect(session.snapshot()).not.toContain('[Pasted text');
   });
 

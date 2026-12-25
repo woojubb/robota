@@ -16,7 +16,13 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { PROMPT, spawnTui, thenPrompt, writeTuiProviderSettings } from './pty-driver.js';
+import {
+  PROMPT,
+  REPORTED_ESCAPE,
+  spawnTui,
+  thenIdle,
+  writeTuiProviderSettings,
+} from './pty-driver.js';
 import { formatKeyHints } from '../../key-hint-footer.js';
 import { LIST_PICKER_DEFAULT_FOOTER_HINTS } from '../../ListPicker.js';
 import { getMultiSelectFooterHints } from '../../MultiSelectList.js';
@@ -36,11 +42,6 @@ function inOrder(...texts: readonly string[]): RegExp {
   return new RegExp(escaped.join('[\\s\\S]*'));
 }
 
-/**
- * Escape as a terminal that reports keys unambiguously sends it: a key at once. The lone byte becomes
- * a key only once nothing has followed it, so no key could be sent after it in a known order.
- */
-const REPORTED_ESCAPE = '\x1b[27u';
 const RIGHT = '\x1b[C';
 const CTRL_B = '\x02';
 
@@ -102,7 +103,7 @@ describe('prompt footers through the real binary', () => {
 
     // The replayed follow-up proves every ask resolved through the shared-grammar prompts.
     const answered = await session.submit('hello');
-    await session.waitForSince(answered, thenPrompt(/ALL_SHAPES_DONE/));
+    await session.waitForSince(answered, thenIdle(/ALL_SHAPES_DONE/));
   });
 
   it('S3: permission prompt names the real keys and Esc resolves nothing (explicit hard-stop)', async () => {
@@ -128,7 +129,7 @@ describe('prompt footers through the real binary', () => {
     expect(session.snapshotSince(escaped)).not.toContain('AFTER_PERMISSION_FLOW');
 
     // Resolve explicitly (allow) → the tool runs and the turn continues.
-    await session.press('y', thenPrompt(/AFTER_PERMISSION_FLOW/));
+    await session.press('y', thenIdle(/AFTER_PERMISSION_FLOW/));
 
     // The bytes were an Escape: where one has an effect, they have it.
     await session.press(CTRL_B, /Execution workspace/);

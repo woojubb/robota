@@ -21,7 +21,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { PROMPT, spawnTui, thenPrompt, writeTuiProviderSettings } from './pty-driver.js';
+import { PROMPT, spawnTui, thenIdle, thenPrompt, writeTuiProviderSettings } from './pty-driver.js';
 
 import type { IPtySession } from './pty-driver.js';
 
@@ -36,8 +36,6 @@ import type { IPtySession } from './pty-driver.js';
  * loaded runner is where it does not. The colon appears only in the committed block.
  */
 const COMMITTED_HELP_HEADING = /Available commands:/;
-const HELP_THEN_PROMPT = thenPrompt(COMMITTED_HELP_HEADING);
-const HELP_THEN_IDLE = new RegExp(`${COMMITTED_HELP_HEADING.source}[\\s\\S]*Idle`);
 
 describe('chat-window scrollback layout (real binary)', () => {
   let projectDir: string;
@@ -62,8 +60,7 @@ describe('chat-window scrollback layout (real binary)', () => {
 
     // /help commits a long command list (> 16 rows) to history → Ink <Static> → scrollback.
     const beforeHelp = await session.submit('/help');
-    await session.waitForSince(beforeHelp, HELP_THEN_PROMPT);
-    await session.waitForSince(beforeHelp, HELP_THEN_IDLE);
+    await session.waitForSince(beforeHelp, thenIdle(COMMITTED_HELP_HEADING));
 
     const snap = session.snapshot();
 
@@ -93,7 +90,7 @@ describe('chat-window scrollback layout (real binary)', () => {
     await session.waitFor(PROMPT);
 
     const beforeHelp = await session.submit('/help');
-    await session.waitForSince(beforeHelp, HELP_THEN_PROMPT);
+    await session.waitForSince(beforeHelp, thenPrompt(COMMITTED_HELP_HEADING));
 
     // No alternate-screen switch at ANY point in the run — the mode must not buy a tidy frame at
     // the price of the terminal's own scrollback.

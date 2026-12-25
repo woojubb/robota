@@ -23,9 +23,21 @@ const AGENT_BIN = join(REPO_ROOT, 'packages/agent-cli/bin/agent.cjs');
  */
 export const PROMPT = /Type a message or \/help/;
 
-/** `answer`, and the composer drawn again below it: the step is over and the next can be typed. */
+/**
+ * `answer`, and the composer drawn after it. The composer stays drawn while the model answers, so this
+ * does not say that a turn is over, and `answer` may still be the streamed text: see {@link thenIdle}.
+ */
 export function thenPrompt(answer: RegExp): RegExp {
   return new RegExp(`(?:${answer.source})[\\s\\S]*${PROMPT.source}`, answer.flags);
+}
+
+/**
+ * `answer`, and then the composer above an idle status line: the turn or command is over and what it
+ * recorded is in the transcript. The status names the running turn from before its first word until its
+ * history is committed. Screen-reader mode draws no such status.
+ */
+export function thenIdle(answer: RegExp): RegExp {
+  return new RegExp(`${thenPrompt(answer).source}[\\s\\S]*\\bIdle\\b`, answer.flags);
 }
 
 /**
@@ -33,6 +45,13 @@ export function thenPrompt(answer: RegExp): RegExp {
  * which keeps the next key back until the terminal shows what Escape did.
  */
 export const ESCAPE = '\x1b';
+
+/**
+ * Escape and Enter as a terminal that reports keys unambiguously sends them: each is a key at once,
+ * whatever arrives with it, so another key can be sent behind it in a known order.
+ */
+export const REPORTED_ESCAPE = '\x1b[27u';
+export const REPORTED_ENTER = '\x1b[13u';
 
 /** What the app writes before and after every frame. */
 export const FRAME_START = '\x1b[?2026h';

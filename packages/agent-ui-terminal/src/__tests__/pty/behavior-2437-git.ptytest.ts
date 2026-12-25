@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { exitTui, grantWorkspaceTrust, PROMPT, spawnTui, thenPrompt } from './pty-driver.js';
+import { exitTui, grantWorkspaceTrust, PROMPT, spawnTui, thenIdle } from './pty-driver.js';
 import { createPtyEnv } from './isolated-home.js';
 
 import type { IPtySession } from './pty-driver.js';
@@ -107,10 +107,10 @@ function porcelain(fixture: IFixture): string[] {
     .filter((line) => line.length > 0);
 }
 
-/** Run a slash command until `answer` is on the terminal above an empty prompt; returns what it drew. */
+/** Run a slash command until it has given `answer` and is over; returns what was drawn. */
 async function run(session: IPtySession, command: string, answer: RegExp): Promise<string> {
   const since = await session.submit(command);
-  await session.waitForSince(since, thenPrompt(answer));
+  await session.waitForSince(since, thenIdle(answer));
   return session.snapshotSince(since);
 }
 
@@ -194,7 +194,7 @@ async function expectCancelOnNo(session: IPtySession, fixture: IFixture): Promis
   expect(dialog).not.toContain('notes.txt');
   expect(dialog).not.toContain('scratch.log');
   await highlightOption(session, 'No');
-  await session.press('\r', thenPrompt(/Commit cancelled\./));
+  await session.press('\r', thenIdle(/Commit cancelled\./));
   expect(commitCount(fixture)).toBe(1);
 }
 
@@ -205,7 +205,7 @@ async function expectCommitOnYes(session: IPtySession): Promise<void> {
   expect(quoted).not.toContain('Message: "feat: add greeting"');
   expect(quoted).toContain('M greeting.txt');
   await highlightOption(session, 'Yes');
-  await session.press('\r', thenPrompt(/Committed: \[main [0-9a-f]{7}\] feat: add greeting/));
+  await session.press('\r', thenIdle(/Committed: \[main [0-9a-f]{7}\] feat: add greeting/));
 }
 
 /** The fixture repository is not trusted, so the TUI asks first; these scenarios run Restricted. */

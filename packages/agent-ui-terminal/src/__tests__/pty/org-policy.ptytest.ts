@@ -11,7 +11,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { PROMPT, spawnTui, thenPrompt } from './pty-driver.js';
+import { PROMPT, spawnTui, thenIdle } from './pty-driver.js';
 
 import type { IPtySession } from './pty-driver.js';
 
@@ -61,7 +61,7 @@ describe('organization policy through the built CLI', () => {
 
     await session.waitForSince(
       since,
-      thenPrompt(/Provider "openai" is not allowed by your organization policy/),
+      thenIdle(/Provider "openai" is not allowed by your organization policy/),
     );
     expect(session.snapshotSince(since)).toContain('Allowed: anthropic');
   });

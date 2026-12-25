@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { PROMPT, spawnTui, thenPrompt, writeTuiProviderSettings } from './pty-driver.js';
+import { PROMPT, spawnTui, thenIdle, thenPrompt, writeTuiProviderSettings } from './pty-driver.js';
 
 import type { IPtySession } from './pty-driver.js';
 
@@ -58,14 +58,12 @@ describe('screen-reader mode through the real binary', () => {
 
     await session.waitFor(PROMPT);
     const sent = await session.submit('hello');
-    await session.waitForSince(sent, thenPrompt(/REPLAYED_ANSWER_42/));
+    // Only the committed answer carries its label; while it streams it is drawn bare.
+    await session.waitForSince(sent, thenPrompt(/you:[\s\S]*assistant:[\s\S]*REPLAYED_ANSWER_42/));
 
+    // The transcript is labelled by ROLE, not by vendor: the labels are what was waited for.
     const snapshot = session.snapshot();
     const raw = session.raw();
-
-    // The transcript is labelled by ROLE, not by vendor.
-    expect(snapshot).toContain('assistant:');
-    expect(snapshot).toContain('you:');
 
     // Not one box-drawing character reaches the terminal.
     expect(snapshot).not.toMatch(BOX_DRAWING);
@@ -100,7 +98,7 @@ describe('the same fixture with the mode off', () => {
 
     await session.waitFor(PROMPT);
     const sent = await session.submit('hello');
-    await session.waitForSince(sent, thenPrompt(/REPLAYED_ANSWER_42/));
+    await session.waitForSince(sent, thenIdle(/REPLAYED_ANSWER_42/));
 
     const snapshot = session.snapshot();
 
