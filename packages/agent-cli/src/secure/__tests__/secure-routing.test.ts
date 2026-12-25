@@ -4,8 +4,8 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { stopTestWorkspaceBroker } from '../../__tests__/helpers/approve-test-workspace.js';
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import { runPreparsedCliCommand } from '../../startup/preparsed-command-routing.js';
 import { SECURE_USAGE } from '../secure-command.js';
 
@@ -17,11 +17,9 @@ beforeEach(() => {
   process.exitCode = undefined;
 });
 
-afterEach(async () => {
+afterEach(() => {
   vi.restoreAllMocks();
   process.exitCode = exitCode;
-  // A command that is not this router's own goes on to the workspace, whose broker outlives it.
-  await stopTestWorkspaceBroker(createTestProductRuntime('test-product', { HOME: home }));
   rmSync(home, { recursive: true, force: true });
 });
 
@@ -66,8 +64,16 @@ describe('secure through the pre-parse router', () => {
   });
 
   it('is not claimed by a command that merely starts with the same letters', async () => {
-    // `secure` is matched exactly; a prompt that happens to begin with it is not the command.
-    const { handled } = await route(['securely']);
-    expect(handled).toBe(false);
+    // It goes on to the workspace, whose broker is this one, in place of a start that has a limit.
+    const broker = await startTestRuntimeBroker(
+      createTestProductRuntime('test-product', { HOME: home }),
+    );
+    try {
+      // `secure` is matched exactly; a prompt that happens to begin with it is not the command.
+      const { handled } = await route(['securely']);
+      expect(handled).toBe(false);
+    } finally {
+      await broker.close();
+    }
   });
 });

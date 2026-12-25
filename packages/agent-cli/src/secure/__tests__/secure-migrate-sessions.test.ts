@@ -16,10 +16,7 @@ import { NodeSessionStore } from '@robota-sdk/agent-session/node';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
-import {
-  approveTestWorkspace,
-  stopTestWorkspaceBroker,
-} from '../../__tests__/helpers/approve-test-workspace.js';
+import { approveTestWorkspace } from '../../__tests__/helpers/approve-test-workspace.js';
 import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import { resolveCliRuntimeContext } from '../../startup/product-bootstrap.js';
 import { overrideProductSecureMode } from '../../product/session-sealing.js';
@@ -29,11 +26,11 @@ import { createKeyringFileStore, writeProductConversationMode } from '@robota-sd
 import { runSecureCommand, type ISecureCommandOptions } from '../secure-command.js';
 import {
   acceptMigratedQuestion,
-  createMigrationSteps,
   migratedUnverifiedMessage,
   type IMigrationStep,
 } from '../secure-migrate.js';
 import { FIXTURE_PASSPHRASE, fixtureKeyring, scriptedSecureTerminal } from './helpers.js';
+import { patientMigrationSteps } from './patient-migration-steps.js';
 
 import type { ICliRuntimeContext } from '../../product/runtime-context.js';
 
@@ -55,8 +52,6 @@ beforeEach(() => {
 afterEach(async () => {
   await broker?.close();
   broker = undefined;
-  // A migration that found no broker started one of its own, which outlives it.
-  await stopTestWorkspaceBroker(runtime);
   rmSync(home, { recursive: true, force: true });
 });
 
@@ -91,6 +86,8 @@ async function secure(
   overrides: Partial<ISecureCommandOptions> = {},
 ): Promise<{ code: number }> {
   const terminal = scriptedSecureTerminal({ passphrase: FIXTURE_PASSPHRASE });
+  // It asks the workspace broker of its state: this one, in place of a start of its own that has a limit.
+  broker ??= await startTestRuntimeBroker(runtime);
   const code = await runSecureCommand(args, {
     productRuntime: runtime,
     stdout: (text) => log.push(['out', text]),
@@ -102,8 +99,7 @@ async function secure(
       if (answer === undefined) throw new Error(`nothing to answer to: ${question}`);
       return answer;
     },
-    // The leftovers step looks in a temporary directory of the test's own, never the shared one.
-    migrationSteps: createMigrationSteps({ temporaryDirectory: join(home, 'shared-tmp') }),
+    migrationSteps: patientMigrationSteps({ temporaryDirectory: join(home, 'shared-tmp') }),
     ...overrides,
   });
   return { code };
@@ -121,7 +117,7 @@ async function trustedProject(): Promise<string> {
     runtime.layout.userPaths.workspaceTrust,
     runtime.layout.projectStateDirectories,
   ).grant(root);
-  broker = await startTestRuntimeBroker(runtime);
+  broker ??= await startTestRuntimeBroker(runtime);
   if ((await approveTestWorkspace(root, runtime)) !== 0)
     throw new Error('live project approval failed');
   return root;
@@ -354,7 +350,7 @@ describeMigration('the sessions a migration sealed from plaintext', () => {
     const { code } = await secure(['migrate'], undefined, {
       interactive: true,
       migrationSteps: [
-        ...createMigrationSteps({ temporaryDirectory: join(home, 'shared-tmp') }),
+        ...patientMigrationSteps({ temporaryDirectory: join(home, 'shared-tmp') }),
         keepsHolder,
       ],
       confirm: async (question) => {

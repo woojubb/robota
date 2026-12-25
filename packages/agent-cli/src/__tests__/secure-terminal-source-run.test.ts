@@ -37,6 +37,7 @@ import {
 } from './helpers/product-runtime.js';
 import { enableSecureConversations } from './helpers/secure-product-state.js';
 import { TestTerminal } from './helpers/terminal.js';
+import { startTestRuntimeBroker } from './helpers/test-workspace-root-broker.js';
 
 const repoRoot = fileURLToPath(new URL('../../../..', import.meta.url));
 const launcher = path.join(repoRoot, 'scripts', 'dev', 'agent');
@@ -78,6 +79,8 @@ process.stdout.write('PARKED-BEFORE-ENTRY\\n');
 while (!existsSync(${JSON.stringify(releaseEntry)})) await new Promise((resolve) => setTimeout(resolve, 5));
 `;
 
+let broker: Awaited<ReturnType<typeof startTestRuntimeBroker>> | undefined;
+
 beforeAll(async () => {
   mkdirSync(state, { recursive: true });
   writeFileSync(
@@ -93,12 +96,17 @@ beforeAll(async () => {
   // Neither the welcome nor the web search question is what this run is about.
   writeFileSync(path.join(state, 'onboarded'), '1\n');
   execFileSync('git', ['init', '--quiet', repo], { env: { ...process.env, HOME: home } });
+  // The commands ask the workspace broker of this state: this one, in place of a start that has a limit.
+  broker = await startTestRuntimeBroker(createBuiltInBinaryRuntime(home));
   await enableSecureConversations(createBuiltInBinaryRuntime(home));
   writeFileSync(parkBeforeEntry, PARK_BEFORE_ENTRY);
   writeFileSync(reportHeldSignal, REPORT_HELD_SIGNAL);
 });
 
-afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+afterAll(async () => {
+  await broker?.close();
+  rmSync(scratch, { recursive: true, force: true });
+});
 
 /** Every session record sealed in the user's store, with its bytes. */
 function records(): Buffer[] {
@@ -180,7 +188,7 @@ describe.skipIf(process.platform === 'win32')(
       } finally {
         terminal.pty.kill();
       }
-    }, 300_000);
+    });
 
     it('asks for no passphrase when a same-user signal landed before the entry held it', async () => {
       rmSync(releaseEntry, { force: true });
@@ -206,7 +214,7 @@ describe.skipIf(process.platform === 'win32')(
       } finally {
         terminal.pty.kill();
       }
-    }, 300_000);
+    });
 
     it('asks for no passphrase when the launch itself opened the inspector', async () => {
       const terminal = new TestTerminal(
@@ -226,7 +234,7 @@ describe.skipIf(process.platform === 'win32')(
       } finally {
         terminal.pty.kill();
       }
-    }, 300_000);
+    });
 
     it('is the control that can fail: a bare Node process with the same options opens its inspector on that signal', async () => {
       const bare = new TestTerminal(
@@ -242,7 +250,7 @@ describe.skipIf(process.platform === 'win32')(
       } finally {
         bare.pty.kill();
       }
-    }, 60_000);
+    });
   },
 );
 

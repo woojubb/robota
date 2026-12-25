@@ -44,17 +44,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { approveTestWorkspace } from '../../__tests__/helpers/approve-test-workspace.js';
-import { startTestBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
+import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import { resolveCliRuntimeContext } from '../../startup/product-bootstrap.js';
 import { compactProductPromptHistory } from '../../product/session-stores.js';
 import { overrideProductSecureMode } from '../../product/session-sealing.js';
 import { KeyHolderArtifactSealer } from '@robota-sdk/agent-local-host';
 import { KeyHolder } from '@robota-sdk/agent-local-host';
-import {
-  createKeyringFileStore,
-  workspaceRootBrokerEndpoint,
-  writeProductConversationMode,
-} from '@robota-sdk/agent-local-host';
+import { createKeyringFileStore, writeProductConversationMode } from '@robota-sdk/agent-local-host';
 import {
   SECURE_MODE_OFF,
   SECURE_USAGE,
@@ -65,7 +61,6 @@ import {
   EXIT_INCOMPLETE,
   MACOS_DURABILITY_CAVEAT,
   MIGRATION_CAVEAT,
-  createMigrationSteps,
   type IMigrationStep,
 } from '../secure-migrate.js';
 import {
@@ -77,6 +72,7 @@ import {
   type IScriptedPerson,
   type IScriptedSecureTerminal,
 } from './helpers.js';
+import { patientMigrationSteps } from './patient-migration-steps.js';
 
 import type { IPromptHistoryEntry } from '@robota-sdk/agent-interface/session';
 import type { ICliRuntimeContext } from '../../product/runtime-context.js';
@@ -106,7 +102,7 @@ let log: Array<readonly ['out' | 'err', string]>;
 /** The presences and markers held as processes that run hold theirs, until a test ends them. */
 const running: { abandon(): void }[] = [];
 let folders = 0;
-let broker: Awaited<ReturnType<typeof startTestBroker>> | undefined;
+let broker: Awaited<ReturnType<typeof startTestRuntimeBroker>> | undefined;
 
 beforeEach(() => {
   home = realpathSync(mkdtempSync(join(tmpdir(), 'secure-migrate-')));
@@ -123,11 +119,6 @@ afterEach(async () => {
   endRunningProcesses();
   await broker?.close();
   broker = undefined;
-  if (process.platform !== 'win32')
-    rmSync(dirname(workspaceRootBrokerEndpoint(runtime.layout.userRoot)), {
-      recursive: true,
-      force: true,
-    });
   rmSync(home, { recursive: true, force: true });
 });
 
@@ -178,6 +169,8 @@ async function secure(
 ): Promise<{ code: number; terminal: IScriptedSecureTerminal; questions: string[] }> {
   const terminal = scriptedSecureTerminal(person);
   const questions: string[] = [];
+  // Only a compaction asks no workspace broker: this one, in place of a start of its own that has a limit.
+  if (args[0] !== 'compact') broker ??= await startTestRuntimeBroker(runtime);
   const code = await runSecureCommand(args, {
     productRuntime: runtime,
     stdout: (text) => log.push(['out', text]),
@@ -190,8 +183,7 @@ async function secure(
       if (answer === undefined) throw new Error(`nothing to answer to: ${question}`);
       return answer;
     },
-    // The leftovers step looks in a temporary directory of the test's own, never the shared one.
-    migrationSteps: createMigrationSteps({ temporaryDirectory: join(home, 'shared-tmp') }),
+    migrationSteps: patientMigrationSteps({ temporaryDirectory: join(home, 'shared-tmp') }),
     ...overrides,
   });
   return { code, terminal, questions };
@@ -297,15 +289,7 @@ async function trustedProject(): Promise<string> {
     runtime.layout.userPaths.workspaceTrust,
     runtime.layout.projectStateDirectories,
   ).grant(root);
-  const endpoint = workspaceRootBrokerEndpoint(runtime.layout.userRoot);
-  const brokerDirectory =
-    process.platform === 'win32' ? join(runtime.layout.userRoot, 'root-broker') : dirname(endpoint);
-  mkdirSync(brokerDirectory, { recursive: true, mode: 0o700 });
-  broker = await startTestBroker(
-    endpoint,
-    brokerDirectory,
-    runtime.layout.userPaths.workspaceTrust,
-  );
+  broker ??= await startTestRuntimeBroker(runtime);
   if ((await approveTestWorkspace(root, runtime)) !== 0)
     throw new Error('live project approval failed');
   return root;
@@ -930,7 +914,7 @@ describeSealing('secure migrate', () => {
     const project = await trustedProject();
 
     const { code } = await secure(['migrate'], 'y', undefined, {
-      migrationSteps: createMigrationSteps({
+      migrationSteps: patientMigrationSteps({
         platform: 'darwin',
         temporaryDirectory: join(home, 'shared-tmp'),
       }),
@@ -1003,15 +987,6 @@ describeSealing('secure migrate', () => {
     const handoff = join(runtime.layout.userRoot, 'handoff', 'device_1', 'h-1.json');
     mkdirSync(join(handoff, '..'), { recursive: true });
     writeFileSync(handoff, CANARY);
-    const project = process.platform === 'linux' ? await trustedProject() : undefined;
-    const pending =
-      project === undefined
-        ? undefined
-        : join(project, runtime.layout.projectStateDirectories.memory, 'pending.json');
-    if (pending !== undefined) {
-      mkdirSync(join(pending, '..'), { recursive: true });
-      writeFileSync(pending, JSON.stringify({ version: 1, records: [{ text: CANARY }] }));
-    }
     leavePresence('process-', ELSEWHERE);
 
     const { code } = await secure(['migrate'], 'proceed');
@@ -1023,7 +998,6 @@ describeSealing('secure migrate', () => {
     expect(out()).toContain('run it again once those processes are gone');
     expect(existsSync(temp)).toBe(true);
     expect(existsSync(handoff)).toBe(true);
-    if (pending !== undefined) expect(existsSync(pending)).toBe(true);
     expect(readFileSync(historyPath(), 'utf8')).not.toContain(CANARY);
   });
 

@@ -691,7 +691,7 @@ describe('project setup commands, in plain conversations', () => {
     );
   });
 
-  secureIt('initializes a trusted project with the same output and files as in secure conversations', async () => {
+  secureIt('initializes a trusted project with the same output as in secure conversations', async () => {
     const plain = await run(['init', '--yes'], { plain: true, trusted: true });
     const secure = await run(['init', '--yes'], { trusted: true });
 
@@ -699,7 +699,13 @@ describe('project setup commands, in plain conversations', () => {
     expect(plain.exitCode).toBe(secure.exitCode);
     expect(normalize(plain.out, plain.home)).toBe(normalize(secure.out, secure.home));
     expect(normalize(plain.err, plain.home)).toBe(normalize(secure.err, secure.home));
-    if (!supportsWorkspaceProjectMutation()) return;
+  });
+
+  // Only a host that can prove a write stays under the trusted root writes a project's files.
+  it.skipIf(!supportsWorkspaceProjectMutation())('initializes a trusted project with the same files as in secure conversations', async () => {
+    const plain = await run(['init', '--yes'], { plain: true, trusted: true });
+    const secure = await run(['init', '--yes'], { trusted: true });
+
     for (const file of ['AGENTS.md', '.test-product/settings.json', '.test-product/.gitignore']) {
       expect(readFileSync(join(plain.project, file), 'utf8')).toBe(
         readFileSync(join(secure.project, file), 'utf8'),
