@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 
 import { FunctionTool } from './function-tool';
 import { SPAN_EVENTS } from '../event-service/span-events';
@@ -39,19 +39,27 @@ class CapturingEventService implements IEventService {
   }
 }
 
-function makeTool(name: string): FunctionTool {
+function makeTool(name: string, work: () => void = () => {}): FunctionTool {
   const schema: IToolSchema = {
     name,
     description: 'span-timing tool',
     parameters: { type: 'object', properties: {}, required: [] },
   };
-  return new FunctionTool(schema, async (p: TToolParameters) => JSON.stringify(p));
+  return new FunctionTool(schema, async (p: TToolParameters) => {
+    work();
+    return JSON.stringify(p);
+  });
 }
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('FunctionTool span-completion emit', () => {
   it('emits a SPAN_EVENTS.COMPLETED event whose payload JOINS spanId + durationMs + op', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
     const events = new CapturingEventService();
-    const tool = makeTool('lookup');
+    const tool = makeTool('lookup', () => vi.setSystemTime(Date.now() + 30));
     tool.setEventService(events);
 
     await tool.execute({});
@@ -63,8 +71,7 @@ describe('FunctionTool span-completion emit', () => {
     // The JOIN: all three facts present together in the SAME payload object.
     expect(typeof payload.spanId).toBe('string');
     expect(payload.spanId.length).toBeGreaterThan(0);
-    expect(typeof payload.durationMs).toBe('number');
-    expect(payload.durationMs).toBeGreaterThanOrEqual(0);
+    expect(payload.durationMs).toBe(30);
     expect(payload.op).toBe('lookup');
   });
 

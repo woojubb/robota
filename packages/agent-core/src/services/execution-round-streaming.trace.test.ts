@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { callProviderWithCache } from './execution-round-provider.js';
 import { callRoundProviderWithEvents } from './execution-round-streaming.js';
@@ -42,10 +42,18 @@ function runProviderCall() {
   return { call, events, store };
 }
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe('provider-call completion observations', () => {
   it('emits one content-free lifecycle for an attempted provider round', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-01-01T00:00:00.000Z') });
     const response = { role: 'assistant', content: 'private response' };
-    vi.mocked(callProviderWithCache).mockResolvedValue(response as never);
+    vi.mocked(callProviderWithCache).mockImplementation(async () => {
+      vi.setSystemTime(Date.now() + 40);
+      return response as never;
+    });
     const { call, events } = runProviderCall();
     const result = await call();
 
@@ -57,10 +65,9 @@ describe('provider-call completion observations', () => {
       executionId: 'private-execution',
       source: { kind: 'round', round: 2 },
       outcome: 'success',
+      startedAt: '2026-01-01T00:00:00.000Z',
+      endedAt: '2026-01-01T00:00:00.040Z',
     });
-    expect(new Date(completions[0]!.data['startedAt'] as string).getTime()).toBeLessThanOrEqual(
-      new Date(completions[0]!.data['endedAt'] as string).getTime(),
-    );
     expect(JSON.stringify(completions[0]!.data)).not.toMatch(
       /private response|private-model|private-provider/,
     );

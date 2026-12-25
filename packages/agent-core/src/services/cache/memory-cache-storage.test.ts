@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, beforeEach, vi } from 'vitest';
 import { MemoryCacheStorage } from './memory-cache-storage';
 import type { ICacheEntry } from '../../interfaces/cache';
 import { CacheIntegrityError } from '../../utils/errors';
@@ -16,7 +16,12 @@ describe('MemoryCacheStorage', () => {
   });
 
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
     storage = new MemoryCacheStorage({ maxEntries: 3, ttlMs: 60000 });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   describe('get/set', () => {
@@ -55,12 +60,15 @@ describe('MemoryCacheStorage', () => {
   });
 
   describe('TTL expiry', () => {
-    it('should return undefined for expired entries', () => {
+    it('should return an entry until its TTL has passed and undefined after that', () => {
       storage = new MemoryCacheStorage({ maxEntries: 10, ttlMs: 100 });
       const entry = createEntry('abc', 'Hello');
-      entry.timestamp = Date.now() - 200;
       storage.set(entry);
 
+      vi.setSystemTime(entry.timestamp + 100);
+      expect(storage.get('abc')).toEqual(entry);
+
+      vi.setSystemTime(entry.timestamp + 101);
       expect(storage.get('abc')).toBeUndefined();
     });
   });
