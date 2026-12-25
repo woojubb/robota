@@ -207,7 +207,7 @@ describe('Group D — display contract: history entries and active tools', () =>
     await channel.stop();
   });
 
-  it('D2: complete syncs assistant entry into history', async () => {
+  it('complete syncs assistant entry into history', async () => {
     const channel = makeChannel();
     const mockSession = getMockSession(channel);
     const assistantEntry = messageToHistoryEntry(createAssistantMessage('Hi!'));
@@ -295,7 +295,7 @@ describe('Group D — display contract: history entries and active tools', () =>
     await channel.stop();
   });
 
-  it('D6: full turn — user entry appears first, assistant entry follows after complete', async () => {
+  it('full turn — user entry appears first, assistant entry follows after complete', async () => {
     const channel = makeChannel();
     const mockSession = getMockSession(channel);
     const userEntry = messageToHistoryEntry(createUserMessage('hello'));

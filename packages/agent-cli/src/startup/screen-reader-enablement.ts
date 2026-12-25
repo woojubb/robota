@@ -49,9 +49,9 @@ const INK_SCREEN_READER_ON = 'true';
 
 /**
  * Environment variables whose mere presence suggests a screen reader is running. Used ONLY to print
- * one advisory line — never to enable the mode (verdict (d): opt-in, no auto-detect). A false
- * positive costs one line of text; auto-enabling on a false positive would reshape a sighted user's
- * UI, and this project has no telemetry that would ever surface that.
+ * one advisory line — never to enable the mode, which a person has to ask for. A false positive costs
+ * one line of text; auto-enabling on a false positive would reshape a sighted user's UI, and this
+ * project has no telemetry that would ever surface that.
  */
 const READER_HINT_PREFIXES = ['NVDA', 'JAWS', 'VOICEOVER', 'ORCA_'] as const;
 
