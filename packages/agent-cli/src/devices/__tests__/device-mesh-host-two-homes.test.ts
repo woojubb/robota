@@ -3,15 +3,7 @@
  * interactive session does and link. A message arrives as a peer message with no authority; a file
  * and a hand-off each wait for the receiving operator, and land aside or saved, never run.
  */
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -35,7 +27,7 @@ import { prepareOutgoingFile } from '../../peer-files/outgoing-file.js';
 import { sessionPeerIngress } from '../../remote-control/peer-ingress.js';
 import { createDeviceIdentityService } from '../device-identity-service.js';
 import { createDeviceMeshHost, type IDeviceMeshHost } from '../device-mesh-host.js';
-import { openDeviceMesh, type IDeviceMeshEndpoint } from '../device-mesh.js';
+import { openDeviceMesh } from '../device-mesh.js';
 import {
   deviceIdentityCredentialKeys,
   loadDevicePrivateKeys,
@@ -48,15 +40,18 @@ import {
   type IDeviceIdentityState,
 } from '../identity-state.js';
 import { scriptedOperator } from './fake-secret-terminal.js';
+import { inProcessDataChannels } from './in-process-data-channel.js';
 import { createTestRuntimeContext } from './runtime-context-fixture.js';
 
 import type { ICredentialStore } from '@robota-sdk/agent-core';
+import type { TReceiveHandoffOutcome } from '../../handoff/handoff-receive.js';
 import type { ICliRuntimeContext } from '../../product/runtime-context.js';
 import type { IInteractiveSessionRecord, ITurnHandle } from '@robota-sdk/agent-interface/session';
 import type {
   ICapabilityApprovalRequest,
   IOperatorApprover,
 } from '@robota-sdk/agent-interface/session-mobility';
+import type { IDeviceMeshLink } from '@robota-sdk/agent-transport/webrtc';
 
 interface IHome {
   readonly home: string;
@@ -87,7 +82,6 @@ function stateOf(home: IHome): IDeviceIdentityState {
 let laptop: IHome;
 let desktop: IHome;
 const hosts: IDeviceMeshHost[] = [];
-const endpoints: IDeviceMeshEndpoint[] = [];
 
 /** The desktop enrols with every capability in its certificate, so only local policy narrows it. */
 async function enrolDesktop(): Promise<string> {
@@ -147,7 +141,6 @@ beforeEach(async () => {
 
 afterEach(() => {
   for (const host of hosts.splice(0)) host.close();
-  endpoints.length = 0;
   rmSync(laptop.home, { recursive: true, force: true });
   rmSync(desktop.home, { recursive: true, force: true });
 });
@@ -156,11 +149,15 @@ const SETTINGS = {
   mesh: { enabled: true, options: { dht: false, pkarrRelays: [], nostrRelays: [] } },
 };
 
-function meshAt(
+/** A host started on `hub`, and its first link once the host itself has it. */
+async function startMesh(
   home: IHome,
   hub: ReturnType<typeof createInMemoryMeshRelayHub>,
-  said: string[] = [],
-) {
+  loadDataChannel: ReturnType<typeof inProcessDataChannels>,
+  operatorApprover: IOperatorApprover | undefined,
+  report: (message: string) => void = () => undefined,
+): Promise<{ readonly host: IDeviceMeshHost; readonly link: Promise<IDeviceMeshLink> }> {
+  let link!: Promise<IDeviceMeshLink>;
   const host = createDeviceMeshHost({
     productRuntime: home.productRuntime,
     root: home.root,
@@ -168,16 +165,16 @@ function meshAt(
     readTransports: () => SETTINGS,
     relay: () => hub.connect(),
     lan: false,
-    connectTimeoutMs: 10_000,
     open: async (options) => {
-      const endpoint = await openDeviceMesh(options);
-      endpoints.push(endpoint);
+      const endpoint = await openDeviceMesh({ ...options, loadDataChannel });
+      link = new Promise((resolve) => endpoint.node.onLink(resolve));
       return endpoint;
     },
-    report: (message) => said.push(message),
+    report,
   });
   hosts.push(host);
-  return host;
+  await host.start(operatorApprover !== undefined ? { operatorApprover } : {});
+  return { host, link };
 }
 
 /** A session that records what it was asked to run, and runs nothing. */
@@ -210,22 +207,28 @@ function approver(answer: boolean) {
   return { asked, approve };
 }
 
-async function linked(desktopApprover: IOperatorApprover | undefined) {
+async function linked(
+  desktopApprover: IOperatorApprover | undefined,
+  saidAtDesktop?: (message: string) => void,
+) {
   const desktopId = await enrolDesktop();
   const laptopId = stateOf(laptop).deviceCertificate.deviceId;
   const hub = createInMemoryMeshRelayHub();
-  const atLaptop = meshAt(laptop, hub);
-  const said: string[] = [];
-  const atDesktop = meshAt(desktop, hub, said);
-  await atLaptop.start({ operatorApprover: { approve: async () => true } });
-  await atDesktop.start(desktopApprover !== undefined ? { operatorApprover: desktopApprover } : {});
-  await expect
-    .poll(() => atLaptop.devices().map((d) => d.deviceId), { timeout: 15_000 })
-    .toEqual([desktopId]);
-  await expect
-    .poll(() => atDesktop.devices().map((d) => d.deviceId), { timeout: 15_000 })
-    .toEqual([laptopId]);
-  return { atLaptop, atDesktop, desktopId, laptopId, said };
+  const channels = inProcessDataChannels();
+  const { host: atLaptop, link: toDesktop } = await startMesh(laptop, hub, channels, {
+    approve: async () => true,
+  });
+  const { host: atDesktop, link: toLaptop } = await startMesh(
+    desktop,
+    hub,
+    channels,
+    desktopApprover,
+    saidAtDesktop,
+  );
+  const links = { toDesktop: await toDesktop, toLaptop: await toLaptop };
+  expect(atLaptop.devices().map((d) => d.deviceId)).toEqual([desktopId]);
+  expect(atDesktop.devices().map((d) => d.deviceId)).toEqual([laptopId]);
+  return { atLaptop, atDesktop, desktopId, laptopId, ...links };
 }
 
 describe('the device mesh, turned on in two HOMEs', () => {
@@ -261,17 +264,19 @@ describe('the device mesh, turned on in two HOMEs', () => {
     ]);
     const stray = await atDesktop.send(laptopId, 'not an answer', { inReplyTo: 'nothing' });
     expect(stray.state).toBe('refused');
-  }, 60_000);
+  });
 
   it('refuses a message while no session is there to take it', async () => {
     const { atLaptop, desktopId } = await linked(undefined);
     const ack = await atLaptop.send(desktopId, 'anyone?');
     expect(ack.state).toBe('refused');
-  }, 60_000);
+  });
 
   it('keeps a file aside only with the receiving operator yes', async () => {
     const { asked, approve } = approver(true);
-    const { atLaptop, desktopId, laptopId, said } = await linked(approve);
+    let say!: (message: string) => void;
+    const said = new Promise<string>((resolve) => (say = resolve));
+    const { atLaptop, desktopId, laptopId } = await linked(approve, say);
     const workspace = join(laptop.home, 'project');
     mkdirSync(workspace, { recursive: true });
     writeFileSync(join(workspace, 'notes.txt'), 'plain notes');
@@ -290,8 +295,8 @@ describe('the device mesh, turned on in two HOMEs', () => {
     expect(asked.map((request) => request.capability)).toEqual(['file']);
     const kept = join(desktop.root, 'peer-files', laptopId, 'notes.txt');
     expect(readFileSync(kept, 'utf8')).toBe('plain notes');
-    await expect.poll(() => said.join('\n')).toContain('notes.txt');
-  }, 60_000);
+    await expect(said).resolves.toContain('notes.txt');
+  });
 
   it('refuses a file when nobody can approve it, as in a run with no terminal', async () => {
     const { atLaptop, desktopId } = await linked(undefined);
@@ -308,14 +313,15 @@ describe('the device mesh, turned on in two HOMEs', () => {
     if (!prepared.ok) throw new Error(prepared.reason);
     const result = await atLaptop.sendFile(desktopId, prepared.file);
     expect(result.state).toBe('refused');
-  }, 60_000);
+  });
 
   it('saves a pushed session unstarted, only with the receiving operator yes', async () => {
     const { asked, approve } = approver(true);
     const { atLaptop, atDesktop, desktopId, laptopId } = await linked(approve);
     const composition = createHandoffComposition();
     const store = createUserSessionStore(join(desktop.root, 'sessions'), { sealing: 'plain' });
-    const outcomes: string[] = [];
+    let end!: (outcome: TReceiveHandoffOutcome) => void;
+    const ended = new Promise<TReceiveHandoffOutcome>((resolve) => (end = resolve));
     atDesktop.bind({
       handoff: {
         receive: createHandoffReceiver({
@@ -330,7 +336,7 @@ describe('the device mesh, turned on in two HOMEs', () => {
           },
           deviceLabel: 'this device',
         }),
-        onOutcome: (_from, outcome) => outcomes.push(outcome.received ? 'saved' : 'refused'),
+        onOutcome: (_from, outcome) => end(outcome),
       },
     });
     const keys = await loadDevicePrivateKeys(
@@ -371,28 +377,27 @@ describe('the device mesh, turned on in two HOMEs', () => {
     expect(result.outcome.phase).toBe('committed');
     expect(asked.map((request) => request.capability)).toEqual(['handoff']);
     expect(store.load('session-laptop').status).toBe('valid');
-    await expect.poll(() => outcomes).toEqual(['saved']);
-  }, 60_000);
+    await expect(ended).resolves.toMatchObject({ received: true });
+  });
 
   it('grants no delegate, observe or drive by default', async () => {
-    const { desktopId } = await linked(approver(true).approve);
-    const link = endpoints[0]!.node.link(desktopId);
-    if (link === undefined) throw new Error('no link');
+    const { toDesktop } = await linked(approver(true).approve);
     for (const capability of ['delegate', 'observe', 'drive'] as const) {
-      await expect(link.authority.authorize(capability)).resolves.toEqual({
+      await expect(toDesktop.authority.authorize(capability)).resolves.toEqual({
         allowed: false,
         reason: 'not-granted',
       });
     }
-    await expect(link.authority.authorize('message')).resolves.toEqual({ allowed: true });
-  }, 60_000);
+    await expect(toDesktop.authority.authorize('message')).resolves.toEqual({ allowed: true });
+  });
 
   it('closes the mesh on exit, and the other device sees the link go', async () => {
-    const { atLaptop, atDesktop } = await linked(undefined);
+    const { atLaptop, atDesktop, toLaptop } = await linked(undefined);
+    const gone = new Promise<void>((resolve) => toLaptop.onClose(resolve));
     atLaptop.close();
     expect(atLaptop.devices()).toEqual([]);
-    await expect.poll(() => atDesktop.devices(), { timeout: 20_000 }).toEqual([]);
-    expect(existsSync(join(laptop.root, 'devices'))).toBe(true);
+    await gone;
+    expect(atDesktop.devices()).toEqual([]);
     expect(readdirSync(join(laptop.root, 'devices')).length).toBeGreaterThan(0);
-  }, 60_000);
+  });
 });

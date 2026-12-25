@@ -32,6 +32,7 @@ import {
   localInterfaceAddresses,
   startLanMeshRelay,
   startMainlineDhtStore,
+  type IDeviceMeshNodeOptions,
   type IDeviceMeshRelayOptions,
   type IIceServer,
   type IMeshMdnsOptions,
@@ -90,14 +91,23 @@ export interface IOpenDeviceMeshOptions {
   readonly operatorApprover?: IOperatorApprover;
   readonly localPolicy?: readonly TDeviceCapability[];
   readonly iceServers?: readonly IIceServer[];
-  readonly connectTimeoutMs?: number;
+  /** The WebRTC implementation; the transport's own when absent. */
+  readonly loadDataChannel?: IDeviceMeshNodeOptions['loadDataChannel'];
   readonly now?: () => number;
+  /**
+   * How saving the lists a peer handed over ended, once for each time one did. They are in force
+   * here before that, and outlive this endpoint only once they are saved.
+   */
+  readonly onListsSaved?: (outcome: TListsSaved) => void;
   /**
    * A list a peer handed over that could not be saved, or a periodic refresh that failed. The
    * endpoint keeps running either way; this is where the failure becomes visible.
    */
   readonly onError?: (error: unknown) => void;
 }
+
+/** `unchanged`: the lists kept were as new already. `failed`: `onError` was told why. */
+export type TListsSaved = 'saved' | 'unchanged' | 'failed';
 
 export interface IDeviceMeshLanOptions {
   /** The address this device's direct signaling endpoint binds; default: every interface. */
@@ -436,17 +446,21 @@ export async function openDeviceMesh(
         ? { operatorApprover: options.operatorApprover }
         : {}),
       onListsAdopted: (update) => {
-        // A list that cannot be saved is adopted again from the next peer that has it; say so meanwhile.
-        void saveAdoptedLists(options.cryptoContext, directory, options.root, update, now()).catch(
-          (error: unknown) => options.onError?.(error),
+        void saveAdoptedLists(options.cryptoContext, directory, options.root, update, now()).then(
+          (saved) => options.onListsSaved?.(saved ? 'saved' : 'unchanged'),
+          (error: unknown) => {
+            // A list that cannot be saved is adopted again from the next peer that has it; say so meanwhile.
+            options.onError?.(error);
+            options.onListsSaved?.('failed');
+          },
         );
       },
       ...(dht !== undefined ? { fetchLatestLists: (signal) => dht.latestLists(signal) } : {}),
       ...(options.iceServers !== undefined ? { iceServers: options.iceServers } : {}),
       ...(relays !== undefined ? { relays } : {}),
       ...(internet.turn !== undefined ? { relayServer: internet.turn } : {}),
-      ...(options.connectTimeoutMs !== undefined
-        ? { connectTimeoutMs: options.connectTimeoutMs }
+      ...(options.loadDataChannel !== undefined
+        ? { loadDataChannel: options.loadDataChannel }
         : {}),
       now,
     });

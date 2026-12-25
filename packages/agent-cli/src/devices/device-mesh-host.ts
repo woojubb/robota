@@ -74,9 +74,6 @@ export interface IDeviceMeshHostOptions {
   readonly relay?: (onError: (error: Error) => void) => IMeshRelay | undefined;
   /** Test seam: the local network, or `false` for none. Defaults to mDNS and remembered addresses. */
   readonly lan?: IDeviceMeshLanOptions | false;
-  readonly connectTimeoutMs?: number;
-  /** Test seam: how long the mesh lock goes unrefreshed before another session may take it over. */
-  readonly lockStaleMs?: number;
 }
 
 /** What the live session gives the mesh once there is one. */
@@ -189,15 +186,10 @@ const HOLD_ATTEMPT_MS = 250;
  */
 async function holdUntilReleased(
   path: string,
-  staleMs: number | undefined,
   onLost: () => void,
 ): Promise<(() => void) | undefined> {
   try {
-    const lock = await holdExclusiveFileLock(path, {
-      timeoutMs: HOLD_ATTEMPT_MS,
-      onLost,
-      ...(staleMs !== undefined ? { staleMs } : {}),
-    });
+    const lock = await holdExclusiveFileLock(path, { timeoutMs: HOLD_ATTEMPT_MS, onLost });
     return () => lock.release();
   } catch {
     // allow-fallback: held elsewhere; the caller says so
@@ -372,11 +364,7 @@ export function createDeviceMeshHost(options: IDeviceMeshHostOptions): IDeviceMe
     // One session per device: the peer devices keep one link to this device, and a second
     // endpoint would take it from the first.
     state = 'starting';
-    const held = await holdUntilReleased(
-      join(root, 'devices', 'mesh.lock'),
-      options.lockStaleMs,
-      () => lost(),
-    );
+    const held = await holdUntilReleased(join(root, 'devices', 'mesh.lock'), () => lost());
     if (held === undefined) {
       fail('another session on this device has the mesh open, and links the devices there');
       return;
@@ -448,9 +436,6 @@ export function createDeviceMeshHost(options: IDeviceMeshHostOptions): IDeviceMe
                 }
               : {}),
             ...(operatorApprover !== undefined ? { operatorApprover } : {}),
-            ...(options.connectTimeoutMs !== undefined
-              ? { connectTimeoutMs: options.connectTimeoutMs }
-              : {}),
             // A list that could not be saved is taken again from the next peer that has it.
             onError: () => undefined,
           }),
