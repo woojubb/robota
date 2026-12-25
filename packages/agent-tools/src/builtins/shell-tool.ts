@@ -57,9 +57,8 @@ const MAX_CAPTURED_OUTPUT_BYTES = 2_000_000;
 // owner pipe. EOF proves owner death without a PID lookup: its background watcher then tells the leader,
 // signals that same owned group and escalates, and the leader stays until the group has been reaped.
 // A SIGTERM without that word comes from a living owner, or from the command itself, and asks only the
-// command to end: the leader outlives it to pass on how the command ended, then leaves at once and
-// leaves nothing in the group, so an owner that waits for the group to be empty does not wait longer
-// than the command takes.
+// command to end: the leader outlives it to pass on how the command ended, then leaves at once with its
+// watcher, so an owner that waits for the group to be empty waits no longer than the command takes.
 const ownerWatchdog = (ownerFd: number): string =>
   "owner_gone=0; trap 'signalled=1' TERM; trap 'signalled=1; owner_gone=1' USR1; " +
   '(trap "" TERM; while IFS= read -r line; do :; done; kill -USR1 "$$" 2>/dev/null; ' +
@@ -70,6 +69,31 @@ const ownerWatchdog = (ownerFd: number): string =>
   // A shell reports a job it finds killed; that is no output of the command.
   'exec 2>/dev/null; if [ "$owner_gone" -eq 0 ]; then kill -KILL "$watcher"; fi; ' +
   'wait "$watcher"; exit "$status"';
+
+// The group's leader leaves with the command, so while a command is being stopped nothing in the group
+// watches for this process's death any more, and a member that ignores SIGTERM is this process's alone
+// to kill. This guard takes over: told that the group has ended it leaves, and an input that ends
+// without that word means the owner died within the grace.
+const STOP_GUARD =
+  'IFS= read -r ended || { kill -0 "-$1" && sleep 2 && kill -KILL "-$1"; } 2>/dev/null';
+
+/** Guards the stop of the group `groupId`; the returned function says that it has ended. */
+function guardStop(groupId: number): () => void {
+  try {
+    const guard = spawn('/bin/sh', ['-c', STOP_GUARD, 'shell-stop-guard', String(groupId)], {
+      detached: true,
+      cwd: '/',
+      stdio: ['pipe', 'ignore', 'ignore'],
+    });
+    guard.on('error', () => undefined);
+    guard.stdin.on('error', () => undefined);
+    guard.unref();
+    return () => void guard.stdin.end('ended\n');
+  } catch {
+    // allow-fallback: a process that can start no other must still stop the command; it then does so without a guard
+    return () => undefined;
+  }
+}
 
 const ShellSchema = z.object({
   command: z.string().describe('The shell command to execute'),
@@ -265,7 +289,10 @@ async function runShell(
       if (settled || stopping) return;
       stopping = true;
       clearTimeout(timer);
+      const stopped =
+        SPAWN_DETACHED && child.pid !== undefined ? guardStop(child.pid) : (): void => undefined;
       const ended = (): void => {
+        stopped();
         release(combinedOutput());
         settle({ success: false, output: stdoutOutput.toString(), error });
       };
