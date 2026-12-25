@@ -185,11 +185,15 @@ afterEach(async () => {
 async function start(
   grants: IExternalEventGrant[] = [grant('ci', 'ci-bot'), grant('chat', 'chat-bot')],
 ) {
-  const chat = vi.fn(async (_messages: unknown, _options?: { toolChoice?: string }) => ({
-    role: 'assistant',
-    content: 'MODEL-OUTPUT',
-    timestamp: new Date(),
-  }));
+  let called!: () => void;
+  /** Settles at the first model call, which follows the event's receipt. */
+  const chatted = new Promise<void>((resolve) => {
+    called = resolve;
+  });
+  const chat = vi.fn(async (_messages: unknown, _options?: { toolChoice?: string }) => {
+    called();
+    return { role: 'assistant', content: 'MODEL-OUTPUT', timestamp: new Date() };
+  });
   const session = new InteractiveSession({ model: 'test-model',
     host: testHost,
     cwd: process.cwd(),
@@ -204,12 +208,21 @@ async function start(
   });
   const grantHost = await openExternalEventGrants(session, grants);
   const audit: TExternalEventAuditRecord[] = [];
+  const oversize: TExternalEventAuditRecord[] = [];
+  let pair!: () => void;
+  /** Settles once two oversize bodies are on the audit trail. */
+  const twoOversize = new Promise<void>((resolve) => {
+    pair = resolve;
+  });
   const http = createExternalEventHttpHost({
     grants,
     receive: (grantId, delivery) => grantHost.receive(grantId, delivery),
     countRefusal: (grantId, refusal) => grantHost.countRefusal(grantId, refusal),
     port: 0,
-    audit: (record) => audit.push(record),
+    audit: (record) => {
+      audit.push(record);
+      if ('refusal' in record && record.refusal === 'oversize' && oversize.push(record) === 2) pair();
+    },
   });
   const { port } = await http.start();
   cleanups.push(async () => {
@@ -217,17 +230,18 @@ async function start(
     grantHost.close();
     await session.shutdown();
   });
-  return { port, audit, grantHost, chat };
+  return { port, audit, grantHost, chat, chatted, twoOversize };
 }
 
 describe('external event HTTPS endpoint', () => {
   it('admits a verified event with a 202 receipt that holds only the turn id', async () => {
-    const { port, chat } = await start();
+    const { port, chat, chatted } = await start();
     const reply = await send(port, { token: await mint() });
     expect(reply.status).toBe(202);
     expect(Object.keys(JSON.parse(reply.body))).toEqual(['turnId']);
     expect(reply.body).not.toContain('MODEL-OUTPUT');
-    await vi.waitFor(() => expect(chat).toHaveBeenCalledTimes(1));
+    await chatted;
+    expect(chat).toHaveBeenCalledTimes(1);
     expect(chat.mock.calls[0]?.[1]?.toolChoice).toBe('none');
   });
 
@@ -339,12 +353,13 @@ describe('external event HTTPS endpoint', () => {
   });
 
   it('holds the grant rate: over the limit is 429 before the queue', async () => {
-    const { port, chat } = await start([
+    const { port, chat, chatted } = await start([
       grant('ci', 'ci-bot', [{ windowMs: 60_000, maxTurns: 1 }]),
     ]);
     expect((await send(port, { token: await mint() })).status).toBe(202);
     expect(await send(port, { token: await mint() })).toMatchObject({ status: 429, body: '' });
-    await vi.waitFor(() => expect(chat).toHaveBeenCalledTimes(1));
+    await chatted;
+    expect(chat).toHaveBeenCalledTimes(1);
   });
 
   it('throttles an address after repeated failures, but never a valid token', async () => {
@@ -486,7 +501,7 @@ describe('external event HTTPS endpoint', () => {
   });
 
   it('audits and counts a body past the drain bound even when the connection is cut', async () => {
-    const { port, audit, grantHost } = await start();
+    const { port, audit, grantHost, twoOversize } = await start();
     const token = await mint();
     const outcome = (chunked: boolean) =>
       new Promise<number | 'reset'>((resolve) => {
@@ -515,11 +530,11 @@ describe('external event HTTPS endpoint', () => {
       // Past the bound the connection may be cut (RFC 9110); if an answer arrives it is the 413.
       expect([413, 'reset']).toContain(await outcome(chunked));
     }
-    await vi.waitFor(() =>
-      expect(
-        audit.filter((record) => 'refusal' in record && record.refusal === 'oversize'),
-      ).toHaveLength(2),
-    );
+    // The client can see the connection cut before the host has written its record.
+    await twoOversize;
+    expect(
+      audit.filter((record) => 'refusal' in record && record.refusal === 'oversize'),
+    ).toHaveLength(2);
     expect(audit.every((record) => record.grantId === 'ci')).toBe(true);
     expect(grantHost.list().find((row) => row.grantId === 'ci')?.counters.refused).toEqual({
       oversize: 2,
