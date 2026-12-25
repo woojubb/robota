@@ -136,16 +136,23 @@ export function parseExternalEventGrant(value: unknown, position: number): IExte
   };
 }
 
-/** Read a regular file, not through a link, and never more than the bound, checked on the open file. */
+/**
+ * Read a regular file, not through a link, and never more than the bound, checked on the open file.
+ * Windows has no O_NOFOLLOW and opens what a link names, so the path is looked at with the file already
+ * open and must itself name that file; until it is closed no other file can take its number. The
+ * number alone is compared, because `lstat` reports no device there. O_NONBLOCK keeps a FIFO, refused
+ * below like any other special file, from holding the open until something writes to it.
+ */
 function readBoundedFile(path: string): string {
-  // Windows has no O_NOFOLLOW, so the file opened must also be the one the path itself names.
-  const named = lstatSync(path, { bigint: true });
-  if (!named.isFile()) throw new Error('refused');
-  const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  const fd = openSync(
+    path,
+    constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
+  );
   try {
-    const stat = fstatSync(fd, { bigint: true });
-    if (!stat.isFile() || stat.ino !== named.ino || stat.size > BigInt(MAX_GRANT_FILE_BYTES))
-      throw new Error('refused');
+    const opened = fstatSync(fd, { bigint: true });
+    if (!opened.isFile() || opened.size > BigInt(MAX_GRANT_FILE_BYTES)) throw new Error('refused');
+    const named = lstatSync(path, { bigint: true });
+    if (!named.isFile() || named.ino !== opened.ino) throw new Error('refused');
     const buffer = Buffer.alloc(MAX_GRANT_FILE_BYTES + 1);
     let length = 0;
     for (;;) {

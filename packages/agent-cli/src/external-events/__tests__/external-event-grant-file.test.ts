@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -165,4 +166,14 @@ describe('external event grant files', () => {
       /grant ci: repeated/,
     );
   });
+
+  // A named pipe of Windows has a name space of its own and never lies at a file path.
+  it.skipIf(process.platform === 'win32')(
+    'refuses a named pipe without waiting for a writer',
+    () => {
+      const pipe = join(dir, 'pipe.json');
+      execFileSync('mkfifo', [pipe]);
+      expect(() => readExternalEventGrantFiles([pipe])).toThrow(/grant file 1: not readable/);
+    },
+  );
 });
