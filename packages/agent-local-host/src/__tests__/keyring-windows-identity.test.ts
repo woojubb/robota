@@ -66,9 +66,14 @@ it('recovers an abandoned marker without waiting for an old dead owner', async (
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    const exited = once(child, 'close', { signal: AbortSignal.timeout(10_000) });
+    let complaint = '';
+    child.stderr.on('data', (chunk) => (complaint += String(chunk)));
+    const exited = once(child, 'close');
+    const endedEarly = exited.then(() => {
+      throw new Error(`The owner ended before it wrote its marker: ${complaint}`);
+    });
     try {
-      await once(child.stdout, 'data', { signal: AbortSignal.timeout(10_000) });
+      await Promise.race([once(child.stdout, 'data'), endedEarly]);
       child.kill('SIGKILL');
       await exited;
     } finally {

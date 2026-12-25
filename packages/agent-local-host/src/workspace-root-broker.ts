@@ -70,6 +70,13 @@ export interface IWorkspaceRootBrokerTimers {
 
 export interface IWorkspaceRootBrokerOptions {
   readonly timers?: IWorkspaceRootBrokerTimers;
+  /** How long a connection may stay silent before the broker drops it: ten seconds, or without end at 0. */
+  readonly requestTimeoutMs?: number;
+}
+
+export interface IWorkspaceRootBrokerRequestOptions {
+  /** How long the broker may stay silent before the request fails: ten seconds, or without end at 0. */
+  readonly timeoutMs?: number;
 }
 
 export interface IWorkspaceRootBroker {
@@ -380,7 +387,7 @@ export async function startWorkspaceRootBroker(
   endpoint: string,
   lockDirectory: string = dirname(endpoint),
   historyFile?: string,
-  { timers = NODE_TIMERS }: IWorkspaceRootBrokerOptions = {},
+  { timers = NODE_TIMERS, requestTimeoutMs = REQUEST_TIMEOUT_MS }: IWorkspaceRootBrokerOptions = {},
 ): Promise<IWorkspaceRootBroker> {
   privateEndpoint(endpoint, false);
   const lock = createProcessOperationLock(lockDirectory).tryAcquire(BROKER_LOCK_NAME);
@@ -823,7 +830,7 @@ export async function startWorkspaceRootBroker(
 
   const onConnection = (socket: Socket | IControlChannel) => {
     sockets.add(socket);
-    socket.setTimeout(REQUEST_TIMEOUT_MS, () => socket.destroy());
+    socket.setTimeout(requestTimeoutMs, () => socket.destroy());
     socket.once('close', () => sockets.delete(socket));
     const chunks: Buffer[] = [];
     let length = 0;
@@ -992,6 +999,7 @@ export async function requestWorkspaceRootBroker(
   endpoint: string,
   request: TRequest,
   version = PROTOCOL_VERSION,
+  { timeoutMs = REQUEST_TIMEOUT_MS }: IWorkspaceRootBrokerRequestOptions = {},
 ): Promise<TResponse> {
   privateEndpoint(endpoint, true);
   return new Promise<TResponse>((resolve, reject) => {
@@ -1006,7 +1014,7 @@ export async function requestWorkspaceRootBroker(
       if (error) reject(error);
       else resolve(response ?? refuse('malformed'));
     };
-    socket.setTimeout(REQUEST_TIMEOUT_MS, () => finish(new Error('Root broker timed out.')));
+    socket.setTimeout(timeoutMs, () => finish(new Error('Root broker timed out.')));
     socket.once('error', (error) => finish(error));
     socket.once('connect', () => socket.write(`${JSON.stringify({ version, ...request })}\n`));
     let answer: TResponse | undefined;

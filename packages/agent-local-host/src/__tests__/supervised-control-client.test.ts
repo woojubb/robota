@@ -1,3 +1,4 @@
+// @runs-on win32 (and Linux): a control is a socket or a pipe, and a process ends in its own way.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, rmSync } from 'node:fs';

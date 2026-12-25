@@ -11,6 +11,9 @@ const fixturePath = fileURLToPath(
   new URL('../fixtures/workspace-root-broker-server.mjs', import.meta.url),
 );
 
+/** The longest a timer runs. A start follows the child's `ready` or its end, so its limit is never what ends it. */
+const NO_LIMIT_MS = 2 ** 31 - 1;
+
 /** A product-neutral stand-in for a host's own binary: a child that serves a broker and sends `ready`. */
 export const fixtureBrokerLauncher: TWorkspaceRootBrokerLauncher = ({
   endpoint,
@@ -19,7 +22,7 @@ export const fixtureBrokerLauncher: TWorkspaceRootBrokerLauncher = ({
 }) => ({
   executable: process.execPath,
   args: ['--import', tsx, fixturePath, endpoint, lockDirectory, historyFile],
-  startMs: 15_000,
+  startMs: NO_LIMIT_MS,
 });
 
 /** For a start that must find a live broker: launching one would be a failure. */
