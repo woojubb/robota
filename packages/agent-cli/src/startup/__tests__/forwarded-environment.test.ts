@@ -25,8 +25,16 @@ async function reader(timeoutMs?: number) {
   const child = spawn(process.execPath, ['--import', tsx, '--conditions=product-source', fixture, '--supervised-session-id', ID], { stdio: ['ignore', 'ignore', 'pipe', 'ipc'], env: { PATH: process.env.PATH ?? '', ...(timeoutMs === undefined ? {} : { FORWARDED_TEST_TIMEOUT_MS: String(timeoutMs) }) } });
   children.push(child);
   // Listening from the start and queued, so no message passes while the test is between two reads.
-  const messages = on(child, 'message');
-  const next = async (): Promise<unknown> => ((await messages.next()).value as unknown[])[0];
+  const messages = on(child, 'message', { close: ['close'] });
+  let stderr = '';
+  child.stderr!.setEncoding('utf8').on('data', (chunk: string) => {
+    stderr += chunk;
+  });
+  const next = async (): Promise<unknown> => {
+    const { value, done } = await messages.next();
+    if (done === true) throw new Error(`The reader ended without a message: ${stderr}`);
+    return (value as unknown[])[0];
+  };
   expect(await next()).toEqual({ kind: 'forwarded-environment-needed', id: ID });
   return { child, next };
 }
