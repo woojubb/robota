@@ -15,9 +15,8 @@ import type { ICliRuntimeContext } from '../product/runtime-context.js';
  * A run that persists no session (`--no-session-persistence`) never writes the file, whatever the
  * setting or the environment says; the overlay still searches what earlier runs wrote.
  */
-import { realpathSync } from 'node:fs';
-
 import { getWorkspaceProjectIdentity } from '@robota-sdk/agent-framework';
+import { canonicalDirectory } from '@robota-sdk/agent-local-host';
 
 import type {
   IPromptHistoryOptions,
@@ -57,7 +56,7 @@ export function resolvePromptHistoryProject(access: TWorkspaceProjectAccess, cwd
   if (access.status === 'trusted')
     return getWorkspaceProjectIdentity(access.authority).worktreeRoot;
   if (access.identity !== undefined) return access.identity.worktreeRoot;
-  return realpathSync(cwd);
+  return canonicalDirectory(cwd);
 }
 
 /** What the interactive TUI receives: the session-side writer and the overlay's source, or nothing. */

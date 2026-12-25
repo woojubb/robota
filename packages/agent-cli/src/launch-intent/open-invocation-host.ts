@@ -11,9 +11,8 @@ import {
   createNodeWorkspaceIdentityResolver,
   createNodeWorkspaceTrustStore,
 } from '@robota-sdk/agent-framework/node';
-import { requestWorkspaceRootBroker, workspaceRootBrokerEndpoint } from '@robota-sdk/agent-local-host';
+import { canonicalDirectory, requestWorkspaceRootBroker, workspaceRootBrokerEndpoint } from '@robota-sdk/agent-local-host';
 import { statSync } from 'node:fs';
-import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { createRemoteUrlReader, resolveLaunchInvocation, stripOpenInvocation } from './index.js';
@@ -23,7 +22,7 @@ import type { IResolveLaunchInvocationDeps, TLaunchTargetTrust } from './index.j
 
 function realDirectory(cwd: string): string | undefined {
   try {
-    const real = realpathSync(cwd);
+    const real = canonicalDirectory(cwd);
     return statSync(real).isDirectory() ? real : undefined;
   } catch {
     // allow-fallback: a path that cannot be stat'ed is not a usable target — the caller refuses it

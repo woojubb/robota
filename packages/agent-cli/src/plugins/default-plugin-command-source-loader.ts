@@ -1,5 +1,4 @@
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
-import { realpathSync } from 'node:fs';
 import { isAbsolute, relative, sep } from 'node:path';
 
 import {
@@ -8,6 +7,7 @@ import {
   PluginCommandSource,
 } from '@robota-sdk/agent-framework';
 import { NodeFileSystem } from '@robota-sdk/agent-framework/node';
+import { canonicalDirectory } from '@robota-sdk/agent-local-host';
 
 import type { CommandRegistry, TWorkspaceProjectAccess } from '@robota-sdk/agent-framework';
 import { productUserSettingsPath } from '../product/user-settings.js';
@@ -38,7 +38,7 @@ export function pluginScopeDirs(
   try {
     // The status field alone is insufficient: a decision can be revoked or belong to another root.
     const root = getWorkspaceProjectIdentity(projectAccess.authority).worktreeRoot;
-    const resolvedCwd = realpathSync(cwd);
+    const resolvedCwd = canonicalDirectory(cwd);
     const remainder = relative(root, resolvedCwd);
     if (remainder === '..' || remainder.startsWith(`..${sep}`) || isAbsolute(remainder)) {
       return [user];

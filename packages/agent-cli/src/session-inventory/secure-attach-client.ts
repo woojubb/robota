@@ -1,5 +1,3 @@
-import { realpathSync } from 'node:fs';
-
 import { SecureWorkspaceRootFence, openPreparedOwnerLink, secureWorkspaceRoot } from '@robota-sdk/agent-local-host';
 
 import { MAX_EARLY_FRAMES, type ISupervisedAttachConnection } from './supervised-attach-client.js';
@@ -20,7 +18,7 @@ export async function openSecureAttach(options: {
   readonly handover: IOwnerHandover;
   readonly onMismatch?: () => void;
 }): Promise<ISupervisedAttachConnection> {
-  const root = secureWorkspaceRoot(realpathSync(options.workspace));
+  const root = secureWorkspaceRoot(options.workspace);
   const fence = new SecureWorkspaceRootFence(root, options.brokerEndpoint, false);
   let prepared: Awaited<ReturnType<typeof openPreparedOwnerLink>>;
   try { prepared = await openPreparedOwnerLink(options); }

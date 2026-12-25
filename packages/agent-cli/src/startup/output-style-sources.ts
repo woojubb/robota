@@ -1,5 +1,4 @@
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
-import { realpathSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
 import {
@@ -7,6 +6,7 @@ import {
   getWorkspaceProjectReader,
 } from '@robota-sdk/agent-framework';
 import { createNodeHostContributionSource } from '@robota-sdk/agent-framework/node';
+import { canonicalDirectory } from '@robota-sdk/agent-local-host';
 
 import type { IContributionSource, TWorkspaceProjectAccess } from '@robota-sdk/agent-framework';
 import type { IOutputStyleFile, IOutputStyleSource } from '@robota-sdk/agent-product/preset';
@@ -59,7 +59,7 @@ function projectOutputStyleSources(
   if (projectAccess.status !== 'trusted') return [];
   const identity = getWorkspaceProjectIdentity(projectAccess.authority);
   const reader = getWorkspaceProjectReader(projectAccess.authority);
-  const resolvedCwd = realpathSync(cwd);
+  const resolvedCwd = canonicalDirectory(cwd);
   const cwdRelative = relative(identity.worktreeRoot, resolvedCwd);
   const sources: IOutputStyleSource[] = [];
 

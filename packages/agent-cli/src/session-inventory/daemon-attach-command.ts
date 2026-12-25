@@ -8,11 +8,10 @@ import type { ICliRuntimeContext } from '../product/runtime-context.js';
  * the daemon running.
  */
 
-import { realpathSync } from 'node:fs';
 import type { IOwnerHandover } from '@robota-sdk/agent-keyring';
 
 import { productSecureMode } from '../product/session-sealing.js';
-import { createKeyringFileStore, proveWorkspaceDaemon } from '@robota-sdk/agent-local-host';
+import { canonicalDirectory, createKeyringFileStore, proveWorkspaceDaemon } from '@robota-sdk/agent-local-host';
 import { openOwnerAtTerminal } from '../secure/owner-at-terminal.js';
 import { openSecureTerminal } from '../secure/secure-terminal.js';
 import { confirmAttachOnTerminal, type IAttachConfirmation } from './attach-confirmation.js';
@@ -117,7 +116,7 @@ export async function runDaemonAttachCommand(
   let workspace: string;
   let daemon: Awaited<ReturnType<typeof findWorkspaceDaemon>>;
   try {
-    workspace = realpathSync(options.cwd);
+    workspace = canonicalDirectory(options.cwd);
     daemon = productSecureMode(options.productRuntime) ? undefined : await findWorkspaceDaemon(workspace, {
       root, ...(options.list !== undefined ? { list: options.list } : {}),
     });
