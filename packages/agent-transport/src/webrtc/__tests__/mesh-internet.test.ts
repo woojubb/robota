@@ -35,7 +35,7 @@ import {
   type IRendezvousItemStore,
 } from '../mesh-item-store.js';
 import { startMeshLanListener } from '../mesh-lan-listener.js';
-import { MeshLinkEndedError, MeshPeerLink } from '../mesh-peer-link.js';
+import { MeshPeerLink } from '../mesh-peer-link.js';
 import {
   HINTS_PADDED_BYTES,
   bep44SignedBytes,
@@ -188,8 +188,12 @@ function dhtOn(
   return dht;
 }
 
-function nostrOn(pool: INostrRelayPool, now: () => number = () => NOW): NostrMeshRelay {
-  const relay = new NostrMeshRelay({ pool, now });
+function nostrOn(
+  pool: INostrRelayPool,
+  now: () => number = () => NOW,
+  onError?: (error: Error) => void,
+): NostrMeshRelay {
+  const relay = new NostrMeshRelay({ pool, now, ...(onError !== undefined ? { onError } : {}) });
   cleanups.push(() => relay.close());
   return relay;
 }
@@ -681,7 +685,21 @@ describe('Nostr signaling', () => {
   it('drops forged, tampered, replayed, stale and duplicate events', async () => {
     const hub = createInMemoryNostrHub();
     const low = nostrOn(hub.pool());
-    const high = nostrOn(hub.pool());
+    const pool = hub.pool();
+    // A hostile relay sends a subscriber anything, whatever it asked for.
+    let deliver: (event: unknown) => void = () => undefined;
+    const errors: Error[] = [];
+    const high = nostrOn(
+      {
+        ...pool,
+        subscribe: (filter, onEvent) => {
+          deliver = onEvent;
+          return pool.subscribe(filter, onEvent);
+        },
+      },
+      () => NOW,
+      (error) => errors.push(error),
+    );
     const toHigh = await routeOf(world.low, world.high);
     low.declarePeers([toHigh]);
     high.declarePeers([await routeOf(world.high, world.low)]);
@@ -694,13 +712,13 @@ describe('Nostr signaling', () => {
     const genuine = hub.events[0]!;
 
     // The same event again (another relay, or a replay).
-    hub.inject(genuine);
+    deliver(genuine);
     // Content changed: the id and signature no longer match.
-    hub.inject({ ...genuine, content: Buffer.from('forged').toString('base64') });
+    deliver({ ...genuine, content: Buffer.from('forged').toString('base64') });
     // A stale event, re-signed by the pair's key: still too old.
     const secretKey = await toHigh.rendezvous.signingSeed('outbound', EPOCH, 'signal');
     const { finalizeEvent } = await import('nostr-tools/pure');
-    hub.inject(
+    deliver(
       finalizeEvent(
         {
           kind: genuine.kind,
@@ -711,18 +729,19 @@ describe('Nostr signaling', () => {
         secretKey,
       ),
     );
-    // A valid event by a key that is not the pair's.
-    hub.inject(
-      finalizeEvent(
-        { kind: genuine.kind, created_at: genuine.created_at, tags: [], content: genuine.content },
-        new Uint8Array(32).fill(1),
-      ),
+    // What the pair sealed, signed by a key that is not the pair's, and then claiming to be the pair's.
+    const foreign = finalizeEvent(
+      { kind: genuine.kind, created_at: genuine.created_at, tags: [], content: genuine.content },
+      new Uint8Array(32).fill(1),
     );
+    deliver(foreign);
+    deliver({ ...foreign, pubkey: genuine.pubkey });
     // Events are taken in order: once a later signal arrives, every one above has been decided.
     const later = nextSignal(high);
     low.send(toHigh.outbound, { n: 2 });
     await later;
     expect(received).toEqual([{ n: 1 }, { n: 2 }]);
+    expect(errors).toEqual([]);
   });
 });
 
@@ -911,7 +930,8 @@ describe('two devices beyond the local network', () => {
 
   it('a discovery result grants nothing: a stranger holding the pair’s public keys is refused', async () => {
     // The strongest discovery attacker: it has the pair's Nostr keys (as if a relay could compute
-    // them) and answers as the peer, with a device of another roster.
+    // them) and answers as the peer, with a device of another roster. It never ends the link, so
+    // whatever ends it is the device's own doing.
     const network = itemNetwork();
     const hub = createInMemoryNostrHub();
     const low = await internetDevice(world.low, { network, nostr: hub.pool(), ...APART });
@@ -937,8 +957,8 @@ describe('two devices beyond the local network', () => {
               cid: signal.cid,
               ...s,
             }),
-          startHandshake: (binding) =>
-            startDeviceHandshake(testIdentity, {
+          startHandshake: (binding) => {
+            const own = startDeviceHandshake(testIdentity, {
               role: 'responder',
               identity: stranger.identity(impostor),
               sessionDescriptor: impostor.session,
@@ -949,7 +969,18 @@ describe('two devices beyond the local network', () => {
               send: binding.send,
               now: () => NOW,
               timeoutMs: NEVER_MS,
-            }),
+            });
+            return {
+              ...own,
+              result: new Promise((resolve) => own.result.then(resolve, () => undefined)),
+              onFrame: (frame) => {
+                const kind = (frame as { t?: unknown } | undefined)?.t;
+                // Without the pair's secret, the best proofs it has are the ones it is sent.
+                if (kind === undefined || kind === 'dh-nonce') own.onFrame(frame);
+                else binding.send(frame);
+              },
+            };
+          },
           connectTimeoutMs: NEVER_MS,
           onAdmitted: () => undefined,
           onEnded: () => undefined,
@@ -965,10 +996,10 @@ describe('two devices beyond the local network', () => {
     await attacker.whenIdle();
     await low.node.start();
 
-    await expect(low.node.connect(world.high.cert.deviceId, NEVER_MS)).rejects.toBeInstanceOf(
-      MeshLinkEndedError,
-    );
-    expect(rogue).toBeDefined();
+    await expect(low.node.connect(world.high.cert.deviceId, NEVER_MS)).rejects.toMatchObject({
+      end: 'handshake',
+      cause: { reason: 'pre-proof-failed' },
+    });
     expect(admitted).toEqual([]);
   });
 
