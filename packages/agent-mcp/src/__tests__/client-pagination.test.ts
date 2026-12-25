@@ -15,7 +15,10 @@ import { createNodeHttpEgress } from '../node/http-egress.js';
 const LOOPBACK_POLICY: IEgressPolicy = { allowedHosts: ['127.0.0.1'] };
 
 async function openSessionAgainst(server: IMockMcpServer): Promise<IMCPSession> {
-  const admission = await admitHttpEndpoint({ url: server.url }, { egress: createNodeHttpEgress({ policy: LOOPBACK_POLICY }) });
+  const admission = await admitHttpEndpoint(
+    { url: server.url },
+    { egress: createNodeHttpEgress({ policy: LOOPBACK_POLICY }) },
+  );
   if (!admission.ok) {
     throw new Error(`test setup: admission unexpectedly refused: ${admission.reason}`);
   }

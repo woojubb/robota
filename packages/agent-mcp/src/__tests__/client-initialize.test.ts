@@ -20,7 +20,10 @@ async function openSessionAgainst(
   server: IMockMcpServer,
   serverId = 'mock-server',
 ): Promise<IMCPSession> {
-  const admission = await admitHttpEndpoint({ url: server.url }, { egress: createNodeHttpEgress({ policy: LOOPBACK_POLICY }) });
+  const admission = await admitHttpEndpoint(
+    { url: server.url },
+    { egress: createNodeHttpEgress({ policy: LOOPBACK_POLICY }) },
+  );
   if (!admission.ok) {
     throw new Error(`test setup: admission unexpectedly refused: ${admission.reason}`);
   }
@@ -54,7 +57,9 @@ describe('openMcpSession — initialize', () => {
 
     const session = await openSessionAgainst(server);
     try {
-      const initialize = server.requests.find((request) => request.body?.['method'] === 'initialize');
+      const initialize = server.requests.find(
+        (request) => request.body?.['method'] === 'initialize',
+      );
       expect(initialize?.body?.['params']).toMatchObject({
         clientInfo: { name: 'mcp-client', version: '0.0.0' },
       });
