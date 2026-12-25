@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import { stopSupervisedSession } from '@robota-sdk/agent-local-host';
 import { describe, expect, it } from 'vitest';
+import { noStartDeadline } from '../../__tests__/helpers/start-deadline.js';
 import { launchSupervisedSession } from '../supervised-session-launch.js';
 
 const fixture = fileURLToPath(new URL('./fixtures/supervised-serve-fixture.ts', import.meta.url));
@@ -34,6 +35,7 @@ async function withAttachedRuntime(
   let child: ChildProcess | undefined;
   try {
     id = await launchSupervisedSession(process.cwd(), { productRuntime: createTestProductRuntime(),
+      deadline: noStartDeadline(),
       entrypoint: fixture,
       execArgs: ['--import', 'tsx', '--conditions=product-source'],
       env: { PRODUCT_TEST_SUPERVISED_ROOT: root, ...env },

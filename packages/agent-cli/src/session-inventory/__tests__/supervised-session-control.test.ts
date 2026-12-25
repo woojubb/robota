@@ -1,10 +1,10 @@
-import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
 import { createConnection, createServer, type Socket } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { stopSupervisedSession } from '@robota-sdk/agent-local-host';
-import { describe, expect, it, vi } from 'vitest';
+import { createSupervisedTestRoot } from '@robota-sdk/agent-local-host/testing';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   getVerifiedSupervisedPr,
@@ -24,6 +24,14 @@ function generationOf(root: string): unknown {
 }
 
 describe('supervised session control', () => {
+  // Time stands still: no request here ends because the machine was slow to answer it.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('accepts only bounded canonical HTTPS pull or merge-request URLs', () => {
     expect(parseSupervisedPr('https://github.com/team/repo/pull/123')).toEqual({
       url: 'https://github.com/team/repo/pull/123', host: 'github.com', number: 123, kind: 'pull',
@@ -43,8 +51,7 @@ describe('supervised session control', () => {
   });
 
   it('links, replaces and clears PRs only through a proven live owner; default rows stay PR-free', async () => {
-    const scratch = mkdtempSync(join(tmpdir(), 'rs-pr-'));
-    const root = join(scratch, 'supervised');
+    const { root, remove } = createSupervisedTestRoot();
     let association: ReturnType<typeof parseSupervisedPr>;
     const control = await startSupervisedControl({
       id: ID,
@@ -74,15 +81,14 @@ describe('supervised session control', () => {
       await expect(linkSupervisedPr(ID, 'https://github.com/team/repo/issues/1', root)).rejects.toThrow(/PR/i);
     } finally {
       await control.close();
-      rmSync(scratch, { recursive: true, force: true });
+      remove();
     }
     await expect(linkSupervisedPr(ID, first, root)).rejects.toThrow();
     await expect(getVerifiedSupervisedPr(ID, root)).rejects.toThrow();
   });
 
   it('keeps a verified status readable when bounded PR, cwd, and name are all long', async () => {
-    const scratch = mkdtempSync(join(tmpdir(), 'rs-pr-frame-'));
-    const root = join(scratch, 'supervised');
+    const { root, remove } = createSupervisedTestRoot();
     const url = `https://git.example.org/${'g'.repeat(1900)}/repo/-/merge_requests/24`;
     const pr = parseSupervisedPr(url)!;
     const cwd = `/projects/${'x'.repeat(1900)}`;
@@ -106,12 +112,18 @@ describe('supervised session control', () => {
       }]);
     } finally {
       await control.close();
-      rmSync(scratch, { recursive: true, force: true });
+      remove();
     }
   });
-  it('aborts an in-flight listing probe and closes its control socket', async () => {
-    const scratch = mkdtempSync(join(tmpdir(), 'rs-abrt-'));
-    const root = join(scratch, 'supervised');
+
+  /** A live registration whose control takes every request and answers none. */
+  async function startSilentControl(): Promise<{
+    root: string;
+    /** Settles with the connection that carried the first request. */
+    asked: Promise<Socket>;
+    close: () => Promise<void>;
+  }> {
+    const { root, remove } = createSupervisedTestRoot();
     const control = await startSupervisedControl({
       id: ID,
       onStop: () => undefined,
@@ -120,33 +132,58 @@ describe('supervised session control', () => {
     const socketName = readdirSync(root).find((name) => name.endsWith('.sock'))!;
     const socketPath = join(root, socketName);
     rmSync(socketPath);
-    let accepted: Socket | undefined;
-    let sawRequest: () => void = () => undefined;
-    const requestSeen = new Promise<void>((resolve) => { sawRequest = resolve; });
-    const hanging = createServer((socket) => {
-      accepted = socket;
-      socket.once('data', sawRequest);
+    const accepted: Socket[] = [];
+    let sawRequest: (socket: Socket) => void = () => undefined;
+    const asked = new Promise<Socket>((resolve) => { sawRequest = resolve; });
+    const silent = createServer((socket) => {
+      accepted.push(socket);
+      socket.once('data', () => sawRequest(socket));
     });
-    await new Promise<void>((resolve) => hanging.listen(socketPath, resolve));
+    await new Promise<void>((resolve) => silent.listen(socketPath, resolve));
+    return {
+      root,
+      asked,
+      close: async () => {
+        for (const socket of accepted) socket.destroy();
+        await new Promise<void>((resolve) => silent.close(() => resolve()));
+        await control.close();
+        remove();
+      },
+    };
+  }
+
+  it('aborts an in-flight listing probe and closes its control socket', async () => {
+    const silent = await startSilentControl();
     try {
       const abort = new AbortController();
-      const listing = listSupervisedSessions(root, abort.signal);
-      await requestSeen;
-      const closed = new Promise<void>((resolve) => accepted!.once('close', () => resolve()));
+      const listing = listSupervisedSessions(silent.root, abort.signal);
+      const connection = await silent.asked;
+      const closed = new Promise<void>((resolve) => connection.once('close', () => resolve()));
       abort.abort();
       await expect(listing).rejects.toThrow(/abort/i);
       await closed;
     } finally {
-      accepted?.destroy();
-      await new Promise<void>((resolve) => hanging.close(() => resolve()));
-      await control.close();
-      rmSync(scratch, { recursive: true, force: true });
+      await silent.close();
+    }
+  });
+
+  it("lists a live session that did not answer by the caller's deadline as out of time", async () => {
+    const silent = await startSilentControl();
+    try {
+      const deadline = new AbortController();
+      const listing = listSupervisedSessions(silent.root, undefined, { deadline: deadline.signal });
+      await silent.asked;
+      deadline.abort();
+      expect(await listing).toEqual([
+        { id: ID, liveness: 'alive', control: 'unavailable', timedOut: true, activity: 'unknown' },
+      ]);
+    } finally {
+      await silent.close();
     }
   });
 
   it('reports only current content-free activity and keeps initialization or shutdown unknown', async () => {
-    const scratch = mkdtempSync(join(tmpdir(), 'rs-activity-'));
-    const root = join(scratch, 'supervised');
+    const { root, remove } = createSupervisedTestRoot();
     let activity: 'working' | 'needs-input' | 'idle' | undefined;
     const control = await startSupervisedControl({
       id: ID,
@@ -172,13 +209,12 @@ describe('supervised session control', () => {
       ]);
     } finally {
       await control.close();
-      rmSync(scratch, { recursive: true, force: true });
+      remove();
     }
   });
 
   it('reports a waiting loop time only for a verified idle session', async () => {
-    const scratch = mkdtempSync(join(tmpdir(), 'rs-lw-'));
-    const root = join(scratch, 'supervised');
+    const { root, remove } = createSupervisedTestRoot();
     let activity: 'idle' | 'working' = 'idle';
     let nextLoopAt = '2030-01-01T00:10:00.000Z';
     const control = await startSupervisedControl({
@@ -205,13 +241,12 @@ describe('supervised session control', () => {
       }]);
     } finally {
       await control.close();
-      rmSync(scratch, { recursive: true, force: true });
+      remove();
     }
   });
 
   it('lists and filters only a bounded name reported by the live owner', async () => {
-    const scratch = mkdtempSync(join(tmpdir(), 'rs-nm-'));
-    const root = join(scratch, 'supervised');
+    const { root, remove } = createSupervisedTestRoot();
     let name = 'Morning review';
     const control = await startSupervisedControl({
       id: ID,
@@ -237,13 +272,12 @@ describe('supervised session control', () => {
       expect(await listSupervisedSessions(root, undefined, { name: 'bad' })).toEqual([]);
     } finally {
       await control.close();
-      rmSync(scratch, { recursive: true, force: true });
+      remove();
     }
   });
 
   it('renames only a live owner through the guarded control endpoint', async () => {
-    const scratch = mkdtempSync(join(tmpdir(), 'rs-rename-'));
-    const root = join(scratch, 'supervised');
+    const { root, remove } = createSupervisedTestRoot();
     let name = 'Morning review';
     let refuse = false;
     const onRename = vi.fn((next: string) => {
@@ -274,14 +308,13 @@ describe('supervised session control', () => {
       await expect(renameSupervisedSession('../escape', 'Safe name', root)).rejects.toThrow(/ID/i);
     } finally {
       await control.close();
-      rmSync(scratch, { recursive: true, force: true });
+      remove();
     }
     await expect(renameSupervisedSession(ID, 'After stop', root)).rejects.toThrow();
   });
 
   it('keeps activity unknown when the live process control reply cannot be verified', async () => {
-    const scratch = mkdtempSync(join(tmpdir(), 'rs-lost-'));
-    const root = join(scratch, 'supervised');
+    const { root, remove } = createSupervisedTestRoot();
     const control = await startSupervisedControl({
       id: ID,
       onStop: () => undefined,
@@ -301,13 +334,12 @@ describe('supervised session control', () => {
       ]);
     } finally {
       await control.close();
-      rmSync(scratch, { recursive: true, force: true });
+      remove();
     }
   });
 
   it('filters only by cwd returned from a verified live control reply without exposing paths in rows', async () => {
-    const scratch = mkdtempSync(join(tmpdir(), 'rs-cwd-'));
-    const root = join(scratch, 'supervised');
+    const { scratch, root, remove } = createSupervisedTestRoot();
     const project = join(scratch, 'project');
     const other = join(scratch, 'other');
     mkdirSync(project);
@@ -335,13 +367,12 @@ describe('supervised session control', () => {
       ]);
     } finally {
       await control.close();
-      rmSync(scratch, { recursive: true, force: true });
+      remove();
     }
   });
 
   it('lists and stops only the process that registered its own control socket', async () => {
-    const scratch = mkdtempSync(join(tmpdir(), 'rs-'));
-    const root = join(scratch, 'supervised');
+    const { root, remove } = createSupervisedTestRoot();
     let control: Awaited<ReturnType<typeof startSupervisedControl>>;
     let resolveStopped: () => void = () => undefined;
     const stopped = new Promise<void>((resolve) => { resolveStopped = resolve; });
@@ -368,12 +399,12 @@ describe('supervised session control', () => {
       expect(await listSupervisedSessions(root)).toEqual([]);
     } finally {
       await control.close();
-      rmSync(scratch, { recursive: true, force: true });
+      remove();
     }
   });
 
   it('refuses a linked or world-readable control directory', async () => {
-    const scratch = mkdtempSync(join(tmpdir(), 'test-product-supervised-unsafe-'));
+    const { scratch, remove } = createSupervisedTestRoot();
     try {
       const unsafe = join(scratch, 'unsafe');
       mkdirSync(unsafe);
@@ -392,13 +423,12 @@ describe('supervised session control', () => {
         root: linked,
       })).rejects.toThrow(/private/i);
     } finally {
-      rmSync(scratch, { recursive: true, force: true });
+      remove();
     }
   });
 
   it('does not let a half-open control client block supervisor shutdown', async () => {
-    const scratch = mkdtempSync(join(tmpdir(), 'rs-hanging-'));
-    const root = join(scratch, 'supervised');
+    const { root, remove } = createSupervisedTestRoot();
     const control = await startSupervisedControl({
       id: ID,
       onStop: () => undefined,
@@ -416,13 +446,12 @@ describe('supervised session control', () => {
     } finally {
       client.destroy();
       await control.close();
-      rmSync(scratch, { recursive: true, force: true });
+      remove();
     }
   });
 
   it('keeps healthy registrations visible while an unpublished or incomplete sibling exists', async () => {
-    const scratch = mkdtempSync(join(tmpdir(), 'rs-i-'));
-    const root = join(scratch, 'supervised');
+    const { root, remove } = createSupervisedTestRoot();
     const control = await startSupervisedControl({
       id: ID,
       onStop: () => undefined,
@@ -441,13 +470,12 @@ describe('supervised session control', () => {
       ]);
     } finally {
       await control.close();
-      rmSync(scratch, { recursive: true, force: true });
+      remove();
     }
   });
 
   it('keeps the supervisor alive when clients reset during status replies', async () => {
-    const scratch = mkdtempSync(join(tmpdir(), 'rs-reset-'));
-    const root = join(scratch, 'supervised');
+    const { root, remove } = createSupervisedTestRoot();
     const control = await startSupervisedControl({
       id: ID,
       onStop: () => undefined,
@@ -467,12 +495,12 @@ describe('supervised session control', () => {
       ]);
     } finally {
       await control.close();
-      rmSync(scratch, { recursive: true, force: true });
+      remove();
     }
   });
 
   it('refuses an overlong macOS socket path without publishing a false session', async () => {
-    const scratch = mkdtempSync(join(tmpdir(), 'rs-long-'));
+    const { scratch, remove } = createSupervisedTestRoot();
     const root = join(scratch, 'x'.repeat(85));
     try {
       await expect(startSupervisedControl({
@@ -482,7 +510,7 @@ describe('supervised session control', () => {
       })).rejects.toThrow(/too long/i);
       expect(existsSync(join(root, ID))).toBe(false);
     } finally {
-      rmSync(scratch, { recursive: true, force: true });
+      remove();
     }
   });
 });

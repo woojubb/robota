@@ -14,7 +14,7 @@ import {
   workspaceRootBrokerEndpoint,
   writeProductConversationMode,
 } from '@robota-sdk/agent-local-host';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it } from 'vitest';
 
 import { createTestBinaryEnvironment, createTestProductRuntime } from './helpers/product-runtime.js';
 import { resolveDesktopSecureLayout } from '../desktop-secure-layout.js';
@@ -83,8 +83,21 @@ it.each([
     if (revokeBeforeLock) {
       expect((await requestWorkspaceRootBroker(endpoint, { op: 'revoke', root: workspaceRoot })).status).toBe('revoked');
     }
+    const lockReported = new Promise<void>((resolve) => {
+      reused.link.onCustody((state) => {
+        if (!state.unlocked) resolve();
+      });
+    });
     await owner.link.lock('screen-lock');
-    await vi.waitFor(() => expect(reused.link.custody.unlocked).toBe(false));
+    if (reused.link.custody.unlocked) {
+      await Promise.race([
+        lockReported,
+        reused.link.closed.then(() => {
+          throw new Error('The second link closed without reporting the lock.');
+        }),
+      ]);
+    }
+    expect(reused.link.custody.unlocked).toBe(false);
     owner.link.close();
     await reused.link.closed;
     reused.release();

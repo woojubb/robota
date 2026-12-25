@@ -489,9 +489,9 @@ describe('root broker lifetime', () => {
     return { ...f, endpoint, state, history: join(state, 'workspace-trust.json') };
   }
   const answers = (endpoint: string) => requestWorkspaceRootBroker(endpoint, { op: 'ping' });
-  async function start(f: ReturnType<typeof owned>, history: string | undefined = f.history) {
+  async function start(f: ReturnType<typeof owned>) {
     const { timers, tick } = manualTimers();
-    const broker = await startWorkspaceRootBroker(f.endpoint, f.privateDirectory, history, { timers });
+    const broker = await startWorkspaceRootBroker(f.endpoint, f.privateDirectory, f.history, { timers });
     servers.push(broker);
     return { broker, tick };
   }

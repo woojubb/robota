@@ -90,6 +90,7 @@ class FakeChild extends EventEmitter {
   unref = vi.fn();
   kill = vi.fn(() => {
     this.signalCode = 'SIGTERM';
+    this.stderr.end();
     queueMicrotask(() => this.emit('exit'));
     return true;
   });
@@ -353,6 +354,7 @@ describe('the arguments a supervised launch spawns', () => {
   it('puts the secure pair flag after the name and nothing for a token, on a spawner launch', async () => {
     const pair = new Duplex({ read() {}, write: (_chunk, _encoding, done) => done() });
     child.stdio = [null, null, child.stderr, null, pair];
+    const deadline = new AbortController();
     const launched = launchRuntimeProcess('/work', {
       productRuntime: createTestProductRuntime(),
       entrypoint: 'runtime-entry.ts',
@@ -360,7 +362,7 @@ describe('the arguments a supervised launch spawns', () => {
       name: 'Secure',
       restricted: true,
       mode: 'spawner',
-      pairTimeoutMs: 20,
+      deadline: deadline.signal,
       env: {
         PATH: '/bin',
         KEPT: 'yes',
@@ -382,9 +384,8 @@ describe('the arguments a supervised launch spawns', () => {
     expect(spawnCall().options.stdio).toEqual(['ignore', 'ignore', 'pipe', 'ipc', 'pipe']);
     // A secure runtime reads no token from its environment either.
     expect(spawnCall().options.env).toEqual({ PATH: '/bin', KEPT: 'yes' });
-    await expect(launched).rejects.toThrow(
-      'Supervised session could not complete its spawner exchange.',
-    );
+    deadline.abort();
+    await expect(launched).rejects.toThrow('Supervised session did not become ready in time.');
     expect(child.kill).toHaveBeenCalledWith('SIGTERM');
   });
 

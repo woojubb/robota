@@ -1,4 +1,4 @@
-import { createServer, request } from 'node:http';
+import { request } from 'node:http';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -7,7 +7,6 @@ import {
   type IServeHttpHost,
   type IServeHttpRefusal,
 } from '../serve-http-host.js';
-
 
 const PUBLIC_HOST = 'agents.example.test';
 const refusals: IServeHttpRefusal[] = [];
@@ -48,18 +47,9 @@ function call(path: string, token?: string): Promise<number> {
   });
 }
 
-async function freePort(): Promise<number> {
-  const probe = createServer();
-  await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
-  const address = probe.address();
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
-  if (address === null || typeof address === 'string') throw new Error('no port');
-  return address.port;
-}
-
 beforeAll(async () => {
   host = await startServeHttpHost({
-    port: await freePort(),
+    port: 0,
     remote: {
       host: '127.0.0.1',
       publicUrl: `https://${PUBLIC_HOST}/agent`,

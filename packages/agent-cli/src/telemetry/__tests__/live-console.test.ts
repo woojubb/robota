@@ -218,13 +218,18 @@ describe('live console telemetry', () => {
     await port!.shutdown();
     expect(onFailure).toHaveBeenCalledWith('delivery-failed');
 
-    const asyncFailure = vi.fn();
+    let reported!: () => void;
+    const failureReported = new Promise<void>((resolve) => {
+      reported = resolve;
+    });
+    const asyncFailure = vi.fn(() => reported());
     const asyncPort = createConfiguredNodeOtlpLiveTelemetryPort({
       PRODUCT_TELEMETRY_ENABLED: '1', PRODUCT_TELEMETRY_LOGS: 'console',
     }, asyncFailure, async () => { throw new Error('async sink failed'); });
     expect(() => asyncPort!.enqueue(batch)).not.toThrow();
     await asyncPort!.shutdown();
-    await vi.waitFor(() => expect(asyncFailure).toHaveBeenCalledWith('delivery-failed'));
+    await failureReported;
+    expect(asyncFailure).toHaveBeenCalledWith('delivery-failed');
   });
 
   it('bounds a blocked sink and waits for its accepted write before shutdown', async () => {

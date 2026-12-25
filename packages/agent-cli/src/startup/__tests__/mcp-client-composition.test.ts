@@ -205,9 +205,14 @@ describe('createMcpClientComposition', () => {
       const pending = new Promise<void>((resolve) => {
         settle = resolve;
       });
+      let reached!: () => void;
+      const dispatched = new Promise<void>((resolve) => {
+        reached = resolve;
+      });
       const original = connection.callTool;
       connection.callTool = async (...args) => {
         const result = await original(...args);
+        reached();
         await pending;
         return result;
       };
@@ -220,7 +225,8 @@ describe('createMcpClientComposition', () => {
       });
       const [tool] = await composition.connect();
       const first = tool!.execute({}, { toolName: tool!.getName(), parameters: {} });
-      await vi.waitFor(() => expect(calls).toHaveLength(1));
+      await dispatched;
+      expect(calls).toHaveLength(1);
       await composition.activationAdapter[decision]('weather');
       // Settle first so the unfixed second call cannot leave this test hanging.
       settle();

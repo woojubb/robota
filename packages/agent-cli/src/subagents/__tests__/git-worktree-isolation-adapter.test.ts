@@ -77,31 +77,25 @@ describe('GitWorktreeIsolationAdapter', () => {
     'ignores inherited Git hook environment variables',
     () => {
       const repo = createGitRepo();
-      const previousGitDir = process.env.GIT_DIR;
-      const previousGitWorkTree = process.env.GIT_WORK_TREE;
-      process.env.GIT_DIR = readGit(process.cwd(), ['rev-parse', '--absolute-git-dir']).trim();
-      process.env.GIT_WORK_TREE = process.cwd();
+      // Stands for the repository whose hook started the process: its variables outrank `cwd`.
+      const hooked = createGitRepo();
+      const adapter = new GitWorktreeIsolationAdapter({
+        worktreeDir: '.test-product/worktrees',
+        branchPrefix: 'test-product',
+        environment: {
+          ...createGitEnvironment(),
+          GIT_DIR: join(hooked, '.git'),
+          GIT_WORK_TREE: hooked,
+        },
+      });
 
-      try {
-        const adapter = new GitWorktreeIsolationAdapter({ worktreeDir: '.test-product/worktrees', branchPrefix: 'test-product', environment: createGitEnvironment() });
-        const worktree = adapter.prepare({ taskId: 'agent_1', cwd: repo });
+      const worktree = adapter.prepare({ taskId: 'agent_1', cwd: repo });
 
-        expect(worktree.repoRoot).toBe(realpathSync(repo));
-        expect(worktree.parentStatus).toBe('');
+      expect(worktree.repoRoot).toBe(realpathSync(repo));
+      expect(worktree.parentStatus).toBe('');
+      expect(readGit(hooked, ['branch', '--list', 'test-product/*'])).toBe('');
 
-        adapter.remove(worktree);
-      } finally {
-        if (previousGitDir === undefined) {
-          delete process.env.GIT_DIR;
-        } else {
-          process.env.GIT_DIR = previousGitDir;
-        }
-        if (previousGitWorkTree === undefined) {
-          delete process.env.GIT_WORK_TREE;
-        } else {
-          process.env.GIT_WORK_TREE = previousGitWorkTree;
-        }
-      }
+      adapter.remove(worktree);
     },
     TEST_TIMEOUT_MS,
   );
