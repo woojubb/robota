@@ -5,8 +5,9 @@
  * `KeyHolderArtifactSealer` wrote, read back by the prompt-history reader and by project replay
  * recovery, with exactly the entries, skips and locked counts a person would be shown.
  *
- * `prompt-history-v1.sealed` is slice 1's known answer: six lines two writer epochs sealed. Here its
- * lines are mixed with plain lines, a damaged line, a line a newer build sealed, a torn append, and an
+ * `prompt-history-v1.sealed` is the two-epoch known answer that
+ * `sealed-prompt-history-vector.test.ts` pins: six lines two writer epochs sealed. Here its lines
+ * are mixed with plain lines, a damaged line, a line a newer build sealed, a torn append, and an
  * append still in progress, as a real file can hold them. `subagent-log-v1.sealed` and its one
  * sidecar were sealed once, to the fixed master key, by the Node log sink (a subagent child's log),
  * and checked in: sealing draws fresh randomness, so neither can be recomputed.
@@ -108,7 +109,7 @@ const historyEntry = (at: string, sessionId: string, text: string): IPromptHisto
   text,
 });
 
-/** What the six fixture lines open to, in file order (slice 1's known answer). */
+/** What the six fixture lines open to, in file order (the two-epoch known answer). */
 const SEALED = {
   aFirst: historyEntry('2026-11-01T00:01:00.000Z', 'session_kat_a', 'first prompt from writer A'),
   bFirst: historyEntry('2026-11-01T00:01:30.000Z', 'session_kat_b', 'first prompt from writer B'),
@@ -144,9 +145,9 @@ function damaged(line: string): string {
 
 /**
  * The fixture's lines as a real history can hold them, oldest first: plain lines before and between
- * the sealed ones, slice 1's line 2 damaged, a line a newer build sealed, a torn append (the first 40
- * base64url characters of line 4) followed by line 4 appended whole, and line 5's start still being
- * appended at the end.
+ * the sealed ones, the fixture's line 2 damaged, a line a newer build sealed, a torn append (the
+ * first 40 base64url characters of line 4) followed by line 4 appended whole, and line 5's start
+ * still being appended at the end.
  */
 function composedHistory(): string {
   const lines = readFileSync(fixture('prompt-history-v1.sealed'), 'utf8')

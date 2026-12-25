@@ -17,12 +17,7 @@ import {
   isSubagentWorkerParentMessage,
 } from '../index.js';
 import { followFixtureSteps } from './fixture-steps.js';
-import {
-  removeAfterChildren,
-  spawnedChildren,
-  spawnedChildrenGone,
-  temporaryDirectory,
-} from './spawned-children.js';
+import { removeAfterChildren, spawnedChildren, temporaryDirectory } from './spawned-children.js';
 import { sourceWorkerEntry } from './worker-source-entry.js';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
