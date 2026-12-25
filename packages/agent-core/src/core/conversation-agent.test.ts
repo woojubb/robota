@@ -182,6 +182,16 @@ function createConfig(overrides: Partial<IAgentConfig> = {}): IAgentConfig {
   };
 }
 
+/**
+ * The whole run and disposal of an agent nothing holds back. A run on its way to the provider, or a
+ * disposal, has fewer steps to take: started before this, it is there by the end unless it is held.
+ */
+async function anotherAgentRunsAndCloses(): Promise<void> {
+  const agent = new ConversationAgent(createConfig());
+  await agent.run('Elsewhere');
+  await agent.destroy();
+}
+
 describe('ConversationAgent Core', () => {
   afterEach(() => {
     vi.clearAllMocks();
@@ -422,19 +432,20 @@ describe('ConversationAgent Core', () => {
         // consume
       }
     };
-    const entryPoints: Array<[string, (agent: ConversationAgent, signal: AbortSignal) => Promise<unknown>]> =
+    const entryPoints: Array<
+      [string, (agent: ConversationAgent, signal: AbortSignal) => Promise<unknown>]
+    > = [
+      ['run()', (agent, signal) => agent.run('Aborted', { signal })],
       [
-        ['run()', (agent, signal) => agent.run('Aborted', { signal })],
-        [
-          'run() with structured output',
-          (agent, signal) => agent.run('Aborted', { signal, output: answerSchema }),
-        ],
-        ['runStream()', (agent, signal) => drain(agent.runStream('Aborted', { signal }))],
-        [
-          'runStream() with structured output',
-          (agent, signal) => drain(agent.runStream('Aborted', { signal, output: answerSchema })),
-        ],
-      ];
+        'run() with structured output',
+        (agent, signal) => agent.run('Aborted', { signal, output: answerSchema }),
+      ],
+      ['runStream()', (agent, signal) => drain(agent.runStream('Aborted', { signal }))],
+      [
+        'runStream() with structured output',
+        (agent, signal) => drain(agent.runStream('Aborted', { signal, output: answerSchema })),
+      ],
+    ];
     const failureOf = (settling: Promise<unknown>): Promise<unknown> =>
       settling.then(
         () => {
@@ -586,29 +597,37 @@ describe('ConversationAgent Core', () => {
     );
 
     it('should hold the run slot until runStream is fully consumed', async () => {
-      const provider = new TrackingProvider();
-      const agent = new ConversationAgent(createConfig({ aiProviders: [provider] }));
+      const order: string[] = [];
+      class RecordingProvider extends TrackingProvider {
+        override async chat(
+          messages: TUniversalMessage[],
+          options?: IChatOptions,
+        ): Promise<TUniversalMessage> {
+          order.push(`provider asked: ${messages.at(-1)?.content}`);
+          return super.chat(messages, options);
+        }
+      }
+      const agent = new ConversationAgent(createConfig({ aiProviders: [new RecordingProvider()] }));
 
       const iterator = agent.runStream('Stream first')[Symbol.asyncIterator]();
       await iterator.next(); // stream is now mid-consumption and owns the slot
 
-      let queuedCompleted = false;
-      const queuedRun = agent.run('Queued behind stream').then((response) => {
-        queuedCompleted = true;
-        return response;
-      });
-
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      expect(queuedCompleted).toBe(false);
-      expect(provider.chatCalls).toHaveLength(1);
+      const queuedRun = agent.run('Queued behind stream');
+      await anotherAgentRunsAndCloses();
 
       // Drain the stream — completion releases the slot to the queued run.
+      order.push('rest of the stream consumed');
       let next = await iterator.next();
       while (!next.done) {
         next = await iterator.next();
       }
 
       await expect(queuedRun).resolves.toBe('Response to: Queued behind stream');
+      expect(order).toEqual([
+        'provider asked: Stream first',
+        'rest of the stream consumed',
+        'provider asked: Queued behind stream',
+      ]);
     });
   });
 
@@ -909,7 +928,9 @@ describe('ConversationAgent Core', () => {
       '%s(): config.systemMessage reaches the provider as the system head',
       async (entryPoint) => {
         const provider = new TrackingProvider();
-        const agent = new ConversationAgent(createConfig({ aiProviders: [provider], systemMessage: SYSTEM }));
+        const agent = new ConversationAgent(
+          createConfig({ aiProviders: [provider], systemMessage: SYSTEM }),
+        );
 
         await drive[entryPoint](agent);
 
@@ -925,7 +946,9 @@ describe('ConversationAgent Core', () => {
       '%s(): a second turn does not add a second system head',
       async (entryPoint) => {
         const provider = new TrackingProvider();
-        const agent = new ConversationAgent(createConfig({ aiProviders: [provider], systemMessage: SYSTEM }));
+        const agent = new ConversationAgent(
+          createConfig({ aiProviders: [provider], systemMessage: SYSTEM }),
+        );
 
         await drive[entryPoint](agent);
         await drive[entryPoint](agent);
@@ -946,7 +969,9 @@ describe('ConversationAgent Core', () => {
       // unconditionally, so both counts read 1 on the buggy code too. Measured -- an earlier
       // version of this case passed pre-fix.
       const provider = new TrackingProvider();
-      const agent = new ConversationAgent(createConfig({ aiProviders: [provider], systemMessage: SYSTEM }));
+      const agent = new ConversationAgent(
+        createConfig({ aiProviders: [provider], systemMessage: SYSTEM }),
+      );
 
       await drive.runStream(agent);
       await drive.run(agent);
@@ -960,7 +985,9 @@ describe('ConversationAgent Core', () => {
 
     it('runStream(): an ephemeral block joins the system head without being stored', async () => {
       const provider = new TrackingProvider();
-      const agent = new ConversationAgent(createConfig({ aiProviders: [provider], systemMessage: SYSTEM }));
+      const agent = new ConversationAgent(
+        createConfig({ aiProviders: [provider], systemMessage: SYSTEM }),
+      );
 
       for await (const _chunk of agent.runStream('hello', {
         ephemeralSystemContext: 'RECALLED-BLOCK',
@@ -979,7 +1006,9 @@ describe('ConversationAgent Core', () => {
       // The regression this fix risks: initializeConversationStore runs setSystemPrompt, so a
       // mis-ordered implementation could revert a live-updated head or append a second one.
       const provider = new TrackingProvider();
-      const agent = new ConversationAgent(createConfig({ aiProviders: [provider], systemMessage: 'ALPHA' }));
+      const agent = new ConversationAgent(
+        createConfig({ aiProviders: [provider], systemMessage: 'ALPHA' }),
+      );
 
       agent.updateSystemPrompt('BETA');
       await drive.runStream(agent);
@@ -1143,7 +1172,9 @@ describe('ConversationAgent Core', () => {
     }
 
     it('run() rejects on execution failure — never resolves with an "Error: ..." response string', async () => {
-      const agent = new ConversationAgent(createConfig({ aiProviders: [new MalformedResponseProvider()] }));
+      const agent = new ConversationAgent(
+        createConfig({ aiProviders: [new MalformedResponseProvider()] }),
+      );
 
       await expect(agent.run('hello')).rejects.toThrow(
         '[EXECUTION] Provider response must have content or tool calls',
@@ -1160,13 +1191,17 @@ describe('ConversationAgent Core', () => {
           throw new Error('provider exploded');
         }
       }
-      const agent = new ConversationAgent(createConfig({ aiProviders: [new ThrowingChatProvider()] }));
+      const agent = new ConversationAgent(
+        createConfig({ aiProviders: [new ThrowingChatProvider()] }),
+      );
 
       await expect(agent.run('hello')).rejects.toThrow(/provider exploded/);
     });
 
     it('runStream() propagates execution failure as a rejection', async () => {
-      const agent = new ConversationAgent(createConfig({ aiProviders: [new MalformedResponseProvider()] }));
+      const agent = new ConversationAgent(
+        createConfig({ aiProviders: [new MalformedResponseProvider()] }),
+      );
 
       const consume = async (): Promise<void> => {
         for await (const _chunk of agent.runStream('hello')) {
@@ -1231,21 +1266,33 @@ describe('ConversationAgent Core', () => {
 
     it('destroy() awaits the run-queue tail (in-flight run settles first)', async () => {
       const order: string[] = [];
-      class SlowProvider extends TrackingProvider {
+      let reportEntered!: () => void;
+      const entered = new Promise<void>((resolve) => {
+        reportEntered = resolve;
+      });
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      class GatedProvider extends TrackingProvider {
         override async chat(
           messages: TUniversalMessage[],
           options?: IChatOptions,
         ): Promise<TUniversalMessage> {
-          await new Promise((r) => setTimeout(r, 60));
+          reportEntered();
+          await gate;
           order.push('run-settled');
           return super.chat(messages, options);
         }
       }
-      const agent = new ConversationAgent(createConfig({ aiProviders: [new SlowProvider()] }));
+      const agent = new ConversationAgent(createConfig({ aiProviders: [new GatedProvider()] }));
 
       const running = agent.run('slow');
-      await new Promise((r) => setTimeout(r, 10));
-      await agent.destroy().then(() => order.push('destroy-settled'));
+      await entered;
+      const destroyed = agent.destroy().then(() => order.push('destroy-settled'));
+      await anotherAgentRunsAndCloses();
+      release();
+      await destroyed;
       await running;
 
       expect(order).toEqual(['run-settled', 'destroy-settled']);
@@ -1294,7 +1341,9 @@ describe('ConversationAgent Core', () => {
 
     it('a pre-run injected message is visible to that run and reset afterwards', async () => {
       const provider = new TrackingProvider();
-      const agent = new ConversationAgent(createConfig({ aiProviders: [provider], retainHistory: false }));
+      const agent = new ConversationAgent(
+        createConfig({ aiProviders: [provider], retainHistory: false }),
+      );
 
       agent.injectMessage('user', 'Context: order #42 is delayed.');
       await agent.run('Summarize the context.');
@@ -1623,7 +1672,9 @@ describe('ConversationAgent Core', () => {
         }
       }
       const healthy = new HealthyCleanupPlugin();
-      const agent = new ConversationAgent(createConfig({ plugins: [new FailingCleanupPlugin(), healthy] }));
+      const agent = new ConversationAgent(
+        createConfig({ plugins: [new FailingCleanupPlugin(), healthy] }),
+      );
       await agent.run('test');
 
       // Never rejects — safe to fire-and-forget; the failure comes back in the result.
