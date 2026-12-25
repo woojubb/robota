@@ -320,6 +320,39 @@ describe('createSettingsReporter', () => {
     expect(requestRestart).toHaveBeenCalledExactlyOnceWith('other', 'unrelated restart');
   });
 
+  it.each([
+    ['the first', 'ko', 'ja'],
+    ['the second', 'ja', 'ko'],
+  ])('keeps the restart out of two changes at once, when %s ends first', async (_, first, last) => {
+    // Two windows can each change the language while the session they share still initializes.
+    const ends = new Map<string, () => void>();
+    const executeCommand = vi.fn(async (name: string, args: string) => {
+      if (name !== 'language') return listResult({ outputStyles: [], presets: [] });
+      await new Promise<void>((resolve) => ends.set(args, resolve));
+      commandHostAdapters.process?.requestRestart('other', 'Language change restart');
+      return { success: true, message: 'ok' };
+    });
+    const realProcess = { requestExit: vi.fn(), requestRestart: vi.fn() };
+    const { session, reporter, commandHostAdapters } = setup({
+      executeCommand,
+      commandHostAdapters: { process: realProcess },
+    });
+    const changes = new Map(
+      ['ko', 'ja'].map((language) => [
+        language,
+        reporter.updateSettings(session, { field: 'language', language }),
+      ]),
+    );
+
+    for (const language of [first, last]) {
+      ends.get(language)!();
+      expect(await changes.get(language)).toMatchObject({ ok: true });
+    }
+
+    expect(realProcess.requestRestart).not.toHaveBeenCalled();
+    expect(commandHostAdapters.process).toBe(realProcess);
+  });
+
   it('reports the command result message as the refusal when /language fails, writing nothing', async () => {
     const settings = fakeSettingsAdapter({ language: 'en' });
     const executeCommand = vi.fn(async (name: string, args: string) => {

@@ -77,10 +77,40 @@ function sandboxDescription(mode: string | undefined): string {
   return 'Confines shell commands to the workspace and temp directories, without a prompt for each one.';
 }
 
+type TWithoutRestart = <T>(change: () => Promise<T>) => Promise<T>;
+
+/**
+ * Runs a change with the host's restart swapped for a no-op on the shared adapters object. Changes
+ * can overlap, so the first puts the stand-in there and only the last takes it out: one that restored
+ * what it found would let the other restart the host, or leave a stand-in there for good.
+ */
+function createWithoutRestart(adapters: ICommandHostAdapters): TWithoutRestart {
+  let underWay = 0;
+  let restore = (): void => {};
+  return async (change) => {
+    if (underWay === 0) {
+      const { process } = adapters;
+      adapters.process = process && { ...process, requestRestart: () => {} };
+      restore = () => {
+        adapters.process = process;
+      };
+    }
+    underWay += 1;
+    try {
+      return await change();
+    } finally {
+      underWay -= 1;
+      if (underWay === 0) restore();
+    }
+  };
+}
+
 export function createSettingsReporter(options: ICreateSettingsReporterOptions): ISettingsReporter {
+  const withoutRestart = createWithoutRestart(options.commandHostAdapters);
   return {
     getSettings: (session, locality) => buildSnapshot(session, options, locality),
-    updateSettings: (session, patch, locality) => applyPatch(session, patch, options, locality),
+    updateSettings: (session, patch, locality) =>
+      applyPatch(session, patch, options, withoutRestart, locality),
   };
 }
 
@@ -308,17 +338,18 @@ async function applyPatch(
   session: IProtocolSession,
   patch: TSettingsPatch,
   options: ICreateSettingsReporterOptions,
+  withoutRestart: TWithoutRestart,
   locality?: TCommandSurfaceLocality,
 ): Promise<TSettingsUpdateOutcome> {
   const { commandHostAdapters } = options;
   switch (patch.field) {
     case 'language': {
-      const { settings, process: realProcess } = commandHostAdapters;
-      if (!settings) return failure('not_available', 'Language is not available on this host.');
+      if (!commandHostAdapters.settings)
+        return failure('not_available', 'Language is not available on this host.');
       // A served host wires its process adapter once it has started, and a client may connect before.
       // Run then, `/language` could find the adapter by the time it asks for its restart, with nothing
       // swapped out, so nothing runs and nothing is written.
-      if (!realProcess) {
+      if (!commandHostAdapters.process) {
         return failure(
           'not_available',
           'The language cannot be changed before this session has started. Try again in a moment.',
@@ -329,21 +360,16 @@ async function applyPatch(
       // `/language` — the one thing still special-cased is the restart `/language`'s host action
       // always requests afterward (the language is baked into the system prompt at startup): a
       // Settings-screen change must never restart the shared process, since that would drop every
-      // connected window. `requestRestart` is swapped for a no-op on the shared adapters object for
-      // the duration of this one call and restored in `finally`. Given a non-empty language (always
-      // true here — the Settings screen never sends an empty patch), `/language` has no interactive
-      // ask and no real I/O between the swap and the restore. All it can wait for is the session's
-      // own initialization, so only a restart asked for in that wait could meet the stub.
-      commandHostAdapters.process = { ...realProcess, requestRestart: () => {} };
-      try {
-        const result = await session.executeCommand('language', patch.language, 'remote');
-        if (!result || !result.success) {
-          return failure('invalid', result?.message ?? 'Could not change the language.');
-        }
-        return succeed(session, options, locality);
-      } finally {
-        commandHostAdapters.process = realProcess;
+      // connected window. Given a non-empty language (always true here — the Settings screen never
+      // sends an empty patch), `/language` has no interactive ask and no real I/O. All it can wait
+      // for is the session's own initialization, so only a restart asked for in that wait is lost.
+      const result = await withoutRestart(() =>
+        session.executeCommand('language', patch.language, 'remote'),
+      );
+      if (!result || !result.success) {
+        return failure('invalid', result?.message ?? 'Could not change the language.');
       }
+      return succeed(session, options, locality);
     }
     case 'outputStyle': {
       const result = await session.executeCommand('output-style', patch.styleId, 'remote');

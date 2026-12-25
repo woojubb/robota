@@ -161,13 +161,14 @@ function manifestOf(name: string, directory: string, workspace: string): string 
     : manifestOf(name, above, workspace);
 }
 
-/** Whether the package of `manifest`, or one it is installed with, depends on Ink. */
+/** Whether the package of `manifest` is Ink, whatever its folder is called, or depends on it. */
 function bringsInk(manifest: string, workspace: string, seen = new Set<string>()): boolean {
   if (seen.has(manifest)) return false;
   seen.add(manifest);
-  const read = JSON.parse(readFileSync(manifest, 'utf8')) as Record<string, object | undefined>;
+  const read = JSON.parse(readFileSync(manifest, 'utf8')) as Record<string, unknown>;
+  if (read['name'] === 'ink') return true;
   const names = ['dependencies', 'optionalDependencies', 'peerDependencies'].flatMap((kind) =>
-    Object.keys(read[kind] ?? {}),
+    Object.keys((read[kind] ?? {}) as object),
   );
   if (names.includes('ink')) return true;
   return names.some((name) => {
@@ -664,6 +665,9 @@ describe('product files put a string on the terminal through SafeText.tsx', () =
         // As pnpm lays it out: a package beside what it depends on, and a link to it.
         'here/store/node_modules/@ui/rows': { dependencies: { 'ink-rows': '*' } },
         'here/store/node_modules/ink-rows': { dependencies: { ink: '*' } },
+        // `npm:ink` under another name installs Ink in a folder of that name.
+        'here/node_modules/other-name': { name: 'ink' },
+        'here/node_modules/ink-by-other-name': { dependencies: { 'other-name': 'npm:ink@7' } },
         'node_modules/above': {},
       },
       { 'here/node_modules/@ui/rows': 'here/store/node_modules/@ui/rows' },
@@ -679,6 +683,12 @@ describe('product files put a string on the terminal through SafeText.tsx', () =
     expect(loads("export { Rows } from '@ui/rows/table';")).toEqual(rows);
     expect(loads("const { Rows } = await import('@ui/rows');")).toEqual(rows);
     expect(loads("const { Rows } = require('@ui/rows');")).toEqual(rows);
+    expect(loads("import { Text } from 'other-name';")).toEqual([
+      'Row.tsx:1 loads other-name, which brings Ink with it',
+    ]);
+    expect(loads("import { Row } from 'ink-by-other-name';")).toEqual([
+      'Row.tsx:1 loads ink-by-other-name, which brings Ink with it',
+    ]);
     expect(loads("import type { TRows } from '@ui/rows';")).toEqual([]);
     expect(loads("import { plain } from 'plain';\nimport 'node:fs';")).toEqual([]);
     // What stands above the workspace is of the machine, not of the checkout.
