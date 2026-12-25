@@ -5,4 +5,7 @@ import { resolveCliRuntimeContext } from '../startup/product-bootstrap.js';
 
 const runtime = resolveCliRuntimeContext({ environment: process.env });
 overrideProductSecureMode(runtime, true);
-await startCliEntry({ productRuntime: runtime });
+// The test that runs this entry decides how long a start it forwards may take: until the test ends, or no time at all.
+const outOfTime = process.env.TEST_FORWARDED_START === 'out-of-time';
+const forwardedStartDeadline = outOfTime ? AbortSignal.abort() : new AbortController().signal;
+await startCliEntry({ productRuntime: runtime, forwardedStartDeadline });

@@ -23,6 +23,7 @@ import type {
   IRuntimeAdmissionStatus,
   TRuntimeAdmissionFactory,
 } from '@robota-sdk/agent-local-host';
+import { NO_TIMEOUT } from '../../__tests__/helpers/start-deadline.js';
 import { generationOf } from './control-client.js';
 import {
   parseSupervisedPr,
@@ -354,6 +355,7 @@ describeSecure('the front door of the owner link', () => {
         identity,
         binding: admission.context().binding,
         rest,
+        handshakeTimeoutMs: NO_TIMEOUT.timeoutMs,
         admit: () => ({
           desk: {
             custody: () => ({ unlocked: false, certified: false }),
@@ -382,7 +384,7 @@ describeSecure('the front door of the owner link', () => {
       admission: admission.factory,
     });
 
-    const client = await openSpawnerLink(await connectTo(socketPath), spawnerKey, instancePublicKey);
+    const client = await openSpawnerLink(await connectTo(socketPath), spawnerKey, instancePublicKey, NO_TIMEOUT);
     expect(client.binding).toEqual({ runtimeId: ID, generation });
 
     // The owner's control request runs the handler the plain socket uses, with the whole status.

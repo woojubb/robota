@@ -173,7 +173,7 @@ export async function validateForwardedEnvironment(runtime: ICliRuntimeContext, 
 }
 
 /** Forward an inherited spawner pair before trust inspection can start another process. */
-export async function runEarlyForwardedDaemon(runtime: ICliRuntimeContext, definitions: readonly TProviderDefinition[], argv: readonly string[]): Promise<boolean> {
+export async function runEarlyForwardedDaemon(runtime: ICliRuntimeContext, definitions: readonly TProviderDefinition[], argv: readonly string[], deadline?: AbortSignal): Promise<boolean> {
   const request = parseForwardedStart(argv);
   if (request.kind === 'other') return false;
   if (request.kind === 'invalid') {
@@ -200,6 +200,7 @@ export async function runEarlyForwardedDaemon(runtime: ICliRuntimeContext, defin
       productRuntime: runtime,
       env: { ...environment, ...(runtime.environment.PRODUCT_CONFIG_FILE === undefined ? {} : { PRODUCT_CONFIG_FILE: runtime.environment.PRODUCT_CONFIG_FILE }) },
       spawnerFd: request.fd,
+      deadline,
       prepareEnvironment: () => prepareForwardedAdmission(runtime, definitions, process.cwd(), request.restricted),
       ...(request.restricted ? { restricted: true } : {}),
     });
