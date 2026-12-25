@@ -11,8 +11,10 @@
  * judgement is easy to get wrong.
  *
  * Ink shows a child string through `Text` and `Transform`, and this is the only module that takes
- * either. `safe-text-single-entry.test.tsx` reads every other product file and fails on one that goes
- * around it, or that gives `RenderedText` anything but the output of a renderer that sanitizes.
+ * either. Its `Text` shows one more string, the label a screen reader gets in place of the children,
+ * and both components here sanitize that. `safe-text-single-entry.test.tsx` reads every other product
+ * file and fails on one that goes around this module, or that gives `RenderedText` anything to show
+ * but the output of a renderer that sanitizes.
  */
 
 import { Text as InkText } from 'ink';
@@ -43,14 +45,19 @@ function sanitizeChildren(children: ReactNode): ReactNode[] {
   return (Array.isArray(children) ? (children as ReactNode[]) : [children]).map(sanitizeChild);
 }
 
+/** The props with the label sanitized: no renderer here makes one, so it is never styled. */
+function withSafeLabel(props: TInkTextProps): TInkTextProps {
+  const label = props['aria-label'];
+  return label ? { ...props, 'aria-label': sanitizeTerminalText(label) } : props;
+}
+
 /**
  * Ink's `Text`, with every string it is given to show sanitized for the terminal: its children, and
  * the label a screen reader gets in their place. Same props, same output shape.
  */
 export function SafeText(props: TInkTextProps): React.JSX.Element {
-  const { children, 'aria-label': label, ...rest } = props;
-  const safe = label ? { ...rest, 'aria-label': sanitizeTerminalText(label) } : rest;
-  return createElement(InkText, safe, ...sanitizeChildren(children));
+  const { children, ...rest } = withSafeLabel(props);
+  return createElement(InkText, rest, ...sanitizeChildren(children));
 }
 
 /**
@@ -68,9 +75,11 @@ export function SafeText(props: TInkTextProps): React.JSX.Element {
  * stdout, file contents, plugin names, a template that interpolates one of those — which goes
  * through `SafeText`/`Text` instead. The mirror rule holds too: `renderMarkdown(...)` must NOT be a
  * child of `SafeText`/`Text`, whose sanitizer would strip the renderer's own SGR.
+ *
+ * All of this is about the children. The label is sanitized as `SafeText` sanitizes it.
  */
 export function RenderedText(props: TInkTextProps): React.JSX.Element {
-  return <InkText {...props} />;
+  return <InkText {...withSafeLabel(props)} />;
 }
 
 /** Call sites keep writing `<Text>`; the name resolves to the boundary rather than to Ink. */
