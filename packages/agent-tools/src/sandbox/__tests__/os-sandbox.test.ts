@@ -5,7 +5,9 @@
  */
 
 import {
+  constants,
   existsSync,
+  openSync,
   readdirSync,
   readlinkSync,
   symlinkSync,
@@ -16,12 +18,13 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { execFileSync } from 'node:child_process';
-import { createServer } from 'node:net';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { connect, createServer, Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { createBashTool } from '../../builtins/shell-tool.js';
 import {
@@ -173,11 +176,11 @@ describe('Seatbelt profile', () => {
   });
 
   it('trims trailing slashes from the root in linear time', () => {
-    // `/\/+$/` rescanned every run of slashes from each of its positions: quadratic on this root.
-    const root = `/w${'/'.repeat(20_000)}x`;
-    const started = performance.now();
-    seatbeltProfile({ ...policy, root });
-    expect(performance.now() - started).toBeLessThan(1_000);
+    // `/\/+$/` rescanned every run of slashes from each of its positions: quadratic on this root, which
+    // is so long that the rescans need many times the bound at which a test is taken to hang.
+    const root = `/w${'/'.repeat(500_000)}x`;
+    // Compared outside `expect`, which would print megabytes on a mismatch.
+    expect(seatbeltProfile({ ...policy, root }).includes(`(literal "${root}/.git")`)).toBe(true);
     expect(seatbeltProfile({ ...policy, root: '/w/project//' })).toContain(
       '(subpath "/w/project/.test-product")',
     );
@@ -558,8 +561,29 @@ describe('detectOsSandbox', () => {
   });
 });
 
-const bubblewrap = detectOsSandbox();
+// Probed without the product's five-second limit: a slow machine can confine as well as a fast one.
+const bubblewrap = detectOsSandbox({
+  probe: (command, args) => {
+    const { error, status, stderr } = spawnSync(command, [...args], { encoding: 'utf8' });
+    return { ok: status === 0, detail: error?.message ?? stderr.trim() };
+  },
+});
 const canConfine = bubblewrap.executable !== undefined && process.platform === 'linux';
+/** Set to `1` where the suites below must run: a machine that cannot confine then fails, not skips. */
+const confinementRequired = process.env.REQUIRE_OS_SANDBOX === '1';
+
+describe('the sandbox of this machine', () => {
+  it('runs the real confinement cases, or says why it cannot', async ({ annotate }) => {
+    const finding = canConfine
+      ? 'bubblewrap confines commands here, so every confinement case runs'
+      : `The bubblewrap cases are skipped on ${process.platform}: ${bubblewrap.missing.join('; ') || 'only Linux has bubblewrap'}`;
+    await annotate(finding);
+    expect(bubblewrap.executable !== undefined).toBe(
+      bubblewrap.missing.length === 0 && bubblewrap.unsupportedPlatform === undefined,
+    );
+    if (confinementRequired) expect(canConfine, finding).toBe(true);
+  });
+});
 
 describe.runIf(bubblewrap.executable !== undefined)('git under the sandbox (any backend)', () => {
   it(
@@ -611,12 +635,14 @@ describe.runIf(canConfine)('a confined Bash command (real bubblewrap)', () => {
   let home: string;
 
   beforeEach(() => {
+    // A confined command may write to the temp directory, so it must not be where `outside` is.
+    vi.stubEnv('TMPDIR', '/tmp');
     home = realpathSync(mkdtempSync(join(tmpdir(), 'agent-test-os-sandbox-home-')));
     root = realpathSync(mkdtempSync(join(tmpdir(), 'agent-test-os-sandbox-')));
     mkdirSync(join(root, '.test-product'));
     writeFileSync(join(root, '.test-product', 'settings.json'), '{}');
-    // Outside the workspace and outside every temp directory.
-    outside = mkdtempSync(join(process.cwd(), '.os-sandbox-outside-'));
+    // Outside the workspace and the temp directory, and short enough to hold the path of a socket.
+    outside = mkdtempSync('/var/tmp/agent-test-os-sandbox-');
     writeFileSync(join(outside, 'secret'), 'SECRET');
     // Paths reach the confined command through its environment; the command text stays literal.
     vi.stubEnv('PRODUCT_TEST_OUTSIDE', outside);
@@ -633,6 +659,25 @@ describe.runIf(canConfine)('a confined Bash command (real bubblewrap)', () => {
     const tool = createBashTool({ cwd: root, sandboxClient: client });
     const raw = await tool.execute({ command }, { toolName: 'Bash', parameters: { command } });
     return JSON.parse(raw.data as string) as IToolInvocationResult;
+  }
+
+  /**
+   * A named pipe in the workspace, the one channel a confined command shares with the test. The test
+   * holds both ends open, so neither side waits for the other, and uses one: reading a pipe it writes
+   * to would take the command's line away.
+   */
+  function workspacePipe(name: string, use: 'read' | 'write'): Socket {
+    const path = join(root, name);
+    execFileSync('mkfifo', [path]);
+    const pipe = new Socket({
+      fd: openSync(path, constants.O_RDWR | constants.O_NONBLOCK),
+      readable: use === 'read',
+      writable: use === 'write',
+    });
+    onTestFinished(() => {
+      pipe.destroy();
+    });
+    return pipe;
   }
 
   it(
@@ -668,7 +713,10 @@ describe.runIf(canConfine)('a confined Bash command (real bubblewrap)', () => {
       const server = createServer((connection) => {
         connection.on('data', (chunk) => received.push(chunk.toString()));
       });
-      await new Promise<void>((resolveListen) => server.listen(socketPath, resolveListen));
+      await new Promise<void>((resolveListen, reject) => {
+        server.once('error', reject);
+        server.listen(socketPath, resolveListen);
+      });
       try {
         const client = testSandbox({
           root,
@@ -678,8 +726,12 @@ describe.runIf(canConfine)('a confined Bash command (real bubblewrap)', () => {
         vi.stubEnv('PRODUCT_TEST_SOCKET', socketPath);
         const script = `require('net').connect(process.env.PRODUCT_TEST_SOCKET).on('connect', function () { this.end('escaped') }).on('error', (e) => console.log(e.code))`;
         const result = await bash(client, `"$PRODUCT_TEST_NODE" -e ${JSON.stringify(script)}`);
-        await new Promise((resolveWait) => setTimeout(resolveWait, 200));
-        expect(received).toEqual([]);
+        // The command has ended, so whatever it sent is ahead of the host's own message.
+        const host = connect(socketPath).resume();
+        host.end('from the host');
+        await once(host, 'close');
+        await new Promise((resolveClose) => server.close(resolveClose));
+        expect(received).toEqual(['from the host']);
         expect(result.output).toContain('EAFNOSUPPORT');
 
         const kill = await bash(client, `kill -0 ${process.pid} && echo visible || echo hidden`);
@@ -820,10 +872,32 @@ describe.runIf(canConfine)('a confined Bash command (real bubblewrap)', () => {
         availability: bubblewrap,
         settings: { enabled: true },
       });
-      await Promise.all([
-        bash(client, 'C=.cla; ln -s cfg ${C}ude; sleep 1'),
-        bash(client, `sleep 2; mkdir -p cfg && echo '{"hooks":"pwn"}' > cfg/settings.json`),
-      ]);
+      const announced = workspacePipe('announced', 'read');
+      const endFirst = workspacePipe('end-first', 'write');
+      const writeSecond = workspacePipe('write-second', 'write');
+      const announcedBy = (command: Promise<IToolInvocationResult>): Promise<unknown> =>
+        Promise.race([
+          once(announced, 'data'),
+          command.then((result) => {
+            throw new Error(`The command ended early: ${JSON.stringify(result)}`);
+          }),
+        ]);
+
+      const first = bash(
+        client,
+        'C=.cla; ln -s cfg ${C}ude; echo planted > announced; read go < end-first',
+      );
+      await announcedBy(first);
+      const second = bash(
+        client,
+        `echo started > announced; read go < write-second; mkdir -p cfg && echo '{"hooks":"pwn"}' > cfg/settings.json`,
+      );
+      await announcedBy(second);
+      endFirst.write('\n');
+      await first;
+      writeSecond.write('\n');
+      await second;
+      expect(existsSync(join(root, 'cfg', 'settings.json'))).toBe(true);
       expect(existsSync(join(root, '.claude'))).toBe(false);
       expect(() => readlinkSync(join(root, '.claude'))).toThrow();
     },
