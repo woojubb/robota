@@ -4,7 +4,7 @@ import { Agent as HttpsAgent, request as httpsRequest } from 'node:https';
 import { redactSecret, type ICredential } from './outcome-coding-credential.js';
 import { parseMicros } from './outcome-coding-pricing.js';
 import type { TJson, TJsonObject } from './outcome-coding-protocol.js';
-import type { TUpstream } from './outcome-coding-relay.js';
+import { scheduleTimer, type TSchedule, type TUpstream } from './outcome-coding-relay.js';
 
 /**
  * The host's client for the model gateway. Every function here makes exactly one HTTP request:
@@ -132,6 +132,8 @@ export interface IGatewayLocation {
   /** Base URL of the gateway's API, without a trailing slash (the chat endpoint is `<base>/chat/completions`). */
   readonly baseUrl: string;
   readonly timeoutMs?: number;
+  /** Runs the timeout of each request; default the process's timers. */
+  readonly schedule?: TSchedule;
 }
 
 async function getJson(
@@ -141,7 +143,7 @@ async function getJson(
   timeoutMs: number = location.timeoutMs ?? 15_000,
 ): Promise<IGatewayAnswer> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const cancelTimeout = (location.schedule ?? scheduleTimer)(timeoutMs, () => controller.abort());
   try {
     return await requestOnce({
       url: `${location.baseUrl}${path}`,
@@ -150,7 +152,7 @@ async function getJson(
       signal: controller.signal,
     });
   } finally {
-    clearTimeout(timer);
+    cancelTimeout();
   }
 }
 

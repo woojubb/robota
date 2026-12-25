@@ -23,7 +23,7 @@ import {
 import { SpendLedger, type ILedgerHeader } from './outcome-coding-ledger.js';
 import { basisCovers, parseEndpointListing } from './outcome-coding-pricing.js';
 import type { TJson } from './outcome-coding-protocol.js';
-import { createCodingRelay, type IRelayPolicy } from './outcome-coding-relay.js';
+import { createCodingRelay, type IRelayPolicy, type TSchedule } from './outcome-coding-relay.js';
 import { forcedRequestFields } from './outcome-coding-settings.js';
 
 const KEY = 'fake-key-live-test-0123456789';
@@ -38,7 +38,8 @@ type TChatMode =
       readonly generation?: Record<string, unknown>;
     }
   | { readonly kind: 'status'; readonly status: number }
-  | { readonly kind: 'hang' }
+  /** Reads the request, says so and never answers. */
+  | { readonly kind: 'hang'; readonly onRead: () => void }
   | { readonly kind: 'destroy' }
   | { readonly kind: 'text'; readonly text: string };
 
@@ -122,7 +123,7 @@ async function startGateway(): Promise<IFakeGateway> {
         gateway.chatBodies.push(Buffer.concat(chunks).toString('utf8'));
         gateway.chatAuth.push(request.headers.authorization);
         const mode = gateway.mode;
-        if (mode.kind === 'hang') return;
+        if (mode.kind === 'hang') return mode.onRead();
         if (mode.kind === 'destroy') return request.socket.destroy();
         if (mode.kind === 'status') {
           return json(response, mode.status, { error: { message: 'server trouble' } });
@@ -174,7 +175,12 @@ interface ITest {
   readonly ledger: SpendLedger;
   readonly ledgerPath: string;
   readonly relay: ReturnType<typeof createCodingRelay>;
+  /** Ends the time of the relay's current upstream attempt; nothing else does. */
+  readonly expireAttempt: () => void;
 }
+
+/** Timeouts that never run out, so no answer of the gateway can come too late. */
+const neverSchedule: TSchedule = () => () => undefined;
 
 function header(patch: Partial<ILedgerHeader> = {}): ILedgerHeader {
   const { rates } = parseEndpointListing(LISTING, PROVIDER);
@@ -192,7 +198,7 @@ function header(patch: Partial<ILedgerHeader> = {}): ILedgerHeader {
 
 async function withRun(
   run: (context: ITest) => Promise<void>,
-  options: { header?: Partial<ILedgerHeader>; upstreamTimeoutMs?: number } = {},
+  options: { header?: Partial<ILedgerHeader> } = {},
 ): Promise<void> {
   const gateway = await startGateway();
   const dir = mkdtempSync(join(tmpdir(), 'live-test-'));
@@ -204,29 +210,41 @@ async function withRun(
     allowedTools: ['Read'],
     forced: forcedRequestFields(),
     maxBodyBytes: 100_000,
-    deadlineAt: Date.now() + 60_000,
-    upstreamTimeoutMs: options.upstreamTimeoutMs ?? 5_000,
+    deadlineAt: 60_000,
+    upstreamTimeoutMs: 5_000,
   };
   const credential = holdCredential(KEY);
   const clock = fakeClock();
+  let expireAttempt = (): void => undefined;
   const relay = createCodingRelay(
     policy,
     createGatewayUpstream({ endpoint: gateway.endpoint, credential }),
-    Date.now,
+    () => 0,
     createLedgerGate(ledger, async (body) => {
       const id = (body as { generationId?: string }).generationId;
       return id === undefined
         ? undefined
         : await lookupGeneration(
-            { baseUrl: gateway.base, timeoutMs: 2_000 },
+            { baseUrl: gateway.base, schedule: neverSchedule },
             credential,
             id,
             clock,
           );
     }),
+    (_ms, expire) => {
+      expireAttempt = expire;
+      return () => undefined;
+    },
   );
   try {
-    await run({ gateway, dir, ledger, ledgerPath, relay });
+    await run({
+      gateway,
+      dir,
+      ledger,
+      ledgerPath,
+      relay,
+      expireAttempt: () => expireAttempt(),
+    });
   } finally {
     ledger.close();
     await gateway.close();
@@ -292,18 +310,15 @@ test('each admission makes exactly one upstream request, on a server error and o
     assert.equal(again.status, 403);
     assert.equal(context.gateway.chatBodies.length, 1);
   });
-  await withRun(
-    async (context) => {
-      context.gateway.mode = { kind: 'hang' };
-      const answer = await request(context);
-      assert.equal(answer.status, 502);
-      assert.equal(context.gateway.chatBodies.length, 1);
-      assert.equal(context.relay.upstreamAttempts(), 1);
-      assert.equal(context.ledger.state().unsettledIds.length, 1);
-      assert.equal(context.ledger.state().stopReason !== undefined, true);
-    },
-    { upstreamTimeoutMs: 150 },
-  );
+  await withRun(async (context) => {
+    context.gateway.mode = { kind: 'hang', onRead: context.expireAttempt };
+    const answer = await request(context);
+    assert.equal(answer.status, 502);
+    assert.equal(context.gateway.chatBodies.length, 1);
+    assert.equal(context.relay.upstreamAttempts(), 1);
+    assert.equal(context.ledger.state().unsettledIds.length, 1);
+    assert.equal(context.ledger.state().stopReason !== undefined, true);
+  });
 });
 
 test('a connection dropped by the gateway and a non-JSON answer are single attempts that keep the reservation', async () => {
@@ -421,7 +436,7 @@ test('the reservation covers the bytes actually sent: a larger request reserves 
 test('the catalog, endpoint listing and credits checks read the gateway once each', async () => {
   const gateway = await startGateway();
   try {
-    const location = { baseUrl: gateway.base, timeoutMs: 2_000 };
+    const location = { baseUrl: gateway.base, schedule: neverSchedule };
     assert.equal(await catalogListsModel(location, MODEL), true);
     assert.equal(await catalogListsModel(location, 'retired-model'), false);
     const listing = parseEndpointListing(await fetchEndpointListing(location, MODEL), PROVIDER);
@@ -508,7 +523,7 @@ test('the credential appears nowhere in the ledger, the relay log or a failure m
 test('a generation lookup waits for a lagging record, gives up within its bound, and refuses a bad id', async () => {
   const gateway = await startGateway();
   try {
-    const location = { baseUrl: gateway.base, timeoutMs: 2_000 };
+    const location = { baseUrl: gateway.base, schedule: neverSchedule };
     const credential = holdCredential(KEY);
     gateway.generations.set('gen_abc123', { id: 'gen_abc123', provider_name: PROVIDER });
     gateway.lagPolls = 3;

@@ -268,6 +268,14 @@ export interface IRelayLogEntry {
   readonly completionTokens?: number;
 }
 
+/** Runs `callback` after `ms`, unless the returned function is called first. */
+export type TSchedule = (ms: number, callback: () => void) => () => void;
+
+export const scheduleTimer: TSchedule = (ms, callback) => {
+  const timer = setTimeout(callback, ms);
+  return () => clearTimeout(timer);
+};
+
 export interface ICodingRelay {
   handle(request: {
     readonly id: number;
@@ -309,6 +317,7 @@ export function createCodingRelay(
   upstream: TUpstream,
   now: () => number = Date.now,
   gate?: IRelayGate,
+  schedule: TSchedule = scheduleTimer,
 ): ICodingRelay {
   const log: IRelayLogEntry[] = [];
   let attempts = 0;
@@ -373,23 +382,23 @@ export function createCodingRelay(
       const remaining = Math.max(1, policy.deadlineAt - now());
       const timeoutMs = Math.min(policy.upstreamTimeoutMs, remaining);
       const controller = new AbortController();
-      let timer: NodeJS.Timeout | undefined;
+      let cancelTimeout = (): void => undefined;
       let answer: IUpstreamAnswer | undefined;
       try {
         // The one and only attempt: a failure or a timeout is reported, never repeated.
         answer = await Promise.race([
           upstream({ url: policy.endpoint, body: decision.encoded, signal: controller.signal }),
           new Promise<never>((_, reject) => {
-            timer = setTimeout(() => {
+            cancelTimeout = schedule(timeoutMs, () => {
               controller.abort();
               reject(new Error('upstream attempt timed out'));
-            }, timeoutMs);
+            });
           }),
         ]);
       } catch {
         answer = undefined;
       } finally {
-        if (timer !== undefined) clearTimeout(timer);
+        cancelTimeout();
       }
       const measured = {
         ...(role === undefined ? {} : { role }),

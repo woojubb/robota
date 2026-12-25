@@ -141,18 +141,23 @@ test('a body that is not an object is refused', () => {
 function counting(answer: () => Promise<{ status: number; body: TJson }>): {
   upstream: TUpstream;
   calls: () => number;
+  aborted: () => boolean | undefined;
 } {
   let calls = 0;
+  let last: AbortSignal | undefined;
   return {
-    upstream: async () => {
+    upstream: async ({ signal }) => {
       calls += 1;
+      last = signal;
       return answer();
     },
     calls: () => calls,
+    aborted: () => last?.aborted,
   };
 }
 
-test('each admitted request makes exactly one upstream attempt, on success, a server error, a throw and a timeout', async () => {
+test('each admitted request makes exactly one upstream attempt, on success, a server error, a throw and a timeout', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const cases: {
     name: string;
     answer: () => Promise<{ status: number; body: TJson }>;
@@ -169,8 +174,15 @@ test('each admitted request makes exactly one upstream attempt, on success, a se
   ];
   for (const scenario of cases) {
     const counted = counting(scenario.answer);
-    const relay = createCodingRelay(policy({ upstreamTimeoutMs: 20 }), counted.upstream, () => NOW);
-    const reply = await relay.handle({ id: 1, ...request() });
+    const relay = createCodingRelay(policy(), counted.upstream, () => NOW);
+    const replied = relay.handle({ id: 1, ...request() });
+    if (scenario.name === 'timeout') {
+      t.mock.timers.tick(999);
+      assert.equal(counted.aborted(), false);
+      t.mock.timers.tick(1);
+      assert.equal(counted.aborted(), true);
+    }
+    const reply = await replied;
     assert.equal(reply.status, scenario.status, scenario.name);
     assert.equal(counted.calls(), 1, `${scenario.name} must not be retried`);
     assert.equal(relay.upstreamAttempts(), 1, scenario.name);
