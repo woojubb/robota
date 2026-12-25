@@ -47,6 +47,14 @@ jobs:
         uses: ./.github/actions/pinned-downloads
         with:
           tool: browser
+      # agent-tools confines real commands. Ubuntu keeps unprivileged user namespaces, which that takes, from every
+      # program without a profile of its own. With the variable set, its tests fail where nothing can be confined.
+      - if: startsWith(inputs.kind, 'tests-rest-') && inputs.runner == 'ubuntu-latest' && contains(fromJSON(inputs.plan).checks, 'packages/agent-tools')
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          echo REQUIRE_OS_SANDBOX=1 >> "$GITHUB_ENV"
       - name: Require the successful build's artifact ID
         if: inputs.kind != 'tests-cli-wire-macos' && (inputs.kind == 'static' || startsWith(inputs.kind, 'tests-')) && !fromJSON(inputs.plan).developerDocs
         shell: bash
