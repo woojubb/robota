@@ -13,7 +13,7 @@ describe('a shell comment in a command line', () => {
     ["true;# it's\ntouch ran"],
     ["true &&\n# don't\ntouch ran"],
     ["true\t# it's\r\ntouch ran"],
-    ["true # one's\n# two\"s\ntouch ran"],
+    ['true # one\'s\n# two"s\ntouch ran'],
     ["(true) # it's\ntouch ran"],
     ["echo a \\\n# it's\ntouch ran"],
     ["true # it's \\\ntouch ran"],
@@ -34,7 +34,9 @@ describe('a shell comment in a command line', () => {
 
   it('takes no line of a commit message with a heading for a command', () => {
     const command = `git commit -m "$(cat <<'EOF'\n# Don't\n\ntouch b is denied\nEOF\n)"`;
-    expect(splitCommandSegments(command).some((segment) => segment.startsWith('touch'))).toBe(false);
+    expect(splitCommandSegments(command).some((segment) => segment.startsWith('touch'))).toBe(
+      false,
+    );
   });
 
   it('names a command once that both readings see', () => {
@@ -44,12 +46,14 @@ describe('a shell comment in a command line', () => {
     ]);
   });
 
-  it.each(["echo a#b'\ntouch x'", "echo '# \ntouch x'", 'echo "# \ntouch x"', "echo \\#'\ntouch x'"])(
-    'is not seen in text that only looks like one: %j',
-    (command) => {
-      expect(splitCommandSegments(command)).toEqual([command]);
-    },
-  );
+  it.each([
+    "echo a#b'\ntouch x'",
+    "echo '# \ntouch x'",
+    'echo "# \ntouch x"',
+    "echo \\#'\ntouch x'",
+  ])('is not seen in text that only looks like one: %j', (command) => {
+    expect(splitCommandSegments(command)).toEqual([command]);
+  });
 
   it('takes away nothing the line holds for a shell that has no such comment', () => {
     // cmd runs both commands; `#` is a character of the first one's arguments there.

@@ -214,49 +214,43 @@ describe('the guarantee is named, not assumed', () => {
 });
 
 describe('verification, not hope', () => {
-  it.runIf(POSIX_MODES)(
-    'a filesystem that silently ignores chmod is REFUSED, not used',
-    () => {
-      // The condition the verification step exists for, and the only one create-then-chmod cannot
-      // reach on its own: `mkdir` succeeds, `chmod` returns without error, and the mode is still wide.
-      // Some network and FAT mounts behave exactly this way.
-      //
-      // Before this case existed, deleting the verification entirely changed no test result — the
-      // guard was present and unproven, which is the shape this repository keeps finding.
-      const target = join(root, 'ignores-chmod');
-      expect(() =>
-        ensureOwnerOnlyDirectory(target, {
-          makeDirectory: () => {
-            mkdirSync(target, { recursive: true });
-          },
-          setMode: () => {
-            /* the filesystem accepts the call and does nothing */
-          },
-          readMode: () => 0o777,
-        }),
-      ).toThrow(OwnerOnlyModeError);
-    },
-  );
+  it.runIf(POSIX_MODES)('a filesystem that silently ignores chmod is REFUSED, not used', () => {
+    // The condition the verification step exists for, and the only one create-then-chmod cannot
+    // reach on its own: `mkdir` succeeds, `chmod` returns without error, and the mode is still wide.
+    // Some network and FAT mounts behave exactly this way.
+    //
+    // Before this case existed, deleting the verification entirely changed no test result — the
+    // guard was present and unproven, which is the shape this repository keeps finding.
+    const target = join(root, 'ignores-chmod');
+    expect(() =>
+      ensureOwnerOnlyDirectory(target, {
+        makeDirectory: () => {
+          mkdirSync(target, { recursive: true });
+        },
+        setMode: () => {
+          /* the filesystem accepts the call and does nothing */
+        },
+        readMode: () => 0o777,
+      }),
+    ).toThrow(OwnerOnlyModeError);
+  });
 
-  it.runIf(POSIX_MODES)(
-    'the refusal names the mode it found, so the message is actionable',
-    () => {
-      const target = join(root, 'ignores-chmod-2');
-      try {
-        ensureOwnerOnlyDirectory(target, {
-          makeDirectory: () => {
-            mkdirSync(target, { recursive: true });
-          },
-          setMode: () => {},
-          readMode: () => 0o755,
-        });
-        expect.unreachable('the verification should have refused');
-      } catch (error) {
-        expect((error as Error).message).toContain('0755');
-        expect((error as Error).message).toContain(target);
-      }
-    },
-  );
+  it.runIf(POSIX_MODES)('the refusal names the mode it found, so the message is actionable', () => {
+    const target = join(root, 'ignores-chmod-2');
+    try {
+      ensureOwnerOnlyDirectory(target, {
+        makeDirectory: () => {
+          mkdirSync(target, { recursive: true });
+        },
+        setMode: () => {},
+        readMode: () => 0o755,
+      });
+      expect.unreachable('the verification should have refused');
+    } catch (error) {
+      expect((error as Error).message).toContain('0755');
+      expect((error as Error).message).toContain(target);
+    }
+  });
 });
 
 describe('withinRoot tightens the ancestors the caller owns', () => {
