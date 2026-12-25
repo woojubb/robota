@@ -12,12 +12,12 @@ import { RtcPeer } from '../rtc-peer.js';
 import { createInMemorySignalingPair, type ISignalingClient } from '../signaling.js';
 
 import { admissionOutcome } from './admission-outcome.js';
-import { inProcessDataChannel } from './in-process-datachannel.js';
+import { dataChannelHolding, inProcessDataChannel } from './in-process-datachannel.js';
 import { CLOSE_GRACE_MS, pass } from './mesh-clock.js';
 
 import type { TPairingFrame } from '@robota-sdk/agent-remote-pairing';
 import type { IInteractiveSession } from '@robota-sdk/agent-interface/session';
-import type { IDataChannelModule, INdcConfig } from '../datachannel-loader.js';
+import type { IDataChannelModule } from '../datachannel-loader.js';
 
 /**
  * End-to-end PAIRED handshake over a REAL data channel. The host is a
@@ -134,22 +134,6 @@ function connectRemotePaired(
   });
 
   return { session, paired, closed, close: () => remoteChannel?.close() };
-}
-
-/** Connections inside this process whose channels hold as many unwritten bytes as the case says. */
-function dataChannelHolding(bytes: () => number): IDataChannelModule {
-  return {
-    PeerConnection: function (name: string, config: INdcConfig) {
-      const peer = new inProcessDataChannel.PeerConnection(name, config);
-      return {
-        ...peer,
-        createDataChannel: (label: string) => ({
-          ...peer.createDataChannel(label),
-          bufferedAmount: bytes,
-        }),
-      };
-    } as unknown as IDataChannelModule['PeerConnection'],
-  };
 }
 
 /** Resolves once the host's gate has taken the history request a paired device sends. */

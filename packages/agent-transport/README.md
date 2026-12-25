@@ -30,8 +30,9 @@ bundle that imports the root or `./client` never pulls one in.
 
 ## Usage: bridging a connection to a session
 
-A carrier (your socket, data channel, or stream) turns each connection into three things: an outbound
-sink, a failure policy, and a feed of inbound text frames. The package does the rest.
+A carrier (your socket, data channel, or stream) turns each connection into four things: an outbound
+sink, a failure policy, a reading of what the sink still holds unwritten, and a feed of inbound text
+frames. The package does the rest.
 
 ```typescript
 import { createOutboundDelivery, createSessionMessageHandler } from '@robota-sdk/agent-transport';

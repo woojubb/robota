@@ -9,6 +9,7 @@ import {
 } from '@robota-sdk/agent-remote-pairing';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { DEFAULT_MAX_PENDING_BYTES, DEFAULT_MAX_PENDING_MS } from '../../index';
 import {
   DeviceMeshNode,
   type IDeviceMeshLink,
@@ -16,7 +17,11 @@ import {
 } from '../device-mesh-node.js';
 import { MeshLinkEndedError, MeshPeerLink } from '../mesh-peer-link.js';
 import { createInMemoryMeshRelayHub, type IInMemoryMeshRelayHub } from '../mesh-relay.js';
-import { inProcessDataChannel, loopbackDataChannel } from './in-process-datachannel.js';
+import {
+  dataChannelHolding,
+  inProcessDataChannel,
+  loopbackDataChannel,
+} from './in-process-datachannel.js';
 import {
   CLOSE_GRACE_MS,
   CONNECT_MS,
@@ -133,6 +138,46 @@ describe('DeviceMeshNode — CLI↔CLI connection over WebRTC', () => {
     const toLow = nextMessage(atLow);
     atHigh.send('hello from high');
     await expect(toLow).resolves.toBe('hello from high');
+  });
+
+  it.each([
+    ['more bytes than it may', 1, 0, /backpressure budget exceeded/],
+    ['any for longer than it may', 0, DEFAULT_MAX_PENDING_MS + 1, /drain budget exceeded/],
+  ])('a peer that leaves %s unread loses the connection', async (_what, more, later, reason) => {
+    const hub = createInMemoryMeshRelayHub();
+    let unwritten = 0;
+    const low = node(hub, world.low, {
+      loadDataChannel: () => dataChannelHolding(() => unwritten),
+    });
+    const high = node(hub, world.high);
+    await Promise.all([low.start(), high.start()]);
+    const [atLow, atHigh] = await Promise.all([
+      low.connect(world.high.cert.deviceId),
+      high.connect(world.low.cert.deviceId),
+    ]);
+    const heard: string[] = [];
+    atHigh.onMessage((body) => heard.push(body));
+    const causes: unknown[] = [];
+    atLow.onClose(() => causes.push(atLow.closeCause));
+
+    unwritten = DEFAULT_MAX_PENDING_BYTES;
+    atLow.send('within both');
+    await pass(later);
+    expect(causes).toEqual([]);
+    expect(atLow.closeCause).toBeUndefined();
+
+    unwritten += more;
+    atLow.send('beyond one');
+    expect(causes).toEqual([expect.any(MeshLinkEndedError)]);
+    expect(causes[0]).toMatchObject({
+      end: 'stalled',
+      stage: 'admitted',
+      message: expect.stringMatching(reason),
+    });
+    expect((causes[0] as Error).message).not.toContain('closed by');
+    expect(low.link(world.high.cert.deviceId)).toBeUndefined();
+    await settled();
+    expect(heard).toEqual(['within both']);
   });
 
   it('a peer this connection does not allow to message is not heard, and the connection ends', async () => {

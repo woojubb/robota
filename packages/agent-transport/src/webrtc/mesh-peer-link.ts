@@ -14,12 +14,18 @@
  * Files travel on data channels of their own, one per transfer, opened by the sending side once the
  * link is admitted, so a transfer never shares a channel with messages. A file channel that arrives
  * before admission, or beyond a small number at once, is closed unread.
+ *
+ * A link has the backpressure budgets of a session's connection and ends when its peer has spent one,
+ * as a peer that stops reading would otherwise make this side hold messages without bound. It judges
+ * them itself, not through `createOutboundDelivery`: that boundary carries a session's messages and
+ * nothing else, and a link already has one end that is told once and why.
  */
 import {
   extractDtlsFingerprint,
   extractDtlsFingerprintAttribute,
 } from '@robota-sdk/agent-remote-pairing';
 
+import { createPendingStallClock, spentBudget } from '../outbound-delivery.js';
 import { whenRemoteCertificateVerified } from './negotiated-certificate.js';
 import { MAX_MESH_MESSAGE_CHARS, decodeMeshMessageFrame } from './mesh-signal.js';
 
@@ -32,9 +38,12 @@ import type { IRtcPeerDiagnostics, RtcChannel, RtcPeer } from './rtc-peer.js';
 /** The offerer creates the data channel and the offer; the answerer answers it. */
 export type TMeshLinkRole = 'offerer' | 'answerer';
 
-/** Why a link ended. `closed` is an orderly close by either side after or before admission. */
+/**
+ * Why a link ended. `closed` is an orderly close by either side after or before admission; `stalled`
+ * is a peer that stopped reading what this side sent.
+ */
 export type TMeshLinkEnd =
-  'closed' | 'signaling' | 'channel-binding' | 'handshake' | 'protocol' | 'timeout';
+  'closed' | 'signaling' | 'channel-binding' | 'handshake' | 'protocol' | 'timeout' | 'stalled';
 
 /** How far a link got before it ended. */
 export type TMeshLinkStage =
@@ -69,11 +78,14 @@ export class MeshLinkEndedError extends Error {
     }
     const peer = details.peer;
     if (peer !== undefined) {
+      // A connection still up was not closed by anyone: the link ended on it.
+      const down = peer.state === 'closed' || peer.state === 'failed';
+      const closedBy = peer.closedBy ?? (down ? 'the peer or the network' : undefined);
       parts.push(
         `connection ${peer.state} [${peer.history.join(' > ')}], ice ${peer.ice ?? '?'}${
           peer.pathFound ? ' (a path was found)' : ''
-        }, gathering ${peer.gathering ?? '?'}, candidates ${peer.localCandidates} sent / ${peer.remoteCandidates} applied, closed by ${
-          peer.closedBy ?? 'the peer or the network'
+        }, gathering ${peer.gathering ?? '?'}, candidates ${peer.localCandidates} sent / ${peer.remoteCandidates} applied${
+          closedBy !== undefined ? `, closed by ${closedBy}` : ''
         }${peer.handlerError !== undefined ? ` (${peer.handlerError})` : ''}`,
       );
     }
@@ -178,6 +190,8 @@ export class MeshPeerLink {
   private stopAwaitingCertificate?: () => void;
   private readonly timer: ReturnType<typeof setTimeout>;
   private admissionResult?: IDeviceHandshakeResult;
+  private readonly stallClock = createPendingStallClock();
+  private endError?: MeshLinkEndedError;
 
   public constructor(private readonly options: IMeshPeerLinkOptions) {
     this.timer = setTimeout(() => this.end('timeout'), options.connectTimeoutMs);
@@ -193,6 +207,11 @@ export class MeshPeerLink {
 
   public get ended(): boolean {
     return this.isEnded();
+  }
+
+  /** Why the link ended, once it has. */
+  public get closeCause(): MeshLinkEndedError | undefined {
+    return this.endError;
   }
 
   /** A method, not a narrowed field read: the state changes across every `await`. */
@@ -526,6 +545,11 @@ export class MeshPeerLink {
   }
 
   private write(text: string): void {
+    const spent = spentBudget(this.channel?.bufferedAmount, this.stallClock);
+    if (spent !== undefined) {
+      this.end('stalled', spent);
+      return;
+    }
     try {
       this.channel?.send(text);
     } catch (error) {
@@ -533,7 +557,10 @@ export class MeshPeerLink {
     }
   }
 
-  /** Send one message. Only an admitted link sends. */
+  /**
+   * Send one message. Only an admitted link sends. A message that cannot go out, because the channel
+   * is closed or the peer has stopped reading, ends the link.
+   */
   public send(body: string): void {
     if (this.state !== 'admitted') throw new Error('mesh link is not admitted');
     if (body.length > MAX_MESH_MESSAGE_CHARS) {
@@ -580,6 +607,7 @@ export class MeshPeerLink {
       ...(cause !== undefined ? { cause } : {}),
     });
     this.state = 'ended';
+    this.endError = error;
     clearTimeout(this.timer);
     this.stopAwaitingCertificate?.();
     this.held.length = 0;
