@@ -5,7 +5,7 @@ import { createBuiltInBinaryEnvironment } from './helpers/product-runtime.js';
  * model or key is involved.
  */
 
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -13,7 +13,9 @@ import { Readable, Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
 import { client, ndJsonStream } from '@agentclientprotocol/sdk';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
+
+import { endSourceRuns, spawnSourceRun } from './helpers/source-run.js';
 
 import type { SessionUpdate } from '@agentclientprotocol/sdk';
 
@@ -41,14 +43,12 @@ afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 /** Launch the agent and connect an SDK editor client to its stdio. */
 function launch(extra: readonly string[]) {
-  const child = spawn(
+  const run = spawnSourceRun(
     launcher,
     ['acp', '--session-log', replayLog, '--no-session-persistence', ...extra],
-    { cwd: repo, env: createBuiltInBinaryEnvironment(home), stdio: ['pipe', 'pipe', 'pipe'] },
+    { cwd: repo, env: createBuiltInBinaryEnvironment(home) },
   );
-  let stderr = '';
-  child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
-  const exited = new Promise<number | null>((resolve) => child.once('close', resolve));
+  const { child } = run;
   const updates: SessionUpdate[] = [];
   const permissions: string[] = [];
   const editor = client({ name: 'acp-source-run' })
@@ -70,31 +70,33 @@ function launch(extra: readonly string[]) {
     agent: editor.agent,
     updates,
     permissions,
-    stderr: () => stderr,
+    stderr: run.stderr,
+    answer: run.whileRunning,
     /** The editor closes its end; a well-behaved agent exits. */
     async close(): Promise<number | null> {
       child.stdin.end();
-      return Promise.race([
-        exited,
-        new Promise<never>((_resolve, reject) =>
-          setTimeout(() => reject(new Error(`agent did not exit\n${stderr}`)), 30_000),
-        ),
-      ]);
+      return (await run.ended).status;
     },
   };
 }
 
-describe('acp from source', () => {
+// `scripts/dev/agent` is a POSIX shell script.
+describe.runIf(process.platform !== 'win32')('acp from source', () => {
+  afterEach(endSourceRuns);
+
   it('refuses an untrusted workspace inside session/new, naming the trust command, and stays up', async () => {
     const run = launch([]);
     try {
-      await expect(run.agent.request('initialize', { protocolVersion: 1 })).resolves.toMatchObject({
-        protocolVersion: 1,
-      });
+      await expect(
+        run.answer(run.agent.request('initialize', { protocolVersion: 1 })),
+      ).resolves.toMatchObject({ protocolVersion: 1 });
       const refusal = await run.agent
         .request('session/new', { cwd: repo, mcpServers: [] })
         .catch((error: unknown) => error);
-      expect(refusal).toMatchObject({ code: -32001, data: { reason: 'workspace-not-trusted' } });
+      expect(refusal, run.stderr()).toMatchObject({
+        code: -32001,
+        data: { reason: 'workspace-not-trusted' },
+      });
       expect((refusal as Error).message).toContain('robota trust --yes');
       expect(run.child.exitCode).toBeNull();
     } finally {
@@ -105,13 +107,17 @@ describe('acp from source', () => {
   it('runs a prompt and a slash command in a workspace the person chose to run Restricted', async () => {
     const run = launch(['--restricted-workspace']);
     try {
-      await run.agent.request('initialize', { protocolVersion: 1 });
-      const { sessionId } = await run.agent.request('session/new', { cwd: repo, mcpServers: [] });
+      await run.answer(run.agent.request('initialize', { protocolVersion: 1 }));
+      const { sessionId } = await run.answer(
+        run.agent.request('session/new', { cwd: repo, mcpServers: [] }),
+      );
 
-      const turn = await run.agent.request('session/prompt', {
-        sessionId,
-        prompt: [{ type: 'text', text: 'read the probe file' }],
-      });
+      const turn = await run.answer(
+        run.agent.request('session/prompt', {
+          sessionId,
+          prompt: [{ type: 'text', text: 'read the probe file' }],
+        }),
+      );
       expect(turn).toEqual({ stopReason: 'end_turn' });
       expect(run.updates).toContainEqual(
         expect.objectContaining({ sessionUpdate: 'tool_call', kind: 'read' }),
@@ -124,10 +130,12 @@ describe('acp from source', () => {
       );
 
       run.updates.length = 0;
-      const help = await run.agent.request('session/prompt', {
-        sessionId,
-        prompt: [{ type: 'text', text: '/help' }],
-      });
+      const help = await run.answer(
+        run.agent.request('session/prompt', {
+          sessionId,
+          prompt: [{ type: 'text', text: '/help' }],
+        }),
+      );
       expect(help).toEqual({ stopReason: 'end_turn' });
       const reply = run.updates
         .map((u) =>

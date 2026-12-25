@@ -5,7 +5,7 @@
  * and answer as this checkout's CLI, not as some `the product` on PATH.
  */
 
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import {
   accessSync,
   constants,
@@ -20,10 +20,14 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 
 import { respond, type WireRequest } from './helpers/provider-wire-fixture.js';
-import { approveTestWorkspaceCommand } from './helpers/approve-test-workspace.js';
+import {
+  approveTestWorkspaceCommand,
+  stopTestWorkspaceBroker,
+} from './helpers/approve-test-workspace.js';
+import { endSourceRuns, runSource } from './helpers/source-run.js';
 
 const repoRoot = fileURLToPath(new URL('../../../..', import.meta.url));
 const launcher = path.join(repoRoot, 'scripts', 'dev', 'agent');
@@ -38,22 +42,22 @@ function launcherEnvironment(userHome: string): Record<string, string> {
   return { ...environment, HOME: userHome };
 }
 
+afterEach(endSourceRuns);
 afterAll(() => rmSync(home, { recursive: true, force: true }));
 
-describe('scripts/dev/agent', () => {
+// `scripts/dev/agent` is a POSIX shell script.
+describe.runIf(process.platform !== 'win32')('scripts/dev/agent', () => {
   it('is executable as a bare command', () => {
     expect(() => accessSync(launcher, constants.X_OK)).not.toThrow();
   });
 
-  it("runs this checkout's CLI", () => {
+  it("runs this checkout's CLI", async () => {
     const { version } = JSON.parse(
       readFileSync(path.join(repoRoot, 'packages', 'agent-cli', 'package.json'), 'utf8'),
     ) as { version: string };
-    const result = spawnSync(launcher, ['--version'], {
+    const result = await runSource(launcher, ['--version'], {
       cwd: home,
       env: launcherEnvironment(home),
-      encoding: 'utf8',
-      timeout: 60_000,
     });
 
     expect(result.status).toBe(0);
@@ -90,31 +94,7 @@ describe('scripts/dev/agent', () => {
         response.writeHead(500).end('Provider fixture failed');
       }
     });
-    const run = (args: string[]) =>
-      new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
-        const child = spawn(launcher, args, {
-          cwd: workspace,
-          env: environment,
-          stdio: ['ignore', 'pipe', 'pipe'],
-        });
-        let stdout = '';
-        let stderr = '';
-        const timer = setTimeout(() => child.kill('SIGKILL'), 60_000);
-        child.stdout.on('data', (chunk: Buffer) => {
-          stdout += chunk.toString();
-        });
-        child.stderr.on('data', (chunk: Buffer) => {
-          stderr += chunk.toString();
-        });
-        child.once('error', (error) => {
-          clearTimeout(timer);
-          reject(error);
-        });
-        child.once('close', (code) => {
-          clearTimeout(timer);
-          resolve({ code, stdout, stderr });
-        });
-      });
+    const run = (args: string[]) => runSource(launcher, args, { cwd: workspace, env: environment });
     try {
       mkdirSync(workspace, { recursive: true });
       mkdirSync(path.join(userHome, '.claude'), { recursive: true });
@@ -165,7 +145,7 @@ describe('scripts/dev/agent', () => {
       const prompt = 'Verify the launcher normal prompt.';
       const normal = await run(['-p', prompt, '--output-format', 'json']);
       const diagnostics = `Provider requests: ${requests.length}\n${normal.stdout}\n${normal.stderr}`;
-      expect(normal.code, diagnostics).toBe(0);
+      expect(normal.status, diagnostics).toBe(0);
       expect(serverFailure).toBeUndefined();
       expect(JSON.parse(normal.stdout.trim())).toMatchObject({
         type: 'result',
@@ -182,7 +162,7 @@ describe('scripts/dev/agent', () => {
 
       const count = requests.length;
       const slash = await run(['-p', '/help', '--output-format', 'json']);
-      expect(slash.code, slash.stderr).toBe(0);
+      expect(slash.status, slash.stderr).toBe(0);
       const help = JSON.parse(slash.stdout.trim()) as {
         type: string;
         subtype: string;
@@ -195,6 +175,7 @@ describe('scripts/dev/agent', () => {
     } finally {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
+      await stopTestWorkspaceBroker(state);
       rmSync(root, { recursive: true, force: true });
     }
   }, 190_000);

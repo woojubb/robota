@@ -4,17 +4,21 @@
  * the owner's settings opt that variable in.
  */
 
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingHttpHeaders } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { respond, type WireRequest } from './helpers/provider-wire-fixture.js';
-import { approveTestWorkspaceCommand, stopTestWorkspaceBroker } from './helpers/approve-test-workspace.js';
+import {
+  approveTestWorkspaceCommand,
+  stopTestWorkspaceBroker,
+} from './helpers/approve-test-workspace.js';
+import { endSourceRuns, runSource } from './helpers/source-run.js';
 
 const repoRoot = fileURLToPath(new URL('../../../..', import.meta.url));
 const launcher = path.join(repoRoot, 'scripts', 'dev', 'agent');
@@ -95,27 +99,7 @@ async function runScenario(userSettings: Record<string, unknown>): Promise<{
       response.writeHead(500).end('Provider fixture failed');
     }
   });
-  const run = (args: string[]) =>
-    new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
-      const child = spawn(launcher, args, {
-        cwd: workspace,
-        env: environment,
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
-      let stdout = '';
-      let stderr = '';
-      const timer = setTimeout(() => child.kill('SIGKILL'), 60_000);
-      child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
-      child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
-      child.once('error', (error) => {
-        clearTimeout(timer);
-        reject(error);
-      });
-      child.once('close', (code) => {
-        clearTimeout(timer);
-        resolve({ code, stdout, stderr });
-      });
-    });
+  const run = (args: string[]) => runSource(launcher, args, { cwd: workspace, env: environment });
   try {
     mkdirSync(workspace, { recursive: true });
     mkdirSync(state, { recursive: true });
@@ -158,14 +142,14 @@ async function runScenario(userSettings: Record<string, unknown>): Promise<{
       '--permission-mode',
       'bypassPermissions',
     ]);
-    expect(result.code, `${result.stdout}\n${result.stderr}`).toBe(0);
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
     expect(serverFailure).toBeUndefined();
     expect(JSON.parse(result.stdout.trim())).toMatchObject({
       subtype: 'success',
       result: 'PROBE_DONE',
     });
     const skill = await run(['-p', '/probe', '--output-format', 'json']);
-    expect(skill.code, `${skill.stdout}\n${skill.stderr}`).toBe(0);
+    expect(skill.status, `${skill.stdout}\n${skill.stderr}`).toBe(0);
     expect(JSON.parse(skill.stdout.trim())).toMatchObject({
       subtype: 'success',
       result: 'PROBE_DONE',
@@ -173,7 +157,7 @@ async function runScenario(userSettings: Record<string, unknown>): Promise<{
     // The provider commands check `$ENV:` credentials against the startup snapshot, not the
     // live env the runtime just emptied — so validation passes and the probe itself runs.
     const providerTest = await run(['-p', '/provider test openai', '--output-format', 'json']);
-    expect(providerTest.code, `${providerTest.stdout}\n${providerTest.stderr}`).toBe(0);
+    expect(providerTest.status, `${providerTest.stdout}\n${providerTest.stderr}`).toBe(0);
     return {
       providerTest: (JSON.parse(providerTest.stdout.trim()) as { result: string }).result,
       probe: readFileSync(path.join(workspace, 'probe.txt'), 'utf8'),
@@ -194,9 +178,12 @@ async function runScenario(userSettings: Record<string, unknown>): Promise<{
   }
 }
 
+// `scripts/dev/agent` is a POSIX shell script.
 describe.runIf(process.platform !== 'win32')(
   'provider credentials and the commands the runtime runs',
   () => {
+    afterEach(endSourceRuns);
+
     it('authenticates with the referenced credential but withholds it from a Bash command', async () => {
       const { probe, skillProbe, authorizations, providerTest, runtimeProbe, bashRuntimeProbe } =
         await runScenario({});

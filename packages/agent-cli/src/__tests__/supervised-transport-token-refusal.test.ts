@@ -11,7 +11,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { afterAll, describe, expect, it } from 'vitest';
+import type { ChildProcess } from 'node:child_process';
+
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 
 const repoRoot = fileURLToPath(new URL('../../../..', import.meta.url));
 const entry = path.join(repoRoot, 'packages', 'agent-cli', 'src', 'bin.ts');
@@ -21,6 +23,8 @@ const workspace = path.join(scratch, 'workspace');
 mkdirSync(home);
 mkdirSync(workspace);
 
+const started = new Set<ChildProcess>();
+afterEach(() => started.forEach((child) => child.kill('SIGKILL')));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 const SESSION_ID = '0f6c3a5e-8c1b-4d2a-9f3e-1a2b3c4d5e6f';
@@ -104,14 +108,14 @@ function startWithTokenPipe(
       },
     );
     let stderr = '';
-    // A runtime that hangs instead of refusing is reaped here, and fails the exit code assertion.
-    const reaper = setTimeout(() => child.kill('SIGKILL'), 30_000);
+    // A runtime that hangs instead of refusing fails the test's limit, and is ended after it.
+    started.add(child);
     child.stderr?.on('data', (chunk: Buffer) => {
       stderr += chunk.toString('utf8');
     });
     child.once('error', reject);
     child.once('close', (code) => {
-      clearTimeout(reaper);
+      started.delete(child);
       resolve({ code, stderr });
     });
     if (pipe !== undefined) {
