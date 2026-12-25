@@ -29,9 +29,33 @@ class FakeStdin extends EventEmitter {
   unref = vi.fn();
 }
 
+/** What happened, in order, and the moment each thing did: a test waits for an entry, not for time. */
+class Log {
+  readonly entries: string[] = [];
+  private readonly waiting = new Map<string, () => void>();
+
+  readonly add = (entry: string): void => {
+    this.entries.push(entry);
+    this.waiting.get(entry)?.();
+  };
+
+  has(entry: string): Promise<void> {
+    if (this.entries.includes(entry)) return Promise.resolve();
+    return new Promise((resolve) => this.waiting.set(entry, resolve));
+  }
+}
+
+/** Says when the key listener of the component that calls it, declared before, is attached and gone. */
+function useListenerLog(name: string, log: Log): void {
+  useEffect(() => {
+    log.add(`${name} listens`);
+    return () => log.add(`${name} is gone`);
+  }, [name, log]);
+}
+
 /** Stands in for the composer: it attaches its key listener, then says the app can take keys. */
-function Composer({ onKey }: { onKey: (key: string) => void }): null {
-  useKeyInput((input) => onKey(input));
+function Composer({ log }: { log: Log }): null {
+  useKeyInput((input) => log.add(`composer got ${input}`));
   const signalReady = useSignalInputReady();
   useEffect(() => {
     signalReady();
@@ -39,21 +63,15 @@ function Composer({ onKey }: { onKey: (key: string) => void }): null {
   return null;
 }
 
-/** Keeps Ink reading stdin the whole time, as the app-level key bindings do, and mounts the composer late. */
-function App({
-  onKey,
-  mountAfterMs,
-}: {
-  onKey: (key: string) => void;
-  mountAfterMs: number;
-}): React.ReactElement | null {
-  useKeyInput(() => undefined);
+let mountComposer: () => void = () => undefined;
+
+/** Keeps Ink reading stdin the whole time, as the app-level key bindings do; the test mounts the composer. */
+function App({ log }: { log: Log }): React.ReactElement | null {
+  useKeyInput((input) => log.add(`app got ${input}`));
+  useListenerLog('app', log);
   const [mounted, setMounted] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setMounted(true), mountAfterMs);
-    return () => clearTimeout(timer);
-  }, [mountAfterMs]);
-  return mounted ? <Composer onKey={onKey} /> : null;
+  mountComposer = () => setMounted(true);
+  return mounted ? <Composer log={log} /> : null;
 }
 
 /** A channel whose start the test settles by hand. */
@@ -71,25 +89,27 @@ function startingChannel(): { channel: ITuiAppChannelPort; settle: () => void } 
 /** One session's view: the real lifecycle hook, and a composer once its start has settled. */
 function SessionView({
   channel,
+  session,
   leaving,
-  onKey,
+  log,
 }: {
   channel: ITuiAppChannelPort;
+  session: number;
   leaving: boolean;
-  onKey: (key: string) => void;
+  log: Log;
 }): React.ReactElement | null {
-  useKeyInput(() => undefined);
+  useKeyInput((input, key) => log.add(`view ${session} got ${key.return ? 'Enter' : input}`));
+  useListenerLog(`view ${session}`, log);
   const { startPending } = useAppLifecycleState(channel);
-  return startPending || leaving ? null : <ViewComposer onKey={onKey} />;
+  return startPending || leaving ? null : <ViewComposer session={session} log={log} />;
 }
 
 /** The composer of a session view: only a key listener, the lifecycle hook signals the start. */
-function ViewComposer({ onKey }: { onKey: (key: string) => void }): null {
-  useKeyInput((input) => onKey(input));
+function ViewComposer({ session, log }: { session: number; log: Log }): null {
+  useKeyInput((input, key) => log.add(`composer got ${key.return ? 'Enter' : input}`));
+  useListenerLog(`composer ${session}`, log);
   return null;
 }
-
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe('keys typed while the app starts', () => {
   let instance: Instance | undefined;
@@ -109,11 +129,11 @@ describe('keys typed while the app starts', () => {
       onKeystroke: () => undefined,
     });
     const startSettled = proxy.deferInput();
-    const received: string[] = [];
+    const log = new Log();
     const stdout = Object.assign(new PassThrough(), { columns: 80, rows: 24, isTTY: false });
     instance = render(
       <InputReadinessProvider input={proxy} onReady={startSettled}>
-        <App onKey={(key) => received.push(key)} mountAfterMs={60} />
+        <App log={log} />
       </InputReadinessProvider>,
       {
         stdin: proxy.asInkStdin(),
@@ -124,14 +144,19 @@ describe('keys typed while the app starts', () => {
       },
     );
 
-    await wait(20);
+    await log.has('app listens');
     source.emit('data', Buffer.from('/'));
-    await wait(10);
     source.emit('data', Buffer.from('e'));
-    await vi.waitFor(() => expect(received).toEqual(['/', 'e']), { timeout: 2_000 });
+    mountComposer();
+    await log.has('composer got e');
 
     source.emit('data', Buffer.from('x'));
-    await vi.waitFor(() => expect(received).toEqual(['/', 'e', 'x']), { timeout: 2_000 });
+    await log.has('composer got x');
+    expect(log.entries.filter((entry) => entry.startsWith('composer'))).toEqual([
+      'composer got /',
+      'composer got e',
+      'composer got x',
+    ]);
   });
 
   it('are kept for the first start only: nothing typed during a session switch reaches the new view', async () => {
@@ -143,7 +168,7 @@ describe('keys typed while the app starts', () => {
       onKeystroke: () => undefined,
     });
     const startSettled = proxy.deferInput();
-    const received: string[] = [];
+    const log = new Log();
     const first = startingChannel();
     const second = startingChannel();
     let show: (next: { session: number; leaving: boolean }) => void = () => undefined;
@@ -154,8 +179,9 @@ describe('keys typed while the app starts', () => {
         <SessionView
           key={shown.session}
           channel={shown.session === 1 ? first.channel : second.channel}
+          session={shown.session}
           leaving={shown.leaving}
-          onKey={(key) => received.push(key)}
+          log={log}
         />
       );
     }
@@ -174,28 +200,31 @@ describe('keys typed while the app starts', () => {
     );
     const type = (text: string): boolean => source.emit('data', Buffer.from(text));
 
-    await wait(20);
     type('a');
     first.settle();
-    await vi.waitFor(() => expect(received).toEqual(['a']), { timeout: 2_000 });
+    await log.has('composer got a');
 
     // The old session is being stopped: its composer is gone and nothing holds keys.
     show({ session: 1, leaving: true });
-    await wait(30);
+    await log.has('composer 1 is gone');
     type('hel');
-    await wait(30);
+    await log.has('view 1 got hel');
     // The new session's view is mounted and its start is pending.
     show({ session: 2, leaving: false });
-    await wait(30);
+    await log.has('view 2 listens');
     type('lo');
-    await wait(30);
+    await log.has('view 2 got lo');
     type('\r');
-    await wait(30);
+    await log.has('view 2 got Enter');
     second.settle();
-    await wait(100);
-    expect(received).toEqual(['a']);
+    await log.has('composer 2 listens');
 
+    // Keys reach the composer in the order they were typed, so one that was kept comes before this.
     type('z');
-    await vi.waitFor(() => expect(received).toEqual(['a', 'z']), { timeout: 2_000 });
+    await log.has('composer got z');
+    expect(log.entries.filter((entry) => entry.startsWith('composer got'))).toEqual([
+      'composer got a',
+      'composer got z',
+    ]);
   });
 });
