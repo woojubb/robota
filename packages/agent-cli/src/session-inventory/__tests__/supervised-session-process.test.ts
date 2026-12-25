@@ -95,7 +95,7 @@ describe('detached supervised runtime', () => {
       survivors.close();
       remove();
     }
-  }, 30_000);
+  });
 
   it('forwards an explicit launch name from the owner without storing it in registration', async ({ signal: deadline }) => {
     const { scratch, root, remove } = createSupervisedTestRoot();
@@ -135,7 +135,7 @@ describe('detached supervised runtime', () => {
       }
       remove();
     }
-  }, 60_000);
+  });
 
   it('runs as a daemon that hands its owner the URL with the token piped to it, never its environment', async ({ signal: deadline }) => {
     const { scratch, root, remove } = createSupervisedTestRoot();
@@ -173,7 +173,7 @@ describe('detached supervised runtime', () => {
       }
       remove();
     }
-  }, 60_000);
+  });
 
   it('refuses to start a daemon whose WebSocket transport has no endpoint', async ({ signal: deadline }) => {
     const { scratch, root, remove } = createSupervisedTestRoot();
@@ -193,7 +193,7 @@ describe('detached supervised runtime', () => {
     } finally {
       remove();
     }
-  }, 60_000);
+  });
 
   it('refuses to start under a directory too long for its control socket, naming the directory and the fix', async ({ signal: deadline }) => {
     const { scratch, remove } = createSupervisedTestRoot();
@@ -213,7 +213,7 @@ describe('detached supervised runtime', () => {
     } finally {
       remove();
     }
-  }, 60_000);
+  });
 
   it('remains available after its launcher disconnects, then shuts down by owned ID', async ({ signal: deadline }) => {
     const { scratch, root, remove } = createSupervisedTestRoot();
@@ -257,7 +257,7 @@ describe('detached supervised runtime', () => {
       if (child?.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
       remove();
     }
-  }, 60_000);
+  });
 
   it('tells that no such session exists for the id of a runtime that has stopped, naming no path', async ({ signal: deadline }) => {
     const { scratch, root, remove } = createSupervisedTestRoot();
@@ -288,7 +288,7 @@ describe('detached supervised runtime', () => {
       }
       remove();
     }
-  }, 60_000);
+  });
 
   it('does not present a crashed supervisor as a controllable live session', async ({ signal: deadline }) => {
     const { scratch, root, remove } = createSupervisedTestRoot();
@@ -313,7 +313,7 @@ describe('detached supervised runtime', () => {
       if (child?.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
       remove();
     }
-  }, 30_000);
+  });
 
   it('a child that dies before readiness reports its benign stderr exactly', async ({ signal: deadline }) => {
     let child: ChildProcess | undefined;

@@ -88,7 +88,7 @@ it.skipIf(process.platform === 'win32')('starts the real secure CLI runtime and 
   client.close();
   spawnerKey.wipe();
   await stopped;
-}, 60_000);
+});
 
 it.runIf(process.platform === 'win32')('refuses secure conversation before starting a workspace broker', async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'sa-')));
@@ -104,4 +104,4 @@ it.runIf(process.platform === 'win32')('refuses secure conversation before start
   expect(code).toBe(1);
   expect(stderr).toContain('Secure conversations are unavailable on Windows');
   expect(existsSync(join(root, 'home', '.test-product', 'root-broker'))).toBe(false);
-}, 30_000);
+});

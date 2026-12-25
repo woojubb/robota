@@ -43,6 +43,5 @@ describe('supervised runtime inspector hardening', () => {
         remove();
       }
     },
-    30_000,
   );
 });

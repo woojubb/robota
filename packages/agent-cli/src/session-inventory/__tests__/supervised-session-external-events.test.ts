@@ -185,7 +185,7 @@ describe('external event grants on a supervised session', () => {
       }
       remove();
     }
-  }, 60_000);
+  });
 
   it('fails the start with a content-free reason when the session refuses a grant, leaving no child', async ({ signal: deadline }) => {
     const { scratch, root, remove } = createSupervisedTestRoot();
@@ -219,7 +219,7 @@ describe('external event grants on a supervised session', () => {
       if (child?.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
       remove();
     }
-  }, 60_000);
+  });
 
   it('refuses a start whose child reports other grants than it was handed', async ({ signal: deadline }) => {
     const { scratch, root, remove } = createSupervisedTestRoot();
@@ -245,5 +245,5 @@ describe('external event grants on a supervised session', () => {
       if (child?.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
       remove();
     }
-  }, 30_000);
+  });
 });
