@@ -85,7 +85,7 @@ describe('createModelPermissionClassifier', () => {
     );
 
     expect(verdict).toEqual({ decision: 'block', reason: 'unknown remote' });
-    expect(readGitRemotes).toHaveBeenCalledExactlyOnceWith('/w/project');
+    expect(readGitRemotes).toHaveBeenCalledExactlyOnceWith('/w/project', undefined);
     const [messages, chatOptions] = provider.chat.mock.calls[0]! as [
       TUniversalMessage[],
       Record<string, unknown>,
@@ -120,6 +120,34 @@ describe('the git remotes the classifier names', () => {
     );
     const [messages] = provider.chat.mock.calls[0]! as [TUniversalMessage[]];
     expect(messages[1]!.content).toContain('the git remotes (none)');
+  });
+
+  it('are read again after a cancelled call ended the read', async () => {
+    const provider = providerAnswering('{"decision":"allow","reason":"local"}');
+    const cancelled = new AbortController();
+    const readGitRemotes = vi
+      .fn<(cwd: string, signal?: AbortSignal) => Promise<string[]>>()
+      .mockImplementationOnce(async (_cwd, signal) => {
+        cancelled.abort();
+        signal?.throwIfAborted();
+        return [];
+      })
+      .mockResolvedValueOnce(REMOTE_URLS);
+    const classifier = createModelPermissionClassifier({ cwd: '/w/project', readGitRemotes });
+    const call = { toolName: 'Bash', toolArgs: { command: 'ls' }, cwd: '/w/project' };
+    const { sideCall } = createSideCallPort(provider);
+
+    await expect(classifier.classify(call, sideCall, cancelled.signal)).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    expect(provider.chat).not.toHaveBeenCalled();
+    await classifier.classify(call, sideCall);
+    await classifier.classify(call, sideCall);
+
+    expect(readGitRemotes).toHaveBeenCalledTimes(2);
+    for (const [messages] of provider.chat.mock.calls as unknown as [TUniversalMessage[]][]) {
+      expect(messages[1]!.content).toContain('git@github.com:me/repo.git');
+    }
   });
 
   it('are none when the host lists none', async () => {

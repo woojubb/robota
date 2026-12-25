@@ -185,19 +185,35 @@ export class ScriptedSessionHarness {
   /** The real session under test. */
   readonly session: InteractiveSession;
   /** Message arrays of every provider chat() call, in order, for request assertions. */
-  readonly requests: TUniversalMessage[][];
+  readonly requests: TUniversalMessage[][] = [];
   /** The tool schemas each provider chat() call carried, in order, as the provider was sent them. */
-  readonly requestTools: Array<IChatOptions['tools']>;
+  readonly requestTools: Array<IChatOptions['tools']> = [];
 
   private readonly events = new Map<TInteractiveEventName, unknown[][]>();
   private readonly completions: IExecutionResult[] = [];
-  private readonly sessionStore?: IInteractiveSessionStore;
+  private sessionStore?: IInteractiveSessionStore;
   private readonly ownsWorkspace: boolean;
   private disposed = false;
 
   constructor(options: IScriptedSessionOptions) {
+    const modes = [options.turns, options.cassette, options.record].filter(
+      (mode) => mode !== undefined,
+    );
+    if (modes.length !== 1) {
+      throw new Error('scriptedSession requires exactly one of `turns`, `cassette`, or `record`.');
+    }
     this.ownsWorkspace = options.cwd === undefined;
     this.cwd = options.cwd ?? realpathSync(mkdtempSync(join(tmpdir(), 'agent-fxn-')));
+    try {
+      this.session = this.startSession(options);
+    } catch (error) {
+      // Nobody can dispose of a harness that was never built.
+      this.removeOwnWorkspace();
+      throw error;
+    }
+  }
+
+  private startSession(options: IScriptedSessionOptions): InteractiveSession {
     if (this.ownsWorkspace) {
       for (const [relPath, content] of Object.entries(options.files ?? {})) {
         const abs = join(this.cwd, relPath);
@@ -206,12 +222,6 @@ export class ScriptedSessionHarness {
       }
     }
 
-    const modes = [options.turns, options.cassette, options.record].filter(
-      (mode) => mode !== undefined,
-    );
-    if (modes.length !== 1) {
-      throw new Error('scriptedSession requires exactly one of `turns`, `cassette`, or `record`.');
-    }
     let base: IAIProvider;
     if (options.cassette) {
       base = createReplayProvider({
@@ -229,8 +239,6 @@ export class ScriptedSessionHarness {
       base = createScriptedProvider(this.substituteWorkspacePath(options.turns ?? [])).provider;
     }
     // Capture every scripted or cassette request uniformly.
-    this.requests = [];
-    this.requestTools = [];
     const provider: IAIProvider = {
       ...base,
       chat: async (messages, chatOptions) => {
@@ -253,7 +261,7 @@ export class ScriptedSessionHarness {
       };
       writeFileSync(userSettingsPath, JSON.stringify(settings), 'utf8');
     }
-    this.session = new InteractiveSession({
+    const session = new InteractiveSession({
       host: createTestFrameworkHost(),
       cwd: this.cwd,
       provider,
@@ -302,7 +310,7 @@ export class ScriptedSessionHarness {
     });
 
     for (const name of COLLECTED_EVENTS) {
-      this.session.on(name, ((...args: unknown[]) => {
+      session.on(name, ((...args: unknown[]) => {
         this.record(name, args);
         if (name === 'complete' || name === 'interrupted') {
           this.completions.push(args[0] as IExecutionResult);
@@ -316,12 +324,13 @@ export class ScriptedSessionHarness {
     // model-issued question fails closed (each question `cancelled`) — the headless no-human path.
     if (options.askHandler) {
       const askHandler = options.askHandler;
-      this.session.on('ask_request', ({ id, request }) => {
+      session.on('ask_request', ({ id, request }) => {
         void Promise.resolve(askHandler(request))
-          .then((response) => this.session.resolveAsk(id, response))
-          .catch(() => this.session.resolveAsk(id, { type: 'cancelled' }));
+          .then((response) => session.resolveAsk(id, response))
+          .catch(() => session.resolveAsk(id, { type: 'cancelled' }));
       });
     }
+    return session;
   }
 
   /**
@@ -536,9 +545,13 @@ export class ScriptedSessionHarness {
     if (this.disposed) return;
     this.disposed = true;
     await this.session.shutdown({ reason: 'other', message: 'functional test complete' });
-    // Only remove a workspace this harness created — a shared/injected `cwd` (resume/fork) is the
-    // caller's to clean up. Nothing the session started writes there after its shutdown, so a removal
-    // that fails is a defect to see, not to retry.
+    // Nothing the session started writes there after its shutdown, so a removal that fails is a defect
+    // to see, not to retry.
+    this.removeOwnWorkspace();
+  }
+
+  /** Removes a workspace this harness made; a `cwd` it was given (resume, fork) is its caller's. */
+  private removeOwnWorkspace(): void {
     if (this.ownsWorkspace) rmSync(this.cwd, { recursive: true, force: true });
   }
 }

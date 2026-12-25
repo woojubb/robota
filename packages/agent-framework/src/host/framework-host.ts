@@ -62,10 +62,11 @@ export interface IFrameworkHost {
   readonly git?: IGitProcessPort;
   /**
    * Lists the remotes of `cwd`'s repository for the permission classifier; absent, none is known.
+   * Rejects when `signal`, the cancellation of the call being judged, ends the read before it is done.
    * Separate from `git` because it must see the environment a judged `git push` runs in, where
    * `git` runs in a scrubbed one.
    */
-  readonly readGitRemotes?: (cwd: string) => Promise<string[]>;
+  readonly readGitRemotes?: (cwd: string, signal?: AbortSignal) => Promise<string[]>;
   /** Builds the executors that run a hook's handlers; absent, none run and a declared hook is refused. */
   readonly createHookExecutors?: (options: { shell?: string }) => IHookTypeExecutor[];
   /**
