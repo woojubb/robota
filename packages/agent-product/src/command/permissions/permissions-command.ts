@@ -75,25 +75,32 @@ function executeRemove(context: ICommandHostAdapterAccess, args: string): IComma
       success: false,
     };
   }
-  const removeRule = context.getCommandHostAdapters?.().permissionRules?.removeRule;
-  if (removeRule === undefined) {
+  const rules = context.getCommandHostAdapters?.().permissionRules;
+  if (rules?.removeRule === undefined) {
     return { message: 'Permission rules cannot be changed on this host.', success: false };
   }
   const { scope, kind, pattern } = removal;
-  if (!removeRule(removal)) {
+  const rule = `${kind} rule "${pattern}"`;
+  const removed = rules.removeRule(removal);
+  // One scope may be read from several files, of which the host changes one, and a rule may stand in
+  // more than one file.
+  const declaredIn = rules.readLayers().filter((layer) => layer[kind].includes(pattern));
+  if (!removed) {
+    const files = declaredIn.filter((layer) => layer.scope === scope).map((layer) => layer.source);
     return {
       message:
-        `There is no ${kind} rule "${pattern}" in the ${scope} settings ` +
-        'this host can change.',
+        files.length > 0
+          ? `This host does not change ${files.join(', ')}. Delete the ${rule} by editing the file.`
+          : `There is no ${rule} in the ${scope} settings.`,
       success: false,
     };
   }
-  return {
-    message:
-      `Removed the ${kind} rule "${pattern}" from the ${scope} settings, ` +
-      'for sessions that start from now on. This one keeps it.',
-    success: true,
-  };
+  const others = declaredIn.map((layer) => layer.source).join(', ');
+  const effect =
+    declaredIn.length > 0
+      ? `It still applies, because it also stands in ${others}.`
+      : 'Sessions that start from now on do not have it; this one keeps it.';
+  return { message: `Removed the ${rule} from the ${scope} settings. ${effect}`, success: true };
 }
 
 export function executePermissionsCommand(

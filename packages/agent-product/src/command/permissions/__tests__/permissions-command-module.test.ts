@@ -306,8 +306,8 @@ describe('createPermissionsCommandModule', () => {
     expect(removed).toEqual({
       success: true,
       message:
-        'Removed the deny rule "Bash(rm -rf *)" from the user settings, for sessions that start ' +
-        'from now on. This one keeps it.',
+        'Removed the deny rule "Bash(rm -rf *)" from the user settings. ' +
+        'Sessions that start from now on do not have it; this one keeps it.',
     });
     expect(context.setPermissionMode).not.toHaveBeenCalled();
   });
@@ -324,7 +324,7 @@ describe('createPermissionsCommandModule', () => {
     );
     expect(missing).toEqual({
       success: false,
-      message: 'There is no ask rule "Read" in the project settings this host can change.',
+      message: 'There is no ask rule "Read" in the project settings.',
     });
 
     const readOnly = await executor.execute(
@@ -335,6 +335,37 @@ describe('createPermissionsCommandModule', () => {
     expect(readOnly).toEqual({
       success: false,
       message: 'Permission rules cannot be changed on this host.',
+    });
+  });
+
+  it('names the other files that declare the rule, whether it removed one or none', async () => {
+    const executor = new SystemCommandExecutor([
+      ...(createPermissionsCommandModule().systemCommands ?? []),
+    ]);
+    const shared = { scope: 'user', allow: ['Bash(git push *)'], deny: [], ask: [] };
+    const layers = [
+      { ...shared, source: '~/.shared/settings.json' },
+      { ...shared, source: '.fixture-state/settings.json', scope: 'project' },
+    ];
+    const run = (removeRule: () => boolean) =>
+      executor.execute(
+        'permissions',
+        createCommandHostContext({ layers, removeRule }),
+        'remove user allow Bash(git push *)',
+      );
+
+    expect(await run(() => true)).toEqual({
+      success: true,
+      message:
+        'Removed the allow rule "Bash(git push *)" from the user settings. It still applies, ' +
+        'because it also stands in ~/.shared/settings.json, .fixture-state/settings.json.',
+    });
+    // Nothing was removed, so only the scope that was named is of interest.
+    expect(await run(() => false)).toEqual({
+      success: false,
+      message:
+        'This host does not change ~/.shared/settings.json. ' +
+        'Delete the allow rule "Bash(git push *)" by editing the file.',
     });
   });
 
