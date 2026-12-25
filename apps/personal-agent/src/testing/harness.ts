@@ -27,7 +27,7 @@ export interface IHarness {
   readonly local: ILocalMode;
   readonly capabilities: IPersonalCapabilities;
   /** Submit a prompt over the HTTP API and return the SSE events it streamed. */
-  submit(prompt: string, options?: { receivePrompts?: boolean }): Promise<ISubmitResult>;
+  submit(prompt: string): Promise<ISubmitResult>;
   /**
    * Submit as a client that answers permission prompts: each one is shown to `decide`, and its
    * answer is sent back. Returns the turn and the prompts that were asked.
@@ -193,20 +193,34 @@ export async function startHarness(
   });
   await capabilities.attach(local.agent, { conversations: local.conversations });
   const auth = { authorization: `Bearer ${local.httpToken}` };
-  async function submit(
+  /** One turn. With `onPrompt` the client takes the permission prompts, each as the stream brings it. */
+  async function takeTurn(
     prompt: string,
-    submitOptions: { receivePrompts?: boolean } = {},
+    onPrompt?: (event: IPromptEvent) => Promise<void>,
   ): Promise<ISubmitResult> {
     const res = await fetch(`${local.httpUrl}/submit`, {
       method: 'POST',
       headers: { ...auth, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        prompt,
-        ...(submitOptions.receivePrompts === true && { receivePrompts: true }),
-      }),
+      body: JSON.stringify({ prompt, ...(onPrompt !== undefined && { receivePrompts: true }) }),
     });
-    const raw = await res.text();
-    const events = parseSse(raw);
+    const events: ISubmitEvent[] = [];
+    const decoder = new TextDecoder();
+    let unread = '';
+    const read = async (arrived: string): Promise<void> => {
+      for (const event of parseSse(arrived)) {
+        events.push(event);
+        if (event.event === 'permission_request') await onPrompt?.(event.data as IPromptEvent);
+      }
+    };
+    for await (const chunk of res.body ?? []) {
+      unread += decoder.decode(chunk, { stream: true });
+      const whole = unread.lastIndexOf('\n\n') + 2;
+      if (whole < 2) continue;
+      const arrived = unread.slice(0, whole);
+      unread = unread.slice(whole);
+      await read(arrived);
+    }
+    await read(unread);
     const text = events
       .filter((event) => event.event === 'text_delta')
       .map((event) => {
@@ -221,31 +235,18 @@ export async function startHarness(
     model,
     local,
     capabilities,
-    submit,
+    submit: (prompt) => takeTurn(prompt),
     async submitAnswering(prompt, decide) {
-      const turn = submit(prompt, { receivePrompts: true });
       const prompts: IPromptEvent[] = [];
-      const answered = new Set<string>();
-      let done = false;
-      void turn.finally(() => {
-        done = true;
+      const turn = await takeTurn(prompt, async (event) => {
+        prompts.push(event);
+        await fetch(`${local.httpUrl}/prompts/${encodeURIComponent(event.id)}`, {
+          method: 'POST',
+          headers: { ...auth, 'content-type': 'application/json' },
+          body: JSON.stringify({ result: decide(event) }),
+        });
       });
-      while (!done) {
-        const open = await fetch(`${local.httpUrl}/prompts`, { headers: auth });
-        const body = (await open.json()) as { prompts?: { type: string; event: IPromptEvent }[] };
-        for (const entry of body.prompts ?? []) {
-          if (entry.type !== 'permission_request' || answered.has(entry.event.id)) continue;
-          answered.add(entry.event.id);
-          prompts.push(entry.event);
-          await fetch(`${local.httpUrl}/prompts/${encodeURIComponent(entry.event.id)}`, {
-            method: 'POST',
-            headers: { ...auth, 'content-type': 'application/json' },
-            body: JSON.stringify({ result: decide(entry.event) }),
-          });
-        }
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
-      return { ...(await turn), prompts };
+      return { ...turn, prompts };
     },
     async get(path) {
       const res = await fetch(`${local.httpUrl}${path}`, { headers: auth });
