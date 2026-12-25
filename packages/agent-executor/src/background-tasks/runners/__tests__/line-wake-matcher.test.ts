@@ -5,6 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { MAX_LINE_PIECE_LENGTH } from '../../line-cutter.js';
 import { createLineWakeMatcher } from '../line-wake-matcher.js';
 
 describe('createLineWakeMatcher', () => {
@@ -47,6 +48,22 @@ describe('createLineWakeMatcher', () => {
     matcher.push('ER'); // partial — no newline
     expect(wakes).toHaveLength(0);
     matcher.push('ROR: boom\n'); // completes the line
+    expect(wakes).toHaveLength(1);
+  });
+
+  it('a line that never ends is matched piece by piece, so what is held of it stays bounded', () => {
+    const wakes: string[] = [];
+    const matcher = createLineWakeMatcher({
+      matchPattern: 'ERROR',
+      agentInstruction: 'x',
+      emit: (instruction) => wakes.push(instruction),
+    });
+
+    matcher.push(`${'.'.repeat(MAX_LINE_PIECE_LENGTH - 2)}ERROR`); // the cut falls inside the word
+    matcher.push('.'.repeat(MAX_LINE_PIECE_LENGTH));
+    expect(wakes).toHaveLength(0);
+
+    matcher.push(`ERROR${'.'.repeat(MAX_LINE_PIECE_LENGTH)}`);
     expect(wakes).toHaveLength(1);
   });
 

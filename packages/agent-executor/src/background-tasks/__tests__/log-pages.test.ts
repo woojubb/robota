@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { MAX_LINE_PIECE_LENGTH } from '../line-cutter.js';
 import {
   appendPrefixedLogLines,
   createBackgroundTaskLogPage,
@@ -101,6 +102,41 @@ describe('log lines of an output stream', () => {
 
     expect(lines).toEqual(['[stdout] last \uFFFD']);
     expect(stdout.unfinishedLine()).toBeUndefined();
+  });
+
+  it('cuts a line longer than an entry may be at the same places however it arrives', () => {
+    const pair = '\u{1F600}';
+    const max = MAX_LINE_PIECE_LENGTH;
+    const bytes = Buffer.from(
+      [
+        `${'a'.repeat(max - 1)}${pair}${'b'.repeat(max)}`,
+        `${'c'.repeat(max)}\r`,
+        `${'d'.repeat(max - 1)}\r`,
+        `${'e'.repeat(max)}f`,
+      ].join('\n'),
+    );
+
+    for (const chunkSize of [bytes.length, 4096, 1]) {
+      const lines: string[] = [];
+      const stdout = createLogLineAssembler(lines, '');
+      for (let at = 0; at < bytes.length; at += chunkSize) {
+        stdout.push(bytes.subarray(at, at + chunkSize));
+      }
+      expect(stdout.unfinishedLine()).toBe('[] f');
+      stdout.flush();
+
+      expect(lines).toEqual(
+        [
+          'a'.repeat(max - 1),
+          `${pair}${'b'.repeat(max - 2)}`,
+          'bb',
+          'c'.repeat(max),
+          'd'.repeat(max - 1),
+          'e'.repeat(max),
+          'f',
+        ].map((text) => `[] ${text}`),
+      );
+    }
   });
 
   it('shows an unfinished line at the end of the log and gives it whole to a reader who reads on', () => {

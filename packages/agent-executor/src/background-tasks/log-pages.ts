@@ -1,5 +1,7 @@
 import { utf8ByteLength } from '@robota-sdk/agent-core';
 
+import { createLineCutter } from './line-cutter.js';
+
 import type { IBackgroundTaskLogCursor, IBackgroundTaskLogPage } from './types.js';
 
 const DEFAULT_TRUNCATION_MARKER = '\n[output truncated]\n';
@@ -55,40 +57,42 @@ export function appendPrefixedLogLines(lines: string[], source: string, text: st
   }
 }
 
-/** Turns one output stream into log lines, wherever the pipe cut it into chunks. */
+/**
+ * Turns one output stream into log entries, wherever the pipe cut it into chunks: one entry per line,
+ * and one per piece of a line that is longer than an entry may be.
+ */
 export interface ILogLineAssembler {
-  /** Log the lines this chunk ends. Returns its text, less a character the chunk leaves unfinished. */
+  /** Log the entries this chunk completes. Returns its text, less a character the chunk leaves unfinished. */
   push(chunk: Uint8Array): string;
   /** Log what the stream ended on without a newline. Returns the text no chunk completed. */
   flush(): string;
-  /** The line still being written, as the log will show it. */
+  /** The entry still being written, as the log will show it. */
   unfinishedLine(): string | undefined;
 }
 
 export function createLogLineAssembler(lines: string[], source: string): ILogLineAssembler {
   // Not Node's StringDecoder: this module is part of the platform-neutral entry.
   const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
-  let tail = '';
+  const cutter = createLineCutter((piece, endsLine) =>
+    appendPrefixedLogLines(lines, source, endsLine ? `${piece}\n` : piece),
+  );
 
   return {
     push(chunk: Uint8Array): string {
       const text = decoder.decode(chunk, { stream: true });
-      const lastBreak = text.lastIndexOf('\n');
-      if (lastBreak === -1) {
-        tail += text;
-        return text;
-      }
-      appendPrefixedLogLines(lines, source, tail + text.slice(0, lastBreak + 1));
-      tail = text.slice(lastBreak + 1);
+      cutter.push(text);
       return text;
     },
     flush(): string {
       const text = decoder.decode();
-      appendPrefixedLogLines(lines, source, tail + text);
-      tail = '';
+      cutter.push(text);
+      cutter.flush();
       return text;
     },
-    unfinishedLine: () => (tail.length > 0 ? `[${source}] ${tail}` : undefined),
+    unfinishedLine(): string | undefined {
+      const text = cutter.unfinished();
+      return text.length > 0 ? `[${source}] ${text}` : undefined;
+    },
   };
 }
 
@@ -110,8 +114,8 @@ export function createBackgroundTaskLogPage(
 
 /**
  * A page of a log whose streams may stand inside a line. The page that reaches the end also shows
- * each unfinished line, after the finished ones, but no cursor counts it: a reader who reads on from
- * its last cursor meets that line whole, once, however much the other stream has logged meanwhile.
+ * each unfinished entry, after the finished ones, but no cursor counts it: a reader who reads on from
+ * its last cursor meets that entry whole, once, however much the other stream has logged meanwhile.
  */
 export function createStreamingTaskLogPage(
   taskId: string,
