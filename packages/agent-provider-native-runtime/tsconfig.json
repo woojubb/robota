@@ -4,5 +4,5 @@
     "outDir": "dist",
     "rootDir": "."
   },
-  "include": ["src", "vitest.qualification.config.ts"]
+  "include": ["src"]
 }
