@@ -411,44 +411,49 @@ export function createDeviceMeshHost(options: IDeviceMeshHostOptions): IDeviceMe
     sources = describeSources(settings, lan !== undefined, ownRelay !== undefined);
     let opened: IDeviceMeshEndpoint;
     try {
-      const store = options.store ?? createHostCredentialStore({
-        root,
-        serviceNamespace: options.productRuntime.config.credentials.serviceNamespace,
-        notify: () => undefined,
-      }).store;
-      // The mesh host as a whole opens under one row: its node, LAN listener, relay, DHT and mDNS.
-      opened = await startListener(SECURE_SURFACES['device-mesh'], productSecureMode(options.productRuntime), () =>
-        (options.open ?? openDeviceMesh)({
+      const store =
+        options.store ??
+        createHostCredentialStore({
           root,
-          store,
-          cryptoContext: options.productRuntime.cryptoContext,
-          credentialServiceNamespace: options.productRuntime.config.credentials.serviceNamespace,
-          localPolicy: settings.policy,
-          ...(ownRelay !== undefined ? { relay: ownRelay } : {}),
-          ...(lan !== undefined ? { lan } : {}),
-          ...(internet
-            ? {
-                internet: {
-                  settings: settings.internet,
-                  // Said once: public infrastructure that keeps failing would repeat itself.
-                  onError: (error: Error) => {
-                    if (internetErrorSaid) return;
-                    internetErrorSaid = true;
-                    report(
-                      `Part of the device mesh beyond the local network failed; the rest still ` +
-                        `works: ${error.message}`,
-                    );
+          serviceNamespace: options.productRuntime.config.credentials.serviceNamespace,
+          notify: () => undefined,
+        }).store;
+      // The mesh host as a whole opens under one row: its node, LAN listener, relay, DHT and mDNS.
+      opened = await startListener(
+        SECURE_SURFACES['device-mesh'],
+        productSecureMode(options.productRuntime),
+        () =>
+          (options.open ?? openDeviceMesh)({
+            root,
+            store,
+            cryptoContext: options.productRuntime.cryptoContext,
+            credentialServiceNamespace: options.productRuntime.config.credentials.serviceNamespace,
+            localPolicy: settings.policy,
+            ...(ownRelay !== undefined ? { relay: ownRelay } : {}),
+            ...(lan !== undefined ? { lan } : {}),
+            ...(internet
+              ? {
+                  internet: {
+                    settings: settings.internet,
+                    // Said once: public infrastructure that keeps failing would repeat itself.
+                    onError: (error: Error) => {
+                      if (internetErrorSaid) return;
+                      internetErrorSaid = true;
+                      report(
+                        `Part of the device mesh beyond the local network failed; the rest still ` +
+                          `works: ${error.message}`,
+                      );
+                    },
                   },
-                },
-              }
-            : {}),
-          ...(operatorApprover !== undefined ? { operatorApprover } : {}),
-          ...(options.connectTimeoutMs !== undefined
-            ? { connectTimeoutMs: options.connectTimeoutMs }
-            : {}),
-          // A list that could not be saved is taken again from the next peer that has it.
-          onError: () => undefined,
-        }),
+                }
+              : {}),
+            ...(operatorApprover !== undefined ? { operatorApprover } : {}),
+            ...(options.connectTimeoutMs !== undefined
+              ? { connectTimeoutMs: options.connectTimeoutMs }
+              : {}),
+            // A list that could not be saved is taken again from the next peer that has it.
+            onError: () => undefined,
+          }),
       );
     } catch (error) {
       ownRelay?.close();

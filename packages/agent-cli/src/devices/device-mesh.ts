@@ -357,7 +357,9 @@ export async function openDeviceMesh(
     );
   }
   const keys = await loadDevicePrivateKeys(
-    options.store, options.credentialServiceNamespace, state.deviceCertificate,
+    options.store,
+    options.credentialServiceNamespace,
+    state.deviceCertificate,
   );
   if (keys === undefined) {
     throw new DeviceIdentityError(
@@ -373,9 +375,10 @@ export async function openDeviceMesh(
       startedAt: now(),
     });
   let descriptor = await describe();
-  const internet = options.internet === undefined
-    ? {}
-    : await startInternet(options.cryptoContext, options.internet, directory);
+  const internet =
+    options.internet === undefined
+      ? {}
+      : await startInternet(options.cryptoContext, options.internet, directory);
   // Beyond the local network needs the direct endpoint too: DHT records point at it. Without a relay
   // of the user's own, the local network is the way left.
   const lan: IDeviceMeshLanOptions | undefined =
@@ -434,8 +437,8 @@ export async function openDeviceMesh(
         : {}),
       onListsAdopted: (update) => {
         // A list that cannot be saved is adopted again from the next peer that has it; say so meanwhile.
-        void saveAdoptedLists(options.cryptoContext, directory, options.root, update, now()).catch((error: unknown) =>
-          options.onError?.(error),
+        void saveAdoptedLists(options.cryptoContext, directory, options.root, update, now()).catch(
+          (error: unknown) => options.onError?.(error),
         );
       },
       ...(dht !== undefined ? { fetchLatestLists: (signal) => dht.latestLists(signal) } : {}),

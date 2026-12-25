@@ -92,7 +92,11 @@ const endpoints: IDeviceMeshEndpoint[] = [];
 /** The desktop enrols with every capability in its certificate, so only local policy narrows it. */
 async function enrolDesktop(): Promise<string> {
   const held = stateOf(laptop);
-  const signingKey = await loadSigningKey(laptop.store, laptop.productRuntime.config.credentials.serviceNamespace, held.signingKeyCertificate);
+  const signingKey = await loadSigningKey(
+    laptop.store,
+    laptop.productRuntime.config.credentials.serviceNamespace,
+    held.signingKeyCertificate,
+  );
   if (signingKey === undefined) throw new Error('no signing key');
   const [sign, ka] = await Promise.all([
     generateDeviceSignKeyPair(true),
@@ -114,7 +118,9 @@ async function enrolDesktop(): Promise<string> {
     devices: [...held.roster.devices, certificate],
   });
   writeIdentityState(laptop.directory, { ...held, roster }, laptop.root);
-  const keys = deviceIdentityCredentialKeys(desktop.productRuntime.config.credentials.serviceNamespace);
+  const keys = deviceIdentityCredentialKeys(
+    desktop.productRuntime.config.credentials.serviceNamespace,
+  );
   await storeKeyPair(desktop.store, keys.deviceSign, sign);
   await storeKeyPair(desktop.store, keys.deviceKeyAgreement, ka);
   writeIdentityState(
@@ -327,7 +333,11 @@ describe('the device mesh, turned on in two HOMEs', () => {
         onOutcome: (_from, outcome) => outcomes.push(outcome.received ? 'saved' : 'refused'),
       },
     });
-    const keys = await loadDevicePrivateKeys(laptop.store, laptop.productRuntime.config.credentials.serviceNamespace, stateOf(laptop).deviceCertificate);
+    const keys = await loadDevicePrivateKeys(
+      laptop.store,
+      laptop.productRuntime.config.credentials.serviceNamespace,
+      stateOf(laptop).deviceCertificate,
+    );
     if (keys === undefined) throw new Error('no keys');
     const record: IInteractiveSessionRecord = {
       id: 'session-laptop',

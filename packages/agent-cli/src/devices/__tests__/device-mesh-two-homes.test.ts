@@ -130,7 +130,11 @@ function service(home: IHome) {
  */
 async function enrolDesktop(): Promise<string> {
   const held = stateOf(laptop);
-  const signingKey = await loadSigningKey(laptop.store, laptop.productRuntime.config.credentials.serviceNamespace, held.signingKeyCertificate);
+  const signingKey = await loadSigningKey(
+    laptop.store,
+    laptop.productRuntime.config.credentials.serviceNamespace,
+    held.signingKeyCertificate,
+  );
   if (signingKey === undefined) throw new Error('no signing key');
   const [sign, ka] = await Promise.all([
     generateDeviceSignKeyPair(true),
@@ -152,7 +156,9 @@ async function enrolDesktop(): Promise<string> {
     devices: [...held.roster.devices, certificate],
   });
   writeIdentityState(laptop.directory, { ...held, roster }, laptop.root);
-  const keys = deviceIdentityCredentialKeys(desktop.productRuntime.config.credentials.serviceNamespace);
+  const keys = deviceIdentityCredentialKeys(
+    desktop.productRuntime.config.credentials.serviceNamespace,
+  );
   await storeKeyPair(desktop.store, keys.deviceSign, sign);
   await storeKeyPair(desktop.store, keys.deviceKeyAgreement, ka);
   writeIdentityState(
@@ -549,7 +555,11 @@ describe('device mesh between two HOMEs', () => {
       });
       // The laptop takes hand-offs too, so a pull reaches a receiver that could take one.
       acceptDeviceChannels(toDesktop, { handoff: receiverAt(laptop, laptopId, () => true) });
-      const keys = await loadDevicePrivateKeys(laptop.store, laptop.productRuntime.config.credentials.serviceNamespace, stateOf(laptop).deviceCertificate);
+      const keys = await loadDevicePrivateKeys(
+        laptop.store,
+        laptop.productRuntime.config.credentials.serviceNamespace,
+        stateOf(laptop).deviceCertificate,
+      );
       if (keys === undefined) throw new Error('no laptop keys');
       const signer = { userId: stateOf(laptop).userId, signPrivateKey: keys.signPrivateKey };
       return { toDesktop, toLaptop, desktopId, laptopId, asked, store, outcomes, signer };
@@ -575,7 +585,13 @@ describe('device mesh between two HOMEs', () => {
           offeredAt: clock,
         },
         mintGrant: (manifest, fingerprint) =>
-          mintHandoffGrant(laptop.productRuntime.cryptoContext, signer, manifest, fingerprint, Date.now()),
+          mintHandoffGrant(
+            laptop.productRuntime.cryptoContext,
+            signer,
+            manifest,
+            fingerprint,
+            Date.now(),
+          ),
         onReadOnly,
       });
     }
@@ -684,7 +700,11 @@ describe('device mesh between two HOMEs', () => {
 
 describe('saving lists a peer handed over', () => {
   async function laptopSigningKey() {
-    const key = await loadSigningKey(laptop.store, laptop.productRuntime.config.credentials.serviceNamespace, stateOf(laptop).signingKeyCertificate);
+    const key = await loadSigningKey(
+      laptop.store,
+      laptop.productRuntime.config.credentials.serviceNamespace,
+      stateOf(laptop).signingKeyCertificate,
+    );
     if (key === undefined) throw new Error('no signing key');
     return key;
   }
@@ -698,7 +718,13 @@ describe('saving lists a peer handed over', () => {
       revokedDeviceIds: [],
     });
     await expect(
-      saveAdoptedLists(laptop.productRuntime.cryptoContext, laptop.directory, laptop.root, { revocation: older, marks: {} }, clock),
+      saveAdoptedLists(
+        laptop.productRuntime.cryptoContext,
+        laptop.directory,
+        laptop.root,
+        { revocation: older, marks: {} },
+        clock,
+      ),
     ).resolves.toBe(false);
     expect(stateOf(laptop).revocation.sig).toBe(before.revocation.sig);
   });
@@ -711,7 +737,13 @@ describe('saving lists a peer handed over', () => {
       signingKeyId: 'x'.repeat(43),
     };
     await expect(
-      saveAdoptedLists(laptop.productRuntime.cryptoContext, laptop.directory, laptop.root, { revocation: foreign, marks: {} }, clock),
+      saveAdoptedLists(
+        laptop.productRuntime.cryptoContext,
+        laptop.directory,
+        laptop.root,
+        { revocation: foreign, marks: {} },
+        clock,
+      ),
     ).resolves.toBe(false);
     expect(stateOf(laptop).revocation.sig).toBe(before.revocation.sig);
   });
