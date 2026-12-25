@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, expectTypeOf, it, vi } from 'vitest';
 
 import type { IOwnerHandover } from '@robota-sdk/agent-keyring';
 
@@ -83,4 +83,15 @@ it('waits for the connection behind a link until the deadline of the caller', as
     });
   }
   expect(carrier.open).toHaveBeenCalledTimes(2);
+});
+
+// Checked by the type check: a caller that says `cleanup` is told that an opening has none, not ignored.
+it('takes a deadline and no cleanup', () => {
+  // One by one: of several functions at once only the options they all have would be seen.
+  expectTypeOf(openPreparedOwnerLink).parameter(0).toHaveProperty('deadline');
+  expectTypeOf(openPreparedOwnerLink).parameter(0).not.toHaveProperty('cleanup');
+  expectTypeOf(openRegisteredOwnerLink).parameter(0).toHaveProperty('deadline');
+  expectTypeOf(openRegisteredOwnerLink).parameter(0).not.toHaveProperty('cleanup');
+  expectTypeOf(openRegisteredSpawnerLink).parameter(0).toHaveProperty('deadline');
+  expectTypeOf(openRegisteredSpawnerLink).parameter(0).not.toHaveProperty('cleanup');
 });
