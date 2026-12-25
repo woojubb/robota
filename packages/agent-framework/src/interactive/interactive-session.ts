@@ -373,8 +373,7 @@ export class InteractiveSession
    * ends on every way out of the session.
    */
   private readonly recordClaim?: SessionRecordClaim;
-  private pendingAcceptedAdmission:
-    { readonly signal: AbortSignal; readonly onAbort: () => void } | undefined;
+  private pendingAcceptedAdmission: { readonly signal: AbortSignal; readonly onAbort: () => void } | undefined;
   private discardedAcceptedAdmission = false;
 
   constructor(options: TInteractiveSessionOptions) {
@@ -707,8 +706,7 @@ export class InteractiveSession
       this.execCtrl.shuttingDown = true;
       this.recordClaim?.discard();
     };
-    if (admission !== undefined)
-      this.pendingAcceptedAdmission = { signal: admission, onAbort: cancelAdmission };
+    if (admission !== undefined) this.pendingAcceptedAdmission = { signal: admission, onAbort: cancelAdmission };
     admission?.addEventListener('abort', cancelAdmission, { once: true });
     // A claim taken from here on is let go if the session never comes to exist.
     try {
@@ -716,24 +714,17 @@ export class InteractiveSession
       if (admission !== undefined && options.sessionStore?.supportsClaimDiscard !== true) {
         throw new Error('This session store cannot discard an abandoned owner decision.');
       }
-      if (
-        admission !== undefined &&
-        'workspaceManifest' in options &&
-        options.workspaceManifest !== undefined
-      ) {
-        throw new Error(
-          'This session uses a sandbox workspace that cannot be cancelled safely; review it in a local interactive terminal.',
-        );
+      if (admission !== undefined && 'workspaceManifest' in options && options.workspaceManifest !== undefined) {
+        throw new Error('This session uses a sandbox workspace that cannot be cancelled safely; review it in a local interactive terminal.');
       }
       const hasInjectedSession = this.configureInjectedSession(options);
       this.restoreSessionRecordIfNeeded(options);
       if (hasInjectedSession) this.recordClaim?.claimSession(this.session!.getSessionId());
       this.startAsyncInitializationIfNeeded(options, hasInjectedSession);
-      if (this.initPromise !== null)
-        void this.initPromise.catch(() => {
-          admission?.removeEventListener('abort', cancelAdmission);
-          this.pendingAcceptedAdmission = undefined;
-        });
+      if (this.initPromise !== null) void this.initPromise.catch(() => {
+        admission?.removeEventListener('abort', cancelAdmission);
+        this.pendingAcceptedAdmission = undefined;
+      });
       // The baseline is the initialized session's status, so the first push is a real change.
       if (this.initialized) this.statusPush.prime();
       else
@@ -805,14 +796,8 @@ export class InteractiveSession
     // bytes are raised only after restore, or at the binding move for a revocable owner decision.
     const outcome = this.recordClaim.readForRestore(options.resumeSessionId, this.startedAsFork);
     try {
-      if (
-        options.resumeAdmissionSignal !== undefined &&
-        outcome.status === 'valid' &&
-        outcome.record.sandboxSnapshotId
-      ) {
-        throw new Error(
-          'This session uses a sandbox snapshot that cannot be cancelled safely; review it in a local interactive terminal.',
-        );
+      if (options.resumeAdmissionSignal !== undefined && outcome.status === 'valid' && outcome.record.sandboxSnapshotId) {
+        throw new Error('This session uses a sandbox snapshot that cannot be cancelled safely; review it in a local interactive terminal.');
       }
       if (outcome.status === 'valid') options.checkRestoredRecord?.(outcome.record);
       this.restoreFromOutcome(options.resumeSessionId, outcome, copy);
@@ -1049,13 +1034,10 @@ export class InteractiveSession
       // run or save this session when the adoption result cannot be confirmed.
       this.discardAcceptedAdmission();
       try {
-        this.reportBackgroundError(
-          new Error(
-            'The session may have been marked as yours, but the result could not be confirmed. ' +
-              'No turns will start here; reopen it in a local interactive terminal to check it.',
-          ),
-          'session-admission',
-        );
+        this.reportBackgroundError(new Error(
+          'The session may have been marked as yours, but the result could not be confirmed. ' +
+          'No turns will start here; reopen it in a local interactive terminal to check it.',
+        ), 'session-admission');
       } catch {
         // allow-fallback: an observer cannot turn an uncertain write into a false rollback.
       }
@@ -1076,10 +1058,7 @@ export class InteractiveSession
         step();
       } catch (error) {
         try {
-          this.reportBackgroundError(
-            error instanceof Error ? error : new Error(String(error)),
-            'session-admission',
-          );
+          this.reportBackgroundError(error instanceof Error ? error : new Error(String(error)), 'session-admission');
         } catch {
           // allow-fallback: reporting cannot undo a record already adopted at this binding.
         }

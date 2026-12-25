@@ -408,7 +408,8 @@ export class SessionSkillRouter {
    * - a user or remote command starts only when nothing else runs;
    * - a model command starts when no user or remote command runs, or when that command has started
    *   its own turn and waits on it, which is when its model commands are the ones running. Model
-   *   commands all carry the same scope, so any number of them may overlap.
+   *   commands of one turn carry the same scope, down to the cancellation, which is the turn's, so any
+   *   number of them may overlap.
    */
   private admitCommand(source: TCommandInvocationSource): (() => void) | undefined {
     if (!this.singleFlight) return () => undefined;
