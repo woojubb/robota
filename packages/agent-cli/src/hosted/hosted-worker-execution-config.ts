@@ -36,6 +36,7 @@ export interface IHostedWorkerResumeSession {
 /** Private runtime ingress; the worker gets a different, per-launch credential. */
 export interface IHostedWorkerServe {
   readonly port: number;
+  /** The port the worker is asked to listen on; 0 leaves the choice to the worker's system. */
   readonly workerPort: number;
   readonly token: string;
 }
@@ -180,6 +181,7 @@ export function verifyHostedWorkerAccess(
 export function decodeHostedWorkerExecutionConfig(
   value: unknown,
   admission: IHostedAdmission,
+  now = Date.now(),
 ): IHostedWorkerExecutionConfig {
   const data = record(value, 'worker execution configuration');
   exactKeys(
@@ -206,7 +208,7 @@ export function decodeHostedWorkerExecutionConfig(
     exactKeys(selected, ['port', 'workerPort', 'token'], 'worker serve ingress');
     if (!Number.isSafeInteger(selected.port) || (selected.port as number) < 0 ||
       (selected.port as number) > 65_535 || !Number.isSafeInteger(selected.workerPort) ||
-      (selected.workerPort as number) < 1 || (selected.workerPort as number) > 65_535 ||
+      (selected.workerPort as number) < 0 || (selected.workerPort as number) > 65_535 ||
       typeof selected.token !== 'string' || !/^[A-Za-z0-9_-]{32,256}$/u.test(selected.token))
       throw hostedAdmissionError('worker serve ingress requires valid ports and an owner client token');
     serve = Object.freeze({ port: selected.port as number, workerPort: selected.workerPort as number, token: selected.token });
@@ -230,7 +232,7 @@ export function decodeHostedWorkerExecutionConfig(
     workspaceRoot,
     ...(resumeSession === undefined ? {} : { resumeSession }),
     ...(serve === undefined ? {} : { serve }),
-    access: verifyHostedWorkerAccess(data.access, admission),
+    access: verifyHostedWorkerAccess(data.access, admission, now),
   });
 }
 
@@ -238,6 +240,7 @@ export function decodeHostedWorkerExecutionConfig(
 export function readHostedWorkerExecutionConfig(
   environment: TConfigEnvironment,
   admission: IHostedAdmission,
+  now = Date.now(),
 ): IHostedWorkerExecutionConfig {
   const file = environment.PRODUCT_HOSTED_WORKER_EXECUTION_CONFIG;
   if (typeof file !== 'string' || !isAbsolute(file))
@@ -258,6 +261,7 @@ export function readHostedWorkerExecutionConfig(
     return decodeHostedWorkerExecutionConfig(
       JSON.parse(readFileSync(fd, 'utf8')) as unknown,
       admission,
+      now,
     );
   } catch (error) {
     if (error instanceof Error && error.message.startsWith('Hosted runtime admission refused:'))

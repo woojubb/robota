@@ -16,7 +16,10 @@ import type { IOutputStyleSource } from '@robota-sdk/agent-product/preset';
 import type { IProductConfig, TConfigEnvironment } from '@robota-sdk/product-config';
 import type { IProviderAdditions } from '../product/provider-additions.js';
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
-import type { THostedRuntimeExecutorFactory } from '../hosted/hosted-runtime-types.js';
+import type {
+  IHostedRuntimeClock,
+  THostedRuntimeExecutorFactory,
+} from '../hosted/hosted-runtime-types.js';
 import type { IOpenRouterConnectionHost } from './openrouter-connection-host.js';
 
 /**
@@ -27,6 +30,8 @@ import type { IOpenRouterConnectionHost } from './openrouter-connection-host.js'
 export interface IStartCliOptions {
   /** Optional operator override for the installed hosted worker execution owner. */
   hostedRuntimeExecutorFactory?: THostedRuntimeExecutorFactory;
+  /** Host-owned clock of a hosted runtime; the system's when absent, never chosen by settings or arguments. */
+  hostedRuntimeClock?: IHostedRuntimeClock;
   /** Host-owned product configuration resolved once per invocation. */
   productConfig?: IProductConfig;
   /** Explicit source/development environment snapshot; never retained across invocations. */

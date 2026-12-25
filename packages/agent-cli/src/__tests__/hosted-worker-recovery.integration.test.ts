@@ -65,7 +65,7 @@ it.each([false, true])('runs the stock hosted CLI on a fresh checkpoint (convers
     expect(kill).not.toHaveBeenCalled();
     expect(worker.workspaceRoot).toBe(workspace);
     writeFileSync(fixture.providerInfo, JSON.stringify(info));
-    fixture.f.writeConfig({ ...fixture.f.config, snapshot, lifetimeMs: 55_000 });
+    fixture.f.writeConfig({ ...fixture.f.config, snapshot });
     fixture.f.setProofTransform((proof) => ({ ...proof, snapshot }));
     const execution = JSON.parse(readFileSync(fixture.execution, 'utf8')) as Record<string, unknown>;
     writeFileSync(fixture.execution, JSON.stringify({ ...execution, workspaceRoot: worker.workspaceRoot,

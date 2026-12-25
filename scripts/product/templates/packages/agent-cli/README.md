@@ -742,8 +742,10 @@ scoped broker token through the OpenAI-compatible provider interface. Management
 credentials stay outside the worker. Interactive input uses a PTY; input EOF requests the stock
 CLI's Ctrl-C shutdown. For `--serve`, include `serve: { port, workerPort, token }` in the private
 execution input. `port` selects the runtime's IPv4 loopback ingress (`0` assigns a free port);
-`workerPort` selects the worker daemon port. Generate a fresh, unpredictable owner client `token`
-of 32–256 URL-safe characters and connect to the printed runtime URL with `?token=<token>`.
+`workerPort` selects the worker daemon port (`0` lets the worker's system choose). Generate a fresh,
+unpredictable owner client `token` of 32–256 URL-safe characters and connect to the printed runtime
+URL with `?token=<token>`. The runtime prints it once the worker's CLI has written
+`WebSocket listening on ws://127.0.0.1:<port>`, so the pinned worker artifact must be a CLI that does.
 The runtime validates the client token, Host and Origin, then carries binary WebSocket traffic
 through an owned provider command to the pinned worker loopback listener. It replaces client
 headers and credentials with a separate per-launch worker token. The owner token and provider
@@ -756,6 +758,7 @@ Embedders can override the installed executor with `hostedRuntimeExecutorFactory
 `release`. The adapter owns authenticated communication, input/output and trusted usage reporting;
 stop and release settle only after cleanup. Missing or invalid authority refuses execution without
 entering local host adapters. CLI flags request behavior and never confer company authority.
+`hostedRuntimeClock` replaces the clock that admissions, credentials and lifetimes are measured by.
 
 ## Remote desktop owner composition
 
