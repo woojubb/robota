@@ -4,9 +4,8 @@
  * and the open `lock` command, which needs no proof. The custody's own rules are the local host's
  * tests; here the endpoint is the product's real one, on a real socket, with the real link clients.
  */
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { createConnection, type Socket } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import {
@@ -16,12 +15,13 @@ import {
   type IOwnerHandover,
 } from '@robota-sdk/agent-keyring';
 import { KeyHolder, RuntimeCustody, type TLockReason } from '@robota-sdk/agent-local-host';
+import { createSupervisedTestRoot } from '@robota-sdk/agent-local-host/testing';
 import {
   openOwnerLink,
   openSpawnerLink,
   type IOwnerRuntimeLinkClient,
 } from '@robota-sdk/agent-transport/link';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   FIXTURE_PASSPHRASE,
@@ -40,16 +40,22 @@ beforeAll(async () => {
 });
 afterAll(() => owner.dispose());
 
-const scratch: string[] = [];
+const removals: Array<() => void> = [];
 const controls: ISupervisedControl[] = [];
 const sockets: Socket[] = [];
 const clients: Array<{ close(): void }> = [];
+
+// Time stands still: no link or request here ends because the machine was slow to serve it.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+});
 
 afterEach(async () => {
   for (const client of clients.splice(0)) client.close();
   for (const socket of sockets.splice(0)) socket.destroy();
   for (const control of controls.splice(0)) await control.close();
-  for (const directory of scratch.splice(0)) rmSync(directory, { recursive: true, force: true });
+  for (const remove of removals.splice(0)) remove();
+  vi.useRealTimers();
 });
 
 interface IStarted {
@@ -62,9 +68,8 @@ interface IStarted {
 
 /** A runtime whose spawner has certified it for the owner, behind the product's control endpoint. */
 async function certified(): Promise<IStarted> {
-  const directory = mkdtempSync(join(tmpdir(), 'rs-custody-'));
-  scratch.push(directory);
-  const root = join(directory, 'supervised');
+  const { root, remove } = createSupervisedTestRoot();
+  removals.push(remove);
   const identity = createRuntimeIdentity();
   const exchange = startSpawnerExchange();
   const { spawnerKey, instancePublicKey } = exchange.complete(
@@ -75,6 +80,11 @@ async function certified(): Promise<IStarted> {
   const locks: TLockReason[] = [];
   holder.onLock((reason) => locks.push(reason));
   const custody = new RuntimeCustody({ identity, holder, attachTarget: { session: {} as never } });
+  const spawnerDropped = new Promise<void>((resolve) => {
+    custody.onChange((event) => {
+      if (event === 'spawner-dropped') resolve();
+    });
+  });
   const rename = vi.fn();
   controls.push(
     await startSupervisedControl({
@@ -96,7 +106,8 @@ async function certified(): Promise<IStarted> {
   await spawner.installTrustRoot(owner.certify(spawner.instancePublicKey, spawner.binding));
   await spawner.closed;
   // The client may observe its close before the runtime processes its end of the link.
-  await vi.waitFor(() => expect(custody.spawnerLinks()).toBe(0));
+  await spawnerDropped;
+  expect(custody.spawnerLinks()).toBe(0);
   return { root, socketPath, custody, locks, rename };
 }
 
@@ -151,6 +162,11 @@ describe.skipIf(process.platform === 'win32')(
       const started = await certified();
       const client = await ownerLink(started);
       await client.unlock();
+      const toldLocked = new Promise<void>((resolve) => {
+        client.onCustody((state) => {
+          if (!state.unlocked) resolve();
+        });
+      });
 
       const socket = await connectTo(started.socketPath);
       socket.setEncoding('utf8');
@@ -163,7 +179,8 @@ describe.skipIf(process.platform === 'win32')(
       await new Promise<void>((resolve) => socket.once('data', () => resolve()));
 
       expect(started.locks).toEqual(['explicit']);
-      await vi.waitFor(() => expect(client.custody.unlocked).toBe(false));
+      await toldLocked;
+      expect(client.custody.unlocked).toBe(false);
     });
   },
 );
