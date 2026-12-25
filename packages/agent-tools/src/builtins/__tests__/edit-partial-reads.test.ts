@@ -36,7 +36,10 @@ it('bounds memory when the input arrives one byte at a time', async () => {
     const before = process.memoryUsage().external;
     observation.peak = before;
     const result = await createEditTool({ cwd: directory }).execute({
-      filePath: file, oldString: 'x', newString: 'y', replaceAll: true,
+      filePath: file,
+      oldString: 'x',
+      newString: 'y',
+      replaceAll: true,
     });
     expect(JSON.parse(String(result.data))).toMatchObject({ success: true });
     expect(readFileSync(file, 'utf8')).toBe('y'.repeat(4096));

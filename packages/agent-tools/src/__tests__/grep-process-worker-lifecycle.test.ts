@@ -51,7 +51,9 @@ afterEach(() => {
 it('settles a killed search after the child exits even if its pipes never close', async () => {
   const child = new ProcessFixture();
   const search = createProcessSearch(child);
-  const pending = search.search('needle', 'document.txt', 0, 'count').catch((error: unknown) => error);
+  const pending = search
+    .search('needle', 'document.txt', 0, 'count')
+    .catch((error: unknown) => error);
   const stopped = search.stop();
   try {
     const outcome = await Promise.race([
@@ -76,7 +78,9 @@ it('waits for the killed child to exit before reporting cleanup', async () => {
   const search = createProcessSearch(child);
   const stopped = search.stop();
   let finished = false;
-  void stopped.then(() => { finished = true; });
+  void stopped.then(() => {
+    finished = true;
+  });
   await new Promise<void>((resolve) => setImmediate(resolve));
   expect(finished).toBe(false);
   child.signalCode = 'SIGKILL';
@@ -139,11 +143,15 @@ it('does not report a refused kill as completed until the child exits', async ()
 
 it('waits for a real exit when sending the kill signal throws', async () => {
   const child = new ProcessFixture();
-  child.kill.mockImplementationOnce(() => { throw new Error('signal failed'); });
+  child.kill.mockImplementationOnce(() => {
+    throw new Error('signal failed');
+  });
   const search = createProcessSearch(child);
   const stopped = search.stop();
   let finished = false;
-  void stopped.then(() => { finished = true; });
+  void stopped.then(() => {
+    finished = true;
+  });
   try {
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(finished).toBe(false);

@@ -14,19 +14,27 @@ import type { IToolInvocationResult } from '../types/tool-result.js';
 const PAGE = 'https://docs.example.com/guide/start';
 const INDEX = 'https://docs.example.com/llms.txt';
 const HTML = '<html><body><h1>Start</h1><p>Install the SDK.</p></body></html>';
-const VALID_INDEX = '\n# Example Docs\n\n> Docs for Example.\n\n- [Start](https://docs.example.com/guide/start.md)\n';
+const VALID_INDEX =
+  '\n# Example Docs\n\n> Docs for Example.\n\n- [Start](https://docs.example.com/guide/start.md)\n';
 
 type TRoute = (init?: RequestInit) => Response | Promise<Response>;
 
 function html(body = HTML): Response {
-  return new Response(body, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
+  return new Response(body, {
+    status: 200,
+    headers: { 'content-type': 'text/html; charset=utf-8' },
+  });
 }
 
 function text(body: string, contentType = 'text/plain; charset=utf-8', status = 200): Response {
   return new Response(body, { status, headers: { 'content-type': contentType } });
 }
 
-function harness(routes: Record<string, TRoute>, options: Omit<IWebFetchToolOptions, 'egress'> = {}, lookup = async () => ['93.184.216.34']) {
+function harness(
+  routes: Record<string, TRoute>,
+  options: Omit<IWebFetchToolOptions, 'egress'> = {},
+  lookup = async () => ['93.184.216.34'],
+) {
   const requested: string[] = [];
   const fetch = vi.fn(async (input: Parameters<typeof globalThis.fetch>[0], init?: RequestInit) => {
     const url = String(input);
@@ -39,7 +47,10 @@ function harness(routes: Record<string, TRoute>, options: Omit<IWebFetchToolOpti
   async function call(url: string, signal?: AbortSignal): Promise<IToolInvocationResult> {
     const context = signal === undefined ? undefined : ({ signal } as IToolExecutionContext);
     const result = await tool.execute({ url } as Parameters<typeof tool.execute>[0], context);
-    const raw = typeof result === 'object' && result !== null && 'data' in result ? String((result as { data: unknown }).data) : String(result);
+    const raw =
+      typeof result === 'object' && result !== null && 'data' in result
+        ? String((result as { data: unknown }).data)
+        : String(result);
     return JSON.parse(raw) as IToolInvocationResult;
   }
   return { call, requested, tool };
@@ -48,7 +59,9 @@ function harness(routes: Record<string, TRoute>, options: Omit<IWebFetchToolOpti
 /** A probe response that never arrives: it settles only when the request's signal aborts. */
 function hangUntilAborted(init?: RequestInit): Promise<Response> {
   return new Promise((_resolve, reject) => {
-    init?.signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+    init?.signal?.addEventListener('abort', () =>
+      reject(Object.assign(new Error('aborted'), { name: 'AbortError' })),
+    );
   });
 }
 
@@ -56,7 +69,10 @@ const pointer = `This site publishes an LLM index at ${INDEX} (llms.txt); fetch 
 
 describe('WebFetch llms.txt pointer', () => {
   it('points to a valid index after an HTML page without inlining it', async () => {
-    const { call } = harness({ [PAGE]: () => html(), [INDEX]: () => text(VALID_INDEX, 'text/markdown') });
+    const { call } = harness({
+      [PAGE]: () => html(),
+      [INDEX]: () => text(VALID_INDEX, 'text/markdown'),
+    });
 
     const result = await call(PAGE);
 
@@ -67,8 +83,14 @@ describe('WebFetch llms.txt pointer', () => {
 
   it.each([
     ['a 404', () => text('missing', 'text/plain', 404)],
-    ['an HTML soft 404 served with 200', () => html('<html><body># Not really an index</body></html>')],
-    ['an HTML body that happens to start with an H1 line', () => html('# Docs\n<html><body>shell</body></html>')],
+    [
+      'an HTML soft 404 served with 200',
+      () => html('<html><body># Not really an index</body></html>'),
+    ],
+    [
+      'an HTML body that happens to start with an H1 line',
+      () => html('# Docs\n<html><body>shell</body></html>'),
+    ],
     ['a plain-text body without an H1 first line', () => text('User-agent: *\n# comment\n')],
   ])('adds no pointer for %s', async (_label, indexRoute) => {
     const { call } = harness({ [PAGE]: () => html(), [INDEX]: indexRoute });
@@ -83,7 +105,11 @@ describe('WebFetch llms.txt pointer', () => {
     ['a miss', () => text('nope', 'text/plain', 404)],
   ])('probes each origin once per tool instance after %s', async (_label, indexRoute) => {
     const other = 'https://docs.example.com/guide/next';
-    const { call, requested } = harness({ [PAGE]: () => html(), [other]: () => html(), [INDEX]: indexRoute });
+    const { call, requested } = harness({
+      [PAGE]: () => html(),
+      [other]: () => html(),
+      [INDEX]: indexRoute,
+    });
 
     const first = await call(PAGE);
     const second = await call(other);
@@ -93,19 +119,31 @@ describe('WebFetch llms.txt pointer', () => {
   });
 
   it.each([
-    ['a network error', () => Promise.reject(Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }))],
-    ['a timeout', () => Promise.reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))],
-  ])('leaves the page result unchanged when the probe fails with %s', async (_label, indexRoute) => {
-    const { call, requested } = harness({ [PAGE]: () => html(), [INDEX]: indexRoute });
+    [
+      'a network error',
+      () => Promise.reject(Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' })),
+    ],
+    [
+      'a timeout',
+      () => Promise.reject(Object.assign(new Error('aborted'), { name: 'AbortError' })),
+    ],
+  ])(
+    'leaves the page result unchanged when the probe fails with %s',
+    async (_label, indexRoute) => {
+      const { call, requested } = harness({ [PAGE]: () => html(), [INDEX]: indexRoute });
 
-    const result = await call(PAGE);
+      const result = await call(PAGE);
 
-    expect(requested).toEqual([PAGE, INDEX]);
-    expect(result).toEqual({ success: true, output: 'Start Install the SDK.' });
-  });
+      expect(requested).toEqual([PAGE, INDEX]);
+      expect(result).toEqual({ success: true, output: 'Start Install the SDK.' });
+    },
+  );
 
   it('cuts a slow probe off at its deadline and returns the page without a pointer', async () => {
-    const { call, requested } = harness({ [PAGE]: () => html(), [INDEX]: (init) => hangUntilAborted(init) });
+    const { call, requested } = harness({
+      [PAGE]: () => html(),
+      [INDEX]: (init) => hangUntilAborted(init),
+    });
 
     const started = Date.now();
     const result = await call(PAGE);
@@ -146,7 +184,11 @@ describe('WebFetch llms.txt pointer', () => {
     // The page's host resolves publicly, then to a private address when the probe resolves it again.
     let lookups = 0;
     const lookup = async () => (lookups++ === 0 ? ['93.184.216.34'] : ['10.0.0.7']);
-    const { call, requested } = harness({ [PAGE]: () => html(), [INDEX]: () => text(VALID_INDEX) }, {}, lookup);
+    const { call, requested } = harness(
+      { [PAGE]: () => html(), [INDEX]: () => text(VALID_INDEX) },
+      {},
+      lookup,
+    );
 
     const result = await call(PAGE);
 
@@ -166,7 +208,10 @@ describe('WebFetch llms.txt pointer', () => {
   });
 
   it('does not probe, or promise a pointer, when the host turns the probe off', async () => {
-    const { call, requested, tool } = harness({ [PAGE]: () => html(), [INDEX]: () => text(VALID_INDEX) }, { llmsTxtProbe: false });
+    const { call, requested, tool } = harness(
+      { [PAGE]: () => html(), [INDEX]: () => text(VALID_INDEX) },
+      { llmsTxtProbe: false },
+    );
 
     const result = await call(PAGE);
 
