@@ -9,7 +9,13 @@ export * from './mail-sender.js';
 export * from './object/core.js';
 export * from './object/days.js';
 export * from './object/steps.js';
-export { extractHtml, extractPlain, type IExtracted } from './page/extract.js';
+export {
+  PAGE_WORK,
+  extractHtml,
+  extractPlain,
+  type IExtracted,
+  type IPageBudget,
+} from './page/extract.js';
 export * from './pages/addresses.js';
 export * from './pages/language.js';
 export * from './pages/serve.js';

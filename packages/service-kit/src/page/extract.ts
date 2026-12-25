@@ -129,16 +129,21 @@ const isHeaderRow = (row: IRow): boolean =>
 
 /**
  * The work one page may cost: every loop charges what it looks at, lays out or copies, and reading stops
- * with the text marked as truncated when it is used up, so no page can take more than a bounded time.
+ * with the text marked as truncated when it is used up, so no page can take more than a bounded time or
+ * grow into a text many times its own size.
  */
-const WORK_LIMIT = 4_000_000;
+export const PAGE_WORK = 4_000_000;
+/** The work a page may still cost. It goes below zero by at most the step that used it up. */
+export interface IPageBudget {
+  left: number;
+}
 /** What of a tag is looked at: its attributes beyond this are not read. */
 const TAG_CHARS = 2_000;
 /** How deep tables may stand in tables. */
 const MAX_NESTING = 12;
 
 /** The cells laid on a grid; a merged cell fills every place it covers. Undefined when the budget is spent. */
-function layout(rows: IRow[], budget: { left: number }): (ICell | undefined)[][] | undefined {
+function layout(rows: IRow[], budget: IPageBudget): (ICell | undefined)[][] | undefined {
   const grid: (ICell | undefined)[][] = rows.map(() => []);
   for (let r = 0; r < rows.length; r += 1) {
     let c = 0;
@@ -154,6 +159,11 @@ function layout(rows: IRow[], budget: { left: number }): (ICell | undefined)[][]
       c += cell.colspan;
     }
   }
+  // A cell that reaches down from the end of a wide row makes the rows below it as wide.
+  for (const line of grid) {
+    budget.left -= line.length + 1;
+    if (budget.left < 0) return undefined;
+  }
   return grid;
 }
 
@@ -161,9 +171,10 @@ function layout(rows: IRow[], budget: { left: number }): (ICell | undefined)[][]
  * A table as lines, written from a grid so that a merged cell stands in every place it covers and
  * nothing after it moves. The heading words go in front of the values only when the table has exactly
  * one heading row, it is the first, it is plain, and no later row is a heading or a single remark;
- * otherwise there are no heading words, because wrong ones state false facts.
+ * otherwise there are no heading words, because wrong ones state false facts. The lines end where the
+ * budget does, because a merged cell is written once for every place.
  */
-function tableLines(table: ITable, budget: { left: number }): string[] {
+function tableLines(table: ITable, budget: IPageBudget): string[] {
   const out: string[] = [];
   const caption = table.caption.trim();
   if (caption !== '') out.push(caption);
@@ -177,19 +188,25 @@ function tableLines(table: ITable, budget: { left: number }): string[] {
     return out;
   }
   const columns = grid.reduce((most, line) => Math.max(most, line.length), 0);
-  const trimmed = (cells: string[]) => {
+  /** One line of so many places, or undefined when the budget does not cover it. */
+  const written = (places: number, textAt: (place: number) => string): string | undefined => {
+    const cells: string[] = [];
+    for (let place = 0; place < places; place += 1) {
+      const text = textAt(place);
+      budget.left -= text.length + 1;
+      if (budget.left < 0) return undefined;
+      cells.push(text);
+    }
     while (cells.length > 0 && cells[cells.length - 1] === '') cells.pop();
     return cells.join(' | ');
   };
-  const plain = (r: number): string => {
+  const plain = (r: number): string | undefined => {
     const cells = rows[r]?.cells ?? [];
     // One cell across the whole width is a remark, said once.
     if (cells.length === 1 && columns > 1 && (cells[0]?.colspan ?? 1) >= columns)
       return cells[0]?.text ?? '';
     // Only as far as the row goes: a wide row elsewhere does not widen every other row.
-    const width = grid[r]?.length ?? 0;
-    budget.left -= width + 1;
-    return trimmed(Array.from({ length: width }, (_, c) => grid[r]?.[c]?.text ?? ''));
+    return written(grid[r]?.length ?? 0, (c) => grid[r]?.[c]?.text ?? '');
   };
   const filled = (row: IRow) => row.cells.filter((cell) => cell.text !== '').length;
   const headed =
@@ -206,6 +223,7 @@ function tableLines(table: ITable, budget: { left: number }): string[] {
   if (!headed) {
     for (let r = 0; r < rows.length; r += 1) {
       const line = plain(r);
+      if (line === undefined) return out;
       if (line !== '') out.push(line);
     }
     return out;
@@ -213,18 +231,21 @@ function tableLines(table: ITable, budget: { left: number }): string[] {
   const words = (rows[0]?.cells ?? []).map((cell) =>
     [...cell.text].slice(0, HEADING_CHARS).join(''),
   );
-  out.push(plain(0));
-  for (const row of rows.slice(1)) {
-    out.push(
-      trimmed(
-        row.cells.map((cell, at) => {
-          // A heading cell that starts a row names the row.
-          if (at === 0 && cell.header) return cell.text;
-          const word = words[at];
-          return word && cell.text ? `${word}: ${cell.text}` : cell.text;
-        }),
-      ),
-    );
+  for (let r = 0; r < rows.length; r += 1) {
+    const cells = rows[r]?.cells ?? [];
+    const line =
+      r === 0
+        ? plain(0)
+        : written(cells.length, (at) => {
+            const cell = cells[at];
+            const text = cell?.text ?? '';
+            // A heading cell that starts a row names the row.
+            if (at === 0 && cell?.header) return text;
+            const word = words[at];
+            return word && text ? `${word}: ${text}` : text;
+          });
+    if (line === undefined) return out;
+    out.push(line);
   }
   return out;
 }
@@ -308,7 +329,12 @@ function isCrossedOut(head: string): boolean {
   return decoration >= 0 && decoration < through && !/[>]/u.test(head.slice(decoration, through));
 }
 
-export function extractHtml(html: string, limit = Number.POSITIVE_INFINITY): IExtracted {
+/** The budget may be the caller's own, which then holds what reading the page has cost. */
+export function extractHtml(
+  html: string,
+  limit = Number.POSITIVE_INFINITY,
+  budget: IPageBudget = { left: PAGE_WORK },
+): IExtracted {
   const lines: string[] = [];
   let line = '';
   // What has been read, so reading stops once the limit is passed.
@@ -321,7 +347,6 @@ export function extractHtml(html: string, limit = Number.POSITIVE_INFINITY): IEx
   let pendingStrike = '';
   let frame: { name: string; depth: number; wrapping: boolean } | undefined;
   let wrapFrom = -1;
-  const budget = { left: WORK_LIMIT };
   const target = lines;
   // Whether a tag stood between the text before and the text now.
   let boundary = false;
@@ -457,6 +482,7 @@ export function extractHtml(html: string, limit = Number.POSITIVE_INFINITY): IEx
     if (html.startsWith('<!--', open)) {
       const end = html.indexOf('-->', open + 4);
       index = end === -1 ? html.length : end + 3;
+      budget.left -= index - open;
       continue;
     }
     const end = tagEnd(html, open);
@@ -482,7 +508,9 @@ export function extractHtml(html: string, limit = Number.POSITIVE_INFINITY): IEx
     if (!closing && RAW_TEXT.has(name)) {
       const close = lower.indexOf(`</${name}`, index);
       const after = close === -1 ? -1 : html.indexOf('>', close);
-      index = after === -1 ? html.length : after + 1;
+      const next = after === -1 ? html.length : after + 1;
+      budget.left -= next - index;
+      index = next;
       continue;
     }
     if (skip !== '') {
@@ -654,6 +682,8 @@ export function extractHtml(html: string, limit = Number.POSITIVE_INFINITY): IEx
   while (tables.length > 0) closeTable();
   endFrame();
   flush();
+  // The last table of a page may be what used the budget up.
+  if (budget.left < 0) truncated = true;
   const text = tidy(lines.map((entry) => entry.replace(/^- $/u, '')));
   return {
     title: tidy([decodeEntities(title)]) || tidy([headings.split('\n')[0] ?? '']),
