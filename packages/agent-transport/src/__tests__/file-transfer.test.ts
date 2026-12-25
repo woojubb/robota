@@ -13,8 +13,15 @@ import {
 
 import type { IFileFrameChannel, IFileOffer } from '@robota-sdk/agent-interface/session-mobility';
 
-/** Two ends of an in-memory channel. Frames arrive asynchronously, in order; `sent` records one side. */
-function channelPair(): { a: IFileFrameChannel & { sent: string[] }; b: IFileFrameChannel } {
+/**
+ * Two ends of an in-memory channel. Frames arrive asynchronously, in order; `sent` records one side.
+ * `idle` settles once no frame is on its way and none is sent in answer to the last one.
+ */
+function channelPair(): {
+  a: IFileFrameChannel & { sent: string[] };
+  b: IFileFrameChannel;
+  idle: () => Promise<void>;
+} {
   type TEnd = IFileFrameChannel & {
     sent: string[];
     frames: Set<(frame: string) => void>;
@@ -22,6 +29,7 @@ function channelPair(): { a: IFileFrameChannel & { sent: string[] }; b: IFileFra
     closed: boolean;
     other?: TEnd;
   };
+  let onTheWay = 0;
   const make = (): TEnd => {
     const end: TEnd = {
       sent: [],
@@ -32,7 +40,9 @@ function channelPair(): { a: IFileFrameChannel & { sent: string[] }; b: IFileFra
         if (end.closed) throw new Error('closed');
         end.sent.push(frame);
         const other = end.other!;
+        onTheWay += 1;
         setImmediate(() => {
+          onTheWay -= 1;
           if (!other.closed) for (const handler of other.frames) handler(frame);
         });
       },
@@ -60,7 +70,18 @@ function channelPair(): { a: IFileFrameChannel & { sent: string[] }; b: IFileFra
   const b = make();
   a.other = b;
   b.other = a;
-  return { a, b };
+  // Immediates run in order, each after everything the one before it set off, so once this one runs
+  // the answers to the frames delivered so far are themselves on their way.
+  const idle = async (): Promise<void> => {
+    do await new Promise((resolve) => setImmediate(resolve));
+    while (onTheWay > 0);
+  };
+  return { a, b, idle };
+}
+
+/** Settles when the other end sends `end` its next frame. */
+function nextFrame(end: IFileFrameChannel): Promise<void> {
+  return new Promise((resolve) => end.onFrame(() => resolve()));
 }
 
 function sha256(bytes: Uint8Array): string {
@@ -195,17 +216,14 @@ describe('file carrier', () => {
 
   it('keeps no more than the credit window in flight', async () => {
     const bytes = Buffer.alloc(40 * 1024 * 16, 7);
-    const { a, b } = channelPair();
-    let release: () => void = () => undefined;
-    const stalled = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let writes = 0;
+    const { a, b, idle } = channelPair();
+    const stalled = Promise.withResolvers<void>();
+    const writing = Promise.withResolvers<void>();
     const sink: IFileSink = {
+      // The receiver's disk stalls on the first write.
       write: async () => {
-        writes += 1;
-        // The receiver's disk stalls on the first write.
-        if (writes === 1) await stalled;
+        writing.resolve();
+        await stalled.promise;
       },
       commit: async () => '/q',
       discard: async () => undefined,
@@ -216,33 +234,37 @@ describe('file carrier', () => {
       source: sourceOf(bytes),
     });
     const receiving = receiveFileOverChannel({ channel: b, admit: async () => ({ sink }) });
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await writing.promise;
+    await idle();
     const chunks = a.sent.filter((frame) => frame.includes('"file-chunk"')).length;
     expect(chunks).toBe(FILE_CREDIT_WINDOW);
-    release();
+    stalled.resolve();
     await expect(sending).resolves.toEqual({ ok: true });
     await expect(receiving).resolves.toMatchObject({ ok: true });
   });
 
   it('ends a transfer whose sender ignores its credit', async () => {
-    const { a, b } = channelPair();
+    const { a, b, idle } = channelPair();
     const bytes = Buffer.alloc(10);
+    const stored = Promise.withResolvers<void>();
     const receiving = receiveFileOverChannel({
       channel: b,
       admit: async () => ({
         sink: {
-          write: () => new Promise<void>((resolve) => setTimeout(resolve, 50)),
+          write: () => stored.promise,
           commit: async () => '',
           discard: async () => undefined,
         },
       }),
     });
-    a.onFrame(() => undefined);
+    const accepted = nextFrame(a);
     a.send(JSON.stringify({ t: 'file-offer', ...offerFor(bytes, { size: 10 * 1024 * 1024 }) }));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await accepted;
     for (let seq = 0; seq < FILE_CREDIT_WINDOW + 5; seq += 1) {
       a.send(JSON.stringify({ t: 'file-chunk', seq, data: Buffer.alloc(16).toString('base64') }));
     }
+    await idle();
+    stored.resolve();
     await expect(receiving).resolves.toMatchObject({ ok: false, reason: 'protocol' });
   });
 
@@ -271,9 +293,9 @@ describe('file carrier', () => {
     const bytes = Buffer.alloc(10);
     const sink = memorySink();
     const receiving = receiveFileOverChannel({ channel: b, admit: async () => ({ sink }) });
-    a.onFrame(() => undefined);
+    const accepted = nextFrame(a);
     a.send(JSON.stringify({ t: 'file-offer', ...offerFor(bytes) }));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await accepted;
     a.send(JSON.stringify({ t: 'file-chunk', seq: 0, data: '' }));
     await expect(receiving).resolves.toMatchObject({ ok: false, reason: 'protocol' });
     expect(sink.state).toBe('discarded');

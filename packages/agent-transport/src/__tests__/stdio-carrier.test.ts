@@ -4,6 +4,7 @@
  * both rely on rather than either carrier's own behavior.
  */
 
+import { once } from 'node:events';
 import { PassThrough } from 'node:stream';
 
 import { describe, expect, it, vi } from 'vitest';
@@ -19,10 +20,8 @@ describe('attachStdioCarrier', () => {
     const input = new PassThrough();
     const carrier = attachStdioCarrier(input, new PassThrough(), handlers());
     input.write('early\n');
-    const chunks: string[] = [];
-    carrier.bridge.on('data', (chunk: Buffer) => chunks.push(chunk.toString()));
-    await new Promise((resolve) => setImmediate(resolve));
-    expect(chunks.join('')).toBe('early\n');
+    const [chunk] = await once(carrier.bridge, 'data');
+    expect(String(chunk)).toBe('early\n');
     carrier.release();
   });
 

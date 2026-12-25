@@ -6,10 +6,10 @@
 import { createTestInteractiveSession } from '@robota-sdk/agent-interface/session/testing';
 import { describe, expect, it, vi } from 'vitest';
 
-import { createOutboundDelivery } from '../outbound-delivery.js';
 import { createSessionMessageHandler } from '../session-message-handler.js';
+import { recordFrames } from './recorded-frames.js';
 
-import type { TClientMessage, TServerMessage } from '../wire-messages.js';
+import type { TClientMessage } from '../wire-messages.js';
 import type {
   ISessionDirectory,
   ISessionListing,
@@ -42,18 +42,19 @@ function createDirectory(overrides: Partial<ISessionDirectory> = {}): ISessionDi
   };
 }
 
-function attach(options: { directory?: ISessionDirectory; role?: 'drive' | 'observe' }): {
-  sent: TServerMessage[];
-  send: (message: TClientMessage) => void;
-} {
-  const sent: TServerMessage[] = [];
+function attach(options: { directory?: ISessionDirectory; role?: 'drive' | 'observe' }) {
+  const { sent, received, deliver } = recordFrames();
   const { onMessage } = createSessionMessageHandler({
     session: createTestInteractiveSession(),
-    deliver: createOutboundDelivery((message) => sent.push(message), vi.fn()),
+    deliver,
     ...(options.directory ? { sessionDirectory: options.directory } : {}),
     ...(options.role ? { role: options.role } : {}),
   });
-  return { sent, send: (message) => onMessage(JSON.stringify(message)) };
+  return {
+    sent,
+    received,
+    send: (message: TClientMessage) => onMessage(JSON.stringify(message)),
+  };
 }
 
 /** The shape `SessionChangeRefusal` (agent-framework) has; this package cannot import the class. */
@@ -65,8 +66,6 @@ function refusal(code: TSessionChangeRefusalCode, message: string): Error {
 function deleteRefusal(code: TSessionDeleteRefusalCode, message: string): Error {
   return Object.assign(new Error(message), { name: 'SessionDeleteRefusal', code });
 }
-
-const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('session directory messages', () => {
   it('answers list-sessions with the host listing, correlated by requestId', () => {
@@ -107,12 +106,15 @@ describe('session directory messages', () => {
   });
 
   it('switches by id and answers nothing itself — session_switched from its session is the signal', async () => {
-    const directory = createDirectory();
+    const directory = createDirectory({ getCurrentSessionId: () => 'session-3' });
     const client = attach({ directory });
     client.send({ type: 'switch-session', sessionId: 'session-2', requestId: 'r2' });
-    await flush();
+    // A change is answered after the changes asked for before it.
+    client.send({ type: 'new-session', requestId: 'next', acknowledge: true });
+    expect(await client.received(1)).toEqual([
+      { type: 'session_change_succeeded', requestId: 'next', sessionId: 'session-3' },
+    ]);
     expect(directory.switchSession).toHaveBeenCalledExactlyOnceWith('session-2');
-    expect(client.sent).toEqual([]);
   });
 
   it('acknowledges an empty session reuse and a real switch with their confirmed IDs', async () => {
@@ -128,26 +130,28 @@ describe('session directory messages', () => {
     });
     const client = attach({ directory });
     client.send({ type: 'new-session', requestId: 'reuse', acknowledge: true });
-    await flush();
+    await client.received(1);
     client.send({
       type: 'switch-session',
       sessionId: 'session-2',
       requestId: 'move',
       acknowledge: true,
     });
-    await flush();
-    expect(client.sent).toEqual([
+    expect(await client.received(2)).toEqual([
       { type: 'session_change_succeeded', requestId: 'reuse', sessionId: 'session-1' },
       { type: 'session_change_succeeded', requestId: 'move', sessionId: 'session-2' },
     ]);
   });
 
   it('does not run an opt-in change that cannot be acknowledged', async () => {
-    const directory = createDirectory();
+    const switched = Promise.withResolvers<void>();
+    const directory = createDirectory({ switchSession: async () => switched.resolve() });
     const client = attach({ directory });
     client.send({ type: 'new-session', acknowledge: true });
     client.send({ type: 'new-session', requestId: 'missing-binding', acknowledge: true });
-    await flush();
+    // Changes run in the order they were asked for.
+    client.send({ type: 'switch-session', sessionId: 'session-2' });
+    await switched.promise;
     expect(directory.newSession).not.toHaveBeenCalled();
     expect(client.sent).toEqual([
       { type: 'protocol_error', message: 'Session acknowledgment requires a requestId.' },
@@ -168,8 +172,7 @@ describe('session directory messages', () => {
     });
     const client = attach({ directory });
     client.send({ type: 'switch-session', sessionId: 'session-2', requestId: 'r2' });
-    await flush();
-    expect(client.sent).toEqual([
+    expect(await client.received(1)).toEqual([
       {
         type: 'session_change_failed',
         code: 'prompt_pending',
@@ -187,26 +190,20 @@ describe('session directory messages', () => {
     });
     const client = attach({ directory });
     client.send({ type: 'switch-session', sessionId: 'session-2' });
-    await flush();
-    expect(client.sent).toEqual([
+    expect(await client.received(1)).toEqual([
       { type: 'session_change_failed', code: 'failed', message: 'disk full' },
     ]);
   });
 
   it('starts a new session, and reports a refusal the same way', async () => {
-    const directory = createDirectory();
-    const client = attach({ directory });
+    const newSession = vi
+      .fn<ISessionDirectory['newSession']>()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(refusal('limit', 'Four sessions are live already.'));
+    const client = attach({ directory: createDirectory({ newSession }) });
     client.send({ type: 'new-session' });
-    await flush();
-    expect(directory.newSession).toHaveBeenCalledTimes(1);
-    expect(client.sent).toEqual([]);
-
-    vi.mocked(directory.newSession).mockRejectedValueOnce(
-      refusal('limit', 'Four sessions are live already.'),
-    );
     client.send({ type: 'new-session', requestId: 'r3' });
-    await flush();
-    expect(client.sent).toEqual([
+    expect(await client.received(1)).toEqual([
       {
         type: 'session_change_failed',
         code: 'limit',
@@ -214,6 +211,7 @@ describe('session directory messages', () => {
         requestId: 'r3',
       },
     ]);
+    expect(newSession).toHaveBeenCalledTimes(2);
   });
 
   it('answers not_available to a switch or new session on a host without a directory', () => {
@@ -228,18 +226,26 @@ describe('session directory messages', () => {
   });
 
   it('lets an observer list sessions but never start or switch one', async () => {
-    const directory = createDirectory();
+    const directory = createDirectory({ getCurrentSessionId: () => 'session-3' });
     const observer = attach({ directory, role: 'observe' });
     observer.send({ type: 'list-sessions', requestId: 'r1' });
     observer.send({ type: 'switch-session', sessionId: 'session-2' });
     observer.send({ type: 'new-session' });
-    await flush();
+    // The directory runs changes in the order they were asked for.
+    const driver = attach({ directory });
+    driver.send({
+      type: 'switch-session',
+      sessionId: 'session-3',
+      requestId: 'r2',
+      acknowledge: true,
+    });
+    await driver.received(1);
     expect(observer.sent).toEqual([
       { type: 'sessions', requestId: 'r1', listing },
       { type: 'protocol_error', message: 'Not permitted for an observer: switch-session' },
       { type: 'protocol_error', message: 'Not permitted for an observer: new-session' },
     ]);
-    expect(directory.switchSession).not.toHaveBeenCalled();
+    expect(directory.switchSession).toHaveBeenCalledExactlyOnceWith('session-3');
     expect(directory.newSession).not.toHaveBeenCalled();
   });
 });
@@ -254,11 +260,10 @@ describe('rename-session', () => {
       name: 'Renamed',
       requestId: 'r1',
     });
-    await flush();
-    expect(directory.renameSession).toHaveBeenCalledExactlyOnceWith('session-2', 'Renamed');
-    expect(client.sent).toEqual([
+    expect(await client.received(1)).toEqual([
       { type: 'session_renamed_in_list', requestId: 'r1', sessionId: 'session-2', name: 'Renamed' },
     ]);
+    expect(directory.renameSession).toHaveBeenCalledExactlyOnceWith('session-2', 'Renamed');
   });
 
   it('answers session_rename_failed with the reason when the directory refuses', async () => {
@@ -269,8 +274,7 @@ describe('rename-session', () => {
     });
     const client = attach({ directory });
     client.send({ type: 'rename-session', sessionId: 'session-2', name: 'x', requestId: 'r1' });
-    await flush();
-    expect(client.sent).toEqual([
+    expect(await client.received(1)).toEqual([
       {
         type: 'session_rename_failed',
         requestId: 'r1',
@@ -307,11 +311,10 @@ describe('delete-session round-trip', () => {
     const directory = createDirectory();
     const client = attach({ directory });
     client.send({ type: 'delete-session', sessionId: 'session-2', requestId: 'r1' });
-    await flush();
-    expect(directory.deleteSession).toHaveBeenCalledExactlyOnceWith('session-2');
-    expect(client.sent).toEqual([
+    expect(await client.received(1)).toEqual([
       { type: 'session_deleted', requestId: 'r1', sessionId: 'session-2' },
     ]);
+    expect(directory.deleteSession).toHaveBeenCalledExactlyOnceWith('session-2');
   });
 
   it('answers session_delete_failed with the refusal code and reason', async () => {
@@ -322,8 +325,7 @@ describe('delete-session round-trip', () => {
     });
     const client = attach({ directory });
     client.send({ type: 'delete-session', sessionId: 'session-2', requestId: 'r1' });
-    await flush();
-    expect(client.sent).toEqual([
+    expect(await client.received(1)).toEqual([
       {
         type: 'session_delete_failed',
         requestId: 'r1',
@@ -341,8 +343,7 @@ describe('delete-session round-trip', () => {
     });
     const client = attach({ directory });
     client.send({ type: 'delete-session', sessionId: 'session-2', requestId: 'r1' });
-    await flush();
-    expect(client.sent).toEqual([
+    expect(await client.received(1)).toEqual([
       { type: 'session_delete_failed', requestId: 'r1', code: 'failed', message: 'disk full' },
     ]);
   });
