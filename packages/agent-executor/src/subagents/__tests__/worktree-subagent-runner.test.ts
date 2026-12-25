@@ -167,6 +167,19 @@ describe('WorktreeSubagentRunner', () => {
     expect(getStringMetadata(metadata, 'worktreeNextAction')).toContain(TEST_WORKTREE.branchName);
   });
 
+  it('claims no kind of change for a kept worktree whose adapter describes none', async () => {
+    const runner = new WorktreeSubagentRunner({
+      runner: createCapturedRunner().runner,
+      worktreeAdapter: createAdapter(false, ''),
+      hookTypeExecutors: [],
+      trackBackgroundHook: undefined,
+    });
+
+    const result = await runner.start(createJob('worktree')).result;
+
+    expect(result.metadata?.['worktreeStatus']).toBe('(changes or commits not described)');
+  });
+
   it('removes a clean worktree when the delegated job fails', async () => {
     const adapter = createAdapter(true);
     const failingRunner: ISubagentRunner = {
