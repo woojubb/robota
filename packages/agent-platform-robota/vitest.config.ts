@@ -9,8 +9,6 @@ export default mergeConfig(
       environment: 'node',
       include: ['src/**/*.test.ts'],
       exclude: ['node_modules', 'dist'],
-      pool: 'forks',
-      fileParallelism: false,
     },
   }),
 );

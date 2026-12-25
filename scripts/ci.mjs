@@ -342,7 +342,8 @@ async function main() {
   if (kind === 'host-cases') {
     for (const dir of ['packages/agent-cli', 'packages/agent-local-host']) {
       const files = hostCases(path.join(cwd, dir));
-      if (files.length) run('--filter', `./${dir}`, 'exec', 'vitest', 'run', '--no-file-parallelism', ...files);
+      if (!files.length) throw new Error(`${dir} has no case for ${process.platform}.`);
+      run('--filter', `./${dir}`, 'exec', 'vitest', 'run', ...files);
     }
     return;
   }
