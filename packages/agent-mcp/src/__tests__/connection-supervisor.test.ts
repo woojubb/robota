@@ -6,10 +6,10 @@ import { describe, expect, it } from 'vitest';
 
 import {
   FakeMcpSession,
+  FakeSupervisorClock,
   fixtureDiscovery,
   fixtureIdentity,
   fixtureTimeouts,
-  flushMicrotasks,
 } from './supervisor-test-helpers.js';
 import { MCPConnectionSupervisor, type TMCPConnectionState } from '../supervisor/connection.js';
 
@@ -92,13 +92,16 @@ describe('MCPConnectionSupervisor — open / reuse / close / listChanged', () =>
   it('passes a dispatch admission to the connected session for that call only', async () => {
     const identity = fixtureIdentity();
     const seen: unknown[] = [];
-    const session = Object.assign(new FakeMcpSession({
-      identity,
-      callTool: async (_name, _args, options) => {
-        seen.push(options?.admitDispatch);
-        return { content: [], isError: false };
-      },
-    }), { supportsDispatchAdmission: true as const });
+    const session = Object.assign(
+      new FakeMcpSession({
+        identity,
+        callTool: async (_name, _args, options) => {
+          seen.push(options?.admitDispatch);
+          return { content: [], isError: false };
+        },
+      }),
+      { supportsDispatchAdmission: true as const },
+    );
     const supervisor = new MCPConnectionSupervisor({
       serverId: identity.serverId,
       openSession: async () => session,
@@ -166,7 +169,7 @@ describe('MCPConnectionSupervisor — open / reuse / close / listChanged', () =>
     // Marked stale synchronously, before the triggered refresh() has even resolved.
     expect(supervisor.getLastKnownGood()?.stale.tools).toBe(true);
 
-    await flushMicrotasks();
+    await supervisor.whenBackgroundSettled();
 
     // The refresh succeeded (same fake session, default discover()), so it clears back to false.
     expect(supervisor.getLastKnownGood()?.stale.tools).toBe(false);
@@ -196,9 +199,7 @@ describe('MCPConnectionSupervisor — open / reuse / close / listChanged', () =>
     expect(supervisor.lastRefreshFailure).toBeUndefined();
 
     session.fireListChanged('tools');
-    // The failure path chains through two additional `try/catch` hops (`refresh()`'s own, then
-    // `refreshInBackground()`'s) versus the success path, so it needs more than the default tick count.
-    await flushMicrotasks(10);
+    await supervisor.whenBackgroundSettled();
 
     expect(supervisor.lastRefreshFailure).toEqual({
       domain: 'tools',
@@ -206,5 +207,71 @@ describe('MCPConnectionSupervisor — open / reuse / close / listChanged', () =>
       at: expect.any(Number),
     });
     expect(supervisor.getLastKnownGood()?.stale.tools).toBe(true);
+  });
+
+  it('whenBackgroundSettled() also waits for work that starts while it is waiting', async () => {
+    const identity = fixtureIdentity();
+    let discoverCount = 0;
+    const session: FakeMcpSession = new FakeMcpSession({
+      identity,
+      discover: async () => {
+        discoverCount += 1;
+        if (discoverCount === 2) {
+          session.fireListChanged('prompts');
+        }
+        if (discoverCount === 3) {
+          // Outlasts every promise of the refresh that was already being waited for.
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          throw new Error('second refresh failed');
+        }
+        return fixtureDiscovery(identity);
+      },
+    });
+    const supervisor = new MCPConnectionSupervisor({
+      serverId: identity.serverId,
+      openSession: async () => session,
+      timeouts: fixtureTimeouts(),
+    });
+    await supervisor.discover();
+
+    session.fireListChanged('tools');
+    await supervisor.whenBackgroundSettled();
+
+    expect(supervisor.getLastKnownGood()?.stale).toMatchObject({ tools: false, prompts: true });
+    expect(supervisor.lastRefreshFailure).toMatchObject({
+      domain: 'prompts',
+      message: 'second refresh failed',
+    });
+  });
+
+  it('whenBackgroundSettled() waits for what a refresh still records after its budget ran out', async () => {
+    const clock = new FakeSupervisorClock();
+    const identity = fixtureIdentity();
+    let discoverCount = 0;
+    const session = new FakeMcpSession({
+      identity,
+      discover: async () => {
+        discoverCount += 1;
+        if (discoverCount === 2) {
+          clock.advance(5_000);
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          throw new Error('request aborted');
+        }
+        return fixtureDiscovery(identity);
+      },
+    });
+    const supervisor = new MCPConnectionSupervisor({
+      serverId: identity.serverId,
+      openSession: async () => session,
+      timeouts: fixtureTimeouts({ globalDefaultMs: 5_000 }),
+      clock,
+    });
+    await supervisor.discover();
+
+    session.fireListChanged('tools');
+    await supervisor.whenBackgroundSettled();
+
+    expect(supervisor.lastRefreshFailure?.message).toBe('operation timed out after 5000ms');
+    expect(supervisor.getLastKnownGood()?.lastError?.message).toBe('request aborted');
   });
 });
