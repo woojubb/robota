@@ -8,8 +8,10 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ensureStateDir } from '../base/host/node/state-dir.js';
 import { main } from '../main.js';
 import { saveConfig } from '../settings/config.js';
+import { followAgentOutput } from '../testing/agent-output.js';
 
 import type { createPersonalCapabilities } from '../compose.js';
+import type { IAgentOutput } from '../testing/agent-output.js';
 
 type TCapabilityOptions = Parameters<typeof createPersonalCapabilities>[0];
 
@@ -28,14 +30,14 @@ vi.mock('../compose.js', async (importOriginal) => {
 
 let home: string;
 let printed: { mockRestore(): void };
-let output = '';
+let output: IAgentOutput;
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'main-window-'));
   // The start prints a bearer for the person; the test has no use for it in its output.
-  output = '';
+  output = followAgentOutput();
   printed = vi.spyOn(process.stdout, 'write').mockImplementation((chunk: unknown) => {
-    output += String(chunk);
+    output.write(String(chunk));
     return true;
   });
 });
@@ -69,7 +71,7 @@ it.each([
     SCRIPTED_KEY: 'scripted-key',
     PATH: process.env['PATH'] ?? '',
   });
-  await vi.waitFor(() => expect(output).toContain('HTTP API at'));
+  await output.serving(exited);
   process.emit('SIGINT');
   expect(await exited).toBe(0);
   expect((composed.with as TCapabilityOptions).providerAuthority?.contextWindow).toBe(272_000);

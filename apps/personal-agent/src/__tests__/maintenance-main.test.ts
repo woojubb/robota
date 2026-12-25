@@ -16,11 +16,15 @@ import { createPersonalSessionStore } from '../base/sessions/session-stores.js';
 import { loadConfig, saveConfig } from '../settings/config.js';
 import { main } from '../main.js';
 import { startMaintenanceChannel } from '../base/unit/maintenance-channel.js';
-import { ask, GENERATION, hostKey, open } from '../testing/maintenance-kit.js';
+import { followAgentOutput } from '../testing/agent-output.js';
+import { answered, ask, GENERATION, hostKey, open } from '../testing/maintenance-kit.js';
 import { startScriptedModel } from '../testing/scripted-model.js';
 
+import type { IUnitTimers } from '../base/unit/activity.js';
 import type { IMaintenanceChannel } from '../base/unit/maintenance-channel.js';
 import type { IMaintenanceSettings } from '../base/unit/maintenance-settings.js';
+import type { IMainOptions } from '../main.js';
+import type { IAgentOutput } from '../testing/agent-output.js';
 import type { IScriptedModel } from '../testing/scripted-model.js';
 
 /** What the agent builds, in the order it builds it, so a test can say what came before what. */
@@ -61,19 +65,16 @@ let home: string;
 let stateDir: string;
 let model: IScriptedModel;
 let printed: { mockRestore(): void };
-const output: string[] = [];
+let output: IAgentOutput;
+let running: Promise<number> | undefined;
 const channels: IMaintenanceChannel[] = [];
-
-/** Resolves once the agent is serving: it has printed where, and waits for a signal to stop. */
-const started = (): Promise<void> =>
-  vi.waitFor(() => expect(output.join('')).toContain('HTTP API at'));
 
 beforeEach(async () => {
   built.order.length = 0;
   // The start prints a bearer for the person; the test has no use for it in its output.
-  output.length = 0;
+  output = followAgentOutput();
   printed = vi.spyOn(process.stdout, 'write').mockImplementation((chunk: unknown) => {
-    output.push(String(chunk));
+    output.write(String(chunk));
     return true;
   });
   home = mkdtempSync(join(tmpdir(), 'unit-main-'));
@@ -92,13 +93,19 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  // Does nothing to an agent that has ended; one a failed test left serving must not outlive it.
+  process.emit('SIGINT');
+  await running?.catch(() => undefined);
+  running = undefined;
   printed.mockRestore();
   await Promise.all(channels.splice(0).map((channel) => channel.close()));
   await model.close();
   rmSync(home, { recursive: true, force: true });
 });
 
-const key = hostKey(() => Date.now());
+/** The host and the unit read one clock that stands still, so no request goes out of date on the way. */
+const NOW = 1_800_000_000_000;
+const key = hostKey(() => NOW);
 const baseEnvironment = (): NodeJS.ProcessEnv => ({
   HOME: home,
   SCRIPTED_KEY: 'scripted-key',
@@ -111,11 +118,31 @@ const managedEnvironment = (): NodeJS.ProcessEnv => ({
 });
 const startArguments = (): string[] => ['start', '--no-gui', '--state-dir', stateDir];
 
+/** Leases never lapse, no look waits, and a stop is given all the time its last work takes to end. */
+const unhurried: Pick<IMainOptions, 'unitActivity' | 'stopSettle'> = {
+  unitActivity: {
+    timers: { set: () => undefined, clear: () => undefined },
+    pause: async () => undefined,
+  },
+  stopSettle: {
+    rounds: Number.POSITIVE_INFINITY,
+    waitMs: 0,
+    sleep: () => new Promise((resolve) => setImmediate(resolve)),
+  },
+};
+
+/** The probes that notice a hang-up run; the deadlines, all a second or more, never pass. */
+const probesOnly: IUnitTimers = {
+  set: (run, ms) => (ms < 1_000 ? setTimeout(run, ms) : undefined),
+  clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+};
+
 /** The real channel on a free port, recording when it was bound and when its controller was wired. */
 function recordingBinder() {
   const seen: IMaintenanceSettings[] = [];
   let bound: IMaintenanceChannel | undefined;
-  const exit = vi.fn<(code: number) => void>();
+  const ended = Promise.withResolvers<void>();
+  const exit = vi.fn<(code: number) => void>(() => ended.resolve());
   const bind = async (settings: IMaintenanceSettings): Promise<IMaintenanceChannel> => {
     seen.push(settings);
     built.order.push('bind');
@@ -124,6 +151,8 @@ function recordingBinder() {
       port: 0,
       protection: () => ({ protected: true }),
       exit,
+      now: () => NOW,
+      timers: probesOnly,
       log: () => undefined,
     });
     channels.push(channel);
@@ -138,23 +167,29 @@ function recordingBinder() {
     };
     return bound;
   };
-  return { bind, seen, exit, port: () => bound?.port };
+  return { bind, seen, exit, ended: ended.promise, port: () => bound?.port };
 }
 
-/** Asks until the unit has settled what its start was still doing; the host asks again on `busy`. */
+/** `main` with a managed unit's waits in the test's hands. */
+const run = (
+  environment: NodeJS.ProcessEnv,
+  bindMaintenance: NonNullable<IMainOptions['bindMaintenance']>,
+): Promise<number> =>
+  (running = main(startArguments(), environment, { bindMaintenance, ...unhurried }));
+
+/** Asks again on `busy`, as the host does, while the unit settles what its start was still doing. */
 async function untilIdle(port: number, operationId: string): Promise<string> {
-  for (let attempt = 0; attempt < 60; attempt += 1) {
+  for (;;) {
     const answer = await ask(port, key.request({ action: 'quiesce', operationId }));
     if (answer.status !== 'busy') return answer.status ?? 'none';
   }
-  return 'busy';
 }
 
 describe('a managed start', () => {
   it('binds the channel before the capabilities and the runtime, then serves the controller once it runs', async () => {
     const binder = recordingBinder();
-    const exited = main(startArguments(), managedEnvironment(), { bindMaintenance: binder.bind });
-    await started();
+    const exited = run(managedEnvironment(), binder.bind);
+    await output.serving(exited);
     expect(built.order).toEqual(['bind', 'capabilities', 'local mode', 'wire']);
 
     const port = binder.port()!;
@@ -175,16 +210,14 @@ describe('a managed start', () => {
   it('answers busy from the moment the channel is bound until the controller is wired', async () => {
     const binder = recordingBinder();
     const meanwhile: { status?: string | undefined; built?: string[] } = {};
-    const exited = main(startArguments(), managedEnvironment(), {
-      bindMaintenance: async (settings) => {
-        const channel = await binder.bind(settings);
-        // The agent starts only after this resolves; what the host asks in the meantime is busy.
-        meanwhile.status = (await ask(channel.port, key.request({ action: 'quiesce' }))).status;
-        meanwhile.built = [...built.order];
-        return channel;
-      },
+    const exited = run(managedEnvironment(), async (settings) => {
+      const channel = await binder.bind(settings);
+      // The agent starts only after this resolves; what the host asks in the meantime is busy.
+      meanwhile.status = (await ask(channel.port, key.request({ action: 'quiesce' }))).status;
+      meanwhile.built = [...built.order];
+      return channel;
     });
-    await started();
+    await output.serving(exited);
     expect(meanwhile).toEqual({ status: 'busy', built: ['bind'] });
     process.emit('SIGINT');
     expect(await exited).toBe(0);
@@ -273,9 +306,9 @@ function reach(port: number): Promise<string> {
 describe('a stop that reaches the running agent', () => {
   it('closes what takes clients once the unit is idle, lets its chat go, answers stopping, and exits when the host has hung up', async () => {
     const binder = recordingBinder();
-    const exited = main(startArguments(), managedEnvironment(), { bindMaintenance: binder.bind });
-    await started();
-    const httpPort = Number(new URL(/HTTP API at (\S+)/u.exec(output.join(''))![1]!).port);
+    const exited = run(managedEnvironment(), binder.bind);
+    const agent = await output.serving(exited);
+    const httpPort = Number(new URL(agent.url).port);
     const port = binder.port()!;
     const operationId = '5d2c7f91-3e4a-4b68-8c15-9a0e6d3b7f24';
     expect(await reach(httpPort)).toBe('connected');
@@ -289,17 +322,16 @@ describe('a stop that reaches the running agent', () => {
 
     expect(await untilIdle(port, operationId)).toBe('idle');
     const client = await open(port);
-    let answer = '';
-    client.setEncoding('utf8');
-    client.on('data', (chunk: string) => (answer += chunk));
+    const answer = answered(client);
     client.end(key.request({ action: 'stop', operationId }));
-    await vi.waitFor(() => expect(answer).toContain('"stopping"'));
+    expect(await answer).toBe('stopping');
     expect(await reach(httpPort)).toBe('ECONNREFUSED');
     // The process exits without closing its chats, so the next start could not tell this one was free.
     expect(chats.hasWriter(chatId)).toBe(false);
     expect(binder.exit).not.toHaveBeenCalled();
     client.destroy();
-    await vi.waitFor(() => expect(binder.exit).toHaveBeenCalledExactlyOnceWith(0));
+    await binder.ended;
+    expect(binder.exit).toHaveBeenCalledExactlyOnceWith(0);
 
     process.emit('SIGINT');
     expect(await exited).toBe(0);
@@ -315,8 +347,8 @@ describe('the state directory cannot configure maintenance', () => {
     writeEnvFile(
       `PERSONAL_AGENT_MAINTENANCE_KEY=${key.publicKeyBase64}\nPERSONAL_AGENT_GENERATION=${GENERATION}\n`,
     );
-    const exited = main(startArguments(), baseEnvironment(), { bindMaintenance: binder.bind });
-    await started();
+    const exited = run(baseEnvironment(), binder.bind);
+    await output.serving(exited);
     process.emit('SIGINT');
     expect(await exited).toBe(0);
     expect(binder.seen).toEqual([]);
@@ -325,12 +357,12 @@ describe('the state directory cannot configure maintenance', () => {
 
   it('an .env file can neither override nor blank what the environment says', async () => {
     const binder = recordingBinder();
-    const other = hostKey(() => Date.now());
+    const other = hostKey(() => NOW);
     writeEnvFile(
       `PERSONAL_AGENT_MAINTENANCE_KEY=${other.publicKeyBase64}\nPERSONAL_AGENT_GENERATION=8a4f2c10-9b3d-4e65-8f17-2c6e5d1a0b39\n`,
     );
-    const exited = main(startArguments(), managedEnvironment(), { bindMaintenance: binder.bind });
-    await started();
+    const exited = run(managedEnvironment(), binder.bind);
+    await output.serving(exited);
     expect(binder.seen).toHaveLength(1);
     expect(binder.seen[0]?.generation).toBe(GENERATION);
     const port = binder.port()!;
@@ -345,8 +377,8 @@ describe('the state directory cannot configure maintenance', () => {
   it('an .env file that blanks the variables does not turn a managed start off', async () => {
     const binder = recordingBinder();
     writeEnvFile('PERSONAL_AGENT_MAINTENANCE_KEY=\nPERSONAL_AGENT_GENERATION=\n');
-    const exited = main(startArguments(), managedEnvironment(), { bindMaintenance: binder.bind });
-    await started();
+    const exited = run(managedEnvironment(), binder.bind);
+    await output.serving(exited);
     expect(binder.seen).toHaveLength(1);
     process.emit('SIGINT');
     expect(await exited).toBe(0);
@@ -356,8 +388,8 @@ describe('the state directory cannot configure maintenance', () => {
 describe('a start that is not managed', () => {
   it('binds nothing, gates nothing and serves as before', async () => {
     const binder = recordingBinder();
-    const exited = main(startArguments(), baseEnvironment(), { bindMaintenance: binder.bind });
-    await started();
+    const exited = run(baseEnvironment(), binder.bind);
+    await output.serving(exited);
     process.emit('SIGINT');
     expect(await exited).toBe(0);
     expect(binder.seen).toEqual([]);

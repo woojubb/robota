@@ -1,13 +1,16 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { followAgentOutput } from '../testing/agent-output.js';
 import { startScriptedModel } from '../testing/scripted-model.js';
 
+import type { ChildProcess } from 'node:child_process';
+import type { IServingAgent } from '../testing/agent-output.js';
 import type { IScriptedModel } from '../testing/scripted-model.js';
 
 const LAUNCHER = fileURLToPath(new URL('../../bin/personal-agent.mjs', import.meta.url));
@@ -40,6 +43,27 @@ function run(
     timeout: 60_000,
   });
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+/** Starts the agent through the launcher and resolves once it serves. */
+async function start(
+  env: Record<string, string>,
+): Promise<{ child: ChildProcess; exited: Promise<number | null>; agent: IServingAgent }> {
+  const child = spawn(process.execPath, [LAUNCHER, 'start', '--no-gui'], { env });
+  const output = followAgentOutput();
+  for (const stream of [child.stdout, child.stderr]) {
+    stream.setEncoding('utf8').on('data', (chunk: string) => output.write(chunk));
+  }
+  // 'close' comes after the last output, so a start that fails is reported with what it printed.
+  const exited = new Promise<number | null>((resolve, reject) => {
+    child.once('error', reject);
+    child.once('close', (code) => resolve(code));
+  });
+  cleanup.push(async () => {
+    child.kill('SIGKILL');
+    await exited;
+  });
+  return { child, exited, agent: await output.serving(exited) };
 }
 
 describe('personal-agent launcher', () => {
@@ -80,7 +104,7 @@ describe('personal-agent launcher', () => {
     const env = sandbox();
     const result = run(['strat'], env);
     expect(result.status).toBe(2);
-    expect(spawnSync('test', ['-e', env['PERSONAL_AGENT_STATE_DIR']!]).status).not.toBe(0);
+    expect(existsSync(env['PERSONAL_AGENT_STATE_DIR']!)).toBe(false);
   });
 
   it('opens the owner .env in the editor, and a key pasted there is used', async () => {
@@ -121,24 +145,10 @@ describe('personal-agent launcher', () => {
     );
     expect(configured.stderr).toBe('');
     expect(configured.status).toBe(0);
-    const child = spawn(process.execPath, [LAUNCHER, 'start', '--no-gui'], { env });
-    let output = '';
-    child.stdout.on('data', (chunk) => (output += String(chunk)));
-    child.stderr.on('data', (chunk) => (output += String(chunk)));
-    const exited = new Promise<number | null>((resolve) =>
-      child.once('exit', (code) => resolve(code)),
-    );
-    cleanup.push(() => {
-      if (child.exitCode === null) child.kill('SIGKILL');
-    });
-    for (let waited = 0; !output.includes('HTTP API at') && waited < 60_000; waited += 100) {
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    const match = /HTTP API at (\S+) \(bearer printed once\): (\S+)/.exec(output);
-    expect(match, output).not.toBeNull();
-    const res = await fetch(`${match![1]}/submit`, {
+    const { child, exited, agent } = await start(env);
+    const res = await fetch(`${agent.url}/submit`, {
       method: 'POST',
-      headers: { authorization: `Bearer ${match![2]}`, 'content-type': 'application/json' },
+      headers: { authorization: `Bearer ${agent.bearer}`, 'content-type': 'application/json' },
       body: JSON.stringify({ prompt: 'hello' }),
     });
     expect(await res.text()).toContain('Answered with the key from .env');
@@ -176,25 +186,11 @@ describe('personal-agent launcher', () => {
     expect(configured.stderr).toBe('');
     expect(configured.status).toBe(0);
 
-    const child = spawn(process.execPath, [LAUNCHER, 'start', '--no-gui'], { env });
-    let output = '';
-    child.stdout.on('data', (chunk) => (output += String(chunk)));
-    child.stderr.on('data', (chunk) => (output += String(chunk)));
-    const exited = new Promise<number | null>((resolve) =>
-      child.once('exit', (code) => resolve(code)),
-    );
-    cleanup.push(() => {
-      if (child.exitCode === null) child.kill('SIGKILL');
-    });
-    for (let waited = 0; !output.includes('HTTP API at') && waited < 60_000; waited += 100) {
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    const match = /HTTP API at (\S+) \(bearer printed once\): (\S+)/.exec(output);
-    expect(match, output).not.toBeNull();
+    const { child, exited, agent } = await start(env);
     const post = (path: string, body: unknown) =>
-      fetch(`${match![1]}${path}`, {
+      fetch(`${agent.url}${path}`, {
         method: 'POST',
-        headers: { authorization: `Bearer ${match![2]}`, 'content-type': 'application/json' },
+        headers: { authorization: `Bearer ${agent.bearer}`, 'content-type': 'application/json' },
         body: JSON.stringify(body),
       });
     expect(await (await post('/submit', { prompt: 'hello' })).text()).toContain(
