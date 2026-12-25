@@ -107,11 +107,11 @@ describe('compaction honours the turn abort', () => {
   });
 
   it('checks the signal even when there is nothing to summarise', async () => {
-    // Review round 1. The empty-history early return came BEFORE the abort check, so the orchestrator
-    // returned `''` for an already-cancelled turn — and the caller replaces history with whatever it
-    // returns, so a cancel could still clear the conversation and inject an empty summary. Narrow to
-    // reach (the caller filters system messages, so a system-only history takes this path) and a
-    // real hole in the one invariant this change exists to establish.
+    // With the empty-history early return BEFORE the abort check, the orchestrator returns `''` for
+    // an already-cancelled turn — and the caller replaces history with whatever it returns, so a
+    // cancel could still clear the conversation and inject an empty summary. Narrow to reach (the
+    // caller filters system messages, so a system-only history takes this path), but a real hole in
+    // the invariant that a cancelled compaction changes nothing.
     const controller = new AbortController();
     controller.abort();
 

@@ -24,11 +24,9 @@ const nodeFs = new NodeFileSystem();
 /**
  * The two remaining sinks, each driven rather than assumed.
  *
- * `regression-red-proof` reported `accidental-green-fail (all-pass)` for `marketplace-registry.ts` and
- * `marketplace-client.ts`: reversing the guards changed nothing, because no test reached either sink.
- * That is the THIRD time in this one change that a guard was added and its use was not asserted - the
- * reviewer found two, the floor found these two. Testing `plugin-paths.ts` proves the predicate; only
- * driving the sink proves the call.
+ * With the guards in `marketplace-registry.ts` and `marketplace-client.ts` reversed, every other test
+ * still passes, because none of them reaches either sink. Testing `plugin-paths.ts` proves the
+ * predicate; only driving the sink proves the call.
  */
 function writeJson(path: string, data: unknown): void {
   mkdirSync(join(path, '..'), { recursive: true });

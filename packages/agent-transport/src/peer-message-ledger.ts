@@ -35,16 +35,16 @@ import type {
 /**
  * What the receiver has seen from one origin.
  *
- * `delivered` is a SET, not just a high-water mark, and that distinction is the whole of review
- * finding #1. A high-water mark cannot tell "sequence 2 was already used" from "sequence 2 is the
- * gap we reported and it has just arrived" — and answering the second as if it were the first
- * refuses a message that was never delivered, permanently. `highestSequence` is kept alongside it
- * because reporting a gap needs the frontier, not the membership.
+ * `delivered` is a SET, not just a high-water mark. A high-water mark cannot tell "sequence 2 was
+ * already used" from "sequence 2 is the gap we reported and it has just arrived" — and answering the
+ * second as if it were the first refuses a message that was never delivered, permanently.
+ * `highestSequence` is kept alongside it because reporting a gap needs the frontier, not the
+ * membership.
  *
  * Exported because it is reachable from `IPeerMessageLedger`. A public interface whose field type is
- * unexported is a name a consumer cannot write down (review finding #2). Measured: `tsdown` inlines
- * it into the bundled declaration so no TS4033 is raised today — the finding's build-breakage claim
- * does not reproduce — but a type nobody can name is still a bad public surface.
+ * unexported is a name a consumer cannot write down. `tsdown` inlines it into the bundled declaration,
+ * so the build does not break without the export, but a type nobody can name is still a bad public
+ * surface.
  */
 export interface IOriginRecord {
   /** The highest sequence delivered from this origin — the frontier a gap is measured against. */
