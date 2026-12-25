@@ -1,4 +1,5 @@
 import { spawn as spawnMock } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -68,7 +69,7 @@ describe('createManagedShellProcessRunner', () => {
     'supports stdin writes for running processes',
     async () => {
       const runner = createManagedShellProcessRunner();
-      const command = 'cat';
+      const command = nodeCommand('process.stdin.pipe(process.stdout);');
 
       const handle = runner.start(makeTask(command));
       await handle.send?.({ stdin: 'from stdin' });
@@ -144,18 +145,27 @@ describe.skipIf(process.platform === 'win32')(
       VITEST_PROCESS_TEST_TIMEOUT_MS,
     );
 
-    it(
-      'uses a host-selected default below a request shell',
-      async () => {
-        vi.stubEnv('SHELL', '/bin/false');
-        const runner = createManagedShellProcessRunner({ shellExecutable: '/bin/bash' });
-        const handle = runner.start(makeTask(nodeCommand("process.stdout.write('ok');")));
-        const result = await handle.result;
-        expect(vi.mocked(spawnMock).mock.calls[0]?.[0]).toBe('/bin/bash');
-        expect(result.output).toContain('ok');
-      },
-      VITEST_PROCESS_TEST_TIMEOUT_MS,
-    );
+    it('uses a host-selected default below a request shell', async () => {
+      vi.stubEnv('SHELL', '/opt/user/bash');
+      const runner = createManagedShellProcessRunner({ shellExecutable: '/opt/host/bash' });
+      /** The path the runner would start for this request shell; nothing is started. */
+      const startedShell = async (shell?: string): Promise<unknown> => {
+        const child = Object.assign(new EventEmitter(), {
+          stdin: new EventEmitter(),
+          stdout: new EventEmitter(),
+          stderr: new EventEmitter(),
+        }) as unknown as ReturnType<typeof spawnMock>;
+        vi.mocked(spawnMock).mockReturnValueOnce(child);
+        const task = makeTask('sentinel');
+        const handle = runner.start({ ...task, request: { ...task.request, shell } });
+        child.emit('close', 0, null);
+        await handle.result;
+        return vi.mocked(spawnMock).mock.lastCall?.[0];
+      };
+
+      expect(await startedShell()).toBe('/opt/host/bash');
+      expect(await startedShell('/opt/request/bash')).toBe('/opt/request/bash');
+    });
 
     it(
       'a caller-supplied PATH cannot redirect which shell binary runs',
