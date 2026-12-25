@@ -1,5 +1,6 @@
 import {
   armUncertifiedStop,
+  canonicalDirectory,
   RuntimeCustody,
   SECURE_SURFACES,
   secureWorkspaceRoot,
@@ -76,7 +77,6 @@ import {
   areSessionLoopsDisabled,
   createLoopDefaultPromptResolver,
 } from '../startup/loop-options.js';
-import { realpathSync } from 'node:fs';
 import type {
   IAgentConfig,
   TProviderDefinition,
@@ -785,7 +785,7 @@ export async function runServeMode(opts: IServeModeOptions): Promise<void> {
         // every later start in its workspace, so it does not become ready.
         if (args.daemon === true && opts.getMonitorWsUrl?.() === undefined)
           throw new DaemonNoEndpointError();
-        const supervisedCwd = realpathSync(opts.cwd);
+        const supervisedCwd = canonicalDirectory(opts.cwd);
         if (secureRuntime !== undefined) {
           const endpoint = await ensureWorkspaceRootBroker(opts.productRuntime);
           secureWorkspaceFence = new SecureWorkspaceRootFence(

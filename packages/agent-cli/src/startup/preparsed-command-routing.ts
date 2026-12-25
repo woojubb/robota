@@ -4,8 +4,7 @@ import { startProviderDefinitions } from '../product/provider-definitions.js';
 import { withholdProviderCredentials } from '../product/command-environment.js';
 import { createProductUserSessionStore } from '../product/session-stores.js';
 import { createRestrictedWorkspaceProjectAccess } from '@robota-sdk/agent-framework';
-import { stopSupervisedSession } from '@robota-sdk/agent-local-host';
-import { realpathSync } from 'node:fs';
+import { canonicalDirectory, stopSupervisedSession } from '@robota-sdk/agent-local-host';
 import { isIP } from 'node:net';
 
 import { runEvalCommand } from '../eval/eval-command.js';
@@ -506,7 +505,7 @@ export async function runPreparsedCliCommand(
       admit: async (workspace, { restricted }) => {
         const access = await resolveInitialCliWorkspaceProjectAccess(
           workspace,
-          workspace === realpathSync(cwd) ? options : { productRuntime },
+          workspace === canonicalDirectory(cwd) ? options : { productRuntime },
         );
         // A person chose to run this folder Restricted (a front end asked them).
         if (requiresHeadlessWorkspaceTrust(access) && !(restricted && canAskToTrust(access))) {
@@ -542,7 +541,7 @@ export async function runPreparsedCliCommand(
         (
           await resolveInitialCliWorkspaceProjectAccess(
             workspace,
-            workspace === realpathSync(cwd) ? options : { productRuntime },
+            workspace === canonicalDirectory(cwd) ? options : { productRuntime },
           )
         ).status === 'trusted',
       stdout: (text) => process.stdout.write(text),

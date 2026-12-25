@@ -1,9 +1,9 @@
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
-import { realpathSync, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import type { IOwnerHandover } from '@robota-sdk/agent-keyring';
 
 import { productSecureMode } from '../product/session-sealing.js';
-import { createKeyringFileStore, stopSupervisedSession } from '@robota-sdk/agent-local-host';
+import { canonicalDirectory, createKeyringFileStore, stopSupervisedSession } from '@robota-sdk/agent-local-host';
 import { openOwnerAtTerminal } from '../secure/owner-at-terminal.js';
 import { openSecureTerminal } from '../secure/secure-terminal.js';
 import { openInBrowser, type TStartOpener } from '../startup/browser-opener.js';
@@ -143,7 +143,7 @@ export async function runSessionViewCommand(
   let cwd: string | undefined;
   if (cwdArg !== undefined) {
     try {
-      cwd = realpathSync(cwdArg);
+      cwd = canonicalDirectory(cwdArg);
       if (!statSync(cwd).isDirectory()) throw new Error('Not a directory.');
     } catch {
       process.stderr.write('Unable to select a working directory for the session view.\n');

@@ -1,9 +1,9 @@
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
-import { realpathSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
 
 import { listFrameworkProjectContributionPaths } from '@robota-sdk/agent-framework';
 import { inspectPreTrustProjectPaths } from '@robota-sdk/agent-framework/node';
+import { canonicalDirectory } from '@robota-sdk/agent-local-host';
 
 import { projectOutputStyleDirectories } from './output-style-sources.js';
 
@@ -11,7 +11,7 @@ import type { IProjectContributionPath, IWorkspaceIdentity } from '@robota-sdk/a
 
 function currentWorkspaceDirectory(identity: IWorkspaceIdentity, cwd: string): string | undefined {
   try {
-    const remainder = relative(identity.worktreeRoot, realpathSync(cwd));
+    const remainder = relative(identity.worktreeRoot, canonicalDirectory(cwd));
     if (remainder === '..' || remainder.startsWith(`..${sep}`) || isAbsolute(remainder)) {
       return undefined;
     }

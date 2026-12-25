@@ -1,11 +1,10 @@
 import { formatHeadlessRestrictedNotice } from '../startup/workspace-trust-admission.js';
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
 import { randomBytes } from 'node:crypto';
-import { realpathSync } from 'node:fs';
 import type { IOwnerHandover } from '@robota-sdk/agent-keyring';
 
 import { productSecureMode } from '../product/session-sealing.js';
-import { acquireSupervisedDaemonStartLock, createKeyringFileStore, proveWorkspaceDaemon, removeSupervisedDaemonStartLock, stopSupervisedSession } from '@robota-sdk/agent-local-host';
+import { acquireSupervisedDaemonStartLock, canonicalDirectory, createKeyringFileStore, proveWorkspaceDaemon, removeSupervisedDaemonStartLock, stopSupervisedSession } from '@robota-sdk/agent-local-host';
 import { openOwnerAtTerminal } from '../secure/owner-at-terminal.js';
 import { openSecureTerminal } from '../secure/secure-terminal.js';
 import { fingerprintOf } from '../secure/sealing-key-warning.js';
@@ -222,7 +221,7 @@ export async function runDaemonCommand(
     return 1;
   }
   try {
-    const workspace = realpathSync(options.cwd);
+    const workspace = canonicalDirectory(options.cwd);
     if (parsed.action === 'clear-start-lock') {
       // Only at the user's request: a start never removes a lock it did not take.
       const removed = removeSupervisedDaemonStartLock(workspace, (options.root ?? resolveSupervisedDirectory(options.productRuntime)));
