@@ -65,6 +65,7 @@ export class ExecutionAnalyticsPlugin extends AbstractPlugin<
       priority: options.priority ?? PluginPriority.NORMAL,
       moduleEvents: options.moduleEvents ?? [],
       subscribeToAllModuleEvents: options.subscribeToAllModuleEvents ?? false,
+      now: options.now ?? (() => Date.now()),
     };
     validateExecutionAnalyticsOptions(options, this.pluginOptions);
     this.logger = createLogger('ExecutionAnalyticsPlugin');
@@ -76,8 +77,9 @@ export class ExecutionAnalyticsPlugin extends AbstractPlugin<
   }
 
   override beforeRun = async (input: string, _options?: IRunOptions): Promise<void> => {
-    this.activeExecutions.set(generateExecutionId('exec', ++this.executionCounter), {
-      startTime: Date.now(),
+    const startTime = this.pluginOptions.now();
+    this.activeExecutions.set(generateExecutionId('exec', startTime, ++this.executionCounter), {
+      startTime,
       operation: 'run',
       input: input.substring(0, PREVIEW_LENGTH),
     });
@@ -91,12 +93,13 @@ export class ExecutionAnalyticsPlugin extends AbstractPlugin<
     const execution = findActiveExecution(this.activeExecutions, 'run', input);
     if (!execution) return;
     const { executionId, executionData } = execution;
-    const duration = Date.now() - executionData.startTime;
+    const endTime = this.pluginOptions.now();
+    const duration = endTime - executionData.startTime;
     this.recordStats({
       executionId,
       operation: 'run',
       startTime: new Date(executionData.startTime),
-      endTime: new Date(),
+      endTime: new Date(endTime),
       duration,
       success: true,
       metadata: {
@@ -117,8 +120,9 @@ export class ExecutionAnalyticsPlugin extends AbstractPlugin<
   };
 
   override beforeProviderCall = async (messages: TUniversalMessage[]): Promise<void> => {
-    this.activeExecutions.set(generateExecutionId('provider', ++this.executionCounter), {
-      startTime: Date.now(),
+    const startTime = this.pluginOptions.now();
+    this.activeExecutions.set(generateExecutionId('provider', startTime, ++this.executionCounter), {
+      startTime,
       operation: 'provider-call',
       input: messages[0]?.content || 'N/A',
     });
@@ -135,12 +139,13 @@ export class ExecutionAnalyticsPlugin extends AbstractPlugin<
     );
     if (!execution) return;
     const { executionId, executionData } = execution;
-    const duration = Date.now() - executionData.startTime;
+    const endTime = this.pluginOptions.now();
+    const duration = endTime - executionData.startTime;
     this.recordStats({
       executionId,
       operation: 'provider-call',
       startTime: new Date(executionData.startTime),
-      endTime: new Date(),
+      endTime: new Date(endTime),
       duration,
       success: true,
       metadata: {
@@ -170,11 +175,12 @@ export class ExecutionAnalyticsPlugin extends AbstractPlugin<
     _parameters: TToolParameters,
     context?: IToolExecutionContext,
   ): Promise<void> {
+    const startTime = this.pluginOptions.now();
     const key = context?.executionId
       ? `tool:${context.executionId}`
-      : generateExecutionId('tool', ++this.executionCounter);
+      : generateExecutionId('tool', startTime, ++this.executionCounter);
     this.activeExecutions.set(key, {
-      startTime: Date.now(),
+      startTime,
       operation: 'tool-call',
       input: toolName,
     });
@@ -199,7 +205,8 @@ export class ExecutionAnalyticsPlugin extends AbstractPlugin<
         : legacy && { executionId: legacy[0], executionData: legacy[1] };
     if (!execution) return;
     const { executionId, executionData } = execution;
-    const duration = Date.now() - executionData.startTime;
+    const endTime = this.pluginOptions.now();
+    const duration = endTime - executionData.startTime;
     const success = !result?.error;
     const errorInfo =
       result?.error && this.pluginOptions.trackErrors
@@ -209,7 +216,7 @@ export class ExecutionAnalyticsPlugin extends AbstractPlugin<
       executionId,
       operation: 'tool-call',
       startTime: new Date(executionData.startTime),
-      endTime: new Date(),
+      endTime: new Date(endTime),
       duration,
       success,
       ...(errorInfo && { error: errorInfo }),
@@ -229,12 +236,14 @@ export class ExecutionAnalyticsPlugin extends AbstractPlugin<
    * active forever.
    */
   override async onError(error: Error, context?: IPluginErrorContext): Promise<void> {
+    const endTime = this.pluginOptions.now();
     for (const [executionId, executionData] of [...this.activeExecutions]) {
       this.recordStats(
         buildErrorExecutionStats(
           executionId,
           executionData,
           error,
+          endTime,
           this.pluginOptions.trackErrors,
           context,
         ),
@@ -264,7 +273,7 @@ export class ExecutionAnalyticsPlugin extends AbstractPlugin<
   }
 
   getActiveExecutions(): Array<{ executionId: string; operation: string; duration: number }> {
-    const now = Date.now();
+    const now = this.pluginOptions.now();
     return Array.from(this.activeExecutions.entries()).map(([executionId, data]) => ({
       executionId,
       operation: data.operation,
