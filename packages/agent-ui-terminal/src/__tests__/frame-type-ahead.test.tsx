@@ -18,17 +18,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { FocusReportingStdin } from '../attention/focus-input-filter.js';
 import ConfirmPrompt from '../ConfirmPrompt.js';
+import { IME_SUBMIT_DEFER_MS } from '../flows/defer-submit.js';
 import InputArea from '../InputArea.js';
 import { InputReadinessProvider, useSignalInputReady } from '../input-readiness-context.js';
 import { useKeyInput } from '../key-input.js';
+import { driveClock } from './helpers/ink-input.js';
 
+import type { IInputDeferral } from '../input-readiness-context.js';
 import type { Instance } from 'ink';
 
 const PROMPT = 'Type a message or /help';
 const INTERRUPTING = 'Interrupting...';
 const QUESTION = 'Exit the session?';
-/** Typing and Enter arrive as separate reads, as they do from a person. */
-const ENTER_AFTER_MS = 100;
 
 class FakeStdin extends EventEmitter {
   isTTY = true;
@@ -44,6 +45,7 @@ class Screen extends PassThrough {
   isTTY = false;
   last = '';
   onFrame: (frame: string) => void = () => undefined;
+  onWrite: () => void = () => undefined;
 
   constructor() {
     super();
@@ -53,6 +55,7 @@ class Screen extends PassThrough {
   override write(chunk: unknown, ...rest: unknown[]): boolean {
     this.last = stripVTControlCharacters(String(chunk));
     this.onFrame(this.last);
+    this.onWrite();
     return (super.write as (...args: unknown[]) => boolean)(chunk, ...rest);
   }
 }
@@ -71,7 +74,8 @@ function Probe({ onKey }: { onKey: (input: string) => void }): React.ReactElemen
   return <Text>Probe</Text>;
 }
 
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Passes the composer's submit delay twice, so an Enter handled a second time has submitted too. */
+const passSubmitDelay = () => vi.advanceTimersByTimeAsync(2 * IME_SUBMIT_DEFER_MS);
 
 describe('a key typed at a frame', () => {
   let instance: Instance | undefined;
@@ -94,8 +98,39 @@ describe('a key typed at a frame', () => {
     const screen = new Screen();
     const onSubmit = vi.fn<(value: string) => void>();
     const onAnswer = vi.fn<(index: number) => void>();
-    const escapes: string[] = [];
+    /** Every key Ink delivered, to whichever surface: the app's own binding always listens. */
+    const delivered: string[] = [];
     const probed: string[] = [];
+    let holding = 0;
+    const waiting: (() => void)[] = [];
+    /** Asks every waiting `until` again. */
+    const changed = (): void => {
+      for (const check of waiting.splice(0)) check();
+    };
+    /** Resolves once `condition` holds. It is asked again at every frame, key and end of a wait. */
+    const until = (condition: () => boolean) =>
+      new Promise<void>((resolve) => {
+        const check = (): void => {
+          if (condition()) resolve();
+          else waiting.push(check);
+        };
+        check();
+      });
+    screen.onWrite = changed;
+    /** The proxy, counting who still has it hold keys for a listener that is not attached yet. */
+    const input: IInputDeferral = {
+      deferInput: () => {
+        const release = proxy.deferInput();
+        let held = true;
+        holding += 1;
+        return () => {
+          release();
+          if (held) holding -= 1;
+          held = false;
+          changed();
+        };
+      },
+    };
     let setView: (view: IView) => void = () => undefined;
     function App(): React.ReactElement {
       const [view, set] = useState<IView>({});
@@ -103,8 +138,9 @@ describe('a key typed at a frame', () => {
       // The start has settled, as it has by the time a prompt is on screen.
       const signalReady = useSignalInputReady();
       useEffect(() => signalReady(), [signalReady]);
-      useKeyInput((_input, key) => {
-        if (key.escape) escapes.push('escape');
+      useKeyInput((typed, key) => {
+        delivered.push(key.escape ? 'Escape' : key.return ? 'Enter' : typed);
+        changed();
       });
       return (
         <Box flexDirection="column">
@@ -121,7 +157,7 @@ describe('a key typed at a frame', () => {
       );
     }
     instance = render(
-      <InputReadinessProvider input={proxy} onReady={proxy.deferInput()}>
+      <InputReadinessProvider input={input} onReady={input.deferInput()}>
         <App />
       </InputReadinessProvider>,
       {
@@ -149,16 +185,19 @@ describe('a key typed at a frame', () => {
             resolve();
           });
         };
-        setTimeout(() => setView(view), 0);
+        setImmediate(() => setView(view));
       });
     return {
       screen,
       onSubmit,
       onAnswer,
-      escapes,
       probed,
       type,
       show,
+      shows: (text: string) => until(() => screen.last.includes(text)),
+      delivers: (key: string) => until(() => delivered.includes(key)),
+      /** Nothing is held any more: Ink has attached the listeners of the frame on screen. */
+      listens: () => until(() => holding === 0),
       replace: (view: IView) => setView(view),
     };
   }
@@ -170,103 +209,109 @@ describe('a key typed at a frame', () => {
   ] as const)(
     'that shows the composer again after %s is typed into it and submitted once',
     async (_, away, standIn) => {
+      driveClock();
       const app = mount();
-      await vi.waitFor(() => expect(app.screen.last).toContain(PROMPT));
+      await app.shows(PROMPT);
       await app.show(away, standIn);
       await app.show({}, PROMPT, () => app.type('follow up'));
-      await vi.waitFor(() => expect(app.screen.last).toContain('> follow up'), { timeout: 2_000 });
-      await wait(ENTER_AFTER_MS);
+      await app.shows('> follow up');
       app.type('\r');
-      await vi.waitFor(() => expect(app.onSubmit).toHaveBeenCalledWith('follow up'), {
-        timeout: 2_000,
-      });
-      expect(app.onSubmit).toHaveBeenCalledTimes(1);
+      await app.delivers('Enter');
+      await passSubmitDelay();
+      expect(app.onSubmit).toHaveBeenCalledExactlyOnceWith('follow up');
     },
   );
 
   it('that shows a question answers the question, not the composer it replaced', async () => {
     const app = mount();
-    await vi.waitFor(() => expect(app.screen.last).toContain(PROMPT));
+    await app.shows(PROMPT);
     await app.show({ asking: true }, QUESTION, () => app.type('\r'));
-    await vi.waitFor(() => expect(app.onAnswer).toHaveBeenCalledWith(0), { timeout: 2_000 });
-    expect(app.onAnswer).toHaveBeenCalledTimes(1);
+    await app.delivers('Enter');
+    expect(app.onAnswer).toHaveBeenCalledExactlyOnceWith(0);
   });
 
   it('that no longer shows the composer does not reach its draft', async () => {
     const app = mount();
-    await vi.waitFor(() => expect(app.screen.last).toContain(PROMPT));
+    await app.shows(PROMPT);
     await app.show({ disabled: true }, 'Waiting for response', () => app.type('x'));
-    await wait(ENTER_AFTER_MS);
+    await app.delivers('x');
     await app.show({}, 'Enter Submit');
-    await wait(ENTER_AFTER_MS);
     expect(app.screen.last).toContain(PROMPT);
+    // The composer takes keys in order, so an `x` kept for it would stand before this one.
+    app.type('!');
+    await app.shows('!');
+    expect(app.screen.last).toMatch(/> !$/mu);
   });
 
   it('stays a paste when it was pasted, and keeps its place among the keys around it', async () => {
+    driveClock();
     const app = mount();
-    await vi.waitFor(() => expect(app.screen.last).toContain(PROMPT));
+    await app.shows(PROMPT);
     await app.show({ aborting: true }, INTERRUPTING);
     await app.show({}, PROMPT, () => {
       app.type('fix ');
       app.type('\x1b[200~line one\nline two\x1b[201~');
       app.type(' now');
     });
-    await vi.waitFor(
-      () => expect(app.screen.last).toMatch(/fix \[Pasted text #1 \+2 lines\] now/u),
-      { timeout: 2_000 },
-    );
+    await app.shows('fix [Pasted text #1 +2 lines] now');
     app.type('\r');
-    await vi.waitFor(() => expect(app.onSubmit).toHaveBeenCalledTimes(1), { timeout: 2_000 });
-    expect(app.onSubmit).toHaveBeenCalledWith('fix line one\nline two now');
+    await app.delivers('Enter');
+    await passSubmitDelay();
+    expect(app.onSubmit).toHaveBeenCalledExactlyOnceWith('fix line one\nline two now');
   });
 
   it('is not held back while a notice stands in for the composer', async () => {
     const app = mount();
-    await vi.waitFor(() => expect(app.screen.last).toContain(PROMPT));
+    await app.shows(PROMPT);
     await app.show({ aborting: true }, INTERRUPTING);
-    await wait(ENTER_AFTER_MS);
     // Nothing ends the interrupt here, so a key that waited for the composer would never arrive.
     app.type('\x1b');
-    await vi.waitFor(() => expect(app.escapes).toHaveLength(1), { timeout: 2_000 });
+    await app.delivers('Escape');
   });
 
   it('keeps an interrupting composer visible and submits what is typed while the turn stops', async () => {
+    driveClock();
     const app = mount();
-    await vi.waitFor(() => expect(app.screen.last).toContain(PROMPT));
+    await app.shows(PROMPT);
     await app.show({ aborting: true }, INTERRUPTING);
     app.type('follow up');
-    await vi.waitFor(() => expect(app.screen.last).toContain('> follow up'));
+    await app.shows('> follow up');
     app.type('\r');
-    await vi.waitFor(() => expect(app.onSubmit).toHaveBeenCalledWith('follow up'));
+    await app.delivers('Enter');
+    await passSubmitDelay();
+    expect(app.onSubmit).toHaveBeenCalledExactlyOnceWith('follow up');
     await app.show({}, 'Idle');
+    await passSubmitDelay();
     expect(app.onSubmit).toHaveBeenCalledTimes(1);
   });
 
   it('that is replaced before its keys are handed over reaches that frame or the next, once, never an earlier one', async () => {
     const app = mount();
-    await vi.waitFor(() => expect(app.screen.last).toContain(PROMPT));
+    await app.shows(PROMPT);
     await app.show({ aborting: true }, INTERRUPTING);
     // The composer is back for one frame, and a second change no key caused replaces it at once.
     await app.show({}, PROMPT, () => {
       app.type('late');
       app.replace({ probing: true });
     });
-    await vi.waitFor(() => expect(app.screen.last).toContain('Probe'), { timeout: 2_000 });
-    await wait(ENTER_AFTER_MS);
+    await app.shows('Probe');
+    await app.delivers('late');
     await app.show({}, 'Enter Submit');
-    await wait(ENTER_AFTER_MS);
-    const inComposer = app.screen.last.includes('> late');
-    const inNextFrame = app.probed.join('') === 'late';
+    // Keys arrive in order, so once this one is in the composer nothing before it is on its way.
+    app.type('!');
+    await app.shows('!');
+    const inComposer = app.screen.last.includes('> late!');
+    const inNextFrame = app.probed.join('') === 'late' && app.screen.last.includes('> !');
     expect([inComposer, inNextFrame].filter(Boolean)).toHaveLength(1);
   });
 
   it('typed a moment after the frame behaves the same', async () => {
     const app = mount();
-    await vi.waitFor(() => expect(app.screen.last).toContain(PROMPT));
+    await app.shows(PROMPT);
     await app.show({ aborting: true }, INTERRUPTING);
     await app.show({}, PROMPT);
-    await wait(ENTER_AFTER_MS);
+    await app.listens();
     app.type('x');
-    await vi.waitFor(() => expect(app.screen.last).toContain('> x'), { timeout: 2_000 });
+    await app.shows('> x');
   });
 });
