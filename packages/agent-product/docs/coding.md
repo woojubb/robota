@@ -46,9 +46,9 @@ The pack bundles:
   `@robota-sdk/agent-product/command`).
 - **subagents** — `general-purpose`, `Explore`, `Plan` (agent-framework's built-in agents).
 
-`createCodingPack` passes its `cwd`, `sandboxClient`, `editorFiles`, `shellExecutable` and
-`httpUserAgent` options straight to the default tool factory, so the pack adds, drops, or reorders none
-of those tools. `shellExecutable` also selects the shell for `/shell`; `editorTemporaryDirectoryPrefix`
+`createCodingPack` passes its `cwd`, `sandboxClient`, `editorFiles`, `shellExecutable`,
+`httpUserAgent` and `grepDeadlineMs` options straight to the default tool factory, so the pack adds,
+drops, or reorders none of those tools. `shellExecutable` also selects the shell for `/shell`; `editorTemporaryDirectoryPrefix`
 and `editorUnavailableMessage` configure `/editor`. The pack's id is `coding`.
 
 ## Why a factory, and why `cwd` is required
