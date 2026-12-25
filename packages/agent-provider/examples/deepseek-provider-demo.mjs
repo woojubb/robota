@@ -4,6 +4,7 @@
  *
  * Usage (from this package): node examples/deepseek-provider-demo.mjs
  * Prerequisites: a built `@robota-sdk/agent-provider` (`pnpm --filter @robota-sdk/agent-provider build`).
+ * On the source, without a build: node --conditions=source --import tsx examples/deepseek-provider-demo.mjs
  * This creates definitions only: no provider instances, environment-key resolution or requests.
  * Actual CLI wiring is covered by agent-cli/src/__tests__/product-assembly-equivalence.test.ts
  * ("offers the same provider surface"), not by inspecting generated bundle chunks.
