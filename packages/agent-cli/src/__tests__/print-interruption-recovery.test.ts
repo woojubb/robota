@@ -45,8 +45,9 @@ describe.runIf(process.platform === 'linux' || process.platform === 'darwin')(
       let shellEnded: () => void;
       const shellReported = new Promise<number>((resolve) => (reportShell = resolve));
       const shellGone = new Promise<void>((resolve) => (shellEnded = resolve));
-      // Run by the tool's shell after the effect. It ignores SIGTERM and is never answered, so its
-      // connection closes only when its process group is killed.
+      // Run by the tool's shell after the effect, as its child: a command follows it, so that the shell
+      // does not replace itself with it, and killing the shell alone leaves it alive. It ignores SIGTERM
+      // and is never answered, so its connection closes only when its process group is killed.
       const holder = join(root, 'hold.mjs');
       writeFileSync(holder, "process.on('SIGTERM', () => {});\nawait fetch(process.argv[2]);\n");
       const server = createServer(async (request, response) => {
@@ -71,7 +72,7 @@ describe.runIf(process.platform === 'linux' || process.platform === 'darwin')(
                 args: {
                   command:
                     `printf 'once\\n' >> '${marker}'; group=$(ps -o pgid= -p $$ | tr -d ' '); ` +
-                    `exec '${process.execPath}' '${holder}' "http://127.0.0.1:${port}/shell/$group"`,
+                    `'${process.execPath}' '${holder}' "http://127.0.0.1:${port}/shell/$group"; :`,
                 },
               }
             : undefined,
