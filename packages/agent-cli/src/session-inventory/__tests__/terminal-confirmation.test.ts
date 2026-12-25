@@ -9,7 +9,7 @@ import { confirmAtTerminal } from '../terminal-confirmation.js';
 async function answer(
   keys: string,
   { isTTY = true, question = 'Attach to the session.' } = {},
-): Promise<{ yes: boolean; shown: string }> {
+): Promise<{ yes: boolean | undefined; shown: string }> {
   const input = Object.assign(new PassThrough(), { isTTY, setRawMode: () => undefined });
   let shown = '';
   const output = Object.assign(new PassThrough(), { isTTY: true });
@@ -41,11 +41,17 @@ it('shows the lines of a question without the control sequences in them', async 
 it.each([
   ['another answer', 'no\r'],
   ['an empty line', '\r'],
-  ['Ctrl-C', 'ye\u0003'],
 ])('takes %s as a no', async (_name, keys) => {
   expect((await answer(keys)).yes).toBe(false);
 });
 
+it.each([
+  ['Ctrl-C', 'ye\u0003'],
+  ['Ctrl-D', '\u0004'],
+])('takes %s as no answer', async (_name, keys) => {
+  expect((await answer(keys)).yes).toBeUndefined();
+});
+
 it('takes no answer from a pipe, and asks nothing there', async () => {
-  expect(await answer('yes\r', { isTTY: false })).toEqual({ yes: false, shown: '' });
+  expect(await answer('yes\r', { isTTY: false })).toEqual({ yes: undefined, shown: '' });
 });

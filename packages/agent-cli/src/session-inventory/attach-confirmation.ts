@@ -30,9 +30,11 @@ export function describeAttachConfirmation(question: IAttachConfirmation): strin
   ].join('\r\n');
 }
 
-export function confirmAttachOnTerminal(question: IAttachConfirmation): Promise<boolean> {
-  return confirmAtTerminal(
+/** Asks for that yes; anything else, no answer among it, attaches nothing. */
+export async function confirmAttachOnTerminal(question: IAttachConfirmation): Promise<boolean> {
+  const yes = await confirmAtTerminal(
     describeAttachConfirmation(question),
     'Attach? Type yes to attach, anything else cancels: ',
   );
+  return yes === true;
 }

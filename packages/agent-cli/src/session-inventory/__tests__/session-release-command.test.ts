@@ -211,6 +211,38 @@ describe('session release', () => {
     expect(confirm).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(said));
   });
 
+  it('ends at a question nobody answers, and leaves the marker of the other store', async () => {
+    const [project, user] = [claimsDirectory(), claimsDirectory()];
+    const asked = leaveProcessMarker(project, 'sess_both', ANOTHER_MACHINE);
+    const ended = leaveProcessMarker(user, 'sess_both', { pid: OTHER_PID });
+    const locations = [
+      { label: "this project's session store", directory: project },
+      { label: 'your session store', directory: user },
+    ] as const;
+    const left = await release(['sess_both', '--force'], project, {
+      locations,
+      isTTY: true,
+      confirm: async () => undefined,
+    });
+
+    expect(left).toEqual({
+      exitCode: 1,
+      stdout: '',
+      stderr:
+        "The question was not answered. Session sess_both in this project's session store was not " +
+        'released, and nothing was done after that.\n',
+    });
+    expect([existsSync(asked), existsSync(ended)]).toEqual([true, true]);
+
+    // A no is about the store it was asked for, and the other marker is released.
+    await release(['sess_both', '--force'], project, {
+      locations,
+      isTTY: true,
+      confirm: async () => false,
+    });
+    expect([existsSync(asked), existsSync(ended)]).toEqual([true, false]);
+  });
+
   it('releases by force a marker it cannot read, as an earlier version left one', async () => {
     const directory = claimsDirectory();
     mkdirSync(directory, { recursive: true });

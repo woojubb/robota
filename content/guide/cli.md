@@ -146,13 +146,13 @@ name it: `-r <id|name>`; `-c` continues the most recent one.
 
 Exit codes:
 
-| Code | Meaning                                                                                                    |
-| ---- | ---------------------------------------------------------------------------------------------------------- |
-| 0    | Success, or you ended a session, or left the setup or `init` with Ctrl+C (never an unfinished `--goal`)    |
-| 1    | Error: bad arguments, a provider failure, a failed command or `--goal-pr` step, a question left unanswered |
-| 2    | `--goal` only: ended or was interrupted without reaching its goal                                          |
-| 3    | Provider configuration error at print-mode start (fix the settings, do not retry)                          |
-| 130  | Ctrl+C during a print run, or a second Ctrl+C while the terminal UI shuts down                             |
+| Code | Meaning                                                                                                                                         |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | Success, or you ended a session, or left `init` or the provider setup with Ctrl+C before it connected a provider (never an unfinished `--goal`) |
+| 1    | Error: bad arguments, a provider failure, a failed command or `--goal-pr` step, a question left unanswered                                      |
+| 2    | `--goal` only: ended or was interrupted without reaching its goal                                                                               |
+| 3    | Provider configuration error at print-mode start (fix the settings, do not retry)                                                               |
+| 130  | Ctrl+C during a print run, or a second Ctrl+C while the terminal UI shuts down                                                                  |
 
 ### Autonomous goals
 

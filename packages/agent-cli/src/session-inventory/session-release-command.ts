@@ -42,8 +42,8 @@ export interface ISessionReleaseCommandOptions {
   readonly locations: readonly ISessionClaimsLocation[];
   /** Whether standard input and output are a terminal; read from the process by default. */
   readonly isTTY?: boolean;
-  /** Asks the user; at this process's terminal by default. */
-  readonly confirm?: (question: string) => Promise<boolean>;
+  /** Asks the user, `undefined` when nobody answered; at this process's terminal by default. */
+  readonly confirm?: (question: string) => Promise<boolean | undefined>;
   readonly write?: (text: string) => void;
   readonly writeError?: (text: string) => void;
 }
@@ -88,7 +88,7 @@ function machineText(holder: IProcessMarkerHolder): string {
   return hostname === undefined ? '' : ` (${nameForTerminal(hostname)})`;
 }
 
-function confirmOnTerminal(question: string): Promise<boolean> {
+function confirmOnTerminal(question: string): Promise<boolean | undefined> {
   return confirmAtTerminal(question, 'Remove the writer marker? [y/N] ');
 }
 
@@ -167,7 +167,15 @@ export async function runSessionReleaseCommand(
         `${may}.\r\n` +
         'A writer that still runs there, and child processes it started, go on working after the ' +
         'release. Stop them first; releasing the marker does not stop them.';
-      if (!(await (options.confirm ?? confirmOnTerminal)(question))) {
+      const confirmed = await (options.confirm ?? confirmOnTerminal)(question);
+      if (confirmed === undefined) {
+        // Whoever left the question wants the command to stop, so no other marker is looked at.
+        writeError(
+          `The question was not answered. Session ${id} ${where} was not released, and nothing was done after that.\n`,
+        );
+        return 1;
+      }
+      if (!confirmed) {
         writeError(`Session ${id} ${where} was not released.\n`);
         exitCode = 1;
         continue;

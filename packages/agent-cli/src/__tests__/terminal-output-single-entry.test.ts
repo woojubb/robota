@@ -13,7 +13,7 @@
  * - takes the process, the console or what makes a stream on a terminal from a module that a string in
  *   the source names;
  * - calls a write of `node:fs` with the number 1 or 2, or takes one from that module under another
- *   name, by a computed one, or for something else than to call it there.
+ *   name, as a member in brackets with its name, or for something else than to call it there.
  *
  * A product file may not call something of its own `process`, `console`, `globalThis` or `global`, so that
  * each of these here is the one of Node.
@@ -36,8 +36,11 @@
  * - a descriptor of the terminal under a name or in an option, its path, or a write to `process.stdin`,
  *   which on a terminal leads there as well;
  * - a module loaded under a name that is made at run time, or named without `node:` to a loader that
- *   the same file did not make with `createRequire`;
- * - `node:fs` where the file has it from something else than an import, a loader or another name of it;
+ *   the same file did not make with `createRequire`, or that it gave a further name;
+ * - `node:fs` where the file has it from something else than an import, a loader or another name of it,
+ *   or through the module's `default`; and a write of it whose name is made at run time or stands in
+ *   brackets in a destructuring, that an assignment to a pattern takes, or that an export hands on
+ *   under its own name;
  * - a program in a string that this process evaluates;
  * - `util.debuglog` and a report of the process (`process.report`), which Node writes, and the ways that
  *   only Bun has, such as `Bun.write`.
