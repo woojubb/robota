@@ -1,6 +1,8 @@
 import { createHash, verify } from 'node:crypto';
 import { organizationCanonical, organizationOperationDigest } from './canonical.js';
 import { integer, identifier, publicKey, record, requestClaims } from './verification.js';
+import { organizationScheduler } from './scheduler.js';
+import type { IOrganizationScheduler } from './scheduler.js';
 import { OrganizationRefused } from './types.js';
 import type { IOrganizationEnvelope, IOrganizationRequest } from './types.js';
 
@@ -67,6 +69,8 @@ export interface IOrganizationAuditOptions {
   readonly sink: IOrganizationAuditSink;
   readonly anchor: IOrganizationAuditAnchor;
   readonly timeoutMs?: number;
+  /** Drives the timeout and the pauses for a concurrent publisher. */
+  readonly scheduler?: IOrganizationScheduler;
 }
 const HASH = /^[0-9a-f]{64}$/;
 const PHASES = ['dispatch', 'complete', 'refused', 'unknown'];
@@ -237,17 +241,21 @@ export function verifyOrganizationAudit(
   const first = checkpoint(start, identifier(pinnedStream), key);
   return page({ entries, head: end }, first.claims, key).claims;
 }
-function pause(milliseconds: number, signal: AbortSignal): Promise<void> {
+function pause(
+  scheduler: IOrganizationScheduler,
+  milliseconds: number,
+  signal: AbortSignal,
+): Promise<void> {
   return new Promise((resolve, reject) => {
     const cleanup = (): void => {
-      clearTimeout(timer);
+      cancel();
       signal.removeEventListener('abort', abort);
     };
     const abort = (): void => {
       cleanup();
       reject(new OrganizationRefused('policy-unavailable'));
     };
-    const timer = setTimeout(() => {
+    const cancel = scheduler.schedule(() => {
       cleanup();
       resolve();
     }, milliseconds);
@@ -266,6 +274,7 @@ export class OrganizationAudit implements IOrganizationAuditWriter {
   private readonly sink: IOrganizationAuditSink;
   private readonly anchor: IOrganizationAuditAnchor;
   private readonly timeout: number;
+  private readonly scheduler: IOrganizationScheduler;
   constructor(options: IOrganizationAuditOptions) {
     this.stream = identifier(options.stream);
     this.key = publicKey(options.publicKey);
@@ -278,6 +287,7 @@ export class OrganizationAudit implements IOrganizationAuditWriter {
       typeof options.anchor?.compareAndSet !== 'function'
     )
       throw new OrganizationRefused('invalid-schema');
+    this.scheduler = organizationScheduler(options.scheduler);
     this.sink = Object.freeze({
       read: options.sink.read.bind(options.sink),
       append: options.sink.append.bind(options.sink),
@@ -301,7 +311,7 @@ export class OrganizationAudit implements IOrganizationAuditWriter {
       controller.signal.addEventListener('abort', rejectAbort, { once: true });
       if (controller.signal.aborted) rejectAbort();
     });
-    const timer = setTimeout(abort, this.timeout);
+    const cancelTimeout = this.scheduler.schedule(abort, this.timeout);
     try {
       return await Promise.race([
         Promise.resolve().then(() => {
@@ -313,7 +323,7 @@ export class OrganizationAudit implements IOrganizationAuditWriter {
     } catch {
       throw new OrganizationRefused('policy-unavailable');
     } finally {
-      clearTimeout(timer);
+      cancelTimeout();
       signal?.removeEventListener('abort', abort);
       controller.signal.removeEventListener('abort', rejectAbort);
       controller.abort();
@@ -335,7 +345,7 @@ export class OrganizationAudit implements IOrganizationAuditWriter {
         active(lifetime);
         // A concurrent publisher may still be anchoring. Wait boundedly; never publish its tail automatically.
         if (!same(current.claims, anchored.claims)) {
-          await pause(delay, lifetime);
+          await pause(this.scheduler, delay, lifetime);
           delay = Math.min(delay * 2, 50);
           continue;
         }
@@ -348,7 +358,7 @@ export class OrganizationAudit implements IOrganizationAuditWriter {
         } catch (error) {
           active(lifetime);
           if (!(error instanceof OrganizationAuditAppendConflict)) throw error;
-          await pause(delay, lifetime);
+          await pause(this.scheduler, delay, lifetime);
           delay = Math.min(delay * 2, 50);
           continue;
         }
@@ -406,7 +416,7 @@ export class OrganizationAudit implements IOrganizationAuditWriter {
         active(lifetime);
         if (same(current.claims, anchored.claims)) return anchored.claims;
         // Concurrent publication is not corruption. Withhold readiness until the owner confirms it.
-        await pause(delay, lifetime);
+        await pause(this.scheduler, delay, lifetime);
         delay = Math.min(delay * 2, 50);
       }
     }, signal);

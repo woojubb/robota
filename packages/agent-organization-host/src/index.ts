@@ -29,6 +29,7 @@ export type { IOrganizationStateLease, IOrganizationStateValue } from './shared-
 export { OrganizationNoEffect } from './no-effect.js';
 export type { TOrganizationNoEffectReason } from './no-effect.js';
 export type { IOrganizationBrokerOptions } from './broker.js';
+export type { IOrganizationScheduler } from './scheduler.js';
 export { OrganizationLedger } from './sqlite-ledger.js';
 export type { IOrganizationLedgerAnchor, IOrganizationLedgerHead } from './ledger-anchor.js';
 export { OrganizationFileLedgerAnchor } from './file-ledger-anchor.js';

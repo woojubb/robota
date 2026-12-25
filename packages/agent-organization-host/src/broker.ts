@@ -1,7 +1,8 @@
-import { performance } from 'node:perf_hooks';
 import { OrganizationAudit, organizationAuditEvent } from './audit.js';
 import type { IOrganizationAuditWriter, TOrganizationAuditPhase } from './audit.js';
 import { organizationCanonical } from './canonical.js';
+import { organizationScheduler } from './scheduler.js';
+import type { IOrganizationScheduler } from './scheduler.js';
 import type { OrganizationLedger } from './sqlite-ledger.js';
 import { OrganizationRefused } from './types.js';
 import { OrganizationNoEffect, noEffectReason } from './no-effect.js';
@@ -32,6 +33,8 @@ export interface IOrganizationBrokerOptions {
   /** Nominal recheck interval; event-loop stalls and provider shutdown require external containment. */
   readonly policyIntervalMs?: number;
   readonly now?: () => number;
+  /** Drives the action deadline, the policy recheck and the bound on recording an unknown outcome. */
+  readonly scheduler?: IOrganizationScheduler;
 }
 
 function snapshotCall(value: IOrganizationCall): IOrganizationCall {
@@ -65,6 +68,7 @@ export class OrganizationBroker {
   private readonly actions = new Map<string, IOrganizationAction>();
   private readonly interval: number;
   private readonly now: () => number;
+  private readonly scheduler: IOrganizationScheduler;
   private readonly active = new Set<AbortController>();
   private readonly audit?: IOrganizationAuditWriter;
   private readonly auditReadiness?: (signal?: AbortSignal) => Promise<unknown>;
@@ -87,6 +91,7 @@ export class OrganizationBroker {
     this.interval = integer(options.policyIntervalMs ?? 100, 1);
     if (this.interval > 1000) throw new OrganizationRefused('invalid-schema');
     this.now = options.now ?? Date.now;
+    this.scheduler = organizationScheduler(options.scheduler);
     for (const action of options.actions) {
       const resource = identifier(action.resource);
       const operation = identifier(action.operation);
@@ -189,15 +194,22 @@ export class OrganizationBroker {
       request.expiresAt - this.now(),
       reserved.grant.expiresAt - this.now(),
     );
-    const deadline = setTimeout(abort, Math.max(0, remaining));
-    const policy = setInterval(() => {
+    const cancelDeadline = this.scheduler.schedule(abort, Math.max(0, remaining));
+    const recheck = (): void => {
       try {
+        cancelRecheck = this.scheduler.schedule(recheck, this.interval);
         this.ledger.authenticate(envelope);
       } catch {
         controller.abort();
       }
-    }, this.interval);
-    const start = performance.now();
+    };
+    let cancelRecheck = this.scheduler.schedule(recheck, this.interval);
+    const start = this.scheduler.monotonicNow();
+    const elapsed = (): number => this.scheduler.monotonicNow() - start;
+    // A stalled event loop can hold the deadline timer back, so the clock decides too. One that is
+    // behind the start or no number has passed the deadline.
+    const inTime = (ms = elapsed()): boolean =>
+      !controller.signal.aborted && ms >= 0 && ms <= remaining;
     let abortedListener: (() => void) | undefined;
     try {
       const aborted = new Promise<never>((_, reject) => {
@@ -212,8 +224,7 @@ export class OrganizationBroker {
         // Recheck immediately at dispatch as well as while the action is outstanding.
         this.ledger.authenticate(envelope);
         await this.auditRecord(request, 'dispatch', controller.signal);
-        if (controller.signal.aborted || performance.now() - start > remaining)
-          throw new OrganizationRefused('outcome-unknown');
+        if (!inTime()) throw new OrganizationRefused('outcome-unknown');
         this.ledger.authenticate(envelope);
         return action.execute(request.operation, {
           signal: controller.signal,
@@ -225,34 +236,29 @@ export class OrganizationBroker {
       });
       const returned = receipt(await Promise.race([effect, aborted]));
       this.ledger.authenticate(envelope);
-      if (controller.signal.aborted || performance.now() - start > remaining)
-        throw new OrganizationRefused('outcome-unknown');
+      if (!inTime()) throw new OrganizationRefused('outcome-unknown');
       await this.auditRecord(request, 'complete', controller.signal);
       this.ledger.authenticate(envelope);
-      if (controller.signal.aborted || performance.now() - start > remaining)
-        throw new OrganizationRefused('outcome-unknown');
+      const spentMs = elapsed();
+      if (!inTime(spentMs)) throw new OrganizationRefused('outcome-unknown');
       const completed = receipt({
         value: returned.value,
         usage: {
           ...returned.usage,
-          timeMs: Math.max(returned.usage.timeMs, Math.ceil(performance.now() - start)),
+          timeMs: Math.max(returned.usage.timeMs, Math.ceil(spentMs)),
         },
       });
       this.ledger.settle(request, completed);
       return completed;
     } catch (error) {
-      if (
-        error instanceof OrganizationNoEffect &&
-        !controller.signal.aborted &&
-        performance.now() - start <= remaining
-      ) {
+      if (error instanceof OrganizationNoEffect && inTime()) {
         try {
           await this.auditRecord(request, 'refused', controller.signal);
-          if (controller.signal.aborted || performance.now() - start > remaining)
-            throw new OrganizationRefused('outcome-unknown');
+          const spentMs = elapsed();
+          if (!inTime(spentMs)) throw new OrganizationRefused('outcome-unknown');
           this.ledger.confirmNoEffect(request, noEffectReason(error.reason), {
             ...error.usage,
-            timeMs: Math.max(error.usage.timeMs, Math.ceil(performance.now() - start)),
+            timeMs: Math.max(error.usage.timeMs, Math.ceil(spentMs)),
           });
         } catch {
           controller.abort();
@@ -272,15 +278,19 @@ export class OrganizationBroker {
       } catch {
         /* The durable admission already owns the hold. */
       }
+      const telemetry = new AbortController();
+      const cancelTelemetry = this.scheduler.schedule(() => telemetry.abort(), 1000);
       try {
-        await this.auditRecord(request, 'unknown', AbortSignal.timeout(1000));
+        await this.auditRecord(request, 'unknown', telemetry.signal);
       } catch {
         /* A persisted dispatch and the admission hold survive missing outcome telemetry. */
+      } finally {
+        cancelTelemetry();
       }
       throw new OrganizationRefused('outcome-unknown');
     } finally {
-      clearTimeout(deadline);
-      clearInterval(policy);
+      cancelDeadline();
+      cancelRecheck();
       signal?.removeEventListener('abort', abort);
       if (abortedListener !== undefined)
         controller.signal.removeEventListener('abort', abortedListener);
