@@ -17,8 +17,10 @@ import {
   inputRequired,
   Server,
 } from '@modelcontextprotocol/server';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { holdClock } from './fixtures/held-clock.js';
+import { HANG_ONLY_MS, HANG_ONLY_TIMEOUTS } from './fixtures/session-timeouts.js';
 import { createDiscoveredTool } from '../catalog/discovered-tool.js';
 import { openMcpSession } from '../client/session.js';
 import { admitHttpEndpoint, constructStreamableHttpTransport } from '../client/transport.js';
@@ -40,11 +42,11 @@ const confirmTool = {
   description: 'Asks before acting',
   inputSchema: { type: 'object', properties: {} },
 } as Tool;
-/** A sibling that never elicits and takes a while, so another call can be in flight beside it. */
+/** A sibling that never elicits and ends when the test says so, to be in flight beside another call. */
 const waitTool = {
   name: 'wait',
-  description: 'Waits a little',
-  inputSchema: { type: 'object', properties: { ms: { type: 'number' } } },
+  description: 'Waits until it may end',
+  inputSchema: { type: 'object', properties: {} },
 } as Tool;
 
 const requestedSchema: ElicitRequestFormParams['requestedSchema'] = {
@@ -144,9 +146,21 @@ async function startModernHost(): Promise<string> {
  * client over the call's stream and the client's answer can find its way back.
  */
 const legacyAnswers: unknown[] = [];
+let legacyAnswered: () => void = () => undefined;
+
+/** Resolves once the legacy host's elicitation has ended, with an answer or without one. */
+async function legacyAnswer(): Promise<void> {
+  if (legacyAnswers.length > 0) return;
+  await new Promise<void>((resolve) => {
+    legacyAnswered = resolve;
+  });
+}
 
 async function startLegacyHost(
-  elicitDuringList?: (server: LegacyServer) => Promise<void>,
+  during: {
+    readonly list?: (server: LegacyServer) => Promise<void>;
+    readonly wait?: () => Promise<void>;
+  } = {},
 ): Promise<string> {
   const transports = new Map<string, StreamableHTTPServerTransport>();
   return listen(async (request, response, parsed) => {
@@ -165,13 +179,12 @@ async function startLegacyHost(
         { capabilities: { tools: {} } },
       );
       server.setRequestHandler(ListToolsRequestSchema, async () => {
-        await elicitDuringList?.(server);
+        await during.list?.(server);
         return { tools: [confirmTool, waitTool] };
       });
       server.setRequestHandler(CallToolRequestSchema, async (request) => {
         if (request.params.name === 'wait') {
-          const ms = Number((request.params.arguments as { ms?: number } | undefined)?.ms ?? 0);
-          await new Promise((resolve) => setTimeout(resolve, ms));
+          await during.wait?.();
           return { content: [{ type: 'text', text: 'waited' }] };
         }
         try {
@@ -184,6 +197,8 @@ async function startLegacyHost(
             content: [{ type: 'text', text: `elicit-failed:${(error as Error).message}` }],
             isError: true,
           };
+        } finally {
+          legacyAnswered();
         }
       });
       await server.connect(created);
@@ -197,10 +212,20 @@ function startHost(era: TEra): Promise<string> {
   return era === PINNED ? startModernHost() : startLegacyHost();
 }
 
-async function open(url: string, era: TEra, elicitation: boolean): Promise<IMCPSession> {
+async function open(
+  url: string,
+  era: TEra,
+  elicitation: boolean,
+  fetch?: typeof globalThis.fetch,
+): Promise<IMCPSession> {
   const admitted = await admitHttpEndpoint(
     { url },
-    { egress: createNodeHttpEgress({ policy: { allowedHosts: ['127.0.0.1'] } }) },
+    {
+      egress: createNodeHttpEgress({
+        policy: { allowedHosts: ['127.0.0.1'] },
+        ...(fetch ? { fetch } : {}),
+      }),
+    },
   );
   if (!admitted.ok) throw new Error(admitted.reason);
   session = await openMcpSession({
@@ -208,9 +233,9 @@ async function open(url: string, era: TEra, elicitation: boolean): Promise<IMCPS
     ...(era === PINNED ? { protocolVersion: PINNED } : {}),
     ...(elicitation ? { elicitation: true } : {}),
     transport: constructStreamableHttpTransport(admitted.admitted),
-    timeouts: { startupMs: 3_000, perCallMs: 3_000 },
+    timeouts: HANG_ONLY_TIMEOUTS,
   });
-  await session.discover({ maxPages: 2, perRequestTimeoutMs: 3_000 });
+  await session.discover({ maxPages: 2, perRequestTimeoutMs: HANG_ONLY_MS });
   return session;
 }
 
@@ -237,37 +262,33 @@ function scriptedAsk(
   return { ask, seen, exhausted: () => exhausted };
 }
 
-/** An ask port that answers only when withdrawn: cancelled on its signal, or after a fallback. */
-function waitingAsk(fallbackMs: number) {
+/** An ask port that answers only when its prompt is withdrawn. */
+function waitingAsk() {
   const seen: IActionRequest[] = [];
-  let abortedBeforeFallback: boolean | undefined;
+  let withdrawn = false;
+  let show!: () => void;
+  /** Resolves when the first prompt is shown. */
+  const shown = new Promise<void>((resolve) => {
+    show = resolve;
+  });
   const ask = (
     request: IActionRequest,
     options?: { signal?: AbortSignal },
   ): Promise<TActionResponse> => {
     seen.push(request);
+    show();
     return new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        abortedBeforeFallback ??= false;
-        resolve({ type: 'cancelled' });
-      }, fallbackMs);
       options?.signal?.addEventListener(
         'abort',
         () => {
-          clearTimeout(timer);
-          abortedBeforeFallback ??= true;
+          withdrawn = true;
           resolve({ type: 'cancelled' });
         },
         { once: true },
       );
     });
   };
-  return { ask, seen, abortedBeforeFallback: () => abortedBeforeFallback };
-}
-
-async function eventually(check: () => boolean, ms = 2_000): Promise<void> {
-  const until = Date.now() + ms;
-  while (!check() && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 20));
+  return { ask, seen, shown, withdrawn: () => withdrawn };
 }
 
 const answer = (value: string): TActionResponse => ({ type: 'answer', values: [value] });
@@ -290,6 +311,7 @@ function declaredClientCapabilities(): unknown[] {
 }
 
 afterEach(async () => {
+  vi.useRealTimers();
   await session?.close();
   session = undefined;
   for (const transport of legacyTransports) await transport.close().catch(() => undefined);
@@ -298,6 +320,7 @@ afterEach(async () => {
   listener = undefined;
   wire.length = 0;
   legacyAnswers.length = 0;
+  legacyAnswered = () => undefined;
 });
 
 describe.each(ERAS)('elicitation bridge on the %s era', (era) => {
@@ -375,16 +398,16 @@ describe.each(ERAS)('elicitation bridge on the %s era', (era) => {
   it('withdraws the prompt and cancels when the call is aborted while a person is being asked', async () => {
     const client = await open(await startHost(era), era, true);
     const controller = new AbortController();
-    const { ask, seen, abortedBeforeFallback } = waitingAsk(5_000);
+    const { ask, shown, withdrawn } = waitingAsk();
     const call = client.callTool('confirm', {}, { ask, signal: controller.signal });
-    await eventually(() => seen.length === 1);
+    await shown;
     controller.abort();
     await expect(call).rejects.toThrow();
-    expect(abortedBeforeFallback()).toBe(true);
+    expect(withdrawn()).toBe(true);
     // Nothing is sent twice: one leg on the wire, and no accept reaches the server.
     expect(wire.filter((request) => request.method === 'tools/call')).toHaveLength(1);
     if (era === 'legacy') {
-      await eventually(() => legacyAnswers.length === 1);
+      await legacyAnswer();
       expect(legacyAnswers).toEqual([{ action: 'cancel' }]);
     } else {
       await expect(client.callTool('confirm', {})).rejects.toThrow(/closed/);
@@ -439,45 +462,38 @@ describe.each(ERAS)('elicitation bridge on the %s era', (era) => {
 
 describe('a prompt lives only as long as its call', () => {
   it('survives a sibling call finishing first, and the answer still reaches the server', async () => {
-    const client = await open(await startLegacyHost(), 'legacy', true);
-    const { ask, seen, abortedBeforeFallback } = waitingAsk(1_500);
-    const answers: TActionResponse[] = [
-      answer('respond'),
-      answer('yes'),
-      typed('later'),
-      answer('r'),
-    ];
-    let prompted: (() => void) | undefined;
-    const firstSeen = new Promise<void>((resolve) => {
-      prompted = resolve;
+    let endSibling!: () => void;
+    const siblingMayEnd = new Promise<void>((resolve) => {
+      endSibling = resolve;
     });
-    const scripted = scriptedAsk(answers);
-    let stateWhenSiblingEnded: boolean | undefined | 'unset' = 'unset';
-    // The waiting port shows the first prompt and holds it until the sibling has finished; what the
-    // prompt's signal says at that moment is the evidence. The scripted answers then take over.
-    const gated = async (request: IActionRequest, options?: { signal?: AbortSignal }) => {
-      if (seen.length === 0) {
-        const held = ask(request, options);
-        prompted?.();
-        await siblingDone;
-        await new Promise((resolve) => setTimeout(resolve, 20));
-        stateWhenSiblingEnded = abortedBeforeFallback();
-        if (stateWhenSiblingEnded !== undefined) return held;
-        return scripted.ask(request);
+    const url = await startLegacyHost({ wait: () => siblingMayEnd });
+    const client = await open(url, 'legacy', true);
+    const prompt = waitingAsk();
+    let answerPrompt!: () => void;
+    const promptMayBeAnswered = new Promise<void>((resolve) => {
+      answerPrompt = resolve;
+    });
+    const scripted = scriptedAsk([answer('respond'), answer('yes'), typed('later'), answer('r')]);
+    // The first prompt stays open until the sibling has ended; the scripted answers then take over.
+    const ask = async (request: IActionRequest, options?: { signal?: AbortSignal }) => {
+      if (prompt.seen.length === 0) {
+        void prompt.ask(request, options);
+        await promptMayBeAnswered;
       }
       return scripted.ask(request);
     };
     // The sibling carries the same port, as every call of a tool batch does in the product; it
     // never elicits, so the port is never used for it.
-    const sibling = client.callTool('wait', { ms: 300 }, { ask: gated });
-    const siblingDone = sibling.then(() => undefined);
-    const eliciting = client.callTool('confirm', {}, { ask: gated });
-    await firstSeen;
+    const sibling = client.callTool('wait', {}, { ask });
+    const eliciting = client.callTool('confirm', {}, { ask });
+    await prompt.shown;
+    endSibling();
     await sibling;
+    expect(prompt.withdrawn()).toBe(false);
+    answerPrompt();
     const result = await eliciting;
-    // Neither withdrawn nor timed out while the sibling ended; it is withdrawn only with its own call.
-    expect(stateWhenSiblingEnded).toBeUndefined();
-    expect(abortedBeforeFallback()).toBe(true);
+    // It is withdrawn only with its own call.
+    expect(prompt.withdrawn()).toBe(true);
     expect(echoed(result)['answer']).toEqual({
       action: 'accept',
       content: { confirm: true, note: 'later', color: 'r' },
@@ -486,12 +502,18 @@ describe('a prompt lives only as long as its call', () => {
   });
 
   it("withdraws the prompt when the legacy call's own timeout cancels the call", async () => {
-    const client = await open(await startLegacyHost(), 'legacy', true);
-    const { ask, seen, abortedBeforeFallback } = waitingAsk(1_500);
-    await expect(client.callTool('confirm', {}, { ask, timeoutMs: 300 })).rejects.toThrow();
+    const fetch = holdClock();
+    const client = await open(await startLegacyHost(), 'legacy', true, fetch);
+    const { ask, seen, shown, withdrawn } = waitingAsk();
+    const timedOut = expect(
+      client.callTool('confirm', {}, { ask, timeoutMs: 300 }),
+    ).rejects.toThrow('Request timed out');
+    await shown;
+    vi.advanceTimersByTime(300);
+    await timedOut;
     expect(seen).toHaveLength(1);
-    expect(abortedBeforeFallback()).toBe(true);
-    await eventually(() => legacyAnswers.length === 1);
+    expect(withdrawn()).toBe(true);
+    await legacyAnswer();
     expect(legacyAnswers).toEqual([{ action: 'cancel' }]);
   });
 });
@@ -499,13 +521,15 @@ describe('a prompt lives only as long as its call', () => {
 describe('elicitation outside a tool call', () => {
   it('declines a legacy request that arrives while no call is in flight', async () => {
     let listAnswer: unknown;
-    const url = await startLegacyHost(async (server) => {
-      listAnswer = await server
-        .elicitInput({
-          message: 'Who are you?',
-          requestedSchema: { type: 'object', properties: {} },
-        })
-        .catch((error: Error) => `failed:${error.message}`);
+    const url = await startLegacyHost({
+      list: async (server) => {
+        listAnswer = await server
+          .elicitInput({
+            message: 'Who are you?',
+            requestedSchema: { type: 'object', properties: {} },
+          })
+          .catch((error: Error) => `failed:${error.message}`);
+      },
     });
     await open(url, 'legacy', true);
     expect(listAnswer).toEqual({ action: 'decline' });
