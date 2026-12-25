@@ -105,7 +105,7 @@ export function resolveTuiPresentationFields(inputs: {
   readonly env: TEnv;
 }): TTuiPresentationFields {
   return {
-    // Off ⇒ today's byte stream is unchanged.
+    // Off ⇒ nothing is added to the byte stream.
     ...inputs.screenReader,
     screenReaderPacing: resolveProductScreenReaderPacing(inputs.env),
     terminalCapabilities: resolveProductTerminalCapabilities(inputs.env),

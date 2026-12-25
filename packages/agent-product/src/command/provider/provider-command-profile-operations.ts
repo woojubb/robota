@@ -67,9 +67,9 @@ export async function buildProviderSwitch(
   const profile = providers[profileName];
   // The hot-swap this returns as a `hostActions` entry builds this exact profile against
   // these exact definitions (`resolveUserSettingsProviderSwitch` in agent-framework). Validating it
-  // HERE, before anything is written, means a switch that would fail changes nothing on disk — the
-  // previous behavior wrote `currentProvider` unconditionally and let a downstream hot-swap failure
-  // (e.g. "Unknown provider: anthropic. Currently supported: ", an empty list) stand uncorrected.
+  // HERE, before anything is written, means a switch that would fail changes nothing on disk.
+  // Written first, `currentProvider` would stand uncorrected after a downstream hot-swap failure
+  // (e.g. "Unknown provider: anthropic").
   try {
     await validateProviderConnection(profileName, profile, options);
   } catch (error) {

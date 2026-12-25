@@ -1,7 +1,7 @@
 /**
- * The product's one answer to "how do this process's session stores seal", as it stands today:
- * secure conversation is not switched on, so the answer is plain and every store the factory builds
- * writes plain bytes: the pretty-printed record envelope and the prompt-history lines.
+ * The product's one answer to "how do this process's session stores seal", while secure
+ * conversation is not switched on: the answer is plain, and every store the factory builds writes
+ * plain bytes: the pretty-printed record envelope and the prompt-history lines.
  */
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

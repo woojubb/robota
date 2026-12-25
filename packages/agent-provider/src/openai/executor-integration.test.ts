@@ -133,10 +133,10 @@ describe('OpenAI Provider Executor Integration', () => {
     });
 
     it('does not dispose an INJECTED executor, whose lifecycle its creator owns', async () => {
-      // `OpenAIProvider.dispose()` is empty on purpose. The executor is constructor-injected, so
-      // disposing it here would tear down a dependency the caller still owns and may share with
-      // other providers. This goes RED if provider disposal ever starts reaching into the injected
-      // executor.
+      // `OpenAIProvider.dispose()` does not touch the executor. The executor is
+      // constructor-injected, so disposing it here would tear down a dependency the caller still
+      // owns and may share with other providers. This goes RED if provider disposal ever starts
+      // reaching into the injected executor.
       const executorDispose = vi.spyOn(localExecutor, 'dispose');
 
       await provider.dispose();

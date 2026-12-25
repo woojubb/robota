@@ -375,11 +375,11 @@ describe('StatusRow — effort control', () => {
 
 /**
  * Below `md` (768px, the same breakpoint the session-list sheet collapses at) the status
- * chips collapse to their icon alone: at 390px CSS px they used to truncate to "d…"/"claude-…"/"a…".
- * jsdom does not evaluate media queries, so this asserts the responsive classes themselves (`hidden`
- * by default, `md:inline` restoring the text at the wider breakpoint) rather than actual layout — the
- * e2e scenario at 390×800 in `web-e2e.mjs` is what actually renders the collapse and checks nothing
- * overflows or covers the composer.
+ * chips collapse to their icon alone: at 390 CSS px their text would truncate to
+ * "d…"/"claude-…"/"a…". jsdom does not evaluate media queries, so this asserts the responsive
+ * classes themselves (`hidden` by default, `md:inline` restoring the text at the wider breakpoint)
+ * rather than actual layout — the e2e scenario at 390×800 in `web-e2e.mjs` is what actually renders
+ * the collapse and checks nothing overflows or covers the composer.
  */
 describe('StatusRow — collapses to icons below the md breakpoint', () => {
   it("hides each chip's value text by default and restores it only at md and up", () => {

@@ -248,8 +248,7 @@ export interface IRenderOptionsBase {
   /**
    * The resolved screen-reader mode. DECLARED, not spread through — `toChannelOptions`
    * below copies field by field, so an undeclared field compiles, arrives and is silently dropped
-   * (the containment hazard the `orgPolicy` comment above records). Absent ⇒ mode OFF and
-   * today's byte stream is unchanged.
+   * (the containment hazard the `orgPolicy` comment above records). Absent ⇒ mode OFF.
    */
   screenReader?: boolean | undefined;
   /** Host-selected raw timing overrides; absent values use the renderer's defaults. */

@@ -50,9 +50,10 @@ export class PendingInputQueue {
 
   /**
    * Enqueue an input while a turn is executing. Same-driver-as-tail COALESCES (tail-replace —
-   * preserves today's editable-pending, last-wins-per-driver semantics + caps a single flooder); a different
-   * driver APPENDS (never clobbers another's input). At capacity, drop-newest and return 'dropped' (the caller
-   * emits an attributed notice). Releases a coalesced-away / dropped entry's `wakeTaskId`.
+   * a pending input stays editable, a driver's last one wins, and a single flooder is capped); a
+   * different driver APPENDS (never clobbers another's input). At capacity, drop-newest and return
+   * 'dropped' (the caller emits an attributed notice). Releases a coalesced-away / dropped entry's
+   * `wakeTaskId`.
    */
   enqueue(entry: IQueuedInput): 'queued' | 'coalesced' | 'dropped' {
     // Internal TypeScript callers cannot omit this required field. Keep the runtime assertion

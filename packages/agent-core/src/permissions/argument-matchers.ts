@@ -26,7 +26,7 @@ import { hasUnquotedCommandSeparator, splitCommandSegments } from './command-seg
  *               backtick `<(` `>(`) outside single quotes is not a command the pattern names;
  * on the DENY side the same line is cut at those boundaries and every
  *               command it runs is judged, so a chained command cannot walk past a deny entry.
- * - `text`    — today's glob, for arguments that are neither (a search query, a glob pattern).
+ * - `text`    — a plain glob, for arguments that are neither (a search query, a glob pattern).
  *
  * A bare `*` or `**` argument pattern matches ANY invocation of the tool, for every kind and for a
  * tool that declared no argument at all — the contract `toolNamesToPatterns` (preset

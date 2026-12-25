@@ -14,9 +14,9 @@ import { startDeviceReconnect, startHostReconnect } from '../reconnect.js';
 import type { TFrameDecodeResult } from '../frame-codec.js';
 
 /**
- * The pre-auth frame corpus. Every entry has the right `t` and an empty, wrong-typed, malformed or
- * unbounded field, so a check of the discriminator alone would let it reach crypto and controller
- * code. The owner codec rejects each one before any crypto work.
+ * The pre-auth frame corpus. Most entries have the right `t` and an empty, wrong-typed, malformed
+ * or unbounded field, so a check of the discriminator alone would let them reach crypto and
+ * controller code. The owner codec rejects each one before any crypto work.
  */
 const OK = 'QUJD';
 const over = (limit: number): string => 'A'.repeat(limit + 1);

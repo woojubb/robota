@@ -116,10 +116,9 @@ function resolveFor(provider: IAIProvider, model: string): TStructuredOutputMech
 /**
  * EVERY provider this workspace ships — all six — with a representative model.
  *
- * "Every" is load-bearing and was got wrong once: `gemma` was omitted while this file's own docblock
- * and `agent-core`'s SPEC both named six. A tripwire with a hole in its coverage is worse than no
+ * "Every" is load-bearing. A tripwire with a hole in its coverage is worse than no
  * tripwire, because it reads as a check. The first case below asserts the matrix against the
- * documented set, so the next omission fails instead of passing quietly.
+ * documented set, so an omission fails instead of passing quietly.
  *
  * Strict-tool support is read from {@link STRICT_TOOL_SUPPORT}, which the COMPILER derives from each
  * provider's published options interface — so a provider that GAINS the capability changes this

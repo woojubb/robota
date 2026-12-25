@@ -301,8 +301,8 @@ export interface IProductRuntimeSeamInput {
   selectedCommandModules: readonly ICommandModule[];
   /**
    * An EXPLICIT permission mode (`--permission-mode`). Left undefined, the kernel overlays the default
-   * preset's posture — which is exactly the `args.permissionMode ?? resolvedPreset.permissionMode`
-   * expression each surface used to compute by hand.
+   * preset's posture — `args.permissionMode ?? resolvedPreset.permissionMode`, which no surface
+   * computes by hand.
    */
   permissionMode?: TPermissionMode;
   projectAccess?: TWorkspaceProjectAccess;

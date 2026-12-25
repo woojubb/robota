@@ -142,8 +142,8 @@ export function startPairingHandshake(
     result,
     onFrame(frame: TPairingFrame): void {
       if (settled) return;
-      // Every async transition settles the ONE result channel. A rejected crypto call
-      // used to detach as an unhandled rejection while the handshake sat open until its timeout.
+      // Every async transition settles the ONE result channel. Detached, a rejected crypto call
+      // would be an unhandled rejection while the handshake sat open until its timeout.
       if (frame.t === 'pair-nonce') {
         if (peerNonce !== undefined) return; // ignore duplicates
         peerNonce = frame.nonce;

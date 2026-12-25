@@ -8,8 +8,9 @@
  *
  * The STRUCTURE of a markdown or syntax token is fixed here, not themed: a heading is bold, a first
  * heading underlined and bold, a blockquote italic, a deletion dim and struck through, an href
- * underlined, and a syntax `type` dim — exactly what the two dependencies do today. A theme changes
- * the colour and nothing else, which is what keeps the `dark` theme's rendering the one users know.
+ * underlined, and a syntax `type` dim — as the two dependencies' own defaults have it. A theme
+ * changes the colour and nothing else, which is what keeps the `dark` theme's rendering the one
+ * users know.
  */
 import chalk, { Chalk, backgroundColorNames, foregroundColorNames } from 'chalk';
 

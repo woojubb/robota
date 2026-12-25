@@ -9,15 +9,14 @@ import {
 } from './logger';
 
 /**
- * Every diagnostic `agent-core` emits was discarded BY CONSTRUCTION.
+ * Every diagnostic `agent-core` emits can reach a destination.
  *
- * `createLogger(name, sink?)` fell back to `SilentLogger` when no sink was passed, no call site in
- * the repository ever passed one, and nothing could install one afterwards. So 157 `logger.*` calls
- * — including "ConversationAgent initialization failed" and every catch-and-log-only path — had no reachable
- * destination. That is not "logging was not configured"; it could not be.
+ * `createLogger(name, sink?)` with no sink writes to the global one, which a host installs with
+ * `setGlobalLoggerSink`. Were it to fall back to `SilentLogger` for good, no `logger.*` call —
+ * "ConversationAgent initialization failed" and every catch-and-log-only path included — would have
+ * a reachable destination.
  *
- * The assertions below are about REACHABILITY, which is the thing that was missing. Each fails
- * against the previous implementation: there was no `setGlobalLoggerSink` to call.
+ * The assertions below are about REACHABILITY, not about what is logged.
  */
 function recordingSink(): { sink: ILogger; lines: string[] } {
   const lines: string[] = [];

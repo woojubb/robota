@@ -14,12 +14,12 @@
  * **Tool events come from the persisted session record, not from stdout.**
  * `--output-format stream-json` has no tool event in its vocabulary — measured on a run whose tool
  * demonstrably executed, stdout carried zero lines mentioning `tool`. Deriving `toolCalls()` from
- * stdout therefore returned `[]` for a run whose tool ran, so the binary fidelity disagreed with the
- * in-process one SILENTLY, by returning an empty array rather than failing. The record the run writes
- * carries the calls and their results, so that is what this reads — through the same session store
- * the product builds, never by parsing the file, so the driver reads a record exactly as the
- * product would, sealed or not. `appendStreamJsonLine` is unchanged: stdout keeps meaning exactly
- * what it means today.
+ * stdout would therefore return `[]` for a run whose tool ran, and the binary fidelity would
+ * disagree with the in-process one SILENTLY, by an empty array rather than a failure. The record
+ * the run writes carries the calls and their results, so that is what this reads — through the same
+ * session store the product builds, never by parsing the file, so the driver reads a record exactly
+ * as the product would, sealed or not. `appendStreamJsonLine` still reads stdout for what stdout
+ * says.
  */
 
 import { childProductEnvironment } from '../product/child-environment.js';

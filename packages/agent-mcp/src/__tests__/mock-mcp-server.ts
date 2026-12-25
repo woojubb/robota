@@ -81,10 +81,9 @@ export interface IMockMcpServerOptions {
   /** Text returned in the tool result content. */
   toolResultText?: string;
   /**
-   * Declares which capability domains initialize reports. When omitted, reproduces today's
-   * behaviour exactly: `capabilities: { tools: {} }`. When provided, a domain set to `false`
-   * is omitted from the initialize result (declared-absent); a domain given as an object is
-   * included as-is.
+   * Declares which capability domains initialize reports. When omitted: `capabilities: { tools: {}
+   * }`. When provided, a domain set to `false` is omitted from the initialize result
+   * (declared-absent); a domain given as an object is included as-is.
    */
   capabilities?: IMockCapabilities;
   /** protocolVersion echoed in the initialize result. Defaults to '2025-03-26'. */

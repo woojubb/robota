@@ -1,7 +1,7 @@
 /**
  * The decision table of the control socket: every command has a plain and a secure disposition, the
- * plain column is what the socket answers today, and the secure column leaves a same-user program
- * only what costs the owner at most a stopped runtime.
+ * plain column is what the socket answers in plain mode, and the secure column leaves a same-user
+ * program only what costs the owner at most a stopped runtime.
  */
 import { describe, expect, it } from 'vitest';
 

@@ -248,11 +248,10 @@ describe('runtimeSelector', () => {
     expect(scripted.requests).toHaveLength(1);
   });
 
-  // The decision tool is taken off the reused agent also when `agent.run` rejects: left on it, the
-  // next selection would fail. The realistic way a run rejects while cancelled is agent-core's own
-  // hardening (ExecutionJournalError): a rejected admission is wrapped in an error that is rethrown
-  // even though the signal is aborted, exactly what a real ledger does once a run has been
-  // cancelled.
+  // The decision tool is taken off the reused agent also when `agent.run` rejects. The realistic
+  // way a run rejects while cancelled is agent-core's own hardening (ExecutionJournalError): a
+  // rejected admission is wrapped in an error that is rethrown even though the signal is aborted,
+  // exactly what a real ledger does once a run has been cancelled.
   it('resets the decision tool after a cancelled selection, so the next select succeeds', async () => {
     const scripted = createScriptedProvider([
       {
@@ -288,7 +287,8 @@ describe('runtimeSelector', () => {
     expect(selection).toEqual({ kind: 'speak', participantId: 'a' });
   });
 
-  // The selector used to decide purely from ids and outcome kinds, never what was said.
+  // Without the conversation the selector would decide purely from ids and outcome kinds, never
+  // from what was said.
   it('renders the shared conversation into the decision prompt', async () => {
     const scripted = createScriptedProvider([
       {

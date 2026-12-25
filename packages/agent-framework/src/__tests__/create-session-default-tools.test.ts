@@ -244,8 +244,8 @@ describe('tool residency through session assembly', () => {
   });
 
   it("adds NO search tool when nothing is deferred — today's sessions are unchanged", async () => {
-    // The no-regression half: a session of resident tools gets exactly what it gets today, with no
-    // eleventh tool appearing in a prompt that has nothing to load.
+    // The other half: a session of resident tools gets exactly those tools, with no search tool
+    // appearing in a prompt that has nothing to load.
     const { names } = await assembleToolNames({
       defaultTools: [namedTool('Read', 'resident-Read')],
     });

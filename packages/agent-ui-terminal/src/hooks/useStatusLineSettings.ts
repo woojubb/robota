@@ -35,7 +35,7 @@ function readFromAdapter(cliAdapter: ITuiCliAdapter): IStatusLineCommandSettings
  * Statusline settings as persisted on disk, plus a from-disk `refresh()`.
  *
  * The HOST applies `statusline-settings-patch` via the settings adapter
- * (the TUI writes no settings), so the renderer refreshes by RE-READING the persisted
+ * (the TUI does not write them), so the renderer refreshes by RE-READING the persisted
  * document when a command result arrives (refresh-on-result).
  */
 export function useStatusLineSettings(): [IStatusLineCommandSettings, () => void] {

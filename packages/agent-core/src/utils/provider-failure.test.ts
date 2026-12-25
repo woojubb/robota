@@ -91,11 +91,9 @@ describe('readProviderFailureDetails', () => {
 });
 
 describe('scrubSecrets', () => {
-  // The previous implementation shared one replace callback across every pattern and keyed its
-  // output on whether `group` was `undefined` — but for a pattern with no capture group, `replace`
-  // passes the match's numeric OFFSET as that argument, not `undefined`, so the check was always
-  // true and the offset itself leaked into the output (e.g. `"...(25: [REDACTED]"`, dropping the
-  // rest of the line as well since the `authorization` pattern also read to the end of the string).
+  // One replace callback shared by every pattern cannot tell a missing capture group by
+  // `undefined`: for a pattern with no group, `replace` passes the match's numeric OFFSET as that
+  // argument, and the offset would leak into the output (e.g. `"...(25: [REDACTED]"`).
   it('redacts only the credential in an Authorization header, keeping what comes after it', () => {
     expect(
       scrubSecrets('Cannot POST /wrong/path (Authorization: Bearer sk-live-should-not-leak)'),

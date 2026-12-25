@@ -193,8 +193,8 @@ export interface IServeModeOptions {
   sandboxClient?: ISandboxClient;
   /**
    * The wrapper policy for MCP tool calls that outlive the threshold. Serve is one of
-   * the two runtimes that adopts it (spec § Modes); absent ⇒ no MCP tool is wrapped, today's
-   * behavior. Built by `mcp.buildToolCallHandoff(permissionMode)` AFTER `mcp.connect()`.
+   * the two runtimes that adopts it (spec § Modes); absent ⇒ no MCP tool is wrapped. Built by
+   * `mcp.buildToolCallHandoff(permissionMode)` AFTER `mcp.connect()`.
    */
   toolCallHandoff?: IToolCallHandoffPolicy;
   commandModules: readonly ICommandModule[];
@@ -226,7 +226,7 @@ export interface IServeModeOptions {
   /**
    * `provider` is a placeholder (never calls a model) because no provider was configured.
    * The session refuses a submitted turn and reports it in `session_status`, instead of the process
-   * exiting the way a served runtime with a missing provider used to.
+   * exiting.
    */
   setupRequired?: boolean;
   /** Also serve the agent HTTP API on this loopback port, admitted by this bearer. */

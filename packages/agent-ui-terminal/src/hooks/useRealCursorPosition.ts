@@ -117,7 +117,7 @@ export function useRealCursorPosition(
   // Render-phase call is safe: useCursor only records the position in a ref; propagation happens
   // in its insertion effect, inside ink's synchronized frame write (I3). I4: when the guard fails
   // (blur, fullscreen frame, not measured yet) we pass `undefined` — ink hides the hardware cursor
-  // and the caller falls back to today's drawn-cursor rendering; on unmount, useCursor's cleanup
+  // and the caller falls back to the drawn cursor; on unmount, useCursor's cleanup
   // propagates `undefined` by itself.
   setCursorPosition(realCursorActive && cell !== undefined ? { x: cell.x, y: cell.y } : undefined);
 
