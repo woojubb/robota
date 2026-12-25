@@ -4,12 +4,12 @@
  *
  * ## The requirement that shapes this
  *
- * The issue asks that an incoming message "be added to the receiving runtime context with explicit
- * peer origin and can trigger an agent response". Both halves matter, and the second is why the
- * origin cannot be flattened into the text: an agent that answers a peer must be able to tell that
- * it is answering a PEER rather than its own operator, because the two carry different authority.
- * So the message is submitted with `turnSource: 'peer'` and the peer's driver id — origin the
- * runtime can branch on, not prose it would have to parse.
+ * An incoming message is added to the receiving runtime context with explicit peer origin, and it
+ * can trigger an agent response. Both halves matter, and the second is why the origin cannot be
+ * flattened into the text: an agent that answers a peer must be able to tell that it is answering a
+ * PEER rather than its own operator, because the two carry different authority. So the message is
+ * submitted with `turnSource: 'peer'` and the peer's driver id — origin the runtime can branch on,
+ * not prose it would have to parse.
  *
  * `TDriverId` is display attribution and must never become an authorization input — the contract
  * says so and asserts it. The trust level travels separately, in the admission this module checks.
@@ -21,10 +21,8 @@
  * `PendingInputQueue` holds what cannot run yet under a bounded depth, and every entry that will
  * never run settles its caller's handle with a typed `TTurnNotRunReason`.
  *
- * The first draft of this file re-implemented all four of those — its own busy check, its own queue,
- * its own bound, its own drain — which is a second answer to a settled question, and the review that
- * caught it found two defects in the copy that the original had never had. There is no queue here
- * now. This module owns only what is genuinely peer-specific:
+ * So there is no busy check, queue, bound or drain here: each would be a second answer to a settled
+ * question. This module owns only what is genuinely peer-specific:
  *
  *  1. **Fail closed on admission.** A message from a peer that was not admitted never reaches the
  *     runtime, and the stricter same-environment posture is available for a caller that wants it.
@@ -34,7 +32,7 @@
  *  3. **Translate settlement into an ack.** The turn handle settles — with a result, or with a
  *     `TurnNotRunError` naming why it never ran — and that is what the sender is told.
  *
- * ## Concurrency semantics, which the issue requires documented rather than discovered
+ * ## Concurrency semantics
  *
  * - **Idle session** → the message runs as a turn and the ack settles `acknowledged`. The immediate
  *   `pending` ack is returned on acceptance, not after the turn: the sender's wire waits for it.
@@ -43,7 +41,7 @@
  *   second message from one peer arriving mid-turn replaces the first. The replaced one is NOT lost
  *   silently: it settles `refused` with reason `coalesced`, so the sender learns. Whether peer input
  *   should be exempt from that policy is a question about the co-drive queue rather than about
- *   this module, and it is filed rather than worked around here.
+ *   this module.
  * - **Queue full** → settles `refused` with reason `dropped`.
  * - **Shutdown/cancel** → settles `refused` with reason `cancelled`.
  */
@@ -83,7 +81,7 @@ export interface IIngressResult {
  *
  * Exactly one operation, because that is the whole dependency: submit a peer turn and hand back the
  * handle it settles on. Taking the session itself would let this module grow into a second place
- * that knows how sessions work — which is the mistake this file already made once.
+ * that knows how sessions work.
  */
 export interface IPeerIngressHost {
   /**

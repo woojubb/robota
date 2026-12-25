@@ -966,8 +966,7 @@ describe('ConversationAgent Core', () => {
       //
       // The assertion is on the STREAMING turn's own request. Asserting only the later run() or the
       // final getHistory() is accidental-green: `setSystemPrompt` normalizes to exactly one head
-      // unconditionally, so both counts read 1 on the buggy code too. Measured -- an earlier
-      // version of this case passed pre-fix.
+      // unconditionally, so both counts read 1 whatever the streaming turn carried.
       const provider = new TrackingProvider();
       const agent = new ConversationAgent(
         createConfig({ aiProviders: [provider], systemMessage: SYSTEM }),

@@ -162,10 +162,9 @@ describe('PromptExecutor', () => {
       sources.push((await executor.execute(definition, makeInput())).source);
     }
     // The four above all route through the single `decodeHookVerdict(…, 'prompt')` call, so they
-    // constrain ONE literal — and the pre-existing "default reason" test already did that via
+    // constrain ONE literal, which the default-reason test constrains too via
     // `Blocked by ${source} hook`. The executor's OTHER stamp is hand-written in its catch block,
-    // and nothing reached it until this case. Found in review after I claimed these assertions were
-    // mutation-verified when only the guardrail one was.
+    // which only a run that throws reaches.
     const providerFactory = vi
       .fn()
       .mockReturnValue({ complete: vi.fn().mockRejectedValue(new Error('boom')) });

@@ -2,9 +2,8 @@
  * The linear trimmers must be *exactly* the regexes they replaced.
  *
  * The equivalence is checked exhaustively rather than by example: every string over the relevant alphabet up to
- * length 12 is compared against the original `replace(/^[c]+|[c]+$/g, '')` / `replace(/[c]+$/, '')`. That is the
- * property a reviewer needs, because the point of the change was to keep the accepted set identical while
- * removing the quadratic scan.
+ * length 12 is compared against `replace(/^[c]+|[c]+$/g, '')` / `replace(/[c]+$/, '')`. The
+ * trimmers exist only to give the same answer without the quadratic scan.
  */
 import { describe, expect, it } from 'vitest';
 

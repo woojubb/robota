@@ -1,19 +1,15 @@
 /**
  * The guardrail registry, from the PUBLIC surface in.
  *
- * ## What each group here guards, stated because an earlier revision got it wrong
+ * ## What each group here guards
  *
- * The `createSession` group covers pre-existing behaviour: registering a registry adds the EXECUTOR,
- * and the guardrails only fire if a `{ type: 'guardrail' }` hook exists on an enforcing event, so
- * `createSession` auto-injects a `PreToolUse` group when the config declares none. That behaviour was
- * genuinely untested from the option in — `guardrails` appeared in no `createSession` test before
- * this file — so the coverage is worth having. But review measured all of it passing on the pre-fix
- * merge-base, because it enters BELOW the hop this change touches. It guards the assembler, not the
- * fix, and the previous revision of this docblock claimed otherwise.
+ * The `createSession` group pins the mechanism: registering a registry adds the EXECUTOR, and the
+ * guardrails only fire if a `{ type: 'guardrail' }` hook exists on an enforcing event, so
+ * `createSession` auto-injects a `PreToolUse` group when the config declares none. It enters BELOW
+ * the hops that carry the registry from the published options, so it says nothing about them.
  *
- * The `initializeInteractiveSessionAsync` group is the one that guards the fix. It drives the
- * published option type, which is the only thing a consumer can actually reach, and it fails on the
- * pre-fix tree. Both halves are kept: one pins the mechanism, the other pins the wiring.
+ * The `initializeInteractiveSessionAsync` group pins that wiring. It drives the published option
+ * type, which is the only thing a consumer can actually reach.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -301,8 +297,8 @@ describe('createSession registers the guardrail machinery (pre-existing, previou
 
     expect(sessionCtorCalls).toHaveLength(1);
     expect(guardrailHooksOf(sessionCtorCalls[0]!)).toHaveLength(1);
-    // The EXECUTOR half, which this file's own docblock names and an earlier revision left unasserted:
-    // the hook is inert without it, so asserting only the hook proved half the mechanism.
+    // The EXECUTOR half: the hook is inert without it, so asserting only the hook would prove half
+    // the mechanism.
     expect(executorTypesOf(sessionCtorCalls[0]!)).toContain('guardrail');
   });
 
@@ -370,10 +366,9 @@ describe('the PUBLIC surface carries the guardrail port (this is what guards the
   });
 
   /**
-   * Everything `initializeInteractiveSessionAsync` needs that is not under test. Review drove this
-   * entry point and found the fields dropped at the ~40-field hand-map inside it — a hop ABOVE the
-   * projection the first commit fixed, so every `createSession`-level case passed on the pre-fix tree
-   * while a consumer still got silence.
+   * This entry point maps its options field by field, a hop ABOVE the projection onto the session
+   * options. A port dropped there leaves every `createSession`-level case green while a consumer
+   * gets silence.
    */
   it('carries a guardrail registry set on the published option type all the way to the session', async () => {
     const { initializeInteractiveSessionAsync } =
@@ -417,27 +412,16 @@ describe('the PUBLIC surface carries the guardrail port (this is what guards the
 
 describe('the port is pinned to the PUBLISHED construction type', () => {
   it('accepts the guardrail port on `IInteractiveSessionStandardOptions` itself', () => {
-    // WHAT THIS ADDS, stated narrowly because an earlier docblock here claimed more than it does.
-    //
     // The one guard distinct to this case: the port is pinned to the PUBLISHED construction type
-    // independently of `initializeInteractiveSessionAsync`'s parameter type. Everything else that
-    // could fail here already fails elsewhere — review measured that of the five typecheck errors
-    // produced by removing a port, three come from other sites that would break anyway.
+    // independently of `initializeInteractiveSessionAsync`'s parameter type.
     //
     // It is enforced by `pnpm typecheck`, never by `vitest`, which is unlike every other case in this
-    // file. The runtime expectations below are incidental; the annotation is the assertion.
-    //
-    // An earlier revision also wrote `const seamOptions: TInteractiveSessionOptions = options` and
-    // asserted `toBe(options)`. That is a widening that cannot fail once the annotation above holds,
-    // followed by a tautology — the same shape as the `as never` this case started with, which is
-    // what makes it worth deleting rather than keeping as belt-and-braces.
+    // file. The runtime expectation below is incidental; the annotation is the assertion.
     //
     // NOT proven here: that a value set this way arrives. `new InteractiveSession(...)` initialises
-    // asynchronously with no public await point, and driving it to completion needs a Session double
-    // far past this fixture. The next hop is `interactive-session.ts:341-342`, a straight
-    // pass-through into `initializeInteractiveSessionAsync` — which the group above drives directly
-    // and red-proves. Two readers checked that pass-through by hand; it is the one link in this file
-    // carried by review rather than by execution.
+    // asynchronously, and driving it to completion needs a Session double far past this fixture. It
+    // hands its options on whole to `initializeInteractiveSessionAsync`, which the group above
+    // drives directly.
     const options: IInteractiveSessionStandardOptions = {
       host: testHost,
       cwd: '/guardrail-seam',

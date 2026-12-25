@@ -170,11 +170,9 @@ export function createTestInteractiveSession(
     readBackgroundTaskLog: () => Promise.resolve({ taskId: '', lines: [] }),
     listBackgroundJobGroups: () => [],
     getBackgroundJobGroup: () => undefined,
-    // EVERY surface that names this session names the SAME id, and review is why. Making
-    // `getSessionId()` per-double left three others on a shared literal — so a consumer that
-    // distinguishes two doubles by `parentSessionId` or by the workspace snapshot's `sessionId`
-    // still saw one session where there were two, which is the exact collision the change was
-    // meant to remove, one field over.
+    // EVERY surface that names this session names the SAME id, the double's own. With a literal
+    // shared by all doubles, a consumer that distinguishes two of them by `parentSessionId` or by
+    // the workspace snapshot's `sessionId` would see one session where there are two.
     createBackgroundJobGroup: () => ({ ...EMPTY_BACKGROUND_GROUP, parentSessionId: sessionId() }),
     waitBackgroundJobGroup: () =>
       Promise.resolve({ ...EMPTY_BACKGROUND_GROUP, parentSessionId: sessionId() }),

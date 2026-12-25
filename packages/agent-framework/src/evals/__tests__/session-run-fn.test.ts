@@ -8,8 +8,8 @@ import type { IExecutionResult } from '../../interactive/types.js';
 import type { IAgentRuntime } from '../../runtime/session-runtime.js';
 
 /**
- * The default eval `runFn` event wiring (review CONSIDER: cover the leak/error/interrupted
- * paths). A fake `EventEmitter` session drives `complete`/`interrupted`/`error`; no live provider.
+ * The default eval `runFn` event wiring, its leak, error and interrupted paths included. A fake
+ * `EventEmitter` session drives `complete`/`interrupted`/`error`; no live provider.
  */
 
 function makeResult(overrides: Partial<IExecutionResult> = {}): IExecutionResult {

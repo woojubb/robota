@@ -178,8 +178,8 @@ describe('readRawEntries and decodeSource', () => {
   });
 
   it('refuses a container with no `mcpServers` key instead of reading it as a server map', () => {
-    // This pinned the opposite until review: a `{"servers": {…}}` file decoded as a server map and
-    // produced a bogus server named `servers`, rather than saying the file declares none.
+    // Read as a server map, a `{"servers": {…}}` file would produce a bogus server named `servers`
+    // rather than say that the file declares none.
     const wrapped = decodeSource(
       { mcpServers: { a: { type: 'stdio', command: 'x' } } },
       'user',

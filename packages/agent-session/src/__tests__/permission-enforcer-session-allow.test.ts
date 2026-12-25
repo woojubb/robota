@@ -248,10 +248,9 @@ describe('PermissionEnforcer — a preset re-applied live', () => {
   /**
    * The startup preset's patterns are already in `config.permissions` when the session begins —
    * `create-session.ts` bakes them in. So the base the enforcer composes onto must be SUPPLIED, not
-   * read back out of the configured rules. Review found the first cut capturing it lazily, which
-   * left the first preset's allowlist in the base forever: every later switch kept permitting a tool
-   * the newly chosen preset never named, while the code comment two lines above described exactly
-   * that failure.
+   * read back out of the configured rules: read from there, the first preset's allowlist would stay
+   * in the base forever, and every later switch would keep permitting a tool the newly chosen
+   * preset never named.
    */
   function enforcerStartedWithAPreset(): PermissionEnforcer {
     return makeEnforcer({
@@ -295,7 +294,7 @@ describe('PermissionEnforcer — a preset re-applied live', () => {
     const allow = enforcer.currentPermissionRules().allow;
     expect(allow).toContain('Base(*)');
     expect(allow).toContain('Second(*)');
-    // the whole finding: the startup preset's tool must be gone
+    // the startup preset's tool must be gone
     expect(allow).not.toContain('First(*)');
   });
 

@@ -12,16 +12,10 @@ import type { TDriverId, TTurnNotRunReason } from '@robota-sdk/agent-interface/s
 /**
  * Max co-drive queue depth — beyond this, drop-newest with an attributed notice.
  *
- * Declared HERE, where the queue that enforces it lives, and that placement is a review finding.
- * It sat in `interactive-session-execution-controller.ts`, which imports this file's class as a
- * VALUE at field-initialiser time (`readonly pending = new PendingInputQueue(...)`, evaluated while
- * the module loads) — so the two modules referred to each other at value level. It happened to work
- * because the constant is only read inside `enqueue()`, deferring the reference until both modules
- * had finished initialising; change the import order or the bundler and it becomes a TDZ crash.
- *
- * Working by accident is not the same as working. The controller only DECLARED it and never used
- * it; this file is its only reader, so ownership moved to the reader and the cycle is gone rather
- * than merely harmless.
+ * Declared HERE, where the queue that enforces it lives, and not in
+ * `interactive-session-execution-controller.ts`: that file imports this one's class as a VALUE, so
+ * the two modules would refer to each other at value level. That would work only as long as the
+ * constant is read after both modules have finished initialising.
  */
 export const MAX_PENDING_QUEUE_DEPTH = 32;
 

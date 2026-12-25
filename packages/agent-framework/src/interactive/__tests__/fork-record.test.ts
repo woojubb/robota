@@ -220,8 +220,8 @@ describe('buildForkedSessionRecord', () => {
    * A fork's name has to be one no other record answers to.
    *
    * `resolveSessionIdByIdOrName` matches by name with `.find()`, so the moment two records share a
-   * name, `--resume <name>` picks an arbitrary one. The first version of this guard compared only
-   * against the SOURCE's name, which left the commonest case open: forking the same parent twice.
+   * name, `--resume <name>` picks an arbitrary one. Comparing only against the SOURCE's name would
+   * leave the commonest case open: forking the same parent twice.
    */
   describe('the fork name is unique in the store', () => {
     function write(requestedName?: string): { sessionId: string; name: string } {

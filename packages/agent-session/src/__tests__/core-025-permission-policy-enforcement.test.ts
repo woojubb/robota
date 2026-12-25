@@ -1,7 +1,7 @@
 /**
  * Background/subagent permissionPolicy enforcement at PermissionEnforcer.checkPermission.
  *
- * The load-bearing case (proposal-reviewer): the policy is resolved BEFORE the session-mode gate, so
+ * The load-bearing case: the policy is resolved BEFORE the session-mode gate, so
  * `deny`/`preapproved`/`inherit-allowlist` bind even when the session mode (`bypassPermissions`) would
  * `auto`-allow every tool. A prompt policy routes to the human-approval path and fail-closes with no handler.
  */

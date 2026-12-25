@@ -88,10 +88,9 @@ describe('executor precedence within one type is last-wins', () => {
   });
 
   it('keys the lookup by TYPE, not by array position', async () => {
-    // Review caught this case green for the wrong reason. The `http` executor used to be the LAST
-    // array entry, so selecting it proved nothing: a type-blind `resolvedExecutors[len - 1]`
-    // implementation passed. The mutation is only excluded if the winning `command` executor sits
-    // AFTER the `http` one, so "last overall" and "last of its type" give different answers.
+    // The winning `command` executor sits AFTER the `http` one, so "last overall" and "last of its
+    // type" give different answers. With `http` last, selecting it would prove nothing: an
+    // implementation that takes the last entry whatever its type would pass.
     const executors = (ran: string[]) => [
       recordingExecutor('command', 'command-one', ran),
       recordingExecutor('http', 'http-executor', ran),

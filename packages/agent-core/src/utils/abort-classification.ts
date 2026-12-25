@@ -23,16 +23,15 @@
 /**
  * Whether a value is error-SHAPED, without asking which realm or prototype chain it came from.
  *
- * `instanceof Error` is not a safe test here for two independent reasons, and only one of them was
- * raised in review:
+ * `instanceof Error` is not a safe test here for two independent reasons:
  *
  * - **Cross-realm.** An error thrown in a worker, a `vm` context, or a different iframe fails
  *   `instanceof` against this realm's `Error` even when it is a perfectly ordinary error.
- * - **`DOMException`.** Review claimed it does not extend `Error`. On this runtime it does —
- *   measured on Node 22.14: `new DOMException('x','AbortError') instanceof Error === true`, and
- *   WebIDL has put `Error.prototype` in its chain since 2021. So the claim does not hold here. But
- *   `agent-core` ships a BROWSER build too, and nothing is gained by depending on that being true
- *   everywhere when the structural test costs a line.
+ * - **`DOMException`.** Whether it extends `Error` is the runtime's to decide. On Node it does —
+ *   `new DOMException('x','AbortError') instanceof Error === true` on 22.14, and WebIDL has put
+ *   `Error.prototype` in its chain since 2021. But `agent-core` ships a BROWSER build too, and
+ *   nothing is gained by depending on that being true everywhere when the structural test costs a
+ *   line.
  *
  * A bare `{ name: 'AbortError' }` is still not an abort: an error carries a message.
  */

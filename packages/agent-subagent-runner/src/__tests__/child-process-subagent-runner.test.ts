@@ -713,10 +713,8 @@ describe('ChildProcessSubagentRunner — injected built-in agents', () => {
 });
 
 describe('ChildProcessSubagentRunner — what the parent PROJECTS onto the wire', () => {
-  // Review of the change that added these two fields found them declared on the payload type and
-  // read by the worker while NOTHING ever set them: every spawned child got `sessionTiers:
-  // undefined` and no sandbox. The tests missed it because they exercised the worker's half —
-  // `composition.createTools()` — and `createStartPayload` is the only production producer.
+  // `createStartPayload` is the only production producer of these fields. Left unset there, every
+  // spawned child would get no session tiers and no sandbox.
   //
   // Asserted on what the CHILD received, for the reason given one describe below: a
   // parent-side assertion on the builder would still pass if the value never reached `send`.

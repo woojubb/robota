@@ -156,9 +156,8 @@ async function evaluatePreToolHooks(
   // Guarded by the policy rather than by a literal `true`, so the posture is stated in ONE place and
   // this boundary cannot drift from it. Note what this does NOT buy: the event is hardcoded here
   // because this function is the PreToolUse gate, so a future enforcing event needs its own boundary
-  // and does not inherit anything — an earlier version of this comment claimed otherwise and review
-  // caught it. What the indirection does buy is that flipping `PreToolUse` to advisory in the table
-  // turns this gate off.
+  // and does not inherit anything. What the indirection does buy is that flipping `PreToolUse` to
+  // advisory in the table turns this gate off.
   //
   // The `errors` / `unknownHookTypes` gate is covered by
   // `__tests__/tool-hook-helpers.test.ts`, which fails if this handling is removed.

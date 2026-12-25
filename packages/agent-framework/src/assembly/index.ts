@@ -17,9 +17,6 @@ export type {
 // The `toolCallHandoff` policy shape, named where it is declared.
 export type { IToolCallHandoffPolicy, IToolCallHandoffProvenance } from './create-session-types.js';
 export { deriveContextCapacityHint } from './context-capacity-hint.js';
-// `createDefaultTools` is published, so the type its caller must construct has to be
-// nameable too — the `IScheduleEditPatch` / `ISubagentExecutionEnvelope` shape, found by the new
-// `barrel-parameter-types` floor rather than by another reading.
 export {
   getSubagentSuffix,
   getForkWorkerSuffix,

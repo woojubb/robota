@@ -73,15 +73,14 @@ describe('isAbortFailure', () => {
   /**
    * The classification does not depend on `instanceof Error`, for two independent reasons.
    *
-   * One might assume `DOMException` does not extend `Error`. Measured on this runtime, it
-   * does (`new DOMException('x','AbortError') instanceof Error === true`, Node 22.14, and WebIDL has
-   * put `Error.prototype` in its chain since 2021), so that does not hold here — the
-   * `DOMException` case below passed before this change and still passes.
+   * Whether `DOMException` extends `Error` is the runtime's to decide, and `agent-core` ships a
+   * browser build. On Node it does (`new DOMException('x','AbortError') instanceof Error === true`
+   * on 22.14, and WebIDL has put `Error.prototype` in its chain since 2021), so here the
+   * `DOMException` case below would pass with `instanceof` too.
    *
-   * It is fixed anyway, because `agent-core` ships a browser build and because `instanceof` also
-   * fails CROSS-REALM: an abort thrown in a worker or a `vm` context is an ordinary error that this
-   * realm's `Error` does not recognise. That case is the one no `instanceof` spelling can cover, and
-   * it is asserted below.
+   * And `instanceof` fails CROSS-REALM: an abort thrown in a worker or a `vm` context is an
+   * ordinary error that this realm's `Error` does not recognise. That case is the one no
+   * `instanceof` spelling can cover, and it is asserted below.
    */
   describe('recognises an abort that instanceof cannot reach', () => {
     it('a DOMException abort', () => {

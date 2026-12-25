@@ -2,10 +2,10 @@
  * Shared tool-schema-projection fixtures — one schema shape per named case, so agent-core's
  * own projector tests and every provider's conformance test exercise IDENTICAL inputs.
  *
- * Exported from the `./testing` subpath (like `createScriptedProvider`) rather than from a `__tests__` directory: `scan-package-boundary-ownership` refuses a
- * cross-package import that reaches another package's private tree, and `__tests__` is exactly that.
- * A provider package's conformance test imports `loadToolSchemaProjectionFixtures` from
- * `@robota-sdk/agent-core/testing`.
+ * Exported from the `./testing` subpath (like `createScriptedProvider`) rather than from a
+ * `__tests__` directory: another package can import only what this one's `exports` name, and
+ * `__tests__` is not among them. A provider package's conformance test imports
+ * `loadToolSchemaProjectionFixtures` from `@robota-sdk/agent-core/testing`.
  *
  * Most shapes are authored as JSON fixtures under
  * `../schema/__tests__/fixtures/tool-schema-projection/` and imported statically here — a bundler's

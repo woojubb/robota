@@ -202,7 +202,7 @@ describe('validateExternalPreset', () => {
     // Removed by owner decision, and the reason is stronger than "nothing read it": a preset already
     // states its posture three ways — `permissionMode`, `defaultPermissionMode` and `autonomy`, the
     // last two of which `resolvePreset` PROMOTES into the first. A fourth spelling would be a second
-    // answer to one question, which is exactly what the projection scan calls `derivationOnly`.
+    // answer to one question.
     //
     // The trust axis itself is untouched: `config.defaultTrustLevel` still reaches the session and
     // still maps to a permission mode. What is gone is the preset's own copy of it.
