@@ -1,7 +1,4 @@
-import { createServer, type Server, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
-
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { readConfig } from './config.js';
 import { bindings } from './executor.js';
@@ -79,30 +76,85 @@ describe('the model provider', () => {
 describe('a model that says nothing', () => {
   const SILENCE_MS = 150;
   const ANSWER_MS = 1_500;
-  let server: Server;
+  beforeEach(() => void vi.useFakeTimers());
   afterEach(() => {
-    server.closeAllConnections();
-    server.close();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
   });
 
   const chunk = (delta: object, finish_reason: string | null = null): string =>
     `data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', created: 1, model: 'vendor/model-1', choices: [{ index: 0, delta, finish_reason }] })}\n\n`;
 
-  /** Runs a capability on a service that answers as `respond` does, on each call in turn. */
-  async function run(
-    capability: string,
-    respond: (response: ServerResponse, call: number) => Promise<void> | void,
-  ) {
+  /** One call the service was asked, which it answers only as far as the test says. */
+  interface ICall {
+    signal: AbortSignal;
+    refuse(status: number, headers: Record<string, string>): void;
+    /** Begins an answer; settles once the server reads it. */
+    open(): Promise<void>;
+    /** Sends a part of the answer; settles once the server has dealt with it and reads on. */
+    say(part: string): Promise<void>;
+    end(): void;
+  }
+
+  function event<T = void>() {
+    let happen!: (value: T) => void;
+    const happened = new Promise<T>((resolve) => (happen = resolve));
+    return { happen, happened };
+  }
+
+  /** The test's end of a call and the server's; giving the call up fails whatever still waits at either. */
+  function callOf(signal: AbortSignal): { call: ICall; response: Promise<Response> } {
+    const encoder = new TextEncoder();
+    const answered = event<Response>();
+    let body!: ReadableStreamDefaultController<Uint8Array>;
+    let wanted = event();
+    // Nothing is asked for ahead, so each pull says that all sent so far has been dealt with.
+    const stream = new ReadableStream<Uint8Array>(
+      { start: (controller) => void (body = controller), pull: () => wanted.happen() },
+      { highWaterMark: 0 },
+    );
+    const givenUp = new Promise<never>((_resolve, reject) =>
+      signal.addEventListener('abort', () => {
+        body.error(signal.reason);
+        reject(signal.reason);
+      }),
+    );
+    const call: ICall = {
+      signal,
+      refuse: (status, headers) => answered.happen(new Response(null, { status, headers })),
+      open: () => {
+        const headers = { 'content-type': 'text/event-stream' };
+        answered.happen(new Response(stream, { headers }));
+        return Promise.race([wanted.happened, givenUp]);
+      },
+      say: async (part) => {
+        wanted = event();
+        body.enqueue(encoder.encode(part));
+        // The provider yields through a timer of no length after each part.
+        await vi.advanceTimersByTimeAsync(0);
+        await Promise.race([wanted.happened, givenUp]);
+      },
+      end: () => {
+        body.enqueue(encoder.encode('data: [DONE]\n\n'));
+        body.close();
+      },
+    };
+    return { call, response: Promise.race([answered.happened, givenUp]) };
+  }
+
+  /** Runs a capability on a service whose calls the test answers, on a clock that only the test moves. */
+  function run(capability: string) {
+    const asked: ReturnType<typeof event<ICall>>[] = [];
+    const nth = (index: number) => (asked[index] ??= event<ICall>());
+    let taken = 0;
     let calls = 0;
-    server = createServer((request, response) => {
-      request.resume().on('end', () => void respond(response, (calls += 1)));
+    vi.stubGlobal('fetch', (_url: unknown, init: { signal: AbortSignal }) => {
+      const { call, response } = callOf(init.signal);
+      nth(calls++).happen(call);
+      return response;
     });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    const { port } = server.address() as AddressInfo;
-    const config = readConfig({
-      ...env,
-      ROBOTA_SERVER_PROVIDER_BASE_URL: `http://127.0.0.1:${port}/v1`,
-    });
+    const config = readConfig(env);
     const { executor } = bindings(config, { silenceMs: SILENCE_MS, answerMs: ANSWER_MS }).find(
       (one) => one.executor.capability === capability,
     )!;
@@ -114,16 +166,40 @@ describe('a model that says nothing', () => {
       connections: [],
       maxModelCalls: 2,
     };
-    const outcome = await executor
+    const outcome = executor
       .execute(request as never, new AbortController().signal, {
         report: async () => true,
         spending: async () => undefined,
       } as never)
       .catch((error: unknown) => error);
-    return { outcome, calls: () => calls };
+    return {
+      calls: () => calls,
+      /** The next call, or the failure to make it: the run ended instead. */
+      asked: () =>
+        Promise.race([
+          nth(taken++).happened,
+          outcome.then((ended) => {
+            throw new Error(`The run ended without a call: ${JSON.stringify(ended)}`);
+          }),
+        ]),
+      /** What the run ended with, or the failure to end: it made one more call instead. */
+      ended: () =>
+        Promise.race([
+          outcome,
+          nth(taken).happened.then(() => {
+            throw new Error('The run made one more call');
+          }),
+        ]),
+    };
   }
-  const stream = { 'content-type': 'text/event-stream' };
-  const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  /** Moves the clock to the moment the call is given up, and shows that it is not a millisecond earlier. */
+  function givenUpAfter(ms: number, { signal }: ICall): void {
+    vi.advanceTimersByTime(ms - 1);
+    expect(signal.aborted).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(signal.aborted).toBe(true);
+  }
 
   it.each([
     ['agent.run@1', 'agent.run/model-network', 'no answer', () => undefined],
@@ -132,72 +208,94 @@ describe('a model that says nothing', () => {
       'agent.run@1',
       'agent.run/model-network',
       'only a sign that it is open',
-      (response: ServerResponse) => void response.writeHead(200, stream).write(': waiting\n\n'),
+      async (call: ICall) => {
+        await call.open();
+        await call.say(': waiting\n\n');
+      },
     ],
   ])(
     'is asked once more and then ends %s with %s, after %s',
     async (capability, reason, _what, respond) => {
-      const started = Date.now();
-      const { outcome, calls } = await run(capability, respond);
-      expect(outcome).toMatchObject({ code: 'failed', reason });
+      const { asked, ended, calls } = run(capability);
+      for (let time = 1; time <= 2; time += 1) {
+        const call = await asked();
+        // As late as can be, so that a sign taken for a part of an answer would give it more time.
+        vi.advanceTimersByTime(SILENCE_MS - 1);
+        await respond(call);
+        givenUpAfter(1, call);
+      }
+      expect(await ended()).toMatchObject({ code: 'failed', reason });
       expect(calls()).toBe(2);
-      expect(Date.now() - started).toBeLessThan(SILENCE_MS * 10);
     },
   );
 
   it('is not waited for longer because the service asks to be called again later', async () => {
-    const started = Date.now();
-    const { outcome } = await run('agent.run@1', (response) => {
-      response.writeHead(503, { 'retry-after': '5' }).end();
-    });
-    expect(outcome).toMatchObject({ code: 'failed', reason: 'agent.run/model-network' });
-    expect(Date.now() - started).toBeLessThan(SILENCE_MS * 10);
+    const RETRY_AFTER_S = 5;
+    const { asked, ended, calls } = run('agent.run@1');
+    const slept = vi.spyOn(globalThis, 'setTimeout');
+    for (let time = 1; time <= 2; time += 1) {
+      const call = await asked();
+      call.refuse(503, { 'retry-after': `${RETRY_AFTER_S}` });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(slept).toHaveBeenLastCalledWith(expect.any(Function), RETRY_AFTER_S * 1_000);
+      givenUpAfter(SILENCE_MS, call);
+    }
+    expect(await ended()).toMatchObject({ code: 'failed', reason: 'agent.run/model-network' });
+    // The client library wakes to a call that was given up, and leaves it at that.
+    await vi.advanceTimersByTimeAsync(RETRY_AFTER_S * 1_000);
+    expect(calls()).toBe(2);
   });
 
   it('is forgiven once when it answers the second time', async () => {
-    const { outcome, calls } = await run('agent.run@1', (response, call) => {
-      if (call === 1) return;
-      response.writeHead(200, stream).end(`${chunk({ content: 'ok' }, 'stop')}data: [DONE]\n\n`);
-    });
-    expect(outcome).toMatchObject({ result: { output: 'ok' } });
+    const { asked, ended, calls } = run('agent.run@1');
+    givenUpAfter(SILENCE_MS, await asked());
+    const call = await asked();
+    await call.open();
+    await call.say(chunk({ content: 'ok' }, 'stop'));
+    call.end();
+    expect(await ended()).toMatchObject({ result: { output: 'ok' } });
     expect(calls()).toBe(2);
   });
 
   it('is not one whose long answer is still coming in, in words or in a tool call', async () => {
-    const { outcome, calls } = await run('agent.run@1', async (response) => {
-      response.writeHead(200, stream);
-      for (let part = 0; part < 6; part += 1) {
-        response.write(chunk({ content: `${part}` }));
-        await pause(SILENCE_MS / 2);
-        response.write(chunk({ role: 'assistant' }));
-        await pause(SILENCE_MS / 2);
-      }
-      response.end(`${chunk({}, 'stop')}data: [DONE]\n\n`);
-    });
-    expect(outcome).toMatchObject({ result: { output: '012345' } });
+    const { asked, ended, calls } = run('agent.run@1');
+    const call = await asked();
+    await call.open();
+    for (const word of ['0', '1', '2', '3']) {
+      vi.advanceTimersByTime(SILENCE_MS - 1);
+      await call.say(chunk({ content: word }));
+      vi.advanceTimersByTime(SILENCE_MS - 1);
+      await call.say(chunk({ role: 'assistant' }));
+    }
+    await call.say(chunk({}, 'stop'));
+    call.end();
+    expect(await ended()).toMatchObject({ result: { output: '0123' } });
     expect(calls()).toBe(1);
   });
 
   it('does not hold a run by sending a little at a time without end', async () => {
-    const started = Date.now();
-    const { outcome, calls } = await run('agent.run@1', async (response) => {
-      response.writeHead(200, stream);
-      while (!response.destroyed) {
-        response.write(chunk({ content: '.' }));
-        await pause(SILENCE_MS / 2);
-      }
-    });
-    expect(outcome).toMatchObject({ code: 'failed', reason: 'agent.run/model-network' });
+    const { asked, ended, calls } = run('agent.run@1');
+    const call = await asked();
+    await call.open();
+    const pause = SILENCE_MS / 2;
+    for (let left = ANSWER_MS; left > pause; left -= pause) {
+      await call.say(chunk({ content: '.' }));
+      vi.advanceTimersByTime(pause);
+    }
+    await call.say(chunk({ content: '.' }));
+    givenUpAfter(pause, call);
+    expect(await ended()).toMatchObject({ code: 'failed', reason: 'agent.run/model-network' });
     expect(calls()).toBe(1);
-    expect(Date.now() - started).toBeGreaterThanOrEqual(ANSWER_MS - 50);
-    expect(Date.now() - started).toBeLessThan(ANSWER_MS * 2);
   });
 
   it('is not asked again when it stops in the middle of its answer', async () => {
-    const { outcome, calls } = await run('agent.run@1', (response) => {
-      response.writeHead(200, stream).write(chunk({ content: 'half of' }));
-    });
-    expect(outcome).toMatchObject({ code: 'failed', reason: 'agent.run/model-network' });
+    const { asked, ended, calls } = run('agent.run@1');
+    const call = await asked();
+    await call.open();
+    vi.advanceTimersByTime(SILENCE_MS - 1);
+    await call.say(chunk({ content: 'half of' }));
+    givenUpAfter(SILENCE_MS, call);
+    expect(await ended()).toMatchObject({ code: 'failed', reason: 'agent.run/model-network' });
     expect(calls()).toBe(1);
   });
 });
