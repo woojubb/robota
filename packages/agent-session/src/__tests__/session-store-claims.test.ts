@@ -9,12 +9,19 @@
  */
 
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { createTestArtifactSealer, openTestWriteGrant } from '@robota-sdk/agent-core/testing';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { loadSessionForUpdate } from '../load-session-for-update.js';
 import { isSessionClaimedError } from '../session-claims.js';
@@ -26,6 +33,8 @@ import type { IArtifactSealerDouble } from '@robota-sdk/agent-core/testing';
 import type {
   IInteractiveSessionRecord,
   ISessionClaim,
+  ISessionClaimOptions,
+  ISessionLease,
   TSessionLoadOutcome,
 } from '@robota-sdk/agent-interface/session';
 
@@ -33,8 +42,20 @@ const CANARY = 'CANARY-claims-0b7f-owner-text';
 const FORGED = 'CANARY-claims-77ac-forged-text';
 const HEADER = /^robota-authorship\/v1 [A-Za-z0-9_-]{43}\n/;
 
+const roots: string[] = [];
+/** Ends every claim and lease a case took; ending one twice changes nothing. */
+const holds: (() => void)[] = [];
+
+afterEach(() => {
+  // A claim or a lease holds its marker file open, and Windows does not remove an open file.
+  for (const letGo of holds.splice(0)) letGo();
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
 function newStoreDir(): string {
-  return realpathSync(mkdtempSync(path.join(tmpdir(), 'claims-store-')));
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'claims-store-')));
+  roots.push(root);
+  return root;
 }
 
 function record(id: string, text = CANARY): IInteractiveSessionRecord {
@@ -70,8 +91,20 @@ function storeOf(dir: string, sealer: IArtifactSealerDouble): NodeSessionStore {
   return new NodeSessionStore(dir, { sealing: { sealer } });
 }
 
-function claimOf(store: NodeSessionStore, id: string, fresh?: true): ISessionClaim {
-  return store.claim(id, fresh ? { fresh } : undefined);
+function claimOf(
+  store: NodeSessionStore,
+  id: string,
+  options?: ISessionClaimOptions,
+): ISessionClaim {
+  const claim = store.claim(id, options);
+  holds.push(() => claim.release());
+  return claim;
+}
+
+function lendOf(store: NodeSessionStore, id: string): ISessionLease {
+  const lease = store.lend(id);
+  holds.push(() => lease.end());
+  return lease;
 }
 
 function plaintextOf(dir: string, id: string, sealer: IArtifactSealerDouble): string {
@@ -125,7 +158,7 @@ function savedElsewhere(
 /** A running session: claimed fresh and saved once as the owner's. */
 function runningSession(dir: string, sealer: IArtifactSealerDouble, id = 'sess_run') {
   const store = storeOf(dir, sealer);
-  const claim = claimOf(store, id, true);
+  const claim = claimOf(store, id, { fresh: true });
   store.save(record(id), { claim, provenance: 'owner' });
   return { store, claim };
 }
@@ -206,7 +239,7 @@ describe('a claimed id whose file something unverifiable replaced', () => {
     const sealer = createTestArtifactSealer();
     const { store } = runningSession(dir, sealer);
     unlinkSync(fileOf(dir, 'sess_run'));
-    const fresh = claimOf(store, 'sess_new', true);
+    const fresh = claimOf(store, 'sess_new', { fresh: true });
 
     expect(loadSessionForUpdate(store, 'sess_run')).toMatchObject({
       status: 'valid',
@@ -241,9 +274,9 @@ describe('claims', () => {
 
   it('are exclusive, with a code and fixed text', () => {
     const store = storeOf(newStoreDir(), createTestArtifactSealer());
-    claimOf(store, 'sess_a', true);
+    claimOf(store, 'sess_a', { fresh: true });
 
-    const error = thrownBy(() => claimOf(store, 'sess_a', true));
+    const error = thrownBy(() => claimOf(store, 'sess_a', { fresh: true }));
     expect(isSessionClaimedError(error)).toBe(true);
     expect(error).toMatchObject({ code: 'SESSION_CLAIMED', reason: 'has_writer' });
     expect((error as Error).message).toBe(
@@ -256,7 +289,7 @@ describe('claims', () => {
     const dir = newStoreDir();
     const sealer = createTestArtifactSealer();
     const store = storeOf(dir, sealer);
-    const first = claimOf(store, 'sess_a', true);
+    const first = claimOf(store, 'sess_a', { fresh: true });
     first.release();
     const second = claimOf(store, 'sess_a');
     first.release();
@@ -274,7 +307,7 @@ describe('claims', () => {
     const dir = newStoreDir();
     const sealer = createTestArtifactSealer();
     const store = storeOf(dir, sealer);
-    const stale = claimOf(store, 'sess_a', true);
+    const stale = claimOf(store, 'sess_a', { fresh: true });
     store.save(record('sess_a'), { claim: stale, provenance: 'owner' });
     stale.release();
     const current = claimOf(store, 'sess_a');
@@ -286,7 +319,7 @@ describe('claims', () => {
     expect((fenced as { reason?: unknown }).reason).toBe('released');
     const tokenless = thrownBy(() => store.save(record('sess_a', 'from a one-shot writer')));
     expect((tokenless as { reason?: unknown }).reason).toBe('has_writer');
-    const otherId = claimOf(store, 'sess_b', true);
+    const otherId = claimOf(store, 'sess_b', { fresh: true });
     expect(() => store.save(record('sess_a'), { claim: otherId })).toThrow(
       /claim it was saved under/,
     );
@@ -297,11 +330,11 @@ describe('claims', () => {
   it('keep their entries through eviction pressure, unlike a session no one runs', () => {
     const dir = newStoreDir();
     const sealer = createTestArtifactSealer();
-    const store = storeOf(dir, sealer);
-    const claim = claimOf(store, 'sess_claimed', true);
+    const store = new NodeSessionStore(dir, { sealing: { sealer }, maxHeldRecords: 2 });
+    const claim = claimOf(store, 'sess_claimed', { fresh: true });
     store.save(record('sess_claimed'), { claim, provenance: 'owner' });
     store.save(record('sess_unclaimed'), { provenance: 'owner' });
-    for (let index = 0; index < 40; index += 1) store.save(record(`sess_other_${index}`));
+    for (const id of ['sess_other_0', 'sess_other_1']) store.save(record(id));
     sealer.lock();
 
     expect(store.loadHeld?.('sess_claimed')).toMatchObject({ status: 'valid' });
@@ -360,7 +393,7 @@ describe('a write-only child’s pinned record', () => {
 });
 
 describe('adopting a record', () => {
-  it('drops only the live abandoned claim\'s held record, never a later claim\'s', () => {
+  it("drops only the live abandoned claim's held record, never a later claim's", () => {
     const dir = newStoreDir();
     const sealer = createTestArtifactSealer();
     forge(dir, 'sess_a', sealer, CANARY);
@@ -464,7 +497,7 @@ describe('tagging at unlock', () => {
     const dir = newStoreDir();
     const sealer = createTestArtifactSealer({ locked: true });
     const store = storeOf(dir, sealer);
-    const claim = claimOf(store, 'sess_running', true);
+    const claim = claimOf(store, 'sess_running', { fresh: true });
     store.save(record('sess_running'), { claim, provenance: 'owner' });
     store.save(record('sess_closed'), { provenance: 'owner' });
 
@@ -491,10 +524,10 @@ describe('tagging at unlock', () => {
     const sealer = createTestArtifactSealer({ locked: true });
     const store = storeOf(dir, sealer);
     store.save(record('sess_fork'), { handoff: true, provenance: 'owner' });
-    const claim = claimOf(store, 'sess_lent', true);
+    const claim = claimOf(store, 'sess_lent', { fresh: true });
     store.save(record('sess_lent'), { claim, provenance: 'owner' });
     claim.release();
-    store.lend('sess_lent');
+    lendOf(store, 'sess_lent');
     const fork = readFileSync(fileOf(dir, 'sess_fork'));
     const lent = readFileSync(fileOf(dir, 'sess_lent'));
 
@@ -509,13 +542,13 @@ describe('tagging at unlock', () => {
     const sealer = createTestArtifactSealer({ locked: true });
     const store = storeOf(dir, sealer);
     store.save(record('sess_fork'), { handoff: true, provenance: 'owner' });
-    const lease = store.lend('sess_fork');
+    const lease = lendOf(store, 'sess_fork');
     const token = store.exportHeld?.('sess_fork') as string;
     const child = new NodeSessionStore(dir, {
       sealing: { sealer: openTestWriteGrant(sealer.writeGrant()) },
     });
     child.importHeld?.('sess_fork', token);
-    const childClaim = child.claim('sess_fork', { lease: lease.nonce });
+    const childClaim = claimOf(child, 'sess_fork', { lease: lease.nonce });
     child.save(record('sess_fork', 'the child turn'), { claim: childClaim });
     childClaim.release();
     // The countersign ends the lease first, as the child has exited.
@@ -561,7 +594,7 @@ describe('the end of a lease to a child', () => {
     const sealer = createTestArtifactSealer({ locked: true });
     const { store, claim } = runningSession(dir, sealer, 'sess_lent');
     claim.release();
-    const lease = store.lend('sess_lent');
+    const lease = lendOf(store, 'sess_lent');
 
     lease.end();
     sealer.unlock();
@@ -612,7 +645,7 @@ describe('claims in a store that seals nothing', () => {
   it('are exclusive and fence saves, exactly as in one that seals', () => {
     const dir = newStoreDir();
     const store = new NodeSessionStore(dir, { sealing: 'plain' });
-    const first = store.claim('sess_plain', { fresh: true });
+    const first = claimOf(store, 'sess_plain', { fresh: true });
     store.save(record('sess_plain'), { claim: first });
 
     expect(isSessionClaimedError(thrownBy(() => store.claim('sess_plain')))).toBe(true);
@@ -620,7 +653,7 @@ describe('claims in a store that seals nothing', () => {
       'has_writer',
     );
     first.release();
-    const second = store.claim('sess_plain');
+    const second = claimOf(store, 'sess_plain');
     expect(second.outcome).toMatchObject({ status: 'valid', record: { id: 'sess_plain' } });
     expect(
       (thrownBy(() => store.save(record('sess_plain'), { claim: first })) as { reason?: unknown })
@@ -638,12 +671,12 @@ describe('adopting a record lent to a child that still saves it', () => {
     const sealer = createTestArtifactSealer();
     const parent = storeOf(dir, sealer);
     parent.save(record('sess_fork'), { handoff: true, provenance: 'owner' });
-    const lease = parent.lend('sess_fork');
+    const lease = lendOf(parent, 'sess_fork');
     const child = new NodeSessionStore(dir, {
       sealing: { sealer: openTestWriteGrant(sealer.writeGrant()) },
     });
     child.importHeld('sess_fork', parent.exportHeld('sess_fork') as string);
-    const claim = child.claim('sess_fork', { lease: lease.nonce });
+    const claim = claimOf(child, 'sess_fork', { lease: lease.nonce });
     child.save(record('sess_fork', 'the child turn'), { claim });
     const before = readFileSync(fileOf(dir, 'sess_fork'));
 
@@ -714,7 +747,7 @@ describe('an id lent to a child that may still save it', () => {
     const sealer = createTestArtifactSealer();
     const store = storeOf(dir, sealer);
     store.save(record('sess_fork'), { handoff: true, provenance: 'owner' });
-    const lease = store.lend('sess_fork');
+    const lease = lendOf(store, 'sess_fork');
     expect(store.exportHeld?.('sess_fork', { handoffOnly: true })).toBeDefined();
     expect(store.load('sess_fork')).toMatchObject({ status: 'valid', authorship: 'verified' });
 
@@ -732,7 +765,7 @@ describe('an id lent to a child that may still save it', () => {
     const dir = newStoreDir();
     const store = storeOf(dir, createTestArtifactSealer());
     store.save(record('sess_fork'), { handoff: true, provenance: 'owner' });
-    const lease = store.lend('sess_fork');
+    const lease = lendOf(store, 'sess_fork');
 
     expect(thrownBy(() => store.delete('sess_fork'))).toMatchObject({ reason: 'has_writer' });
     expect(store.hasWriter('sess_fork')).toBe(true);
@@ -750,7 +783,7 @@ describe('whether an id has a writer', () => {
       new NodeSessionStore(newStoreDir(), { sealing: 'plain' }),
     ]) {
       expect(store.hasWriter('sess_run')).toBe(false);
-      const claim = claimOf(store, 'sess_run', true);
+      const claim = claimOf(store, 'sess_run', { fresh: true });
       expect(store.hasWriter('sess_run')).toBe(true);
       claim.release();
       expect(store.hasWriter('sess_run')).toBe(false);
@@ -763,7 +796,7 @@ describe('whether an id has a writer', () => {
     store.save(record('sess_fork'), { handoff: true, provenance: 'owner' });
     expect(store.hasWriter('sess_fork')).toBe(false);
 
-    const lease = store.lend('sess_fork');
+    const lease = lendOf(store, 'sess_fork');
     expect(store.hasWriter('sess_fork')).toBe(true);
 
     lease.end();

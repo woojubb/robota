@@ -578,7 +578,7 @@ describe('a locked process keeps saving the sessions it holds', () => {
         kind: 'unverified',
       });
     }
-    expect(memory.size).toBeLessThanOrEqual(32);
+    expect(memory.size).toBe(32);
     expect(memory.state('sess_99')?.held?.digest).toBe(digestOf(Buffer.from('99')));
     expect(memory.state('sess_0')).toBeUndefined();
 
