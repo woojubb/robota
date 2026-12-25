@@ -48,6 +48,29 @@ function runtime(run: () => Promise<string>): Record<string, unknown> {
   };
 }
 
+/** Resolves once `condition` holds, looking again after each chunk; a socket that closes first ends the wait. */
+function fromSocket(socket: Socket, condition: () => boolean, failure: () => string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const finish = (): void => {
+      socket.off('data', look);
+      socket.off('close', lost);
+    };
+    const look = (): void => {
+      if (!condition()) return;
+      finish();
+      resolve();
+    };
+    const lost = (): void => {
+      finish();
+      reject(new Error(failure()));
+    };
+    socket.on('data', look);
+    socket.on('close', lost);
+    look();
+    if (socket.closed) lost();
+  });
+}
+
 interface IClient {
   readonly socket: Socket;
   readonly frames: TServerMessage[];
@@ -96,9 +119,8 @@ async function handshake(
     closed,
     send: (message) => { socket.write(`${JSON.stringify(message)}\n`); },
     waitFor: async (type) => {
-      await vi.waitFor(() => {
-        if (!frames.some((message) => message.type === type)) throw new Error(`no ${type} yet`);
-      });
+      await fromSocket(socket, () => frames.some((message) => message.type === type),
+        () => `The connection closed before a ${type} frame: ${JSON.stringify(frames)}`);
       return frames.find((message) => message.type === type) as never;
     },
   };
@@ -210,7 +232,7 @@ describe('supervised attach carrier', () => {
   });
 
   it('caps attached connections and frees a slot on detach', async () => {
-    await withTarget('rs-a3-', async ({ attach }) => {
+    await withTarget('rs-a3-', async ({ session, attach }) => {
       const attached = [];
       for (let index = 0; index < MAX_ATTACHED_SURFACES; index++) {
         const result = await attach(index % 2 === 0 ? 'drive' : 'observe');
@@ -219,12 +241,18 @@ describe('supervised attach carrier', () => {
       }
       const over = await attach('observe');
       expect(over.reply).toMatchObject({ status: 'refused', reason: 'attach-limit' });
-      attached[0]!.socket.destroy();
-      await attached[0]!.closed;
-      await vi.waitFor(async () => {
-        const again = await attach('observe');
-        expect(again.reply).toMatchObject({ status: 'attached', driverId: `attach:${MAX_ATTACHED_SURFACES + 1}` });
+      // The session is left only as the server closes that connection, which also frees its slot.
+      const left = new Promise<void>((resolve) => {
+        const off = session.off.bind(session);
+        vi.spyOn(session, 'off').mockImplementation((event, handler) => {
+          off(event, handler);
+          resolve();
+        });
       });
+      attached[0]!.socket.destroy();
+      await left;
+      const again = await attach('observe');
+      expect(again.reply).toMatchObject({ status: 'attached', driverId: `attach:${MAX_ATTACHED_SURFACES + 1}` });
       for (const client of attached) client.socket.destroy();
     });
   });
@@ -271,9 +299,9 @@ describe('supervised attach carrier', () => {
       // The first byte of the two-byte \u00e9 is the last this write carries.
       const cut = submit.indexOf(0xc3) + 1;
       socket.write(Buffer.concat([Buffer.from(line), submit.subarray(0, cut)]));
-      await vi.waitFor(() => expect(received).toContain('"status":"attached"'));
+      await fromSocket(socket, () => received.includes('"status":"attached"'), () => `Not attached: ${received}`);
       socket.write(submit.subarray(cut));
-      await vi.waitFor(() => expect(received).toContain('"type":"complete"'));
+      await fromSocket(socket, () => received.includes('"type":"complete"'), () => `The turn did not complete: ${received}`);
       expect(JSON.stringify(session.getFullHistory())).toContain('caf\u00e9 au lait');
       expect(JSON.stringify(session.getFullHistory())).not.toContain('\ufffd');
       socket.destroy();
@@ -282,15 +310,22 @@ describe('supervised attach carrier', () => {
 
   it('lets a turn finish when the attacher detaches mid-turn', async () => {
     let finish: (value: string) => void = () => undefined;
-    const run = () => new Promise<string>((resolve) => { finish = resolve; });
+    let running: () => void = () => undefined;
+    const started = new Promise<void>((resolve) => { running = resolve; });
+    const run = () => new Promise<string>((resolve) => { finish = resolve; running(); });
     await withTarget('rs-a5-', async ({ session, attach }) => {
       const { client } = await attach('drive');
       client.send({ type: 'submit', prompt: 'long task' });
-      await vi.waitFor(() => expect(session.isExecuting()).toBe(true));
+      await started;
+      expect(session.isExecuting()).toBe(true);
       client.socket.destroy();
       await client.closed;
+      const ended = new Promise<void>((resolve) => {
+        session.on('thinking', (thinking) => { if (!thinking) resolve(); });
+      });
       finish('done');
-      await vi.waitFor(() => expect(session.isExecuting()).toBe(false));
+      await ended;
+      expect(session.isExecuting()).toBe(false);
       expect(session.getMessages().some((message) => message.content === 'done')).toBe(true);
     }, { run });
   });
@@ -346,7 +381,8 @@ describe('supervised attach carrier', () => {
       // The fast reader keeps up with every frame; the paused one falls behind by the whole stream.
       for (let index = 0; index < 64; index++) {
         expect(() => emit('text_delta', delta)).not.toThrow();
-        await vi.waitFor(() => expect(deltas()).toBe(index + 1), { timeout: 5_000 });
+        await fromSocket(fast.client.socket, () => deltas() > index, () => `The fast reader was cut off at ${deltas()}.`);
+        expect(deltas()).toBe(index + 1);
       }
       // Reading again only drains what reached the kernel before the session cut the reader off.
       slow.client.socket.resume();
@@ -411,9 +447,11 @@ describe('supervised attach carrier', () => {
       sessions: [{ id: 'stored', cwd: '/tmp', updatedAt: '2026-09-01T00:00:00Z', messageCount: 2, preview: 'hi' }],
       unreadableSessionIds: [],
     };
+    let switched: () => void = () => undefined;
+    const switching = new Promise<void>((resolve) => { switched = resolve; });
     const sessionDirectory: ISessionDirectory = {
       listSessions: vi.fn(() => listing),
-      switchSession: vi.fn(async () => undefined),
+      switchSession: vi.fn(async () => { switched(); }),
       newSession: vi.fn(async () => {
         throw new SessionChangeRefusal('prompt_pending', 'Answer or dismiss the pending prompt first.');
       }),
@@ -425,7 +463,8 @@ describe('supervised attach carrier', () => {
       client.send({ type: 'list-sessions', requestId: 'r1' });
       expect(await client.waitFor('sessions')).toEqual({ type: 'sessions', requestId: 'r1', listing });
       client.send({ type: 'switch-session', sessionId: 'stored' });
-      await vi.waitFor(() => expect(sessionDirectory.switchSession).toHaveBeenCalledWith('stored'));
+      await Promise.race([switching, client.closed.then(() => { throw new Error('The connection closed before the switch.'); })]);
+      expect(sessionDirectory.switchSession).toHaveBeenCalledWith('stored');
       client.send({ type: 'new-session' });
       expect(await client.waitFor('session_change_failed')).toMatchObject({
         code: 'prompt_pending',
