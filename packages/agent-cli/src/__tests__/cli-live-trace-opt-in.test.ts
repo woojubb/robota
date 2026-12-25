@@ -1,5 +1,5 @@
 import { createTestTelemetryRuntime } from './helpers/product-runtime.js';
-import { removeTestHome, startTestHomeBroker } from './helpers/test-home.js';
+import { openTestHome } from './helpers/test-home.js';
 import { mkdtempSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -45,7 +45,7 @@ describe('CLI live trace opt-in', () => {
   it('sends no telemetry when off, then independently selected live traces, metrics or logs in print mode', async () => {
     const home = mkdtempSync(join(tmpdir(), 'test-product-cli-live-trace-home-'));
     process.env.HOME = home;
-    await startTestHomeBroker(home);
+    await openTestHome(home);
     delete process.env['PRODUCT_TELEMETRY_OTLP_TRACES_ENDPOINT'];
     delete process.env['PRODUCT_TELEMETRY_METRICS'];
     delete process.env['PRODUCT_TELEMETRY_OTLP_METRICS_ENDPOINT'];
@@ -118,7 +118,6 @@ describe('CLI live trace opt-in', () => {
       expect(requests.at(-1)?.body).toContain('print');
     } finally {
       await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
-      await removeTestHome(home);
     }
   });
 });

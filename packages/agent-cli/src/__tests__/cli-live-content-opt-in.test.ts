@@ -1,5 +1,5 @@
 import { createTestTelemetryRuntime } from './helpers/product-runtime.js';
-import { removeTestHome, startTestHomeBroker } from './helpers/test-home.js';
+import { openTestHome, removeTestHome, startTestHomeBroker } from './helpers/test-home.js';
 import { mkdirSync, mkdtempSync, symlinkSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -58,7 +58,7 @@ describe('CLI live content opt-in', () => {
     const home = mkdtempSync(join(tmpdir(), 'test-product-cli-live-content-home-'));
     responseText = `the key is ${API_KEY}; notes are in ${home}/notes.txt`;
     startIn(home, home);
-    await startTestHomeBroker(home);
+    await openTestHome(home);
 
     const bodies: string[] = [];
     const server = createServer(async (request, response) => {
@@ -110,7 +110,6 @@ describe('CLI live content opt-in', () => {
       expect(bodies).toEqual([]);
     } finally {
       await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
-      await removeTestHome(home);
     }
   });
 
