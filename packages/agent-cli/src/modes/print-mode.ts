@@ -166,7 +166,11 @@ export async function runPrintMode(
     ...(contributionSources !== undefined ? { contributionSources } : {}),
     ...(skillRoots !== undefined ? { skillRoots } : {}),
     ...(taskContext !== undefined ? { taskContext } : {}),
-    output: { stdout: process.stdout, stderr: process.stderr },
+    output: {
+      stdout: process.stdout,
+      // The run reports why it failed here, in the provider's words.
+      stderr: { write: (text) => process.stderr.write(forTerminal(text)) },
+    },
     outputFormat: args.outputFormat ?? 'text',
     // Forward the resolved model so `--model` takes effect (an invalid model then surfaces the
     // provider's error and a non-zero exit, instead of a silent substitution succeeding with exit 0).

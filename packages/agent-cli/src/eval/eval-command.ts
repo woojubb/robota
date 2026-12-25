@@ -24,6 +24,7 @@ import {
   runEval,
 } from '@robota-sdk/agent-framework';
 import { modelStepProviderDefinitions } from '../product/provider-definitions.js';
+import { forTerminal } from '../terminal-error.js';
 import { createProviderFromConfig } from '@robota-sdk/agent-core';
 import type { TProviderDefinition, TProviderCredentialResolver } from '@robota-sdk/agent-core';
 
@@ -167,9 +168,8 @@ export async function runEvalCommand(
     defineEval(definition); // validate early — throws on an empty/invalid definition
   } catch (error) {
     // allow-fallback: an unloadable/invalid eval definition is a terminal gate failure (exit 1), surfaced on stderr
-    process.stderr.write(
-      `Failed to load eval definition: ${error instanceof Error ? error.message : String(error)}\n`,
-    );
+    const reason = error instanceof Error ? error.message : String(error);
+    process.stderr.write(`Failed to load eval definition: ${forTerminal(reason)}\n`);
     return 1;
   }
 
@@ -181,9 +181,8 @@ export async function runEvalCommand(
     report = await runEval(definition, runFn);
   } catch (error) {
     // allow-fallback: a failed agent run / unconfigured provider is a terminal gate failure (exit 1), on stderr
-    process.stderr.write(
-      `Eval run failed: ${error instanceof Error ? error.message : String(error)}\n`,
-    );
+    const reason = error instanceof Error ? error.message : String(error);
+    process.stderr.write(`Eval run failed: ${forTerminal(reason)}\n`);
     return 1;
   }
 

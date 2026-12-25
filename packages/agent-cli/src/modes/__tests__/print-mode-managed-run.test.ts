@@ -91,17 +91,36 @@ describe('print mode with a managed provider', () => {
     expect('providerOwnership' in options).toBe(false);
   });
 
-  it('prints why the run failed without the control sequences of outside text in the message', async () => {
-    const printed = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
-    turn.mockRejectedValueOnce(new Error(`The provider refused: ${OUTSIDE}`));
+  it.each([
+    [
+      'throws',
+      (): Promise<void> => Promise.reject(new Error(`The provider refused: ${OUTSIDE}`)),
+      1,
+    ],
+    [
+      'reports it',
+      async (): Promise<void> => {
+        const { output } = seen.mock.calls[0]![0] as {
+          output: { stderr: { write(text: string): void } };
+        };
+        output.stderr.write(`The provider refused: ${OUTSIDE}\n`);
+      },
+      0,
+    ],
+  ])(
+    'prints why a run failed without the control sequences of outside text, when it %s',
+    async (_how, run, code) => {
+      const printed = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+      turn.mockImplementationOnce(run);
 
-    await runWith({ provider: { name: 'model-step' } });
+      await runWith({ provider: { name: 'model-step' } });
 
-    expect(printed.mock.calls.map(([text]) => text)).toContain(
-      `The provider refused: ${OUTSIDE_SHOWN}\n`,
-    );
-    expect(process.exit).toHaveBeenCalledWith(1);
-  });
+      expect(printed.mock.calls.map(([text]) => text)).toContain(
+        `The provider refused: ${OUTSIDE_SHOWN}\n`,
+      );
+      expect(process.exit).toHaveBeenCalledWith(code);
+    },
+  );
 
   it('teaches the channel the product model aliases, and states the effort the result reports', async () => {
     await runWith({ provider: { name: 'model-step' } });

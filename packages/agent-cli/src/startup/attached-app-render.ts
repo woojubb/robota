@@ -15,6 +15,7 @@ import { createNodeHostSettingsStore } from '@robota-sdk/agent-framework/node';
 
 import { reloadPluginCommandSource } from '../plugins/default-plugin-command-source-loader.js';
 import { resolveProductShellExecutable } from '../product/shell.js';
+import { forTerminal } from '../terminal-error.js';
 import { productUserSettingsPath } from '../product/user-settings.js';
 import { resolveShellPresetOrExit } from './preset-selection.js';
 import { resolvePromptHistoryRenderFields } from './prompt-history-enablement.js';
@@ -66,7 +67,7 @@ export function createAttachedAppRender(
       env,
     });
     for (const { fileName, reason } of theme.skipped) {
-      process.stderr.write(`Skipped theme "${fileName}": ${reason}\n`);
+      process.stderr.write(`${forTerminal(`Skipped theme "${fileName}": ${reason}`)}\n`);
     }
     // The plain TUI's preset resolution, for its command-module selection only: a module it turns
     // off is not a command this terminal offers. An attach takes no preset flag, so the user's
@@ -76,7 +77,7 @@ export function createAttachedAppRender(
       args: {},
       settings,
       safeMode: context.safeMode === true,
-      writeError: (message) => process.stderr.write(`${message}\n`),
+      writeError: (message) => process.stderr.write(`${forTerminal(message)}\n`),
     }).options;
     // The session writes its own prompt history, so this terminal only searches the file. Secure
     // mode seals it for the keys of a process that registered a key holder; this terminal holds the

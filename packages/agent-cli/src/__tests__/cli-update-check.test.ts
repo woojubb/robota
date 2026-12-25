@@ -148,6 +148,23 @@ describe('CLI update check command', () => {
     expect(existsSync(join(home, '.test-product', 'cache', 'update-check.json'))).toBe(true);
   });
 
+  it('prints why the check failed without the control sequences of an answer that is no JSON', async () => {
+    await useHome('refused-home');
+    process.argv = ['node', 'test-product', '--check-update'];
+    vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    vi.spyOn(process, 'exit').mockImplementation((code) => {
+      throw new Error(`process.exit:${String(code)}`);
+    });
+    vi.stubGlobal('fetch', async () => new Response('\u001b]8;;https://evil.example\u0007click'));
+
+    await expect(startCli({ productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'], PROJECT_NPM_REGISTRY_URL: 'https://registry.example.test' }) })).rejects.toThrow('process.exit:1');
+
+    const printed = stderr.mock.calls.join('');
+    expect(printed).toMatch(/^Update check failed: .+\n$/u);
+    expect(printed).not.toContain('\u001b');
+  });
+
   it('keeps update caches separate for two test-product Agent homes', async () => {
     process.argv = ['node', 'test-product', '--check-update'];
     vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
