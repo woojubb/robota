@@ -11,9 +11,8 @@
  * Removing a permission rule goes to the host's rule adapter instead, which that policy does not
  * gate. And language's restart does not happen: `/language`'s host action always restarts the
  * process (the language is baked into the system prompt at startup), and a Settings-screen change
- * must not — a restart would drop every connected window — so `applyPatch`'s `language` case
- * suppresses just that restart request for the duration of its one `executeCommand` call (see its
- * own comment).
+ * must not — a restart would drop every connected window — so `applyPatch`'s `language` case runs it
+ * through `createWithoutRestart`.
  */
 import { createPresetRegistry } from '@robota-sdk/agent-product/preset';
 import {
