@@ -15,6 +15,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RefusedError } from '../../kernel/refused.js';
+import { createLockWaits } from '../../../testing/lock-waits.js';
 import { createNodeHost, createStateFiles } from '../node/state-files.js';
 
 // Every change must reach the disk before it returns: count the flushes the real file system is asked for.
@@ -307,19 +308,22 @@ describe('the operations a recovery relies on', () => {
   });
 
   it('runs the work of a lock one at a time and lets go of it afterwards', async () => {
-    const files = createStateFiles(join(root, 'locked'));
+    const waits = createLockWaits();
+    const files = createStateFiles(join(root, 'locked'), { sleep: waits.sleep });
     const locked = files.lock('write', 'The example', (reason) => new RefusedError(reason));
     const order: string[] = [];
-    await Promise.all([
-      locked(async () => {
-        order.push('first in');
-        await new Promise((resolve) => setTimeout(resolve, 50));
-        order.push('first out');
-      }),
-      locked(async () => {
+    waits.hold();
+    let second: Promise<void> | undefined;
+    await locked(async () => {
+      order.push('first in');
+      second = locked(async () => {
         order.push('second in');
-      }),
-    ]);
+      });
+      await waits.askedBy(second);
+      order.push('first out');
+    });
+    waits.release();
+    await second;
     expect(order).toEqual(['first in', 'first out', 'second in']);
     expect(files.locks()).toEqual([]);
   });
@@ -400,7 +404,12 @@ describe('what a settings scope keeps beside its own folder', () => {
   });
 
   it('waits for a lock with its own words and its own number of tries', async () => {
-    const files = createStateFiles(join(root, 'wording'));
+    const waited: number[] = [];
+    const files = createStateFiles(join(root, 'wording'), {
+      sleep: async (ms) => {
+        waited.push(ms);
+      },
+    });
     const refuse = (reason: string) => new RefusedError(reason);
     const held = files.tryLock('w', refuse);
     const locked = files.lockWith('w', {
@@ -409,10 +418,8 @@ describe('what a settings scope keeps beside its own folder', () => {
       refuse,
       attempts: 2,
     });
-    const started = Date.now();
     await expect(locked(async () => 'never')).rejects.toThrow('Custom words for busy');
-    expect(Date.now() - started).toBeGreaterThanOrEqual(90);
-    expect(Date.now() - started).toBeLessThan(1000);
+    expect(waited).toEqual([50, 50]);
     held?.release();
     await expect(locked(async () => 'ran')).resolves.toBe('ran');
   });

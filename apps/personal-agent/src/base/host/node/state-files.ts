@@ -31,7 +31,7 @@ import { PROCESS_MARKER_SUFFIX, createProcessMarkers } from '@robota-sdk/agent-o
 
 import { createSharedLock } from './shared-lock.js';
 
-import type { IFileFacts, IHeldLock, IHost, IStateFiles, TDigest } from '../host.js';
+import type { IFileFacts, IHeldLock, IHost, IStateFiles, TDigest, TSleep } from '../host.js';
 
 /** The folder inside a state folder that holds its locks, one file for each. */
 export const LOCK_FOLDER = '.locks';
@@ -76,6 +76,8 @@ export interface IStateFilesOptions {
    * the state directory itself, whose mode the start-up check decides.
    */
   readonly tighten?: boolean;
+  /** How a wait for one of the locks passes, here and in the folders reached from here; real time when absent. */
+  readonly sleep?: TSleep;
 }
 
 /**
@@ -85,6 +87,7 @@ export interface IStateFilesOptions {
 export function createStateFiles(path: string, options: IStateFilesOptions = {}): IStateFiles {
   const lazy = options.lazy ?? false;
   const tighten = options.tighten ?? !lazy;
+  const { sleep } = options;
   const ensure = (): void => {
     const made: string[] = [];
     for (let at = path; !existsSync(at); at = dirname(at)) made.push(at);
@@ -220,7 +223,7 @@ export function createStateFiles(path: string, options: IStateFilesOptions = {})
       }
     },
     folder: (name, folderOptions) =>
-      createStateFiles(at(name), folderOptions?.lazy === true ? { lazy: true } : {}),
+      createStateFiles(at(name), { sleep, lazy: folderOptions?.lazy === true }),
     copy: (from, to) => {
       prepare();
       const target = at(to);
@@ -271,7 +274,10 @@ export function createStateFiles(path: string, options: IStateFilesOptions = {})
     },
     neighbours: () => {
       const real = realpathSync(path);
-      return { files: createStateFiles(dirname(real), { tighten: false }), name: basename(real) };
+      return {
+        files: createStateFiles(dirname(real), { sleep, tighten: false }),
+        name: basename(real),
+      };
     },
     lock: (name, subject, refuse) =>
       createSharedLock(() => take(name), {
@@ -279,8 +285,9 @@ export function createStateFiles(path: string, options: IStateFilesOptions = {})
         unavailable: `${subject} cannot be locked`,
         refuse,
         attempts: 100,
+        sleep,
       }),
-    lockWith: (name, lockOptions) => createSharedLock(() => take(name), lockOptions),
+    lockWith: (name, lockOptions) => createSharedLock(() => take(name), { ...lockOptions, sleep }),
     tryLock: (name, refuse) => {
       try {
         return take(name);
@@ -316,11 +323,18 @@ export function createStateFiles(path: string, options: IStateFilesOptions = {})
 export const sha256: TDigest = (text) => createHash('sha256').update(text).digest('hex');
 
 /** This machine, with the state directory it was given. */
-export function createNodeHost(stateDirectory: string): IHost {
+export function createNodeHost(
+  stateDirectory: string,
+  options: Pick<IStateFilesOptions, 'sleep'> = {},
+): IHost {
   return {
     files: (...segments) =>
-      createStateFiles(join(stateDirectory, ...segments), { tighten: segments.length > 0 }),
-    lazyFiles: (...segments) => createStateFiles(join(stateDirectory, ...segments), { lazy: true }),
+      createStateFiles(join(stateDirectory, ...segments), {
+        ...options,
+        tighten: segments.length > 0,
+      }),
+    lazyFiles: (...segments) =>
+      createStateFiles(join(stateDirectory, ...segments), { ...options, lazy: true }),
     digest: sha256,
   };
 }

@@ -37,6 +37,7 @@ import { createCaseConnectorBindings } from '../cases/authority.js';
 import { createCaseActionScope } from '../connectors/tool-scope.js';
 import { offeredTools, toolResults } from '../testing/scripted-model.js';
 import { createFixtureWebRoot, startHarness } from '../testing/harness.js';
+import { createLockWaits } from '../testing/lock-waits.js';
 
 import type { IAskInput } from '../cases/book.js';
 import type { ICase, ICaseStore } from '../cases/types.js';
@@ -117,7 +118,8 @@ const SIGN_IN = {
 
 describe('case connector authority', () => {
   it('serializes competing answers before either instance reads the case', async () => {
-    harness = await startHarness();
+    const waits = createLockWaits();
+    harness = await startHarness({ lockSleep: waits.sleep });
     const other = await startHarness({ stateDir: harness.stateDir });
     const { case: opened } = await harness.capabilities.cases.open(SIGN_IN);
     const { item } = await harness.capabilities.cases.ask(opened.id, {
@@ -144,17 +146,12 @@ describe('case connector authority', () => {
     let second: Promise<unknown> | undefined;
     try {
       await waiting;
+      waits.hold();
       second = harness.capabilities.cases.answer(item.id, { choice: 'Yes' });
-      const early = await Promise.race([
-        second.then(
-          () => true,
-          () => true,
-        ),
-        new Promise<false>((resolve) => setTimeout(() => resolve(false), 100)),
-      ]);
-      expect(early).toBe(false);
+      await waits.askedBy(second);
       release();
       await first;
+      waits.release();
       await expect(second).rejects.toThrow(/already answered/u);
       expect((await harness.capabilities.cases.get(opened.id))?.history.at(-1)).toMatchObject({
         kind: 'answered',
@@ -165,6 +162,7 @@ describe('case connector authority', () => {
       );
     } finally {
       release();
+      waits.release();
       await Promise.allSettled([first, ...(second === undefined ? [] : [second])]);
       spy.mockRestore();
       await other.close();
@@ -173,7 +171,8 @@ describe('case connector authority', () => {
 
   it('keeps another answer from withdrawing a card between the case and feed writes', async () => {
     harness = await startHarness();
-    const other = await startHarness({ stateDir: harness.stateDir });
+    const waits = createLockWaits();
+    const other = await startHarness({ stateDir: harness.stateDir, lockSleep: waits.sleep });
     const { case: opened } = await harness.capabilities.cases.open(SIGN_IN);
     const { item } = await harness.capabilities.cases.ask(opened.id, {
       question: 'Was it you?',
@@ -198,17 +197,12 @@ describe('case connector authority', () => {
     let competing: Promise<unknown> | undefined;
     try {
       await waiting;
+      waits.hold();
       competing = other.capabilities.cases.answer(item.id, { choice: 'No' });
-      const early = await Promise.race([
-        competing.then(
-          () => true,
-          () => true,
-        ),
-        new Promise<false>((resolve) => setTimeout(() => resolve(false), 100)),
-      ]);
-      expect(early).toBe(false);
+      await waits.askedBy(competing);
       release();
       await accepted;
+      waits.release();
       await expect(competing).rejects.toThrow(/already answered/u);
       expect((await harness.capabilities.cases.get(opened.id))?.history.at(-1)).toMatchObject({
         kind: 'answered',
@@ -220,6 +214,7 @@ describe('case connector authority', () => {
       });
     } finally {
       release();
+      waits.release();
       await Promise.allSettled([accepted, ...(competing === undefined ? [] : [competing])]);
       spy.mockRestore();
       await other.close();
@@ -412,7 +407,8 @@ describe('case connector authority', () => {
 
   it('orders authority snapshots and case closure across agent instances', async () => {
     harness = await startHarness();
-    const other = await startHarness({ stateDir: harness.stateDir });
+    const waits = createLockWaits();
+    const other = await startHarness({ stateDir: harness.stateDir, lockSleep: waits.sleep });
     const book = new ConnectorBook({
       store: createFileConnectorStore(createStateFiles(join(harness.stateDir, 'connectors'))),
     });
@@ -451,19 +447,18 @@ describe('case connector authority', () => {
     let closing: Promise<ICase> | undefined;
     try {
       await waiting;
+      waits.hold();
       closing = other.capabilities.cases.close(opened.id, 'Settled.');
-      const closedEarly = await Promise.race([
-        closing.then(() => true),
-        new Promise<false>((resolve) => setTimeout(() => resolve(false), 100)),
-      ]);
-      expect(closedEarly).toBe(false);
+      await waits.askedBy(closing);
       expect((await other.capabilities.cases.get(opened.id))?.state).toBe('open');
       release();
       expect((await using)?.connectorId).toBe(connector.id);
+      waits.release();
       await closing;
       expect(await bindings.authoritySnapshot(opened.id)).toBeUndefined();
     } finally {
       release();
+      waits.release();
       await Promise.allSettled([using, ...(closing === undefined ? [] : [closing])]);
       spy.mockRestore();
       await other.close();
@@ -494,33 +489,25 @@ describe('case connector authority', () => {
       createStateFiles(join(harness.stateDir, 'case-action-scope')),
     );
     const writes = createCaseActionScope(createStateFiles(join(harness.stateDir, 'cases')));
+    const waits = createLockWaits();
     const bindings = createCaseConnectorBindings({
       files: createStateFiles(join(harness.stateDir, 'case-connector-bindings')),
       cases: createFileCaseStore(createStateFiles(join(harness.stateDir, 'cases'))),
       connectors: book,
       scope,
       writes,
+      sleep: waits.sleep,
     });
     const initial = (await bindings.get(opened.id))!;
     await bindings.set(opened.id, connector.id, initial.revision);
     await scope.exclusive(() => scope.initialize(another.id));
     let release!: () => void;
     let held!: () => void;
-    let attempted!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
     const holding = new Promise<void>((resolve) => {
       held = resolve;
-    });
-    const tried = new Promise<void>((resolve) => {
-      attempted = resolve;
-    });
-    const original = writes.tryExclusive.bind(writes);
-    const spy = vi.spyOn(writes, 'tryExclusive').mockImplementation(async (work) => {
-      const result = await original(work);
-      attempted();
-      return result;
     });
     const locked = writes.exclusive(async () => {
       held();
@@ -529,21 +516,18 @@ describe('case connector authority', () => {
     let checking: Promise<unknown> | undefined;
     try {
       await holding;
+      waits.hold();
       checking = bindings.authoritySnapshot(opened.id);
-      await tried;
-      const blocked = scope.exclusive(() => scope.set(another.id, 'create_note', false));
-      const prompt = await Promise.race([
-        blocked.then(() => true),
-        new Promise<false>((resolve) => setTimeout(() => resolve(false), 750)),
-      ]);
-      expect(prompt).toBe(true);
+      await waits.askedBy(checking);
+      await scope.exclusive(() => scope.set(another.id, 'create_note', false));
       release();
-      await blocked;
+      await locked;
+      waits.release();
       expect(((await checking) as { connectorId: string }).connectorId).toBe(connector.id);
     } finally {
       release();
+      waits.release();
       await Promise.allSettled([locked, ...(checking === undefined ? [] : [checking])]);
-      spy.mockRestore();
     }
   });
 });
@@ -866,7 +850,12 @@ describe('the person chooses a case connector', () => {
   });
 
   it('still closes and keeps ordinary notes when the settings lock is unavailable', async () => {
-    harness = await startHarness({ gui: true, webRoot: createFixtureWebRoot() });
+    const waits = createLockWaits();
+    harness = await startHarness({
+      gui: true,
+      webRoot: createFixtureWebRoot(),
+      lockSleep: waits.sleep,
+    });
     const api = await client(harness);
     const connector = await api.send('POST', 'connectors', {
       title: 'Notes',
@@ -898,17 +887,26 @@ describe('the person chooses a case connector', () => {
     });
     try {
       await held;
+      const waited = waits.skip();
       await harness.capabilities.cases.note(opened.id, 'A normal note.');
+      expect(waited).toEqual([]);
       await harness.capabilities.cases.close(opened.id, 'Settled.');
+      expect(waited).toEqual(Array.from({ length: 100 }, () => 50));
     } finally {
       release();
+      waits.release();
       await holding;
     }
     expect((await api.get(path)).body.binding.connectorId).toBeUndefined();
-  }, 15_000);
+  });
 
   it('orders a delayed note before closure and refuses notes after closure', async () => {
-    harness = await startHarness({ gui: true, webRoot: createFixtureWebRoot() });
+    const waits = createLockWaits();
+    harness = await startHarness({
+      gui: true,
+      webRoot: createFixtureWebRoot(),
+      lockSleep: waits.sleep,
+    });
     const api = await client(harness);
     const connector = await api.send('POST', 'connectors', {
       title: 'Notes',
@@ -948,14 +946,12 @@ describe('the person chooses a case connector', () => {
       const note = other.capabilities.cases.note(opened.id, 'A delayed note.');
       await paused;
       chmodSync(bindingDir, 0o000);
+      waits.hold();
       closing = harness.capabilities.cases.close(opened.id, 'Settled.');
-      const early = await Promise.race([
-        closing.then(() => true),
-        new Promise<false>((resolve) => setTimeout(() => resolve(false), 100)),
-      ]);
-      expect(early).toBe(false);
+      await waits.askedBy(closing);
       release();
       await note;
+      waits.release();
       await closing;
       chmodSync(bindingDir, 0o700);
       spy.mockRestore();
@@ -967,6 +963,7 @@ describe('the person chooses a case connector', () => {
     } finally {
       chmodSync(bindingDir, 0o700);
       release();
+      waits.release();
       if (closing !== undefined) await closing.catch(() => undefined);
       spy.mockRestore();
       await other.close();
@@ -974,7 +971,8 @@ describe('the person chooses a case connector', () => {
   }, 15_000);
 
   it('does not hold unrelated case writes while connector settings are busy', async () => {
-    harness = await startHarness();
+    const waits = createLockWaits();
+    harness = await startHarness({ lockSleep: waits.sleep });
     const first = await harness.capabilities.cases.open(SIGN_IN);
     const second = await harness.capabilities.cases.open({ ...SIGN_IN, source: 'another-item' });
     const other = await startHarness({ stateDir: harness.stateDir });
@@ -996,25 +994,22 @@ describe('the person chooses a case connector', () => {
     let closing: Promise<ICase> | undefined;
     try {
       await held;
+      waits.hold();
       closing = harness.capabilities.cases.close(first.case.id, 'Settled.');
-      await new Promise<void>((resolve) => setTimeout(resolve, 100));
-      const note = other.capabilities.cases.note(second.case.id, 'Still available.');
-      const completed = await Promise.race([
-        note.then(() => true),
-        new Promise<false>((resolve) => setTimeout(() => resolve(false), 750)),
-      ]);
-      expect(completed).toBe(true);
-      await note;
+      await waits.askedBy(closing);
+      await other.capabilities.cases.note(second.case.id, 'Still available.');
     } finally {
       release();
       await holding;
+      waits.release();
       await closing;
       await other.close();
     }
   }, 15_000);
 
   it('does not hold connector settings while a case write is busy', async () => {
-    harness = await startHarness();
+    const waits = createLockWaits();
+    harness = await startHarness({ lockSleep: waits.sleep });
     const opened = await harness.capabilities.cases.open(SIGN_IN);
     const writes = createCaseActionScope(createStateFiles(join(harness.stateDir, 'cases')));
     const scope = createCaseActionScope(
@@ -1035,18 +1030,14 @@ describe('the person chooses a case connector', () => {
     let closing: Promise<ICase> | undefined;
     try {
       await held;
+      waits.hold();
       closing = harness.capabilities.cases.close(opened.case.id, 'Settled.');
-      await new Promise<void>((resolve) => setTimeout(resolve, 100));
-      const setting = scope.exclusive(async () => true);
-      const completed = await Promise.race([
-        setting,
-        new Promise<false>((resolve) => setTimeout(() => resolve(false), 750)),
-      ]);
-      expect(completed).toBe(true);
-      await setting;
+      await waits.askedBy(closing);
+      expect(await scope.exclusive(async () => 'entered')).toBe('entered');
     } finally {
       release();
       await holding;
+      waits.release();
       await closing;
     }
   }, 15_000);
@@ -1322,7 +1313,12 @@ describe('a restart in the middle of a case', () => {
     expect(selected.status).toBe(200);
     await first.close();
 
-    harness = await startHarness({ stateDir, gui: true, webRoot: createFixtureWebRoot() });
+    harness = await startHarness({
+      stateDir,
+      gui: true,
+      guiPort: 0,
+      webRoot: createFixtureWebRoot(),
+    });
     const api = await client(harness);
     const read = (await api.get(`cases/${opened.id}`)).body.case as ICase;
     expect((await api.get(`cases/${opened.id}/connector`)).body.binding).toEqual(

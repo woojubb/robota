@@ -11,6 +11,7 @@ import { createStateFiles } from '../../base/host/node/state-files.js';
 import { createSharedFeedStore } from '../feed-store.js';
 import { createMemoryGoalStore } from '../../testing/goals-memory-store.js';
 import { startHarness } from '../../testing/harness.js';
+import { createLockWaits } from '../../testing/lock-waits.js';
 
 const refuse = (reason: string): GoalRefusedError => new GoalRefusedError(reason);
 
@@ -126,7 +127,10 @@ it('refuses an answer cancelled while authorization waits for the feed lock', as
   const book = new GoalBook({
     store: createSharedFeedStore(createStateFiles(root, { tighten: false })),
   });
-  const cancellations = createApprovalCancellations(createStateFiles(root, { tighten: false }));
+  const waits = createLockWaits();
+  const cancellations = createApprovalCancellations(
+    createStateFiles(root, { tighten: false, sleep: waits.sleep }),
+  );
   const approvals = createApprovalRegistry(book, { cancellations });
   const resolvePermission = vi.fn();
   let release!: () => void;
@@ -160,18 +164,21 @@ it('refuses an answer cancelled while authorization waits for the feed lock', as
     await written;
     lock = createStateFiles(root, { tighten: false }).tryLock('feed-write', refuse);
     expect(lock).toBeDefined();
+    waits.hold();
     release();
-    await new Promise<void>((resolve) => setTimeout(resolve, 100));
+    await waits.askedBy(answer);
     approvals.release(item.id);
     expect(cancellations.list()[0]?.phase).toBe('pending');
     lock!.release();
     lock = undefined;
+    waits.release();
     expect(await answer).toBeInstanceOf(Error);
     await approvals.settleFailed();
     expect(resolvePermission).not.toHaveBeenCalledWith('prompt', true);
     expect((await book.feedItem(item.id))?.approval?.state).toBe('expired');
   } finally {
     lock?.release();
+    waits.release();
     release();
     await Promise.allSettled(answer === undefined ? [] : [answer]);
     rmSync(root, { recursive: true, force: true });

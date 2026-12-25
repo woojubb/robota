@@ -17,6 +17,7 @@ import { startScriptedModel } from './scripted-model.js';
 import type { ILocalMode } from '../base/server/local-mode.js';
 import type { IPersonalCapabilities } from '../compose.js';
 import type { IScriptedModel } from './scripted-model.js';
+import type { TSleep } from '../base/host/host.js';
 import type { IUnitActivity } from '../base/unit/activity.js';
 import { PERSONAL_CONTRIBUTIONS } from '../compose.js';
 
@@ -118,6 +119,8 @@ export async function startHarness(
     activity?: IUnitActivity;
     /** How often the digest is looked at; 0 (the default) only when a test asks. */
     deliveryTickMs?: number;
+    /** How a wait for a state lock passes; in real time unless a test decides it. */
+    lockSleep?: TSleep;
   } = {},
 ): Promise<IHarness> {
   const stateDir = options.stateDir ?? mkdtempSync(join(tmpdir(), 'personal-agent-'));
@@ -160,6 +163,7 @@ export async function startHarness(
     ...(options.browserAllowedHosts !== undefined && {
       browserAllowedHosts: options.browserAllowedHosts,
     }),
+    lockSleep: options.lockSleep,
     connectorNetwork: { ...CLOSED_NETWORK, ...options.connectorNetwork },
     connectorRegistryUrl: options.connectorRegistryUrl ?? null,
     ...(options.connectorAllowedHosts !== undefined && {

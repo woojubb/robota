@@ -12,10 +12,8 @@ export interface ICaseActionSnapshot {
 
 export interface ICaseActionScope {
   exclusive<T>(work: () => Promise<T>): Promise<T>;
-  /** Try once without waiting, so a caller can acquire multiple locks without holding one while waiting. */
-  tryExclusive<T>(
-    work: () => Promise<T>,
-  ): Promise<{ readonly acquired: false } | { readonly acquired: true; readonly value: T }>;
+  /** Hold the same lock if nobody does, without waiting, so a caller can wait for two and hold neither meanwhile. */
+  tryHold(): IHeldLock | undefined;
   /** Serialize a connection check and its completion for one connector without blocking others. */
   exclusiveConnector<T>(connectorId: string, work: () => Promise<T>): Promise<T>;
   /** Hold `exclusive` while using this result to authorize an action. */
@@ -503,15 +501,7 @@ export function createCaseActionScope(files: IStateFiles): ICaseActionScope {
   };
   return {
     exclusive,
-    tryExclusive: async (work) => {
-      const held = beside.files.tryLock(lockName, refuse);
-      if (held === undefined) return { acquired: false };
-      try {
-        return { acquired: true, value: await work() };
-      } finally {
-        held.release();
-      }
-    },
+    tryHold: () => beside.files.tryLock(lockName, refuse),
     exclusiveConnector: (connectorId, work) => {
       checked(connectorId);
       return settingsLock(`${beside.name}-${connectorId}`, 300)(work);

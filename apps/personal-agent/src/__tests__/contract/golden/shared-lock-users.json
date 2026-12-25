@@ -54,12 +54,10 @@
       "message": "Connector settings are busy or require recovery. If they remain unavailable, stop every agent using this state folder and follow the case-request recovery instructions in the Personal Agent guide."
     }
   },
-  "case-action-scope :: tryExclusive": {
+  "case-action-scope :: tryHold": {
     "lock": ".locks/case-action-scope-connector-settings.owner",
     "waitedMs": 0,
-    "returned": {
-      "acquired": false
-    }
+    "returned": null
   },
   "case-action-scope :: exclusiveConnector": {
     "lock": ".locks/case-action-scope-connector-a.owner",
@@ -90,12 +88,10 @@
       "message": "Connector settings are busy or require recovery. If they remain unavailable, stop every agent using this state folder and follow the case-request recovery instructions in the Personal Agent guide."
     }
   },
-  "cases :: tryExclusive": {
+  "cases :: tryHold": {
     "lock": ".locks/cases-connector-settings.owner",
     "waitedMs": 0,
-    "returned": {
-      "acquired": false
-    }
+    "returned": null
   },
   "cases :: exclusiveConnector": {
     "lock": ".locks/cases-connector-a.owner",

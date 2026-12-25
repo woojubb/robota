@@ -11,13 +11,17 @@ import { RefusedError } from '../../kernel/refused.js';
 import { createStateFiles } from './state-files.js';
 
 import type { IHeldLock } from '../host.js';
+import type { IStateFilesOptions } from './state-files.js';
 
 const refuse = (reason: string): RefusedError => new RefusedError(reason);
 const OWNER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.live$/u;
 const STOPPED = '.stopped';
 
-export function createAgentPresence(stateDir: string) {
-  const files = createStateFiles(join(stateDir, '.agent-presence'));
+export function createAgentPresence(
+  stateDir: string,
+  options: Pick<IStateFilesOptions, 'sleep'> = {},
+) {
+  const files = createStateFiles(join(stateDir, '.agent-presence'), options);
   const name = `${randomUUID()}.live`;
   let active: IHeldLock | undefined;
   const stoppedName = (id: string): string => `${id}${STOPPED}`;

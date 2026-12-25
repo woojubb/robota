@@ -113,6 +113,7 @@ import { createUnitLifecycle } from './base/unit/lifecycle.js';
 
 import type { IToolWithEventService } from '@robota-sdk/agent-core';
 import type { TEgressLookup } from '@robota-sdk/agent-core/node';
+import type { TSleep } from './base/host/host.js';
 import type { IBrowserPort } from './browser/port.js';
 import type { IChannelHub } from './channels/hub.js';
 import type { IDeliverySink } from './delivery/types.js';
@@ -235,6 +236,8 @@ export interface IPersonalCapabilityOptions {
    * Absent, nothing is gated.
    */
   readonly activity?: IUnitActivity;
+  /** How the time between two tries for a state lock that another agent holds passes; real time when absent. */
+  readonly lockSleep?: TSleep;
 }
 
 /** Methods that change nothing: served while the unit is paused. */
@@ -263,7 +266,8 @@ export const PERSONAL_INSTRUCTIONS = [
 export function createPersonalCapabilities(
   options: IPersonalCapabilityOptions,
 ): IPersonalCapabilities {
-  const host = createNodeHost(options.stateDir);
+  const sleep = options.lockSleep;
+  const host = createNodeHost(options.stateDir, { sleep });
   // A host that keeps the unit idle-checked hands in its own; every other install has one nobody pauses.
   const activity = options.activity ?? createUnitActivity();
   const managed = options.activity !== undefined;
@@ -282,7 +286,7 @@ export function createPersonalCapabilities(
   });
   const goalStore = createSharedFeedStore(root);
   const supportsDurableApprovals = process.platform !== 'win32';
-  const presence = createAgentPresence(options.stateDir);
+  const presence = createAgentPresence(options.stateDir, { sleep });
   // The records open before any feature: the cases, and the answers accepted on them, come before the
   // goals because removing a case's goal first settles what was answered on that case.
   const caseStore = createFileCaseStore(host.files('cases'));
@@ -315,6 +319,7 @@ export function createPersonalCapabilities(
     connectors: connectorStore,
     scope: caseActions,
     writes: caseWrites,
+    sleep,
   });
   const connectorBook = new ConnectorBook({
     store: {
