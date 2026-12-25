@@ -20,9 +20,8 @@ afterEach(async () => {
   }
 });
 
-/** Without `timeoutMs` the reader waits as long as the product does. */
-async function reader(timeoutMs?: number) {
-  const child = spawn(process.execPath, ['--import', tsx, '--conditions=product-source', fixture, '--supervised-session-id', ID], { stdio: ['ignore', 'ignore', 'pipe', 'ipc'], env: { PATH: process.env.PATH ?? '', ...(timeoutMs === undefined ? {} : { FORWARDED_TEST_TIMEOUT_MS: String(timeoutMs) }) } });
+async function reader() {
+  const child = spawn(process.execPath, ['--import', tsx, '--conditions=product-source', fixture, '--supervised-session-id', ID], { stdio: ['ignore', 'ignore', 'pipe', 'ipc'], env: { PATH: process.env.PATH ?? '' } });
   children.push(child);
   // Listening from the start and queued, so no message passes while the test is between two reads.
   const messages = on(child, 'message', { close: ['close'] });
@@ -60,11 +59,6 @@ it.each([
   const { child, next } = await reader();
   child.send(message);
   expect(await next()).toMatchObject({ result: 'refused', message: expect.stringMatching(/malformed/) });
-});
-
-it('refuses when its parent sends no admission in time', async () => {
-  const { next } = await reader(500);
-  expect(await next()).toMatchObject({ result: 'refused', message: expect.stringMatching(/timed out/) });
 });
 
 it('ends if its parent disconnects before admitting the environment', async () => {

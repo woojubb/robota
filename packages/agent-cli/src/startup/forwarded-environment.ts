@@ -8,7 +8,6 @@ import { optionArgv } from '../utils/option-argv.js';
 export const FORWARDED_ENVIRONMENT_FLAG = '--supervised-forwarded-environment';
 const ENVIRONMENT_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 const HOSTED_DECISION_NAMES = new Set(['PRODUCT_RUNTIME_POSTURE', 'PRODUCT_HOSTED_RUNTIME_CONFIG']);
-const WAIT_MS = 20_000;
 export const MAX_REPORTED_CREDENTIAL_NAMES = 256;
 const MAX_CREDENTIAL_NAME_LENGTH = 256;
 
@@ -22,10 +21,13 @@ export function forwardedEnvironmentRequested(argv: readonly string[]): boolean 
   return optionArgv(argv).includes(FORWARDED_ENVIRONMENT_FLAG);
 }
 
-/** Read an admitted environment from the spawning CLI, never from argv or the control socket. */
+/**
+ * Read an admitted environment from the spawning CLI, never from argv or the control socket. The wait
+ * has no limit of its own: a launcher that is gone closes the channel, and one that is there owns the
+ * start's deadline and ends this process with it. Until then this process is nothing anyone can reach.
+ */
 export async function receiveForwardedEnvironment(
   argv: readonly string[],
-  options: { readonly timeoutMs?: number } = {},
 ): Promise<IForwardedAdmission> {
   const args = optionArgv(argv);
   const index = args.indexOf('--supervised-session-id');
@@ -35,7 +37,6 @@ export async function receiveForwardedEnvironment(
   }
   return new Promise((resolve, reject) => {
     let settled = false;
-    const timer = setTimeout(() => finish(() => reject(new Error('The forwarded runtime admission timed out.'))), options.timeoutMs ?? WAIT_MS);
     const onDisconnect = (): void => finish(() => reject(new Error('The forwarded runtime admission channel closed.')));
     const onMessage = (message: unknown): void => {
       if (typeof message !== 'object' || message === null || !('kind' in message) || message.kind !== 'forwarded-environment' ||
@@ -59,7 +60,6 @@ export async function receiveForwardedEnvironment(
     const finish = (complete: () => void): void => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
       process.off('message', onMessage);
       process.off('disconnect', onDisconnect);
       complete();

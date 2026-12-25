@@ -495,6 +495,24 @@ describe('the arguments a supervised launch spawns', () => {
     expect(child.sent).toEqual([]);
   });
 
+  it('ends a runtime that still waits for its admission at the deadline', async () => {
+    const deadline = new AbortController();
+    const launched = launchForwardedRuntime('/work', {
+      productRuntime: createTestProductRuntime(),
+      entrypoint: 'runtime-entry.ts',
+      execArgs: LOADER,
+      spawnerFd: FORWARDED_FD,
+      env: { PATH: '/bin' },
+      deadline: deadline.signal,
+      prepareEnvironment: () => new Promise(() => undefined),
+    });
+    child.emit('message', { kind: 'forwarded-environment-needed', id: launchedId() });
+    deadline.abort();
+    await expect(launched).rejects.toThrow('Supervised session did not become ready in time.');
+    expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+    expect(child.sent).toEqual([]);
+  });
+
   it('reports a runtime that never asked for the admission it was to receive', async () => {
     const launched = launchForwardedRuntime('/work', {
       productRuntime: createTestProductRuntime(),
