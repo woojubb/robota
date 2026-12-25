@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createKeyring, unlockWithRecoveryKey } from '../index.js';
 import { authorshipTag, deriveAuthorshipKey, verifyAuthorshipTag } from '../authorship.js';
-import { FIXED_MASTER_KEY, bytesOf, codeOf, tamper } from './helpers.js';
+import { FIXED_MASTER_KEY, LOWEST_SCRYPT_COST, bytesOf, codeOf, tamper } from './helpers.js';
 
 const message = bytesOf('robota/authorship/v1|session-record|sess_a|digest');
 
@@ -45,7 +45,10 @@ describe('authorship tags', () => {
 
 describe('the unlocked keys', () => {
   it('tag and verify with the key the master key derives, from creation on', async () => {
-    const { keyring, recoveryKey, unlocked } = await createKeyring({ passphrase: 'a passphrase' });
+    const { keyring, recoveryKey, unlocked } = await createKeyring({
+      passphrase: 'a passphrase',
+      scrypt: LOWEST_SCRYPT_COST,
+    });
     const tag = unlocked.tagAuthorship(message);
 
     expect(unlocked.verifyAuthorship(message, tag)).toBe(true);
@@ -55,7 +58,10 @@ describe('the unlocked keys', () => {
   });
 
   it('stop tagging and verifying once locked', async () => {
-    const { unlocked } = await createKeyring({ passphrase: 'a passphrase' });
+    const { unlocked } = await createKeyring({
+      passphrase: 'a passphrase',
+      scrypt: LOWEST_SCRYPT_COST,
+    });
     const tag = unlocked.tagAuthorship(message);
     unlocked.lock();
 

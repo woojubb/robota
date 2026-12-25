@@ -1,6 +1,14 @@
 import { Buffer } from 'node:buffer';
 
-import { KeyringError, type TKeyringErrorCode } from '../index.js';
+import { KeyringError, type IScryptParameters, type TKeyringErrorCode } from '../index.js';
+import { SCRYPT_BOUNDS } from '../kdf.js';
+
+/** The lowest cost a passphrase slot may have, for every keyring whose cost is not what is tested. */
+export const LOWEST_SCRYPT_COST: IScryptParameters = {
+  N: SCRYPT_BOUNDS.minN,
+  r: SCRYPT_BOUNDS.minR,
+  p: SCRYPT_BOUNDS.p,
+};
 
 /** Bytes 0x00..0x1f. A fixed master key makes derived keys comparable with the known-answer values. */
 export const FIXED_MASTER_KEY: Buffer = Buffer.from(Array.from({ length: 32 }, (_, i) => i));
