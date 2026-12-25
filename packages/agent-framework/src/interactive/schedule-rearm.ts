@@ -4,7 +4,7 @@
  *
  * These two paths MUST agree byte-for-byte: if restore keeps a task the tracker won't re-arm (or vice-versa) a
  * schedule becomes a zombie — kept-but-never-fires, or re-armed-then-reconciled-to-failed. Owning one predicate
- * removes that divergence risk (review CONSIDER).
+ * removes that divergence risk.
  */
 
 import { sessionLoopBlockReason } from './session-loop-lifecycle.js';

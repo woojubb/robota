@@ -72,11 +72,9 @@ const SOURCES: readonly IMCPSourceCandidates[] = [
 
 function run(): void {
   // Replace the one network entry point this package can reach, so "contacted nothing" is a
-  // property the run ENFORCES rather than one it infers afterwards. The previous version diffed
-  // `process.getActiveResourcesInfo()` across the body — a measurement this PR's own
-  // `definition-no-side-effects.test.ts` documents as invalid, because that list is empty after a
-  // `spawnSync`, after a child that already exited, and after a socket that connected and hung up.
-  // It would have reported 0 over a pipeline that did all three.
+  // property the run ENFORCES rather than one it infers afterwards. Diffing
+  // `process.getActiveResourcesInfo()` across the body could not say it: that lists only what is
+  // still open, so a `spawnSync`, or a socket that connected and hung up, leaves no trace in it.
   let networkAttempted = false;
   const realFetch = globalThis.fetch;
   globalThis.fetch = ((...args: unknown[]): never => {

@@ -91,11 +91,11 @@ export class TurnClaim {
   /**
    * Signal the running turn to stop. Idempotent; a no-op if nothing is running.
    *
-   * This does NOT release the claim, and that is deliberate. An earlier version cleared it here, so
-   * `isRunning()` answered `false` the instant `abort()` returned — while the aborted turn was still
-   * unwinding, still able to write history and finish tool calls. A new `run()` could then claim the
-   * session and interleave with it: exactly the two-turns-on-one-session defect the claim
-   * prevents, just moved behind the abort boundary. Review of the first draft caught it.
+   * This does NOT release the claim, and that is deliberate. Released here, `isRunning()` would
+   * answer `false` the instant `abort()` returned — while the aborted turn is still unwinding,
+   * still able to write history and finish tool calls. A new `run()` could then claim the session
+   * and interleave with it: exactly the two-turns-on-one-session defect the claim prevents, just
+   * moved behind the abort boundary.
    *
    * A turn is not over when it is asked to stop; it is over when it has stopped. The claim is
    * therefore held until the owning turn's `finally` releases it, and until then `isRunning()` says

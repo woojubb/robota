@@ -3,8 +3,7 @@
  *
  * The declaration carries this answer per MODEL and the execution seam asked a per-PROVIDER boolean,
  * so a reasoning model that verifiably lacks tools was handed the whole toolset. Nothing failed
- * loudly: the model either ignored them or the call errored at the vendor, which is the same
- * silence class as the rest of this audit.
+ * loudly: the model either ignored them or the call errored at the vendor.
  *
  * The contrast case matters as much as the gating one. Silence from a catalog is not a denial, and
  * a change that read it as one would have stripped tools from every model no catalog describes.

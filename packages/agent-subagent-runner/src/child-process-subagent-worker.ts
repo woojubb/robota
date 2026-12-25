@@ -616,7 +616,7 @@ export function runSubagentWorkerMain(composition: ISubagentWorkerComposition): 
   // Declare what this child composed. This is a VERIFICATION channel — the built-binary
   // test and the port-level test read it; no production consumer does, and saying otherwise would
   // stop the next reader asking whether this public wire field has one. It turns "equivalent by
-  // construction" into "verified per run" at a seam where two findings have already landed.
+  // construction" into "verified per run".
   const names = composedToolNames(composition);
   sendChildMessage({
     type: 'ready',

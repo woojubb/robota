@@ -12,10 +12,10 @@ import { SessionBusyError, TurnClaim } from '../turn-claim.js';
  * the same field — answered about whichever turn happened to hold it. That is why consumers grew
  * their own busy flags instead of trusting it.
  *
- * WHAT THESE TESTS HAD TO GET RIGHT, because the first draft did not:
+ * WHAT THESE TESTS HAVE TO GET RIGHT:
  *
- * - Three of four cases used a SECOND session, so they exercised nothing about a shared claim and
- *   passed against the defect. Every case here uses ONE session; that is the whole subject.
+ * - Every case uses ONE session; that is the whole subject. A SECOND session would exercise nothing
+ *   about a shared claim and pass against the defect.
  * - Against the defect the second `run()` does not reject — it waits behind the first, so a case that
  *   awaits the refusal while the first is held open never ends. The refusal cases start the second
  *   turn, let the first go and only then ask how the second ended: refused, or run after all.
@@ -114,10 +114,10 @@ describe('a session runs one turn at a time', () => {
   });
 
   it('an ABORTED turn keeps the session claimed until it has actually unwound', async () => {
-    // A turn is not over when it is asked to stop; it is over when it has stopped. The first draft
-    // of this fix released the claim inside `abort()`, so `isRunning()` answered `false` while the
-    // aborted turn was still live — and a new `run()` could interleave with it on the same history.
-    // That is the two-turns-on-one-session defect itself, moved behind the abort boundary; review caught it.
+    // A turn is not over when it is asked to stop; it is over when it has stopped. Were the claim
+    // released inside `abort()`, `isRunning()` would answer `false` while the aborted turn is still
+    // live — and a new `run()` could interleave with it on the same history. That is the
+    // two-turns-on-one-session defect itself, moved behind the abort boundary.
     const { provider, release } = blockingProvider();
     const session = makeSession(provider);
 

@@ -1,12 +1,13 @@
 /**
- * `/memory` in a served (GUI) session throws instead of answering, because
- * `executeMemoryCommand` never caught what `context.getMemoryStore()` throws when the host composed no
- * memory store (off by default, or unavailable on this host — `WorkspaceAuthorityRequiredError`). The
- * uncaught rejection reaches the transport's `command` handler
+ * `/memory` answers with a plain failure when the host composed no memory store (off by default, or
+ * unavailable on this host), which `context.getMemoryStore()` reports by throwing
+ * `WorkspaceAuthorityRequiredError`.
+ *
+ * Uncaught in a served (GUI) session, that rejection would reach the transport's `command` handler
  * (`session-message-handler.ts`'s `.then(_, error => deliver({ type: 'protocol_error', ... }))`), which
- * the GUI renders as a `protocol_error` toast — the "red toast" the audit found — instead of the same
- * plain `command_result` every other unavailable-command case gets (mirrors `rewind-command.ts`'s
- * `formatError`, which already catches `EditCheckpointsUnavailableError` the same way).
+ * the GUI renders as a `protocol_error` toast instead of the plain `command_result` every other
+ * unavailable-command case gets (`rewind-command.ts` answers `EditCheckpointsUnavailableError` the
+ * same way).
  */
 import { describe, expect, it } from 'vitest';
 

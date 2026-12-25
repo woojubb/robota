@@ -60,12 +60,10 @@ export interface IRunHooksResult {
   /**
    * Hook types that were configured but had no registered executor, so nothing ran for them.
    *
-   * Reported rather than logged. `AGENTS.md` makes "silence is not success" a rule-level invariant,
-   * and a runner that skipped an unrecognised type quietly broke it: a config declaring
-   * `{ type: 'guardrail', … }` with no guardrail registry supplied DISABLED the gate, and the author
-   * saw no error at all. A `console.warn` would satisfy the letter of that comment while still being
-   * invisible to a caller and untestable; a field on the result is something the caller can act on
-   * and a test can assert.
+   * Reported rather than logged. Skipped quietly, a config declaring `{ type: 'guardrail', … }`
+   * with no guardrail registry supplied would DISABLE the gate, and its author would see no error
+   * at all. A `console.warn` would be invisible to a caller and untestable; a field on the result
+   * is something the caller can act on and a test can assert.
    *
    * Absent when every configured hook had an executor — the ordinary case draws no attention.
    */
@@ -143,8 +141,7 @@ export async function runHooks(
     for (const hook of group.hooks) {
       const executor = executorMap.get(hook.type);
       if (!executor) {
-        // Nothing runs for this hook, and the caller is TOLD so — see `unknownHookTypes`. The
-        // comment here used to promise a warning that was never emitted.
+        // Nothing runs for this hook, and the caller is TOLD so — see `unknownHookTypes`.
         unknownHookTypes.add(hook.type);
         continue;
       }

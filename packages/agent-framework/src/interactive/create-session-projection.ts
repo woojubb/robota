@@ -21,11 +21,10 @@ function getCommandSemanticRoles(
 /**
  * The single place `IInitOptions` becomes `ICreateSessionOptions`.
  *
- * The product declares `buildRuntimeSession` its one session-construction seam, but the
- * OPTION surface reaching it was mapped by hand inside the initializer, mixed in with config merging
- * and path resolution. A projection that is not separately addressable is one nothing can check, and
- * that is how `guardrails` and `effort` came to be declared, consumed, and never
- * set. `scan-option-reachability` measures this function's output against the declared surface.
+ * A function of its own, apart from the initializer's config merging and path resolution, so that a
+ * test can check it. Its keys are written out by hand and nothing compares them with the declared
+ * surface: an option missing here is declared, consumed, and never set. Of the options,
+ * `extension-port-projection.test.ts` covers the guardrail registry.
  *
  * Nothing is decided here: every value is either passed through or read from `deps`.
  */
@@ -119,28 +118,19 @@ export function buildCreateSessionOptions(
     ...(options.outputStyle !== undefined ? { outputStyle: options.outputStyle } : {}),
     ...(options.persona !== undefined ? { persona: options.persona } : {}),
     ...(options.systemPrompt ? { systemPromptBuilder: () => options.systemPrompt! } : {}),
-    // The consumer-supplied guardrail registry, and the one place it could be lost.
+    // The consumer-supplied guardrail registry. `create-session.ts` installs a `PreToolUse`
+    // guardrail hook whenever it is non-empty. The repo ships no implementation of it: it is an
+    // extension port, so dropping it here would make the documented capability UNREACHABLE rather
+    // than leave it idle.
     //
-    // The CONSUMING end already worked: `create-session.ts` installs a `PreToolUse` guardrail hook
-    // whenever the registry is non-empty. It could not be SET, because this projection dropped it —
-    // so the documented capability was UNREACHABLE from every public surface rather
-    // than merely unused. The repo ships no implementation of it; it is an extension port, which is
-    // precisely why a broken chain removed the capability instead of leaving it idle.
+    // Not the `guardrails` of the config schema, and not its rival. That string array sits on a
+    // guardrail HOOK definition and selects WHICH registered guardrails run; this option is the
+    // registry that supplies them.
     //
-    // A correction to this item's own analysis, recorded because a plan built on a wrong map is worse
-    // than no plan: the task states that `ICreateSessionOptions.guardrails` (a name → function map)
-    // and the config schema's `guardrails` (a string array) "cannot satisfy each other, no code
-    // bridges them". They are not rivals. The config array sits on a guardrail HOOK definition and
-    // selects WHICH registered guardrails run; this option is the registry that supplies them; and
-    // `resolveGuardrailHooks` at `create-session.ts` is the bridge, which has existed all along.
-    // Nothing needed reconciling — the registry simply had no way in.
-    //
-    // Conditional spreads for consistency with the ~15 optional keys around them, NOT because the
-    // spread hazard applies: review measured that it cannot fire here.
-    // `exactOptionalPropertyTypes` is set nowhere in this repo, the consumer branches on truthiness,
-    // and this object is passed straight into `createSession` rather than spread over a base. An
-    // earlier revision of this comment cited that hazard as the reason — the right shape justified by
-    // a mechanism that does not reach it, which is a claim to correct rather than keep.
+    // A conditional spread for consistency with the optional keys around it, NOT because an
+    // explicit `undefined` would do harm: `exactOptionalPropertyTypes` is set nowhere in this repo,
+    // the consumer branches on truthiness, and this object is passed straight into `createSession`
+    // rather than spread over a base.
     ...(options.guardrails !== undefined ? { guardrails: options.guardrails } : {}),
     backgroundTaskRunners: options.backgroundTaskRunners,
     ...(options.toolCallHandoff !== undefined ? { toolCallHandoff: options.toolCallHandoff } : {}),

@@ -6,16 +6,14 @@ import { createTestCommandHost, createTestSessionRuntime } from '../command-host
 /**
  * An override may replace a member, never remove one.
  *
- * Review raised this twice. First as a possibility, then — after a `NonNullable` mapped type was
- * added and its docblock claimed the hole was closed — as a false guarantee, measured: `NonNullable`
- * strips `undefined` from the value type, but `?` re-admits it unless `exactOptionalPropertyTypes`
- * is on, and this repo does not set it. So the enforcement is at merge time, and these cases are
- * what make that claim checkable rather than asserted.
+ * The type of the overrides cannot promise that: `NonNullable` strips `undefined` from the value
+ * type, but `?` re-admits it unless `exactOptionalPropertyTypes` is on, and this repo does not set
+ * it. So the enforcement is at merge time, and these cases are what make that claim checkable
+ * rather than asserted.
  *
- * Every call below is written WITHOUT a cast, and that is load-bearing. An earlier revision reached
- * for `as never`, which review measured as unnecessary — and it would have been worse than noise:
- * a cast makes these cases pass whether or not the hole is reachable in ordinary typed code, so it
- * would hide the very property the docblock asserts.
+ * Every call below is written WITHOUT a cast, and that is load-bearing: a cast would make these
+ * cases pass whether or not the hole is reachable in ordinary typed code, so it would hide the very
+ * property the docblock asserts.
  */
 describe('a double ignores an override whose value is undefined', () => {
   it('keeps the host member an explicit undefined would have removed', () => {

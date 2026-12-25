@@ -275,15 +275,14 @@ export async function callProviderWithCache(
       messages,
       options,
     );
-  // The SESSION's effort selection is the cache identity — never a locally resolved
-  // effective value. An earlier version of this fix resolved the effort against
-  // `resolved.provider.effortTable()` before touching the cache, but `effortTable` is optional: a
-  // provider may declare none or return none (a gateway `baseURL`, another API surface), and a
-  // table can simply be missing an entry for this exact model (version skew). Every such case
-  // reports the same "not applied" outcome regardless of the actual selection, which would let
-  // different selections collide. Keying on the raw selection sidesteps that entirely: it is known
-  // upfront, is identical for every provider, and is exactly what the caller asked for.
-  // `undefined` normalizes to `'auto'`, matching `buildRoundChatOptions`'s own default.
+  // The SESSION's effort selection is the cache identity — never a value resolved locally against
+  // `resolved.provider.effortTable()`. `effortTable` is optional: a provider may declare none or
+  // return none (a gateway `baseURL`, another API surface), and a table can simply be missing an
+  // entry for this exact model (version skew). Every such case reports the same "not applied"
+  // outcome regardless of the actual selection, which would let different selections collide.
+  // Keying on the raw selection sidesteps that entirely: it is known upfront, is identical for
+  // every provider, and is exactly what the caller asked for. `undefined` normalizes to `'auto'`,
+  // matching `buildRoundChatOptions`'s own default.
   const effortCacheIdentity = chatOptions.effort ?? 'auto';
 
   const scope = cacheService ? cacheScope(resolved.provider, chatOptions, route) : undefined;

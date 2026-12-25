@@ -314,8 +314,8 @@ export class PermissionEnforcer {
    * The seam is this small because `checkPermission` reads `this.config.permissions` on every call
    * rather than snapshotting it at construction — so the next call sees the new rules and nothing
    * needs re-wiring. Without a seam the startup path could apply a preset's tool lists and the live
-   * `/preset` path could not, which is the divergence `scan-preset-projection` exists to measure:
-   * one session holding two answers for the same preset depending on WHEN it was chosen.
+   * `/preset` path could not: one session would hold two answers for the same preset depending on
+   * WHEN it was chosen.
    *
    * **A call already in flight runs to completion.** `checkPermission` is awaited BEFORE the tool
    * executes, so such a call has already passed its gate, and a gate is a decision at a point in
@@ -332,8 +332,7 @@ export class PermissionEnforcer {
    * The rules the next `checkPermission` will read.
    *
    * Exposed so a case can assert what a live re-application PRODUCED, not merely that the method
-   * exists. Review found the first cut composing onto a contaminated base and no test could see it,
-   * because nothing could look at the rules.
+   * exists: a re-application onto the wrong base shows only in the rules themselves.
    */
   currentPermissionRules(): {
     allow: readonly string[];
@@ -352,11 +351,10 @@ export class PermissionEnforcer {
     deniedTools?: readonly string[];
   }): void {
     // The BASE is what the session was configured with independently of any preset — SUPPLIED, not
-    // captured here. Capturing it lazily read `config.permissions` after the startup preset's
-    // patterns were already baked in, so the first preset's allowlist survived every later switch:
-    // the accumulation the replace rule exists to prevent, arriving through the base rather than
-    // through the merge. Review found it; the comment two lines up had described the failure exactly
-    // and the code still had it.
+    // captured here. By now `config.permissions` has the startup preset's patterns baked in, so a
+    // base read from it would keep the first preset's allowlist through every later switch: the
+    // accumulation the replace rule exists to prevent, arriving through the base rather than
+    // through the merge.
     const next = applyPresetToolLists(this.presetFreeRules, preset);
     this.config.permissions.allow = next.allow;
     this.config.permissions.deny = next.deny;

@@ -44,8 +44,7 @@ const FORK_AGENT_TYPE = 'general-purpose';
  * nothing left to brief it about — this is a minimal continuation cue, deliberately NOT a prompt.
  * An empty string would be a turn with no user content, which providers reject, and one word is
  * the smallest thing that is not. Anything longer would be this neutral command layer
- * deciding how a forked agent should behave, which is the product layer's call
- * (`scan-prompt-prose` is the mechanical form of that rule).
+ * deciding how a forked agent should behave, which is the product layer's call.
  */
 const FORK_FIRST_TURN = 'Continue.';
 

@@ -134,10 +134,9 @@ process.on('message', (message) => {
       exitAfterFlush();
       return;
     }
-    // Echoes the two projected fields EXACTLY as they crossed the boundary, for
-    // the same reason `echo-profile` exists — review found both declared here and read by the worker
-    // while nothing ever SET them, and a parent-side assertion on the builder would not have caught
-    // that the value never reached the wire.
+    // Echoes the projected fields EXACTLY as they crossed the boundary, for the same reason
+    // `echo-profile` exists: a parent-side assertion on the builder would not catch a value that
+    // never reaches the wire.
     if (process.env.AGENT_FIXTURE_MODE === 'echo-projection') {
       process.send?.({
         type: 'result',

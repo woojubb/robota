@@ -29,11 +29,10 @@ import type { IPresetSummary } from '../../preset/index.js';
 /**
  * What `/preset` actually needs from a registry — three members, no assertion.
  *
- * Narrower than the `preset` subpath's `IPresetRegistry` on purpose. A first version reached that
- * contract with three casts, one of which (`listPresets()`) widened optional
- * `title`/`description` into required ones and would have printed `id — undefined: undefined` for a
- * host that typechecked. The fix is not a better cast: it is asking for the shape the command uses,
- * so both the built-in registry and a host adapter satisfy it STRUCTURALLY and nothing is asserted.
+ * Narrower than the `preset` subpath's `IPresetRegistry` on purpose. A host's adapter does not
+ * satisfy that contract, so reaching it would take casts: assertions about values nobody checked.
+ * This asks for the shape the command uses instead, so both the built-in registry and a host
+ * adapter satisfy it STRUCTURALLY and nothing is asserted.
  *
  * `getPreset` returns `unknown` because presence is the whole question here.
  */

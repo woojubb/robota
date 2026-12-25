@@ -12,8 +12,8 @@ const testHost = createTestFrameworkHost();
  * The ORDER both runners resolve an agent type in, and the fact that this one reads
  * `agentDefinitions` at all.
  *
- * Reported in review: the first cut documented `agentDefinitions` on the shared deps type and wired
- * it only in `agent-subagent-runner`, so a caller that supplied it here saw it silently ignored. A
+ * `agentDefinitions` is documented on the deps type this runner shares with
+ * `agent-subagent-runner`, so a caller that supplies it here must not see it silently ignored. A
  * field one implementer honours and the other drops is an asymmetry between the two runners.
  *
  * Every case asserts on `Unknown agent type` specifically rather than on "did not throw": resolution

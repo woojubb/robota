@@ -370,7 +370,7 @@ export async function initializeInteractiveSessionAsync(
     ...(options.additionalTools ? { additionalTools: options.additionalTools } : {}),
     ...(options.defaultTools ? { defaultTools: options.defaultTools } : {}),
     ...(options.responseFormat ? { responseFormat: options.responseFormat } : {}),
-    // The extension port; dropping it here is the defect this stage fixed.
+    // The extension port: dropped here, a registry the consumer set never reaches the session.
     ...(options.guardrails ? { guardrails: options.guardrails } : {}),
     ...(deps.peerReply !== undefined ? { peerReply: deps.peerReply } : {}),
     ...(deps.peerSendFile !== undefined ? { peerSendFile: deps.peerSendFile } : {}),

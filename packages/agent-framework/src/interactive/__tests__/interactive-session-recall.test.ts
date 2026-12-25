@@ -256,9 +256,8 @@ describe('per-turn recall wiring', () => {
     expect(emitted[0]).toMatchObject({ type: 'memory_retrieved', topic: 'deploy' });
     expect(emitted[1]).toMatchObject({ type: 'memory_retrieved', topic: 'pnpm' });
 
-    // The visible notice renders AFTER the turn's own messages, never ahead of them —
-    // recall runs before `executePromptTurn`, so recording it immediately (the first cut of this
-    // fix) put it first instead.
+    // The visible notice renders AFTER the turn's own messages, never ahead of them — recall runs
+    // before they reach history, so recording it immediately would put it first instead.
     const kinds = session.getFullHistory().map((entry) => entry.type);
     const userIndex = kinds.indexOf('user');
     const memoryEventIndex = kinds.indexOf('memory-event');

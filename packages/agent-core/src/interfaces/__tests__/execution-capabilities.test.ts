@@ -123,8 +123,8 @@ describe('every capability is refused at its real entry point', () => {
   // The journal is never read: the refusal comes before any resume work starts.
   const resumeBase = { executionId: 'execution-1', journal: {} as never };
 
-  // Core has no compaction call site in this slice, so that capability has no row here; the
-  // direct requireCapability table above still exercises it.
+  // Core has no compaction call site, so that capability has no row here; the direct
+  // requireCapability table above still exercises it.
   const ENTRY_POINTS: ReadonlyArray<
     readonly [
       TExecutionCapability,

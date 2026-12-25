@@ -168,8 +168,8 @@ export interface IPermissionEnforcerOptions {
  * false,…}' }`. Every consumer above had to parse English out of a string and guess, and all three
  * guesses were the same one.
  *
- * The framing the audit stated is the one kept here: **"never throw" is correct and "encode the
- * failure as success" is not — they are independent decisions.** Nothing below starts throwing.
+ * **"Never throw" is correct and "encode the failure as success" is not — they are independent
+ * decisions.** Nothing below starts throwing.
  */
 export type TToolFailureOutcome = 'threw' | 'denied' | 'hook-blocked';
 
@@ -194,17 +194,9 @@ export function toolFailure(
   /**
    * The payload, kept in the shape callers already parse.
    *
-   * A CORRECTION, because the first version of this comment claimed something false and review
-   * caught it. It said the model still sees `{ blocked: true, reason }` because `data` was
-   * unchanged. It does not. `success: false` now reaches `ToolManager.executeTool`, which throws
-   * `ToolExecutionError`; `ToolExecutionService` catches that and returns `{ success: false, error }`,
-   * and the history writer renders a failed result as `Error: <message>`. So what the model reads
-   * changed from the JSON payload to one error line.
-   *
-   * That change is INTENDED and is the point of the item: a blocked call is a failure, and the model
-   * being told `Error: Blocked by hook — <reason>` is more honest than being handed a success-shaped
-   * envelope it has to introspect. What was wrong was the claim that nothing changed, not the change.
-   * The reason travels in `error`, so nothing is lost.
+   * It is not what tells the model that the call failed. The history writer renders a failed result
+   * as `Error: <error>` with this payload after it, so a blocked call reads as the failure it is
+   * and not as a success-shaped envelope to introspect.
    */
   data?: unknown,
 ): IToolFailureResult {
@@ -220,10 +212,10 @@ export function toolFailure(
 /**
  * What a crash announcement looks like, named rather than widened.
  *
- * The first version typed `announce` as taking a `Record<string, unknown>`, which the real
- * `onToolExecution` cannot be assigned to — parameter positions are contravariant — so the call site
- * reached for `as never`. A cast at a boundary is the boundary's type being wrong; this is the
- * subset of the event this function actually emits.
+ * Were `announce` typed as taking a `Record<string, unknown>`, the real `onToolExecution` could not
+ * be assigned to it — parameter positions are contravariant — and the call site would need a cast.
+ * A cast at a boundary is the boundary's type being wrong; this is the subset of the event this
+ * function actually emits.
  */
 export interface IToolCrashAnnouncement {
   type: 'end';
