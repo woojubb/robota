@@ -3,7 +3,7 @@ const testIdentity = createIdentityContext('test-product');
 import { runTransportLifecycleConformance } from '@robota-sdk/agent-interface/transport/testing';
 import { createTestInteractiveSession } from '@robota-sdk/agent-interface/session/testing';
 
-import { describe, expect, expectTypeOf, it, vi } from 'vitest';
+import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import type { IConfigurableTransport } from '@robota-sdk/agent-interface/transport';
 import type { IInteractiveSession } from '@robota-sdk/agent-interface/session';
 import type { IProtocolSession } from '../../index';
@@ -14,6 +14,8 @@ import { createInMemorySignalingPair, type ISignalingClient } from '../signaling
 import { WebRtcDeliveryLifecycle } from '../webrtc-delivery-lifecycle.js';
 import { RtcPeer } from '../rtc-peer.js';
 import { fakeDataChannel } from './fake-datachannel.js';
+import { loopbackDataChannel } from './in-process-datachannel.js';
+import { CLOSE_GRACE_MS, holdClock, pass } from './mesh-clock.js';
 
 /** Minimal stub session — only `getMessages` + no-op `on`/`off` are exercised by the get-messages round-trip. */
 function createStubSession(): IInteractiveSession {
@@ -36,7 +38,7 @@ function connectRemote(
   request: Record<string, unknown> = { type: 'get-messages' },
 ): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
-    const peer = new RtcPeer();
+    const peer = new RtcPeer({ loadDataChannel: loopbackDataChannel });
     peer.onLocalCandidate((c) =>
       signaling.send({ kind: 'ice', data: { candidate: c.candidate, sdpMid: c.mid } }),
     );
@@ -62,6 +64,8 @@ function connectRemote(
     });
   });
 }
+
+afterEach(() => { vi.useRealTimers(); });
 
 describe('WebRtcTransport (loopback)', () => {
   it('accepts only the protocol session roles required by the carrier', () => {
@@ -129,6 +133,7 @@ describe('WebRtcTransport (loopback)', () => {
     });
     transport.attach(session);
     await transport.start();
+    holdClock();
 
     expect(() =>
       handlers.get('branch_event')?.({
@@ -138,7 +143,9 @@ describe('WebRtcTransport (loopback)', () => {
       }),
     ).not.toThrow();
     // The stream is reset after the channel's close grace.
-    await vi.waitFor(() => expect(closeChannel).toHaveBeenCalledTimes(1));
+    expect(closeChannel).not.toHaveBeenCalled();
+    await pass(CLOSE_GRACE_MS);
+    expect(closeChannel).toHaveBeenCalledTimes(1);
     expect(onDeliveryError).toHaveBeenCalledWith(
       expect.objectContaining({ message: 'unpaired channel closed' }),
       'branch_event',
@@ -300,6 +307,7 @@ describe('WebRtcTransport (loopback)', () => {
         signaling: hostSig,
         open: true,
         openReason: 'loopback — this case is about the granted role, not pairing',
+        loadDataChannel: loopbackDataChannel,
         ...(role ? { role } : {}),
       });
       host.attach(session);
@@ -321,6 +329,7 @@ describe('WebRtcTransport (loopback)', () => {
       signaling: hostSig,
       open: true,
       openReason: 'loopback — this case is about the granted role, not pairing',
+      loadDataChannel: loopbackDataChannel,
       role: 'observe',
     });
     host.attach(session);
@@ -356,6 +365,7 @@ describe('WebRtcTransport (loopback)', () => {
       signaling: hostSig,
       open: true,
       openReason: 'loopback — this case is about signalling, not pairing',
+      loadDataChannel: loopbackDataChannel,
     });
     host.attach(session);
 
@@ -370,7 +380,7 @@ describe('WebRtcTransport (loopback)', () => {
     expect(session.getMessages).toHaveBeenCalled();
 
     await host.stop();
-  }, 15000);
+  });
 
   it('refuses an app view larger than a history page on the open path, before the data channel is asked to carry it', async () => {
     const [hostSig, remoteSig] = createInMemorySignalingPair();
@@ -388,6 +398,7 @@ describe('WebRtcTransport (loopback)', () => {
       signaling: hostSig,
       open: true,
       openReason: 'loopback — this case is about the frame limit, not pairing',
+      loadDataChannel: loopbackDataChannel,
     });
     host.attach(session);
 
@@ -404,6 +415,6 @@ describe('WebRtcTransport (loopback)', () => {
       requestId: 'v1',
     });
     await host.stop();
-  }, 15000);
+  });
 });
 

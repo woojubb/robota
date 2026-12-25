@@ -56,12 +56,16 @@ function alive(pid: number): boolean {
   }
 }
 
-/** A process that lost its parent is reaped by the system a moment after it dies, so poll for it. */
-const gone = (pid: number) =>
-  vi.waitFor(() => expect(alive(pid), `pid ${pid} is still alive`).toBe(false), {
-    timeout: 5_000,
-    interval: 10,
-  });
+/**
+ * Ends when the process is gone. Nobody tells this process when the system reaps an orphan, so it asks
+ * again; how long that may take is for the suite's own limit to say.
+ */
+async function gone(pid: number): Promise<void> {
+  while (alive(pid)) await new Promise((resolve) => setTimeout(resolve, 10));
+}
+
+/** A product timeout no run reaches: a child that never starts is left to the suite's own limit. */
+const NEVER_MS = 2 ** 31 - 1;
 
 function launcherFor(args: string[], overrides: Partial<SpawnAcpAgentOptions> = {}) {
   return spawnAcpAgent({
@@ -84,7 +88,7 @@ function participantFor(args: string[], overrides: ParticipantOverrides = {}) {
     cwd: PACKAGE_ROOT,
     launcher: launcher ?? launcherFor(args),
     cancelGraceMs: 100,
-    startupTimeoutMs: 20_000,
+    startupTimeoutMs: NEVER_MS,
     ...rest,
   });
 }

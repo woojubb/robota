@@ -223,5 +223,5 @@ describe('a history larger than the attached-surface budget', () => {
     );
     client.end();
     await client.closed;
-  }, 20_000);
+  });
 });

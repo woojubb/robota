@@ -14,17 +14,13 @@ import {
   type ISessionDescriptor,
   type ISigningKey,
 } from '@robota-sdk/agent-remote-pairing';
-import {
-  DeviceMeshNode,
-  WsMeshRelayClient,
-  loadDataChannel,
-  type IDataChannelModule,
-} from '@robota-sdk/agent-transport/webrtc';
+import { DeviceMeshNode, WsMeshRelayClient } from '@robota-sdk/agent-transport/webrtc';
 import { createRequire } from 'node:module';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { startSignalingServer, type ISignalingServerHandle } from '../server.js';
+import { loopbackDataChannel } from './loopback-datachannel.js';
 
 /**
  * Two of one user's devices find each other through the real relay's `presence` / `message`
@@ -36,19 +32,6 @@ const testIdentityContext = createIdentityContext('remote-signaling-test');
 
 /** A product timeout no run reaches: an attempt that never ends is left to the runner's hang bound. */
 const NEVER_MS = 2 ** 31 - 1;
-
-/** WebRTC over loopback alone, whatever networks this machine is on. */
-function loopbackDataChannel(): IDataChannelModule {
-  const { PeerConnection } = loadDataChannel();
-  return {
-    PeerConnection: class extends PeerConnection {
-      public constructor(...[name, config]: ConstructorParameters<typeof PeerConnection>) {
-        const bound = { ...config, bindAddress: '127.0.0.1' };
-        super(name, bound);
-      }
-    },
-  };
-}
 
 const PHRASE =
   'hamster diagram private dutch cause delay private meat slide toddler razor book happy fancy gospel tennis maple dilemma loan word shrug inflict delay length';

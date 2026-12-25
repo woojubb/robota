@@ -21,6 +21,7 @@ import { planScriptedTrial } from './outcome-coding-scripts.js';
 import { scoreTrial } from './outcome-coding-score.js';
 import { delegationRoles, IMPLEMENTER_ROLE } from './outcome-delegation-roles.js';
 import { planDelegationTrial, type TDelegationBehavior } from './outcome-delegation-scripts.js';
+import { UNREACHED_DEADLINE_MS } from './outcome-live-testing.js';
 
 const exampleDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const endpoint = 'https://relay.invalid/v1/chat/completions';
@@ -89,7 +90,7 @@ async function run(
       },
       verify: observeSolved,
       baseDir: base,
-      deadlineMs: 90_000,
+      deadlineMs: UNREACHED_DEADLINE_MS,
       delegation: {},
       trialName: `delegation-${behavior}`,
       ...extra,
@@ -259,7 +260,7 @@ test(
         },
         verify: observeSolved,
         baseDir: base,
-        deadlineMs: 90_000,
+        deadlineMs: UNREACHED_DEADLINE_MS,
         maxCalls: 4,
         trialName: 'single-cap',
       });
@@ -296,7 +297,7 @@ test(
         },
         verify: observeSolved,
         baseDir: base,
-        deadlineMs: 90_000,
+        deadlineMs: UNREACHED_DEADLINE_MS,
         trialName: 'single-under-cap',
       });
       assert.deepEqual(record.score.failures, [], JSON.stringify(record.diagnostics));

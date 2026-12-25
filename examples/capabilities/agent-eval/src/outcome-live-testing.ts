@@ -23,6 +23,8 @@ export const MODEL = 'pinned-model';
 export const PROVIDER = 'route-a';
 export const CREDENTIAL_NAME = 'GATEWAY_KEY';
 export const RULE_URL = 'https://example.test/owner/repo/issues/1#issuecomment-123456';
+/** Above every test's own limit: a trial that hangs is ended by the test runner, not by its deadline. */
+export const UNREACHED_DEADLINE_MS = 600_000;
 const exampleDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 export interface IHarness {
