@@ -5,6 +5,7 @@ import {
   type IRunView,
   type IUsage,
 } from '@robota-sdk/agent-platform';
+import { PlatformClient } from '@robota-sdk/agent-platform/client';
 import { describe, expect, it, vi } from 'vitest';
 
 import { runAgentSegment, type IModelReply, type TLoopMessage } from '../agent-loop.js';
@@ -568,11 +569,22 @@ describe('web and history on a host with the stand-in agent', () => {
       );
       return { status: response.status, body: (await response.json()) as IRunView };
     };
+    /** Read until the run ends or asks: it changes several times on the way. */
+    const settled = async (projectId: string, runId: string) => {
+      const { secret } = await host.directory.issueKey(projectId, 'k');
+      const client = new PlatformClient({
+        baseUrl: 'http://host.test',
+        token: secret,
+        fetch: async (input, init) => host.fetch(new Request(input, init)),
+      });
+      return client.waitForRun(runId);
+    };
     const run = async (projectId: string, runId: string, request: unknown) => {
       const submitted = await call(projectId, runId, { capability: 'agent.run@1', request });
-      return submitted.status >= 400 ? submitted : call(projectId, `${runId}?wait=5`);
+      if (submitted.status >= 400) return submitted;
+      return { status: submitted.status, body: await settled(projectId, runId) };
     };
-    return { owned, operated, call, run };
+    return { owned, operated, call, run, settled };
   }
   const named = (run: IRunView) =>
     (run.steps as { type: string; name?: string }[]).map(
@@ -617,7 +629,7 @@ describe('web and history on a host with the stand-in agent', () => {
   });
 
   it('still calls the first function tool with the input, after a search and beside history', async () => {
-    const { operated, call, run } = await setup();
+    const { operated, call, run, settled } = await setup();
     const tools = [{ ...mine, name: 'lookup' }];
     const history = [
       { role: 'assistant', content: 'Good morning.' },
@@ -643,7 +655,7 @@ describe('web and history on a host with the stand-in agent', () => {
         actionId: waiting.action?.id,
         answer: { toolResults: [{ toolCallId: asked.toolCalls[0]?.id, output: 'blue' }] },
       });
-      const { body: done } = await call(operated.id, `${runId}?wait=5`);
+      const done = await settled(operated.id, runId);
       expect(done).toMatchObject({
         status: 'succeeded',
         result: { output: expect.stringMatching(/lookup says: blue$/) },

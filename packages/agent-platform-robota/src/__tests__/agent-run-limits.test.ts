@@ -9,9 +9,10 @@ import {
   createStandaloneHost,
   memberDailyCap,
   type IExecutionContext,
-  type IRunView,
+  type IStandaloneHostOptions,
   type IUsage,
 } from '@robota-sdk/agent-platform';
+import { PlatformClient } from '@robota-sdk/agent-platform/client';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -236,6 +237,22 @@ describe('what an agent run may use', () => {
   });
 });
 
+/** A standalone host and its operator, on a clock that stays in one day of its limits. */
+function operatedHost(options: Omit<IStandaloneHostOptions, 'operatorTokens' | 'clock'>) {
+  const token = 'operator-token-for-tests';
+  const host = createStandaloneHost({
+    ...options,
+    operatorTokens: [token],
+    clock: () => new Date('2030-01-01T12:00:00.000Z'),
+  });
+  const operator = new PlatformClient({
+    baseUrl: 'http://host.test',
+    token,
+    fetch: async (input, init) => host.fetch(new Request(input, init)),
+  });
+  return { host, operator };
+}
+
 /** What an HTTP answer of this status instead of a reply becomes in the provider's adapter. */
 const answered = (status: number, type?: string): Error =>
   toProviderError(
@@ -252,15 +269,12 @@ describe('a model call that ends without a reply', () => {
   /** One segment of a run whose only call ends as `end` makes it, and what it counts. */
   async function ended(
     capability: 'agent.run' | 'agent.turn',
-    end: (signal: AbortSignal) => Promise<never>,
+    end: (controller: AbortController) => Promise<never>,
     over: { maxOutputTokens?: number } = {},
   ) {
     const controller = new AbortController();
     const stub = provider('never');
-    stub.chat = async () => {
-      setTimeout(() => controller.abort(), 5);
-      return end(controller.signal);
-    };
+    stub.chat = async () => end(controller);
     const { value, noted } = context();
     const createProvider = () => stub;
     const error = await (
@@ -285,10 +299,16 @@ describe('a model call that ends without a reply', () => {
     new Promise<never>((_resolve, reject) =>
       signal.addEventListener('abort', () => reject(new DOMException('stopped', 'AbortError'))),
     );
+  /** The run is stopped while the model writes, once the call listens for that. */
+  const stoppedMidway = (controller: AbortController) => {
+    const reply = untilStopped(controller.signal);
+    controller.abort();
+    return reply;
+  };
 
   describe.each(['agent.run', 'agent.turn'] as const)('in %s', (capability) => {
     it('counts its prompt and the most it could have written when the run was stopped', async () => {
-      const { code, usage, noted } = await ended(capability, untilStopped, {
+      const { code, usage, noted } = await ended(capability, stoppedMidway, {
         maxOutputTokens: 2_000,
       });
       expect(code).toBe('cancelled');
@@ -300,7 +320,7 @@ describe('a model call that ends without a reply', () => {
       // The prompt was noted before it was sent, for when nothing is left to say it.
       expect(noted).toHaveLength(1);
       expect(noted[0]).toBeGreaterThanOrEqual(1_000);
-      expect((await ended(capability, untilStopped)).usage?.units).toBeGreaterThan(2_000);
+      expect((await ended(capability, stoppedMidway)).usage?.units).toBeGreaterThan(2_000);
     });
 
     it.each([
@@ -366,28 +386,22 @@ describe('a model call that ends without a reply', () => {
   it('uses up the day of who cancels run after run while the model writes', async () => {
     const stub = provider('never');
     let sent = 0;
+    let entered: () => void = () => undefined;
     stub.chat = async (_messages, options) => {
       sent += 1;
-      return untilStopped(options?.signal as AbortSignal);
+      const reply = untilStopped(options?.signal as AbortSignal);
+      entered();
+      return reply;
     };
-    const host = createStandaloneHost({
+    const { host, operator } = operatedHost({
       capabilities: [
         agentRun({ models: ['a'], defaultModel: 'a', provider: { createProvider: () => stub } }),
       ],
-      operatorTokens: ['operator-token-for-tests'],
       admission: memberDailyCap(200_000, { perAccount: 40_000 }),
       heartbeatMs: 10,
     });
     const { id: owner } = await host.accounts.create('ada@example.com', 'correct horse battery');
     const { id } = await host.directory.createProject('p', { dailyUnitLimit: 40_000 }, owner);
-    const call = (method: string, path: string, body?: unknown) =>
-      host.fetch(
-        new Request(`http://host.test/v1/projects/${id}/runs/${path}`, {
-          method,
-          headers: { authorization: 'Bearer operator-token-for-tests' },
-          ...(body ? { body: JSON.stringify(body) } : {}),
-        }),
-      );
     const submission = {
       capability: 'agent.run@1',
       request: { input: '\uAC00'.repeat(10_000) },
@@ -395,15 +409,11 @@ describe('a model call that ends without a reply', () => {
     const ends: string[] = [];
     for (let i = 0; i < 6; i += 1) {
       const runId = `run-again-${String(i).padStart(4, '0')}`;
-      const before = sent;
-      await call('PUT', runId, submission);
-      const now = async () => (await (await call('GET', runId)).json()) as IRunView;
-      await vi.waitFor(async () =>
-        expect(sent > before || (await now()).status === 'failed').toBe(true),
-      );
+      const writing = new Promise<void>((resolve) => (entered = resolve));
+      const ended = operator.runInProject(id, runId, submission);
+      await Promise.race([writing, ended]);
       await host.ledger.cancel(id, runId);
-      await vi.waitFor(async () => expect((await now()).finishedAt).toBeDefined());
-      const { status, error } = await now();
+      const { status, error } = await ended;
       ends.push(error?.reason ?? status);
     }
     // Three calls of about 11,000 leave less than a fourth prompt, so no more are sent.
@@ -554,20 +564,14 @@ describe('a project near the end of its day', () => {
   it('ends a run that would pass its limit as failed, for an operator project too', async () => {
     const stub = provider('ok');
     const chat = vi.spyOn(stub, 'chat');
-    const host = createStandaloneHost({
+    const { host, operator } = operatedHost({
       capabilities: [
         agentRun({ models: ['a'], defaultModel: 'a', provider: { createProvider: () => stub } }),
       ],
-      operatorTokens: ['operator-token-for-tests'],
     });
     const { id } = await host.directory.createProject('operated', { dailyUnitLimit: 100 });
-    const submit = async (runId: string, input: string) => {
-      const headers = { authorization: 'Bearer operator-token-for-tests' };
-      const url = `http://host.test/v1/projects/${id}/runs/${runId}`;
-      const body = JSON.stringify({ capability: 'agent.run@1', request: { input } });
-      await host.fetch(new Request(url, { method: 'PUT', headers, body }));
-      return (await host.fetch(new Request(`${url}?wait=5`, { headers }))).json();
-    };
+    const submit = (runId: string, input: string) =>
+      operator.runInProject(id, runId, { capability: 'agent.run@1', request: { input } });
     expect(await submit('run-near-0001', 'hi')).toMatchObject({ status: 'succeeded' });
     const ended = await submit('run-near-0002', 'word '.repeat(200));
     expect(ended).toMatchObject({
