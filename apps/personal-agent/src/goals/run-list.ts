@@ -55,7 +55,10 @@ export function createRunList() {
      * starts, and what is due stays due.
      */
     wake: (): Promise<number> => start?.() ?? Promise.resolve(0),
-    /** What a run kind goes on with once its run has ended, which may start another run. */
+    /**
+     * What goes on once a run has ended: its report on the way to the person, or what its kind does
+     * next, which may start another run. Nothing here waits for it but `settled()` without a goal.
+     */
     keep(work: Promise<unknown>): void {
       kept.add(work);
       const done = (): boolean => kept.delete(work);
