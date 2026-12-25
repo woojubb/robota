@@ -1,4 +1,4 @@
-import { cleanupTestProductRuntimes, createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { openTestHome } from '../../__tests__/helpers/test-home.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -34,8 +34,6 @@ const NOT_IN_GLOBAL_HELP = new Set([
   'p',
   'help',
 ]);
-
-afterEach(cleanupTestProductRuntimes);
 
 describe('test-product --help', () => {
   it('lists every option the parser accepts, except those not meant for people', () => {

@@ -42,8 +42,10 @@ it.skipIf(process.platform === 'win32')('revokes old authority, restores task fi
     files: [{ path: 'recovered.txt', base64: Buffer.from('RECOVERED_COMPANY_TASK').toString('base64') }] }));
   const snapshot = { id: 'saved-task-files', digest: createHash('sha256').update(checkpoint).digest('hex') };
   let workspace: string | undefined;
-  onTestFinished(() => {
+  onTestFinished(async () => {
     vi.restoreAllMocks();
+    // The worker runs in the workspace, so it ends first.
+    await fixture.close();
     if (workspace) rmSync(workspace, { recursive: true, force: true });
   });
   const info = JSON.parse(readFileSync(fixture.providerInfo, 'utf8')) as Record<string, unknown>;

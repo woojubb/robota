@@ -65,21 +65,27 @@ export async function stopRuntime(id: string, root: string, deadline: AbortSigna
 /**
  * Stops every runtime registered in `root` and waits until each is gone. A runtime that another process
  * started is no child of the test, and a test that failed early has not learned its id: its registration is
- * what tells of it. One that is already ending answers no stop, so its exit decides; one that stays is told
- * after the others have had their turn. `deadline` is the test's own.
+ * what tells of it. One that is already ending answers no stop, so its exit decides, and one that stays holds
+ * up no other. `deadline` is the test's own.
  */
 export async function stopRegisteredRuntimes(root: string, deadline?: AbortSignal): Promise<void> {
-  const stayed: unknown[] = [];
-  for (const { id, liveness, generation } of await listRegisteredCandidates(root)) {
-    if (liveness !== 'alive' || generation === undefined) continue;
-    try {
+  const alive = async () =>
+    (await listRegisteredCandidates(root)).filter(({ liveness }) => liveness === 'alive');
+  const runtimes = await alive();
+  const stops = await Promise.allSettled(
+    runtimes.map(async ({ id, generation }) => {
+      if (generation === undefined) throw new Error(`Runtime ${id} registered no generation.`);
       await stopStartedSupervisedSession(id, root, generation, { deadline, cleanup: true });
-    } catch (error) {
-      const now = (await listRegisteredCandidates(root)).find((candidate) => candidate.id === id);
-      if (now?.liveness === 'alive') stayed.push(error);
-    }
-  }
-  if (stayed.length > 0) throw new AggregateError(stayed, 'A runtime of the test did not end.');
+    }),
+  );
+  const refusals = stops.flatMap((stop, index) =>
+    stop.status === 'rejected' ? [{ id: runtimes[index]!.id, reason: stop.reason as unknown }] : [],
+  );
+  if (refusals.length === 0) return;
+  // One that left before it could be asked is no failure.
+  const stayed = new Set((await alive()).map(({ id }) => id));
+  const reasons = refusals.filter(({ id }) => stayed.has(id)).map(({ reason }) => reason);
+  if (reasons.length > 0) throw new AggregateError(reasons, 'A runtime of the test did not end.');
 }
 
 /** A root for the supervised runtimes of one test: the runner stops those registered in it, then removes it. */

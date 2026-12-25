@@ -14,8 +14,11 @@ afterEach(async () => {
   const ended = state;
   state = undefined;
   if (ended === undefined) return;
-  await stopTestWorkspaceBroker(inventoryRuntime(ended.scratch));
-  ended.remove();
+  try {
+    await stopTestWorkspaceBroker(inventoryRuntime(ended.scratch));
+  } finally {
+    ended.remove();
+  }
 });
 
 /**
