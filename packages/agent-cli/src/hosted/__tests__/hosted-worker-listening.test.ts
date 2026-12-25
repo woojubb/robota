@@ -43,6 +43,13 @@ describe('a worker announcement of its WebSocket listener', () => {
     expect(await follow([first, second])).toMatchObject({ port: 1000, shown: second });
   });
 
+  it('shows an unfinished line at once when it cannot become the announcement', async () => {
+    for (const text of ['Enter passphrase: ', 'WebSocket listening on ws://127.0.0.1:0'])
+      expect((await follow([text])).shownBeforeFlush).toBe(text);
+    // This one still can, so it waits for the rest of its line.
+    expect((await follow(['WebSocket listen'])).shownBeforeFlush).toBe('');
+  });
+
   it('keeps back no line longer than an announcement, and does not find one inside it', async () => {
     const long = 'x'.repeat(200);
     const result = await follow([long, 'WebSocket listening on ws://127.0.0.1:43127\n']);
