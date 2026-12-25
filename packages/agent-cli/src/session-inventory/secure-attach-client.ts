@@ -67,9 +67,9 @@ export async function openSecureAttach(options: {
     closedListeners.clear();
   });
   let cancelled = false;
-  async function lockAndClose(global: boolean): Promise<void> {
+  async function lockAndClose(wholeRuntime: boolean): Promise<void> {
     if (closed) { fence.close(); return; }
-    if (!global && !link.custody.unlocked) {
+    if (!wholeRuntime && !link.custody.unlocked) {
       link.revokeToCleanup();
       link.close();
       await link.closed;
@@ -82,7 +82,7 @@ export async function openSecureAttach(options: {
     listeners.clear();
     early.length = 0;
     try {
-      if (global) {
+      if (wholeRuntime) {
         link.revokeToCleanup();
         await withinDeadline(link.lock('fault'), limit);
       } else {
