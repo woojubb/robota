@@ -16,7 +16,7 @@ import type {
   THostedBackendRole,
 } from '../hosted-runtime-types.js';
 
-export async function hostedFixture() {
+export async function hostedFixture(options: { readonly now?: () => number } = {}) {
   // Workers report symlink-resolved working directories (macOS tmpdir is under /private/var).
   const directory = realpathSync(mkdtempSync(join(tmpdir(), 'hosted-proof-')));
   const keys = generateKeyPairSync('ed25519');
@@ -47,7 +47,7 @@ export async function hostedFixture() {
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk as Buffer);
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
-    const issuedAt = Date.now();
+    const issuedAt = (options.now ?? Date.now)();
     const unsigned = transform({
       version: 3,
       identity: config.identity,

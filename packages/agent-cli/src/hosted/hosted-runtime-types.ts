@@ -95,9 +95,18 @@ export interface IHostedRuntimeControl {
   observe(usage: IHostedRuntimeUsage): void;
 }
 
+export type THostedRuntimeTimer = ReturnType<typeof setTimeout> | number;
+
+/** The clock a hosted runtime measures its admissions, credentials and lifetimes by. */
+export interface IHostedRuntimeClock {
+  now(): number;
+  setTimeout(callback: () => void, ms: number): THostedRuntimeTimer;
+  clearTimeout(timer: THostedRuntimeTimer): void;
+}
+
 export interface IHostedAdmissionOptions {
   readonly environment: TConfigEnvironment;
   readonly resume: boolean;
   readonly signal?: AbortSignal;
-  readonly now?: () => number;
+  readonly clock?: IHostedRuntimeClock;
 }
