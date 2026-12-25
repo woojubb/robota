@@ -3,7 +3,8 @@
  * start it, in a state root where the keyring file and the conversation mode choice are on disk.
  * It starts without asking for a passphrase, answers a prompt and seals what it writes, asks for the
  * passphrase only when `/unlock` is typed and keeps what is typed out of its screen, keeps the Node
- * inspector closed against a same-user SIGUSR1 while the keys are open, and closes the keys again on
+ * inspector closed against a same-user SIGUSR1 while the keys are open, by holding the signal, and
+ * closes the keys again on
  * `/lock`. A process whose inspector is open anyway is never asked for a passphrase: one opened by
  * a signal that landed before the entry held it, and one opened by the launch itself. Neither depends
  * on timing: the first holds the entry back until the signal has opened the inspector, the second
@@ -25,6 +26,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { FIXTURE_PASSPHRASE } from '@robota-sdk/agent-local-host/testing';
@@ -51,6 +53,17 @@ const state = path.join(home, '.robota');
 const sessions = path.join(state, 'secure-v1', 'sessions');
 const releaseEntry = path.join(scratch, 'release-entry');
 const parkBeforeEntry = path.join(scratch, 'park-before-entry.mjs');
+const reportHeldSignal = path.join(scratch, 'report-held-signal.mjs');
+/**
+ * Preloaded before the entry, it says when a SIGUSR1 reaches the process's own listener. It adds its
+ * listener only once the process has one: added first, it would itself hold the signal.
+ */
+const REPORT_HELD_SIGNAL = `process.on('newListener', function watch(name) {
+  if (name !== 'SIGUSR1') return;
+  process.off('newListener', watch);
+  queueMicrotask(() => process.on('SIGUSR1', () => process.stdout.write('SIGUSR1-HELD\\n')));
+});
+`;
 /**
  * Preloaded before the entry, it parks the process, with its event loop running, until the test
  * releases it. Node has installed its signal handling by then and the entry has not run, so nothing
@@ -79,6 +92,7 @@ beforeAll(async () => {
   execFileSync('git', ['init', '--quiet', repo], { env: { ...process.env, HOME: home } });
   await enableSecureConversations(createBuiltInBinaryRuntime(home));
   writeFileSync(parkBeforeEntry, PARK_BEFORE_ENTRY);
+  writeFileSync(reportHeldSignal, REPORT_HELD_SIGNAL);
 });
 
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -91,9 +105,6 @@ function records(): Buffer[] {
     .map((name) => readFileSync(path.join(sessions, name)));
 }
 
-const settle = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-/** Lets the inspector print its banner, which an unprotected process does within milliseconds of the signal. */
-const INSPECTOR_SETTLE_MS = 2_500;
 /** A random inspector port, so a process that does open one never collides with another program's. */
 const INSPECTOR_PORT_OPTION = '--inspect-port=0';
 /** Opens the inspector as the process starts, on a random port, so the launch itself has one open. */
@@ -107,125 +118,145 @@ const LAUNCH_ARGUMENTS = [
 ];
 const BARE_READY = /BARE-READY/u;
 
-describe.skipIf(process.platform === 'win32')('the terminal in secure conversations, from source', () => {
-  it('starts without a passphrase, answers, unlocks on /unlock, keeps its inspector closed and locks on /lock', async () => {
-    rmSync(path.join(state, 'secure-v1'), { recursive: true, force: true });
-    const terminal = new TestTerminal(launcher, LAUNCH_ARGUMENTS, {
-      ...createBuiltInBinaryEnvironment(home),
-      NODE_OPTIONS: INSPECTOR_PORT_OPTION,
-      TERM: 'xterm-256color',
-      NO_COLOR: '1',
-    }, repo);
-    try {
-      await terminal.waitFor(/Type a message or \/help/u, 120_000);
-      expect(terminal.all()).not.toMatch(/passphrase/iu);
+describe.skipIf(process.platform === 'win32')(
+  'the terminal in secure conversations, from source',
+  () => {
+    it('starts without a passphrase, answers, unlocks on /unlock, keeps its inspector closed and locks on /lock', async () => {
+      rmSync(path.join(state, 'secure-v1'), { recursive: true, force: true });
+      const terminal = new TestTerminal(
+        launcher,
+        LAUNCH_ARGUMENTS,
+        {
+          ...createBuiltInBinaryEnvironment(home),
+          NODE_OPTIONS: `${INSPECTOR_PORT_OPTION} --import=${pathToFileURL(reportHeldSignal).href}`,
+          TERM: 'xterm-256color',
+          NO_COLOR: '1',
+        },
+        repo,
+      );
+      try {
+        await terminal.waitFor(/Type a message or \/help/u);
+        expect(terminal.all()).not.toMatch(/passphrase/iu);
 
-      await terminal.type(PROMPT);
-      await terminal.waitFor(new RegExp(ANSWER, 'u'));
-      await waitForRecord();
-      const sealed = records();
-      expect(sealed).toHaveLength(1);
-      expect(sealed[0]!.subarray(0, 4).toString('latin1')).toBe('RSL1');
-      expect(sealed[0]!.includes(Buffer.from(PROMPT))).toBe(false);
-      expect(sealed[0]!.includes(Buffer.from(ANSWER))).toBe(false);
+        await terminal.type(PROMPT);
+        await terminal.waitFor(new RegExp(ANSWER, 'u'));
+        await waitForRecord(terminal);
+        const sealed = records();
+        expect(sealed).toHaveLength(1);
+        expect(sealed[0]!.subarray(0, 4).toString('latin1')).toBe('RSL1');
+        expect(sealed[0]!.includes(Buffer.from(PROMPT))).toBe(false);
+        expect(sealed[0]!.includes(Buffer.from(ANSWER))).toBe(false);
 
-      await terminal.type('/unlock');
-      await terminal.waitFor(/Passphrase: /u);
-      terminal.pty.write(FIXTURE_PASSPHRASE);
-      await settle(300);
-      terminal.pty.write('\r');
-      await terminal.waitFor(/Unlocked: sealed sessions can be read/u, 60_000);
-      // What was typed at the secret prompt is shown nowhere.
-      expect(terminal.all()).not.toContain(FIXTURE_PASSPHRASE);
+        await terminal.type('/unlock');
+        await terminal.waitFor(/Passphrase: /u);
+        // The secret prompt reads one character at a time, so Enter can arrive with the text.
+        terminal.pty.write(`${FIXTURE_PASSPHRASE}\r`);
+        await terminal.waitFor(/Unlocked: sealed sessions can be read/u);
 
-      // A program of the same user signals the process that now holds the keys.
-      process.kill(terminal.pid, 'SIGUSR1');
-      await settle(INSPECTOR_SETTLE_MS);
-      expect(terminal.fresh()).not.toMatch(BANNER);
-      expect(() => process.kill(terminal.pid, 0)).not.toThrow();
+        // A program of the same user signals the process that now holds the keys.
+        process.kill(terminal.pid, 'SIGUSR1');
+        // The signal reaches the product's own listener, or it opens the inspector.
+        const reached = await terminal.waitFor(/SIGUSR1-HELD|Debugger listening on ws:/u);
+        expect(reached).toMatch(/SIGUSR1-HELD/u);
+        expect(() => process.kill(terminal.pid, 0)).not.toThrow();
 
-      await terminal.type('/lock');
-      await terminal.waitFor(/Locked: new conversations are still sealed/u);
-      await terminal.type('/exit');
-      await terminal.waitFor(/Exit the session\?/u);
-      terminal.pty.write('\r');
-      await terminal.exit();
-      expect(terminal.exited?.exitCode).toBe(0);
-    } finally {
-      terminal.pty.kill();
-    }
-  }, 300_000);
+        await terminal.type('/lock');
+        await terminal.waitFor(/Locked: new conversations are still sealed/u);
+        await terminal.type('/exit');
+        await terminal.waitFor(/Exit the session\?/u);
+        terminal.pty.write('\r');
+        await terminal.exit();
+        expect(terminal.exited?.exitCode).toBe(0);
+        // Over everything the process showed, to its end.
+        expect(terminal.all()).not.toMatch(BANNER);
+        // What was typed at the secret prompt is shown nowhere.
+        expect(terminal.all()).not.toContain(FIXTURE_PASSPHRASE);
+      } finally {
+        terminal.pty.kill();
+      }
+    }, 300_000);
 
-  it('asks for no passphrase when a same-user signal landed before the entry held it', async () => {
-    rmSync(releaseEntry, { force: true });
-    const terminal = new TestTerminal(launcher, LAUNCH_ARGUMENTS, {
-      ...createBuiltInBinaryEnvironment(home),
-      NODE_OPTIONS: `${INSPECTOR_PORT_OPTION} --import=${pathToFileURL(parkBeforeEntry).href}`,
-      TERM: 'xterm-256color',
-      NO_COLOR: '1',
-    }, repo);
-    try {
-      // The entry has not run, so nothing holds the signal: the inspector it opens survives the
-      // entry's own hardening, which comes after, and stays open for the life of the process.
-      await terminal.waitFor(PARKED, 30_000);
-      process.kill(terminal.pid, 'SIGUSR1');
-      await terminal.waitFor(BANNER, 30_000);
-      writeFileSync(releaseEntry, '');
-      await expectNoPassphraseAskedThenExit(terminal);
-    } finally {
-      terminal.pty.kill();
-    }
-  }, 300_000);
+    it('asks for no passphrase when a same-user signal landed before the entry held it', async () => {
+      rmSync(releaseEntry, { force: true });
+      const terminal = new TestTerminal(
+        launcher,
+        LAUNCH_ARGUMENTS,
+        {
+          ...createBuiltInBinaryEnvironment(home),
+          NODE_OPTIONS: `${INSPECTOR_PORT_OPTION} --import=${pathToFileURL(parkBeforeEntry).href}`,
+          TERM: 'xterm-256color',
+          NO_COLOR: '1',
+        },
+        repo,
+      );
+      try {
+        // The entry has not run, so nothing holds the signal: the inspector it opens survives the
+        // entry's own hardening, which comes after, and stays open for the life of the process.
+        await terminal.waitFor(PARKED);
+        process.kill(terminal.pid, 'SIGUSR1');
+        await terminal.waitFor(BANNER);
+        writeFileSync(releaseEntry, '');
+        await expectNoPassphraseAskedThenExit(terminal);
+      } finally {
+        terminal.pty.kill();
+      }
+    }, 300_000);
 
-  it('asks for no passphrase when the launch itself opened the inspector', async () => {
-    const terminal = new TestTerminal(launcher, LAUNCH_ARGUMENTS, {
-      ...createBuiltInBinaryEnvironment(home),
-      NODE_OPTIONS: INSPECTOR_AT_LAUNCH_OPTION,
-      TERM: 'xterm-256color',
-      NO_COLOR: '1',
-    }, repo);
-    try {
-      await terminal.waitFor(BANNER, 30_000);
-      await expectNoPassphraseAskedThenExit(terminal);
-    } finally {
-      terminal.pty.kill();
-    }
-  }, 300_000);
+    it('asks for no passphrase when the launch itself opened the inspector', async () => {
+      const terminal = new TestTerminal(
+        launcher,
+        LAUNCH_ARGUMENTS,
+        {
+          ...createBuiltInBinaryEnvironment(home),
+          NODE_OPTIONS: INSPECTOR_AT_LAUNCH_OPTION,
+          TERM: 'xterm-256color',
+          NO_COLOR: '1',
+        },
+        repo,
+      );
+      try {
+        await terminal.waitFor(BANNER);
+        await expectNoPassphraseAskedThenExit(terminal);
+      } finally {
+        terminal.pty.kill();
+      }
+    }, 300_000);
 
-  it('is the control that can fail: a bare Node process with the same options opens its inspector on that signal', async () => {
-    const bare = new TestTerminal(
-      process.execPath,
-      ['-e', "process.stdout.write('BARE-READY\\n'); setInterval(() => {}, 1000)"],
-      { ...createBuiltInBinaryEnvironment(home), NODE_OPTIONS: INSPECTOR_PORT_OPTION },
-      repo,
-    );
-    try {
-      await bare.waitFor(BARE_READY, 30_000);
-      process.kill(bare.pid, 'SIGUSR1');
-      await bare.waitFor(BANNER, 15_000);
-    } finally {
-      bare.pty.kill();
-    }
-  }, 60_000);
-});
+    it('is the control that can fail: a bare Node process with the same options opens its inspector on that signal', async () => {
+      const bare = new TestTerminal(
+        process.execPath,
+        ['-e', "process.stdout.write('BARE-READY\\n'); setInterval(() => {}, 1000)"],
+        { ...createBuiltInBinaryEnvironment(home), NODE_OPTIONS: INSPECTOR_PORT_OPTION },
+        repo,
+      );
+      try {
+        await bare.waitFor(BARE_READY);
+        process.kill(bare.pid, 'SIGUSR1');
+        await bare.waitFor(BANNER);
+      } finally {
+        bare.pty.kill();
+      }
+    }, 60_000);
+  },
+);
 
 /** Asks for the unlock in a process with an inspector open, and finds the refusal and no prompt. */
 async function expectNoPassphraseAskedThenExit(terminal: TestTerminal): Promise<void> {
-  await terminal.waitFor(/Type a message or \/help/u, 120_000);
+  await terminal.waitFor(/Type a message or \/help/u);
   await terminal.type('/unlock');
-  await terminal.waitFor(/debugger inspector open/u, 30_000);
-  // No prompt was opened, so nothing typed could have been read by it.
-  expect(terminal.all()).not.toMatch(/Passphrase: /u);
+  await terminal.waitFor(/debugger inspector open/u);
 
   await terminal.type('/exit');
   await terminal.waitFor(/Exit the session\?/u);
   terminal.pty.write('\r');
   await terminal.exit();
   expect(terminal.exited?.exitCode).toBe(0);
+  // No prompt was opened, to the end of the process, so nothing typed could have been read by it.
+  expect(terminal.all()).not.toMatch(/Passphrase: /u);
 }
 
 /** The record is written when the turn completes, which can follow the answer by a moment. */
-async function waitForRecord(): Promise<void> {
-  const deadline = Date.now() + 15_000;
-  while (records().length === 0 && Date.now() < deadline) await settle(100);
+async function waitForRecord(terminal: TestTerminal): Promise<void> {
+  // The file stays once written, so looking again cannot miss it.
+  while (records().length === 0 && terminal.exited === undefined) await delay(50);
 }

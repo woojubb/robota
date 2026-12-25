@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { expect, it, vi } from 'vitest';
+import { expect, it, onTestFinished } from 'vitest';
 import { z } from 'zod';
 
 import { createBuiltInBinaryEnvironment } from './helpers/product-runtime.js';
@@ -61,6 +61,12 @@ async function withReplay(
   let printed = '';
   let round = 0;
   let fixtureFailure: Error | undefined;
+  let breakFixture: (error: Error) => void = () => undefined;
+  // A request the replay refuses ends the run at once: nothing it waits for will come.
+  const fixtureBroke = new Promise<never>((_, reject) => {
+    breakFixture = reject;
+  });
+  fixtureBroke.catch(() => undefined);
   let failure: Error | undefined;
   let cleanupFailure: Error | undefined;
   const server = createServer(async (request, response) => {
@@ -75,6 +81,7 @@ async function withReplay(
     } catch (error) {
       fixtureFailure = cleanFailure(error);
       response.writeHead(400).end();
+      breakFixture(fixtureFailure);
     }
   });
 
@@ -103,7 +110,7 @@ async function withReplay(
       TERM: 'xterm-256color',
       NO_COLOR: '1',
     });
-    await run({
+    const running = run({
       workspace,
       terminal: () => {
         const terminal = new TestTerminal(
@@ -118,16 +125,17 @@ async function withReplay(
       },
       print: (prompt) =>
         new Promise<string>((resolve, reject) => {
-          execFile(
+          const child = execFile(
             launcher,
             [...launchArgs, '--continue', '-p', prompt, '--output-format', 'json'],
-            { cwd: workspace, env, timeout: 30_000 },
+            { cwd: workspace, env },
             (error, stdout, stderr) => {
               printed += stdout + stderr;
               if (error) reject(cleanFailure(error));
               else resolve(redact(stdout));
             },
           );
+          onTestFinished(() => void child.kill('SIGKILL'));
         }),
       saved: () => {
         const sessions = join(state, 'sessions');
@@ -138,12 +146,14 @@ async function withReplay(
         return sessionRecord.parse(JSON.parse(readFileSync(join(sessions, record), 'utf8'))).record;
       },
     });
+    await Promise.race([running, fixtureBroke]);
     if (fixtureFailure !== undefined) throw fixtureFailure;
   } catch (error) {
     failure = fixtureFailure ?? cleanFailure(error);
   } finally {
     try {
-      for (const terminal of terminals) if (terminal.exited === undefined) terminal.pty.kill();
+      for (const terminal of terminals)
+        if (terminal.exited === undefined) terminal.pty.kill('SIGKILL');
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await Promise.all(terminals.map((terminal) => terminal.exit()));
@@ -275,7 +285,10 @@ it.skipIf(process.platform === 'win32')(
       followup: 'Follow up in this terminal.',
       print: 'Continue in print mode.',
     };
-    let disconnected = false;
+    let disconnect: () => void = () => undefined;
+    const disconnected = new Promise<void>((resolve) => {
+      disconnect = resolve;
+    });
     await withReplay(
       (request, response, round, body) => {
         const respond = (finalContent: string) =>
@@ -305,9 +318,7 @@ it.skipIf(process.platform === 'win32')(
           case 3:
             expect(body).toContain(prompts.cancel);
             expect(request.stream).toBe(true);
-            response.once('close', () => {
-              disconnected = true;
-            });
+            response.once('close', disconnect);
             respondAnthropic(response, {
               round,
               model: MODEL,
@@ -341,12 +352,12 @@ it.skipIf(process.platform === 'win32')(
         await tui.type(prompts.cancel);
         await tui.waitFor(/CANCELLABLE_REPLY/u);
         tui.pty.write('\x1b');
-        await vi.waitFor(() => expect(disconnected).toBe(true), { timeout: 5_000 });
-        await tui.waitFor(/^ *Idle +\|/mu, 10_000);
+        await tui.during(disconnected, 'the provider stream closed');
+        await tui.waitFor(/^ *Idle +\|/mu);
         await tui.type(prompts.followup);
         await tui.waitFor(/FOLLOWUP_TERMINAL_OK[\s\S]*Type a message or \/help/u);
         tui.pty.kill('SIGTERM');
-        await vi.waitFor(() => expect(tui.exited).toBeDefined(), { timeout: 5_000 });
+        await tui.exit();
         expect(saved().history).toContainEqual(
           expect.objectContaining({
             type: 'system',
