@@ -3,6 +3,7 @@
  * keys. The controller behind it is a fake that records what it was asked, so a refused request is shown
  * to have reached nothing. Deadlines run on a clock the test advances.
  */
+import { once } from 'node:events';
 import { connect, createServer } from 'node:net';
 import { networkInterfaces } from 'node:os';
 
@@ -10,13 +11,21 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { startMaintenanceChannel } from '../maintenance-channel.js';
 import { createMaintenanceController } from '../maintenance-control.js';
-import { ask, ended, GENERATION, hostKey, open } from '../../../testing/maintenance-kit.js';
+import {
+  answered,
+  ask,
+  ended,
+  GENERATION,
+  hostKey,
+  open,
+} from '../../../testing/maintenance-kit.js';
 import { manualTimers, testUnit } from '../../../testing/unit-kit.js';
 
 import type { IMaintenanceChannel } from '../maintenance-channel.js';
 import type { IMaintenanceController, TStopOutcome } from '../maintenance-control.js';
 import type { TClearOutcome } from '../processes.js';
 import type { TProtection } from '../maintenance-settings.js';
+import type { IManualTimers } from '../../../testing/unit-kit.js';
 
 const OPERATION = '0b9d6f3e-5a21-4c87-8e14-7d3a9c2b6f01';
 const NOW = 1_800_000_000_000;
@@ -52,6 +61,46 @@ function fakeController(answers: Partial<IAnswers> = {}) {
   return { controller, calls, decided };
 }
 
+interface IWatchedTimers extends IManualTimers {
+  /** Resolves once exactly this many timers are set: the unit holds one for each request it waits for. */
+  holding(count: number): Promise<void>;
+}
+
+function watchedTimers(): IWatchedTimers {
+  const manual = manualTimers();
+  const waiting: { readonly count: number; readonly resolve: () => void }[] = [];
+  const settle = (): void => {
+    for (const wait of waiting.splice(0)) {
+      if (wait.count === manual.scheduled) wait.resolve();
+      else waiting.push(wait);
+    }
+  };
+  return {
+    set(run, ms) {
+      const handle = manual.set(run, ms);
+      settle();
+      return handle;
+    },
+    clear(handle) {
+      manual.clear(handle);
+      settle();
+    },
+    advance(ms) {
+      manual.advance(ms);
+      settle();
+    },
+    get scheduled() {
+      return manual.scheduled;
+    },
+    holding(count) {
+      return new Promise((resolve) => {
+        waiting.push({ count, resolve });
+        settle();
+      });
+    },
+  };
+}
+
 const channels: IMaintenanceChannel[] = [];
 const sockets: { destroy(): unknown }[] = [];
 
@@ -67,11 +116,12 @@ async function setup(
     wire?: boolean;
     /** Serves this controller instead of the recording fake. */
     controller?: IMaintenanceController;
+    nonceLimit?: number;
   } = {},
 ) {
   let clock = NOW;
   const key = hostKey(() => clock);
-  const timers = manualTimers();
+  const timers = watchedTimers();
   const exit = vi.fn<(code: number) => void>();
   const logs: string[] = [];
   const channel = await startMaintenanceChannel({
@@ -83,6 +133,7 @@ async function setup(
     now: () => clock,
     timers,
     log: (line) => logs.push(line),
+    ...(options.nonceLimit !== undefined && { nonceLimit: options.nonceLimit }),
   });
   channels.push(channel);
   const fake = fakeController(options.answers);
@@ -95,6 +146,10 @@ async function setup(
     logs,
     ...fake,
     send: (body: string | Buffer) => ask(channel.port, body),
+    /** One exchange on a connection of its own, which reaches no controller and changes nothing. */
+    roundTrip: async (): Promise<void> => {
+      expect((await ask(channel.port, '')).status).toBe('denied');
+    },
     setClock: (value: number) => {
       clock = value;
     },
@@ -279,27 +334,18 @@ describe('a request the unit refuses', () => {
   });
 
   it('remembers a nonce until its request could no longer be accepted, within a bound', async () => {
-    const unit = await setup();
-    const sendMany = async (count: number, expiresAt?: number): Promise<string[]> => {
-      const statuses: string[] = [];
-      for (let from = 0; from < count; from += 16) {
-        const batch = Array.from({ length: Math.min(16, count - from) }, () =>
-          unit.send(
-            unit.key.request({ action: 'resume', ...(expiresAt !== undefined && { expiresAt }) }),
-          ),
-        );
-        for (const result of await Promise.all(batch)) statuses.push(result.status ?? 'none');
-      }
-      return statuses;
-    };
-    const first = await sendMany(4_096, NOW + 1_000);
-    expect(new Set(first)).toEqual(new Set(['released']));
+    const unit = await setup({ nonceLimit: 3 });
+    const resume = async (expiresAt: number) =>
+      (await unit.send(unit.key.request({ action: 'resume', expiresAt }))).status;
+    for (let kept = 0; kept < 3; kept += 1) expect(await resume(NOW + 1_000)).toBe('released');
     // The cache is full of requests that could still be accepted: it refuses rather than forget one.
-    expect((await sendMany(1))[0]).toBe('denied');
+    expect(await resume(NOW + 60_000)).toBe('denied');
+    unit.setClock(NOW + 1_000);
+    expect(await resume(NOW + 60_000)).toBe('denied');
     // Once they have expired nothing can replay them, and the room is back.
     unit.setClock(NOW + 1_001);
-    expect((await sendMany(1))[0]).toBe('released');
-  }, 120_000);
+    expect(await resume(NOW + 60_000)).toBe('released');
+  });
 
   it('answers denied to a body over 4096 bytes, even when it is a signed request padded out', async () => {
     const unit = await setup();
@@ -323,29 +369,27 @@ describe('connections', () => {
     sockets.push(slow);
     const closed = ended(slow);
     slow.write(unit.key.request({ action: 'quiesce' }).slice(0, 40));
-    await vi.waitFor(() => expect(unit.timers.scheduled).toBe(1));
+    await unit.timers.holding(1);
     unit.timers.advance(4_999);
-    expect(slow.destroyed).toBe(false);
+    expect(unit.timers.scheduled).toBe(1);
     unit.timers.advance(1);
     await closed;
     expect(unit.calls).toEqual([]);
 
     const prompt = await open(unit.channel.port);
     sockets.push(prompt);
-    let text = '';
-    prompt.setEncoding('utf8');
-    prompt.on('data', (chunk: string) => (text += chunk));
-    await vi.waitFor(() => expect(unit.timers.scheduled).toBe(1));
+    const answer = answered(prompt);
+    await unit.timers.holding(1);
     unit.timers.advance(4_999);
     prompt.end(unit.key.request({ action: 'quiesce' }));
-    await vi.waitFor(() => expect(text).toBe('{"status":"idle"}'));
+    expect(await answer).toBe('idle');
   });
 
   it('takes at most 32 connections at once and drops the rest, then serves again when room is back', async () => {
     const unit = await setup();
     const held = await Promise.all(Array.from({ length: 32 }, () => open(unit.channel.port)));
     sockets.push(...held);
-    await vi.waitFor(() => expect(unit.timers.scheduled).toBe(32));
+    await unit.timers.holding(32);
 
     const extra = await open(unit.channel.port);
     sockets.push(extra);
@@ -359,8 +403,10 @@ describe('connections', () => {
     expect(dropped).toBe('');
     expect(unit.calls).toEqual([]);
 
-    held[0]?.destroy();
-    await vi.waitFor(() => expect(unit.timers.scheduled).toBe(31));
+    // A reset ends the connection on the unit's side at once, so its timer goes as the room comes back;
+    // a client that only hung up would still be answered first.
+    held[0]?.resetAndDestroy();
+    await unit.timers.holding(31);
     expect((await unit.send(unit.key.request({ action: 'quiesce' }))).status).toBe('idle');
   });
 
@@ -432,25 +478,49 @@ describe('a unit that is not protected, or not wired yet', () => {
 });
 
 /**
- * The unit notices a client that hung up by writing to the connection, on a timer the test drives in
- * probe-sized steps while the sockets work in real time; far less than the 2 second bound passes.
+ * The unit notices a client that hung up by writing to the connection on a timer. The test moves that
+ * timer one write at a time, and an exchange on another connection between two writes gives the first
+ * one's failure the time to come back. An exit at the 2 second bound would not show that it was noticed.
  */
-const untilExit = (unit: Awaited<ReturnType<typeof setup>>) =>
-  vi.waitFor(() => {
+async function untilExit(unit: Awaited<ReturnType<typeof setup>>): Promise<void> {
+  for (let passed = 25; unit.exit.mock.calls.length === 0; passed += 25) {
+    if (passed >= 2_000) throw new Error('The unit did not notice that the client hung up');
     unit.timers.advance(25);
-    expect(unit.exit).toHaveBeenCalled();
-  });
+    await unit.roundTrip();
+  }
+}
 
 /** A client that sends a stop, takes the answer, and then does what the test says with the connection. */
 async function stopAndKeepOpen(unit: Awaited<ReturnType<typeof setup>>, status = 'stopping') {
   const client = await open(unit.channel.port);
   sockets.push(client);
   let text = '';
-  client.setEncoding('utf8');
   client.on('data', (chunk: string) => (text += chunk));
+  const answer = answered(client);
   client.end(unit.key.request({ action: 'stop', operationId: OPERATION }));
-  await vi.waitFor(() => expect(text).toContain(`"${status}"`));
+  expect(await answer).toBe(status);
   return { client, text: () => text };
+}
+
+/** A stop whose client is gone before the controller has decided it; resolves with what decides it. */
+async function stopLeftBehind(
+  unit: Awaited<ReturnType<typeof setup>>,
+): Promise<(outcome: TStopOutcome) => void> {
+  const client = await open(unit.channel.port);
+  sockets.push(client);
+  const finish = await new Promise<(outcome: TStopOutcome) => void>((begun, reject) => {
+    unit.channel.wire({
+      quiesce: async () => 'idle',
+      resume: () => 'released',
+      stop: () => new Promise((resolve) => begun(resolve)),
+    });
+    client.once('close', () => reject(new Error('The unit hung up without beginning the stop')));
+    client.end(unit.key.request({ action: 'stop' }));
+  });
+  const gone = once(client, 'close');
+  client.resetAndDestroy();
+  await gone;
+  return finish;
 }
 
 describe('after a stop is answered', () => {
@@ -462,6 +532,9 @@ describe('after a stop is answered', () => {
     unit.timers.advance(1_999);
     expect(unit.exit).not.toHaveBeenCalled();
     unit.timers.advance(1);
+    expect(unit.exit).toHaveBeenCalledTimes(1);
+    // The exit drops the held connection, and its close, seen by now, does not end the unit again.
+    await unit.roundTrip();
     expect(unit.exit).toHaveBeenCalledExactlyOnceWith(0);
   });
 
@@ -483,24 +556,10 @@ describe('after a stop is answered', () => {
 
   it('exits even when the client is already gone before the stop finishes', async () => {
     const unit = await setup();
-    let finish: (outcome: TStopOutcome) => void = () => undefined;
-    let started = false;
-    unit.channel.wire({
-      quiesce: async () => 'idle',
-      resume: () => 'released',
-      stop: () => {
-        started = true;
-        return new Promise<TStopOutcome>((resolve) => (finish = resolve));
-      },
-    });
-    const client = await open(unit.channel.port);
-    sockets.push(client);
-    client.end(unit.key.request({ action: 'stop' }));
-    await vi.waitFor(() => expect(started).toBe(true));
-    client.resetAndDestroy();
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    const finish = await stopLeftBehind(unit);
     finish({ status: 'stopping' });
-    await vi.waitFor(() => expect(unit.exit).toHaveBeenCalledExactlyOnceWith(0));
+    await untilExit(unit);
+    expect(unit.exit).toHaveBeenCalledExactlyOnceWith(0);
   });
 
   it('exits once, however many connections took a stopping answer', async () => {
@@ -511,6 +570,8 @@ describe('after a stop is answered', () => {
     second.client.resetAndDestroy();
     await untilExit(unit);
     unit.timers.advance(10_000);
+    // Both connections have closed on the unit's side by the time it has served another one.
+    await unit.roundTrip();
     expect(unit.exit).toHaveBeenCalledTimes(1);
   });
 
@@ -551,24 +612,10 @@ describe('a stop that fails once the listeners are closed', () => {
 
   it('ends the unit with status 1 even when the client is already gone', async () => {
     const unit = await setup();
-    let finish: (outcome: TStopOutcome) => void = () => undefined;
-    let started = false;
-    unit.channel.wire({
-      quiesce: async () => 'idle',
-      resume: () => 'released',
-      stop: () => {
-        started = true;
-        return new Promise<TStopOutcome>((resolve) => (finish = resolve));
-      },
-    });
-    const client = await open(unit.channel.port);
-    sockets.push(client);
-    client.end(unit.key.request({ action: 'stop' }));
-    await vi.waitFor(() => expect(started).toBe(true));
-    client.resetAndDestroy();
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    const finish = await stopLeftBehind(unit);
     finish(failed);
-    await vi.waitFor(() => expect(unit.exit).toHaveBeenCalledExactlyOnceWith(1));
+    await untilExit(unit);
+    expect(unit.exit).toHaveBeenCalledExactlyOnceWith(1);
   });
 
   describe('through the real stop sequence', () => {
@@ -717,7 +764,7 @@ describe('closing the channel', () => {
     const unit = await setup();
     const held = await open(unit.channel.port);
     const closed = ended(held);
-    await vi.waitFor(() => expect(unit.timers.scheduled).toBe(1));
+    await unit.timers.holding(1);
     await unit.channel.close();
     await closed;
     await unit.channel.close();
