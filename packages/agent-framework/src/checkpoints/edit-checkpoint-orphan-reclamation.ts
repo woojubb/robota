@@ -22,14 +22,15 @@ const PURPOSE = 'reclaim abandoned edit checkpoint directories';
  * listing shows no entry named like a manifest, of any kind: nothing is read or opened, so a manifest
  * that is damaged or sealed with locked keys keeps its checkpoint. A directory whose listing is
  * refused may hold one and is kept, and so is anything else under a turn name (a link, FIFO or file
- * is no crashed claim). State that cannot remove directories reclaims nothing. Errors propagate; the
- * caller decides that reclamation never fails a turn.
+ * is no crashed claim). State that cannot remove directories reclaims nothing. `now` answers whole
+ * milliseconds, the unit a removal's own budget takes. Errors propagate; the caller decides that
+ * reclamation never fails a turn.
  */
 export function reclaimOrphanTurns(
   state: IEditCheckpointStateStorage,
   sessionDir: string,
   lease: IProcessMarkerHandle,
-  now: () => number = Date.now,
+  now: () => number,
 ): void {
   const remove = state.removeDirectory?.bind(state);
   if (remove === undefined) return;

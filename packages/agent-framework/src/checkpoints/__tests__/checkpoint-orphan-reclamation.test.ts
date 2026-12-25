@@ -13,6 +13,7 @@ import { makeCanonicalTempDir } from '../../testing/canonical-temp-dir.js';
 import { createTrustedProjectAccessFixture } from '../../testing/trusted-project-state-fixture.js';
 import { createWorkspaceProjectMutation } from '../../workspace-trust/index.js';
 import {
+  ORPHAN_RECLAMATION_MS,
   ORPHAN_REMOVAL_ATTEMPTS,
   reclaimOrphanTurns,
 } from '../edit-checkpoint-orphan-reclamation.js';
@@ -34,8 +35,11 @@ const SIBLING = 'session_2';
 let base: string;
 let project: string;
 let stateRoot: string;
+/** The time every store of a test reads, in milliseconds; it passes only when the test moves it. */
+let clock: number;
 
 beforeEach(() => {
+  clock = Date.UTC(2026, 0, 1);
   base = makeCanonicalTempDir('checkpoint-orphans-');
   project = join(base, 'project');
   stateRoot = join(base, 'state');
@@ -83,6 +87,7 @@ async function storeOver(
     }),
     stateStorage: state,
     sealing,
+    now: () => new Date(clock),
     ...(keysLocked === undefined ? {} : { keysLocked }),
   });
 }
@@ -196,11 +201,21 @@ describe('orphan reclamation at the first turn of a session', () => {
 
     const claimed = await (await storeOver(state)).beginTurn({ sessionId: SESSION, prompt: 'x' });
 
-    // The real clock bounds these attempts too, so a slow runner may stop before the attempt limit.
-    expect(removals.length).toBeGreaterThan(0);
-    expect(removals.length).toBeLessThanOrEqual(ORPHAN_REMOVAL_ATTEMPTS);
-    expect(new Set(removals)).toEqual(new Set([join(SESSION, 'turn-0001')]));
+    expect(removals).toEqual(Array(ORPHAN_REMOVAL_ATTEMPTS).fill(join(SESSION, 'turn-0001')));
     expect(existsSync(at(SESSION, 'turn-0001'))).toBe(true);
+    expect(claimed.id).toBe('turn-0002');
+  });
+
+  it("stops reclaiming once its time is spent on the store's clock and starts the turn", async () => {
+    const { state, removals } = removableState(() => {
+      clock += ORPHAN_RECLAMATION_MS;
+      return { status: 'partial', reason: 'budget' };
+    });
+    abandonedTurn(SESSION, 'turn-0001');
+
+    const claimed = await (await storeOver(state)).beginTurn({ sessionId: SESSION, prompt: 'x' });
+
+    expect(removals).toEqual([join(SESSION, 'turn-0001')]);
     expect(claimed.id).toBe('turn-0002');
   });
 
@@ -287,7 +302,7 @@ describe('reclaimOrphanTurns', () => {
       'turn-0007': { kind: 'other', entries: [] },
     });
 
-    reclaimOrphanTurns(state, 's', lease());
+    reclaimOrphanTurns(state, 's', lease(), () => 0);
 
     expect(remove.mock.calls.map(([path]) => path)).toEqual([join('s', 'turn-0005')]);
   });
@@ -297,7 +312,7 @@ describe('reclaimOrphanTurns', () => {
       'turn-0001': { entries: [] },
       'turn-0002': { entries: [] },
     });
-    reclaimOrphanTurns(state, 's', lease('lost'));
+    reclaimOrphanTurns(state, 's', lease('lost'), () => 0);
     expect(remove).not.toHaveBeenCalled();
   });
 
@@ -317,13 +332,13 @@ describe('reclaimOrphanTurns', () => {
       'turn-0001': { entries: [] },
       'turn-0002': { entries: [] },
     });
-    let clock = 0;
+    let elapsed = 0;
     remove.mockImplementation(() => {
-      clock += 5_000;
+      elapsed += 5_000;
       return { status: 'removed' };
     });
 
-    reclaimOrphanTurns(state, 's', lease(), () => clock);
+    reclaimOrphanTurns(state, 's', lease(), () => elapsed);
 
     expect(remove).toHaveBeenCalledOnce();
   });
