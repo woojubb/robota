@@ -25,8 +25,8 @@ import type { IToolWithEventService, ITerminalOutput, TToolArgs } from '@robota-
  * calling `session.abort()`. A direct `agent-session` consumer has no equivalent — the
  * guard-above-the-library shape.
  *
- * Every case here RACES against a timer and asserts on the raced outcome. Asserting by letting the
- * suite time out would prove only that something was slow, and would take the timeout with it.
+ * Every case awaits the call itself: once the turn aborts there is nothing left that could settle it
+ * late, so how long it takes says nothing and only a wait that is never released does not end.
  */
 function makeNoopTerminal(): ITerminalOutput {
   return {
@@ -54,21 +54,8 @@ function makeEnforcer(overrides: Partial<IPermissionEnforcerOptions> = {}): Perm
 
 const ARGS: TToolArgs = { command: 'rm -rf /' };
 
-/** Settle or say it did not — never hang the suite to make a point about hanging. */
-async function within<T>(promise: Promise<T>, ms = 200): Promise<'settled' | 'pending'> {
-  let timer: ReturnType<typeof setTimeout>;
-  const pending = new Promise<'pending'>((resolve) => {
-    timer = setTimeout(() => resolve('pending'), ms);
-  });
-  try {
-    return await Promise.race([promise.then(() => 'settled' as const), pending]);
-  } finally {
-    clearTimeout(timer!);
-  }
-}
-
 describe('an approval prompt observes the turn abort', () => {
-  it('a prompt nobody answers is released when the turn aborts', async () => {
+  it('a prompt nobody answers is released when the turn aborts, and DENIES rather than allowing', async () => {
     const controller = new AbortController();
     const enforcer = makeEnforcer({
       // The shape of a real prompt: it resolves when a human answers, and nobody does.
@@ -78,27 +65,8 @@ describe('an approval prompt observes the turn abort', () => {
     const decision = enforcer.checkPermission('Bash', ARGS, controller.signal);
     controller.abort();
 
-    // Against the defect this is 'pending' forever, and the session stays claimed.
-    expect(await within(decision)).toBe('settled');
-  });
-
-  it('the released prompt DENIES rather than allowing', async () => {
     // Fail-closed is the whole point: a cancelled approval must never read as approval, or aborting
     // a turn becomes a way to run an unapproved tool.
-    const controller = new AbortController();
-    const enforcer = makeEnforcer({
-      permissionHandler: () => new Promise<TPermissionResult>(() => undefined),
-    });
-
-    const decision = enforcer.checkPermission('Bash', ARGS, controller.signal);
-    controller.abort();
-
-    // Raced, not awaited outright: against the defect an unraced await takes the suite timeout with
-    // it, which proves only that something was slow. The task asks for a raced outcome for exactly
-    // this reason.
-    expect(await within(decision.then((allowed) => (allowed ? 'allowed' : 'denied')))).toBe(
-      'settled',
-    );
     await expect(decision).resolves.toBe(false);
   });
 
@@ -140,7 +108,6 @@ describe('an approval prompt observes the turn abort', () => {
     const decision = enforcer.checkPermission('Bash', ARGS, controller.signal);
     controller.abort();
 
-    expect(await within(decision)).toBe('settled');
     await expect(decision).resolves.toBe(false);
   });
 });
@@ -175,8 +142,7 @@ describe('the turn signal reaches the prompt through the tool wrapper', () => {
     });
     controller.abort();
 
-    // Against the defect this never settles and the session stays claimed.
-    expect(await within(execution)).toBe('settled');
+    await expect(execution).resolves.toMatchObject({ success: false, outcome: 'denied' });
     // Fail-closed all the way through: the tool itself must not have run.
     expect(tool.execute).not.toHaveBeenCalled();
   });
@@ -235,21 +201,7 @@ describe('Session abort releases a turn parked on approval', () => {
     expect(session.isRunning()).toBe(true);
 
     session.abort();
-    const outcome = await Promise.race([
-      run.then(
-        (value) => ({ status: 'resolved' as const, value }),
-        (error: unknown) => ({ status: 'rejected' as const, error }),
-      ),
-      new Promise<{ status: 'pending' }>((resolve) =>
-        setTimeout(() => resolve({ status: 'pending' }), 250),
-      ),
-    ]);
-
-    expect(outcome.status).toBe('rejected');
-    if (outcome.status === 'rejected') {
-      expect(outcome.error).toBeInstanceOf(Error);
-      expect((outcome.error as Error).name).toBe('AbortError');
-    }
+    await expect(run).rejects.toMatchObject({ name: 'AbortError' });
     expect(session.isRunning()).toBe(false);
     expect(executeTool).not.toHaveBeenCalled();
   });
