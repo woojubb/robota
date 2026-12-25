@@ -70,6 +70,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -161,18 +162,45 @@ describe('certified runtime launch', () => {
     expect(control.stop).toHaveBeenCalledExactlyOnceWith(ID, ROOT, GENERATION, { deadline });
   });
 
-  it('gives a step of the admission five seconds when the caller sets no deadline', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const asked = new Promise<void>((resolve) => {
-      owner.control.mockImplementation(() => { resolve(); return new Promise(() => undefined); });
+  describe('without a deadline from the caller', () => {
+    /** The step holds the launch until its time is up; settles once it was asked. */
+    const leaveUnanswered = (request: ReturnType<typeof vi.fn>): Promise<void> => new Promise((resolve) => {
+      request.mockImplementation(() => { resolve(); return new Promise(() => undefined); });
     });
-    const outcome = launch({ daemonRole: true }).catch((error: unknown) => error);
-    await asked;
-    await vi.advanceTimersByTimeAsync(4_999);
-    expect(control.stop).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1);
-    expect(await outcome).toEqual(new Error('The runtime did not complete owner admission in time.'));
-    expect(control.stop).toHaveBeenCalledExactlyOnceWith(ID, ROOT, GENERATION, { deadline: undefined });
+    const expectFiveSeconds = async (outcome: Promise<unknown>): Promise<void> => {
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(control.stop).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(control.stop).toHaveBeenCalledExactlyOnceWith(ID, ROOT, GENERATION, { deadline: undefined });
+      expect(await outcome).toEqual(new Error('The runtime did not complete owner admission in time.'));
+    };
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    });
+
+    it('gives the trust root five seconds', async () => {
+      const asked = leaveUnanswered(spawner.installTrustRoot);
+      const outcome = launch({ daemonRole: true }).catch((error: unknown) => error);
+      await asked;
+      await expectFiveSeconds(outcome);
+      expect(owner.control).not.toHaveBeenCalled();
+    });
+
+    it('gives the daemon role five seconds of its own, however long the trust root took', async () => {
+      const installing = new Promise<void>((resolve) => {
+        spawner.installTrustRoot.mockImplementation(() => {
+          resolve();
+          return new Promise<void>((installed) => { setTimeout(installed, 4_999); });
+        });
+      });
+      const asked = leaveUnanswered(owner.control);
+      const outcome = launch({ daemonRole: true }).catch((error: unknown) => error);
+      await installing;
+      await vi.advanceTimersByTimeAsync(4_999);
+      await asked;
+      await expectFiveSeconds(outcome);
+    });
   });
 
   describe('before the runtime was proved', () => {
