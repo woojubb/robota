@@ -296,11 +296,7 @@ describe('starting a task from an offer', () => {
     await settled(target);
     const shown = (await api.send('GET', `tasks/launches/${answer.body.launch.id}`)).body.launch;
     expect(shown.progress).toBe('unverified');
-    let reactions = (await kept(target, id))?.reactions;
-    for (let attempt = 0; attempt < 100 && reactions?.outcome === undefined; attempt += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      reactions = (await kept(target, id))?.reactions;
-    }
+    const reactions = (await kept(target, id))?.reactions;
     expect(reactions?.outcome).toMatchObject({ state: 'unverified' });
     expect(reactions?.accepted).toBeDefined();
     expect(reactions).not.toHaveProperty('verified');
@@ -437,13 +433,8 @@ describe.skipIf(findChromiumExecutable() === undefined)(
         body(id, { inputs: { page: address, question: QUESTION } }),
       );
       expect(answer.status).toBe(201);
-      await target.capabilities.runner()!.settled(answer.body.goalId);
-      let reactions = (await kept(target, id))?.reactions;
-      for (let attempt = 0; attempt < 100 && reactions?.outcome === undefined; attempt += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 20));
-        reactions = (await kept(target, id))?.reactions;
-      }
-      expect(reactions).toMatchObject({
+      await settled(target);
+      expect((await kept(target, id))?.reactions).toMatchObject({
         accepted: expect.any(String),
         started: expect.any(String),
         verified: expect.any(String),

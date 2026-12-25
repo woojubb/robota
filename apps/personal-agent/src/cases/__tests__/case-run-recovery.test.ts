@@ -126,8 +126,6 @@ it.each([
           body: { choice: 'Yes' },
         });
         expect(answered.status).toBe(200);
-        for (let attempt = 0; (await goals.runs(goal.id)).length < 2 && attempt < 200; attempt += 1)
-          await new Promise((resolve) => setTimeout(resolve, 10));
         await second.capabilities.runner()!.settled();
         expect((await goals.runs(goal.id)).map((run) => run.outcome)).toEqual(
           expect.arrayContaining(['interrupted', 'done']),
