@@ -21,13 +21,17 @@ import {
   type IRuntimeIdentity,
 } from '@robota-sdk/agent-keyring';
 
+import { LINK_REQUEST_LINE, OwnerLinkClosedError } from '../index.js';
 import {
-  LINK_REQUEST_LINE,
-  OwnerLinkClosedError,
-  openOwnerLink,
-  openSpawnerLink,
-} from '../index.js';
-import { BINDING, connect, frame, keyrings, listen, type IListening } from './harness.js';
+  BINDING,
+  connect,
+  frame,
+  keyrings,
+  listen,
+  openOwner,
+  openSpawner,
+  type IListening,
+} from './harness.js';
 
 let owner: IOwnerHandover;
 let stranger: IOwnerHandover;
@@ -97,7 +101,7 @@ describe('a squatter on the control socket', () => {
     const { port, received } = await squatter((hello) =>
       createLinkResponder(identity, BINDING).challenge(hello),
     );
-    expect(await refusal(openOwnerLink(await connect(port), owner))).toBe('certificate-mismatch');
+    expect(await refusal(openOwner(await connect(port), owner))).toBe('certificate-mismatch');
     expectOnlyHello(received());
   });
 
@@ -114,7 +118,7 @@ describe('a squatter on the control socket', () => {
         randomBytes(64),
       ]);
     const { port, received } = await squatter(forged);
-    expect(await refusal(openOwnerLink(await connect(port), owner))).toBe('certificate-mismatch');
+    expect(await refusal(openOwner(await connect(port), owner))).toBe('certificate-mismatch');
     expectOnlyHello(received());
   });
 
@@ -130,7 +134,7 @@ describe('a squatter on the control socket', () => {
     const { port, received } = await squatter((hello) =>
       createLinkResponder(own, BINDING).challenge(hello),
     );
-    expect(await refusal(openSpawnerLink(await connect(port), spawnerKey, instancePublicKey))).toBe(
+    expect(await refusal(openSpawner(await connect(port), spawnerKey, instancePublicKey))).toBe(
       'instance-mismatch',
     );
     expectOnlyHello(received());
@@ -139,7 +143,7 @@ describe('a squatter on the control socket', () => {
   it('announcing a challenge over its bound is closed on, not read, and nothing more is sent', async () => {
     const { port, received } = await squatter(() => randomBytes(LINK_CHALLENGE_MAX_BYTES + 1));
     // A closed link, not a refusal: the client never read the challenge to judge it.
-    await expect(openOwnerLink(await connect(port), owner)).rejects.toBeInstanceOf(
+    await expect(openOwner(await connect(port), owner)).rejects.toBeInstanceOf(
       OwnerLinkClosedError,
     );
     expectOnlyHello(received());

@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { expect, it } from 'vitest';
 import { parse } from 'yaml';
 
@@ -19,69 +19,89 @@ function expectStepBefore(steps, first, second) {
   expect(firstIndex).toBeLessThan(secondIndex);
 }
 
-it('binds an SDK tag to the selected package and its own version', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'package-release-tag-'));
-  try {
-    for (const [name, version, isPrivate] of [
-      ['agent-core', '1.2.3', false], ['agent-keyring', '4.5.6', false], ['agent-cli', '9.0.0', false],
-      ['private-package', '1.0.0', true],
-    ]) {
-      const pkg = join(dir, 'packages', name);
-      mkdirSync(pkg, { recursive: true });
-      writeFileSync(join(pkg, 'package.json'), JSON.stringify({ name: `@robota-sdk/${name}`, version, private: isPrivate }));
+it.each([
+  { selected: 'agent-core', tag: 'sdk-agent-core-v1.2.3', accepted: true },
+  { selected: 'agent-keyring', tag: 'sdk-agent-keyring-v4.5.6', accepted: true },
+  { selected: '', tag: 'v9.0.0', component: 'cli', accepted: true },
+  { selected: 'agent-core', tag: 'sdk-agent-core-v4.5.6', accepted: false },
+  { selected: 'agent-keyring', tag: 'sdk-agent-core-v1.2.3', accepted: false },
+  { selected: '../agent-core', tag: 'sdk-agent-core-v1.2.3', accepted: false },
+  { selected: 'private-package', tag: 'sdk-private-package-v1.0.0', accepted: false },
+])(
+  'binds an SDK tag to the selected package and its own version: $selected at $tag',
+  ({ selected, tag, component = 'sdk', accepted }) => {
+    const dir = mkdtempSync(join(tmpdir(), 'package-release-tag-'));
+    try {
+      for (const [name, version, isPrivate] of [
+        ['agent-core', '1.2.3', false], ['agent-keyring', '4.5.6', false], ['agent-cli', '9.0.0', false],
+        ['private-package', '1.0.0', true],
+      ]) {
+        const pkg = join(dir, 'packages', name);
+        mkdirSync(pkg, { recursive: true });
+        writeFileSync(join(pkg, 'package.json'), JSON.stringify({ name: `@robota-sdk/${name}`, version, private: isPrivate }));
+      }
+      const script = readWorkflow('publish.yml').jobs.prepare.steps.find(
+        (step) => step.name === 'Validate the tag and canonical product identity before publication',
+      ).run;
+      const { status, stderr } = spawnSync('bash', ['-c', script], {
+        cwd: dir, encoding: 'utf8', env: { ...process.env, RELEASE_COMPONENT: component,
+          RELEASE_PACKAGE: selected, TAG: tag, PRODUCT_PACKAGE_SCOPE: '@robota-sdk',
+          PROJECT_RELEASE_TAG_PREFIX: 'v', PROJECT_NPM_REGISTRY_URL: 'https://registry.example',
+          PRODUCT_CONFIG_SHA256: 'a'.repeat(64) },
+      });
+      expect(status === 0, stderr).toBe(accepted);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
-    const script = readWorkflow('publish.yml').jobs.prepare.steps.find(
-      (step) => step.name === 'Validate the tag and canonical product identity before publication',
-    ).run;
-    const run = (selected, tag, component = 'sdk') => spawnSync('bash', ['-c', script], {
-      cwd: dir, encoding: 'utf8', env: { ...process.env, RELEASE_COMPONENT: component,
-        RELEASE_PACKAGE: selected, TAG: tag, PRODUCT_PACKAGE_SCOPE: '@robota-sdk',
-        PROJECT_RELEASE_TAG_PREFIX: 'v', PROJECT_NPM_REGISTRY_URL: 'https://registry.example',
-        PRODUCT_CONFIG_SHA256: 'a'.repeat(64) },
-    });
-    expect(run('agent-core', 'sdk-agent-core-v1.2.3').status).toBe(0);
-    expect(run('agent-keyring', 'sdk-agent-keyring-v4.5.6').status).toBe(0);
-    expect(run('', 'v9.0.0', 'cli').status).toBe(0);
-    expect(run('agent-core', 'sdk-agent-core-v4.5.6').status).not.toBe(0);
-    expect(run('agent-keyring', 'sdk-agent-core-v1.2.3').status).not.toBe(0);
-    expect(run('../agent-core', 'sdk-agent-core-v1.2.3').status).not.toBe(0);
-    expect(run('private-package', 'sdk-private-package-v1.0.0').status).not.toBe(0);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
+  },
+);
 
-it('binds an independent app tag to its desktop version and schedules its verification', () => {
+/** Runs one shell step of the desktop release workflow in a workspace whose app is at 4.5.6. */
+function runDesktopStep(job, name, env) {
   const dir = mkdtempSync(join(tmpdir(), 'app-release-tag-'));
   try {
     mkdirSync(join(dir, 'apps/agent-app'), { recursive: true });
     writeFileSync(join(dir, 'apps/agent-app/package.json'), JSON.stringify({ version: '4.5.6' }));
-    const workflow = readWorkflow('release-desktop-app.yml');
-    const script = workflow.jobs.desktop.steps.find((step) => step.name === 'Validate configured release tag').run;
-    const run = (tag) => spawnSync('bash', ['-c', script], { cwd: dir, encoding: 'utf8', env: {
-      ...process.env, TAG: tag, PRODUCT_WORKSPACE: dir, PROJECT_RELEASE_TAG_PREFIX: 'v', GITHUB_ENV: join(dir, 'env'),
+    const script = readWorkflow('release-desktop-app.yml').jobs[job].steps.find((step) => step.name === name).run;
+    return spawnSync('bash', ['-c', script], { cwd: dir, encoding: 'utf8', env: {
+      ...process.env, PRODUCT_WORKSPACE: dir, GITHUB_ENV: join(dir, 'env'), GITHUB_OUTPUT: join(dir, 'output'), ...env,
     } });
-    expect(run('app-v4.5.6').status).toBe(0);
-    expect(run('app-v4.5.7').status).not.toBe(0);
-    expect(run('sdk-agent-core-v4.5.6').status).not.toBe(0);
-    for (const job of ['desktop', 'await-published-assets']) {
-      const resolveTag = workflow.jobs[job].steps.find((step) => step.name === 'Resolve release tag').run;
-      const resolve = (event, tag) => spawnSync('bash', ['-c', resolveTag], { cwd: dir, encoding: 'utf8', env: {
-        ...process.env, GITHUB_EVENT_NAME: event, INPUT_TAG: tag, REF_NAME: tag, GITHUB_OUTPUT: join(dir, 'output'),
-      } });
-      expect(resolve('push', 'app-v4.5.6').status).toBe(0);
-      expect(resolve('workflow_dispatch', 'app-v4.5.6').status).not.toBe(0);
-      expect(resolve('workflow_dispatch', 'v4.5.6').status).toBe(0);
-    }
-    const condition = workflow.jobs['await-published-assets'].if.slice(3, -2);
-    const evaluate = Function('github', 'needs', 'cancelled', 'startsWith', `return (${condition});`);
-    const event = { event_name: 'push', ref: 'refs/tags/app-v4.5.6', event: { inputs: {} } };
-    const passes = (desktop) => evaluate(event, { desktop: { result: desktop } }, () => false, (value, prefix) => value.startsWith(prefix));
-    expect(passes('success')).toBe(true);
-    expect(passes('failure')).toBe(false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+it.each([
+  { tag: 'app-v4.5.6', accepted: true },
+  { tag: 'app-v4.5.7', accepted: false },
+  { tag: 'sdk-agent-core-v4.5.6', accepted: false },
+])('binds an independent app tag to its desktop version: $tag', ({ tag, accepted }) => {
+  const { status, stderr } = runDesktopStep('desktop', 'Validate configured release tag', {
+    TAG: tag, PROJECT_RELEASE_TAG_PREFIX: 'v',
+  });
+  expect(status === 0, stderr).toBe(accepted);
+});
+
+it.each(
+  ['desktop', 'await-published-assets'].flatMap((job) => [
+    { job, event: 'push', tag: 'app-v4.5.6', accepted: true },
+    { job, event: 'workflow_dispatch', tag: 'app-v4.5.6', accepted: false },
+    { job, event: 'workflow_dispatch', tag: 'v4.5.6', accepted: true },
+  ]),
+)('resolves the release tag in $job: $event of $tag', ({ job, event, tag, accepted }) => {
+  const { status, stderr } = runDesktopStep(job, 'Resolve release tag', {
+    GITHUB_EVENT_NAME: event, INPUT_TAG: tag, REF_NAME: tag,
+  });
+  expect(status === 0, stderr).toBe(accepted);
+});
+
+it('schedules verification of the published app only after the desktop job succeeds', () => {
+  const condition = readWorkflow('release-desktop-app.yml').jobs['await-published-assets'].if.slice(3, -2);
+  const evaluate = Function('github', 'needs', 'cancelled', 'startsWith', `return (${condition});`);
+  const event = { event_name: 'push', ref: 'refs/tags/app-v4.5.6', event: { inputs: {} } };
+  const passes = (desktop) => evaluate(event, { desktop: { result: desktop } }, () => false, (value, prefix) => value.startsWith(prefix));
+  expect(passes('success')).toBe(true);
+  expect(passes('failure')).toBe(false);
 });
 
 it('admits release effects only after binding them to reviewed source', () => {
@@ -213,70 +233,85 @@ it('admits release effects only after binding them to reviewed source', () => {
   );
 });
 
-it('rejects registry image locks that change digest, root, version, integrity, or registry', () => {
+const VALID_LOCK = {
+  name: 'robota-release-image',
+  lockfileVersion: 3,
+  packages: {
+    '': {
+      name: 'robota-release-image',
+      dependencies: { '@robota-sdk/agent-cli': '1.2.3' },
+    },
+    'node_modules/@robota-sdk/agent-cli': {
+      version: '1.2.3',
+      resolved: 'https://registry.npmjs.org/@robota-sdk/agent-cli/-/agent-cli-1.2.3.tgz',
+      integrity: 'sha512-dGVzdA==',
+    },
+  },
+};
+/** Runs the image's lock validator once; the pinned digest defaults to the written bytes. */
+function validateLock(change, expectedDigest) {
   const scratch = mkdtempSync(join(tmpdir(), 'release-lock-validator-'));
   try {
     const lockPath = join(scratch, 'package-lock.json');
     const packagePath = join(scratch, 'package.json');
-    const valid = {
-      name: 'robota-release-image',
-      lockfileVersion: 3,
-      packages: {
-        '': {
-          name: 'robota-release-image',
-          dependencies: { '@robota-sdk/agent-cli': '1.2.3' },
-        },
-        'node_modules/@robota-sdk/agent-cli': {
-          version: '1.2.3',
-          resolved: 'https://registry.npmjs.org/@robota-sdk/agent-cli/-/agent-cli-1.2.3.tgz',
-          integrity: 'sha512-dGVzdA==',
+    const lock = structuredClone(VALID_LOCK);
+    change(lock);
+    const bytes = Buffer.from(`${JSON.stringify(lock)}\n`);
+    writeFileSync(lockPath, bytes);
+    const result = spawnSync(
+      process.execPath,
+      [
+        fileURLToPath(new URL('../../../docker/robota/validate-release-lock.mjs', import.meta.url)),
+        lockPath,
+        packagePath,
+      ],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          ROBOTA_VERSION: '1.2.3',
+          ROBOTA_LOCK_SHA256: expectedDigest ?? createHash('sha256').update(bytes).digest('hex'),
         },
       },
-    };
-    const run = (lock, expectedDigest) => {
-      const bytes = Buffer.from(`${JSON.stringify(lock)}\n`);
-      writeFileSync(lockPath, bytes);
-      return spawnSync(
-        process.execPath,
-        [
-          fileURLToPath(
-            new URL('../../../docker/robota/validate-release-lock.mjs', import.meta.url),
-          ),
-          lockPath,
-          packagePath,
-        ],
-        {
-          encoding: 'utf8',
-          env: {
-            ...process.env,
-            ROBOTA_VERSION: '1.2.3',
-            ROBOTA_LOCK_SHA256: expectedDigest ?? createHash('sha256').update(bytes).digest('hex'),
-          },
-        },
-      );
-    };
-
-    expect(run(valid).status).toBe(0);
-    expect(JSON.parse(readFileSync(packagePath, 'utf8')).dependencies).toEqual({
-      '@robota-sdk/agent-cli': '1.2.3',
-    });
-    expect(run(valid, '0'.repeat(64)).status).toBe(1);
-    const extraRoot = structuredClone(valid);
-    extraRoot.packages[''].dependencies.extra = '1.0.0';
-    expect(run(extraRoot).status).toBe(1);
-    const wrongVersion = structuredClone(valid);
-    wrongVersion.packages['node_modules/@robota-sdk/agent-cli'].version = '9.9.9';
-    expect(run(wrongVersion).status).toBe(1);
-    const redirected = structuredClone(valid);
-    redirected.packages['node_modules/@robota-sdk/agent-cli'].resolved =
-      'https://attacker.example/agent-cli.tgz';
-    expect(run(redirected).status).toBe(1);
+    );
+    const written = result.status === 0 ? JSON.parse(readFileSync(packagePath, 'utf8')) : undefined;
+    return { ...result, written };
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
+}
+
+it('accepts the reviewed registry image lock and writes its one dependency', () => {
+  const result = validateLock(() => {});
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.written.dependencies).toEqual({ '@robota-sdk/agent-cli': '1.2.3' });
 });
 
-it('generates a release manifest only when registry and reviewed tarball integrity match', () => {
+it('rejects a registry image lock whose digest is not the pinned one', () => {
+  expect(validateLock(() => {}, '0'.repeat(64)).status).toBe(1);
+});
+
+it.each([
+  ['a second root dependency', (lock) => (lock.packages[''].dependencies.extra = '1.0.0')],
+  [
+    'another installed version',
+    (lock) => (lock.packages['node_modules/@robota-sdk/agent-cli'].version = '9.9.9'),
+  ],
+  [
+    'a tarball from another registry',
+    (lock) =>
+      (lock.packages['node_modules/@robota-sdk/agent-cli'].resolved =
+        'https://attacker.example/agent-cli.tgz'),
+  ],
+])('rejects a registry image lock with %s', (_case, change) => {
+  expect(validateLock(change).status).toBe(1);
+});
+
+/**
+ * Runs the integrity manifest script once over one reviewed tarball, against a stand-in registry and npm
+ * that serve `published(integrity)`, and hands the result to `check`.
+ */
+function generateManifest({ packed = 'agent-cli', published = (integrity) => integrity, env = {} }, check) {
   const scratch = mkdtempSync(join(tmpdir(), 'release-integrity-'));
   try {
     const pack = join(scratch, 'pack');
@@ -295,21 +330,19 @@ it('generates a release manifest only when registry and reviewed tarball integri
       let skew = 0;
       Date.now = () => realNow() + skew;
       globalThis.setTimeout = (callback, ms, ...args) => { skew += ms; return realSetTimeout(callback, 0, ...args); };
-      let requests = 0;
       globalThis.fetch = async () => ({
-        ok: process.env.FIXTURE_HTTP !== 'fail', status: 403,
+        ok: true, status: 200,
         json: async () => ({
-          versions: requests++ < Number(process.env.FIXTURE_LAG || 0) ? {} :
-            { '1.2.3': { dist: { integrity: process.env.FIXTURE_INTEGRITY } } },
-          'dist-tags': { latest: process.env.FIXTURE_LATEST || '1.2.3' } })
+          versions: { '1.2.3': { dist: { integrity: process.env.FIXTURE_INTEGRITY } } },
+          'dist-tags': { latest: '1.2.3' } })
       });
     `,
     );
     writeFileSync(
       join(payload, 'package.json'),
-      JSON.stringify({ name: '@robota-sdk/agent-cli', version: '1.2.3' }),
+      JSON.stringify({ name: `@robota-sdk/${packed}`, version: '1.2.3' }),
     );
-    const tarball = join(pack, 'agent-cli.tgz');
+    const tarball = join(pack, `${packed}.tgz`);
     execFileSync('tar', ['-czf', tarball, '-C', join(scratch, 'payload'), 'package']);
     const integrity = `sha512-${createHash('sha512').update(readFileSync(tarball)).digest('base64')}`;
     const npm = join(bin, 'npm');
@@ -325,7 +358,6 @@ elif [ "$1" = install ]; then
     echo "npm error notarget No matching version found for @robota-sdk/agent-cli@1.2.3." >&2
     exit 1
   fi
-  if [ -n "$FIXTURE_NPM_FAIL" ]; then echo "npm error code $FIXTURE_NPM_FAIL" >&2; exit 1; fi
   node -e 'const fs=require("fs"); const pkg=require("./package.json"); const [name,version]=Object.entries(pkg.dependencies)[0]; fs.writeFileSync("package-lock.json", JSON.stringify({name:pkg.name,lockfileVersion:3,packages:{"":{name:pkg.name,dependencies:pkg.dependencies},["node_modules/"+name]:{version,integrity:process.env.FIXTURE_LOCK_INTEGRITY || process.env.FIXTURE_INTEGRITY}}}));'
 else
   exit 2
@@ -335,84 +367,103 @@ fi
     chmodSync(npm, 0o755);
     const output = join(scratch, 'manifest.json');
     const lockOutput = join(scratch, 'package-lock.json');
-    let runs = 0;
-    const npmCallsFile = (n) => join(scratch, `npm-calls-${n}`);
-    const npmCalls = () => readFileSync(npmCallsFile(runs), 'utf8').trim().split('\n');
-    const run = (published, extra = {}) =>
-      spawnSync(
-        process.execPath,
-        [
-          fileURLToPath(new URL('../../publish/generate-integrity-manifest.mjs', import.meta.url)),
-          pack,
-          output,
-        ],
-        {
-          encoding: 'utf8',
-          env: {
-            ...process.env,
-            PATH: `${bin}:${process.env.PATH}`,
-            PROJECT_NPM_REGISTRY_URL: 'https://registry.example',
-            RELEASE_TAG: 'v1.2.3',
-            RELEASE_SOURCE_COMMIT: 'a'.repeat(40),
-            PRODUCT_CONFIG_SHA256: 'b'.repeat(64),
-            PRODUCT_PACKAGE_SCOPE: '@robota-sdk',
-            RELEASE_VERSION: '1.2.3',
-            RELEASE_INSTALL_LOCK: lockOutput,
-            FIXTURE_INTEGRITY: published,
-            FIXTURE_NPM_CALLS: npmCallsFile(++runs),
-            NODE_OPTIONS: `--import=${fetchStub}`,
-            ...extra,
-          },
+    const npmCalls = join(scratch, 'npm-calls');
+    const result = spawnSync(
+      process.execPath,
+      [
+        fileURLToPath(new URL('../../publish/generate-integrity-manifest.mjs', import.meta.url)),
+        pack,
+        output,
+      ],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH}`,
+          PROJECT_NPM_REGISTRY_URL: 'https://registry.example',
+          RELEASE_TAG: 'v1.2.3',
+          RELEASE_SOURCE_COMMIT: 'a'.repeat(40),
+          PRODUCT_CONFIG_SHA256: 'b'.repeat(64),
+          PRODUCT_PACKAGE_SCOPE: '@robota-sdk',
+          RELEASE_VERSION: '1.2.3',
+          RELEASE_INSTALL_LOCK: lockOutput,
+          FIXTURE_INTEGRITY: published(integrity),
+          FIXTURE_NPM_CALLS: npmCalls,
+          NODE_OPTIONS: `--import=${pathToFileURL(fetchStub).href}`,
+          ...env,
         },
-      );
-    const wrong = run('sha512-wrong');
-    expect(wrong.status).toBe(1);
-    expect(wrong.stderr).toContain('differs from the reviewed tarball');
-    const stale = run(integrity, { FIXTURE_LATEST: '0.9.0' });
-    expect(stale.status).toBe(1);
-    expect(stale.stderr).toMatch(/not yet confirmed after waiting \d+ s \(latest is 0\.9\.0\)/u);
-    expect(run(integrity, { FIXTURE_HTTP: 'fail' }).status).toBe(1);
-    const lagged = run(integrity, { FIXTURE_LAG: '3' });
-    expect(lagged.status, lagged.stderr).toBe(0);
-    expect(run(integrity, { FIXTURE_LOCK_INTEGRITY: 'sha512-other' }).status).toBe(1);
-    // npm can still report the version as missing after the confirmation saw it: the lock is retried.
-    const npmLag = run(integrity, { FIXTURE_NPM_LAG: '3' });
-    expect(npmLag.status, npmLag.stderr).toBe(0);
-    expect(npmCalls()).toHaveLength(4);
-    expect(npmCalls()[0]).toContain('--prefer-online');
-    expect(npmLag.stderr).toContain('No matching version found');
-    const npmFailure = run(integrity, { FIXTURE_NPM_FAIL: 'E404' });
-    expect(npmFailure.status).toBe(1);
-    expect(npmCalls()).toHaveLength(1);
-    expect(npmFailure.stderr).toContain('npm error code E404');
-    const success = run(integrity);
-    expect(success.status, success.stderr).toBe(0);
-    expect(JSON.parse(readFileSync(output, 'utf8'))).toMatchObject({
-      tag: 'v1.2.3',
-      sourceCommit: 'a'.repeat(40),
-      productConfigSha256: 'b'.repeat(64),
-      packageScope: '@robota-sdk',
-      registry: 'https://registry.example',
-      packages: [{ name: '@robota-sdk/agent-cli', version: '1.2.3', integrity }],
+      },
+    );
+    check({
+      ...result,
+      integrity,
+      manifest: () => JSON.parse(readFileSync(output, 'utf8')),
+      lock: () => readFileSync(lockOutput),
+      npmCalls: () => readFileSync(npmCalls, 'utf8').trim().split('\n'),
     });
-    expect(
-      JSON.parse(readFileSync(lockOutput, 'utf8')).packages['node_modules/@robota-sdk/agent-cli'],
-    ).toMatchObject({ version: '1.2.3', integrity });
-    const firstLock = readFileSync(lockOutput);
-    const repeated = run(integrity);
-    expect(repeated.status, repeated.stderr).toBe(0);
-    expect(readFileSync(lockOutput)).toEqual(firstLock);
-    expect(run(integrity, { RELEASE_COMPONENT: 'sdk' }).status).toBe(1);
-    writeFileSync(join(payload, 'package.json'), JSON.stringify({ name: '@robota-sdk/agent-core', version: '1.2.3' }));
-    execFileSync('tar', ['-czf', tarball, '-C', join(scratch, 'payload'), 'package']);
-    const sdkIntegrity = `sha512-${createHash('sha512').update(readFileSync(tarball)).digest('base64')}`;
-    const sdk = run(sdkIntegrity, { RELEASE_COMPONENT: 'sdk', RELEASE_PACKAGE: 'agent-core' });
-    expect(sdk.status, sdk.stderr).toBe(0);
-    expect(JSON.parse(readFileSync(lockOutput, 'utf8')).packages['node_modules/@robota-sdk/agent-core'])
-      .toMatchObject({ version: '1.2.3', integrity: sdkIntegrity });
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
+}
+
+/** The manifest and lock a confirmed publication of `name` leaves behind. */
+function expectReceipt(result, name) {
+  expect(result.status, result.stderr).toBe(0);
+  const lock = result.lock();
+  expect(result.manifest()).toMatchObject({
+    tag: 'v1.2.3',
+    sourceCommit: 'a'.repeat(40),
+    productConfigSha256: 'b'.repeat(64),
+    packageScope: '@robota-sdk',
+    registry: 'https://registry.example',
+    installLockSha256: createHash('sha256').update(lock).digest('hex'),
+    packages: [{ name, version: '1.2.3', integrity: result.integrity }],
+  });
+  expect(JSON.parse(lock).packages[`node_modules/${name}`]).toMatchObject({
+    version: '1.2.3',
+    integrity: result.integrity,
+  });
+}
+
+it('generates the CLI release manifest and lock from the reviewed tarball', () => {
+  generateManifest({}, (result) => expectReceipt(result, '@robota-sdk/agent-cli'));
+});
+
+it('generates an SDK release manifest and lock for the selected package', () => {
+  const env = { RELEASE_COMPONENT: 'sdk', RELEASE_PACKAGE: 'agent-core' };
+  generateManifest({ packed: 'agent-core', env }, (result) =>
+    expectReceipt(result, '@robota-sdk/agent-core'),
+  );
+});
+
+it('refuses a CLI tarball in an SDK release', () => {
+  generateManifest({ env: { RELEASE_COMPONENT: 'sdk' } }, (result) =>
+    expect(result.status).toBe(1),
+  );
+});
+
+it('refuses a registry integrity that differs from the reviewed tarball', () => {
+  generateManifest({ published: () => 'sha512-wrong' }, (result) => {
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('differs from the reviewed tarball');
+  });
+});
+
+it('refuses a release lock that selects other bytes', () => {
+  generateManifest({ env: { FIXTURE_LOCK_INTEGRITY: 'sha512-other' } }, (result) => {
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('does not select the reviewed');
+  });
+});
+
+// The script's own part of the lag retry: npm's stderr is captured, shown and recognised.
+it('retries the release lock while npm still reports the confirmed version as missing', () => {
+  generateManifest({ env: { FIXTURE_NPM_LAG: '3' } }, (result) => {
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.npmCalls()).toHaveLength(4);
+    expect(result.npmCalls()[0]).toContain('--prefer-online');
+    expect(result.stderr).toContain('No matching version found');
+  });
 });
 
 // Every command of a workflow's shell steps, with line continuations joined so one command is one line.

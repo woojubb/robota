@@ -27,9 +27,13 @@ function Page({ start }: { start: IAgentView }) {
     <KnowledgeTab agent={agent} onChange={(change) => setAgent((now) => ({ ...now, ...change }))} />
   );
 }
+const words = createWords('en', en, {
+  zone: 'UTC',
+  now: () => Date.parse('2026-12-19T12:00:00.000Z'),
+});
 const open = (knowledge: IKnowledgeView[] = [hours, prices]) =>
   render(
-    <WordsContext value={createWords('en', en)}>
+    <WordsContext value={words}>
       <Page start={agentView({ knowledge })} />
     </WordsContext>,
   );

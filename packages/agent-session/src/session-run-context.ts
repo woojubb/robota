@@ -1,3 +1,4 @@
+import type { TTrackBackgroundHook } from './background-hooks.js';
 import type { ContextWindowTracker } from './context-window-tracker.js';
 import type { TSessionLogData } from './session-logger.js';
 import type { ISessionOptions } from './session-types.js';
@@ -30,6 +31,8 @@ export interface IRunContext {
   contextTracker: ContextWindowTracker;
   hooks: Record<string, unknown> | undefined;
   hookTypeExecutors: readonly IHookTypeExecutor[];
+  /** Owns the hooks the run fires without awaiting them. */
+  trackBackground?: TTrackBackgroundHook;
   sessionStartStdout: string;
   log: (event: string, data: TSessionLogData) => void;
   /** Abort must not rewrite history. `hookTraceEnv` is the prompt's, for PreCompact. */

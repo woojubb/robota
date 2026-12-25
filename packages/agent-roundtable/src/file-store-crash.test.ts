@@ -1,16 +1,60 @@
-import { spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { build } from 'esbuild';
+import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { FileConversationStore } from './node';
 import type { FileStoreCheckpoint } from './node';
 import type { ConversationClaim } from './store-types';
 
 const packageRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
-const child = join(packageRoot, 'src', 'file-store-crash-child.ts');
 const roots: string[] = [];
+
+/** The child as plain JavaScript, built once, so no case waits for a loader before the kill. */
+let child: string;
+let built: string;
+
+beforeAll(async () => {
+  built = await mkdtemp(join(tmpdir(), 'roundtable-crash-child-'));
+  child = join(built, 'child.cjs');
+  await build({
+    entryPoints: [join(packageRoot, 'src', 'file-store-crash-child.ts')],
+    outfile: child,
+    bundle: true,
+    platform: 'node',
+    format: 'cjs',
+    logLevel: 'error',
+  });
+});
+
+afterAll(() => rm(built, { recursive: true, force: true }));
+
+/** Starts the built child with only what it reads, and ends it with the test if it is still running. */
+function startChild(env: Record<string, string>) {
+  return new Promise<{ killed: boolean; status: number | null; stderr: string }>((resolve) => {
+    // Windows cannot start a process without its system directory.
+    const platform = process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {};
+    const running = execFile(
+      process.execPath,
+      [child],
+      { env: { ...platform, ...env } },
+      (_error, stdout, stderr) => {
+        // Windows has no signals: killing a process ends it abnormally with no signal, no reply and
+        // no error text.
+        const killed =
+          running.signalCode === 'SIGKILL' ||
+          (process.platform === 'win32' &&
+            running.exitCode !== 0 &&
+            stdout === '' &&
+            stderr === '');
+        resolve({ killed, status: running.exitCode, stderr });
+      },
+    );
+    onTestFinished(() => void running.kill('SIGKILL'));
+  });
+}
 
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
@@ -37,26 +81,12 @@ function run(
   killAt: FileStoreCheckpoint | '',
   claim?: ConversationClaim,
 ) {
-  const result = spawnSync(process.execPath, ['--import', 'tsx', child], {
-    cwd: packageRoot,
-    env: {
-      ...process.env,
-      STORE_ROOT: root,
-      STORE_OPERATION: operation,
-      STORE_KILL_AT: killAt,
-      STORE_CLAIM: JSON.stringify(claim ?? null),
-    },
-    encoding: 'utf8',
-    timeout: 60_000,
+  return startChild({
+    STORE_ROOT: root,
+    STORE_OPERATION: operation,
+    STORE_KILL_AT: killAt,
+    STORE_CLAIM: JSON.stringify(claim ?? null),
   });
-  // Windows has no signals: killing a process ends it abnormally with no signal, no reply and no error text.
-  const killed =
-    result.signal === 'SIGKILL' ||
-    (process.platform === 'win32' &&
-      result.status !== 0 &&
-      result.stdout === '' &&
-      result.stderr === '');
-  return { killed, status: result.status, stderr: result.stderr };
 }
 
 const isScratch = (name: string): boolean => name.startsWith('.tmp-');
@@ -79,7 +109,7 @@ async function scratch(root: string, ...path: string[]): Promise<string[]> {
 describe('FileConversationStore after a real process kill', () => {
   it('lets the child finish when nothing kills it', async () => {
     const { root, claim } = await acknowledged();
-    const done = run(root, 'commit', '', claim);
+    const done = await run(root, 'commit', '', claim);
     expect(done.status, done.stderr).toBe(0);
     expect(await reopen(root).load('room')).toMatchObject({ revision: 2, state: { step: 2 } });
   });
@@ -88,7 +118,7 @@ describe('FileConversationStore after a real process kill', () => {
     'a commit killed at %s leaves no revision, a scratch file nobody reads, and a clean retry',
     async (point) => {
       const { root, claim } = await acknowledged();
-      expect(run(root, 'commit', point, claim).killed).toBe(true);
+      expect((await run(root, 'commit', point, claim)).killed).toBe(true);
       const store = reopen(root);
       expect(await store.load('room')).toMatchObject({ revision: 1, state: { step: 1 } });
       expect(await store.lookupOperation('room', 'victim')).toBeUndefined();
@@ -109,7 +139,7 @@ describe('FileConversationStore after a real process kill', () => {
 
   it('a commit killed after the link is found once, by load and by receipt', async () => {
     const { root, claim } = await acknowledged();
-    expect(run(root, 'commit', 'linked', claim).killed).toBe(true);
+    expect((await run(root, 'commit', 'linked', claim)).killed).toBe(true);
     const store = reopen(root);
     expect(await store.load('room')).toMatchObject({ revision: 2, state: { step: 2 } });
     const receipt = await store.lookupOperation('room', 'victim');
@@ -128,7 +158,7 @@ describe('FileConversationStore after a real process kill', () => {
     'a renewal killed at %s leaves the highest generation authoritative',
     async (point) => {
       const { root, claim } = await acknowledged();
-      expect(run(root, 'renew', point, claim).killed).toBe(true);
+      expect((await run(root, 'renew', point, claim)).killed).toBe(true);
       const store = reopen(root);
       const renewed = await store.renew(claim, 1_000);
       expect(renewed.fence).toBe(claim.fence);
@@ -144,7 +174,7 @@ describe('FileConversationStore after a real process kill', () => {
   ])('a claim killed at %s never has its fence issued twice', async (point, nextFence) => {
     const { root, claim } = await acknowledged();
     await reopen(root).release(claim);
-    expect(run(root, 'claim', point).killed).toBe(true);
+    expect((await run(root, 'claim', point)).killed).toBe(true);
     let now = Date.now();
     const store = reopen(root, () => now);
     if (point === 'claim-linked') {

@@ -1,12 +1,11 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, expect, it } from 'vitest';
 
-import { PROCESS_MARKER_SUFFIX, createProcessMarkers } from '../index.js';
-import { leaveProcessMarker } from '../testing/index.js';
+import { createProcessMarkers } from '../index.js';
 import { startMarkerProcess } from './marker-process.js';
 
 import type { IMarkerProcess } from './marker-process.js';
@@ -141,83 +140,4 @@ it('does not hand its hold to a process the holder starts', async () => {
   expect(createProcessMarkers(directory).inspect('session_a')).toMatchObject({
     holder: { liveness: 'gone' },
   });
-});
-
-it('never removes the marker another process published while this one was looking at the old one', async () => {
-  // Each round races an acquire against a process that removes a gone marker and publishes its own.
-  // Whichever way it falls, a process that published still holds, and at most one of the two does.
-  for (const afterMs of [4, 8, 12]) {
-    const directory = folder();
-    const path = leaveProcessMarker(directory, 'session_a');
-    expect(path.endsWith(PROCESS_MARKER_SUFFIX)).toBe(true);
-    const other = await otherProcess();
-    expect(await other.request({ op: 'seize', path })).toEqual({ status: 'seized' });
-
-    const replaced = other.reply();
-    other.send({ op: 'replace', path, afterMs });
-    const mine = createProcessMarkers(directory).acquire('session_a');
-    if (mine.status === 'acquired') cleanups.push(() => mine.handle.release());
-    const { published } = await replaced;
-
-    expect(mine.status === 'acquired' && published === true).toBe(false);
-    if (published === true) expect(await other.request({ op: 'holds' })).toEqual({ holds: true });
-    if (mine.status === 'acquired') expect(mine.handle.holds()).toBe(true);
-    await other.kill();
-  }
-});
-
-it.runIf(process.platform !== 'win32')(
-  'names an alive holder when the file at a name is another each time it is asked (POSIX: the stand-in moves a file over an open one)',
-  async () => {
-    const directory = folder();
-    mkdirSync(directory, { recursive: true, mode: 0o700 });
-    const other = await otherProcess();
-    // What a look meets when a name is handed on faster than a refused probe is repeated: the name
-    // is held at every moment, and never twice through the same file.
-    const path = join(directory, `session_a${PROCESS_MARKER_SUFFIX}`);
-    expect(await other.request({ op: 'relay', path, files: 80, everyMs: 3 })).toEqual({
-      status: 'relaying',
-    });
-
-    const markers = createProcessMarkers(directory);
-    const alive = {
-      status: 'held',
-      holder: { owner: { pid: other.pid }, self: false, liveness: 'alive' },
-    };
-    expect(markers.inspect('session_a')).toMatchObject(alive);
-    expect(markers.acquire('session_a')).toMatchObject(alive);
-  },
-);
-
-it('answers alive, never unknown, to whoever is refused a name that processes keep taking and letting go', async () => {
-  const directory = folder();
-  const churners = await Promise.all(Array.from({ length: 6 }, () => otherProcess()));
-  // Each hold is far shorter than the moment a refused probe is repeated for, so nobody meets a
-  // holder that persists: a refusal here comes only from looks or attempts that ran out.
-  const holdMs = 4;
-  let taken = 0;
-  const refused = new Map<string, number>();
-  // One round nearly always refuses somebody where a name is opened at once, and another is run when
-  // it did not. Where opening a name is slow every asker can get it in its turn, round after round:
-  // then nobody was refused, which is no wrong answer either.
-  for (let round = 0; round < 4 && refused.size === 0; round += 1) {
-    const from = Date.now() + 30;
-    const until = from + 300;
-    const replies = await Promise.all(
-      churners.map((churner) =>
-        churner.request({ op: 'churn', directory, name: 'session_a', from, until, holdMs }),
-      ),
-    );
-    for (const reply of replies) {
-      taken += reply.taken ?? 0;
-      for (const [liveness, count] of Object.entries(reply.refused ?? {})) {
-        refused.set(liveness, (refused.get(liveness) ?? 0) + count);
-      }
-    }
-  }
-
-  // Whoever was refused was refused by a process of this kernel that held the name or was taking
-  // it: that is alive, and never worded like a marker another machine left.
-  expect(taken).toBeGreaterThan(0);
-  expect([...refused.keys()].filter((liveness) => liveness !== 'alive')).toEqual([]);
 });

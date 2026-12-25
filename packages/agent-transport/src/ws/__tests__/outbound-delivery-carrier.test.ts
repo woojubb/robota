@@ -8,6 +8,7 @@
 
 import { createTestInteractiveSession } from '@robota-sdk/agent-interface/session/testing';
 import { createSessionMessageHandler } from '../../index';
+import { setImmediate } from 'node:timers/promises';
 import { describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 
@@ -16,7 +17,10 @@ import { DEFAULT_MAX_PENDING_BYTES, DEFAULT_MAX_PENDING_MS } from '../../index';
 
 import type { IInteractiveSession } from '@robota-sdk/agent-interface/session';
 
-/** Collect unhandled rejections while `run` executes, then drain the queue Node reports them on. */
+/**
+ * Collect the rejections nobody handled while `run` executes. Node reports one as soon as the
+ * microtasks that led to it are done, so before it runs the next immediate.
+ */
 async function withUnhandledRejectionCapture(run: () => void | Promise<void>): Promise<unknown[]> {
   const captured: unknown[] = [];
   const existing = process.listeners('unhandledRejection');
@@ -27,7 +31,7 @@ async function withUnhandledRejectionCapture(run: () => void | Promise<void>): P
   process.on('unhandledRejection', collect);
   try {
     await run();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await setImmediate();
   } finally {
     process.off('unhandledRejection', collect);
     for (const listener of existing)
@@ -73,17 +77,15 @@ describe('WsSessionDelivery + the outbound boundary', () => {
     const detachSink = vi.fn();
     delivery.bindSinkDetach(detachSink);
 
-    let releaseCommand: (() => void) | undefined;
-    const gate = new Promise<void>((resolve) => {
-      releaseCommand = resolve;
-    });
+    const gate = Promise.withResolvers<void>();
+    let command: Promise<unknown> | undefined;
     const executed: string[] = [];
     const session: IInteractiveSession = createTestInteractiveSession({
       executeCommand: (name: string) =>
-        gate.then(() => {
+        (command = gate.promise.then(() => {
           executed.push(name);
           return { success: true, message: 'done' };
-        }),
+        })),
     } as Partial<IInteractiveSession>);
 
     const handler = createSessionMessageHandler({ session, deliver: delivery.deliver });
@@ -92,7 +94,9 @@ describe('WsSessionDelivery + the outbound boundary', () => {
     const rejections = await withUnhandledRejectionCapture(async () => {
       handler.onMessage(JSON.stringify({ type: 'command', name: 'status' }));
       close();
-      releaseCommand?.();
+      gate.resolve();
+      // The handler was waiting for the command before this is, so its reply comes first.
+      await command;
     });
 
     expect(rejections).toEqual([]);

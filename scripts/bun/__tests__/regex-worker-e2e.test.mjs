@@ -7,20 +7,29 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import {
+  assertHostileRun,
   parseProcessTable,
   regexWorkflow,
   runRegexWorkerE2e,
+  workerProcesses,
 } from '../../../packages/agent-cli/scripts/e2e-regex-worker.mjs';
 
-// The compiled-binary case needs Bun to run for real (CI's Build Bun jobs). Its verdicts do not: these stand-in
-// executables behave as the packaged CLI does for one workflow run, and each broken one must be refused.
+// The compiled-binary case needs Bun to run for real (CI's Build Bun jobs). Its verdicts do not: they are checked
+// on built run records, and the runs themselves against stand-in executables that behave as the packaged CLI does.
 
-/** A stand-in for the packaged CLI, in the way `mode` says the regex worker behaves on the hostile run. */
-function fakeCli(mode, pidLog) {
-  return `#!${process.execPath}
+const shellQuote = (value) => `'${value.replaceAll("'", `'\\''`)}'`;
+
+/**
+ * A stand-in for the packaged CLI, in the way `mode` says the regex worker behaves on the hostile run. It keeps
+ * its worker until `release` exists. The shell line starts Node, whose path a shebang could not carry with a space.
+ */
+function fakeCli(mode, { release, pidLog }) {
+  return `#!/bin/sh
+':' //; exec ${shellQuote(process.execPath)} "$0" "$@"
 const { spawn } = require('node:child_process');
-const { appendFileSync, readFileSync } = require('node:fs');
+const { appendFileSync, existsSync, readFileSync } = require('node:fs');
 const mode = ${JSON.stringify(mode)};
+const release = ${JSON.stringify(release)};
 const pidLog = ${JSON.stringify(pidLog)};
 const args = process.argv.slice(2);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -31,7 +40,7 @@ if (args[0] === '-e') {
   // The regex worker: the real one is this executable started again with a bootstrap that names boundedRegexReplace.
   setTimeout(() => {}, 120000);
 } else if (args[0] === 'trust') {
-  process.stdout.write('Workspace trust: trusted\\n');
+  if (args[1] === 'status') process.stdout.write('Workspace trust: trusted\\n');
 } else if (args[0] === '--configure-provider') {
   process.stdout.write('saved\\n');
 } else if (args[0] === '-p') {
@@ -46,35 +55,16 @@ if (args[0] === '-e') {
       }
       return finish('success', 'Workflow completed in 5ms.\\nOutputs: {\\n  "regex.text": "robota # workers #"\\n}', 0);
     }
-    const reportedLimit = mode === 'remaining-timeout' ? timeoutMs - 1 : mode === 'invalid-timeout' ? timeoutMs + 1 : mode === 'zero-timeout' ? 0 : timeoutMs;
-    const refusal = 'Workflow failed (' + (timeoutMs + 20) + 'ms): regex: Task execution timed out after ' + reportedLimit + 'ms';
-    const startWorker = (options) =>
-      spawn(process.argv[1], ['-e', 'const boundedRegexReplace = 1;'], { stdio: 'ignore', ...options });
-    const stopWorker = async (worker) => {
+    const refusal = 'Workflow failed (' + (timeoutMs + 20) + 'ms): regex: Task execution timed out after ' + timeoutMs + 'ms';
+    const worker = spawn(process.argv[1], ['-e', 'const boundedRegexReplace = 1;'], { stdio: 'ignore', detached: mode === 'leak' });
+    if (mode === 'hang') return;
+    while (!existsSync(release)) await sleep(20);
+    if (mode === 'leak') {
+      worker.unref();
+    } else {
       const gone = new Promise((resolve) => worker.once('exit', resolve));
       worker.kill('SIGKILL');
       await gone;
-    };
-    if (mode === 'hang') {
-      startWorker();
-      return setInterval(() => {}, 1000);
-    }
-    if (mode === 'no-worker') {
-      await sleep(timeoutMs);
-      return finish('error', refusal, 1);
-    }
-    if (mode === 'leak') {
-      const worker = startWorker({ detached: true });
-      worker.unref();
-      await sleep(timeoutMs);
-      return finish('error', refusal, 1);
-    }
-    const worker = startWorker();
-    await sleep(timeoutMs);
-    await stopWorker(worker);
-    if (mode === 'silent-pass') return finish('success', 'Workflow completed in 20ms.\\nOutputs: {}', 0);
-    if (mode === 'crash') {
-      return finish('error', 'Workflow failed (5ms): regex: Isolated regex execution failed', 1);
     }
     return finish('error', refusal, 1);
   })();
@@ -82,22 +72,97 @@ if (args[0] === '-e') {
 `;
 }
 
-// Small limits keep each case to a few seconds; the checks are the same ones the compiled binary is held to.
-const options = { timeoutMs: 600, marginMs: 2500, hostileInput: 'x' };
+const limits = { timeoutMs: 600, marginMs: 2500 };
 
-async function runFake(mode) {
+/** A stand-in in a directory of its own, and the options that leave no verdict to the machine's speed. */
+function standIn(mode) {
   const directory = mkdtempSync(join(tmpdir(), 'regex-worker-fake-'));
-  try {
-    const fake = join(directory, `fake-agent-${mode}`);
-    writeFileSync(fake, fakeCli(mode));
-    chmodSync(fake, 0o755);
-    return await runRegexWorkerE2e(fake, options);
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
+  const fake = join(directory, 'fake-agent');
+  const release = join(directory, 'release');
+  const pidLog = join(directory, 'workers');
+  writeFileSync(fake, fakeCli(mode, { release, pidLog }));
+  chmodSync(fake, 0o755);
+  return {
+    fake,
+    options: {
+      ...limits,
+      hostileInput: 'x',
+      // The stand-in ends only after a sample has seen its worker.
+      listWorkers(binary) {
+        const workers = workerProcesses(binary);
+        if (workers.length > 0) writeFileSync(release, '');
+        return workers;
+      },
+      now: () => 0,
+      schedule: () => () => {},
+    },
+    remove() {
+      if (existsSync(pidLog)) {
+        for (const pid of readFileSync(pidLog, 'utf8').split('\n').map(Number).filter(Boolean)) {
+          try {
+            process.kill(pid, 'SIGKILL');
+          } catch {
+            /* Already gone. */
+          }
+        }
+      }
+      rmSync(directory, { recursive: true, force: true });
+    },
+  };
 }
 
+/** The record of a hostile run that ended in the timeout refusal, with `changes` applied. */
+function hostileRun({ envelope = {}, ...changes } = {}) {
+  return {
+    status: 1,
+    signal: null,
+    stdout: `${JSON.stringify({
+      type: 'result',
+      subtype: 'error',
+      result: 'Workflow failed (620ms): regex: Task execution timed out after 600ms',
+      ...envelope,
+    })}\n`,
+    stderr: '',
+    wallMs: 700,
+    overran: false,
+    workers: new Set([202]),
+    ...changes,
+  };
+}
+
+const refusalAfter = (limit) => ({
+  result: `Workflow failed (620ms): regex: Task execution timed out after ${limit}ms`,
+});
+const judge = (run) => () => assertHostileRun(run, { ...limits, baselineMs: 100 });
+
 describe('regex worker e2e verdicts', () => {
+  it.each([
+    ['the configured timeout', hostileRun()],
+    ['the remaining node deadline', hostileRun({ envelope: refusalAfter(599) })],
+  ])('accepts a refusal that reports %s', (_case, run) => {
+    expect(judge(run)).not.toThrow();
+  });
+
+  it.each([
+    ['a timeout beyond the node deadline', { envelope: refusalAfter(601) }, /against a 600ms/u],
+    ['a timeout of zero', { envelope: refusalAfter(0) }, /against a 600ms/u],
+    ['a hang', { overran: true }, /The hostile run hung/u],
+    [
+      'a crash',
+      { envelope: { result: 'Workflow failed (5ms): regex: Isolated regex execution failed' } },
+      /did not end as the node's timeout refusal/u,
+    ],
+    [
+      'a silent pass',
+      { status: 0, envelope: { subtype: 'success', result: 'Workflow completed in 20ms.' } },
+      /did not end as the node's timeout refusal/u,
+    ],
+    ['no worker child', { workers: new Set() }, /never had a regex worker child process/u],
+    ['a run past its bound', { wallMs: 3201 }, /the bound is 3200ms/u],
+  ])('refuses %s', (_case, changes, verdict) => {
+    expect(judge(hostileRun(changes))).toThrow(verdict);
+  });
+
   it('reads the rows of a process table whose command lines hold line breaks', () => {
     const table = [
       '  101     1 /usr/bin/agent',
@@ -117,40 +182,50 @@ describe('regex worker e2e verdicts', () => {
     expect(workflow.nodes.find((node) => node.nodeType === 'text-replace')?.timeoutMs).toBe(1234);
   });
 
-  describe.skipIf(process.platform === 'win32')('against a stand-in executable', () => {
+  describe.skipIf(process.platform === 'win32')('against real processes', () => {
+    it('finds a process that carries the worker bootstrap', async () => {
+      const held = spawn(
+        process.execPath,
+        ['-e', 'setInterval(() => {}, 1000); // boundedRegexReplace'],
+        { stdio: 'ignore' },
+      );
+      const gone = once(held, 'exit');
+      try {
+        await once(held, 'spawn');
+        expect(workerProcesses(process.execPath)).toContainEqual({
+          pid: held.pid,
+          ppid: process.pid,
+        });
+      } finally {
+        held.kill('SIGKILL');
+        await gone;
+      }
+    });
+
+    it('passes a stand-in that ends the hostile run through a worker it kills', async () => {
+      const { fake, options, remove } = standIn('ok');
+      try {
+        await expect(runRegexWorkerE2e(fake, options)).resolves.toMatch(
+          /^regex-worker=passed; .*leaked=0; recovery=passed$/u,
+        );
+      } finally {
+        remove();
+      }
+    });
+
     it('detects a worker orphaned as soon as its CLI exits', async () => {
-      const directory = mkdtempSync(join(tmpdir(), 'regex-worker-orphan-'));
-      const fake = join(directory, `fake-agent-${process.pid}`);
-      const pidLog = join(directory, 'workers');
-      writeFileSync(fake, fakeCli('orphan', pidLog));
-      chmodSync(fake, 0o755);
+      const { fake, options, remove } = standIn('orphan');
       try {
         await expect(runRegexWorkerE2e(fake, options)).rejects.toThrow(
           /Ordinary run:.*outlived the run/u,
         );
       } finally {
-        if (existsSync(pidLog)) {
-          for (const pid of readFileSync(pidLog, 'utf8')
-            .trim()
-            .split('\n')
-            .map(Number)
-            .filter((value) => value > 0)) {
-            try {
-              process.kill(pid, 'SIGKILL');
-            } catch {
-              /* Already gone. */
-            }
-          }
-        }
-        rmSync(directory, { recursive: true, force: true });
+        remove();
       }
-    }, 60_000);
+    });
 
     it('leaves an unrelated matching worker running', async () => {
-      const directory = mkdtempSync(join(tmpdir(), 'regex-worker-unrelated-'));
-      const fake = join(directory, 'fake-agent');
-      writeFileSync(fake, fakeCli('ok'));
-      chmodSync(fake, 0o755);
+      const { fake, options, remove } = standIn('ok');
       const unrelated = spawn(fake, ['-e', 'const boundedRegexReplace = 1;'], { stdio: 'ignore' });
       try {
         await once(unrelated, 'spawn');
@@ -160,48 +235,43 @@ describe('regex worker e2e verdicts', () => {
         expect(() => process.kill(unrelated.pid, 0)).not.toThrow();
       } finally {
         unrelated.kill('SIGKILL');
-        rmSync(directory, { recursive: true, force: true });
+        remove();
       }
-    }, 60_000);
+    });
 
-    it('passes one that ends the hostile run in the timeout refusal through a worker it kills', async () => {
-      await expect(runFake('ok')).resolves.toMatch(
-        /^regex-worker=passed; .*leaked=0; recovery=passed$/u,
-      );
-    }, 60_000);
-
-    it('accepts a timeout reported as the remaining node deadline', async () => {
-      await expect(runFake('remaining-timeout')).resolves.toMatch(/^regex-worker=passed/u);
-    }, 60_000);
-
-    it('refuses a reported timeout beyond the node deadline', async () => {
-      await expect(runFake('invalid-timeout')).rejects.toThrow(/against a 600ms timeout/u);
-    }, 60_000);
-
-    it('refuses a reported timeout of zero', async () => {
-      await expect(runFake('zero-timeout')).rejects.toThrow(/against a 600ms timeout/u);
-    }, 60_000);
-
-    it('refuses a run that hangs while its worker keeps running', async () => {
-      await expect(runFake('hang')).rejects.toThrow(/The hostile run hung/u);
-    }, 60_000);
-
-    it('refuses a run that ends in a crash instead of the timeout refusal', async () => {
-      await expect(runFake('crash')).rejects.toThrow(/did not end as the node's timeout refusal/u);
-    }, 60_000);
-
-    it('refuses a run whose hostile regex silently completes', async () => {
-      await expect(runFake('silent-pass')).rejects.toThrow(
-        /did not end as the node's timeout refusal/u,
-      );
-    }, 60_000);
-
-    it('refuses a timeout refusal that never had a worker child process', async () => {
-      await expect(runFake('no-worker')).rejects.toThrow(/never had a regex worker child process/u);
-    }, 60_000);
+    it('kills and refuses a run that reaches its limit', async () => {
+      const { fake, options, remove } = standIn('hang');
+      let expire;
+      try {
+        await expect(
+          runRegexWorkerE2e(fake, {
+            ...options,
+            schedule(limit) {
+              expire = limit;
+              return () => {};
+            },
+            // The limit of the run that has a worker expires once that worker is seen.
+            listWorkers(binary) {
+              const workers = workerProcesses(binary);
+              if (workers.length > 0) expire();
+              return workers;
+            },
+          }),
+        ).rejects.toThrow(/The hostile run hung/u);
+      } finally {
+        remove();
+      }
+    });
 
     it('refuses a run that ends while its worker is still running', async () => {
-      await expect(runFake('leak')).rejects.toThrow(/outlived the run/u);
-    }, 60_000);
+      const { fake, options, remove } = standIn('leak');
+      try {
+        await expect(runRegexWorkerE2e(fake, options)).rejects.toThrow(
+          /Hostile run:.*outlived the run/u,
+        );
+      } finally {
+        remove();
+      }
+    });
   });
 });

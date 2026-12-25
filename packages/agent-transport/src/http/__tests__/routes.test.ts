@@ -69,7 +69,8 @@ function createMockSession(overrides?: Partial<IInteractiveSession>) {
   });
 }
 
-function createHonestSession() {
+/** `turn` settles when the session has done a turn's work; by default at once. */
+function createHonestSession(turn: Promise<void> = Promise.resolve()) {
   let executing = false;
   let started = 0;
   const listeners = new Map<string, Set<(data: unknown) => void>>();
@@ -96,7 +97,7 @@ function createHonestSession() {
       if (executing) return stubHandle('queued'); // the real session queues here
       started += 1;
       executing = true;
-      await new Promise((r) => setTimeout(r, 20));
+      await turn;
       executing = false;
       // The route's SSE stream ends on the terminal event, so a session that never emits one
       // would hang the request and the case would fail on a TIMEOUT — a red for the wrong reason,
@@ -497,7 +498,8 @@ describe('HTTP Transport Routes', () => {
     // `submit()`, past a suspension point, which is exactly the race that made the old check
     // unreliable. A request actually in flight is what the refusal is about, so that is what this
     // holds — and it is a stronger statement than the stub was.
-    const { session } = createHonestSession();
+    const turn = Promise.withResolvers<void>();
+    const { session } = createHonestSession(turn.promise);
     const app = createAgentRoutes({
       sessionFactory: () => session,
       // Admission is not under test here, and the reason it is open says so.
@@ -511,6 +513,7 @@ describe('HTTP Transport Routes', () => {
       });
 
     const [first, second] = await Promise.all([post('first'), post('second')]);
+    turn.resolve();
     await Promise.all([first.text(), second.text()]);
 
     expect([first.status, second.status].sort()).toEqual([200, 409]);
@@ -536,7 +539,9 @@ describe('HTTP Transport Routes', () => {
    */
   it('POST /submit tears down + aborts the run when the client disconnects mid-stream', async () => {
     const handlers = new Map<string, Set<(data: unknown) => void>>();
-    let settleSubmit: (() => void) | undefined;
+    const submitted = Promise.withResolvers<void>();
+    const run = Promise.withResolvers<void>();
+    const unsubscribed = Promise.withResolvers<void>();
     const session = createMockSession({
       isExecuting: vi.fn().mockReturnValue(false) as unknown as IInteractiveSession['isExecuting'],
       on: vi.fn((event: string, handler: (data: unknown) => void) => {
@@ -546,12 +551,14 @@ describe('HTTP Transport Routes', () => {
       }) as unknown as IInteractiveSession['on'],
       off: vi.fn((event: string, handler: (data: unknown) => void) => {
         handlers.get(event)?.delete(handler);
+        if ([...handlers.values()].every((set) => set.size === 0)) unsubscribed.resolve();
       }) as unknown as IInteractiveSession['off'],
       // A run that never emits a terminal event on its own — it settles only when abort() is called.
-      submit: vi.fn(
-        () => new Promise<void>((resolve) => (settleSubmit = resolve)),
-      ) as unknown as IInteractiveSession['submit'],
-      abort: vi.fn(() => settleSubmit?.()),
+      submit: vi.fn(() => {
+        submitted.resolve();
+        return run.promise;
+      }) as unknown as IInteractiveSession['submit'],
+      abort: vi.fn(() => run.resolve()),
     });
 
     const app = createAgentRoutes({
@@ -568,9 +575,9 @@ describe('HTTP Transport Routes', () => {
     // Let the handler subscribe + enter the in-flight `submit()`, then cancel the response stream — the
     // Web-standard equivalent of a client disconnecting mid-stream (Hono fires `stream.onAbort`).
     const reader = res.body!.getReader();
-    await new Promise((r) => setTimeout(r, 20));
+    await submitted.promise;
     await reader.cancel();
-    await new Promise((r) => setTimeout(r, 20)); // let onAbort → session.abort() + the finally teardown run
+    await unsubscribed.promise; // onAbort → session.abort() → the finally teardown
 
     expect(session.abort).toHaveBeenCalled(); // onAbort cancelled the run, not just stopped writing
     const onCount = (session.on as unknown as { mock: { calls: unknown[] } }).mock.calls.length;
@@ -741,8 +748,9 @@ describe('two submissions in the same tick', () => {
     // documented as resolving a session per request — the example says "multi-tenant" in as many
     // words. One tenant's turn refused every other tenant's, which is a worse defect than the race
     // it closed: a busy neighbour is not a reason to refuse you.
-    const first = createHonestSession();
-    const second = createHonestSession();
+    const turn = Promise.withResolvers<void>();
+    const first = createHonestSession(turn.promise);
+    const second = createHonestSession(turn.promise);
     let call = 0;
     const app = createAgentRoutes({
       sessionFactory: () => (call++ === 0 ? first.session : second.session),
@@ -756,6 +764,7 @@ describe('two submissions in the same tick', () => {
       });
 
     const both = await Promise.all([post('tenant A'), post('tenant B')]);
+    turn.resolve();
     await Promise.all(both.map((r) => r.text()));
 
     expect(both.map((r) => r.status)).toEqual([200, 200]);
@@ -771,7 +780,8 @@ describe('two submissions in the same tick', () => {
     // requirement is gone rather than documented.
     //
     // RED-PROVED against the WeakSet: [200, 200], and BOTH turns started.
-    const backing = createHonestSession();
+    const turn = Promise.withResolvers<void>();
+    const backing = createHonestSession(turn.promise);
     const app = createAgentRoutes({
       // A new object every call, forwarding to one session — the shape that defeated identity.
       sessionFactory: () => Object.assign(createTestInteractiveSession(), { ...backing.session }),
@@ -785,6 +795,7 @@ describe('two submissions in the same tick', () => {
       });
 
     const both = await Promise.all([post('first'), post('second')]);
+    turn.resolve();
     await Promise.all(both.map((r) => r.text()));
 
     expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
@@ -879,7 +890,8 @@ describe('two submissions in the same tick', () => {
     // The earlier version of this case measured `check → submit → check` and concluded there was no
     // race. It was measuring a `submit` with no suspension point in it — a stub I wrote — so it was
     // reporting on my fixture rather than on the session.
-    const { session, startedTurns } = createHonestSession();
+    const turn = Promise.withResolvers<void>();
+    const { session, startedTurns } = createHonestSession(turn.promise);
     const app = createAgentRoutes({
       sessionFactory: () => session,
       // Admission is not under test here, and the reason it is open says so.
@@ -894,6 +906,7 @@ describe('two submissions in the same tick', () => {
       });
 
     const both = await Promise.all([post('AAAA'), post('BBBB')]);
+    turn.resolve();
     await Promise.all(both.map((r) => r.text()));
 
     expect(
@@ -1084,18 +1097,19 @@ describe('a session that builds itself in the background', () => {
    * `InteractiveSession` has no id until its background initialization finishes, so naming it
    * throws until then. It says when it is ready through `whenInitialized()`.
    */
-  function createStartingSession(initialization: Promise<void>): IHttpTransportSession {
+  function createStartingSession(initialize: () => Promise<void>): IHttpTransportSession {
     const { session } = createHonestSession();
     let ready = false;
-    void initialization.then(
-      () => (ready = true),
-      () => undefined,
-    );
     session.getSession = (() => {
       if (!ready) throw new Error('InteractiveSession not initialized.');
       return { getSessionId: () => 'session_started' };
     }) as IInteractiveSession['getSession'];
-    return Object.assign(session, { whenInitialized: () => initialization });
+    return Object.assign(session, {
+      whenInitialized: async () => {
+        await initialize();
+        ready = true;
+      },
+    });
   }
 
   async function submit(session: IHttpTransportSession): Promise<Response> {
@@ -1111,7 +1125,7 @@ describe('a session that builds itself in the background', () => {
   }
 
   it('serves the first /submit once the session is ready, instead of refusing it', async () => {
-    const session = createStartingSession(new Promise((resolve) => setTimeout(resolve, 10)));
+    const session = createStartingSession(async () => undefined);
 
     const response = await submit(session);
 
@@ -1120,8 +1134,9 @@ describe('a session that builds itself in the background', () => {
   });
 
   it('answers 500 without the reason when the session fails to start', async () => {
-    const failed = Promise.reject(new Error('settings at /home/me/.fixture-state are broken'));
-    const session = createStartingSession(failed);
+    const session = createStartingSession(async () => {
+      throw new Error('settings at /home/me/.fixture-state are broken');
+    });
 
     const response = await submit(session);
     const body = (await response.json()) as { error: string };

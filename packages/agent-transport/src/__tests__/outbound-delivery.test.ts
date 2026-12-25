@@ -7,6 +7,8 @@
  * inbound listener. Guarding only the first would have left six families still escaping.
  */
 
+import { setImmediate } from 'node:timers/promises';
+
 import { createTestInteractiveSession } from '@robota-sdk/agent-interface/session/testing';
 import { describe, expect, it } from 'vitest';
 
@@ -21,6 +23,8 @@ interface ICarrierProbe {
   readonly deliver: TOutboundDeliver;
   readonly delivered: TServerMessage[];
   readonly failures: Array<{ message: string; event: TServerMessage['type'] }>;
+  /** Settles once a failure has been reported. */
+  readonly failed: Promise<void>;
   disconnect: () => void;
 }
 
@@ -28,10 +32,12 @@ interface ICarrierProbe {
 function createCarrierProbe(): ICarrierProbe {
   const delivered: TServerMessage[] = [];
   const failures: Array<{ message: string; event: TServerMessage['type'] }> = [];
+  const failed = Promise.withResolvers<void>();
   let open = true;
   const probe: ICarrierProbe = {
     delivered,
     failures,
+    failed: failed.promise,
     disconnect: () => {
       open = false;
     },
@@ -40,27 +46,32 @@ function createCarrierProbe(): ICarrierProbe {
         if (!open) throw new Error('WebSocket is not open');
         delivered.push(message);
       },
-      (error, event) => failures.push({ message: error.message, event }),
+      (error, event) => {
+        failures.push({ message: error.message, event });
+        failed.resolve();
+      },
     ),
   };
   return probe;
 }
 
 /**
- * Collect unhandled rejections for the duration of `run`. Node reports them on a later tick, so the
- * helper drains the microtask/macrotask queue before restoring the previous listeners.
+ * Collect unhandled rejections until `run` settles or the first of them arrives. Node reports one as
+ * soon as the microtasks that led to it are done, so before it runs the next immediate.
  */
 async function withUnhandledRejectionCapture(run: () => void | Promise<void>): Promise<unknown[]> {
   const captured: unknown[] = [];
+  const leaked = Promise.withResolvers<void>();
   const existing = process.listeners('unhandledRejection');
   for (const listener of existing) process.off('unhandledRejection', listener);
   const collect = (reason: unknown): void => {
     captured.push(reason);
+    leaked.resolve();
   };
   process.on('unhandledRejection', collect);
   try {
-    await run();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await Promise.race([run(), leaked.promise]);
+    await setImmediate();
   } finally {
     process.off('unhandledRejection', collect);
     for (const listener of existing)
@@ -223,6 +234,7 @@ describe('reply families that resolve after the carrier disconnected', () => {
         handler.onMessage(JSON.stringify(family.frame));
         probe.disconnect();
         gate.resolve();
+        await probe.failed;
       });
 
       expect(rejections).toEqual([]);
@@ -295,6 +307,7 @@ describe('reply families that resolve after the carrier disconnected', () => {
       handler.onMessage(JSON.stringify({ type: 'command', name: 'status' }));
       probe.disconnect();
       gate.resolve();
+      await probe.failed;
     });
 
     expect(rejections).toEqual([]);

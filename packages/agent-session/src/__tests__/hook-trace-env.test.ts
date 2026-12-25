@@ -6,6 +6,7 @@
 import { createUserMessage } from '@robota-sdk/agent-core';
 import { describe, expect, it, vi } from 'vitest';
 
+import { BackgroundHooks } from '../background-hooks.js';
 import { CompactionOrchestrator } from '../compaction-orchestrator.js';
 import { directSideCall } from './direct-side-call.js';
 import { ContextWindowTracker } from '../context-window-tracker.js';
@@ -38,7 +39,14 @@ interface ICall {
   readonly arity: number;
 }
 
-function recorder(): { executor: IHookTypeExecutor; calls: ICall[] } {
+interface IRecorder {
+  readonly executor: IHookTypeExecutor;
+  readonly calls: ICall[];
+  /** Handed the hooks the code under test fires without awaiting them. */
+  readonly background: BackgroundHooks;
+}
+
+function recorder(): IRecorder {
   const calls: ICall[] = [];
   const executor = {
     type: 'command',
@@ -48,17 +56,13 @@ function recorder(): { executor: IHookTypeExecutor; calls: ICall[] } {
       return { outcome: 'allow' as const, source: 'command' as const, stdout: '' };
     }),
   } as IHookTypeExecutor;
-  return { executor, calls };
+  return { executor, calls, background: new BackgroundHooks() };
 }
 
 function hooksFor(events: THookEvent[]): THooksConfig {
   return Object.fromEntries(
     events.map((event) => [event, [{ matcher: '', hooks: [{ type: 'command', command: 'noop' }] }]]),
   ) as THooksConfig;
-}
-
-async function flush(): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 function fakeConversationAgent(fail = false): ConversationAgent {
@@ -75,13 +79,13 @@ function fakeConversationAgent(fail = false): ConversationAgent {
   } as unknown as ConversationAgent;
 }
 
-function runContext(agent: ConversationAgent, executor: IHookTypeExecutor, compact = vi.fn(async () => {})): IRunContext {
+function runContext(agent: ConversationAgent, { executor, background }: IRecorder, compact = vi.fn(async () => {})): IRunContext {
   return {
     sessionId: 's', cwd: '/tmp', model: 'm', effort: 'high', agent,
     aiProvider: { name: 'p', chat: vi.fn(), supportsTools: () => true } as unknown as IAIProvider,
     contextTracker: new ContextWindowTracker(() => undefined, false),
     hooks: hooksFor(['UserPromptSubmit', 'PreModelCall', 'PostModelCall', 'Stop', 'StopFailure']) as never,
-    hookTypeExecutors: [executor], sessionStartStdout: '', log: vi.fn(), compact,
+    hookTypeExecutors: [executor], trackBackground: background.track, sessionStartStdout: '', log: vi.fn(), compact,
     persistSession: vi.fn(), getSessionStore: () => false, clearSessionStartStdout: vi.fn(),
   };
 }
@@ -92,11 +96,12 @@ const traced = (classes: IRunTraceContext['subprocessClasses']): IRunTraceContex
 
 describe('prompt hooks', () => {
   it('hand every prompt hook the root span when hooks are enabled', async () => {
-    const { executor, calls } = recorder();
-    await executeRun('hi', undefined, runContext(fakeConversationAgent(), executor), new AbortController().signal, {
+    const recorded = recorder();
+    const { calls, background } = recorded;
+    await executeRun('hi', undefined, runContext(fakeConversationAgent(), recorded), new AbortController().signal, {
       traceContext: traced(['hooks']),
     });
-    await flush();
+    await background.whenSettled();
     expect(calls.map((call) => call.event).sort()).toEqual(['PostModelCall', 'PreModelCall', 'Stop', 'UserPromptSubmit']);
     for (const call of calls) {
       expect(call.trace).toEqual(ROOT);
@@ -105,29 +110,30 @@ describe('prompt hooks', () => {
   });
 
   it('hands StopFailure the root span too', async () => {
-    const { executor, calls } = recorder();
-    await expect(executeRun('hi', undefined, runContext(fakeConversationAgent(true), executor), new AbortController().signal, {
+    const recorded = recorder();
+    const { calls, background } = recorded;
+    await expect(executeRun('hi', undefined, runContext(fakeConversationAgent(true), recorded), new AbortController().signal, {
       traceContext: traced(['hooks']),
     })).rejects.toThrow('provider failed');
-    await flush();
+    await background.whenSettled();
     expect(calls.find((call) => call.event === 'StopFailure')?.trace).toEqual(ROOT);
   });
 
   it('hands nothing when hooks are not enabled or the turn is untraced', async () => {
     for (const traceContext of [traced(['shell']), undefined]) {
-      const { executor, calls } = recorder();
-      await executeRun('hi', undefined, runContext(fakeConversationAgent(), executor), new AbortController().signal,
+      const recorded = recorder();
+      const { calls, background } = recorded;
+      await executeRun('hi', undefined, runContext(fakeConversationAgent(), recorded), new AbortController().signal,
         traceContext ? { traceContext } : undefined);
-      await flush();
+      await background.whenSettled();
       expect(calls.length).toBeGreaterThan(0);
       for (const call of calls) expect(call.trace).toBeUndefined();
     }
   });
 
   it('hands the in-prompt auto compaction the root span', async () => {
-    const { executor } = recorder();
     const compact = vi.fn(async () => {});
-    const ctx = runContext(fakeConversationAgent(), executor, compact);
+    const ctx = runContext(fakeConversationAgent(), recorder(), compact);
     ctx.contextTracker.shouldAutoCompact = () => true;
     await executeRun('hi', undefined, ctx, new AbortController().signal, { traceContext: traced(['hooks']) });
     expect(compact).toHaveBeenCalledWith(expect.any(AbortSignal), ROOT);
@@ -151,7 +157,7 @@ describe('compaction hooks', () => {
 
 describe('post-compaction hook', () => {
   async function runCompact(hookTraceEnv?: typeof ROOT): Promise<unknown[]> {
-    const { executor, calls } = recorder();
+    const { executor, calls, background } = recorder();
     const history = [createUserMessage('x')];
     await compactHistory(undefined, {
       sessionId: 's', cwd: '/tmp', systemMessage: 'sys',
@@ -159,13 +165,13 @@ describe('post-compaction hook', () => {
       aiProvider: {} as IAIProvider,
       compactionOrchestrator: { compact: vi.fn(async () => 'summary') } as never,
       contextTracker: { getContextState: () => ({}), updateFromHistory: vi.fn() } as never,
-      hooks: hooksFor(['PostCompact']) as never, hookTypeExecutors: [executor],
+      hooks: hooksFor(['PostCompact']) as never, hookTypeExecutors: [executor], trackBackground: background.track,
       onCompactCallback: undefined, onCompactEventCallback: undefined,
       trigger: hookTraceEnv ? 'auto' : 'manual',
       ...(hookTraceEnv ? { hookTraceEnv } : {}),
       log: vi.fn(),
     }, undefined);
-    await flush();
+    await background.whenSettled();
     return calls.filter((call) => call.event === 'PostCompact').map((call) => call.trace);
   }
 
@@ -180,7 +186,7 @@ describe('post-compaction hook', () => {
 
 describe('tool hooks', () => {
   function setup() {
-    const { executor, calls } = recorder();
+    const { executor, calls, background } = recorder();
     const enforcer = new PermissionEnforcer({
       sessionId: 's', cwd: '/tmp', getPermissionMode: () => 'bypassPermissions',
       config: {
@@ -193,6 +199,7 @@ describe('tool hooks', () => {
         spinner: vi.fn().mockReturnValue({ stop: vi.fn(), update: vi.fn() }),
       },
       hookTypeExecutors: [executor],
+      trackBackground: background.track,
     });
     const seen: IToolExecutionContext[] = [];
     const tool = {
@@ -204,15 +211,15 @@ describe('tool hooks', () => {
       setEventService: vi.fn(),
     } as never;
     const [wrapped] = enforcer.wrapTools([tool]);
-    return { wrapped: wrapped!, calls, seen };
+    return { wrapped: wrapped!, calls, background, seen };
   }
 
   it('hand Pre/PostToolUse and PermissionDecision the root span, and the body its own span', async () => {
-    const { wrapped, calls, seen } = setup();
+    const { wrapped, calls, background, seen } = setup();
     await wrapped.execute({}, {
       toolName: 'Probe', parameters: {}, executionId: 'c1', shellTraceEnv: BODY, hookTraceEnv: ROOT,
     } as IToolExecutionContext);
-    await flush();
+    await background.whenSettled();
     expect(calls.map((call) => call.event).sort()).toEqual(['PermissionDecision', 'PostToolUse', 'PreToolUse']);
     for (const call of calls) {
       expect(call.trace).toEqual(ROOT);
@@ -222,9 +229,9 @@ describe('tool hooks', () => {
   });
 
   it('hand nothing to a call without a hook value', async () => {
-    const { wrapped, calls } = setup();
+    const { wrapped, calls, background } = setup();
     await wrapped.execute({}, { toolName: 'Probe', parameters: {}, executionId: 'c1' } as IToolExecutionContext);
-    await flush();
+    await background.whenSettled();
     expect(calls).toHaveLength(3);
     for (const call of calls) expect(call.trace).toBeUndefined();
   });

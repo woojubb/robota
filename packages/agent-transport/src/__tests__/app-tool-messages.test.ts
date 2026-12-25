@@ -15,11 +15,11 @@ import {
 } from '../app-tool-messages.js';
 import { MAX_INBOUND_FRAME_BYTES } from '../message-decoders.js';
 import { isObserverMessageType } from '../observer-messages.js';
-import { createOutboundDelivery } from '../outbound-delivery.js';
 import { createSessionMessageHandler } from '../session-message-handler.js';
+import { recordFrames } from './recorded-frames.js';
 
 import type { TOutboundDeliver } from '../outbound-delivery.js';
-import type { TClientMessage, TServerMessage } from '../wire-messages.js';
+import type { TClientMessage } from '../wire-messages.js';
 import type { IToolAppView, IToolExecutionResult } from '@robota-sdk/agent-core';
 import type {
   IInteractiveSession,
@@ -27,11 +27,6 @@ import type {
   ISessionRuntimeTools,
   ISessionToolAppViews,
 } from '@robota-sdk/agent-interface/session';
-
-function collect(): { sent: TServerMessage[]; deliver: TOutboundDeliver } {
-  const sent: TServerMessage[] = [];
-  return { sent, deliver: createOutboundDelivery((m) => sent.push(m), vi.fn()) };
-}
 
 const view: IToolAppView = {
   sourceId: 'files',
@@ -56,6 +51,37 @@ function result(overrides: Partial<IToolExecutionResult> = {}): IToolExecutionRe
   return { success: true, toolName: 'mcp__files__list_files', ...overrides };
 }
 
+/** A tool that runs until its call is cancelled; `invoked` settles with the options it was given. */
+function cancellableTool() {
+  const invoked = Promise.withResolvers<IRuntimeToolInvokeOptions | undefined>();
+  const invokeRuntimeTool = vi.fn(
+    (_name: string, _arguments: unknown, options?: IRuntimeToolInvokeOptions) =>
+      new Promise<IToolExecutionResult>((resolve) => {
+        options?.signal?.addEventListener('abort', () =>
+          resolve(result({ success: false, error: 'cancelled' })),
+        );
+        invoked.resolve(options);
+      }),
+  );
+  return { invokeRuntimeTool, invoked: invoked.promise };
+}
+
+/** Makes another call, answered at once: after anything an earlier call would still have sent. */
+function callOnceMore(deliver: TOutboundDeliver): void {
+  handleAppToolMessage(
+    appSession({ invokeRuntimeTool: vi.fn().mockResolvedValue(result()) }),
+    deliver,
+    {
+      type: 'call-app-tool',
+      requestId: 'later',
+      viewId: 'view-1',
+      name: 'mcp__files__list_files',
+      arguments: {},
+    },
+  );
+}
+const ONLY_THE_LATER_ANSWER = [{ type: 'app_tool_result', requestId: 'later' }];
+
 describe('call-app-tool', () => {
   const call: Extract<TClientMessage, { type: 'call-app-tool' }> = {
     type: 'call-app-tool',
@@ -72,15 +98,17 @@ describe('call-app-tool', () => {
   });
 
   it('invokes interactively for the connection driver and answers the correlated result', async () => {
-    const { sent, deliver } = collect();
+    const { sent, received, deliver } = recordFrames();
     const session = appSession({
-      invokeRuntimeTool: vi.fn().mockResolvedValue(
-        result({ result: { rows: 3 }, parts: [{ type: 'text', text: 'three rows' }] }),
-      ),
+      invokeRuntimeTool: vi
+        .fn()
+        .mockResolvedValue(
+          result({ result: { rows: 3 }, parts: [{ type: 'text', text: 'three rows' }] }),
+        ),
     });
 
     handleAppToolMessage(session, deliver, call, 'attach:7');
-    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    await received(1);
 
     expect(session.readToolAppView).toHaveBeenCalledExactlyOnceWith('view-1');
     expect(session.invokeRuntimeTool).toHaveBeenCalledExactlyOnceWith(
@@ -100,13 +128,15 @@ describe('call-app-tool', () => {
   });
 
   it('names no driver for a connection that has none, and answers a failure without data', async () => {
-    const { sent, deliver } = collect();
+    const { sent, received, deliver } = recordFrames();
     const session = appSession({
-      invokeRuntimeTool: vi.fn().mockResolvedValue(result({ success: false, error: 'Permission denied' })),
+      invokeRuntimeTool: vi
+        .fn()
+        .mockResolvedValue(result({ success: false, error: 'Permission denied' })),
     });
 
     handleAppToolMessage(session, deliver, call);
-    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    await received(1);
 
     expect(session.invokeRuntimeTool).toHaveBeenCalledExactlyOnceWith(
       'mcp__files__list_files',
@@ -114,12 +144,17 @@ describe('call-app-tool', () => {
       { permissionInteraction: 'interactive' },
     );
     expect(sent).toEqual([
-      { type: 'app_tool_result', requestId: 'app-tool-1', success: false, error: 'Permission denied' },
+      {
+        type: 'app_tool_result',
+        requestId: 'app-tool-1',
+        success: false,
+        error: 'Permission denied',
+      },
     ]);
   });
 
   it('answers a refused invocation with a protocol_error carrying the requestId', async () => {
-    const { sent, deliver } = collect();
+    const { received, deliver } = recordFrames();
     const session = appSession({
       invokeRuntimeTool: vi
         .fn()
@@ -127,9 +162,7 @@ describe('call-app-tool', () => {
     });
 
     handleAppToolMessage(session, deliver, call, 'attach:7');
-    await vi.waitFor(() => expect(sent).toHaveLength(1));
-
-    expect(sent).toEqual([
+    expect(await received(1)).toEqual([
       {
         type: 'protocol_error',
         message: 'Another prompt or command is already running.',
@@ -139,7 +172,7 @@ describe('call-app-tool', () => {
   });
 
   it('refuses a call for a view the session no longer holds, without invoking anything', () => {
-    const { sent, deliver } = collect();
+    const { sent, deliver } = recordFrames();
     const session = appSession({ readToolAppView: vi.fn().mockReturnValue(undefined) });
 
     handleAppToolMessage(session, deliver, call, 'attach:7');
@@ -160,7 +193,7 @@ describe('call-app-tool', () => {
     ['a built-in tool', 'Bash'],
     ['a property of the map rather than a tool', 'toString'],
   ])('refuses %s: the view reaches only the tools its own source declared', (_label, name) => {
-    const { sent, deliver } = collect();
+    const { sent, deliver } = recordFrames();
     const session = appSession();
 
     handleAppToolMessage(session, deliver, { ...call, name }, 'attach:7');
@@ -176,15 +209,13 @@ describe('call-app-tool', () => {
   });
 
   it('answers a tool result too large for the channel with a protocol_error instead of the frame', async () => {
-    const { sent, deliver } = collect();
+    const { received, deliver } = recordFrames();
     const session = appSession({
       invokeRuntimeTool: vi.fn().mockResolvedValue(result({ result: 'x'.repeat(2_000) })),
     });
 
     handleAppToolMessage(session, deliver, call, 'attach:7', { maxFrameBytes: 1_000 });
-    await vi.waitFor(() => expect(sent).toHaveLength(1));
-
-    expect(sent).toEqual([
+    expect(await received(1)).toEqual([
       {
         type: 'protocol_error',
         message: 'This app tool result is too large to send.',
@@ -194,85 +225,75 @@ describe('call-app-tool', () => {
   });
 
   it('sends a tool result that fits the limit', async () => {
-    const { sent, deliver } = collect();
+    const { sent, received, deliver } = recordFrames();
     const session = appSession({
       invokeRuntimeTool: vi.fn().mockResolvedValue(result({ result: 'small' })),
     });
 
     handleAppToolMessage(session, deliver, call, 'attach:7', { maxFrameBytes: 1_000 });
-    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    await received(1);
 
     expect(sent[0]).toMatchObject({ type: 'app_tool_result', data: 'small' });
   });
 
   it('keeps the margin the resume bridge needs beneath the inbound limit by default', async () => {
-    const { sent, deliver } = collect();
+    const { sent, received, deliver } = recordFrames();
     const nearLimit = 'x'.repeat(MAX_INBOUND_FRAME_BYTES - 500);
     const session = appSession({
       invokeRuntimeTool: vi.fn().mockResolvedValue(result({ result: nearLimit })),
     });
 
     handleAppToolMessage(session, deliver, call, 'attach:7');
-    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    await received(1);
 
     // Within the inbound limit, but a `seq` stamp added afterwards would carry it past.
     expect(sent[0]).toMatchObject({ type: 'protocol_error' });
   });
 
   it('passes the connection signal to the invocation and answers nobody once it aborts', async () => {
-    const { sent, deliver } = collect();
+    const { received, deliver } = recordFrames();
     const connection = new AbortController();
-    let seen: IRuntimeToolInvokeOptions | undefined;
-    let settled = false;
-    const session = appSession({
-      invokeRuntimeTool: vi.fn(
-        (_name: string, _arguments: unknown, options?: IRuntimeToolInvokeOptions) =>
-          new Promise<IToolExecutionResult>((resolve) => {
-            seen = options;
-            options?.signal?.addEventListener('abort', () => {
-              settled = true;
-              resolve(result({ success: false, error: 'cancelled' }));
-            });
-          }),
-      ),
-    });
+    const { invokeRuntimeTool, invoked } = cancellableTool();
+    const session = appSession({ invokeRuntimeTool });
 
     handleAppToolMessage(session, deliver, call, 'attach:7', { signal: connection.signal });
-    await vi.waitFor(() => expect(seen).toBeDefined());
-    expect(seen?.signal).toBe(connection.signal);
+    expect((await invoked)?.signal).toBe(connection.signal);
     connection.abort();
-    await vi.waitFor(() => expect(settled).toBe(true));
-    // The handler's continuation runs as a microtask of that settlement; a macrotask is past it.
-    await new Promise((resolve) => setImmediate(resolve));
 
-    expect(sent).toEqual([]);
+    callOnceMore(deliver);
+    expect(await received(1)).toMatchObject(ONLY_THE_LATER_ANSWER);
   });
 });
 
 describe('call-app-tool on a connection that is already gone', () => {
   it('answers nobody when the invocation is refused because its signal was already aborted', async () => {
-    const { sent, deliver } = collect();
+    const { received, deliver } = recordFrames();
     const connection = new AbortController();
     connection.abort();
-    let refused = false;
     const session = appSession({
-      invokeRuntimeTool: vi.fn((_name: string, _arguments: unknown, options?: IRuntimeToolInvokeOptions) => {
-        refused = true;
-        return Promise.reject(options?.signal?.reason ?? new Error('aborted'));
-      }),
+      invokeRuntimeTool: vi.fn(
+        (_name: string, _arguments: unknown, options?: IRuntimeToolInvokeOptions) =>
+          Promise.reject(options?.signal?.reason ?? new Error('aborted')),
+      ),
     });
 
     handleAppToolMessage(
       session,
       deliver,
-      { type: 'call-app-tool', requestId: 'c1', viewId: 'view-1', name: 'mcp__files__list_files', arguments: {} },
+      {
+        type: 'call-app-tool',
+        requestId: 'c1',
+        viewId: 'view-1',
+        name: 'mcp__files__list_files',
+        arguments: {},
+      },
       'attach:7',
       { signal: connection.signal },
     );
-    await vi.waitFor(() => expect(refused).toBe(true));
-    await new Promise((resolve) => setImmediate(resolve));
 
-    expect(sent).toEqual([]);
+    callOnceMore(deliver);
+    expect(await received(1)).toMatchObject(ONLY_THE_LATER_ANSWER);
+    expect(session.invokeRuntimeTool).toHaveBeenCalledOnce();
   });
 });
 
@@ -290,7 +311,7 @@ describe('read-app-view', () => {
   });
 
   it('answers the view the session holds under that id', () => {
-    const { sent, deliver } = collect();
+    const { sent, deliver } = recordFrames();
     const readToolAppView = vi.fn().mockReturnValue(view);
     handleAppViewMessage({ readToolAppView }, deliver, read);
     expect(readToolAppView).toHaveBeenCalledExactlyOnceWith('view-1');
@@ -298,7 +319,7 @@ describe('read-app-view', () => {
   });
 
   it('says the view is gone when the session no longer holds it', () => {
-    const { sent, deliver } = collect();
+    const { sent, deliver } = recordFrames();
     handleAppViewMessage({ readToolAppView: () => undefined }, deliver, read);
     expect(sent).toEqual([
       {
@@ -310,7 +331,7 @@ describe('read-app-view', () => {
   });
 
   it('refuses a view whose frame would pass the limit instead of sending it', () => {
-    const { sent, deliver } = collect();
+    const { sent, deliver } = recordFrames();
     const large = { ...view, html: 'x'.repeat(MAX_INBOUND_FRAME_BYTES) };
     handleAppViewMessage({ readToolAppView: () => large }, deliver, read);
     expect(sent).toEqual([
@@ -323,8 +344,12 @@ describe('read-app-view', () => {
   });
 
   it('refuses a frame in the margin the resume bridge needs beneath the inbound limit', () => {
-    const { sent, deliver } = collect();
-    const fixed = JSON.stringify({ type: 'app_view', requestId: 'app-view-1', view: { ...view, html: '' } });
+    const { sent, deliver } = recordFrames();
+    const fixed = JSON.stringify({
+      type: 'app_view',
+      requestId: 'app-view-1',
+      view: { ...view, html: '' },
+    });
     const nearLimit = {
       ...view,
       html: 'x'.repeat(MAX_INBOUND_FRAME_BYTES - Buffer.byteLength(fixed) - 100),
@@ -334,20 +359,28 @@ describe('read-app-view', () => {
   });
 
   it('counts bytes, not characters, against the limit', () => {
-    const { sent, deliver } = collect();
+    const { sent, deliver } = recordFrames();
     // Half the limit in characters, but three bytes each: past the limit once encoded.
     const wide = { ...view, html: '€'.repeat(Math.ceil(MAX_INBOUND_FRAME_BYTES / 2)) };
     handleAppViewMessage({ readToolAppView: () => wide }, deliver, read);
-    expect(sent).toMatchObject([{ type: 'protocol_error', message: 'This app view is too large to send.' }]);
+    expect(sent).toMatchObject([
+      { type: 'protocol_error', message: 'This app view is too large to send.' },
+    ]);
   });
 
   it('holds a channel with a smaller limit to that limit, and still sends what fits', () => {
-    const { sent, deliver } = collect();
+    const { sent, deliver } = recordFrames();
     const medium = { ...view, html: 'x'.repeat(3_000) };
-    handleAppViewMessage({ readToolAppView: () => medium }, deliver, read, { maxFrameBytes: 2_000 });
-    expect(sent).toMatchObject([{ type: 'protocol_error', message: 'This app view is too large to send.' }]);
+    handleAppViewMessage({ readToolAppView: () => medium }, deliver, read, {
+      maxFrameBytes: 2_000,
+    });
+    expect(sent).toMatchObject([
+      { type: 'protocol_error', message: 'This app view is too large to send.' },
+    ]);
 
-    handleAppViewMessage({ readToolAppView: () => medium }, deliver, read, { maxFrameBytes: 4_000 });
+    handleAppViewMessage({ readToolAppView: () => medium }, deliver, read, {
+      maxFrameBytes: 4_000,
+    });
     expect(sent[1]).toMatchObject({ type: 'app_view', requestId: 'app-view-1' });
   });
 });
@@ -357,15 +390,21 @@ describe('through the session message handler', () => {
     session: IInteractiveSession,
     extra: { role?: 'drive' | 'observe'; maxFrameBytes?: number } = {},
   ) {
-    const sent: TServerMessage[] = [];
+    const { sent, received, deliver } = recordFrames();
     const { onMessage, cleanup } = createSessionMessageHandler({
       session,
-      deliver: createOutboundDelivery((message) => sent.push(message), vi.fn()),
+      deliver,
       driverId: 'attach:3',
       ...(extra.role === undefined ? {} : { role: extra.role }),
       ...(extra.maxFrameBytes === undefined ? {} : { maxFrameBytes: extra.maxFrameBytes }),
     });
-    return { sent, send: (message: TClientMessage) => onMessage(JSON.stringify(message)), cleanup };
+    return {
+      sent,
+      received,
+      deliver,
+      send: (message: TClientMessage) => onMessage(JSON.stringify(message)),
+      cleanup,
+    };
   }
 
   const call: TClientMessage = {
@@ -384,7 +423,7 @@ describe('through the session message handler', () => {
 
     drive.send(call);
     drive.send({ type: 'read-app-view', requestId: 'v1', viewId: 'view-1' });
-    await vi.waitFor(() => expect(drive.sent).toHaveLength(2));
+    await drive.received(2);
 
     expect(invokeRuntimeTool).toHaveBeenCalledExactlyOnceWith(
       'mcp__files__list_files',
@@ -418,18 +457,7 @@ describe('through the session message handler', () => {
   });
 
   it('cancels a call still waiting on its prompt when the connection goes away', async () => {
-    let seen: IRuntimeToolInvokeOptions | undefined;
-    let settled = false;
-    const invokeRuntimeTool = vi.fn(
-      (_name: string, _arguments: unknown, options?: IRuntimeToolInvokeOptions) =>
-        new Promise<IToolExecutionResult>((resolve) => {
-          seen = options;
-          options?.signal?.addEventListener('abort', () => {
-            settled = true;
-            resolve(result({ success: false, error: 'denied' }));
-          });
-        }),
-    );
+    const { invokeRuntimeTool, invoked } = cancellableTool();
     const session = createTestInteractiveSession({
       invokeRuntimeTool,
       readToolAppView: vi.fn().mockReturnValue(view),
@@ -437,16 +465,15 @@ describe('through the session message handler', () => {
     const drive = attach(session);
 
     drive.send(call);
-    await vi.waitFor(() => expect(seen?.signal).toBeDefined());
-    expect(seen?.signal?.aborted).toBe(false);
+    const signal = (await invoked)?.signal;
+    expect(signal?.aborted).toBe(false);
 
     drive.cleanup();
 
-    expect(seen?.signal?.aborted).toBe(true);
+    expect(signal?.aborted).toBe(true);
     // The connection is gone: nothing is sent to it for the call it abandoned.
-    await vi.waitFor(() => expect(settled).toBe(true));
-    await new Promise((resolve) => setImmediate(resolve));
-    expect(drive.sent.filter((frame) => frame.type === 'app_tool_result')).toEqual([]);
+    callOnceMore(drive.deliver);
+    expect(await drive.received(1)).toMatchObject(ONLY_THE_LATER_ANSWER);
   });
 
   it('holds app answers to the carrier limit it was given', async () => {

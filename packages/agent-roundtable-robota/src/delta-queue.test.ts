@@ -71,9 +71,9 @@ describe('createDeltaQueue', () => {
       if (text === 'bad') throw failure;
     });
     queue.push('bad');
-    // Long enough for Node to flag any promise in the chain that has no handler attached yet —
-    // a sink failure can arrive a full macrotask before its caller ever calls flush.
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    // Node flags a promise nothing handles before the next turn of the event loop, and a sink can
+    // fail that long before its caller ever calls flush.
+    await new Promise((resolve) => setImmediate(resolve));
     process.off('unhandledRejection', onUnhandledRejection);
     expect(unhandled).toEqual([]);
     await expect(queue.flush()).rejects.toBe(failure);

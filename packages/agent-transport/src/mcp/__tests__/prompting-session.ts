@@ -44,6 +44,8 @@ export interface IPromptingSession {
    * resolves with that prompt's decision.
    */
   foreignTurn(gate: Promise<void>): Promise<unknown>;
+  /** Settles once a prompt has been submitted. */
+  readonly submitted: Promise<void>;
   listeners(event: TInteractiveEventName): number;
   readonly parkedIds: () => string[];
 }
@@ -58,6 +60,7 @@ export function createPromptingSession(): IPromptingSession {
   let active: string | null = null;
   let busy = false;
   let turns: Promise<void> = Promise.resolve();
+  const submitted = Promise.withResolvers<void>();
   const emit = (event: string, data: unknown): void => {
     for (const handler of [...(listeners.get(event) ?? [])])
       (handler as (d: unknown) => void)(data);
@@ -138,6 +141,7 @@ export function createPromptingSession(): IPromptingSession {
         await gate;
         return askPermission('Shell', { command: 'make' });
       }),
+    submitted: submitted.promise,
     listeners: (event) => listeners.get(event)?.size ?? 0,
     parkedIds: () => [...parked.keys()],
     session: Object.assign(createTestInteractiveSession(), {
@@ -219,10 +223,16 @@ export function createPromptingSession(): IPromptingSession {
               toolSummaries: [],
             };
           });
+          submitted.resolve();
           return { turnId: `turn-${++minted}`, completed };
         },
       ),
     }),
   };
   return harness;
+}
+
+/** The session's side of the first tool call it was given: settles when that call has ended. */
+export function firstToolCall({ session }: IPromptingSession): Promise<unknown> {
+  return vi.mocked(session.invokeRuntimeTool).mock.results[0]!.value;
 }

@@ -23,6 +23,7 @@ import {
   assembleImageContext,
   buildImage,
   forbiddenTexts,
+  gitEnvironment,
   leakNeedles,
   removeImage,
   searchImage,
@@ -381,6 +382,7 @@ async function main(): Promise<void> {
       ['-C', source, 'status', '--porcelain', '--untracked-files=no'],
       {
         encoding: 'utf8',
+        env: gitEnvironment(),
       },
     );
     if (dirty.stdout.trim() !== '') {

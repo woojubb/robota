@@ -87,30 +87,42 @@ export function createLocalGitEnvironment(source: Readonly<NodeJS.ProcessEnv>): 
   return environment;
 }
 
-/** Run git for a read that stays local, whatever the repository's own configuration says. */
-export const runLocalGit: TRunGit = (cwd, args) => {
-  // Git receives only the host variables needed to locate Git and its temp/home directories.
-  // Application credentials, provider keys, and arbitrary product variables stay in this process.
-  const env = createLocalGitEnvironment(process.env);
-  return new Promise((resolve) => {
-    // Its own session in secure mode, like every git the product starts.
-    execFileInChildSession(
-      'git',
-      [...LOCAL_ONLY, ...args],
-      { cwd, env, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, maxBuffer: 64 * 1024 },
-      (error, stdout) => {
-        if (error === null) return resolve({ code: 0, stdout: stdout.trim() });
-        const code = (error as { code?: unknown }).code;
-        // A numeric code is git's own answer; anything else (spawn failure, timeout) is no answer.
-        resolve(
-          typeof code === 'number' && error.killed !== true
-            ? { code, stdout: stdout.trim() }
-            : undefined,
-        );
-      },
-    );
-  });
-};
+export interface ILocalGitRunnerOptions {
+  /** How long one git call may take before it is killed and counts as no answer; `0` sets no bound. */
+  readonly timeoutMs?: number;
+  /** Git settings for the child, added over the variables the runner lets through. */
+  readonly gitEnvironment?: Readonly<NodeJS.ProcessEnv>;
+}
+
+/** A git runner for reads that stay local, whatever the repository's own configuration says. */
+export function createLocalGitRunner(options: ILocalGitRunnerOptions = {}): TRunGit {
+  const { timeoutMs = GIT_TIMEOUT_MS, gitEnvironment } = options;
+  return (cwd, args) => {
+    // Git receives only the host variables needed to locate Git and its temp/home directories.
+    // Application credentials, provider keys, and arbitrary product variables stay in this process.
+    const env = { ...createLocalGitEnvironment(process.env), ...gitEnvironment };
+    return new Promise((resolve) => {
+      // Its own session in secure mode, like every git the product starts.
+      execFileInChildSession(
+        'git',
+        [...LOCAL_ONLY, ...args],
+        { cwd, env, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 64 * 1024 },
+        (error, stdout) => {
+          if (error === null) return resolve({ code: 0, stdout: stdout.trim() });
+          const code = (error as { code?: unknown }).code;
+          // A numeric code is git's own answer; anything else (spawn failure, timeout) is no answer.
+          resolve(
+            typeof code === 'number' && error.killed !== true
+              ? { code, stdout: stdout.trim() }
+              : undefined,
+          );
+        },
+      );
+    });
+  };
+}
+
+export const runLocalGit: TRunGit = createLocalGitRunner();
 
 function realpath(target: string): string | undefined {
   try {

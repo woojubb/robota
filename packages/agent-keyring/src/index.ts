@@ -28,7 +28,13 @@ export {
   unlockWithPassphrase,
   unlockWithRecoveryKey,
 } from './keyring.js';
-export type { ICreateKeyringOptions, ICreatedKeyring, TKeyringCredential } from './keyring.js';
+export type {
+  ICreateKeyringOptions,
+  ICreatedKeyring,
+  IPassphraseSlotOptions,
+  TKeyringCredential,
+} from './keyring.js';
+export type { IScryptParameters } from './kdf.js';
 
 export type { IReadKeys } from './read-keys.js';
 export { openOwnerHandover } from './owner-handover.js';

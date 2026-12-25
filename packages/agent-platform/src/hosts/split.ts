@@ -13,6 +13,7 @@ import type {
   IAdmissionPolicy,
   IDirectoryOptions,
   IRecordStorage,
+  TDefer,
   TReportError,
 } from '../application/ports.js';
 import type { TClock } from '../kernel/clock.js';
@@ -42,6 +43,8 @@ export interface IDataHostOptions {
   memberCeilings?: IMemberCeilings;
   /** Finished runs older than this many days are deleted by the recovery sweep; absent keeps them. */
   runRetentionDays?: number;
+  /** Takes each webhook delivery a run change starts, which the command that changed the run does not wait for. */
+  defer?: TDefer;
   clock?: TClock;
   report?: TReportError;
 }
@@ -71,6 +74,7 @@ export function createDataHost(options: IDataHostOptions): {
     ...(secretBox ? { secretBox } : {}),
     ...(options.webhookFetch ? { send: options.webhookFetch } : {}),
     ...(options.clock ? { clock: options.clock } : {}),
+    ...(options.defer ? { defer: options.defer } : {}),
     ...(options.report ? { report: options.report } : {}),
   });
   const ledger = new Ledger(options.storage, {

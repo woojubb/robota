@@ -236,15 +236,18 @@ describe('the webhook check the guide shows', () => {
     }
   });
 
-  it('agrees with it in Python', async ({ skip }) => {
-    const python = await exec('python3', ['--version']).catch(() => undefined);
-    if (!python) skip();
+  // Without Python the test fails: this program is what we show.
+  it('agrees with it in Python', async () => {
+    const python = process.platform === 'win32' ? 'python' : 'python3';
     const all = await cases();
     const program = `${WEBHOOK_CHECK_PYTHON}
 import json, sys
 print(json.dumps([is_from_platform(sys.argv[1], h, b.encode()) for _, h, b in json.loads(sys.argv[2])]))`;
     const input = JSON.stringify(all.map(([name, header, text]) => [name, header ?? null, text]));
-    const { stdout } = await exec('python3', ['-c', program, secret, input]);
+    // -I and the bare environment keep the machine's own Python settings out.
+    const { stdout } = await exec(python, ['-I', '-c', program, secret, input], {
+      env: { PATH: process.env.PATH },
+    });
     expect(JSON.parse(stdout)).toEqual(all.map(([name]) => name === 'good'));
   });
 });

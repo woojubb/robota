@@ -133,6 +133,7 @@ export class CaseBook {
   private readonly now: () => Date;
   private readonly withWriteLock: ICaseBookOptions['withWriteLock'];
   private tail: Promise<unknown> = Promise.resolve();
+  private sequence = 0;
 
   constructor(options: ICaseBookOptions) {
     this.store = options.store;
@@ -156,6 +157,13 @@ export class CaseBook {
 
   private stamp(): string {
     return this.now().toISOString();
+  }
+
+  /** Cases touched in the same millisecond are listed by id, so an id carries the order it was made in. */
+  private mint(): string {
+    this.sequence += 1;
+    const order = (this.sequence % 36 ** 6).toString(36).padStart(6, '0');
+    return `case-${order}${crypto.randomUUID().replaceAll('-', '')}`;
   }
 
   /** One write at a time, so two calls in one turn cannot both pass a check the other changes. */
@@ -215,7 +223,7 @@ export class CaseBook {
         );
       const at = this.stamp();
       const opened: ICase = {
-        id: `case-${crypto.randomUUID().replaceAll('-', '')}`,
+        id: this.mint(),
         title,
         origin: { source, ...(connectorId !== undefined && { connectorId }) },
         state: 'open',
