@@ -441,6 +441,7 @@ describe('App session-switch channel ownership', () => {
     );
 
     await press(stdin, '\r');
+    expect(created[0]!.stop).toHaveBeenCalledTimes(1);
     unmount();
     await settle(() => releaseStop?.());
 
@@ -629,6 +630,7 @@ describe('App session-switch channel ownership', () => {
       expect(lastFrame()).toContain('1 background job is still running and will be stopped');
       await press(stdin, '\r');
 
+      expect(said(initial)).toContain('session not switched');
       expect(initial.stop).not.toHaveBeenCalled();
       expect(createChannel).toHaveBeenCalledTimes(1);
     });
@@ -669,6 +671,7 @@ describe('App session-switch channel ownership', () => {
       expect(initial.stop).not.toHaveBeenCalled();
       await press(stdin, 'n');
 
+      expect(said(initial)).toContain('session not switched');
       expect(initial.stop).not.toHaveBeenCalled();
       expect(createChannel).toHaveBeenCalledTimes(1);
     });
@@ -685,6 +688,7 @@ describe('App session-switch channel ownership', () => {
 
       // The new question is its own: the earlier yes does not carry into it.
       await press(stdin, '\r');
+      expect(said(initial)).toContain('session not switched');
       expect(initial.stop).not.toHaveBeenCalled();
       expect(createChannel).toHaveBeenCalledTimes(1);
     });

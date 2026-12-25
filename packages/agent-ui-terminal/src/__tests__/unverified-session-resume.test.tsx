@@ -41,6 +41,7 @@ import type {
 const DOWN = '\x1b[B';
 const LEFT = '\x1b[D';
 const ENTER = '\r';
+const ESCAPE = '\x1b';
 
 // `session_` ids list by the part after it: 11111111 and 22222222.
 const VERIFIED_ID = 'session_11111111-aaaa';
@@ -527,7 +528,7 @@ describe('resuming an unverified record from the picker', () => {
     const view = await openPicker(sealingStore(cwd), requestSessionSwitch, ownerSessions);
     pickerShown(view);
     await press(view.stdin, ENTER);
-    await press(view.stdin, '\u001b');
+    await press(view.stdin, ESCAPE);
     saidInTranscript('Session resume cancelled.');
     expect(ownerSessions.cancelQuestion).toHaveBeenCalledOnce();
     await settle(() => reply({ kind: 'open' }));
@@ -632,11 +633,13 @@ describe('resuming an unverified record from the picker', () => {
     await settle(() => invalidate());
     expect(view.lastFrame()).not.toContain(UNVERIFIED_SESSION_QUESTION);
     await press(view.stdin, 'y');
+    expect(view.lastFrame()).toContain('> y'); // The answer is a letter in the composer now.
     expect(ownerSessions.openAccepted).not.toHaveBeenCalled();
     view.unmount();
   });
 
   it('withdraws an earlier question when the owner connection changes', async () => {
+    driveClock();
     hostSessions = [{ id: UNVERIFIED_ID, cwd, updatedAt: '2026-09-07T00:00:00.000Z', messageCount: 0, preview: '', authorship: 'unverified' }];
     const original: IOwnerSessionDirectory = {
       question: async () => ({ kind: 'accept', digest: DIGEST, questionId: QUESTION_ID, notice: '', question: '' }),
@@ -653,13 +656,17 @@ describe('resuming an unverified record from the picker', () => {
     await view.rerender(<App cwd={cwd} createChannel={createChannel} sessionStore={store} showSessionPickerOnStart requestSessionSwitch={requestSessionSwitch} ownerSessions={replacement} cliAdapter={cliAdapter(join(cwd, 'settings.json'))} />);
     expect(original.cancelQuestion).toHaveBeenCalledOnce();
     expect(view.lastFrame()).not.toContain(UNVERIFIED_SESSION_QUESTION);
+    // The list is back and takes no `y`. The Esc after it is answered, so `y` is not still held.
     await press(view.stdin, 'y');
+    await press(view.stdin, ESCAPE);
+    saidInTranscript('Session resume cancelled.');
     expect(original.openAccepted).not.toHaveBeenCalled();
     expect(replacement.openAccepted).not.toHaveBeenCalled();
     view.unmount();
   });
 
   it('withdraws a local question when the session store changes', async () => {
+    driveClock();
     const firstStore = sealingStore(cwd);
     const secondStore = sealingStore(cwd);
     const view = await openPicker(firstStore);
@@ -668,7 +675,10 @@ describe('resuming an unverified record from the picker', () => {
     questionShown(view);
     await view.rerender(<App cwd={cwd} createChannel={createChannel} sessionStore={secondStore} showSessionPickerOnStart cliAdapter={cliAdapter(join(cwd, 'settings.json'))} />);
     expect(view.lastFrame()).not.toContain(UNVERIFIED_SESSION_QUESTION);
+    // The list is back and takes no `y`. The Esc after it is answered, so `y` is not still held.
     await press(view.stdin, 'y');
+    await press(view.stdin, ESCAPE);
+    saidInTranscript('Session resume cancelled.');
     expect(createChannel).toHaveBeenCalledTimes(1);
     expect(secondStore.adopt).not.toHaveBeenCalled();
     view.unmount();
