@@ -108,22 +108,46 @@ async function goalAfterTurns(started: IHarness, caseId: string, turns: number):
   return goal!;
 }
 
-/** The end of the first turn of the next session the agent opens, as that session reports it. */
-function nextTurnCompleted(started: IHarness): Promise<unknown> {
+/** Hands the next session the agent opens to `prepare` before a run uses it. */
+function onNextSession(started: IHarness, prepare: (session: TPersonalSession) => void): void {
   const { agent } = started.local;
   const open = agent.openSession.bind(agent);
+  vi.spyOn(agent, 'openSession').mockImplementationOnce((extra) => {
+    const session = open(extra);
+    prepare(session);
+    return session;
+  });
+}
+
+/** The end of the first turn of the next session the agent opens, as that session reports it. */
+function nextTurnCompleted(started: IHarness): Promise<unknown> {
   return new Promise((resolve) => {
-    vi.spyOn(agent, 'openSession').mockImplementationOnce((extra) => {
-      const session = open(extra);
+    onNextSession(started, (session) => {
       const submit = session.submit.bind(session);
       vi.spyOn(session, 'submit').mockImplementationOnce((...args) => {
         const submitted = submit(...args);
         resolve(submitted.then((handle) => handle.completed));
         return submitted;
       });
-      return session;
     });
   });
+}
+
+/** Holds the next session the agent opens at its shutdown, when its run has been recorded and reported. */
+function holdNextShutdown(started: IHarness): { reached: Promise<void>; release: () => void } {
+  let reach!: () => void;
+  let release!: () => void;
+  const reached = new Promise<void>((resolve) => (reach = resolve));
+  const released = new Promise<void>((resolve) => (release = resolve));
+  onNextSession(started, (session) => {
+    const shutdown = session.shutdown.bind(session);
+    vi.spyOn(session, 'shutdown').mockImplementationOnce(async (...args) => {
+      reach();
+      await released;
+      return shutdown(...args);
+    });
+  });
+  return { reached, release };
 }
 
 const systemOf = (started: IHarness, request = 0): string =>
@@ -910,6 +934,40 @@ describe('the agent takes a turn on a case once its question is answered', () =>
     expect(harness.model.requests).toHaveLength(5);
   });
 
+  it('continues the case at once when its answer comes after the turn, while its run is closing', async () => {
+    harness = await startHarness();
+    const { opened, item } = await asked(harness);
+    const { cases, goals } = harness.capabilities;
+    const runner = harness.capabilities.runner()!;
+    harness.model.script(
+      {
+        tool: 'CaseAsk',
+        args: { id: opened.id, question: 'Have you changed your login?', options: ['Yes'] },
+      },
+      { text: 'Asked a follow-up.' },
+      { tool: 'CaseClose', args: { id: opened.id, resolution: 'Nothing more to check.' } },
+      { text: 'Closed it.' },
+    );
+    const closing = holdNextShutdown(harness);
+    try {
+      await answer(harness, item.id, 'No');
+      await reachedBy(runner, closing.reached);
+      const [ended] = await goals.list();
+      expect(ended?.status).toBe('done');
+      const next = (await cases.get(opened.id))!.question!.feedItemId;
+      const looks = vi.spyOn(runner, 'runDue');
+      expect((await answer(harness, next, 'Yes')).status).toBe(200);
+      // The answer's own look for due goals is over, and passed by a goal whose run is not.
+      expect(await looks.mock.results[0]!.value).toBe(0);
+    } finally {
+      closing.release();
+    }
+
+    const goal = await goalAfterTurns(harness, opened.id, 2);
+    expect((await goals.runs(goal.id)).map((run) => run.outcome)).toEqual(['done', 'done']);
+    expect((await cases.get(opened.id))!.state).toBe('closed');
+  });
+
   it('continues the case when its answer arrived during a turn that then failed', async () => {
     harness = await startHarness();
     const { opened, item } = await asked(harness);
@@ -1087,6 +1145,9 @@ async function pieces() {
 }
 
 describe('how a case turn is started and run', () => {
+  /** A run that is over already, for the tests that end a turn by hand. */
+  const over = Promise.resolve();
+
   it('gives a turn its own offer tool when the host has offers, and none when it has not', async () => {
     const goals = new GoalBook({ store: createMemoryGoalStore() });
     const cases = new CaseBook({ store: createMemoryCaseStore(), feed: goals });
@@ -1123,7 +1184,7 @@ describe('how a case turn is started and run', () => {
     const later = await cases.ask(opened.id, { question: 'One more?', options: ['Yes'] });
     const answer2 = (await cases.answer(later.item.id, { choice: 'Yes' })).case;
     await goals.finishRun(run, 'done', 'Finished.');
-    expect(await first.ended(goal)).toBe(false);
+    expect(await first.ended(goal, over)).toBe(false);
     expect((await goals.get(goal.id))?.pendingCaseAnswer).toBeUndefined();
     await second.onAnswered(answer2);
     expect((await goals.get(goal.id))?.pendingCaseAnswer).toEqual({
@@ -1507,7 +1568,7 @@ describe('how a case turn is started and run', () => {
     let run = await goals.startRun(goal!.id);
     await turns.shape(goal!);
     await goals.finishRun(run, 'done', 'Done.', { quiet: true });
-    expect(await turns.ended(goal!)).toBe(false);
+    expect(await turns.ended(goal!, over)).toBe(false);
     expect((await goals.get(goal!.id))?.status).toBe('done');
 
     // An answer that comes during the turn was not read by it: the goal is due again, once.
@@ -1517,9 +1578,9 @@ describe('how a case turn is started and run', () => {
     const next = (await cases.answer(item.id, { choice: 'Yes' })).case;
     await turns.onAnswered(next);
     await goals.finishRun(run, 'failed', 'The run failed.');
-    expect(await turns.ended(goal!)).toBe(true);
+    expect(await turns.ended(goal!, over)).toBe(true);
     expect((await goals.get(goal!.id))?.status).toBe('active');
-    expect(await turns.ended(goal!)).toBe(false);
+    expect(await turns.ended(goal!, over)).toBe(false);
     expect(await caseGoals(found.id)).toHaveLength(1);
   });
 

@@ -15,6 +15,7 @@ import { createGoalRunner } from '../runner.js';
 import { createRunList } from '../run-list.js';
 
 import type { TRunSession } from '../run-list.js';
+import type { IGoal } from '../types.js';
 
 const session = (): TRunSession =>
   ({
@@ -37,10 +38,11 @@ describe('waiting for the runs to settle', () => {
       open = resolve;
     });
     const ended = vi
-      .fn<() => Promise<boolean>>()
+      .fn<(goal: IGoal, over: Promise<void>) => Promise<boolean>>()
       // After the first run the goal is due again, once the test lets the kept work go on.
-      .mockImplementationOnce(async () => {
+      .mockImplementationOnce(async (_goal, over) => {
         await opened;
+        await over;
         await goals.runAgain(goal.id);
         return true;
       })
@@ -64,8 +66,8 @@ describe('waiting for the runs to settle', () => {
 
     expect(await runner.runDue()).toBe(1);
     const everything = runner.settled();
-    // The goal's own run is over although its kept work is not. That work asks for the same thing before
-    // it wakes the runner, so it would wait for itself if this covered it.
+    // The goal's own run is over although its kept work is not. That work asks for the same thing, so it
+    // would wait for itself if this covered it.
     await runner.settled(goal.id);
     expect(await outcomes()).toEqual(['done']);
     open();

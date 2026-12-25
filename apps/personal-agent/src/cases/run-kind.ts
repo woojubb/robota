@@ -26,17 +26,12 @@ export function createCaseRunKind(options: ICaseRunKindOptions): IRunKind {
     shape: (goal, run) => turns.shape(goal, run),
     // A case turn that left a note, a question or its closing on the case has told the person already.
     quiet: (goal) => turns.quiet(goal),
-    // An answer that came while a turn ran started nothing: give it its turn. The goal still counts as
-    // running until its run is over, so what is due runs once it has ended.
+    // An answer that came before the run was over started nothing: give it its turn now that it is.
     ended: (goal) =>
       keep(
         turns
-          .ended(goal)
-          .then(async (again) => {
-            if (!again) return;
-            await runs.settled(goal.id);
-            await runs.wake();
-          })
+          .ended(goal, runs.settled(goal.id))
+          .then((again) => (again ? runs.wake() : undefined))
           .catch(() => undefined),
       ),
   };

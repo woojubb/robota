@@ -22,11 +22,11 @@ export interface ICaseTurns {
   shape(goal: IGoal, run?: IGoalRun): Promise<IGoalShape | undefined>;
   quiet(goal: IGoal): Promise<boolean>;
   /**
-   * Called when a case turn has ended, whether it went well or not. When the person answered the case
-   * while it ran, the answer's owner queues it for a later turn. This says whether such a turn is due
-   * so the host can look again after the current run has ended.
+   * Called when a case turn has ended, whether it went well or not; its goal counts as running until
+   * `over`. An answer that comes before then is queued by its owner but starts nothing. This says, once
+   * the run is over, whether such an answer waits, so the host can look for due goals again.
    */
-  ended(goal: IGoal): Promise<boolean>;
+  ended(goal: IGoal, over: Promise<void>): Promise<boolean>;
 }
 
 export function createCaseTurns(options: {
@@ -110,11 +110,13 @@ export function createCaseTurns(options: {
       return found?.history.slice(start).some((event) => event.kind !== 'answered') === true;
     },
 
-    async ended(goal) {
+    async ended(goal, over) {
       if (goal.caseId === undefined) return false;
+      // Forgotten at once: when the run is over the goal's next turn may already have begun.
       const start = atStart.get(goal.id);
       atStart.delete(goal.id);
       if (start === undefined) return false;
+      await over;
       return (await options.goals.get(goal.id))?.pendingCaseAnswer !== undefined;
     },
   };
