@@ -29,6 +29,9 @@ import { startSignalingServer, type ISignalingServerHandle } from '../server.js'
 
 const testIdentityContext = createIdentityContext('remote-signaling-test');
 
+/** A product timeout no run reaches: an attempt that never ends is left to the runner's hang bound. */
+const NEVER_MS = 2 ** 31 - 1;
+
 const PHRASE =
   'hamster diagram private dutch cause delay private meat slide toddler razor book happy fancy gospel tennis maple dilemma loan word shrug inflict delay length';
 
@@ -120,7 +123,11 @@ afterEach(async () => {
 
 describe('device mesh over the real signaling relay', () => {
   it('two devices connect, are admitted by the device handshake, and deliver a message', async () => {
-    server = await startSignalingServer();
+    // Each ICE candidate is one relay message and their number follows the host's interfaces, so the
+    // default message rate is not this case's to meet.
+    server = await startSignalingServer({
+      relay: { messageRate: { burst: Number.MAX_SAFE_INTEGER, refillPerMs: 0 } },
+    });
     const url = `ws://127.0.0.1:${server.port}`;
     const [[laptop, laptopSession], [desktop, desktopSession]] = await twoDevices();
     const errors: Error[] = [];
@@ -135,6 +142,8 @@ describe('device mesh over the real signaling relay', () => {
         sessionDescriptor: session,
         localPolicy: ['message'],
         relay,
+        connectTimeoutMs: NEVER_MS,
+        handshakeTimeoutMs: NEVER_MS,
       });
       cleanup.push(() => {
         created.stop();
@@ -148,8 +157,8 @@ describe('device mesh over the real signaling relay', () => {
     await b.start();
 
     const [atA, atB] = await Promise.all([
-      a.connect(desktop!.deviceCertificate.deviceId),
-      b.connect(laptop!.deviceCertificate.deviceId),
+      a.connect(desktop!.deviceCertificate.deviceId, NEVER_MS),
+      b.connect(laptop!.deviceCertificate.deviceId, NEVER_MS),
     ]);
     const received = new Promise<string>((resolve) => atB.onMessage(resolve));
     atA.send('over the relay-established channel');
@@ -159,5 +168,5 @@ describe('device mesh over the real signaling relay', () => {
     expect(server.relay.presenceTopicCount).toBe(2);
     // Nothing the relay refused along the way (the first announcement may find the peer absent).
     expect(errors).toEqual([]);
-  }, 40_000);
+  });
 });
