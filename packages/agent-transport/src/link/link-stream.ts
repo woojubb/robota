@@ -36,6 +36,11 @@ class LinkFrameReader {
     this.#length += chunk.length;
   }
 
+  clear(): void {
+    this.#chunks = [];
+    this.#length = 0;
+  }
+
   /** The next whole frame, or `undefined` until it has arrived; throws when one is announced over `maxBytes`. */
   next(maxBytes: number): Buffer | undefined {
     if (this.#length < LENGTH_PREFIX_BYTES) return undefined;
@@ -67,6 +72,11 @@ export interface IFrameReading {
   readonly maxBytes: () => number;
   /** One whole frame. May end the stream; nothing more is read once it has. */
   readonly onFrame: (frame: Buffer) => void;
+  /**
+   * Whether this end is done listening while the stream stays open; what still arrives is then dropped
+   * unparsed and unkept.
+   */
+  readonly discards?: () => boolean;
   /** The stream ended, errored, or sent a frame over its bound. Called once. */
   readonly onEnd: () => void;
 }
@@ -92,7 +102,7 @@ export function readLinkFrames(stream: Duplex, reading: IFrameReading): void {
       ) {
         if (stream.destroyed) return;
         reading.onFrame(frame);
-        if (stream.destroyed) return;
+        if (stream.destroyed || reading.discards?.()) return;
       }
     } catch {
       // A frame over its bound, or a handler that failed: either way this link is over.
@@ -103,6 +113,10 @@ export function readLinkFrames(stream: Duplex, reading: IFrameReading): void {
     // A stream decoding to text has already lost the frames' bytes.
     if (typeof chunk === 'string') {
       stream.destroy();
+      return;
+    }
+    if (reading.discards?.()) {
+      reader.clear();
       return;
     }
     reader.push(chunk);
