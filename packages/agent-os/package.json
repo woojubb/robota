@@ -1,6 +1,6 @@
 {
   "name": "@robota-sdk/agent-os",
-  "version": "3.3.3",
+  "version": "3.4.0",
   "description": "Node host primitives for the Robota SDK: rooted file authority, locks a process holds on files (operation locks, ownership markers and process-owned folders) and child-process tree termination, one subpath per primitive",
   "type": "module",
   "exports": {
