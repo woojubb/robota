@@ -1,6 +1,6 @@
 import { scriptedReplies } from './helpers/scripted-replies.js';
 import { createTestProductRuntime } from './helpers/product-runtime.js';
-import { removeTestHome, startTestHomeBroker } from './helpers/test-home.js';
+import { openTestHome } from './helpers/test-home.js';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -103,52 +103,15 @@ describe('default CLI command composition', () => {
 
   it('routes direct user-local storage inspection before provider setup', async () => {
     const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-direct-user-local-')));
+    onTestFinished(() => rmSync(cwd, { recursive: true, force: true }));
     const home = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-direct-user-local-home-')));
+    await openTestHome(home);
     const originalArgv = process.argv;
     const originalHome = process.env.HOME;
     const cwdSpy = vi.spyOn(process, 'cwd').mockReturnValue(cwd);
     const writes: string[] = [];
     const originalWrite = process.stdout.write;
-    process.argv = ['node', 'test-product', 'user-local', 'storage', 'list', '--format', 'json'];
-    process.env.HOME = home;
-    process.stdout.write = ((chunk: string) => {
-      writes.push(chunk);
-      return true;
-    }) as typeof process.stdout.write;
-
-    try {
-      await startTestHomeBroker(home);
-      await startCli({
-        productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'] }),
-        providerDefinitions: [],
-      });
-      const output = parseJsonObject(writes.join('').trim());
-      expect(output['root']).toBe(join(home, '.test-product'));
-      const categories = output['categories'];
-      expect(Array.isArray(categories)).toBe(true);
-      if (!Array.isArray(categories)) {
-        throw new Error('Expected categories array');
-      }
-      const categoryNames = categories.map((item) => {
-        if (typeof item !== 'object' || item === null || Array.isArray(item)) {
-          throw new Error('Expected category object');
-        }
-        const category = (item as Record<string, unknown>)['category'];
-        if (typeof category !== 'string') {
-          throw new Error('Expected category string');
-        }
-        return category;
-      });
-      expect(categoryNames).toEqual([
-        'preferences',
-        'view-state',
-        'memory-projections',
-        'task-associations',
-        'workflow-metadata',
-        'inspection-index',
-      ]);
-      expect(existsSync(join(cwd, '.test-product'))).toBe(false);
-    } finally {
+    onTestFinished(() => {
       process.stdout.write = originalWrite;
       process.argv = originalArgv;
       cwdSpy.mockRestore();
@@ -157,21 +120,68 @@ describe('default CLI command composition', () => {
       } else {
         process.env.HOME = originalHome;
       }
-      rmSync(cwd, { recursive: true, force: true });
-      await removeTestHome(home);
+    });
+    process.argv = ['node', 'test-product', 'user-local', 'storage', 'list', '--format', 'json'];
+    process.env.HOME = home;
+    process.stdout.write = ((chunk: string) => {
+      writes.push(chunk);
+      return true;
+    }) as typeof process.stdout.write;
+
+    await startCli({
+      productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'] }),
+      providerDefinitions: [],
+    });
+    const output = parseJsonObject(writes.join('').trim());
+    expect(output['root']).toBe(join(home, '.test-product'));
+    const categories = output['categories'];
+    expect(Array.isArray(categories)).toBe(true);
+    if (!Array.isArray(categories)) {
+      throw new Error('Expected categories array');
     }
+    const categoryNames = categories.map((item) => {
+      if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+        throw new Error('Expected category object');
+      }
+      const category = (item as Record<string, unknown>)['category'];
+      if (typeof category !== 'string') {
+        throw new Error('Expected category string');
+      }
+      return category;
+    });
+    expect(categoryNames).toEqual([
+      'preferences',
+      'view-state',
+      'memory-projections',
+      'task-associations',
+      'workflow-metadata',
+      'inspection-index',
+    ]);
+    expect(existsSync(join(cwd, '.test-product'))).toBe(false);
   });
 
   it('routes direct user-local memory commands before provider setup', async () => {
     const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-direct-user-local-memory-')));
+    onTestFinished(() => rmSync(cwd, { recursive: true, force: true }));
     const home = realpathSync(
       mkdtempSync(join(tmpdir(), 'test-product-direct-user-local-memory-home-')),
     );
+    await openTestHome(home);
     const originalArgv = process.argv;
     const originalHome = process.env.HOME;
     const cwdSpy = vi.spyOn(process, 'cwd').mockReturnValue(cwd);
     const writes: string[] = [];
     const originalWrite = process.stdout.write;
+    onTestFinished(() => {
+      process.stdout.write = originalWrite;
+      process.argv = originalArgv;
+      cwdSpy.mockRestore();
+      if (originalHome === undefined) {
+        delete process.env.HOME;
+      } else {
+        process.env.HOME = originalHome;
+      }
+    });
     process.argv = [
       'node',
       'test-product',
@@ -192,26 +202,12 @@ describe('default CLI command composition', () => {
       return true;
     }) as typeof process.stdout.write;
 
-    try {
-      await startTestHomeBroker(home);
-      await startCli({
-        productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'] }),
-        providerDefinitions: [],
-      });
-      expect(writes.join('')).toContain('Stored user-local memory item view-preference/last-panel');
-      expect(existsSync(join(cwd, '.test-product'))).toBe(false);
-    } finally {
-      process.stdout.write = originalWrite;
-      process.argv = originalArgv;
-      cwdSpy.mockRestore();
-      if (originalHome === undefined) {
-        delete process.env.HOME;
-      } else {
-        process.env.HOME = originalHome;
-      }
-      rmSync(cwd, { recursive: true, force: true });
-      await removeTestHome(home);
-    }
+    await startCli({
+      productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'] }),
+      providerDefinitions: [],
+    });
+    expect(writes.join('')).toContain('Stored user-local memory item view-preference/last-panel');
+    expect(existsSync(join(cwd, '.test-product'))).toBe(false);
   });
 
   it('runs permissions mode changes through headless slash-command execution', async () => {

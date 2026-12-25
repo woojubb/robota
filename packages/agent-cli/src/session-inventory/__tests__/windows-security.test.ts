@@ -269,6 +269,7 @@ describe('Windows session operation guard', () => {
     'refuses a session another process has open, and takes it once that process was killed',
     async () => {
       const root = mkdtempSync(join(tmpdir(), 'test-session-held-'));
+      onTestFinished(() => rmSync(root, { recursive: true, force: true }));
       const moduleUrl = pathToFileURL(
         createRequire(import.meta.url).resolve('@robota-sdk/agent-session/node'),
       ).href;
@@ -276,31 +277,26 @@ describe('Windows session operation guard', () => {
       const child = spawn(process.execPath, ['--input-type=module', '-e', script, root], {
         stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
       });
+      onTestFinished(() => endChild(child));
       let stderr = '';
       child.stderr!.setEncoding('utf8').on('data', (chunk: string) => {
         stderr += chunk;
       });
       const ended = once(child, 'close');
-      try {
-        // A child that ends before it is ready fails the test with what it wrote.
-        const first = await Promise.race([
-          once(child, 'message').then(([message]) => message as unknown),
-          ended.then(() => `ended before ready: ${stderr}`),
-        ]);
-        expect(first).toBe('ready');
-        const store = new NodeSessionStore(root, { sealing: 'plain' });
-        expect(store.hasWriter('session_a')).toBe(true);
-        expect(() => store.claim('session_a')).toThrow(/is open in another process/u);
-        child.kill('SIGKILL');
-        await ended;
-        const claim = store.claim('session_a', { fresh: true });
-        claim.release();
-        expect(store.hasWriter('session_a')).toBe(false);
-      } finally {
-        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-        await ended;
-        rmSync(root, { recursive: true, force: true });
-      }
+      // A child that ends before it is ready fails the test with what it wrote.
+      const first = await Promise.race([
+        once(child, 'message').then(([message]) => message as unknown),
+        ended.then(() => `ended before ready: ${stderr}`),
+      ]);
+      expect(first).toBe('ready');
+      const store = new NodeSessionStore(root, { sealing: 'plain' });
+      expect(store.hasWriter('session_a')).toBe(true);
+      expect(() => store.claim('session_a')).toThrow(/is open in another process/u);
+      child.kill('SIGKILL');
+      await ended;
+      const claim = store.claim('session_a', { fresh: true });
+      claim.release();
+      expect(store.hasWriter('session_a')).toBe(false);
     },
   );
 });

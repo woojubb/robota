@@ -5,11 +5,10 @@ import { request } from 'node:http';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { readOwnedFile, stopSupervisedSession } from '@robota-sdk/agent-local-host';
-import { createSupervisedTestRoot } from '@robota-sdk/agent-local-host/testing';
-import { describe, expect, it } from 'vitest';
+import { readOwnedFile } from '@robota-sdk/agent-local-host';
+import { describe, expect, it, onTestFinished } from 'vitest';
 
-import { createChildEnvironment, stopRuntime } from '../../__tests__/helpers/real-runtime.js';
+import { createChildEnvironment, endChild, openSupervisedTestRoot, stopRuntime } from '../../__tests__/helpers/real-runtime.js';
 import {
   listSupervisedExternalEvents,
   listSupervisedSessions,
@@ -84,154 +83,133 @@ function post(
 
 describe('external event grants on a supervised session', () => {
   it('opens exactly the grants it was handed, lists them without principals, and revokes one', async ({ signal: deadline }) => {
-    const { scratch, root, remove } = createSupervisedTestRoot();
-    let id: string | undefined;
-    try {
-      const started = await launchSupervisedSession(process.cwd(), { productRuntime: createTestProductRuntime(),
-        deadline,
-        entrypoint: fixture,
-        execArgs: ['--import', 'tsx', '--conditions=product-source'],
-        env: createChildEnvironment(scratch, { PRODUCT_TEST_SUPERVISED_ROOT: root }),
-        root,
-        grants: [grant('ci'), grant('chat')],
-        // Any port: the runtime says which one it is bound to.
-        eventEndpoint: { port: 0 },
-      });
-      id = started.id;
-      const port = started.eventPort;
-      if (port === undefined) throw new Error('the runtime reported no port');
-      // The handoff is read and deleted before readiness; only the registration remains.
-      expect(readdirSync(root).filter((name) => name.includes('grants'))).toEqual([]);
-      expect(await listSupervisedExternalEvents(id, root, undefined, { deadline })).toEqual([
-        { grantId: 'ci', principal: 'client', state: 'open', counters: EMPTY },
-        { grantId: 'chat', principal: 'client', state: 'open', counters: EMPTY },
-      ]);
-      // The endpoint listens on loopback at the reported port and speaks for each grant.
-      const missing = await post(port, 'ci');
-      expect(missing).toMatchObject({ status: 401, body: '' });
-      expect(missing.challenge).toBe(
-        'Bearer resource_metadata="https://test-product.example/.well-known/oauth-protected-resource/events/ci"',
-      );
-      expect(await post(port, 'nope', 'x')).toMatchObject({ status: 404, body: '' });
-      expect(await post(port, 'ci', 'not-a-token')).toMatchObject({ status: 401, body: '' });
-      await revokeSupervisedExternalEventGrant(id, 'ci', root, undefined, { deadline });
-      // Revoked, yet a caller without a valid token sees exactly what a live grant answers.
-      expect(await post(port, 'ci', 'not-a-token')).toMatchObject({ status: 401, body: '' });
-      // Refusals outlive the process in an owner-only trail that holds no token or content.
-      const trail = readOwnedFile(join(root, 'audit', `${id}.jsonl`), {
-        ownerOnly: true,
-        refusal: 'The audit trail is not private to its owner.',
-      });
-      const records = trail
-        .trim()
-        .split('\n')
-        .map((line) => JSON.parse(line) as Record<string, unknown>);
-      expect(records.map((record) => record['refusal'])).toEqual([
-        'missing-token',
-        'unknown-grant',
-        'malformed',
-        'malformed',
-      ]);
-      expect(trail).not.toMatch(/not-a-token|hello|PRINCIPAL/);
-      await expect(revokeSupervisedExternalEventGrant(id, 'nope', root, undefined, { deadline })).rejects.toThrow(
-        /holds no external event grant nope/,
-      );
-      expect(
-        await listSupervisedSessions(root, undefined, { deadline, includeExternalEvents: true }),
-      ).toEqual([
-        expect.objectContaining({
-          id,
-          externalEvents: [
-            {
-              grantId: 'ci',
-              state: 'revoked',
-              counters: {
-                accepted: 0,
-                refused: { 'missing-token': 1, malformed: 2 },
-                settled: {},
-              },
+    const { scratch, root } = openSupervisedTestRoot(deadline);
+    const started = await launchSupervisedSession(process.cwd(), { productRuntime: createTestProductRuntime(),
+      deadline,
+      entrypoint: fixture,
+      execArgs: ['--import', 'tsx', '--conditions=product-source'],
+      env: createChildEnvironment(scratch, { PRODUCT_TEST_SUPERVISED_ROOT: root }),
+      root,
+      grants: [grant('ci'), grant('chat')],
+      // Any port: the runtime says which one it is bound to.
+      eventEndpoint: { port: 0 },
+    });
+    const { id, eventPort: port } = started;
+    if (port === undefined) throw new Error('the runtime reported no port');
+    // The handoff is read and deleted before readiness; only the registration remains.
+    expect(readdirSync(root).filter((name) => name.includes('grants'))).toEqual([]);
+    expect(await listSupervisedExternalEvents(id, root, undefined, { deadline })).toEqual([
+      { grantId: 'ci', principal: 'client', state: 'open', counters: EMPTY },
+      { grantId: 'chat', principal: 'client', state: 'open', counters: EMPTY },
+    ]);
+    // The endpoint listens on loopback at the reported port and speaks for each grant.
+    const missing = await post(port, 'ci');
+    expect(missing).toMatchObject({ status: 401, body: '' });
+    expect(missing.challenge).toBe(
+      'Bearer resource_metadata="https://test-product.example/.well-known/oauth-protected-resource/events/ci"',
+    );
+    expect(await post(port, 'nope', 'x')).toMatchObject({ status: 404, body: '' });
+    expect(await post(port, 'ci', 'not-a-token')).toMatchObject({ status: 401, body: '' });
+    await revokeSupervisedExternalEventGrant(id, 'ci', root, undefined, { deadline });
+    // Revoked, yet a caller without a valid token sees exactly what a live grant answers.
+    expect(await post(port, 'ci', 'not-a-token')).toMatchObject({ status: 401, body: '' });
+    // Refusals outlive the process in an owner-only trail that holds no token or content.
+    const trail = readOwnedFile(join(root, 'audit', `${id}.jsonl`), {
+      ownerOnly: true,
+      refusal: 'The audit trail is not private to its owner.',
+    });
+    const records = trail
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(records.map((record) => record['refusal'])).toEqual([
+      'missing-token',
+      'unknown-grant',
+      'malformed',
+      'malformed',
+    ]);
+    expect(trail).not.toMatch(/not-a-token|hello|PRINCIPAL/);
+    await expect(revokeSupervisedExternalEventGrant(id, 'nope', root, undefined, { deadline })).rejects.toThrow(
+      /holds no external event grant nope/,
+    );
+    expect(
+      await listSupervisedSessions(root, undefined, { deadline, includeExternalEvents: true }),
+    ).toEqual([
+      expect.objectContaining({
+        id,
+        externalEvents: [
+          {
+            grantId: 'ci',
+            state: 'revoked',
+            counters: {
+              accepted: 0,
+              refused: { 'missing-token': 1, malformed: 2 },
+              settled: {},
             },
-            { grantId: 'chat', state: 'open', counters: EMPTY },
-          ],
-        }),
-      ]);
-      const listed = JSON.stringify(
-        await listSupervisedSessions(root, undefined, { deadline, includeExternalEvents: true }),
-      );
-      expect(listed).not.toContain(PRINCIPAL);
-      expect(listed).not.toContain('issuer.example');
-      expect(JSON.stringify(await listSupervisedSessions(root, undefined, { deadline }))).not.toContain('externalEvents');
-      expect(readFileSync(join(root, id, 'state.json'), 'utf8')).not.toContain(PRINCIPAL);
-      await stopRuntime(id, root, deadline);
-    } finally {
-      if (id) {
-        try {
-          await stopSupervisedSession(id, root);
-        } catch {
-          /* already stopped */
-        }
-      }
-      remove();
-    }
+          },
+          { grantId: 'chat', state: 'open', counters: EMPTY },
+        ],
+      }),
+    ]);
+    const listed = JSON.stringify(
+      await listSupervisedSessions(root, undefined, { deadline, includeExternalEvents: true }),
+    );
+    expect(listed).not.toContain(PRINCIPAL);
+    expect(listed).not.toContain('issuer.example');
+    expect(JSON.stringify(await listSupervisedSessions(root, undefined, { deadline }))).not.toContain('externalEvents');
+    expect(readFileSync(join(root, id, 'state.json'), 'utf8')).not.toContain(PRINCIPAL);
+    await stopRuntime(id, root, deadline);
   });
 
   it('fails the start with a content-free reason when the session refuses a grant, leaving no child', async ({ signal: deadline }) => {
-    const { scratch, root, remove } = createSupervisedTestRoot();
+    const { scratch, root } = openSupervisedTestRoot(deadline);
     let child: ChildProcess | undefined;
+    let message = '';
     try {
-      let message = '';
-      try {
-        await launchSupervisedSession(process.cwd(), { productRuntime: createTestProductRuntime(),
-          deadline,
-          entrypoint: fixture,
-          execArgs: ['--import', 'tsx', '--conditions=product-source'],
-          env: createChildEnvironment(scratch, {
-            PRODUCT_TEST_SUPERVISED_ROOT: root,
-            PRODUCT_TEST_PERMISSION_MODE: 'bypassPermissions',
-          }),
-          root,
-          grants: [grant('ci')],
-          eventEndpoint: { port: 0 },
-          onSpawn: (spawned) => {
-            child = spawned;
-          },
-        });
-      } catch (error) {
-        message = (error as Error).message;
-      }
-      expect(message).toBe('grant ci: refused by the session.');
-      expect(child?.exitCode !== null || child?.signalCode !== null).toBe(true);
-      expect(await listSupervisedSessions(root)).toEqual([]);
-      expect(readdirSync(root).filter((name) => name.includes('grants'))).toEqual([]);
-    } finally {
-      if (child?.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-      remove();
+      await launchSupervisedSession(process.cwd(), { productRuntime: createTestProductRuntime(),
+        deadline,
+        entrypoint: fixture,
+        execArgs: ['--import', 'tsx', '--conditions=product-source'],
+        env: createChildEnvironment(scratch, {
+          PRODUCT_TEST_SUPERVISED_ROOT: root,
+          PRODUCT_TEST_PERMISSION_MODE: 'bypassPermissions',
+        }),
+        root,
+        grants: [grant('ci')],
+        eventEndpoint: { port: 0 },
+        onSpawn: (spawned) => {
+          child = spawned;
+          onTestFinished(() => endChild(spawned));
+        },
+      });
+    } catch (error) {
+      message = (error as Error).message;
     }
+    expect(message).toBe('grant ci: refused by the session.');
+    expect(child?.exitCode !== null || child?.signalCode !== null).toBe(true);
+    expect(await listSupervisedSessions(root)).toEqual([]);
+    expect(readdirSync(root).filter((name) => name.includes('grants'))).toEqual([]);
   });
 
   it('refuses a start whose child reports other grants than it was handed', async ({ signal: deadline }) => {
-    const { scratch, root, remove } = createSupervisedTestRoot();
+    const { scratch, root } = openSupervisedTestRoot(deadline);
     let child: ChildProcess | undefined;
-    try {
-      await expect(
-        launchSupervisedSession(process.cwd(), { productRuntime: createTestProductRuntime(),
-          deadline,
-          entrypoint: lossyFixture,
-          execArgs: [],
-          env: createChildEnvironment(scratch),
-          root,
-          grants: [grant('ci')],
-          eventEndpoint: { port: 0 },
-          onSpawn: (spawned) => {
-            child = spawned;
-          },
-        }),
-      ).rejects.toThrow(/did not open exactly the external event grants/);
-      expect(child?.exitCode !== null || child?.signalCode !== null).toBe(true);
-      expect(readdirSync(root).filter((name) => name.includes('grants'))).toEqual([]);
-    } finally {
-      if (child?.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-      remove();
-    }
+    await expect(
+      launchSupervisedSession(process.cwd(), { productRuntime: createTestProductRuntime(),
+        deadline,
+        entrypoint: lossyFixture,
+        execArgs: [],
+        env: createChildEnvironment(scratch),
+        root,
+        grants: [grant('ci')],
+        eventEndpoint: { port: 0 },
+        onSpawn: (spawned) => {
+          child = spawned;
+          onTestFinished(() => endChild(spawned));
+        },
+      }),
+    ).rejects.toThrow(/did not open exactly the external event grants/);
+    expect(child?.exitCode !== null || child?.signalCode !== null).toBe(true);
+    expect(readdirSync(root).filter((name) => name.includes('grants'))).toEqual([]);
   });
 });

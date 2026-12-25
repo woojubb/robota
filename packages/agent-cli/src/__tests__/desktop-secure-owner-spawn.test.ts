@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -12,10 +12,11 @@ import {
   writeProductConversationMode,
 } from '@robota-sdk/agent-local-host';
 import { TEST_BROKER_TIMEOUT_MS } from '@robota-sdk/agent-local-host/testing';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createTestBinaryEnvironment, createTestProductRuntime } from './helpers/product-runtime.js';
-import { askTestBroker, startTestBroker } from './helpers/test-workspace-root-broker.js';
+import { openTestHome } from './helpers/test-home.js';
+import { askTestBroker } from './helpers/test-workspace-root-broker.js';
 import { resolveDesktopSecureLayout } from '../desktop-secure-layout.js';
 import { FIXTURE_PASSPHRASE, fixtureKeyring } from '../secure/__tests__/helpers.js';
 import { launchCertifiedRuntime } from '../session-inventory/certified-runtime-launch.js';
@@ -67,15 +68,7 @@ function spawned(): ISpawned {
   return { executable, args: args.map((argument) => (argument === id ? '<id>' : argument)), options };
 }
 
-const roots: string[] = [];
-const brokers: Array<{ close(): Promise<void> }> = [];
-
 beforeEach(() => { hoisted.spawn.mockReset(); });
-
-afterEach(async () => {
-  for (const broker of brokers.splice(0)) await broker.close();
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
-});
 
 // Secure conversations are unavailable on Windows, so no desktop owner opens one there.
 describe.skipIf(process.platform === 'win32')('the sidecar a desktop owner opening spawns', () => {
@@ -83,19 +76,17 @@ describe.skipIf(process.platform === 'win32')('the sidecar a desktop owner openi
     'is the one the CLI adapter spawns for the same input (%j)',
     async ({ restricted }) => {
       const home = realpathSync(mkdtempSync(join(realpathSync('/tmp'), 'desktop-spawn-')));
-      roots.push(home);
+      const environment = createTestBinaryEnvironment(home, { PRODUCT_TELEMETRY_ENABLED: '0' });
+      const runtime = createTestProductRuntime('test-product', environment);
+      await openTestHome(home, runtime);
       const workspace = join(home, 'workspace');
       mkdirSync(workspace);
       execFileSync('git', ['init', '--quiet', workspace]);
-      const environment = createTestBinaryEnvironment(home, { PRODUCT_TELEMETRY_ENABLED: '0' });
-      const runtime = createTestProductRuntime('test-product', environment);
       mkdirSync(dirname(runtime.layout.userPaths.keyring), { recursive: true, mode: 0o700 });
       const { keyring } = await fixtureKeyring();
       writeFileSync(runtime.layout.userPaths.keyring, serializeKeyring(keyring), { mode: 0o600 });
       writeProductConversationMode(runtime.layout.userRoot, 'plain', 'secure');
       const endpoint = workspaceRootBrokerEndpoint(runtime.layout.userRoot);
-      mkdirSync(dirname(endpoint), { recursive: true, mode: 0o700 });
-      brokers.push(await startTestBroker(endpoint, dirname(endpoint), runtime.layout.userPaths.workspaceTrust));
       const prepared = await askTestBroker(endpoint, { op: 'prepare', root: workspace });
       if (prepared.status !== 'prepared') throw new Error('The test folder could not be prepared.');
       let restrictedHold: string | undefined;

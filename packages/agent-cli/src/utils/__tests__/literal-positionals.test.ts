@@ -1,7 +1,7 @@
-import { cleanupTestProductRuntimes, createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
-import { removeTestHome, startTestHomeBroker } from '../../__tests__/helpers/test-home.js';
+import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { openTestHome } from '../../__tests__/helpers/test-home.js';
 import { createRestrictedWorkspaceProjectAccess } from '@robota-sdk/agent-framework';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { startsNewTuiSession } from '../../startup/interactive-trust-prompt.js';
 import { mcpServeProtocolArgs } from '../../startup/mcp-serve-invocation.js';
@@ -18,8 +18,6 @@ const silentTerminal = {} as ITerminalOutput;
 
 /** A host decision `resolveStartupWorkspaceProjectAccess` passes through unless a flag forces Restricted. */
 const HOST_DECISION = createRestrictedWorkspaceProjectAccess('revoked', '/workspace');
-
-afterEach(cleanupTestProductRuntimes);
 
 describe('words after `--` are text, never a subcommand', () => {
   it('reads `test-product -p -- init` as a prompt, not as `test-product init`', () => {
@@ -67,20 +65,18 @@ describe('flags are read only from the part of argv before `--`', () => {
   it('does not start the attach command for a prompt that spells --attach', async () => {
     const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
-    const productRuntime = createTestProductRuntime();
-    try {
-      await startTestHomeBroker(productRuntime.userHome!, productRuntime);
-      const handled = await runPreparsedCliCommand(
-        { productRuntime, providerDefinitions: [] },
-        ['node', 'test-product', '-p', '--', '--attach'],
-        '/nonexistent-test-product-attach-cwd',
-      );
-      expect(handled).toBe(false);
-    } finally {
+    onTestFinished(() => {
       stdout.mockRestore();
       stderr.mockRestore();
-      await removeTestHome(productRuntime.userHome!, productRuntime);
-    }
+    });
+    const productRuntime = createTestProductRuntime();
+    await openTestHome(productRuntime.userHome!, productRuntime);
+    const handled = await runPreparsedCliCommand(
+      { productRuntime, providerDefinitions: [] },
+      ['node', 'test-product', '-p', '--', '--attach'],
+      '/nonexistent-test-product-attach-cwd',
+    );
+    expect(handled).toBe(false);
   });
 
   it('does not force a Restricted start for a prompt that spells --safe-mode', async () => {

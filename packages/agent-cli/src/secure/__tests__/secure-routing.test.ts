@@ -1,11 +1,11 @@
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
-import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
+import { removeTestHome, startTestHomeBroker } from '../../__tests__/helpers/test-home.js';
 import { runPreparsedCliCommand } from '../../startup/preparsed-command-routing.js';
 import { SECURE_USAGE } from '../secure-command.js';
 
@@ -17,10 +17,10 @@ beforeEach(() => {
   process.exitCode = undefined;
 });
 
-afterEach(() => {
+afterEach(async () => {
   vi.restoreAllMocks();
   process.exitCode = exitCode;
-  rmSync(home, { recursive: true, force: true });
+  await removeTestHome(home);
 });
 
 async function route(
@@ -65,15 +65,9 @@ describe('secure through the pre-parse router', () => {
 
   it('is not claimed by a command that merely starts with the same letters', async () => {
     // It goes on to the workspace, whose broker is this one, in place of a start that has a limit.
-    const broker = await startTestRuntimeBroker(
-      createTestProductRuntime('test-product', { HOME: home }),
-    );
-    try {
-      // `secure` is matched exactly; a prompt that happens to begin with it is not the command.
-      const { handled } = await route(['securely']);
-      expect(handled).toBe(false);
-    } finally {
-      await broker.close();
-    }
+    await startTestHomeBroker(home);
+    // `secure` is matched exactly; a prompt that happens to begin with it is not the command.
+    const { handled } = await route(['securely']);
+    expect(handled).toBe(false);
   });
 });

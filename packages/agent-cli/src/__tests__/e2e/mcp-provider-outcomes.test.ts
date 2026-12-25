@@ -38,17 +38,13 @@ async function runFixture(
 ): Promise<void> {
   const root = makeCanonicalTempDir('provider-outcome-');
   let report: Record<string, unknown> | undefined;
+  const cleanup = { transportCloseSettled: false, httpCloseSettled: false, temporaryStateRemoved: false };
   // The runner calls what the case hands it from the last to the first, so this comes after all of it.
   onTestFinished(() => {
     rmSync(root, { recursive: true, force: true });
-    expect(existsSync(root)).toBe(false);
-    if (report === undefined) return;
-    console.log(
-      JSON.stringify({
-        ...report,
-        cleanup: { transportCloseSettled: true, httpCloseSettled: true, temporaryStateRemoved: true },
-      }),
-    );
+    cleanup.temporaryStateRemoved = !existsSync(root);
+    expect(cleanup.temporaryStateRemoved).toBe(true);
+    if (report !== undefined) console.log(JSON.stringify({ ...report, cleanup }));
   });
   const home = join(root, 'home');
   const statePath = join(root, 'effects.json');
@@ -172,9 +168,10 @@ async function runFixture(
         .end(JSON.stringify({ error: 'Fixture assertion failed' }));
     }
   });
-  onTestFinished(() => {
+  onTestFinished(async () => {
     server.closeAllConnections();
-    return new Promise<void>((resolve) => server.close(() => resolve()));
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    cleanup.httpCloseSettled = true;
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
@@ -216,7 +213,10 @@ async function runFixture(
     stderr: 'pipe',
   });
   const client = new Client({ name: 'provider-outcome-owner', version: '1' });
-  onTestFinished(() => client.close());
+  onTestFinished(async () => {
+    await client.close();
+    cleanup.transportCloseSettled = true;
+  });
   let diagnostics = '';
   transport.stderr?.on('data', (chunk: Buffer) => {
     diagnostics += chunk.toString();

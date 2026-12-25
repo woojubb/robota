@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { createRestrictedWorkspaceProjectAccess } from '@robota-sdk/agent-framework';
 import {
@@ -22,14 +22,13 @@ import { productProviderDefinitions } from '../../product/provider-definitions.j
 import { launchSupervisedSession } from '../supervised-session-launch.js';
 import { runSessionViewCommand, type ISessionViewCommandOptions } from '../session-view-command.js';
 
-import type { ITestBrokerProcess } from '@robota-sdk/agent-local-host/testing';
-
 vi.mock('../session-view-command.js', () => ({ runSessionViewCommand: vi.fn() }));
 vi.mock('../supervised-session-launch.js', () => ({ launchSupervisedSession: vi.fn() }));
 
 describe('session view background start route', () => {
   it('rechecks trust for the selected directory instead of borrowing the viewer workspace grant', async () => {
     const scratch = mkdtempSync(join(tmpdir(), 'rs-view-route-'));
+    onTestFinished(() => rmSync(scratch, { recursive: true, force: true }));
     const cwd = join(scratch, 'viewer');
     const other = join(scratch, 'other');
     const home = join(scratch, 'home');
@@ -40,6 +39,13 @@ describe('session view background start route', () => {
     const previousExitCode = process.exitCode;
     process.env['HOME'] = home;
     const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    onTestFinished(() => {
+      if (previousHome === undefined) delete process.env['HOME'];
+      else process.env['HOME'] = previousHome;
+      process.exitCode = previousExitCode;
+      stdout.mockRestore();
+      vi.clearAllMocks();
+    });
     vi.mocked(launchSupervisedSession).mockResolvedValue({ id: '8bf9bc27-d773-4e88-b88f-f7a43e9eb1f4' });
     const renderer = vi.fn(async () => undefined);
     vi.mocked(runSessionViewCommand).mockImplementation(async (_argv, options) => {
@@ -57,42 +63,37 @@ describe('session view background start route', () => {
       expect(launchSupervisedSession).toHaveBeenCalledTimes(1);
       return 0;
     });
-    let broker: ITestBrokerProcess | undefined;
-    try {
-      broker = await startTestRuntimeBroker(createTestProductRuntime());
-      expect(await approveTestWorkspace(cwd, createTestProductRuntime())).toBe(0);
-      expect(
-        await runPreparsedCliCommand(
-          { productRuntime: createTestProductRuntime(),
-            providerDefinitions: [],
-            projectAccess: createRestrictedWorkspaceProjectAccess('untrusted', cwd),
-          },
-          ['node', 'test-product', 'session', 'view'],
-          cwd,
-          {},
-          renderer,
-        ),
-      ).toBe(true);
-      expect(process.exitCode).toBe(0);
-    } finally {
-      await broker?.close();
-      if (previousHome === undefined) delete process.env['HOME'];
-      else process.env['HOME'] = previousHome;
-      process.exitCode = previousExitCode;
-      stdout.mockRestore();
-      vi.clearAllMocks();
-      rmSync(scratch, { recursive: true, force: true });
-    }
+    await startTestRuntimeBroker(createTestProductRuntime());
+    expect(await approveTestWorkspace(cwd, createTestProductRuntime())).toBe(0);
+    expect(
+      await runPreparsedCliCommand(
+        { productRuntime: createTestProductRuntime(),
+          providerDefinitions: [],
+          projectAccess: createRestrictedWorkspaceProjectAccess('untrusted', cwd),
+        },
+        ['node', 'test-product', 'session', 'view'],
+        cwd,
+        {},
+        renderer,
+      ),
+    ).toBe(true);
+    expect(process.exitCode).toBe(0);
   });
 
   it('asks about a folder not trusted yet, then starts it Trusted or Restricted as answered', async () => {
     const scratch = mkdtempSync(join(tmpdir(), 'rs-view-route-trust-'));
+    onTestFinished(() => rmSync(scratch, { recursive: true, force: true }));
     const cwd = join(scratch, 'viewer');
     const home = join(scratch, 'home');
     for (const directory of [cwd, home]) mkdirSync(directory);
     execFileSync('git', ['init', '--quiet', cwd]);
     vi.stubEnv('HOME', home);
     const previousExitCode = process.exitCode;
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+      process.exitCode = previousExitCode;
+      vi.clearAllMocks();
+    });
     vi.mocked(launchSupervisedSession).mockResolvedValue({ id: '8bf9bc27-d773-4e88-b88f-f7a43e9eb1f4' });
     vi.mocked(runSessionViewCommand).mockImplementation(async (_argv, options) => {
       // The question names the folder and what trust would load. A row appears only when
@@ -129,96 +130,87 @@ describe('session view background start route', () => {
       });
       return 0;
     });
-    let broker: ITestBrokerProcess | undefined;
-    try {
-      broker = await startTestRuntimeBroker(createTestProductRuntime());
-      expect(
-        await runPreparsedCliCommand(
-          { productRuntime: createTestProductRuntime(),
-            providerDefinitions: [],
-            projectAccess: createRestrictedWorkspaceProjectAccess('untrusted', cwd),
-          },
-          ['node', 'test-product', 'session', 'view'],
-          cwd,
-          {},
-          vi.fn(async () => undefined),
-        ),
-      ).toBe(true);
-      expect(process.exitCode).toBe(0);
-      expect(launchSupervisedSession).toHaveBeenCalledTimes(3);
-    } finally {
-      await broker?.close();
-      vi.unstubAllEnvs();
-      process.exitCode = previousExitCode;
-      vi.clearAllMocks();
-      rmSync(scratch, { recursive: true, force: true });
-    }
+    await startTestRuntimeBroker(createTestProductRuntime());
+    expect(
+      await runPreparsedCliCommand(
+        { productRuntime: createTestProductRuntime(),
+          providerDefinitions: [],
+          projectAccess: createRestrictedWorkspaceProjectAccess('untrusted', cwd),
+        },
+        ['node', 'test-product', 'session', 'view'],
+        cwd,
+        {},
+        vi.fn(async () => undefined),
+      ),
+    ).toBe(true);
+    expect(process.exitCode).toBe(0);
+    expect(launchSupervisedSession).toHaveBeenCalledTimes(3);
   });
 
   it('attaches with the same full terminal UI as test-product --attach and test-product session attach', async () => {
     const cwd = mkdtempSync(join(tmpdir(), 'rs-view-route-app-'));
+    onTestFinished(() => rmSync(cwd, { recursive: true, force: true }));
     // The renderer reads this user's settings, keybindings and themes: a home of the test's own.
     vi.stubEnv('HOME', cwd);
     const previousExitCode = process.exitCode;
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+      process.exitCode = previousExitCode;
+      vi.clearAllMocks();
+    });
     const renderStub = vi.fn<typeof renderAttachedApp>(async () => 'user');
     let renderAttached: ISessionViewCommandOptions['renderAttached'];
     vi.mocked(runSessionViewCommand).mockImplementation(async (_argv, options) => {
       renderAttached = options?.renderAttached;
       return 0;
     });
-    try {
-      expect(
-        await runPreparsedCliCommand(
-          { productRuntime: createTestProductRuntime(),
-            providerDefinitions: [],
-            projectAccess: createRestrictedWorkspaceProjectAccess('untrusted', cwd),
-          },
-          ['node', 'test-product', 'session', 'view'],
-          cwd,
-          {},
-          vi.fn(),
-          {
-            renderAttachedApp: renderStub,
-            createThemeSurface,
-            createNodeKeybindingsSource,
-            createDefaultTuiCliAdapter,
-            installTuiProcessGuards: vi.fn(),
-          },
-        ),
-      ).toBe(true);
-      expect(renderAttached).toBeTypeOf('function');
-      const connection = {
-        send: vi.fn(),
-        subscribe: () => () => undefined,
-        onClose: () => () => undefined,
-      };
-      await renderAttached?.({
+    expect(
+      await runPreparsedCliCommand(
+        { productRuntime: createTestProductRuntime(),
+          providerDefinitions: [],
+          projectAccess: createRestrictedWorkspaceProjectAccess('untrusted', cwd),
+        },
+        ['node', 'test-product', 'session', 'view'],
+        cwd,
+        {},
+        vi.fn(),
+        {
+          renderAttachedApp: renderStub,
+          createThemeSurface,
+          createNodeKeybindingsSource,
+          createDefaultTuiCliAdapter,
+          installTuiProcessGuards: vi.fn(),
+        },
+      ),
+    ).toBe(true);
+    expect(renderAttached).toBeTypeOf('function');
+    const connection = {
+      send: vi.fn(),
+      subscribe: () => () => undefined,
+      onClose: () => () => undefined,
+    };
+    await renderAttached?.({
+      connection,
+      driverId: 'attach:1',
+      mode: 'observe',
+      sessionLabel: 'Morning review',
+      screenReaderFlag: undefined,
+      announce: false,
+    });
+    expect(renderStub).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
         connection,
         driverId: 'attach:1',
         mode: 'observe',
         sessionLabel: 'Morning review',
-        screenReaderFlag: undefined,
         announce: false,
-      });
-      expect(renderStub).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({
-          connection,
-          driverId: 'attach:1',
-          mode: 'observe',
-          sessionLabel: 'Morning review',
-          announce: false,
-        }),
-      );
-    } finally {
-      vi.unstubAllEnvs();
-      process.exitCode = previousExitCode;
-      vi.clearAllMocks();
-      rmSync(cwd, { recursive: true, force: true });
-    }
+      }),
+    );
   });
 
   it('starts a background session Restricted when asked with --restricted-workspace, as the refusal suggests', async () => {
     const scratch = mkdtempSync(join(tmpdir(), 'rs-start-restricted-'));
+    onTestFinished(() => rmSync(scratch, { recursive: true, force: true }));
     const cwd = join(scratch, 'project');
     const home = join(scratch, 'home');
     for (const directory of [cwd, home]) mkdirSync(directory);
@@ -227,6 +219,13 @@ describe('session view background start route', () => {
     const previousExitCode = process.exitCode;
     const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+      process.exitCode = previousExitCode;
+      stdout.mockRestore();
+      stderr.mockRestore();
+      vi.clearAllMocks();
+    });
     vi.mocked(launchSupervisedSession).mockResolvedValue({ id: '8bf9bc27-d773-4e88-b88f-f7a43e9eb1f4' });
     const start = (...extra: string[]) =>
       runPreparsedCliCommand(
@@ -234,34 +233,23 @@ describe('session view background start route', () => {
         ['node', 'test-product', 'session', 'start', '--background', ...extra],
         cwd,
       );
-    let broker: ITestBrokerProcess | undefined;
-    try {
-      broker = await startTestRuntimeBroker(createTestProductRuntime());
-      // Untrusted and not asked for Restricted: refused, naming both ways past.
-      process.exitCode = undefined;
-      await start();
-      expect(process.exitCode).toBe(1);
-      expect(stderr.mock.calls.flat().join('')).toContain('--restricted-workspace');
-      expect(launchSupervisedSession).not.toHaveBeenCalled();
+    await startTestRuntimeBroker(createTestProductRuntime());
+    // Untrusted and not asked for Restricted: refused, naming both ways past.
+    process.exitCode = undefined;
+    await start();
+    expect(process.exitCode).toBe(1);
+    expect(stderr.mock.calls.flat().join('')).toContain('--restricted-workspace');
+    expect(launchSupervisedSession).not.toHaveBeenCalled();
 
-      // The suggested flag is accepted, and the session is told to stay Restricted.
-      process.exitCode = undefined;
-      await start('--restricted-workspace', '--name', 'review');
-      expect(process.exitCode).toBeUndefined();
-      expect(launchSupervisedSession).toHaveBeenCalledExactlyOnceWith(cwd, {
-        env: expect.any(Object),
-        productRuntime: expect.any(Object),
-        name: 'review',
-        restricted: true,
-      });
-    } finally {
-      await broker?.close();
-      vi.unstubAllEnvs();
-      process.exitCode = previousExitCode;
-      stdout.mockRestore();
-      stderr.mockRestore();
-      vi.clearAllMocks();
-      rmSync(scratch, { recursive: true, force: true });
-    }
+    // The suggested flag is accepted, and the session is told to stay Restricted.
+    process.exitCode = undefined;
+    await start('--restricted-workspace', '--name', 'review');
+    expect(process.exitCode).toBeUndefined();
+    expect(launchSupervisedSession).toHaveBeenCalledExactlyOnceWith(cwd, {
+      env: expect.any(Object),
+      productRuntime: expect.any(Object),
+      name: 'review',
+      restricted: true,
+    });
   });
 });

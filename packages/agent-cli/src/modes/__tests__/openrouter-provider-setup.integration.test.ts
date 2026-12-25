@@ -10,7 +10,7 @@ import { createProviderFromConfig } from '@robota-sdk/agent-core';
 import { InteractiveSession, readProviderSettings } from '@robota-sdk/agent-framework';
 import { createNodeHostSettingsSource } from '@robota-sdk/agent-framework/node';
 import { createOutboundDelivery, createSessionMessageHandler } from '@robota-sdk/agent-transport';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { MODEL_STEP_CAPABILITIES } from '../../__tests__/helpers/execution-capabilities.js';
 import { createFrameLog } from '../../__tests__/helpers/frame-log.js';
@@ -76,6 +76,7 @@ async function fixture(
   options: { approveBrowser?: boolean; secrets?: Map<string, string> } = {},
 ) {
   const directory = mkdtempSync(join(tmpdir(), 'openrouter-app-setup-'));
+  onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
   const home = join(directory, 'home');
   const state = join(home, '.test-product');
   mkdirSync(state, { recursive: true });
@@ -312,12 +313,8 @@ async function fixture(
     async close() {
       handler.cleanup();
       connectionHost.shutdown();
-      try {
-        await session.shutdown();
-        await provider.dispose?.();
-      } finally {
-        rmSync(directory, { recursive: true, force: true });
-      }
+      await session.shutdown();
+      await provider.dispose?.();
     },
     detach: () => {
       handler.cleanup();

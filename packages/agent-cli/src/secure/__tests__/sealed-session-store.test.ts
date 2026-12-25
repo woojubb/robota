@@ -6,7 +6,7 @@
  * another process (or the same one after an unlock) reading it, and the store saying "locked"
  * instead of "missing" or "corrupt" in between.
  */
-import { mkdtempSync, readFileSync, realpathSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -15,7 +15,7 @@ import {
   createUserSessionStore,
 } from '@robota-sdk/agent-framework/node';
 import { SealedSessionUnreadableError } from '@robota-sdk/agent-session';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 
 import { KeyHolderArtifactSealer, WriteOnlyArtifactSealer } from '@robota-sdk/agent-local-host';
 import { KeyHolder } from '@robota-sdk/agent-local-host';
@@ -51,9 +51,16 @@ async function holder(): Promise<KeyHolder> {
 const unlock = (target: KeyHolder) =>
   target.unlock({ type: 'passphrase', passphrase: FIXTURE_PASSPHRASE });
 
+/** A directory for the saved sessions of one test, removed with it. */
+function sessionsDirectory(): string {
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), 'sealed-real-')));
+  onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
+  return directory;
+}
+
 describe('sessions sealed with the keyring', () => {
   it('lets a process that never unlocked write a session that an unlocked one reads', async () => {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'sealed-real-')));
+    const dir = sessionsDirectory();
     const writerHolder = await holder();
     const writer = createNodeHostSessionStore(dir, {
       sealing: { sealer: new KeyHolderArtifactSealer(writerHolder) },
@@ -83,7 +90,7 @@ describe('sessions sealed with the keyring', () => {
   });
 
   it('goes locked when the holder locks, lists nothing, counts the sessions and reads again after the unlock', async () => {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'sealed-real-')));
+    const dir = sessionsDirectory();
     const keys = await holder();
     await unlock(keys);
     const store = createUserSessionStore(join(dir, 'sessions'), {
@@ -104,7 +111,7 @@ describe('sessions sealed with the keyring', () => {
   });
 
   it('keeps saving the sessions it holds while locked, and refuses one it never held', async () => {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'sealed-real-')));
+    const dir = sessionsDirectory();
     const keys = await holder();
     await unlock(keys);
     const store = createNodeHostSessionStore(dir, {
@@ -140,7 +147,7 @@ describe('sessions sealed with the keyring', () => {
 
 describe('authorship with the keyring', () => {
   it('reads an owner save made while unlocked as verified in another process, and a forged one as unverified', async () => {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'sealed-real-')));
+    const dir = sessionsDirectory();
     const writerKeys = await holder();
     await unlock(writerKeys);
     const writerSealer = new KeyHolderArtifactSealer(writerKeys);
@@ -164,7 +171,7 @@ describe('authorship with the keyring', () => {
   });
 
   it('tags an owner save made while locked when the holder unlocks', async () => {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'sealed-real-')));
+    const dir = sessionsDirectory();
     const keys = await holder();
     const store = createNodeHostSessionStore(dir, {
       sealing: { sealer: new KeyHolderArtifactSealer(keys) },

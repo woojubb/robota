@@ -1,8 +1,9 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { createConnection } from 'node:net';
 import { WebSocket, WebSocketServer } from 'ws';
-import { expect, it, vi } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
+import { endChild } from '../../__tests__/helpers/real-runtime.js';
 import { openHostedServeIngress } from '../hosted-serve-ingress.js';
 import type { IE2BWorkerProcessOptions } from '../e2b-worker-process.js';
 import type { IHostedWorkerExecutionConfig } from '../hosted-worker-execution-config.js';
@@ -12,6 +13,8 @@ const workerToken = 'synthetic-worker-launch-token';
 const config = { nodeExecutable: process.execPath, workspaceRoot: tmpdir() } as IHostedWorkerExecutionConfig;
 
 async function fixture() {
+  const children: ChildProcess[] = [];
+  onTestFinished(async () => { await Promise.all(children.map(endChild)); });
   const worker = new WebSocketServer({ host: '127.0.0.1', port: 0 });
   await new Promise<void>((resolve) => worker.once('listening', resolve));
   const workerPort = (worker.address() as { port: number }).port;
@@ -22,6 +25,7 @@ async function fixture() {
   });
   const startProcess = vi.fn(async (options: IE2BWorkerProcessOptions) => {
     const child = spawn('/bin/sh', ['-c', options.command], { cwd: options.cwd, env: options.environment });
+    children.push(child);
     child.stdout.on('data', (bytes: Buffer) => options.onStdout(bytes.toString()));
     child.stderr.on('data', (bytes: Buffer) => options.onStderr(bytes.toString()));
     const wait = new Promise<number>((resolve, reject) => {

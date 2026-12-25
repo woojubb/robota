@@ -45,6 +45,7 @@ export function organizationOwnerFixture(anchor: IOrganizationLedgerAnchor, opti
 } = {}) {
   const issuer = keys(); const approver = keys(); const worker = keys();
   const directory = mkdtempSync(join(tmpdir(), 'organization-owner-'));
+  onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
   const audience = options.audience ?? 'http://127.0.0.1:43121';
   const ledger = new OrganizationLedger({ path: join(directory, 'policy.sqlite'), audience, workloadPublicKey: issuer.publicKey, approvalPublicKey: approver.publicKey, anchor, create: true });
   const budget = { tokens: 100, timeMs: 200_000, costMicros: 100, concurrency: 8 };

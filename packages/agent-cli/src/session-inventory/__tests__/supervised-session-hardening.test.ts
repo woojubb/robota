@@ -2,9 +2,8 @@ import { createInventoryRuntime as createTestProductRuntime } from './product-ru
 import { type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-import { createSupervisedTestRoot } from '@robota-sdk/agent-local-host/testing';
-import { describe, expect, it } from 'vitest';
-import { createChildEnvironment, endChild } from '../../__tests__/helpers/real-runtime.js';
+import { describe, expect, it, onTestFinished } from 'vitest';
+import { createChildEnvironment, endChild, openSupervisedTestRoot } from '../../__tests__/helpers/real-runtime.js';
 import { launchSupervisedSession } from '../supervised-session-launch.js';
 
 const fixture = fileURLToPath(new URL('./fixtures/supervised-serve-fixture.ts', import.meta.url));
@@ -22,22 +21,17 @@ describe('supervised runtime inspector hardening', () => {
   it.skipIf(!supported)(
     'passes --disable-sigusr1 to the Node child',
     async ({ signal: deadline }) => {
-      const { scratch, root, remove } = createSupervisedTestRoot();
+      const { scratch, root } = openSupervisedTestRoot(deadline);
       let child: ChildProcess | undefined;
-      try {
-        await launchSupervisedSession(process.cwd(), {
-          productRuntime: createTestProductRuntime(),
-          deadline,
-          entrypoint: fixture,
-          execArgs: ['--import', 'tsx', '--conditions=product-source'],
-          env: createChildEnvironment(scratch, { PRODUCT_TEST_SUPERVISED_ROOT: root }),
-          onSpawn: (spawned) => { child = spawned; },
-        });
-        expect(child?.spawnargs).toContain('--disable-sigusr1');
-      } finally {
-        await endChild(child);
-        remove();
-      }
+      await launchSupervisedSession(process.cwd(), {
+        productRuntime: createTestProductRuntime(),
+        deadline,
+        entrypoint: fixture,
+        execArgs: ['--import', 'tsx', '--conditions=product-source'],
+        env: createChildEnvironment(scratch, { PRODUCT_TEST_SUPERVISED_ROOT: root }),
+        onSpawn: (spawned) => { child = spawned; onTestFinished(() => endChild(spawned)); },
+      });
+      expect(child?.spawnargs).toContain('--disable-sigusr1');
     },
   );
 });

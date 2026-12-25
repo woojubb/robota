@@ -10,7 +10,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
 import { createServeSessionDirectory } from '@robota-sdk/agent-framework';
@@ -376,6 +376,7 @@ describe('serve mode session pool wiring', () => {
 
   it('tells its owner whether the daemon runs Restricted', async () => {
     const cwd = mkdtempSync(join(tmpdir(), 'serve-daemon-'));
+    onTestFinished(() => rmSync(cwd, { recursive: true, force: true }));
     for (const restricted of [true, false]) {
       const directory = createServeSessionDirectory<
         InteractiveSession,
@@ -408,7 +409,6 @@ describe('serve mode session pool wiring', () => {
       control.proceed();
       await settled;
     }
-    rmSync(cwd, { recursive: true, force: true });
   });
 
   it('builds each session it switches to with an edit checkpoint store of its own', async () => {

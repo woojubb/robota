@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { context, ROOT_CONTEXT, trace, TraceFlags } from '@opentelemetry/api';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { InteractiveSession } from '@robota-sdk/agent-framework';
 import type { ILivePromptTraceBatch } from '@robota-sdk/agent-interface/analytics';
 import { createConfiguredNodeOtlpLiveTelemetryPort, createNodeOtlpLiveTracePort, resolveNodeOtlpLiveTraceEndpoint } from '../live-trace-otlp.js';
@@ -141,6 +141,7 @@ describe('Node live OTLP trace export', () => {
 
   it('turns an explicitly enabled CLI host setting into an actual live prompt export', async () => {
     const temporaryHome = mkdtempSync(join(tmpdir(), 'agent-test-live-trace-'));
+    onTestFinished(() => rmSync(temporaryHome, { recursive: true, force: true }));
     vi.stubEnv('HOME', temporaryHome);
     let requests = 0;
     const server = createServer(async (request, response) => {
@@ -183,7 +184,6 @@ describe('Node live OTLP trace export', () => {
     } finally {
       vi.unstubAllEnvs();
       await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
-      rmSync(temporaryHome, { recursive: true, force: true });
     }
   });
 

@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from '@homebridge/node-pty-prebuilt-multiarch';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import type { Sandbox } from 'e2b/dist/index.mjs';
 import { startE2BWorkerProcess } from '../e2b-worker-process.js';
 
@@ -59,8 +59,13 @@ describe.skipIf(process.platform === 'win32')('E2B bootstrap through an actual B
     'first\nsecond\rthird\tend\u001b',
   ])('preserves terminal control bytes as argv: %j', async (argument) => {
     const directory = mkdtempSync(join(tmpdir(), 'worker-pty-'));
+    onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
     const capture = join(directory, 'argv.json');
     const shell = interactiveBash(directory);
+    onTestFinished(async () => {
+      shell.kill();
+      await shell.exited;
+    });
     const handle = {
       pid: 123,
       wait: () => shell.exited,
@@ -77,28 +82,23 @@ describe.skipIf(process.platform === 'win32')('E2B bootstrap through an actual B
         },
       },
     } as unknown as Sandbox;
-    try {
-      const program =
-        'require("node:fs").writeFileSync(process.argv[1],JSON.stringify(process.argv.slice(2)))';
-      const processHandle = await startE2BWorkerProcess(
-        sandbox,
-        {
-          command: `exec ${quote(process.execPath)} -e ${quote(program)} ${quote(capture)} ${quote(argument)}`,
-          cwd: directory,
-          environment: {},
-          timeoutMs: 5000,
-          pty: { cols: 80, rows: 24 },
-          onStdout: () => undefined,
-          onStderr: () => undefined,
-        },
-        () => undefined,
-      );
-      expect(await processHandle.wait(), shell.output()).toBe(0);
-      expect(JSON.parse(readFileSync(capture, 'utf8'))).toEqual([argument]);
-      await processHandle.disconnect();
-    } finally {
-      shell.kill();
-      rmSync(directory, { recursive: true, force: true });
-    }
+    const program =
+      'require("node:fs").writeFileSync(process.argv[1],JSON.stringify(process.argv.slice(2)))';
+    const processHandle = await startE2BWorkerProcess(
+      sandbox,
+      {
+        command: `exec ${quote(process.execPath)} -e ${quote(program)} ${quote(capture)} ${quote(argument)}`,
+        cwd: directory,
+        environment: {},
+        timeoutMs: 5000,
+        pty: { cols: 80, rows: 24 },
+        onStdout: () => undefined,
+        onStderr: () => undefined,
+      },
+      () => undefined,
+    );
+    expect(await processHandle.wait(), shell.output()).toBe(0);
+    expect(JSON.parse(readFileSync(capture, 'utf8'))).toEqual([argument]);
+    await processHandle.disconnect();
   });
 });

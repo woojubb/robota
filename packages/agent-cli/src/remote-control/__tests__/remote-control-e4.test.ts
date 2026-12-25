@@ -11,11 +11,11 @@ import type { IProtocolSession } from '@robota-sdk/agent-transport';
 import type { IConnectionApproval, ISignalingClient } from '@robota-sdk/agent-transport/webrtc';
 import { TransportRegistry } from '@robota-sdk/agent-framework';
 import { createFileTransportSettingsRepository } from '@robota-sdk/agent-framework/node';
-import { mkdtempSync, realpathSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import type { IHostIdentity } from '../host-identity.js';
 import { RemoteControlController } from '../remote-control-controller.js';
@@ -37,13 +37,10 @@ import type { ITrustedDeviceRecord, ITrustedDeviceStore } from '../trusted-devic
 const cryptoContext = createIdentityContext('test-agent-domain');
 
 function realRegistry(): TransportRegistry {
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), 'agent-fixture-rc-registry-')));
+  onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
   return new TransportRegistry(
-    createFileTransportSettingsRepository(
-      join(
-        realpathSync(mkdtempSync(join(tmpdir(), 'agent-fixture-rc-registry-'))),
-        'settings.json',
-      ),
-    ),
+    createFileTransportSettingsRepository(join(directory, 'settings.json')),
   );
 }
 

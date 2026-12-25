@@ -1,21 +1,29 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 
 import { respond, type WireRequest } from './helpers/provider-wire-fixture.js';
-import {
-  approveTestWorkspaceCommand,
-  stopTestWorkspaceBroker,
-} from './helpers/approve-test-workspace.js';
+import { approveTestWorkspaceCommand } from './helpers/approve-test-workspace.js';
+import { createBuiltInBinaryRuntime } from './helpers/product-runtime.js';
 import { endSourceRuns, runSource, spawnSourceRun } from './helpers/source-run.js';
+import { removeTestHome } from './helpers/test-home.js';
 
 const repoRoot = fileURLToPath(new URL('../../../..', import.meta.url));
 const launcher = join(repoRoot, 'scripts', 'dev', 'agent');
+
+/** Kills what is left of a process group; one that has ended is no error. */
+function killGroup(leader: number): void {
+  try {
+    process.kill(-leader, 'SIGKILL');
+  } catch {
+    /* gone */
+  }
+}
 
 // `scripts/dev/agent` is a POSIX shell script, and the group checks need POSIX process groups.
 describe.runIf(process.platform === 'linux' || process.platform === 'darwin')(
@@ -28,6 +36,7 @@ describe.runIf(process.platform === 'linux' || process.platform === 'darwin')(
     }) => {
       const root = mkdtempSync(join(tmpdir(), 'source-cli-interruption-'));
       const home = join(root, 'home');
+      onTestFinished(() => removeTestHome(root, createBuiltInBinaryRuntime(home)));
       const workspace = join(root, 'workspace');
       const state = join(home, '.robota');
       const marker = join(workspace, 'marker');
@@ -79,138 +88,123 @@ describe.runIf(process.platform === 'linux' || process.platform === 'darwin')(
           'RESUMED_OK',
         );
       });
-      let group = 0;
-      let ownerPid = 0;
-      try {
-        expect(spawnSync('git', ['init', '--quiet'], { cwd: workspace, env }).status).toBe(0);
-        await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-        const address = server.address();
-        if (!address || typeof address === 'string') throw new Error('Missing loopback port');
-        port = address.port;
-        writeFileSync(
-          join(state, 'settings.json'),
-          JSON.stringify({
-            currentProvider: 'openai',
-            providers: {
-              openai: {
-                type: 'openai',
-                model: 'fixture-model',
-                apiKey: 'local-fixture',
-                baseURL: `http://127.0.0.1:${address.port}/v1`,
-                options: { apiSurface: 'chat-completions' },
-              },
-            },
-          }),
-        );
-        const trust = await approveTestWorkspaceCommand(launcher, workspace, env);
-        expect(trust.status, trust.stderr).toBe(0);
-
-        const originalPrompt = 'Run the one-time marker command.';
-        const owner = spawnSourceRun(
-          launcher,
-          [
-            '-p',
-            originalPrompt,
-            '--permission-mode',
-            'bypassPermissions',
-            '--output-format',
-            'json',
-          ],
-          {
-            cwd: workspace,
-            env,
-            detached: true,
-          },
-        );
-        owner.child.stdin.end();
-        ownerPid = owner.child.pid!;
-        group = await owner.whileRunning(shellReported);
-        // The shell has a group of its own, which is alive: the check after the kill can fail.
-        expect(group).not.toBe(ownerPid);
-        expect(process.kill(-group, 0)).toBe(true);
-        process.kill(-ownerPid, 'SIGKILL');
-        await owner.ended;
-        // The request closes only when its holder is killed, and the holder ignores SIGTERM: this is the
-        // SIGKILL sent to its group, which reaches every member at once. The process table is not asked
-        // as well, because members may still be exiting and unreaped ones keep the group listed.
-        // A surviving group ends the wait at the test's limit, so that the clean-up below still runs.
-        const limit = new Promise<never>((_resolve, reject) =>
-          signal.addEventListener('abort', () => reject(new Error('The shell group survived.'))),
-        );
-        await Promise.race([shellGone, limit]);
-
-        // Only Linux can prove a project write stays under the trusted root; elsewhere sessions go to the user store.
-        const sessions =
-          process.platform === 'linux'
-            ? join(workspace, '.robota', 'sessions')
-            : join(state, 'sessions');
-        const file = readdirSync(sessions).find((name) => name.endsWith('.json'));
-        expect(file).toBeDefined();
-        const envelope = JSON.parse(readFileSync(join(sessions, file!), 'utf8')) as {
-          record: {
-            id: string;
-            messages: Array<{ role: string; content?: string; toolCalls?: Array<{ id: string }> }>;
-          };
-        };
-        const record = envelope.record;
-        expect(
-          record.messages.some(
-            (message) => message.role === 'user' && message.content?.includes(originalPrompt),
-          ),
-        ).toBe(true);
-        expect(
-          record.messages.some(
-            (message) => message.role === 'assistant' && message.toolCalls?.[0]?.id === 'call-once',
-          ),
-        ).toBe(true);
-
-        const resume = await runSource(
-          launcher,
-          [
-            '-p',
-            'Continue after interruption.',
-            '--resume',
-            record.id,
-            '--permission-mode',
-            'bypassPermissions',
-            '--output-format',
-            'json',
-          ],
-          { cwd: workspace, env },
-        );
-        expect(resume.status, resume.stderr).toBe(0);
-        expect(JSON.parse(resume.stdout.trim())).toMatchObject({
-          subtype: 'success',
-          result: 'RESUMED_OK',
-        });
-        expect(readFileSync(marker, 'utf8').trim().split('\n')).toEqual(['once']);
-        expect(requests.at(-1)?.messages).toEqual(
-          expect.arrayContaining([
-            expect.objectContaining({
-              role: 'tool',
-              tool_call_id: 'call-once',
-              content: expect.stringContaining('unknown'),
-            }),
-          ]),
-        );
-      } finally {
-        if (ownerPid)
-          try {
-            process.kill(-ownerPid, 'SIGKILL');
-          } catch {
-            /* gone */
-          }
-        if (group)
-          try {
-            process.kill(-group, 'SIGKILL');
-          } catch {
-            /* gone */
-          }
+      onTestFinished(() => {
         server.closeAllConnections();
-        await new Promise<void>((resolve) => server.close(() => resolve()));
-        await stopTestWorkspaceBroker(state);
-        rmSync(root, { recursive: true, force: true });
-      }
+        return new Promise<void>((resolve) => server.close(() => resolve()));
+      });
+      expect(spawnSync('git', ['init', '--quiet'], { cwd: workspace, env }).status).toBe(0);
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const address = server.address();
+      if (!address || typeof address === 'string') throw new Error('Missing loopback port');
+      port = address.port;
+      writeFileSync(
+        join(state, 'settings.json'),
+        JSON.stringify({
+          currentProvider: 'openai',
+          providers: {
+            openai: {
+              type: 'openai',
+              model: 'fixture-model',
+              apiKey: 'local-fixture',
+              baseURL: `http://127.0.0.1:${address.port}/v1`,
+              options: { apiSurface: 'chat-completions' },
+            },
+          },
+        }),
+      );
+      const trust = await approveTestWorkspaceCommand(launcher, workspace, env);
+      expect(trust.status, trust.stderr).toBe(0);
+
+      const originalPrompt = 'Run the one-time marker command.';
+      const owner = spawnSourceRun(
+        launcher,
+        [
+          '-p',
+          originalPrompt,
+          '--permission-mode',
+          'bypassPermissions',
+          '--output-format',
+          'json',
+        ],
+        {
+          cwd: workspace,
+          env,
+          detached: true,
+        },
+      );
+      owner.child.stdin.end();
+      const ownerPid = owner.child.pid!;
+      onTestFinished(() => killGroup(ownerPid));
+      const group = await owner.whileRunning(shellReported);
+      onTestFinished(() => killGroup(group));
+      // The shell has a group of its own, which is alive: the check after the kill can fail.
+      expect(group).not.toBe(ownerPid);
+      expect(process.kill(-group, 0)).toBe(true);
+      process.kill(-ownerPid, 'SIGKILL');
+      await owner.ended;
+      // The request closes only when its holder is killed, and the holder ignores SIGTERM: this is the
+      // SIGKILL sent to its group, which reaches every member at once. The process table is not asked
+      // as well, because members may still be exiting and unreaped ones keep the group listed.
+      // A surviving group ends the wait at the test's limit, so that the clean-up below still runs.
+      const limit = new Promise<never>((_resolve, reject) =>
+        signal.addEventListener('abort', () => reject(new Error('The shell group survived.'))),
+      );
+      await Promise.race([shellGone, limit]);
+
+      // Only Linux can prove a project write stays under the trusted root; elsewhere sessions go to the user store.
+      const sessions =
+        process.platform === 'linux'
+          ? join(workspace, '.robota', 'sessions')
+          : join(state, 'sessions');
+      const file = readdirSync(sessions).find((name) => name.endsWith('.json'));
+      expect(file).toBeDefined();
+      const envelope = JSON.parse(readFileSync(join(sessions, file!), 'utf8')) as {
+        record: {
+          id: string;
+          messages: Array<{ role: string; content?: string; toolCalls?: Array<{ id: string }> }>;
+        };
+      };
+      const record = envelope.record;
+      expect(
+        record.messages.some(
+          (message) => message.role === 'user' && message.content?.includes(originalPrompt),
+        ),
+      ).toBe(true);
+      expect(
+        record.messages.some(
+          (message) => message.role === 'assistant' && message.toolCalls?.[0]?.id === 'call-once',
+        ),
+      ).toBe(true);
+
+      const resume = await runSource(
+        launcher,
+        [
+          '-p',
+          'Continue after interruption.',
+          '--resume',
+          record.id,
+          '--permission-mode',
+          'bypassPermissions',
+          '--output-format',
+          'json',
+        ],
+        { cwd: workspace, env },
+      );
+      expect(resume.status, resume.stderr).toBe(0);
+      expect(JSON.parse(resume.stdout.trim())).toMatchObject({
+        subtype: 'success',
+        result: 'RESUMED_OK',
+      });
+      expect(readFileSync(marker, 'utf8').trim().split('\n')).toEqual(['once']);
+      expect(requests.at(-1)?.messages).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            role: 'tool',
+            tool_call_id: 'call-once',
+            content: expect.stringContaining('unknown'),
+          }),
+        ]),
+      );
     });
   },
 );

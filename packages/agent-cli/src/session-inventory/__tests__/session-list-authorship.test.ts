@@ -3,14 +3,14 @@
  * nobody vouched for come after every other, never ranked among them. Over a plain store the output
  * says nothing of authorship.
  */
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createTestArtifactSealer, openTestWriteGrant } from '@robota-sdk/agent-core/testing';
 import { createNodeHostSessionStore } from '@robota-sdk/agent-framework/node';
 import { SESSION_RECORD_ENVELOPE_VERSION } from '@robota-sdk/agent-session';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 
 import { executeSessionListCommand } from '../session-list-command.js';
 
@@ -29,7 +29,9 @@ function record(id: string): IInteractiveSessionRecord {
 const NO_PEERS = () => ({ status: 'available', peers: [] }) as const;
 
 function directory(): string {
-  return join(realpathSync(mkdtempSync(join(tmpdir(), 'session-list-authorship-'))), 'sessions');
+  const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'session-list-authorship-')));
+  onTestFinished(() => rmSync(scratch, { recursive: true, force: true }));
+  return join(scratch, 'sessions');
 }
 
 describe('session list over a store that seals', () => {
