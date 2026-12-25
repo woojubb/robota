@@ -529,7 +529,7 @@ function attachHandoff(
   };
 }
 
-/** Delay before delivering the shutdown signal, so the command result renders first. */
+/** Delay before asking for the shutdown, so the command result renders first. */
 const TUI_PROCESS_EXIT_DELAY_MS = 500;
 
 /**
@@ -538,10 +538,16 @@ const TUI_PROCESS_EXIT_DELAY_MS = 500;
  * signal handler (graceful channel shutdown → Ink exit → exit 0), so the terminal is restored and
  * the command result renders before teardown. Restart in the TUI has always meant "graceful exit,
  * user/supervisor relaunches" (the legacy TUI effect handler ran the same requestShutdown for both).
+ *
+ * The handlers are called here rather than through the system: Windows delivers no signal, and a
+ * process that sends itself one there ends at once, with nothing saved or closed. Only a process
+ * that has no handler yet sends it.
  */
 export function createTuiProcessAdapter(): ICommandProcessAdapter {
   const scheduleShutdownSignal = (): void => {
-    const timer = setTimeout(() => process.kill(process.pid, 'SIGTERM'), TUI_PROCESS_EXIT_DELAY_MS);
+    const timer = setTimeout(() => {
+      if (!process.emit('SIGTERM', 'SIGTERM')) process.kill(process.pid, 'SIGTERM');
+    }, TUI_PROCESS_EXIT_DELAY_MS);
     timer.unref?.();
   };
   return {

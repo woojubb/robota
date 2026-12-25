@@ -135,7 +135,11 @@ describe('subprocess trace propagation through a real session', () => {
         allowedRoot: home,
         generation: '1',
         executables: [{ command: process.execPath, args: [args] }],
-        environment: { HOME: home },
+        environment: {
+          HOME: home,
+          // The server gets this environment and nothing else, and no Windows process starts without its root.
+          ...(process.env.SystemRoot === undefined ? {} : { SystemRoot: process.env.SystemRoot }),
+        },
       },
     });
     const admitted = await adapter.admit({ definition, activation: request });

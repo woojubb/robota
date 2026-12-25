@@ -164,8 +164,8 @@ points it at the WebSocket port; the transport itself serves no UI.
 
 `/exit` comes from `@robota-sdk/agent-product/command`. Its result carries a `session-exit` host action; the
 session runs it through `commandHostAdapters.process.requestExit()`. In TUI mode the shell installs
-`createTuiProcessAdapter()` (`src/startup/host-action-adapters.ts`), which sends the process a
-`SIGTERM` shortly afterwards so the TUI shuts down through its normal signal path.
+`createTuiProcessAdapter()` (`src/startup/host-action-adapters.ts`), which calls the
+process's own `SIGTERM` handlers shortly afterwards so the TUI shuts down through its normal signal path.
 
 `/plugin` and `/reload-plugins` also come from agent-product/command. The CLI supplies only the
 `ICommandPluginAdapter` implementation (`src/plugins/default-plugin-command-adapter.ts`) and the
