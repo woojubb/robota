@@ -191,6 +191,8 @@ describe('the history-search overlay', () => {
     await press(stdin, ENTER);
     expect(lastFrame()).not.toContain('(reverse-i-search)');
     expect(lastFrame()).toContain('redeploy after the deploy hook fails');
+    // The composer submits after its delay, so only then is it known that this Enter did not.
+    await passTime(IME_SUBMIT_DEFER_MS);
     expect(onSubmit).not.toHaveBeenCalled();
     unmount();
   });
@@ -204,6 +206,7 @@ describe('the history-search overlay', () => {
     await press(stdin, 'rotate');
     expect(lastFrame()).toContain('query: rotate');
     await press(stdin, CTRL_E);
+    await passTime(IME_SUBMIT_DEFER_MS);
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(onSubmit).toHaveBeenCalledWith('rotate the staging secrets');
     expect(lastFrame()).not.toContain('(reverse-i-search)');
@@ -232,6 +235,7 @@ describe('the history-search overlay', () => {
     expect(opened).toEqual([true, false]);
     expect(lastFrame()).not.toContain('(reverse-i-search)');
     expect(lastFrame()).toContain(draft.trimEnd());
+    await passTime(IME_SUBMIT_DEFER_MS);
     expect(onSubmit).not.toHaveBeenCalled();
     // The draft is submitted unchanged: what the composer holds is what it held before ctrl+r.
     await press(stdin, ENTER);
