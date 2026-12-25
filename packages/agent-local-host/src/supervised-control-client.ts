@@ -7,6 +7,7 @@ import {
   readRegisteredProcessStartTime as readProcessStartTime, verifyLiveOwner,
   type IRegistration,
 } from './supervised-control-carrier.js';
+import { SupervisedControlTimeoutError } from './supervised-control-timeout.js';
 import { NODE_WAIT_CLOCK, type IWaitClock } from './wait-clock.js';
 import { watchLimit, type IStepDeadline } from './within-deadline.js';
 
@@ -16,14 +17,6 @@ import type { IControlChannel } from './windows-control-pipe.js';
 const MAX_STATUS_RESPONSE_BYTES = 32_768;
 const CONTROL_REQUEST_TIMEOUT_MS = 2_000;
 const EXIT_TIMEOUT_MS = 15_000;
-
-/** A peer that is there did not do its part in time, unlike one that refused or is gone. */
-export class SupervisedControlTimeoutError extends Error {
-  constructor() {
-    super('Supervised session control timed out.');
-    this.name = 'SupervisedControlTimeoutError';
-  }
-}
 
 /** The wait for the peer of a control connection has two seconds by default. */
 export type ISupervisedControlDeadline = IStepDeadline;
@@ -191,7 +184,7 @@ export async function requestSupervisedControl(
   }
   signal?.throwIfAborted();
   if (options.deadline?.aborted && options.cleanup !== true) throw new SupervisedControlTimeoutError();
-  const socket = await connectControlSocket(directory, id, signal);
+  const socket = await connectControlSocket(directory, id, signal, options);
   const onAbort = (): void => { socket.destroy(new Error('Supervised session control aborted.')); };
   signal?.addEventListener('abort', onAbort, { once: true });
   try {
@@ -409,7 +402,7 @@ export async function openSupervisedAttachSocket(
   limit: ISupervisedControlDeadline = {},
 ): Promise<ISupervisedAttachSocket> {
   const { directory, generation } = verifyLiveOwner(root, id, expectedGeneration);
-  const socket = await connectControlSocket(directory, id);
+  const socket = await connectControlSocket(directory, id, undefined, limit);
   try {
     await waitForConnection(socket, limit);
     socket.write(`${JSON.stringify({ command: 'attach', id, generation, mode, protocol: 1 })}\n`);

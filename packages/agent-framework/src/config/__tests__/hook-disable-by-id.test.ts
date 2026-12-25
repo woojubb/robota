@@ -2,9 +2,8 @@
  * A hook can be named (`id`) and disabled from an EARLIER, higher-trust layer
  * (`disabledHooks`); a later layer naming an earlier layer's guard changes nothing.
  *
- * Both halves of the issue's falsification: the user-level disable works, and the project-level
- * attempt on a user guard is refused — by construction, since the guard was merged before the
- * disable was read.
+ * Both halves are held here: the user-level disable works, and the project-level attempt on a user
+ * guard is refused — by construction, since the guard was merged before the disable was read.
  */
 import { describe, expect, it } from 'vitest';
 

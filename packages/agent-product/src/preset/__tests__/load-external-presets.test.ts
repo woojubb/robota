@@ -199,13 +199,12 @@ describe('validateExternalPreset', () => {
   });
 
   it('drops `defaultTrustLevel`, which the preset contract no longer carries', () => {
-    // Removed by owner decision, and the reason is stronger than "nothing read it": a preset already
-    // states its posture three ways — `permissionMode`, `defaultPermissionMode` and `autonomy`, the
-    // last two of which `resolvePreset` PROMOTES into the first. A fourth spelling would be a second
-    // answer to one question.
+    // A preset already states its posture three ways — `permissionMode`, `defaultPermissionMode`
+    // and `autonomy`, the last two of which `resolvePreset` PROMOTES into the first. A fourth
+    // spelling would be a second answer to one question.
     //
-    // The trust axis itself is untouched: `config.defaultTrustLevel` still reaches the session and
-    // still maps to a permission mode. What is gone is the preset's own copy of it.
+    // The trust axis itself is the config's: `config.defaultTrustLevel` reaches the session and
+    // maps to a permission mode. A preset carries no copy of it.
     const result = validateExternalPreset({
       id: 'x',
       title: 'X',

@@ -1,16 +1,11 @@
 /**
- * Regression test for the "cold session" preset/model live-switch bug.
+ * Model options applied to a "cold" session, one that has never run.
  *
- * Bug (2026-06-14): on a freshly-constructed interactive session, running `/preset` (or any live
- * model re-apply) BEFORE the first message threw
- *   `ConfigurationError: Agent must be fully initialized before changing model configuration`
- * because the ConversationAgent agent initializes lazily on the first `run()`, while `setModel` requires full
- * initialization.
+ * `/preset`, or any other live model re-apply, can come BEFORE the first message, while the agent
+ * initializes lazily on the first `run()`. It must succeed there too.
  *
- * The original unit test mocked the entire `ConversationAgent` class (so `setModel`'s init guard was
- * never exercised). This test uses a REAL ConversationAgent + real provider and never calls `run()`, so it
- * drives the exact path that failed in production. `applyModelOptions` must bring the agent to a
- * ready state (`agent.ensureReady()`) and succeed.
+ * This test uses a REAL ConversationAgent and a real provider and never calls `run()`: with the
+ * class mocked, nothing here could refuse.
  */
 
 import { describe, it, expect } from 'vitest';

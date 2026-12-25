@@ -145,8 +145,7 @@ export class BundlePluginInstaller {
     }
 
     // `installPath` is a HINT read from installed_plugins.json, and it drives a recursive
-    // delete. The marketplace-wide cleanup guards the identical value/sink pair; this single-plugin
-    // path is the SECOND sink on the same value and was missed in the first pass.
+    // delete. The marketplace-wide cleanup is another sink on the same value, with the same guard.
     //
     // Refused per entry, as there: the removal is skipped but the registry entry is still dropped, so
     // a tampered record cannot pin itself in place and block every later uninstall.

@@ -68,13 +68,12 @@ export interface ICommandSessionReplayValidationReport {
  * The role a command declares when it reads NOTHING from the host.
  *
  * Deliberately empty, and deliberately named. A command that needs no capability must still accept
- * the dispatch parameter positionally when a later parameter is used, and naming the 46-member
- * aggregate in order to ignore it is precisely the defect this decomposition removes — it takes the
- * whole surface for nothing. Every role port is a supertype of the aggregate; this is the widest
- * such supertype, so any host satisfies it.
+ * the dispatch parameter positionally when a later parameter is used, and naming the whole
+ * aggregate in order to ignore it would ask for the whole surface for nothing. Every role port is a
+ * supertype of the aggregate; this is the widest such supertype, so any host satisfies it.
  *
- * `unknown` would also type-check here and is NOT used: `code-quality.md` allows it only at trust
- * and `catch` boundaries, and an unused command parameter is neither.
+ * `unknown` would also type-check here and is NOT used: it says that nothing is known about the
+ * value, and what this parameter has to say is that the command asks nothing of its host.
  */
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- the emptiness IS the contract: this role demands nothing.
 export interface ICommandHostNoCapability {}

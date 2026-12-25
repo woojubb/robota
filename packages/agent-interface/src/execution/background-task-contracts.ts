@@ -173,7 +173,7 @@ export interface IToolInvocationBackgroundTaskRequest extends IBaseBackgroundTas
   serverId: string;
   sourceName: string;
   securityIdentity?: string;
-  /** Provenance metadata for `/tasks` and the notification — not an enforcement carrier (§ Decision). */
+  /** Provenance metadata for `/tasks` and the notification — not an enforcement carrier. */
   permissionMode: string;
 }
 

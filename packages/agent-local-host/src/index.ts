@@ -15,7 +15,8 @@ export type { ISupervisedDaemonStartLockOptions } from './supervised-start-lock.
 export type { IWaitClock } from './wait-clock.js';
 export { withinDeadline } from './within-deadline.js';
 export type { IWaitLimit } from './within-deadline.js';
-export { SupervisedControlTimeoutError, isControlCwd, isCurrentActivity, listSupervisedRuntimes, lockSupervisedSession, openSupervisedAttachSocket, requestSupervisedControl, stopStartedSupervisedSession, stopSupervisedSession, watchControlDeadline } from './supervised-control-client.js';
+export { SupervisedControlTimeoutError } from './supervised-control-timeout.js';
+export { isControlCwd, isCurrentActivity, listSupervisedRuntimes, lockSupervisedSession, openSupervisedAttachSocket, requestSupervisedControl, stopStartedSupervisedSession, stopSupervisedSession, watchControlDeadline } from './supervised-control-client.js';
 export type { ISupervisedAttachSocket, ISupervisedControlDeadline, ISupervisedControlRequestOptions, ISupervisedRuntime, ISupervisedRuntimeStatus, ISupervisedStopOptions, TSupervisedActivity } from './supervised-control-client.js';
 export { MAX_CONTROL_FRAME_BYTES, SUPERVISED_ID_PATTERN, SupervisedControlPathTooLongError, connectControlSocket, controlSocketPath, ensurePrivateDirectory, isGeneration, openRegisteredControlStream, readOwnedFile, readRegistration, sessionDirectory, verifyExistingDirectory, verifyLiveOwner } from './supervised-control-carrier.js';
 export type { IRegistration } from './supervised-control-carrier.js';

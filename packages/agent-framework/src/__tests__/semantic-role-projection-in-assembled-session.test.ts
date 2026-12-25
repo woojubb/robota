@@ -5,18 +5,14 @@
  * system message for a given `commandSemanticRoles` projection. That is agent-framework behaviour
  * end to end — no command module is involved in any assertion below.
  *
- * They previously lived in `packages/agent-command/examples/`, reaching the assembly factory through
- * the package root barrel. That is the only reason `createSession` was ever exported: the export and
- * the scenario arrived in the same commit (2d3b2c028), which also deleted the line recording
- * `createSession()` as internal. Proving a framework property from a consumer package forced a public
- * surface that the 2026-03-26 SDK scope redesign had decided against.
+ * `createSession` is internal, and proving a framework property from a consumer package would force
+ * it to be public. Here the factory is reached by relative import, the way
+ * `create-session-default-tools.test.ts`, `hook-wiring.test.ts` and
+ * `guardrail-registry-reaches-session.test.ts` already do, so the behaviour is pinned without a
+ * public export.
  *
- * Here the factory is reached by relative import, the way `create-session-default-tools.test.ts`,
- * `hook-wiring.test.ts` and `guardrail-registry-reaches-session.test.ts` already do, so the behaviour
- * is pinned without a public export.
- *
- * WHAT STAYS IN agent-command: that the SHIPPED skills/compact/agent modules declare the three roles,
- * and that duplicate role declarations are rejected. Those are facts about that package's modules.
+ * That the SHIPPED skills/compact/agent modules declare the three roles is a fact about
+ * `agent-product`'s command modules, and is asserted beside them.
  *
  * The distinguishing property throughout is that a semantic role is carried by an explicit
  * DECLARATION, never inferred from a command's name — so an alternate id gains the behaviour and a

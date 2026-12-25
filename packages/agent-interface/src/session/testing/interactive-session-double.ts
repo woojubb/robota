@@ -47,10 +47,9 @@ const EMPTY_BACKGROUND_GROUP = {
  * `as unknown as IInteractiveSession` partials, the only thing it could reach.
  *
  * Placed with the contract, it is importable by everything that consumes the contract — but behind
- * the `./testing` SUBPATH, never the main entry. `code-quality.md` is explicit about that, and the
- * reason is concrete: the main entry is the shipped runtime bundle of a published package, and a test
- * fixture has no business in it. `@robota-sdk/agent-core/testing`'s scripted-provider is the
- * precedent.
+ * the `./testing` SUBPATH, never the main entry: that one is the shipped runtime bundle of a
+ * published package, and a test fixture has no business in it. `@robota-sdk/agent-core/testing`'s
+ * scripted-provider is the precedent.
  *
  * WHAT MAKES IT CONFORMANT: it is typed as `IInteractiveSession` with no cast, so the compiler
  * refuses it the moment the contract gains a member. That is the property a private partial does not

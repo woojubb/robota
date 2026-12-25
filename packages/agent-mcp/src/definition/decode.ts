@@ -217,10 +217,10 @@ export function readRawEntries(
       problems: [{ name: '', source, origin, reason: 'the configuration root is not an object' }],
     };
   }
-  // NO SHAPE FALLBACK. This read was `container['mcpServers'] ?? container`, which made a file
-  // spelled `{"servers": {…}}` decode as a server map and report a bogus server named `servers`
-  // instead of "this file declares no `mcpServers`" — an OR-fallback in the module whose contract
-  // is strict, fail-closed decoding (operational.md § No Fallback Policy).
+  // NO SHAPE FALLBACK. `container['mcpServers'] ?? container` would decode a file spelled
+  // `{"servers": {…}}` as a server map and report a bogus server named `servers` instead of "this
+  // file declares no `mcpServers`". Decoding here is strict: what it cannot read is a problem it
+  // reports, never a guess.
   const servers = container['mcpServers'];
   if (servers === undefined) {
     return {

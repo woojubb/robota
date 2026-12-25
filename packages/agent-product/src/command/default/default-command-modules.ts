@@ -157,7 +157,7 @@ export interface IDefaultCommandModulesOptions {
  * the full default set is returned unchanged (no-regression).
  *
  * Delegates to agent-framework's `selectCommandModules` (the allowed command→framework
- * edge) so the filter body exists once — the previously byte-identical copy here is collapsed.
+ * edge) so the filter body exists once.
  */
 function applyModuleSelection(
   modules: readonly ICommandModule[],

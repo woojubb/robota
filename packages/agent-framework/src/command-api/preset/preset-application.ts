@@ -109,8 +109,8 @@ export async function applyPresetToSession(
     skipped.push('persona');
   }
 
-  // Language group — re-applied through the same rebuild seam as persona. Owner decision
-  // 2026-08-20: a preset's `language` is a prompt instruction, not a provider parameter.
+  // Language group — re-applied through the same rebuild seam as persona: a preset's `language` is
+  // a prompt instruction, not a provider parameter.
   if (options.language !== undefined) {
     context.applyResponseLanguage(options.language);
     applied.push('language');

@@ -76,9 +76,9 @@ type TAssembledForDefinitions<D extends TProviderDefinition, P extends TExecutio
  * Overlay the assembled command modules, pack tools, and pack subagents onto the shell's session options.
  * The injected pre-built-session path gets command modules only (its session already owns its tools); the
  * standard construction path also receives the additive pack tools and — via the framework's
- * `agentDefinitions` injection seam (owner Decision 2) — the merged pack subagents, so a
- * pack's subagents actually reach the runtime instead of being inert material. `agentDefinitions` is left
- * UNSET when no pack contributes one, so the framework's own built-ins + discovery are unchanged.
+ * `agentDefinitions` injection seam — the merged pack subagents, so a pack's subagents actually
+ * reach the runtime instead of being inert material. `agentDefinitions` is left UNSET when no pack
+ * contributes one, so the framework's own built-ins + discovery are unchanged.
  *
  * The default preset's `permissionMode` is applied only when the shell left it unset.
  */
@@ -111,14 +111,14 @@ function overlaySessionOptions(
       : {};
   // The shell may hand in a selection it has ALREADY narrowed — the configured shell applies its preset's
   // enabled/disabledCommandModules delta to the merged `base ⊕ packs` superset before calling the seam
-  // (the spec's composition order: the merge widens, the preset delta narrows). Overwriting it here would
-  // silently undo that narrowing, so the assembled set is overlaid only when the caller left it unset —
-  // the same "only when the shell left it unset" rule `permissionMode` already follows.
+  // (the merge widens, the preset delta narrows). Overwriting it here would silently undo that
+  // narrowing, so the assembled set is overlaid only when the caller left it unset — the same "only
+  // when the shell left it unset" rule `permissionMode` already follows.
   const commandModules = base.commandModules ?? materials.commandModules;
   // MERGED into the shell's bag, never substituted for it. The shell wires its own adapters
   // there (remote control, process, settings) and the registry stands beside them; replacing the bag
-  // would silently drop capabilities this assembler knows nothing about. Both arms get it — an
-  // injected session is exactly the embedded-host case the item is about.
+  // would silently drop capabilities this assembler knows nothing about. Both arms get it: a host
+  // that embeds a session it built itself has a `/preset` too.
   const commandHostAdapters: ICommandHostAdapters = {
     ...base.commandHostAdapters,
     presetRegistry: materials.presetRegistry,
@@ -182,13 +182,13 @@ function overlaySessionOptions(
  * What it does:
  * 1. Builds a PER-CALL instance-scoped preset registry over `profile.presets` — or adopts the
  *    instance the caller already built and handed in as `profile.presetRegistry`. Either way it
- *    never mutates the `preset` subpath's module-level `externalPresets` global, so two products in one process do
- *    not share one registry and repeat calls do not accumulate. `defaultPresetId` is resolved over that
- *    registry with `profile.presetContext`, so the product's `defaultPreset` is the caller's resolution.
+ *    keeps no state of its own between calls, so two products in one process do not share one
+ *    registry and repeat calls do not accumulate. `defaultPresetId` is resolved over that registry
+ *    with `profile.presetContext`, so the product's `defaultPreset` is the caller's resolution.
  * 2. Merges the additive capability packs onto `profile.baseCommandModules` via `mergeCapabilityPacks`
  *    (base ⊕ packs, with a rejection channel — never a silent override).
  * 3. Constructs the provider from `profile.providerDefinitions` + the shell's already-resolved
- *    `profile.providerSettings` (owner Decision 1) via agent-core's pure `createProviderFromConfig`; an
+ *    `profile.providerSettings` via agent-core's pure `createProviderFromConfig`; an
  *    injected `profile.provider` overrides it.
  * 4. Produces `buildRuntimeOptions`/`buildRuntime`, which DELEGATE runtime construction to
  *    `agent-framework`'s `buildRuntimeSession` seam (the SSOT for runtime assembly) — never re-implementing runtime
@@ -224,7 +224,7 @@ export function assembleProduct<
   );
 
   // (3) Provider construction — IN-KERNEL, from the profile's definitions + the shell's ALREADY-RESOLVED
-  // settings (owner Decision 1). `createProviderFromConfig` is a pure `config → IAIProvider` factory that
+  // settings. `createProviderFromConfig` is a pure `config → IAIProvider` factory that
   // lives in `@robota-sdk/agent-core`, an ALLOWED dependency layer,
   // so this reads no fs/env and the fold stays pure. An injected `profile.provider` wins (advanced/test
   // override, e.g. `--session-log` replay); with neither, no provider is constructed and the consumer
@@ -249,9 +249,8 @@ export function assembleProduct<
       subagents: merged.subagents,
       defaultPermissionMode: defaultPreset?.permissionMode,
       // The instance registry reaches the SESSION through the host-adapter bag, so
-      // `/preset` discovers through the same presets this product resolved with. It was already
-      // assembled here and surfaced on the product; what was missing was the last hop, which is why
-      // `/preset` read a module global and why two products in one process shared one mutable list.
+      // `/preset` discovers through the same presets this product resolved with. Read from a module
+      // global instead, two products in one process would share one mutable list.
       presetRegistry: presets,
     });
 

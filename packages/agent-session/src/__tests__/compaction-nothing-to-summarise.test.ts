@@ -8,8 +8,8 @@
  * the conversation with — clearing it and injecting an empty `[Context Summary]` block.
  *
  * That path is reachable from the product: `/compact` is a user-invocable command
- * (`packages/agent-command/src/compact/compact-command-module.ts`) and a fresh session holds exactly
- * one message, the system message, before the first turn.
+ * (`packages/agent-product/src/command/compact/compact-command-module.ts`) and a fresh session
+ * holds exactly one message, the system message, before the first turn.
  *
  * The two halves are tested where they live. The guard belongs to the caller, which is the only
  * thing that knows a system-only conversation is a no-op rather than an error. The orchestrator's

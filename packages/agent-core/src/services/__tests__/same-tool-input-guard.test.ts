@@ -58,7 +58,7 @@ describe('the guard trips at N+1, not N', () => {
   it('throws on the call after that, carrying what tripped it', () => {
     // The error is caught and inspected rather than matched with `toThrow(SomeClass)`. If the class
     // reference were ever undefined, `toThrow(undefined)` degenerates to "threw anything" and this
-    // case would go green against a bare `Error` — which is precisely the state this item found.
+    // case would go green against a bare `Error`.
     const roundState = state();
     for (let i = 0; i < 3; i += 1) {
       checkSameToolInputLimit([call('ping', '{}')], roundState, 3);

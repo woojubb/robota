@@ -4,11 +4,13 @@ import { Duplex } from 'node:stream';
 
 import koffi from 'koffi';
 
+import { SupervisedControlTimeoutError } from './supervised-control-timeout.js';
 import {
   currentWindowsSid,
   readWindowsProcessIdentity,
   withWindowsPrivateDescriptor,
 } from './windows-security.js';
+import { watchLimit, type IStepDeadline } from './within-deadline.js';
 
 /**
  * What looks at pending pipe I/O again. It is this module's own, taken once: a caller that stops or
@@ -74,6 +76,10 @@ let cachedApi: ReturnType<typeof loadPipeApi> | undefined;
 const api = () => (cachedApi ??= loadPipeApi());
 /** ERROR_BROKEN_PIPE: the other end is closed, and what it wrote has been read. */
 const PEER_CLOSED = 109;
+/** ERROR_PIPE_BUSY: the server is there and has not yet offered a pipe to its next client. */
+const NO_FREE_PIPE = 231;
+/** How long a server may take to offer the next pipe unless the caller has a deadline of its own. */
+const FREE_PIPE_TIMEOUT_MS = 2_000;
 const invalidHandle = (handle: unknown) => !handle || koffi.address(handle) === 0xffffffffffffffffn;
 
 /**
@@ -329,23 +335,48 @@ export class WindowsControlPipeServer extends EventEmitter {
   }
 }
 
-/** The actual connected handle must name the registered process start before any control bytes leave. */
+/** Opens a pipe of the server once it offers one that no other client has. */
+async function openFreePipe(
+  path: string,
+  signal: AbortSignal | undefined,
+  limit: IStepDeadline,
+): Promise<unknown> {
+  const win = api();
+  let timeIsUp = false;
+  const stop = watchLimit({ ...limit, defaultMs: FREE_PIPE_TIMEOUT_MS }, () => {
+    timeIsUp = true;
+  });
+  try {
+    for (;;) {
+      signal?.throwIfAborted();
+      // Judged only by a look that follows the end of the time: a process that was itself held up
+      // must not take its own delay for the server's.
+      const lastLook = timeIsUp;
+      // SECURITY_IDENTIFICATION prevents the server from impersonating this client's token.
+      const handle = win.open(path, 0xc0000000, 0, null, 3, 0x40000000 | 0x100000 | 0x10000, null);
+      if (!invalidHandle(handle)) return handle;
+      if (win.error() !== NO_FREE_PIPE)
+        throw new Error('Windows supervised control is unavailable.');
+      if (lastLook) throw new SupervisedControlTimeoutError();
+      await new Promise<void>((resolve) => lookAgain(resolve, 10));
+    }
+  } finally {
+    stop();
+  }
+}
+
+/**
+ * The actual connected handle must name the registered process start before any control bytes leave.
+ * A server that offers no free pipe in time is a `SupervisedControlTimeoutError`.
+ */
 export async function connectWindowsControlPipe(
   path: string,
   expected: { pid: number; startedAt: string },
   signal?: AbortSignal,
+  limit: IStepDeadline = {},
 ): Promise<IControlChannel> {
   const win = api();
-  // SECURITY_IDENTIFICATION prevents the server from impersonating this client's token.
-  const deadline = Date.now() + 2000;
-  let handle: unknown;
-  for (;;) {
-    signal?.throwIfAborted();
-    handle = win.open(path, 0xc0000000, 0, null, 3, 0x40000000 | 0x100000 | 0x10000, null);
-    if (!invalidHandle(handle) || win.error() !== 231 || Date.now() >= deadline) break;
-    await new Promise<void>((resolve) => lookAgain(resolve, 10));
-  }
-  if (invalidHandle(handle)) throw new Error('Windows supervised control is unavailable.');
+  const handle = await openFreePipe(path, signal, limit);
   try {
     signal?.throwIfAborted();
     const peer = peerIdentity(handle, 'server');

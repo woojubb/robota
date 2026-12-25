@@ -6,31 +6,26 @@
  * build at all. These are TYPE-level assertions: if either name returns to this package's surface the
  * assignment stops compiling, so `tsgo --noEmit` fails before any test runs.
  *
- * The duplicate they replace was created "so existing consumers are unaffected"
- * — a backward-compatibility guarantee this repository does not make. What it bought instead was
- * `agent-framework` importing `createProviderFromConfig` from here while `agent-product` imported the
- * same function from `agent-core`, both compiling, with nothing able to notice.
+ * A second exporter would let one package import `createProviderFromConfig` from here while another
+ * imports the same function from `agent-core`, both compiling, with nothing able to notice.
  */
 import { describe, expect, it } from 'vitest';
 
 // The RUNTIME surface, read as values. The type assertions below are compile-time only, and vitest
 // does not typecheck — so on their own their `expect` body is a tautology over five literal `true`s
 // that passes against the very code this file exists to forbid. This import is what makes the test
-// go red without the change.
-// Every LEVEL of the re-export chain, not just the package surface. The change spans three files —
-// `provider-factory.ts`, `providers/index.ts`, `src/index.ts` — and reversing any ONE of them leaves
-// the other two still narrowing, so a test that reads only the outermost surface stays green against
-// each single-file reversal. It would guard the whole chain and nothing in it.
+// go red when a helper is re-exported. Every LEVEL of the re-export chain, not just the package
+// surface: `provider-factory.ts`, `providers/index.ts` and `src/index.ts`. A re-export in one of
+// the inner two need not reach the outermost surface, so a test that reads only that one would stay
+// green.
 import * as FactoryModule from './provider-factory.js';
 import * as ProvidersBarrel from './index.js';
 import * as ExecutorSurface from '../index.js';
 
 import type * as Core from '@robota-sdk/agent-core';
 // The package's OWN entry source, not '@robota-sdk/agent-executor'. Importing by package name
-// resolves through `dist/`, so the assertion would describe the last build rather than this source —
-// measured: re-adding the re-export and typechecking produced no error at all until this line
-// changed. A surface assertion that reads a stale artifact is the vacuous-green shape this
-// repository spends its time removing.
+// resolves through `dist/`, so the assertion would describe the last build rather than this source,
+// and a re-export added since that build would typecheck.
 import type * as Executor from '../index.js';
 
 // Absent from the executor.
@@ -54,11 +49,6 @@ const profileHelperStays: 'resolveProfileApiKey' extends keyof typeof Executor ?
   true;
 
 describe('one owner for the core provider helpers', () => {
-  // Written as three plain cases rather than one `it.each`. A parameterised title is `'%s …'` in the
-  // source and interpolated at run time, so `check-regression-red-proof.mjs` — which matches the
-  // titles a diff ADDED against the titles that ran — cannot recognise it as an added case. It
-  // reported `added-cases-pass`: a case did fail with the fix reversed, and the checker could not
-  // tell it was one of mine. A test invisible to the red-proof matcher guards nothing it can prove.
   it('provider-factory.ts does not re-export agent-core provider helpers', () => {
     const surface = Object.keys(FactoryModule);
     expect(surface).not.toContain('normalizeProviderConfig');

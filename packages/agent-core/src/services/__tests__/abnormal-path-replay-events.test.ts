@@ -127,20 +127,19 @@ describe('the forced-summary call is a provider call like any other', () => {
   });
 
   it('a replay built from the announced mutations reconstructs the real history', async () => {
-    // THE assertion this item is about, and the only one that catches both halves of the defect at
-    // once: the missing events, and the unannounced rewrite.
+    // The one assertion that catches a missing event and an unannounced rewrite at once.
     //
-    // Checking that the synthetic instruction is absent from the FINAL history would pass against
-    // the defect — the old code appended it and then stripped it, so the end state was already
-    // clean. What was never true is that the announced mutations ADD UP to the history. Replaying
-    // them is exactly what a session-log consumer does, so a divergence here is a divergence there.
+    // Checking that the synthetic instruction is absent from the FINAL history would not: appended
+    // and then stripped, it leaves a clean end state. What must hold is that the announced
+    // mutations ADD UP to the history. Replaying them is exactly what a session-log consumer does,
+    // so a divergence here is a divergence there.
     const { agent, events } = build(toolLoopScript(2, 'summary text'), { maxExecutionRounds: 2 });
     try {
       await agent.run('loop please', { onExecutionEvent: record(events) });
 
       const mutations = events.filter((e) => e.event === 'history_mutation');
-      // Every mutation is an append. A `clear()` + re-add has no vocabulary here, which is why it
-      // had to be removed rather than described.
+      // Every mutation is an append. A `clear()` + re-add has no vocabulary here, so a turn must
+      // not do one.
       expect(mutations.every((e) => e.data['mutation'] === 'append_message')).toBe(true);
 
       const replayed = mutations.map((e) =>

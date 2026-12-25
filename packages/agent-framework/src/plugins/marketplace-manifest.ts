@@ -9,13 +9,10 @@ import type { IFileSystem } from '@robota-sdk/agent-core';
  * Split out of `marketplace-client.ts` by responsibility rather than
  * by line count: the client MANAGES marketplaces — clone, rename, register, update, remove — while
  * this decides whether a file fetched from a remote repository is a manifest at all. They fail
- * differently and are read by different questions, and keeping them together is what let a manifest
- * be `data as IMarketplaceManifest` after two shallow checks.
+ * differently and are read by different questions.
  *
- * The validation runs HERE rather than only at the sink so a malformed manifest is refused before any
- * filesystem mutation is attempted, rather than partway through one. That ordering is the acceptance
- * criterion "failed validation performs no filesystem mutation", and it cannot be satisfied by a check
- * that lives next to the `renameSync`.
+ * The validation runs HERE rather than only at the sink, so no caller gets a manifest whose name it
+ * could not use as a path segment.
  */
 export function readMarketplaceManifest(path: string, fs: IFileSystem): IMarketplaceManifest {
   const raw = fs.readFileSync(path, 'utf-8');
@@ -30,7 +27,7 @@ export function readMarketplaceManifest(path: string, fs: IFileSystem): IMarketp
     throw new Error('Invalid marketplace manifest: missing "name" field');
   }
   // This name selects a rename destination in the client. A manifest named
-  // `../../escaped-market` placed the marketplace outside its root.
+  // `../../escaped-market` would place the marketplace outside its root.
   assertSafePluginSegment(obj.name, 'marketplace name');
 
   return data as IMarketplaceManifest;

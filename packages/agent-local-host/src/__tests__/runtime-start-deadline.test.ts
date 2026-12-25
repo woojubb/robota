@@ -125,6 +125,47 @@ describe('the deadline of a runtime start', () => {
   });
 });
 
+describe('the end of a runtime whose start failed', () => {
+  /** A start the runtime refused, whose process outlives every signal until `leave`. */
+  function refused(deadline?: AbortSignal) {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    child.kill = vi.fn(() => true);
+    const outcome = start(deadline).catch((error: unknown) => error);
+    child.emit('message', { kind: 'error', id: launchedId(), code: 'daemon-no-endpoint' });
+    const leave = (): void => {
+      child.signalCode = 'SIGTERM';
+      child.emit('exit');
+    };
+    return { outcome, leave };
+  }
+
+  it.each([
+    ['without a deadline', undefined],
+    ['with a deadline far away', new AbortController().signal],
+  ])('is asked for during two seconds, and then made, %s', async (_name, deadline) => {
+    const { outcome, leave } = refused(deadline);
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(vi.mocked(child.kill).mock.calls).toEqual([['SIGTERM']]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(vi.mocked(child.kill).mock.calls).toEqual([['SIGTERM'], ['SIGKILL']]);
+    leave();
+    expect(await outcome).toEqual(new Error('No endpoint.'));
+  });
+
+  it('is reported as unconfirmed two seconds after it was made', async () => {
+    const { outcome } = refused();
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(await outcome).toEqual(new Error('No endpoint. Process exit could not be confirmed.'));
+  });
+
+  it('is waited for until the deadline of the caller when that is later', async () => {
+    const { outcome, leave } = refused(new AbortController().signal);
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    leave();
+    expect(await outcome).toEqual(new Error('No endpoint.'));
+  });
+});
+
 describe('what a runtime that died early wrote to stderr', () => {
   it('is read to its end, however long its delivery takes', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });

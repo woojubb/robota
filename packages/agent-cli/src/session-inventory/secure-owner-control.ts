@@ -38,7 +38,7 @@ export async function secureOwnerControl(options: {
     throw new Error(`Secure runtime control needs an unlock in an interactive terminal. Ask the user to run: ${command}`);
   }
   try {
-    const link = await openRegisteredOwnerLink({ root, id: options.id, generation: row.generation, handover: owner });
+    const link = await openRegisteredOwnerLink({ root, id: options.id, generation: row.generation, handover: owner, deadline });
     try {
       return await withinDeadline(link.control({ command: options.command, fields: options.fields }),
         { deadline, defaultMs: 10_000, expired: 'Secure runtime control timed out.' });

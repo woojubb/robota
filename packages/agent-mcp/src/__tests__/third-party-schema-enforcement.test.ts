@@ -1,19 +1,16 @@
 /**
  * A discovered MCP tool's declared parameters must be enforced, not merely advertised.
  *
- * `MCPTool` and `RelayMcpTool` are gone; the catalog vertical slice (`../catalog/build.ts` +
- * `../catalog/discovered-tool.ts`) is their successor. `buildCatalog` narrows an `inputSchema`
- * ONCE, at registration, and `createDiscoveredTool` wraps the resulting entry as a runtime
- * tool whose `validateParameters` enforces that same narrowed schema. This file exercises
- * the schema-narrowing behaviour through THAT path instead of the deleted classes.
+ * `buildCatalog` (`../catalog/build.ts`) narrows an `inputSchema` ONCE, at registration, and
+ * `createDiscoveredTool` (`../catalog/discovered-tool.ts`) wraps the resulting entry as a runtime
+ * tool whose `validateParameters` enforces that same narrowed schema. This file exercises the
+ * schema-narrowing behaviour through that path.
  *
- * Both now route through `validateAgainstJsonSchema`, the single complete walk.
- *
- * The trust boundary this crosses is the reason the item reserved a decision rather than assuming
- * one: an MCP `inputSchema` is authored by a THIRD-PARTY server, so it is far likelier than a
- * repo-authored schema to use a construct the universal subset cannot express. The walk REJECTS such
- * a node ("unsupported schema type"), which would refuse every payload for that tool — breaking a
- * working third-party tool over a limitation that is ours, not the server's.
+ * An MCP `inputSchema` is authored by a THIRD-PARTY server, so it is far likelier than a
+ * repo-authored schema to use a construct the universal subset cannot express.
+ * `validateAgainstJsonSchema`, the single complete walk, REJECTS such a node ("unsupported schema
+ * type"), which would refuse every payload for that tool — breaking a working third-party tool over
+ * a limitation that is ours, not the server's.
  *
  * The decision, asserted below: narrow the schema to the part the subset can express, enforce THAT
  * completely, and report the unenforceable paths rather than passing over them in silence.

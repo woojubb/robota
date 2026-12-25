@@ -16,10 +16,10 @@ interface IRegistration {
 }
 
 /** Prove the selected runtime's certificate and binding before sending an owner proof. */
-export async function openRegisteredOwnerLink(options: IRegistration & { readonly handover: IOwnerHandover }): Promise<IOwnerRuntimeLinkClient> {
-  const { root, id, generation, signal, handover } = options;
+export async function openRegisteredOwnerLink(options: IRegistration & ISupervisedControlDeadline & { readonly handover: IOwnerHandover }): Promise<IOwnerRuntimeLinkClient> {
+  const { root, id, generation, signal, deadline, cleanup, handover } = options;
   return openSelectedOwnerLink({ binding: { runtimeId: id, generation }, handover,
-    openStream: (openingSignal) => openRegisteredControlStream(root, id, generation, openingSignal),
+    openStream: (openingSignal) => openRegisteredControlStream(root, id, generation, openingSignal, { deadline, cleanup }),
     ...(signal ? { signal } : {}) });
 }
 
@@ -59,9 +59,9 @@ export async function openPreparedOwnerLink(options: IRegistration & ISupervised
 }
 
 /** Prove the exchanged instance key and selected binding before sending a spawner proof. */
-export async function openRegisteredSpawnerLink(options: IRegistration & { readonly spawnerKey: SpawnerKey; readonly instancePublicKey: Uint8Array }): Promise<IRuntimeLinkClient> {
-  const { root, id, generation, signal, spawnerKey, instancePublicKey } = options;
+export async function openRegisteredSpawnerLink(options: IRegistration & ISupervisedControlDeadline & { readonly spawnerKey: SpawnerKey; readonly instancePublicKey: Uint8Array }): Promise<IRuntimeLinkClient> {
+  const { root, id, generation, signal, deadline, cleanup, spawnerKey, instancePublicKey } = options;
   return openSelectedSpawnerLink({ binding: { runtimeId: id, generation }, spawnerKey, instancePublicKey,
-    openStream: (openingSignal) => openRegisteredControlStream(root, id, generation, openingSignal),
+    openStream: (openingSignal) => openRegisteredControlStream(root, id, generation, openingSignal, { deadline, cleanup }),
     ...(signal ? { signal } : {}) });
 }

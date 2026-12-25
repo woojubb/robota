@@ -54,9 +54,9 @@ export type TPeerTrust =
 /**
  * Who a message came from.
  *
- * `driverId` is display and attribution ONLY. The issue is explicit that it must never become an
- * authentication or authorization input, and it is carried here beside `trust` precisely so the
- * distinction is visible at every read: one says who to render, the other says what was proven.
+ * `driverId` is display and attribution ONLY, and must never become an authentication or
+ * authorization input. What was proven is `trust`, on the {@link IPeerAdmission} that carries this
+ * origin: one says who to render, the other says what was established.
  */
 export interface IPeerOrigin {
   /** The peer session's own id. Stable for the life of that session. */
@@ -92,9 +92,8 @@ export interface IPeerAdmission {
 /**
  * Delivery state, as the sender observes it.
  *
- * `duplicate` is a distinct terminal state rather than a second `delivered`: the issue requires
- * duplicates to produce a deterministic, documented outcome, and a sender that cannot tell a
- * re-delivery from a first delivery cannot honour that.
+ * `duplicate` is a distinct terminal state rather than a second `delivered`: a duplicate has an
+ * outcome of its own, and a sender could not tell a re-delivery from a first delivery without it.
  */
 export type TPeerDeliveryState =
   'pending' | 'delivered' | 'acknowledged' | 'duplicate' | 'refused' | 'failed';

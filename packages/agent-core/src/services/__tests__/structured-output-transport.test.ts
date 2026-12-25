@@ -2,7 +2,7 @@
  * The transport decision, and what it does to an outgoing structured request.
  *
  * Each test names the wrong behaviour it would catch. A test that only restates the implementation
- * cannot go red for the defect the item was filed about.
+ * catches none.
  */
 
 import { describe, expect, it } from 'vitest';
