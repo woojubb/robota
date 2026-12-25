@@ -5,10 +5,10 @@
  * `SafeText` sanitizes first, which protects a render site only as long as no product file goes
  * around it. This scan reads every product file of the package and fails on one that does: by taking
  * from Ink something that shows a string, by giving Ink's `Box` one of the two props that show any
- * string, by adding props to an element after its tag, by naming Ink's text element, by loading a
- * package that brings Ink with it, a file this scan does not read or `node:module`, by doing more
- * with the stream Ink renders to than follow its size, or by handing `RenderedText` a string no
- * renderer here has sanitized.
+ * string, by adding props to an element after its tag, by naming Ink's text element, by mounting a
+ * tree without the boundary of `render-tree.tsx`, by loading a package that brings Ink with it, a
+ * file this scan does not read or `node:module`, by doing more with the stream Ink renders to than
+ * follow its size, or by handing `RenderedText` a string no renderer here has sanitized.
  *
  * What of Ink shows a string is measured below rather than listed from memory, and a name this file
  * does not know is refused, so a component or a hook a later Ink adds has to be looked at before
@@ -21,8 +21,6 @@
  *   what Ink cannot carry, such as the title and the turn marks, or through `console`;
  * - a component that returns a bare string into a `Text`: `SafeText` sees the component, not what it
  *   returns;
- * - an error thrown while rendering, whose message Ink shows on a screen of its own; a string put
- *   straight into a `Box` ends there too, because Ink quotes it in the error it throws;
  * - a package that shows text through Ink without a dependency on it in its manifest;
  * - a module loaded other than by an import, an export or a call spelled `require`, such as through
  *   `require` under a second name or `process.getBuiltinModule`.
@@ -57,6 +55,8 @@ import type { ReactElement } from 'react';
 
 const SRC_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const ONLY_ENTRY = 'SafeText.tsx';
+/** The only file that may take Ink's `render`: it stops the errors Ink would show itself. */
+const ONLY_MOUNT = 'render-tree.tsx';
 const MODULE_EXTENSION = /\.[cm]?[jt]sx?$/u;
 /** The checkout. No package is looked for above it, where another machine has other folders. */
 const WORKSPACE = realpathSync(fileURLToPath(new URL('../../../..', import.meta.url)));
@@ -96,7 +96,6 @@ const SHOWS_NO_CONTENT: ReadonlySet<string> = new Set([
   'Newline',
   'Spacer',
   'Static',
-  'render',
   'useApp',
   'useBoxMetrics',
   'useCursor',
@@ -377,7 +376,9 @@ function waysAround(
         // What another file takes from here, this scan would not know for Ink's.
         if (ts.isExportDeclaration(node) && taken.length > 0) report(node, 'passes Ink on');
         for (const name of taken)
-          if (!SHOWS_NO_CONTENT.has(name)) report(node, `takes ${name} from Ink`);
+          if (name === 'render') {
+            if (file !== ONLY_MOUNT) report(node, `mounts a tree past ${ONLY_MOUNT}`);
+          } else if (!SHOWS_NO_CONTENT.has(name)) report(node, `takes ${name} from Ink`);
         const bindings = ts.isImportDeclaration(node)
           ? node.importClause?.namedBindings
           : undefined;
@@ -536,13 +537,14 @@ describe('outside text and what Ink exports', () => {
     );
   });
 
-  it('reaches the terminal in an error thrown while rendering, which Ink shows itself', () => {
+  it('reaches the terminal through render, which shows an error thrown in the tree', () => {
     const Throws = (): ReactElement => {
       throw new Error(OUTSIDE);
     };
     // With its escape: the screen shows the source around the throw too, and so the words of this test.
     for (const element of [<Throws />, <Ink.Box>{OUTSIDE}</Ink.Box>])
       expect(writtenFor(element, { screenReader: false })).toContain('\u001b]8;;https://evil');
+    expect(SHOWS_NO_CONTENT.has('render')).toBe(false);
   });
 
   it('is sanitized by SafeText wherever it stands in it, without a word from React', () => {
@@ -605,6 +607,7 @@ describe('product files put a string on the terminal through SafeText.tsx', () =
     ["import {\n  Box, // one; two\n  Text as InkText,\n} from 'ink';", 'takes Text from Ink'],
     ["import { Transform } from 'ink';", 'takes Transform from Ink'],
     ["import { useStderr } from 'ink';", 'takes useStderr from Ink'],
+    ["import { Box, render } from 'ink';", 'mounts a tree past render-tree.tsx'],
     ["import { AddedLater } from 'ink';", 'takes AddedLater from Ink'],
     ["import * as ink from 'ink';", 'takes * from Ink'],
     ["import ink from 'ink';", 'takes * from Ink'],

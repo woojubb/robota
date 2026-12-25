@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 
 import { InMemorySandboxClient } from '../../index.js';
 import { createDefaultTools } from '../create-default-tools.js';
@@ -164,6 +164,29 @@ describe('file tools follow the sandbox filesystem relation', () => {
     const result = await read.execute({ filePath: '/sandbox/only.txt' });
     // The host has no /sandbox root, so the host read fails; it never consults the sandbox's files.
     expect(JSON.stringify(result)).not.toContain('inside the sandbox');
+  });
+});
+
+describe('the time one Grep search has', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    ['is what the options say', { grepDeadlineMs: 750 }, 750],
+    ['is two seconds when they say nothing', {}, 2000],
+  ])('%s', async (_title, options, deadlineMs) => {
+    const root = mkdtempSync(join(PRIVATE_BASE, 'deadline-'));
+    // The match backtracks for years, so nothing but the deadline can end it.
+    writeFileSync(join(root, 'runaway.txt'), `${'a'.repeat(60)}!`);
+    const grep = createDefaultTools({ cwd: root, ...options }).find(
+      (tool) => tool.getName() === 'Grep',
+    )!;
+    const setTimer = vi.spyOn(globalThis, 'setTimeout').mockImplementationOnce((passDeadline) => {
+      queueMicrotask(passDeadline);
+      return undefined as never;
+    });
+
+    await expect(grep.execute({ pattern: '^(a+)+$' })).rejects.toMatchObject({ reason: 'timeout' });
+    expect(setTimer.mock.calls[0]?.[1]).toBe(deadlineMs);
   });
 });
 

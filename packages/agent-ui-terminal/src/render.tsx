@@ -3,7 +3,6 @@
  */
 
 import chalk from 'chalk';
-import { render } from 'ink';
 import React from 'react';
 
 import App from './App.js';
@@ -14,6 +13,7 @@ import { KeybindingsProvider } from './keybindings/keybindings-context.js';
 import { InputReadinessProvider } from './input-readiness-context.js';
 import { openTerminalInput } from './open-terminal-input.js';
 import { ProductDisplayNameProvider } from './product-display-name-context.js';
+import { renderTree } from './render-tree.js';
 import { writeScreenReaderAnnouncement } from './screen-reader-announcement.js';
 import { ScreenReaderProvider } from './screen-reader-context.js';
 import { ScreenReaderPacingProvider } from './screen-reader-pacing-context.js';
@@ -762,7 +762,7 @@ async function renderStartedApp(
       </KeybindingsProvider>
     </ProductDisplayNameProvider>
   );
-  const instance = render(
+  const instance = renderTree(
     <InputReadinessProvider input={stdin} onReady={startSettled}>
       {pacingPort === undefined ? (
         tree

@@ -1,4 +1,4 @@
-import { Box, render, useApp } from 'ink';
+import { Box, useApp } from 'ink';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import stringWidth from 'string-width';
 
@@ -7,6 +7,7 @@ import { useTerminalSize } from './hooks/useTerminalSize.js';
 import { useKeyInput } from './key-input.js';
 import { formatNumberedSelectionPrompt, numberedRowPrefix } from './numbered-list.js';
 import { openTerminalInput } from './open-terminal-input.js';
+import { renderTree } from './render-tree.js';
 import { Text } from './SafeText.js';
 import {
   writeScreenReaderAnnouncement,
@@ -876,7 +877,7 @@ export async function renderSupervisedSessionView(
   // The attached App pauses stdin when it unmounts. A view reopened after detach must open it again
   // before Ink subscribes, otherwise the view paints but ignores q/Escape and other keys.
   openTerminalInput();
-  const instance = render(
+  const instance = renderTree(
     <ScreenReaderProvider enabled={options.screenReader}>
       <SupervisedSessionView
         loadRows={options.loadRows}
