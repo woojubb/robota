@@ -5,93 +5,125 @@
  * by a timeout, and an opener that cannot start rejects.
  */
 
+import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
-  existsSync,
+  closeSync,
+  createReadStream,
   mkdtempSync,
-  readFileSync,
+  openSync,
   realpathSync,
   rmSync,
   writeFileSync,
+  writeSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { once } from 'node:events';
 
 import { enableOwnChildSessions } from '@robota-sdk/agent-core/node';
 import { resetChildSessionsForTesting } from '@robota-sdk/agent-core/testing';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { openInBrowser } from '../browser-opener.js';
 
 const POSIX = process.platform !== 'win32';
 const url = new URL('https://example.test/authorize');
 let bin: string;
-let pidFile: string;
 let originalPath: string | undefined;
+let opener: IForegroundOpener | undefined;
+
+interface IForegroundOpener {
+  /** The opener runs; it now waits for its release. */
+  readonly started: Promise<void>;
+  /** Releases the opener and answers, once it has ended, with everything it did. */
+  readonly release: () => Promise<string>;
+}
 
 beforeEach(() => {
   bin = realpathSync(mkdtempSync(join(tmpdir(), 'opener-stub-')));
-  pidFile = join(bin, 'pid');
-  // An opener that stays in the foreground, as `xdg-open` can.
-  writeFileSync(join(bin, 'xdg-open'), `#!/bin/sh\necho $$ > ${pidFile}\nexec /bin/sleep 30\n`);
-  chmodSync(join(bin, 'xdg-open'), 0o755);
   originalPath = process.env.PATH;
-  process.env.PATH = bin;
 });
 
-afterEach(() => {
+afterEach(async () => {
+  await opener?.release();
+  opener = undefined;
+  vi.useRealTimers();
   resetChildSessionsForTesting();
   process.env.PATH = originalPath;
-  if (existsSync(pidFile)) {
-    try {
-      process.kill(Number(readFileSync(pidFile, 'utf8').trim()), 'SIGKILL');
-    } catch {
-      // already gone
-    }
-  }
   rmSync(bin, { recursive: true, force: true });
 });
 
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
+/**
+ * Puts an opener on PATH that stays in the foreground, as `xdg-open` can, until the test releases it.
+ * It writes what it does into a pipe, whose end is the end of the opener.
+ */
+function installForegroundOpener(): IForegroundOpener {
+  const report = join(bin, 'report');
+  const release = join(bin, 'release');
+  execFileSync('mkfifo', [report, release]);
+  writeFileSync(
+    join(bin, 'xdg-open'),
+    `#!/bin/sh\nexec 3>'${report}'\necho started >&3\nread -r line <'${release}'\necho released >&3\n`,
+  );
+  chmodSync(join(bin, 'xdg-open'), 0o755);
+  process.env.PATH = bin;
+  // Open for both directions, so neither this open nor the write waits for the opener to arrive.
+  const releaseFd = openSync(release, 'r+');
+  // Read from the start, so the opener gets as far as waiting for its release on its own.
+  const pipe = createReadStream(report, 'utf8');
+  let said = '';
+  pipe.on('data', (chunk) => {
+    said += String(chunk);
+  });
+  const started = once(pipe, 'data').then(() => undefined);
+  // The release end is closed only once the opener has ended, so its line cannot be lost.
+  const ended = once(pipe, 'end').then(() => {
+    closeSync(releaseFd);
+    return said;
+  });
+  let released = false;
+  return {
+    started,
+    release: () => {
+      if (!released) writeSync(releaseFd, '\n');
+      released = true;
+      return ended;
+    },
+  };
 }
 
-async function openerPid(): Promise<number> {
-  const deadline = Date.now() + 5000;
-  while (!existsSync(pidFile) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 25));
-  return Number(readFileSync(pidFile, 'utf8').trim());
-}
-
-async function openAndMeasure(): Promise<{ ms: number; pid: number; exitListenersAdded: number }> {
+async function openWithForegroundOpener(): Promise<{
+  report: () => Promise<string>;
+  exitListenersAdded: number;
+}> {
+  const installed = installForegroundOpener();
+  opener = installed;
+  // Any clock the call set to end the opener is run out below, before the opener is released.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
   const exitListeners = process.listenerCount('exit');
-  const started = Date.now();
+  // Settles while the opener is still waiting to be released, or never.
   await openInBrowser(url, { platform: 'linux' });
-  const ms = Date.now() - started;
   const exitListenersAdded = process.listenerCount('exit') - exitListeners;
-  return { ms, pid: await openerPid(), exitListenersAdded };
+  await installed.started;
+  vi.runAllTimers();
+  return { report: installed.release, exitListenersAdded };
 }
 
 describe.skipIf(!POSIX)('opening the browser', () => {
   it('resolves as soon as the opener starts in plain mode, while the opener stays in the foreground', async () => {
-    const { ms, pid } = await openAndMeasure();
+    const { report } = await openWithForegroundOpener();
 
-    expect(ms).toBeLessThan(2000);
-    expect(alive(pid)).toBe(true);
+    // `released` is written only by an opener that nothing ended before the test released it.
+    expect(await report()).toBe('started\nreleased\n');
   }, 20_000);
 
   it('resolves at once in secure mode too, and the opener is neither tracked nor ended', async () => {
     enableOwnChildSessions();
-    const { ms, pid, exitListenersAdded } = await openAndMeasure();
-    await new Promise((r) => setTimeout(r, 500));
+    const { report, exitListenersAdded } = await openWithForegroundOpener();
 
-    expect(ms).toBeLessThan(2000);
     expect(exitListenersAdded).toBe(0);
-    expect(alive(pid)).toBe(true);
+    expect(await report()).toBe('started\nreleased\n');
   }, 20_000);
 
   it('rejects when the opener cannot start (guard)', async () => {
