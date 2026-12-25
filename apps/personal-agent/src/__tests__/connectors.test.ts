@@ -36,6 +36,7 @@ import type { IConnectorRoutesOptions } from '../connectors/routes.js';
 import { createRouter } from '../base/server/router.js';
 import { createFixtureWebRoot, startHarness } from '../testing/harness.js';
 import { reachedBy } from '../testing/held-run.js';
+import { createLockWaits } from '../testing/lock-waits.js';
 import { testUnit } from '../testing/unit-kit.js';
 import { offeredTools, toolResults } from '../testing/scripted-model.js';
 import {
@@ -2414,8 +2415,10 @@ describe('a service that signs in with a token, or not at all', () => {
         expect((await w.call('POST', ['connectors', id, 'connect'], { token: TOKEN })).status).toBe(
           200,
         );
+      const waits = createLockWaits();
       const other = await startHarness({
         stateDir: w.harness.stateDir,
+        lockSleep: waits.sleep,
         connectorNetwork: {
           fetch: virtualHostFetch({
             [AUTH_HOST]: w.auth.port,
@@ -2504,6 +2507,8 @@ describe('a service that signs in with a token, or not at all', () => {
         writeFileSync(transitions, 'unavailable');
         await w.harness.capabilities.runner()!.answer(approval.id, true);
         const segments = ['connectors', id, mode === 'token' ? 'disconnect' : 'remove'];
+        // The settings stay locked until this has been refused.
+        waits.skip();
         stopping = other.capabilities.api({
           method: 'POST',
           path: `/${segments.join('/')}`,
