@@ -36,6 +36,12 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** Keeps what a case awaits only later from going unhandled when an earlier step fails first. */
+function awaitedLater(promise: Promise<void>): Promise<void> {
+  promise.catch(() => undefined);
+  return promise;
+}
+
 async function setup(mode: string, selectedEnvironment: Record<string, string> = {}) {
   const root = await mkdtemp(join(tmpdir(), 'mcp-stdio-test-'));
   const definition = {
@@ -85,16 +91,19 @@ async function setup(mode: string, selectedEnvironment: Record<string, string> =
   const transport = adapter.construct(admission.admitted);
   if (!(transport instanceof MCPStdioTransport)) throw Error('wrong transport');
   // The session calls the handlers it finds here before its own.
-  /** The child has said that neither the end of its input nor a polite signal will end it. */
-  const refusesToEnd = new Promise<void>((resolve) => {
-    transport.onmessage = (message) => {
-      if ('method' in message && message.method === 'notifications/fixture-refuses-to-end')
-        resolve();
-    };
-  });
   const closed = new Promise<void>((resolve) => {
     transport.onclose = resolve;
   });
+  /** The child has said that neither the end of its input nor a polite signal will end it. */
+  const refusesToEnd = awaitedLater(
+    new Promise<void>((resolve, reject) => {
+      transport.onmessage = (message) => {
+        if ('method' in message && message.method === 'notifications/fixture-refuses-to-end')
+          resolve();
+      };
+      void closed.then(() => reject(Error('the fixture child ended before it said so')));
+    }),
+  );
   return {
     root,
     service,
@@ -111,36 +120,31 @@ describe('bounded stdio lifecycle with the SDK client', () => {
   it.each([
     ['--allowed', 'result=called; discovered=true; spawned=true; shutdownClean=true'],
     ['--denied', 'result=denied; spawned=false; secretLeaked=false'],
-  ])(
-    'runs the documented stdio example with %s',
-    async (mode, expected) => {
-      const root = await mkdtemp(join(tmpdir(), 'mcp-stdio-example-'));
-      try {
-        const { stdout } = await execFileAsync(
-          process.execPath,
-          ['--import', import.meta.resolve('tsx'), '--conditions=source', examplePath, mode],
-          {
-            cwd: root,
-            env: {
-              HOME: root,
-              PRODUCT_USER_STATE_DIR: join(root, 'state'),
-              TMPDIR: root,
-              TEMP: root,
-              TMP: root,
-              ...(process.platform === 'win32'
-                ? { SystemRoot: process.env.SystemRoot ?? process.env.SYSTEMROOT ?? '' }
-                : {}),
-            },
-            timeout: 15_000,
+  ])('runs the documented stdio example with %s', async (mode, expected) => {
+    const root = await mkdtemp(join(tmpdir(), 'mcp-stdio-example-'));
+    try {
+      const { stdout } = await execFileAsync(
+        process.execPath,
+        ['--import', import.meta.resolve('tsx'), '--conditions=source', examplePath, mode],
+        {
+          cwd: root,
+          env: {
+            HOME: root,
+            PRODUCT_USER_STATE_DIR: join(root, 'state'),
+            TMPDIR: root,
+            TEMP: root,
+            TMP: root,
+            ...(process.platform === 'win32'
+              ? { SystemRoot: process.env.SystemRoot ?? process.env.SYSTEMROOT ?? '' }
+              : {}),
           },
-        );
-        expect(stdout.trim()).toBe(expected);
-      } finally {
-        await rm(root, { recursive: true, force: true });
-      }
-    },
-    20_000,
-  );
+        },
+      );
+      expect(stdout.trim()).toBe(expected);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 
   it('passes selected environment names without inheriting other host values', async () => {
     vi.stubEnv('ROBOTA_UNSELECTED_TEST_ONLY', 'not-for-the-child');
@@ -325,14 +329,16 @@ describe('bounded stdio lifecycle with the SDK client', () => {
     const fixture = await setup('stall');
     const controller = new AbortController();
     try {
-      const cancelled = expect(
-        openMcpSession({
-          serverId: 'fixture',
-          transport: fixture.transport,
-          timeouts: HANG_ONLY_TIMEOUTS,
-          signal: controller.signal,
-        }),
-      ).rejects.toThrow(/Stdio session startup/);
+      const cancelled = awaitedLater(
+        expect(
+          openMcpSession({
+            serverId: 'fixture',
+            transport: fixture.transport,
+            timeouts: HANG_ONLY_TIMEOUTS,
+            signal: controller.signal,
+          }),
+        ).rejects.toThrow(/Stdio session startup/),
+      );
       await fixture.refusesToEnd;
       controller.abort();
       await cancelled;
@@ -352,9 +358,11 @@ describe('bounded stdio lifecycle with the SDK client', () => {
       });
       const controller = new AbortController();
       try {
-        const cancelled = expect(
-          session.callTool('ping', {}, { signal: controller.signal, timeoutMs: HANG_ONLY_MS }),
-        ).rejects.toThrow('Stdio transport cancelled');
+        const cancelled = awaitedLater(
+          expect(
+            session.callTool('ping', {}, { signal: controller.signal, timeoutMs: HANG_ONLY_MS }),
+          ).rejects.toThrow('Stdio transport cancelled'),
+        );
         await fixture.refusesToEnd;
         controller.abort();
         await cancelled;
@@ -383,7 +391,7 @@ describe('bounded stdio lifecycle with the SDK client', () => {
       backoff: { maxAttempts: 1 },
     });
     try {
-      const rejected = expect(supervisor.discover()).rejects.toThrow();
+      const rejected = awaitedLater(expect(supervisor.discover()).rejects.toThrow());
       await fixture.refusesToEnd;
       await supervisor.shutdown();
       expect(fixture.transport.closedDirectChild).toBe(true);
@@ -411,7 +419,7 @@ describe('bounded stdio lifecycle with the SDK client', () => {
       backoff: { maxAttempts: 1 },
     });
     try {
-      const timedOut = expect(supervisor.discover()).rejects.toThrow('timed out');
+      const timedOut = awaitedLater(expect(supervisor.discover()).rejects.toThrow('timed out'));
       await fixture.refusesToEnd;
       vi.advanceTimersByTime(500);
       vi.useRealTimers(); // the cleanup that follows waits for the child in real time
@@ -451,7 +459,7 @@ describe('bounded stdio lifecycle with the SDK client', () => {
     });
     try {
       await supervisor.ensureConnected();
-      const spent = expect(supervisor.callTool('ping', {})).rejects.toThrow();
+      const spent = awaitedLater(expect(supervisor.callTool('ping', {})).rejects.toThrow());
       await fixture.refusesToEnd;
       clock.advance(100);
       await spent;
