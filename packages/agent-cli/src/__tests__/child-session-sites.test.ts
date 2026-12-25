@@ -8,7 +8,7 @@
  * session is observed, not assumed.
  */
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -35,7 +35,7 @@ import { createGitWorktreeIsolationAdapter } from '../subagents/git-worktree-iso
 
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>();
-  return { ...actual, execFileSync: vi.fn(actual.execFileSync) };
+  return { ...actual, execFileSync: vi.fn(actual.execFileSync), spawn: vi.fn(actual.spawn) };
 });
 
 const POSIX = process.platform !== 'win32';
@@ -98,9 +98,12 @@ const sites: Record<string, () => Promise<{ pid: number; group: number }>> = {
 
 async function openerReport(): Promise<{ pid: number; group: number }> {
   await openInBrowser(new URL('https://example.test/'), { platform: 'linux' });
-  // Settled once the opener started; its report comes a moment later.
-  const deadline = Date.now() + 5000;
-  while (!existsSync(report) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 25));
+  // Settled once the opener started. The product lets it go; the report is whole once it has exited.
+  const opener = vi.mocked(spawn).mock.results.at(-1)!.value as ChildProcess;
+  if (opener.exitCode === null && opener.signalCode === null) {
+    await new Promise((resolve) => opener.once('exit', resolve));
+  }
+  expect(opener.exitCode).toBe(0);
   return reported();
 }
 
