@@ -1,6 +1,4 @@
-import { spawnSync } from 'node:child_process';
-
-import type { SpawnSyncReturns } from 'node:child_process';
+import { execFile } from 'node:child_process';
 
 const editorModule = new URL('../editor-command.ts', import.meta.url).href;
 
@@ -22,14 +20,31 @@ registerHooks({
 const { executeEditorCommand } = await import(${JSON.stringify(editorModule)});
 `;
 
+/** How the process ended, and what it wrote. */
+export interface IEndedEditorProcess {
+  readonly status: number | null;
+  readonly signal: NodeJS.Signals | null;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
 /**
  * Run an ES module script that calls `executeEditorCommand` in a process of its own, for what can only
- * be seen when that process ends. `args` start at `process.argv[1]`.
+ * be seen when that process ends. `args` start at `process.argv[1]`. `testSignal` is the case's own: it
+ * ends the process with a case that hangs.
  */
-export function runEditorProcess(script: string, ...args: string[]): SpawnSyncReturns<string> {
-  return spawnSync(
-    process.execPath,
-    ['--input-type=module', '-e', IMPORT_EDITOR_COMMAND + script, ...args],
-    { encoding: 'utf8', timeout: 30_000 },
-  );
+export function runEditorProcess(
+  testSignal: AbortSignal,
+  script: string,
+  ...args: string[]
+): Promise<IEndedEditorProcess> {
+  return new Promise((resolve) => {
+    const child = execFile(
+      process.execPath,
+      ['--input-type=module', '-e', IMPORT_EDITOR_COMMAND + script, ...args],
+      { signal: testSignal },
+      (_error, stdout, stderr) =>
+        resolve({ status: child.exitCode, signal: child.signalCode, stdout, stderr }),
+    );
+  });
 }

@@ -164,7 +164,7 @@ describe('in-memory MCP with real session execution', () => {
     expect(harness.readFile('result.txt')).toBe('mcp');
     expect(harness.requests).toHaveLength(0);
     expect(harness.logEntries().some((entry) => entry.event === 'tool_call')).toBe(true);
-  }, 20000);
+  });
 
   it('keeps a cancelled request owned until settlement and isolates a second session', async () => {
     let started!: (signal: AbortSignal) => void;
@@ -227,5 +227,5 @@ describe('in-memory MCP with real session execution', () => {
         isError: false,
       },
     );
-  }, 20000);
+  });
 });

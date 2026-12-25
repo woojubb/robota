@@ -21,7 +21,7 @@ afterEach(() => {
 });
 
 describe.skipIf(process.platform === 'win32')('/editor when the terminal hangs up', () => {
-  it('removes the open buffer and the process still dies by the hangup', () => {
+  it('removes the open buffer and the process still dies by the hangup', async ({ signal }) => {
     const hostParent = join(base, 'state', 'editor');
     const script = [
       "import { join } from 'node:path';",
@@ -38,10 +38,10 @@ describe.skipIf(process.platform === 'win32')('/editor when the terminal hangs u
       "await executeEditorCommand(host, 'an unsent draft', join(process.argv[1], 'product-editor-'));",
     ].join('\n');
 
-    const child = runEditorProcess(script, hostParent);
+    const child = await runEditorProcess(signal, script, hostParent);
 
     expect(child.signal, child.stderr).toBe('SIGHUP');
     expect(existsSync(hostParent)).toBe(true);
     expect(readdirSync(hostParent)).toEqual([]);
-  }, 30_000);
+  });
 });

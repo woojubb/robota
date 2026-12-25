@@ -70,25 +70,13 @@ function queued(controller: SessionExecutionController, driverId: string): IQueu
   return { input: `from ${driverId}`, options: { driverId }, turnId };
 }
 
-/**
- * The reason the handle settled with, or `never settled` if it did not settle at all.
- *
- * The deadline is the point. A handle that never settles fails these cases by HANGING, and a case
- * that dies on the suite timeout reports "timed out" — true, but it names the harness rather than
- * the defect. Racing a short deadline turns the hang into an assertion that says what went wrong.
- */
-async function reasonOf(completed: Promise<unknown>): Promise<string> {
-  const deadline = new Promise<string>((resolve) =>
-    setTimeout(() => resolve('never settled'), 250),
+/** The reason the handle settled with. One that never settles leaves its case hanging. */
+function reasonOf(completed: Promise<unknown>): Promise<string> {
+  return completed.then(
+    () => 'settled — the submission was not refused a turn',
+    (error: unknown) =>
+      error instanceof TurnNotRunError ? error.reason : `unexpected: ${String(error)}`,
   );
-  return Promise.race([
-    completed.then(
-      () => 'settled — the submission was not refused a turn',
-      (error: unknown) =>
-        error instanceof TurnNotRunError ? error.reason : `unexpected: ${String(error)}`,
-    ),
-    deadline,
-  ]);
 }
 
 describe('a submission that never runs still answers its caller', () => {
@@ -208,18 +196,7 @@ describe('the identity survives the whole queued path', () => {
       throw new Error('session is shutting down');
     });
 
-    // Raced against a deadline for the reason this file already gives above: without the fix this
-    // case fails by HANGING, and a suite timeout reports "timed out" — true, but it names the
-    // harness instead of the defect. RAN against the unguarded resubmission: it hung.
-    const outcome = await Promise.race([
-      completed.then(
-        () => 'settled — the resubmission did not throw',
-        (error: unknown) => (error instanceof Error ? error.message : String(error)),
-      ),
-      new Promise<string>((resolve) => setTimeout(() => resolve('never settled'), 250)),
-    ]);
-
-    expect(outcome).toMatch(/shutting down/);
+    await expect(completed).rejects.toThrow(/shutting down/);
   });
 
   it('hands queue ownership to the next turn before a new public submission can enter', async () => {

@@ -31,8 +31,6 @@ import type {
   TToolParameters,
 } from '@robota-sdk/agent-core';
 import type { TBackgroundTaskEvent } from '@robota-sdk/agent-interface/execution';
-
-const TEST_TIMEOUT = 20_000;
 const THRESHOLD_MS = 50;
 /** Not what these tests are about: a background task may take as long as the test needs. */
 const BUDGET_MS = 3_600_000;
@@ -77,60 +75,56 @@ afterEach(async () => {
 });
 
 describe('tool-call handoff (framework functional)', () => {
-  it(
-    'a main-turn call past the threshold is handed off before the next model step, and completes exactly once',
-    async () => {
-      const runner = createToolInvocationBackgroundTaskRunner();
-      const released = createDeferred<void>();
-      h = scriptedSession({
-        turns: [{ toolCalls: [{ name: SLOW_TOOL_NAME, args: {} }] }, { text: 'done' }],
-        additionalTools: [createSlowMcpLikeTool(released.promise)],
-        backgroundTaskRunners: [runner],
-        toolCallHandoff: {
-          thresholdMs: THRESHOLD_MS,
-          budgetMs: BUDGET_MS,
-          toolNames: [SLOW_TOOL_NAME],
-          provenance: {
-            [SLOW_TOOL_NAME]: {
-              serverId: 'mock-server',
-              sourceName: 'slow_tool',
-              securityIdentity: 'test-identity',
-              permissionMode: 'default',
-            },
+  it('a main-turn call past the threshold is handed off before the next model step, and completes exactly once', async () => {
+    const runner = createToolInvocationBackgroundTaskRunner();
+    const released = createDeferred<void>();
+    h = scriptedSession({
+      turns: [{ toolCalls: [{ name: SLOW_TOOL_NAME, args: {} }] }, { text: 'done' }],
+      additionalTools: [createSlowMcpLikeTool(released.promise)],
+      backgroundTaskRunners: [runner],
+      toolCallHandoff: {
+        thresholdMs: THRESHOLD_MS,
+        budgetMs: BUDGET_MS,
+        toolNames: [SLOW_TOOL_NAME],
+        provenance: {
+          [SLOW_TOOL_NAME]: {
+            serverId: 'mock-server',
+            sourceName: 'slow_tool',
+            securityIdentity: 'test-identity',
+            permissionMode: 'default',
           },
         },
-      });
+      },
+    });
 
-      let requestsAtCreation = -1;
-      const completed = createDeferred<void>();
-      h.session.on('background_task_event', (event: TBackgroundTaskEvent) => {
-        if (event.type === 'background_task_created') requestsAtCreation = h!.requests.length;
-        if (event.type === 'background_task_completed') completed.resolve();
-      });
+    let requestsAtCreation = -1;
+    const completed = createDeferred<void>();
+    h.session.on('background_task_event', (event: TBackgroundTaskEvent) => {
+      if (event.type === 'background_task_created') requestsAtCreation = h!.requests.length;
+      if (event.type === 'background_task_completed') completed.resolve();
+    });
 
-      await h.submit('call the slow tool');
+    await h.submit('call the slow tool');
 
-      // The task was created strictly BEFORE the turn's next model step (the follow-up "done" turn):
-      // only the first provider request had happened when `background_task_created` fired.
-      expect(requestsAtCreation).toBe(1);
-      expect(h.requests).toHaveLength(2);
+    // The task was created strictly BEFORE the turn's next model step (the follow-up "done" turn):
+    // only the first provider request had happened when `background_task_created` fired.
+    expect(requestsAtCreation).toBe(1);
+    expect(h.requests).toHaveLength(2);
 
-      const workspaceEntries = h.session.listExecutionWorkspaceEntries();
-      expect(workspaceEntries.some((entry) => entry.id.startsWith('task:'))).toBe(true);
+    const workspaceEntries = h.session.listExecutionWorkspaceEntries();
+    expect(workspaceEntries.some((entry) => entry.id.startsWith('task:'))).toBe(true);
 
-      const eventTypes = (): string[] =>
-        h!
-          .emittedEvents('background_task_event')
-          .map(([event]) => (event as TBackgroundTaskEvent).type);
-      expect(eventTypes()).toContain('background_task_created');
-      expect(eventTypes()).not.toContain('background_task_completed');
+    const eventTypes = (): string[] =>
+      h!
+        .emittedEvents('background_task_event')
+        .map(([event]) => (event as TBackgroundTaskEvent).type);
+    expect(eventTypes()).toContain('background_task_created');
+    expect(eventTypes()).not.toContain('background_task_completed');
 
-      released.resolve();
-      await completed.promise;
-      // Counted once the session is gone and can say nothing more.
-      await h.dispose();
-      expect(eventTypes().filter((type) => type === 'background_task_completed')).toHaveLength(1);
-    },
-    TEST_TIMEOUT,
-  );
+    released.resolve();
+    await completed.promise;
+    // Counted once the session is gone and can say nothing more.
+    await h.dispose();
+    expect(eventTypes().filter((type) => type === 'background_task_completed')).toHaveLength(1);
+  });
 });

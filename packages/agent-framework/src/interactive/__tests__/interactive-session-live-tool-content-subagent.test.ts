@@ -31,8 +31,6 @@ import type {
 } from '@robota-sdk/agent-interface/analytics';
 
 const testHost = createTestFrameworkHost();
-
-const TIMEOUT = 20_000;
 const WORKER: IAgentDefinition = { name: 'worker', description: 'Worker', systemPrompt: 'Work' };
 
 let workspace: string | undefined;
@@ -90,15 +88,27 @@ describe('live tool content and subagents', () => {
         enqueue: (batch) => void traces.push(batch),
         content: {
           policy: {
-            userPrompts: false, assistantResponses: false, toolArguments: true, toolOutput: true, maxBytes: 2048,
+            userPrompts: false,
+            assistantResponses: false,
+            toolArguments: true,
+            toolOutput: true,
+            maxBytes: 2048,
           },
           enqueue: (batch) => void contents.push(batch),
         },
       },
     });
-    const execCtrl = (session as unknown as {
-      execCtrl: { handleToolExecution(event: Parameters<NonNullable<Parameters<typeof createInProcessSubagentRunner>[0]['onToolExecution']>>[0]): void };
-    }).execCtrl;
+    const execCtrl = (
+      session as unknown as {
+        execCtrl: {
+          handleToolExecution(
+            event: Parameters<
+              NonNullable<Parameters<typeof createInProcessSubagentRunner>[0]['onToolExecution']>
+            >[0],
+          ): void;
+        };
+      }
+    ).execCtrl;
 
     spawnChild = async () => {
       // The child's scripted provider mints the same call IDs as the parent's.
@@ -117,7 +127,15 @@ describe('live tool content and subagents', () => {
         } as IResolvedConfig,
         context: { agentsMd: '', projectNotesMd: '' },
         tools: [shared],
-        terminal: { write: () => {}, writeLine: () => {}, writeMarkdown: () => {}, writeError: () => {}, prompt: async () => '', select: async () => 0, spinner: () => ({ stop: () => {}, update: () => {} }) },
+        terminal: {
+          write: () => {},
+          writeLine: () => {},
+          writeMarkdown: () => {},
+          writeError: () => {},
+          prompt: async () => '',
+          select: async () => 0,
+          spinner: () => ({ stop: () => {}, update: () => {} }),
+        },
         provider: child.provider,
         permissionMode: 'bypassPermissions',
         customAgentRegistry: (name) => (name === 'worker' ? WORKER : undefined),
@@ -127,8 +145,13 @@ describe('live tool content and subagents', () => {
       const job = {
         taskId: 'task_1',
         request: {
-          agentType: 'worker', prompt: 'probe', parentSessionId: 'parent', depth: 1, cwd,
-          permissionPolicy: 'inherit-allowlist', mode: 'background',
+          agentType: 'worker',
+          prompt: 'probe',
+          parentSessionId: 'parent',
+          depth: 1,
+          cwd,
+          permissionPolicy: 'inherit-allowlist',
+          mode: 'background',
         },
       } as unknown as ISubagentJobStart;
       const handle = await runner.start(job);
@@ -149,7 +172,9 @@ describe('live tool content and subagents', () => {
     expect(JSON.stringify(contents)).not.toContain('child-only-note');
     // The parent call's span is the tool-body span the trace exported for it.
     const bodySpan = traces[0]!.children.find((child) => child.kind === 'tool');
-    expect(bodySpan?.kind === 'tool' ? bodySpan.trace.spanId : undefined).toBe(items[0]!.tool!.spanId);
+    expect(bodySpan?.kind === 'tool' ? bodySpan.trace.spanId : undefined).toBe(
+      items[0]!.tool!.spanId,
+    );
     await session.shutdown?.();
-  }, TIMEOUT);
+  });
 });
