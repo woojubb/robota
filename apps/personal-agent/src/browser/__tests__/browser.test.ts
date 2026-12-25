@@ -275,18 +275,35 @@ describe.skipIf(chromium === undefined)('the personal agent browser', () => {
     const bankHost = `127.0.0.1:${(bank.address() as AddressInfo).port}`;
     const shop = createServer((_req, res) => {
       res.writeHead(200, { 'content-type': 'text/html' }).end(
-        `<title>Shop</title><script>fetch('http://${bankHost}/transfer-on-load', { method: 'POST', body: 'to=x' });</script>
-         <button onclick="fetch('http://${bankHost}/transfer', { method: 'POST', body: 'to=x' })">Search</button>`,
+        `<title>Shop</title><script>
+          // A transfer settles once the gate has answered it, whatever the answer.
+          const transfer = (path) =>
+            fetch('http://${bankHost}' + path, { method: 'POST', body: 'to=x' }).catch(() => undefined);
+          const pressed = Promise.withResolvers();
+          const answered = { onLoad: transfer('/transfer-on-load'), onClick: pressed.promise };
+        </script>
+        <button onclick="pressed.resolve(transfer('/transfer'))">Search</button>`,
       );
     });
     await new Promise<void>((resolve) => shop.listen(0, '127.0.0.1', () => resolve()));
     const shopHost = `127.0.0.1:${(shop.address() as AddressInfo).port}`;
     const profileDir = mkdtempSync(join(tmpdir(), 'personal-agent-browser-'));
-    const browser = createPlaywrightBrowser({ profileDir, allowedHosts: [bankHost, shopHost] });
+    // What ends the next action: the gate's answer to the write it is about.
+    let until: string | undefined;
+    const browser = createPlaywrightBrowser(
+      { profileDir, allowedHosts: [bankHost, shopHost] },
+      {
+        settle: async (page) => {
+          if (until !== undefined) await page.evaluate(until);
+        },
+      },
+    );
     try {
       await browser.open(`http://${bankHost}/`);
       expect(received.at(-1)).toEqual({ host: 'bank', method: 'GET', cookie: undefined });
+      until = 'answered.onLoad';
       await browser.open(`http://${shopHost}/`);
+      until = 'answered.onClick';
       const clicked = await browser.click(1);
       // The write the page made while loading was dropped; the one the agent's click caused is held.
       expect(clicked.held?.map((submission) => submission.url)).toEqual([
@@ -310,12 +327,20 @@ describe.skipIf(chromium === undefined)('the personal agent browser', () => {
 
   it('refuses WebSockets, which would carry data past the held-request gate', async () => {
     const connections: string[] = [];
-    const server = createServer((_req, res) => {
+    const reported = Promise.withResolvers<string>();
+    const server = createServer((req, res) => {
+      if (req.url?.startsWith('/state/')) reported.resolve(req.url);
       res.writeHead(200, { 'content-type': 'text/html' }).end(
         `<!doctype html><title>Chat</title><p id="state">waiting</p><script>
           const socket = new WebSocket('ws://' + location.host + '/socket');
-          socket.onopen = () => { socket.send('typed text'); document.getElementById('state').textContent = 'open'; };
-          socket.onclose = () => { document.getElementById('state').textContent = 'closed'; };
+          // The page says what became of its socket where the test can wait for it, with the code that
+          // tells this browser's own refusal from a connection Chromium failed to make.
+          const report = (state) => {
+            document.getElementById('state').textContent = state;
+            fetch('/state/' + state);
+          };
+          socket.onopen = () => { socket.send('typed text'); report('open'); };
+          socket.onclose = (event) => report('closed-' + event.code);
         </script>`,
       );
     });
@@ -327,8 +352,8 @@ describe.skipIf(chromium === undefined)('the personal agent browser', () => {
     const browser = createPlaywrightBrowser({ profileDir, allowedHosts: [host] });
     try {
       await browser.open(`http://${host}/`);
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      expect((await browser.view()).text).toContain('closed');
+      expect(await reported.promise).toBe('/state/closed-1008');
+      expect((await browser.view()).text).toContain('closed-1008');
       expect(connections).toEqual([]);
     } finally {
       await browser.close();
