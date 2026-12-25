@@ -97,7 +97,8 @@ vi.mock('../../product/session-stores.js', async (importOriginal) => {
 const keyOpenings = vi.mocked(openArtifactKey);
 const compactions = vi.mocked(compactProductPromptHistory);
 const CANARY = 'CANARY-6f1e-typed-before-secure-mode';
-const posixOnly = process.platform === 'win32';
+// Secure conversations are unavailable on Windows, so the commands that seal them refuse there.
+const describeSealing = describe.skipIf(process.platform === 'win32');
 
 let home: string;
 let runtime: ICliRuntimeContext;
@@ -410,7 +411,7 @@ describe('secure migrate and secure compact while secure mode is off', () => {
   });
 });
 
-describe.skipIf(posixOnly)('secure migrate', () => {
+describeSealing('secure migrate', () => {
   it('refuses activation before leaving plain mode when managed journals remain', async () => {
     await installFixtureKeyring();
     const journals = join(runtime.layout.userPaths.sessions, 'journals');
@@ -1208,7 +1209,7 @@ describe.skipIf(posixOnly)('secure migrate', () => {
   });
 });
 
-describe.skipIf(posixOnly)('secure compact', () => {
+describeSealing('secure compact', () => {
   it('unlocks and compacts the history under one key, under its marker, asking nothing', async () => {
     await installFixtureKeyring();
     const texts = seedHistory();

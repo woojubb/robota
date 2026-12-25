@@ -19,6 +19,8 @@ afterEach(async () => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
+// On Windows the endpoint is a named pipe the runtime holds the first instance of, not a file that can be
+// taken away and replaced.
 it.skipIf(process.platform === 'win32')('does not treat a substituted socket with an ambiguous status as a successful lock', async () => {
   const home = realpathSync(mkdtempSync(join(realpathSync('/tmp'), 'sl-')));
   roots.push(home);

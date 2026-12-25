@@ -72,14 +72,12 @@ it.runIf(process.platform !== 'win32')(
   async () => {
     await race('directory');
   },
-  30_000,
 );
 it.runIf(process.platform === 'linux')(
   'keeps two process checkpoints distinct in project state',
   async () => {
     await race('project');
   },
-  30_000,
 );
 
 it.runIf(process.platform !== 'win32')(
@@ -118,5 +116,4 @@ it.runIf(process.platform !== 'win32')(
       if (retry && retry.exitCode === null && retry.signalCode === null) retry.kill();
     }
   },
-  30_000,
 );

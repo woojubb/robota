@@ -154,7 +154,10 @@ const observed: Partial<ISupervisedControlOptions> = {
   },
 };
 
-describe.skipIf(process.platform === 'win32')('a secure control socket', () => {
+// Only a secure runtime gives its endpoint an admission, and secure conversations are unavailable on Windows.
+const describeSecure = describe.skipIf(process.platform === 'win32');
+
+describeSecure('a secure control socket', () => {
   it('hands the custody the binding of this start', async () => {
     const admission = recordingAdmission();
     const { generation } = await start({ admission: admission.factory });
@@ -274,7 +277,7 @@ describe.skipIf(process.platform === 'win32')('a secure control socket', () => {
   });
 });
 
-describe.skipIf(process.platform === 'win32')('the front door of the owner link', () => {
+describeSecure('the front door of the owner link', () => {
   const hello = Buffer.from(Array.from({ length: 70 }, (_, index) => 0x80 + (index % 0x7f)));
   const frame = Buffer.concat([Buffer.from([0, 0, 0, hello.length]), hello]);
 

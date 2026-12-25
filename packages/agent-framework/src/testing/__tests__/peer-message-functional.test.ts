@@ -17,8 +17,6 @@ import { PeerMessageIngress } from '../../interactive/peer-message-ingress.js';
 import { scriptedSession, type ScriptedSessionHarness } from '../index.js';
 
 import type { IPeerMessageIngress } from '@robota-sdk/agent-interface/session-mobility';
-
-const TEST_TIMEOUT = 30_000;
 /** Holds the turn at its provider call until the test releases it, and says when it got there. */
 function providerGate(): {
   hold: () => Promise<void>;
@@ -71,126 +69,97 @@ afterEach(async () => {
 });
 
 describe('peer session-to-session messaging (framework functional)', () => {
-  it(
-    'a peer message reaches the receiving runtime and produces a response',
-    async () => {
-      bob = scriptedSession({ turns: [{ text: 'answering the peer' }] });
+  it('a peer message reaches the receiving runtime and produces a response', async () => {
+    bob = scriptedSession({ turns: [{ text: 'answering the peer' }] });
 
-      const result = await bob.submitPeer('are you there?', 'session_alice');
+    const result = await bob.submitPeer('are you there?', 'session_alice');
 
-      // It reached the model: a real provider request was made for the peer's text.
-      expect(bob.requests).toHaveLength(1);
-      expect(JSON.stringify(bob.requests[0])).toContain('are you there?');
-      expect(result).toBeDefined();
-    },
-    TEST_TIMEOUT,
-  );
+    // It reached the model: a real provider request was made for the peer's text.
+    expect(bob.requests).toHaveLength(1);
+    expect(JSON.stringify(bob.requests[0])).toContain('are you there?');
+    expect(result).toBeDefined();
+  });
 
-  it(
-    'the runtime can tell a peer turn from its own operator',
-    async () => {
-      // The half of the requirement that shapes the whole design. An agent answering a peer carries
-      // different authority than one answering its operator, and it cannot act on that distinction
-      // if the origin arrived as prose inside the prompt.
-      bob = scriptedSession({ turns: [{ text: 'to the owner' }, { text: 'to the peer' }] });
+  it('the runtime can tell a peer turn from its own operator', async () => {
+    // The half of the requirement that shapes the whole design. An agent answering a peer carries
+    // different authority than one answering its operator, and it cannot act on that distinction
+    // if the origin arrived as prose inside the prompt.
+    bob = scriptedSession({ turns: [{ text: 'to the owner' }, { text: 'to the peer' }] });
 
-      await bob.submit('hello from my own operator');
-      await bob.submitPeer('hello from another session', 'session_alice');
+    await bob.submit('hello from my own operator');
+    await bob.submitPeer('hello from another session', 'session_alice');
 
-      const sources = bob.emittedEvents('turn_source').map(([source]) => source);
-      expect(sources).toEqual(['user', 'peer']);
-    },
-    TEST_TIMEOUT,
-  );
+    const sources = bob.emittedEvents('turn_source').map(([source]) => source);
+    expect(sources).toEqual(['user', 'peer']);
+  });
 
-  it(
-    'attribution names the peer, and never the operator',
-    async () => {
-      // Without peer attribution this turn would default to the owner, putting another session's
-      // message in the transcript under the operator's name.
-      bob = scriptedSession({ turns: [{ text: 'ok' }] });
+  it('attribution names the peer, and never the operator', async () => {
+    // Without peer attribution this turn would default to the owner, putting another session's
+    // message in the transcript under the operator's name.
+    bob = scriptedSession({ turns: [{ text: 'ok' }] });
 
-      // Read once the turn has actually STARTED. Reading before that returns null — the driver is
-      // stamped when the turn begins, so an assertion taken at submit time would pass or fail on
-      // scheduling rather than on attribution.
-      const started = bob.awaitEvent('turn_source', (source) => source === 'peer');
-      const settled = bob.submitPeer('a message', 'session_alice');
-      await started;
-      const driver = bob.session.getActiveDriverId();
-      await settled;
+    // Read once the turn has actually STARTED. Reading before that returns null — the driver is
+    // stamped when the turn begins, so an assertion taken at submit time would pass or fail on
+    // scheduling rather than on attribution.
+    const started = bob.awaitEvent('turn_source', (source) => source === 'peer');
+    const settled = bob.submitPeer('a message', 'session_alice');
+    await started;
+    const driver = bob.session.getActiveDriverId();
+    await settled;
 
-      expect(driver).toBe('peer:session_alice');
-      expect(driver).not.toBe('owner');
-    },
-    TEST_TIMEOUT,
-  );
+    expect(driver).toBe('peer:session_alice');
+    expect(driver).not.toBe('owner');
+  });
 
-  it(
-    'two live sessions hold a conversation in both directions',
-    async () => {
-      // The acceptance criterion stated as an observable: each side's answer becomes the other
-      // side's next incoming message, and both transcripts show a peer turn.
-      alice = scriptedSession({ turns: [{ text: 'alice replies' }] });
-      bob = scriptedSession({ turns: [{ text: 'bob replies' }] });
+  it('two live sessions hold a conversation in both directions', async () => {
+    // The acceptance criterion stated as an observable: each side's answer becomes the other
+    // side's next incoming message, and both transcripts show a peer turn.
+    alice = scriptedSession({ turns: [{ text: 'alice replies' }] });
+    bob = scriptedSession({ turns: [{ text: 'bob replies' }] });
 
-      await bob.submitPeer('alice asks bob', 'session_alice');
-      await alice.submitPeer('bob asks alice', 'session_bob');
+    await bob.submitPeer('alice asks bob', 'session_alice');
+    await alice.submitPeer('bob asks alice', 'session_bob');
 
-      expect(bob.requests).toHaveLength(1);
-      expect(alice.requests).toHaveLength(1);
-      expect(bob.emittedEvents('turn_source').map(([s]) => s)).toContain('peer');
-      expect(alice.emittedEvents('turn_source').map(([s]) => s)).toContain('peer');
-    },
-    TEST_TIMEOUT,
-  );
+    expect(bob.requests).toHaveLength(1);
+    expect(alice.requests).toHaveLength(1);
+    expect(bob.emittedEvents('turn_source').map(([s]) => s)).toContain('peer');
+    expect(alice.emittedEvents('turn_source').map(([s]) => s)).toContain('peer');
+  });
 
-  it(
-    'an idle receiver acks a peer message while its turn is still running',
-    async () => {
-      // The sender's wire waits for the immediate ack under a line timeout. On an idle session
-      // `submit` resolves only after the turn, so an ack taken from it arrived after any turn
-      // longer than that timeout, and the sender reported the message undelivered.
-      // Held at the provider, not through a tool: a peer turn runs without tools.
-      const gate = providerGate();
-      bob = scriptedSession({ turns: [{ text: 'done' }], beforeProviderCall: gate.hold });
-      const session = bob.session;
-      const ingress = new PeerMessageIngress({
-        submit: (input, origin, onAccepted) =>
-          session.submit(input, undefined, undefined, {
-            turnSource: 'peer',
-            driverId: origin.driverId ?? 'peer:unknown',
-            onAccepted,
-          }),
-      });
+  it('an idle receiver acks a peer message while its turn is still running', async () => {
+    // The sender's wire waits for the immediate ack under a line timeout. On an idle session
+    // `submit` resolves only after the turn, so an ack taken from it arrived after any turn
+    // longer than that timeout, and the sender reported the message undelivered.
+    // Held at the provider, not through a tool: a peer turn runs without tools.
+    const gate = providerGate();
+    bob = scriptedSession({ turns: [{ text: 'done' }], beforeProviderCall: gate.hold });
+    const session = bob.session;
+    const ingress = new PeerMessageIngress({
+      submit: (input, origin, onAccepted) =>
+        session.submit(input, undefined, undefined, {
+          turnSource: 'peer',
+          driverId: origin.driverId ?? 'peer:unknown',
+          onAccepted,
+        }),
+    });
 
-      const received = ingress.receive(peerMessage('take your time'));
-      await gate.entered;
-      const beforeTurnEnds = await Promise.race([
-        received,
-        new Promise<'still waiting'>((resolve) => setTimeout(() => resolve('still waiting'), 50)),
-      ]);
-      gate.release();
+    const received = ingress.receive(peerMessage('take your time'));
+    await gate.entered;
+    // The turn is still held: an ack that came with its end would never arrive here.
+    const result = await received;
+    expect(result.ack.state).toBe('pending');
+    gate.release();
+    expect((await result.settled)?.state).toBe('acknowledged');
+  });
 
-      expect(beforeTurnEnds).not.toBe('still waiting');
-      const result = await received;
-      expect(result.ack.state).toBe('pending');
-      expect((await result.settled)?.state).toBe('acknowledged');
-    },
-    TEST_TIMEOUT,
-  );
+  it('a peer message lands in the conversation the agent can read back', async () => {
+    // "Added to the receiving runtime context" — asserted on the history the next turn will see,
+    // rather than on the request alone, because a message that reached the provider but not the
+    // conversation would be forgotten by the following turn.
+    bob = scriptedSession({ turns: [{ text: 'noted' }] });
 
-  it(
-    'a peer message lands in the conversation the agent can read back',
-    async () => {
-      // "Added to the receiving runtime context" — asserted on the history the next turn will see,
-      // rather than on the request alone, because a message that reached the provider but not the
-      // conversation would be forgotten by the following turn.
-      bob = scriptedSession({ turns: [{ text: 'noted' }] });
+    await bob.submitPeer('remember this', 'session_alice');
 
-      await bob.submitPeer('remember this', 'session_alice');
-
-      expect(JSON.stringify(bob.history())).toContain('remember this');
-    },
-    TEST_TIMEOUT,
-  );
+    expect(JSON.stringify(bob.history())).toContain('remember this');
+  });
 });

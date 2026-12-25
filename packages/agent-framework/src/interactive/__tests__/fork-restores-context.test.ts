@@ -106,7 +106,6 @@ describe.runIf(process.platform === 'linux')('fork restores conversation context
  */
 describe('a fork inherits the persisted system prompt', () => {
   const SENTINEL = 'PARENT ASSEMBLED PROMPT — fork sentinel';
-  const TEST_TIMEOUT = 20_000;
   const open: ScriptedSessionHarness[] = [];
   let sharedCwd: string | undefined;
 
@@ -137,74 +136,62 @@ describe('a fork inherits the persisted system prompt', () => {
     return { cwd, id, store };
   }
 
-  it(
-    'loadSessionRecord returns restoredSystemPrompt equal to the persisted record.systemPrompt',
-    async () => {
-      const { id, store } = await persistedParent();
+  it('loadSessionRecord returns restoredSystemPrompt equal to the persisted record.systemPrompt', async () => {
+    const { id, store } = await persistedParent();
 
-      const restored = loadSessionRecord(store, id, null, store.load(id, { hold: true }));
+    const restored = loadSessionRecord(store, id, null, store.load(id, { hold: true }));
 
-      expect(restored.loadOutcome.status).toBe('valid');
-      expect(restored.restoredSystemPrompt).toBe(SENTINEL);
-      expect(restored.restoredSystemPrompt).toBe(loadedRecord(store, id).systemPrompt);
-    },
-    TEST_TIMEOUT,
-  );
+    expect(restored.loadOutcome.status).toBe('valid');
+    expect(restored.restoredSystemPrompt).toBe(SENTINEL);
+    expect(restored.restoredSystemPrompt).toBe(loadedRecord(store, id).systemPrompt);
+  });
 
-  it(
-    'a fork initialised from the record reports that exact string and sends it as the system head',
-    async () => {
-      const { cwd, id } = await persistedParent();
+  it('a fork initialised from the record reports that exact string and sends it as the system head', async () => {
+    const { cwd, id } = await persistedParent();
 
-      const fork = track(
-        scriptedSession({
-          turns: [{ text: 'it was 42' }],
-          persistence: true,
-          cwd,
-          resumeSessionId: id,
-          forkSession: true,
-        }),
-      );
-      await fork.submit('What number?');
+    const fork = track(
+      scriptedSession({
+        turns: [{ text: 'it was 42' }],
+        persistence: true,
+        cwd,
+        resumeSessionId: id,
+        forkSession: true,
+      }),
+    );
+    await fork.submit('What number?');
 
-      expect(fork.session.getSession().getSystemMessage()).toBe(SENTINEL);
-      expect(fork.requests[0]?.[0]?.role).toBe('system');
-      expect(fork.requests[0]?.[0]?.content).toBe(SENTINEL);
-      // Still a copy of the conversation, and still a fresh id.
-      const contents = (fork.requests[0] ?? []).map((message) => String(message.content));
-      expect(contents).toContain('Remember the number 42');
-      expect(fork.session.getSession().getSessionId()).not.toBe(id);
-    },
-    TEST_TIMEOUT,
-  );
+    expect(fork.session.getSession().getSystemMessage()).toBe(SENTINEL);
+    expect(fork.requests[0]?.[0]?.role).toBe('system');
+    expect(fork.requests[0]?.[0]?.content).toBe(SENTINEL);
+    // Still a copy of the conversation, and still a fresh id.
+    const contents = (fork.requests[0] ?? []).map((message) => String(message.content));
+    expect(contents).toContain('Remember the number 42');
+    expect(fork.session.getSession().getSessionId()).not.toBe(id);
+  });
 
-  it(
-    'a record with no systemPrompt still initialises and rebuilds the prompt (the unchanged path)',
-    async () => {
-      const { cwd, id, store } = await persistedParent();
-      const { systemPrompt: _dropped, ...withoutPrompt } = loadedRecord(store, id);
-      store.save(withoutPrompt);
-      expect(
-        loadSessionRecord(store, id, null, store.load(id, { hold: true })).restoredSystemPrompt,
-      ).toBeUndefined();
+  it('a record with no systemPrompt still initialises and rebuilds the prompt (the unchanged path)', async () => {
+    const { cwd, id, store } = await persistedParent();
+    const { systemPrompt: _dropped, ...withoutPrompt } = loadedRecord(store, id);
+    store.save(withoutPrompt);
+    expect(
+      loadSessionRecord(store, id, null, store.load(id, { hold: true })).restoredSystemPrompt,
+    ).toBeUndefined();
 
-      const fork = track(
-        scriptedSession({
-          turns: [{ text: 'rebuilt' }],
-          persistence: true,
-          cwd,
-          resumeSessionId: id,
-          forkSession: true,
-        }),
-      );
-      await fork.submit('What number?');
+    const fork = track(
+      scriptedSession({
+        turns: [{ text: 'rebuilt' }],
+        persistence: true,
+        cwd,
+        resumeSessionId: id,
+        forkSession: true,
+      }),
+    );
+    await fork.submit('What number?');
 
-      const prompt = fork.session.getSession().getSystemMessage();
-      expect(prompt.length).toBeGreaterThan(0);
-      expect(prompt).not.toBe(SENTINEL);
-    },
-    TEST_TIMEOUT,
-  );
+    const prompt = fork.session.getSession().getSystemMessage();
+    expect(prompt.length).toBeGreaterThan(0);
+    expect(prompt).not.toBe(SENTINEL);
+  });
 });
 
 /**
@@ -249,5 +236,5 @@ describe('a /cd target keeps the recorded prompt and announces the move', () => 
     expect(notice).toBeGreaterThan(contents.indexOf('Remember the number 42'));
     expect(contents[notice]).toContain(`from /previous/dir to ${cwd}`);
     expect(request[notice]?.role).toBe('user');
-  }, 20_000);
+  });
 });

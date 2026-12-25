@@ -23,6 +23,7 @@ describe('installProductChildSessions', () => {
     expect(withChildSession(options)).toBe(options);
   });
 
+  // A Windows console is no session a child could leave, so the policy stays off there.
   it.skipIf(process.platform === 'win32')(
     'gives children their own session once secure mode is on',
     () => {

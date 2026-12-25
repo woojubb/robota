@@ -65,7 +65,7 @@ it('records an injected offline provider through the real goal loop and replays 
     await replay.dispose();
   }
   expect(readFileSync(GOAL_CASSETTE_PATH)).toEqual(originalCassette);
-}, 20_000);
+});
 
 it('disposes the real harness when the asynchronous goal driver rejects', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'agent-test-goal-record-failure-'));

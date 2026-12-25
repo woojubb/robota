@@ -57,6 +57,12 @@ function storeWritingSlowly(
   );
 }
 
+/**
+ * The child is started inside a synchronous write, which the bound of the case cannot interrupt, so one
+ * that hangs is ended here. The same length as that bound: it is no allowance for a slow start.
+ */
+const CHILD_HANG_BOUND_MS = 120_000;
+
 describe('a forced release while a save replaces the record', () => {
   it('is refused to a second OS process, which is told who holds the session', () => {
     const root = mkdtempSync(join(tmpdir(), 'session-forced-release-'));
@@ -79,7 +85,7 @@ describe('a forced release while a save replaces the record', () => {
           script,
           join(root, 'claims'),
         ],
-        { cwd: import.meta.dirname, encoding: 'utf8', timeout: 20_000 },
+        { cwd: import.meta.dirname, encoding: 'utf8', timeout: CHILD_HANG_BOUND_MS },
       );
       expect(run.status, run.stderr).toBe(0);
       removal = JSON.parse(run.stdout) as TProcessMarkerRemoveResult;
@@ -97,7 +103,7 @@ describe('a forced release while a save replaces the record', () => {
     } finally {
       claim.release();
     }
-  }, 30_000);
+  });
 
   for (const sealed of [false, true]) {
     it(`is refused in this process too, and the ${sealed ? 'sealed' : 'plain'} record is the writer's`, () => {

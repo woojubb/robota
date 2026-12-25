@@ -233,6 +233,7 @@ describe('the project session store reached through the composition', () => {
     });
   });
 
+  // A project's own store is written through project mutation, which only Linux has.
   it.runIf(process.platform === 'linux')('writes the project record sealed', async () => {
     const home = tempRoot('composition-seal-home-');
     const cwd = tempRoot('composition-seal-cwd-');

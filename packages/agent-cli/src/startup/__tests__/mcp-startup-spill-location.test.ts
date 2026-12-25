@@ -18,7 +18,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { PROCESS_OWNER_RECORD_NAME } from '@robota-sdk/agent-os/node-lock';
@@ -123,7 +123,11 @@ async function spillOneResult(
         allowedRoot: cwd,
         generation: 'host-1',
         executables: [{ command: process.execPath, args: [args] }],
-        environment: { HOME: userHome },
+        environment: {
+          HOME: userHome,
+          // The server gets this environment and nothing else, and no Windows process starts without its root.
+          ...(process.env.SystemRoot === undefined ? {} : { SystemRoot: process.env.SystemRoot }),
+        },
       },
     },
   });
@@ -148,50 +152,60 @@ async function spillOneResult(
   }
 }
 
+/** The one file a run spilled under `spillParent`, beside the record of the process that owns it. */
+function spilledFile(spillParent: string): string {
+  const [spillDirectory] = readdirSync(spillParent);
+  const directory = join(spillParent, spillDirectory!);
+  const files = readdirSync(directory).filter((name) => name !== PROCESS_OWNER_RECORD_NAME);
+  expect(files).toHaveLength(1);
+  return join(directory, files[0]!);
+}
+
 describe('a spilled MCP tool result', () => {
-  it.skipIf(process.platform === 'win32')(
-    'is spilled through a store the CLI gave the state root as its parent, never the temporary directory the store defaults to',
-    async () => {
-      const { spillParent, sharedTemporary, mcp } = await spillOneResult();
-      try {
-        expect(readdirSync(sharedTemporary)).toEqual([]);
-        expect(readdirSync(spillParent)).toEqual([
-          expect.stringMatching(
-            new RegExp(`^agent-tool-results-${process.pid}-[A-Za-z0-9]{6}$`, 'u'),
-          ),
-        ]);
-      } finally {
-        await mcp.shutdown();
-      }
+  it('is spilled through a store the CLI gave the state root as its parent, never the temporary directory the store defaults to', async () => {
+    const { spillParent, sharedTemporary, mcp } = await spillOneResult();
+    try {
       expect(readdirSync(sharedTemporary)).toEqual([]);
-    },
-    30_000,
-  );
+      expect(readdirSync(spillParent)).toEqual([
+        expect.stringMatching(
+          new RegExp(`^agent-tool-results-${process.pid}-[A-Za-z0-9]{6}$`, 'u'),
+        ),
+      ]);
+    } finally {
+      await mcp.shutdown();
+    }
+    expect(readdirSync(sharedTemporary)).toEqual([]);
+  }, 30_000);
 
+  it('lies in a file of the state root and is removed at shutdown', async () => {
+    const { spillParent, sharedTemporary, mcp } = await spillOneResult();
+    try {
+      expect(readFileSync(spilledFile(spillParent), 'utf8')).toContain('SPILLABLE-');
+    } finally {
+      await mcp.shutdown();
+    }
+
+    expect(readdirSync(spillParent)).toEqual([]);
+    expect(readdirSync(sharedTemporary)).toEqual([]);
+  });
+
+  // Windows has no mode bits: the access list the user's profile inherits keeps others out.
   it.skipIf(process.platform === 'win32')(
-    'lives in an owner-only directory of the state root and is removed at shutdown',
+    'lies in directories and a file that only the owner can open',
     async () => {
-      const { spillParent, sharedTemporary, mcp } = await spillOneResult();
+      const { spillParent, mcp } = await spillOneResult();
       try {
-        const [spillDirectory] = readdirSync(spillParent);
-        const directory = join(spillParent, spillDirectory!);
-        const [spillFile] = readdirSync(directory).filter(
-          (name) => name !== PROCESS_OWNER_RECORD_NAME,
-        );
+        const file = spilledFile(spillParent);
         expect(statSync(spillParent).mode & 0o777).toBe(0o700);
-        expect(statSync(directory).mode & 0o777).toBe(0o700);
-        expect(statSync(join(directory, spillFile!)).mode & 0o777).toBe(0o600);
-        expect(readFileSync(join(directory, spillFile!), 'utf8')).toContain('SPILLABLE-');
+        expect(statSync(dirname(file)).mode & 0o777).toBe(0o700);
+        expect(statSync(file).mode & 0o777).toBe(0o600);
       } finally {
         await mcp.shutdown();
       }
-
-      expect(readdirSync(spillParent)).toEqual([]);
-      expect(readdirSync(sharedTemporary)).toEqual([]);
     },
-    30_000,
   );
 
+  // Secure conversations are unavailable on Windows, so no run seals there.
   it.skipIf(process.platform === 'win32')(
     'is sealed once the run seals, and the model still reads it back while the keys are locked',
     async () => {
@@ -205,14 +219,9 @@ describe('a spilled MCP tool result', () => {
         useProductKeyHolder(runtime, holder);
       });
       try {
-        const [spillDirectory] = readdirSync(spillParent);
-        const directory = join(spillParent, spillDirectory!);
-        const [spillFile, ...others] = readdirSync(directory).filter(
-          (name) => name !== PROCESS_OWNER_RECORD_NAME,
-        );
-        expect(others).toEqual([]);
-        expect(spillFile).toMatch(/\.sealed$/u);
-        expect(readFileSync(join(directory, spillFile!)).includes('SPILLABLE-')).toBe(false);
+        const file = spilledFile(spillParent);
+        expect(basename(file)).toMatch(/\.sealed$/u);
+        expect(readFileSync(file).includes('SPILLABLE-')).toBe(false);
 
         expect(holder.isUnlocked).toBe(false);
         const page = await readTool.execute(

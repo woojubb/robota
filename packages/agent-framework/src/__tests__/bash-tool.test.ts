@@ -28,8 +28,7 @@ async function run(params: TToolParameters): Promise<IToolInvocationResult> {
   return JSON.parse(rawResult.data as string) as IToolInvocationResult;
 }
 
-// The first PowerShell a Windows runner starts takes seconds, and the default is five.
-describe('BashTool', { timeout: 30_000 }, () => {
+describe('BashTool', () => {
   it('executes a simple command and returns stdout', async () => {
     const result = await run({ command: 'echo hello' });
     expect(result.success).toBe(true);

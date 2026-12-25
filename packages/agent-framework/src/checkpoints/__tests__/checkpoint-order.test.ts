@@ -86,5 +86,4 @@ it.runIf(process.platform === 'linux').each(['directory', 'project'] as const)(
       if (retry && retry.exitCode === null) retry.kill();
     }
   },
-  30_000,
 );

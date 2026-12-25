@@ -80,6 +80,7 @@ describe('keyring store — reading', () => {
     );
   });
 
+  // Windows has no mode bits, so there is no wide mode to tighten.
   it.skipIf(isWindows)('tightens a group- or world-readable file before reading it', async () => {
     const { keyring } = await fixtureKeyring();
     mkdirSync(join(root, 'secure'));
@@ -93,31 +94,30 @@ describe('keyring store — reading', () => {
     expect(storeFor().inspect().mode).toBe(0o600);
   });
 
-  it.skipIf(isWindows)(
-    'refuses a symbolic link, even one that points at a valid keyring',
-    async () => {
-      const { keyring } = await fixtureKeyring();
-      mkdirSync(join(root, 'secure'));
-      const elsewhere = join(root, 'elsewhere.json');
-      writeFileSync(elsewhere, serializeKeyring(keyring), { mode: 0o600 });
-      symlinkSync(elsewhere, keyringPath);
+  it('refuses a symbolic link, even one that points at a valid keyring', async () => {
+    const { keyring } = await fixtureKeyring();
+    mkdirSync(join(root, 'secure'));
+    const elsewhere = join(root, 'elsewhere.json');
+    writeFileSync(elsewhere, serializeKeyring(keyring), { mode: 0o600 });
+    symlinkSync(elsewhere, keyringPath);
 
-      expect(refusal(() => storeFor().load()).code).toBe('symlink');
-      expect(storeFor().inspect().kind).toBe('symlink');
-    },
-  );
+    expect(refusal(() => storeFor().load()).code).toBe('symlink');
+    expect(storeFor().inspect().kind).toBe('symlink');
+  });
 
   it('refuses a directory at the keyring path', () => {
     mkdirSync(keyringPath, { recursive: true });
     expect(refusal(() => storeFor().load()).code).toBe('not-regular-file');
   });
 
+  // A named pipe of Windows has a name space of its own and never lies at a file path.
   it.skipIf(isWindows)('refuses a named pipe without blocking on it', () => {
     mkdirSync(join(root, 'secure'));
     execFileSync('mkfifo', [keyringPath]);
     expect(refusal(() => storeFor().load()).code).toBe('not-regular-file');
   });
 
+  // Windows reports no owner id, so the store does not compare owners there.
   it.skipIf(isWindows)('refuses a file owned by another account', async () => {
     const { keyring } = await fixtureKeyring();
     const store = storeFor();
@@ -157,6 +157,7 @@ describe('keyring store — reading', () => {
 });
 
 describe('keyring store — saving', () => {
+  // Windows has no mode bits: the access list the user's profile inherits keeps others out.
   it.skipIf(isWindows)(
     'creates the directory 0700 and the file 0600 under a permissive umask',
     async () => {
@@ -167,6 +168,7 @@ describe('keyring store — saving', () => {
     },
   );
 
+  // Windows has no mode bits, so there is no wide directory to tighten.
   it.skipIf(isWindows)(
     'tightens a user root and secure directory an older run left wide',
     async () => {
@@ -324,7 +326,6 @@ describe('keyring store — saving', () => {
   });
 
   it('never writes through a symbolic link at the path: create and save both refuse', async () => {
-    if (isWindows) return;
     const { keyring } = await fixtureKeyring();
     mkdirSync(join(root, 'secure'));
     const elsewhere = join(root, 'elsewhere.json');
