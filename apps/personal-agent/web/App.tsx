@@ -331,6 +331,8 @@ function Shell({
       )}
       <div
         ref={drawer}
+        // Busy until the saved order is here: a tab does not move before that.
+        aria-busy={!orderLoaded}
         onKeyDown={(event) => {
           if (event.key === 'Escape') setDrawerOpen(false);
         }}
