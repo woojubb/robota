@@ -1,5 +1,5 @@
 import { createUserMessage } from '@robota-sdk/agent-core';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { GeminiProvider } from './provider';
 
@@ -38,13 +38,6 @@ function stubWire(totalTokenCount: number): void {
     return new Response(body, { status: 200, headers: { 'content-type': 'application/json' } });
   });
 }
-
-beforeEach(() => {
-  vi.stubEnv('GOOGLE_GEMINI_BASE_URL', undefined);
-  vi.stubEnv('GOOGLE_VERTEX_BASE_URL', undefined);
-  vi.stubEnv('GOOGLE_GENAI_USE_VERTEXAI', undefined);
-  vi.stubEnv('GOOGLE_GENAI_USE_ENTERPRISE', undefined);
-});
 
 afterEach(() => {
   vi.unstubAllGlobals();

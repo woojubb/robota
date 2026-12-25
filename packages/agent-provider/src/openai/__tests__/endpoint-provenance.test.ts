@@ -54,7 +54,6 @@ describe('OpenAI native effort endpoint', () => {
   afterEach(() => vi.unstubAllEnvs());
 
   it('offers the verified table on the SDK default endpoint for Responses only', () => {
-    vi.stubEnv('OPENAI_BASE_URL', undefined);
     expect(new OpenAIProvider({ apiKey: 'test-key' }).effortTable()).toBe(OPENAI_TABLES.effort);
     const chatCompletions = new OpenAIProvider({
       apiKey: 'test-key',
@@ -276,7 +275,6 @@ describe('OpenAI cost behind the SDK base-URL environment variable', () => {
   });
 
   it("states an estimated cost for the same model on OpenAI's own origin", async () => {
-    vi.stubEnv('OPENAI_BASE_URL', undefined);
     const requests = stubTransport();
     const provider = new OpenAIProvider({ apiKey: 'test-key', defaultModel: model });
     const states: IProviderCallStatement[] = [];

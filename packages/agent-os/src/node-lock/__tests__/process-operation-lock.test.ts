@@ -50,13 +50,16 @@ it('recovers a guard after its owning OS process is killed', async () => {
       stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
     },
   );
+  let complaint = '';
+  child.stderr!.on('data', (chunk) => (complaint += String(chunk)));
+  const exited = once(child, 'exit');
+  const endedEarly = exited.then(() => {
+    throw new Error(`The owner ended before it held the guard: ${complaint}`);
+  });
   try {
-    expect((await once(child, 'message', { signal: AbortSignal.timeout(10_000) }))[0]).toBe(
-      'ready',
-    );
+    expect(await Promise.race([once(child, 'message'), endedEarly])).toContain('ready');
     const lock = createProcessOperationLock(root);
     expect(lock.tryAcquire('session_a')).toBeUndefined();
-    const exited = once(child, 'exit', { signal: AbortSignal.timeout(5_000) });
     child.kill('SIGKILL');
     await exited;
     const recovered = lock.tryAcquire('session_a');
@@ -65,7 +68,7 @@ it('recovers a guard after its owning OS process is killed', async () => {
   } finally {
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
   }
-}, 20_000);
+});
 
 it.runIf(process.platform !== 'win32')('refuses a symlink without modifying its target', () => {
   const root = directory();

@@ -14,7 +14,6 @@ import type {
 const MAX_FIELD_LENGTH = 16_384;
 const MAX_ARGS = 128;
 const MAX_ENV_KEYS = 128;
-const DEFAULT_STARTUP_MS = 10_000;
 const DEFAULT_CLEANUP_MS = 6_000;
 const MAX_BUDGET_MS = 120_000;
 const MIN_CLEANUP_MS = 4_100;
@@ -50,11 +49,8 @@ function inside(root: string, child: string): boolean {
   );
 }
 
-function budget(value: number | undefined, fallback: number): number | undefined {
-  const resolved = value ?? fallback;
-  return Number.isInteger(resolved) && resolved > 0 && resolved <= MAX_BUDGET_MS
-    ? resolved
-    : undefined;
+function isBudget(value: number): boolean {
+  return Number.isInteger(value) && value > 0 && value <= MAX_BUDGET_MS;
 }
 
 async function canonicalDirectory(path: string): Promise<string | undefined> {
@@ -104,10 +100,9 @@ export async function snapshotFor(
     !validField(authority.generation)
   )
     return undefined;
-  const startupMs = budget(authority.startupMs, DEFAULT_STARTUP_MS);
-  const cleanupMs = budget(authority.cleanupMs, DEFAULT_CLEANUP_MS);
-  if (startupMs === undefined || cleanupMs === undefined || cleanupMs < MIN_CLEANUP_MS)
-    return undefined;
+  const { startupMs, cleanupMs = DEFAULT_CLEANUP_MS } = authority;
+  if (startupMs !== undefined && !isBudget(startupMs)) return undefined;
+  if (!isBudget(cleanupMs) || cleanupMs < MIN_CLEANUP_MS) return undefined;
   const allowed = authority.executables.some(
     (executable) =>
       executable.command === command &&

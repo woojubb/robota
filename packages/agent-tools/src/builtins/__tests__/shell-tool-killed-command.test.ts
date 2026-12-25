@@ -18,5 +18,5 @@ describe.skipIf(process.platform === 'win32')('a shell command killed from outsi
     });
     expect(payload.exitCode).toBeUndefined();
     expect(result.success).toBe(false);
-  }, 10_000);
+  });
 });

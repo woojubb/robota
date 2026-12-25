@@ -1,16 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { GeminiProvider } from '../provider';
 
 import type { IExecutor } from '@robota-sdk/agent-core';
 
 describe('Gemini model facts', () => {
-  beforeEach(() => {
-    vi.stubEnv('GOOGLE_GEMINI_BASE_URL', undefined);
-    vi.stubEnv('GOOGLE_VERTEX_BASE_URL', undefined);
-    vi.stubEnv('GOOGLE_GENAI_USE_VERTEXAI', undefined);
-    vi.stubEnv('GOOGLE_GENAI_USE_ENTERPRISE', undefined);
-  });
   afterEach(() => vi.unstubAllEnvs());
 
   it('answers limits and price on the verified endpoint', () => {
