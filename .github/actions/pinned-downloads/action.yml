@@ -1,0 +1,91 @@
+name: Pinned downloads
+description: >-
+  Put what comes from release assets, not from the package registry, in place before any test runs. The pinned version
+  names the cache, so a job downloads only when a pin is new, and a test starts with its tools present.
+inputs:
+  tool:
+    description: >-
+      `prebuilds` (native modules, fetched by the install that follows), `browser` (Chromium for the browser tests),
+      `desktop` (the desktop shell and what packages it) or `scanner` (gitleaks, left in the runner's temporary
+      directory). `browser` and `desktop` need the workspace installed.
+    required: true
+  workspace:
+    required: false
+    default: .
+runs:
+  using: composite
+  steps:
+    - id: pins
+      shell: bash
+      env:
+        TOOL: ${{ inputs.tool }}
+        # 8.24+ is a floor: `.gitleaks.toml` scopes its fixture suppression to one rule with `[[allowlists]]
+        # targetRules`, and an older gitleaks drops those keys silently and suppresses every rule in all test paths.
+        GITLEAKS_VERSION: 8.30.1
+        # A release asset can be replaced under its tag, so its bytes are pinned too. When the version changes:
+        #   curl -fsSL <url> | sha256sum -
+        GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      run: |
+        set -euo pipefail
+        if [ "$TOOL" = scanner ]; then
+          { echo "version=$GITLEAKS_VERSION"; echo "key=$GITLEAKS_SHA256"; } >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        case "$TOOL" in
+          prebuilds) packages='better-sqlite3|@homebridge/node-pty-prebuilt-multiarch' ;;
+          browser) packages='playwright-core' ;;
+          desktop) packages='electron|electron-builder' ;;
+          *) echo "::error::Unknown tool: $TOOL"; exit 1 ;;
+        esac
+        pins="$(grep -oE "^  '?($packages)@[^:(']+" pnpm-lock.yaml | sort -u)"
+        echo "$pins"
+        echo "key=$(git hash-object --stdin <<< "$pins")" >> "$GITHUB_OUTPUT"
+    - if: inputs.tool == 'prebuilds'
+      uses: actions/cache@v5
+      with:
+        path: |
+          ~/.npm/_prebuilds
+          ~/AppData/Roaming/npm-cache/_prebuilds
+        key: prebuilds-${{ runner.os }}-${{ runner.arch }}-${{ steps.pins.outputs.key }}
+    - if: inputs.tool == 'browser'
+      uses: actions/cache@v5
+      with:
+        path: ~/.cache/ms-playwright
+        key: browser-${{ runner.os }}-${{ runner.arch }}-${{ steps.pins.outputs.key }}
+    - if: inputs.tool == 'browser'
+      shell: bash
+      working-directory: ${{ inputs.workspace }}
+      run: pnpm --filter './apps/personal-agent' exec playwright install --no-shell chromium
+    - if: inputs.tool == 'desktop'
+      uses: actions/cache@v5
+      with:
+        path: |
+          ~/Library/Caches/electron
+          ~/Library/Caches/electron-builder
+          ~/AppData/Local/electron/Cache
+          ~/AppData/Local/electron-builder/Cache
+        key: desktop-${{ runner.os }}-${{ runner.arch }}-${{ steps.pins.outputs.key }}
+    - if: inputs.tool == 'desktop'
+      shell: bash
+      working-directory: ${{ inputs.workspace }}
+      run: pnpm --filter './apps/agent-app' exec install-electron
+    - if: inputs.tool == 'scanner'
+      uses: actions/cache@v5
+      with:
+        path: ~/.cache/gitleaks
+        key: scanner-${{ runner.os }}-${{ runner.arch }}-${{ steps.pins.outputs.key }}
+    - if: inputs.tool == 'scanner'
+      shell: bash
+      env:
+        VERSION: ${{ steps.pins.outputs.version }}
+        SHA256: ${{ steps.pins.outputs.key }}
+      run: |
+        set -euo pipefail
+        archive=~/.cache/gitleaks/gitleaks.tar.gz
+        if [ ! -f "$archive" ]; then
+          mkdir -p "$(dirname "$archive")"
+          curl -fsSL -o "$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz"
+        fi
+        echo "$SHA256  $archive" | sha256sum -c -
+        tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks

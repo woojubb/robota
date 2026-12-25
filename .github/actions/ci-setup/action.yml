@@ -13,6 +13,10 @@ runs:
         node-version-file: .nvmrc
         cache: ${{ inputs.install == 'true' && 'pnpm' || '' }}
     - if: inputs.install == 'true'
+      uses: ./.github/actions/pinned-downloads
+      with:
+        tool: prebuilds
+    - if: inputs.install == 'true'
       shell: bash
       run: pnpm install --frozen-lockfile
     - if: inputs.install == 'true'

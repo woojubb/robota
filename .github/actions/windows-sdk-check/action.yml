@@ -13,6 +13,10 @@ inputs:
 runs:
   using: composite
   steps:
+    - if: inputs.install == 'true'
+      uses: ./.github/actions/pinned-downloads
+      with:
+        tool: prebuilds
     - shell: bash
       working-directory: ${{ inputs.workspace }}
       env:
@@ -30,13 +34,7 @@ runs:
           test_filters+=(--filter "./$dir")
         done < "$RUNNER_TEMP/windows-sdk-paths"
         if [ "$INSTALL_SDK" = true ]; then
-          # The native modules' install scripts download prebuilt binaries from GitHub release assets, and
-          # those downloads fail intermittently. A failed install script runs again on the next install, so retry.
-          for attempt in 1 2 3 4; do
-            pnpm install --frozen-lockfile --filter robota-monorepo "${build_filters[@]}" && break
-            if [ "$attempt" = 4 ]; then exit 1; fi
-            sleep $((attempt * 20))
-          done
+          pnpm install --frozen-lockfile --filter robota-monorepo "${build_filters[@]}"
         fi
         pnpm -r "${build_filters[@]}" run build
         pnpm --filter './packages/agent-os' qualify:native
