@@ -149,6 +149,7 @@ async function world(
     readonly activity?: import('../base/unit/activity.js').IUnitActivity;
     readonly connectorClock?: () => number;
     readonly haltWait?: () => Promise<void>;
+    readonly confirmWait?: IConnectorRoutesOptions['confirmWait'];
     /** Stands between the agent and the services: what it returns is answered instead of the service. */
     readonly intercept?: (url: URL) => Promise<Response> | undefined;
   } = {},
@@ -189,6 +190,7 @@ async function world(
     ...(app.activity !== undefined && { activity: app.activity }),
     connectorClock: app.connectorClock,
     haltWait: app.haltWait,
+    confirmWait: app.confirmWait,
   });
   closers.push(() => harness.close());
   const origin = new URL(harness.local.gui!.url).origin;
@@ -1394,6 +1396,53 @@ describe('using a connected service', () => {
       expect(block.status).toBe(200);
       release();
       expect((await allow).status).toBe(200);
+    } finally {
+      release();
+      spy.mockRestore();
+    }
+  });
+
+  it('allows nothing when the check of the connection never answers', async () => {
+    let giveUp!: () => void;
+    let begin!: () => void;
+    const waiting = new Promise<void>((resolve) => {
+      begin = resolve;
+    });
+    const w = await connected({
+      confirmWait: () => {
+        begin();
+        return new Promise<void>((resolve) => {
+          giveUp = resolve;
+        });
+      },
+    });
+    const path = ['connectors', w.id, 'case-actions'];
+    const revision = await scopeRevision(w);
+    const registry = w.harness.capabilities.connectors;
+    const original = registry.status.bind(registry);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const spy = vi.spyOn(registry, 'status').mockImplementation(async (id) => {
+      await gate;
+      return original(id);
+    });
+    try {
+      const allow = w.call('POST', path, { tool: 'create_note', allowed: true, revision });
+      await Promise.race([
+        waiting,
+        allow.then((): never => {
+          throw new Error('The change ended before anything decided how long it waits');
+        }),
+      ]);
+      expect((await w.call('GET', path)).body.connector.caseActionChangePending).toBe(true);
+      giveUp();
+      expect((await allow).status).toBe(400);
+      const { connector } = (await w.call('GET', path)).body;
+      expect(connector.caseActionTools).toEqual([]);
+      expect(connector.caseActionChangePending).toBeUndefined();
+      expect(connector.caseActionScopeError).toBeUndefined();
     } finally {
       release();
       spy.mockRestore();

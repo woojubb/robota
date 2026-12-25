@@ -42,7 +42,7 @@ const APP_VIEW_HOST_VERSION = '1.0.0';
  * (never together), so it carries the same `main` landmark and label — nothing
  * above this slot supplies one.
  */
-function EmptyState(): React.ReactElement {
+function EmptyState({ connected }: { connected: boolean }): React.ReactElement {
   return (
     <main className="flex h-full items-center justify-center" aria-label="Conversation">
       <div className="gui-rise flex max-w-[440px] flex-col items-center gap-4 px-8 text-center">
@@ -51,8 +51,8 @@ function EmptyState(): React.ReactElement {
           What are we working on?
         </h2>
         <p className="text-[15px] leading-relaxed text-muted-foreground">
-          Session connected. Send a message to start — the agent works in the host runtime and asks
-          you here before anything that needs your permission.
+          {connected ? 'Session connected. Send a message to start — the' : 'The'} agent works in
+          the host runtime and asks you here before anything that needs your permission.
         </p>
       </div>
     </main>
@@ -377,7 +377,7 @@ export function SessionSurface({
                     disabled={!connected}
                   />
                 ) : isEmpty ? (
-                  <EmptyState />
+                  <EmptyState connected={connected} />
                 ) : (
                   <AppViewHostContext.Provider value={readOnly ? null : appViewHost}>
                     <ConversationView
