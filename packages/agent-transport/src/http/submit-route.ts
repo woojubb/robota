@@ -19,22 +19,16 @@ import type { Context } from 'hono';
 /**
  * Callback that resolves an HTTP session port from the request context.
  *
- * It need NOT return the same object twice for the same logical session. It briefly did: `/submit`
- * keyed its concurrent-turn claim on object identity, so a factory building a fresh wrapper per
- * call — a proxy, an adapter, a `{...session}` copy — defeated the guard in silence. The first
- * answer was to document that as a requirement callers had to keep, and a requirement neither the
- * type system nor a test can check is not a contract, it is a hope.
- *
- * What the session already promises is enough. `getSession(): { getSessionId(): string }` names the
- * session, the claim is keyed by that name, and the requirement is gone rather than written down.
+ * It need NOT return the same object twice for the same logical session: a fresh wrapper per call —
+ * a proxy, an adapter, a `{...session}` copy — is fine. `/submit` keys its concurrent-turn claim by
+ * the name the session declares, `getSession(): { getSessionId(): string }`. Keying it by object
+ * identity would be a requirement on every caller that neither the type system nor a test can
+ * check.
  *
  * The session must therefore BE nameable. `/submit` refuses with 500 when `getSessionId()` returns
- * nothing, because without an id the concurrent-turn guarantee does not exist and serving anyway
- * would hand back the bug to whoever could least tell. The contract types that method as returning
- * a `string`, so a conformant session never meets it.
- *
- * (Review moved this block here: it sat on the RE-EXPORT in `routes.ts` after the split, where the
- * person editing the definition would never see it.)
+ * nothing, because without an id the concurrent-turn guarantee does not exist, and serving anyway
+ * would bring the race back for whoever could least tell. The contract types that method as
+ * returning a `string`, so a conformant session never meets it.
  */
 export type TSessionFactory = (
   c: Context,
@@ -44,8 +38,8 @@ export type TSessionFactory = (
  * Admit this request to ONE turn on its session, or answer why not.
  *
  * Returns the claim key it HOLDS on success — the caller owes its release — or the refusal
- * Response. A named unit, and review is why: the admission decision (nameable? busy? claim) is what
- * this route decides, independently testable from the stream wiring it hands the turn to.
+ * Response. A named unit because the admission decision (nameable? busy? claim) is what this route
+ * decides, apart from the stream wiring it hands the turn to.
  */
 function admitTurn(
   c: Context,
@@ -55,25 +49,22 @@ function admitTurn(
   // The session is single-threaded (one turn at a time) and shared across requests, so a
   // concurrent /submit would cross-subscribe to the same emitter and interleave two clients' events.
   //
-  // The route CLAIMS the turn rather than asking whether one is running, and that difference is the
-  // whole fix. `session.isExecuting()` is set inside `submit()` past an `await ensureInitialized()`
-  // — an unconditional suspension point — so two requests both read `false`, both call `submit`, and
-  // the loser coalesces into the pending queue while its HTTP response streams back the WINNER'S
-  // events. One turn delivered to two clients as if each had asked for it, which is worse than the
-  // race the earlier comment described and then wrongly declared absent.
+  // The route CLAIMS the turn rather than asking whether one is running. `session.isExecuting()`
+  // turns true inside `submit()`, past an `await ensureInitialized()` — an unconditional suspension
+  // point — so on it alone two requests would both read `false` and both call `submit`, and the
+  // loser would wait in the pending queue while its HTTP response streams back the WINNER'S events:
+  // one turn delivered to two clients as if each had asked for it.
   //
-  // A synchronous flag on the route closes it because there is no suspension point between reading
-  // and setting it. It is released in the stream's `finally`, so a turn that throws does not leave
-  // the route wedged.
+  // The claim closes that because there is no suspension point between reading and taking it. It is
+  // released in the stream's `finally`, so a turn that throws does not leave the session wedged.
   //
   // BOTH are asked because neither subsumes the other. The claim is what this ROUTE knows;
   // `isExecuting()` is what the SESSION knows, including a turn started by another surface — the
-  // TUI, a WS client, a previous process — which the claim cannot see.
-  // A session that cannot name itself is REFUSED, not served racily. The busy check is a guarantee
-  // only while the claim is keyed by a real id: with no id it falls back to `isExecuting()` alone,
-  // which the comment above documents as the racy read this route exists to stop relying on.
-  // Serving anyway would degrade the fix back into the bug for exactly the callers who could not
-  // be told they were affected.
+  // TUI, a WS client — which the claim cannot see.
+  //
+  // A session that cannot name itself is REFUSED, not served racily. The claim is a guarantee only
+  // while it is keyed by a real id; without one, only the racy read above would be left, for
+  // exactly the callers who could not be told they were affected.
   //
   // `getSession(): { getSessionId(): string }` is required by the contract, so this is unreachable
   // for a conformant session. It is a 500 rather than a 503: the session is not temporarily
@@ -140,12 +131,11 @@ export function submitHandler(deps: ISubmitRouteDeps) {
       return admitted;
     }
     const { claim } = admitted;
-    // SINGLE-SHOT, and review traced the double-release it prevents: the relay's teardown releases
-    // this claim on the normal path, and if a future Hono ever rejected the outer promise AFTER the
-    // callback completed, the catch below would release the SAME KEY a second time — by which point
-    // another request may hold it, and the second release would free that request's claim, which is
-    // the cross-talk this registry exists to prevent. A release that has happened is not a release
-    // that can happen again.
+    // SINGLE-SHOT. The relay's teardown releases this claim on the normal path, and the catch below
+    // releases it when `streamSSE` fails. If Hono ever rejected the outer promise AFTER the
+    // callback completed, both would run, and by the second one another request may hold the SAME
+    // KEY: releasing it would free that request's claim, which is the cross-talk this registry
+    // exists to prevent.
     let released = false;
     const releaseOnce = (): void => {
       if (!released) {
@@ -165,25 +155,21 @@ export function submitHandler(deps: ISubmitRouteDeps) {
         : undefined;
 
     // The claim is taken OUTSIDE the callback, so its release cannot live only in the callback's
-    // `finally` — a claim whose release is not in the same protected region is a lock, not a claim,
-    // which this file states one level in. If `streamSSE` throws before it ever runs the callback,
-    // this releases and rethrows; the callback's own `finally` covers everything after it starts.
+    // `finally` — a claim whose release is not in the same protected region is a lock, not a claim.
+    // If `streamSSE` throws before it ever runs the callback, this releases and rethrows; the
+    // callback's own `finally` covers everything after it starts.
     //
-    // REPRODUCED at the module boundary: `routes-streamsse-throw.test.ts` mocks `hono/streaming`
-    // to throw before the callback ever runs and asserts the second request is not 409 — a leaked
-    // claim is what this catch exists to prevent. Two rounds shipped it as honestly-labelled
-    // unverified code (a throw from `session.on` lands INSIDE the callback, where the inner
-    // `finally` releases — measured, a case built that way is green with this catch removed), and
-    // review supplied the third option: stub the boundary, not Hono's internals.
+    // A throw from `session.on` lands INSIDE the callback and never gets here, so
+    // `routes-streamsse-throw.test.ts` mocks `hono/streaming` to throw before the callback runs,
+    // and asserts that the second request is not 409.
     try {
       // NO third argument, deliberately: Hono's runner follows any `onError` by writing the raw
       // `e.message` to the stream, so the only leak-proof shape is a callback nothing escapes —
       // `relayTurn` catches its own failures and reports them generically. An onError here would be
       // dead code that turns into a leak the day it stops being dead.
       // `await`, so the catch below covers a REJECTION as well as a synchronous throw. Today's
-      // Hono returns the Response synchronously and only the sync path is real — but review is
-      // right that a version returning a rejecting promise would sail past a bare `return`, and
-      // the cost of closing that class is one keyword.
+      // Hono returns the Response synchronously, so only the sync path is real, but a version that
+      // returned a rejecting promise would sail past a bare `return`.
       return await streamSSE(
         c,
         relayTurn(session, body.prompt, releaseOnce, onStreamFailure, attribution, prompts),

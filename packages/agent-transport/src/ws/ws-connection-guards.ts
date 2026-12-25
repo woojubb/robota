@@ -103,11 +103,10 @@ export function resolveWsAdmission(config: {
   open?: boolean;
   openReason?: string;
 }): ITransportAdmission {
-  // No fabricated reason. The first version filled one in for any caller that omitted it, which made
-  // WS the one transport where `{ open: true }` alone was accepted — HTTP and WebRTC both refuse it.
-  // Review found that: a reason invented on the caller's behalf reads, to the next person, as a
-  // decision somebody made. The whole point of requiring it is that nobody can produce one by
-  // accident, so the seam is asked the question exactly as it was given.
+  // No fabricated reason: a caller that omitted one is refused here as HTTP and WebRTC refuse it. A
+  // reason invented on the caller's behalf reads, to the next person, as a decision somebody made.
+  // The whole point of requiring it is that nobody can produce one by accident, so the seam is
+  // asked the question exactly as it was given.
   return resolveAdmission({
     ...(config.token !== undefined ? { token: config.token } : {}),
     ...(config.open === true ? { open: true } : {}),

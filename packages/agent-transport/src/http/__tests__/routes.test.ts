@@ -82,17 +82,15 @@ function createHonestSession(turn: Promise<void> = Promise.resolve()) {
   // happens to contain, so a member the contract gains later is simply missing and the suite keeps
   // passing.
   //
-  // And the overrides are typed. The first version ended `} as never`, which defeated exactly what
-  // the double was chosen for: `never` is assignable to everything, so a misspelled member name or a
-  // wrong handler signature compiled silently — the same blindness as the cast it replaced, one line
-  // further down. Review found it. Each override is narrowed at its own site instead, so a typo is a
-  // compile error and nothing else is waved through.
+  // And each override is typed, at its own site. A cast over the whole object would undo what the
+  // double is chosen for: `never`, for one, is assignable to everything, so a misspelled member
+  // name or a wrong handler signature would compile silently.
   const session = createTestInteractiveSession({
     isExecuting: () => executing,
     submit: async () => {
       // The real `submit()` opens with `await ensureInitialized()` before it reads or sets the
-      // busy flag. A stub without that suspension point cannot express the window, and the first
-      // version of this file did not have it — which is why it reported no race.
+      // busy flag. A stub without that suspension point cannot express the window between two
+      // requests, and would show no race.
       await Promise.resolve();
       if (executing) return stubHandle('queued'); // the real session queues here
       started += 1;
@@ -493,11 +491,10 @@ describe('HTTP Transport Routes', () => {
   // ── Reject concurrent /submit on a busy session ──
 
   it('POST /submit returns 409 while a turn is already in flight', async () => {
-    // The route CLAIMS the turn now rather than reading `session.isExecuting()`, so a session stubbed
-    // as "already executing" no longer expresses this: the flag it used to set is set inside
-    // `submit()`, past a suspension point, which is exactly the race that made the old check
-    // unreliable. A request actually in flight is what the refusal is about, so that is what this
-    // holds — and it is a stronger statement than the stub was.
+    // A request actually in flight is what the refusal is about, so that is what this holds. A
+    // session stubbed as "already executing" would show less: `isExecuting()` turns true inside
+    // `submit()`, past a suspension point, so it cannot keep apart two requests that arrive
+    // together. The claim the route takes can.
     const turn = Promise.withResolvers<void>();
     const { session } = createHonestSession(turn.promise);
     const app = createAgentRoutes({
@@ -591,26 +588,15 @@ describe('HTTP Transport Routes', () => {
 
 describe('two submissions in the same tick', () => {
   /**
-   * A session whose `isExecuting()` tells the truth — it flips only when a turn actually starts.
-   *
-   * This is the whole point of the case. The old test for the 409 handed the route a session that
-   * was ALREADY executing, which proves the route reads the flag but says nothing about the window
-   * the route itself documented: the check and the `await session.submit` inside `streamSSE` are
-   * separated by awaits, so two requests arriving together both read `false` and both proceed.
+   * The double behind most of these cases tells the truth in `isExecuting()`: it flips only when a
+   * turn actually starts. A session that is ALREADY executing proves that the route reads the flag,
+   * but says nothing about the window between the busy check and the flag flipping inside
+   * `session.submit`, in which two requests arriving together both read `false`.
    */
   it('releases the claim when SETUP throws, not only when the turn does', async () => {
-    // A REGRESSION guard, labelled as one: it passes against both placements of the `try`, and that
-    // is worth saying rather than leaving as an implied red-proof.
-    //
-    // Review was right that the protected region should open at the claim — the subscription setup
-    // runs in a synchronous promise executor, outside where the `try` used to start. Measured, the
-    // session is released either way: the router swallows a throw from the stream callback and the
-    // `finally` runs regardless. So the correctness today does not depend on the placement; it
-    // depends on the router, which is not this route's to promise.
-    //
-    // The `try` opens at the claim anyway, because a claim whose release is not in the same region
-    // is a lock, and this case pins the observable outcome so a router that stopped swallowing would
-    // be caught here rather than by a session wedged at 409 forever.
+    // The relay opens its `try` before it wires the subscriptions, so a throw from `session.on`
+    // still runs the teardown that releases the claim. With the wiring in front of that `try` the
+    // claim would stay held, and every later request to this session would get 409 forever.
     let requests = 0;
     const { session } = createHonestSession();
     const realOn = session.on.bind(session);
@@ -639,14 +625,11 @@ describe('two submissions in the same tick', () => {
   });
 
   it('does NOT consume a turn when the subscription setup throws', async () => {
-    // The case above pins the CLAIM. Review pointed out that it says nothing about the turn, and
-    // that the turn was the more expensive half: the subscriptions were wired inside a promise
-    // executor, so a throw from `session.on` was caught by the Promise constructor and became an
-    // already-rejected `done` rather than propagating. Execution fell through to `submit()` — a
-    // real turn ran, with only some of its listeners attached and nothing relaying it — and the
-    // rejection surfaced afterwards at `await done`, by which point the turn was gone.
-    //
-    // RED-PROVED against the executor placement: `submit` was called once.
+    // The case above pins the CLAIM; this one pins the turn, which is the more expensive half. The
+    // subscriptions are wired outside a promise executor for its sake. Inside one, a throw from
+    // `session.on` would be caught by the Promise constructor and become an already-rejected `done`
+    // rather than propagating: execution would go on to `submit()`, and a real turn would run with
+    // only some of its listeners attached and nothing relaying it.
     let threw = false;
     const { session } = createHonestSession();
     const realOn = session.on.bind(session);
@@ -682,12 +665,10 @@ describe('two submissions in the same tick', () => {
   });
 
   it('TELLS the client when the stream callback throws', async () => {
-    // The throw above had nowhere to go. `streamSSE` had no error handler, so it became an
-    // UNHANDLED rejection — silent in a browser, and red under vitest, which is how it was found
-    // (the `quality` job on this PR). A stream that dies without saying so leaves the client
-    // waiting on a 200 and an open connection forever.
+    // Unreported, a throw in the callback would end the stream with nothing in it: Hono logs it and
+    // closes, and the client is left with an empty 200.
     //
-    // It cannot be an error STATUS: the headers are already out by the time the callback runs. So
+    // It cannot be an error STATUS: `streamSSE` answers 200 whatever its callback goes on to do. So
     // it is reported on the channel the client is listening to.
     const { session } = createHonestSession();
     const realOn = session.on.bind(session);
@@ -710,11 +691,9 @@ describe('two submissions in the same tick', () => {
 
     expect(response.status).toBe(200);
     expect(body, 'the stream closed without telling the client anything').toContain('event: error');
-    // The GENERIC line, and NOT the exception — review caught this assertion contradicting the
-    // trust-boundary design, and measuring it found a real leak: Hono's runner follows any
-    // `onError` by writing the raw `e.message` to the stream, so the body carried TWO error events,
-    // the generic one and the leak. The callback catches its own failures now, so the runner's
-    // write is unreachable.
+    // The GENERIC line, and NOT the exception, which nobody worded for a client. The callback
+    // catches its own failures and the route gives Hono no `onError`, because Hono's runner follows
+    // any `onError` by writing the raw `e.message` to the stream.
     expect(body).toContain('the stream failed on the server');
     expect(body, 'the raw exception crossed the trust boundary').not.toContain(
       'listener cap reached',
@@ -722,10 +701,9 @@ describe('two submissions in the same tick', () => {
   });
 
   it('refuses when the session is busy from SOMEWHERE ELSE', async () => {
-    // Claiming per route closed the race but dropped `session.isExecuting()` entirely, so a turn
-    // started by another surface — the TUI, a WS client, a previous process — was invisible here and
-    // this route would start a second one on a session already running. Review found it: the claim
-    // is what this route knows, and isExecuting is what the session knows. Both are needed.
+    // The claim is what this route knows, and `isExecuting()` is what the session knows. A turn
+    // started by another surface — the TUI, a WS client — shows only in the second, so on the claim
+    // alone this route would submit to a session that is already running a turn. Both are needed.
     const { session } = createHonestSession();
     session.isExecuting = () => true; // busy, but not by anything this router claimed
     const app = createAgentRoutes({
@@ -744,10 +722,9 @@ describe('two submissions in the same tick', () => {
   });
 
   it('does not refuse a DIFFERENT session because another one is busy', async () => {
-    // Review found this: the claim was a single flag on the router, but `sessionFactory` is
-    // documented as resolving a session per request — the example says "multi-tenant" in as many
-    // words. One tenant's turn refused every other tenant's, which is a worse defect than the race
-    // it closed: a busy neighbour is not a reason to refuse you.
+    // The claim is per SESSION, not one flag on the router: `sessionFactory` resolves a session per
+    // request, so one router can serve many tenants, and a busy neighbour is not a reason to refuse
+    // you.
     const turn = Promise.withResolvers<void>();
     const first = createHonestSession(turn.promise);
     const second = createHonestSession(turn.promise);
@@ -773,13 +750,10 @@ describe('two submissions in the same tick', () => {
   });
 
   it('still refuses when the factory returns a FRESH WRAPPER for the same session', async () => {
-    // The claim used to be a `WeakSet` keyed on the OBJECT, and the first answer to this was a
-    // paragraph telling callers to be identity-stable — a requirement nothing could check, which
-    // review rightly refused. The contract already gives every session a stable id
-    // (`getSession(): { getSessionId(): string }`), so the claim is keyed by that and the
-    // requirement is gone rather than documented.
-    //
-    // RED-PROVED against the WeakSet: [200, 200], and BOTH turns started.
+    // The claim is keyed by the id the contract has every session declare,
+    // `getSession().getSessionId()`, not by the OBJECT. Keyed by the object, both requests here
+    // would look unclaimed and be served, and callers would have to be identity-stable, a
+    // requirement nothing could check.
     const turn = Promise.withResolvers<void>();
     const backing = createHonestSession(turn.promise);
     const app = createAgentRoutes({
@@ -803,10 +777,9 @@ describe('two submissions in the same tick', () => {
   });
 
   it('REFUSES a session that will not name itself, rather than serving it racily', async () => {
-    // Review: with no id, `claim` was `undefined` and the busy check fell back to `isExecuting()`
-    // alone — which the route's own comment documents as the racy read this whole change exists to
-    // stop relying on. So the fix silently degraded into the bug for exactly the callers who could
-    // not be told they were affected.
+    // With no id there is no claim to hold, which leaves `isExecuting()` alone: the racy read the
+    // claim is there to replace. Serving anyway would drop the guarantee for exactly the callers
+    // who could not be told they were affected.
     //
     // The contract types `getSessionId()` as returning a `string`, so this is unreachable for a
     // conformant session; naming it is what keeps that true.
@@ -831,19 +804,18 @@ describe('two submissions in the same tick', () => {
     expect(response.status).toBe(500);
     expect(body.error).toMatch(/concurrent-turn tracking is unavailable/);
     // And it names no internal method: this route can be mounted outside a trust boundary, and a
-    // client cannot act on a contract it does not implement. Review asked for the call; this is it.
+    // client cannot act on a contract it does not implement.
     expect(body.error, 'the internal signature leaked').not.toMatch(/getSessionId/);
   });
 
   it('reports the SAME busy from /executing as /submit refuses on', async () => {
-    // Review: `/executing` asked only `session.isExecuting()`, so a client polling it could see
-    // `executing: false` and still get a 409 from `/submit` — two endpoints disagreeing about one
-    // word, which is a worse answer than either alone.
+    // `/executing` asks for the claim as well as `session.isExecuting()`. From the session alone, a
+    // client polling it could see `executing: false` and still get a 409 from `/submit` — two
+    // endpoints disagreeing about one word, which is a worse answer than either alone.
     //
     // The divergence needs a session whose turn is CLAIMED but not yet EXECUTING, and the honest
-    // double cannot hold that open: it sets `executing` inside `submit`, so both are true at the
-    // same moment and the case passes either way. Measured — my first version of this case was
-    // green with the fix reverted.
+    // double does not hold that open: it sets `executing` inside `submit`, a microtask in, so by
+    // the time anything asks, both are true and the case would pass either way.
     //
     // This one holds the window: `submit` never resolves and never sets `executing`, which is what
     // the real session looks like between the route's claim and the flag flipping past
@@ -878,18 +850,15 @@ describe('two submissions in the same tick', () => {
   });
 
   it('starts exactly one turn, and answers the other 409', async () => {
-    // The window is REAL, and review found it after the first version of this case declared it was
-    // not. Measured: `submit()` opens with `await ensureInitialized()`, an unconditional suspension
-    // point, and the `executing` flag `isExecuting()` reads is only set past it. So two requests both
-    // read `false`, both call `submit`, and the loser silently coalesces into the pending queue while
-    // its HTTP response streams back the WINNER'S events — both are subscribed to one shared emitter.
+    // `isExecuting()` cannot keep the two apart: `submit()` awaits `ensureInitialized()`, an
+    // unconditional suspension point, and the flag is only set past it. On the flag alone both
+    // requests would read `false` and both would call `submit`; the loser's prompt would wait in
+    // the pending queue while its HTTP response streams back the WINNER'S events, because both are
+    // subscribed to one shared emitter. Not two turns, but one turn's output delivered to two
+    // clients as if each had asked for it.
     //
-    // That is worse than what the original comment warned about: not two turns, but one turn's output
-    // delivered to two clients as if each had asked for it.
-    //
-    // The earlier version of this case measured `check → submit → check` and concluded there was no
-    // race. It was measuring a `submit` with no suspension point in it — a stub I wrote — so it was
-    // reporting on my fixture rather than on the session.
+    // The double keeps that suspension point in its `submit`. Without it `check → submit → check`
+    // would show no race, and the case would report on the fixture rather than on the session.
     const turn = Promise.withResolvers<void>();
     const { session, startedTurns } = createHonestSession(turn.promise);
     const app = createAgentRoutes({
@@ -1014,10 +983,9 @@ describe('an unadmitted request never reaches the session', () => {
   });
 
   it('attributes an admitted command to a REMOTE source', async () => {
-    // The same defect MCP had, in the transport beside it: `executeCommand` with no `source` defaults
-    // to `'user'` — the local operator — so a remote peer is attributed as the person at the keyboard
-    // and the `'remote'` policy seam is never consulted. Admission decides WHO may reach the session;
-    // it does not say who they are.
+    // `executeCommand` with no `source` defaults to `'user'` — the local operator — so a remote
+    // peer would be attributed as the person at the keyboard and the `'remote'` policy seam never
+    // consulted. Admission decides WHO may reach the session; it does not say who they are.
     const executeCommand = vi.fn().mockResolvedValue({ message: 'ran', success: true });
     const session = createTestInteractiveSession({ executeCommand });
     const app = createAgentRoutes({
@@ -1071,9 +1039,7 @@ describe('an unadmitted request never reaches the session', () => {
 
   it('leaves an empty bearer unadmitted whatever the host configured', async () => {
     // `bearerCredential` requires at least one character after `Bearer `, so a presented credential
-    // is never the empty string — MEASURED, for `Bearer`, `Bearer `, `Bearer  ` and no header at
-    // all. This pins that, because it is what makes the discriminator defect a LOCKOUT rather than
-    // a bypass, and the difference is worth having a case for rather than a claim about.
+    // is never the empty string, and an empty bearer matches no required one.
     const { session, reached } = createRecordingSession();
     const app = createAgentRoutes({
       sessionFactory: () => session,

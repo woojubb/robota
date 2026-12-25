@@ -178,8 +178,8 @@ describe('an unauthenticated remote request reaches no session', () => {
   });
 
   it('CONTRAST: an explicitly OPEN transport executes the same unauthenticated prompt', async () => {
-    // What the absent gate used to do for every caller. Reaching this state now takes asking for it
-    // AND writing down why — `openReason` is required, and `open` with a token is refused outright.
+    // Reaching this state takes asking for it AND writing down why — `openReason` is required, and
+    // `open` with a token is refused outright.
     const transport = createHttpTransport({
       admission: { open: true, openReason: 'the contrast this closure rests on' },
     });

@@ -1,15 +1,14 @@
 /**
  * An MCP `submit` must be answered by ITS OWN turn.
  *
- * `waitForCompletion` subscribes to the session-global `complete` / `interrupted` / `error` events
- * with no request correlation, so the first terminal event to fire resolves whichever call is
- * listening. A session runs one turn at a time and queues the rest, which means a second `submit`
- * arriving during a turn does not start anything — it waits, and then takes the RUNNING turn's
- * result as its own answer.
+ * The session's `complete` / `interrupted` / `error` events are session-global, and a session runs
+ * one turn at a time and queues the rest. An adapter that answered from those events would
+ * therefore hand a second `submit`, arriving during a turn, the RUNNING turn's result as its own
+ * answer. This one awaits the handle its own submission returned.
  *
  * The case drives the real request handler over the SDK's in-memory transport pair rather than
- * reaching into the server's private handler map, because the defect lives at the seam between the
- * session's events and the MCP response, and a unit that skipped that seam would not see it.
+ * reaching into the server's private handler map, because the correlation lives at the seam between
+ * the session's turns and the MCP response, and a unit that skipped that seam would not see it.
  */
 
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
@@ -132,8 +131,8 @@ describe('an MCP submit is answered by its own turn', () => {
     work.resolve();
     const [first, second] = await answers;
 
-    // The failure is not that an answer is missing — both calls return. It is that they return the
-    // SAME answer, because both were listening to one session-global event.
+    // The failure this looks for is not a missing answer — both calls would return. They would
+    // return the SAME answer, as happens when both listen to one session-global event.
     expect(textOf(first), 'the first caller was answered by a turn it did not ask for').toBe(
       'answer to AAAA',
     );
@@ -170,9 +169,10 @@ describe('what the MCP adapter treats as a tool error', () => {
   it('reports a REFUSED submission as a tool error, not a protocol failure', async () => {
     // `completed` rejects with `TurnNotRunError` when the queue coalesced, dropped or cancelled the
     // submission — an ordinary outcome of asking a busy session, and the whole reason the handle
-    // exists. Review: left to propagate it leaves the request handler as a thrown exception and the
-    // SDK reports a JSON-RPC PROTOCOL failure, so the caller learns the CALL broke rather than that
-    // its turn did not run. That is the ambiguity the turn handle removes, one layer up.
+    // exists. Left to propagate, it would leave the request handler as a thrown exception and the
+    // SDK would report a JSON-RPC PROTOCOL failure, so the caller would learn that the CALL broke
+    // rather than that its turn did not run. That is the ambiguity the turn handle removes, one
+    // layer up.
     const client = await connectedClient(
       createRejectingSession(turnNotRun('dropped', 'dropped: the queue was at capacity')),
     );
@@ -186,10 +186,9 @@ describe('what the MCP adapter treats as a tool error', () => {
   });
 
   it('does NOT downgrade a failure from inside the turn to a tool error', async () => {
-    // The catch that made the case above pass caught everything, so a provider blowing up mid-turn
-    // came back as `isError: true` with a message that reads exactly like a queue decision. Before
-    // this PR that exception surfaced as a protocol failure; making refusals soft must not make
-    // real bugs soft with them, which is what review caught.
+    // A refusal is a tool error; a provider blowing up mid-turn is not. Reported as
+    // `isError: true`, it could come with a message that reads exactly like a queue decision, so it
+    // surfaces as a protocol failure instead.
     //
     // The fixture's own message is deliberately the kind a caller might mistake for a refusal.
     const client = await connectedClient(

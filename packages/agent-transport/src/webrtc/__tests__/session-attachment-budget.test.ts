@@ -1,14 +1,11 @@
 /**
  * The replay path's backpressure budget REACHES production.
  *
- * `IAttachOptions.pendingBytes` existed with zero production callers: the bridge could take a
- * carrier's backpressure reading and nothing gave it one, so the replay burst — the case the
- * reopened scope names — ran unbudgeted while every other outbound path on the same connection was
- * guarded.
+ * `attachSession` gives the bridge its channel's backpressure reading. Without it the replay burst
+ * would run unbudgeted while every other outbound path on the same connection is guarded.
  *
- * This case asserts the BEHAVIOUR, not the wiring. A test that checked the option reaches
- * `bridge.attach` would have passed on the day the defect existed, because the option was reaching
- * nothing on the way in. What can fail is a peer over budget going unclosed.
+ * This case asserts the BEHAVIOUR, not the wiring: that an option is handed over does not show that
+ * anything acts on it. What can fail is a peer over budget going unclosed.
  */
 import { DEFAULT_MAX_PENDING_BYTES, SessionResumeBridge } from '../../index';
 import { createTestInteractiveSession } from '@robota-sdk/agent-interface/session/testing';

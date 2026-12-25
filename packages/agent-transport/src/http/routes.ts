@@ -37,7 +37,7 @@ export interface IAgentRoutesOptions {
   onStreamFailure?: TStreamFailureListener;
   /**
    * What a peer must present to reach the session. REQUIRED — there is no shape of this
-   * option that means "I did not think about it", which is the state these routes shipped in.
+   * option that means "I did not think about it".
    *
    * `{ open: true, openReason: '…' }` still runs with no credential, and that is a legitimate answer
    * for a host that has its own boundary in front. It just has to be written down.
@@ -85,24 +85,19 @@ export function createAgentRoutes(options: IAgentRoutesOptions): Hono {
   // Resolved ONCE, at construction, so a transport that cannot mint a credential fails to
   // build rather than serving without one. Resolving per request would also mint a new token per
   // request, which no peer could ever present.
-  // Either shape goes in: `resolveAdmission` is idempotent, so an already-resolved admission comes
-  // back unchanged and a config is resolved. `http-transport.ts` therefore does not have to take
-  // its resolved admission apart and rebuild a config for this to resolve again — two resolutions
-  // of one decision, and a mint on the second if the first had opened without a reason (review).
   //
-  // This used to pick between the two with `'token' in options.admission`, and review showed that
-  // cannot work: BOTH interfaces declare a `token`, so the shapes differ only by VALUE. A config of
-  // `{ token: '' }` — documented as "mint a fresh one" — was read as pre-resolved and installed the
-  // EMPTY STRING as the required credential, which a peer sending an empty bearer would match. The
-  // discriminator is gone rather than repaired; there is nothing here left to get wrong.
+  // Either shape goes in: `resolveAdmission` is idempotent, so an already-resolved admission, which
+  // is what `http-transport.ts` passes, comes back unchanged and a config is resolved. Telling the
+  // two apart here would not work: BOTH interfaces declare a `token`, so the shapes differ only by
+  // VALUE, and `{ token: '' }`, for which a token is minted, would pass for a resolved admission
+  // that requires an empty credential no peer can present.
   const admission = resolveAdmission(options.admission);
 
   /**
    * The trust boundary, installed BEFORE every route rather than checked inside each one.
    *
-   * Before this, `POST /submit` reached `session.submit` and `POST /command` reached
-   * `session.executeCommand` with nothing in between — remote arbitrary execution with no gate, and
-   * an unauthenticated request looked exactly like an authorised one in both directions.
+   * Without it, `POST /submit` would reach `session.submit` and `POST /command` would reach
+   * `session.executeCommand` with nothing in between — remote arbitrary execution with no gate.
    *
    * A missing credential and a wrong one get the same answer, deliberately: telling them apart tells
    * a caller which half they got right.
@@ -144,7 +139,7 @@ export function createAgentRoutes(options: IAgentRoutesOptions): Hono {
     // 'remote', not the default 'user'. A peer over HTTP is not the person at the keyboard,
     // and defaulting to the local operator both mis-attributes the call and skips the 'remote' policy
     // seam that exists to treat the two differently. Admission decided WHO may reach the session; it
-    // does not say who they are. (The MCP adapter had the same defect; this is its sibling.)
+    // does not say who they are.
     const result = await session.executeCommand(body.name, body.args ?? '', 'remote');
     if (!result) {
       return c.json({ error: `Unknown command: ${body.name}` }, 404);
