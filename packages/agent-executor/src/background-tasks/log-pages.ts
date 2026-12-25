@@ -55,6 +55,43 @@ export function appendPrefixedLogLines(lines: string[], source: string, text: st
   }
 }
 
+/** Turns one output stream into log lines, wherever the pipe cut it into chunks. */
+export interface ILogLineAssembler {
+  /** Log the lines this chunk ends. Returns its text, less a character the chunk leaves unfinished. */
+  push(chunk: Uint8Array): string;
+  /** Log what the stream ended on without a newline. Returns the text no chunk completed. */
+  flush(): string;
+  /** The line still being written, as the log will show it. */
+  unfinishedLine(): string | undefined;
+}
+
+export function createLogLineAssembler(lines: string[], source: string): ILogLineAssembler {
+  // Not Node's StringDecoder: this module is part of the platform-neutral entry.
+  const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
+  let tail = '';
+
+  return {
+    push(chunk: Uint8Array): string {
+      const text = decoder.decode(chunk, { stream: true });
+      const lastBreak = text.lastIndexOf('\n');
+      if (lastBreak === -1) {
+        tail += text;
+        return text;
+      }
+      appendPrefixedLogLines(lines, source, tail + text.slice(0, lastBreak + 1));
+      tail = text.slice(lastBreak + 1);
+      return text;
+    },
+    flush(): string {
+      const text = decoder.decode();
+      appendPrefixedLogLines(lines, source, tail + text);
+      tail = '';
+      return text;
+    },
+    unfinishedLine: () => (tail.length > 0 ? `[${source}] ${tail}` : undefined),
+  };
+}
+
 export function createBackgroundTaskLogPage(
   taskId: string,
   lines: readonly string[],
@@ -69,6 +106,25 @@ export function createBackgroundTaskLogPage(
     nextCursor: nextOffset < lines.length ? { offset: nextOffset } : undefined,
     lines: lines.slice(offset, nextOffset),
   };
+}
+
+/**
+ * A page of a log whose streams may stand inside a line. The page that reaches the end also shows
+ * each unfinished line, after the finished ones, but no cursor counts it: a reader who reads on from
+ * its last cursor meets that line whole, once, however much the other stream has logged meanwhile.
+ */
+export function createStreamingTaskLogPage(
+  taskId: string,
+  lines: readonly string[],
+  streams: readonly ILogLineAssembler[],
+  cursor?: IBackgroundTaskLogCursor,
+): IBackgroundTaskLogPage {
+  const page = createBackgroundTaskLogPage(taskId, lines, cursor);
+  if (page.nextCursor !== undefined) return page;
+  const unfinished = streams
+    .map((stream) => stream.unfinishedLine())
+    .filter((line) => line !== undefined);
+  return { ...page, lines: [...page.lines, ...unfinished] };
 }
 
 function sliceUtf8ByByteLength(text: string, limitBytes: number): string {

@@ -5,9 +5,11 @@ import { DEFAULT_KILL_GRACE_MS, killProcessTree } from '@robota-sdk/agent-os/pro
 
 import {
   appendPrefixedLogLines,
-  createBackgroundTaskLogPage,
   createLimitedOutputCapture,
+  createLogLineAssembler,
+  createStreamingTaskLogPage,
   type ILimitedOutputCapture,
+  type ILogLineAssembler,
 } from '../log-pages.js';
 import {
   BackgroundTaskError,
@@ -39,6 +41,8 @@ interface IProcessTaskRuntime {
   request: IProcessBackgroundTaskRequest;
   child: ChildProcessWithoutNullStreams;
   logs: string[];
+  stdout: ILogLineAssembler;
+  stderr: ILogLineAssembler;
   capture: ILimitedOutputCapture;
   killGraceMs: number;
   /** Present when the process is a monitor (matchPattern + agentInstruction set). */
@@ -105,6 +109,7 @@ function startProcessTask(
 ): IBackgroundTaskHandle<'process'> {
   const shell = resolveBackgroundTaskShellCommand(request, { executable: shellExecutable });
   const wakeMatcher = createWakeMatcher(request, emit);
+  const logs: string[] = [];
   const runtime: IProcessTaskRuntime = {
     taskId,
     request,
@@ -122,7 +127,9 @@ function startProcessTask(
         }),
       ),
     ),
-    logs: [],
+    logs,
+    stdout: createLogLineAssembler(logs, 'stdout'),
+    stderr: createLogLineAssembler(logs, 'stderr'),
     capture: createLimitedOutputCapture({
       limitBytes: request.outputLimitBytes ?? DEFAULT_OUTPUT_LIMIT_BYTES,
     }),
@@ -181,10 +188,12 @@ function createProcessResult(
 
     attachOutputListeners(runtime);
     runtime.child.on('error', (error) => {
+      flushOutput(runtime);
       appendPrefixedLogLines(runtime.logs, 'system', error.message);
       rejectOnceLocal(new BackgroundTaskError('process', error.message));
     });
     runtime.child.on('close', (code, signal) => {
+      flushOutput(runtime);
       resolveOnce(code ?? undefined, signal ?? undefined);
     });
 
@@ -222,17 +231,21 @@ function createProcessHandle(
 
 function attachOutputListeners(runtime: IProcessTaskRuntime): void {
   runtime.child.stdout.on('data', (chunk: Buffer) => {
-    const text = chunk.toString('utf8');
-    runtime.capture.appendOutput(text);
-    appendPrefixedLogLines(runtime.logs, 'stdout', text);
-    runtime.wakeMatcher?.push(text);
+    recordOutput(runtime, runtime.stdout.push(chunk));
   });
   runtime.child.stderr.on('data', (chunk: Buffer) => {
-    const text = chunk.toString('utf8');
-    runtime.capture.appendOutput(text);
-    appendPrefixedLogLines(runtime.logs, 'stderr', text);
-    runtime.wakeMatcher?.push(text);
+    recordOutput(runtime, runtime.stderr.push(chunk));
   });
+}
+
+function flushOutput(runtime: IProcessTaskRuntime): void {
+  recordOutput(runtime, runtime.stdout.flush());
+  recordOutput(runtime, runtime.stderr.flush());
+}
+
+function recordOutput(runtime: IProcessTaskRuntime, text: string): void {
+  runtime.capture.appendOutput(text);
+  runtime.wakeMatcher?.push(text);
 }
 
 async function cancelProcess(runtime: IProcessTaskRuntime, reason?: string): Promise<void> {
@@ -254,5 +267,10 @@ function readProcessLog(
   runtime: IProcessTaskRuntime,
   cursor?: IBackgroundTaskLogCursor,
 ): IBackgroundTaskLogPage {
-  return createBackgroundTaskLogPage(runtime.taskId, runtime.logs, cursor);
+  return createStreamingTaskLogPage(
+    runtime.taskId,
+    runtime.logs,
+    [runtime.stdout, runtime.stderr],
+    cursor,
+  );
 }
