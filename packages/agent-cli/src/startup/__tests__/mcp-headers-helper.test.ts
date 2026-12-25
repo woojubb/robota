@@ -5,15 +5,20 @@ import { createTestProductRuntime } from '../../__tests__/helpers/product-runtim
  */
 
 import {
+  closeSync,
+  constants,
+  createReadStream,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -145,6 +150,14 @@ describe('the helper environment', () => {
 describe('running a helper', () => {
   const signal = new AbortController().signal;
 
+  // The helper's deadline is the test's: it passes only when a test advances the clock.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('returns stdout, runs in the given cwd with exactly the given environment', async () => {
     const cwd = tempRoot('test-product-headers-helper-cwd-');
     const out = await runHeadersHelper({
@@ -190,99 +203,118 @@ describe('running a helper', () => {
     expect(error.reason).toBe('spawn-failed');
   });
 
-  function alive(pid: number): boolean {
+  /** The process group of a hanging helper that a failed test may have left running. */
+  let leftover: number | undefined;
+  let treePipe: string | undefined;
+  afterEach(() => {
+    // A helper that died before it opened the pipe leaves the reader's open pending; opening the
+    // other end releases it.
+    if (treePipe !== undefined) {
+      try {
+        closeSync(openSync(treePipe, constants.O_WRONLY | constants.O_NONBLOCK));
+      } catch {
+        // no reader is waiting
+      }
+      treePipe = undefined;
+    }
+    if (leftover === undefined) return;
     try {
-      process.kill(pid, 0);
+      process.kill(-leftover, 'SIGKILL');
     } catch {
-      return false;
+      // already gone
     }
-    // An unreaped child is gone for every purpose but the process table.
-    if (process.platform === 'linux' && existsSync(`/proc/${pid}/stat`)) {
-      const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
-      return stat.slice(stat.lastIndexOf(')') + 2)[0] !== 'Z';
-    }
-    return true;
+    leftover = undefined;
+  });
+
+  /** Follows a hanging helper's tree through a pipe that each of its processes holds open. */
+  function followHelperTree(): {
+    readonly pipePath: string;
+    /** The helper and the process it started are running. */
+    readonly up: Promise<void>;
+    /** Both have ended. */
+    readonly gone: Promise<void>;
+  } {
+    const pipePath = join(home, 'helper-tree.pipe');
+    execFileSync('mkfifo', [pipePath]);
+    treePipe = pipePath;
+    const pipe = createReadStream(pipePath, 'utf8');
+    const up = once(pipe, 'data').then(([line]) => {
+      leftover = Number(line);
+    });
+    const gone = once(pipe, 'end').then(() => {
+      leftover = undefined;
+    });
+    return { pipePath, up, gone };
   }
 
-  async function grandchildOf(pidFile: string): Promise<number> {
-    await vi.waitFor(() => expect(existsSync(pidFile)).toBe(true), { timeout: 5_000 });
-    await vi.waitFor(() => expect(readFileSync(pidFile, 'utf8')).not.toBe(''), { timeout: 5_000 });
-    return Number(readFileSync(pidFile, 'utf8'));
-  }
-
-  it.skipIf(process.platform === 'win32')(
-    'kills the whole process tree on timeout',
-    async () => {
-      const pidFile = join(home, 'grandchild.pid');
-      const running = runHeadersHelper({
-        helper: helperFor('hang', pidFile),
+  it.skipIf(process.platform === 'win32')('kills the whole process tree on timeout', async () => {
+    const tree = followHelperTree();
+    const failure = failureOf(
+      runHeadersHelper({
+        helper: helperFor('hang', tree.pipePath),
         cwd: home,
         env: {},
         signal,
         timeoutMs: 1_500,
-      });
-      const grandchild = await grandchildOf(pidFile);
-      const error = await failureOf(running);
-      expect(error.reason).toBe('timeout');
-      await vi.waitFor(() => expect(alive(grandchild)).toBe(false), { timeout: 5_000 });
-    },
-    15_000,
-  );
+      }),
+    );
+    await Promise.race([tree.up, failure]);
+    vi.advanceTimersByTime(1_500);
+    expect((await failure).reason).toBe('timeout');
+    await tree.gone;
+  });
 
-  it.skipIf(process.platform === 'win32')(
-    'kills the whole process tree on cancel',
-    async () => {
-      const pidFile = join(home, 'grandchild.pid');
-      const controller = new AbortController();
-      const running = runHeadersHelper({
-        helper: helperFor('hang', pidFile),
+  it.skipIf(process.platform === 'win32')('kills the whole process tree on cancel', async () => {
+    const tree = followHelperTree();
+    const controller = new AbortController();
+    const failure = failureOf(
+      runHeadersHelper({
+        helper: helperFor('hang', tree.pipePath),
         cwd: home,
         env: {},
         signal: controller.signal,
-      });
-      const grandchild = await grandchildOf(pidFile);
-      controller.abort();
-      const error = await failureOf(running);
-      expect(error.reason).toBe('cancelled');
-      await vi.waitFor(() => expect(alive(grandchild)).toBe(false), { timeout: 5_000 });
-    },
-    15_000,
-  );
+      }),
+    );
+    await Promise.race([tree.up, failure]);
+    controller.abort();
+    expect((await failure).reason).toBe('cancelled');
+    await tree.gone;
+  });
 
   it.skipIf(process.platform === 'win32')(
     'kills a running helper tree when the host process exits',
     async () => {
-      const pidFile = join(home, 'grandchild.pid');
+      const tree = followHelperTree();
       const runner = fileURLToPath(new URL('../mcp-headers-helper-runner.ts', import.meta.url));
+      // The host has no deadline to speak of, so only its exit can end the helper. It exits when
+      // the test, having heard that the tree is up, writes to it.
       const host = `
         const { runHeadersHelper } = await import(${JSON.stringify(runner)});
-        const { existsSync, readFileSync } = await import('node:fs');
         void runHeadersHelper({
-          helper: { command: process.execPath, args: [${JSON.stringify(FIXTURE)}, 'hang', ${JSON.stringify(pidFile)}] },
+          helper: { command: process.execPath, args: [${JSON.stringify(FIXTURE)}, 'hang', ${JSON.stringify(tree.pipePath)}] },
           cwd: ${JSON.stringify(home)},
           env: {},
           signal: new AbortController().signal,
-        }).catch(() => undefined);
-        const wait = setInterval(() => {
-          if (existsSync(${JSON.stringify(pidFile)}) && readFileSync(${JSON.stringify(pidFile)}, 'utf8') !== '') {
-            clearInterval(wait);
-            process.exit(0);
-          }
-        }, 20);
+          timeoutMs: 2 ** 31 - 1,
+        }).catch(() => undefined).then(() => process.exit(1));
+        process.stdin.once('data', () => process.exit(0));
       `;
-      const exited = spawnSync(
+      const child = spawn(
         process.execPath,
         ['--import', 'tsx', '--input-type=module', '-e', host],
         {
           cwd: fileURLToPath(new URL('../../..', import.meta.url)),
-          timeout: 10_000,
+          stdio: ['pipe', 'ignore', 'inherit'],
         },
       );
-      expect(exited.status).toBe(0);
-      const grandchild = Number(readFileSync(pidFile, 'utf8'));
-      await vi.waitFor(() => expect(alive(grandchild)).toBe(false), { timeout: 5_000 });
+      const exited = once(child, 'close');
+      // A host that has already died is reported by its exit status, not by the write to it.
+      child.stdin.on('error', () => undefined);
+      await Promise.race([tree.up, exited]);
+      child.stdin.end('\n');
+      expect(await exited).toEqual([0, null]);
+      await tree.gone;
     },
-    20_000,
   );
 });
 
