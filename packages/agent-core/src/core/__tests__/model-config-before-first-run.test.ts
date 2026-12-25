@@ -48,7 +48,7 @@ function createProvider(name: string): IAIProvider {
 
 function buildAgent(): ConversationAgent {
   return new ConversationAgent({
-    name: 'core-047',
+    name: 'model-config',
     aiProviders: [createProvider('primary')],
     defaultModel: { provider: 'primary', model: 'primary-model', temperature: 0.5 },
   });

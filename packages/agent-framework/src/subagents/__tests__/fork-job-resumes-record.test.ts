@@ -99,7 +99,7 @@ describe('a fork job resumes its record through the store', () => {
   let deps: IInProcessSubagentRunnerDeps;
 
   beforeEach(() => {
-    cwd = realpathSync(mkdtempSync(join(tmpdir(), 'agent-1994-job-')));
+    cwd = realpathSync(mkdtempSync(join(tmpdir(), 'agent-job-')));
     store = new NodeSessionStore(join(cwd, 'sessions'), { sealing: 'plain' });
     store.save({
       id: FORK_ID,

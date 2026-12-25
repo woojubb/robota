@@ -20,7 +20,7 @@ const homes: string[] = [];
 
 /** A HOME whose `the configured user root/settings.json` this case controls, written verbatim. */
 function homeWithSettings(raw?: string): string {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), 'issue-2342-home-')));
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'settings-home-')));
   homes.push(home);
   mkdirSync(join(home, '.test-product'), { recursive: true });
   if (raw !== undefined) writeFileSync(join(home, '.test-product', 'settings.json'), raw, 'utf8');

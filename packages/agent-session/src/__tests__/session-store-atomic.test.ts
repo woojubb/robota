@@ -25,7 +25,7 @@ function createRecord(
   overrides: Partial<IInteractiveSessionRecord> = {},
 ): IInteractiveSessionRecord {
   return {
-    id: 'core-019-atomic',
+    id: 'session-atomic',
     cwd: '/tmp',
     createdAt: '2026-07-04T00:00:00.000Z',
     updatedAt: '2026-07-04T00:00:00.000Z',
@@ -93,12 +93,12 @@ describe('SessionStore atomic persistence', () => {
     const store = new NodeSessionStore(baseDir, { sealing: 'plain' });
     store.save(createRecord());
 
-    const loaded = loadedOrMissing(store, 'core-019-atomic');
+    const loaded = loadedOrMissing(store, 'session-atomic');
     expect(loaded?.messages[0]?.content).toBe('original');
 
     // The claims directory beside the records holds the writer markers, not records.
     const files = readdirSync(baseDir).filter((name) => name !== 'claims');
-    expect(files).toEqual(['core-019-atomic.json']);
+    expect(files).toEqual(['session-atomic.json']);
   });
 
   it('save() over an existing record replaces it atomically', () => {
@@ -118,10 +118,10 @@ describe('SessionStore atomic persistence', () => {
       }),
     );
 
-    const raw = readFileSync(join(baseDir, 'core-019-atomic.json'), 'utf-8');
+    const raw = readFileSync(join(baseDir, 'session-atomic.json'), 'utf-8');
     expect(JSON.parse(raw).record.messages[0].content).toBe('updated');
     expect(readdirSync(baseDir).filter((name) => name !== 'claims')).toEqual([
-      'core-019-atomic.json',
+      'session-atomic.json',
     ]);
   });
 
@@ -137,10 +137,10 @@ describe('SessionStore atomic persistence', () => {
       store.save(createRecord({ messages: [circular as unknown as TUniversalMessage] })),
     ).toThrow();
 
-    const loaded = loadedOrMissing(store, 'core-019-atomic');
+    const loaded = loadedOrMissing(store, 'session-atomic');
     expect(loaded?.messages[0]?.content).toBe('original');
     expect(readdirSync(baseDir).filter((name) => name !== 'claims')).toEqual([
-      'core-019-atomic.json',
+      'session-atomic.json',
     ]);
   });
 });

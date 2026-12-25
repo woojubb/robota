@@ -34,7 +34,7 @@ afterEach(() => {
 });
 
 function homeWithSettings(settings: unknown): { home: string; settingsPath: string } {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), 'issue-3282-home-')));
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'switched-home-')));
   homes.push(home);
   mkdirSync(join(home, '.test-product'), { recursive: true });
   const settingsPath = join(home, '.test-product', 'settings.json');

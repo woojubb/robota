@@ -59,7 +59,7 @@ function settingsPath(): string {
 }
 
 beforeEach(() => {
-  home = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-plg021-')));
+  home = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-reload-')));
   originalHome = process.env.HOME;
   process.env.HOME = home;
   writePluginBundle();

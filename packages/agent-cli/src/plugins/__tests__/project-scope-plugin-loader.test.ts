@@ -49,8 +49,8 @@ function writePluginBundle(root: string, plugin: string, description: string): v
 }
 
 beforeEach(() => {
-  home = makeCanonicalTempDir('test-product-2487-home-');
-  cwd = makeCanonicalTempDir('test-product-2487-cwd-');
+  home = makeCanonicalTempDir('test-product-home-');
+  cwd = makeCanonicalTempDir('test-product-cwd-');
   originalHome = process.env.HOME;
   process.env.HOME = home;
 });

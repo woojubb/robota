@@ -71,9 +71,9 @@ const NOT_BACKLOG = new Set([
 ]);
 const BACKLOG_ID =
   /(?<![\w/.])((?:[A-Z][A-Z0-9]*-)*[A-Z][A-Z0-9]{1,20})-[A-Z]?\d{2,4}[a-z]?(?![\w-])/gu;
-/** The backlog prefixes this repository used, in any case and spelling: `-NN`, `_NN` or glued `NN`. */
+/** Tracker prefixes in any case: `-NN`, `_NN`, `NN`. Not the words that also number fixtures. */
 const KNOWN_ID =
-  /(?<![a-z])(?:arch|sec|tc|cli|mcp|screen|selfhost|observability)[-_]?\d{2,4}(?!\d)/iu;
+  /(?<![a-z])(?:arch|sec|tc|cli|mcp|screen|selfhost|observability|plg|core|gui|runtime|dist|struct|trans|neut|behavior|flow|issue)[-_]?\d{2,4}(?!\d)/iu;
 const ISSUE_REFERENCE =
   /\b(?:[Ii]ssues?|[Pp][Rr]s?|pull|[Ff]ix(?:es)?|[Cc]loses?|[Rr]esolves?) ?#\d+\b|(?<=^|[\s(,[])#[1-9]\d{3}(?![\w-])/u;
 const STAGE_LABEL = /\b[Ss]tage[- ][A-E]\d?\b|\bstage-[a-e]\b|\bwork unit \d+\b|§\s?\d{3,4}\b/u;

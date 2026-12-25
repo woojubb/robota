@@ -221,7 +221,7 @@ describe('command-api contracts', () => {
         apiKeyEnv: 'OPENAI_API_KEY',
       },
       // The referenced variable must be set at configure time.
-      { env: { OPENAI_API_KEY: 'sk-test-068' } },
+      { env: { OPENAI_API_KEY: 'sk-test-key' } },
     );
 
     expect(profile.apiKey).toBe(formatEnvReference('OPENAI_API_KEY'));

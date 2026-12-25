@@ -54,7 +54,7 @@ function createHistory(): TUniversalMessage[] {
 function createOrchestrator(): CompactionOrchestrator {
   return new CompactionOrchestrator({
     sideCall: directSideCall,
-    sessionId: 'runtime-004-test',
+    sessionId: 'compaction-abort-test',
     cwd: '/tmp',
     model: 'test-model',
     hooks: undefined,

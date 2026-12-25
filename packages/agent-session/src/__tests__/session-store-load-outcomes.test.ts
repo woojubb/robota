@@ -28,7 +28,7 @@ import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/sess
 const SESSION_ID = 'sess_outcomes';
 
 function newStoreDir(): string {
-  return realpathSync(mkdtempSync(path.join(tmpdir(), 'trans-007-')));
+  return realpathSync(mkdtempSync(path.join(tmpdir(), 'session-load-')));
 }
 
 function record(id = SESSION_ID): IInteractiveSessionRecord {

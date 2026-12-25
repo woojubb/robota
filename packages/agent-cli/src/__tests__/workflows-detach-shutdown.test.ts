@@ -62,7 +62,7 @@ const roots: string[] = [];
 let handle: IRuntimeHostHandle | undefined;
 
 beforeEach(async () => {
-  const home = makeCanonicalTempDir('runtime-002-home-');
+  const home = makeCanonicalTempDir('detach-home-');
   roots.push(home);
   // `os.homedir()` reads HOME on POSIX and USERPROFILE on Windows, at call time.
   for (const name of ['HOME', 'USERPROFILE']) vi.stubEnv(name, home);
@@ -86,7 +86,7 @@ async function trustedRoot(prefix: string): Promise<{
   const root = makeCanonicalTempDir(prefix);
   roots.push(root);
   const identity: IWorkspaceIdentity = {
-    repositoryKey: `runtime-002-test:${root}`,
+    repositoryKey: `detach-test:${root}`,
     displayPath: root,
     worktreeRoot: root,
   };
@@ -155,7 +155,7 @@ const MINIMAL_ARGS = { disableUpdateCheck: true } as unknown as IParsedCliArgs;
 
 describe('the served host owns a live detached /workflows run', () => {
   it('accepts run --detach when served (not print mode, no --goal), and shutdown aborts + joins the active run, not waiting out its bound', async () => {
-    const { root, access, mutation } = await trustedRoot('runtime-002-');
+    const { root, access, mutation } = await trustedRoot('detach-');
     await mkdir(join(root, '.workflows', 'nodes'), { recursive: true });
     await writeFile(
       join(root, '.workflows', 'nodes', 'held-prompt.node.json'),
@@ -172,7 +172,7 @@ describe('the served host owns a live detached /workflows run', () => {
     await writeFile(
       join(root, 'flow.json'),
       JSON.stringify({
-        dagId: 'runtime-002',
+        dagId: 'detached-flow',
         version: 1,
         status: 'draft',
         nodes: [

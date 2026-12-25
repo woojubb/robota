@@ -45,7 +45,7 @@ function homeWithPolicy(policy: unknown): string {
 
 /** The same HOME, with a policy file written verbatim so a case can make it unreadable. */
 function homeWithRawPolicy(raw: string): string {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), 'issue-2023-home-')));
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'org-policy-home-')));
   homes.push(home);
   mkdirSync(join(home, '.test-product'), { recursive: true });
   writeFileSync(join(home, '.test-product', 'org-policy.json'), raw, 'utf8');

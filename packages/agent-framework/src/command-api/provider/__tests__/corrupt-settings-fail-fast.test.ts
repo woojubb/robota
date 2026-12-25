@@ -27,8 +27,8 @@ describe('corrupt settings fail fast', () => {
   let cwd: string;
 
   beforeEach(() => {
-    home = realpathSync(mkdtempSync(join(tmpdir(), 'agent-069-home-')));
-    cwd = realpathSync(mkdtempSync(join(tmpdir(), 'agent-069-cwd-')));
+    home = realpathSync(mkdtempSync(join(tmpdir(), 'corrupt-home-')));
+    cwd = realpathSync(mkdtempSync(join(tmpdir(), 'corrupt-cwd-')));
     vi.stubEnv('HOME', home);
   });
 

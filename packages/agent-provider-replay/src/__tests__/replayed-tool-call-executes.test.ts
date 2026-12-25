@@ -91,7 +91,7 @@ describe('a replayed tool call executes against the live tool set', () => {
       model: 'recorded-model',
       systemMessage: 'test',
       terminal: TERMINAL,
-      cwd: '/tmp/replay-2302',
+      cwd: '/tmp/replay',
     } as never);
 
     const output = await session.run('go');

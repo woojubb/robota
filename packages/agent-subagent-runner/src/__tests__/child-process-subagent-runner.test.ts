@@ -205,7 +205,7 @@ describe('ChildProcessSubagentRunner', () => {
       logSealing: 'plain',
       workerEntry: {
         execPath: process.execPath,
-        args: [join(tmpdir(), 'agent-dist-006-no-such-worker.mjs')],
+        args: [join(tmpdir(), 'agent-no-such-worker.mjs')],
         execArgv: [],
       },
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
@@ -222,7 +222,7 @@ describe('ChildProcessSubagentRunner', () => {
     // routinely noisy (the CLI installs a `[agent]` stderr sink in it), and the cause of a death
     // is the LAST thing written, never the first. This child writes ~240 KB of noise before the
     // line that matters, so a tail that kept the head would hold only warmup.
-    const noisyWorker = join(temporaryDirectory('agent-dist-006-noisy-'), 'noisy.mjs');
+    const noisyWorker = join(temporaryDirectory('agent-noisy-'), 'noisy.mjs');
     writeFileSync(
       noisyWorker,
       [
@@ -254,7 +254,7 @@ describe('ChildProcessSubagentRunner', () => {
     // a second copy of THEIR app with an IPC channel and no `ready`. `request.timeoutMs` is
     // optional, so without a handshake deadline the parent waits forever — a silent hang, where
     // the seam this replaced failed loudly.
-    const silentEntry = join(temporaryDirectory('agent-dist-006-silent-'), 'silent.mjs');
+    const silentEntry = join(temporaryDirectory('agent-silent-'), 'silent.mjs');
     writeFileSync(silentEntry, 'setTimeout(() => {}, 60_000);\n', 'utf8');
 
     const runner = new ChildProcessSubagentRunner(createDeps(), {

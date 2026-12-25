@@ -27,7 +27,7 @@ import { createWriteTool } from '../builtins/write-tool.js';
 const DESCRIPTION_ROOT = mkdtempSync(join(tmpdir(), 'agent-test-descriptions-'));
 afterAll(() => rmSync(DESCRIPTION_ROOT, { recursive: true, force: true }));
 /** A second inert root, used only to show the default description does not vary with it. */
-const OTHER_DESCRIPTION_ROOT = join(DESCRIPTION_ROOT, 'neut002-other-root');
+const OTHER_DESCRIPTION_ROOT = join(DESCRIPTION_ROOT, 'other-root');
 
 describe('builtin descriptions carry no foreign product policy', () => {
   it('Write does not forbid documentation/README files (workflow policy, not mechanism)', () => {
