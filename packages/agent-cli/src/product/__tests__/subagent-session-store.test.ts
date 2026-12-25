@@ -45,6 +45,7 @@ function record(cwd: string) {
 }
 
 describe('product subagent session store admission', () => {
+  // Only Linux can prove that a project write stays under the trusted root; elsewhere the parent's store is the user's.
   it.runIf(process.platform === 'linux')('takes the parent project lease and saves the child turn', async () => {
     const { cwd, parent, open, resumeStore } = await fixture();
     expect(parent.sessionStoreScope).toBe('project');

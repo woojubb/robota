@@ -313,6 +313,7 @@ describe('productProviderDefinitions reaches the parent session and the child-pr
     ).toBe('live');
   });
 
+  // The product refuses secure conversations on Windows, so there is no sealed one to ask about.
   it.skipIf(process.platform === 'win32')('does not opt sealed conversations in to native restart', async () => {
     const workspace = join(cwd, 'native-restart-sealed');
     mkdirSync(workspace);
