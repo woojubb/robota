@@ -14,7 +14,12 @@ import { productSecureMode } from '../product/session-sealing.js';
 import { canonicalDirectory, createKeyringFileStore, proveWorkspaceDaemon } from '@robota-sdk/agent-local-host';
 import { openOwnerAtTerminal } from '../secure/owner-at-terminal.js';
 import { openSecureTerminal } from '../secure/secure-terminal.js';
-import { writeErrorLine, writeTerminalError } from '../terminal-error.js';
+import {
+  writeErrorLine,
+  writeErrorText,
+  writeTerminalError,
+  writeText,
+} from '../terminal-output/for-person.js';
 import { confirmAttachOnTerminal, type IAttachConfirmation } from './attach-confirmation.js';
 import { findWorkspaceDaemon } from './daemon-command.js';
 import { runConfirmedAttach, type TAttachedAppRender } from './session-attach-command.js';
@@ -95,15 +100,15 @@ export async function runDaemonAttachCommand(
   const cliName = options.productRuntime.vocabulary.cliName;
   const parsed = parseAttachArgs(args);
   if (parsed.kind === 'help') {
-    process.stdout.write(DAEMON_ATTACH_HELP(cliName));
+    writeText(DAEMON_ATTACH_HELP(cliName));
     return 0;
   }
   if (parsed.kind === 'usage') {
-    process.stderr.write(DAEMON_ATTACH_HELP(cliName));
+    writeErrorText(DAEMON_ATTACH_HELP(cliName));
     return 1;
   }
   if (parsed.kind === 'refused') {
-    process.stderr.write(
+    writeErrorText(
       `${cliName} --attach does not take ${parsed.argument}: the daemon's session is shaped by the ` +
         'daemon, not by the terminal attaching to it. To run it differently, stop it with ' +
         `${cliName} daemon stop, change its settings, and start it again with ${cliName} daemon start.\n`,
@@ -112,7 +117,7 @@ export async function runDaemonAttachCommand(
   }
   const render = options.render;
   if (render === undefined) {
-    process.stderr.write(`${cliName} --attach needs the interactive CLI; this runtime has no terminal UI.\n`);
+    writeErrorText(`${cliName} --attach needs the interactive CLI; this runtime has no terminal UI.\n`);
     return 1;
   }
   const root = options.root ?? resolveSupervisedDirectory(options.productRuntime);
@@ -134,7 +139,7 @@ export async function runDaemonAttachCommand(
     return 1;
   }
   if (!(options.isTTY ?? (process.stdin.isTTY === true && process.stdout.isTTY === true))) {
-    process.stderr.write(
+    writeErrorText(
       "Attaching needs an interactive terminal and the user's confirmation. " +
         `Ask the user to run: ${cliName} ${DAEMON_ATTACH_FLAG}\n`,
     );
@@ -147,10 +152,10 @@ export async function runDaemonAttachCommand(
       owner = await (options.openSecureOwner ?? (() => openOwnerAtTerminal({
         store: createKeyringFileStore({ path: product.layout.userPaths.keyring, root: product.layout.userRoot }),
         terminal: openSecureTerminal(), purpose: 'attach to the secure daemon',
-        report: (message) => process.stderr.write(`${message}\n`),
+        report: (message) => writeErrorText(`${message}\n`),
       })))();
       if (owner === undefined) {
-        process.stderr.write('Attach cancelled: secure mode needs an unlock.\n');
+        writeErrorText('Attach cancelled: secure mode needs an unlock.\n');
         return 1;
       }
       const handover = owner;
@@ -166,7 +171,7 @@ export async function runDaemonAttachCommand(
           if (selectedGeneration === undefined) throw new Error('Secure attach needs a runtime generation.');
           return openSecureAttach({ id: selectedId, mode, root: selectedRoot, generation: selectedGeneration, handover, deadline,
             workspace, brokerEndpoint: await ensureWorkspaceRootBroker(product), brokerTimeoutMs: product.brokerTimeoutMs,
-            onMismatch: () => process.stderr.write('Warning: the runtime keyring sealing key differs from the unlocked key. Run secure verify to investigate.\n') });
+            onMismatch: () => writeErrorText('Warning: the runtime keyring sealing key differs from the unlocked key. Run secure verify to investigate.\n') });
         },
         render: (open) => render({ ...open, mode: 'drive', sessionLabel: id, screenReaderFlag: parsed.screenReader }),
         messages: { detached: `Detached from daemon ${id}. It keeps running; stop it with ${cliName} daemon stop.`,
@@ -181,7 +186,7 @@ export async function runDaemonAttachCommand(
   const { id, name, generation } = daemon;
   const question: IAttachConfirmation = { id, ...(name !== undefined ? { name } : {}), mode: 'drive' };
   if (!(await (options.confirm ?? confirmAttachOnTerminal)(question))) {
-    process.stderr.write('Attach cancelled.\n');
+    writeErrorText('Attach cancelled.\n');
     return 1;
   }
   // Bound to the process start the user confirmed: a daemon restarted since is a different one.

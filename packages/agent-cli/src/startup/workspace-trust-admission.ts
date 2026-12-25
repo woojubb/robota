@@ -1,4 +1,4 @@
-import { nameForTerminal } from '../terminal-error.js';
+import { nameForTerminal } from '../terminal-output/for-person.js';
 
 import type { TWorkspaceProjectAccess } from '@robota-sdk/agent-framework';
 

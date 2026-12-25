@@ -1,5 +1,7 @@
 import { Writable } from 'node:stream';
 
+import { streamsFor } from '../terminal-output/for-program.js';
+
 /**
  * Reserve process stdout for MCP before normal CLI startup can emit a notice.
  *
@@ -9,23 +11,24 @@ import { Writable } from 'node:stream';
  * has what the run holds to close.
  */
 export function reserveMcpStdout(): { protocol: Writable; restore(): void } {
-  const originalWrite = process.stdout.write;
+  const { stdout, stderr } = streamsFor('protocol');
+  const originalWrite = stdout.write;
   const protocol = new Writable({
     write(chunk, encoding, callback) {
-      originalWrite.call(process.stdout, chunk, encoding, callback);
+      originalWrite.call(stdout, chunk, encoding, callback);
     },
   });
   const clientIsGone = (): void => undefined;
   protocol.on('error', clientIsGone);
-  process.stdout.on('error', clientIsGone);
-  process.stderr.on('error', clientIsGone);
-  process.stdout.write = process.stderr.write.bind(process.stderr) as typeof process.stdout.write;
+  stdout.on('error', clientIsGone);
+  stderr.on('error', clientIsGone);
+  stdout.write = stderr.write.bind(stderr) as typeof stdout.write;
   return {
     protocol,
     restore() {
-      process.stdout.write = originalWrite;
-      process.stdout.off('error', clientIsGone);
-      process.stderr.off('error', clientIsGone);
+      stdout.write = originalWrite;
+      stdout.off('error', clientIsGone);
+      stderr.off('error', clientIsGone);
     },
   };
 }

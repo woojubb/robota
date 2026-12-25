@@ -23,7 +23,7 @@ import { PrintTerminal } from '../print-terminal.js';
 import { installTuiProcessGuards } from '../process-guards.js';
 import { closeRunProvider } from '../startup/managed-run-composition.js';
 import { createRunScope } from '../startup/run-scope.js';
-import { forTerminal, nameForTerminal } from '../terminal-error.js';
+import { forTerminal, nameForTerminal } from '../terminal-output/for-person.js';
 
 let written: string[];
 const keep = (chunk: unknown): boolean => {
@@ -51,6 +51,10 @@ describe('text for the terminal', () => {
   it('keeps the space after a question, and makes a space of a tab between words', () => {
     expect(forTerminal('Resume\t\u001b[1mthis\u001b[0m? [y/N] ')).toBe('Resume this? [y/N] ');
     expect(forTerminal(' \t \n\n')).toBe(' \t \n\n');
+  });
+
+  it('keeps the wide spaces of other scripts at both ends of a line', () => {
+    expect(forTerminal('\u3000\ud55c\u00a0\n\u3000')).toBe('\u3000\ud55c\u00a0\n\u3000');
   });
 
   it('loses the rest of a line in which a sequence is opened and not closed, and keeps the next', () => {

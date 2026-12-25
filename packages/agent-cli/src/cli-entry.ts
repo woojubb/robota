@@ -5,7 +5,7 @@ import { startCli } from './cli.js';
 import { resolveCliRuntimeContext } from './startup/product-bootstrap.js';
 import { describeRefusal } from './startup/refusal-remedy.js';
 import { serveInternalRootBroker } from './startup/workspace-root-broker-serve.js';
-import { forTerminal } from './terminal-error.js';
+import { writeErrorLine } from './terminal-output/for-person.js';
 import { optionArgv } from './utils/option-argv.js';
 import type { IStartCliOptions } from './startup/cli-options-types.js';
 
@@ -23,7 +23,7 @@ export async function startCliEntry(options: IStartCliOptions = {}): Promise<voi
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     const said = cliName === undefined ? reason : describeRefusal(error, cliName);
-    process.stderr.write(`${forTerminal(said)}\n`);
+    writeErrorLine(said);
     if (isSubagentWorkerModeArgv(optionArgv(process.argv))) process.exitCode = 1;
     else process.exit(1);
   }

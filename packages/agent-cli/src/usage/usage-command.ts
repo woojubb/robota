@@ -16,7 +16,8 @@ import type {
   TSessionLoadOutcome,
 } from '@robota-sdk/agent-interface/session';
 import { createProductUserSessionStore } from '../product/session-stores.js';
-import { forTerminal } from '../terminal-error.js';
+import { writeErrorText, writeText } from '../terminal-output/for-person.js';
+import { writeForProgram } from '../terminal-output/for-program.js';
 
 export interface IUsageCommandDependencies {
   readonly userSessionStore: IInteractiveSessionStore;
@@ -26,6 +27,8 @@ export interface IUsageCommandDependencies {
 
 interface IUsageCommandResult {
   readonly exitCode: number;
+  /** What `stdout` is: text for a person, or JSON for the program that asked for it. */
+  readonly format: 'text' | 'json';
   readonly stdout: string;
   readonly stderr: string;
 }
@@ -69,7 +72,7 @@ export interface IEnumeratedUsageSnapshot {
 }
 
 function invalid(message: string): IUsageCommandResult {
-  return { exitCode: 1, stdout: '', stderr: `${message}\n` };
+  return { exitCode: 1, format: 'text', stdout: '', stderr: `${message}\n` };
 }
 
 function parseUsageArgs(argv: readonly string[]): IUsageCommandArgs | IUsageCommandResult {
@@ -215,7 +218,7 @@ export function executeUsageCommand(
   cliName: string,
 ): IUsageCommandResult {
   if (argv.length === 1 && (argv[0] === '--help' || argv[0] === '-h')) {
-    return { exitCode: 0, stdout: usageHelp(cliName), stderr: '' };
+    return { exitCode: 0, format: 'text', stdout: usageHelp(cliName), stderr: '' };
   }
   const args = parseUsageArgs(argv);
   if ('exitCode' in args) return args;
@@ -247,6 +250,7 @@ export function executeUsageCommand(
   const locked = snapshot.lockedSessionCount - noKeys;
   return {
     exitCode: 0,
+    format: args.format,
     stdout:
       args.format === 'json'
         ? `${JSON.stringify(report, null, 2)}\n`
@@ -270,7 +274,10 @@ export function runUsageCommand(
     userSessionStore: createProductUserSessionStore(runtime),
     ...(projectSessionStore ? { projectSessionStore } : {}),
   }, runtime.config.identity.cliName);
-  if (result.stdout) process.stdout.write(result.stdout);
-  if (result.stderr) process.stderr.write(forTerminal(result.stderr));
+  if (result.stdout) {
+    if (result.format === 'json') writeForProgram('json-result', result.stdout);
+    else writeText(result.stdout);
+  }
+  if (result.stderr) writeErrorText(result.stderr);
   return result.exitCode;
 }

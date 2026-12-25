@@ -68,7 +68,7 @@ import {
 import { createDefaultPluginCommandAdapter } from '../plugins/default-plugin-command-adapter.js';
 import { productUserSettingsPath } from '../product/user-settings.js';
 import { userLocalStorageRoot, userPaths } from '../product/user-paths.js';
-import { writeTerminalError } from '../terminal-error.js';
+import { writeTerminalError } from '../terminal-output/for-person.js';
 import { buildOutputStyleSources } from './output-style-sources.js';
 import type { IOutputStyleRegistry } from '@robota-sdk/agent-product/preset';
 import {

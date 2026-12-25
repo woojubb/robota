@@ -12,6 +12,8 @@ import {
   listSupervisedSessions,
   resolveSupervisedDirectory,
 } from './supervised-session-control.js';
+import { writeErrorText, writeText } from '../terminal-output/for-person.js';
+import { writeForProgram } from '../terminal-output/for-program.js';
 
 import type { IInteractiveSessionStore } from '@robota-sdk/agent-interface/session';
 
@@ -37,6 +39,8 @@ export interface ISessionListDependencies {
 
 interface IResult {
   readonly exitCode: number;
+  /** What `stdout` is: text for a person, or JSON for the program that asked for it. */
+  readonly format: 'text' | 'json';
   readonly stdout: string;
   readonly stderr: string;
 }
@@ -80,12 +84,12 @@ export function executeSessionListCommand(
   dependencies: ISessionListDependencies,
 ): IResult {
   if (argv.length === 1 && (argv[0] === '--help' || argv[0] === '-h')) {
-    return { exitCode: 0, stdout: HELP(dependencies.cliName), stderr: '' };
+    return { exitCode: 0, format: 'text', stdout: HELP(dependencies.cliName), stderr: '' };
   }
   const format =
     argv.length === 0 ? 'text' : argv.length === 2 && argv[0] === '--format' ? argv[1] : undefined;
   if (format !== 'text' && format !== 'json') {
-    return { exitCode: 1, stdout: '', stderr: HELP(dependencies.cliName) };
+    return { exitCode: 1, format: 'text', stdout: '', stderr: HELP(dependencies.cliName) };
   }
 
   try {
@@ -179,6 +183,7 @@ export function executeSessionListCommand(
           ].join('\n') + '\n';
     return {
       exitCode: live.status === 'unavailable' ? 1 : 0,
+      format,
       stdout,
       stderr:
         live.status === 'unavailable'
@@ -188,6 +193,7 @@ export function executeSessionListCommand(
   } catch {
     return {
       exitCode: 1,
+      format: 'text',
       stdout: '',
       stderr: 'Unable to enumerate local sessions.\n',
     };
@@ -214,11 +220,11 @@ export async function runSessionListCommand(
     readPeers: () => readLocalPeersForInventory(resolveRendezvousDirectory(productRuntime)),
   });
   if (argv.length === 1 && (argv[0] === '--help' || argv[0] === '-h')) {
-    process.stdout.write(result.stdout);
+    writeText(result.stdout);
     return result.exitCode;
   }
   if (!result.stdout) {
-    if (result.stderr) process.stderr.write(result.stderr);
+    if (result.stderr) writeErrorText(result.stderr);
     return result.exitCode;
   }
   let supervised: {
@@ -237,10 +243,9 @@ export async function runSessionListCommand(
   } catch {
     supervised = { status: 'unavailable', sessions: [] };
   }
-  const format = argv[1] === 'json' ? 'json' : 'text';
-  if (format === 'json') {
+  if (result.format === 'json') {
     const base = JSON.parse(result.stdout) as Record<string, unknown>;
-    process.stdout.write(`${JSON.stringify({ ...base, supervised })}\n`);
+    writeForProgram('json-result', `${JSON.stringify({ ...base, supervised })}\n`);
   } else {
     const rows =
       supervised.status === 'unavailable'
@@ -253,13 +258,13 @@ export async function runSessionListCommand(
                   `  ${row.id}  liveness ${row.liveness}  control ${row.control}  activity ${row.activity}${row.problem ? `  ${row.problem}` : ''}`,
               )
               .join('\n');
-    process.stdout.write(
+    writeText(
       `${result.stdout}Supervised sessions (owned, not linked to peers or saved records):\n${rows}\n`,
     );
   }
-  if (result.stderr) process.stderr.write(result.stderr);
+  if (result.stderr) writeErrorText(result.stderr);
   if (supervised.status === 'unavailable') {
-    process.stderr.write('Supervised session discovery is unavailable.\n');
+    writeErrorText('Supervised session discovery is unavailable.\n');
   }
   return result.exitCode || (supervised.status === 'unavailable' ? 1 : 0);
 }

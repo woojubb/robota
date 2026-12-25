@@ -42,7 +42,13 @@ import { applyModelFallbackChain } from './startup/model-fallback-startup.js';
 import { createSetupPlaceholderProvider } from './startup/setup-placeholder-provider.js';
 import { readCliProviderSettings } from './startup/provider-startup.js';
 import { createCliOpenRouterConnectionHost } from './startup/openrouter-connection-host.js';
-import { forTerminal, writeErrorLine, writeTerminalError } from './terminal-error.js';
+import {
+  writeErrorLine,
+  writeErrorText,
+  writeTerminalError,
+  writeText,
+} from './terminal-output/for-person.js';
+import { streamsFor } from './terminal-output/for-program.js';
 import { checkForCliUpdate, formatCliUpdateCheckMessage } from './update-check/update-check.js';
 import { resolveCliUpdateNotice } from './update-check/resolve-cli-update-notice.js';
 import { parseCliArgs, printHelp, subcommandWord, type IParsedCliArgs } from './utils/cli-args.js';
@@ -440,12 +446,12 @@ async function runCliCore(
     ...(args.goalPr !== undefined || args.goalContinue === true ? GITHUB_TOKEN_VARIABLES : []),
   ]);
   if (args.help) {
-    process.stdout.write(printHelp(productRuntime));
+    writeText(printHelp(productRuntime));
     return;
   }
 
   if (args.version) {
-    process.stdout.write(`${productRuntime.config.identity.cliName} ${version}\n`);
+    writeText(`${productRuntime.config.identity.cliName} ${version}\n`);
     return;
   }
 
@@ -461,7 +467,7 @@ async function runCliCore(
       writeErrorLine(message);
       process.exit(1);
     }
-    process.stdout.write(`${message}\n`);
+    writeText(`${message}\n`);
     return;
   }
 
@@ -518,7 +524,7 @@ async function runCliCore(
     (args.printMode || args.goal !== undefined || args.serve || mcpServe || acp) &&
     projectAccess.status === 'restricted'
   ) {
-    process.stderr.write(
+    writeErrorText(
       `${formatHeadlessRestrictedNotice(productRuntime.layout.projectSettingsPaths)}\n`,
     );
   }
@@ -933,7 +939,7 @@ async function runCliCore(
   }
   if (safeMode) {
     const notice = `${SAFE_MODE_NOTICE}\n`;
-    if (args.printMode) process.stderr.write(notice);
+    if (args.printMode) writeErrorText(notice);
     else terminal.writeLine(notice.trimEnd());
   }
   if (providerSettings.source === 'env-default' && providerSettings.sourceEnvVar !== undefined) {
@@ -999,7 +1005,7 @@ async function runCliCore(
   const livePromptTracePort = createConfiguredNodeOtlpLiveTelemetryPort(
     telemetryEnvironment,
     () =>
-      process.stderr.write(
+      writeErrorText(
         `${productRuntime.config.identity.displayName} telemetry export failed.\n`,
       ),
     undefined,
@@ -1055,7 +1061,7 @@ async function runCliCore(
   const backgroundTaskRunners = [...assembledBackgroundTaskRunners];
   if (provider === undefined) {
     // Unreachable with the product's profile (it always supplies providerSettings) — surfaced, never silent.
-    process.stderr.write('No provider could be constructed from the resolved settings.\n');
+    writeErrorText('No provider could be constructed from the resolved settings.\n');
     process.exit(1);
   }
 
@@ -1215,7 +1221,7 @@ async function runCliCore(
         stderrIsTTY: process.stderr.isTTY === true,
       },
       confirm: confirmResumeOnTerminal,
-      write: (text) => process.stderr.write(forTerminal(text)),
+      write: writeErrorText,
     }),
     (idOrName) => resumeTargetNotFoundMessage(sessionStore, idOrName),
   );
@@ -1361,7 +1367,7 @@ async function runCliCore(
     // The mode is over, whatever a session it left still runs: a hook's process would otherwise
     // keep this one until it ends. What the client has not been given yet is in the protocol's own
     // stream.
-    return await exitAfterFlush(0, [protocolStdout, process.stderr]);
+    return await exitAfterFlush(0, [protocolStdout, streamsFor('flush').stderr]);
   }
 
   // The headless runtime host. `apps/agent-app` (GUI) spawns `the product --serve` instead of the ink

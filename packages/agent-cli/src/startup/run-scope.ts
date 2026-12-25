@@ -3,7 +3,7 @@
  * it is built, so no exit path needs its own list of what to close and a path cannot forget one.
  */
 
-import { forTerminal } from '../terminal-error.js';
+import { writeErrorLine } from '../terminal-output/for-person.js';
 
 export type TRunDisposer = () => void | Promise<void>;
 
@@ -18,10 +18,7 @@ export interface IRunScope {
   close(): Promise<void>;
 }
 
-export function createRunScope(
-  report: (message: string) => void = (message) =>
-    void process.stderr.write(`${forTerminal(message)}\n`),
-): IRunScope {
+export function createRunScope(report: (message: string) => void = writeErrorLine): IRunScope {
   const disposers: Array<{ label: string; run: TRunDisposer }> = [];
   let closing: Promise<void> | undefined;
   const runAll = async (): Promise<void> => {

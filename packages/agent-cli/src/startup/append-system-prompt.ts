@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { writeTerminalError } from '../terminal-error.js';
+import { writeTerminalError } from '../terminal-output/for-person.js';
 import type { IParsedCliArgs } from '../utils/cli-args.js';
 
 function readTaskFilePrompt(cwd: string, taskFile: string): string {

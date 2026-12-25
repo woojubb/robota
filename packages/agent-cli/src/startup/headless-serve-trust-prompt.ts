@@ -7,10 +7,8 @@ import type { ICliRuntimeContext } from '../product/runtime-context.js';
  * `formatHeadlessWorkspaceTrustError`). A scripted or non-TTY `--serve --open` has no one to answer it
  * and keeps that refusal.
  */
-import { createInterface } from 'node:readline/promises';
-
 import { canAskToTrust, prepareWorkspaceTrustApproval, trustQuestionFor } from './interactive-trust-prompt.js';
-import { forTerminal } from '../terminal-error.js';
+import { askOnTerminal, writeText } from '../terminal-output/for-person.js';
 
 import type { TWorkspaceProjectAccess } from '@robota-sdk/agent-framework';
 
@@ -24,15 +22,6 @@ export interface IServeOpenTrustPromptOptions {
 export type TServeOpenTrustAnswer =
   | { readonly decision: 'trust' | 'restricted'; readonly access: TWorkspaceProjectAccess }
   | { readonly decision: 'quit' };
-
-async function askOnTerminal(question: string): Promise<string> {
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  try {
-    return await rl.question(question);
-  } finally {
-    rl.close();
-  }
-}
 
 /** Whether this run can offer the question: an untrusted folder, and a TTY on both streams to ask on. */
 export function canAskServeOpenTrustQuestion(access: TWorkspaceProjectAccess): boolean {
@@ -52,7 +41,7 @@ export async function askServeOpenTrustQuestion(
 ): Promise<TServeOpenTrustAnswer> {
   const question = trustQuestionFor(access, cwd, options.productRuntime);
   if (question === undefined) return { decision: 'restricted', access };
-  const write = options.write ?? ((text: string) => void process.stdout.write(forTerminal(text)));
+  const write = options.write ?? writeText;
   let approval: Awaited<ReturnType<typeof prepareWorkspaceTrustApproval>> | undefined;
   if (options.grant === undefined) {
     try {

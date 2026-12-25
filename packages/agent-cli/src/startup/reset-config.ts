@@ -1,9 +1,9 @@
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
 import { existsSync } from 'node:fs';
-import { createInterface } from 'node:readline/promises';
 
 import { resetUserConfig } from '@robota-sdk/agent-framework/node';
 import { productUserSettingsPath } from '../product/user-settings.js';
+import { askOnTerminal } from '../terminal-output/for-person.js';
 
 import type { ITerminalOutput } from '@robota-sdk/agent-core';
 
@@ -18,13 +18,8 @@ export interface IResetConfigOptions {
 }
 
 async function confirmViaReadline(question: string): Promise<boolean> {
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  try {
-    const answer = (await rl.question(question)).trim().toLowerCase();
-    return answer === 'y' || answer === 'yes';
-  } finally {
-    rl.close();
-  }
+  const answer = (await askOnTerminal(question)).trim().toLowerCase();
+  return answer === 'y' || answer === 'yes';
 }
 
 /**

@@ -2,7 +2,7 @@ import type { ICliRuntimeContext } from '../product/runtime-context.js';
 import { SettingsParseError } from '@robota-sdk/agent-framework';
 import { readSettings } from '@robota-sdk/agent-framework/node';
 import { productUserSettingsPath } from '../product/user-settings.js';
-import { writeErrorLine } from '../terminal-error.js';
+import { writeErrorLine } from '../terminal-output/for-person.js';
 
 import type { TSettingsData } from '@robota-sdk/agent-framework';
 

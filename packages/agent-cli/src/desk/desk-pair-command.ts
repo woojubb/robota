@@ -6,6 +6,7 @@ import { ensureGuardedDirectory } from '@robota-sdk/agent-remote-pairing/local';
 import { assertWindowsPrivatePath, createWindowsPrivateDirectory } from '@robota-sdk/agent-local-host';
 
 import { promptHiddenLine } from '../startup/hidden-prompt.js';
+import { writeErrorText, writeText } from '../terminal-output/for-person.js';
 
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
 
@@ -107,8 +108,8 @@ export async function runDeskPairCommand(
   runtime: ICliRuntimeContext,
   deps: IDeskPairDeps = {},
 ): Promise<number> {
-  const stdout = deps.stdout ?? ((value: string) => process.stdout.write(value));
-  const stderr = deps.stderr ?? ((value: string) => process.stderr.write(value));
+  const stdout = deps.stdout ?? writeText;
+  const stderr = deps.stderr ?? writeErrorText;
   const input = parse(args);
   if (!input) {
     stderr(`Usage: ${runtime.config.identity.cliName} desk pair [--url <https-origin>] [--name <device-name>]\n`);
@@ -212,16 +213,16 @@ export function readDeskPairing(runtime: ICliRuntimeContext): IStoredPairing | u
 /** The person can erase this computer's token after revoking it on the Desk page. */
 export function runDeskForgetCommand(args: readonly string[], runtime: ICliRuntimeContext): number {
   if (args.length > 0) {
-    process.stderr.write(`Usage: ${runtime.config.identity.cliName} desk forget\n`);
+    writeErrorText(`Usage: ${runtime.config.identity.cliName} desk forget\n`);
     return 1;
   }
   try {
     const file = pairedFile(runtime.layout.userRoot);
     if (alreadyPaired(file)) unlinkSync(file);
-    process.stdout.write('The local Desk pairing token was removed. Revoke this computer in Desk Settings if it is still listed there.\n');
+    writeText('The local Desk pairing token was removed. Revoke this computer in Desk Settings if it is still listed there.\n');
     return 0;
   } catch {
-    process.stderr.write('The local Desk pairing token could not be removed.\n');
+    writeErrorText('The local Desk pairing token could not be removed.\n');
     return 1;
   }
 }

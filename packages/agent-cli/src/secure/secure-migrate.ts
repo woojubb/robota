@@ -31,7 +31,6 @@
  * Whatever a step must leave as it is while it still holds plaintext — a link, a file with another
  * name, the history among them — makes the run incomplete, and the summary says what to do first.
  */
-import { createInterface } from 'node:readline/promises';
 
 import { fingerprint } from '@robota-sdk/agent-keyring';
 
@@ -47,7 +46,7 @@ import {
   inspectProductPromptHistory,
 } from '../product/session-stores.js';
 import { userPaths } from '../product/user-paths.js';
-import { nameForTerminal } from '../terminal-error.js';
+import { askOnTerminal, nameForTerminal } from '../terminal-output/for-person.js';
 import { importSealedProjectArchives, importSealedUserArchive } from './secure-archive-import.js';
 import {
   KeyHolder,
@@ -334,13 +333,8 @@ function renderSummary(
   return `${lines.join('\n')}\n`;
 }
 
-async function confirmOnTerminal(question: string): Promise<string> {
-  const prompt = createInterface({ input: process.stdin, output: process.stderr });
-  try {
-    return await prompt.question(question);
-  } finally {
-    prompt.close();
-  }
+function confirmOnTerminal(question: string): Promise<string> {
+  return askOnTerminal(question, { on: 'stderr' });
 }
 
 /**

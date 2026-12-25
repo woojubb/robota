@@ -13,6 +13,7 @@ import {
 import { shutdownFailedSession, shutdownSession } from './session-shutdown.js';
 import { SECURE_SURFACES, startListener } from '@robota-sdk/agent-local-host';
 import { productSecureMode } from '../product/session-sealing.js';
+import { writeForProgram } from '../terminal-output/for-program.js';
 
 import type { TSessionShutdownTimer } from './session-shutdown.js';
 import type { TInteractiveSessionOptions } from '@robota-sdk/agent-framework';
@@ -87,7 +88,8 @@ async function serveHttpCarrier<T>(
 }
 
 function auditToStderr(record: IMcpRemoteAuditRecord): void {
-  process.stderr.write(
+  writeForProgram(
+    'launcher-log',
     `MCP HTTP refused: ${record.refusal} (${record.remote}${record.throttled ? ', throttled' : ''})\n`,
   );
 }
@@ -145,7 +147,8 @@ export async function runMcpServeMode(
       session,
       host,
       async (endpoint) => {
-        process.stderr.write(
+        writeForProgram(
+          'launcher-log',
           `MCP HTTP listening on ${endpoint.listening} for ${endpoint.url}; authorization server: ${remote.issuer}\n`,
         );
       },
@@ -185,7 +188,8 @@ export async function runMcpServeMode(
         } finally {
           await file.close();
         }
-        process.stderr.write(
+        writeForProgram(
+          'launcher-log',
           `MCP HTTP listening at ${endpoint.url}; bearer token file: ${tokenFile}\n`,
         );
       },
