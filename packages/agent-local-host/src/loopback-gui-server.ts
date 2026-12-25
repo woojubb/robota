@@ -124,7 +124,8 @@ export interface ILoopbackGuiServerOptions {
   readonly accessCode?: string;
   /**
    * How long a client may stay silent within the body of a request, and take over the whole access
-   * code, before its connection ends: ten seconds, or without end at 0.
+   * code, before its connection ends: ten seconds unless named. At 0 only the five minutes remain that
+   * Node gives a whole request.
    */
   readonly bodyTimeoutMs?: number;
   /**

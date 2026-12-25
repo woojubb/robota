@@ -37,9 +37,11 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.useRealTimers();
-  const exited = once(runtime, 'exit');
-  runtime.kill('SIGKILL');
-  await exited;
+  if (runtime.exitCode === null && runtime.signalCode === null) {
+    const exited = once(runtime, 'exit');
+    runtime.kill('SIGKILL');
+    await exited;
+  }
   directory.remove();
 });
 
