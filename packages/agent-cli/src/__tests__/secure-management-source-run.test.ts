@@ -68,7 +68,7 @@ beforeAll(async () => {
     { cwd: repo, env: createBuiltInBinaryEnvironment(home) },
   );
   if (seed.status !== 0) throw new Error(`seeding the sealed session failed: ${seed.stderr}`);
-}, 120_000);
+});
 
 afterEach(endSourceRuns);
 afterAll(async () => {
@@ -106,19 +106,15 @@ describe.runIf(process.platform !== 'win32')(
       expect(result.status, result.stderr).toBe(0);
       expect(result.stdout).toMatch(/^robota \S+\n$/u);
       expect(result.stderr).toBe('');
-    }, 120_000);
+    });
 
-    it.each([['--help'], ['-h']])(
-      'prints its help for %s and exits 0',
-      async (flag) => {
-        const result = await run([flag]);
+    it.each([['--help'], ['-h']])('prints its help for %s and exits 0', async (flag) => {
+      const result = await run([flag]);
 
-        expect(result.status, result.stderr).toBe(0);
-        expect(result.stdout).toContain('Usage: robota [options]');
-        expect(result.stderr).toBe('');
-      },
-      120_000,
-    );
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toContain('Usage: robota [options]');
+      expect(result.stderr).toBe('');
+    });
 
     it('lists no saved session, says they are sealed, and never asks for a passphrase', async () => {
       const before = records();
@@ -136,7 +132,7 @@ describe.runIf(process.platform !== 'win32')(
       expect(`${result.stdout}${result.stderr}`).not.toMatch(/passphrase/iu);
       expect(result.stderr).toBe('');
       expect(records()).toEqual(before);
-    }, 120_000);
+    });
 
     it('marks the saved sessions of the JSON listing as sealed', async () => {
       const result = await run(['session', 'list', '--format', 'json']);
@@ -147,7 +143,7 @@ describe.runIf(process.platform !== 'win32')(
       expect(listing['savedSealed']).toBe(true);
       expect(listing['live']).toEqual({ status: 'available', processes: [] });
       expect(listing['supervised']).toEqual({ status: 'available', sessions: [] });
-    }, 120_000);
+    });
   },
 );
 
@@ -173,7 +169,6 @@ describe.runIf(process.platform !== 'win32')(
         expect(`${result.stdout}${result.stderr}`).not.toMatch(/passphrase/iu);
         expect(records()).toEqual(before);
       },
-      120_000,
     );
 
     it('keeps the help of `usage`', async () => {
@@ -182,7 +177,7 @@ describe.runIf(process.platform !== 'win32')(
       expect(result.status, result.stderr).toBe(0);
       expect(result.stdout).toContain('Usage: robota usage [options]');
       expect(result.stderr).toBe('');
-    }, 120_000);
+    });
   },
 );
 
@@ -221,6 +216,6 @@ describe.runIf(process.platform !== 'win32')(
       expect(settings.providers['work']?.model).toBe('gpt-test');
       expect(settings.providers['anthropic']).toBeDefined();
       expect(records()).toEqual(before);
-    }, 120_000);
+    });
   },
 );

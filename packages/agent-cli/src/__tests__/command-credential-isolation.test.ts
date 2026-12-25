@@ -184,6 +184,7 @@ describe.runIf(process.platform !== 'win32')(
   () => {
     afterEach(endSourceRuns);
 
+    // Longer than the shared bound: each case is a trust command and up to three runs, all starts from source.
     it('authenticates with the referenced credential but withholds it from a Bash command', async () => {
       const { probe, skillProbe, authorizations, providerTest, runtimeProbe, bashRuntimeProbe } =
         await runScenario({});

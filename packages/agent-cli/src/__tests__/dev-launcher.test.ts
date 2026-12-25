@@ -62,7 +62,7 @@ describe.runIf(process.platform !== 'win32')('scripts/dev/agent', () => {
 
     expect(result.status).toBe(0);
     expect(result.stdout.trim()).toBe(`robota ${version}`);
-  }, 70_000);
+  });
 
   it('completes a prompt and slash command with user Claude domain permissions', async () => {
     const root = mkdtempSync(path.join(tmpdir(), 'test-product-launcher-session-'));
@@ -178,5 +178,6 @@ describe.runIf(process.platform !== 'win32')('scripts/dev/agent', () => {
       await stopTestWorkspaceBroker(state);
       rmSync(root, { recursive: true, force: true });
     }
+    // Longer than the shared bound: a trust command and two runs, each a start from source.
   }, 190_000);
 });

@@ -102,7 +102,7 @@ describe.runIf(process.platform !== 'win32')('acp from source', () => {
     } finally {
       await run.close();
     }
-  }, 90_000);
+  });
 
   it('runs a prompt and a slash command in a workspace the person chose to run Restricted', async () => {
     const run = launch(['--restricted-workspace']);
@@ -148,5 +148,5 @@ describe.runIf(process.platform !== 'win32')('acp from source', () => {
     } finally {
       await expect(run.close()).resolves.toBe(0);
     }
-  }, 120_000);
+  });
 });

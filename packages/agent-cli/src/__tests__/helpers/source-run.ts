@@ -6,6 +6,8 @@
  */
 import { spawn } from 'node:child_process';
 
+import { unlessEnded } from './unless-ended.js';
+
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 
 export interface ISourceRunResult {
@@ -52,11 +54,8 @@ export function spawnSourceRun(
     ended,
     stderr: () => stderr,
     async whileRunning<T>(reply: Promise<T>): Promise<T> {
-      const gone = ended.then(({ status }): never => {
-        throw new Error(`The CLI ended (status ${status}) without answering.`);
-      });
       try {
-        return await Promise.race([reply, gone]);
+        return await unlessEnded(reply, ended);
       } catch (error) {
         throw new Error(`${(error as Error).message}\n${stderr}`, { cause: error });
       }

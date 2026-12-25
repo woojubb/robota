@@ -40,12 +40,12 @@ describe.runIf(process.platform !== 'win32')('a headless start in an untrusted r
     const run = await printRun([]);
     expect(run.status).toBe(1);
     expect(run.stderr).toContain('Workspace trust is required before headless startup');
-  }, 70_000);
+  });
 
   it('is not refused for want of trust when it asked to run Restricted', async () => {
     const run = await printRun(['--restricted-workspace']);
     // It gets past the trust gate; with no provider configured it stops at that instead.
     expect(run.stderr).not.toContain('Workspace trust is required');
     expect(run.stderr).toContain('No provider configuration found');
-  }, 70_000);
+  });
 });

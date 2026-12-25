@@ -104,7 +104,7 @@ describe.runIf(process.platform !== 'win32')(
       const sealed = records();
       expect(sealed).toHaveLength(1);
       expectSealed(sealed[0]!);
-    }, 120_000);
+    });
 
     it('answers with --no-session-persistence and writes no record', async () => {
       clearRecords();
@@ -116,7 +116,7 @@ describe.runIf(process.platform !== 'win32')(
       expect(run.status, run.stderr).toBe(0);
       expect(run.stdout).toContain(ANSWER);
       expect(records()).toHaveLength(0);
-    }, 120_000);
+    });
   },
 );
 
@@ -157,7 +157,7 @@ describe.runIf(process.platform !== 'win32')('acp in secure conversations, from 
     const sealed = records();
     expect(sealed.length).toBeGreaterThan(0);
     for (const record of sealed) expectSealed(record);
-  }, 150_000);
+  });
 });
 
 describe.runIf(process.platform !== 'win32')(
@@ -187,6 +187,6 @@ describe.runIf(process.platform !== 'win32')(
       const sealed = records();
       expect(sealed.length).toBeGreaterThan(0);
       for (const record of sealed) expectSealed(record);
-    }, 150_000);
+    });
   },
 );
