@@ -13,6 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, expect, it } from 'vitest';
 
 import { createTestBinaryEnvironment, createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { stopRegisteredRuntimes } from '../../__tests__/helpers/real-runtime.js';
 import { NO_TIMEOUT, noStartDeadline } from '../../__tests__/helpers/start-deadline.js';
 import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import { listSupervisedSessions, resolveSupervisedDirectory } from '../supervised-session-control.js';
@@ -26,6 +27,8 @@ const noAnswer = fileURLToPath(new URL('../../testing/no-spawner-answer.mjs', im
 const roots: string[] = [];
 const children: ChildProcess[] = [];
 const brokers: ITestBrokerProcess[] = [];
+/** Where a runtime that a child of the test started is registered. */
+const supervisedRoots: string[] = [];
 
 afterEach(async () => {
   for (const child of children.splice(0)) {
@@ -35,8 +38,12 @@ afterEach(async () => {
       await exited;
     }
   }
-  for (const broker of brokers.splice(0)) await broker.close();
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  try {
+    for (const root of supervisedRoots.splice(0)) await stopRegisteredRuntimes(root);
+  } finally {
+    for (const broker of brokers.splice(0)) await broker.close();
+    for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  }
 });
 
 function options(entrypoint = fixture) {
@@ -131,6 +138,8 @@ it('redacts every passed reference from a secure child startup failure', async (
 secureIt('forwards an inherited pair to a secure grandchild and closes its own copy', async ({ signal }) => {
   const { root, env, runtime } = options();
   brokers.push(await startTestRuntimeBroker(runtime));
+  const supervisedRoot = resolveSupervisedDirectory(runtime);
+  supervisedRoots.push(supervisedRoot);
   const forwarder = fileURLToPath(new URL('../../testing/forward-spawner-pair.ts', import.meta.url));
   const child = spawn(process.execPath, ['--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href, '--conditions=product-source', forwarder], { cwd: root, env, stdio: ['ignore', 'ignore', 'pipe', 'ipc', 'pipe'] });
   children.push(child);
@@ -140,7 +149,6 @@ secureIt('forwards an inherited pair to a secure grandchild and closes its own c
   const [pair, [reply]] = await Promise.all([completeSpawnerPair(pipe, NO_TIMEOUT), message]);
   if (typeof reply !== 'object' || reply === null || !('id' in reply) || typeof reply.id !== 'string') throw new Error('Forwarder failed');
   expect(reply).toHaveProperty('pairClosed', true);
-  const supervisedRoot = resolveSupervisedDirectory(runtime);
   const rows = await listSupervisedSessions(supervisedRoot, undefined, { includeGeneration: true, deadline: signal });
   const row = rows.find((item) => item.id === reply.id);
   if (!row?.generation) throw new Error('Forwarded runtime has no generation');

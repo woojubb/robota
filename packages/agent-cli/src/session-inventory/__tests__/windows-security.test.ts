@@ -18,7 +18,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { NodeSessionStore } from '@robota-sdk/agent-session/node';
 import { createProcessMarkers } from '@robota-sdk/agent-os/node-lock';
 
@@ -30,6 +30,7 @@ import {
   readWindowsProcessIdentity,
   readWindowsProcessStartTime,
 } from '@robota-sdk/agent-local-host';
+import { endChild } from '../../__tests__/helpers/real-runtime.js';
 import { readProcessStartTime } from '../../remote-control/local-peer-registry.js';
 
 const SID = 'S-1-5-21-1-2-3-1001';
@@ -100,6 +101,7 @@ describe('Windows daemon security', () => {
       const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
         stdio: 'ignore',
       });
+      onTestFinished(() => endChild(child));
       const pid = child.pid!;
       expect(readWindowsProcessStartTime(pid)).toMatch(/^[0-9]+$/);
       // While its end is being told, this process has not let go of the child yet.

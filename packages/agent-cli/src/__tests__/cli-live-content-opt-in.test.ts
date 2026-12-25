@@ -1,5 +1,5 @@
 import { createTestTelemetryRuntime } from './helpers/product-runtime.js';
-import { openTestHome, removeTestHome, startTestHomeBroker } from './helpers/test-home.js';
+import { openTestHome } from './helpers/test-home.js';
 import { mkdirSync, mkdtempSync, symlinkSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -115,24 +115,20 @@ describe('CLI live content opt-in', () => {
 
   it('masks the workspace by the name the CLI was started with, which its canonical path does not tell', async () => {
     const home = canonicalDirectory(mkdtempSync(join(tmpdir(), 'test-product-cli-live-content-name-')));
-    try {
-      // A second name of the folder, as Windows has a short one for a long name; a junction needs no privilege there.
-      const folder = join(home, 'folder-with-a-long-name');
-      const startedIn = join(home, 'SECOND~1');
-      mkdirSync(folder);
-      symlinkSync(folder, startedIn, 'junction');
-      responseText = 'done';
-      startIn(startedIn, home);
-      await startTestHomeBroker(home);
-      await expect(startCli({ productRuntime: createTestTelemetryRuntime(home), providerDefinitions: [providerDefinition] })).rejects.toThrow('process.exit:0');
+    await openTestHome(home);
+    // A second name of the folder, as Windows has a short one for a long name; a junction needs no privilege there.
+    const folder = join(home, 'folder-with-a-long-name');
+    const startedIn = join(home, 'SECOND~1');
+    mkdirSync(folder);
+    symlinkSync(folder, startedIn, 'junction');
+    responseText = 'done';
+    startIn(startedIn, home);
+    await expect(startCli({ productRuntime: createTestTelemetryRuntime(home), providerDefinitions: [providerDefinition] })).rejects.toThrow('process.exit:0');
 
-      const context = vi.mocked(createConfiguredNodeOtlpLiveTelemetryPort).mock.calls[0]?.[5];
-      if (context === undefined) throw new Error('The CLI gave its telemetry no redaction.');
-      const text = `${join(startedIn, 'a.ts')} ${join(folder, 'a.ts')}`;
-      const masked = join('<workspace>', 'a.ts');
-      expect(prepareLiveContentRedactor(context)(text, 2048, false).text).toBe(`${masked} ${masked}`);
-    } finally {
-      await removeTestHome(home);
-    }
+    const context = vi.mocked(createConfiguredNodeOtlpLiveTelemetryPort).mock.calls[0]?.[5];
+    if (context === undefined) throw new Error('The CLI gave its telemetry no redaction.');
+    const text = `${join(startedIn, 'a.ts')} ${join(folder, 'a.ts')}`;
+    const masked = join('<workspace>', 'a.ts');
+    expect(prepareLiveContentRedactor(context)(text, 2048, false).text).toBe(`${masked} ${masked}`);
   });
 });
