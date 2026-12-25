@@ -77,35 +77,41 @@ describe('resolveGitBranchFromNodeHost', () => {
     },
   );
 
-  itWhereModesHold('resolves a .git directory that can be entered but not listed', () => {
-    const cwd = repository('unlisted', 'unlisted');
-    const gitDir = join(cwd, '.git');
-    chmodSync(gitDir, 0o311);
-    try {
-      expect(() => readdirSync(gitDir)).toThrow(/EACCES/);
-      expect(resolveGitBranchFromNodeHost(cwd)).toBe('unlisted');
-    } finally {
-      chmodSync(gitDir, 0o755);
-    }
-  });
-
-  itWhereModesHold('moves on to the parent past a directory it cannot search', () => {
-    const outer = repository('outer', 'outer');
-    const locked = join(outer, 'locked');
-    const cwd = join(locked, 'inner');
-    mkdirSync(cwd, { recursive: true });
-    // Readable but not searchable: nothing under it can be opened or even looked at.
-    chmodSync(locked, 0o600);
-    try {
-      expect(() => lstatSync(cwd)).toThrow(/EACCES/);
-      expect(resolveGitBranchFromNodeHost(cwd)).toBe('outer');
-    } finally {
-      chmodSync(locked, 0o755);
-    }
-  });
+  itWhereModesHold(
+    'resolves a .git directory that can be entered but not listed (where a mode takes access away)',
+    () => {
+      const cwd = repository('unlisted', 'unlisted');
+      const gitDir = join(cwd, '.git');
+      chmodSync(gitDir, 0o311);
+      try {
+        expect(() => readdirSync(gitDir)).toThrow(/EACCES/);
+        expect(resolveGitBranchFromNodeHost(cwd)).toBe('unlisted');
+      } finally {
+        chmodSync(gitDir, 0o755);
+      }
+    },
+  );
 
   itWhereModesHold(
-    'stops at a .git it cannot read instead of showing an enclosing repository branch',
+    'moves on to the parent past a directory it cannot search (where a mode takes access away)',
+    () => {
+      const outer = repository('outer', 'outer');
+      const locked = join(outer, 'locked');
+      const cwd = join(locked, 'inner');
+      mkdirSync(cwd, { recursive: true });
+      // Readable but not searchable: nothing under it can be opened or even looked at.
+      chmodSync(locked, 0o600);
+      try {
+        expect(() => lstatSync(cwd)).toThrow(/EACCES/);
+        expect(resolveGitBranchFromNodeHost(cwd)).toBe('outer');
+      } finally {
+        chmodSync(locked, 0o755);
+      }
+    },
+  );
+
+  itWhereModesHold(
+    'stops at a .git it cannot read instead of showing an enclosing repository branch (where a mode takes access away)',
     () => {
       const outer = repository('enclosing', 'enclosing');
       const elsewhere = repository('elsewhere', 'elsewhere');
