@@ -9,6 +9,7 @@ import YAML from 'yaml';
 import {
   activeDeployment,
   affectedComponents,
+  gitRepository,
   plan,
   previousDeliverySucceeded,
   previousRun,
@@ -360,163 +361,203 @@ test('only one fully active Worker version with a stamped commit is trusted', as
   }
 });
 
-function git(cwd, ...args) {
-  return execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
-}
-
-function fixture() {
-  const root = mkdtempSync(path.join(tmpdir(), 'delivery-plan-'));
-  git(root, 'init', '-q', '-b', 'main');
-  git(root, 'config', 'user.name', 'Fixture');
-  git(root, 'config', 'user.email', 'fixture@example.test');
-  const write = (file, value) => {
-    const target = path.join(root, file);
-    mkdirSync(path.dirname(target), { recursive: true });
-    writeFileSync(target, value);
+/** A linear history held in memory: each commit is the files it changed on top of its parent. */
+function history() {
+  const commits = new Map();
+  let head;
+  const commit = (changes) => {
+    const id = String(commits.size + 1).padStart(40, '0');
+    commits.set(id, { parent: head, files: { ...commits.get(head)?.files, ...changes } });
+    head = id;
+    return id;
   };
-  for (const entry of manifests().values()) {
-    write(entry.path + '/package.json', JSON.stringify(entry.manifest));
-  }
-  write('.github/workflows/platform-deliver.yml', 'name: Delivery\n');
-  write('packages/cli/src/index.ts', 'export const cli = 1;\n');
-  git(root, 'add', '.');
-  git(root, 'commit', '-qm', 'Initial delivery');
+  const files = (ref) => commits.get(ref).files;
   return {
-    root,
-    write,
-    head: () => git(root, 'rev-parse', 'HEAD'),
-    commit: (message) => {
-      git(root, 'add', '.');
-      git(root, 'commit', '-qm', message);
+    commit,
+    checkout: (ref) => (head = ref),
+    repository: {
+      head: () => head,
+      isAncestor(ancestor, descendant) {
+        for (let id = descendant; id; id = commits.get(id).parent) if (id === ancestor) return true;
+        return false;
+      },
+      blobId: (ref, file) => files(ref)[file],
+      manifestsAt: () => manifests(),
+      changedPaths: (from, to) =>
+        Object.keys({ ...files(from), ...files(to) }).filter(
+          (file) => files(from)[file] !== files(to)[file],
+        ),
     },
   };
 }
 
 test('live commits determine skips, and an older rollback after a successful run forces delivery', async () => {
-  const setup = fixture();
-  const originalCwd = process.cwd();
+  const setup = history();
+  const baseline = setup.commit({
+    '.github/workflows/platform-deliver.yml': 'name: Delivery\n',
+    'packages/cli/src/index.ts': 'export const cli = 1;\n',
+  });
+  const head = setup.commit({ 'packages/cli/src/index.ts': 'export const cli = 2;\n' });
+  const env = {
+    GITHUB_EVENT_NAME: 'push',
+    GITHUB_REF: 'refs/heads/main',
+    GITHUB_RUN_ATTEMPT: '1',
+    GITHUB_SHA: head,
+    GITHUB_RUN_NUMBER: '42',
+    GITHUB_RUN_ID: '4242',
+    GITHUB_REPOSITORY: 'woojubb/robota',
+    DELIVERY_ENV: 'staging',
+  };
+  const successful = (previousHead) => ({
+    run: { ...prior, head_sha: previousHead, updated_at: '2026-12-20T00:02:00Z' },
+    jobs: successfulJobs(),
+  });
+  const readPrevious = async () => successful(baseline);
+  const planned = (commit, previous, deployment) =>
+    plan({ ...env, GITHUB_SHA: commit }, previous, deployment, setup.repository);
+  const live = async () => ({ commit: baseline, created: Date.parse('2026-12-20T00:01:00Z') });
+  assert.deepEqual(await planned(head, readPrevious, live), {
+    ...none,
+    reason: 'verified live staging changes',
+  });
+  const warnings = [];
+  const originalWarn = console.warn;
   try {
-    process.chdir(setup.root);
-    const baseline = setup.head();
-    setup.write('packages/cli/src/index.ts', 'export const cli = 2;\n');
-    setup.commit('Update CLI');
-    const head = setup.head();
-    const env = {
-      GITHUB_EVENT_NAME: 'push',
-      GITHUB_REF: 'refs/heads/main',
-      GITHUB_RUN_ATTEMPT: '1',
-      GITHUB_SHA: head,
-      GITHUB_RUN_NUMBER: '42',
-      GITHUB_RUN_ID: '4242',
-      GITHUB_REPOSITORY: 'woojubb/robota',
-      DELIVERY_ENV: 'staging',
-    };
-    const successful = (previousHead) => ({
-      run: { ...prior, head_sha: previousHead, updated_at: '2026-12-20T00:02:00Z' },
-      jobs: successfulJobs(),
-    });
-    const readPrevious = async () => successful(baseline);
-    const live = async () => ({ commit: baseline, created: Date.parse('2026-12-20T00:01:00Z') });
-    assert.deepEqual(await plan(env, readPrevious, live), {
-      ...none,
-      reason: 'verified live staging changes',
-    });
-    const warnings = [];
-    const originalWarn = console.warn;
-    try {
-      console.warn = (message) => warnings.push(message);
-      assert.deepEqual(
-        await plan(
-          env,
-          async () => {
-            const error = new Error('secret-bearing upstream detail');
-            error.status = 403;
-            throw error;
-          },
-          live,
-        ),
-        {
-          ...all,
-          reason: 'prior delivery or live changes could not be verified',
-        },
-      );
-    } finally {
-      console.warn = originalWarn;
-    }
-    assert.deepEqual(warnings, [
-      'Delivery verification failed at Actions history (HTTP 403); full delivery selected',
-    ]);
-    assert.deepEqual(await plan({ ...env, GITHUB_RUN_ATTEMPT: '2' }), {
-      ...all,
-      reason: 'dispatch or retry',
-    });
-    assert.deepEqual(await plan({ ...env, GITHUB_EVENT_NAME: 'workflow_dispatch' }), {
-      ...all,
-      reason: 'dispatch or retry',
-    });
-    setup.write('scripts/unknown.mjs', 'export {};\n');
-    setup.commit('Change shared script');
-    assert.deepEqual(await plan({ ...env, GITHUB_SHA: setup.head() }, readPrevious, live), {
-      ...all,
-      reason: 'verified live staging changes',
-    });
-    const previousHead = setup.head();
-    setup.write('apps/assistant/src/index.ts', 'export const answer = 1;\n');
-    setup.commit('Update assistant');
-    const currentHead = setup.head();
-    const readLatest = async () => successful(previousHead);
-    const rolledBack = async (name) => ({
-      commit: previousHead,
-      created: Date.parse(name === 'platform' ? '2026-12-20T00:03:00Z' : '2026-12-20T00:01:00Z'),
-    });
-    assert.deepEqual(await plan({ ...env, GITHUB_SHA: currentHead }, readLatest, rolledBack), {
-      ...all,
-      reason: 'prior delivery or live changes could not be verified',
-    });
-    const intact = async () => ({
-      commit: previousHead,
-      created: Date.parse('2026-12-20T00:01:00Z'),
-    });
-    assert.deepEqual(await plan({ ...env, GITHUB_SHA: currentHead }, readLatest, intact), {
-      platform: false,
-      desk: false,
-      assistant: true,
-      reason: 'verified live staging changes',
-    });
+    console.warn = (message) => warnings.push(message);
     assert.deepEqual(
-      await plan({ ...env, GITHUB_SHA: currentHead }, readLatest, async () => {
-        throw new Error('Cloudflare API refused');
-      }),
+      await planned(
+        head,
+        async () => {
+          const error = new Error('secret-bearing upstream detail');
+          error.status = 403;
+          throw error;
+        },
+        live,
+      ),
       {
         ...all,
         reason: 'prior delivery or live changes could not be verified',
       },
     );
-    git(setup.root, 'checkout', '--detach', head);
-    assert.deepEqual(
-      await plan(
-        env,
-        async () => ({
-          run: { ...prior, head_sha: currentHead, updated_at: '2026-12-20T00:02:00Z' },
-          jobs: successfulJobs(),
-        }),
-        live,
-      ),
-      { ...all, reason: 'prior delivery or live changes could not be verified' },
-    );
-    assert.deepEqual(
-      await plan(
-        env,
-        async () => ({
-          run: { ...prior, head_sha: 'f'.repeat(40), updated_at: '2026-12-20T00:02:00Z' },
-          jobs: successfulJobs(),
-        }),
-        live,
-      ),
-      { ...all, reason: 'prior delivery or live changes could not be verified' },
-    );
   } finally {
-    process.chdir(originalCwd);
-    rmSync(setup.root, { recursive: true, force: true });
+    console.warn = originalWarn;
+  }
+  assert.deepEqual(warnings, [
+    'Delivery verification failed at Actions history (HTTP 403); full delivery selected',
+  ]);
+  assert.deepEqual(await plan({ ...env, GITHUB_RUN_ATTEMPT: '2' }), {
+    ...all,
+    reason: 'dispatch or retry',
+  });
+  assert.deepEqual(await plan({ ...env, GITHUB_EVENT_NAME: 'workflow_dispatch' }), {
+    ...all,
+    reason: 'dispatch or retry',
+  });
+  const previousHead = setup.commit({ 'scripts/unknown.mjs': 'export {};\n' });
+  assert.deepEqual(await planned(previousHead, readPrevious, live), {
+    ...all,
+    reason: 'verified live staging changes',
+  });
+  const currentHead = setup.commit({
+    'apps/assistant/src/index.ts': 'export const answer = 1;\n',
+  });
+  const readLatest = async () => successful(previousHead);
+  const rolledBack = async (name) => ({
+    commit: previousHead,
+    created: Date.parse(name === 'platform' ? '2026-12-20T00:03:00Z' : '2026-12-20T00:01:00Z'),
+  });
+  assert.deepEqual(await planned(currentHead, readLatest, rolledBack), {
+    ...all,
+    reason: 'prior delivery or live changes could not be verified',
+  });
+  const intact = async () => ({
+    commit: previousHead,
+    created: Date.parse('2026-12-20T00:01:00Z'),
+  });
+  assert.deepEqual(await planned(currentHead, readLatest, intact), {
+    platform: false,
+    desk: false,
+    assistant: true,
+    reason: 'verified live staging changes',
+  });
+  assert.deepEqual(
+    await planned(currentHead, readLatest, async () => {
+      throw new Error('Cloudflare API refused');
+    }),
+    {
+      ...all,
+      reason: 'prior delivery or live changes could not be verified',
+    },
+  );
+  const rewired = setup.commit({ '.github/workflows/platform-deliver.yml': 'name: Changed\n' });
+  assert.deepEqual(await planned(rewired, readLatest, intact), {
+    ...all,
+    reason: 'prior delivery or live changes could not be verified',
+  });
+  setup.checkout(head);
+  assert.deepEqual(
+    await planned(
+      head,
+      async () => ({
+        run: { ...prior, head_sha: currentHead, updated_at: '2026-12-20T00:02:00Z' },
+        jobs: successfulJobs(),
+      }),
+      live,
+    ),
+    { ...all, reason: 'prior delivery or live changes could not be verified' },
+  );
+  assert.deepEqual(
+    await planned(
+      head,
+      async () => ({
+        run: { ...prior, head_sha: 'f'.repeat(40), updated_at: '2026-12-20T00:02:00Z' },
+        jobs: successfulJobs(),
+      }),
+      live,
+    ),
+    { ...all, reason: 'prior delivery or live changes could not be verified' },
+  );
+});
+
+test('the git adapter reads ancestry, workflow identity, manifests and changes', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'delivery-plan-'));
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+  const write = (file, value) => {
+    const target = path.join(root, file);
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, value);
+  };
+  const commit = () => {
+    git('add', '-A');
+    git('commit', '-qm', 'Change');
+    return git('rev-parse', 'HEAD');
+  };
+  try {
+    git('init', '-q', '-b', 'main');
+    git('config', 'user.name', 'Fixture');
+    git('config', 'user.email', 'fixture@example.test');
+    for (const entry of manifests().values()) {
+      write(entry.path + '/package.json', JSON.stringify(entry.manifest));
+    }
+    write('examples/capabilities/one/package.json', '{"name":"@test/example"}');
+    write('packages/cli/fixtures/deep/package.json', 'not a workspace manifest');
+    write('old.txt', 'moved\n');
+    const first = commit();
+    rmSync(path.join(root, 'old.txt'));
+    write('new name.txt', 'moved\n');
+    const second = commit();
+    const repository = gitRepository(root);
+    assert.equal(repository.head(), second);
+    assert.equal(repository.isAncestor(first, second), true);
+    assert.equal(repository.isAncestor(second, first), false);
+    assert.equal(repository.isAncestor('f'.repeat(40), second), false);
+    assert.equal(repository.blobId(first, 'old.txt'), repository.blobId(second, 'new name.txt'));
+    assert.deepEqual(
+      [...repository.manifestsAt(second).values()].map((entry) => entry.path).sort(),
+      [...[...manifests().values()].map((entry) => entry.path), 'examples/capabilities/one'].sort(),
+    );
+    assert.deepEqual(repository.changedPaths(first, second).sort(), ['new name.txt', 'old.txt']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });
