@@ -25,6 +25,7 @@ import { createCaseTurns } from '../turns.js';
 import { createCaseAnswerSnapshots, queueCaseTurn } from '../answering.js';
 import { createGoalRunner } from '../../goals/runner.js';
 import { heldReply, reachedBy } from '../../testing/held-run.js';
+import { programArgs } from '../../testing/program.js';
 import { offeredTools } from '../../testing/scripted-model.js';
 import { startHarness } from '../../testing/harness.js';
 
@@ -162,7 +163,6 @@ const everyGoal = (kind: Omit<IRunKind, 'owns'>): readonly IRunKind[] => [
 
 describe('the agent takes a turn on a case once its question is answered', () => {
   it('recovers an answer when saving its feed card fails', async () => {
-    if (process.platform === 'win32') return;
     harness = await startHarness();
     const other = await startHarness({ stateDir: harness.stateDir });
     try {
@@ -192,7 +192,6 @@ describe('the agent takes a turn on a case once its question is answered', () =>
   });
 
   it('reports a conflict when a retry differs from the answer that was already saved', async () => {
-    if (process.platform === 'win32') return;
     harness = await startHarness();
     const { opened, item } = await asked(harness);
     const { goals } = harness.capabilities;
@@ -207,7 +206,6 @@ describe('the agent takes a turn on a case once its question is answered', () =>
   });
 
   it('keeps a live answer owner when another agent recovers its queue', async () => {
-    if (process.platform === 'win32') return;
     harness = await startHarness();
     const other = await startHarness({ stateDir: harness.stateDir });
     try {
@@ -234,7 +232,6 @@ describe('the agent takes a turn on a case once its question is answered', () =>
   it.each(['note', 'close'] as const)(
     'does not invent an answer when the case write failed before a later %s',
     async (change) => {
-      if (process.platform === 'win32') return;
       harness = await startHarness();
       const { opened, item } = await asked(harness);
       const { cases, goals } = harness.capabilities;
@@ -257,7 +254,6 @@ describe('the agent takes a turn on a case once its question is answered', () =>
   );
 
   it('preserves later notes while recovering an accepted answer', async () => {
-    if (process.platform === 'win32') return;
     harness = await startHarness();
     const other = await startHarness({ stateDir: harness.stateDir });
     let closed = false;
@@ -286,7 +282,6 @@ describe('the agent takes a turn on a case once its question is answered', () =>
   });
 
   it('keeps a later closing when recovering a case answer whose feed write failed', async () => {
-    if (process.platform === 'win32') return;
     harness = await startHarness();
     const { opened, item } = await asked(harness);
     const { cases, goals } = harness.capabilities;
@@ -306,7 +301,6 @@ describe('the agent takes a turn on a case once its question is answered', () =>
   });
 
   it('recovers an answered card if the preceding case write was lost', async () => {
-    if (process.platform === 'win32') return;
     harness = await startHarness();
     const { opened, item } = await asked(harness);
     const { cases, goals } = harness.capabilities;
@@ -331,7 +325,6 @@ describe('the agent takes a turn on a case once its question is answered', () =>
   });
 
   it('does not recreate a stopped case goal from an unfinished answer record', async () => {
-    if (process.platform === 'win32') return;
     const root = mkdtempSync(join(tmpdir(), 'personal-answer-stop-'));
     try {
       harness = await startHarness({ stateDir: root });
@@ -410,7 +403,7 @@ describe('the agent takes a turn on a case once its question is answered', () =>
       harness = undefined;
       rmSync(root, { recursive: true, force: true });
     }
-  }, 20_000);
+  });
 
   it('does not repeat a completed case turn when shutdown waits for its records', async () => {
     const root = mkdtempSync(join(tmpdir(), 'personal-answer-completed-'));
@@ -463,10 +456,9 @@ describe('the agent takes a turn on a case once its question is answered', () =>
       harness = undefined;
       rmSync(root, { recursive: true, force: true });
     }
-  }, 20_000);
+  });
 
   it('retries a completed case report on its live owner while another agent remains active', async () => {
-    if (process.platform === 'win32') return;
     harness = await startHarness();
     const other = await startHarness({ stateDir: harness.stateDir });
     let release!: () => void;
@@ -508,10 +500,9 @@ describe('the agent takes a turn on a case once its question is answered', () =>
       release();
       await other.close();
     }
-  }, 20_000);
+  });
 
   it('isolates a damaged answer record from other goals and a restart', async () => {
-    if (process.platform === 'win32') return;
     const root = mkdtempSync(join(tmpdir(), 'personal-answer-damaged-'));
     try {
       harness = await startHarness({ stateDir: root });
@@ -552,7 +543,6 @@ describe('the agent takes a turn on a case once its question is answered', () =>
   });
 
   it('does not let an unrelated damaged record block stopping a case goal', async () => {
-    if (process.platform === 'win32') return;
     harness = await startHarness();
     const { opened, item } = await asked(harness);
     const { goals } = harness.capabilities;
@@ -574,7 +564,6 @@ describe('the agent takes a turn on a case once its question is answered', () =>
   });
 
   it('refuses a recovery record whose saved answer differs from the case history', async () => {
-    if (process.platform === 'win32') return;
     harness = await startHarness();
     const { opened, item } = await asked(harness);
     const { cases, goals } = harness.capabilities;
@@ -595,7 +584,6 @@ describe('the agent takes a turn on a case once its question is answered', () =>
   it.each(['feed', 'queue'] as const)(
     'recovers one read-only turn after the answer owner exits during %s',
     async (phase) => {
-      if (process.platform === 'win32') return;
       const root = mkdtempSync(join(tmpdir(), 'personal-answer-process-'));
       const harnessUrl = new URL('../../testing/harness.ts', import.meta.url).href;
       const program = `
@@ -614,13 +602,9 @@ describe('the agent takes a turn on a case once its question is answered', () =>
         await h.capabilities.api({ method: 'POST', path: '/feed/' + item.id + '/answer',
           segments: ['feed', item.id, 'answer'], query: new URLSearchParams(), body: { choice: 'No' } });
       `;
-      const child = spawn(
-        process.execPath,
-        ['--import', 'tsx', '--input-type=module', '-e', program],
-        {
-          stdio: ['ignore', 'pipe', 'pipe'],
-        },
-      );
+      const child = spawn(process.execPath, programArgs(program), {
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
       const ended = new Promise<void>((resolve) => child.once('exit', () => resolve()));
       let errors = '';
       child.stderr!.on('data', (chunk: Buffer) => {
@@ -657,7 +641,6 @@ describe('the agent takes a turn on a case once its question is answered', () =>
         rmSync(root, { recursive: true, force: true });
       }
     },
-    20_000,
   );
 
   it('runs read-only with only the tools to look and keep the case, then notes and asks a follow-up', async () => {

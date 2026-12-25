@@ -28,14 +28,12 @@ import { createSideChatBook } from '../../conversations/side-chats.js';
 import { LOCK_FOLDER, createStateFiles } from '../../base/host/node/state-files.js';
 import { describeReply, expectGolden, scrub, stateNames } from '../../testing/api-probe.js';
 import { startHarness } from '../../testing/harness.js';
+import { createLockWaits } from '../../testing/lock-waits.js';
 
 import type { IApiReply, IHarness } from '../../testing/harness.js';
 import { createUnitActivity } from '../../base/unit/activity.js';
 
 const WAIT_STEP_MS = 50;
-/** The real timer, taken before any test fakes the global one: the real work between two waiting steps needs real time. */
-const realSetTimeout = globalThis.setTimeout;
-const REAL_LIMIT_MS = 40_000;
 /** The wait of the shared lock, of the connector settings lock and of the agent startup lock. */
 const WAIT_MS = 100 * WAIT_STEP_MS;
 /** The wait for the lock of one connector's settings. */
@@ -133,39 +131,6 @@ async function finishedAt(start: () => Promise<unknown>, ms: number): Promise<IF
     await vi.advanceTimersByTimeAsync(1);
     expect(finished(), `not finished at ${ms} ms`).toBeDefined();
     return finished()!;
-  } finally {
-    vi.useRealTimers();
-  }
-}
-
-/**
- * Runs a call through the whole agent, where other work between its steps takes real time: the fake clock
- * moves by one waiting step only while a waiting timer is pending, so the real work before and between the
- * waits (file system calls take longer on some machines) never uses up the time the lock may wait. The time the
- * lock waited is returned.
- */
-async function finishedWithin(
-  start: () => Promise<unknown>,
-  limitMs: number,
-): Promise<{ readonly finished: IFinished; readonly elapsedMs: number }> {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  try {
-    const finished = watch(start);
-    let elapsedMs = 0;
-    const began = performance.now();
-    while (
-      finished() === undefined &&
-      elapsedMs < limitMs &&
-      performance.now() - began < REAL_LIMIT_MS
-    ) {
-      if (vi.getTimerCount() > 0) {
-        await vi.advanceTimersByTimeAsync(WAIT_STEP_MS);
-        elapsedMs += WAIT_STEP_MS;
-      }
-      await new Promise<void>((resolve) => realSetTimeout(resolve, 1));
-    }
-    expect(finished(), `not finished within ${limitMs} ms of waiting`).toBeDefined();
-    return { finished: finished()!, elapsedMs };
   } finally {
     vi.useRealTimers();
   }
@@ -459,7 +424,9 @@ describe('the stores that take a lock', () => {
 
 describe('what a request ends with when it reaches a lock that is held', () => {
   it('answers each route with the status of the error its lock throws', async () => {
+    const waits = createLockWaits();
     harness = await startHarness({
+      lockSleep: waits.sleep,
       // No Chromium and no network are assumed: a recording must not depend on the machine it was made on.
       browserAvailable: () => false,
       connectorRegistryUrl: null,
@@ -524,8 +491,9 @@ describe('what a request ends with when it reaches a lock that is held', () => {
     const results: Record<string, unknown> = {};
     const waited: Record<string, boolean> = {};
     /**
-     * One request with a lock held, recorded under `label`; `waited` says whether it waited the lock out. The
-     * lock is named as `folder/name`, the folder inside the state directory.
+     * One request with a lock held, recorded under `label`; `waited` says whether it waited the lock out: each
+     * wait it asks for ends at once, and what it asked for in all is what it would have waited. The lock is
+     * named as `folder/name`, the folder inside the state directory.
      */
     const whileHeld = async (
       label: string,
@@ -535,15 +503,13 @@ describe('what a request ends with when it reaches a lock that is held', () => {
       body?: unknown,
     ): Promise<void> => {
       const release = hold(join(state, dirname(lock)), basename(lock));
+      const askedFor = waits.skip();
       try {
-        const { finished, elapsedMs } = await finishedWithin(
-          () => reply(method, path, body),
-          2 * CONNECTOR_WAIT_MS,
+        results[label] = await reply(method, path, body).then(
+          (answered) => describeReply(answered, { scrub: stateNames(state), mask: ids }),
+          (error: unknown) => ({ thrown: factsOf(error, state) }),
         );
-        results[label] = finished.ok
-          ? describeReply(finished.value as IApiReply, { scrub: stateNames(state), mask: ids })
-          : { thrown: factsOf(finished.error, state) };
-        waited[label] = elapsedMs >= WAIT_MS;
+        waited[label] = askedFor.reduce((sum, ms) => sum + ms, 0) >= WAIT_MS;
       } finally {
         release();
       }
@@ -606,5 +572,5 @@ describe('what a request ends with when it reaches a lock that is held', () => {
     });
 
     await expectGolden({ ...results, '~waitedOutTheLock': waited }, 'shared-lock-routes');
-  }, 60_000);
+  });
 });

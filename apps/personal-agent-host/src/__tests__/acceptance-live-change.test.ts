@@ -241,7 +241,8 @@ describe('the section selection', () => {
     spawnSync('node', [FIXTURE_SCRIPT], {
       env: { ...process.env, ACCEPTANCE_ONLY: only },
       encoding: 'utf8',
-      timeout: 20_000,
+      // The runner cannot end a call that blocks it, so this one ends when a hanging case would.
+      timeout: 120_000,
     });
 
   it('stops a misspelt section before anything is installed, instead of running none and passing', () => {

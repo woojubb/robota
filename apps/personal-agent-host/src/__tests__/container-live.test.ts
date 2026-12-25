@@ -78,6 +78,7 @@ if (LIVE) {
   beforeAll(async () => {
     liveImageId = await runtime().resolveImage(IMAGE);
   });
+  // Starting a unit waits until it is healthy, and that wait alone is given two minutes above.
   vi.setConfig({ testTimeout: 240_000, hookTimeout: 240_000 });
   describeRuntimePortContract('container backend on the local engine', () => withKey(runtime()), {
     specFor: spec,
@@ -123,7 +124,7 @@ if (LIVE) {
         engine,
         installId,
         { image: GUARD_IMAGE, entrypoint: ['cat', '/proc/net/route'], network: 'host' },
-        30_000,
+        120_000,
       );
       // The engine host's own subnet, not one of the engine's bridges, when there is one.
       const candidates = parseHostRoutes(probe.output).filter(
@@ -199,9 +200,9 @@ if (LIVE) {
         network: 'host',
         capAdd: ['NET_ADMIN'],
       },
-      30_000,
+      120_000,
     ).catch(() => undefined);
-  }, 120_000);
+  });
 } else {
   describe.skip('container backend on the local engine (set PERSONAL_AGENT_HOST_LIVE_ENGINE=1)', () =>
     undefined);

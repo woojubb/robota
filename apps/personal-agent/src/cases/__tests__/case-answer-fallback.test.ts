@@ -100,7 +100,7 @@ it('recovers a later answer on the Windows path after a temporary queue failure'
     await model.close();
     rmSync(root, { recursive: true, force: true });
   }
-}, 20_000);
+});
 
 it('recovers an accepted Windows-path answer after a normal restart', async () => {
   const root = mkdtempSync(join(tmpdir(), 'personal-answer-fallback-restart-'));
@@ -176,4 +176,4 @@ it('recovers an accepted Windows-path answer after a normal restart', async () =
     await model.close();
     rmSync(root, { recursive: true, force: true });
   }
-}, 20_000);
+});

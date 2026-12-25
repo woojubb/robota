@@ -211,10 +211,10 @@ describe.skipIf(chromium === undefined)('the personal agent browser', () => {
   });
 
   it('survives a page whose resources sit on a host that does not answer', async () => {
-    const dead = createServer();
+    // It hangs up on everyone and keeps its port, which a closed server would leave to the next one.
+    const dead = createServer().on('connection', (socket) => socket.destroy());
     await new Promise<void>((resolve) => dead.listen(0, '127.0.0.1', () => resolve()));
     const deadHost = `127.0.0.1:${(dead.address() as AddressInfo).port}`;
-    await new Promise<void>((resolve) => dead.close(() => resolve()));
     const server = createServer((_req, res) => {
       res
         .writeHead(200, { 'content-type': 'text/html' })
@@ -233,6 +233,7 @@ describe.skipIf(chromium === undefined)('the personal agent browser', () => {
     } finally {
       await browser.close();
       await new Promise<void>((resolve) => server.close(() => resolve()));
+      await new Promise<void>((resolve) => dead.close(() => resolve()));
       rmSync(profileDir, { recursive: true, force: true });
     }
   });
