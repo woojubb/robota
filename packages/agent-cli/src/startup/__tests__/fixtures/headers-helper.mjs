@@ -1,6 +1,6 @@
 // A header helper for tests. The first argument picks the behaviour.
 import { spawn } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { openSync, readFileSync, writeFileSync, writeSync } from 'node:fs';
 
 const mode = process.argv[2] ?? 'ok';
 
@@ -35,10 +35,13 @@ if (mode === 'ok') {
 } else if (mode === 'large') {
   process.stdout.write('x'.repeat(70 * 1024));
 } else if (mode === 'hang') {
-  // Leaves a grandchild behind, recording its pid, to prove the whole tree is killed.
-  const grandchild = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
-    stdio: 'ignore',
+  // Leaves a grandchild behind, to prove the whole tree is killed. Both processes hold the test's
+  // pipe open, so the pipe ends only once both are gone. The line in it says the tree is up and
+  // names the group it runs in.
+  const report = openSync(process.argv[3], 'w');
+  spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+    stdio: ['ignore', 'ignore', 'ignore', report],
   });
-  writeFileSync(process.argv[3], String(grandchild.pid));
+  writeSync(report, `${process.pid}\n`);
   setInterval(() => {}, 1000);
 }
