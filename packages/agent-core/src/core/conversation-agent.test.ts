@@ -182,6 +182,16 @@ function createConfig(overrides: Partial<IAgentConfig> = {}): IAgentConfig {
   };
 }
 
+/**
+ * The whole run and disposal of an agent nothing holds back. A run on its way to the provider, or a
+ * disposal, has fewer steps to take: started before this, it is there by the end unless it is held.
+ */
+async function anotherAgentRunsAndCloses(): Promise<void> {
+  const agent = new ConversationAgent(createConfig());
+  await agent.run('Elsewhere');
+  await agent.destroy();
+}
+
 describe('ConversationAgent Core', () => {
   afterEach(() => {
     vi.clearAllMocks();
@@ -587,29 +597,37 @@ describe('ConversationAgent Core', () => {
     );
 
     it('should hold the run slot until runStream is fully consumed', async () => {
-      const provider = new TrackingProvider();
-      const agent = new ConversationAgent(createConfig({ aiProviders: [provider] }));
+      const order: string[] = [];
+      class RecordingProvider extends TrackingProvider {
+        override async chat(
+          messages: TUniversalMessage[],
+          options?: IChatOptions,
+        ): Promise<TUniversalMessage> {
+          order.push(`provider asked: ${messages.at(-1)?.content}`);
+          return super.chat(messages, options);
+        }
+      }
+      const agent = new ConversationAgent(createConfig({ aiProviders: [new RecordingProvider()] }));
 
       const iterator = agent.runStream('Stream first')[Symbol.asyncIterator]();
       await iterator.next(); // stream is now mid-consumption and owns the slot
 
-      let queuedCompleted = false;
-      const queuedRun = agent.run('Queued behind stream').then((response) => {
-        queuedCompleted = true;
-        return response;
-      });
-
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      expect(queuedCompleted).toBe(false);
-      expect(provider.chatCalls).toHaveLength(1);
+      const queuedRun = agent.run('Queued behind stream');
+      await anotherAgentRunsAndCloses();
 
       // Drain the stream — completion releases the slot to the queued run.
+      order.push('rest of the stream consumed');
       let next = await iterator.next();
       while (!next.done) {
         next = await iterator.next();
       }
 
       await expect(queuedRun).resolves.toBe('Response to: Queued behind stream');
+      expect(order).toEqual([
+        'provider asked: Stream first',
+        'rest of the stream consumed',
+        'provider asked: Queued behind stream',
+      ]);
     });
   });
 
@@ -1248,21 +1266,33 @@ describe('ConversationAgent Core', () => {
 
     it('destroy() awaits the run-queue tail (in-flight run settles first)', async () => {
       const order: string[] = [];
-      class SlowProvider extends TrackingProvider {
+      let reportEntered!: () => void;
+      const entered = new Promise<void>((resolve) => {
+        reportEntered = resolve;
+      });
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      class GatedProvider extends TrackingProvider {
         override async chat(
           messages: TUniversalMessage[],
           options?: IChatOptions,
         ): Promise<TUniversalMessage> {
-          await new Promise((r) => setTimeout(r, 60));
+          reportEntered();
+          await gate;
           order.push('run-settled');
           return super.chat(messages, options);
         }
       }
-      const agent = new ConversationAgent(createConfig({ aiProviders: [new SlowProvider()] }));
+      const agent = new ConversationAgent(createConfig({ aiProviders: [new GatedProvider()] }));
 
       const running = agent.run('slow');
-      await new Promise((r) => setTimeout(r, 10));
-      await agent.destroy().then(() => order.push('destroy-settled'));
+      await entered;
+      const destroyed = agent.destroy().then(() => order.push('destroy-settled'));
+      await anotherAgentRunsAndCloses();
+      release();
+      await destroyed;
       await running;
 
       expect(order).toEqual(['run-settled', 'destroy-settled']);

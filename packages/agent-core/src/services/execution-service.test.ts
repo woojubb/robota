@@ -148,6 +148,7 @@ describe('ExecutionService', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.clearAllMocks();
   });
 
@@ -946,33 +947,22 @@ describe('ExecutionService', () => {
       expect(result.error).toBe(proseError);
     });
 
-    // Timings are in milliseconds and are raced against REAL timers, so the margin between a delta
-    // and the deadline it refreshes is the whole test. The original spacing — deltas at 10ms and
-    // 25ms against a 30ms idle timeout, resolving at 40ms — left 15ms of slack, and a loaded CI
-    // runner ate it: this failed in `release-grade verification` with `expected false to be true`
-    // while passing locally every time. The ratios below are identical and every interval is 10x
-    // longer, so the same behaviour is exercised with 150ms of slack instead of 15ms. The test
-    // still finishes in well under a second.
     it('should refresh provider idle timeout when streaming deltas arrive', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       const streamed = 'still working';
-      mockProvider.chat = vi.fn(
-        (_messages: TUniversalMessage[], options?: IChatOptions) =>
-          new Promise<TUniversalMessage>((resolve) => {
-            setTimeout(() => options?.onTextDelta?.('still '), 100);
-            setTimeout(() => options?.onTextDelta?.('working'), 250);
-            setTimeout(() => {
-              resolve({
-                id: 'msg-streaming',
-                role: 'assistant',
-                content: streamed,
-                state: 'complete' as const,
-                timestamp: new Date(),
-              });
-            }, 400);
-          }),
-      );
+      let enter!: (options: IChatOptions) => void;
+      const entered = new Promise<IChatOptions>((resolve) => {
+        enter = resolve;
+      });
+      let answer!: (reply: TUniversalMessage) => void;
+      mockProvider.chat = vi.fn((_messages: TUniversalMessage[], options?: IChatOptions) => {
+        enter(options ?? {});
+        return new Promise<TUniversalMessage>((resolve) => {
+          answer = resolve;
+        });
+      });
 
-      const result = await executionService.execute(
+      const running = executionService.execute(
         'Hello',
         [],
         {
@@ -989,6 +979,21 @@ describe('ExecutionService', () => {
           conversationId: 'provider-timeout-refresh-test',
         },
       );
+      const { onTextDelta } = await entered;
+      // Each silence ends one millisecond short of the timeout; together they last far longer.
+      await vi.advanceTimersByTimeAsync(299);
+      onTextDelta?.('still ');
+      await vi.advanceTimersByTimeAsync(299);
+      onTextDelta?.('working');
+      await vi.advanceTimersByTimeAsync(299);
+      answer({
+        id: 'msg-streaming',
+        role: 'assistant',
+        content: streamed,
+        state: 'complete' as const,
+        timestamp: new Date(),
+      });
+      const result = await running;
 
       expect(result.success).toBe(true);
       expect(result.response).toBe(streamed);

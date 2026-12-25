@@ -19,23 +19,26 @@ it.each(['resolve', 'reject'] as const)(
               timestamp: new Date(),
             });
     });
-    let completed = false;
-    const work = callProviderWithIdleTimeout(
-      async () => held,
-      [],
-      { signal: controller.signal },
-      undefined,
-      true,
-    )
-      .catch((error: unknown) => error)
-      .finally(() => {
-        completed = true;
-      });
+    const order: string[] = [];
+    const call = (label: string, awaitSettlement: boolean): Promise<unknown> =>
+      callProviderWithIdleTimeout(
+        async () => held,
+        [],
+        { signal: controller.signal },
+        undefined,
+        awaitSettlement,
+      )
+        .catch((error: unknown) => error)
+        .finally(() => order.push(label));
+    // The prompt call is cancelled second: a joined call that did not wait would settle before it.
+    const joined = call('joined call settled', true);
+    const prompt = call('prompt call settled', false);
     controller.abort();
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(completed).toBe(false);
+    await prompt;
+    order.push('provider released');
     release();
-    expect(await work).toMatchObject({ name: 'AbortError' });
+    expect(await joined).toMatchObject({ name: 'AbortError' });
+    expect(order).toEqual(['prompt call settled', 'provider released', 'joined call settled']);
   },
 );
 
@@ -75,33 +78,22 @@ it('does not lose a synchronous provider-triggered cancellation', async () => {
 
 it('joins provider settlement after an idle timeout without replacing that error', async () => {
   let release!: () => void;
-  let observeAbort!: () => void;
-  const aborted = new Promise<void>((resolve) => {
-    observeAbort = resolve;
-  });
   const held = new Promise<TUniversalMessage>((_resolve, reject) => {
     release = () => reject(new Error('late'));
   });
-  let completed = false;
-  const work = callProviderWithIdleTimeout(
-    async (_messages, options) => {
-      options.signal?.addEventListener('abort', observeAbort, { once: true });
-      return held;
-    },
-    [],
-    {},
-    10,
-    true,
-  )
-    .catch((error: unknown) => error)
-    .finally(() => {
-      completed = true;
-    });
-  await aborted;
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  expect(completed).toBe(false);
+  const order: string[] = [];
+  const call = (label: string, awaitSettlement: boolean): Promise<unknown> =>
+    callProviderWithIdleTimeout(async () => held, [], {}, 10, awaitSettlement)
+      .catch((error: unknown) => error)
+      .finally(() => order.push(label));
+  // The prompt call times out second: a joined call that did not wait would settle before it.
+  const joined = call('joined call settled', true);
+  const prompt = call('prompt call settled', false);
+  expect(await prompt).toMatchObject({ message: 'Provider call idle timeout after 10ms' });
+  order.push('provider released');
   release();
-  expect(await work).toMatchObject({ message: 'Provider call idle timeout after 10ms' });
+  expect(await joined).toMatchObject({ message: 'Provider call idle timeout after 10ms' });
+  expect(order).toEqual(['prompt call settled', 'provider released', 'joined call settled']);
 });
 
 it('treats a streamed reasoning delta as provider activity for the idle timeout', async () => {
