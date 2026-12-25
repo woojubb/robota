@@ -81,14 +81,25 @@ const noIngress = {
 async function sessions(
   approver: IOperatorApprover | undefined,
   maxBytes?: number,
-): Promise<{ a: IPeerMessaging; b: IPeerMessaging; reports: string[] }> {
+): Promise<{
+  a: IPeerMessaging;
+  b: IPeerMessaging;
+  reports: string[];
+  firstReport: Promise<void>;
+}> {
   const reports: string[] = [];
+  // The receiver reports after the sender has its answer.
+  let reported: () => void = () => undefined;
+  const firstReport = new Promise<void>((resolve) => (reported = resolve));
   const b = await startLocalPeerMessaging({
     guardedDirectory,
     sessionId: 'B',
     ingress: noIngress,
     list: alive,
-    report: (message) => reports.push(message),
+    report: (message) => {
+      reports.push(message);
+      reported();
+    },
     files: {
       root: path.join(homeB, '.test-product'),
       ...(approver !== undefined ? { approver } : {}),
@@ -102,7 +113,7 @@ async function sessions(
     list: alive,
   });
   open.push(a, b);
-  return { a, b, reports };
+  return { a, b, reports, firstReport };
 }
 
 async function prepared(name: string, content: string): Promise<IOutgoingFile> {
@@ -124,7 +135,7 @@ const quarantine = (): string => path.join(homeB, '.test-product', 'peer-files',
 describe('file transfer between two sessions on one host', () => {
   it('delivers a verified copy into the receiver quarantine, and says only name, size and hash', async () => {
     const approver = operator(true);
-    const { a, reports } = await sessions(approver);
+    const { a, reports, firstReport } = await sessions(approver);
     const content = 'hello from A\n'.repeat(5_000);
     const file = await prepared('notes.txt', content);
 
@@ -142,7 +153,8 @@ describe('file transfer between two sessions on one host', () => {
     });
     const sha256 = createHash('sha256').update(content).digest('hex');
     expect(approver.asked[0]?.summary).toContain(sha256);
-    await expect.poll(() => reports.length).toBe(1);
+    await firstReport;
+    expect(reports).toHaveLength(1);
     expect(reports[0]).toContain(`notes.txt, ${content.length} bytes, sha256 ${sha256}`);
     expect(reports[0]).not.toContain('hello from A');
     // Nothing but the kept file is left: no partial content under any name.
