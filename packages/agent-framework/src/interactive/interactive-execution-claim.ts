@@ -9,11 +9,22 @@ export interface IExecutionClaim {
 export class InteractiveExecutionClaimOwner {
   private pendingSubmissions = 0;
   private activeClaim: IExecutionClaim | undefined;
+  private released: Promise<void> = Promise.resolve();
+  private announceRelease: (() => void) | undefined;
 
   constructor(private readonly whileHeldCleanup: ReadonlyArray<() => void>) {}
 
   get active(): boolean {
     return this.activeClaim !== undefined;
+  }
+
+  /**
+   * Resolves once the turn that runs now has ended with all that finalizes it, and at once when none
+   * runs. Only a turn is followed: a foreground command has no signal that stops it, and it may be
+   * what waits here.
+   */
+  get turnEnded(): Promise<void> {
+    return this.activeClaim?.kind === 'prompt' ? this.released : Promise.resolve();
   }
 
   /**
@@ -39,6 +50,9 @@ export class InteractiveExecutionClaimOwner {
     }
     const claim = { id: Symbol(kind), kind };
     this.activeClaim = claim;
+    this.released = new Promise((resolve) => {
+      this.announceRelease = resolve;
+    });
     return claim;
   }
 
@@ -57,6 +71,7 @@ export class InteractiveExecutionClaimOwner {
     // Release and handoff are adjacent synchronous operations, so a public submission cannot
     // acquire ahead of the already queued head.
     this.activeClaim = undefined;
+    this.announceRelease?.();
     afterRelease();
     if (cleanupError !== undefined) throw cleanupError;
   }

@@ -11,6 +11,7 @@ import type { IPromptTurnContext } from '../interactive-session-prompt.js';
 
 function turnContext(session: object): IPromptTurnContext {
   return {
+    stop: new AbortController().signal,
     getSession: () => session as Session,
     getCwd: () => '/tmp',
     getProjectAccess: () => createRestrictedWorkspaceProjectAccess('identity-unavailable'),
