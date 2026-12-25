@@ -26,6 +26,7 @@ import {
   type IMonitorUiServer,
 } from './serve-monitor-ui.js';
 import { settleOnServeTransportFailure } from './serve-transport-failure.js';
+import { webSocketListeningLine } from './websocket-listening-line.js';
 import { createExternalEventAuditRing } from '../external-events/external-event-audit-ring.js';
 import {
   createExternalEventHttpHost,
@@ -624,8 +625,13 @@ export async function runServeMode(opts: IServeModeOptions): Promise<void> {
     }).catch((error: unknown) => {
       throw observerStartFailure(error, opts.observer) ?? error;
     });
-    // The listener is bound once the host has started. The token is the operator's own and is
-    // never printed.
+    // The listeners are bound once the host has started. A token is never printed: of the URL that
+    // carries it only the port is taken. A supervised runtime says it is ready on its own channel, and
+    // its launcher shows whatever it wrote to stderr as the reason of a start that failed.
+    const webSocketPort = /^ws:\/\/127\.0\.0\.1:(\d+)/u.exec(opts.getMonitorWsUrl?.() ?? '')?.[1];
+    if (webSocketPort !== undefined && args.supervisedSessionId === undefined) {
+      process.stderr.write(`${webSocketListeningLine(Number(webSocketPort))}\n`);
+    }
     const observerPort = opts.observer?.boundPort();
     if (observerPort !== undefined) {
       process.stderr.write(`Observer listening on ws://127.0.0.1:${observerPort} (read-only)\n`);

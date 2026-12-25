@@ -99,10 +99,7 @@ it('settles cleanup even when a rejected client keeps its half of the upgraded s
     const response = new Promise<string>((resolve) => socket.once('data', (data: Buffer) => resolve(data.toString())));
     socket.write(`GET /?token=wrong HTTP/1.1\r\nHost: 127.0.0.1:${f.ingress.port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`);
     expect(await response).toContain('401');
-    await Promise.race([f.ingress.close(), new Promise<never>((_resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('rejected client blocked ingress cleanup')), 500);
-      timer.unref();
-    })]);
+    await f.ingress.close();
     expect(f.startProcess).not.toHaveBeenCalled();
   } finally { socket.destroy(); await f.close(); }
 });

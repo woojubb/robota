@@ -3,6 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { WebSocket } from 'ws';
 import { Sandbox } from 'e2b/dist/index.mjs';
 import {
   cleanupTestProductRuntimes,
@@ -17,15 +18,39 @@ import {
   decodeHostedWorkerExecutionConfig,
   verifyHostedWorkerAccess,
 } from '../hosted-worker-execution-config.js';
+import type { IHostedRuntimeClock } from '../hosted-runtime-types.js';
 
 afterEach(() => {
   vi.restoreAllMocks();
   cleanupTestProductRuntimes();
 });
 
-async function fixture() {
-  const signed = await hostedFixture();
-  const admission = await admitHostedRuntime({ environment: signed.environment, resume: false });
+/** A clock that stands at `at`; its timers run only when the test fires them. */
+function heldClock(at: number) {
+  const timers = new Map<number, () => void>();
+  let last = 0;
+  return {
+    now: () => at,
+    setTimeout: (callback: () => void) => {
+      timers.set(++last, callback);
+      return last;
+    },
+    clearTimeout: (timer: Parameters<IHostedRuntimeClock['clearTimeout']>[0]) => {
+      timers.delete(Number(timer));
+    },
+    fireAll: () => {
+      for (const callback of [...timers.values()]) callback();
+    },
+  };
+}
+
+async function fixture(clock?: IHostedRuntimeClock) {
+  const signed = await hostedFixture(clock === undefined ? {} : { now: clock.now });
+  const admission = await admitHostedRuntime({
+    environment: signed.environment,
+    resume: false,
+    clock,
+  });
   if (!admission) throw new Error('fixture did not admit');
   const product = Object.entries(createTestProductEnvironment('cedar'))
     .map(([key, value]) => `${key}=${value}`)
@@ -39,7 +64,7 @@ async function fixture() {
     broker: admission.config.broker.resource,
     endpoint: new URL('/v1', admission.config.broker.endpoint).href,
     token: 'synthetic-task-credential',
-    issuedAt: Date.now(),
+    issuedAt: clock?.now() ?? Date.now(),
     expiresAt: admission.expiresAt,
   });
   const config = {
@@ -74,11 +99,17 @@ async function fixture() {
   };
   const run = vi.fn(
     async (
-      _command: string,
-      options?: { background?: boolean; onStdout?: (data: string) => void },
+      command: string,
+      options?: {
+        background?: boolean;
+        onStdout?: (data: string) => void;
+        onStderr?: (data: string) => void;
+      },
     ) => {
       if (options?.background) {
         options.onStdout?.('worker CLI output');
+        if (command.includes('PRODUCT_WS_PORT='))
+          options.onStderr?.('WebSocket listening on ws://127.0.0.1:7070\n');
         return handle;
       }
       return { exitCode: 0, stdout: '', stderr: '' };
@@ -119,6 +150,10 @@ async function fixture() {
   output.on('data', (data: Buffer) => {
     stdout += data.toString();
   });
+  let stderr = '';
+  error.on('data', (data: Buffer) => {
+    stderr += data.toString();
+  });
   return {
     signed,
     admission,
@@ -134,7 +169,58 @@ async function fixture() {
     handle,
     io: { input, output, error },
     stdout: () => stdout,
+    stderr: () => stderr,
   };
+}
+
+const serve = { port: 0, workerPort: 0, token: 'synthetic-owner-client-token-123456789' };
+
+/** A served runtime over a worker whose stderr, exit and relays the test holds. */
+async function servedFixture(clock?: IHostedRuntimeClock) {
+  const f = await fixture(clock);
+  writeFileSync(f.file, JSON.stringify({ ...f.config, serve }));
+  let exit!: (result: { exitCode: number }) => void;
+  const exited = new Promise<{ exitCode: number }>((resolve) => {
+    exit = resolve;
+  });
+  let started!: (onStderr: (data: string) => void) => void;
+  const workerStderr = new Promise<(data: string) => void>((resolve) => {
+    started = resolve;
+  });
+  // The runtime passes on the end of its input once it holds the worker and has armed its deadline.
+  const held = new Promise<void>((resolve) => {
+    f.handle.closeStdin.mockImplementation(async () => {
+      resolve();
+      return undefined;
+    });
+  });
+  let relayed!: (command: string) => void;
+  const relay = new Promise<string>((resolve) => {
+    relayed = resolve;
+  });
+  f.sandbox.commands.run.mockImplementation(async (command, options) => {
+    if (!options?.background) return { exitCode: 0, stdout: '', stderr: '' };
+    if (!command.includes('PRODUCT_WS_PORT=')) {
+      relayed(command);
+      return f.handle;
+    }
+    started(options.onStderr!);
+    return { ...f.handle, wait: vi.fn(() => exited) };
+  });
+  const abort = new AbortController();
+  const executor = await createE2BHostedRuntimeExecutorFactory(f.environment, f.io, clock)(
+    f.admission,
+    abort.signal,
+    { mode: 'serve', argv: ['--serve'], resume: false },
+  );
+  const daemon = new Promise<string>((resolve) => {
+    f.io.output.on('data', () => {
+      const url = /^Hosted runtime daemon: (ws:.*)$/mu.exec(f.stdout())?.[1];
+      if (url !== undefined) resolve(url);
+    });
+  });
+  const running = executor.run(f.admission, { signal: abort.signal, observe: vi.fn() });
+  return { ...f, abort, executor, running, exit, workerStderr, held, relay, daemon };
 }
 
 async function resumeFixture() {
@@ -178,15 +264,83 @@ describe('installed hosted worker CLI composition', () => {
 
   it.each([
     { port: -1, workerPort: 7070, token: 'a'.repeat(32) },
-    { port: 0, workerPort: 0, token: 'a'.repeat(32) },
+    { port: 0, workerPort: -1, token: 'a'.repeat(32) },
+    { port: 0, workerPort: 65_536, token: 'a'.repeat(32) },
     { port: 0, workerPort: 7070, token: 'short' },
     { port: 0, workerPort: 7070, token: 'a'.repeat(32), host: '0.0.0.0' },
-  ])('refuses invalid or widened serve ingress configuration', async (serve) => {
+  ])('refuses invalid or widened serve ingress configuration: %j', async (serve) => {
     const f = await fixture();
     try {
       expect(() => decodeHostedWorkerExecutionConfig({ ...f.config, serve }, f.admission)).toThrow(/serve ingress/u);
     } finally { await f.signed.close(); }
   });
+
+  it('opens its ingress on the port the worker says it bound and keeps that line from the user', async () => {
+    const f = await servedFixture();
+    try {
+      const stderr = await f.workerStderr;
+      stderr('starting\nWebSocket listening on ws://127.0.0.1:99999\n');
+      stderr('later: WebSocket listening on ws://127.0.0.1:1\nWebSocket listen');
+      stderr('ing on ws://127.0.0.1:43127\nserving');
+      const client = new WebSocket(`${await f.daemon}?token=${serve.token}`);
+      client.on('error', () => undefined);
+      expect(await f.relay).toMatch(/ 43127$/u);
+      f.exit({ exitCode: 0 });
+      await f.running;
+      expect(f.stderr()).toBe(
+        'starting\nWebSocket listening on ws://127.0.0.1:99999\n' +
+          'later: WebSocket listening on ws://127.0.0.1:1\nserving',
+      );
+    } finally {
+      await f.executor.release();
+      await f.signed.close();
+    }
+  });
+
+  it('names no address when the worker ends before it serves', async () => {
+    const f = await servedFixture();
+    try {
+      (await f.workerStderr)('WebSocket port refused');
+      f.exit({ exitCode: 3 });
+      await expect(f.running).rejects.toThrow(/exited with status 3 before it served/u);
+      expect(f.stderr()).toBe('WebSocket port refused');
+      expect(f.stdout()).toBe('');
+      expect(f.handle.disconnect).toHaveBeenCalledOnce();
+    } finally {
+      await f.executor.release();
+      await f.signed.close();
+    }
+  });
+
+  it('stops waiting for a worker that never serves when the runtime is stopped', async () => {
+    const f = await servedFixture();
+    try {
+      await f.held;
+      f.abort.abort(new Error('stopped by the owner'));
+      await expect(f.running).rejects.toThrow('stopped by the owner');
+      expect(f.stdout()).toBe('');
+      expect(f.handle.disconnect).toHaveBeenCalledOnce();
+    } finally {
+      await f.executor.release();
+      await f.signed.close();
+    }
+  });
+
+  it('stops waiting for a worker that never serves when its credential ends', async () => {
+    const clock = heldClock(Date.now());
+    const f = await servedFixture(clock);
+    try {
+      await f.held;
+      clock.fireAll();
+      await expect(f.running).rejects.toThrow(/credential lifetime exhausted/u);
+      expect(f.stdout()).toBe('');
+      expect(f.kill).toHaveBeenCalledOnce();
+    } finally {
+      await f.executor.release();
+      await f.signed.close();
+    }
+  });
+
   it('copies only conversation into current user state before dispatching a scoped credential', async () => {
     const f = await resumeFixture();
     try {
@@ -265,6 +419,27 @@ describe('installed hosted worker CLI composition', () => {
         expect.objectContaining({ background: true, stdin: true, cwd: '/workspace' }),
       );
       expect(f.kill).toHaveBeenCalledTimes(1);
+    } finally {
+      process.argv.splice(0, process.argv.length, ...argv);
+      await f.signed.close();
+    }
+  });
+
+  it('measures admission, credential and worker by the clock the host gives, not the system one', async () => {
+    // Every proof and credential here ended years ago for any reader of the system clock.
+    const clock = heldClock(Date.parse('2020-01-01T00:00:00Z'));
+    const f = await fixture(clock);
+    const argv = [...process.argv];
+    try {
+      process.argv.splice(2, process.argv.length, '--help');
+      await runHostedRuntime(
+        { hostedRuntimeClock: clock },
+        createTestProductRuntime('cedar', f.environment),
+      );
+      expect(f.sandbox.commands.run).toHaveBeenCalledWith(
+        expect.stringContaining("'/opt/agent/cli.mjs' '--help'"),
+        expect.objectContaining({ background: true }),
+      );
     } finally {
       process.argv.splice(0, process.argv.length, ...argv);
       await f.signed.close();

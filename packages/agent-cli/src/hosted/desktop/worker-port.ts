@@ -4,6 +4,8 @@ import type {
   HostedOrganizationControl,
   IHostedOrganizationWorker,
 } from '../hosted-organization-control.js';
+import { deadlineSignal, systemClock } from '../hosted-runtime-clock.js';
+import type { IHostedRuntimeClock } from '../hosted-runtime-types.js';
 import { DesktopRefused } from './authorization.js';
 
 export const DESKTOP_FRAME_BYTES = 128 * 1024;
@@ -41,6 +43,18 @@ export function desktopPromptDigest(event: Record<string, unknown>): string {
     .update(JSON.stringify(event))
     .digest('hex');
 }
+
+interface IWorkerConnectionOptions {
+  readonly endpoint: string;
+  readonly token: string;
+  readonly worker: IHostedOrganizationWorker;
+  readonly control: HostedOrganizationControl;
+  readonly session?: string;
+  readonly signal?: AbortSignal;
+  /** Measures the five seconds a connection may take. */
+  readonly clock?: IHostedRuntimeClock;
+}
+
 /** One owner-held carrier connection pins the worker's session across desktop reconnects. */
 export class HostedDesktopWorkerPort {
   readonly session: string;
@@ -94,14 +108,7 @@ export class HostedDesktopWorkerPort {
       this.pending.clear();
     });
   }
-  static async connect(options: {
-    readonly endpoint: string;
-    readonly token: string;
-    readonly worker: IHostedOrganizationWorker;
-    readonly control: HostedOrganizationControl;
-    readonly session?: string;
-    readonly signal?: AbortSignal;
-  }): Promise<HostedDesktopWorkerPort> {
+  static async connect(options: IWorkerConnectionOptions): Promise<HostedDesktopWorkerPort> {
     const url = new URL(options.endpoint);
     if (
       url.protocol !== 'ws:' ||
@@ -116,15 +123,23 @@ export class HostedDesktopWorkerPort {
       options.token.length > 8192
     )
       throw new DesktopRefused('owner-worker-endpoint');
-    const signal = AbortSignal.any([
-      AbortSignal.timeout(5000),
-      ...(options.signal ? [options.signal] : []),
-    ]);
+    const deadline = deadlineSignal(options.clock ?? systemClock, 5000);
+    const signal = AbortSignal.any([deadline.signal, ...(options.signal ? [options.signal] : [])]);
+    try {
+      return await HostedDesktopWorkerPort.open(url, options, signal);
+    } finally {
+      deadline.clear();
+    }
+  }
+  private static async open(
+    url: URL,
+    options: IWorkerConnectionOptions,
+    signal: AbortSignal,
+  ): Promise<HostedDesktopWorkerPort> {
     await options.control.admit(options.worker, signal);
     url.searchParams.set('token', options.token);
     const socket = new WebSocket(url, {
       maxPayload: DESKTOP_FRAME_BYTES,
-      handshakeTimeout: 5000,
       followRedirects: false,
     });
     try {
