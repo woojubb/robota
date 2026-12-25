@@ -1,6 +1,6 @@
 // @runs-on win32 (and Linux): Windows keeps an ended process for whoever holds a handle to it.
-import { spawn } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { chmodSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -132,12 +132,15 @@ describe('registration lookup refusals that are not a missing registration', () 
     expectPlainSentence(lookup(ID), 'Supervised session record is invalid.');
   });
 
-  it.skipIf(process.platform === 'win32')('refuses a registration directory others can reach instead of calling it absent', () => {
-    const directory = sessionDirectory(root, ID);
-    mkdirSync(directory, { mode: 0o700 });
-    writeFileSync(join(directory, 'state.json'), '{}', { mode: 0o600 });
-    // A mode given to mkdir is cut by the umask, so the directory is opened up afterwards.
-    chmodSync(directory, 0o755);
-    expectPlainSentence(lookup(ID), 'Supervised session directory is not private to this user.');
+  it('refuses a registration directory others can reach instead of calling it absent', () => {
+    const directory = writeRegistration(root, ID, { id: ID });
+    if (process.platform === 'win32') {
+      // S-1-1-0 is everyone, whatever the language of the machine calls them.
+      execFileSync('icacls.exe', [directory, '/grant', '*S-1-1-0:(RX)']);
+      expectPlainSentence(lookup(ID), 'Windows supervised storage is not private to this user.');
+    } else {
+      chmodSync(directory, 0o755);
+      expectPlainSentence(lookup(ID), 'Supervised session directory is not private to this user.');
+    }
   });
 });
