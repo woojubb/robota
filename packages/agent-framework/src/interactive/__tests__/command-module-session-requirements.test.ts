@@ -14,7 +14,7 @@ import type { IInitOptions } from '../interactive-session-options.js';
  */
 const DEPS: ICreateSessionProjectionDeps = {
   mergedConfig: { provider: { name: 'test', model: 'test-model' } } as never,
-  cwd: '/cmd-008',
+  cwd: '/command-session',
   context: {} as ICreateSessionProjectionDeps['context'],
   projectInfo: {} as ICreateSessionProjectionDeps['projectInfo'],
   sessionId: 'test-session',
@@ -26,7 +26,7 @@ const DEPS: ICreateSessionProjectionDeps = {
 function initOptions(extra: Partial<IInitOptions>): IInitOptions {
   return {
     host: createTestFrameworkHost(),
-    cwd: '/cmd-008',
+    cwd: '/command-session',
     provider: {} as never,
     ...extra,
   } as IInitOptions;

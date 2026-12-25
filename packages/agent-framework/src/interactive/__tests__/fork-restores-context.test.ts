@@ -28,7 +28,7 @@ describe.runIf(process.platform === 'linux')('fork restores conversation context
   let storeFilePath: string | undefined;
 
   beforeEach(async () => {
-    cwd = realpathSync(mkdtempSync(join(tmpdir(), 'agent-073-')));
+    cwd = realpathSync(mkdtempSync(join(tmpdir(), 'agent-context-')));
     store = await createTrustedProjectSessionStoreFixture(cwd);
     store.save({
       id: SOURCE_ID,
@@ -210,7 +210,7 @@ describe('a /cd target keeps the recorded prompt and announces the move', () => 
   });
 
   it('sends the recorded system head, then the conversation, then the move notice', async () => {
-    cwd = realpathSync(mkdtempSync(join(tmpdir(), 'agent-3081-cd-')));
+    cwd = realpathSync(mkdtempSync(join(tmpdir(), 'agent-cd-')));
     const parent = scriptedSession({ turns: [{ text: 'noted: 42' }], persistence: true, cwd });
     await parent.submit('Remember the number 42');
     const id = parent.session.getSession().getSessionId();

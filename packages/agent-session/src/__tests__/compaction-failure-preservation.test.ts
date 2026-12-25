@@ -45,7 +45,7 @@ function createOrchestrator(): CompactionOrchestrator {
   return new CompactionOrchestrator({
     sideCall: directSideCall,
     hookTypeExecutors: [],
-    sessionId: 'core-019-test',
+    sessionId: 'compaction-failure-test',
     cwd: process.cwd(),
     model: 'test-model',
   });

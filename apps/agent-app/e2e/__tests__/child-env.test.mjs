@@ -30,18 +30,18 @@ it('uses the embedded app identity for remote desktop fixture startup', () => {
  * `settings.json` ("No provider configuration found.") and a rendezvous directory it did not control.
  */
 describe('buildBundledRuntimeChildEnv (Windows sandbox)', () => {
-  const productEnvironment = buildProductTestEnvironment('/tmp/gui003-product').environment;
+  const productEnvironment = buildProductTestEnvironment('/tmp/child-env-product').environment;
 
   it('sets USERPROFILE alongside HOME, so os.homedir() is sandboxed on win32 too', () => {
     const env = buildBundledRuntimeChildEnv({
       path: '/usr/bin',
-      home: '/tmp/gui003-home',
+      home: '/tmp/child-env-home',
       token: 'tok',
       port: 1234,
       productEnvironment,
     });
-    expect(env.HOME).toBe('/tmp/gui003-home');
-    expect(env.USERPROFILE).toBe('/tmp/gui003-home');
+    expect(env.HOME).toBe('/tmp/child-env-home');
+    expect(env.USERPROFILE).toBe('/tmp/child-env-home');
   });
 
   it('carries SystemRoot through when the host has one', () => {

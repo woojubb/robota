@@ -18,7 +18,7 @@ import { stopFixtureBroker } from '../../../packages/agent-cli/scripts/e2e-nativ
 const appDirectory = pjoin(dirname(fileURLToPath(import.meta.url)), '..');
 const identity = readDesktopTestIdentity(pjoin(appDirectory, 'dist', 'electron'));
 if (!identity) throw new Error('Generated desktop product identity not found.');
-const home = mkdtempSync(join(tmpdir(), 'gui003-home-'));
+const home = mkdtempSync(join(tmpdir(), 'bundle-home-'));
 const productFixture = buildProductTestEnvironment(join(home, 'product-config'), identity);
 const desktopExecutable = identity.identity.desktopExecutableName;
 const releaseDir = pjoin(dirname(fileURLToPath(import.meta.url)), '..', 'release');
@@ -95,7 +95,7 @@ const drive = (url, onOpen, predicate, timeout) =>
     ws.onclose = () => finish(false, true);
   });
 
-const binCwd = mkdtempSync(join(tmpdir(), 'gui003-bin-'));
+const binCwd = mkdtempSync(join(tmpdir(), 'bundle-bin-'));
 // macOS's default temp directory is too long for the daemon's Unix control socket.
 const runtime = mkdtempSync(join(process.platform === 'darwin' ? '/tmp' : tmpdir(), 'rg-'));
 const userRoot = productFixture.environment.PRODUCT_USER_STATE_DIR;
@@ -107,12 +107,12 @@ writeFileSync(
   JSON.stringify({
     currentProvider: 'anthropic',
     providers: {
-      anthropic: { type: 'anthropic', model: 'claude-test-model', apiKey: 'gui003-dummy' },
+      anthropic: { type: 'anthropic', model: 'claude-test-model', apiKey: 'bundle-dummy' },
     },
   }),
 );
 
-const token = 'gui003-nonce-0123456789abcdef';
+const token = 'bundle-nonce-0123456789abcdef';
 const port = await freePort();
 const url = (t = token) => `ws://127.0.0.1:${port}?token=${encodeURIComponent(t)}`;
 

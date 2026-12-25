@@ -28,7 +28,7 @@ import { createNodeHostSettingsSource } from '../node-host-settings-source.js';
 const roots: string[] = [];
 
 function tempRoot(): string {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'agent-config-002-')));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'agent-config-layer-')));
   roots.push(root);
   return root;
 }

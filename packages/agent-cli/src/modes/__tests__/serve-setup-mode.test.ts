@@ -59,7 +59,7 @@ describe('a served runtime starts in setup mode with no provider', () => {
   });
 
   it('a session built like a served runtime refuses a turn, then hot-swaps live once /provider add configures the first profile', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'test-product-3282-setup-mode-'));
+    const dir = mkdtempSync(join(tmpdir(), 'test-product-setup-mode-'));
     try {
       const settingsPath = join(dir, 'settings.json');
       const readDoc = (): TProviderSettingsDocument =>

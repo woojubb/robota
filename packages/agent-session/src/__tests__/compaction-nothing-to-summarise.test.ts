@@ -182,7 +182,7 @@ describe('nothing to summarise is a no-op, not a summary', () => {
     const orchestrator = new CompactionOrchestrator({
       sideCall: directSideCall,
       hookTypeExecutors: [],
-      sessionId: 'core-031-test',
+      sessionId: 'nothing-to-summarise-test',
       cwd: process.cwd(),
       model: 'test-model',
     });

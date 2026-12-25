@@ -112,7 +112,7 @@ describe('the guard reports a FAILED run, not a successful interruption', () => 
       Array.from({ length: 8 }, () => ({ toolCalls: [{ name: 'loop', args: {} }] })),
     );
     const agent = new ConversationAgent({
-      name: 'core-035',
+      name: 'same-tool-input',
       aiProviders: [scripted.provider],
       defaultModel: { provider: 'scripted-test-provider', model: 'test-model' },
       tools: [new LoopTool()],

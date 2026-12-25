@@ -30,7 +30,7 @@ describe('transport settings repositories', () => {
   });
 
   it('preserves unrelated file settings and sibling entries while normalizing the read projection', () => {
-    const directory = mkdtempSync(path.join(os.tmpdir(), 'struct012-settings-'));
+    const directory = mkdtempSync(path.join(os.tmpdir(), 'transport-settings-'));
     temporaryDirectories.push(directory);
     const file = path.join(directory, 'settings.json');
     writeFileSync(

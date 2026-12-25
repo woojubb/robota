@@ -61,7 +61,7 @@ function build(
   const scripted = createScriptedProvider(turns);
   const events: ICapturedEvent[] = [];
   const agent = new ConversationAgent({
-    name: 'core-033',
+    name: 'abnormal-path',
     aiProviders: [scripted.provider],
     defaultModel: { provider: 'scripted-test-provider', model: 'test-model' },
     tools: [new PingTool()],
@@ -165,7 +165,7 @@ describe('diagnostic appends announce themselves', () => {
     };
     const events: ICapturedEvent[] = [];
     const agent = new ConversationAgent({
-      name: 'core-033-failure',
+      name: 'abnormal-path-failure',
       aiProviders: [failing],
       defaultModel: { provider: 'scripted-test-provider', model: 'test-model' },
       logging: { level: 'silent', enabled: false },
@@ -192,7 +192,7 @@ describe('diagnostic appends announce themselves', () => {
     const scripted = createScriptedProvider([{ text: 'never reached' }]);
     const events: ICapturedEvent[] = [];
     const agent = new ConversationAgent({
-      name: 'core-033-capacity',
+      name: 'abnormal-path-capacity',
       aiProviders: [scripted.provider],
       defaultModel: { provider: 'scripted-test-provider', model: 'test-model' },
       contextMaxTokens: 200_000,

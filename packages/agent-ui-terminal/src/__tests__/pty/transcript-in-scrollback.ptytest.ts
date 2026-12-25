@@ -78,7 +78,7 @@ describe('the resumed transcript lives in native scrollback', () => {
   let session: IPtySession | undefined;
 
   beforeEach(() => {
-    projectDir = realpathSync(mkdtempSync(join(tmpdir(), 'agent-1993-scrollback-')));
+    projectDir = realpathSync(mkdtempSync(join(tmpdir(), 'agent-scrollback-')));
     writeTuiProviderSettings(projectDir);
     seedSession(join(projectDir, 'home'), projectDir);
   });

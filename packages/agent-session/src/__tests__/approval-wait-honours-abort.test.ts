@@ -43,7 +43,7 @@ function makeNoopTerminal(): ITerminalOutput {
 function makeEnforcer(overrides: Partial<IPermissionEnforcerOptions> = {}): PermissionEnforcer {
   return new PermissionEnforcer({
     hookTypeExecutors: [],
-    sessionId: 'runtime-005',
+    sessionId: 'approval-abort',
     cwd: '/tmp',
     getPermissionMode: () => 'default',
     config: { permissions: { allow: [], deny: [] } },

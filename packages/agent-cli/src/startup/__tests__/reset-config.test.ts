@@ -19,7 +19,7 @@ describe('--reset confirmation matrix', () => {
   let settingsPath: string;
 
   beforeEach(() => {
-    home = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-070-')));
+    home = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-reset-')));
     vi.stubEnv('HOME', home);
     settingsPath = join(home, '.test-product', 'settings.json');
     mkdirSync(join(home, '.test-product'), { recursive: true });

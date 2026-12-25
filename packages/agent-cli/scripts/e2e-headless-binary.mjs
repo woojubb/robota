@@ -179,8 +179,8 @@ function framesAt(url, ms) {
   });
 }
 async function serve(binary) {
-  const cwd = mkdtempSync(join(tmpdir(), 'runtime002-cwd-'));
-  const home = mkdtempSync(join(tmpdir(), 'runtime002-home-'));
+  const cwd = mkdtempSync(join(tmpdir(), 'headless-cwd-'));
+  const home = mkdtempSync(join(tmpdir(), 'headless-home-'));
   const env = fixtureProcessEnvironment(home);
   mkdirSync(join(cwd, env.PRODUCT_PROJECT_STATE_DIR));
   mkdirSync(env.PRODUCT_USER_STATE_DIR, { recursive: true });
@@ -192,7 +192,7 @@ async function serve(binary) {
     mcpServers: { probe: { type: 'http', url: 'http://127.0.0.1:9/mcp' } },
   });
   writeFileSync(join(env.PRODUCT_USER_STATE_DIR, 'settings.json'), settings);
-  const token = 'runtime002-test-token';
+  const token = 'headless-test-token';
   const port = await freePort();
   const child = spawn(binary, ['--serve', '--no-session-persistence'], {
     cwd,
