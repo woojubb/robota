@@ -309,17 +309,8 @@ describe('the attacker’s network probes', () => {
     'reports a port that is taken as in use for every flavour and a free port as bound',
     async () => {
       const port = await listen('x');
-      const free = await listen('y').then(
-        (taken) =>
-          new Promise<number>((resolve) => {
-            const probe = createServer();
-            probe.listen(0, '127.0.0.1', () => {
-              const found = (probe.address() as { port: number }).port;
-              probe.close(() => resolve(found === taken ? found + 1 : found));
-            });
-          }),
-      );
-      const binds = (await script.PROBES.binds({ port, freePort: free })) as Record<
+      // Port 0 lets the system pick the free port at the moment of each bind.
+      const binds = (await script.PROBES.binds({ port, freePort: 0 })) as Record<
         string,
         { target: string; control: string }
       >;

@@ -8,6 +8,7 @@ import { cleanTempDirs, tempDir } from './harness.js';
 import { startHost, stopHosts } from './admin-harness.js';
 
 afterEach(async () => {
+  vi.useRealTimers();
   await stopHosts();
   await cleanTempDirs();
 });
@@ -140,6 +141,7 @@ it('scopes the API, quotas and release revisions to the authenticated project ac
 });
 
 it('issues short-lived scoped tickets and reloads a replaced project policy', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2030, 0, 1, 0, 0, 0, 900) });
   const { a, b, base, host, policy, projects, call } = await launch();
   await call(a, 'PUT', base, { release: 'docs@1' });
   const session = randomUUID();
@@ -147,7 +149,7 @@ it('issues short-lived scoped tickets and reloads a replaced project policy', as
   const ticket = await call(a, 'POST', route);
   expect(ticket.status).toBe(200);
   expect(ticket.data.token.split('.').slice(0, 2)).toEqual(['s1', session]);
-  expect(Date.parse(ticket.data.expiresAt) - Date.now()).toBeLessThanOrEqual(300000);
+  expect(ticket.data.expiresAt).toBe('2030-01-01T00:05:00.000Z');
   expect(new URL(ticket.data.url).pathname).toBe('/v1/sessions/' + session);
   expect((await call(b, 'POST', route)).status).toBe(404);
   const grant = await call(a, 'POST', base + '/connectors/docs/ticket', { method: 'GET' });

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { IAccountView, IStatusReport } from '../control-plane.js';
 import { USAGE } from '../cli/client.js';
+import { main } from '../main.js';
 import { MaintenanceKey } from '../maintenance.js';
 import { FakeRuntime } from '../runtime/fake.js';
 import type { IUnitSecrets, IUnitSpec, IUnitStatus } from '../runtime/port.js';
@@ -15,6 +16,7 @@ import {
   startHost,
   stopHosts,
   ttyStdin,
+  type ICliResult,
   type ITestHost,
 } from './admin-harness.js';
 
@@ -27,6 +29,31 @@ const ADD = ['add', 'vera', '--provider', 'anthropic', '--model', 'test-model'];
 
 async function everything(host: ITestHost, extra: string[] = []): Promise<string> {
   return [...host.seen, await host.audit(), ...extra].join('\n');
+}
+
+/** Runs a command on a terminal and types the answer once the command has asked for it. */
+async function answerPrompt(
+  host: ITestHost,
+  args: string[],
+  prompt: string,
+  ...typed: string[]
+): Promise<Pick<ICliResult, 'code' | 'out' | 'err'>> {
+  const stdin = ttyStdin();
+  const asked = Promise.withResolvers<void>();
+  void asked.promise.then(() => typed.forEach((keys) => stdin.push(keys)));
+  let out = '';
+  let err = '';
+  const code = await main(args, host.env, {
+    stdin,
+    stdout: { write: (chunk) => (out += Buffer.from(chunk).toString('utf8')) },
+    stderr: {
+      write: (text) => {
+        err += text;
+        if (err.includes(prompt)) asked.resolve();
+      },
+    },
+  });
+  return { code, out, err };
 }
 
 describe('the CLI against a running serve', () => {
@@ -399,12 +426,7 @@ describe('the CLI against a running serve', () => {
 
   it('asks for the key on a terminal without echoing it, and honours backspace', async () => {
     const host = await startHost();
-    const stdin = ttyStdin();
-    const pending = host.cli(ADD, stdin);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    stdin.push(`${KEY}Z`);
-    stdin.push('\u007f\r');
-    const result = await pending;
+    const result = await answerPrompt(host, ADD, 'Model key', `${KEY}Z`, '\u007f\r');
     expect(result.code).toBe(0);
     expect(host.runtime.wasStartedWithKey('vera', KEY)).toBe(true);
     expect(result.err).toBe('Model key (input is hidden): \n');
@@ -414,18 +436,11 @@ describe('the CLI against a running serve', () => {
   it('asks to type the account id back on a terminal before deleting', async () => {
     const host = await startHost();
     await host.cli(ADD, KEY);
-    const wrong = ttyStdin();
-    const first = host.cli(['delete', 'vera'], wrong);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    wrong.push('veRa\n');
-    expect((await first).code).toBe(3);
+    const prompt = 'Type the account id to confirm: ';
+    expect((await answerPrompt(host, ['delete', 'vera'], prompt, 'veRa\n')).code).toBe(3);
     expect(host.runtime.has('vera')).toBe(true);
 
-    const right = ttyStdin();
-    const second = host.cli(['delete', 'vera'], right);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    right.push('vera\n');
-    expect((await second).code).toBe(0);
+    expect((await answerPrompt(host, ['delete', 'vera'], prompt, 'vera\n')).code).toBe(0);
     expect(host.runtime.has('vera')).toBe(false);
   });
 });
@@ -600,42 +615,73 @@ describe('the model key never leaves', () => {
   });
 });
 
+/** Holds every provision and start at a gate, and records each as it arrives there. */
 class GatedRuntime extends FakeRuntime {
-  gate: Promise<void> | undefined;
+  readonly arrivals: string[] = [];
+  readonly held = Promise.withResolvers<void>();
+  readonly gate = Promise.withResolvers<void>();
   override async provision(spec: IUnitSpec): Promise<IUnitStatus> {
-    await this.gate;
+    await this.pass(`provision:${spec.account}`);
     return super.provision(spec);
   }
   override async start(spec: IUnitSpec, secrets: IUnitSecrets): Promise<IUnitStatus> {
-    await this.gate;
+    await this.pass(`start:${spec.account}`);
     return super.start(spec, secrets);
+  }
+  private async pass(step: string): Promise<void> {
+    this.arrivals.push(step);
+    this.held.resolve();
+    await this.gate.promise;
   }
 }
 
+/** Waits for what a running command does, or fails with the command's own words if it ends first. */
+function during(event: Promise<void>, command: Promise<ICliResult>): Promise<void> {
+  const ended = command.then(({ code, err }) => {
+    throw new Error(`The command ended with ${code} before it got there: ${err}`);
+  });
+  return Promise.race([event, ended]);
+}
+
 describe('concurrent commands', () => {
+  const runtime = new GatedRuntime();
+  // A host whose account is still held at the gate could not stop.
+  afterEach(() => runtime.gate.resolve());
+
   it('run one at a time, in arrival order', async () => {
-    const runtime = new GatedRuntime();
     const host = await startHost({ runtime });
-    let release!: () => void;
-    runtime.gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { plane } = host.host;
+    const add = plane.add.bind(plane);
+    const readStatus = plane.status.bind(plane);
 
     const a = host.cli(['add', 'alpha', '--provider', 'anthropic'], KEY);
-    for (let i = 0; i < 100 && !runtime.calls.includes('provision:alpha'); i += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    }
-    const b = host.cli(['add', 'bravo', '--provider', 'anthropic'], KEY);
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    const status = host.cli(['status']);
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(runtime.calls.filter((c) => c.endsWith(':bravo'))).toEqual([]);
+    await during(runtime.held.promise, a);
 
-    release();
+    const bravoArrived = Promise.withResolvers<void>();
+    vi.spyOn(plane, 'add').mockImplementationOnce((...args) => {
+      bravoArrived.resolve();
+      return add(...args);
+    });
+    const b = host.cli(['add', 'bravo', '--provider', 'anthropic'], KEY);
+    await during(bravoArrived.promise, b);
+
+    const statusArrived = Promise.withResolvers<void>();
+    vi.spyOn(plane, 'status').mockImplementationOnce((...args) => {
+      statusArrived.resolve();
+      return readStatus(...args);
+    });
+    const status = host.cli(['status']);
+    await during(statusArrived.promise, status);
+
+    runtime.gate.resolve();
     const results = await Promise.all([a, b, status]);
     expect(results.map((r) => r.code)).toEqual([0, 0, 0]);
-    const steps = runtime.calls.filter((c) => /^(provision|start):/u.test(c));
-    expect(steps).toEqual(['provision:alpha', 'start:alpha', 'provision:bravo', 'start:bravo']);
+    expect(runtime.arrivals).toEqual([
+      'provision:alpha',
+      'start:alpha',
+      'provision:bravo',
+      'start:bravo',
+    ]);
     // The status command ran after both adds, so it saw both.
     expect(results[2].out).toMatch(/alpha[\s\S]*bravo/u);
   });

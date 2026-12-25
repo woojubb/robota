@@ -1,4 +1,4 @@
-import { chmod, readdir, readFile, stat } from 'node:fs/promises';
+import { readdir, readFile, rename, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -123,11 +123,11 @@ describe('a configuration the proxy refuses', () => {
     const { admin, proxy, configPath } = await setup();
     await proxy.apply([alice]);
     const dir = join(configPath, '..');
-    await chmod(dir, 0o500);
+    await rename(dir, `${dir}.away`);
     try {
       await expect(proxy.apply([alice, bob])).rejects.toMatchObject({ code: 'runtime-failed' });
     } finally {
-      await chmod(dir, 0o700);
+      await rename(`${dir}.away`, dir);
     }
     expect(admin.calls.at(-1)?.body).toBe(generateCaddyfile([alice], SETTINGS));
     expect(await readFile(configPath, 'utf8')).toBe(generateCaddyfile([alice], SETTINGS));
