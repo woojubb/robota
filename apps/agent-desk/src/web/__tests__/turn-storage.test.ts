@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CallError } from '@robota-sdk/service-kit/web';
 
 import { createConversation, type ITurnPort } from '../chat/turn';
+import { until } from './until';
 
 const done = {
   id: 'turn-1',
@@ -26,7 +27,7 @@ describe('a conversation kept in the browser tab', () => {
   it('is there again after a reload, and goes on', async () => {
     const before = createConversation(port({ say: async () => done }), { storageKey: KEY });
     before.send('Hi');
-    await vi.waitFor(() => expect(before.getState().phase).toBe('idle'));
+    await until(before, () => expect(before.getState().phase).toBe('idle'));
 
     const say = vi.fn<ITurnPort['say']>(never);
     const after = createConversation(port({ say }), { storageKey: KEY });
@@ -40,12 +41,12 @@ describe('a conversation kept in the browser tab', () => {
       storageKey: KEY,
     });
     before.send('Hi');
-    await vi.waitFor(() => expect(before.getState().exchanges[0]?.turn).toBeDefined());
+    await until(before, () => expect(before.getState().exchanges[0]?.turn).toBeDefined());
     before.pause();
 
     const after = createConversation(port({ read: async () => done }), { storageKey: KEY });
     after.resume();
-    await vi.waitFor(() => expect(after.getState().exchanges[0]?.turn?.reply).toBe('Hello'));
+    await until(after, () => expect(after.getState().exchanges[0]?.turn?.reply).toBe('Hello'));
   });
 
   it('picks up a message that was on its way when the page was left, as the same turn', async () => {
@@ -54,7 +55,7 @@ describe('a conversation kept in the browser tab', () => {
     const again = vi.fn<ITurnPort['say']>(async () => done);
     const after = createConversation(port({ say: again }), { storageKey: KEY });
     after.resume();
-    await vi.waitFor(() => expect(after.getState().exchanges[0]?.turn?.reply).toBe('Hello'));
+    await until(after, () => expect(after.getState().exchanges[0]?.turn?.reply).toBe('Hello'));
     expect(after.getState().exchanges).toHaveLength(1);
     expect(again.mock.calls[0]?.[0]).toEqual(said.mock.calls[0]?.[0]);
   });
@@ -63,7 +64,7 @@ describe('a conversation kept in the browser tab', () => {
     const refused = vi.fn<ITurnPort['say']>(() => Promise.reject(new CallError('rate_limited')));
     const before = createConversation(port({ say: refused }), { storageKey: KEY });
     before.send('Hi');
-    await vi.waitFor(() => expect(before.getState().exchanges[0]?.failure).toBe('rate_limited'));
+    await until(before, () => expect(before.getState().exchanges[0]?.failure).toBe('rate_limited'));
     const again = vi.fn<ITurnPort['say']>(async () => done);
     const after = createConversation(port({ say: again }), { storageKey: KEY });
     after.resume();
@@ -78,14 +79,14 @@ describe('a conversation kept in the browser tab', () => {
     const sleep = async () => undefined;
     const before = createConversation(port({ say: lost }), { storageKey: KEY, sleep });
     before.send('First');
-    await vi.waitFor(() => expect(before.getState().phase).toBe('idle'));
+    await until(before, () => expect(before.getState().phase).toBe('idle'));
 
     // Reloaded between the two messages.
     const between = createConversation(port({ say: lost }), { storageKey: KEY, sleep });
     between.resume();
     between.send('Second');
     expect(between.getState().exchanges[1]?.waiting).toBe(true);
-    await vi.waitFor(() => expect(between.getState().phase).toBe('idle'));
+    await until(between, () => expect(between.getState().phase).toBe('idle'));
 
     // And again while the second waits.
     const say = vi.fn<ITurnPort['say']>(async () => done);
@@ -97,7 +98,7 @@ describe('a conversation kept in the browser tab', () => {
     });
     expect(say).not.toHaveBeenCalled();
     after.retry();
-    await vi.waitFor(() => expect(after.getState().exchanges[1]?.turn?.reply).toBe('Hello'));
+    await until(after, () => expect(after.getState().exchanges[1]?.turn?.reply).toBe('Hello'));
     expect(say.mock.calls[0]?.[0]).toEqual(lost.mock.calls[0]?.[0]);
     expect(say.mock.calls.map(([body]) => body.text)).toEqual(['First', 'Second']);
   });
@@ -107,7 +108,7 @@ describe('a conversation kept in the browser tab', () => {
     const open = { ...done, status: 'confirm' as const, reply: undefined, draft };
     const before = createConversation(port({ say: async () => open }), { storageKey: KEY });
     before.send('Hi');
-    await vi.waitFor(() => expect(before.getState().phase).toBe('confirm'));
+    await until(before, () => expect(before.getState().phase).toBe('confirm'));
     before.edit({ ...draft, note: 'Call me after six' });
 
     const read = vi.fn<ITurnPort['read']>(never);
