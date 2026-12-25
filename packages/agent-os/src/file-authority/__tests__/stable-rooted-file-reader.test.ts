@@ -8,6 +8,7 @@ import {
   openSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,6 +16,8 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { isSupportedLocalFileSystem } from '../posix-backend.js';
+import { createStableRootedFileWriterForTest } from '../stable-rooted-file-writer.js';
 import {
   createStableRootedFileReaderForTest,
   type IFileAuthorityTestHooks,
@@ -24,11 +27,12 @@ import {
   assertSameStablePosixRootDescriptor,
   assertSameStableRootedWriter,
   createStableRootedFileReader,
-  createStableRootedFileWriter,
   StableFileAuthorityError,
   type TStableFileAuthorityErrorCode,
 } from '../index.js';
 
+/** For tests of the comparison itself, wherever the temporary directory is mounted. */
+const SUPPORTED: IFileAuthorityTestHooks = { isRootFileSystemSupported: () => true };
 const temporaryDirectories: string[] = [];
 const readers: Array<{ close(): void }> = [];
 
@@ -65,26 +69,67 @@ function expectCode(operation: () => unknown, code: TStableFileAuthorityErrorCod
   throw new Error(`Expected StableFileAuthorityError ${code}.`);
 }
 
-describe('stable rooted file reader', () => {
-  it.skipIf(process.platform === 'win32')('compares the exact descriptor a project mutation will use', () => {
-    const { root, outside } = fixture();
-    const approved = track(createStableRootedFileReader(root));
-    const same = openSync(root, constants.O_RDONLY | constants.O_DIRECTORY);
-    const different = openSync(outside, constants.O_RDONLY | constants.O_DIRECTORY);
-    try {
-      expect(() => assertSameStablePosixRootDescriptor(approved, same)).not.toThrow();
-      expectCode(() => assertSameStablePosixRootDescriptor(approved, different), 'ROOT_CHANGED');
-    } finally {
-      closeSync(same);
-      closeSync(different);
-    }
+/** An `fstatfs` result as Linux fills it: the file system's magic number first. */
+function linuxStatfs(type: number): Buffer {
+  const buffer = Buffer.alloc(4096);
+  buffer.writeUInt32LE(type, 0);
+  return buffer;
+}
+
+/** An `fstatfs` result as macOS fills it: the mount flags and the file system's name. */
+function darwinStatfs(name: string, local: boolean): Buffer {
+  const buffer = Buffer.alloc(4096);
+  buffer.writeUInt32LE(local ? 0x1000 : 0, 64);
+  buffer.write(name, 72, 'utf8');
+  return buffer;
+}
+
+describe('the verdict on a root file system', () => {
+  it.each([
+    ['linux', 'ext2/3/4', linuxStatfs(0xef53), true],
+    ['linux', 'XFS', linuxStatfs(0x58465342), true],
+    ['linux', 'Btrfs', linuxStatfs(0x9123683e), true],
+    ['linux', 'F2FS', linuxStatfs(0xf2f52010), true],
+    ['linux', 'tmpfs', linuxStatfs(0x01021994), true],
+    ['linux', 'overlayfs', linuxStatfs(0x794c7630), false],
+    ['linux', 'ZFS', linuxStatfs(0x2fc12fc1), false],
+    ['linux', 'NFS', linuxStatfs(0x6969), false],
+    ['linux', 'FUSE', linuxStatfs(0x65735546), false],
+    ['linux', 'proc', linuxStatfs(0x9fa0), false],
+    ['darwin', 'local APFS', darwinStatfs('apfs', true), true],
+    ['darwin', 'APFS that is not local', darwinStatfs('apfs', false), false],
+    ['darwin', 'local HFS', darwinStatfs('hfs', true), false],
+    ['darwin', 'devfs', darwinStatfs('devfs', true), false],
+    ['darwin', 'SMB', darwinStatfs('smbfs', false), false],
+    ['freebsd', 'a result Linux would accept', linuxStatfs(0xef53), false],
+  ] as const)('on %s, %s', (platform, _fileSystem, statfs, supported) => {
+    expect(isSupportedLocalFileSystem(platform, statfs)).toBe(supported);
   });
+});
+
+describe('stable rooted file reader', () => {
+  it.skipIf(process.platform === 'win32')(
+    'compares the exact descriptor a project mutation will use',
+    () => {
+      const { root, outside } = fixture();
+      const approved = track(createStableRootedFileReaderForTest(root, SUPPORTED));
+      const same = openSync(root, constants.O_RDONLY | constants.O_DIRECTORY);
+      const different = openSync(outside, constants.O_RDONLY | constants.O_DIRECTORY);
+      try {
+        expect(() => assertSameStablePosixRootDescriptor(approved, same)).not.toThrow();
+        expectCode(() => assertSameStablePosixRootDescriptor(approved, different), 'ROOT_CHANGED');
+      } finally {
+        closeSync(same);
+        closeSync(different);
+      }
+    },
+  );
 
   it('compares a held workflow writer with the approved root before a write', () => {
     const { root, outside } = fixture();
-    const approved = track(createStableRootedFileReader(root));
-    const same = track(createStableRootedFileWriter(root));
-    const different = track(createStableRootedFileWriter(outside));
+    const approved = track(createStableRootedFileReaderForTest(root, SUPPORTED));
+    const same = track(createStableRootedFileWriterForTest(root, SUPPORTED));
+    const different = track(createStableRootedFileWriterForTest(outside, SUPPORTED));
     expect(() => assertSameStableRootedWriter(approved, same)).not.toThrow();
     expectCode(() => assertSameStableRootedWriter(approved, different), 'ROOT_CHANGED');
   });
@@ -104,38 +149,44 @@ describe('stable rooted file reader', () => {
     expect(reader.listDirectory(['missing'])).toEqual([]);
   });
 
-  it.skipIf(process.platform !== 'win32')('classifies a Windows file through the same case-insensitive native lookup as reading', () => {
-    const { root } = fixture();
-    writeFileSync(join(root, 'Config.json'), 'A');
-    const reader = track(createStableRootedFileReader(root));
-    expect(Buffer.from(reader.readBytes(['config.json'], 8) ?? []).toString()).toBe('A');
-    expect(reader.inspectKind(['config.json'])).toBe('file');
-  });
+  it.skipIf(process.platform !== 'win32')(
+    'classifies a Windows file through the same case-insensitive native lookup as reading',
+    () => {
+      const { root } = fixture();
+      writeFileSync(join(root, 'Config.json'), 'A');
+      const reader = track(createStableRootedFileReader(root));
+      expect(Buffer.from(reader.readBytes(['config.json'], 8) ?? []).toString()).toBe('A');
+      expect(reader.inspectKind(['config.json'])).toBe('file');
+    },
+  );
 
   it('compares the objects held by two open readers without accepting another root', () => {
     const { root, outside } = fixture();
-    const approved = track(createStableRootedFileReader(root));
-    const same = track(createStableRootedFileReader(root));
-    const different = track(createStableRootedFileReader(outside));
+    const approved = track(createStableRootedFileReaderForTest(root, SUPPORTED));
+    const same = track(createStableRootedFileReaderForTest(root, SUPPORTED));
+    const different = track(createStableRootedFileReaderForTest(outside, SUPPORTED));
 
     expect(() => assertSameStableRoot(approved, same)).not.toThrow();
     expectCode(() => assertSameStableRoot(approved, different), 'ROOT_CHANGED');
   });
 
-  it.skipIf(process.platform === 'win32')('refuses a held B root even after the A pathname returns', () => {
-    const { root, outside, cleanupRoot } = fixture();
-    writeFileSync(join(outside, 'payload.bin'), 'B');
-    const approved = track(createStableRootedFileReader(root));
-    const moved = join(cleanupRoot, 'approved-moved');
-    renameSync(root, moved);
-    renameSync(outside, root);
-    const substituted = track(createStableRootedFileReader(root));
-    renameSync(root, outside);
-    renameSync(moved, root);
+  it.skipIf(process.platform === 'win32')(
+    'refuses a held B root even after the A pathname returns',
+    () => {
+      const { root, outside, cleanupRoot } = fixture();
+      writeFileSync(join(outside, 'payload.bin'), 'B');
+      const approved = track(createStableRootedFileReaderForTest(root, SUPPORTED));
+      const moved = join(cleanupRoot, 'approved-moved');
+      renameSync(root, moved);
+      renameSync(outside, root);
+      const substituted = track(createStableRootedFileReaderForTest(root, SUPPORTED));
+      renameSync(root, outside);
+      renameSync(moved, root);
 
-    expectCode(() => assertSameStableRoot(approved, substituted), 'ROOT_CHANGED');
-    expect(Buffer.from(substituted.readBytes(['payload.bin'], 1) ?? []).toString()).toBe('B');
-  });
+      expectCode(() => assertSameStableRoot(approved, substituted), 'ROOT_CHANGED');
+      expect(Buffer.from(substituted.readBytes(['payload.bin'], 1) ?? []).toString()).toBe('B');
+    },
+  );
 
   it('refuses closed and unminted readers', () => {
     const { root } = fixture();
@@ -147,23 +198,29 @@ describe('stable rooted file reader', () => {
     expectCode(() => assertSameStableRoot(approved, {} as never), 'INVALID_PATH');
   });
 
-  it.skipIf(process.platform === 'win32')('refuses a pseudo-filesystem even when both readers hold it', () => {
-    const pseudoRoot = process.platform === 'linux' ? '/proc' : '/dev';
-    const first = track(createStableRootedFileReader(pseudoRoot));
-    const second = track(createStableRootedFileReader(pseudoRoot));
+  it.skipIf(process.platform === 'win32')(
+    'refuses a pseudo-filesystem even when both readers hold it',
+    () => {
+      const pseudoRoot = process.platform === 'linux' ? '/proc' : '/dev';
+      const first = track(createStableRootedFileReader(pseudoRoot));
+      const second = track(createStableRootedFileReader(pseudoRoot));
 
-    expectCode(() => assertSameStableRoot(first, second), 'UNSUPPORTED_BACKEND');
-  });
+      expectCode(() => assertSameStableRoot(first, second), 'UNSUPPORTED_BACKEND');
+    },
+  );
 
-  it.skipIf(process.platform !== 'win32')('accepts a case alias for the same held Windows root', () => {
-    const { root } = fixture();
-    const alias = root.replace('agent-file-authority-', 'AGENT-FILE-AUTHORITY-');
-    expect(alias).not.toBe(root);
-    const approved = track(createStableRootedFileReader(root));
-    const operation = track(createStableRootedFileReader(alias));
+  it.skipIf(process.platform !== 'win32')(
+    'accepts a case alias for the same held Windows root',
+    () => {
+      const { root } = fixture();
+      const alias = root.replace('agent-file-authority-', 'AGENT-FILE-AUTHORITY-');
+      expect(alias).not.toBe(root);
+      const approved = track(createStableRootedFileReader(root));
+      const operation = track(createStableRootedFileReader(alias));
 
-    expect(() => assertSameStableRoot(approved, operation)).not.toThrow();
-  });
+      expect(() => assertSameStableRoot(approved, operation)).not.toThrow();
+    },
+  );
 
   it('reads one nested regular file and represents only missing as undefined', () => {
     const { root } = fixture();
@@ -223,7 +280,7 @@ describe('stable rooted file reader', () => {
     );
   });
 
-  it('refuses parent and final links or reparse points', () => {
+  it('refuses a parent link or junction', () => {
     const { root, outside } = fixture();
     writeFileSync(join(outside, 'payload.bin'), 'outside-secret');
     symlinkSync(
@@ -231,16 +288,22 @@ describe('stable rooted file reader', () => {
       join(root, 'linked-parent'),
       process.platform === 'win32' ? 'junction' : 'dir',
     );
-    symlinkSync(
-      join(outside, 'payload.bin'),
-      join(root, 'linked-file.bin'),
-      process.platform === 'win32' ? 'file' : 'file',
-    );
     const reader = track(createStableRootedFileReader(root));
 
     expectCode(() => reader.readBytes(['linked-parent', 'payload.bin'], 64), 'UNSAFE_ENTRY');
-    expectCode(() => reader.readBytes(['linked-file.bin'], 64), 'UNSAFE_ENTRY');
   });
+
+  it.runIf(process.platform !== 'win32')(
+    'refuses a final file link (creating one needs a privilege on Windows)',
+    () => {
+      const { root, outside } = fixture();
+      writeFileSync(join(outside, 'payload.bin'), 'outside-secret');
+      symlinkSync(join(outside, 'payload.bin'), join(root, 'linked-file.bin'), 'file');
+      const reader = track(createStableRootedFileReader(root));
+
+      expectCode(() => reader.readBytes(['linked-file.bin'], 64), 'UNSAFE_ENTRY');
+    },
+  );
 
   it('refuses non-regular final entries and enforces exact and zero-byte budgets', () => {
     const { root } = fixture();
@@ -288,6 +351,10 @@ describe('stable rooted file reader', () => {
     const payload = join(root, 'payload.bin');
     const bytes = Buffer.alloc(1_048_584, 'a');
     writeFileSync(payload, bytes);
+    // The size stays the same, so the times tell the rewrite. A time long past differs from the one
+    // it leaves, however coarse the file system's clock is.
+    const past = new Date('2001-01-01T00:00:00Z');
+    utimesSync(payload, past, past);
     let rewriteAttempted = false;
     let writeBlocked = false;
     const reader = track(

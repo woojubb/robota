@@ -33,7 +33,7 @@ class StableRootedFileReader implements IStableRootedFileReader {
     rootDirectory: string,
     private readonly hooks: IFileAuthorityTestHooks,
   ) {
-    const backend = createHostBackend(validateRootDirectory(rootDirectory));
+    const backend = createHostBackend(validateRootDirectory(rootDirectory), hooks);
     this.backend = backend;
     readerBackends.set(this, backend);
     finalizer.register(this, backend, this.finalizerToken);
@@ -59,7 +59,9 @@ class StableRootedFileReader implements IStableRootedFileReader {
     return backend.listDirectory(relativeSegments);
   }
 
-  inspectKind(relativeSegments: readonly string[]): IStableRootedDirectoryEntry['kind'] | undefined {
+  inspectKind(
+    relativeSegments: readonly string[],
+  ): IStableRootedDirectoryEntry['kind'] | undefined {
     if (this.backend === undefined) throw authorityError('AUTHORITY_CLOSED', 'inspect-kind');
     if (!Array.isArray(relativeSegments)) throw authorityError('INVALID_PATH', 'validate-segments');
     if (relativeSegments.length === 0) return 'directory';
