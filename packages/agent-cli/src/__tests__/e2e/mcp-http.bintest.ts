@@ -1,5 +1,5 @@
 import { createBuiltInBinaryEnvironment } from '../helpers/product-runtime.js';
-import { spawnSourceRun, type ISourceRun } from '../helpers/source-run.js';
+import { endSourceRuns, spawnSourceRun, type ISourceRun } from '../helpers/source-run.js';
 import { spawnSync } from 'node:child_process';
 import { request as httpRequest } from 'node:http';
 import {
@@ -18,10 +18,18 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 const PRODUCT_BIN = fileURLToPath(new URL('../../../bin/agent.cjs', import.meta.url));
 const FIXTURE = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'cross-fidelity.jsonl');
+
+// Here rather than in each case: a case whose awaited line never comes is still waiting when the test
+// limit ends it, and nothing after that wait runs.
+const scratch: string[] = [];
+afterEach(async () => {
+  await endSourceRuns();
+  for (const directory of scratch.splice(0)) rmSync(directory, { recursive: true, force: true });
+});
 
 /** Resolves once the server's diagnostics match; rejects when it ends first. */
 function diagnosed(run: ISourceRun, pattern: RegExp): Promise<void> {
@@ -42,6 +50,7 @@ describe('built-in mcp serve loopback HTTP binary', () => {
   it('issues a private token, serves a real client, and cleans up on SIGTERM', async () => {
     const cwd = mkdtempSync(join(tmpdir(), 'test-product-mcp-http-cwd-'));
     const home = mkdtempSync(join(tmpdir(), 'test-product-mcp-http-home-'));
+    scratch.push(cwd, home);
     const tokenFile = join(home, 'mcp-token');
     mkdirSync(join(home, '.robota'));
     writeFileSync(
@@ -116,8 +125,6 @@ describe('built-in mcp serve loopback HTTP binary', () => {
         run.child.kill('SIGTERM');
         await run.ended;
         expect(existsSync(tokenFile)).toBe(false);
-        rmSync(cwd, { recursive: true, force: true });
-        rmSync(home, { recursive: true, force: true });
       }
     }
   });
@@ -194,6 +201,7 @@ describe('built-in mcp serve remote authorization binary', () => {
 
   it('serves protected-resource metadata and challenges a request without a token', async () => {
     const { cwd, home } = prepareHome('test-product-mcp-remote');
+    scratch.push(cwd, home);
     const run = spawnSourceRun(
       process.execPath,
       [
@@ -236,8 +244,6 @@ describe('built-in mcp serve remote authorization binary', () => {
     } finally {
       run.child.kill('SIGTERM');
       await run.ended;
-      rmSync(cwd, { recursive: true, force: true });
-      rmSync(home, { recursive: true, force: true });
     }
   });
 });
