@@ -175,12 +175,22 @@ function assertLocalPath(path: string): void {
   }
 }
 
-export function assertWindowsPrivatePath(path: string, directory: boolean): void {
+/**
+ * Throws unless `path` is of the kind asked for, no reparse point, owned by this user or a privileged
+ * account, and open to nobody else. A directory must also refuse what its parent would hand down,
+ * unless `inheritedAccess` takes one that is private by what it inherits.
+ */
+export function assertWindowsPrivatePath(
+  path: string,
+  directory: boolean,
+  options: { readonly inheritedAccess?: boolean } = {},
+): void {
   assertLocalPath(path);
   const stat = lstatSync(path);
   if (directory ? !stat.isDirectory() : !stat.isFile())
     throw new Error('Invalid Windows supervised storage type.');
-  if (!isPrivateWindowsSddl(descriptorOf(path), currentWindowsSid(), directory)) {
+  const protectedAcl = directory && options.inheritedAccess !== true;
+  if (!isPrivateWindowsSddl(descriptorOf(path), currentWindowsSid(), protectedAcl)) {
     throw new Error('Windows supervised storage is not private to this user.');
   }
 }
