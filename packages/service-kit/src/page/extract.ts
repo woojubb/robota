@@ -113,8 +113,6 @@ interface ITable {
   caption: string;
   inCaption: boolean;
   inHead: boolean;
-  /** What was being written when a table started inside one of its cells. */
-  saved: string;
 }
 
 /** A heading is repeated in front of values only in a table small enough for that to help. */
@@ -129,16 +127,21 @@ const isHeaderRow = (row: IRow): boolean =>
 
 /**
  * The work one page may cost: every loop charges what it looks at, lays out or copies, and reading stops
- * with the text marked as truncated when it is used up, so no page can take more than a bounded time.
+ * with the text marked as truncated when it is used up, so no page can take more than a bounded time or
+ * make a text without end: a merged cell is written once for every place it covers.
  */
-const WORK_LIMIT = 4_000_000;
+export const PAGE_WORK = 4_000_000;
+/** The work a page may still cost. It goes below zero by at most the step that used it up. */
+export interface IPageBudget {
+  left: number;
+}
 /** What of a tag is looked at: its attributes beyond this are not read. */
 const TAG_CHARS = 2_000;
 /** How deep tables may stand in tables. */
 const MAX_NESTING = 12;
 
 /** The cells laid on a grid; a merged cell fills every place it covers. Undefined when the budget is spent. */
-function layout(rows: IRow[], budget: { left: number }): (ICell | undefined)[][] | undefined {
+function layout(rows: IRow[], budget: IPageBudget): (ICell | undefined)[][] | undefined {
   const grid: (ICell | undefined)[][] = rows.map(() => []);
   for (let r = 0; r < rows.length; r += 1) {
     let c = 0;
@@ -154,6 +157,11 @@ function layout(rows: IRow[], budget: { left: number }): (ICell | undefined)[][]
       c += cell.colspan;
     }
   }
+  // A cell that reaches down from the end of a wide row makes the rows below it as wide.
+  for (const line of grid) {
+    budget.left -= line.length + 1;
+    if (budget.left < 0) return undefined;
+  }
   return grid;
 }
 
@@ -161,9 +169,10 @@ function layout(rows: IRow[], budget: { left: number }): (ICell | undefined)[][]
  * A table as lines, written from a grid so that a merged cell stands in every place it covers and
  * nothing after it moves. The heading words go in front of the values only when the table has exactly
  * one heading row, it is the first, it is plain, and no later row is a heading or a single remark;
- * otherwise there are no heading words, because wrong ones state false facts.
+ * otherwise there are no heading words, because wrong ones state false facts. The lines end where the
+ * budget does, because a merged cell is written once for every place.
  */
-function tableLines(table: ITable, budget: { left: number }): string[] {
+function tableLines(table: ITable, budget: IPageBudget): string[] {
   const out: string[] = [];
   const caption = table.caption.trim();
   if (caption !== '') out.push(caption);
@@ -177,19 +186,25 @@ function tableLines(table: ITable, budget: { left: number }): string[] {
     return out;
   }
   const columns = grid.reduce((most, line) => Math.max(most, line.length), 0);
-  const trimmed = (cells: string[]) => {
+  /** One line of so many places, or undefined when the budget does not cover it. */
+  const written = (places: number, textAt: (place: number) => string): string | undefined => {
+    const cells: string[] = [];
+    for (let place = 0; place < places; place += 1) {
+      const text = textAt(place);
+      budget.left -= text.length + 1;
+      if (budget.left < 0) return undefined;
+      cells.push(text);
+    }
     while (cells.length > 0 && cells[cells.length - 1] === '') cells.pop();
     return cells.join(' | ');
   };
-  const plain = (r: number): string => {
+  const plain = (r: number): string | undefined => {
     const cells = rows[r]?.cells ?? [];
     // One cell across the whole width is a remark, said once.
     if (cells.length === 1 && columns > 1 && (cells[0]?.colspan ?? 1) >= columns)
       return cells[0]?.text ?? '';
     // Only as far as the row goes: a wide row elsewhere does not widen every other row.
-    const width = grid[r]?.length ?? 0;
-    budget.left -= width + 1;
-    return trimmed(Array.from({ length: width }, (_, c) => grid[r]?.[c]?.text ?? ''));
+    return written(grid[r]?.length ?? 0, (c) => grid[r]?.[c]?.text ?? '');
   };
   const filled = (row: IRow) => row.cells.filter((cell) => cell.text !== '').length;
   const headed =
@@ -206,6 +221,7 @@ function tableLines(table: ITable, budget: { left: number }): string[] {
   if (!headed) {
     for (let r = 0; r < rows.length; r += 1) {
       const line = plain(r);
+      if (line === undefined) return out;
       if (line !== '') out.push(line);
     }
     return out;
@@ -213,18 +229,21 @@ function tableLines(table: ITable, budget: { left: number }): string[] {
   const words = (rows[0]?.cells ?? []).map((cell) =>
     [...cell.text].slice(0, HEADING_CHARS).join(''),
   );
-  out.push(plain(0));
-  for (const row of rows.slice(1)) {
-    out.push(
-      trimmed(
-        row.cells.map((cell, at) => {
-          // A heading cell that starts a row names the row.
-          if (at === 0 && cell.header) return cell.text;
-          const word = words[at];
-          return word && cell.text ? `${word}: ${cell.text}` : cell.text;
-        }),
-      ),
-    );
+  for (let r = 0; r < rows.length; r += 1) {
+    const cells = rows[r]?.cells ?? [];
+    const line =
+      r === 0
+        ? plain(0)
+        : written(cells.length, (at) => {
+            const cell = cells[at];
+            const text = cell?.text ?? '';
+            // A heading cell that starts a row names the row.
+            if (at === 0 && cell?.header) return text;
+            const word = words[at];
+            return word && text ? `${word}: ${text}` : text;
+          });
+    if (line === undefined) return out;
+    out.push(line);
   }
   return out;
 }
@@ -296,6 +315,30 @@ function tidy(lines: string[]): string {
   return out.join('\n');
 }
 
+/** The line being written, kept in the pieces it came in: adding to it never copies what stands before. */
+class Line {
+  #pieces: string[] = [];
+
+  add(text: string): void {
+    if (text !== '') this.#pieces.push(text);
+  }
+  /** Its last characters, at most so many. */
+  tail(characters: number): string {
+    let tail = '';
+    for (let at = this.#pieces.length - 1; at >= 0 && tail.length < characters; at -= 1)
+      tail = `${(this.#pieces[at] ?? '').slice(tail.length - characters)}${tail}`;
+    return tail;
+  }
+  /** The place of what is added next. */
+  get end(): number {
+    return this.#pieces.length;
+  }
+  /** Takes out what was added from a place on. */
+  takeFrom(place: number): string {
+    return this.#pieces.splice(place).join('');
+  }
+}
+
 const STRIKE = new Set(['s', 'del', 'strike']);
 
 /** Whether the start of a tag (in lower case, bounded) crosses its element out by style. */
@@ -308,9 +351,14 @@ function isCrossedOut(head: string): boolean {
   return decoration >= 0 && decoration < through && !/[>]/u.test(head.slice(decoration, through));
 }
 
-export function extractHtml(html: string, limit = Number.POSITIVE_INFINITY): IExtracted {
+/** The budget may be the caller's own, which then holds what reading the page has cost. */
+export function extractHtml(
+  html: string,
+  limit = Number.POSITIVE_INFINITY,
+  budget: IPageBudget = { left: PAGE_WORK },
+): IExtracted {
   const lines: string[] = [];
-  let line = '';
+  const line = new Line();
   // What has been read, so reading stops once the limit is passed.
   let size = 0;
   let truncated = false;
@@ -321,7 +369,6 @@ export function extractHtml(html: string, limit = Number.POSITIVE_INFINITY): IEx
   let pendingStrike = '';
   let frame: { name: string; depth: number; wrapping: boolean } | undefined;
   let wrapFrom = -1;
-  const budget = { left: WORK_LIMIT };
   const target = lines;
   // Whether a tag stood between the text before and the text now.
   let boundary = false;
@@ -332,14 +379,15 @@ export function extractHtml(html: string, limit = Number.POSITIVE_INFINITY): IEx
     if (/^\s*[\p{Sc}\d]/u.test(followed)) return;
     // What is written in its place counts towards the limit.
     size += before.length + 14;
-    line += `${line !== '' && !/\s/u.test(line.slice(-1)) ? ' ' : ''}(before: ${before}) `;
+    line.add(`${/\S$/u.test(line.tail(1)) ? ' ' : ''}(before: ${before}) `);
   };
   /** Marks the crossed-out text of the line as what it was before. */
   const wrapCrossed = () => {
     if (wrapFrom < 0) return;
-    budget.left -= line.length - wrapFrom;
-    const part = tidy([line.slice(wrapFrom)]);
-    line = `${line.slice(0, wrapFrom)}${part === '' ? '' : `(before: ${part})`}`;
+    const crossed = line.takeFrom(wrapFrom);
+    budget.left -= crossed.length;
+    const part = tidy([crossed]);
+    if (part !== '') line.add(`(before: ${part})`);
     size += part.length + 10;
     wrapFrom = -1;
   };
@@ -353,8 +401,7 @@ export function extractHtml(html: string, limit = Number.POSITIVE_INFINITY): IEx
   const flush = () => {
     wrapCrossed();
     settleStrike('');
-    target.push(line);
-    line = '';
+    target.push(line.takeFrom(0));
   };
   const tables: ITable[] = [];
   const current = () => tables[tables.length - 1];
@@ -365,11 +412,11 @@ export function extractHtml(html: string, limit = Number.POSITIVE_INFINITY): IEx
     if (!table || !table.cell) return;
     wrapCrossed();
     settleStrike('');
-    budget.left -= line.length + 1;
-    table.cell.text = tidy([line]);
+    const text = line.takeFrom(0);
+    budget.left -= text.length + 1;
+    table.cell.text = tidy([text]);
     table.row?.cells.push(table.cell);
     table.cell = undefined;
-    line = '';
   };
   const closeRow = () => {
     const table = current();
@@ -384,8 +431,7 @@ export function extractHtml(html: string, limit = Number.POSITIVE_INFINITY): IEx
     closeRow();
     tables.pop();
     for (const entry of tableLines(table, budget)) target.push(entry);
-    // Back to what was being written in the cell this table stood in.
-    line = table.saved;
+    line.takeFrom(0);
   };
   const append = (decoded: string) => {
     const table = current();
@@ -406,22 +452,15 @@ export function extractHtml(html: string, limit = Number.POSITIVE_INFINITY): IEx
     // decimal or thousands mark beside a digit, or the sign of an address.
     // Cents and thousands join: a point before exactly two digits, a comma before exactly three.
     const joins =
-      (/\d\./u.test(line.slice(-2)) && /^\d{2}(?!\d)/u.test(decoded)) ||
-      (/\d,/u.test(line.slice(-2)) && /^\d{3}(?!\d)/u.test(decoded));
-    const digits = boundary && /\d/u.test(line.slice(-1)) && /^\d/u.test(decoded);
-    if (
-      (gap &&
-        line !== '' &&
-        !/\s/u.test(line.slice(-1)) &&
-        /^[^\s.,;:!?)\]@]/u.test(decoded) &&
-        !joins) ||
-      digits
-    )
-      line += ' ';
+      (/\d\./u.test(line.tail(2)) && /^\d{2}(?!\d)/u.test(decoded)) ||
+      (/\d,/u.test(line.tail(2)) && /^\d{3}(?!\d)/u.test(decoded));
+    const digits = boundary && /\d/u.test(line.tail(1)) && /^\d/u.test(decoded);
+    if ((gap && /\S$/u.test(line.tail(1)) && /^[^\s.,;:!?)\]@]/u.test(decoded) && !joins) || digits)
+      line.add(' ');
     gap = false;
     boundary = false;
-    if (frame?.wrapping && wrapFrom < 0) wrapFrom = line.length;
-    line += decoded;
+    if (frame?.wrapping && wrapFrom < 0) wrapFrom = line.end;
+    line.add(decoded);
   };
   let title = '';
   let inTitle = false;
@@ -457,6 +496,7 @@ export function extractHtml(html: string, limit = Number.POSITIVE_INFINITY): IEx
     if (html.startsWith('<!--', open)) {
       const end = html.indexOf('-->', open + 4);
       index = end === -1 ? html.length : end + 3;
+      budget.left -= index - open;
       continue;
     }
     const end = tagEnd(html, open);
@@ -482,7 +522,9 @@ export function extractHtml(html: string, limit = Number.POSITIVE_INFINITY): IEx
     if (!closing && RAW_TEXT.has(name)) {
       const close = lower.indexOf(`</${name}`, index);
       const after = close === -1 ? -1 : html.indexOf('>', close);
-      index = after === -1 ? html.length : after + 1;
+      const next = after === -1 ? html.length : after + 1;
+      budget.left -= next - index;
+      index = next;
       continue;
     }
     if (skip !== '') {
@@ -573,16 +615,15 @@ export function extractHtml(html: string, limit = Number.POSITIVE_INFINITY): IEx
           const cells = outer.row?.cells ?? [];
           // Only the cells not yet written out: earlier ones went above an earlier table.
           const fresh = cells.slice(outer.row?.emitted ?? 0);
-          budget.left -= fresh.length + line.length + 1;
-          const above = [...fresh.map((cell) => cell.text), tidy([line])]
+          const begun = line.takeFrom(0);
+          budget.left -= fresh.length + begun.length + 1;
+          const above = [...fresh.map((cell) => cell.text), tidy([begun])]
             .filter((text) => text !== '')
             .join(' | ');
           if (above !== '') target.push(above);
           for (const cell of fresh) cell.text = '';
           if (outer.row) outer.row.emitted = cells.length;
-          line = '';
         }
-        const saved = '';
         if (tables.length === 0) flush();
         tables.push({
           rows: [],
@@ -591,9 +632,8 @@ export function extractHtml(html: string, limit = Number.POSITIVE_INFINITY): IEx
           caption: '',
           inCaption: false,
           inHead: false,
-          saved,
         });
-        line = '';
+        line.takeFrom(0);
       }
       gap = true;
       continue;
@@ -639,7 +679,7 @@ export function extractHtml(html: string, limit = Number.POSITIVE_INFINITY): IEx
               colspan: span('colspan'),
               rowspan: span('rowspan'),
             };
-            line = '';
+            line.takeFrom(0);
           }
         }
         continue;
@@ -649,11 +689,13 @@ export function extractHtml(html: string, limit = Number.POSITIVE_INFINITY): IEx
       if (table) gap = true;
       else flush();
     } else if (!RUN_ON.has(name)) gap = true;
-    if (!closing && name === 'li' && !table) line = '- ';
+    if (!closing && name === 'li' && !table) line.add('- ');
   }
   while (tables.length > 0) closeTable();
   endFrame();
   flush();
+  // The last table of a page may be what used the budget up.
+  if (budget.left < 0) truncated = true;
   const text = tidy(lines.map((entry) => entry.replace(/^- $/u, '')));
   return {
     title: tidy([decodeEntities(title)]) || tidy([headings.split('\n')[0] ?? '']),

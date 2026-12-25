@@ -3,7 +3,11 @@ import { randomUUID } from 'node:crypto';
 import { chmodSync, existsSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { OrganizationGitAsset, createOrganizationGitActions } from '../index.js';
-import type { IOrganizationRequest, TOrganizationJson } from '../index.js';
+import type {
+  IOrganizationGitAssetOptions,
+  IOrganizationRequest,
+  TOrganizationJson,
+} from '../index.js';
 import { fixture, keys, signed } from './fixtures.js';
 
 /** The owner-pinned Git executable: a fixed path on POSIX, the first `git.exe` on PATH on Windows. */
@@ -44,7 +48,15 @@ export function gitFixture() {
   const first = git(['commit-tree', tree, '-p', initial], 'candidate one\n');
   const second = git(['commit-tree', tree, '-p', initial], 'candidate two\n');
   const unrelated = git(['commit-tree', tree], 'unrelated history\n');
-  const asset = new OrganizationGitAsset({ path, ref: 'refs/heads/work', gitPath });
+  // The real Git, however long it takes: only the test's own clock can end a phase.
+  const assetOptions = {
+    path,
+    ref: 'refs/heads/work',
+    gitPath,
+    monotonicNow: () => now,
+    runGit: (file, args, options) => execFileSync(file, args, { ...options, timeout: undefined }),
+  } satisfies IOrganizationGitAssetOptions;
+  const asset = new OrganizationGitAsset(assetOptions);
   f.ledger.createStateResource('company', 'task', 'source', { oid: initial });
   const actors = [keys(), keys()];
   const grants = actors.map((key, index) => ({
@@ -110,13 +122,13 @@ export function gitFixture() {
   return {
     ...f,
     path,
-    gitPath,
     git,
     tree,
     initial,
     first,
     second,
     unrelated,
+    assetOptions,
     asset,
     actors,
     grants,

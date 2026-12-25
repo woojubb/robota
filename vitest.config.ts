@@ -19,8 +19,6 @@ export default mergeConfig(
       // ceiling every package config inherits, so this path cannot drift from theirs. `threads: true`
       // stood here and had been a no-op since vitest 1.0 removed the option; vitest 3 accepts it
       // silently, so the line that looked like the parallelism setting configured nothing.
-      // Timeout settings
-      testTimeout: 10000,
       // Coverage settings
       coverage: {
         provider: 'v8',
