@@ -561,7 +561,8 @@ dependency.
   or event is checked against the key it must carry before it is opened. Device lists found there are returned as
   candidates, each paired device's newest before any device's next, because any paired device can publish one: the
   handshake keeps the newest that verifies, so neither a forged "newer" list nor one device's many can hide a real
-  revocation. A list that spans several records is taken only when every record is of the same version. The draft
+  revocation. A list once read stays a candidate, so a lookup that fails or runs late cannot hide one either. A list
+  that spans several records is taken only when every record is of the same version. The draft
   WebRTC-signaling NIP is not used because its events would name the connection's parties; the event format is
   ours. pkarr relays carry no salt and only DNS
   packets, so a record's pkarr form is the salt-less item under the same one-time key, its value wrapped in one TXT

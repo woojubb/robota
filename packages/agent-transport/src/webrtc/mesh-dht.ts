@@ -100,8 +100,11 @@ export class MeshDht implements IMeshCandidateSource {
   public readonly timeoutMs: number;
   private readonly scheduled = new Map<string, IScheduled>();
   private routes: readonly IMeshPeerRoute[] = [];
-  /** The lists found by the last lookup that finished, for a lookup that runs out of time. */
-  private listsFound: IFetchedLists | undefined;
+  /**
+   * The lists read from each peer's records, by device, the newest few of each kind: what was read
+   * stays, whatever becomes of the lookup that read it or of a later one.
+   */
+  private readonly listsRead = new Map<string, Required<IFetchedLists>>();
   private prefetchedEpoch?: number;
   /** The relays peers advertised, by device: the epoch and time they were looked up. */
   private readonly relaysFound = new Map<
@@ -253,27 +256,42 @@ export class MeshDht implements IMeshCandidateSource {
     }
   }
 
-  /** The device lists the peer published for this device, whole; one per store and epoch found. */
-  private async lookupLists(
+  /** Keep the device lists the peer published for this device, each as soon as it is read whole. */
+  private async readPeerLists(
     peer: IMeshPeerRoute,
     epoch: number,
     signal: AbortSignal,
-  ): Promise<unknown[]> {
+  ): Promise<void> {
     const reads = [epoch - 1, epoch, epoch + 1].flatMap((e) =>
       this.options.stores.map(async (store) => {
         const first = await this.read(store, peer, 'revocation', e, 0, signal);
         const count = first === undefined ? undefined : chunkCount(first);
-        if (first === undefined || count === undefined) return undefined;
+        if (first === undefined || count === undefined) return;
         const rest = await Promise.all(
           Array.from({ length: count - 1 }, (_, i) =>
             this.read(store, peer, 'revocation', e, i + 1, signal),
           ),
         );
-        if (rest.some((chunk) => chunk === undefined)) return undefined;
-        return joinChunks([first, ...(rest as Uint8Array[])]);
+        if (rest.some((chunk) => chunk === undefined)) return;
+        this.keepLists(peer.deviceId, joinChunks([first, ...(rest as Uint8Array[])]));
       }),
     );
-    return (await Promise.all(reads)).filter((value) => value !== undefined);
+    await Promise.all(reads);
+  }
+
+  private keepLists(deviceId: string, value: unknown): void {
+    if (typeof value !== 'object' || value === null) return;
+    const { r, s } = value as { r?: unknown; s?: unknown };
+    const held = this.listsRead.get(deviceId);
+    const kept = (candidates: readonly unknown[] = [], read: unknown): unknown[] =>
+      newestFirst(read === undefined ? candidates : [...candidates, read]).slice(
+        0,
+        MAX_LIST_CANDIDATES_PER_PEER,
+      );
+    this.listsRead.set(deviceId, {
+      revocation: kept(held?.revocation, r),
+      signingKeyRevocation: kept(held?.signingKeyRevocation, s),
+    });
   }
 
   /**
@@ -294,7 +312,7 @@ export class MeshDht implements IMeshCandidateSource {
     if (this.prefetchedEpoch !== epoch) {
       // The freshness lookup has only seconds; what the peers published is read ahead of it.
       this.prefetchedEpoch = epoch;
-      void this.findLists(AbortSignal.timeout(PREFETCH_TIMEOUT_MS));
+      void this.readLists(AbortSignal.timeout(PREFETCH_TIMEOUT_MS));
     }
     const maxJitter = this.options.maxPublishJitterMs ?? DEFAULT_MAX_PUBLISH_JITTER_MS;
     for (const route of routes) {
@@ -361,48 +379,32 @@ export class MeshDht implements IMeshCandidateSource {
    * The lists the peers published for this device, as received — candidates for the freshness
    * lookup before a remote admission, each verified there. Any paired device can publish anything
    * here, so candidates are returned rather than the one that claims to be newest, and each peer's
-   * newest few come before any peer's next, so one peer's records cannot crowd out another's. When
-   * `signal` ends first, what the last finished lookup found. `undefined`: none.
+   * newest few come before any peer's next, so one peer's records cannot crowd out another's.
+   * Everything read so far counts, also when `signal` ends this lookup first. `undefined`: none.
    */
   public async latestLists(signal: AbortSignal): Promise<IFetchedLists | undefined> {
-    const ended = new Promise<undefined>((resolve) => {
-      if (signal.aborted) resolve(undefined);
-      signal.addEventListener('abort', () => resolve(undefined), { once: true });
+    const ended = new Promise<void>((resolve) => {
+      if (signal.aborted) resolve();
+      signal.addEventListener('abort', () => resolve(), { once: true });
     });
-    const found = await Promise.race([this.findLists(signal), ended]);
-    return found ?? this.listsFound;
+    await Promise.race([this.readLists(signal), ended]);
+    const read = this.routes
+      .slice(0, MAX_LIST_PEERS)
+      .flatMap((route) => this.listsRead.get(route.deviceId) ?? []);
+    const revocation = fairlyNewestFirst(read.map((lists) => lists.revocation));
+    const signingKeyRevocation = fairlyNewestFirst(read.map((lists) => lists.signingKeyRevocation));
+    if (revocation.length === 0 && signingKeyRevocation.length === 0) return undefined;
+    return {
+      ...(revocation.length > 0 ? { revocation } : {}),
+      ...(signingKeyRevocation.length > 0 ? { signingKeyRevocation } : {}),
+    };
   }
 
-  private async findLists(signal: AbortSignal): Promise<IFetchedLists | undefined> {
+  private async readLists(signal: AbortSignal): Promise<void> {
     const epoch = rendezvousEpoch(this.now());
-    const found = await Promise.all(
-      this.routes.slice(0, MAX_LIST_PEERS).map((route) => this.lookupLists(route, epoch, signal)),
+    await Promise.all(
+      this.routes.slice(0, MAX_LIST_PEERS).map((route) => this.readPeerLists(route, epoch, signal)),
     );
-    const revocation: unknown[][] = [];
-    const signingKeyRevocation: unknown[][] = [];
-    for (const values of found) {
-      const r: unknown[] = [];
-      const s: unknown[] = [];
-      for (const value of values) {
-        if (typeof value !== 'object' || value === null) continue;
-        const lists = value as { r?: unknown; s?: unknown };
-        if (lists.r !== undefined) r.push(lists.r);
-        if (lists.s !== undefined) s.push(lists.s);
-      }
-      revocation.push(r);
-      signingKeyRevocation.push(s);
-    }
-    const r = fairlyNewestFirst(revocation);
-    const s = fairlyNewestFirst(signingKeyRevocation);
-    const lists: IFetchedLists | undefined =
-      r.length === 0 && s.length === 0
-        ? undefined
-        : {
-            ...(r.length > 0 ? { revocation: r } : {}),
-            ...(s.length > 0 ? { signingKeyRevocation: s } : {}),
-          };
-    if (!signal.aborted) this.listsFound = lists;
-    return lists;
   }
 
   public close(): void {
@@ -431,13 +433,10 @@ function newestFirst(candidates: readonly unknown[]): unknown[] {
 }
 
 /**
- * Distinct candidates from every peer, bounded: a few per peer, and every peer's newest before any
- * peer's next, so the bound never cuts one peer's newest for another's many.
+ * Distinct candidates from every peer's newest few, bounded: every peer's newest before any peer's
+ * next, so the bound never cuts one peer's newest for another's many.
  */
-function fairlyNewestFirst(byPeer: readonly (readonly unknown[])[]): unknown[] {
-  const ranked = byPeer.map((candidates) =>
-    newestFirst(candidates).slice(0, MAX_LIST_CANDIDATES_PER_PEER),
-  );
+function fairlyNewestFirst(ranked: readonly (readonly unknown[])[]): unknown[] {
   const rounds: unknown[] = [];
   for (let rank = 0; rank < MAX_LIST_CANDIDATES_PER_PEER; rank += 1) {
     rounds.push(...newestFirst(ranked.flatMap((candidates) => candidates.slice(rank, rank + 1))));
