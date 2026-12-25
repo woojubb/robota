@@ -101,7 +101,7 @@ describe('the shared feed', () => {
       errors += chunk.toString();
     });
     const code = await new Promise<number | null>((resolve, reject) => {
-      child.once('exit', resolve);
+      child.once('close', resolve);
       child.once('error', reject);
     });
     expect(code, errors).toBe(0);
@@ -175,7 +175,7 @@ describe('the shared feed', () => {
       errors += chunk.toString();
     });
     const code = await new Promise<number | null>((resolve, reject) => {
-      child.once('exit', resolve);
+      child.once('close', resolve);
       child.once('error', reject);
     });
     expect(code, errors).toBe(0);

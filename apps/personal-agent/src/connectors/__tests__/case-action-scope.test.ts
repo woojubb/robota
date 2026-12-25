@@ -78,31 +78,59 @@ function directory(): string {
   return path;
 }
 
-function message(child: ChildProcess): Promise<void> {
+/** The next message of a worker; one that says `error` rejects, and so does a worker that ends without one. */
+function message(child: ChildProcess): Promise<object> {
   return new Promise((resolve, reject) => {
     const cleanup = (): void => {
       child.off('message', received);
-      child.off('exit', exited);
+      child.off('disconnect', ended);
       child.off('error', failed);
     };
     const received = (value: unknown): void => {
       cleanup();
-      if (typeof value === 'object' && value !== null && 'error' in value) {
-        reject(new Error(String(value.error)));
-      } else resolve();
+      const said = Object(value) as object;
+      if ('error' in said) reject(new Error(String(said.error)));
+      else resolve(said);
     };
-    const exited = (code: number | null): void => {
+    // The channel closes once its last message is delivered; the end of the process may be told before that.
+    const ended = (): void => {
       cleanup();
-      reject(new Error(`scope worker exited with ${code}`));
+      reject(new Error('The scope worker ended without a message'));
     };
     const failed = (error: Error): void => {
       cleanup();
       reject(error);
     };
     child.once('message', received);
-    child.once('exit', exited);
+    child.once('disconnect', ended);
     child.once('error', failed);
   });
+}
+
+/**
+ * Has each worker make its change, all at once. A worker that finds the settings locked says that it waits, and
+ * is told to try again as soon as every other one has finished or waits too: who comes first is the machine's
+ * choice, and how long that one takes is never a reason for the other to give up.
+ */
+async function changeAtOnce(changes: ReadonlyMap<ChildProcess, object>): Promise<void> {
+  const unfinished = new Set(changes.keys());
+  const waiting = new Set<ChildProcess>();
+  const wake = (): void => {
+    if (waiting.size < unfinished.size) return;
+    for (const worker of waiting) worker.send({ again: true });
+    waiting.clear();
+  };
+  await Promise.all(
+    [...changes].map(async ([worker, change]) => {
+      worker.send(change);
+      while ('waits' in (await message(worker))) {
+        waiting.add(worker);
+        wake();
+      }
+      unfinished.delete(worker);
+      wake();
+    }),
+  );
 }
 
 describe('the owner’s case action scope', () => {
@@ -178,7 +206,7 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
       errors += chunk.toString();
     });
     const code = await new Promise<number | null>((resolve, reject) => {
-      child.once('exit', resolve);
+      child.once('close', resolve);
       child.once('error', reject);
     });
     expect(code, errors).toBe(0);
@@ -225,7 +253,7 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
       errors += chunk.toString();
     });
     const code = await new Promise<number | null>((resolve, reject) => {
-      child.once('exit', resolve);
+      child.once('close', resolve);
       child.once('error', reject);
     });
     expect(code, errors).toBe(0);
@@ -809,8 +837,11 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
     const program = `
       import { createCaseActionScope } from ${JSON.stringify(moduleUrl)};
       import { createStateFiles } from ${JSON.stringify(stateFilesUrl)};
-      const scope = createCaseActionScope(createStateFiles(${JSON.stringify(root)}));
-      process.on('message', async ({ tool, allowed }) => {
+      let tryAgain;
+      const sleep = () => new Promise((resolve) => { tryAgain = resolve; process.send({ waits: true }); });
+      const scope = createCaseActionScope(createStateFiles(${JSON.stringify(root)}, { sleep }));
+      process.on('message', async ({ again, tool, allowed }) => {
+        if (again) return tryAgain();
         try { await scope.exclusive(() => scope.set('connector-mail', tool, allowed)); process.send({ ok: true }); }
         catch (error) { process.send({ error: String(error) }); }
       });
@@ -829,11 +860,12 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
       for (let attempt = 0; attempt < 20; attempt += 1) {
         await scope.set('connector-mail', 'send', true);
         await scope.set('connector-mail', 'draft', false);
-        const firstDone = message(first);
-        const secondDone = message(second);
-        first.send!({ tool: 'send', allowed: false });
-        second.send!({ tool: 'draft', allowed: true });
-        await Promise.all([firstDone, secondDone]);
+        await changeAtOnce(
+          new Map([
+            [first, { tool: 'send', allowed: false }],
+            [second, { tool: 'draft', allowed: true }],
+          ]),
+        );
         expect(await scope.tools('connector-mail')).toEqual(['draft']);
       }
     } finally {
