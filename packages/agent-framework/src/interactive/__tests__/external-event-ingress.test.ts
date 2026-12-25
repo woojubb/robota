@@ -52,6 +52,15 @@ function refuseWith(refusal: TAccessTokenRefusal): IAccessTokenVerifier {
   return { verify: async () => ({ admitted: false, refusal }) };
 }
 
+/** What a provider double settles when it is called, for the test to await. */
+function signal(): { settled: Promise<void>; settle: () => void } {
+  let settle!: () => void;
+  const settled = new Promise<void>((resolve) => {
+    settle = resolve;
+  });
+  return { settled, settle };
+}
+
 function message(conversationId = 'room', content = 'hello', extra: Record<string, unknown> = {}) {
   return { kind: 'message', conversationId, content, ...extra };
 }
@@ -285,9 +294,11 @@ describe('revoking a grant', () => {
     const firstCall = new Promise<void>((resolve) => {
       releaseFirst = resolve;
     });
+    const called = signal();
     const chat = vi
       .fn()
       .mockImplementationOnce(async () => {
+        called.settle();
         await firstCall;
         return { role: 'assistant', content: 'operator done', timestamp: new Date() };
       })
@@ -308,7 +319,8 @@ describe('revoking a grant', () => {
       grant: grant(),
     });
     const owner = session.submit('operator');
-    await vi.waitFor(() => expect(chat).toHaveBeenCalledTimes(1));
+    await Promise.race([called.settled, owner]);
+    expect(chat).toHaveBeenCalledTimes(1);
     const queued = await source.receive({ token: token(), event: message('room', 'queued') });
     source.revoke();
     expect(queued.admitted && (await queued.settled)).toEqual({
@@ -806,9 +818,11 @@ describe('external events on a real InteractiveSession', () => {
 
   it('answers at acceptance with the turn id, without waiting for the turn', async () => {
     let releaseChat: () => void = () => {};
+    const called = signal();
     const chat = vi.fn().mockImplementation(
       () =>
         new Promise((resolve) => {
+          called.settle();
           releaseChat = () =>
             resolve({ role: 'assistant', content: 'late', timestamp: new Date() });
         }),
@@ -827,7 +841,8 @@ describe('external events on a real InteractiveSession', () => {
     try {
       const receipt = await source.receive({ token: token(), event: message('one', 'status') });
       expect(receipt).toMatchObject({ admitted: true, turnId: expect.any(String) });
-      await vi.waitFor(() => expect(chat).toHaveBeenCalledTimes(1));
+      await Promise.race([called.settled, receipt.admitted && receipt.settled]);
+      expect(chat).toHaveBeenCalledTimes(1);
       releaseChat();
       expect(receipt.admitted && (await receipt.settled).outcome).toBe('completed');
     } finally {
@@ -868,9 +883,11 @@ describe('external events on a real InteractiveSession', () => {
     const firstCall = new Promise<void>((resolve) => {
       releaseFirst = resolve;
     });
+    const called = signal();
     const chat = vi
       .fn()
       .mockImplementationOnce(async () => {
+        called.settle();
         await firstCall;
         return { role: 'assistant', content: 'operator done', timestamp: new Date() };
       })
@@ -894,7 +911,8 @@ describe('external events on a real InteractiveSession', () => {
       grant: grant({ grantId: 'chat' }),
     });
     const owner = session.submit('operator');
-    await vi.waitFor(() => expect(chat).toHaveBeenCalledTimes(1));
+    await Promise.race([called.settled, owner]);
+    expect(chat).toHaveBeenCalledTimes(1);
     const first = await ci.receive({ token: token(), event: message('room', 'first') });
     const newer = await ci.receive({ token: token(), event: message('room', 'newer') });
     const otherConversation = await ci.receive({ token: token(), event: message('other', 'kept') });
@@ -923,10 +941,12 @@ describe('external events on a real InteractiveSession', () => {
 
   it('does not deliver partial answer text from an interrupted active external turn', async () => {
     let rejectChat: (reason: unknown) => void = () => {};
+    const called = signal();
     const chat = vi.fn().mockImplementation(
       () =>
         new Promise((_, reject) => {
           rejectChat = reject;
+          called.settle();
         }),
     );
     const session = new InteractiveSession({
@@ -941,7 +961,8 @@ describe('external events on a real InteractiveSession', () => {
       grant: grant(),
     });
     const receipt = await source.receive({ token: token(), event: message('one', 'run') });
-    await vi.waitFor(() => expect(chat).toHaveBeenCalledTimes(1));
+    await Promise.race([called.settled, receipt.admitted && receipt.settled]);
+    expect(chat).toHaveBeenCalledTimes(1);
     session.abort();
     rejectChat(new DOMException('aborted', 'AbortError'));
     expect(receipt.admitted && (await receipt.settled)).toEqual({ outcome: 'interrupted' });

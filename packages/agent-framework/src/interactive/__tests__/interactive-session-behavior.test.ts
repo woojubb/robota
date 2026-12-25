@@ -41,15 +41,11 @@ function expectPromptRoot(observation: IUsageObservation): void {
 function createMockSession(options?: {
   runResult?: string;
   runError?: Error;
-  runDelay?: number;
   history?: Array<{ role: string; content?: string; state?: string; toolCalls?: unknown[] }>;
 }) {
   const history = options?.history ?? [];
   return {
     run: vi.fn().mockImplementation(async (_prompt: string) => {
-      if (options?.runDelay) {
-        await new Promise((r) => setTimeout(r, options.runDelay));
-      }
       if (options?.runError) throw options.runError;
       return options?.runResult ?? 'mock response';
     }),
@@ -645,9 +641,9 @@ describe('InteractiveSession — User Behavior Scenarios', () => {
   // ── Scenario: Prompt queue ────────────────────────────────────
 
   it('submitting during execution queues the prompt (max 1)', async () => {
-    const mockSession = createMockSession();
+    const mockSession = createMockSession({ runResult: 'third response' });
     const controllableRun = createControllableRun();
-    mockSession.run.mockImplementation(controllableRun.run);
+    mockSession.run.mockImplementationOnce(controllableRun.run);
 
     const session = new InteractiveSession({
       host: testHost,
@@ -661,21 +657,25 @@ describe('InteractiveSession — User Behavior Scenarios', () => {
     expect(session.isExecuting()).toBe(true);
 
     // Queue second
-    await session.submit('second');
+    const second = await session.submit('second');
     expect(session.getPendingPrompt()).toBe('second');
 
     // Queue third — replaces second (max 1)
-    await session.submit('third');
+    const third = await session.submit('third');
     expect(session.getPendingPrompt()).toBe('third');
+    await expect(second.completed).rejects.toMatchObject({ reason: 'coalesced' });
 
     // Complete first
     controllableRun.resolve('first response');
     await first;
-    await new Promise((r) => setTimeout(r, 50));
 
-    // Third should have been auto-executed
-    expect(mockSession.run).toHaveBeenCalledWith('first', undefined);
-    // 'third' was queued (replaced 'second'), will execute after first completes
+    // Third runs by itself, and the prompt it replaced never does.
+    expect((await third.completed).response).toBe('third response');
+    expect(mockSession.run.mock.calls).toEqual([
+      ['first', undefined],
+      ['third', undefined],
+    ]);
+    expect(session.getPendingPrompt()).toBeNull();
   });
 
   it('cancelQueue clears queued prompt without affecting execution', async () => {
@@ -692,18 +692,19 @@ describe('InteractiveSession — User Behavior Scenarios', () => {
     const first = session.submit('first');
     await controllableRun.started;
 
-    await session.submit('queued');
+    const queued = await session.submit('queued');
     expect(session.getPendingPrompt()).toBe('queued');
 
     session.cancelQueue();
     expect(session.getPendingPrompt()).toBeNull();
     expect(mockSession.abort).not.toHaveBeenCalled(); // execution still running
+    await expect(queued.completed).rejects.toMatchObject({ reason: 'cancelled' });
 
     controllableRun.resolve('done');
     await first;
-    await new Promise((r) => setTimeout(r, 50));
 
-    // 'queued' should NOT have been executed
+    // A turn that ends hands over to a queued one at once, so an idle session has none to run.
+    expect(session.isExecuting()).toBe(false);
     expect(mockSession.run).toHaveBeenCalledTimes(1);
     expect(mockSession.run).toHaveBeenCalledWith('first', undefined);
     expect(
@@ -759,7 +760,6 @@ describe('InteractiveSession — User Behavior Scenarios', () => {
 
     controllableRun.reject(abortError);
     await exec;
-    await new Promise((r) => setTimeout(r, 10));
 
     expect(wasInterrupted).toBe(true);
     // Interrupted message should contain partial answer from history
@@ -1323,7 +1323,6 @@ describe('InteractiveSession — User Behavior Scenarios', () => {
     session.abort();
     controllableRun.reject(abortError);
     await exec;
-    await new Promise((r) => setTimeout(r, 10));
 
     const messages = session.getMessages();
     // Must contain the partial assistant response

@@ -91,6 +91,30 @@ function createControllableRun(): {
   };
 }
 
+/** A command body that says when it is entered and answers when the test lets it. */
+function createControllableCommand(): {
+  execute: () => Promise<{ message: string; success: boolean }>;
+  started: Promise<void>;
+  resolve: (value: { message: string; success: boolean }) => void;
+} {
+  let resolve!: (value: { message: string; success: boolean }) => void;
+  const answered = new Promise<{ message: string; success: boolean }>((settle) => {
+    resolve = settle;
+  });
+  let markStarted!: () => void;
+  const started = new Promise<void>((settle) => {
+    markStarted = settle;
+  });
+  return {
+    execute: () => {
+      markStarted();
+      return answered;
+    },
+    started,
+    resolve,
+  };
+}
+
 // Minimal mock SessionStore
 function createMockSessionStore(records: Record<string, unknown> = {}) {
   const store = new Map<string, unknown>(Object.entries(records));
@@ -296,9 +320,9 @@ describe('InteractiveSession', () => {
   });
 
   it('queues prompt when already executing', async () => {
-    const mockSession = createMockSession();
+    const mockSession = createMockSession({ runResult: 'second response' });
     const controllableRun = createControllableRun();
-    mockSession.run.mockImplementation(controllableRun.run);
+    mockSession.run.mockImplementationOnce(controllableRun.run);
 
     const session = new InteractiveSession({
       host: testHost,
@@ -316,22 +340,25 @@ describe('InteractiveSession', () => {
     expect(session.getLocalActivityStatus()).toBe('working');
 
     // Submit second — should be queued
-    await session.submit('second');
+    const second = await session.submit('second');
     expect(session.getPendingPrompt()).toBe('second');
+    expect(mockSession.run).toHaveBeenCalledTimes(1);
 
     // Complete first execution
     controllableRun.resolve('first response');
-    await first;
+    expect((await (await first).completed).response).toBe('first response');
 
-    // Wait for queued prompt to auto-execute
-    await new Promise((r) => setTimeout(r, 50));
-
-    expect(mockSession.run).toHaveBeenCalledWith('first', undefined);
-    // second may or may not have executed depending on timing
+    // The queued prompt runs by itself, as a turn of its own
+    expect((await second.completed).response).toBe('second response');
+    expect(mockSession.run.mock.calls).toEqual([
+      ['first', undefined],
+      ['second', undefined],
+    ]);
+    expect(session.getPendingPrompt()).toBeNull();
   });
 
   it('runs blocking system commands through the foreground thinking lifecycle', async () => {
-    let resolveCommand: (value: { message: string; success: boolean }) => void;
+    const command = createControllableCommand();
     const blockingModule: ICommandModule = {
       name: 'test-blocking',
       systemCommands: [
@@ -339,10 +366,7 @@ describe('InteractiveSession', () => {
           name: 'slow',
           description: 'Slow command',
           lifecycle: 'blocking',
-          execute: () =>
-            new Promise<{ message: string; success: boolean }>((resolve) => {
-              resolveCommand = resolve;
-            }),
+          execute: command.execute,
         },
       ],
     };
@@ -356,13 +380,13 @@ describe('InteractiveSession', () => {
     session.on('thinking', (isThinking) => thinkingStates.push(isThinking));
 
     const pending = session.executeCommand('slow', '');
-    await new Promise((r) => setTimeout(r, 10));
+    await Promise.race([command.started, pending]);
 
     expect(session.isExecuting()).toBe(true);
     expect(thinkingStates).toEqual([true]);
     expect(session.getLocalActivityStatus()).toBe('working');
 
-    resolveCommand!({ message: 'done', success: true });
+    command.resolve({ message: 'done', success: true });
     const result = await pending;
 
     expect(result?.message).toBe('done');
@@ -394,7 +418,7 @@ describe('InteractiveSession', () => {
   });
 
   it('does not execute another system command while a foreground command is running', async () => {
-    let resolveCommand: (value: { message: string; success: boolean }) => void;
+    const command = createControllableCommand();
     const quickCommand = vi.fn().mockReturnValue({ message: 'quick', success: true });
     const blockingModule: ICommandModule = {
       name: 'test-blocking',
@@ -403,10 +427,7 @@ describe('InteractiveSession', () => {
           name: 'slow',
           description: 'Slow command',
           lifecycle: 'blocking',
-          execute: () =>
-            new Promise<{ message: string; success: boolean }>((resolve) => {
-              resolveCommand = resolve;
-            }),
+          execute: command.execute,
         },
         {
           name: 'quick',
@@ -423,14 +444,14 @@ describe('InteractiveSession', () => {
     });
 
     const pending = session.executeCommand('slow', '');
-    await new Promise((r) => setTimeout(r, 10));
+    await Promise.race([command.started, pending]);
     const blocked = await session.executeCommand('quick', '');
 
     expect(blocked?.success).toBe(false);
     expect(blocked?.message).toContain('already running');
     expect(quickCommand).not.toHaveBeenCalled();
 
-    resolveCommand!({ message: 'done', success: true });
+    command.resolve({ message: 'done', success: true });
     await pending;
   });
 
@@ -487,7 +508,6 @@ describe('InteractiveSession', () => {
 
     controllableRun.reject(abortError);
     await execution;
-    await new Promise((r) => setTimeout(r, 10));
 
     expect(interrupted).toBe(true);
   });

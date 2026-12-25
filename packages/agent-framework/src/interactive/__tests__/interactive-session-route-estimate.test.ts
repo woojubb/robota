@@ -57,9 +57,12 @@ describe('InteractiveSession request-route estimates', () => {
     });
 
     try {
+      const named = new Promise<string>((resolve) => {
+        session.on('session_renamed', ({ name }) => resolve(name));
+      });
       const turn = await session.submit('A fixture prompt');
       await turn.completed;
-      await vi.waitFor(() => expect(session.getName()).toBe('fixture-session'));
+      expect(await named).toBe('fixture-session');
 
       const [turnUsage, titleUsage] = sessionUsageRecords(session);
       expect(turnUsage).toMatchObject({ cost: turnCost, completionTokens: 3_000 });

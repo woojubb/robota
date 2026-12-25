@@ -13,32 +13,30 @@
  * so they exercise the full init → submit → listContextReferences flow.
  */
 
-import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
+import { InteractiveSession } from '../interactive-session.js';
 
 const testHost = createTestFrameworkHost();
 
-// --- Module-level mocks (must appear before any imports) ---
+// --- Module-level mocks (hoisted above the imports, so what a factory reads is hoisted too) ---
 
-const AGENTS_CONTENT = '# Agent Rules\nFollow these rules.\n';
-const CLAUDE_CONTENT = '# Claude Config\nBe helpful.\n';
-
-const mockAgentsEntry = {
-  filePath: '/workspace/AGENTS.md',
-  content: AGENTS_CONTENT,
-  contentHash: 'agents-hash',
-};
-const mockClaudeEntry = {
-  filePath: '/workspace/CLAUDE.md',
-  content: CLAUDE_CONTENT,
-  contentHash: 'claude-hash',
-};
-
-const mockLoadContext = vi.fn().mockResolvedValue({
-  agentsMd: AGENTS_CONTENT,
-  projectNotesMd: CLAUDE_CONTENT,
-  agentsFileEntries: [mockAgentsEntry],
-  projectNotesFileEntries: [mockClaudeEntry],
+const { mockLoadContext } = vi.hoisted(() => {
+  const agents = '# Agent Rules\nFollow these rules.\n';
+  const claude = '# Claude Config\nBe helpful.\n';
+  return {
+    mockLoadContext: vi.fn().mockResolvedValue({
+      agentsMd: agents,
+      projectNotesMd: claude,
+      agentsFileEntries: [
+        { filePath: '/workspace/AGENTS.md', content: agents, contentHash: 'agents-hash' },
+      ],
+      projectNotesFileEntries: [
+        { filePath: '/workspace/CLAUDE.md', content: claude, contentHash: 'claude-hash' },
+      ],
+    }),
+  };
 });
 vi.mock('../../context/context-loader.js', () => ({
   loadContext: mockLoadContext,
@@ -150,12 +148,7 @@ function createMockProvider() {
 
 // --- Tests ---
 
-describe('InteractiveSession — system context file regression', { timeout: 60_000 }, () => {
-  let InteractiveSession: typeof import('../interactive-session.js').InteractiveSession;
-  beforeAll(async () => {
-    ({ InteractiveSession } = await import('../interactive-session.js'));
-  }, 60_000);
-
+describe('InteractiveSession — system context file regression', () => {
   beforeEach(() => {
     mockLoadContext.mockClear();
   });
