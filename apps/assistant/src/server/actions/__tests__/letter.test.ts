@@ -421,13 +421,19 @@ describe('a mail service that never answers', () => {
 });
 
 it('a letter whose message was removed while it was sent is gone once that is over', async () => {
+  let sending = (): void => undefined;
+  const asked = new Promise<void>((resolve) => (sending = resolve));
   let answer: (said: TMailAnswer) => void = () => undefined;
+  const answered = new Promise<TMailAnswer>((resolve) => (answer = resolve));
   const { s, propose, decide, receipt } = setting({
-    mail: () => new Promise((resolve) => (answer = resolve)),
+    mail: () => {
+      sending();
+      return answered;
+    },
   });
   const id = propose();
   await decide(id, { approve: true });
-  await vi.waitFor(() => expect(answer.length).toBe(1));
+  await asked;
   s.ports.actions.forget([id]);
   answer('taken');
   await s.calm();

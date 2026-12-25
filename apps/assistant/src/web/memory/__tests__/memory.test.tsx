@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CallError } from '../../app/client';
@@ -15,6 +15,8 @@ const write = (label: string, value: string) => fireEvent.change(at(label), { ta
 const refuse = (code: CallError['code']) => () => {
   throw new CallError(code);
 };
+/** A dialog stays until what was asked for in it is done. */
+const dialogGone = () => waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 const sentences = () =>
   screen.getAllByRole('listitem').map((row) => row.querySelector('p')?.textContent);
 
@@ -77,7 +79,7 @@ describe('correcting a memory', () => {
     press('Correct: Does not drink coffee');
     write('What to remember', ' Drinks coffee only in the morning ');
     press('Save');
-    await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Save' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Save' })).toBeNull());
     expect(calls).toEqual([
       {
         route: 'PUT /memories/:id',
@@ -124,7 +126,7 @@ describe('writing a memory', () => {
     expect(screen.getByRole('alert').textContent).toBe('Write the name.');
     write('Who?', 'Seoyeon');
     press('Save');
-    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await dialogGone();
     expect(calls).toEqual([
       { route: 'POST /memories', body: { text: 'my sister', about: 'person', name: 'Seoyeon' } },
     ]);
@@ -143,7 +145,7 @@ describe('deleting a memory', () => {
     expect(within(dialog).getByText('I will remember tea instead of coffee.')).toBeTruthy();
     expect(dialog.textContent).toContain('What is on the agenda because of it stays.');
     press('Delete');
-    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await dialogGone();
     expect(made('DELETE /memories/:id')).toEqual([
       { route: 'DELETE /memories/:id', params: ['m2'], query: { words: '1' } },
     ]);
@@ -154,7 +156,8 @@ describe('deleting a memory', () => {
     press('Delete: Does not drink coffee');
     fireEvent.click(await screen.findByLabelText(/^Delete the memory only/u));
     press('Delete');
-    await vi.waitFor(() => expect(made('DELETE /memories/:id')[0]?.query).toEqual({ words: '0' }));
+    await dialogGone();
+    expect(made('DELETE /memories/:id')[0]?.query).toEqual({ words: '0' });
   });
 
   it('does not touch messages it could not show', async () => {
@@ -163,7 +166,8 @@ describe('deleting a memory', () => {
     press('Delete: Does not drink coffee');
     expect((await screen.findByRole('alert')).textContent).toMatch(/could not be loaded/u);
     press('Delete');
-    await vi.waitFor(() => expect(made('DELETE /memories/:id')[0]?.query).toEqual({ words: '0' }));
+    await dialogGone();
+    expect(made('DELETE /memories/:id')[0]?.query).toEqual({ words: '0' });
   });
 
   it('asks nothing about messages when none belong to it', () => {
@@ -185,9 +189,8 @@ describe('deleting a memory', () => {
     expect(confirm.disabled).toBe(true);
     write('To delete them', 'Delete all');
     fireEvent.click(confirm);
-    await vi.waitFor(() =>
-      expect(calls).toEqual([{ route: 'DELETE /memories', body: { confirm: true } }]),
-    );
+    await dialogGone();
+    expect(calls).toEqual([{ route: 'DELETE /memories', body: { confirm: true } }]);
   });
 });
 
