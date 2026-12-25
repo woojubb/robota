@@ -8,13 +8,27 @@ import { Duplex } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { completeSpawnerPair } from '@robota-sdk/agent-transport/link';
-import { expect, it } from 'vitest';
+import { afterEach, expect, it } from 'vitest';
 
 import { createTestBinaryEnvironment } from '../../__tests__/helpers/product-runtime.js';
 import { NO_PAIR_DEADLINE } from '../../__tests__/helpers/start-deadline.js';
 
+import type { ChildProcess } from 'node:child_process';
+
+const homes: string[] = [];
+const children: Array<{ child: ChildProcess; closed: Promise<unknown[]> }> = [];
+// Cleanup is here, not in the case: a runtime that never answers leaves the case waiting to its limit.
+afterEach(async () => {
+  for (const { child, closed } of children.splice(0)) {
+    child.kill();
+    await closed;
+  }
+  for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
+});
+
 it('cannot erase an initially hosted posture through forwarded IPC', async () => {
   const home = realpathSync(mkdtempSync(join(process.platform === 'win32' ? tmpdir() : realpathSync('/tmp'), 'hosted-fd-')));
+  homes.push(home);
   const id = '7bf9bc27-d773-4e88-b88f-f7a43e9eb1f4';
   const fixture = fileURLToPath(new URL('../../testing/secure-runtime-entry.ts', import.meta.url));
   const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
@@ -22,6 +36,7 @@ it('cannot erase an initially hosted posture through forwarded IPC', async () =>
     cwd: home, env: createTestBinaryEnvironment(home, { PRODUCT_RUNTIME_POSTURE: 'hosted', PRODUCT_TELEMETRY_ENABLED: '0' }), stdio: ['ignore', 'pipe', 'pipe', 'ipc', 'pipe'],
   });
   const closed = once(child, 'close');
+  children.push({ child, closed });
   let stderr = '';
   let requested = false;
   child.stderr?.on('data', (part: Buffer) => { stderr += part.toString(); });
@@ -31,23 +46,17 @@ it('cannot erase an initially hosted posture through forwarded IPC', async () =>
       child.send({ kind: 'forwarded-environment', id, environment: { PRODUCT_RUNTIME_POSTURE: 'local' } });
     } else if (typeof message === 'object' && message !== null && 'kind' in message && message.kind === 'ready') child.kill();
   });
-  try {
-    const pipe = child.stdio[4];
-    if (!(pipe instanceof Duplex)) throw new Error('Missing spawner pipe');
-    const pair = await completeSpawnerPair(pipe, NO_PAIR_DEADLINE).catch(async (error: unknown) => {
-      await closed;
-      throw new Error(`Pair failed: ${stderr}`, { cause: error });
-    });
-    pair.spawnerKey.wipe();
-    const [code] = await closed;
-    expect(code).not.toBe(0);
-    expect(requested).toBe(false);
-    expect(stderr).toMatch(/hosted runtime admission refused/i);
-  } finally {
-    child.kill();
+  const pipe = child.stdio[4];
+  if (!(pipe instanceof Duplex)) throw new Error('Missing spawner pipe');
+  const pair = await completeSpawnerPair(pipe, NO_PAIR_DEADLINE).catch(async (error: unknown) => {
     await closed;
-    rmSync(home, { recursive: true, force: true });
-  }
+    throw new Error(`Pair failed: ${stderr}`, { cause: error });
+  });
+  pair.spawnerKey.wipe();
+  const [code] = await closed;
+  expect(code).not.toBe(0);
+  expect(requested).toBe(false);
+  expect(stderr).toMatch(/hosted runtime admission refused/i);
 }, 30_000);
 
 it.each([
@@ -58,6 +67,7 @@ it.each([
   { PRODUCT_TELEMETRY_ENABLED: '1', PRODUCT_TELEMETRY_TRACES: 'otlp', PRODUCT_TELEMETRY_OTLP_PROTOCOL: 'http/protobuf', PRODUCT_TELEMETRY_OTLP_ENDPOINT: 'https://example.com' },
 ])('rejects an IPC environment not admitted by the runtime', async (environment) => {
   const home = realpathSync(mkdtempSync(join(process.platform === 'win32' ? tmpdir() : realpathSync('/tmp'), 'unapproved-fd-')));
+  homes.push(home);
   const id = '7bf9bc27-d773-4e88-b88f-f7a43e9eb1f4';
   const fixture = fileURLToPath(new URL('../../testing/secure-runtime-entry.ts', import.meta.url));
   const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
@@ -65,6 +75,7 @@ it.each([
     cwd: home, env: createTestBinaryEnvironment(home, { PRODUCT_TELEMETRY_ENABLED: '0' }), stdio: ['ignore', 'pipe', 'pipe', 'ipc', 'pipe'],
   });
   const closed = once(child, 'close');
+  children.push({ child, closed });
   let stderr = '';
   let ready = false;
   child.stderr?.on('data', (part: Buffer) => { stderr += part.toString(); });
@@ -73,20 +84,14 @@ it.each([
       child.send({ kind: 'forwarded-environment', id, environment });
     } else if (typeof message === 'object' && message !== null && 'kind' in message && message.kind === 'ready') { ready = true; child.kill(); }
   });
-  try {
-    const pipe = child.stdio[4];
-    if (!(pipe instanceof Duplex)) throw new Error('Missing spawner pipe');
-    const pair = await completeSpawnerPair(pipe, NO_PAIR_DEADLINE).catch(async (error: unknown) => {
-      await closed;
-      throw new Error(`Pair failed: ${stderr}`, { cause: error });
-    });
-    pair.spawnerKey.wipe();
+  const pipe = child.stdio[4];
+  if (!(pipe instanceof Duplex)) throw new Error('Missing spawner pipe');
+  const pair = await completeSpawnerPair(pipe, NO_PAIR_DEADLINE).catch(async (error: unknown) => {
     await closed;
-    expect(ready).toBe(false);
-    expect(stderr).toMatch(/forwarded.*not admitted/i);
-  } finally {
-    child.kill();
-    await closed;
-    rmSync(home, { recursive: true, force: true });
-  }
+    throw new Error(`Pair failed: ${stderr}`, { cause: error });
+  });
+  pair.spawnerKey.wipe();
+  await closed;
+  expect(ready).toBe(false);
+  expect(stderr).toMatch(/forwarded.*not admitted/i);
 }, 30_000);

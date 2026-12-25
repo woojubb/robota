@@ -152,7 +152,10 @@ it.each([false, true])('forwards the pair with project-local provider override: 
   const pipe = child.stdio[4];
   if (!(pipe instanceof Duplex)) throw new Error('Missing desktop spawner pair');
   let pair: Awaited<ReturnType<typeof completeSpawnerPair>>;
-  try { pair = await completeSpawnerPair(pipe, NO_PAIR_DEADLINE); } catch (error) { throw new Error(`Pair failed: ${stderr}`, { cause: error }); }
+  try { pair = await completeSpawnerPair(pipe, NO_PAIR_DEADLINE); } catch (error) {
+    await closed;
+    throw new Error(`Pair failed: ${stderr}`, { cause: error });
+  }
   const [code] = await closed;
   expect(code, stderr).toBe(0);
   expect(stderr).toContain('TEST_FORWARD_FD_CLOSED');
