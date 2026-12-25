@@ -1,5 +1,5 @@
 /**
- * Where a passphrase or recovery key is typed: a terminal, and nothing else.
+ * Where a passphrase, a recovery key or the yes of a person is typed: a terminal, and nothing else.
  *
  * On macOS and Linux that is `openSecretTerminal` — the controlling terminal opened as streams of its
  * own, raw and silent, with no fallback to a pipe or a file. That path does not exist on Windows (no
