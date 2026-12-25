@@ -50,8 +50,8 @@ export function canLinkFiles(): boolean {
 }
 
 /**
- * Whether `mkfifo` makes a FIFO: Windows has none, and the `mkfifo` of a POSIX layer there makes a
- * file that only the layer's own programs take for one.
+ * Whether `mkfifo` makes a FIFO: Windows has none, and the `mkfifo` of a POSIX layer there succeeds
+ * with a shortcut that only the layer's own programs take for one, under the name with `.lnk` added.
  */
 export function canMakeFifos(): boolean {
   return inScratch((directory) => {
@@ -68,7 +68,7 @@ export function canMakeFifos(): boolean {
       if (stderr.includes('Operation not permitted')) return false;
       throw new Error(`mkfifo ended with ${status}: ${stderr}`);
     }
-    return lstatSync(path).isFIFO();
+    return lstatSync(path, { throwIfNoEntry: false })?.isFIFO() ?? false;
   });
 }
 
