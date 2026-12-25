@@ -248,11 +248,11 @@ describe('runtimeSelector', () => {
     expect(scripted.requests).toHaveLength(1);
   });
 
-  // A cancelled selection used to leave the decision tool on the reused agent forever, because
-  // `updateTools([])` never ran once `agent.run` rejected. The realistic way a run rejects while
-  // cancelled is agent-core's own hardening (ExecutionJournalError): a rejected
-  // admission is wrapped in an error that is rethrown even though the signal is aborted, exactly
-  // what a real ledger does once a run has been cancelled.
+  // The decision tool is taken off the reused agent also when `agent.run` rejects: left on it, the
+  // next selection would fail. The realistic way a run rejects while cancelled is agent-core's own
+  // hardening (ExecutionJournalError): a rejected admission is wrapped in an error that is rethrown
+  // even though the signal is aborted, exactly what a real ledger does once a run has been
+  // cancelled.
   it('resets the decision tool after a cancelled selection, so the next select succeeds', async () => {
     const scripted = createScriptedProvider([
       {

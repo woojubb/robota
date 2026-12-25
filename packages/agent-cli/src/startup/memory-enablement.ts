@@ -44,8 +44,8 @@ export interface IResolvedMemoryEnablement {
 
 /**
  * The memory-related session option fields. Empty (`{}`) when disabled — spreading it into the resolved
- * `TInteractiveSessionOptions` then injects nothing, preserving today's behavior. Field types are the
- * neutral library's own (`IMemoryStore` / `IAutomaticMemoryConfig` / `IPerTurnRecallConfig`).
+ * `TInteractiveSessionOptions` then injects nothing. Field types are the neutral library's own
+ * (`IMemoryStore` / `IAutomaticMemoryConfig` / `IPerTurnRecallConfig`).
  */
 export interface IMemorySessionOptions {
   memoryStore?: IMemoryStore;

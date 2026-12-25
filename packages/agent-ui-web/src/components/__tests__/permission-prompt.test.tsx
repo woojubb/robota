@@ -1067,7 +1067,7 @@ describe('profile delete is confirmed on ConfirmDialog', () => {
     expect(screen.getByRole('alertdialog', { name: 'Delete profile "anthropic"?' })).toBeTruthy();
     const deleteButton = screen.getByRole('button', { name: 'Delete' });
     expect(deleteButton.className).toContain('destructive');
-    // Not the old generic Yes/No grid.
+    // Not a generic Yes/No grid.
     expect(screen.queryByRole('button', { name: 'Yes' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'No' })).toBeNull();
   });

@@ -317,7 +317,7 @@ export const BUILT_IN_THEMES: readonly ITuiTheme[] = [
   LIGHT_DALTONIZED_THEME,
 ];
 
-/** The theme a run uses when nothing is configured: today's colours. */
+/** The theme a run uses when nothing is configured. */
 export const DEFAULT_THEME_ID = DARK_THEME.id;
 
 /**

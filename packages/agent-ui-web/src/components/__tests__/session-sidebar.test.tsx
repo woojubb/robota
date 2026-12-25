@@ -19,8 +19,8 @@ function row(
   extra: { live?: boolean; clients?: number } = {},
   updatedAt = '2026-09-26T00:00:00.000Z',
 ) {
-  // `title` is what the row now shows; `preview` still rides along on the wire but is no
-  // longer what the sidebar renders, so it is set to the same text here for these count-focused tests.
+  // `title` is what the row shows; `preview` rides along on the wire and the sidebar does not
+  // render it, so it is set to the same text here for these count-focused tests.
   return { id, cwd: '/w', updatedAt, messageCount: 1, preview, title: preview, ...extra };
 }
 

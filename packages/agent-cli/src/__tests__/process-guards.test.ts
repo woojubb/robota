@@ -104,8 +104,8 @@ describe('process guards', () => {
 
 /**
  * The IME crash-swallow heuristic must be scoped to interactive
- * TUI mode. Previously any error whose message contained 'slice'/'charCodeAt' was
- * swallowed BEFORE the guard check, masking real crashes in headless mode.
+ * TUI mode. In headless mode an error whose message contains 'slice' or 'charCodeAt' is a real
+ * crash, and swallowing it would mask it.
  */
 describe('classifyUncaughtException', () => {
   it('headless (guards inactive): every error rethrows — including IME-looking ones', () => {

@@ -209,7 +209,7 @@ export interface IServeModeOptions {
    */
   model?: string;
   preset: IServeModePresetOptions;
-  /** Surface-resolved memory fields (empty ⇒ memory OFF, today's behavior). */
+  /** Surface-resolved memory fields (empty ⇒ memory OFF). */
   memorySessionOptions?: IMemorySessionOptions;
   /**
    * Resolve the live WS URL for the served monitor (`ws://127.0.0.1:<boundPort>`), read AFTER the
@@ -362,7 +362,7 @@ export function buildServeSessionOptions(opts: IServeModeOptions): TInteractiveS
     // Onto the SEED key, never onto `systemPrompt` — that one replaces the composed prompt.
     ...(preset.systemPrompt !== undefined ? { presetSystemPrompt: preset.systemPrompt } : {}),
     ...(preset.productSections !== undefined ? { productSections: preset.productSections } : {}),
-    // Surface-resolved memory fields (empty ⇒ memory OFF, today's behavior).
+    // Surface-resolved memory fields (empty ⇒ memory OFF).
     ...(opts.memorySessionOptions ?? {}),
     ...(opts.setupRequired === true ? { setupRequired: true } : {}),
   };

@@ -163,7 +163,7 @@ describe('buildOpenAICompatibleRequestParams — response_format', () => {
   });
 
   it('emits nothing when the provider publishes no capability table at all', () => {
-    // Silence is not permission — this is the branch gemma takes, and it must stay today's behaviour.
+    // Silence is not permission — this is the branch gemma takes.
     expect(build(SCHEMA_OPTIONS)).not.toHaveProperty('response_format');
   });
 

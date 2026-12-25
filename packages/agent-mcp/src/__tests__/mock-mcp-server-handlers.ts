@@ -1,7 +1,7 @@
 /**
- * Per-JSON-RPC-method response handlers for the mock MCP server (`./mock-mcp-server.ts`), split out
- * to keep `startMockMcpServer`'s request listener under this repo's line/complexity budget.
- * Behaviour is unchanged from the pre-split version — every branch below is a verbatim move.
+ * Per-JSON-RPC-method response handlers for the mock MCP server (`./mock-mcp-server.ts`), in a file
+ * of their own to keep `startMockMcpServer`'s request listener under this repo's line/complexity
+ * budget.
  */
 
 import type {

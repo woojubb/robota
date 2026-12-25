@@ -2,9 +2,9 @@ import type { IPreset } from '../preset-types.js';
 
 /**
  * The neutral baseline preset. It carries NO option overrides so that resolving it is a
- * pure no-op — applying `default` reproduces the standard agent behaviour exactly (no regression).
- * The default agent identity is chosen by the product shell, not here,
- * so that this preset stays a true identity element under merging.
+ * pure no-op — applying `default` reproduces the standard agent behaviour exactly. The default
+ * agent identity is chosen by the product shell, not here, so that this preset stays a true
+ * identity element under merging.
  */
 export const defaultPreset: IPreset = {
   id: 'default',

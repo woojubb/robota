@@ -219,8 +219,8 @@ function ThemeRows({
 
 /**
  * Under the colour gate a preview shows nothing, so the picker says so in words rather than letting
- * the user conclude the highlight is broken. The gate is the degradation rule this package has
- * always had; this is the one place that has to ADMIT it.
+ * the user conclude the highlight is broken. The gate is this package's degradation rule; this is
+ * the one place that has to ADMIT it.
  */
 function ColourGateNotice(): React.ReactElement {
   if (isInteractiveColorTerminal()) return <></>;

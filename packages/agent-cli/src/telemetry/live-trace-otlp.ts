@@ -39,7 +39,7 @@ export interface INodeOtlpLiveTraceOptions {
   headers?: Headers;
   onFailure?: (code: TLiveTelemetryFailureCode) => void;
   resource?: ILiveTelemetryResource;
-  /** Span naming; `agent` (the default) is the export every collector has always seen. */
+  /** Span naming; `agent` (the default) keeps the product's own span names. */
   semconv?: TOtelProjectionMode;
   /** The `invoke_agent` span's agent name in the GenAI modes: the product's own name. */
   agentName?: string;

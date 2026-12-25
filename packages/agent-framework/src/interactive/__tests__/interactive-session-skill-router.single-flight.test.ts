@@ -15,8 +15,8 @@ import type { TDriverId } from '@robota-sdk/agent-interface/session';
  * call chain, so the router stays strictly nested. It runs one user or remote command at a time and
  * says so to a second. It admits a model command only when no such command runs, or when that command
  * has started its own turn; any other would sit on top of the one slot a user command reads after an
- * await, and hand it the model's source and locality. A host that has a scope keeps today's behaviour:
- * every command sees its own.
+ * await, and hand it the model's source and locality. On a host that has a scope every command sees
+ * its own.
  */
 const withScope = createTestFrameworkHost().createAsyncScope;
 const withoutScope: IFrameworkHost['createAsyncScope'] = undefined;

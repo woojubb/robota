@@ -1,9 +1,9 @@
 /**
  * Endpoint response decoders: a 2xx body is `unknown` until each field the provider
- * reads has been checked. Before this, `requestJson` cast whatever parsed as JSON to the endpoint
- * DTO, so an empty object, an array or a wrong-typed field surfaced later as a `TypeError` outside
- * the provider's typed error channel. The provider owns its own `unknown → DTO |
- * PROVIDER_UPSTREAM_ERROR` decoding; no shared vendor decoder is involved.
+ * reads has been checked. Cast to the endpoint DTO unchecked, an empty object, an array or a
+ * wrong-typed field would surface later as a `TypeError` outside the provider's typed error
+ * channel. The provider owns its own `unknown → DTO | PROVIDER_UPSTREAM_ERROR` decoding; no shared
+ * vendor decoder is involved.
  */
 import type { IBytedanceCreateVideoTaskResponse, IBytedanceVideoTaskResponse } from './types';
 import type { TProviderMediaResult } from '@robota-sdk/agent-core';

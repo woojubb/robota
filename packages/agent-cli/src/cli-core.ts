@@ -564,8 +564,8 @@ async function runCliCore(
 
   // Setting up a project or a provider reads no conversation. In secure conversations a command has
   // no key holder, so no conversation store may be built for it, and the startup below builds them
-  // before it reaches the setup: these run on their own instead. A plain state root keeps the startup
-  // order it has always had for them.
+  // before it reaches the setup: these run on their own instead. In a plain state root they run in
+  // the startup below.
   if (isProjectSetupInvocation(args) && productSecureMode(productRuntime)) {
     await runProjectSetupWithoutStores({ cwd, args, startOptions: startupOptions, terminal });
     return;
@@ -1558,7 +1558,7 @@ async function runCliCore(
       : {}),
     // Remote-control enable/stop run HOST-side via the `remoteControl` command
     // host adapter (wired above) — no TUI-prop wiring remains.
-    // Surface-resolved memory fields (empty ⇒ memory OFF, today's behavior).
+    // Surface-resolved memory fields (empty ⇒ memory OFF).
     ...memorySessionOptions,
     // The presentation every TUI entry resolves alike.
     ...resolveTuiRenderFields({

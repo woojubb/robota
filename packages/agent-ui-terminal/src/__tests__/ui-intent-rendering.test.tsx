@@ -1,11 +1,10 @@
 /**
  * The TUI is a pure renderer — the four UI screens open from the
- * requester-routed `ui_intent` session event (never from legacy `result.effects` branches), and the
+ * requester-routed `ui_intent` session event (never from the command result), and the
  * statusline re-reads its persisted settings when a command result arrives (refresh-on-result — the
- * HOST applies the patch; the TUI no longer writes settings).
+ * HOST applies the patch; the TUI writes no settings).
  *
- * Red-first evidence: a hook that consumed legacy effects and had no session subscription fails
- * every behavioral case below.
+ * A hook with no session subscription fails every behavioral case below.
  */
 
 import { Text } from 'ink';

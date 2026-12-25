@@ -26,7 +26,7 @@ export interface ISubagentPromptOptions {
   suffix?: TSubagentSuffix;
   /**
    * The deferred-tool roster lines for this child's tool set (`formatDeferredToolRoster`).
-   * Empty or omitted when nothing is deferred, which leaves the prompt byte-identical to before.
+   * Empty or omitted when nothing is deferred, which adds nothing to the prompt.
    */
   toolRoster?: readonly string[];
 }

@@ -117,7 +117,7 @@ describe('OpenAI-compatible provider errors', () => {
 
     // A mistyped self-hosted baseURL (the motivating case: a gateway 404ing on the wrong path)
     // returns a bare 404 that names no model. It must stay a generic ProviderError with the vendor's
-    // real text, not be misread as "no such model" the way any bare 404 used to be.
+    // real text, not be misread as "no such model".
     it(`${label} chat keeps a bare 404 with no model-not-found signal as a generic ProviderError`, async () => {
       create.mockRejectedValue(
         APIError.generate(

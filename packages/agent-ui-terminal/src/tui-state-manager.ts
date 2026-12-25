@@ -199,7 +199,7 @@ export class TuiStateManager {
 
   onError = (error?: Error): void => {
     // The partial answer is preserved as an interrupted history entry by the framework;
-    // clearing the local stream buffer here no longer loses it.
+    // clearing the local stream buffer here does not lose it.
     this.clearStallTimer();
     this.lastErrorMessage = error?.message ?? 'Unknown error';
     this.debouncedStreamNotify.flush();

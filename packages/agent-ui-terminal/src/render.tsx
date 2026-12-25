@@ -238,7 +238,7 @@ export interface IRenderOptionsBase {
   onChannelReady?: (channel: TuiInteractionChannel) => void;
   /**
    * Optional durable-memory store injected by the surface (agent-cli). Forwarded to the
-   * channel → `buildRuntimeSession`; absent ⇒ memory OFF (today's behavior). Enablement is surface-owned.
+   * channel → `buildRuntimeSession`; absent ⇒ memory OFF. Enablement is surface-owned.
    */
   memoryStore?: IMemoryStore;
   /** Optional automatic post-turn capture policy (absent ⇒ capture OFF). */

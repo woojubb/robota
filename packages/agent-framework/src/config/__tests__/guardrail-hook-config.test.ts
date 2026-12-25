@@ -24,7 +24,7 @@ describe('guardrail hook parses through the settings schema', () => {
     expect(result.success).toBe(true);
   });
 
-  it('still accepts the pre-existing command hook (no regression)', () => {
+  it('accepts a command hook too', () => {
     const result = SettingsSchema.safeParse({
       hooks: {
         PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'echo ok' }] }],

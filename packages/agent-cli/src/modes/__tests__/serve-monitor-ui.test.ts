@@ -337,8 +337,7 @@ describe('startMonitorUiServer', () => {
 });
 
 /**
- * `--serve --open` used to print "Web monitor: <url>", naming an observability tool
- * rather than the running session the person just opened.
+ * `--serve --open` names the running session the person just opened, not an observability tool.
  */
 describe('servedAtMessage', () => {
   it('says test-product Agent is open, not "Web monitor"', () => {

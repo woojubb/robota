@@ -150,7 +150,7 @@ export interface IHeadlessInteractionChannelOptionsBase {
   shellExec: TShellExecFn;
   /**
    * Optional durable-memory store injected by the surface (agent-cli). Forwarded into
-   * `buildRuntimeSession`; absent ⇒ memory OFF (today's behavior). Enablement/policy is surface-owned.
+   * `buildRuntimeSession`; absent ⇒ memory OFF. Enablement/policy is surface-owned.
    */
   memoryStore?: IMemoryStore;
   /** Optional automatic post-turn capture policy (absent ⇒ capture OFF). */

