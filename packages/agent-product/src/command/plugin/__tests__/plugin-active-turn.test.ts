@@ -14,7 +14,11 @@ async function heldTurn(denyRemote = false, commandModules = [createPluginComman
   const root = mkdtempSync(join(tmpdir(), 'plugin-active-turn-'));
   let release!: (value: TUniversalMessage) => void;
   const pending = new Promise<TUniversalMessage>((resolve) => { release = resolve; });
-  const run = vi.fn(() => pending);
+  const providerCalled = Promise.withResolvers<void>();
+  const run = vi.fn(() => {
+    providerCalled.resolve();
+    return pending;
+  });
   const adapter: ICommandPluginAdapter = {
     listInstalled: async () => [], listAvailablePlugins: async () => [],
     install: vi.fn(async () => {}), uninstall: vi.fn(async () => {}),
@@ -35,16 +39,26 @@ async function heldTurn(denyRemote = false, commandModules = [createPluginComman
     commandHostAdapters: { plugin: adapter },
     ...(denyRemote ? { remoteCommandPolicy: { isAllowed: () => false } } : {}),
   });
+  const end = async () => {
+    try { await session.shutdown(); } finally { rmSync(root, { recursive: true, force: true }); }
+  };
   const submission = session.submit('Hold this fixture turn until its owner releases it.');
-  await vi.waitFor(() => expect(run).toHaveBeenCalledOnce());
+  try {
+    // An idle submission settles only after its turn, so one that settles first never held it.
+    await Promise.race([
+      providerCalled.promise,
+      submission.then(() => { throw new Error('The turn ended before it called the provider.'); }),
+    ]);
+    expect(run).toHaveBeenCalledOnce();
+  } catch (error) {
+    await end().catch(() => undefined); // The failed start is what the test reports.
+    throw error;
+  }
   return {
     session, adapter,
     close: async () => {
       release({ id: 'held-response', role: 'assistant', state: 'complete', content: 'Finished', timestamp: new Date() });
-      try { await (await submission).completed; } finally {
-        await session.shutdown();
-        rmSync(root, { recursive: true, force: true });
-      }
+      try { await (await submission).completed; } finally { await end(); }
     },
   };
 }
