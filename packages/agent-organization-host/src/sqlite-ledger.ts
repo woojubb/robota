@@ -61,6 +61,8 @@ export interface IOrganizationLedgerOptions {
   readonly now?: () => number;
   readonly maxGrantTtlMs?: number;
   readonly maxRequestTtlMs?: number;
+  /** How long a write waits for another process's transaction before it is refused; 5000 by default. */
+  readonly writerWaitMs?: number;
   /** Independently retained owner checkpoint; hosted organization composition requires it. */
   readonly anchor?: IOrganizationLedgerAnchor;
 }
@@ -129,6 +131,9 @@ export class OrganizationLedger {
     this.now = options.now ?? Date.now;
     this.maxGrantTtlMs = integer(options.maxGrantTtlMs ?? 300_000, 1);
     this.maxRequestTtlMs = integer(options.maxRequestTtlMs ?? 30_000, 1);
+    const writerWaitMs = integer(options.writerWaitMs ?? 5000, 1);
+    // SQLite reads a larger number as no wait at all.
+    if (writerWaitMs > 2_147_483_647) throw new OrganizationRefused('invalid-schema');
     if (!isAbsolute(options.path)) throw new OrganizationRefused('policy-unavailable');
     let opened: ISqlDatabase | undefined;
     try {
@@ -161,7 +166,7 @@ export class OrganizationLedger {
       opened = this.db;
       this.state = new OrganizationSharedStateSql(this.db);
       this.db.exec(
-        'PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;',
+        `PRAGMA busy_timeout=${writerWaitMs}; PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;`,
       );
       if (options.create === true) {
         this.db.exec(`
@@ -209,7 +214,10 @@ export class OrganizationLedger {
         try {
           this.integrity.initialize(options.create === true);
           this.db.exec('COMMIT');
-        } catch (error) { this.db.exec('ROLLBACK'); throw error; }
+        } catch (error) {
+          this.db.exec('ROLLBACK');
+          throw error;
+        }
       }
     } catch {
       try {
@@ -391,7 +399,9 @@ export class OrganizationLedger {
   grantOperationCount(grantId: string): number {
     return this.transaction(() => {
       this.chain(identifier(grantId));
-      const row = this.db.prepare('SELECT COUNT(*) AS count FROM operations WHERE grantId=?').get(grantId);
+      const row = this.db
+        .prepare('SELECT COUNT(*) AS count FROM operations WHERE grantId=?')
+        .get(grantId);
       return integer(row?.count);
     });
   }
@@ -840,21 +850,28 @@ export class OrganizationLedger {
   }
 
   /** External asset owner only: confirm an exact unknown effect, charge its retained bound, never restore authority. */
-  reconcileExternalOperation(value: IOrganizationRequest, confirmedValue: TOrganizationJson): IOrganizationReceipt {
+  reconcileExternalOperation(
+    value: IOrganizationRequest,
+    confirmedValue: TOrganizationJson,
+  ): IOrganizationReceipt {
     const request = requestClaims(value);
     const outcome = this.transaction(() => {
       const row = this.operation(this.key(request));
       const digest = organizationOperationDigest(request);
-      if (!row || row.digest !== digest ||
+      if (
+        !row ||
+        row.digest !== digest ||
         this.db.prepare('SELECT digest FROM state_effects WHERE digest=?').get(digest) ||
-        this.db.prepare('SELECT digest FROM git_intents WHERE digest=?').get(digest))
+        this.db.prepare('SELECT digest FROM git_intents WHERE digest=?').get(digest)
+      )
         throw new OrganizationRefused('operation-conflict');
       if (row.status === 'complete' && row.receipt !== null) {
         if (organizationCanonical(row.receipt.value) !== organizationCanonical(confirmedValue))
           throw new OrganizationRefused('operation-conflict');
         return { cached: row.receipt };
       }
-      if (!['running', 'unknown'].includes(row.status)) throw new OrganizationRefused('operation-conflict');
+      if (!['running', 'unknown'].includes(row.status))
+        throw new OrganizationRefused('operation-conflict');
       return { receipt: receiptClaims({ value: confirmedValue, usage: row.reservation }) };
     });
     if (outcome.cached) return outcome.cached;

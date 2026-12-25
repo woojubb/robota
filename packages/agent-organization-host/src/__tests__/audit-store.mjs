@@ -51,7 +51,7 @@ process.on('message', (message) => {
     allowExtension: false,
     enableDoubleQuotedStringLiterals: false,
   });
-  db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;');
+  db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;');
   if (config.bootstrap) {
     verifyHead(config.genesis);
     db.exec(

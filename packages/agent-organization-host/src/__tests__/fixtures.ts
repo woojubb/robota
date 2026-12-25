@@ -84,6 +84,8 @@ export function fixture(
     workloadPublicKey: issuer.publicKey,
     approvalPublicKey: approver.publicKey,
     now,
+    // The longest SQLite takes: a slow disk under one process never refuses another one's write.
+    writerWaitMs: 2_147_483_647,
     ...(options.anchor === undefined ? {} : { anchor: options.anchor }),
   };
   const ledger = new OrganizationLedger({ ...ledgerOptions, create: true });
