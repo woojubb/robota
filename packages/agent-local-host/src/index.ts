@@ -29,7 +29,7 @@ export type { IWriterEpochKeys, IWriterEpochLimits } from './artifact-sealer.js'
 export { MIN_PASSPHRASE_CHARACTERS, PASSPHRASE_RULE_EXPLANATION, passphraseProblem } from './passphrase-policy.js';
 export { SyncWorkspaceRootBrokerClient } from './workspace-root-broker-sync.js';
 export { requestWorkspaceRootBroker, startWorkspaceRootBroker } from './workspace-root-broker.js';
-export type { TWorkspaceRootBrokerMutation, TWorkspaceRootBrokerRequest, TWorkspaceRootBrokerResponse } from './workspace-root-broker.js';
+export type { IWorkspaceRootBroker, IWorkspaceRootBrokerOptions, IWorkspaceRootBrokerTimers, TWorkspaceRootBrokerMutation, TWorkspaceRootBrokerRequest, TWorkspaceRootBrokerResponse } from './workspace-root-broker.js';
 export { ensureWorkspaceRootBroker, workspaceRootBrokerEndpoint } from './workspace-root-broker-process.js';
 export type { IWorkspaceRootBrokerLaunch, IWorkspaceRootBrokerServe, IWorkspaceRootBrokerStart, TWorkspaceRootBrokerLauncher } from './workspace-root-broker-process.js';
 export { BrokeredWorkspaceTrustService } from './brokered-workspace-trust.js';
