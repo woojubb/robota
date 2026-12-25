@@ -9,6 +9,7 @@ import { openSecureTerminal } from '../secure/secure-terminal.js';
 import { openInBrowser, type TStartOpener } from '../startup/browser-opener.js';
 import { resolveScreenReaderRenderFields } from '../startup/screen-reader-enablement.js';
 import { readUserSettingsOrExit } from '../startup/user-settings.js';
+import { writeTerminalError } from '../terminal-error.js';
 import {
   getVerifiedSupervisedPr,
   isSupervisedSessionName,
@@ -217,14 +218,14 @@ export async function runSessionViewCommand(
           if (status.status !== 'running' || pr === undefined) throw new Error('The secure runtime has no verified PR link.');
           await (options.openUrl ?? createProductSessionPrOpener())(pr.url);
         } catch (error) {
-          process.stderr.write(`${error instanceof Error ? error.message : 'Unable to open the secure session PR.'}\n`);
+          writeTerminalError(error, 'Unable to open the secure session PR.');
         }
         continue;
       }
       if (ended?.kind === 'start') {
         if (start !== undefined) {
           try { await start(startCwd, ended.choice); }
-          catch (error) { process.stderr.write(`${error instanceof Error ? error.message : 'Unable to start a secure session.'}\n`); }
+          catch (error) { writeTerminalError(error, 'Unable to start a secure session.'); }
         }
         continue;
       }
@@ -267,7 +268,7 @@ export async function runSessionViewCommand(
             messages: supervisedSessionAttachMessages(ended.id, cliName),
           });
         } catch (error) {
-          process.stderr.write(`${error instanceof Error ? error.message : 'Unable to attach.'}\n`);
+          writeTerminalError(error, 'Unable to attach.');
         } finally { owner?.dispose(); }
         continue;
       }

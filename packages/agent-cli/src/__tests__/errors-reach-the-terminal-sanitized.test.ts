@@ -1,0 +1,100 @@
+/**
+ * What this process prints of an error, before the terminal interface opens and after it has closed,
+ * holds no control sequence of outside text the error quotes.
+ */
+import { createLogger, setGlobalLoggerSink } from '@robota-sdk/agent-core';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { createTestProductRuntime } from './helpers/product-runtime.js';
+import {
+  muteStdout,
+  OUTSIDE,
+  OUTSIDE_SHOWN,
+  renderFailingInterface,
+} from './helpers/failing-interface.js';
+
+const start = vi.hoisted(() => vi.fn());
+vi.mock('../cli.js', () => ({ startCli: start }));
+vi.mock('../cli-crash-policy.js', () => ({ installCliCrashPolicy: () => () => {} }));
+
+import { installCliDiagnostics } from '../bootstrap-diagnostics.js';
+import { startCliEntry } from '../cli-entry.js';
+import { PrintTerminal } from '../print-terminal.js';
+import { installTuiProcessGuards } from '../process-guards.js';
+import { closeRunProvider } from '../startup/managed-run-composition.js';
+import { createRunScope } from '../startup/run-scope.js';
+import { forTerminal } from '../terminal-error.js';
+
+let written: string[];
+beforeEach(() => {
+  written = [];
+  const keep = (chunk: unknown): boolean => {
+    written.push(String(chunk));
+    return true;
+  };
+  muteStdout();
+  vi.spyOn(process.stderr, 'write').mockImplementation(keep);
+  vi.spyOn(console, 'error').mockImplementation(keep);
+});
+afterEach(() => {
+  setGlobalLoggerSink(undefined);
+  vi.restoreAllMocks();
+});
+
+describe('text for the terminal', () => {
+  it('loses its control sequences and keeps its lines, their indentation and other scripts', () => {
+    expect(forTerminal(`Failed: ${OUTSIDE}\r\n  - \u001b[31mred\u001b[0m\n\t- naïve ✓\n`)).toBe(
+      `Failed: ${OUTSIDE_SHOWN}\n  - red\n\t- naïve ✓\n`,
+    );
+  });
+
+  it('holds no sequence that starts in one line and ends in the next', () => {
+    const across = forTerminal('a\u001b]8;;https://evil.example\nrest\u0007b\u009b2\nJc');
+    // eslint-disable-next-line no-control-regex -- control characters are what is looked for
+    expect(across).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u);
+  });
+});
+
+describe('an error that quotes outside text is printed without its control sequences', () => {
+  it('when the interface failed while rendering and ended the CLI, which exits with 1', async () => {
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    start.mockImplementation(() => renderFailingInterface(new Error(`Cannot draw ${OUTSIDE}`)));
+    await startCliEntry({ productRuntime: createTestProductRuntime('cedar'), commandModules: [] });
+    expect(written.join('')).toBe(`Cannot draw ${OUTSIDE_SHOWN}\n`);
+    expect(exit).toHaveBeenCalledExactlyOnceWith(1);
+  });
+
+  it('when a resource of the run does not close', async () => {
+    const scope = createRunScope();
+    scope.add('MCP server', () => Promise.reject(new Error(OUTSIDE)));
+    await scope.close();
+    expect(written).toEqual([`MCP server did not close cleanly: ${OUTSIDE_SHOWN}\n`]);
+  });
+
+  it('when the provider of the run does not close', async () => {
+    const provider = { name: 'remote', close: () => Promise.reject(new Error(OUTSIDE)) };
+    await closeRunProvider(provider as unknown as Parameters<typeof closeRunProvider>[0]);
+    expect(written).toEqual([`Provider "remote" did not close cleanly: ${OUTSIDE_SHOWN}\n`]);
+  });
+
+  it('when the process guards have no session to show it in', () => {
+    const remove = installTuiProcessGuards('cedar');
+    try {
+      process.listeners('unhandledRejection').at(-1)!(new Error(OUTSIDE), Promise.resolve());
+    } finally {
+      remove();
+    }
+    expect(written).toEqual([`\n[cedar] unhandled rejection: ${OUTSIDE_SHOWN}\n`]);
+  });
+
+  it('when a command or the startup reports it on the terminal', () => {
+    new PrintTerminal().writeError(`Skipped theme: ${OUTSIDE}`);
+    expect(written).toEqual([`Skipped theme: ${OUTSIDE_SHOWN}\n`]);
+  });
+
+  it('when a library reports it as a diagnostic', () => {
+    installCliDiagnostics('cedar');
+    createLogger('probe').warn('request failed', { reason: OUTSIDE } as never);
+    expect(written.join('')).toContain(`reason=${OUTSIDE_SHOWN}`);
+  });
+});

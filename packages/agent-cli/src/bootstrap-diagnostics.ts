@@ -1,5 +1,7 @@
 import { setGlobalLoggerSink } from '@robota-sdk/agent-core';
 
+import { forTerminal } from './terminal-error.js';
+
 /**
  * The runtime's diagnostics have a destination in this product.
  *
@@ -28,7 +30,7 @@ export function installCliDiagnostics(cliName: string): void {
  */
 function writeDiagnostic(cliName: string, args: unknown[]): void {
   // eslint-disable-next-line no-console -- the console is the channel Ink knows how to render around
-  console.error(`[${cliName}] ${formatDiagnostic(args)}`);
+  console.error(`[${cliName}] ${forTerminal(formatDiagnostic(args))}`);
 }
 
 function formatDiagnostic(args: unknown[]): string {

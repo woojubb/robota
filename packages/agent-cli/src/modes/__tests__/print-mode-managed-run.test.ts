@@ -6,11 +6,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
+import { OUTSIDE, OUTSIDE_SHOWN } from '../../__tests__/helpers/failing-interface.js';
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { PRODUCT_MODEL_ALIASES } from '../../product/model-aliases.js';
 import { runPrintMode } from '../print-mode.js';
 
 const seen = vi.hoisted(() => vi.fn());
+const turn = vi.hoisted(() => vi.fn(async () => {}));
 
 vi.mock('@robota-sdk/agent-framework', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@robota-sdk/agent-framework')>()),
@@ -19,7 +21,7 @@ vi.mock('@robota-sdk/agent-framework', async (importOriginal) => ({
       seen(options);
     }
 
-    async run(): Promise<void> {}
+    run = turn;
 
     async runGoal(): Promise<void> {}
 
@@ -87,6 +89,18 @@ describe('print mode with a managed provider', () => {
     expect('executionJournals' in options).toBe(false);
     expect('helperProvider' in options).toBe(false);
     expect('providerOwnership' in options).toBe(false);
+  });
+
+  it('prints why the run failed without the control sequences of outside text in the message', async () => {
+    const printed = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    turn.mockRejectedValueOnce(new Error(`The provider refused: ${OUTSIDE}`));
+
+    await runWith({ provider: { name: 'model-step' } });
+
+    expect(printed.mock.calls.map(([text]) => text)).toContain(
+      `The provider refused: ${OUTSIDE_SHOWN}\n`,
+    );
+    expect(process.exit).toHaveBeenCalledWith(1);
   });
 
   it('teaches the channel the product model aliases, and states the effort the result reports', async () => {

@@ -13,6 +13,7 @@ import { productSecureMode } from '../product/session-sealing.js';
 import { createKeyringFileStore } from '@robota-sdk/agent-local-host';
 import { openOwnerAtTerminal } from '../secure/owner-at-terminal.js';
 import { openSecureTerminal } from '../secure/secure-terminal.js';
+import { writeTerminalError } from '../terminal-error.js';
 import { openSecureAttach } from './secure-attach-client.js';
 import { ensureWorkspaceRootBroker } from '../startup/workspace-root-broker-composition.js';
 import { openSupervisedAttach, type ISupervisedAttachConnection } from './supervised-attach-client.js';
@@ -78,7 +79,7 @@ export async function runConfirmedAttach(attach: IConfirmedAttach): Promise<numb
   try {
     connection = await (attach.open ?? openSupervisedAttach)(attach.id, attach.mode, attach.root, attach.generation, { deadline: attach.deadline });
   } catch (error) {
-    process.stderr.write(`${error instanceof Error ? error.message : 'Unable to attach.'}\n`);
+    writeTerminalError(error, 'Unable to attach.');
     return 1;
   }
   let ended: 'user' | 'closed';
@@ -97,7 +98,7 @@ export async function runConfirmedAttach(attach: IConfirmedAttach): Promise<numb
     try { await connection.detach(); } catch (error) { detachFailure = error; }
   }
   if (detachFailure !== undefined) {
-    process.stderr.write(`${detachFailure instanceof Error ? detachFailure.message : 'Unable to confirm detach.'}\n`);
+    writeTerminalError(detachFailure, 'Unable to confirm detach.');
     return 1;
   }
   process.stdout.write(`${ended === 'closed' ? attach.messages.closed : attach.messages.detached}\n`);
@@ -199,7 +200,7 @@ export async function runSessionAttachCommand(
         messages: supervisedSessionAttachMessages(id, cliName),
       });
     } catch (error) {
-      process.stderr.write(`${error instanceof Error ? error.message : 'Unable to attach.'}\n`);
+      writeTerminalError(error, 'Unable to attach.');
       return 1;
     } finally { owner?.dispose(); }
   }
