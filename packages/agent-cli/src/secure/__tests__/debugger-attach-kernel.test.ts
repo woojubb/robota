@@ -85,7 +85,12 @@ function startEntry(mode: 'apply' | 'control', env: NodeJS.ProcessEnv = {}): Pro
 
 interface IAttach {
   readonly attached: boolean;
-  /** The attach failed for a reason other than time. */
+  /** The tools say that they may not attach. */
+  readonly denied: boolean;
+  /**
+   * The attach failed, and not for want of time. The kernel's denial of one process can end the debug
+   * server, and then shows only as a lost connection.
+   */
   readonly refused: boolean;
   readonly output: string;
 }
@@ -118,10 +123,12 @@ async function attach(pid: number): Promise<IAttach> {
   }
   return {
     attached: /Process \d+ detached/u.test(output),
-    // lldb begins every failed attach alike, also one its debug server only did not answer in time.
+    denied: /not allowed to attach|non-interactive debug session|not permitted/iu.test(errors),
+    // lldb begins every failed attach alike. Its debug server gives the process half a minute to stop,
+    // and names no timeout when it did not.
     refused:
       /attach failed|unable to attach|not permitted/iu.test(errors) &&
-      !/time(?:d )?out/iu.test(errors),
+      !/time(?:d )?out|could not pause execution/iu.test(errors),
     output,
   };
 }
@@ -150,9 +157,9 @@ describe.skipIf(skipReason !== undefined)(suite, () => {
     const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)']);
     children.push(child);
     await once(child, 'spawn');
-    const { attached, refused, output } = await attach(child.pid!);
+    const { attached, denied, output } = await attach(child.pid!);
     if (attached) return;
-    if (!refused) throw new Error(`lldb neither attached nor was refused: ${output}`);
+    if (!denied) throw new Error(`lldb neither attached nor said that it may not: ${output}`);
     refusal = 'lldb may not attach to a process of this user in this session';
   });
 
