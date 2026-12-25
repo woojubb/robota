@@ -10,18 +10,19 @@
  * Driven by `terminal-handoff-pty-e2e.test.ts`. Markers the harness keys off: `@@READY@@`,
  * `@@HANDOFF_STARTED@@`, `CHILD_GOT:[...]`, `@@RESUMED exit=N@@`. Each `@@` marker is also recorded as
  * an event (`pty/fixture-event-log.ts`), with `CHILD_SPAWNED` and `CHILD_EXITED <code>` from the parent,
- * which is what the test waits on. A JSON result is written to argv[0].
+ * which is what the test waits on, and with the line the child read, recorded by the child. A JSON result
+ * is written to argv[0].
  */
 import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 
 import { Box, Text, render, useInput } from 'ink';
-import React from 'react';
+import React, { useEffect } from 'react';
 
 import { useTerminalHandoffSuspension } from '../../hooks/useTerminalHandoffSuspension.js';
 import { TerminalHandoffController } from '../../terminal-handoff-controller.js';
-import { recordFixtureEvent } from '../pty/fixture-event-log.js';
-import { readOneLineScript } from './read-one-line-script.js';
+import { fixtureEventsPath, recordFixtureEvent } from '../pty/fixture-event-log.js';
+import { FIXTURE_EVENTS_ENV, readOneLineScript } from './read-one-line-script.js';
 
 const OUTPUT_PATH = process.argv[2];
 const controller = new TerminalHandoffController();
@@ -33,8 +34,14 @@ function InputCapture(): React.ReactElement {
   return <Text>READY</Text>;
 }
 
+let mounted!: () => void;
+/** Settles once the App has registered its suspend hooks. */
+const ready = new Promise<void>((resolve) => (mounted = resolve));
+
 function HandoffApp(): React.ReactElement {
   const suspended = useTerminalHandoffSuspension(controller);
+  // Declared after the hook, so its registration has run.
+  useEffect(() => mounted(), []);
   if (suspended) return <Box />;
   return (
     <Box>
@@ -56,8 +63,7 @@ async function main(): Promise<void> {
   const instance = render(<HandoffApp />);
   controller.setInkInstance(instance);
 
-  // Wait for the App to mount + register its suspend hooks.
-  await new Promise((resolve) => setTimeout(resolve, 300));
+  await ready;
   const canHandoff = controller.canHandoffTerminal;
   marker(`READY canHandoff=${canHandoff}`);
 
@@ -66,6 +72,7 @@ async function main(): Promise<void> {
     return await new Promise<number>((resolve) => {
       const child = spawn(process.execPath, ['-e', readOneLineScript('CHILD_GOT')], {
         stdio: 'inherit',
+        env: { ...process.env, [FIXTURE_EVENTS_ENV]: fixtureEventsPath(OUTPUT_PATH) },
       });
       child.on('spawn', () => recordFixtureEvent(OUTPUT_PATH, 'CHILD_SPAWNED'));
       child.on('exit', (code) => {
@@ -78,12 +85,12 @@ async function main(): Promise<void> {
   // If runWithTerminal returned, the App resumed (finally → resume ran). Confirm with a marker.
   marker(`AFTER_HANDOFF exit=${exitCode}`);
   instance.unmount();
-  await new Promise((resolve) => setTimeout(resolve, 150));
+  await instance.waitUntilExit();
   marker(`RESUMED exit=${exitCode}`);
 
   writeResult({ canHandoff, exitCode, returned: true });
-  await new Promise((resolve) => setTimeout(resolve, 100));
-  process.exit(0);
+  // Ends once the terminal has taken everything written to it.
+  process.stdout.write('', () => process.exit(0));
 }
 
 process.on('uncaughtException', (error) => {

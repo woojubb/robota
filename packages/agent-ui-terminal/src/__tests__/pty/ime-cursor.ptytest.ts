@@ -5,13 +5,14 @@
  * way a terminal emulator (and the OS IME) does. Two geometries from the implementation contract
  * (the invariants documented on `shouldPositionRealCursor`):
  *
- *  - 24-row pty: while typing CJK, every `ESC[?25h` emitted after boot lands ON the input row at
+ *  - 24-row pty: while typing CJK, every `ESC[?25h` emitted lands ON the input row at
  *    the composition column — never the top region (the historical hardcoded-y:0 crash geometry).
  *  - 5-row pty: the live frame fills the viewport (ink's fullscreen path, bottom-anchor
- *    off-by-one) — invariant I2 must refuse to position: ZERO cursor-show sequences after boot.
+ *    off-by-one) — invariant I2 must refuse to position: ZERO cursor-show sequences.
  *
- * Assertions only cover the post-boot composition window: boot may legitimately show the cursor
- * (spinners etc.), and teardown restores visibility — both are outside the invariant.
+ * Assertions only cover the composition window, from the first frame that draws it: before it the
+ * cursor may legitimately show (at the empty prompt), and teardown restores visibility — both are
+ * outside the invariant.
  *
  * The second describe block drives four boundary representatives through the real binary. The full
  * terminal/override matrix remains exhaustive in terminal-capabilities.test.ts; process startup is
@@ -25,7 +26,14 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import korean from '../__fixtures__/korean-text.json';
 
-import { spawnTui, writeTuiProviderSettings } from './pty-driver.js';
+import {
+  completeFrames,
+  FRAME_END,
+  PROMPT,
+  spawnTui,
+  writeTuiProviderSettings,
+} from './pty-driver.js';
+import { drawnInput, stripAnsi } from './spawn-pty.js';
 import {
   REPRESENTATIVE_IME_PTY_CELLS,
   TERMINAL_PROFILES,
@@ -39,20 +47,25 @@ import type { IPtySession } from './pty-driver.js';
 import type { ICursorShowEvent } from '../helpers/vt-cursor-interpreter.js';
 
 const COLS = 80;
-const PROMPT_PLACEHOLDER = /Type a message or \/help/;
 const COMPOSITION = korean.greetingFirstTwoSyllables;
 /** The composition occupies 4 display columns; the prompt adds `> `. */
 const COMPOSITION_WIDTH = 4;
-/** Let ink's throttled (≤30fps) frame writes flush after the last keystroke. */
-const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 400));
 
 interface IProbeResult {
-  /** Cursor shows emitted after boot — the composition window the OS IME would act on. */
-  compositionShows: ICursorShowEvent[];
-  /** Screen row holding `> ` followed by the composition, or -1 when the composition never rendered. */
-  inputRow: number;
-  /** Column of the `> ` prompt on the input row, or -1. */
+  /** Cursor shows emitted during the composition — what the OS IME would act on. */
+  compositionShows: IPlacedCursorShow[];
+  /** Column of the `> ` prompt on the input row, or -1 when the composition never rendered. */
   promptCol: number;
+}
+
+/** A cursor show, with the row that held the composition at that moment (-1 for none). */
+interface IPlacedCursorShow extends ICursorShowEvent {
+  inputRow: number;
+}
+
+/** The row of an interpreted screen that holds the input `composed`, or -1. */
+function rowOf(screen: readonly string[], composed: string): number {
+  return screen.findIndex((line) => line.includes(`> ${composed}`));
 }
 
 /**
@@ -73,30 +86,36 @@ async function probe(
     env,
   });
   register(session);
-  await session.waitFor(PROMPT_PLACEHOLDER);
-  await flush();
+  await session.waitFor(PROMPT);
 
-  const bootMark = session.raw().length;
-  await session.sendKeys(COMPOSITION);
-  await session.waitFor(new RegExp(COMPOSITION));
-  await flush();
+  // One syllable at a time: what the first one's commit leads to is written before the second's frame.
+  const [first = '', ...rest] = COMPOSITION;
+  await session.type(first);
+  for (const syllable of rest) await session.type(syllable, drawnInput(COMPOSITION));
+  // The cursor is placed at the end of a frame, which the echo in it does not wait for.
+  await session.waitUntil('the whole frame that holds the composition', () =>
+    completeFrames(session.raw()).some((frame) => stripAnsi(frame).includes(`> ${COMPOSITION}`)),
+  );
 
-  const vt = interpretVtStream(session.raw(), rows, COLS);
-  const inputRow = vt.screen.findIndex((line) => line.includes(`> ${COMPOSITION}`));
-  return {
-    compositionShows: vt.showEvents.filter((event) => event.offset >= bootMark),
-    inputRow,
-    promptCol: inputRow < 0 ? -1 : vt.screen[inputRow]!.indexOf('> '),
-  };
+  const raw = session.raw().slice(0, session.raw().lastIndexOf(FRAME_END));
+  const vt = interpretVtStream(raw, rows, COLS);
+  const compositionShows = vt.showEvents
+    .filter((event) => event.offset > raw.indexOf(first))
+    .map((event) => {
+      const { screen } = interpretVtStream(raw.slice(0, event.offset), rows, COLS);
+      return { ...event, inputRow: rowOf(screen, first) };
+    });
+  const inputRow = rowOf(vt.screen, COMPOSITION);
+  return { compositionShows, promptCol: inputRow < 0 ? -1 : vt.screen[inputRow]!.indexOf('> ') };
 }
 
-/** Every post-boot show sits on the input row at the composition column (the positive contract). */
+/** Every show sits on the input row at the composition column (the positive contract). */
 function expectPositionedOnInputRow(result: IProbeResult): void {
   expect(result.compositionShows.length).toBeGreaterThan(0);
-  expect(result.inputRow).toBeGreaterThanOrEqual(0);
+  expect(result.promptCol).toBeGreaterThanOrEqual(0);
   for (const event of result.compositionShows) {
     // Never the top region (the Terminal.app SIGSEGV geometry), always the input row.
-    expect(event.row).toBe(result.inputRow);
+    expect(event.row).toBe(event.inputRow);
   }
   expect(result.compositionShows.at(-1)!.col).toBe(result.promptCol + 2 + COMPOSITION_WIDTH);
 }
@@ -116,15 +135,15 @@ describe('IME hardware-cursor positioning through a real PTY', () => {
     rmSync(projectDir, { recursive: true, force: true });
   });
 
-  it('24-row pty: every post-boot cursor show lands on the input row at the composition column', async () => {
+  it('24-row pty: every cursor show during composition lands on the input row at the composition column', async () => {
     const result = await probe(projectDir, 24, {}, (s) => (session = s));
     expectPositionedOnInputRow(result);
-  }, 60_000);
+  });
 
   it('5-row pty (frame ≥ viewport, I2): zero cursor-show sequences during composition', async () => {
     const result = await probe(projectDir, 5, {}, (s) => (session = s));
     expect(result.compositionShows).toEqual([]);
-  }, 60_000);
+  });
 });
 
 /**
@@ -182,6 +201,6 @@ describe('IME cursor terminal matrix — observable cursor contract per terminal
       // cell the 24-row probe above already proves nothing is ever shown.)
       const narrow = await probe(projectDir, 5, env, (s) => (session = s));
       expect(narrow.compositionShows).toEqual([]);
-    }, 90_000);
+    });
   }
 });

@@ -20,23 +20,23 @@ describe('killAndAwaitExit (teardown compose)', () => {
       }),
     };
 
-    await expect(killAndAwaitExit(session, 1000)).resolves.toBeUndefined();
+    await expect(killAndAwaitExit(session)).resolves.toBeUndefined();
 
     expect(session.dispose).toHaveBeenCalledTimes(1);
-    expect(session.expectExit).toHaveBeenCalledWith(1000);
+    expect(session.expectExit).toHaveBeenCalledTimes(1);
     // dispose must be signalled BEFORE we await exit.
     expect(order).toEqual(['dispose', 'expectExit']);
   });
 
-  it('rejects (does not swallow) when the child does not exit within the timeout', async () => {
+  it('rejects (does not swallow) when the child does not exit', async () => {
     const session = {
       dispose: vi.fn(),
       expectExit: vi.fn(async (): Promise<number> => {
-        throw new Error('PTY process did not exit within 1000ms');
+        throw new Error('PTY child (still running) never got to: its exit');
       }),
     };
 
-    await expect(killAndAwaitExit(session, 1000)).rejects.toThrow(/did not exit/);
+    await expect(killAndAwaitExit(session)).rejects.toThrow(/never got to: its exit/);
     // Still signalled the child — the failure is a loud teardown defect, not a masked one.
     expect(session.dispose).toHaveBeenCalledTimes(1);
   });
