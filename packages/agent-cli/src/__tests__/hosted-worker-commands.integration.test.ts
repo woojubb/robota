@@ -49,7 +49,6 @@ describe('public hosted CLI child execution', () => {
               name: 'Bash',
               arguments: JSON.stringify({
                 command: `${JSON.stringify(process.execPath)} -e 'require("node:fs").writeFileSync(${JSON.stringify(workerEnv)},JSON.stringify({cwd:process.cwd(),env:process.env}))'`,
-                timeout: 5000,
               }),
             };
           } else {
@@ -112,6 +111,5 @@ describe('public hosted CLI child execution', () => {
         await fixture.close();
       }
     },
-    75_000,
   );
 });

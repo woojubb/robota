@@ -16,12 +16,11 @@ describe('public hosted CLI uses its installed worker executor', () => {
       const calls = [
         ['Write', { filePath: target, content: 'worker-task-canary' }],
         ['Read', { filePath: target }],
-        ['Bash', { command: git, timeout: 5000 }],
+        ['Bash', { command: git }],
         [
           'Bash',
           {
             command: `${JSON.stringify(process.execPath)} -e 'require("node:fs").writeFileSync(${JSON.stringify(workerEnv)},JSON.stringify(process.env))'`,
-            timeout: 5000,
           },
         ],
       ];
@@ -98,5 +97,5 @@ describe('public hosted CLI uses its installed worker executor', () => {
     } finally {
       await fixture.close();
     }
-  }, 75_000);
+  });
 });

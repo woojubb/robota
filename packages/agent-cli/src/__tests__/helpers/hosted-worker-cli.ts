@@ -31,8 +31,6 @@ interface IHostedRun {
 export async function hostedWorkerCliFixture(
   settings: Record<string, unknown> = {},
   options: {
-    /** Kills a run that lasts longer. Without it a hang ends with the test, which closes the fixture. */
-    readonly runTimeoutMs?: number;
     readonly taskToken?: string;
     readonly outputDuringDelete?: 'stdout' | 'stderr';
   } = {},
@@ -204,7 +202,7 @@ Sandbox.kill = async () => {
     for (const child of children) child[outputDuringDelete].emit('data', Buffer.from('late-provider-output-after-withdrawal'));
     resolve();
   }));
-  await appendFile(${JSON.stringify(receipts)}, JSON.stringify({ kind: 'delete', sandboxId: ${JSON.stringify(admission.config.worker.resource)}, at: Date.now() }) + String.fromCharCode(10));
+  await appendFile(${JSON.stringify(receipts)}, JSON.stringify({ kind: 'delete', sandboxId: ${JSON.stringify(admission.config.worker.resource)} }) + String.fromCharCode(10));
   for (const child of children) { try { process.kill(-child.pid, 'SIGKILL'); } catch {} }
   return true;
 };
@@ -237,7 +235,6 @@ startCli({ environment: process.env, hostedRuntimeClock }).catch(error => { proc
         child.once('exit', killOwnedGroups);
         const drained = new Promise<void>((done) => child.once('close', () => done()));
         active.set(child, drained);
-        let timedOut = false;
         const stop = (): void => {
           child.kill('SIGTERM');
         };
@@ -250,26 +247,15 @@ startCli({ environment: process.env, hostedRuntimeClock }).catch(error => { proc
           stderr += data;
         });
         child.stdin?.end();
-        const timer =
-          options.runTimeoutMs === undefined
-            ? undefined
-            : setTimeout(() => {
-                timedOut = true;
-                killOwnedGroups();
-                child.kill('SIGKILL');
-              }, options.runTimeoutMs);
         child.once('error', (error) => {
-          clearTimeout(timer);
           signal?.removeEventListener('abort', stop);
           reject(error);
         });
         child.once('close', (status) => {
           active.delete(child);
           killOwnedGroups();
-          clearTimeout(timer);
           signal?.removeEventListener('abort', stop);
-          if (timedOut) reject(new Error('hosted worker fixture did not settle'));
-          else resolve({ status, stdout, stderr });
+          resolve({ status, stdout, stderr });
         });
       });
       const line = (pattern: RegExp): Promise<RegExpExecArray> =>
@@ -343,7 +329,8 @@ startCli({ environment: process.env, hostedRuntimeClock }).catch(error => { proc
       /** Starts the runtime; a test follows its output while it runs. */
       start,
       run: async (args: readonly string[], signal?: AbortSignal) => start(args, signal).result,
-      runFixtureProcess: async (program: string, signal?: AbortSignal) => {
+      /** Runs a program of the test's own, owned and ended by the fixture like a runtime. */
+      runFixtureProcess: (program: string, signal?: AbortSignal) => {
         if (closing) throw new Error('hosted worker fixture is closed');
         const child = spawn(process.execPath, [program], {
           cwd: worker,
@@ -353,7 +340,7 @@ startCli({ environment: process.env, hostedRuntimeClock }).catch(error => { proc
         });
         if (child.pid)
           appendFileSync(groups, JSON.stringify({ pid: child.pid }) + String.fromCharCode(10));
-        return track(child, signal).result;
+        return track(child, signal);
       },
       close,
     };
