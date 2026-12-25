@@ -242,10 +242,6 @@ describe('ChildProcessSubagentRunner', () => {
       // routinely noisy (the CLI installs a `[agent]` stderr sink in it), and the cause of a death
       // is the LAST thing written, never the first. This child writes ~240 KB of noise before the
       // line that matters, so a tail that kept the head would hold only warmup.
-      //
-      // Review proposed deferring the read to `'close'` to beat a drain race. Measured, that is not
-      // the mechanism — see the comment at the read site — so this pins the bound's direction
-      // rather than a wait.
       const noisyWorker = join(temporaryDirectory('agent-dist-006-noisy-'), 'noisy.mjs');
       writeFileSync(
         noisyWorker,
