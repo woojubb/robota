@@ -6,6 +6,7 @@ import { useRef, useState } from 'react';
 import { ConfirmDialog } from './Dialog.js';
 import { modelMenuLabel } from './model-menu-label.js';
 import { PopupMenu } from './PopupMenu.js';
+import { number } from '../format-number.js';
 
 import type { IPopupMenuItem, IPopupMenuSection } from './PopupMenu.js';
 import type {
@@ -258,7 +259,7 @@ export function StatusRow({
         aria-label={
           usedTokens === null
             ? `context ${used ?? 0}% used`
-            : `context ${usedTokens.toLocaleString()} tokens used`
+            : `context ${number.format(usedTokens)} tokens used`
         }
       >
         {usedTokens === null ? (
@@ -267,7 +268,7 @@ export function StatusRow({
             {used === null ? '' : `${used}%`}
           </>
         ) : (
-          `${usedTokens.toLocaleString()} tokens`
+          `${number.format(usedTokens)} tokens`
         )}
       </span>
       {/* Matches the wording the Settings screen's own permission-mode picker already

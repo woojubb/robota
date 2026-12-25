@@ -107,6 +107,21 @@ const GIT_AMBIENT_ENV: string[] = JSON.parse(
 // and the fixture's own `git init` then fails, which turned a silent corruption into four red tests
 // pointing at nothing. Deleting in this process is enough: vitest forks inherit its environment.
 for (const name of GIT_AMBIENT_ENV) delete process.env[name];
+// Git's other two sources on the machine, the system file and the XDG one; the isolated home below is the third.
+process.env.GIT_CONFIG_NOSYSTEM = '1';
+delete process.env.XDG_CONFIG_HOME;
+
+/**
+ * The launching shell's vendor and product settings, removed for the same reason.
+ *
+ * A vendor SDK reads its destination and credentials from the environment on its own, so a gateway
+ * URL in the shell moves a provider under test; and CI exports a whole fixture product, with one state
+ * directory for every file of a job, where a local run has none. A test that needs either sets its own.
+ */
+const AMBIENT_SETTINGS =
+  /^(?:ANTHROPIC|OPENAI|AZURE_OPENAI|GOOGLE|GEMINI|ROBOTA|PRODUCT|PROJECT|SERVICE|SECURITY|DEPLOY)_/iu;
+for (const name of Object.keys(process.env))
+  if (AMBIENT_SETTINGS.test(name)) delete process.env[name];
 
 /**
  * The runner's home directory, replaced with an empty one before any test runs.

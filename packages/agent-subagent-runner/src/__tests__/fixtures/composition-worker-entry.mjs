@@ -13,7 +13,7 @@
 import { appendFileSync } from 'node:fs';
 
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
-import { runSubagentWorkerMain } from '../../../dist/node/index.js';
+import { runSubagentWorkerMain } from '../../index.ts';
 
 const RECORD_PATH = process.env.WORKER_RECORD_PATH;
 const SCRATCH_TOOL_NAME = 'scratchTool';

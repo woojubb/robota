@@ -9,12 +9,12 @@
  * would write it in plaintext.
  */
 
-import { mkdtempSync, readFileSync, realpathSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { createTestArtifactSealer, openTestWriteGrant } from '@robota-sdk/agent-core/testing';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { loadSessionForUpdate } from '../load-session-for-update.js';
 import { NodeSessionStore } from '../session-store.js';
@@ -22,10 +22,18 @@ import { NodeSessionStore } from '../session-store.js';
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/session';
 
 const CANARY = 'CANARY-fork-handoff-4d1c-conversation-text';
-const HELD_LIMIT = 32;
+/** How many records the stores whose bound matters here hold, so that a few saves reach it. */
+const HELD_LIMIT = 2;
+const roots: string[] = [];
+
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
 
 function newStoreDir(): string {
-  return realpathSync(mkdtempSync(path.join(tmpdir(), 'held-handoff-')));
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'held-handoff-')));
+  roots.push(root);
+  return root;
 }
 
 function record(id: string, text = CANARY): IInteractiveSessionRecord {
@@ -58,23 +66,28 @@ describe('a fork record written for a handoff', () => {
   it('never pushes a held session out of what the store holds', () => {
     const dir = newStoreDir();
     const sealer = createTestArtifactSealer();
-    const store = new NodeSessionStore(dir, { sealing: { sealer } });
+    const store = new NodeSessionStore(dir, { sealing: { sealer }, maxHeldRecords: HELD_LIMIT });
     const held = sessionIds(HELD_LIMIT);
     for (const id of held) store.save(record(id));
 
     store.save(record('sess_fork'), { handoff: true });
     sealer.lock();
 
-    for (const id of held) expect(store.loadHeld?.(id)?.status, id).toBe('valid');
+    expect(held.map((id) => store.loadHeld(id)?.status)).toEqual(['valid', 'valid']);
+    // The store was full: one more session it runs is what pushes the oldest out.
+    store.save(record('sess_next'));
+    expect(held.map((id) => store.loadHeld(id)?.status)).toEqual([undefined, 'valid']);
   });
 
-  it('is still handed back to a writer after many other sessions were saved', () => {
+  it('is still handed back to a writer after more sessions than the store holds were saved', () => {
     const dir = newStoreDir();
     const sealer = createTestArtifactSealer({ locked: true });
-    const store = new NodeSessionStore(dir, { sealing: { sealer } });
+    const store = new NodeSessionStore(dir, { sealing: { sealer }, maxHeldRecords: HELD_LIMIT });
 
     store.save(record('sess_fork'), { handoff: true });
-    for (const id of sessionIds(40, 'sess_other')) store.save(record(id));
+    const others = sessionIds(HELD_LIMIT + 1, 'sess_other');
+    for (const id of others) store.save(record(id));
+    expect(others.map((id) => store.loadHeld(id)?.status)).toEqual([undefined, 'valid', 'valid']);
 
     const outcome = loadSessionForUpdate(store, 'sess_fork');
     expect(outcome.status).toBe('valid');
@@ -133,10 +146,10 @@ describe('exporting a record the store does not hold', () => {
     const dir = newStoreDir();
     const sealer = createTestArtifactSealer();
     new NodeSessionStore(dir, { sealing: { sealer } }).save(record('sess_fork'));
-    const store = new NodeSessionStore(dir, { sealing: { sealer } });
+    const store = new NodeSessionStore(dir, { sealing: { sealer }, maxHeldRecords: HELD_LIMIT });
     const held = sessionIds(HELD_LIMIT);
     for (const id of held) store.save(record(id));
-    const others = sessionIds(5, 'sess_probe');
+    const others = sessionIds(HELD_LIMIT, 'sess_probe');
     for (const id of others) {
       new NodeSessionStore(dir, { sealing: { sealer } }).save(record(id));
     }

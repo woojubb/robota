@@ -221,7 +221,9 @@ describe('Session execution continuation', () => {
               !record.messages.some((message: { role: string }) => message.role === 'tool'),
           ),
         ).toBe(true);
-        await Promise.resolve();
+        // An idle session shuts down to the end meanwhile: a shutdown that did not wait for its
+        // turn, begun before it, would have persisted by then.
+        await fixture([]).session.shutdown();
         expect(save).toHaveBeenCalledTimes(checkpointCount);
       } finally {
         release();

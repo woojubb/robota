@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest';
 
 import { projectProviderConnection } from '../child-process-subagent-projection.js';
 import { ChildProcessSubagentRunner } from '../index.js';
+import { sourceWorkerEntry } from './worker-source-entry.js';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
 import type { IProviderDefinition } from '@robota-sdk/agent-core';
@@ -25,11 +26,7 @@ const FIXTURE_WORKER_ENTRY = {
   args: [fileURLToPath(new URL('./fixtures/subagent-worker-fixture.mjs', import.meta.url))],
   execArgv: [] as readonly string[],
 };
-const ENV_DRIFT_WORKER_ENTRY = {
-  execPath: process.execPath,
-  args: [fileURLToPath(new URL('./fixtures/env-drift-worker-entry.mjs', import.meta.url))],
-  execArgv: [] as readonly string[],
-};
+const ENV_DRIFT_WORKER_ENTRY = sourceWorkerEntry('env-drift-worker-entry.mjs');
 const TEST_TIMEOUT_MS = 20_000;
 const STUB_WORKTREE_ADAPTER: ISubagentWorktreeAdapter = {
   prepare: () => {

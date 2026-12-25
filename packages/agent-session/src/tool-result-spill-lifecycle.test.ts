@@ -2,15 +2,13 @@
  * What a host of the spill store sees around its lifetime: no listener pile-up when it makes many
  * stores, and nothing left behind when its process is ended by a hangup rather than by `shutdown()`.
  */
-import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { runSourceChild, sourceModule } from './__tests__/killed-child-helpers.js';
 import { NodeToolResultSpillStore } from './tool-result-spill-store.js';
 
 const parents: string[] = [];
@@ -78,28 +76,19 @@ describe('a shutdown that finds a file it did not write', () => {
 });
 
 describe.skipIf(process.platform === 'win32')('a process ended by a hangup', () => {
-  const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
-  const storeModule = pathToFileURL(
-    fileURLToPath(new URL('./tool-result-spill-store.ts', import.meta.url)),
-  ).href;
-
-  it('leaves no spilled result behind and still dies by the hangup', () => {
+  it('leaves no spilled result behind and still dies by the hangup', async () => {
     const root = parent();
     const script = [
-      `import { NodeToolResultSpillStore } from ${JSON.stringify(storeModule)};`,
+      `import { NodeToolResultSpillStore } from ${sourceModule('tool-result-spill-store.ts')};`,
       "const store = new NodeToolResultSpillStore({ parentDirectory: process.argv[1], sealing: 'plain' });",
       "await store.write('conversation content');",
       "process.kill(process.pid, 'SIGHUP');",
       'setInterval(() => {}, 1000);',
     ].join('\n');
 
-    const child = spawnSync(
-      process.execPath,
-      ['--import', tsx, '--conditions=source', '--input-type=module', '-e', script, root],
-      { encoding: 'utf8', timeout: 30_000 },
-    );
+    const child = await runSourceChild(script, [root]).ended;
 
-    expect(child.signal).toBe('SIGHUP');
+    expect(child.signal, child.stderr).toBe('SIGHUP');
     expect(readdirSync(root)).toEqual([]);
-  }, 30_000);
+  });
 });

@@ -80,6 +80,26 @@ const frame = (id: string, callId: string, value: number) =>
   managedToolFrame(id, [[callId, value]]);
 const answer = (content: string) => managedFinalReply(`final-${content}`, content);
 
+/**
+ * A journal over the test's directory. Whether an append reaches the device is asserted where the
+ * journal store is tested; here it would only add the disk's flush times to every turn.
+ */
+function journalOnDisk(): ISessionExecutionJournal {
+  return new NodeExecutionJournalStore(baseDir, {
+    sealing: 'plain',
+    io: { fsyncSync: () => undefined, syncDirectory: () => undefined },
+  }).forSession(SESSION_ID);
+}
+
+/** A turn held open until the test lets it go, so the process it runs in can be left behind. */
+function held() {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  let enter!: () => void;
+  const entered = new Promise<void>((resolve) => (enter = resolve));
+  return { gate, release, entered, enter };
+}
+
 /** A process: a fresh Session and a fresh store instance over the same directory. */
 function process_(
   run: TManagedRunStep,
@@ -111,9 +131,7 @@ function process_(
   });
   vi.spyOn(provider, 'prepare');
   const effect = vi.fn(async (value: number) => `effect:${value}`);
-  const stored = new NodeExecutionJournalStore(baseDir, { sealing: 'plain' }).forSession(
-    SESSION_ID,
-  );
+  const stored = journalOnDisk();
   const journal = port.wrapJournal?.(stored) ?? stored;
   const session = new Session({
     cwd: '/tmp',
@@ -159,14 +177,6 @@ function runTurn(
   return session.run(message, undefined, options);
 }
 
-async function until(condition: () => Promise<boolean>): Promise<void> {
-  for (let attempt = 0; attempt < 200; attempt += 1) {
-    if (await condition()) return;
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  throw new Error('condition was never met');
-}
-
 describe('a managed Session checks its writer claim before the provider runs', () => {
   it.each([
     {
@@ -204,9 +214,7 @@ describe('a managed turn through the durable journal', () => {
     expect(p.effect).toHaveBeenCalledOnce();
     expect(await p.journal.unresolved()).toEqual([]);
     // A restarted process sees the same: nothing to abandon.
-    const reopened = new NodeExecutionJournalStore(baseDir, { sealing: 'plain' }).forSession(
-      SESSION_ID,
-    );
+    const reopened = journalOnDisk();
     expect(await reopened.unresolved()).toEqual([]);
   });
 
@@ -253,9 +261,7 @@ describe('a managed turn through the durable journal', () => {
     const executionId = messages.at(-1)?.metadata?.executionId as string;
     const conversationDigest = managedConversationDigest({ id, cwd, messages, pendingExecution });
     expect(conversationDigest).toMatch(/^[0-9a-f]{64}$/u);
-    const reopened = new NodeExecutionJournalStore(baseDir, { sealing: 'plain' }).forSession(
-      SESSION_ID,
-    );
+    const reopened = journalOnDisk();
     const saved = await reopened.sealOf(executionId);
     const settledActions = (await reopened.read(executionId)).flatMap((record) =>
       record.kind === 'tool-result' ? [record.actionId] : [],
@@ -714,20 +720,19 @@ describe('a managed turn through the durable journal', () => {
   });
 
   it('after a crash between an acknowledged append and the commit, refuses to run again and never re-runs the effect', async () => {
-    let release!: () => void;
-    const hung = new Promise<void>((resolve) => void (release = resolve));
+    const hold = held();
     const crashed = process_(async (_input, host) => {
       await host.execute(frame('frame-1', 'call-1', 1));
-      await hung;
+      hold.enter();
+      await hold.gate;
       return answer('never committed');
     });
     const inFlight = runTurn(crashed.session, 'go');
     inFlight.catch(() => undefined);
-    await until(async () => (await crashed.journal.unresolved()).length === 1);
-    await until(async () => {
-      const [id] = await crashed.journal.unresolved();
-      return (await crashed.journal.read(id!)).some((record) => record.kind === 'tool-result');
-    });
+    await hold.entered;
+    const [open, ...others] = await crashed.journal.unresolved();
+    expect(others).toEqual([]);
+    expect((await crashed.journal.read(open!)).map((saved) => saved.kind)).toContain('tool-result');
     expect(crashed.effect).toHaveBeenCalledOnce();
 
     // The process is gone; a new one opens the same files.
@@ -757,22 +762,22 @@ describe('a managed turn through the durable journal', () => {
     expect(restarted.provider.prepare).toHaveBeenCalledOnce();
 
     // The old process, if it were still alive, can no longer write to the abandoned execution.
-    release();
+    hold.release();
     await expect(inFlight).rejects.toBeDefined();
     expect(crashed.effect).toHaveBeenCalledOnce();
   });
 
   it('a held unresolved execution refuses every kind of input until it is abandoned', async () => {
-    let release!: () => void;
-    const hung = new Promise<void>((resolve) => void (release = resolve));
+    const hold = held();
     const crashed = process_(async (_input, host) => {
       await host.execute(frame('frame-1', 'call-1', 1));
-      await hung;
+      hold.enter();
+      await hold.gate;
       return answer('never committed');
     });
     const inFlight = runTurn(crashed.session, 'go');
     inFlight.catch(() => undefined);
-    await until(async () => (await crashed.journal.unresolved()).length === 1);
+    await hold.entered;
 
     const restarted = process_(async () => answer('after'));
     await restarted.session.refreshUnresolvedExecutions();
@@ -780,7 +785,7 @@ describe('a managed turn through the durable journal', () => {
     expect(() => restarted.session.clearHistory()).toThrow(ExecutionRecoveryError);
     await restarted.session.abandonUnresolvedExecutions();
     expect(() => restarted.session.assertInputAllowed()).not.toThrow();
-    release();
+    hold.release();
     await inFlight.catch(() => undefined);
   });
 
@@ -818,17 +823,17 @@ describe('a managed turn through the durable journal', () => {
   });
 
   it('abandon is refused while a turn runs', async () => {
-    let release!: () => void;
-    const hung = new Promise<void>((resolve) => void (release = resolve));
+    const hold = held();
     const p = process_(async (_input, host: IManagedTurnHost) => {
       await host.execute(frame('frame-1', 'call-1', 1));
-      await hung;
+      hold.enter();
+      await hold.gate;
       return answer('done');
     });
     const turn = runTurn(p.session, 'go');
-    await until(async () => (await p.journal.unresolved()).length === 1);
+    await hold.entered;
     await expect(p.session.abandonUnresolvedExecutions()).rejects.toBeInstanceOf(SessionBusyError);
-    release();
+    hold.release();
     await expect(turn).resolves.toBe('done');
   });
 });
@@ -1078,15 +1083,6 @@ describe('the admission step of a restored or live managed conversation', () => 
     if (saved.status !== 'valid') throw new Error('Expected saved conversation');
     const executionId = saved.record.messages.at(-1)?.metadata?.executionId as string;
     return { sessionStore, first, record: saved.record, executionId };
-  }
-
-  /** A turn held open until the test lets it go, so the process it runs in can be left behind. */
-  function held() {
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => (release = resolve));
-    let enter!: () => void;
-    const entered = new Promise<void>((resolve) => (enter = resolve));
-    return { gate, release, entered, enter };
   }
 
   it('keeps the saved position through the prompt hooks, so a Session dropped there restarts from it', async () => {

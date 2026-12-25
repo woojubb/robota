@@ -10,7 +10,6 @@
  */
 
 import { Text } from 'ink';
-import { render } from 'ink-testing-library';
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -18,21 +17,11 @@ import { useSideEffects } from '../hooks/useSideEffects.js';
 import { useStatusLineSettings } from '../hooks/useStatusLineSettings.js';
 import { TuiCliAdapterProvider } from '../tui-cli-adapter-context.js';
 import { TUI_SESSION_EVENT_CLASSIFICATION } from '../tui-session-events.js';
+import { mount, settle } from './helpers/ink-input.js';
 
 import type { IUseSideEffectsOptions, IUseSideEffectsResult } from '../hooks/side-effects-types.js';
 import type { ITuiCliAdapter } from '../tui-cli-adapter.js';
 import type { TUniversalValue } from '@robota-sdk/agent-core';
-
-const FRAME_DEADLINE_MS = 3000;
-
-async function waitUntil(predicate: () => boolean): Promise<void> {
-  const deadline = Date.now() + FRAME_DEADLINE_MS;
-  while (Date.now() < deadline) {
-    if (predicate()) return;
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  expect(predicate()).toBe(true);
-}
 
 type TSessionListener = (payload: unknown) => void;
 
@@ -79,6 +68,8 @@ function fakeCliAdapter(store: () => Record<string, TUniversalValue>): ITuiCliAd
 
 interface IHarness {
   session: FakeSessionEmitter;
+  /** Emits on the session and resolves once this surface rendered what it did with the event. */
+  emit: (event: string, payload: unknown) => Promise<void>;
   result: () => IUseSideEffectsResult;
   lastFrame: () => string | undefined;
   unmount: () => void;
@@ -91,7 +82,7 @@ interface IHarness {
   };
 }
 
-function mountHarness(): IHarness {
+async function mountHarness(): Promise<IHarness> {
   const session = new FakeSessionEmitter();
   const spies = {
     setSessionName: vi.fn(),
@@ -132,7 +123,7 @@ function mountHarness(): IHarness {
     );
   }
 
-  const instance = render(
+  const instance = await mount(
     <TuiCliAdapterProvider value={fakeCliAdapter(() => ({}))}>
       <Probe />
     </TuiCliAdapterProvider>,
@@ -140,6 +131,7 @@ function mountHarness(): IHarness {
 
   return {
     session,
+    emit: (event, payload) => settle(() => session.emit(event, payload)),
     result: () => {
       if (!resultRef.current) throw new Error('useSideEffects result not captured');
       return resultRef.current;
@@ -152,84 +144,81 @@ function mountHarness(): IHarness {
 
 describe('ui_intent → TUI screens (requester-routed)', () => {
   it('show-settings with the owner requester opens the settings screen', async () => {
-    const h = mountHarness();
-    h.session.emit('ui_intent', { intent: { type: 'show-settings' }, requesterDriverId: 'owner' });
-    await waitUntil(() => (h.lastFrame() ?? '').includes('settings:1'));
+    const h = await mountHarness();
+    await h.emit('ui_intent', { intent: { type: 'show-settings' }, requesterDriverId: 'owner' });
+    expect(h.lastFrame()).toContain('settings:1');
     h.unmount();
   });
 
   it('show-plugin-manager with the owner requester opens the plugin screen', async () => {
-    const h = mountHarness();
-    h.session.emit('ui_intent', {
+    const h = await mountHarness();
+    await h.emit('ui_intent', {
       intent: { type: 'show-plugin-manager' },
       requesterDriverId: 'owner',
     });
-    await waitUntil(() => (h.lastFrame() ?? '').includes('plugin:1'));
+    expect(h.lastFrame()).toContain('plugin:1');
     h.unmount();
   });
 
   it('show-session-picker with the owner requester opens the session picker', async () => {
-    const h = mountHarness();
-    h.session.emit('ui_intent', {
+    const h = await mountHarness();
+    await h.emit('ui_intent', {
       intent: { type: 'show-session-picker' },
       requesterDriverId: 'owner',
     });
-    await waitUntil(() => (h.lastFrame() ?? '').includes('picker:1'));
+    expect(h.lastFrame()).toContain('picker:1');
     h.unmount();
   });
 
   it('show-agent-switcher with the owner requester invokes the switcher callback', async () => {
-    const h = mountHarness();
-    h.session.emit('ui_intent', {
+    const h = await mountHarness();
+    await h.emit('ui_intent', {
       intent: { type: 'show-agent-switcher' },
       requesterDriverId: 'owner',
     });
-    await waitUntil(() => h.spies.openAgentSwitcher.mock.calls.length === 1);
+    expect(h.spies.openAgentSwitcher).toHaveBeenCalledTimes(1);
     h.unmount();
   });
 
   it('an intent stamped with ANOTHER surface driver id is ignored (requester-routed)', async () => {
-    const h = mountHarness();
-    h.session.emit('ui_intent', {
+    const h = await mountHarness();
+    await h.emit('ui_intent', {
       intent: { type: 'show-settings' },
       requesterDriverId: 'device-remote-1',
     });
-    h.session.emit('ui_intent', {
+    await h.emit('ui_intent', {
       intent: { type: 'show-agent-switcher' },
       requesterDriverId: 'device-remote-1',
     });
-    // Give the (wrong) render a chance to happen, then assert it did not.
-    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(h.lastFrame()).toContain('settings:0');
     expect(h.spies.openAgentSwitcher).not.toHaveBeenCalled();
     h.unmount();
   });
 
   it('an unattributed intent (no requester id) is ignored by this surface', async () => {
-    const h = mountHarness();
-    h.session.emit('ui_intent', { intent: { type: 'show-settings' } });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    const h = await mountHarness();
+    await h.emit('ui_intent', { intent: { type: 'show-settings' } });
     expect(h.lastFrame()).toContain('settings:0');
     h.unmount();
   });
 
   it('unmounting unsubscribes the ui_intent and session_renamed listeners', async () => {
-    const h = mountHarness();
+    const h = await mountHarness();
     const expected = Object.entries(TUI_SESSION_EVENT_CLASSIFICATION)
       .filter(([, classification]) => classification === 'react-side-effect')
       .map(([event]) => event)
       .sort();
-    await waitUntil(() => h.session.subscribedEvents().sort().join() === expected.join());
-    h.unmount();
-    await waitUntil(() => h.session.subscribedEvents().length === 0);
+    expect(h.session.subscribedEvents().sort()).toEqual(expected);
+    await settle(() => h.unmount());
+    expect(h.session.subscribedEvents()).toEqual([]);
   });
 });
 
 describe('session_renamed broadcast → TUI title', () => {
   it('updates the session name from the broadcast without mutating the session itself', async () => {
-    const h = mountHarness();
-    h.session.emit('session_renamed', { name: 'Renamed via broadcast' });
-    await waitUntil(() => h.spies.setSessionName.mock.calls.length === 1);
+    const h = await mountHarness();
+    await h.emit('session_renamed', { name: 'Renamed via broadcast' });
+    expect(h.spies.setSessionName).toHaveBeenCalledTimes(1);
     expect(h.spies.setSessionName).toHaveBeenCalledWith('Renamed via broadcast');
     // Pure renderer: the TUI reflects the host-executed rename; it never performs it.
     expect(h.session.setName).not.toHaveBeenCalled();
@@ -239,7 +228,7 @@ describe('session_renamed broadcast → TUI title', () => {
 
 describe('statusline refresh-on-result', () => {
   it('re-reads statusline settings after a slash-command result arrives', async () => {
-    const h = mountHarness();
+    const h = await mountHarness();
     await h.result().handleSubmit('/statusline off');
     expect(h.spies.baseHandleSubmit).toHaveBeenCalledWith('/statusline off');
     expect(h.spies.refreshStatusLineSettings).toHaveBeenCalledTimes(1);
@@ -250,7 +239,7 @@ describe('statusline refresh-on-result', () => {
   });
 
   it('does not re-read for a plain (non-command) submit', async () => {
-    const h = mountHarness();
+    const h = await mountHarness();
     await h.result().handleSubmit('hello there');
     expect(h.spies.refreshStatusLineSettings).not.toHaveBeenCalled();
     expect(h.spies.refreshAppearanceSettings).not.toHaveBeenCalled();
@@ -274,17 +263,17 @@ describe('useStatusLineSettings exposes a from-disk refresh', () => {
       return <Text>{`enabled:${settings.enabled ? 1 : 0}`}</Text>;
     }
 
-    const instance = render(
+    const instance = await mount(
       <TuiCliAdapterProvider value={adapter}>
         <Probe />
       </TuiCliAdapterProvider>,
     );
-    await waitUntil(() => (instance.lastFrame() ?? '').includes('enabled:1'));
+    expect(instance.lastFrame()).toContain('enabled:1');
 
     // The HOST persisted a patch (the host applies it via the settings adapter); the TUI refreshes.
     doc = { statusline: { enabled: false, gitBranch: true } };
-    captured.refresh?.();
-    await waitUntil(() => (instance.lastFrame() ?? '').includes('enabled:0'));
+    await settle(() => captured.refresh?.());
+    expect(instance.lastFrame()).toContain('enabled:0');
     expect(captured.settings?.enabled).toBe(false);
     instance.unmount();
   });

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { HANG_ONLY_MS, HANG_ONLY_TIMEOUTS } from './fixtures/session-timeouts.js';
 import { mockTools, startMockMcpServer } from './mock-mcp-server.js';
 import { openMcpSession } from '../client/session.js';
 import { admitHttpEndpoint, constructStreamableHttpTransport } from '../client/transport.js';
@@ -12,7 +13,10 @@ import { createNodeHttpEgress } from '../node/http-egress.js';
 const LOOPBACK_POLICY: IEgressPolicy = { allowedHosts: ['127.0.0.1'] };
 
 async function openSessionAgainst(server: IMockMcpServer): Promise<IMCPSession> {
-  const admission = await admitHttpEndpoint({ url: server.url }, { egress: createNodeHttpEgress({ policy: LOOPBACK_POLICY }) });
+  const admission = await admitHttpEndpoint(
+    { url: server.url },
+    { egress: createNodeHttpEgress({ policy: LOOPBACK_POLICY }) },
+  );
   if (!admission.ok) {
     throw new Error(`test setup: admission unexpectedly refused: ${admission.reason}`);
   }
@@ -20,7 +24,7 @@ async function openSessionAgainst(server: IMockMcpServer): Promise<IMCPSession> 
   return openMcpSession({
     serverId: 'mock-server',
     transport,
-    timeouts: { startupMs: 2_000, perCallMs: 2_000 },
+    timeouts: HANG_ONLY_TIMEOUTS,
   });
 }
 
@@ -48,7 +52,7 @@ describe('MCP discovery bounds', () => {
 
     let caught: unknown;
     try {
-      await session.discover({ maxPages: 3, perRequestTimeoutMs: 2_000 });
+      await session.discover({ maxPages: 3, perRequestTimeoutMs: HANG_ONLY_MS });
     } catch (error) {
       caught = error;
     }
@@ -96,7 +100,7 @@ describe('MCP discovery bounds', () => {
     });
     session = await openSessionAgainst(server);
 
-    const discovery = await session.discover({ maxPages: 2, perRequestTimeoutMs: 2_000 });
+    const discovery = await session.discover({ maxPages: 2, perRequestTimeoutMs: HANG_ONLY_MS });
     expect(discovery.tools.items[0]).toMatchObject({
       name: 'large-result',
       resultSizeMetadata: { kind: 'accepted', maxResultChars: 40_000 },

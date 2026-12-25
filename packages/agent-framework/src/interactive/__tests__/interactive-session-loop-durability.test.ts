@@ -1,7 +1,7 @@
 import { withHoldReadClaim } from '@robota-sdk/agent-interface/session/testing';
 import { BackgroundTaskManager } from '@robota-sdk/agent-executor';
 import { createScheduledTaskRunner } from '@robota-sdk/agent-executor/node';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { storeAgentToolDeps } from '../../tools/agent-tool.js';
 import { InteractiveSession } from '../interactive-session.js';
@@ -12,6 +12,25 @@ import { createSessionStub } from './helpers/session-stub.js';
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
 
 const testHost = createTestFrameworkHost();
+
+const NOW = Date.parse('2026-09-24T12:34:56.000Z');
+const HOUR = 60 * 60_000;
+const at = (time: number): string => new Date(time).toISOString();
+
+/** Every session `setup` builds, with the manager it owns. */
+const opened: InteractiveSession[] = [];
+
+// The loops here arm real cron jobs and expiries, so they run on a clock only a test moves, and end
+// with it.
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOW });
+});
+
+afterEach(async () => {
+  // A session whose store the test broke reports that again as it closes.
+  await Promise.allSettled(opened.splice(0).map((session) => session.shutdown()));
+  vi.useRealTimers();
+});
 
 function holdForeground(interactive: InteractiveSession): {
   controller: SessionExecutionController;
@@ -76,6 +95,7 @@ function setup(
     cwd: '/workspace',
     disableSessionLoops,
   });
+  opened.push(interactive);
   return { interactive, manager, store, cancel, records };
 }
 
@@ -266,7 +286,6 @@ describe('session-loop creation durability', () => {
   it('does not leave a restored loop waiting when its timer cannot be re-armed', async () => {
     const { interactive, store, records } = setup(() => undefined, 0);
     await interactive.shutdown();
-    const now = Date.now();
     records.set('loop_durable', {
       ...records.get('loop_durable')!,
       sessionLoops: [
@@ -274,9 +293,9 @@ describe('session-loop creation durability', () => {
           loopId: 'loop_restored',
           instruction: 'check',
           phase: 'waiting',
-          createdAt: new Date(now).toISOString(),
-          expiresAt: new Date(now + 7 * 24 * 60 * 60_000).toISOString(),
-          nextAllowedAt: new Date(now + 60_000).toISOString(),
+          createdAt: at(NOW),
+          expiresAt: at(NOW + 7 * 24 * HOUR),
+          nextAllowedAt: at(NOW + 60_000),
           revision: 1,
           generation: 1,
           delaySeconds: 60,
@@ -392,21 +411,24 @@ describe('session-loop creation durability', () => {
     await expect(
       interactive.spawnScheduledWake({
         ...loop,
-        sessionLoopExpiresAt: new Date(Date.now() + 8 * 24 * 60 * 60_000).toISOString(),
+        sessionLoopExpiresAt: at(NOW + 8 * 24 * HOUR),
       }),
     ).rejects.toThrow('seven days');
     expect(manager.list()).toHaveLength(0);
   });
 
-  it.each(['not-a-date', new Date(Date.now() + 2 * 60 * 60_000).toISOString()])(
+  it.each([
+    ['that is no date', 'not-a-date'],
+    ['after the expiry', at(NOW + 2 * HOUR)],
+  ])(
     'rejects a first-fire boundary %s before creating a timer',
-    async (firstAllowedAt) => {
+    async (_boundary, firstAllowedAt) => {
       const { interactive, manager } = setup(() => undefined);
       await expect(
         interactive.spawnScheduledWake({
           ...loop,
           sessionLoopFirstAllowedAt: firstAllowedAt,
-          sessionLoopExpiresAt: new Date(Date.now() + 60 * 60_000).toISOString(),
+          sessionLoopExpiresAt: at(NOW + HOUR),
         }),
       ).rejects.toThrow('first-fire boundary');
       expect(manager.list()).toHaveLength(0);
@@ -415,20 +437,21 @@ describe('session-loop creation durability', () => {
 
   it('refuses and cancels a loop wake after its seven-day expiry', async () => {
     const { interactive, manager } = setup(() => undefined);
-    const expiresAt = new Date(Date.now() + 1_000).toISOString();
-    const task = await interactive.spawnScheduledWake({ ...loop, sessionLoopExpiresAt: expiresAt });
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(expiresAt) + 1);
-    try {
-      expect(interactive.requestWakeup('check', task.id)).toBe(false);
-      await vi.waitFor(() => expect(manager.get(task.id)?.status).toBe('cancelled'));
-    } finally {
-      clock.mockRestore();
-    }
+    const expiry = NOW + 7 * 24 * HOUR;
+    const task = await interactive.spawnScheduledWake({
+      ...loop,
+      sessionLoopExpiresAt: at(expiry),
+    });
+    // The time passes without the loop's own expiry timer, as on a machine that slept through it.
+    vi.setSystemTime(expiry + 1);
+    expect(interactive.requestWakeup('check', task.id)).toBe(false);
+    await manager.wait(task.id).catch(() => undefined);
+    expect(manager.get(task.id)?.status).toBe('cancelled');
   });
 
   it('skips an aligned cron slot before the requested first-fire window', async () => {
     const { interactive, manager } = setup(() => undefined);
-    const firstAllowedAt = new Date(Date.now() + 7 * 60_000).toISOString();
+    const firstAllowedAt = at(NOW + 7 * 60_000);
     const task = await interactive.spawnScheduledWake({
       ...loop,
       sessionLoopFirstAllowedAt: firstAllowedAt,
@@ -440,26 +463,20 @@ describe('session-loop creation durability', () => {
   });
 
   it('expires a paused live loop without waiting for another wake', async () => {
-    vi.useFakeTimers();
-    try {
-      const { interactive, manager, records } = setup(() => undefined);
-      const expiresAt = new Date(Date.now() + 1_000).toISOString();
-      const task = await interactive.spawnScheduledWake({
-        ...loop,
-        sessionLoopExpiresAt: expiresAt,
-      });
-      await manager.pauseScheduledTask(task.id);
-      expect(manager.get(task.id)?.status).toBe('paused');
+    const { interactive, manager, records } = setup(() => undefined);
+    const task = await interactive.spawnScheduledWake({
+      ...loop,
+      sessionLoopExpiresAt: at(NOW + 1_000),
+    });
+    await manager.pauseScheduledTask(task.id);
+    expect(manager.get(task.id)?.status).toBe('paused');
 
-      await vi.advanceTimersByTimeAsync(1_001);
+    await vi.advanceTimersByTimeAsync(1_001);
 
-      expect(manager.get(task.id)?.status).toBe('cancelled');
-      expect(
-        records.get('loop_durable')?.backgroundTasks?.find((entry) => entry.id === task.id)?.status,
-      ).toBe('cancelled');
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(manager.get(task.id)?.status).toBe('cancelled');
+    expect(
+      records.get('loop_durable')?.backgroundTasks?.find((entry) => entry.id === task.id)?.status,
+    ).toBe('cancelled');
   });
 
   it('does not acknowledge a loop when its session record cannot be saved', async () => {

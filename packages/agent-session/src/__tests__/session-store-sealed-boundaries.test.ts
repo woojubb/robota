@@ -7,13 +7,13 @@
  * pays for the answer. Every case drives the real store over a real directory.
  */
 
-import { chmodSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { createTestArtifactSealer } from '@robota-sdk/agent-core/testing';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { SESSION_RECORD_ENVELOPE_VERSION } from '../session-record-codec/index.js';
 import { NodeSessionStore } from '../session-store.js';
@@ -23,9 +23,16 @@ import type { IArtifactContext, IArtifactSealer } from '@robota-sdk/agent-core';
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/session';
 
 const CANARY = 'CANARY-41f0d2-held-conversation';
+const roots: string[] = [];
+
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
 
 function newStoreDir(): string {
-  return realpathSync(mkdtempSync(path.join(tmpdir(), 'sealed-boundaries-')));
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'sealed-boundaries-')));
+  roots.push(root);
+  return root;
 }
 
 function record(id: string, text = CANARY): IInteractiveSessionRecord {
@@ -92,13 +99,14 @@ describe('a store holds a session only when it wrote it or was asked to hold it'
   it('keeps saving a session it holds while locked, however many other sessions were probed', () => {
     const dir = newStoreDir();
     const sealer = createTestArtifactSealer();
-    const store = new NodeSessionStore(dir, { sealing: { sealer } });
+    // It holds one record, so a single probe that was held would push the live session out.
+    const store = new NodeSessionStore(dir, { sealing: { sealer }, maxHeldRecords: 1 });
     store.save(record('sess_live'));
     const other = new NodeSessionStore(dir, { sealing: { sealer } });
-    for (let index = 0; index < 40; index += 1) other.save(record(`sess_other_${index}`));
     // Read-only probes: a usage report, an "is it locked?" check, a fork attach.
-    for (let index = 0; index < 40; index += 1) {
-      expect(store.load(`sess_other_${index}`).status).toBe('valid');
+    for (const id of ['sess_other_0', 'sess_other_1']) {
+      other.save(record(id));
+      expect(store.load(id).status).toBe('valid');
     }
     sealer.lock();
 

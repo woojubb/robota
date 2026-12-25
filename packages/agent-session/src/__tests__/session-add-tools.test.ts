@@ -140,7 +140,7 @@ describe('Session.addTools', () => {
       registering = resolve;
     });
     const target = session({ provider });
-    // A slow registration: by the time it runs, the queue of added tools is already empty.
+    // A slow registration, held until the test lets it finish.
     const agent = (
       target as unknown as { agent: { updateTools: (next: never) => Promise<unknown> } }
     ).agent;
@@ -153,14 +153,20 @@ describe('Session.addTools', () => {
     const added = target.addTools([tool('files__list')]);
     await registration;
     const turn = target.run('hello');
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    // The same turn with no change in flight runs to its end meanwhile, so a turn that did not wait
+    // would have reached its provider by then.
+    const unhindered = session({ provider: createScriptedProvider([{ text: 'hi' }]).provider });
+    await expect(unhindered.run('hello')).resolves.toBe('hi');
+    expect(chatOptions).toEqual([]);
     release();
     await Promise.all([added, turn]);
     expect((chatOptions[0]?.tools ?? []).map((schema) => schema.name)).toEqual([
       'Read',
       'files__list',
     ]);
-    await target.shutdown();
+    // The change registered its tool once: the turn did not register it again beside it.
+    expect(target.getToolSchemas().map((schema) => schema.name)).toEqual(['Read', 'files__list']);
+    await Promise.all([target.shutdown(), unhindered.shutdown()]);
   });
 
   it('never replaces a tool the session already has', async () => {

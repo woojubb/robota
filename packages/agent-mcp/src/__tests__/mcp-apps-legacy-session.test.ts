@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { HANG_ONLY_MS, HANG_ONLY_TIMEOUTS } from './fixtures/session-timeouts.js';
 import { startMockMcpServer } from './mock-mcp-server.js';
 import { appCallableToolNames } from '../catalog/app-view.js';
 import { buildCatalog } from '../catalog/build.js';
@@ -13,7 +14,9 @@ import { createNodeHttpEgress } from '../node/http-egress.js';
 
 const LOOPBACK_POLICY: IEgressPolicy = { allowedHosts: ['127.0.0.1'] };
 const UI_EXTENSION = { 'io.modelcontextprotocol/ui': {} };
-const UI_DECLARATION = { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } };
+const UI_DECLARATION = {
+  'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] },
+};
 const VIEW_URI = 'ui://dash/view';
 const VIEW_TOOL: IMockTool = {
   name: 'dashboard',
@@ -38,19 +41,24 @@ async function open(
   mockServer: IMockMcpServer,
   options: { apps?: boolean } = {},
 ): Promise<IMCPSession> {
-  const admission = await admitHttpEndpoint({ url: mockServer.url }, { egress: createNodeHttpEgress({ policy: LOOPBACK_POLICY }) });
+  const admission = await admitHttpEndpoint(
+    { url: mockServer.url },
+    { egress: createNodeHttpEgress({ policy: LOOPBACK_POLICY }) },
+  );
   if (!admission.ok) throw new Error(`test setup: admission refused: ${admission.reason}`);
   session = await openMcpSession({
     serverId: 'mock-server',
     transport: constructStreamableHttpTransport(admission.admitted),
-    timeouts: { startupMs: 2_000, perCallMs: 2_000 },
+    timeouts: HANG_ONLY_TIMEOUTS,
     ...(options.apps === undefined ? {} : { apps: options.apps }),
   });
   return session;
 }
 
 function initializeCapabilities(mockServer: IMockMcpServer): Record<string, unknown> {
-  const initialize = mockServer.requests.find((request) => request.body?.['method'] === 'initialize');
+  const initialize = mockServer.requests.find(
+    (request) => request.body?.['method'] === 'initialize',
+  );
   return (initialize?.body?.['params'] as { capabilities: Record<string, unknown> }).capabilities;
 }
 
@@ -88,7 +96,7 @@ describe('legacy session — MCP Apps negotiation', () => {
     const mock = await serverWith({ tools: {}, resources: {}, extensions: UI_EXTENSION });
     const opened = await open(mock, { apps: true });
     expect(opened.apps).toBe(true);
-    const discovery = await opened.discover({ maxPages: 2, perRequestTimeoutMs: 2_000 });
+    const discovery = await opened.discover({ maxPages: 2, perRequestTimeoutMs: HANG_ONLY_MS });
     const found = discovery.tools.items.find((item) => item.name === 'dashboard');
     expect(found?.ui).toEqual({ resourceUri: VIEW_URI, visibility: ['model', 'app'] });
     // The raw metadata never rides along, and the deprecated flat key is not read.
@@ -109,7 +117,7 @@ describe('legacy session — MCP Apps negotiation', () => {
     const mock = await serverWith(capabilities);
     const opened = await open(mock, { apps });
     expect(opened.apps).toBeUndefined();
-    const discovery = await opened.discover({ maxPages: 2, perRequestTimeoutMs: 2_000 });
+    const discovery = await opened.discover({ maxPages: 2, perRequestTimeoutMs: HANG_ONLY_MS });
     const found = discovery.tools.items.find((item) => item.name === 'dashboard');
     expect(found).toBeDefined();
     expect(found).not.toHaveProperty('ui');
@@ -119,57 +127,60 @@ describe('legacy session — MCP Apps negotiation', () => {
   it.each([
     ['invalid-uri', 'https://example.com/not-ui'],
     ['invalid-type', 7],
-  ] as const)('keeps audience restrictions through discovery and catalog with %s', async (reason, resourceUri) => {
-    server = await startMockMcpServer({
-      capabilities: { tools: {}, resources: {}, extensions: UI_EXTENSION },
-      tools: [
+  ] as const)(
+    'keeps audience restrictions through discovery and catalog with %s',
+    async (reason, resourceUri) => {
+      server = await startMockMcpServer({
+        capabilities: { tools: {}, resources: {}, extensions: UI_EXTENSION },
+        tools: [
+          {
+            name: 'app_only',
+            inputSchema: { type: 'object', properties: {} },
+            _meta: { ui: { resourceUri, visibility: ['app'] } },
+          },
+          {
+            name: 'model_only',
+            inputSchema: { type: 'object', properties: {} },
+            _meta: { ui: { resourceUri, visibility: ['model'] } },
+          },
+          {
+            name: 'default_audience',
+            inputSchema: { type: 'object', properties: {} },
+            _meta: { ui: { resourceUri } },
+          },
+        ],
+      });
+      const opened = await open(server, { apps: true });
+      const discovery = await opened.discover({ maxPages: 2, perRequestTimeoutMs: HANG_ONLY_MS });
+      expect(discovery.tools.items).toMatchObject([
+        { name: 'app_only', ui: { visibility: ['app'] }, uiProblem: reason },
+        { name: 'model_only', ui: { visibility: ['model'] }, uiProblem: reason },
+        { name: 'default_audience', ui: { visibility: ['model', 'app'] }, uiProblem: reason },
+      ]);
+      for (const discovered of discovery.tools.items) {
+        expect(discovered.ui).not.toHaveProperty('resourceUri');
+        expect(discovered).not.toHaveProperty('_meta');
+      }
+      const catalog = buildCatalog([
+        { serverId: 'mock-server', origin: 'fixture', transport: 'streamable-http', discovery },
+      ]);
+      expect([...catalog.adopted, ...catalog.adapted].map((entry) => entry.sourceName)).toEqual([
+        'model_only',
+        'default_audience',
+      ]);
+      expect(catalog.rejected).toEqual([
         {
-          name: 'app_only',
-          inputSchema: { type: 'object', properties: {} },
-          _meta: { ui: { resourceUri, visibility: ['app'] } },
+          kind: 'tool',
+          serverId: 'mock-server',
+          name: 'mock-server__app_only',
+          reason: 'app-only tool; this host offers tools to the model only',
         },
-        {
-          name: 'model_only',
-          inputSchema: { type: 'object', properties: {} },
-          _meta: { ui: { resourceUri, visibility: ['model'] } },
-        },
-        {
-          name: 'default_audience',
-          inputSchema: { type: 'object', properties: {} },
-          _meta: { ui: { resourceUri } },
-        },
-      ],
-    });
-    const opened = await open(server, { apps: true });
-    const discovery = await opened.discover({ maxPages: 2, perRequestTimeoutMs: 2_000 });
-    expect(discovery.tools.items).toMatchObject([
-      { name: 'app_only', ui: { visibility: ['app'] }, uiProblem: reason },
-      { name: 'model_only', ui: { visibility: ['model'] }, uiProblem: reason },
-      { name: 'default_audience', ui: { visibility: ['model', 'app'] }, uiProblem: reason },
-    ]);
-    for (const discovered of discovery.tools.items) {
-      expect(discovered.ui).not.toHaveProperty('resourceUri');
-      expect(discovered).not.toHaveProperty('_meta');
-    }
-    const catalog = buildCatalog([
-      { serverId: 'mock-server', origin: 'fixture', transport: 'streamable-http', discovery },
-    ]);
-    expect([...catalog.adopted, ...catalog.adapted].map((entry) => entry.sourceName)).toEqual([
-      'model_only',
-      'default_audience',
-    ]);
-    expect(catalog.rejected).toEqual([
-      {
-        kind: 'tool',
-        serverId: 'mock-server',
-        name: 'mock-server__app_only',
-        reason: 'app-only tool; this host offers tools to the model only',
-      },
-    ]);
-    expect(appCallableToolNames(catalog, 'mock-server')).toEqual({
-      default_audience: 'mock-server__default_audience',
-    });
-  });
+      ]);
+      expect(appCallableToolNames(catalog, 'mock-server')).toEqual({
+        default_audience: 'mock-server__default_audience',
+      });
+    },
+  );
 
   it('reports a malformed declaration as a problem, only where views are negotiated', async () => {
     const broken: IMockTool = {
@@ -183,15 +194,15 @@ describe('legacy session — MCP Apps negotiation', () => {
     });
     const negotiated = await open(server, { apps: true });
     const negotiatedTool = (
-      await negotiated.discover({ maxPages: 2, perRequestTimeoutMs: 2_000 })
+      await negotiated.discover({ maxPages: 2, perRequestTimeoutMs: HANG_ONLY_MS })
     ).tools.items[0];
     expect(negotiatedTool).toMatchObject({ name: 'broken', uiProblem: 'invalid-uri' });
     expect(negotiatedTool?.ui).toEqual({ visibility: ['model', 'app'] });
 
     await negotiated.close();
     const plain = await open(server);
-    const plainTool = (await plain.discover({ maxPages: 2, perRequestTimeoutMs: 2_000 })).tools
-      .items[0];
+    const plainTool = (await plain.discover({ maxPages: 2, perRequestTimeoutMs: HANG_ONLY_MS }))
+      .tools.items[0];
     expect(plainTool).not.toHaveProperty('uiProblem');
     expect(plainTool).not.toHaveProperty('ui');
   });

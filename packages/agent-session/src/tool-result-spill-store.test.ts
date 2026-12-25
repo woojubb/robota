@@ -1,4 +1,3 @@
-import { spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -11,10 +10,8 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { PROCESS_OWNER_RECORD_NAME } from '@robota-sdk/agent-os/node-lock';
 import {
@@ -23,11 +20,14 @@ import {
 } from '@robota-sdk/agent-os/node-lock/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { expectKilled } from './__tests__/killed-child-helpers.js';
+import { canSymlink } from './__tests__/can-symlink.js';
+import { expectKilled, runSourceChild, sourceModule } from './__tests__/killed-child-helpers.js';
 import {
   NodeToolResultSpillStore,
   sweepStaleToolResultSpillDirectories,
 } from './tool-result-spill-store.js';
+
+import type { IFinishedChild } from './__tests__/killed-child-helpers.js';
 
 const parents: string[] = [];
 
@@ -74,16 +74,23 @@ describe('NodeToolResultSpillStore', () => {
     expect(readdirSync(root)).toEqual([]);
   });
 
-  it('rejects traversal, unknown references, and a swapped symlink without reading outside storage', async () => {
+  it('rejects traversal and unknown references without reading outside storage', async () => {
     const root = parent();
     const store = new NodeToolResultSpillStore({ sealing: 'plain', parentDirectory: root });
-    const { reference } = await store.write('contained');
+    await store.write('contained');
     await expect(store.read('tool-result:../../outside')).rejects.toMatchObject({
       code: 'invalid-reference',
     });
     await expect(store.read('tool-result:aaaaaaaaaaaaaaaaaaaaaa')).rejects.toMatchObject({
       code: 'missing',
     });
+    await store.shutdown();
+  });
+
+  it.runIf(canSymlink)('does not read outside storage through a swapped symlink', async () => {
+    const root = parent();
+    const store = new NodeToolResultSpillStore({ sealing: 'plain', parentDirectory: root });
+    const { reference } = await store.write('contained');
     const directory = join(root, readdirSync(root)[0]!);
     const file = join(directory, spilled(directory)[0]!);
     const outside = join(root, 'outside.txt');
@@ -253,40 +260,31 @@ describe('a spill directory left by a process that is gone', () => {
 });
 
 describe('a process that exits without reaching shutdown()', () => {
-  const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
-  const storeModule = pathToFileURL(
-    fileURLToPath(new URL('./tool-result-spill-store.ts', import.meta.url)),
-  ).href;
-
   /** Runs the real store in a child process that ends the way `endWith` says. */
-  function runChild(root: string, endWith: string): ReturnType<typeof spawnSync> {
+  function runChild(root: string, endWith: string): Promise<IFinishedChild> {
     const script = [
-      `import { NodeToolResultSpillStore } from ${JSON.stringify(storeModule)};`,
+      `import { NodeToolResultSpillStore } from ${sourceModule('tool-result-spill-store.ts')};`,
       "const store = new NodeToolResultSpillStore({ parentDirectory: process.argv[1], sealing: 'plain' });",
       "await store.write('conversation content');",
       endWith,
     ].join('\n');
-    return spawnSync(
-      process.execPath,
-      ['--import', tsx, '--conditions=source', '--input-type=module', '-e', script, root],
-      { encoding: 'utf8', timeout: 30_000 },
-    );
+    return runSourceChild(script, [root]).ended;
   }
 
-  it('leaves nothing behind after a normal exit', () => {
+  it('leaves nothing behind after a normal exit', async () => {
     const root = parent();
 
-    const child = runChild(root, 'process.exit(0);');
+    const child = await runChild(root, 'process.exit(0);');
 
     // The child ran to its own exit, so an empty directory is the exit removal and not a failed start.
-    expect(child.status).toBe(0);
+    expect(child.status, child.stderr).toBe(0);
     expect(readdirSync(root)).toEqual([]);
   });
 
-  it('leaves what a kill cannot clean up, which the next start sweeps', () => {
+  it('leaves what a kill cannot clean up, which the next start sweeps', async () => {
     const root = parent();
 
-    const child = runChild(root, "process.kill(process.pid, 'SIGKILL');");
+    const child = await runChild(root, "process.kill(process.pid, 'SIGKILL');");
 
     expectKilled(child);
     const [left] = readdirSync(root);

@@ -39,6 +39,21 @@ function classifierAnswering(
   return { classify };
 }
 
+/** A classifier that says when it was asked, and answers only once it is told what to answer. */
+function heldClassifier() {
+  let ask!: () => void;
+  const asked = new Promise<void>((resolve) => (ask = resolve));
+  let answer!: (verdict: IClassifierVerdict) => void;
+  const verdict = new Promise<IClassifierVerdict>((resolve) => (answer = resolve));
+  const classifier: IPermissionClassifier = {
+    classify: () => {
+      ask();
+      return verdict;
+    },
+  };
+  return { classifier, asked, answer };
+}
+
 /** Stands for the session's side-call port: the gate hands it to the classifier untouched. */
 const sideCall: TSideCall = vi.fn();
 
@@ -277,22 +292,14 @@ describe('PermissionEnforcer in auto mode', () => {
 
   it('decides again when the user leaves auto mode while the classifier is deciding', async () => {
     const mode: { current: TPermissionMode } = { current: 'auto' };
-    let answer: (verdict: IClassifierVerdict) => void = () => undefined;
-    const classifier = {
-      classify: vi.fn(
-        () =>
-          new Promise<IClassifierVerdict>((resolve) => {
-            answer = resolve;
-          }),
-      ),
-    };
+    const { classifier, asked, answer } = heldClassifier();
     const handler = vi.fn().mockResolvedValue(false);
     const enforcer = makeEnforcer(
       { permissionClassifier: classifier, permissionHandler: handler },
       mode,
     );
     const pending = enforcer.checkPermission('Bash', { command: 'npm install' });
-    await vi.waitFor(() => expect(classifier.classify).toHaveBeenCalled());
+    await asked;
     mode.current = 'default';
     answer(ALLOW);
     await expect(pending).resolves.toBe(false);
@@ -301,15 +308,7 @@ describe('PermissionEnforcer in auto mode', () => {
 
   it('keeps a delegated call off the sandbox approval when it decides again after auto mode', async () => {
     const mode: { current: TPermissionMode } = { current: 'auto' };
-    let answer: (verdict: IClassifierVerdict) => void = () => undefined;
-    const classifier = {
-      classify: vi.fn(
-        () =>
-          new Promise<IClassifierVerdict>((resolve) => {
-            answer = resolve;
-          }),
-      ),
-    };
+    const { classifier, asked, answer } = heldClassifier();
     const handler = vi.fn().mockResolvedValue(false);
     const enforcer = makeEnforcer(
       {
@@ -320,7 +319,7 @@ describe('PermissionEnforcer in auto mode', () => {
       mode,
     );
     const pending = enforcer.checkDelegatedToolCall('Bash', { command: 'sleep 30' });
-    await vi.waitFor(() => expect(classifier.classify).toHaveBeenCalled());
+    await asked;
     mode.current = 'default';
     answer(ALLOW);
     // The sandbox would approve a Bash call, but a delegated one does not run inside it.
