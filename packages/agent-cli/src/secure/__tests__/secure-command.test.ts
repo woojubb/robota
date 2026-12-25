@@ -27,6 +27,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { overrideProductSecureMode } from '../../product/session-sealing.js';
 import { resolveCliRuntimeContext } from '../../startup/product-bootstrap.js';
 import { createKeyringFileStore, writeProductConversationMode } from '@robota-sdk/agent-local-host';
 import { SECURE_USAGE, runSecureCommand, type ISecureCommandOptions } from '../secure-command.js';
@@ -425,7 +426,28 @@ describe('secure disable', () => {
   });
 });
 
-describe('secure enable', () => {
+describe('the commands that seal conversations, on Windows', () => {
+  it.each(['enable', 'migrate', 'compact'])('refuses secure %s, asking for nothing and changing nothing', async (action) => {
+    await installFixtureKeyring();
+    const selected = runtime();
+    overrideProductSecureMode(selected, action !== 'enable');
+    const before = readdirSync(selected.layout.userRoot, { recursive: true }).sort();
+
+    const { code, terminal } = await secure([action], { passphrase: FIXTURE_PASSPHRASE }, {
+      productRuntime: selected,
+      platform: 'win32',
+    });
+
+    expect(code).toBe(1);
+    expect(err()).toBe('Secure conversations are unavailable on Windows in this release.\n');
+    expect(out()).toBe('');
+    expect(terminal.runs()).toBe(0);
+    expect(readdirSync(selected.layout.userRoot, { recursive: true }).sort()).toEqual(before);
+  });
+});
+
+// Secure conversations are unavailable on Windows, where the command refuses before it asks for anything.
+describe.skipIf(isWindows)('secure enable', () => {
   it('turns on secure conversations only after the owner confirms an empty-state plan', async () => {
     await installFixtureKeyring();
     const plain = runtime();

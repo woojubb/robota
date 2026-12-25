@@ -27,7 +27,7 @@ import {
 
 import { SecretInputCancelled } from '../devices/secret-terminal.js';
 import { writeProductMigrationMarker } from '../product/process-presence.js';
-import { productSecureMode } from '../product/session-sealing.js';
+import { productSecureMode, secureConversationsUnavailable } from '../product/session-sealing.js';
 import { userPaths } from '../product/user-paths.js';
 import { createInterface } from 'node:readline/promises';
 import { listSupervisedSessions, resolveSupervisedDirectory } from '../session-inventory/supervised-session-control.js';
@@ -498,6 +498,14 @@ export async function runSecureCommand(
       return EXIT_FAILED;
     }
     if (parsed.action === 'setup') return await runSetup(store, terminalSession, options);
+    if (parsed.action === 'enable' || parsed.action === 'migrate' || parsed.action === 'compact') {
+      // Each seals stored conversations, which no session could open where secure mode does not run.
+      const unavailable = secureConversationsUnavailable(options.platform);
+      if (unavailable !== undefined) {
+        options.stderr(`${unavailable}\n`);
+        return EXIT_FAILED;
+      }
+    }
     if (parsed.action === 'migrate') {
       return await runSecureMigrate(store, terminalSession, parsed.dryRun, options);
     }
