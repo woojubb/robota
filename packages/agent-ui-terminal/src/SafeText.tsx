@@ -16,7 +16,7 @@
  */
 
 import { Text as InkText } from 'ink';
-import React, { cloneElement, Fragment, isValidElement } from 'react';
+import React, { cloneElement, createElement, Fragment, isValidElement } from 'react';
 
 import { sanitizeTerminalText } from './sanitize-terminal-text.js';
 
@@ -24,15 +24,23 @@ import type { ReactNode } from 'react';
 
 type TInkTextProps = React.ComponentProps<typeof InkText>;
 
-function sanitizeChildren(children: ReactNode): ReactNode {
-  if (typeof children === 'string') return sanitizeTerminalText(children);
-  if (typeof children !== 'object' || children === null) return children;
-  if (Symbol.iterator in children) return Array.from(children, sanitizeChildren);
+function sanitizeChild(child: ReactNode): ReactNode {
+  if (typeof child === 'string') return sanitizeTerminalText(child);
+  if (typeof child !== 'object' || child === null) return child;
+  if (Symbol.iterator in child) return Array.from(child, sanitizeChild);
   // A fragment has no render of its own: what it holds stands in this text.
-  if (isValidElement<{ children?: ReactNode }>(children) && children.type === Fragment)
-    return cloneElement(children, { children: sanitizeChildren(children.props.children) });
+  if (isValidElement<{ children?: ReactNode }>(child) && child.type === Fragment)
+    return cloneElement(child, undefined, ...sanitizeChildren(child.props.children));
   // A nested <Text> sanitizes its own string children on its own render.
-  return children;
+  return child;
+}
+
+/**
+ * The children of one element, sanitized, to hand on one by one as JSX does: React takes an array for
+ * a list, asks for keys on the console, and Ink prints that into the interface.
+ */
+function sanitizeChildren(children: ReactNode): ReactNode[] {
+  return (Array.isArray(children) ? (children as ReactNode[]) : [children]).map(sanitizeChild);
 }
 
 /**
@@ -41,11 +49,8 @@ function sanitizeChildren(children: ReactNode): ReactNode {
  */
 export function SafeText(props: TInkTextProps): React.JSX.Element {
   const { children, 'aria-label': label, ...rest } = props;
-  return (
-    <InkText {...rest} {...(label ? { 'aria-label': sanitizeTerminalText(label) } : {})}>
-      {sanitizeChildren(children)}
-    </InkText>
-  );
+  const safe = label ? { ...rest, 'aria-label': sanitizeTerminalText(label) } : rest;
+  return createElement(InkText, safe, ...sanitizeChildren(children));
 }
 
 /**
