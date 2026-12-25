@@ -205,7 +205,9 @@ and path failures retain that JSON payload while reporting failure in the execut
 by callers and surfaces; ordinary custom function values remain domain data regardless of their
 shape. Invalid declared results fail explicitly instead of being reported as success.
 Grep executes pattern matching outside the caller's event loop; exhaustion, worker failure, and
-cancellation are hard execution errors surfaced only after the isolated operation has stopped.
+cancellation are hard execution errors surfaced only after the isolated operation has stopped. A file
+read the system has not answered by then is left behind: nothing can take it back, and waiting for it
+would let a hung mount outlast both the deadline and the caller.
 Read admits host file bytes independent of the requested line slice and bounds formatted output;
 budget exhaustion and cancellation are hard errors, while missing and binary files remain ordinary
 tool results. Edit admits file content under the same per-operation ceiling as Read/Grep before

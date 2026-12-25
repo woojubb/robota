@@ -134,32 +134,27 @@ async function grepFileTool(args: TGrepArgs, options: IGrepToolOptions): Promise
   // A fixed number of readers prevents a directory's file count from creating
   // one promise per file. Result slots retain file-enumeration order.
   const search = new IsolatedGrepSearch(pattern, options.signal, options);
-  const readAbort = new AbortController();
-  const abortReads = (): void => readAbort.abort();
-  options.signal?.addEventListener('abort', abortReads, { once: true });
-  if (options.signal?.aborted) abortReads();
+  const { over } = search;
   let perFileMatches: string[][];
   try {
-    if (readAbort.signal.aborted) throw new GrepIsolationError('cancelled');
+    over.throwIfAborted();
     const orderedMatches = new Array<string[]>(files.length);
     let nextFile = 0;
-    let failure: unknown;
     const readAndSearch = async (filePath: string): Promise<string[]> => {
       let content: string;
       try {
         const fileStat = await stat(filePath);
+        over.throwIfAborted();
         if (fileStat.size > MAX_GREP_FILE_BYTES) throw new GrepIsolationError('limit');
-        // A stream bounds each read and its signal can interrupt a pending read.
-        // FileHandle.read has no AbortSignal, so it would weaken cancellation.
+        // A stream bounds each read, and its signal keeps it from starting another.
         const stream = createReadStream(filePath, {
           highWaterMark: READ_CHUNK_BYTES,
-          signal: readAbort.signal,
+          signal: over,
         });
         const chunks: Buffer[] = [];
         let bytes = 0;
         try {
           for await (const chunk of stream) {
-            if (readAbort.signal.aborted) throw new GrepIsolationError('cancelled');
             const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
             bytes += buffer.length;
             if (bytes > MAX_GREP_FILE_BYTES) throw new GrepIsolationError('limit');
@@ -182,7 +177,7 @@ async function grepFileTool(args: TGrepArgs, options: IGrepToolOptions): Promise
         content = buffer.toString('utf8');
       } catch (error) {
         if (error instanceof GrepIsolationError) throw error;
-        if (readAbort.signal.aborted) throw new GrepIsolationError('cancelled');
+        over.throwIfAborted();
         // allow-fallback: an unreadable file is skipped (pre-existing sequential
         // semantics — same as the old `continue`), not a logic fallback
         return [];
@@ -191,23 +186,25 @@ async function grepFileTool(args: TGrepArgs, options: IGrepToolOptions): Promise
       return search.search(content, filePath, contextLines, outputMode);
     };
     const worker = async (): Promise<void> => {
-      while (failure === undefined && nextFile < files.length) {
+      while (!over.aborted && nextFile < files.length) {
         const index = nextFile++;
         try {
           orderedMatches[index] = await readAndSearch(files[index]);
         } catch (error) {
-          if (failure === undefined) {
-            failure = error;
-            readAbort.abort();
-            void search.stop(error instanceof Error ? error : new Error('Grep search failed'));
-          }
+          void search.stop(error instanceof Error ? error : new Error('Grep search failed'));
         }
       }
     };
-    await Promise.all(
-      Array.from({ length: Math.min(READ_CONCURRENCY_LIMIT, files.length) }, worker),
-    );
-    if (failure !== undefined) throw failure;
+    // The system may never answer a read, and nothing can take one back, so the call ends with the
+    // search and leaves such a read behind.
+    const ended = new Promise<void>((resolve) => {
+      over.addEventListener('abort', () => resolve(), { once: true });
+    });
+    await Promise.race([
+      ended,
+      Promise.all(Array.from({ length: Math.min(READ_CONCURRENCY_LIMIT, files.length) }, worker)),
+    ]);
+    over.throwIfAborted();
     perFileMatches = orderedMatches;
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
@@ -223,7 +220,6 @@ async function grepFileTool(args: TGrepArgs, options: IGrepToolOptions): Promise
                 : 'failed',
         );
   } finally {
-    options.signal?.removeEventListener('abort', abortReads);
     await search.stop();
   }
 
