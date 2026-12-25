@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { NodePluginTextFileStore } from '../../storage/node-text-file-store';
 import { UsagePlugin } from '../usage-plugin';
 import { ConfigurationError } from '@robota-sdk/agent-core';
@@ -316,15 +316,28 @@ describe('UsagePlugin', () => {
   });
 
   describe('aggregateStats: true', () => {
-    it('creates plugin with aggregation enabled and runs timer callback', async () => {
-      plugin = new UsagePlugin({
-        strategy: 'memory',
-        aggregateStats: true,
-        aggregationInterval: 50,
-      });
-      expect(plugin).toBeDefined();
-      // allow timer to fire at least once
-      await new Promise((r) => setTimeout(r, 80));
+    it('aggregates once every interval until it is disposed', async () => {
+      vi.useFakeTimers();
+      try {
+        plugin = new UsagePlugin({
+          strategy: 'memory',
+          aggregateStats: true,
+          aggregationInterval: 50,
+        });
+        const aggregate = vi.spyOn(plugin, 'getAggregatedStats');
+
+        await vi.advanceTimersByTimeAsync(49);
+        expect(aggregate).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(aggregate).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(50);
+        expect(aggregate).toHaveBeenCalledTimes(2);
+
+        await plugin.dispose();
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 

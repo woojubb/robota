@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { NodePluginTextFileStore } from '../../storage/node-text-file-store';
 import { ConversationHistoryPlugin } from '../conversation-history-plugin';
 import { ConfigurationError, PluginError } from '@robota-sdk/agent-core';
@@ -207,14 +207,40 @@ describe('ConversationHistoryPlugin', () => {
       // no error — empty pendingSaves is a no-op
     });
 
-    it('setupBatchSaving timer runs on autoSave: false', async () => {
-      plugin = new ConversationHistoryPlugin({
-        storage: 'memory',
-        autoSave: false,
-        saveInterval: 50,
-      });
-      expect(plugin).toBeDefined();
-      // timer cleaned up in afterEach via destroy()
+    it('saves what is pending once every interval until it is disposed', async () => {
+      vi.useFakeTimers();
+      try {
+        const stored = new Map<string, string>();
+        const set = vi.fn(async (key: string, value: string) => void stored.set(key, value));
+        plugin = new ConversationHistoryPlugin({
+          storage: 'database',
+          databaseDriver: {
+            get: async (key) => stored.get(key),
+            set,
+            delete: async (key) => stored.delete(key),
+            list: async () => [...stored.keys()],
+            clear: async () => stored.clear(),
+          },
+          autoSave: false,
+          saveInterval: 50,
+        });
+        await plugin.startConversation('conv-1');
+        set.mockClear();
+
+        await vi.advanceTimersByTimeAsync(49);
+        expect(set).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(set).toHaveBeenCalledExactlyOnceWith('conversation:conv-1', expect.any(String));
+
+        // Nothing is pending any more, so the next interval has nothing to save.
+        await vi.advanceTimersByTimeAsync(50);
+        expect(set).toHaveBeenCalledTimes(1);
+
+        await plugin.dispose();
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 
