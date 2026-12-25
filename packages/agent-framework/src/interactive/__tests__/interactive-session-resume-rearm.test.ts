@@ -7,7 +7,7 @@
 import { withHoldReadClaim } from '@robota-sdk/agent-interface/session/testing';
 import { BackgroundTaskManager } from '@robota-sdk/agent-executor';
 import { createScheduledTaskRunner } from '@robota-sdk/agent-executor/node';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { storeAgentToolDeps } from '../../tools/agent-tool.js';
 import { InteractiveSession } from '../interactive-session.js';
@@ -20,6 +20,21 @@ import type { IHistoryEntry } from '@robota-sdk/agent-core';
 import type { Session } from '@robota-sdk/agent-session';
 
 const testHost = createTestFrameworkHost();
+
+const NOW = Date.parse('2026-09-24T12:34:56.000Z');
+
+/** Every session `setup` and `setupWithRecord` build, with the manager it owns. */
+const opened: InteractiveSession[] = [];
+
+// The schedules here are real cron jobs, so they run on a clock only a test moves, and end with it.
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOW });
+});
+
+afterEach(async () => {
+  for (const session of opened.splice(0)) await session.shutdown();
+  vi.useRealTimers();
+});
 
 function createSessionStub(): Session {
   return {
@@ -101,6 +116,7 @@ function setupWithRecord(
     resumeSessionId: 'session_resumed',
     disableSessionLoops,
   });
+  opened.push(session);
   started.push(...manager.list().map((task) => task.id));
   return { started, manager, session, store };
 }
@@ -169,6 +185,7 @@ function setup(nextFireAt: string): { started: string[]; session: InteractiveSes
     sessionStore: store as never,
     resumeSessionId: 'session_resumed',
   });
+  opened.push(session);
   started.push(...manager.list().map((task) => task.id));
   return { started, session };
 }
@@ -219,62 +236,50 @@ describe('resume re-arm + missed-wake', () => {
   ])(
     'reports a missed loop wake only %s the first eligible cron slot',
     (_position, resumedAt, expectedNotes) => {
-      const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(resumedAt));
-      try {
-        const record = sleepingScheduledRecord('2026-09-24T00:10:00.000Z');
-        const tasks = record['backgroundTasks'] as Array<Record<string, unknown>>;
-        tasks[0]!['schedule'] = {
-          cronExpression: '0 */10 * * * *',
-          agentInstruction: 'check',
-        };
-        tasks[0]!['metadata'] = {
-          sessionLoop: true,
-          sessionLoopId: 'loop_missed_first_eligible_slot',
-          sessionLoopFirstAllowedAt: '2026-09-24T00:16:00.000Z',
-          sessionLoopExpiresAt: '2026-09-30T00:00:00.000Z',
-        };
+      vi.setSystemTime(Date.parse(resumedAt));
+      const record = sleepingScheduledRecord('2026-09-24T00:10:00.000Z');
+      const tasks = record['backgroundTasks'] as Array<Record<string, unknown>>;
+      tasks[0]!['schedule'] = {
+        cronExpression: '0 */10 * * * *',
+        agentInstruction: 'check',
+      };
+      tasks[0]!['metadata'] = {
+        sessionLoop: true,
+        sessionLoopId: 'loop_missed_first_eligible_slot',
+        sessionLoopFirstAllowedAt: '2026-09-24T00:16:00.000Z',
+        sessionLoopExpiresAt: '2026-09-30T00:00:00.000Z',
+      };
 
-        const { session } = setupWithRecord(record);
-        const notes = history(session).filter((entry) =>
-          JSON.stringify(entry).includes('Missed scheduled wake'),
-        );
-        expect(notes).toHaveLength(expectedNotes);
-        if (expectedNotes) expect(JSON.stringify(notes[0])).toContain('2026-09-24T00:20:00.000Z');
-      } finally {
-        now.mockRestore();
-      }
+      const { session } = setupWithRecord(record);
+      const notes = history(session).filter((entry) =>
+        JSON.stringify(entry).includes('Missed scheduled wake'),
+      );
+      expect(notes).toHaveLength(expectedNotes);
+      if (expectedNotes) expect(JSON.stringify(notes[0])).toContain('2026-09-24T00:20:00.000Z');
     },
   );
 
   it('uses the scheduled runner timezone when reporting a missed eligible loop wake', async () => {
-    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-09-25T08:00:00.000Z'));
-    try {
-      const record = sleepingScheduledRecord('2026-09-24T07:00:00.000Z');
-      const tasks = record['backgroundTasks'] as Array<Record<string, unknown>>;
-      tasks[0]!['metadata'] = {
-        sessionLoop: true,
-        sessionLoopId: 'loop_timezone',
-        sessionLoopFirstAllowedAt: '2026-09-25T01:00:00.000Z',
-        sessionLoopExpiresAt: '2026-09-30T00:00:00.000Z',
-      };
+    vi.setSystemTime(Date.parse('2026-09-25T08:00:00.000Z'));
+    const record = sleepingScheduledRecord('2026-09-24T07:00:00.000Z');
+    const tasks = record['backgroundTasks'] as Array<Record<string, unknown>>;
+    tasks[0]!['metadata'] = {
+      sessionLoop: true,
+      sessionLoopId: 'loop_timezone',
+      sessionLoopFirstAllowedAt: '2026-09-25T01:00:00.000Z',
+      sessionLoopExpiresAt: '2026-09-30T00:00:00.000Z',
+    };
 
-      const { session, manager } = setupWithRecord(
-        record,
-        false,
-        createScheduledTaskRunner({ timezone: 'America/Los_Angeles' }),
-      );
-      try {
-        const notes = history(session).filter((entry) =>
-          JSON.stringify(entry).includes('Missed scheduled wake'),
-        );
-        expect(notes).toHaveLength(1);
-        expect(JSON.stringify(notes[0])).toContain('2026-09-25T07:00:00.000Z');
-      } finally {
-        for (const task of manager.list()) await manager.cancel(task.id);
-      }
-    } finally {
-      now.mockRestore();
-    }
+    const { session } = setupWithRecord(
+      record,
+      false,
+      createScheduledTaskRunner({ timezone: 'America/Los_Angeles' }),
+    );
+    const notes = history(session).filter((entry) =>
+      JSON.stringify(entry).includes('Missed scheduled wake'),
+    );
+    expect(notes).toHaveLength(1);
+    expect(JSON.stringify(notes[0])).toContain('2026-09-25T07:00:00.000Z');
   });
 
   it('retains a loop identity marker and task id when a schedule is restored', () => {
@@ -297,37 +302,32 @@ describe('resume re-arm + missed-wake', () => {
   });
 
   it('expires a restored paused loop without a scheduled wake', async () => {
-    vi.useFakeTimers();
-    try {
-      const record = pausedScheduledRecord();
-      const tasks = record['backgroundTasks'] as Array<Record<string, unknown>>;
-      tasks[0]!['metadata'] = {
-        sessionLoop: true,
-        sessionLoopId: 'loop_restored',
-        sessionLoopExpiresAt: new Date(Date.now() + 1_000).toISOString(),
-      };
-      const { manager, store } = setupWithRecord(record);
-      await vi.advanceTimersByTimeAsync(0);
-      const rearmed = manager
-        .list()
-        .find((task) => task.metadata?.['sessionLoopId'] === 'loop_restored');
-      expect(rearmed?.status).toBe('paused');
+    const record = pausedScheduledRecord();
+    const tasks = record['backgroundTasks'] as Array<Record<string, unknown>>;
+    tasks[0]!['metadata'] = {
+      sessionLoop: true,
+      sessionLoopId: 'loop_restored',
+      sessionLoopExpiresAt: new Date(Date.now() + 1_000).toISOString(),
+    };
+    const { manager, store } = setupWithRecord(record);
+    await vi.advanceTimersByTimeAsync(0);
+    const rearmed = manager
+      .list()
+      .find((task) => task.metadata?.['sessionLoopId'] === 'loop_restored');
+    expect(rearmed?.status).toBe('paused');
 
-      await vi.advanceTimersByTimeAsync(1_001);
+    await vi.advanceTimersByTimeAsync(1_001);
 
-      expect(manager.get(rearmed!.id)?.status).toBe('cancelled');
-      expect(store.save).toHaveBeenCalledWith(
-        expect.objectContaining({
-          backgroundTasks: expect.arrayContaining([
-            expect.objectContaining({ id: rearmed!.id, status: 'cancelled' }),
-          ]),
-        }),
-        // Every save of the session's own record carries its claim.
-        expect.objectContaining({ claim: expect.anything() }),
-      );
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(manager.get(rearmed!.id)?.status).toBe('cancelled');
+    expect(store.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        backgroundTasks: expect.arrayContaining([
+          expect.objectContaining({ id: rearmed!.id, status: 'cancelled' }),
+        ]),
+      }),
+      // Every save of the session's own record carries its claim.
+      expect.objectContaining({ claim: expect.anything() }),
+    );
   });
 
   it('does not re-arm an expired session loop while restoring unrelated schedules normally', () => {
@@ -917,46 +917,40 @@ describe('restored task reservation capability', () => {
   });
 
   it('holds reentrant timer ticks until a successful restore commit', async () => {
-    vi.useFakeTimers();
-    try {
-      vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
-      const manager = new BackgroundTaskManager({ runners: [createScheduledTaskRunner()] });
-      const seen: string[] = [];
-      manager.subscribe((event) => seen.push(event.type));
-      const sessionStub = createSessionStub();
-      storeAgentToolDeps(sessionStub, {
-        backgroundTaskManager: manager,
-      } as unknown as IAgentToolDeps);
-      const saved = sleepingScheduledRecord('2999-01-01T00:00:00.000Z');
-      const tasks = saved['backgroundTasks'] as Array<Record<string, unknown>>;
-      tasks[0]!['schedule'] = { cronExpression: '* * * * * *', agentInstruction: 'wake' };
-      const store = createStore(saved);
-      Object.defineProperty(store, 'saveRestoreTransaction', {
-        value: (candidate: { id: string }) => {
-          vi.advanceTimersByTime(2000);
-          expect(seen).toEqual([]);
-          store.save(candidate);
-          return { status: 'committed' };
-        },
-      });
-      const session = new InteractiveSession({
-        host: testHost,
-        cwd: process.cwd(),
-        session: sessionStub,
-        sessionStore: store as never,
-        resumeSessionId: 'session_resumed',
-      });
-      expect(seen).toEqual([]);
-      for (let index = 0; index < 3; index += 1) await Promise.resolve();
-      expect(seen.filter((event) => event === 'background_task_waking')).toHaveLength(2);
-      await session.shutdown();
-    } finally {
-      vi.useRealTimers();
-    }
+    vi.setSystemTime(Date.parse('2026-01-01T00:00:00.000Z'));
+    const manager = new BackgroundTaskManager({ runners: [createScheduledTaskRunner()] });
+    const seen: string[] = [];
+    manager.subscribe((event) => seen.push(event.type));
+    const sessionStub = createSessionStub();
+    storeAgentToolDeps(sessionStub, {
+      backgroundTaskManager: manager,
+    } as unknown as IAgentToolDeps);
+    const saved = sleepingScheduledRecord('2999-01-01T00:00:00.000Z');
+    const tasks = saved['backgroundTasks'] as Array<Record<string, unknown>>;
+    tasks[0]!['schedule'] = { cronExpression: '* * * * * *', agentInstruction: 'wake' };
+    const store = createStore(saved);
+    Object.defineProperty(store, 'saveRestoreTransaction', {
+      value: (candidate: { id: string }) => {
+        vi.advanceTimersByTime(2000);
+        expect(seen).toEqual([]);
+        store.save(candidate);
+        return { status: 'committed' };
+      },
+    });
+    const session = new InteractiveSession({
+      host: testHost,
+      cwd: process.cwd(),
+      session: sessionStub,
+      sessionStore: store as never,
+      resumeSessionId: 'session_resumed',
+    });
+    expect(seen).toEqual([]);
+    for (let index = 0; index < 3; index += 1) await Promise.resolve();
+    expect(seen.filter((event) => event === 'background_task_waking')).toHaveLength(2);
+    await session.shutdown();
   });
 
   it('closes the restored batch and expiry timers when post-commit setup fails', () => {
-    vi.useFakeTimers();
     const timer = globalThis.setTimeout;
     let calls = 0;
     const spy = vi.spyOn(globalThis, 'setTimeout').mockImplementation((...args) => {
@@ -1002,7 +996,6 @@ describe('restored task reservation capability', () => {
       });
     } finally {
       spy.mockRestore();
-      vi.useRealTimers();
     }
   });
 

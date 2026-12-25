@@ -36,6 +36,7 @@ const closers: Array<() => Promise<void>> = [];
 const directories: string[] = [];
 afterEach(async () => {
   for (const close of closers.splice(0)) await close();
+  vi.useRealTimers();
   for (const directory of directories.splice(0))
     rmSync(directory, { recursive: true, force: true });
   clearRegisteredToolProfiles();
@@ -227,6 +228,8 @@ describe('restored autonomous and queued input admission', () => {
     const f = await parked();
     const loaded = f.store.load('saved_owner');
     if (loaded.status !== 'valid') throw new Error('Expected record');
+    // The restored schedule is a real cron job: it runs on this clock, which stands still.
+    vi.useFakeTimers({ now: Date.parse('2026-09-24T12:34:56.000Z') });
     const now = new Date().toISOString();
     const loop = {
       ...createSelfPacedLoopState('restored-loop', 'inspect', Date.now(), {

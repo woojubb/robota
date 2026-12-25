@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { NodeSessionStore } from '@robota-sdk/agent-session/node';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   applyForkedSystemPrompt,
@@ -115,10 +115,12 @@ describe('buildForkedSessionRecord', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     rmSync(cwd, { recursive: true, force: true });
   });
 
   it('the copy has a fresh id, the source conversation and prompt, a distinct name, and none of the dropped fields', () => {
+    vi.setSystemTime('2026-09-24T12:34:56.789Z');
     const fork = buildForkedSessionRecord({
       source: sourceSession(),
       name: `${SOURCE_NAME} (fork)`,
@@ -140,8 +142,8 @@ describe('buildForkedSessionRecord', () => {
     expect(fork).not.toHaveProperty('activeBranch');
     expect(fork).not.toHaveProperty('sandboxSnapshotId');
     // Fresh timestamps: the copy's life starts now, not when the parent started.
-    expect(fork.createdAt).toBe(fork.updatedAt);
-    expect(Date.parse(fork.createdAt)).toBeGreaterThan(Date.parse('2026-06-13T00:00:00.000Z'));
+    expect(fork.createdAt).toBe('2026-09-24T12:34:56.789Z');
+    expect(fork.updatedAt).toBe(fork.createdAt);
   });
 
   it('the copy names the sections of the prompt it inherited, and none when the source did not know them', () => {
