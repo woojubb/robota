@@ -2,17 +2,19 @@
  * Outside text reaches the terminal through `SafeText.tsx` only.
  *
  * What puts a string on the terminal is Ink, and it removes only some control sequences on the way.
- * `SafeText` sanitizes first, so it protects a render site exactly as long as no product file goes
+ * `SafeText` sanitizes first, which protects a render site only as long as no product file goes
  * around it. This scan reads every product file of the package and fails on one that does: by taking
- * from Ink something that shows a string, by naming Ink's text element, by writing to the stream Ink
- * renders to, or by handing `RenderedText` a string no renderer here has sanitized.
+ * from Ink something that shows a string, by giving Ink's `Box` one of the two props it shows as
+ * they are, by naming Ink's text element, by writing to the stream Ink renders to, or by handing
+ * `RenderedText` a string no renderer here has sanitized.
  *
- * Which of Ink's components show a string is measured below rather than listed from memory, and a
- * name this file does not know is refused, so a component or a hook a later Ink adds has to be looked
- * at before product code can use it.
+ * What of Ink shows a string is measured below rather than listed from memory, and a name this file
+ * does not know is refused, so a component or a hook a later Ink adds has to be looked at before
+ * product code can use it. It parses with TypeScript, so a comment or a message never matches.
  *
- * It does not see a direct `process.stdout.write`, which the title, the bell and the turn marks use
- * on purpose. It parses with TypeScript, so a comment or a message never matches.
+ * Two things it does not see. One is a direct write to `process.stdout`, which the package uses on
+ * purpose for what Ink cannot carry, such as the title and the turn marks. The other is a component
+ * that returns a bare string into a `Text`: `SafeText` sees the component, not what it returns.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
@@ -24,6 +26,8 @@ import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 import CjkTextInput from '../CjkTextInput.js';
+import { SafeText } from '../SafeText.js';
+import { FakeTtyStdout } from './helpers/fake-tty.js';
 
 import type { ReactElement } from 'react';
 
@@ -33,8 +37,8 @@ const ONLY_ENTRY = 'SafeText.tsx';
 /** An OSC 8 hyperlink, which Ink passes on to the terminal. */
 const OUTSIDE = 'before\u001b]8;;https://evil.example\u0007click\u001b]8;;\u0007after';
 
-/** Outside text handed to each component Ink exports, in the way that component takes content. */
-const WITH_OUTSIDE_TEXT: Readonly<Record<string, () => ReactElement>> = {
+/** Outside text as the content of each component Ink exports. */
+const WITH_OUTSIDE_CONTENT: Readonly<Record<string, () => ReactElement>> = {
   Box: () => <Ink.Box>{OUTSIDE}</Ink.Box>,
   Newline: () => React.createElement(Ink.Newline as React.FC, null, OUTSIDE),
   Spacer: () => React.createElement(Ink.Spacer as React.FC, null, OUTSIDE),
@@ -43,8 +47,9 @@ const WITH_OUTSIDE_TEXT: Readonly<Record<string, () => ReactElement>> = {
   Transform: () => <Ink.Transform transform={(line) => line}>{OUTSIDE}</Ink.Transform>,
 };
 
-/** What a product file may take from Ink: none of these shows a string it is given. */
-const SHOWS_NO_STRING: ReadonlySet<string> = new Set([
+/** What a product file may take from Ink: none of these shows a string it is given as content. */
+const SHOWS_NO_CONTENT: ReadonlySet<string> = new Set([
+  // Shows two of its props as they are; those are looked at below.
   'Box',
   'Newline',
   'Spacer',
@@ -56,12 +61,14 @@ const SHOWS_NO_STRING: ReadonlySet<string> = new Set([
   'useInput',
   'usePaste',
   'useWindowSize',
-  // Hands over the stream Ink renders to. Its size may be read; `write` on it is refused below.
+  // Hands over the stream Ink renders to. Its size may be read; writing to it is refused below.
   'useStdout',
 ]);
 
 /** The elements Ink's own components render a string into. */
 const TEXT_ELEMENTS: ReadonlySet<string> = new Set(['ink-text', 'ink-virtual-text']);
+/** What writes to a stream. */
+const WRITES: ReadonlySet<string> = new Set(['write', 'end']);
 /** The renderers whose output `RenderedText` may show: both sanitize what they are given. */
 const SANITIZING_RENDERERS: ReadonlySet<string> = new Set(['renderMarkdown', 'renderWithCursor']);
 
@@ -120,6 +127,54 @@ function isGuardedRenderedText(name: ts.Identifier): boolean {
   );
 }
 
+/** Whether an expression can only be a string written in the source, or one sanitized in place. */
+function isHarmlessLabel(value: ts.Expression): boolean {
+  if (ts.isParenthesizedExpression(value) || ts.isAsExpression(value))
+    return isHarmlessLabel(value.expression);
+  if (ts.isConditionalExpression(value))
+    return isHarmlessLabel(value.whenTrue) && isHarmlessLabel(value.whenFalse);
+  return (
+    ts.isStringLiteralLike(value) ||
+    (ts.isCallExpression(value) && value.expression.getText() === 'sanitizeTerminalText')
+  );
+}
+
+/**
+ * Why Ink's `Box` may show outside text through its props, or undefined when it cannot. `aria-label`
+ * takes the place of the content for a screen reader, and `borderStyle` may be an object of strings.
+ */
+function shownBoxProp(attributes: ts.JsxAttributes): string | undefined {
+  const inObject = (value: ts.Expression): string | undefined => {
+    if (ts.isParenthesizedExpression(value)) return inObject(value.expression);
+    if (ts.isConditionalExpression(value))
+      return inObject(value.whenTrue) ?? inObject(value.whenFalse);
+    if (!ts.isObjectLiteralExpression(value)) return 'props this scan cannot read';
+    return firstShown(value.properties);
+  };
+  const firstShown = (
+    properties: ts.NodeArray<ts.JsxAttributeLike | ts.ObjectLiteralElementLike>,
+  ): string | undefined => {
+    for (const property of properties) {
+      if (ts.isJsxSpreadAttribute(property) || ts.isSpreadAssignment(property)) {
+        const shown = inObject(property.expression);
+        if (shown !== undefined) return shown;
+        continue;
+      }
+      const name = property.name?.getText().replace(/^['"]|['"]$/gu, '');
+      if (name !== 'aria-label' && name !== 'borderStyle') continue;
+      const given = ts.isJsxAttribute(property) || ts.isPropertyAssignment(property);
+      const initializer = given ? property.initializer : undefined;
+      const value =
+        initializer !== undefined && ts.isJsxExpression(initializer)
+          ? initializer.expression
+          : (initializer as ts.Expression | undefined);
+      if (value === undefined || !isHarmlessLabel(value)) return name;
+    }
+    return undefined;
+  };
+  return firstShown(attributes.properties);
+}
+
 /** Every way `source` goes around `SafeText.tsx`, as `<file>:<line> <what it does>`. */
 function waysAround(file: string, source: string): string[] {
   const kind = file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
@@ -131,6 +186,7 @@ function waysAround(file: string, source: string): string[] {
   };
   let holdsStream = false;
   const writes: ts.Node[] = [];
+  const boxes = new Set<string>();
 
   const visit = (node: ts.Node): void => {
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
@@ -138,8 +194,12 @@ function waysAround(file: string, source: string): string[] {
       if (from !== undefined && ts.isStringLiteral(from) && isInk(from.text)) {
         for (const name of takenFromInk(node)) {
           if (name === 'useStdout') holdsStream = true;
-          if (!SHOWS_NO_STRING.has(name)) report(node, `takes ${name} from Ink`);
+          if (!SHOWS_NO_CONTENT.has(name)) report(node, `takes ${name} from Ink`);
         }
+        const bindings = ts.isImportDeclaration(node) ? node.importClause?.namedBindings : undefined;
+        if (bindings !== undefined && ts.isNamedImports(bindings))
+          for (const element of bindings.elements)
+            if ((element.propertyName ?? element.name).text === 'Box') boxes.add(element.name.text);
         return;
       }
     }
@@ -152,7 +212,16 @@ function waysAround(file: string, source: string): string[] {
     if (ts.isJsxOpeningLikeElement(node) && TEXT_ELEMENTS.has(node.tagName.getText(root)))
       report(node, `names Ink's element ${node.tagName.getText(root)}`);
     if (ts.isIdentifier(node)) {
-      if (node.text === 'write') writes.push(node);
+      if (WRITES.has(node.text)) writes.push(node);
+      if (boxes.has(node.text)) {
+        const { parent } = node;
+        if (ts.isJsxOpeningLikeElement(parent)) {
+          const shown = shownBoxProp(parent.attributes);
+          if (shown !== undefined) report(node, `gives Ink's Box ${shown}`);
+        } else if (!ts.isJsxClosingElement(parent)) {
+          report(node, "uses Ink's Box other than as a tag");
+        }
+      }
       if (node.text === 'RenderedText' && !isGuardedRenderedText(node))
         report(node, 'gives RenderedText something other than one call of a renderer that sanitizes');
     }
@@ -161,6 +230,17 @@ function waysAround(file: string, source: string): string[] {
   visit(root);
   if (holdsStream) for (const node of writes) report(node, 'writes to the stream Ink renders to');
   return found;
+}
+
+/** What Ink writes to a terminal for `element`. */
+function writtenFor(element: ReactElement, on: { readonly screenReader: boolean }): string {
+  const stdout = new FakeTtyStdout();
+  Ink.render(element, {
+    stdout: stdout.asInkStdout(),
+    patchConsole: false,
+    isScreenReaderEnabled: on.screenReader,
+  }).unmount();
+  return stdout.stream();
 }
 
 function productFiles(directory: string): string[] {
@@ -172,9 +252,9 @@ function productFiles(directory: string): string[] {
 }
 
 describe('outside text and what Ink exports', () => {
-  it('reaches the terminal as it is through Text and Transform, and through no other component', () => {
+  it('reaches the terminal as the content of Text and Transform, and of no other component', () => {
     const components = Object.keys(Ink).filter((name) => /^[A-Z]/u.test(name));
-    expect(Object.keys(WITH_OUTSIDE_TEXT).sort()).toEqual(components.sort());
+    expect(Object.keys(WITH_OUTSIDE_CONTENT).sort()).toEqual(components.sort());
 
     const shows = (element: ReactElement): boolean => {
       try {
@@ -185,9 +265,39 @@ describe('outside text and what Ink exports', () => {
         return false;
       }
     };
-    const showing = components.filter((name) => shows(WITH_OUTSIDE_TEXT[name]!()));
+    const showing = components.filter((name) => shows(WITH_OUTSIDE_CONTENT[name]!()));
     expect(showing).toEqual(['Text', 'Transform']);
-    for (const name of showing) expect(SHOWS_NO_STRING.has(name), name).toBe(false);
+    for (const name of showing) expect(SHOWS_NO_CONTENT.has(name), name).toBe(false);
+  });
+
+  it('reaches the terminal through two props of Box, one of them for a screen reader only', () => {
+    const label = <Ink.Box aria-label={OUTSIDE} />;
+    expect(writtenFor(label, { screenReader: true })).toContain('evil.example');
+    expect(writtenFor(label, { screenReader: false })).not.toContain('evil.example');
+
+    const line = { top: '-', left: '|', right: '|', bottom: '-', topLeft: '+', topRight: OUTSIDE };
+    const border = { ...line, bottomLeft: '+', bottomRight: '+' };
+    expect(Ink.renderToString(<Ink.Box borderStyle={border} width={9} />)).toContain('evil.example');
+  });
+
+  it('is sanitized by SafeText wherever it stands in it', () => {
+    const everywhere = (
+      <SafeText>
+        {OUTSIDE}
+        {[OUTSIDE, new Set([OUTSIDE])]}
+        <>
+          {' '}
+          <>{OUTSIDE}</>
+        </>
+      </SafeText>
+    );
+    const shown = Ink.renderToString(everywhere);
+    expect(shown.match(/before/gu)).toHaveLength(4);
+    expect(shown).not.toContain('evil.example');
+
+    const label = writtenFor(<SafeText aria-label={OUTSIDE}>row</SafeText>, { screenReader: true });
+    expect(label).toContain('before');
+    expect(label).not.toContain('evil.example');
   });
 
   it('is sanitized by the input line, which RenderedText shows', () => {
@@ -236,6 +346,17 @@ describe('product files put a string on the terminal through SafeText.tsx', () =
       "import { useStdout } from 'ink';\nconst { stdout } = useStdout();\nstdout.write(name);",
       'writes to the stream Ink renders to',
     ],
+    ["import { useStdout } from 'ink';\nuseStdout().stdout.end(name);", 'writes to the stream'],
+    [
+      "import { Box } from 'ink';\nconst row = <Box aria-label={name} />;",
+      "gives Ink's Box aria-label",
+    ],
+    [
+      "import { Box as Row } from 'ink';\nconst row = <Row {...(on ? {} : { borderStyle })}>x</Row>;",
+      "gives Ink's Box borderStyle",
+    ],
+    ["import { Box } from 'ink';\nconst row = <Box {...props} />;", "gives Ink's Box props this scan"],
+    ["import { Box } from 'ink';\ncreateElement(Box, props);", "uses Ink's Box other than as a tag"],
     ['const row = <RenderedText>{name}</RenderedText>;', 'gives RenderedText'],
     ['const row = <RenderedText>{renderMarkdown(text)}{name}</RenderedText>;', 'gives RenderedText'],
     ['const row = <RenderedText>name: {renderMarkdown(text)}</RenderedText>;', 'gives RenderedText'],
@@ -252,6 +373,9 @@ describe('product files put a string on the terminal through SafeText.tsx', () =
 
   it.each([
     "import { Box, Static, useInput } from 'ink';",
+    "import { Box } from 'ink';\nconst row = <Box borderStyle='round' aria-label='Rows' gap={n} />;",
+    "import { Box } from 'ink';\nconst row = <Box aria-label={sanitizeTerminalText(name)} />;",
+    "import { Box } from 'ink';\nconst row = <Box {...(on ? {} : { borderStyle: 'round' as const })} />;",
     "import type { Key, TextProps } from 'ink';",
     "import { Box, type TextProps } from 'ink';",
     "type TInk = typeof import('ink');",

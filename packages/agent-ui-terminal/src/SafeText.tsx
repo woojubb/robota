@@ -10,13 +10,13 @@
  * is the point — the boundary is not "the sites judged to carry untrusted text", because that
  * judgement is easy to get wrong.
  *
- * Ink shows a string through `Text` and `Transform`, and this is the only module that takes either.
- * `safe-text-single-entry.test.tsx` reads every other product file and fails on one that goes around
- * it, or that gives `RenderedText` anything but the output of a renderer that sanitizes.
+ * Ink shows a child string through `Text` and `Transform`, and this is the only module that takes
+ * either. `safe-text-single-entry.test.tsx` reads every other product file and fails on one that goes
+ * around it, or that gives `RenderedText` anything but the output of a renderer that sanitizes.
  */
 
 import { Text as InkText } from 'ink';
-import React from 'react';
+import React, { cloneElement, Fragment, isValidElement } from 'react';
 
 import { sanitizeTerminalText } from './sanitize-terminal-text.js';
 
@@ -26,17 +26,26 @@ type TInkTextProps = React.ComponentProps<typeof InkText>;
 
 function sanitizeChildren(children: ReactNode): ReactNode {
   if (typeof children === 'string') return sanitizeTerminalText(children);
-  if (typeof children === 'number' || typeof children === 'boolean') return children;
-  if (children === null || children === undefined) return children;
-  if (Array.isArray(children)) return children.map((child) => sanitizeChildren(child));
-  // A nested element (another <Text>, a <Box>) sanitizes its own string children on its own render.
+  if (typeof children !== 'object' || children === null) return children;
+  if (Symbol.iterator in children) return Array.from(children, sanitizeChildren);
+  // A fragment has no render of its own: what it holds stands in this text.
+  if (isValidElement<{ children?: ReactNode }>(children) && children.type === Fragment)
+    return cloneElement(children, { children: sanitizeChildren(children.props.children) });
+  // A nested <Text> sanitizes its own string children on its own render.
   return children;
 }
 
-/** Ink's `Text`, with every string child sanitized for the terminal. Same props, same output shape. */
+/**
+ * Ink's `Text`, with every string it is given to show sanitized for the terminal: its children, and
+ * the label a screen reader gets in their place. Same props, same output shape.
+ */
 export function SafeText(props: TInkTextProps): React.JSX.Element {
-  const { children, ...rest } = props;
-  return <InkText {...rest}>{sanitizeChildren(children)}</InkText>;
+  const { children, 'aria-label': label, ...rest } = props;
+  return (
+    <InkText {...rest} {...(label ? { 'aria-label': sanitizeTerminalText(label) } : {})}>
+      {sanitizeChildren(children)}
+    </InkText>
+  );
 }
 
 /**
