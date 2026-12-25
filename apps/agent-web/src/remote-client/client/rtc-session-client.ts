@@ -44,9 +44,18 @@ export type TRtcConnectionStatus =
   | 'refused'
   | 'failed';
 
+/** Whether this browser holds the credential it needs to come back to the host after a drop. */
+export type TDeviceCredentialOutcome =
+  { readonly saved: true } | { readonly saved: false; readonly error: unknown };
+
 export interface IRtcSessionClientCallbacks {
   onMessage: (msg: TServerMessage) => void;
   onStatusChange: (status: TRtcConnectionStatus) => void;
+  /**
+   * Saving the device credential ended, at first-pair enrollment or when a reconnect moved its
+   * counter. Once it is saved a drop reconnects by itself; when it is not, the session goes on.
+   */
+  onCredentialSettled?: (outcome: TDeviceCredentialOutcome) => void;
 }
 
 export interface IRtcSessionClient {
@@ -81,6 +90,7 @@ export interface IRtcSessionClientOptions {
   readonly startHandshake?: typeof startPairingHandshake;
   readonly startReconnect?: typeof startDeviceReconnect;
   readonly generateDeviceKeyPair?: () => Promise<CryptoKeyPair>;
+  readonly deriveRendezvous?: typeof deriveReconnectRendezvous;
 }
 
 /** Stable origin for the credential-store key (falls back to the raw url if it does not parse). */
@@ -113,6 +123,14 @@ export function createRtcSessionClient(
     if (status !== 'failed') setStatus('failed');
   };
 
+  /** Runs one save of the device credential and reports how it ended; the session never waits for it. */
+  const settleCredential = (save: () => Promise<void>): void => {
+    save().then(
+      () => callbacks.onCredentialSettled?.({ saved: true }),
+      (error: unknown) => callbacks.onCredentialSettled?.({ saved: false, error }),
+    );
+  };
+
   // Resume state.
   let lastSeq = 0; // highest applied server seq — sent as `resume{lastSeq}` on reconnect
   let everConnected = false; // a drop is only reconnectable after a first successful connect
@@ -126,6 +144,7 @@ export function createRtcSessionClient(
   let reconnectGeneration = 0;
   const sleep =
     options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const deriveRendezvous = options.deriveRendezvous ?? deriveReconnectRendezvous;
   let reconnectCtx: {
     relayOrigin: string;
     hostIdentityId: string;
@@ -190,7 +209,7 @@ export function createRtcSessionClient(
       deviceId: await deriveIdentityId(devicePublicSpki),
       devicePublicSpki,
       onEnrollHost: (hostPublicSpki: string, sessionKey?: string) => {
-        void (async (): Promise<void> => {
+        settleCredential(async () => {
           const hostIdentityId = await deriveIdentityId(hostPublicSpki);
           // Derive + persist the reconnect seed (from the pairing sessionKey) + counter 0, so a
           // future drop can rediscover the host at the rotating rendezvous and resume without re-pairing.
@@ -211,7 +230,7 @@ export function createRtcSessionClient(
               pinnedHostPublicKey: await importPublicKey(hostPublicSpki),
             };
           }
-        })();
+        });
       },
     };
   }
@@ -238,7 +257,7 @@ export function createRtcSessionClient(
           // A resume with nothing to replay is not answered; this is, so admission is seen either way.
           gate?.send({ type: 'get-executing' });
           activeReconnectIdentity = null;
-          void persistCounter(activeReconnectCounter + 1);
+          settleCredential(() => persistCounter(activeReconnectCounter + 1));
         } else {
           gate?.send({ type: 'get-messages' });
         }
@@ -330,16 +349,16 @@ export function createRtcSessionClient(
     signaling = null;
   }
 
-  /** Persist the advanced reconnect counter (resync-on-success). Best-effort. */
+  /** Persist the advanced reconnect counter (resync-on-success). */
   async function persistCounter(counter: number): Promise<void> {
     const store = options.deviceCredentials;
     if (!store || !reconnectCtx) return;
     const cred = await store.get(reconnectCtx.relayOrigin, reconnectCtx.hostIdentityId);
-    if (cred)
-      await store.save(reconnectCtx.relayOrigin, reconnectCtx.hostIdentityId, {
-        ...cred,
-        reconnectCounter: counter,
-      });
+    if (!cred) throw new Error('The device credential is no longer stored');
+    await store.save(reconnectCtx.relayOrigin, reconnectCtx.hostIdentityId, {
+      ...cred,
+      reconnectCounter: counter,
+    });
   }
 
   /** Open a peer + signaling at `rendezvous`. A drop after a successful connect triggers the reconnect loop. */
@@ -423,7 +442,7 @@ export function createRtcSessionClient(
             pinnedHostPublicKey: ctx.pinnedHostPublicKey,
           },
         };
-        const rendezvous = await deriveReconnectRendezvous(options.cryptoContext, ctx.seed, counter);
+        const rendezvous = await deriveRendezvous(options.cryptoContext, ctx.seed, counter);
         if (!live()) return;
         teardownPeer();
         connectAt(rendezvous);

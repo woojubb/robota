@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { OPERATOR, startWorker } from './stand-in.js';
 
@@ -184,7 +184,11 @@ describe('looking things up on the web', () => {
 describe('taking the data back to an earlier time', () => {
   const DAY = 86_400_000;
   const MINUTE = 60_000;
-  const at = (ago: number) => new Date(Date.now() - ago).toISOString();
+  const NOW = Date.UTC(2026, 0, 31, 8);
+  const at = (ago: number) => new Date(NOW - ago).toISOString();
+  // The Worker, its stand-in and the test read this one instant.
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['Date'], now: NOW }));
+  afterEach(() => void vi.useRealTimers());
   const ask = (
     server: ReturnType<typeof startWorker>,
     init: { method?: string; query?: string; body?: unknown; token?: string; host?: string } = {},
@@ -199,10 +203,11 @@ describe('taking the data back to an earlier time', () => {
     const server = startWorker();
     const answer = await ask(server);
     expect(answer.status).toBe(200);
-    const told = (await answer.json()) as { environment: string; earliest: string; latest: string };
-    expect(told.environment).toBe('test');
-    expect(Date.now() - Date.parse(told.earliest)).toBeLessThan(30 * DAY + MINUTE);
-    expect(Date.now() - Date.parse(told.latest)).toBeGreaterThanOrEqual(MINUTE);
+    expect(await answer.json()).toEqual({
+      environment: 'test',
+      earliest: '2026-01-01T08:00:00.000Z',
+      latest: '2026-01-31T07:59:00.000Z',
+    });
     expect(server.restores).toEqual([]);
     expect(server.restarts()).toBe(0);
   });
@@ -234,10 +239,23 @@ describe('taking the data back to an earlier time', () => {
     expect(server.restores.at(-1)).toBe(undo);
   });
 
+  it.each([
+    ['earliest', at(30 * DAY)],
+    ['latest', at(MINUTE)],
+  ])('restores to the %s time it names', async (_which, to) => {
+    const server = startWorker();
+    const answer = await ask(server, {
+      method: 'POST',
+      body: { to, confirm: `restore test to ${to}` },
+    });
+    expect(answer.status).toBe(202);
+    expect(server.restores).toEqual([server.bookmarkAt(to)]);
+  });
+
   it('refuses a time out of reach, and anything that names no time', async () => {
     const server = startWorker();
     // The last minute has no mark in the log yet: a restore to it would change nothing.
-    for (const to of [at(31 * DAY), at(-DAY), at(5_000), '2026-12-19', 'yesterday', '']) {
+    for (const to of [at(30 * DAY + 1), at(MINUTE - 1), at(-DAY), '2026-01-30', 'yesterday', '']) {
       const answer = await ask(server, {
         method: 'POST',
         body: { to, confirm: `restore test to ${to}` },

@@ -227,9 +227,9 @@ describe('live content redaction', () => {
     expect(redact('see eyJ-not-a-token here').text).toBe('see eyJ-not-a-token here');
   });
 
-  it('stays linear on adversarial input for the JSON-pair and header patterns', () => {
-    // A wall-clock limit alone flakes on a loaded CI runner. Growth is what separates a linear
-    // pattern (about 4x for 4x input) from backtracking (16x or worse), so compare sizes instead.
+  it('cuts long hostile runs for the JSON-pair and header patterns and masks nothing in them', () => {
+    // Large enough that a pattern which backtracks over the whole input cannot finish.
+    const size = 512 * 1024;
     const builders: ((n: number) => string)[] = [
       (n) => `"${'token'.repeat(n / 5)}`,
       (n) => `"${'a'.repeat(120)}token${'b'.repeat(120)}" : "${'\\'.repeat(n)}`,
@@ -246,22 +246,13 @@ describe('live content redaction', () => {
       (n) => 'eyJ-'.repeat(n / 4),
       (n) => `${'eyJa-'.repeat(n / 5)}.x`,
     ];
-    const bestOf3 = (text: string): number => {
-      let best = Number.POSITIVE_INFINITY;
-      for (let i = 0; i < 3; i += 1) {
-        const started = performance.now();
-        redact(text, {}, 16384);
-        best = Math.min(best, performance.now() - started);
-      }
-      return best;
-    };
     for (const build of builders) {
-      const small = build(16 * 1024);
-      const large = build(64 * 1024);
-      expect(Buffer.byteLength(small)).toBeGreaterThanOrEqual(16 * 1000);
-      const smallMs = bestOf3(small);
-      const largeMs = bestOf3(large);
-      if (largeMs >= 50) expect(largeMs / Math.max(smallMs, 1)).toBeLessThan(10);
+      const input = build(size);
+      const result = redact(input);
+      // None of these holds a secret: what comes out is the head of what went in.
+      expect(input.startsWith(result.text.replace(/\[truncated\]$/u, ''))).toBe(true);
+      expect(Buffer.byteLength(result.text)).toBeLessThanOrEqual(16384);
+      expect(result.truncated).toBe(true);
     }
   });
 });

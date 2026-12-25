@@ -27,6 +27,7 @@ import {
   KNOWN_AUTHORSHIP_MESSAGE,
   KNOWN_AUTHORSHIP_TAG_HEX,
   KNOWN_SEALING_PUBLIC_KEY_HEX,
+  LOWEST_SCRYPT_COST,
   bytesOf,
   codeOf,
   hex,
@@ -44,7 +45,10 @@ beforeAll(async () => {
     type: 'recoveryKey',
     recoveryKey: FIXTURE_RECOVERY_KEY,
   });
-  const other = await createKeyring({ passphrase: 'a keyring that is not the owner one' });
+  const other = await createKeyring({
+    passphrase: 'a keyring that is not the owner one',
+    scrypt: LOWEST_SCRYPT_COST,
+  });
   stranger = await openOwnerHandover(other.keyring, {
     type: 'recoveryKey',
     recoveryKey: other.recoveryKey,

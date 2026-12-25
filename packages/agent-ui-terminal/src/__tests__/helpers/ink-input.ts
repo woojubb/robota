@@ -4,6 +4,7 @@
  * - A render: every step runs inside React's `act`, which resolves once React has nothing left to
  *   render and no effect left to run, whatever settled promises added meanwhile. Work that React
  *   scheduled before the step is not `act`'s to follow, so mount and rerender through here too.
+ *   `act` also takes React's turns itself: a test of when React gets its turn cannot use it.
  * - A delay: `driveClock` fakes only the timers and `Date`, so a product delay passes when the test
  *   says so, by its name. `setImmediate` and microtasks stay real: `act` and Ink run on them.
  * - A key: Ink hands a chunk to the handlers as it is read, except a lone Esc. `press` passes the

@@ -3,6 +3,7 @@ import { render } from 'ink-testing-library';
 import { describe, it, expect } from 'vitest';
 import TextPrompt from '../TextPrompt.js';
 import { formatKeyHints } from '../key-hint-footer.js';
+import { driveClock, mount, press } from './helpers/ink-input.js';
 
 describe('TextPrompt', () => {
   it('renders title', () => {
@@ -20,8 +21,9 @@ describe('TextPrompt', () => {
   });
 
   it('calls onCancel on Escape', async () => {
+    driveClock();
     let cancelled = false;
-    const { stdin } = render(
+    const { stdin } = await mount(
       <TextPrompt
         title="Enter"
         onSubmit={() => {}}
@@ -30,8 +32,7 @@ describe('TextPrompt', () => {
         }}
       />,
     );
-    stdin.write('\x1B');
-    await new Promise((r) => setTimeout(r, 50));
+    await press(stdin, '\x1B');
     expect(cancelled).toBe(true);
   });
 
@@ -68,11 +69,10 @@ describe('TextPrompt', () => {
   });
 
   it('masks typed values when requested', async () => {
-    const { stdin, lastFrame } = render(
+    const { stdin, lastFrame } = await mount(
       <TextPrompt title="Secret" masked onSubmit={() => {}} onCancel={() => {}} />,
     );
-    stdin.write('abc');
-    await new Promise((r) => setTimeout(r, 50));
+    await press(stdin, 'abc');
     expect(lastFrame()!).toContain('***');
     expect(lastFrame()!).not.toContain('abc');
   });
@@ -80,7 +80,7 @@ describe('TextPrompt', () => {
   it('shows validation error and blocks submit', async () => {
     let submitted = false;
     const validate = (v: string) => (v.length < 3 ? 'Too short' : undefined);
-    const { stdin, lastFrame } = render(
+    const { stdin, lastFrame } = await mount(
       <TextPrompt
         title="Enter"
         onSubmit={() => {
@@ -90,10 +90,9 @@ describe('TextPrompt', () => {
         validate={validate}
       />,
     );
-    stdin.write('ab');
-    stdin.write('\r');
+    await press(stdin, 'ab');
+    await press(stdin, '\r');
     expect(submitted).toBe(false);
-    await new Promise((r) => setTimeout(r, 50));
     expect(lastFrame()!).toContain('Too short');
   });
 

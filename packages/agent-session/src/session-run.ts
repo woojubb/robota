@@ -181,7 +181,7 @@ export async function executeRun(
     } catch {
       // Diagnostic failure cannot replace the execution error and its recovery classification.
     }
-    runHooks(
+    const failureHook = runHooks(
       ctx.hooks as THooksConfig | undefined,
       'StopFailure',
       {
@@ -200,6 +200,7 @@ export async function executeRun(
       ctx.hookTypeExecutors,
       hookTraceEnv,
     ).catch((error) => logger.warn('hook failed', { error }));
+    ctx.trackBackground?.(failureHook);
     throw error;
   }
 
@@ -235,7 +236,7 @@ export async function executeRun(
   ctx.log('context', { ...ctxState });
 
   // Fire Stop hook after AI response is complete (informational, fire and forget)
-  runHooks(
+  const stopHook = runHooks(
     ctx.hooks as THooksConfig | undefined,
     'Stop',
     {
@@ -255,6 +256,7 @@ export async function executeRun(
     ctx.hookTypeExecutors,
     hookTraceEnv,
   ).catch((error) => logger.warn('hook failed', { error }));
+  ctx.trackBackground?.(stopHook);
 
   return response;
 }

@@ -5,7 +5,6 @@
  * selected, and neither survives being read aloud. A spoken number does.
  */
 
-import { render } from 'ink-testing-library';
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -14,16 +13,12 @@ import MenuSelect from '../MenuSelect.js';
 import { NUMBERED_LIST_CANCEL_SUFFIX } from '../numbered-list.js';
 import PermissionPrompt from '../PermissionPrompt.js';
 import { ScreenReaderProvider } from '../screen-reader-context.js';
+import { mount, press } from './helpers/ink-input.js';
 
 import type { IPendingPermissionRequest } from '../types.js';
 
-/** Ink needs a tick to deliver stdin and flush a frame. */
-async function tick(): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 20));
-}
-
-function renderInMode(element: React.ReactElement): ReturnType<typeof render> {
-  return render(<ScreenReaderProvider enabled={true}>{element}</ScreenReaderProvider>);
+function renderInMode(element: React.ReactElement): ReturnType<typeof mount> {
+  return mount(<ScreenReaderProvider enabled={true}>{element}</ScreenReaderProvider>);
 }
 
 const ITEMS = [
@@ -34,10 +29,9 @@ const ITEMS = [
 
 describe('MenuSelect as a numbered list', () => {
   it('renders `1. `, `2. `, `3. ` rows and the authored prompt literal', async () => {
-    const { lastFrame, unmount } = renderInMode(
+    const { lastFrame, unmount } = await renderInMode(
       <MenuSelect title="Pick one" items={ITEMS} onSelect={vi.fn()} onBack={vi.fn()} />,
     );
-    await tick();
     const frame = lastFrame() ?? '';
     unmount();
 
@@ -50,10 +44,9 @@ describe('MenuSelect as a numbered list', () => {
   });
 
   it('a cancellable menu names Escape in the same literal', async () => {
-    const { lastFrame, unmount } = renderInMode(
+    const { lastFrame, unmount } = await renderInMode(
       <MenuSelect title="Pick one" items={ITEMS} onSelect={vi.fn()} onBack={vi.fn()} />,
     );
-    await tick();
     const frame = lastFrame() ?? '';
     unmount();
 
@@ -62,14 +55,11 @@ describe('MenuSelect as a numbered list', () => {
 
   it('typing `2` then Enter selects the SECOND option', async () => {
     const onSelect = vi.fn();
-    const { stdin, unmount } = renderInMode(
+    const { stdin, unmount } = await renderInMode(
       <MenuSelect title="Pick one" items={ITEMS} onSelect={onSelect} onBack={vi.fn()} />,
     );
-    await tick();
-    stdin.write('2');
-    await tick();
-    stdin.write('\r');
-    await tick();
+    await press(stdin, '2');
+    await press(stdin, '\r');
     unmount();
 
     expect(onSelect).toHaveBeenCalledTimes(1);
@@ -78,14 +68,11 @@ describe('MenuSelect as a numbered list', () => {
 
   it('typing `9` then Enter selects nothing and re-prints the same literal', async () => {
     const onSelect = vi.fn();
-    const { stdin, lastFrame, unmount } = renderInMode(
+    const { stdin, lastFrame, unmount } = await renderInMode(
       <MenuSelect title="Pick one" items={ITEMS} onSelect={onSelect} onBack={vi.fn()} />,
     );
-    await tick();
-    stdin.write('9');
-    await tick();
-    stdin.write('\r');
-    await tick();
+    await press(stdin, '9');
+    await press(stdin, '\r');
     const frame = lastFrame() ?? '';
     unmount();
 
@@ -95,10 +82,9 @@ describe('MenuSelect as a numbered list', () => {
   });
 
   it('keeps the bordered arrow-key menu when the mode is off', async () => {
-    const { lastFrame, unmount } = render(
+    const { lastFrame, unmount } = await mount(
       <MenuSelect title="Pick one" items={ITEMS} onSelect={vi.fn()} onBack={vi.fn()} />,
     );
-    await tick();
     const frame = lastFrame() ?? '';
     unmount();
 
@@ -118,10 +104,9 @@ describe('PermissionPrompt and ConfirmPrompt', () => {
   }
 
   it('renders the permission ask as a numbered list with no border', async () => {
-    const { lastFrame, unmount } = renderInMode(
+    const { lastFrame, unmount } = await renderInMode(
       <PermissionPrompt request={permissionRequest(vi.fn())} />,
     );
-    await tick();
     const frame = lastFrame() ?? '';
     unmount();
 
@@ -134,14 +119,11 @@ describe('PermissionPrompt and ConfirmPrompt', () => {
 
   it('a typed number resolves the permission ask', async () => {
     const resolve = vi.fn();
-    const { stdin, unmount } = renderInMode(
+    const { stdin, unmount } = await renderInMode(
       <PermissionPrompt request={permissionRequest(resolve)} armDelayMs={0} />,
     );
-    await tick();
-    stdin.write('4');
-    await tick();
-    stdin.write('\r');
-    await tick();
+    await press(stdin, '4');
+    await press(stdin, '\r');
     unmount();
 
     // Option 4 is Deny.
@@ -150,15 +132,12 @@ describe('PermissionPrompt and ConfirmPrompt', () => {
 
   it('ConfirmPrompt accepts `y` + Enter', async () => {
     const onSelect = vi.fn();
-    const { stdin, lastFrame, unmount } = renderInMode(
+    const { stdin, lastFrame, unmount } = await renderInMode(
       <ConfirmPrompt message="Proceed?" onSelect={onSelect} />,
     );
-    await tick();
     expect(lastFrame() ?? '').toContain(CONFIRM_PROMPT_TYPED_LITERAL);
-    stdin.write('y');
-    await tick();
-    stdin.write('\r');
-    await tick();
+    await press(stdin, 'y');
+    await press(stdin, '\r');
     unmount();
 
     expect(onSelect).toHaveBeenCalledWith(0);
@@ -166,16 +145,12 @@ describe('PermissionPrompt and ConfirmPrompt', () => {
 
   it('ConfirmPrompt accepts `no` + Enter', async () => {
     const onSelect = vi.fn();
-    const { stdin, unmount } = renderInMode(
+    const { stdin, unmount } = await renderInMode(
       <ConfirmPrompt message="Proceed?" onSelect={onSelect} />,
     );
-    await tick();
-    stdin.write('n');
-    await tick();
-    stdin.write('o');
-    await tick();
-    stdin.write('\r');
-    await tick();
+    await press(stdin, 'n');
+    await press(stdin, 'o');
+    await press(stdin, '\r');
     unmount();
 
     expect(onSelect).toHaveBeenCalledWith(1);
@@ -183,16 +158,12 @@ describe('PermissionPrompt and ConfirmPrompt', () => {
 
   it('ConfirmPrompt rejects anything else without selecting', async () => {
     const onSelect = vi.fn();
-    const { stdin, unmount } = renderInMode(
+    const { stdin, unmount } = await renderInMode(
       <ConfirmPrompt message="Proceed?" onSelect={onSelect} />,
     );
-    await tick();
-    stdin.write('m');
-    await tick();
-    stdin.write('a');
-    await tick();
-    stdin.write('\r');
-    await tick();
+    await press(stdin, 'm');
+    await press(stdin, 'a');
+    await press(stdin, '\r');
     unmount();
 
     expect(onSelect).not.toHaveBeenCalled();

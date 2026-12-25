@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PERSON_HEADER } from '../../../shared/contract';
 import { OWNER_ENTRY } from '../owner';
@@ -60,11 +60,14 @@ function start(
   };
 }
 function page(url: string, navigate: () => Promise<unknown> = async () => undefined) {
+  let told = (): void => undefined;
   return {
     url,
+    /** Resolves when the worker has asked it to go somewhere. */
+    asked: new Promise<void>((resolve) => (told = resolve)),
     focus: vi.fn(async () => undefined),
     navigate: vi.fn(navigate),
-    postMessage: vi.fn((_message: unknown, _ports: readonly MessagePort[]) => undefined),
+    postMessage: vi.fn((_message: unknown, _ports: readonly MessagePort[]) => told()),
   };
 }
 /** A page whose program listens: it goes there by itself and says that it did. */
@@ -143,6 +146,18 @@ describe('a notification', () => {
 });
 
 describe('a press on a notification', () => {
+  // The answer of a page never races the clock: time passes only where a test says so.
+  beforeEach(() => void vi.useFakeTimers());
+
+  /** Presses while nobody on the page listens, and lets the time to answer pass. */
+  async function pressUnheard(worker: ReturnType<typeof start>, open: ReturnType<typeof page>) {
+    const pressed = worker.press({ pos: 12 });
+    await open.asked;
+    expect(open.navigate).not.toHaveBeenCalled();
+    await vi.advanceTimersToNextTimerAsync();
+    return pressed;
+  }
+
   it('lets the open page go to the message by itself, with everything it holds', async () => {
     const open = listening(`${ORIGIN}/app/settings`);
     const worker = start({ pages: [open] });
@@ -156,7 +171,7 @@ describe('a press on a notification', () => {
   it('loads the open page anew at the message when nobody there listens', async () => {
     const [other, open] = [page('https://elsewhere.example/app'), page(`${ORIGIN}/app/settings`)];
     const worker = start({ pages: [other, open] });
-    const close = await worker.press({ pos: 12 });
+    const close = await pressUnheard(worker, open);
     expect(close).toHaveBeenCalled();
     expect(open.focus).toHaveBeenCalled();
     expect(open.navigate).toHaveBeenCalledWith('/app?at=12');
@@ -165,12 +180,15 @@ describe('a press on a notification', () => {
   });
 
   it('opens a page when there is none, or when the open one cannot be moved', async () => {
-    const stuck = page(`${ORIGIN}/app`, () => Promise.reject(new TypeError('not controlled')));
-    for (const pages of [[], [page(`${ORIGIN}/application`)], [stuck]]) {
+    for (const pages of [[], [page(`${ORIGIN}/application`)]]) {
       const worker = start({ pages });
       await worker.press({ pos: 12 });
       expect(worker.scope.clients.openWindow.mock.calls).toEqual([['/app?at=12']]);
     }
+    const stuck = page(`${ORIGIN}/app`, () => Promise.reject(new TypeError('not controlled')));
+    const beside = start({ pages: [stuck] });
+    await pressUnheard(beside, stuck);
+    expect(beside.scope.clients.openWindow.mock.calls).toEqual([['/app?at=12']]);
     const worker = start();
     await worker.press(null);
     expect(worker.scope.clients.openWindow).toHaveBeenCalledWith('/app');

@@ -7,19 +7,12 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, expect, it } from 'vitest';
 
+import { nextMessage } from './contender-process.js';
+
 const roots: string[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
-
-type Message = { type: 'ready' | 'done' | 'refused'; id?: string; message?: string };
-function next(child: ChildProcess): Promise<Message> {
-  return new Promise((resolve, reject) => {
-    child.once('error', reject);
-    child.once('exit', (code) => reject(new Error(`contender exited before message: ${code}`)));
-    child.once('message', (message) => resolve(message as Message));
-  });
-}
 
 async function race(kind: 'directory' | 'project') {
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'checkpoint-contenders-')));
@@ -42,19 +35,19 @@ async function race(kind: 'directory' | 'project') {
   let second: ChildProcess | undefined;
   let retry: ChildProcess | undefined;
   try {
-    const a = await next(first);
+    const a = await nextMessage(first);
     expect(a.type).toBe('ready');
     second = start('b.txt');
-    const refused = await next(second);
+    const refused = await nextMessage(second);
     expect(refused.type).toBe('refused');
     expect(refused.message).toContain('Another checkpoint writer');
-    const doneA = next(first);
+    const doneA = nextMessage(first);
     first.send('go');
     await doneA;
     retry = start('b.txt');
-    const b = await next(retry);
+    const b = await nextMessage(retry);
     expect(b.type).toBe('ready');
-    const doneB = next(retry);
+    const doneB = nextMessage(retry);
     retry.send('go');
     await doneB;
     expect(a.id).toBeDefined();
@@ -109,15 +102,15 @@ it.runIf(process.platform !== 'win32')(
     const first = start();
     let retry: ChildProcess | undefined;
     try {
-      expect((await next(first)).type).toBe('ready');
+      expect((await nextMessage(first)).type).toBe('ready');
       const exited = once(first, 'exit');
       first.kill('SIGKILL');
       await exited;
       retry = start();
-      const result = await next(retry);
+      const result = await nextMessage(retry);
       expect(result.type).toBe('ready');
       expect(result.id).toBe('turn-0002');
-      const done = next(retry);
+      const done = nextMessage(retry);
       retry.send('go');
       await done;
     } finally {

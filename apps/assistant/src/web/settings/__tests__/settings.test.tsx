@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { IProfile } from '../../../shared/contract';
@@ -15,6 +15,8 @@ const isOn = (name: string) => toggle(name).getAttribute('aria-checked') === 'tr
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 const choose = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
+/** Said beside the setting once the server has the last change of it. */
+const saved = () => screen.findByText('Saved');
 
 function open(
   change: Partial<IDesk & IDeskActions> = {},
@@ -63,16 +65,18 @@ describe('a setting', () => {
   });
 
   it('ends as it was chosen last, however the answers come', async () => {
-    const waiting: (() => void)[] = [];
-    const { calls } = open(
-      {},
-      () => new Promise((resolve) => waiting.push(() => resolve({ profile }))),
-    );
+    const happened: string[] = [];
+    const { calls } = open({}, async () => {
+      happened.push('asked');
+      // Whatever else is sent without waiting for this answer is asked before it.
+      await new Promise((resolve) => setImmediate(resolve));
+      happened.push('answered');
+      return { profile };
+    });
     fireEvent.click(toggle('Quiet hours'));
     fireEvent.click(toggle('Quiet hours'));
-    await vi.waitFor(() => expect(waiting).toHaveLength(1));
-    waiting[0]?.();
-    await vi.waitFor(() => expect(waiting).toHaveLength(2));
+    expect(await saved()).toBeTruthy();
+    expect(happened).toEqual(['asked', 'answered', 'asked', 'answered']);
     expect(isOn('Quiet hours')).toBe(true);
     expect(calls.map(({ body }) => (body as { quiet: { on: boolean } }).quiet.on)).toEqual([
       false,
@@ -95,9 +99,8 @@ describe('the settings', () => {
       screen.getByText('From 11:00 PM to 8:00 AM. What you set a time for still rings.'),
     ).toBeTruthy();
     choose('From', '22:30');
-    await vi.waitFor(() =>
-      expect(calls[0]?.body).toEqual({ quiet: { on: true, from: '22:30', to: '08:00' } }),
-    );
+    await saved();
+    expect(calls[0]?.body).toEqual({ quiet: { on: true, from: '22:30', to: '08:00' } });
   });
 
   it('keep a time that is not on the half hour among the choices', () => {
@@ -117,10 +120,12 @@ describe('the settings', () => {
     const field = screen.getByLabelText('Call me');
     fireEvent.change(field, { target: { value: ' Mina ' } });
     press('Save');
-    await vi.waitFor(() => expect(calls[0]?.body).toEqual({ callMe: 'Mina' }));
+    await saved();
+    expect(calls[0]?.body).toEqual({ callMe: 'Mina' });
     fireEvent.change(field, { target: { value: '' } });
     fireEvent.blur(field);
-    await vi.waitFor(() => expect(calls[1]?.body).toEqual({ callMe: '' }));
+    await saved();
+    expect(calls[1]?.body).toEqual({ callMe: '' });
   });
 
   it('offer the zone of this computer when it is another, and take it on one press', async () => {
@@ -129,36 +134,40 @@ describe('the settings', () => {
     update({ profile: { ...profile, zone: 'America/New_York' } });
     expect(screen.getByText(/^This computer is on Seoul time/u)).toBeTruthy();
     press('Change to Seoul time');
-    await vi.waitFor(() => expect(calls[0]?.body).toEqual({ zone: 'Asia/Seoul' }));
+    await saved();
+    expect(calls[0]?.body).toEqual({ zone: 'Asia/Seoul' });
   });
 
   it('name each language in itself', async () => {
     const { calls } = open();
     const korean = new Intl.DisplayNames(['ko'], { type: 'language' }).of('ko') ?? '';
     fireEvent.click(screen.getByLabelText(korean));
-    await vi.waitFor(() => expect(calls[0]?.body).toEqual({ locale: 'ko' }));
+    await saved();
+    expect(calls[0]?.body).toEqual({ locale: 'ko' });
   });
 });
 
 describe("the person's own data", () => {
   it('is downloaded as one file named after the day', async () => {
-    const named: string[] = [];
-    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function click(
-      this: HTMLAnchorElement,
-    ) {
-      named.push(this.download);
+    const named = new Promise<string>((resolve) => {
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function click(
+        this: HTMLAnchorElement,
+      ) {
+        resolve(this.download);
+      });
     });
     const file = vi.fn((_blob: Blob) => 'blob:1');
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: file, revokeObjectURL: vi.fn() }));
     renderOnDesk(<SettingsScreen />, {}, { 'GET /export': () => ({ profile: { zone: 'UTC' } }) });
     press('Download');
-    await vi.waitFor(() => expect(named).toEqual(['desk-2026-12-19.json']));
-    expect(file.mock.calls[0]?.[0].type).toBe('application/json');
+    expect(await named).toBe('desk-2026-12-19.json');
+    expect(file.mock.calls.map(([blob]) => blob.type)).toEqual(['application/json']);
   });
 
   it('goes for good only after the address was typed', async () => {
-    const leave = vi.fn(async (_confirm: string) => undefined);
-    open({ leave });
+    const left = new Promise<string>((resolve) => {
+      open({ leave: async (confirm) => resolve(confirm) });
+    });
     press('Delete the account and everything in it');
     const confirm = screen.getByRole<HTMLButtonElement>('button', {
       name: 'Delete everything and leave',
@@ -168,14 +177,17 @@ describe("the person's own data", () => {
     expect(confirm.disabled).toBe(true);
     fireEvent.change(field, { target: { value: 'Jiwoo@example.com ' } });
     fireEvent.click(confirm);
-    await vi.waitFor(() => expect(leave).toHaveBeenCalledWith('jiwoo@example.com'));
+    expect(await left).toBe('jiwoo@example.com');
   });
 
   it('is left alone by signing out', async () => {
     const signOut = vi.fn(() => Promise.resolve());
     const { calls } = open({ signOut });
-    press('Sign out');
-    await vi.waitFor(() => expect(signOut).toHaveBeenCalled());
+    const button = screen.getByRole<HTMLButtonElement>('button', { name: 'Sign out' });
+    fireEvent.click(button);
+    expect(button.disabled).toBe(true);
+    await waitFor(() => expect(button.disabled).toBe(false));
+    expect(signOut).toHaveBeenCalledTimes(1);
     expect(calls).toEqual([]);
   });
 });

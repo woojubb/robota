@@ -212,9 +212,9 @@ describe.skipIf(!existsSync('/proc/self/status') || process.getuid?.() === 0)(
           uid: process.getuid!(),
           self: process.pid,
           kill: (pid) => process.kill(pid, 'SIGKILL'),
-          sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-          now: Date.now,
-          settleMs: 20,
+          // The next look follows the death itself: a child not gone yet would be signalled again.
+          sleep: async () => void (await exited),
+          now: () => 0,
         });
         expect(outcome).toEqual({ status: 'cleared', killed: 1 });
         expect(await exited).toBe('SIGKILL');

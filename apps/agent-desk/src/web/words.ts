@@ -76,6 +76,9 @@ export function createWords<T extends string = TKey>(
         ]),
       ),
     );
+  /** The day of a moment by the reader's clock, or only its year, to compare with that of another. */
+  const dateOf = (moment: number, options: Intl.DateTimeFormatOptions = {}) =>
+    new Date(moment).toLocaleDateString('en-CA', { ...options, timeZone: zone });
   const clockOf = (start: number) => {
     const show = (options: Intl.DateTimeFormatOptions) =>
       new Date(start).toLocaleTimeString(locale, { ...options, timeZone: zone });
@@ -86,8 +89,6 @@ export function createWords<T extends string = TKey>(
   const dayStart = (told = clock()) => {
     const start = nextDay(told);
     const now = clock();
-    const dateOf = (moment: number) =>
-      new Date(moment).toLocaleDateString('en-CA', { timeZone: zone });
     // Less than a day ahead, so what is not today is tomorrow; behind, it can be any day.
     const day =
       dateOf(start) === dateOf(now)
@@ -118,15 +119,18 @@ export function createWords<T extends string = TKey>(
     },
     number: (value) => numbers.format(value),
     when: (iso) => {
-      const date = new Date(iso);
-      const now = new Date();
-      if (date.toDateString() === now.toDateString())
-        return date.toLocaleTimeString(locale, TIME_ZONE_SAFE);
+      const moment = Date.parse(iso);
+      const now = clock();
+      const date = new Date(moment);
+      if (dateOf(moment) === dateOf(now))
+        return date.toLocaleTimeString(locale, { ...TIME_ZONE_SAFE, timeZone: zone });
+      const year = { year: 'numeric' } as const;
       return date.toLocaleDateString(locale, {
         month: 'short',
         day: 'numeric',
-        ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
+        ...(dateOf(moment, year) === dateOf(now, year) ? {} : year),
         ...TIME_ZONE_SAFE,
+        timeZone: zone,
       });
     },
   };

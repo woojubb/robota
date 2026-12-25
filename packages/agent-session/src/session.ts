@@ -15,6 +15,7 @@ import {
   resolveContextWindow,
 } from '@robota-sdk/agent-core';
 
+import { BackgroundHooks } from './background-hooks.js';
 import { SessionBase } from './session-base.js';
 import {
   createManagedRestartCheckpoint,
@@ -204,6 +205,7 @@ export class Session extends SessionBase {
     this.recoveryState = pending ? { kind: 'pending', pending, liveWaits } : { kind: 'ready' };
   }
   private shutdownPromise: Promise<void> | null = null;
+  private readonly backgroundHooks = new BackgroundHooks();
   /** Stdout collected from SessionStart hooks, injected on first run(). */
   private sessionStartStdout = '';
   /** Absolute path to the session transcript file, if file-backed storage is active. */
@@ -266,6 +268,7 @@ export class Session extends SessionBase {
       () => this.permissionMode,
       this.transcriptPath,
       this.classifierSideCall,
+      this.backgroundHooks.track,
     );
     this.requireClassifierFor(this.permissionMode);
     this.addPermissionModeGuard((next) => this.requireClassifierFor(next));
@@ -295,14 +298,16 @@ export class Session extends SessionBase {
       this.sessionId,
       options.ask,
     );
-    fireSessionStartHook(
-      this.sessionId,
-      this.cwd,
-      this.hooks,
-      this.hookTypeExecutors,
-      (stdout) => void (this.sessionStartStdout = stdout),
-      this.permissionMode,
-      this.transcriptPath,
+    this.backgroundHooks.track(
+      fireSessionStartHook(
+        this.sessionId,
+        this.cwd,
+        this.hooks,
+        this.hookTypeExecutors,
+        (stdout) => void (this.sessionStartStdout = stdout),
+        this.permissionMode,
+        this.transcriptPath,
+      ),
     );
   }
 
@@ -1032,10 +1037,21 @@ export class Session extends SessionBase {
   }
 
   /**
+   * Resolves once every hook this session fired without awaiting it has settled, one fired during
+   * the wait included. Never rejects: such a hook is informational, and its failure is only logged.
+   * A hook's own executor must not await it, nor `shutdown()`: it would wait for itself.
+   */
+  whenBackgroundHooksSettled(): Promise<void> {
+    return this.backgroundHooks.whenSettled();
+  }
+
+  /**
    * Gracefully end the session and fire SessionEnd hooks once — **best-effort** (disposal
    * convention): never rejects, so `void session.shutdown()` cannot become an
    * unhandled rejection. Step failures are recorded to the session log and remaining steps
-   * still run.
+   * still run. SessionEnd does not wait for the hooks fired without being awaited; this promise
+   * does, so no hook of the session runs once it has resolved. The session sets hooks no time limit
+   * of its own.
    */
   shutdown(options: ISessionShutdownOptions = {}): Promise<void> {
     if (this.shutdownPromise) return this.shutdownPromise;
@@ -1070,6 +1086,8 @@ export class Session extends SessionBase {
           this.transcriptPath,
         ),
       );
+      // After SessionEnd, so a host that gives up on a slow hook and exits has not lost SessionEnd.
+      await step('background-hooks', () => this.whenBackgroundHooksSettled());
       // (SPEC § Disposal Chain Contract): shutdown drives agent destruction —
       // plugins are disposed so no timers/listeners survive and the process can exit.
       await step('destroy-agent', async () => {
@@ -1198,6 +1216,7 @@ export class Session extends SessionBase {
       contextTracker: this.contextTracker,
       hooks: this.hooks,
       hookTypeExecutors: this.hookTypeExecutors,
+      trackBackground: this.backgroundHooks.track,
       sessionStartStdout: this.sessionStartStdout,
       log: (event: string, data: TSessionLogData) => this.log(event, data),
       compact: (signal, hookTraceEnv, executionJournal) =>
