@@ -8,7 +8,6 @@ export default mergeConfig(
     test: {
       include: ['src/**/*.{test,spec}.{ts,tsx}', 'tests/**/*.{test,spec}.{ts,tsx}'],
       environment: 'node',
-      testTimeout: 10000,
     },
   }),
 );
