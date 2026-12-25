@@ -500,7 +500,10 @@ diagnostic when the setting would otherwise apply.
 
 `--serve` runs `startRuntimeHost` over the resolved runtime options and the loopback `WsTransport`,
 rendering no UI, until its owner requests shutdown; a request made during initialization remains
-binding on the acquired host. With `--http-port` it also serves the agent HTTP routes on loopback,
+binding on the acquired host. Once the listener is bound it names the address, never the token, on
+stderr, because the bound port may not be the one asked for and whoever started the runtime follows
+that line instead of guessing when it serves; a hosted runtime names its own ingress only after its
+worker has said so. A supervised runtime reports on its private channel instead. With `--http-port` it also serves the agent HTTP routes on loopback,
 so other applications and services can use the agent without a client library; they reach the
 runtime's current primary session and are admitted on loopback by a bearer the operator chooses in
 the environment, because a server's clients must outlive a restart that a per-launch token would
