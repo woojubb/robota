@@ -14,7 +14,7 @@ import {
   createProductUserSettingsSources,
   productUserSettingsPath,
 } from '../product/user-settings.js';
-import { writeErrorLine } from '../terminal-error.js';
+import { writeErrorLine } from '../terminal-output/for-person.js';
 import { resolveFocusReportingOverride } from './focus-reporting-enablement.js';
 import { resolvePromptHistoryRenderFields } from './prompt-history-enablement.js';
 import { resolveProductScreenReaderPacing } from './screen-reader-pacing-projection.js';

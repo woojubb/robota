@@ -16,6 +16,7 @@ import { createAcpTransport } from '@robota-sdk/agent-transport/acp';
 import { runAcpSlashCommand } from './acp-command-port.js';
 import { buildPooledSessionOptions } from './serve-mode.js';
 import { shutdownFailedSession, shutdownSession } from './session-shutdown.js';
+import { writeForProgram } from '../terminal-output/for-program.js';
 
 import type { TSessionShutdownTimer } from './session-shutdown.js';
 import type { IEditorFileSlot } from '../product/editor-file-slot.js';
@@ -233,7 +234,7 @@ export async function runAcpMode(options: IAcpModeOptions): Promise<void> {
     ...(options.editorFiles !== undefined ? { onEditorFileAccess: options.editorFiles.set } : {}),
     // stdout carries the protocol; what the editor does not receive goes where logs go.
     onDeliveryError: (error, context) => {
-      process.stderr.write(`ACP ${context}: ${error.message}\n`);
+      writeForProgram('launcher-log', `ACP ${context}: ${error.message}\n`);
     },
   });
   transport.attach(slot);

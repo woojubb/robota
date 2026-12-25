@@ -28,7 +28,8 @@ export async function runUserLocalDirectCommandIfRequested(
   if (!result.success) {
     throw new Error(output);
   }
-  // A result, which a program may parse: it is printed as it is.
-  terminal.write(`${output}\n`);
+  // JSON is for the program that asked for it, which gets it as it is.
+  if (args.format === 'json') terminal.write(`${output}\n`);
+  else terminal.writeLine(output);
   return true;
 }

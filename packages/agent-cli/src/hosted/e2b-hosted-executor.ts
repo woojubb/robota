@@ -10,6 +10,7 @@ import { readHostedWorkerExecutionConfig } from './hosted-worker-execution-confi
 import { openHostedServeIngress } from './hosted-serve-ingress.js';
 import { systemClock } from './hosted-runtime-clock.js';
 import { followWorkerListening } from './hosted-worker-listening.js';
+import { streamsFor } from '../terminal-output/for-program.js';
 import type { IHostedServeIngress } from './hosted-serve-ingress.js';
 import type { Readable, Writable } from 'node:stream';
 import type { TConfigEnvironment } from '@robota-sdk/product-config';
@@ -36,6 +37,11 @@ export interface IHostedProcessIO {
   readonly error: Writable;
 }
 
+function processIO(): IHostedProcessIO {
+  const { stdout, stderr } = streamsFor('hosted-worker');
+  return { input: process.stdin, output: stdout, error: stderr };
+}
+
 function quote(value: string): string {
   if (value.includes('\0')) throw hostedAdmissionError('worker argument contains a NUL byte');
   return `'${value.replaceAll("'", "'\\''")}'`;
@@ -52,7 +58,7 @@ function withdrawal(signal: AbortSignal): Promise<never> {
 /** Stock CLI/session/tool composition executes inside the admitted task VM, never the runtime. */
 export function createE2BHostedRuntimeExecutorFactory(
   environment: TConfigEnvironment,
-  io: IHostedProcessIO = { input: process.stdin, output: process.stdout, error: process.stderr },
+  io: IHostedProcessIO = processIO(),
   clock: IHostedRuntimeClock = systemClock,
 ): THostedRuntimeExecutorFactory {
   return async (admission, signal, invocation): Promise<IHostedRuntimeExecutor> => {

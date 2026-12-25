@@ -18,6 +18,7 @@ import { parseCliArgs } from './utils/cli-args.js';
 import { optionArgv } from './utils/option-argv.js';
 import { assertLocalWorkerPosture } from './hosted/hosted-runtime-config.js';
 import { assertProductConversationLaunch } from './product/session-sealing.js';
+import { writeForProgram } from './terminal-output/for-program.js';
 
 // Same first step as the CLI executable: this executable is its own entry, and so is its worker child.
 hardenProductProcess();
@@ -33,7 +34,7 @@ if (isSubagentWorkerModeArgv(optionArgv(process.argv))) {
     assertLocalWorkerPosture(runtime.environment);
     runSubagentWorkerMain(createHeadlessWorkerComposition(runtime));
   } catch (error) {
-    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    writeForProgram('launcher-log', `${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = 1;
   }
 } else {
@@ -56,7 +57,7 @@ if (isSubagentWorkerModeArgv(optionArgv(process.argv))) {
       args.help ||
       args.version
     ) {
-      process.stderr.write('This headless runtime accepts only --serve.\n');
+      writeForProgram('launcher-log', 'This headless runtime accepts only --serve.\n');
       process.exitCode = 2;
     } else {
       startCliCore(
@@ -64,12 +65,15 @@ if (isSubagentWorkerModeArgv(optionArgv(process.argv))) {
         createNodeFrameworkHost({ createDefaultTools }),
         createDefaultBackgroundTaskRunners,
       ).catch((error) => {
-        process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+        writeForProgram(
+          'launcher-log',
+          `${error instanceof Error ? error.message : String(error)}\n`,
+        );
         process.exitCode = 1;
       });
     }
   } catch (error) {
-    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    writeForProgram('launcher-log', `${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = 2;
   }
 }

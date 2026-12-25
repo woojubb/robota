@@ -39,6 +39,8 @@ import {
   type IProcessScopedDirectoryEntry,
 } from '@robota-sdk/agent-os/node-lock';
 
+import { writeErrorText } from '../terminal-output/for-person.js';
+
 import type { ICliRuntimeContext } from './runtime-context.js';
 
 const PROCESS_PREFIX = 'process-';
@@ -326,7 +328,7 @@ export function enterProductStores(
     } catch (error) {
       presence.failed = true;
       const code = (error as NodeJS.ErrnoException).code ?? 'unknown';
-      (options.stderr ?? ((text: string) => process.stderr.write(text)))(
+      (options.stderr ?? writeErrorText)(
         `Could not mark this process in ${runtime.layout.userPaths.presence} (${code}): a migration ` +
           'of the stored conversations started while it runs would not see it. No conversation store was opened.\n',
       );

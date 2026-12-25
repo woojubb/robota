@@ -9,7 +9,7 @@ import { openSecureTerminal } from '../secure/secure-terminal.js';
 import { openInBrowser, type TStartOpener } from '../startup/browser-opener.js';
 import { resolveScreenReaderRenderFields } from '../startup/screen-reader-enablement.js';
 import { readUserSettingsOrExit } from '../startup/user-settings.js';
-import { writeTerminalError } from '../terminal-error.js';
+import { writeErrorText, writeTerminalError, writeText } from '../terminal-output/for-person.js';
 import {
   getVerifiedSupervisedPr,
   isSupervisedSessionName,
@@ -89,7 +89,7 @@ export async function runSessionViewCommand(
 ): Promise<number> {
   const cliName = options.productRuntime.vocabulary.cliName;
   if (argv.length === 1 && (argv[0] === '--help' || argv[0] === '-h')) {
-    process.stdout.write(HELP(cliName));
+    writeText(HELP(cliName));
     return 0;
   }
   let flag: boolean | undefined;
@@ -101,7 +101,7 @@ export async function runSessionViewCommand(
     const arg = argv[index];
     if (arg === '--screen-reader' || arg === '--no-screen-reader') {
       if (flag !== undefined) {
-        process.stderr.write(HELP(cliName));
+        writeErrorText(HELP(cliName));
         return 1;
       }
       flag = arg === '--screen-reader';
@@ -128,12 +128,12 @@ export async function runSessionViewCommand(
     } else if (arg === '--state' && stateFilter === undefined && isViewState(argv[index + 1])) {
       stateFilter = argv[++index] as TViewState;
     } else {
-      process.stderr.write(HELP(cliName));
+      writeErrorText(HELP(cliName));
       return 1;
     }
   }
   if (!(options.isTTY ?? (process.stdin.isTTY === true && process.stdout.isTTY === true))) {
-    process.stderr.write(
+    writeErrorText(
       `Session view requires an interactive TTY; use ${cliName} session list for finite text or JSON output.\n`,
     );
     return 1;
@@ -149,12 +149,12 @@ export async function runSessionViewCommand(
       cwd = canonicalDirectory(cwdArg);
       if (!statSync(cwd).isDirectory()) throw new Error('Not a directory.');
     } catch {
-      process.stderr.write('Unable to select a working directory for the session view.\n');
+      writeErrorText('Unable to select a working directory for the session view.\n');
       return 1;
     }
   }
   if (!options.render) {
-    process.stderr.write(
+    writeErrorText(
       `${cliName} session view needs the interactive CLI; this runtime has no terminal UI.\n`,
     );
     return 1;
@@ -233,7 +233,7 @@ export async function runSessionViewCommand(
       reopen = { id: ended.id, groupByDirectory: ended.groupByDirectory };
       const renderAttached = options.renderAttached;
       if (renderAttached === undefined) {
-        process.stderr.write('Attaching needs the interactive CLI; this runtime has no terminal UI.\n');
+        writeErrorText('Attaching needs the interactive CLI; this runtime has no terminal UI.\n');
         continue;
       }
       // The yes was given in the view for this row's process start; the attach holds it to that start.
@@ -247,10 +247,10 @@ export async function runSessionViewCommand(
           owner = await (options.openSecureOwner ?? (() => openOwnerAtTerminal({
             store: createKeyringFileStore({ path: product.layout.userPaths.keyring, root: product.layout.userRoot }),
             terminal: openSecureTerminal(), purpose: `attach to ${ended.id}`,
-            report: (message) => process.stderr.write(`${message}\n`),
+            report: (message) => writeErrorText(`${message}\n`),
           })))();
           if (owner === undefined) {
-            process.stderr.write('Attach cancelled: secure mode needs an unlock.\n');
+            writeErrorText('Attach cancelled: secure mode needs an unlock.\n');
             continue;
           }
           const handover = owner;
@@ -262,7 +262,7 @@ export async function runSessionViewCommand(
               if (!selectedWorkspace) throw new Error('The secure runtime workspace is unavailable.');
               return openSecureAttach({ id, mode: selectedMode, root: selectedRoot, generation, handover, deadline,
                 workspace: selectedWorkspace, brokerEndpoint: await ensureWorkspaceRootBroker(product), brokerTimeoutMs: product.brokerTimeoutMs,
-                onMismatch: () => process.stderr.write('Warning: the runtime keyring sealing key differs from the unlocked key. Run secure verify to investigate.\n') });
+                onMismatch: () => writeErrorText('Warning: the runtime keyring sealing key differs from the unlocked key. Run secure verify to investigate.\n') });
             },
             render: (open) => renderAttached({ ...open, mode, sessionLabel: ended.id, screenReaderFlag: flag, announce: false }),
             messages: supervisedSessionAttachMessages(ended.id, cliName),
@@ -285,7 +285,7 @@ export async function runSessionViewCommand(
       });
     }
   } catch {
-    process.stderr.write('Unable to render the supervised session view.\n');
+    writeErrorText('Unable to render the supervised session view.\n');
     return 1;
   }
 }

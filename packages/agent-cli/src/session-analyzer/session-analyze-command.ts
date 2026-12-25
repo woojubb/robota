@@ -29,6 +29,8 @@ import {
   summarizeUsageBySource,
 } from '@robota-sdk/agent-session-analytics';
 
+import { writeErrorText, writeText } from '../terminal-output/for-person.js';
+
 import type { TSessionAnalysisInput } from '@robota-sdk/agent-session-analytics';
 import type { IInteractiveSessionStore } from '@robota-sdk/agent-interface/session';
 
@@ -115,7 +117,7 @@ export async function runSessionAnalyze(
     const { records, locked, noKeys } = enumerate();
     if (records.length === 0) {
       const notice = lockedSessionsNotice(locked, noKeys);
-      process.stderr.write(
+      writeErrorText(
         'No session files found in configured user or authorized project session stores.' +
           (notice !== undefined ? ` ${notice}` : '') +
           '\n',
@@ -131,7 +133,7 @@ export async function runSessionAnalyze(
       enumerated === undefined
         ? undefined
         : lockedSessionsNotice(enumerated.locked, enumerated.noKeys);
-    if (notice !== undefined) process.stderr.write(`Skipped: ${notice}\n`);
+    if (notice !== undefined) writeErrorText(`Skipped: ${notice}\n`);
   };
   const exact =
     args.sessionId === undefined
@@ -147,7 +149,7 @@ export async function runSessionAnalyze(
           .map((store) => lockedSessionReason(store, args.sessionId!))
           .find((reason) => reason !== undefined);
   if (args.sessionId !== undefined && lockedReason !== undefined) {
-    process.stderr.write(`${lockedSessionMessage(args.sessionId, lockedReason)}\n`);
+    writeErrorText(`${lockedSessionMessage(args.sessionId, lockedReason)}\n`);
     process.exit(1);
   }
 
@@ -159,10 +161,10 @@ export async function runSessionAnalyze(
         : requireConfiguredRecords().at(-1);
     noteSkipped();
     if (!target) {
-      process.stderr.write(`Session not found${args.sessionId ? `: ${args.sessionId}` : ''}\n`);
+      writeErrorText(`Session not found${args.sessionId ? `: ${args.sessionId}` : ''}\n`);
       process.exit(1);
     }
-    process.stdout.write(formatUsageReport(summarizeUsageBySource(target)) + '\n');
+    writeText(formatUsageReport(summarizeUsageBySource(target)) + '\n');
     return;
   }
 
@@ -171,10 +173,10 @@ export async function runSessionAnalyze(
       exact ?? requireConfiguredRecords().find((record) => record.id.includes(args.sessionId!));
     noteSkipped();
     if (!matched) {
-      process.stderr.write(`Session not found: ${args.sessionId}\n`);
+      writeErrorText(`Session not found: ${args.sessionId}\n`);
       process.exit(1);
     }
-    process.stdout.write(formatSingleSession(analyzeSession(matched)) + '\n');
+    writeText(formatSingleSession(analyzeSession(matched)) + '\n');
     return;
   }
 
@@ -184,18 +186,18 @@ export async function runSessionAnalyze(
   if (args.last !== undefined) {
     const reports = allRecords.slice(-args.last).map((record) => analyzeSession(record));
     if (reports.length === 0) {
-      process.stderr.write('No valid sessions found.\n');
+      writeErrorText('No valid sessions found.\n');
       process.exit(1);
     }
-    process.stdout.write(formatAggregateReport(aggregateReports(reports)) + '\n');
+    writeText(formatAggregateReport(aggregateReports(reports)) + '\n');
     return;
   }
 
   // Default: analyze the most recent session
   const latest = allRecords.at(-1);
   if (!latest) {
-    process.stderr.write('No sessions found.\n');
+    writeErrorText('No sessions found.\n');
     process.exit(1);
   }
-  process.stdout.write(formatSingleSession(analyzeSession(latest)) + '\n');
+  writeText(formatSingleSession(analyzeSession(latest)) + '\n');
 }

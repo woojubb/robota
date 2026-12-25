@@ -8,7 +8,8 @@ import { createProductUserSettingsSources } from '../product/user-settings.js';
 import { productSecureMode } from '../product/session-sealing.js';
 import { launchForwardedRuntime } from '../session-inventory/supervised-session-launch.js';
 import { optionArgv } from '../utils/option-argv.js';
-import { writeTerminalError } from '../terminal-error.js';
+import { writeErrorText, writeTerminalError, writeText } from '../terminal-output/for-person.js';
+import { writeForProgram } from '../terminal-output/for-program.js';
 import { canAskToTrust } from './interactive-trust-prompt.js';
 import { resolveInitialCliWorkspaceProjectAccess } from './workspace-project-composition.js';
 import { formatHeadlessWorkspaceTrustError, requiresHeadlessWorkspaceTrust } from './workspace-trust-admission.js';
@@ -178,12 +179,12 @@ export async function runEarlyForwardedDaemon(runtime: ICliRuntimeContext, defin
   const request = parseForwardedStart(argv);
   if (request.kind === 'other') return false;
   if (request.kind === 'invalid') {
-    process.stderr.write('Invalid daemon start --spawner-fd arguments.\n');
+    writeErrorText('Invalid daemon start --spawner-fd arguments.\n');
     process.exitCode = 1;
     return true;
   }
   if (!productSecureMode(runtime)) {
-    process.stderr.write('--spawner-fd is available only in secure mode.\n');
+    writeErrorText('--spawner-fd is available only in secure mode.\n');
     process.exitCode = 1;
     return true;
   }
@@ -207,9 +208,10 @@ export async function runEarlyForwardedDaemon(runtime: ICliRuntimeContext, defin
     });
     if (Object.entries(runtime.environment).some(([name, value]) => name.startsWith('PRODUCT_TELEMETRY_') &&
         name !== 'PRODUCT_TELEMETRY_SERVICE_NAME' && value !== undefined && !(name === 'PRODUCT_TELEMETRY_ENABLED' && value === '0'))) {
-      process.stderr.write('Telemetry settings are not forwarded to this secure runtime.\n');
+      writeErrorText('Telemetry settings are not forwarded to this secure runtime.\n');
     }
-    process.stdout.write(request.json ? `${JSON.stringify({ id })}\n` : `Secure runtime ${id} started.\n`);
+    if (request.json) writeForProgram('json-result', `${JSON.stringify({ id })}\n`);
+    else writeText(`Secure runtime ${id} started.\n`);
   } catch (error) {
     writeTerminalError(error, 'The secure runtime could not start.');
     process.exitCode = 1;

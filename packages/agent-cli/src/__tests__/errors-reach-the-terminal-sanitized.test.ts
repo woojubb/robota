@@ -21,9 +21,11 @@ import { installCliDiagnostics } from '../bootstrap-diagnostics.js';
 import { startCliEntry } from '../cli-entry.js';
 import { PrintTerminal } from '../print-terminal.js';
 import { installTuiProcessGuards } from '../process-guards.js';
+import { runDaemonAttachCommand } from '../session-inventory/daemon-attach-command.js';
 import { closeRunProvider } from '../startup/managed-run-composition.js';
+import { printMemoryEnableNoticeOnce } from '../startup/memory-enablement.js';
 import { createRunScope } from '../startup/run-scope.js';
-import { forTerminal, nameForTerminal } from '../terminal-error.js';
+import { forTerminal, nameForTerminal } from '../terminal-output/for-person.js';
 
 let written: string[];
 const keep = (chunk: unknown): boolean => {
@@ -53,6 +55,10 @@ describe('text for the terminal', () => {
     expect(forTerminal(' \t \n\n')).toBe(' \t \n\n');
   });
 
+  it('keeps the wide spaces of other scripts at both ends of a line', () => {
+    expect(forTerminal('\u3000\ud55c\u00a0\n\u3000')).toBe('\u3000\ud55c\u00a0\n\u3000');
+  });
+
   it('loses the rest of a line in which a sequence is opened and not closed, and keeps the next', () => {
     expect(forTerminal('Failed \u001b]0;title and why\nnext')).toBe('Failed\nnext');
   });
@@ -65,6 +71,23 @@ describe('text for the terminal', () => {
     expect(nameForTerminal('/w/safe\u009d\t\u202eb\u200b\u{e0041}\n - \ud55c')).toBe(
       '/w/safe<U+009D><U+0009><U+202E>b<U+200B><U+E0041><U+000A> - \ud55c',
     );
+  });
+
+  it.each([
+    ['that shows as nothing', '\u3164\u115f\uffa0\u034f\ufe0f\u2800'],
+    ['that shows as a space and is not the plain one', '\u00a0\u2009\u202f\u3000'],
+    ['that ends a line', '\u2028\u2029\u0085'],
+  ])('has in a name every character %s written out', (_what, characters) => {
+    const spelled = [...characters].map(
+      (one) => `<U+${one.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}>`,
+    );
+    expect(nameForTerminal(`/w/a b${characters}c`)).toBe(`/w/a b${spelled.join('')}c`);
+  });
+
+  it('has nothing in a name that reads as a written-out character and is not one', () => {
+    expect(nameForTerminal('/w/<U+009D>\u009d')).toBe('/w/<U+003C>U+009D><U+009D>');
+    expect(nameForTerminal('<<U+<U+')).toBe('<<U+003C>U+<U+003C>U+');
+    expect(nameForTerminal('a < b <u+009D> U+ <U')).toBe('a < b <u+009D> U+ <U');
   });
 
   it('holds no sequence that starts in one line and ends in the next', () => {
@@ -96,6 +119,12 @@ describe('an error that quotes outside text is printed without its control seque
     expect(written).toEqual([`Provider "remote" did not close cleanly: ${OUTSIDE_SHOWN}\n`]);
   });
 
+  it('when what does not close is a provider with such a name', async () => {
+    const provider = { name: OUTSIDE, close: () => Promise.reject(new Error('Busy.')) };
+    await closeRunProvider(provider as unknown as Parameters<typeof closeRunProvider>[0]);
+    expect(written).toEqual([`Provider "${OUTSIDE_SHOWN}" did not close cleanly: Busy.\n`]);
+  });
+
   it('when the process guards have no session to show it in', () => {
     const remove = installTuiProcessGuards('cedar');
     try {
@@ -115,6 +144,19 @@ describe('an error that quotes outside text is printed without its control seque
     vi.mocked(process.stdout.write).mockImplementation(keep);
     new PrintTerminal().writeLine(`  settings: ${OUTSIDE}`);
     expect(written).toEqual([`  settings: ${OUTSIDE_SHOWN}\n`]);
+  });
+
+  it('when the memory notice of a start names its folder', () => {
+    printMemoryEnableNoticeOnce(`/w/${OUTSIDE}`, createTestProductRuntime('cedar'));
+    expect(written.join('')).toContain(`/w/${OUTSIDE_SHOWN}`);
+    expect(written.join('')).not.toContain('evil.example');
+  });
+
+  it('when `--attach` refuses an argument', async () => {
+    const productRuntime = createTestProductRuntime('cedar');
+    const options = { productRuntime, cwd: '/w' };
+    expect(await runDaemonAttachCommand(['--attach', OUTSIDE], options)).toBe(1);
+    expect(written.join('')).toContain(`--attach does not take ${OUTSIDE_SHOWN}: `);
   });
 
   it('when a library reports it as a diagnostic', () => {

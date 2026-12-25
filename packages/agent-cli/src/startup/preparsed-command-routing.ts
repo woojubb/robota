@@ -68,7 +68,13 @@ import { resolveMcpApprovalStore } from './mcp-approval-file-store.js';
 import { runWorkspaceTrustCommand } from './workspace-trust-command.js';
 import { sealedConversationRefusal } from './sealed-conversation-refusal.js';
 import { optionArgv } from '../utils/option-argv.js';
-import { forTerminal, writeErrorLine, writeTerminalError } from '../terminal-error.js';
+import {
+  writeErrorLine,
+  writeErrorText,
+  writeTerminalError,
+  writeText,
+} from '../terminal-output/for-person.js';
+import { writeForProgram } from '../terminal-output/for-program.js';
 import {
   formatHeadlessWorkspaceTrustError,
   formatHeadlessRestrictedNotice,
@@ -99,7 +105,7 @@ const EVENTS_USAGE =
 
 /** Say that a command has nothing to read in secure mode, and fail, before any store is built. */
 function refuseSealedConversations(runtime: ICliRuntimeContext, command: string): void {
-  process.stderr.write(sealedConversationRefusal(runtime.config.identity.cliName, command));
+  writeErrorText(sealedConversationRefusal(runtime.config.identity.cliName, command));
   process.exitCode = 1;
 }
 
@@ -185,7 +191,7 @@ async function runSessionEventsCommand(
   const revoke =
     action === 'revoke' && id !== undefined && argument !== undefined && extra === undefined;
   if (!list && !revoke) {
-    process.stderr.write(
+    writeErrorText(
       EVENTS_USAGE.replaceAll('{{cli}}', productRuntime.config.identity.cliName),
     );
     return 1;
@@ -193,17 +199,17 @@ async function runSessionEventsCommand(
   try {
     if (revoke) {
       await revokeSupervisedExternalEventGrant(id!, argument!, root);
-      process.stdout.write(
+      writeText(
         `Revoked external event grant ${argument} on supervised session ${id}.\n`,
       );
       return 0;
     }
     const grants = await listSupervisedExternalEvents(id!, root);
-    process.stdout.write(
-      argument === '--json'
-        ? `${JSON.stringify({ id, grants })}\n`
-        : formatExternalEventGrantRows(grants),
-    );
+    if (argument === '--json') {
+      writeForProgram('json-result', `${JSON.stringify({ id, grants })}\n`);
+    } else {
+      writeText(formatExternalEventGrantRows(grants));
+    }
     return 0;
   } catch (error) {
     writeTerminalError(error, 'Supervised session external events are unavailable.');
@@ -247,7 +253,7 @@ export async function runPreparsedCliCommand(
   // option parser, trust check or terminal UI ever sees the flag.
   const subcommandHelp = subcommandHelpFor(argv.slice(SUBCOMMAND_INDEX), productRuntime);
   if (subcommandHelp !== undefined) {
-    process.stdout.write(subcommandHelp);
+    writeText(subcommandHelp);
     process.exitCode = 0;
     return true;
   }
@@ -261,7 +267,7 @@ export async function runPreparsedCliCommand(
           ? await runDeskServeCommand(argv.slice(SUBCOMMAND_ARGUMENT_INDEX), productRuntime)
         : 1;
     if (action !== 'pair' && action !== 'forget' && action !== 'serve')
-      process.stderr.write(`Usage: ${productRuntime.config.identity.cliName} desk pair [--url <https-origin>] [--name <device-name>]\n       ${productRuntime.config.identity.cliName} desk serve [--once|--example]\n       ${productRuntime.config.identity.cliName} desk forget\n`);
+      writeErrorText(`Usage: ${productRuntime.config.identity.cliName} desk pair [--url <https-origin>] [--name <device-name>]\n       ${productRuntime.config.identity.cliName} desk serve [--once|--example]\n       ${productRuntime.config.identity.cliName} desk forget\n`);
     return true;
   }
   // the doctor is matched BEFORE the shared composition below, and composes its
@@ -306,7 +312,7 @@ export async function runPreparsedCliCommand(
   }
   if (argv[SUBCOMMAND_INDEX] === 'session' && argv[ACTION_INDEX] === 'stop') {
     if (argv.length !== SUBCOMMAND_ARGUMENT_INDEX + 1) {
-      process.stderr.write(
+      writeErrorText(
         `Usage: ${productRuntime.config.identity.cliName} session stop <supervised-id>\n`,
       );
       process.exitCode = 1;
@@ -314,7 +320,7 @@ export async function runPreparsedCliCommand(
     }
     try {
       await stopSupervisedSession(argv[SUBCOMMAND_ARGUMENT_INDEX]!, supervisedRoot);
-      process.stdout.write(`Stopped supervised session ${argv[SUBCOMMAND_ARGUMENT_INDEX]}.\n`);
+      writeText(`Stopped supervised session ${argv[SUBCOMMAND_ARGUMENT_INDEX]}.\n`);
     } catch (error) {
       writeTerminalError(error, 'Unable to stop supervised session.');
       process.exitCode = 1;
@@ -323,7 +329,7 @@ export async function runPreparsedCliCommand(
   }
   if (argv[SUBCOMMAND_INDEX] === 'session' && argv[ACTION_INDEX] === 'events') {
     if (productSecureMode(productRuntime)) {
-      process.stderr.write('External event management is not available in secure mode.\n');
+      writeErrorText('External event management is not available in secure mode.\n');
       process.exitCode = 1;
       return true;
     }
@@ -339,7 +345,7 @@ export async function runPreparsedCliCommand(
       argv.length !== SUBCOMMAND_ARGUMENT_INDEX + 2 ||
       !isSupervisedSessionName(argv[SUBCOMMAND_ARGUMENT_INDEX + 1])
     ) {
-      process.stderr.write(
+      writeErrorText(
         `Usage: ${productRuntime.config.identity.cliName} session rename <supervised-id> <name>\n`,
       );
       process.exitCode = 1;
@@ -351,7 +357,7 @@ export async function runPreparsedCliCommand(
         const result = await secureOwnerControl({ productRuntime, root: supervisedRoot, id, command: 'rename', fields: { name: argv[SUBCOMMAND_ARGUMENT_INDEX + 1]! } });
         if (result.status !== 'renamed') throw new Error('The secure runtime did not confirm rename.');
       } else await renameSupervisedSession(id, argv[SUBCOMMAND_ARGUMENT_INDEX + 1]!, supervisedRoot);
-      process.stdout.write(`Renamed supervised session ${id}.\n`);
+      writeText(`Renamed supervised session ${id}.\n`);
       process.exitCode = 0;
     } catch (error) {
       writeTerminalError(error, 'Unable to rename supervised session.');
@@ -364,7 +370,7 @@ export async function runPreparsedCliCommand(
       argv.length !== SUBCOMMAND_ARGUMENT_INDEX + 2 ||
       !parseSupervisedPr(argv[SUBCOMMAND_ARGUMENT_INDEX + 1])
     ) {
-      process.stderr.write(
+      writeErrorText(
         `Usage: ${productRuntime.config.identity.cliName} session link-pr <supervised-id> <https-pr-url>\n`,
       );
       process.exitCode = 1;
@@ -376,7 +382,7 @@ export async function runPreparsedCliCommand(
         const result = await secureOwnerControl({ productRuntime, root: supervisedRoot, id, command: 'link-pr', fields: { url: argv[SUBCOMMAND_ARGUMENT_INDEX + 1]! } });
         if (result.status !== 'linked') throw new Error('The secure runtime did not confirm the PR link.');
       } else await linkSupervisedPr(id, argv[SUBCOMMAND_ARGUMENT_INDEX + 1]!, supervisedRoot);
-      process.stdout.write(`Linked PR to supervised session ${id}.\n`);
+      writeText(`Linked PR to supervised session ${id}.\n`);
       process.exitCode = 0;
     } catch (error) {
       writeTerminalError(error, 'Unable to link supervised session PR.');
@@ -386,7 +392,7 @@ export async function runPreparsedCliCommand(
   }
   if (argv[SUBCOMMAND_INDEX] === 'session' && argv[ACTION_INDEX] === 'unlink-pr') {
     if (argv.length !== SUBCOMMAND_ARGUMENT_INDEX + 1) {
-      process.stderr.write(
+      writeErrorText(
         `Usage: ${productRuntime.config.identity.cliName} session unlink-pr <supervised-id>\n`,
       );
       process.exitCode = 1;
@@ -398,7 +404,7 @@ export async function runPreparsedCliCommand(
         const result = await secureOwnerControl({ productRuntime, root: supervisedRoot, id, command: 'unlink-pr', fields: {} });
         if (result.status !== 'unlinked') throw new Error('The secure runtime did not confirm PR unlink.');
       } else await unlinkSupervisedPr(id, supervisedRoot);
-      process.stdout.write(`Unlinked PR from supervised session ${id}.\n`);
+      writeText(`Unlinked PR from supervised session ${id}.\n`);
       process.exitCode = 0;
     } catch (error) {
       writeTerminalError(error, 'Unable to unlink supervised session PR.');
@@ -535,8 +541,9 @@ export async function runPreparsedCliCommand(
             workspace === canonicalDirectory(cwd) ? options : { productRuntime },
           )
         ).status === 'trusted',
-      stdout: (text) => process.stdout.write(text),
-      stderr: (text) => process.stderr.write(forTerminal(text)),
+      stdout: writeText,
+      stderr: writeErrorText,
+      json: (text) => writeForProgram('json-result', text),
     });
     return true;
   }
@@ -545,20 +552,20 @@ export async function runPreparsedCliCommand(
   if (argv[SUBCOMMAND_INDEX] === 'secure') {
     process.exitCode = await runSecureCommand(argv.slice(ACTION_INDEX), {
       productRuntime,
-      stdout: (text) => process.stdout.write(text),
-      stderr: (text) => process.stderr.write(forTerminal(text)),
+      stdout: writeText,
+      stderr: writeErrorText,
     });
     return true;
   }
   if (productSecureMode(productRuntime) && argv[SUBCOMMAND_INDEX] === 'session' && argv[ACTION_INDEX] === 'start') {
     const start = parseStartArgs(argv.slice(SUBCOMMAND_ARGUMENT_INDEX));
     if (start === undefined) {
-      process.stderr.write(START_USAGE.replaceAll('{{cli}}', productRuntime.config.identity.cliName));
+      writeErrorText(START_USAGE.replaceAll('{{cli}}', productRuntime.config.identity.cliName));
       process.exitCode = 1;
       return true;
     }
     if (start.grantFiles.length > 0 || start.port !== undefined || start.trustedProxies.length > 0) {
-      process.stderr.write('External event grants are not available in secure mode.\n');
+      writeErrorText('External event grants are not available in secure mode.\n');
       process.exitCode = 1;
       return true;
     }
@@ -576,7 +583,7 @@ export async function runPreparsedCliCommand(
         surface: 'serve',
       });
       if (start.restricted || access.status === 'restricted') {
-        process.stderr.write(`${formatHeadlessRestrictedNotice(productRuntime.layout.projectSettingsPaths)}\n`);
+        writeErrorText(`${formatHeadlessRestrictedNotice(productRuntime.layout.projectSettingsPaths)}\n`);
       }
       const sources = createInitialCliWorkspaceSettingsSources(cwd, productRuntime,
         start.restricted ? createRestrictedWorkspaceProjectAccess('untrusted', cwd) : access);
@@ -588,7 +595,7 @@ export async function runPreparsedCliCommand(
         ...(start.name === undefined ? {} : { name: start.name }),
         ...(start.restricted ? { restricted: true } : {}),
       });
-      process.stdout.write(`Supervised session: ${launched.id}\n`);
+      writeText(`Supervised session: ${launched.id}\n`);
     } catch (error) {
       writeTerminalError(error, 'Supervised session could not start.');
       process.exitCode = 1;
@@ -623,8 +630,8 @@ export async function runPreparsedCliCommand(
       settingsSources: composition.settingsSources,
       env: productRuntime.environment,
       productRuntime,
-      stdout: (text) => process.stdout.write(text),
-      stderr: (text) => process.stderr.write(forTerminal(text)),
+      stdout: writeText,
+      stderr: writeErrorText,
     });
     return true;
   }
@@ -635,8 +642,8 @@ export async function runPreparsedCliCommand(
       settingsSources: composition.settingsSources,
       env: productRuntime.environment,
       approvalStore: resolveMcpApprovalStore(options.mcpApprovalStore, productRuntime),
-      stdout: (text) => process.stdout.write(text),
-      stderr: (text) => process.stderr.write(forTerminal(text)),
+      stdout: writeText,
+      stderr: writeErrorText,
     });
     return true;
   }
@@ -645,7 +652,7 @@ export async function runPreparsedCliCommand(
     // Help reads no saved session, so it is answered before any session store is composed.
     const help = usageHelpFor(usageArgs, productRuntime.config.identity.cliName);
     if (help !== undefined) {
-      process.stdout.write(help);
+      writeText(help);
       process.exitCode = 0;
       return true;
     }
@@ -698,7 +705,7 @@ export async function runPreparsedCliCommand(
   if (argv[SUBCOMMAND_INDEX] === 'session' && argv[ACTION_INDEX] === 'start') {
     const start = parseStartArgs(argv.slice(SUBCOMMAND_ARGUMENT_INDEX));
     if (start === undefined) {
-      process.stderr.write(
+      writeErrorText(
         START_USAGE.replaceAll('{{cli}}', productRuntime.config.identity.cliName),
       );
       process.exitCode = 1;
@@ -740,7 +747,7 @@ export async function runPreparsedCliCommand(
         surface: 'serve',
       });
       if (start.restricted || composition.projectAccess.status === 'restricted') {
-        process.stderr.write(
+        writeErrorText(
           `${formatHeadlessRestrictedNotice(productRuntime.layout.projectSettingsPaths)}\n`,
         );
       }
@@ -760,7 +767,7 @@ export async function runPreparsedCliCommand(
         ...(start.restricted ? { restricted: true } : {}),
         ...(grants.length > 0 && eventEndpoint !== undefined ? { grants, eventEndpoint } : {}),
       });
-      process.stdout.write(`Supervised session: ${id}\n`);
+      writeText(`Supervised session: ${id}\n`);
     } catch (error) {
       writeTerminalError(error, 'Supervised session could not start.');
       process.exitCode = 1;

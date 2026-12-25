@@ -1,48 +1,36 @@
 /**
  * ITerminalOutput implementation for print mode (-p).
  *
- * Writes to stdout/stderr directly. The readline-based prompt and select are
- * only invoked if the agent triggers a permission-gated tool, which is rare in
- * one-shot print mode but must still work correctly.
+ * What it writes is for a person, but for `write`, which a command gives the JSON it was asked for.
+ * The readline-based prompt and select are only invoked if the agent triggers a permission-gated tool,
+ * which is rare in one-shot print mode but must still work correctly.
  */
 
-import * as readline from 'node:readline';
-
-import { forTerminal, writeErrorLine } from './terminal-error.js';
+import { askOnTerminal, writeErrorLine, writeText } from './terminal-output/for-person.js';
+import { writeForProgram } from './terminal-output/for-program.js';
 
 import type { ITerminalOutput, ISpinner } from '@robota-sdk/agent-core';
 
 export class PrintTerminal implements ITerminalOutput {
   write(text: string): void {
-    process.stdout.write(text);
+    writeForProgram('json-result', text);
   }
   writeLine(text: string): void {
-    process.stdout.write(`${forTerminal(text)}\n`);
+    writeText(`${text}\n`);
   }
   writeMarkdown(md: string): void {
-    process.stdout.write(md);
+    writeText(md);
   }
   writeError(text: string): void {
     writeErrorLine(text);
   }
   prompt(question: string): Promise<string> {
-    return new Promise<string>((resolve) => {
-      const rl = readline.createInterface({
-        input: process.stdin,
-        output: process.stdout,
-        terminal: false,
-        historySize: 0,
-      });
-      rl.question(question, (answer) => {
-        rl.close();
-        resolve(answer);
-      });
-    });
+    return askOnTerminal(question, { plain: true });
   }
   async select(options: string[], initialIndex = 0): Promise<number> {
     for (let i = 0; i < options.length; i++) {
       const marker = i === initialIndex ? '>' : ' ';
-      process.stdout.write(`  ${marker} ${i + 1}) ${options[i]}\n`);
+      writeText(`  ${marker} ${i + 1}) ${options[i]}\n`);
     }
     const answer = await this.prompt(
       `  Choose [1-${options.length}] (default: ${options[initialIndex]}): `,

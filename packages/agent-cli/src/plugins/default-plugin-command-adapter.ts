@@ -21,7 +21,7 @@ import type {
   TPluginInstallScope,
 } from '@robota-sdk/agent-interface/command';
 import { productPluginDirectories } from '../product/plugin-paths.js';
-import { writeErrorLine } from '../terminal-error.js';
+import { writeErrorLine } from '../terminal-output/for-person.js';
 
 interface IPluginServices {
   readonly projectPluginsDir: string;

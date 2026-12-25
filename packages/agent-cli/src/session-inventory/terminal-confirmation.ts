@@ -1,6 +1,6 @@
 import { isYes } from '../remote-control/operator-approval.js';
 import { openSecureTerminal } from '../secure/secure-terminal.js';
-import { forTerminal } from '../terminal-error.js';
+import { forTerminal } from '../terminal-output/for-person.js';
 
 import type { ISecretTerminalSession } from '../devices/secret-terminal.js';
 

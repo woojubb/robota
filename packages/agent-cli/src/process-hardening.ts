@@ -49,11 +49,17 @@ export interface IProcessHardeningOptions {
   readonly koffi?: IProcessHardeningKoffi;
 }
 
+/** The process whose signal is held. */
+interface IInspectorSignalTarget {
+  listenerCount(signal: 'SIGUSR1'): number;
+  on(signal: 'SIGUSR1', listener: () => void): unknown;
+}
+
 export interface IInspectorSignalOptions {
   readonly platform?: NodeJS.Platform;
   /** `process.versions.bun`: set when the process runs on Bun. */
   readonly bun?: string;
-  readonly target?: Pick<NodeJS.Process, 'listenerCount' | 'on'>;
+  readonly target?: IInspectorSignalTarget;
 }
 
 /**
@@ -113,6 +119,12 @@ export function denyDebuggerAttachOnMacos(options: IProcessHardeningOptions = {}
 /** Does nothing: being installed is what keeps Node from opening the inspector on SIGUSR1. */
 function holdInspectorSignal(): void {}
 
+/** This process, as far as its signals go. */
+const thisProcess: IInspectorSignalTarget = {
+  listenerCount: (signal) => process.listenerCount(signal),
+  on: (signal, listener) => process.on(signal, listener),
+};
+
 /**
  * Keeps SIGUSR1 from opening the Node inspector for the life of the process, and returns whether the
  * signal is held. Not under Bun, whose SIGUSR1 opens no inspector (with no listener it ends the
@@ -121,7 +133,7 @@ function holdInspectorSignal(): void {}
  * is left, the signal ends the process.
  */
 export function keepInspectorClosedOnSignal(options: IInspectorSignalOptions = {}): boolean {
-  const { platform = process.platform, bun = process.versions.bun, target = process } = options;
+  const { platform = process.platform, bun = process.versions.bun, target = thisProcess } = options;
   if (platform === 'win32' || bun !== undefined) return false;
   try {
     if (target.listenerCount('SIGUSR1') === 0) target.on('SIGUSR1', holdInspectorSignal);

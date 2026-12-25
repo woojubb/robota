@@ -23,7 +23,7 @@ import { createProcessMarkers } from '@robota-sdk/agent-os/node-lock';
 import { isSafeSessionId } from '@robota-sdk/agent-session';
 import { SESSION_CLAIMS_DIRECTORY } from '@robota-sdk/agent-session/node';
 
-import { forTerminal, nameForTerminal } from '../terminal-error.js';
+import { nameForTerminal, writeErrorText, writeText } from '../terminal-output/for-person.js';
 import { confirmAtTerminal } from './terminal-confirmation.js';
 
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
@@ -97,9 +97,8 @@ export async function runSessionReleaseCommand(
   argv: readonly string[],
   options: ISessionReleaseCommandOptions,
 ): Promise<number> {
-  const write = options.write ?? ((text: string) => void process.stdout.write(forTerminal(text)));
-  const writeError =
-    options.writeError ?? ((text: string) => void process.stderr.write(forTerminal(text)));
+  const write = options.write ?? writeText;
+  const writeError = options.writeError ?? writeErrorText;
   const { cliName } = options;
   if (argv.length === 1 && (argv[0] === '--help' || argv[0] === '-h')) {
     write(USAGE(cliName));

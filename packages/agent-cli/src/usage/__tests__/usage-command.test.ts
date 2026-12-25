@@ -138,6 +138,7 @@ describe('test-product usage', () => {
 
     expect(result).toEqual({
       exitCode: 1,
+      format: 'text',
       stdout: '',
       stderr: 'Invalid --period value: 14d (expected 7d or 30d)\n',
     });

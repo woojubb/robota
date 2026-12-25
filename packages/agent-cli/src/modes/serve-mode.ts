@@ -77,7 +77,8 @@ import {
   areSessionLoopsDisabled,
   createLoopDefaultPromptResolver,
 } from '../startup/loop-options.js';
-import { forTerminal, writeErrorLine } from '../terminal-error.js';
+import { writeErrorLine, writeErrorText, writeText } from '../terminal-output/for-person.js';
+import { writeForProgram } from '../terminal-output/for-program.js';
 import type {
   IAgentConfig,
   TProviderDefinition,
@@ -628,11 +629,11 @@ export async function runServeMode(opts: IServeModeOptions): Promise<void> {
     // its launcher shows whatever it wrote to stderr as the reason of a start that failed.
     const webSocketPort = /^ws:\/\/127\.0\.0\.1:(\d+)/u.exec(opts.getMonitorWsUrl?.() ?? '')?.[1];
     if (webSocketPort !== undefined && args.supervisedSessionId === undefined) {
-      process.stderr.write(`${webSocketListeningLine(Number(webSocketPort))}\n`);
+      writeForProgram('launcher-log', `${webSocketListeningLine(Number(webSocketPort))}\n`);
     }
     const observerPort = opts.observer?.boundPort();
     if (observerPort !== undefined) {
-      process.stderr.write(`Observer listening on ws://127.0.0.1:${observerPort} (read-only)\n`);
+      writeErrorText(`Observer listening on ws://127.0.0.1:${observerPort} (read-only)\n`);
     }
     // Started before anything waits on the host, so a port that cannot be served fails the start
     // instead of leaving a runtime its HTTP clients cannot reach.
@@ -649,7 +650,7 @@ export async function runServeMode(opts: IServeModeOptions): Promise<void> {
               writeErrorLine(`HTTP API stream failed: ${error.message}`);
             },
             onRefusal: (record) => {
-              process.stderr.write(
+              writeErrorText(
                 `HTTP API refused: ${record.refusal} (${record.remote}${record.throttled ? ', throttled' : ''})\n`,
               );
             },
@@ -662,7 +663,7 @@ export async function runServeMode(opts: IServeModeOptions): Promise<void> {
           `HTTP API could not be served on ${opts.http.remote?.host ?? '127.0.0.1'}:${opts.http.port}: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
-      process.stderr.write(
+      writeErrorText(
         opts.http.remote !== undefined
           ? `HTTP API listening on ${httpEndpoint.listening} for ${httpEndpoint.url}; authorization server: ${opts.http.remote.issuer}\n`
           : `HTTP API served at ${httpEndpoint.url}\n`,
@@ -689,11 +690,11 @@ export async function runServeMode(opts: IServeModeOptions): Promise<void> {
           monitorUi = await startListener(SECURE_SURFACES['serve-monitor'], productSecureMode(opts.productRuntime), () =>
             startMonitorUiServer(webRoot, wsUrl, opts.productRuntime),
           );
-          process.stdout.write(servedAtMessage(monitorUi.url, opts.productRuntime));
-          process.stdout.write(`Monitor access code: ${monitorUi.accessCode}\n`);
+          writeText(servedAtMessage(monitorUi.url, opts.productRuntime));
+          writeText(`Monitor access code: ${monitorUi.accessCode}\n`);
           openInBrowser(monitorUi.url);
         } else if (!webRoot) {
-          process.stderr.write(
+          writeErrorText(
             `${opts.productRuntime.config.identity.displayName} web assets not found (dist/web) — run a full CLI build.\n`,
           );
         }
@@ -747,7 +748,7 @@ export async function runServeMode(opts: IServeModeOptions): Promise<void> {
             process.exitCode = code;
           },
           writeError: (message) => {
-            process.stderr.write(forTerminal(message));
+            writeErrorText(message);
           },
         },
         settle,

@@ -27,7 +27,7 @@ import { productProviderDefinitions } from '../../product/provider-definitions.j
 import { askServeOpenTrustQuestion } from '../headless-serve-trust-prompt.js';
 import { formatHeadlessWorkspaceTrustError } from '../workspace-trust-admission.js';
 import { runWorkspaceTrustCommand } from '../workspace-trust-command.js';
-import { forTerminal } from '../../terminal-error.js';
+import { forTerminal } from '../../terminal-output/for-person.js';
 import { approveTestWorkspace } from '../../__tests__/helpers/approve-test-workspace.js';
 import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import { makeCanonicalTempDir } from '../../__tests__/helpers/temporary-directory.js';

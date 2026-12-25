@@ -7,7 +7,7 @@ import { SECURE_SURFACES, startListener } from '@robota-sdk/agent-local-host';
 import { productSecureMode } from '../product/session-sealing.js';
 import { loadOrgPolicy } from '@robota-sdk/agent-framework/node';
 import { userLocalStorageRoot, userPaths } from '../product/user-paths.js';
-import { writeErrorLine } from '../terminal-error.js';
+import { writeErrorLine } from '../terminal-output/for-person.js';
 
 import type {
   ICredentialKey,

@@ -181,7 +181,7 @@ describe('buildCommandSetup gives the commands their host ports', () => {
     expect(JSON.parse(lines.join(''))).toMatchObject({ root: userLocalStorageRoot(runtime) });
   });
 
-  it('the `user-local` subcommand prints its result as it is, for the program that parses it', async () => {
+  it('the `user-local` subcommand prints JSON as it is, for the program that parses it, and text without control characters', async () => {
     const written = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
     onTestFinished(() => written.mockRestore());
     const summary = 'Open \u009d the\u0085panel';
@@ -198,6 +198,13 @@ describe('buildCommandSetup gives the commands their host ports', () => {
     await run(['inspect', 'view-preference', 'raw'], { format: 'json' });
 
     expect(JSON.stringify(JSON.parse(written.mock.calls.join('')))).toContain(summary);
+    written.mockClear();
+
+    await run(['inspect', 'view-preference', 'raw'], {});
+
+    const shown = written.mock.calls.join('');
+    expect(shown).toContain('Open');
+    expect(shown).not.toMatch(/[\u0085\u009d]/u);
   });
 
   it('/git reads a real repository', async () => {

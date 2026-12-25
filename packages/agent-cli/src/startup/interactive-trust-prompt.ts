@@ -4,13 +4,12 @@ import type { ICliRuntimeContext } from '../product/runtime-context.js';
  * headless refusal tells a run with no one to ask. It asks before anything from the project is
  * composed, so "no" starts Restricted and "yes" starts Trusted, with no restart.
  */
-import { createInterface } from 'node:readline/promises';
 
 import { createBrokeredWorkspaceTrust } from './workspace-root-broker-composition.js';
 import { formatProjectContributionPreview } from './project-contribution-preview.js';
 
 import { subcommandWord, type IParsedCliArgs } from '../utils/cli-args.js';
-import { forTerminal, nameForTerminal } from '../terminal-error.js';
+import { askOnTerminal, nameForTerminal, writeText } from '../terminal-output/for-person.js';
 import type { TWorkspaceProjectAccess } from '@robota-sdk/agent-framework';
 
 /** States a grant can change. A directory outside Git has no identity to grant, and a store that
@@ -61,13 +60,8 @@ export interface IInteractiveTrustPromptOptions {
 }
 
 async function confirmOnTerminal(question: string): Promise<boolean> {
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  try {
-    const answer = (await rl.question(question)).trim().toLowerCase();
-    return answer === 'y' || answer === 'yes';
-  } finally {
-    rl.close();
-  }
+  const answer = (await askOnTerminal(question)).trim().toLowerCase();
+  return answer === 'y' || answer === 'yes';
 }
 
 /** Whether a person can be asked about this workspace: it is not trusted, and a grant could change that. */
@@ -127,7 +121,7 @@ export async function askToTrustWorkspace(
 ): Promise<TWorkspaceProjectAccess> {
   if (!options.interactive || options.accessFixed) return access;
   if (!canAskToTrust(access)) return access;
-  const write = options.write ?? ((text: string) => void process.stdout.write(forTerminal(text)));
+  const write = options.write ?? writeText;
   let approval: Awaited<ReturnType<typeof prepareWorkspaceTrustApproval>> | undefined;
   if (options.grant === undefined) {
     try {

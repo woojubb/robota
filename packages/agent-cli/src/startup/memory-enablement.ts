@@ -16,6 +16,8 @@ import { join } from 'node:path';
 import { WorkspaceAuthorityRequiredError } from '@robota-sdk/agent-framework';
 import { supportsWorkspaceProjectMutation } from '@robota-sdk/agent-framework/node';
 
+import { writeErrorText } from '../terminal-output/for-person.js';
+
 import type {
   IMemoryBudget,
   IMemoryStore,
@@ -168,11 +170,6 @@ export function resolveMemorySurfaceOptions(inputs: {
   return options;
 }
 
-
-function writeToStderr(message: string): void {
-  process.stderr.write(message);
-}
-
 /**
  * Print a concise, one-time (per process) enable notice to stderr: what is captured, where it is stored,
  * and how to disable. Best-effort — never throws, and a no-op after the first call.
@@ -180,7 +177,7 @@ function writeToStderr(message: string): void {
 export function printMemoryEnableNoticeOnce(
   cwd: string,
   runtime: ICliRuntimeContext,
-  write: (message: string) => void = writeToStderr,
+  write: (message: string) => void = writeErrorText,
 ): void {
   const storePath = join(cwd, runtime.layout.projectStateDirectories.memory);
   write(
@@ -193,7 +190,7 @@ export function printMemoryEnableNoticeOnce(
 function printMemoryUnavailableNoticeOnce(
   platform: NodeJS.Platform,
   runtime: ICliRuntimeContext,
-  write: (message: string) => void = writeToStderr,
+  write: (message: string) => void = writeErrorText,
 ): void {
   write(
     `Memory is OFF: project memory is kept in ${runtime.layout.projectStateDirectories.memory}, and on this host ` +

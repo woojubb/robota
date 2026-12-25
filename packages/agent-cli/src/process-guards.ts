@@ -13,7 +13,7 @@
  * own promises; this boundary is the last resort, not the primary handler.
  */
 
-import { forTerminal } from './terminal-error.js';
+import { writeErrorText } from './terminal-output/for-person.js';
 
 /** The surface the guards need from the live TUI channel. */
 export interface IGuardableChannel {
@@ -76,7 +76,7 @@ function routeProcessError(error: Error, source: string): void {
     // allow-fallback: this guard IS the last-resort boundary — if rendering into the session itself fails, stderr below is the only remaining surface
     /* fall through to stderr */
   }
-  process.stderr.write(`\n[${guardDiagnosticName}] ${source}: ${forTerminal(error.message)}\n`);
+  writeErrorText(`\n[${guardDiagnosticName}] ${source}: ${error.message}\n`);
 }
 
 /**

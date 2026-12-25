@@ -19,7 +19,7 @@ import type { ICliRuntimeContext } from '../product/runtime-context.js';
 import type { IStartCliOptions } from './command-setup.js';
 import type { ICliWorkspaceSources } from './workspace-project-composition.js';
 import { subcommandWord, type IParsedCliArgs } from '../utils/cli-args.js';
-import { writeTerminalError } from '../terminal-error.js';
+import { writeTerminalError } from '../terminal-output/for-person.js';
 import type { TProviderDefinition, ITerminalOutput } from '@robota-sdk/agent-core';
 import type { IOrgPolicy, IProviderConnectionHost } from '@robota-sdk/agent-framework';
 

@@ -29,7 +29,6 @@ import { SecretInputCancelled } from '../devices/secret-terminal.js';
 import { writeProductMigrationMarker } from '../product/process-presence.js';
 import { productSecureMode, secureConversationsUnavailable } from '../product/session-sealing.js';
 import { userPaths } from '../product/user-paths.js';
-import { createInterface } from 'node:readline/promises';
 import { listSupervisedSessions, resolveSupervisedDirectory } from '../session-inventory/supervised-session-control.js';
 import { KeyHolder, SealingKeyMismatchError, lockSupervisedSession, writeProductConversationMode } from '@robota-sdk/agent-local-host';
 import { KeyringStoreError, createKeyringFileStore, type IKeyringStore } from '@robota-sdk/agent-local-host';
@@ -58,6 +57,7 @@ import {
   type ISecureMigrateOptions,
 } from './secure-migrate.js';
 import { openSecureTerminal } from './secure-terminal.js';
+import { askOnTerminal } from '../terminal-output/for-person.js';
 
 import type { ISecretTerminalSession } from '../devices/secret-terminal.js';
 
@@ -230,16 +230,9 @@ async function runDisable(options: ISecureCommandOptions): Promise<number> {
     options.stderr(`\`${runtime.vocabulary.cliName} secure disable\` needs an interactive terminal.\n`);
     return EXIT_FAILED;
   }
-  const answer = options.confirm === undefined
-    ? await (async (): Promise<string> => {
-        const prompt = createInterface({ input: process.stdin, output: process.stderr });
-        try {
-          return await prompt.question('Turn off secure conversations? New conversations will be saved in plaintext. [y/N] ');
-        } finally {
-          prompt.close();
-        }
-      })()
-    : await options.confirm('Turn off secure conversations? New conversations will be saved in plaintext. [y/N] ');
+  const answer = await (options.confirm ?? ((question) => askOnTerminal(question, { on: 'stderr' })))(
+    'Turn off secure conversations? New conversations will be saved in plaintext. [y/N] ',
+  );
   if (!/^y(es)?$/iu.test(answer.trim())) {
     options.stderr('Cancelled. Secure conversations remain on.\n');
     return EXIT_FAILED;

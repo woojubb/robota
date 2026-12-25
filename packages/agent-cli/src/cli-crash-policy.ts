@@ -1,6 +1,7 @@
 import { runProcessEndNow } from '@robota-sdk/agent-core/node';
 
 import { areTuiProcessGuardsActive, classifyUncaughtException } from './process-guards.js';
+import { writeErrorText } from './terminal-output/for-person.js';
 
 let uninstall: (() => void) | undefined;
 let diagnosticName = 'CLI';
@@ -23,7 +24,7 @@ export function installCliCrashPolicy(cliName: string): () => void {
   const onException = (error: Error): void => {
     const decision = classifyUncaughtException(error, areTuiProcessGuardsActive());
     if (decision === 'ime-hint') {
-      process.stderr.write(formatCliImeHint(diagnosticName));
+      writeErrorText(formatCliImeHint(diagnosticName));
       return;
     }
     if (decision === 'guard-owned') return;

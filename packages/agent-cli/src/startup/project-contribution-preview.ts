@@ -5,7 +5,7 @@ import { listFrameworkProjectContributionPaths } from '@robota-sdk/agent-framewo
 import { inspectPreTrustProjectPaths } from '@robota-sdk/agent-framework/node';
 import { canonicalDirectory } from '@robota-sdk/agent-local-host';
 
-import { nameForTerminal } from '../terminal-error.js';
+import { nameForTerminal } from '../terminal-output/for-person.js';
 import { projectOutputStyleDirectories } from './output-style-sources.js';
 
 import type { IProjectContributionPath, IWorkspaceIdentity } from '@robota-sdk/agent-framework';

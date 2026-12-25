@@ -1,4 +1,5 @@
 import { printable } from '../remote-control/operator-approval.js';
+import { writeErrorText } from '../terminal-output/for-person.js';
 
 /** How long a mode waits for a session to shut down before it leaves it. */
 const SHUTDOWN_TIMEOUT_MS = 5000;
@@ -53,7 +54,7 @@ export async function shutdownSession(
       }),
     ]);
     if (!finished) {
-      process.stderr.write(
+      writeErrorText(
         `${surface}: left ${nameOf(session)} before its shutdown had finished, after ` +
           `${SHUTDOWN_TIMEOUT_MS / 1000} seconds. A hook or turn of it may still be running, and the ` +
           'end of that turn may not be saved.\n',
@@ -79,6 +80,6 @@ export async function shutdownFailedSession(
     await shutdownSession(session, message, surface, startTimer);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    process.stderr.write(`${surface}: ${nameOf(session)} did not shut down: ${reported(reason)}\n`);
+    writeErrorText(`${surface}: ${nameOf(session)} did not shut down: ${reported(reason)}\n`);
   }
 }

@@ -88,10 +88,10 @@ function createWithoutRestart(adapters: ICommandHostAdapters): TWithoutRestart {
   let restore = (): void => {};
   return async (change) => {
     if (underWay === 0) {
-      const { process } = adapters;
-      adapters.process = process && { ...process, requestRestart: () => {} };
+      const host = adapters.process;
+      adapters.process = host && { ...host, requestRestart: () => {} };
       restore = () => {
-        adapters.process = process;
+        adapters.process = host;
       };
     }
     underWay += 1;
