@@ -98,11 +98,11 @@ describe.runIf(process.platform === 'linux')('fork restores conversation context
 });
 
 /**
- * The persisted `systemPrompt` stops being a dead field: `loadSessionRecord` reads
- * it back as `restoredSystemPrompt`, and a FORK initialised from the record answers under that exact
- * string. Driven through REAL sessions (the scripted harness, a real `NodeSessionStore`), on every
- * platform: the fixture above needs the Linux-only project mutation, this one does not. RED with the
- * restore read removed — the fork then rebuilds its prompt and the sentinel never reaches it.
+ * `loadSessionRecord` reads the persisted `systemPrompt` back as `restoredSystemPrompt`, and a FORK
+ * initialised from the record answers under that exact string. Driven through REAL sessions (the
+ * scripted harness, a real `NodeSessionStore`), on every platform: the fixture above needs the
+ * Linux-only project mutation, this one does not. Without the restore read the fork would rebuild
+ * its prompt and the sentinel would never reach it.
  */
 describe('a fork inherits the persisted system prompt', () => {
   const SENTINEL = 'PARENT ASSEMBLED PROMPT — fork sentinel';

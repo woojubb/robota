@@ -4,9 +4,10 @@
  * The settings schema accepts `prompt`, `agent` and `guardrail` hook definitions, but their
  * executors exist only when the embedder supplies `providerFactory`, `sessionFactory` or
  * `guardrails` to `createSession` — options no settings file can express. Such a config validates,
- * and since PreToolUse fails closed on an unregistered executor, unrefused it would deny every tool
- * call in the session and in every child-process subagent. Loud, but late, and after the product
- * has told the user the config is valid.
+ * and since PreToolUse fails closed on an unregistered executor, unrefused, a PreToolUse hook of
+ * such a type would deny every tool call its matcher covers, in the session and in every
+ * child-process subagent. Loud, but late, and after the product has told the user the config is
+ * valid.
  *
  * The schema is not the place to refuse: `guardrail` parses precisely so a settings
  * file can declare it for an embedder that registers guardrails. Only the composition root knows both

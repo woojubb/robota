@@ -564,7 +564,7 @@ describe('sessionParticipant: approval waits and checkpoints', () => {
     await lease.release();
   });
 
-  // The default in-process journal never freed a settled execution's records. Once this
+  // The default in-process journal must free a settled execution's records. Once this
   // resume settles with no wait parked, the parked execution's records (message arrays included)
   // must be gone from the module-level store the default journal used underneath.
   it('drops the parked execution journal records once the resume settles', async () => {

@@ -235,10 +235,10 @@ describe('loadConfig', () => {
   });
 
   it('a project deny rule does not remove a user-global deny rule', async () => {
-    // The repository's settled combine rule, applied at the one site that disagreed:
-    // `agent-core`'s applyPresetToolLists says "the denylist UNIONS — a denial is not weakened by a
-    // later layer that forgot to repeat it", and settings-layer merging did exactly that weakening.
-    // A project layer declaring ANY deny dropped every deny the user had configured.
+    // The combine rule `agent-core`'s applyPresetToolLists states: "the denylist UNIONS — a denial
+    // is not weakened by a later layer that forgot to repeat it". Merging settings layers by
+    // replacement would let a project layer declaring ANY deny drop every deny the user had
+    // configured.
     writeJson(join(userDir, 'settings.json'), {
       permissions: { deny: ['Bash(rm -rf *)'] },
     });

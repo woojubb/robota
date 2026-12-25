@@ -72,7 +72,7 @@ describe('action inputs must never reach a shell', () => {
     expect(args[args.indexOf('--max-turns') + 1]).toBe('3; touch /tmp/nope');
   });
 
-  it('CONTROL: the same arguments joined into one shell string do execute the payload', () => {
+  it('CONTROL: the arguments and the task joined into one shell string do execute the payload', () => {
     // Pins WHY no input here goes through a shell. If this ever stops reproducing, the threat model
     // changed and the reasoning above should be revisited rather than silently trusted.
     execSync(['echo', ...buildCliArgs(ARGS), PAYLOAD].join(' '), {

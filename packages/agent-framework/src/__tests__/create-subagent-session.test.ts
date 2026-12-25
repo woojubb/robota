@@ -355,7 +355,7 @@ describe('createSubagentSession', () => {
       cwd: SUBAGENT_ROOT,
       roleModels: {
         planner: [
-          { provider: 'openai', model: 'o3' }, // primary — foreign provider, skipped in v1
+          { provider: 'openai', model: 'o3' }, // primary — foreign provider, skipped
           { provider: 'anthropic', model: 'claude-opus-4-5' }, // matches parent provider
         ],
       },

@@ -180,9 +180,9 @@ describe('NodeSessionLogSink', () => {
 
 describe('the store root the host declares it owns', () => {
   it('a root left at 0755 by an older version is tightened with the sessions directory', () => {
-    // The leaf was 0700 and the directory above it was not, on exactly the path
-    // the change says matters most — the restricted-workspace fallback, where no settings or
-    // device-store write ever runs to tighten the root on the session store's behalf.
+    // A sessions directory at 0700 is not enough under a root that is not. It matters most on the
+    // restricted-workspace fallback, where no settings or device-store write ever runs to tighten
+    // the root on the session store's behalf.
     const owned = join(root, 'store-root');
     mkdirSync(owned);
     chmodSync(owned, 0o755);

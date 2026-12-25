@@ -32,7 +32,7 @@ function collectSourceFiles(dir: string): string[] {
 }
 
 describe('repo-process neutrality', () => {
-  it('framework source carries no ConversationAgent repo-process literals', () => {
+  it("framework source carries none of this repository's process literals", () => {
     const offenders: string[] = [];
     for (const file of collectSourceFiles(SRC_ROOT)) {
       const content = readFileSync(file, 'utf8');
