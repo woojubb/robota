@@ -218,7 +218,7 @@ describe('requests the approver never sees', () => {
 
 describe('requests still waiting on the approver', () => {
   /** An agent that asks twice at once and records both answers before it ends its turn. */
-  function askingTwice() {
+  function askingTwice(endTurn: Promise<void> = Promise.resolve()) {
     const answers: unknown[] = [];
     const answered = deferred();
     const fake = createFakeAgent({
@@ -235,6 +235,7 @@ describe('requests still waiting on the approver', () => {
         ]);
         answers.push(...both);
         answered.resolve();
+        await endTurn;
         return { stopReason: 'cancelled' };
       },
     });
@@ -256,9 +257,11 @@ describe('requests still waiting on the approver', () => {
   }
 
   it('cancels every pending request, aborts the signal and ignores a late answer on a host abort', async () => {
-    const { fake, answers, answered } = askingTwice();
+    // The agent keeps its turn open, so the connection outlives the late answers.
+    const { fake, answers, answered } = askingTwice(deferred().promise);
     const { approver, signals, lateAnswers, asked } = pendingApprover();
-    const lease = await openLease(fake, { approver });
+    // Only the release ends the wait for that turn.
+    const lease = await openLease(fake, { approver, cancelGraceMs: 2_147_483_647 });
     const controller = new AbortController();
     const reason = new Error('the host stopped this run');
     const turn = settled(
@@ -277,9 +280,21 @@ describe('requests still waiting on the approver', () => {
     expect(signals.every((signal) => signal.aborted)).toBe(true);
 
     for (const answer of lateAnswers) answer('allow');
-    await flush();
-    expect(answers).toHaveLength(2);
-    expect(outcomeOf(answers[0])).toEqual({ outcome: 'cancelled' });
+    // Anything the late answers made the client write reaches the agent before this round trip ends.
+    await fake.peer()!.request('session/request_permission', {
+      sessionId: 'fake-session-1',
+      toolCall: { toolCallId: 'sync' },
+      options: [rejectOnce],
+    });
+    const written = fake.wire.flatMap((message) =>
+      message.result ? [outcomeOf(message.result)] : [],
+    );
+    expect(written).toEqual([
+      { outcome: 'cancelled' },
+      { outcome: 'cancelled' },
+      // The round trip's own request, refused because the turn has ended.
+      { outcome: 'cancelled' },
+    ]);
     await lease.release();
   });
 
