@@ -66,8 +66,9 @@ extra dependency.
   fails ends it at once — and only then raises what the child saved, under a marker of its own, so
   neither this process nor another opens the record while the child may still write it. The result can
   come before that end, so the job's handle reports the end by itself (`released`), once this lease and
-  every watch kept for the child are let go. A job refused once its child exists is a handle that
-  rejects at once, never a throw, so that end is still reported. Queued
+  every watch kept for the child are let go, and once a stop has ended the child's descendants too. A
+  job refused once its child exists is a handle that rejects at once, never a throw, so that end is
+  still reported, and a job that fails on what its child sent stops that child. Queued
   fork jobs live only in the parent's memory (tasks are not persisted), so a parent that crashes
   loses them and a fresh fork is the way back. A composition with no registered session store fails
   such a job outright rather than starting it with an empty history. A follow-up accepted by a child

@@ -4,11 +4,13 @@
  *
  * The child is the real worker entry, its working directory a real one, and the test holds the hooks.
  */
+import { once } from 'node:events';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { openChildBeacon } from '@robota-sdk/agent-core/testing';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 
 import { createChildProcessSubagentRunnerFactory } from '../index.js';
 import { followFixtureSteps } from './fixture-steps.js';
@@ -170,6 +172,47 @@ it('runs the hooks of its session to their end when it is cancelled', async () =
   await job.handle.released;
 
   expect(job.ended('SessionEnd')).toBe(true);
+  expect(job.processWasGone).toEqual([true]);
+  expect(existsSync(job.worktree)).toBe(false);
+});
+
+// Windows has no signal a process can take its time over: a stop ends the whole tree by force.
+it.skipIf(process.platform === 'win32')(
+  'keeps the worktree of a cancelled job until what its worker started has ended too',
+  async () => {
+    const beacon = await openChildBeacon();
+    onTestFinished(() => beacon.close());
+    const job = startIsolatedJob({
+      environment: {
+        HOOKS_FIXTURE_HOLD_TURN: '1',
+        HOOKS_FIXTURE_DESCENDANT: `process.on('SIGTERM', () => undefined);${beacon.program}`,
+      },
+    });
+    const refused = expect(job.handle.result).rejects.toThrow('no longer needed');
+    const descendant = await beacon.next();
+    const workerGone = Promise.all([once(job.child, 'exit'), once(job.child, 'disconnect')]);
+
+    const cancelled = job.handle.cancel('no longer needed');
+    await refused;
+    await workerGone;
+    await descendant.answers();
+    expect(existsSync(job.worktree)).toBe(true);
+
+    descendant.release();
+    await cancelled;
+    await job.handle.released;
+    expect(existsSync(job.worktree)).toBe(false);
+  },
+);
+
+it('stops the worker of a job that failed on what it sent, so its worktree can go', async () => {
+  const job = startIsolatedJob({
+    environment: { HOOKS_FIXTURE_HOLD_TURN: '1', HOOKS_FIXTURE_MALFORMED: '1' },
+  });
+
+  await expect(job.handle.result).rejects.toThrow('malformed subagent worker message');
+  await job.handle.released;
+
   expect(job.processWasGone).toEqual([true]);
   expect(existsSync(job.worktree)).toBe(false);
 });

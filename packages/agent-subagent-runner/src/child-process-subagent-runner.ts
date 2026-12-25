@@ -364,8 +364,8 @@ export class ChildProcessSubagentRunner implements ISubagentRunner {
         logSealing !== 'plain' && { transcriptSealed: true as const }),
       result,
       released: result.then(
-        () => end.released,
-        () => end.released,
+        () => jobReleased(runtime, end),
+        () => jobReleased(runtime, end),
       ),
       cancel: async (reason?: string) => {
         // Dismiss a still-parked permission ask before anything else — the GUI must
@@ -536,6 +536,11 @@ export class ChildProcessSubagentRunner implements ISubagentRunner {
   }
 }
 
+/** Once the child is gone, and with it the descendants a stop of it had to end: they work where it did. */
+function jobReleased(runtime: IChildProcessRuntime, end: IChildEnd): Promise<void> {
+  return end.released.then(() => runtime.stopped);
+}
+
 /**
  * The handle of a job refused once its child exists: it rejects at once, and the child, which would
  * wait for a `start` that is never coming, is cancelled. A throw could not say when the child is gone,
@@ -553,7 +558,7 @@ function refusedAfterSpawn(
     taskId: runtime.job.taskId,
     ...(runtime.child.pid !== undefined && { pid: runtime.child.pid }),
     result,
-    released: end.released,
+    released: jobReleased(runtime, end),
     cancel: () => exited,
     send: createSendChannel(runtime.child),
   };
