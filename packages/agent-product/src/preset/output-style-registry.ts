@@ -53,11 +53,12 @@ function parseFrontmatter(
   fileName: string,
   content: string,
 ): { values: Record<string, string>; instructions: string } {
-  const lines = content.split('\n');
+  const lines = content.split(/\r?\n/);
   if (lines[0]?.trim() !== '---') {
     throw new Error('frontmatter: expected an opening --- marker');
   }
-  const values: Record<string, string> = {};
+  // Without a prototype, a key such as `constructor` is not taken for one already read.
+  const values: Record<string, string> = Object.create(null);
   let end = -1;
   for (let index = 1; index < lines.length; index += 1) {
     const line = lines[index]!;

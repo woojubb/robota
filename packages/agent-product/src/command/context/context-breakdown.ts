@@ -83,6 +83,7 @@ function extractFirstToolArg(argsJson: string): string {
   const parsed = parseToolCallArgs(argsJson);
   if (parsed === null) return '';
   const first = Object.values(parsed)[0];
+  if (first === undefined) return '';
   const raw = typeof first === 'string' ? first : JSON.stringify(first);
   return raw.length > TOOL_ARG_MAX_LEN ? `${raw.slice(0, TOOL_ARG_MAX_LEN)}…` : raw;
 }

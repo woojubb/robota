@@ -438,6 +438,31 @@ describe('createContextCommandModule', () => {
     expect(result?.message).toContain('Conversation history — 1 turn |');
   });
 
+  it('lists a tool that was called without arguments', async () => {
+    const history = [
+      createUserMessage('what is left?'),
+      createAssistantMessage(null, {
+        toolCalls: [
+          { id: 'call-1', type: 'function', function: { name: 'ListTasks', arguments: '{}' } },
+        ],
+      }),
+      createToolMessage('none', { toolCallId: 'call-1' }),
+    ];
+    const runtime = createTestSessionRuntime({
+      getContextState: () => CONTEXT_STATE,
+      getFullHistory: () => history.map(messageToHistoryEntry),
+      getHistory: () => history,
+    });
+    const context = createTestCommandHost({
+      overrides: { getSession: () => runtime, getContextState: () => CONTEXT_STATE },
+    });
+
+    const result = await createExecutor().execute('context', context, 'list');
+
+    expect(result?.success).toBe(true);
+    expect(result?.message).toMatch(/^ *ListTasks$/m);
+  });
+
   it('shows full context breakdown with empty sections when no references', async () => {
     const context = createCommandHostContext();
 
