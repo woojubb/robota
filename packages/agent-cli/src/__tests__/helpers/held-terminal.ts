@@ -52,7 +52,8 @@ export class HeldTerminal {
             taken();
           },
         }),
-        isTty(name) ? { isTTY: true, columns: 120, rows: 40 } : {},
+        // It has no width, so what is shown does not follow how long a path of the machine is.
+        isTty(name) ? { isTTY: true } : {},
       );
     const spies = [
       vi.spyOn(process, 'stdin', 'get').mockReturnValue(this.input as never),

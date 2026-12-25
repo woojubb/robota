@@ -6,7 +6,6 @@
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-import { writeProductConversationMode } from '@robota-sdk/agent-local-host';
 import { createRestrictedWorkspaceProjectAccess } from '@robota-sdk/agent-framework';
 import { withHoldReadClaim } from '@robota-sdk/agent-interface/session/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,7 +16,10 @@ import {
   type TWithoutAnAnswer,
 } from '../../__tests__/helpers/held-terminal.js';
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
-import { resolveRuntimeAgain } from '../../__tests__/helpers/secure-product-state.js';
+import {
+  enableSecureConversations,
+  resolveRuntimeAgain,
+} from '../../__tests__/helpers/secure-product-state.js';
 import { makeCanonicalTempDir } from '../../__tests__/helpers/temporary-directory.js';
 
 const { start, trust } = vi.hoisted(() => ({
@@ -231,8 +233,7 @@ describe('a question of a command that nobody answers', () => {
   });
 
   it('of `secure disable`, leaves secure conversations on', async () => {
-    mkdirSync(runtime.layout.userRoot, { recursive: true });
-    writeProductConversationMode(runtime.layout.userRoot, 'plain', 'secure');
+    await enableSecureConversations(runtime, { keyring: false });
     const productRuntime = resolveRuntimeAgain(runtime);
     const written: string[] = [];
 

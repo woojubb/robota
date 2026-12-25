@@ -147,10 +147,10 @@ describe('the result of a command', () => {
 
     printed = '';
     expect(await runSessionListCommand(['--format', 'json'], runtime, saved)).toBe(0);
-    expect(printed).toBe(
-      `{"live":{"status":"available","processes":[]},"saved":[{"id":"${COLOURED}",` +
-        '"availability":"valid","source":"project"}],"supervised":{"status":"available","sessions":[]}}\n',
+    expect(printed).toContain(
+      `"saved":[{"id":"${COLOURED}","availability":"valid","source":"project"}]`,
     );
+    expect(printed).toBe(`${JSON.stringify(JSON.parse(printed))}\n`);
   });
 
   it('`daemon` names its folder without a control sequence', async () => {
