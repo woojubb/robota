@@ -11,7 +11,7 @@ import { join } from 'node:path';
 
 import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
 import { NodeSessionStore } from '@robota-sdk/agent-session/node';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { InteractiveSession } from '../interactive/interactive-session.js';
 import { persistSessionRedaction, redactSessionRecord } from '../index.js';
@@ -289,16 +289,34 @@ describe('redacting a stored record', () => {
   });
 });
 
+/** Holds a session's provider: each request reports that it has `entered`, then waits. */
+interface IProviderGate {
+  entered?: () => void;
+  wait?: Promise<void>;
+}
+
+/** Closes `gate`: `entered` settles at the next request, which stays held until `release`. */
+function hold(gate: IProviderGate): { entered: Promise<void>; release: () => void } {
+  let release!: () => void;
+  gate.wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const entered = new Promise<void>((resolve) => {
+    gate.entered = resolve;
+  });
+  return { entered, release };
+}
+
 function liveSession(
   dir: string,
   scripted: ReturnType<typeof createScriptedProvider>,
-  gate?: { wait?: Promise<void>; entered?: number },
+  gate?: IProviderGate,
 ) {
   const provider = gate
     ? {
         ...scripted.provider,
         chat: async (...args: Parameters<typeof scripted.provider.chat>) => {
-          gate.entered = (gate.entered ?? 0) + 1;
+          gate.entered?.();
           await gate.wait;
           return scripted.provider.chat(...args);
         },
@@ -357,19 +375,17 @@ describe('redacting a live conversation', () => {
   it('waits for a running compaction before redacting', async () => {
     const dir = tempDir();
     const scripted = createScriptedProvider([{ text: 'Noted.' }, { text: 'A summary.' }]);
-    const gate: { wait?: Promise<void>; entered?: number } = {};
+    const gate: IProviderGate = {};
     let release: () => void = () => undefined;
     const { session, store } = liveSession(dir, scripted, gate);
     try {
       await (
         await session.submit(`Remember ${FACT}`)
       ).completed;
-      gate.wait = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      const enteredBefore = gate.entered ?? 0;
+      const held = hold(gate);
+      release = held.release;
       const compacting = session.compactContext();
-      await vi.waitFor(() => expect(gate.entered).toBeGreaterThan(enteredBefore));
+      await Promise.race([held.entered, compacting]);
       expect(session.redactConversation(redact)).toBe('busy');
       release();
       await compacting;
@@ -384,19 +400,16 @@ describe('redacting a live conversation', () => {
   it('waits for a running turn before redacting', async () => {
     const dir = tempDir();
     const scripted = createScriptedProvider([{ text: 'Noted.' }]);
-    let release: () => void = () => undefined;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const { session } = liveSession(dir, scripted, { wait: gate });
+    const gate: IProviderGate = {};
+    const { entered, release } = hold(gate);
+    const { session } = liveSession(dir, scripted, gate);
     try {
-      const submitted = session.submit(`Remember ${FACT}`);
-      await vi.waitFor(() => expect(session.getLocalActivityStatus()).toBe('working'));
+      const turn = session.submit(`Remember ${FACT}`).then((submitted) => submitted.completed);
+      await Promise.race([entered, turn]);
+      expect(session.getLocalActivityStatus()).toBe('working');
       expect(session.redactConversation(redact)).toBe('busy');
       release();
-      await (
-        await submitted
-      ).completed;
+      await turn;
       expect(session.redactConversation(redact)).toBe('redacted');
       expect(JSON.stringify(session.getFullHistory())).not.toContain(FACT);
     } finally {

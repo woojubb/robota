@@ -25,6 +25,14 @@ const terminal: ICreateSessionOptions['terminal'] = {
   select: async () => 0,
   spinner: () => ({ stop: () => undefined, update: () => undefined }),
 };
+/** A promise the test settles itself, so it can hold a tool effect or be told by one. */
+function signal(): { settled: Promise<void>; settle: () => void } {
+  let settle!: () => void;
+  const settled = new Promise<void>((resolve) => {
+    settle = resolve;
+  });
+  return { settled, settle };
+}
 function tool(
   name: string,
   effect: () => Promise<{ success: boolean; data: string; error?: string }>,
@@ -47,8 +55,9 @@ async function fixture(
   onToolExecution?: ICreateSessionOptions['onToolExecution'],
 ) {
   const root = mkdtempSync(join(tmpdir(), 'host-tool-scheduling-'));
+  const called = tools.map((item) => item.getName());
   const scripted = createScriptedProvider([
-    { toolCalls: names.map((name) => ({ name, args: {} })) },
+    { toolCalls: called.map((name) => ({ name, args: {} })) },
     { text: 'done' },
   ]);
   const options = {
@@ -57,7 +66,7 @@ async function fixture(
     config: {
       defaultTrustLevel: 'safe' as const,
       provider: { name: scripted.provider.name, model: 'fixture-model', apiKey: undefined },
-      permissions: { allow: names, deny: [] },
+      permissions: { allow: called, deny: [] },
       env: {},
     },
     context: { agentsMd: '', projectNotesMd: '' },
@@ -121,28 +130,31 @@ describe.each(['factory', 'interactive'] as const)(
   (surface) => {
     it('keeps undeclared shared-state calls serial', async () => {
       const events: string[] = [];
-      let release!: () => void;
-      const held = new Promise<void>((resolve) => {
-        release = resolve;
-      });
+      const firstStarted = signal();
+      const firstMayEnd = signal();
       const owned = await fixture(
         surface,
         names.map((name) =>
           tool(name, async () => {
-            events.push(name);
-            if (name === 'First') await held;
+            events.push(`start:${name}`);
+            if (name === 'First') {
+              firstStarted.settle();
+              await firstMayEnd.settled;
+            }
+            events.push(`end:${name}`);
             return { success: true, data: name };
           }),
         ),
       );
       const run = owned.run();
       try {
-        await vi.waitFor(() => expect(events).toEqual(['First']));
-        release();
+        await Promise.race([firstStarted.settled, run]);
+        expect(events).toEqual(['start:First']);
+        firstMayEnd.settle();
         await run;
-        expect(events).toEqual(names);
+        expect(events).toEqual(names.flatMap((name) => [`start:${name}`, `end:${name}`]));
       } finally {
-        release();
+        firstMayEnd.settle();
         try {
           await run;
         } finally {
@@ -224,10 +236,11 @@ describe.each(['factory', 'interactive'] as const)(
 
     it('serializes shared writes while an admitted independent call can run', async () => {
       const events: string[] = [];
-      let release!: () => void;
-      const held = new Promise<void>((resolve) => {
-        release = resolve;
-      });
+      const firstMayEnd = signal();
+      // Queued behind Dependent, it can start only after the slot Independent leaves was offered to
+      // Dependent and withheld.
+      const probe = 'Probe';
+      const probeEnded = signal();
       const policy: Policy = (calls) => ({
         maxConcurrency: 2,
         scheduling: new Map(
@@ -236,7 +249,7 @@ describe.each(['factory', 'interactive'] as const)(
             {
               resources: [
                 {
-                  key: index === 2 ? 'independent-resource' : 'shared-resource',
+                  key: index < 2 ? 'shared-resource' : `independent-resource-${index}`,
                   access: 'write' as const,
                 },
               ],
@@ -246,11 +259,12 @@ describe.each(['factory', 'interactive'] as const)(
       });
       const owned = await fixture(
         surface,
-        names.map((name) =>
+        [...names, probe].map((name) =>
           tool(name, async () => {
             events.push(`start:${name}`);
-            if (name === 'First') await held;
+            if (name === 'First') await firstMayEnd.settled;
             events.push(`end:${name}`);
+            if (name === probe) probeEnded.settle();
             return { success: true, data: name };
           }),
         ),
@@ -258,21 +272,24 @@ describe.each(['factory', 'interactive'] as const)(
       );
       const run = owned.run();
       try {
-        await vi.waitFor(() => expect(events).toContain('end:Independent'), { timeout: 1_000 });
+        await Promise.race([probeEnded.settled, run]);
+        expect(events).toContain('end:Independent');
         expect(events).not.toContain('start:Dependent');
-        release();
+        firstMayEnd.settle();
         await run;
         expect(events).toEqual([
           'start:First',
           'start:Independent',
           'end:Independent',
+          'start:Probe',
+          'end:Probe',
           'end:First',
           'start:Dependent',
           'end:Dependent',
         ]);
-        expect(owned.requests[1]!.filter((message) => message.role === 'tool')).toHaveLength(3);
+        expect(owned.requests[1]!.filter((message) => message.role === 'tool')).toHaveLength(4);
       } finally {
-        release();
+        firstMayEnd.settle();
         try {
           await run;
         } finally {
