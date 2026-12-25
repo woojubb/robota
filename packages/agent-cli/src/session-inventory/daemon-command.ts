@@ -178,7 +178,7 @@ async function launchDaemon(
   // default so a busy one is retried.
   const env: NodeJS.ProcessEnv = { ...options.env(workspace) };
   delete env['PRODUCT_WS_PORT'];
-  const id = await (options.launch ?? launchSupervisedSession)(workspace, {
+  const { id } = await (options.launch ?? launchSupervisedSession)(workspace, {
     env,
     transportToken: randomBytes(32).toString('hex'),
     productRuntime: options.productRuntime,

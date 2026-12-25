@@ -4,26 +4,45 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { onTestFinished } from 'vitest';
 import { hostedFixture } from '../../hosted/__tests__/hosted-fixture.js';
 import { admitHostedRuntime } from '../../hosted/hosted-runtime-admission.js';
 import { createTestBinaryEnvironment, createTestProductEnvironment } from './product-runtime.js';
 
 const root = fileURLToPath(new URL('../../../../..', import.meta.url));
 
-/** Simulated provider transport; real stock CLI/tools/processes, with disposable state. */
+interface IHostedRunResult {
+  readonly status: number | null;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+interface IHostedRun {
+  readonly result: Promise<IHostedRunResult>;
+  /** The first whole stdout line that matches, written already or still to come; rejects when the run ends without one. */
+  line(pattern: RegExp): Promise<RegExpExecArray>;
+}
+
+/**
+ * Simulated provider transport; real stock CLI/tools/processes, with disposable state. The runtime's
+ * clock stands at the instant the fixture was made (`now`) and its timers never fire, so no
+ * credential, admission or lifetime ends while processes start from source.
+ */
 export async function hostedWorkerCliFixture(
   settings: Record<string, unknown> = {},
   options: {
-    readonly runTimeoutMs?: number;
     readonly taskToken?: string;
     readonly outputDuringDelete?: 'stdout' | 'stderr';
   } = {},
 ) {
-  const f = await hostedFixture();
+  const now = Date.now();
+  const f = await hostedFixture({ now: () => now });
   try {
-    f.setProofLifetime(60_000);
-    f.writeConfig({ ...f.config, lifetimeMs: 55_000, probeTimeoutMs: 10_000 });
-    const admission = await admitHostedRuntime({ environment: f.environment, resume: false });
+    const admission = await admitHostedRuntime({
+      environment: f.environment,
+      resume: false,
+      clock: { now: () => now, setTimeout: () => 0, clearTimeout: () => undefined },
+    });
     if (!admission) throw new Error('fixture did not admit');
     const worker = join(f.directory, 'worker');
     const home = join(f.directory, 'runtime-home');
@@ -102,7 +121,7 @@ child.once('exit', code => { process.exitCode = code ?? 1; });
       broker: admission.config.broker.resource,
       endpoint: new URL('/v1', admission.config.broker.endpoint).href,
       token: options.taskToken ?? 'synthetic-task-token',
-      issuedAt: Date.now(),
+      issuedAt: now,
       expiresAt: admission.expiresAt,
     });
     const execution = join(f.directory, 'execution.json');
@@ -183,11 +202,12 @@ Sandbox.kill = async () => {
     for (const child of children) child[outputDuringDelete].emit('data', Buffer.from('late-provider-output-after-withdrawal'));
     resolve();
   }));
-  await appendFile(${JSON.stringify(receipts)}, JSON.stringify({ kind: 'delete', sandboxId: ${JSON.stringify(admission.config.worker.resource)}, at: Date.now() }) + String.fromCharCode(10));
+  await appendFile(${JSON.stringify(receipts)}, JSON.stringify({ kind: 'delete', sandboxId: ${JSON.stringify(admission.config.worker.resource)} }) + String.fromCharCode(10));
   for (const child of children) { try { process.kill(-child.pid, 'SIGKILL'); } catch {} }
   return true;
 };
-startCli({ environment: process.env }).catch(error => { process.stderr.write(error.message + '\\n'); process.exitCode = 1; });
+const hostedRuntimeClock = { now: () => ${now}, setTimeout: () => 0, clearTimeout: () => undefined };
+startCli({ environment: process.env, hostedRuntimeClock }).catch(error => { process.stderr.write(error.message + '\\n'); process.exitCode = 1; });
 `,
     );
     // Fixture cleanup remains independent of the production provider deletion receipt.
@@ -207,23 +227,19 @@ startCli({ environment: process.env }).catch(error => { process.stderr.write(err
         }
       }
     };
-    const track = (
-      child: ChildProcess,
-      signal?: AbortSignal,
-    ): Promise<{ status: number | null; stdout: string; stderr: string }> =>
-      new Promise((resolve, reject) => {
+    const track = (child: ChildProcess, signal?: AbortSignal): IHostedRun => {
+      let stdout = '',
+        stderr = '';
+      const result = new Promise<IHostedRunResult>((resolve, reject) => {
         // Exit precedes pipe close: a detached simulated task can still hold those pipes.
         child.once('exit', killOwnedGroups);
         const drained = new Promise<void>((done) => child.once('close', () => done()));
         active.set(child, drained);
-        let timedOut = false;
         const stop = (): void => {
           child.kill('SIGTERM');
         };
         signal?.addEventListener('abort', stop, { once: true });
         if (signal?.aborted) stop();
-        let stdout = '',
-          stderr = '';
         child.stdout?.on('data', (data) => {
           stdout += data;
         });
@@ -231,26 +247,76 @@ startCli({ environment: process.env }).catch(error => { process.stderr.write(err
           stderr += data;
         });
         child.stdin?.end();
-        const timer = setTimeout(() => {
-          timedOut = true;
-          killOwnedGroups();
-          child.kill('SIGKILL');
-        }, options.runTimeoutMs ?? 60_000);
         child.once('error', (error) => {
-          clearTimeout(timer);
           signal?.removeEventListener('abort', stop);
           reject(error);
         });
         child.once('close', (status) => {
           active.delete(child);
           killOwnedGroups();
-          clearTimeout(timer);
           signal?.removeEventListener('abort', stop);
-          if (timedOut) reject(new Error('hosted worker fixture did not settle'));
-          else resolve({ status, stdout, stderr });
+          resolve({ status, stdout, stderr });
         });
       });
+      const line = (pattern: RegExp): Promise<RegExpExecArray> =>
+        new Promise((resolve, reject) => {
+          const look = (): void => {
+            for (const text of stdout.split('\n').slice(0, -1)) {
+              const match = pattern.exec(text);
+              if (match !== null) resolve(match);
+            }
+          };
+          look();
+          child.stdout?.on('data', look);
+          result.then(
+            ({ status }) =>
+              reject(new Error(`run ended with ${status} before it printed ${pattern}: ${stderr}`)),
+            reject,
+          );
+        });
+      return { result, line };
+    };
+    const start = (args: readonly string[], signal?: AbortSignal): IHostedRun => {
+      if (closing) throw new Error('hosted worker fixture is closed');
+      return track(
+        spawn(
+          process.execPath,
+          [
+            '--import',
+            join(root, 'node_modules/tsx/dist/loader.mjs'),
+            '--conditions=product-source',
+            entry,
+            ...args,
+          ],
+          {
+            cwd: home,
+            env: createTestBinaryEnvironment(home, {
+              ...f.environment,
+              PRODUCT_HOSTED_WORKER_EXECUTION_CONFIG: execution,
+              PRODUCT_E2B_API_KEY: 'runtime-management-canary',
+              ANTHROPIC_API_KEY: 'runtime-upstream-canary',
+            }),
+            stdio: ['pipe', 'pipe', 'pipe'],
+          },
+        ),
+        signal,
+      );
+    };
+    const close = (): Promise<void> => {
+      closing ??= (async () => {
+        killOwnedGroups();
+        const runs = [...active.entries()];
+        for (const [child] of runs) child.kill('SIGKILL');
+        await Promise.all(runs.map(([, drained]) => drained));
+        killOwnedGroups();
+        await f.close();
+      })();
+      return closing;
+    };
+    // A test that times out never reaches its own cleanup; its processes end here.
+    onTestFinished(close);
     return {
+      now,
       f,
       worker,
       home,
@@ -260,33 +326,11 @@ startCli({ environment: process.env }).catch(error => { process.stderr.write(err
       providerInfo,
       execution,
       usageReceipt,
-      run: async (args: readonly string[], signal?: AbortSignal) => {
-        if (closing) throw new Error('hosted worker fixture is closed');
-        return track(
-          spawn(
-            process.execPath,
-            [
-              '--import',
-              join(root, 'node_modules/tsx/dist/loader.mjs'),
-              '--conditions=product-source',
-              entry,
-              ...args,
-            ],
-            {
-              cwd: home,
-              env: createTestBinaryEnvironment(home, {
-                ...f.environment,
-                PRODUCT_HOSTED_WORKER_EXECUTION_CONFIG: execution,
-                PRODUCT_E2B_API_KEY: 'runtime-management-canary',
-                ANTHROPIC_API_KEY: 'runtime-upstream-canary',
-              }),
-              stdio: ['pipe', 'pipe', 'pipe'],
-            },
-          ),
-          signal,
-        );
-      },
-      runFixtureProcess: async (program: string, signal?: AbortSignal) => {
+      /** Starts the runtime; a test follows its output while it runs. */
+      start,
+      run: async (args: readonly string[], signal?: AbortSignal) => start(args, signal).result,
+      /** Runs a program of the test's own, owned and ended by the fixture like a runtime. */
+      runFixtureProcess: (program: string) => {
         if (closing) throw new Error('hosted worker fixture is closed');
         const child = spawn(process.execPath, [program], {
           cwd: worker,
@@ -296,19 +340,9 @@ startCli({ environment: process.env }).catch(error => { process.stderr.write(err
         });
         if (child.pid)
           appendFileSync(groups, JSON.stringify({ pid: child.pid }) + String.fromCharCode(10));
-        return track(child, signal);
+        return track(child);
       },
-      close: () => {
-        closing ??= (async () => {
-          killOwnedGroups();
-          const runs = [...active.entries()];
-          for (const [child] of runs) child.kill('SIGKILL');
-          await Promise.all(runs.map(([, drained]) => drained));
-          killOwnedGroups();
-          await f.close();
-        })();
-        return closing;
-      },
+      close,
     };
   } catch (error) {
     await f.close();

@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, expect, it } from 'vitest';
 
 import { createTestBinaryEnvironment, createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
-import { NO_PAIR_DEADLINE, noStartDeadline } from '../../__tests__/helpers/start-deadline.js';
+import { NO_TIMEOUT, noStartDeadline } from '../../__tests__/helpers/start-deadline.js';
 import { listSupervisedSessions, resolveSupervisedDirectory } from '../supervised-session-control.js';
 import { launchRuntimeProcess } from '../supervised-session-launch.js';
 
@@ -122,7 +122,7 @@ it('forwards an inherited pair to a secure grandchild and closes its own copy', 
   const pipe = child.stdio[4];
   if (!(pipe instanceof Duplex)) throw new Error('Missing outer spawner pair');
   const message = once(child, 'message');
-  const [pair, [reply]] = await Promise.all([completeSpawnerPair(pipe, NO_PAIR_DEADLINE), message]);
+  const [pair, [reply]] = await Promise.all([completeSpawnerPair(pipe, NO_TIMEOUT), message]);
   if (typeof reply !== 'object' || reply === null || !('id' in reply) || typeof reply.id !== 'string') throw new Error('Forwarder failed');
   expect(reply).toHaveProperty('pairClosed', true);
   const supervisedRoot = resolveSupervisedDirectory(runtime);

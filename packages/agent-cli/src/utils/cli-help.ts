@@ -98,13 +98,15 @@ const OPTIONS = `  -p <prompt>                Run in print (headless) mode with 
                              Requires {{envPrefix}}HTTP_TOKEN (at least 32 characters): the bearer
                              every request presents. Reach it from elsewhere through your own
                              reverse proxy or tunnel, or bind it as an OAuth resource server
-                             with --http-public-url and the --oauth-* flags instead of the bearer
+                             with --http-public-url and the --oauth-* flags instead of the bearer.
+                             Port 0 takes a free port; stderr names the bound address
   --serve --observer-port <port>
                              Also open a read-only observer listener on 127.0.0.1:<port>: a client
                              reads this session's conversation and state and can drive nothing.
                              Requires {{envPrefix}}OBSERVER_TOKEN (at least 32 characters): the token
                              every observer presents, different from the driver token and
-                             {{envPrefix}}HTTP_TOKEN. Not available in a secure runtime
+                             {{envPrefix}}HTTP_TOKEN. Not available in a secure runtime.
+                             Port 0 takes a free port; stderr names the bound address
   --restricted-workspace     With print mode, --goal, --serve, daemon start or session start:
                              start without the project's settings, hooks, plugins, skills and
                              MCP servers

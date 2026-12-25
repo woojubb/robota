@@ -279,7 +279,7 @@ describe('parseCliArgs', () => {
     );
   });
 
-  it('takes the event endpoint port and trusted proxies only with grants, and needs the port', () => {
+  it('takes the event endpoint port and trusted proxies only with grants, and needs the port from a person', () => {
     const id = '0f6c3a5e-8c1b-4d2a-9f3e-1a2b3c4d5e6f';
     const tui = parseCliArgs([
       '--external-event-grant',
@@ -296,14 +296,15 @@ describe('parseCliArgs', () => {
     expect(() => parseCliArgs(['--external-event-grant', 'a.json'])).toThrow(
       /--external-event-grant needs --external-event-port/,
     );
-    expect(() =>
+    // A supervised launch may leave the port to the runtime, which reports the one it is bound to.
+    expect(
       parseCliArgs([
         '--serve',
         '--supervised-session-id',
         id,
         '--supervised-external-event-grants',
-      ]),
-    ).toThrow(/--external-event-port/);
+      ]).externalEventPort,
+    ).toBeUndefined();
     for (const port of ['0', '65536', '1.5', 'x']) {
       expect(() =>
         parseCliArgs(['--external-event-grant', 'a.json', '--external-event-port', port]),

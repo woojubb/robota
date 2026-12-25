@@ -77,7 +77,7 @@ describe('certified runtime launch', () => {
   it('proves the runtime, installs the owner trust root, then opens the owner link, wiping the key last', async () => {
     await expect(launch()).resolves.toEqual({ id: ID, generation: GENERATION });
     expect(calls).toEqual(['start', 'list', 'open-spawner', 'install-trust-root', 'close-spawner', 'open-owner', 'close-owner', 'wipe']);
-    expect(control.list).toHaveBeenCalledWith(ROOT);
+    expect(control.list).toHaveBeenCalledWith(ROOT, { deadline: undefined });
     expect(links.openSpawner).toHaveBeenCalledWith({ root: ROOT, id: ID, generation: GENERATION, spawnerKey, instancePublicKey: INSTANCE_KEY });
     expect(handover.certify).toHaveBeenCalledWith(INSTANCE_KEY, BINDING);
     expect(spawner.installTrustRoot).toHaveBeenCalledWith('certificate');
@@ -113,15 +113,19 @@ describe('certified runtime launch', () => {
   it('does not return a failure before the runtime it stopped is gone', async () => {
     handover.certify.mockImplementation(() => { throw new Error('Certification refused'); });
     let gone!: () => void;
-    control.stop.mockImplementation(() => new Promise<void>((resolve) => { gone = resolve; }));
-    let settled = false;
-    const outcome = launch().catch((error: unknown) => error).finally(() => { settled = true; });
-    await vi.waitFor(() => { expect(control.stop).toHaveBeenCalledOnce(); });
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(settled).toBe(false);
-    expect(spawnerKey.wipe).not.toHaveBeenCalled();
+    let asked!: () => void;
+    const stopAsked = new Promise<void>((resolve) => { asked = resolve; });
+    control.stop.mockImplementation(() => new Promise<void>((resolve) => {
+      gone = () => { calls.push('gone'); resolve(); };
+      asked();
+    }));
+    const outcome = launch().catch((error: unknown) => error).finally(() => { calls.push('settled'); });
+    await stopAsked;
+    // Every port is a double, so whatever does not wait for the stop has run by the next turn of the loop.
+    await new Promise<void>((resolve) => setImmediate(resolve));
     gone();
     expect(await outcome).toEqual(new Error('Certification refused'));
+    expect(calls.slice(-3)).toEqual(['gone', 'wipe', 'settled']);
     expect(spawnerKey.wipe).toHaveBeenCalledOnce();
   });
 
@@ -161,6 +165,15 @@ describe('certified runtime launch', () => {
   });
 
   describe('before the runtime was proved', () => {
+    it('listens for the runtime no longer than the deadline, and says that it was late', async () => {
+      const deadline = new AbortController().signal;
+      control.list.mockResolvedValue([{ id: ID, liveness: 'alive', control: 'unavailable', timedOut: true }]);
+      await expect(launch({ deadline })).rejects.toThrow('The started runtime did not answer on its control in time.');
+      expect(control.list).toHaveBeenCalledExactlyOnceWith(ROOT, { deadline });
+      expect(control.stop).not.toHaveBeenCalled();
+      expect(spawnerKey.wipe).toHaveBeenCalledOnce();
+    });
+
     it.each([
       ['no registration at all', async () => []],
       ['only registrations of other runtimes', async () => [alive('another', 'generation-x')]],

@@ -23,6 +23,7 @@ import {
 } from '../supervised-session-control.js';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
+import type { ISupervisedAttachConnection } from '../supervised-attach-client.js';
 import type { TServerMessage } from '@robota-sdk/agent-transport';
 
 const testHost = createTestFrameworkHost();
@@ -55,6 +56,39 @@ function output(): { stdout: () => string; stderr: () => string; restore: () => 
     stderr: () => err.mock.calls.map(([text]) => String(text)).join(''),
     restore: () => { out.mockRestore(); err.mockRestore(); },
   };
+}
+
+/** Resolves once a frame satisfies `accepts`; a connection that closes first ends the wait. */
+function sendAndAwait(
+  connection: Pick<ISupervisedAttachConnection, 'send' | 'subscribe' | 'onClose'>,
+  send: Parameters<ISupervisedAttachConnection['send']>[0],
+  accepts: (message: TServerMessage) => boolean,
+): Promise<TServerMessage> {
+  return new Promise((resolve, reject) => {
+    const frames: TServerMessage[] = [];
+    connection.onClose(() => reject(new Error(`The connection closed first: ${JSON.stringify(frames)}`)));
+    connection.subscribe((message) => {
+      frames.push(message);
+      if (accepts(message)) resolve(message);
+    });
+    connection.send(send);
+  });
+}
+
+/** Resolves once the session has no `text_delta` listener left, which is what a released connection leaves. */
+function released(session: InteractiveSession): Promise<void> {
+  return new Promise((resolve) => {
+    const off = session.off.bind(session);
+    const listeners = (session as unknown as { listeners: Map<string, Set<unknown>> }).listeners;
+    const look = (): void => {
+      if ((listeners.get('text_delta')?.size ?? 0) === 0) resolve();
+    };
+    vi.spyOn(session, 'off').mockImplementation((event, handler) => {
+      off(event, handler);
+      look();
+    });
+    look();
+  });
 }
 
 interface ITarget {
@@ -222,16 +256,14 @@ describe('test-product session attach', () => {
           expect(options.driverId).toBe('attach:1');
           expect(options.sessionLabel).toBe('Morning review');
           expect(options.screenReaderFlag).toBeUndefined();
-          const frames: TServerMessage[] = [];
-          options.connection.subscribe((message) => frames.push(message));
-          options.connection.send({ type: 'submit', prompt: 'hello' });
-          await vi.waitFor(() => expect(frames.some((frame) => frame.type === 'complete')).toBe(true));
+          await sendAndAwait(options.connection, { type: 'submit', prompt: 'hello' }, (message) => message.type === 'complete');
           return 'user';
         };
         expect(await runSessionAttachCommand([ID], { productRuntime: createTestProductRuntime(), isTTY: true, root, confirm: async () => true, render })).toBe(0);
         expect(io.stdout()).toMatch(/keeps running/i);
         expect(io.stdout()).toContain(`test-product session stop ${ID}`);
-        await vi.waitFor(() => expect(listeners('text_delta')).toBe(0));
+        await released(session);
+        expect(listeners('text_delta')).toBe(0);
         expect(session.getMessages().some((message) => message.content === 'hello')).toBe(true);
         expect(await listSupervisedSessions(root)).toEqual([
           expect.objectContaining({ id: ID, liveness: 'alive', control: 'available' }),

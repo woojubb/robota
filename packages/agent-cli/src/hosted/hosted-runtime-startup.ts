@@ -77,11 +77,12 @@ export async function runHostedRuntime(
   const factory =
     options.hostedRuntimeExecutorFactory ??
     (environment.PRODUCT_HOSTED_WORKER_EXECUTION_CONFIG !== undefined
-      ? createE2BHostedRuntimeExecutorFactory(environment)
+      ? createE2BHostedRuntimeExecutorFactory(environment, undefined, options.hostedRuntimeClock)
       : undefined);
   const controller = new HostedRuntimeController({
     environment,
     resume: invocation.resume,
+    clock: options.hostedRuntimeClock,
     createExecutor: async (admission, signal) => {
       if (factory === undefined) {
         throw hostedAdmissionError(

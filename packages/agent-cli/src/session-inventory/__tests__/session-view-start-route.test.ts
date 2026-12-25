@@ -37,7 +37,7 @@ describe('session view background start route', () => {
     const previousExitCode = process.exitCode;
     process.env['HOME'] = home;
     const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
-    vi.mocked(launchSupervisedSession).mockResolvedValue('8bf9bc27-d773-4e88-b88f-f7a43e9eb1f4');
+    vi.mocked(launchSupervisedSession).mockResolvedValue({ id: '8bf9bc27-d773-4e88-b88f-f7a43e9eb1f4' });
     const renderer = vi.fn(async () => undefined);
     vi.mocked(runSessionViewCommand).mockImplementation(async (_argv, options) => {
       expect(options?.launchCwd).toBe(cwd);
@@ -88,7 +88,7 @@ describe('session view background start route', () => {
     execFileSync('git', ['init', '--quiet', cwd]);
     vi.stubEnv('HOME', home);
     const previousExitCode = process.exitCode;
-    vi.mocked(launchSupervisedSession).mockResolvedValue('8bf9bc27-d773-4e88-b88f-f7a43e9eb1f4');
+    vi.mocked(launchSupervisedSession).mockResolvedValue({ id: '8bf9bc27-d773-4e88-b88f-f7a43e9eb1f4' });
     vi.mocked(runSessionViewCommand).mockImplementation(async (_argv, options) => {
       // The question names the folder and what trust would load. A row appears only when
       // its state is known — only Linux's pinned handle-walk can tell a not-yet-created
@@ -220,7 +220,7 @@ describe('session view background start route', () => {
     const previousExitCode = process.exitCode;
     const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
-    vi.mocked(launchSupervisedSession).mockResolvedValue('8bf9bc27-d773-4e88-b88f-f7a43e9eb1f4');
+    vi.mocked(launchSupervisedSession).mockResolvedValue({ id: '8bf9bc27-d773-4e88-b88f-f7a43e9eb1f4' });
     const start = (...extra: string[]) =>
       runPreparsedCliCommand(
         { productRuntime: createTestProductRuntime(), providerDefinitions: [] },

@@ -3,6 +3,7 @@ import {
   startPlainRuntime,
   startSpawnerRuntime,
   type IRuntimeStartRequest,
+  type IStartedRuntime,
   type TPreparedForwardedEnvironment,
 } from '@robota-sdk/agent-local-host';
 
@@ -31,7 +32,7 @@ export interface ISupervisedLaunchOptions {
   readonly deadline?: AbortSignal;
   /** Validated external-event grants the child must open before it reports ready. */
   readonly grants?: readonly IExternalEventGrant[];
-  /** Where the child's external-event endpoint listens; required with grants. */
+  /** Where the child's external-event endpoint listens, 0 for a port of its choice; required with grants. */
   readonly eventEndpoint?: { readonly port: number; readonly trustedProxies?: readonly string[] };
   readonly root?: string;
   /**
@@ -75,7 +76,7 @@ function startRequest(options: ISupervisedLaunchOptions): IRuntimeStartRequest {
 export async function launchSupervisedSession(
   cwd: string,
   options: ISupervisedLaunchOptions,
-): Promise<string> {
+): Promise<IStartedRuntime> {
   return startPlainRuntime(cwd, startRequest(options));
 }
 

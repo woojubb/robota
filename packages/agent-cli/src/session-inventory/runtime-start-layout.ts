@@ -22,7 +22,7 @@ import type { IExternalEventGrant } from '@robota-sdk/agent-interface/transport'
 
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
 
-/** Where a runtime's external-event endpoint listens, and the proxies it trusts. */
+/** Where a runtime's external-event endpoint listens, 0 for a port it chooses, and the proxies it trusts. */
 interface ICliEventEndpoint {
   readonly port: number;
   readonly trustedProxies?: readonly string[];
@@ -79,7 +79,7 @@ export function cliRuntimeLayout(options: {
       ...(facts.restricted ? [RESTRICTED_WORKSPACE_FLAG] : []),
       ...(facts.handoff && eventEndpoint !== undefined
         ? [
-            `--external-event-port=${eventEndpoint.port}`,
+            ...(eventEndpoint.port === 0 ? [] : [`--external-event-port=${eventEndpoint.port}`]),
             ...(eventEndpoint.trustedProxies ?? []).map(
               (proxy) => `--external-event-trusted-proxy=${proxy}`,
             ),

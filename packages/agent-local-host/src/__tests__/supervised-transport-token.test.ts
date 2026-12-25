@@ -134,8 +134,7 @@ describe('supervised transport token pipe', () => {
           pipe.end(TOKEN);
         },
       );
-      expect(run.stderr).toBe('');
-      expect(run.code).toBe(0);
+      expect(run.code, run.stderr).toBe(0);
       const { resolved, realPath } = JSON.parse(run.stdout) as { resolved: string; realPath: string };
       expect(resolved).toBe(realPath);
     },

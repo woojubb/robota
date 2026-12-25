@@ -9,7 +9,7 @@ vi.mock('node:child_process', async (importOriginal) => ({
   spawn: spawnMock,
 }));
 
-import { startPlainRuntime, type IRuntimeStartLayout, type IRuntimeStartRequest } from '../runtime-process-launch.js';
+import { startPlainRuntime, type IRuntimeStartLayout, type IRuntimeStartRequest, type IStartedRuntime } from '../runtime-process-launch.js';
 import { SUPERVISED_TRANSPORT_TOKEN_FLAG } from '../supervised-transport-token.js';
 
 const TOKEN = 'ab12'.repeat(16);
@@ -28,7 +28,7 @@ function completeHandshake(child: FakeRuntimeChild): void {
   child.emit('message', { kind: 'acknowledged', id });
 }
 
-function start(options: Partial<IRuntimeStartRequest>): Promise<string> {
+function start(options: Partial<IRuntimeStartRequest>): Promise<IStartedRuntime> {
   return startPlainRuntime('/work', {
     command: { executable: 'fixture-runtime', execArgs: [], entryArgs: ['runtime-entry.js'] },
     layout,
@@ -68,7 +68,7 @@ describe('runtime launch transport token', () => {
     expect(child.received).toEqual([TOKEN]);
     expect(child.tokenPipe.writableEnded).toBe(true);
     completeHandshake(child);
-    await expect(launched).resolves.toMatch(/^[0-9a-f-]{36}$/u);
+    await expect(launched).resolves.toEqual({ id: expect.stringMatching(/^[0-9a-f-]{36}$/u) });
   });
 
   it('keeps passing a host-supplied token in the environment when none is piped', async () => {
