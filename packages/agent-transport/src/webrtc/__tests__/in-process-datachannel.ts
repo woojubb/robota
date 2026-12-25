@@ -3,7 +3,7 @@
  * process, for cases that decide what a node does with a connection, and the real module bound to
  * loopback, for cases that need its DTLS, ICE or TURN.
  */
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 
 import {
   loadDataChannel,
@@ -58,15 +58,18 @@ interface IConnectionEnd {
   readonly fingerprint: string;
   readonly channels: IChannelEnd[];
   state: string;
-  /** Whose description this end took. */
+  ice: string;
+  /** Whose description this end took, and the certificate it named. */
   far?: IConnectionEnd;
+  named?: string;
   onDescription?: (sdp: string, type: string) => void;
   onCandidate?: (candidate: string, mid: string) => void;
   onState?: (state: string) => void;
+  onIce?: (state: string) => void;
   onChannel?: (channel: INdcDataChannel) => void;
 }
 
-/** By fingerprint: it is all an end's description names. */
+/** By the id each one's description carries. */
 const ends = new Map<string, IConnectionEnd>();
 
 function enter(end: IConnectionEnd, state: string): void {
@@ -74,9 +77,18 @@ function enter(end: IConnectionEnd, state: string): void {
   later(() => end.onState?.(state));
 }
 
-/** Both ends are connected, and each channel `opener` created reaches the other end. */
+/**
+ * A path is found, and both ends are connected over it when each shows the certificate the other was
+ * told of. Each channel `opener` created then reaches the other end.
+ */
 function connect(opener: IConnectionEnd, other: IConnectionEnd): void {
-  for (const end of [opener, other]) enter(end, 'connected');
+  for (const end of [opener, other]) {
+    end.ice = 'connected';
+    later(() => end.onIce?.('connected'));
+  }
+  const verified = opener.named === other.fingerprint && other.named === opener.fingerprint;
+  for (const end of [opener, other]) enter(end, verified ? 'connected' : 'failed');
+  if (!verified) return;
   for (const near of opener.channels) {
     const far = channelEnd(near.channel.getLabel!());
     other.channels.push(far);
@@ -93,20 +105,23 @@ function connect(opener: IConnectionEnd, other: IConnectionEnd): void {
  */
 export const inProcessDataChannel: IDataChannelModule = {
   PeerConnection: function (): INdcPeerConnection {
+    const id = randomUUID();
     const fingerprint = randomBytes(32).toString('hex').toUpperCase().match(/../g)!.join(':');
-    const self: IConnectionEnd = { fingerprint, channels: [], state: 'new' };
-    ends.set(fingerprint, self);
+    const self: IConnectionEnd = { fingerprint, channels: [], state: 'new', ice: 'checking' };
+    ends.set(id, self);
     return {
       close: () => {
-        ends.delete(fingerprint);
+        ends.delete(id);
         for (const end of self.channels) end.channel.close();
       },
       setLocalDescription: (type = 'offer') => {
-        later(() => self.onDescription?.(`v=0\r\na=fingerprint:sha-256 ${fingerprint}\r\n`, type));
+        const sdp = `v=0\r\no=${id}\r\na=fingerprint:sha-256 ${fingerprint}\r\n`;
+        later(() => self.onDescription?.(sdp, type));
         later(() => self.onCandidate?.('candidate:1 1 UDP 1 127.0.0.1 9 typ host', '0'));
       },
       setRemoteDescription: (sdp) => {
-        self.far = ends.get(/^a=fingerprint:sha-256 (\S+)/m.exec(sdp)?.[1] ?? '');
+        self.far = ends.get(/^o=(\S+)/m.exec(sdp)?.[1] ?? '');
+        self.named = /^a=fingerprint:sha-256 (\S+)/m.exec(sdp)?.[1];
         if (self.far === undefined) throw new Error('not the description of an open connection');
         enter(self, 'connecting');
       },
@@ -124,10 +139,11 @@ export const inProcessDataChannel: IDataChannelModule = {
         return end.channel;
       },
       state: () => self.state,
-      iceState: () => (self.state === 'connected' ? 'connected' : 'checking'),
+      iceState: () => self.ice,
       onLocalDescription: (callback) => (self.onDescription = callback),
       onLocalCandidate: (callback) => (self.onCandidate = callback),
       onStateChange: (callback) => (self.onState = callback),
+      onIceStateChange: (callback) => (self.onIce = callback),
       onDataChannel: (callback) => (self.onChannel = callback),
     };
   } as unknown as IDataChannelModule['PeerConnection'],
