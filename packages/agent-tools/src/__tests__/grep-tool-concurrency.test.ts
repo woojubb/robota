@@ -1,48 +1,56 @@
 /**
  * Grep-tool bounded-concurrency evidence.
  *
- * Instruments the file streams with an in-flight counter (plus a small timer
- * delay so overlap is observable) and asserts concurrent reads remain bounded.
+ * Counts a file as in flight from the moment a reader asks for its size until its stream has ended.
+ * All readers ask for their first file before any of the answers can arrive, so the highest count is
+ * the number of readers, however fast or slow the reads are.
  */
 import { mkdtempSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { NO_DEADLINE } from './grep-timers.js';
+
 const GREP_READ_CONCURRENCY_LIMIT = 8;
 
 const readTracker = vi.hoisted(() => ({
+  walked: new Set<string>(),
   inFlight: 0,
   maxInFlight: 0,
-  enabled: false,
 }));
 
 vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs')>();
-  const { Transform } = await import('node:stream');
   return {
     ...actual,
     createReadStream: (...args: Parameters<typeof actual.createReadStream>) => {
-      const source = actual.createReadStream(...args);
-      if (!readTracker.enabled) return source;
-      readTracker.inFlight++;
-      readTracker.maxInFlight = Math.max(readTracker.maxInFlight, readTracker.inFlight);
-      const delayed = new Transform({
-        transform(chunk: Buffer, _encoding, done) {
-          setTimeout(() => done(null, chunk), 5);
-        },
-      });
-      source.on('error', (error) => delayed.destroy(error));
-      delayed.once('close', () => {
-        source.destroy();
+      const stream = actual.createReadStream(...args);
+      stream.once('end', () => {
         readTracker.inFlight--;
       });
-      return source.pipe(delayed);
+      return stream;
     },
   };
 });
 
-// Import after the mock so grep-tool binds to the instrumented streams.
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  return {
+    ...actual,
+    stat: (path: string) => {
+      // The walk asks for every path once, before the first read; the second time it is a reader.
+      if (readTracker.walked.has(path)) {
+        readTracker.inFlight++;
+        readTracker.maxInFlight = Math.max(readTracker.maxInFlight, readTracker.inFlight);
+      }
+      readTracker.walked.add(path);
+      return actual.stat(path);
+    },
+  };
+});
+
+// Import after the mocks so grep-tool binds to the instrumented calls.
 const { createGrepTool } = await import('../builtins/grep-tool.js');
 
 interface IGrepResult {
@@ -55,7 +63,7 @@ interface IGrepResult {
 // tool is built against the fixture this suite creates. The root is the scan's boundary, so it has to be
 // the fixture: bound anywhere wider, the in-flight counts below would be measuring somebody else's files.
 async function runGrep(root: string, args: Record<string, unknown>): Promise<IGrepResult> {
-  const tool = createGrepTool({ cwd: root });
+  const tool = createGrepTool({ cwd: root, timers: NO_DEADLINE });
   const wrapper = await tool.execute(args as Parameters<typeof tool.execute>[0]);
   const data = (wrapper as { data: unknown }).data;
   return (typeof data === 'string' ? JSON.parse(data) : data) as IGrepResult;
@@ -79,26 +87,16 @@ describe('grepTool bounded concurrency', () => {
     rmSync(fixtureDir, { recursive: true, force: true });
   });
 
-  it('reads files concurrently but never exceeds the p-limit bound', async () => {
-    readTracker.inFlight = 0;
-    readTracker.maxInFlight = 0;
-    readTracker.enabled = true;
-    try {
-      const result = await runGrep(fixtureDir, {
-        pattern: 'needle',
-        path: fixtureDir,
-        outputMode: 'count',
-      });
-      expect(result.success).toBe(true);
-      expect(result.output.split('\n')).toHaveLength(FILE_COUNT);
-    } finally {
-      readTracker.enabled = false;
-    }
+  it('reads as many files at once as its limit allows, and never more', async () => {
+    const result = await runGrep(fixtureDir, {
+      pattern: 'needle',
+      path: fixtureDir,
+      outputMode: 'count',
+    });
+    expect(result.success).toBe(true);
+    expect(result.output.split('\n')).toHaveLength(FILE_COUNT);
 
-    // Parallelism evidence: the sequential implementation never overlaps reads.
-    expect(readTracker.maxInFlight).toBeGreaterThanOrEqual(2);
-    // Bound evidence: the limiter caps in-flight reads.
-    expect(readTracker.maxInFlight).toBeLessThanOrEqual(GREP_READ_CONCURRENCY_LIMIT);
+    expect(readTracker.maxInFlight).toBe(GREP_READ_CONCURRENCY_LIMIT);
     expect(readTracker.inFlight).toBe(0);
   });
 });

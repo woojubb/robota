@@ -26,6 +26,7 @@ import { makeCanonicalTempDir } from '../../testing/canonical-temp-dir.js';
 import { createTrustedProjectAccessFixture } from '../../testing/trusted-project-state-fixture.js';
 import { createWorkspaceProjectMutation } from '../../workspace-trust/index.js';
 import { EditCheckpointStore } from '../edit-checkpoint-store.js';
+import { nextMessage } from './contender-process.js';
 
 import type { IArtifactSealer } from '@robota-sdk/agent-core';
 
@@ -61,6 +62,7 @@ async function sealedStore(sealer: IArtifactSealer, locked = false): Promise<Edi
     }),
     sealing: { sealer },
     keysLocked: () => locked,
+    now: () => new Date('2026-01-01T00:00:00.000Z'),
   });
 }
 
@@ -74,13 +76,7 @@ async function crashedWriter(): Promise<string> {
     { stdio: ['ignore', 'pipe', 'pipe', 'ipc'] },
   );
   try {
-    const message = await new Promise<{ type: string; id?: string; message?: string }>(
-      (resolve, reject) => {
-        child.once('error', reject);
-        child.once('exit', (code) => reject(new Error(`contender exited early: ${code}`)));
-        child.once('message', (value) => resolve(value as { type: string; id?: string }));
-      },
-    );
+    const message = await nextMessage(child);
     if (message.type !== 'ready' || message.id === undefined) {
       throw new Error(`contender did not claim a turn: ${message.message ?? message.type}`);
     }

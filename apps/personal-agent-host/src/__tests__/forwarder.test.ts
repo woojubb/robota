@@ -41,22 +41,11 @@ function listen(server: net.Server): Promise<number> {
   );
 }
 
-async function freePort(): Promise<number> {
-  const probe = net.createServer();
-  const port = await listen(probe);
-  await new Promise((done) => probe.close(done));
-  return port;
-}
-
 async function forwarderTo(target: number): Promise<number> {
   const { startForwarder } = await load();
-  const entry = await freePort();
-  const running = await startForwarder({
-    listenHost: '127.0.0.1',
-    ports: [{ listen: entry, target }],
-  });
+  const running = await startForwarder({ listenHost: '127.0.0.1', ports: [{ listen: 0, target }] });
   closers.push(() => running.close());
-  return entry;
+  return (running.servers[0].address() as net.AddressInfo).port;
 }
 
 function collect(socket: net.Socket): Promise<Buffer> {
@@ -104,7 +93,8 @@ describe('ingress forwarder', () => {
   });
 
   it('drops the client when the agent is not listening', async () => {
-    const entry = await forwarderTo(await freePort());
+    // The system never hands port 1 to a listener that asks for any free port.
+    const entry = await forwarderTo(1);
     const client = net.connect(entry, '127.0.0.1');
     client.on('error', () => undefined);
     await once(client, 'close');

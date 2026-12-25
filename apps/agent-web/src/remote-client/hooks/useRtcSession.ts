@@ -13,7 +13,7 @@ import {
   type TMakeSessionClient,
   type TConnectionStatus,
 } from '@robota-sdk/agent-ui-web';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 
 import { createDeviceCredentialStore, createIndexedDbBackend } from '../client/device-credential-store';
 import {
@@ -25,16 +25,22 @@ import {
 /** The connection status shown by the browser-remote UI — the WS statuses plus the RTC pairing/failed states. */
 export type TSessionStatus = TConnectionStatus | TRtcConnectionStatus;
 
+export interface IRtcSessionState extends IWsSessionState<TSessionStatus> {
+  /** This browser could not save the pairing: the session goes on, but a drop may not heal itself. */
+  readonly pairingUnsaved: boolean;
+}
+
 /** Connect to a paired host over WebRTC. Memoized on the primitive connection fields. */
 export function useRtcSession(
   options: Pick<
     IRtcSessionClientOptions,
     'cryptoContext' | 'relayUrl' | 'rendezvous' | 'secret' | 'iceServers' | 'forceTurn'
   > & { readonly credentialDatabase: string },
-): IWsSessionState<TSessionStatus> {
+): IRtcSessionState {
   const { credentialDatabase, cryptoContext, relayUrl, rendezvous, secret, iceServers, forceTurn } = options;
   // A stable per-session credential store (IndexedDB) so first-pair enrolls this device.
   const deviceCredentials = useMemo(() => createDeviceCredentialStore(createIndexedDbBackend(credentialDatabase)), [credentialDatabase]);
+  const [pairingUnsaved, setPairingUnsaved] = useState(false);
   const makeClient = useCallback<TMakeSessionClient<TSessionStatus>>(
     (cb) =>
       createRtcSessionClient(
@@ -47,9 +53,15 @@ export function useRtcSession(
           ...(forceTurn ? { forceTurn } : {}),
           deviceCredentials,
         },
-        cb,
+        {
+          ...cb,
+          onCredentialSettled: (outcome) => {
+            if (!outcome.saved) console.error('The pairing could not be saved.', outcome.error);
+            setPairingUnsaved(!outcome.saved);
+          },
+        },
       ),
     [cryptoContext, relayUrl, rendezvous, secret, iceServers, forceTurn, deviceCredentials],
   );
-  return useSessionClient<TSessionStatus>(makeClient);
+  return { ...useSessionClient<TSessionStatus>(makeClient), pairingUnsaved };
 }

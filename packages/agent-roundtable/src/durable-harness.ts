@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { loadRoundtable } from './load';
 import { createRoundtable } from './index';
 import { MemoryConversationStore } from './memory-store';
@@ -32,6 +33,10 @@ import type {
 
 export const LEASE_MS = 100;
 
+// Every importing test file runs on a clock that stands still, so a claim is never renewed or lost
+// because the machine stalled: only `World.generation` moves the store past a lease.
+vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+
 export type KillPlan =
   /** Kill after the n-th write to the conversation store (0 is its creation). */
   | { at: 'commit'; n: number; replyLost: boolean }
@@ -60,6 +65,8 @@ export class World {
   /** A new process; the previous one's claim is past its lease by the time this one starts. */
   generation(kill?: KillPlan): Generation {
     this.skew += LEASE_MS + 1;
+    // A process takes its timers with it; on the stopped clock they would otherwise pile up.
+    vi.clearAllTimers();
     return new Generation(this, kill);
   }
 }

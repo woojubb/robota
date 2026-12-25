@@ -585,6 +585,7 @@ describe('long answers', () => {
     const good = await say('when');
     await read(good.body.id);
     h.platform.state.script = () => [{ fail: 'failed' }];
+    h.clock.now += 1_000;
     const bad = await say('again', good.body.conversationId);
     await read(bad.body.id);
     const detail = await h.call(

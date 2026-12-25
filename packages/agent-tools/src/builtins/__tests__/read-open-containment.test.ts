@@ -50,10 +50,13 @@ async function read(
   };
 }
 
+const FILE_LINK_REFUSED = 'Windows lets only a privileged account link a file, and no junction can';
+
 describe('Read decides containment on the file it opened', () => {
   let base: string;
   let root: string;
   let outsideDir: string;
+  let fileLinkRefused: boolean;
   beforeEach(() => {
     base = realpathSync(mkdtempSync(join(tmpdir(), 'read-open-containment-')));
     root = join(base, 'root');
@@ -61,6 +64,14 @@ describe('Read decides containment on the file it opened', () => {
     mkdirSync(root);
     mkdirSync(outsideDir);
     writeFileSync(join(outsideDir, 'notes.txt'), 'OUTSIDE-SECRET');
+    fileLinkRefused = false;
+    try {
+      symlinkSync(join(outsideDir, 'notes.txt'), join(base, 'file-link'));
+    } catch (error) {
+      if (process.platform !== 'win32' || (error as NodeJS.ErrnoException).code !== 'EPERM')
+        throw error;
+      fileLinkRefused = true;
+    }
   });
   afterEach(() => {
     swap.path = undefined;
@@ -68,7 +79,8 @@ describe('Read decides containment on the file it opened', () => {
     rmSync(base, { recursive: true, force: true });
   });
 
-  it('refuses a file swapped for a link to outside the root after the check', async () => {
+  it('refuses a file swapped for a link to outside the root after the check', async ({ skip }) => {
+    skip(fileLinkRefused, FILE_LINK_REFUSED);
     const file = join(root, 'notes.txt');
     writeFileSync(file, 'inside');
     swap.path = file;
@@ -91,7 +103,7 @@ describe('Read decides containment on the file it opened', () => {
     swap.path = file;
     swap.run = () => {
       renameSync(dir, join(base, 'moved-away'));
-      symlinkSync(outsideDir, dir);
+      symlinkSync(outsideDir, dir, 'junction');
     };
 
     const result = await read(root, file);
@@ -100,11 +112,24 @@ describe('Read decides containment on the file it opened', () => {
     expect(result).toMatchObject({ success: false, error: expect.stringMatching(/Access denied/) });
   });
 
-  it('still reads through a link that stays inside the root, and a root reached through a link', async () => {
+  it('still reads under a root reached through a link', async () => {
+    writeFileSync(join(root, 'real.txt'), 'linked content');
+    const rootAlias = join(base, 'root-alias');
+    symlinkSync(root, rootAlias, 'junction');
+
+    const viaRootAlias = await read(rootAlias, join(rootAlias, 'real.txt'));
+    expect(viaRootAlias).toMatchObject({ success: true });
+    expect(viaRootAlias.output).toContain('linked content');
+  });
+
+  it('still reads through a link that stays inside the root, also when a link leads to the root', async ({
+    skip,
+  }) => {
+    skip(fileLinkRefused, FILE_LINK_REFUSED);
     writeFileSync(join(root, 'real.txt'), 'linked content');
     symlinkSync(join(root, 'real.txt'), join(root, 'alias.txt'));
     const rootAlias = join(base, 'root-alias');
-    symlinkSync(root, rootAlias);
+    symlinkSync(root, rootAlias, 'junction');
 
     const viaLink = await read(root, join(root, 'alias.txt'));
     expect(viaLink).toMatchObject({ success: true });

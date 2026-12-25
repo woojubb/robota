@@ -2,7 +2,6 @@ import { ok as assert } from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { setTimeout } from 'node:timers/promises';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -133,11 +132,8 @@ describe('provider operation receipts', () => {
 
     try {
       await verifying.promise;
-      const result = await Promise.race([
-        host.plane.getProviderOperation(ID, operationId),
-        setTimeout(1_000, undefined, { ref: false }),
-      ]);
-      expect(result?.status).toBe('running');
+      const result = await host.plane.getProviderOperation(ID, operationId);
+      expect(result.status).toBe('running');
       expect(result).toEqual(
         (await AccountStore.open(host.dir)).getProviderOperation(ID, operationId),
       );
@@ -419,10 +415,7 @@ describe('provider operation receipts', () => {
       let proxyDown = beforeProbe;
       const apply = host.proxy.apply.bind(host.proxy);
       vi.spyOn(host.proxy, 'apply').mockImplementation(async (sites) => {
-        if (proxyDown) {
-          await setTimeout(1);
-          throw new Error('Fixture proxy timed out');
-        }
+        if (proxyDown) throw new Error('Fixture proxy timed out');
         return apply(sites);
       });
       const stop = vi.spyOn(host.runtime, 'stop');

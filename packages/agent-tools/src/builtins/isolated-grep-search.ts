@@ -17,6 +17,30 @@ type TRequest = {
   outputMode: TMode;
 };
 type TResponse = { id: number; matches?: string[]; error?: string };
+
+/** Where the deadline of a search runs, injectable so that a test decides when it passes. */
+export interface IGrepTimers {
+  setTimer(callback: () => void, delayMs: number): { clear(): void };
+}
+
+export interface IGrepDeadlineOptions {
+  /**
+   * Milliseconds the worker of one search may live. Past them it is ended and the search fails with
+   * a timeout. Default: 2000.
+   */
+  deadlineMs?: number;
+  timers?: IGrepTimers;
+}
+
+const DEFAULT_DEADLINE_MS = 2000;
+
+const GLOBAL_TIMERS: IGrepTimers = {
+  setTimer(callback, delayMs) {
+    const timer = setTimeout(callback, delayMs);
+    return { clear: () => clearTimeout(timer) };
+  },
+};
+
 interface IGrepWorker {
   on(event: 'message', listener: (message: TResponse) => void): this;
   on(event: 'error', listener: () => void): this;
@@ -160,13 +184,14 @@ export class IsolatedGrepSearch {
   private nextId = 0;
   private stopped = false;
   private termination?: Promise<void>;
-  private readonly timer: ReturnType<typeof setTimeout>;
+  private readonly deadline: { clear(): void };
   private readonly abort = (): void => {
     void this.stop(new Error('Grep search cancelled'));
   };
   public constructor(
     private readonly pattern: string,
     private readonly signal?: AbortSignal,
+    { deadlineMs = DEFAULT_DEADLINE_MS, timers = GLOBAL_TIMERS }: IGrepDeadlineOptions = {},
   ) {
     this.worker.on('message', (message) => {
       const pending = this.pending.get(message.id);
@@ -182,9 +207,9 @@ export class IsolatedGrepSearch {
     this.worker.once('exit', () => {
       if (!this.stopped) void this.stop(new Error('Grep search worker exited'));
     });
-    this.timer = setTimeout(() => {
+    this.deadline = timers.setTimer(() => {
       void this.stop(new Error('Grep search timed out'));
-    }, 2000);
+    }, deadlineMs);
     signal?.addEventListener('abort', this.abort, { once: true });
     if (signal?.aborted) this.abort();
   }
@@ -218,7 +243,7 @@ export class IsolatedGrepSearch {
   public async stop(error?: Error): Promise<void> {
     if (this.termination) return this.termination;
     this.stopped = true;
-    clearTimeout(this.timer);
+    this.deadline.clear();
     this.signal?.removeEventListener('abort', this.abort);
     this.termination = (async () => {
       try {

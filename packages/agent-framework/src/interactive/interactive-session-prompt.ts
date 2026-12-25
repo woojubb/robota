@@ -72,6 +72,8 @@ export function promptTurnAttribution(
 export interface IPromptTurnContext {
   textAttachments?: readonly ITextAttachment[];
   signal?: AbortSignal;
+  /** Aborted when the session stops this turn; `Session.abort()` reaches it once its run has started. */
+  stop: AbortSignal;
   turnSource?: TTurnSource;
   providerErrorGuidance?: IProviderErrorGuidance;
   promptFileReferenceTag?: string;
@@ -175,6 +177,7 @@ export async function executePromptTurn(
   );
   try {
     ctx.signal?.throwIfAborted();
+    ctx.stop.throwIfAborted();
     const preparedPrompt = await preparePromptInput(
       input,
       ctx.getProjectAccess(),
@@ -206,6 +209,7 @@ export async function executePromptTurn(
       ...(noTools ? { toolChoice: 'none' as const } : {}),
       ...(peerTurn ? { peerTurn: true } : {}),
     };
+    ctx.stop.throwIfAborted();
     // The Session routes a managed provider through its own journal and retires a saved native
     // position when a model-step turn starts work on a checkpointed conversation.
     const session = ctx.getSession();

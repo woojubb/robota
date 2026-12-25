@@ -3,7 +3,7 @@ const testIdentity = createIdentityContext('test-product');
 import { createTestInteractiveSession } from '@robota-sdk/agent-interface/session/testing';
 
 import { extractDtlsFingerprint, startPairingHandshake } from '@robota-sdk/agent-remote-pairing';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { WebRtcTransport } from '../webrtc-transport.js';
 import { RtcPeer, type RtcChannel } from '../rtc-peer.js';
@@ -83,7 +83,6 @@ function connectResponder(signaling: ISignalingClient, secret: string): Promise<
             /* closing */
           }
         },
-        timeoutMs: 6000,
       });
       controller.result.then(
         () => resolvePaired(true),
@@ -179,7 +178,12 @@ describe('WebRTC pairing with a relay in the middle', () => {
     const [relayRemoteSide, remoteSig] = createInMemorySignalingPair();
     const session = createStubSession();
     const onPaired = vi.fn();
-    const transport = new WebRtcTransport({cryptoContext: testIdentity,  signaling: hostSig, secret, onPaired });
+    const transport = new WebRtcTransport({
+      cryptoContext: testIdentity,
+      signaling: hostSig,
+      secret,
+      onPaired,
+    });
     transport.attach(session);
 
     startRelay(relayHostSide, relayRemoteSide);
@@ -189,10 +193,14 @@ describe('WebRTC pairing with a relay in the middle', () => {
     await expect(remotePaired).resolves.toBe(false);
     expect(onPaired).not.toHaveBeenCalled();
     await transport.stop();
-  }, 20000);
+  });
 });
 
 describe('WebRTC transport answer handling', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('takes one answer per start and ignores any later one', async () => {
     const remoteDescriptions: string[] = [];
     const fake = fakeDataChannel({
@@ -200,7 +208,8 @@ describe('WebRTC transport answer handling', () => {
       setRemoteDescription: (_sdp, type) => remoteDescriptions.push(type),
     });
     const [hostSig, remoteSig] = createInMemorySignalingPair();
-    const transport = new WebRtcTransport({cryptoContext: testIdentity,
+    const transport = new WebRtcTransport({
+      cryptoContext: testIdentity,
       signaling: hostSig,
       secret: 'shared-secret-256bit-base64url-answers',
       loadDataChannel: () => fake.module,
@@ -208,18 +217,20 @@ describe('WebRTC transport answer handling', () => {
     transport.attach(createStubSession());
 
     const answer = { type: 'answer', sdp: 'a=fingerprint:sha-256 BB:BB' };
-    const answered = new Promise<void>((resolve) => {
-      remoteSig.onSignal((message) => {
-        if (message.kind !== 'offer') return;
-        remoteSig.send({ kind: 'answer', data: answer });
-        remoteSig.send({ kind: 'answer', data: answer });
-        setTimeout(resolve, 200);
-      });
+    remoteSig.onSignal((message) => {
+      if (message.kind !== 'offer') return;
+      remoteSig.send({ kind: 'answer', data: answer });
+      remoteSig.send({ kind: 'answer', data: answer });
+      remoteSig.send({ kind: 'ice', data: { candidate: 'candidate:1', sdpMid: '0' } });
+    });
+    // Signals are taken in the order they came: once the candidate is, both answers have been.
+    const candidateTaken = new Promise<void>((resolve) => {
+      vi.spyOn(RtcPeer.prototype, 'addRemoteCandidate').mockImplementation(() => resolve());
     });
     await transport.start();
-    await answered;
+    await candidateTaken;
 
     expect(remoteDescriptions).toEqual(['answer']);
     await transport.stop();
-  }, 15000);
+  });
 });

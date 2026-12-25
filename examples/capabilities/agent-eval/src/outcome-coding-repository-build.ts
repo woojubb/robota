@@ -5,8 +5,8 @@
  *
  *   tsx src/outcome-coding-repository-build.ts [--source <checkout>] [--out <data module>]
  *
- * The result is committed as `outcome-coding-tasks-repository-data.ts`; a test compares a fresh
- * build with it whenever the two commits are available locally.
+ * The result is committed as `outcome-coding-tasks-repository-data.ts`, and a test holds the task
+ * made from it to a recorded digest. A build needs a checkout with the history of both commits.
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -15,7 +15,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-import { exportTree } from './outcome-coding-image.js';
+import { exportTree, gitEnvironment } from './outcome-coding-image.js';
 
 export const REPOSITORY_FIXTURE_SOURCE = Object.freeze({
   /** The commit the task tree is exported from: the parent of the fix. */
@@ -51,12 +51,12 @@ function git(source: string, args: readonly string[]): string {
   return execFileSync('git', ['-C', source, ...args], {
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
-    env: Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))),
+    env: gitEnvironment(),
   });
 }
 
 /** True when both commits are present in the checkout (a shallow clone has neither). */
-export function hasFixtureCommits(source: string): boolean {
+function hasFixtureCommits(source: string): boolean {
   try {
     for (const commit of [
       REPOSITORY_FIXTURE_SOURCE.parentCommit,
@@ -86,7 +86,7 @@ function addedLines(source: string): string[] {
   return [...found];
 }
 
-export async function buildRepositoryFixture(source: string): Promise<IRepositoryFixture> {
+async function buildRepositoryFixture(source: string): Promise<IRepositoryFixture> {
   const { parentCommit, fixCommit, implementation, kept } = REPOSITORY_FIXTURE_SOURCE;
   const work = mkdtempSync(join(tmpdir(), 'coding-repository-fixture-'));
   try {

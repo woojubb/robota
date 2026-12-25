@@ -1,8 +1,8 @@
-import { mkdtempSync, realpathSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { scrubSensitiveKeys } from '../scrub-sensitive.js';
 import { deserializeSessionArtifact, serializeSessionArtifact } from '../session-artifact.js';
@@ -112,10 +112,16 @@ function fullRecord(): IInteractiveSessionRecord {
   };
 }
 
+const roots: string[] = [];
+
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
 function newStore(): NodeSessionStore {
-  return new NodeSessionStore(realpathSync(mkdtempSync(path.join(tmpdir(), 'artifact-store-'))), {
-    sealing: 'plain',
-  });
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'artifact-store-')));
+  roots.push(root);
+  return new NodeSessionStore(root, { sealing: 'plain' });
 }
 
 describe('session artifact — round-trip fidelity', () => {

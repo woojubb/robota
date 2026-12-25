@@ -9,11 +9,18 @@ import {
   parsePublicProductConfig,
   productConfigEntries,
   publicProductConfig,
+  type IPublicProductConfig,
 } from '@robota-sdk/product-config';
 import { loadProductConfig } from '@robota-sdk/product-config/node';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { defaultClientConditions, defineConfig, type ViteDevServer } from 'vite';
+import {
+  defaultClientConditions,
+  defineConfig,
+  type ConfigEnv,
+  type UserConfig,
+  type ViteDevServer,
+} from 'vite';
 
 /**
  * The GUI web app build. One static entry for every host: the desktop app loads `dist/` from disk
@@ -43,7 +50,7 @@ function installAppSandboxNetworkPolicy(server: Pick<ViteDevServer, 'middlewares
   });
 }
 
-function selectedPublicProductConfig() {
+function selectedPublicProductConfig(): IPublicProductConfig {
   // The product generator writes both files in one fixed workspace location. Resolve from
   // the imported package, since Vite evaluates bundled configs under node_modules/.vite-temp.
   const packageFile = fileURLToPath(import.meta.resolve('@robota-sdk/product-config/package.json'));
@@ -80,8 +87,11 @@ function selectedPublicProductConfig() {
   return product;
 }
 
-export default defineConfig(({ command, mode }) => {
-  const product = selectedPublicProductConfig();
+/** The page's configuration for one product, read from nothing but its arguments. */
+export function guiWebConfig(
+  product: IPublicProductConfig,
+  { command, mode }: Pick<ConfigEnv, 'command' | 'mode'>,
+): UserConfig {
   const useWorkspaceSdk = mode === 'workspace-sdk';
   return {
     define: { __PRODUCT_PUBLIC_CONFIG__: JSON.stringify(product) },
@@ -133,4 +143,6 @@ export default defineConfig(({ command, mode }) => {
     // The dev server pre-bundles dependencies too; the same target keeps it from down-transpiling them.
     optimizeDeps: { esbuildOptions: { target: 'esnext' } },
   };
-});
+}
+
+export default defineConfig((env) => guiWebConfig(selectedPublicProductConfig(), env));

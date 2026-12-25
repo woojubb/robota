@@ -11,26 +11,37 @@
  */
 
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { createTestArtifactSealer, openTestWriteGrant } from '@robota-sdk/agent-core/testing';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { loadSessionForUpdate } from '../load-session-for-update.js';
 import { SESSION_RECORD_ENVELOPE_VERSION } from '../session-record-codec/index.js';
 import { NodeSessionStore } from '../session-store.js';
 
 import type { IArtifactSealerDouble } from '@robota-sdk/agent-core/testing';
-import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/session';
+import type { IInteractiveSessionRecord, ISessionClaim } from '@robota-sdk/agent-interface/session';
 
 const CANARY = 'CANARY-authorship-51e0-owner-text';
 const FORGED = 'CANARY-authorship-9d22-forged-text';
 const HEADER = /^robota-authorship\/v1 [A-Za-z0-9_-]{43}\n/;
 
+const roots: string[] = [];
+const claims: ISessionClaim[] = [];
+
+afterEach(() => {
+  // A live claim holds its marker file open, and Windows does not remove an open file.
+  for (const claim of claims.splice(0)) claim.release();
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
 function newStoreDir(): string {
-  return realpathSync(mkdtempSync(path.join(tmpdir(), 'authorship-store-')));
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'authorship-store-')));
+  roots.push(root);
+  return root;
 }
 
 function record(id: string, text = CANARY): IInteractiveSessionRecord {
@@ -171,6 +182,7 @@ describe('every valid outcome of a store that seals', () => {
     store.save(record('sess_owner'), { provenance: 'owner' });
     writeFileSync(fileOf(dir, 'sess_plain'), envelopeOf(record('sess_plain')));
     const claim = store.claim('sess_claimed', { fresh: true });
+    claims.push(claim);
     store.save(record('sess_claimed'), { claim, provenance: 'owner' });
 
     const outcomes = [
@@ -325,7 +337,9 @@ describe('a store that seals nothing', () => {
     expect(store.list()).toEqual([
       { id: 'sess_golden', outcome: { status: 'valid', record: record('sess_golden') } },
     ]);
-    expect(store.claim('sess_golden').outcome).toEqual({
+    const claim = store.claim('sess_golden');
+    claims.push(claim);
+    expect(claim.outcome).toEqual({
       status: 'valid',
       record: record('sess_golden'),
     });

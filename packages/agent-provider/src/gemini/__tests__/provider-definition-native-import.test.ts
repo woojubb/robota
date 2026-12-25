@@ -1,8 +1,8 @@
-import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 
-it('loads the provider definition first in native ESM with capability metadata that names the model source', () => {
+import { nodeOnSource } from '../../__tests__/node-on-source';
+
+it('loads the provider definition first in native ESM with capability metadata that names the model source', async () => {
   const definitionUrl = new URL('../provider-definition.ts', import.meta.url).href;
   const tableUrl = new URL('../capability-table.ts', import.meta.url).href;
   const modelsUrl = new URL('../models.ts', import.meta.url).href;
@@ -14,15 +14,7 @@ it('loads the provider definition first in native ESM with capability metadata t
       throw new Error('Gemini capability metadata drifted');
     }
   `;
-  const result = spawnSync(
-    process.execPath,
-    ['--conditions=source', '--import', 'tsx', '--input-type=module', '--eval', code],
-    {
-      cwd: fileURLToPath(new URL('../../../', import.meta.url)),
-      encoding: 'utf8',
-    },
-  );
+  const result = await nodeOnSource(['--input-type=module', '--eval', code]);
 
-  expect(result.error).toBeUndefined();
   expect(result.status, result.stderr).toBe(0);
 });

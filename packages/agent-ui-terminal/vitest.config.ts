@@ -9,6 +9,7 @@ export default mergeConfig(
       include: ['src/**/*.{test,spec}.{ts,tsx}', 'tests/**/*.{test,spec}.{ts,tsx}'],
       environment: 'node',
       globals: true,
+      setupFiles: ['./vitest.setup.ts'],
       coverage: {
         exclude: ['examples/**', 'src/**/*.test.ts', 'src/**/*.spec.ts', 'tests/**'],
       },

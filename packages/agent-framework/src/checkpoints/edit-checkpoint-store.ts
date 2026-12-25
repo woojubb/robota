@@ -93,6 +93,7 @@ interface IEditCheckpointStoreOptions {
    * store seals with. Writes and the store's own bookkeeping are never refused.
    */
   keysLocked?: () => boolean;
+  /** The clock that dates each checkpoint and bounds reclaiming abandoned turns; the system's by default. */
   now?: () => Date;
 }
 
@@ -208,7 +209,7 @@ export class EditCheckpointStore implements IEditCheckpointStore {
     if (this.reclaimedSessions.has(sessionId)) return;
     this.reclaimedSessions.add(sessionId);
     try {
-      reclaimOrphanTurns(this.state, this.sessionDir(sessionId), lease);
+      reclaimOrphanTurns(this.state, this.sessionDir(sessionId), lease, () => this.now().getTime());
     } catch {
       // allow-fallback: an abandoned directory that stays only takes space; the turn goes on.
     }

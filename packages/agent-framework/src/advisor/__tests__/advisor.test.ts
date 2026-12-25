@@ -562,9 +562,12 @@ describe('AdvisorController', () => {
   it('asks once when parallel calls wait on the same consent', async () => {
     const advisor = provider('vendor-b');
     let answer: (value: { type: 'answer'; values: string[] }) => void = () => undefined;
-    const ask = vi.fn(
-      () => new Promise<{ type: 'answer'; values: string[] }>((resolve) => (answer = resolve)),
-    );
+    let markAsked: () => void = () => undefined;
+    const asked = new Promise<void>((resolve) => (markAsked = resolve));
+    const ask = vi.fn(() => {
+      markAsked();
+      return new Promise<{ type: 'answer'; values: string[] }>((resolve) => (answer = resolve));
+    });
     const c = controller(advisor, {
       resolveTarget: () => ({
         provider: advisor,
@@ -576,7 +579,8 @@ describe('AdvisorController', () => {
       c.consult(request({ ask, question: 'one' })),
       c.consult(request({ ask, question: 'two' })),
     ]);
-    await vi.waitFor(() => expect(ask).toHaveBeenCalled());
+    await Promise.race([asked, both]);
+    expect(ask).toHaveBeenCalledTimes(1);
     answer({ type: 'answer', values: ['yes'] });
     const results = await both;
     expect(ask).toHaveBeenCalledTimes(1);

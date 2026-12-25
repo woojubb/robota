@@ -6,7 +6,6 @@ import {
   realpathSync,
   rmSync,
   statSync,
-  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -20,9 +19,13 @@ import { WorkspaceTrustService } from './index.js';
 import {
   createNodeWorkspaceIdentityResolver,
   createNodeWorkspaceTrustStore,
-  repositoryKeyFromStats,
+  recordsBirthTimes,
+  repositoryKey,
 } from './node-host-workspace-trust.js';
 import { createNodeWorkspaceProjectFiles } from './node-project-files.js';
+import { linkDirectory } from '../testing/directory-link.js';
+
+import type { IRepositoryKeySource } from './node-host-workspace-trust.js';
 
 const roots: string[] = [];
 
@@ -129,7 +132,7 @@ describe('Node host workspace trust', () => {
     const root = tempRoot('agent-workspace-trust-');
     gitInit(root);
     const alias = join(tempRoot('agent-workspace-alias-'), 'repo');
-    symlinkSync(root, alias);
+    linkDirectory(root, alias);
     const storePath = join(tempRoot('agent-workspace-store-'), 'workspace-trust.json');
     const resolver = createNodeWorkspaceIdentityResolver();
     const store = createNodeWorkspaceTrustStore(storePath);
@@ -185,64 +188,51 @@ describe('Node host workspace trust', () => {
   });
 
   /**
-   * Whether `dir` now has a birth time the key uses (the production predicate). A new directory's
-   * birth and change times can start in the same clock tick (ext4 before 6.13 keeps tick-resolution
-   * timestamps), so touch it until the change time moves past the birth time, briefly. False only
-   * where the filesystem records no birth time at all.
+   * The host's own times with the birth time of `commonDir` given: `at-its-change` is a directory made
+   * and last changed in one tick of the file system's clock when it is first looked at.
    */
-  function settleBirthTime(dir: string): boolean {
-    const deadline = Date.now() + 200;
-    const pause = new Int32Array(new SharedArrayBuffer(4));
-    for (;;) {
-      const stat = statSync(dir, { bigint: true });
-      if (stat.birthtimeNs > 0n && stat.birthtimeNs < stat.ctimeNs) return true;
-      if (stat.birthtimeNs <= 0n || Date.now() > deadline) return false;
-      Atomics.wait(pause, 0, 0, 5);
-      const probe = join(dir, 'agent-birth-probe');
-      writeFileSync(probe, '');
-      rmSync(probe);
-    }
+  function keySource(commonDir: string, born: 'at-its-change' | 'none'): IRepositoryKeySource {
+    let made: bigint | undefined;
+    return {
+      recordsBirthTimes: true,
+      stat: (path) => {
+        const { ino, birthtimeNs, ctimeNs } = statSync(path, { bigint: true });
+        if (path !== commonDir) return { ino, birthtimeNs, ctimeNs };
+        made ??= ctimeNs;
+        return { ino, birthtimeNs: born === 'none' ? 0n : made, ctimeNs };
+      },
+    };
   }
 
-  it('keeps a grant across git commands that rewrite the repository config', async (context) => {
-    const root = tempRoot('agent-workspace-config-');
-    gitInit(root);
-    const git = (...args: string[]): void => {
-      execFileSync('git', ['-C', root, ...args], { stdio: 'ignore' });
-    };
-    git(
-      '-c',
-      'user.name=agent',
-      '-c',
-      'user.email=agent@example.invalid',
-      'commit',
-      '--allow-empty',
-      '--quiet',
-      '--no-gpg-sign',
-      '-m',
-      'init',
-    );
-    // Without a birth time the stricter config-based key applies by design; nothing to test here.
-    if (!settleBirthTime(join(root, '.git'))) context.skip();
-    const service = new WorkspaceTrustService({
-      identityResolver: createNodeWorkspaceIdentityResolver(),
-      projectFiles: createNodeWorkspaceProjectFiles(),
-      store: createNodeWorkspaceTrustStore(join(tempRoot('agent-workspace-store-'), 'trust.json')),
-    });
-    await service.grant(root);
-    const key = createNodeWorkspaceIdentityResolver().resolve(root).repositoryKey;
-    expect(key).toMatch(/^git:born:/u);
+  it.each([
+    ['a birth time', 'at-its-change', /^git:born:/u, { status: 'trusted' }],
+    ['no birth time', 'none', /^git:(?!born:)/u, { status: 'restricted', trustState: 'untrusted' }],
+  ] as const)(
+    'with %s, keys a repository looked at right after it was made as it does later',
+    async (_label, born, form, afterwards) => {
+      const root = tempRoot('agent-workspace-config-');
+      gitInit(root);
+      const resolver = createNodeWorkspaceIdentityResolver(
+        undefined,
+        keySource(join(root, '.git'), born),
+      );
+      const service = new WorkspaceTrustService({
+        identityResolver: resolver,
+        projectFiles: createNodeWorkspaceProjectFiles(),
+        store: createNodeWorkspaceTrustStore(
+          join(tempRoot('agent-workspace-store-'), 'trust.json'),
+        ),
+      });
+      await expect(service.grant(root)).resolves.toMatchObject({ status: 'trusted' });
+      expect(resolver.resolve(root).repositoryKey).toMatch(form);
 
-    // Each of these replaces .git/config with a new file (new inode and ctime).
-    git('config', 'agent.probe', 'one');
-    git('remote', 'add', 'origin', 'https://example.invalid/repo.git');
-    git('branch', 'feature');
-    git('branch', '-m', 'feature', 'renamed');
-    git('branch', '-D', 'renamed');
+      // git writes a new file and puts it in the place of `.git/config`; `.git` changes with it.
+      execFileSync('git', ['-C', root, 'config', 'agent.probe', 'one'], { stdio: 'ignore' });
 
-    expect(createNodeWorkspaceIdentityResolver().resolve(root).repositoryKey).toBe(key);
-    await expect(service.inspect(root)).resolves.toMatchObject({ status: 'trusted' });
-  });
+      expect(resolver.resolve(root).repositoryKey).toMatch(form);
+      await expect(service.inspect(root)).resolves.toMatchObject(afterwards);
+    },
+  );
 
   it('keys a repository without the device number, which macOS renumbers', () => {
     const root = tempRoot('agent-workspace-device-');
@@ -442,25 +432,75 @@ describe('Node host workspace trust', () => {
 });
 
 describe('repository key', () => {
-  const config = { ino: 0x51n, ctimeNs: 0x900n };
-  const key = (birthtimeNs: bigint, ctimeNs = 0x800n, cfg = config): string =>
-    repositoryKeyFromStats('/w/.git', { ino: 0x2an, birthtimeNs, ctimeNs }, () => cfg);
+  const COMMON = '/w/.git';
+  const config = { ino: 0x51n, birthtimeNs: 0x10n, ctimeNs: 0x900n };
+  const key = (
+    { born, changed = 0x800n, ino = 0x2an }: { born: bigint; changed?: bigint; ino?: bigint },
+    { recorded = true, configNow = config } = {},
+  ): string =>
+    repositoryKey(COMMON, {
+      recordsBirthTimes: recorded,
+      stat: (path) => (path === COMMON ? { ino, birthtimeNs: born, ctimeNs: changed } : configNow),
+    });
 
-  it('uses the directory birth time when the filesystem records one', () => {
-    expect(key(0x700n)).toBe('git:born:2a:700:/w/.git');
+  it('uses the directory birth time when the file system records one', () => {
+    expect(key({ born: 0x700n })).toBe('git:born:2a:700:/w/.git');
+  });
+
+  it('is the same before and after the first change of a directory made in one clock tick', () => {
+    const inItsTick = key({ born: 0x700n, changed: 0x700n });
+    expect(inItsTick).toBe('git:born:2a:700:/w/.git');
+    expect(key({ born: 0x700n, changed: 0x800n })).toBe(inItsTick);
   });
 
   it.each([
-    ['zero (statx without a birth time)', 0n],
-    ['the change time (libuv without statx)', 0x800n],
-    ['negative (FreeBSD without a birth time)', -1_000_000_000n],
-  ])('falls back to the config file when the birth time is %s', (_label, birthtimeNs) => {
-    expect(key(birthtimeNs)).toBe('git:2a:51:900:/w/.git');
+    ['zero', 0n],
+    ['negative', -1_000_000_000n],
+  ])('falls back to the config file when the birth time is %s', (_label, born) => {
+    expect(key({ born })).toBe('git:2a:51:900:/w/.git');
   });
 
-  it('the fallback still changes when the repository is recreated, and names no device', () => {
-    const recreated = key(0n, 0x800n, { ino: 0x77n, ctimeNs: 0xa00n });
-    expect(recreated).not.toBe(key(0n));
-    expect(recreated.split(':')).toHaveLength(5);
+  it('takes a birth time that may be the change time only when it is earlier than the change', () => {
+    const substitutes = { recorded: false };
+    expect(key({ born: 0x800n }, substitutes)).toBe('git:2a:51:900:/w/.git');
+    expect(key({ born: 0x700n }, substitutes)).toBe('git:born:2a:700:/w/.git');
+  });
+
+  it.each([
+    ['recorded', { born: 0x700n }, { born: 0xa00n, changed: 0xa00n }],
+    ['not recorded', { born: 0n }, { born: 0n, changed: 0xa00n }],
+  ])(
+    'never passes to a repository recreated at the path with the same inode, birth times %s',
+    (_label, first, second) => {
+      const recreatedConfig = { ino: 0x51n, birthtimeNs: 0xa00n, ctimeNs: 0xa00n };
+      expect(key(second, { configNow: recreatedConfig })).not.toBe(key(first));
+    },
+  );
+
+  it('names no device in the fallback', () => {
+    expect(key({ born: 0n }).split(':')).toHaveLength(5);
+  });
+});
+
+describe('whether a process reports recorded birth times', () => {
+  const procfs = (birthtimeNs: bigint) => (path: string) => {
+    if (path !== '/proc/self') throw new Error(`unexpected look at ${path}`);
+    return { birthtimeNs };
+  };
+  const noLook = (): never => {
+    throw new Error('ENOENT');
+  };
+
+  it('is told on Linux from procfs, which keeps none', () => {
+    expect(recordsBirthTimes('linux', procfs(0n))).toBe(true);
+    // What libuv reports in a process that is refused statx: the change time, for procfs as well.
+    expect(recordsBirthTimes('linux', procfs(1_798_180_204_432_857_752n))).toBe(false);
+    expect(recordsBirthTimes('linux', noLook)).toBe(false);
+  });
+
+  it('is known on macOS and Windows, and nowhere else', () => {
+    expect(recordsBirthTimes('darwin', noLook)).toBe(true);
+    expect(recordsBirthTimes('win32', noLook)).toBe(true);
+    expect(recordsBirthTimes('freebsd', noLook)).toBe(false);
   });
 });

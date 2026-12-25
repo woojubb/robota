@@ -20,6 +20,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
@@ -28,7 +29,7 @@ import path from 'node:path';
 
 import { createTestArtifactSealer } from '@robota-sdk/agent-core/testing';
 import { createProcessMarkers } from '@robota-sdk/agent-os/node-lock';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { persistSession } from '../session-history-ops.js';
 import { SESSION_RECORD_ENVELOPE_VERSION } from '../session-record-codec/index.js';
@@ -44,6 +45,11 @@ import type { IArtifactSealer } from '@robota-sdk/agent-core';
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/session';
 
 const CANARY = 'CANARY-7c2e91-secret-conversation-text';
+const roots: string[] = [];
+
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
 
 /** What a store with `sealer` (or none) concludes from `stored`, remembering nothing. */
 function decodeStoredSessionBytes(
@@ -64,7 +70,9 @@ function decodeStoredSessionBytes(
 }
 
 function newStoreDir(): string {
-  return realpathSync(mkdtempSync(path.join(tmpdir(), 'sealed-store-')));
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'sealed-store-')));
+  roots.push(root);
+  return root;
 }
 
 function record(id: string, text = CANARY, updatedAt = '2026-08-01T01:00:00.000Z') {
@@ -570,7 +578,7 @@ describe('a locked process keeps saving the sessions it holds', () => {
         kind: 'unverified',
       });
     }
-    expect(memory.size).toBeLessThanOrEqual(32);
+    expect(memory.size).toBe(32);
     expect(memory.state('sess_99')?.held?.digest).toBe(digestOf(Buffer.from('99')));
     expect(memory.state('sess_0')).toBeUndefined();
 

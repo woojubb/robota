@@ -1,8 +1,8 @@
-import { mkdtempSync, realpathSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { persistSession } from '../session-history-ops.js';
 import { NodeSessionStore } from '../session-store.js';
@@ -18,6 +18,18 @@ const MANIFEST: ISystemPromptManifest = {
     { id: 'runtime-cwd', source: 'runtime', characters: 30 },
   ],
 };
+
+const roots: string[] = [];
+
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+function newStore(): NodeSessionStore {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'manifest-')));
+  roots.push(root);
+  return new NodeSessionStore(root, { sealing: 'plain' });
+}
 
 function persist(
   store: NodeSessionStore,
@@ -44,23 +56,13 @@ function loadManifest(store: NodeSessionStore): ISystemPromptManifest | undefine
 
 describe('a saved session names the sections of the prompt it saved', () => {
   it('writes the manifest beside the prompt and reads it back', () => {
-    const store = new NodeSessionStore(
-      realpathSync(mkdtempSync(path.join(tmpdir(), 'manifest-'))),
-      {
-        sealing: 'plain',
-      },
-    );
+    const store = newStore();
     persist(store, 'prompt', MANIFEST);
     expect(loadManifest(store)).toStrictEqual(MANIFEST);
   });
 
   it('drops the earlier manifest when the prompt is replaced by one with no known composition', () => {
-    const store = new NodeSessionStore(
-      realpathSync(mkdtempSync(path.join(tmpdir(), 'manifest-'))),
-      {
-        sealing: 'plain',
-      },
-    );
+    const store = newStore();
     persist(store, 'prompt', MANIFEST);
     persist(store, 'a prompt supplied whole', undefined);
     // The record read before the write still carries the old manifest; keeping it would label the

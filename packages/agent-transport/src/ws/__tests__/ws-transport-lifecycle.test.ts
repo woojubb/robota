@@ -1,16 +1,23 @@
-import { createServer } from 'node:net';
+import { createServer } from 'node:http';
 
 import { runTransportLifecycleConformance } from '@robota-sdk/agent-interface/transport/testing';
 import { createTestInteractiveSession } from '@robota-sdk/agent-interface/session/testing';
 
-import { WebSocket } from 'ws';
 import { describe, it, expect, expectTypeOf, vi, afterEach } from 'vitest';
 
 import { WsTransport } from '../ws-transport-configurable.js';
 
+import { openWsClient } from './ws-test-client.js';
+
 import type { IConfigurableTransport } from '@robota-sdk/agent-interface/transport';
 import type { IInteractiveSession } from '@robota-sdk/agent-interface/session';
 import type { IProtocolSession } from '../../index';
+import type * as NodeHttp from 'node:http';
+
+vi.mock('node:http', async (importOriginal) => {
+  const http = await importOriginal<typeof NodeHttp>();
+  return { ...http, createServer: vi.fn(http.createServer) };
+});
 
 /**
  * `stop()` must resolve even with a client still connected.
@@ -47,70 +54,48 @@ describe('WsTransport lifecycle', () => {
     expectTypeOf(transport.attach).toEqualTypeOf<(session: IProtocolSession) => void>();
   });
 
-  it('stop() resolves promptly with a client still connected (previously hung forever)', async () => {
+  it('stop() closes a still-connected client gracefully and resolves', async () => {
     const t = new WsTransport({
-      port: 17800,
-      maxRetries: 40,
+      port: 0,
       open: true,
       openReason: 'this case is about the stop() lifecycle, not admission',
     });
     t.attach(mockSession());
     await t.start();
     started.push(t);
-    const port = t.boundPort;
 
-    const ws = new WebSocket(`ws://127.0.0.1:${port}`);
-    await new Promise<void>((resolve, reject) => {
-      ws.on('open', () => resolve());
-      ws.on('error', reject);
-    });
+    const client = openWsClient(t.boundPort);
+    await client.opened;
 
-    const startedAt = Date.now();
-    await t.stop(); // must not hang — the whole test would time out if it did
-    const elapsed = Date.now() - startedAt;
+    await t.stop();
 
-    // A well-behaved client closes on the 1001 frame, so stop() resolves well under the 5s terminate deadline.
-    expect(elapsed).toBeLessThan(4500);
-    started.pop(); // already stopped
-    try {
-      ws.terminate();
-    } catch {
-      /* already closed */
-    }
+    // 1001 is the server's close frame; a socket cut at the terminate deadline reads 1006.
+    expect((await client.closed).code).toBe(1001);
   });
 
   it('can retry start after a bind failure without an intervening stop', async () => {
-    const blocker = createServer();
-    await new Promise<void>((resolve, reject) => {
-      blocker.once('error', reject);
-      blocker.listen(0, '127.0.0.1', resolve);
+    const http = await vi.importActual<typeof NodeHttp>('node:http');
+    vi.mocked(createServer).mockImplementationOnce((...args: unknown[]) => {
+      const server = http.createServer(args[0] as NodeHttp.RequestListener);
+      server.listen = () => {
+        const error = Object.assign(new Error('listen EADDRINUSE'), { code: 'EADDRINUSE' });
+        process.nextTick(() => server.emit('error', error));
+        return server;
+      };
+      return server;
     });
-    const address = blocker.address();
-    if (!address || typeof address === 'string') throw new Error('Expected a TCP address.');
-
     const transport = new WsTransport({
-      port: address.port,
+      port: 0,
       maxRetries: 0,
       open: true,
       openReason: 'bind failure lifecycle regression',
     });
     transport.attach(mockSession());
-    let blockerOpen = true;
-    try {
-      await expect(transport.start()).rejects.toMatchObject({ code: 'EADDRINUSE' });
-      await new Promise<void>((resolve, reject) =>
-        blocker.close((error) => (error ? reject(error) : resolve())),
-      );
-      blockerOpen = false;
 
-      await expect(transport.start()).resolves.toBeUndefined();
-      started.push(transport);
-      expect(transport.boundPort).toBe(address.port);
-    } finally {
-      if (blockerOpen) {
-        await new Promise<void>((resolve) => blocker.close(() => resolve()));
-      }
-    }
+    await expect(transport.start()).rejects.toMatchObject({ code: 'EADDRINUSE' });
+    await expect(transport.start()).resolves.toBeUndefined();
+    started.push(transport);
+    expect(transport.boundPort).toBeGreaterThan(0);
   });
 
   it('invokes the shared lifecycle conformance suite', async () => {

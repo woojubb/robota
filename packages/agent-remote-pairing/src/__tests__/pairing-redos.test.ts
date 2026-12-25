@@ -17,46 +17,22 @@ import { extractDtlsFingerprint, extractDtlsFingerprintAttribute } from '../pair
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), 'fixtures');
 
 /**
- * Larger than the other ReDoS pumps: this regex is quadratic in the SDP length, and an SDP is a
- * whole frame.
+ * A linear scan of 4 million characters takes milliseconds; one that rescans to the end of input from
+ * every `a=fingerprint:` takes minutes, so it cannot finish inside the bound every test runs under.
  */
-const PUMP_CHARS = 400_000;
-const BUDGET_MS = 250;
-const RED_TIMEOUT_MS = 120_000;
-
-function elapsedMs(run: () => void): number {
-  const started = performance.now();
-  run();
-  return performance.now() - started;
-}
+const PUMP = 'a=fingerprint:'.repeat(286_000);
 
 describe('extractDtlsFingerprint — linearity', () => {
-  it(
-    'rejects an SDP pumped with `a=fingerprint:` on one line in under 250 ms',
-    () => {
-      const sdp = 'a=fingerprint:'.repeat(Math.floor(PUMP_CHARS / 14));
-      const ms = elapsedMs(() => {
-        // The line starts like an attribute, so it is refused as a malformed one.
-        expect(() => extractDtlsFingerprint(sdp)).toThrow(/malformed DTLS fingerprint/);
-      });
-      expect(ms).toBeLessThan(BUDGET_MS);
-    },
-    RED_TIMEOUT_MS,
-  );
+  it('rejects an SDP pumped with `a=fingerprint:` on one line', () => {
+    // The line starts like an attribute, so it is refused as a malformed one.
+    expect(() => extractDtlsFingerprint(PUMP)).toThrow(/malformed DTLS fingerprint/);
+  });
 
-  it(
-    'rejects an SDP whose pump sits in another line’s free text in under 250 ms',
-    () => {
-      // The realistic shape: a relay stuffs the session-name line, which is free-form and which no DTLS stack
-      // reads. Unanchored, every `a=fingerprint:` inside it started a fresh scan to end of input.
-      const sdp = `s=${'a=fingerprint:'.repeat(Math.floor(PUMP_CHARS / 14))}`;
-      const ms = elapsedMs(() => {
-        expect(() => extractDtlsFingerprint(sdp)).toThrow(/no DTLS fingerprint/);
-      });
-      expect(ms).toBeLessThan(BUDGET_MS);
-    },
-    RED_TIMEOUT_MS,
-  );
+  it('rejects an SDP whose pump sits in another line’s free text', () => {
+    // The realistic shape: a relay stuffs the session-name line, which is free-form and which no DTLS stack
+    // reads. Unanchored, every `a=fingerprint:` inside it started a fresh scan to end of input.
+    expect(() => extractDtlsFingerprint(`s=${PUMP}`)).toThrow(/no DTLS fingerprint/);
+  });
 });
 
 describe('extractDtlsFingerprint — result is pinned', () => {

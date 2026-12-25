@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ConversationAgent } from './conversation-agent';
 import { AbstractAIProvider } from '../abstracts/abstract-ai-provider';
@@ -19,23 +19,39 @@ const reply = (
   metadata,
 });
 
-/** Answers when told to, so a test decides when a call settles. */
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((yes) => {
+    resolve = yes;
+  });
+  return { promise, resolve };
+}
+
+/** Says when each call arrives and answers when told to, so a test decides when a call settles. */
 class GatedProvider extends AbstractAIProvider {
   readonly name: string;
   readonly version = '1.0.0';
-  readonly calls: string[] = [];
   private readonly gates: Array<() => void> = [];
+  private readonly arrivals = [deferred(), deferred()];
+  private arrived = 0;
 
   constructor(
     name: string,
     private readonly gated = false,
+    readonly calls: string[] = [],
   ) {
     super();
     this.name = name;
   }
 
+  /** Resolves once that call, the first or the second, is in the provider. */
+  reached(call: 1 | 2): Promise<void> {
+    return this.arrivals[call - 1]!.promise;
+  }
+
   async chat(messages: TUniversalMessage[], options?: IChatOptions): Promise<TUniversalMessage> {
     this.calls.push(String(messages.at(-1)?.content));
+    this.arrivals[this.arrived++]?.resolve();
     if (this.gated) await new Promise<void>((resolve) => this.gates.push(resolve));
     options?.onSettlement?.({
       usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 },
@@ -59,6 +75,14 @@ function agentOn(provider: GatedProvider, timeout?: number): ConversationAgent {
   } as never);
 }
 
+/**
+ * A whole run on an agent of its own. It takes every step a run takes to its provider and more, so
+ * a run that was started before it and is not there by its end is being held.
+ */
+async function anotherRunEnds(): Promise<void> {
+  await agentOn(new GatedProvider('another')).run('elsewhere');
+}
+
 const user = (content: string): TUniversalMessage => ({
   id: `user-${content}`,
   role: 'user',
@@ -68,6 +92,10 @@ const user = (content: string): TUniversalMessage => ({
 });
 
 describe('ConversationAgent.sideCall', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('observes one call sourced by its purpose, on the provider it is given', async () => {
     const own = new GatedProvider('own');
     const other = new GatedProvider('other');
@@ -161,30 +189,32 @@ describe('ConversationAgent.sideCall', () => {
   });
 
   it('joins a side call still pending before the next run is admitted', async () => {
-    const provider = new GatedProvider('own', true);
+    const order: string[] = [];
+    const provider = new GatedProvider('own', true, order);
     const agent = agentOn(provider);
-    const delivered: string[] = [];
     const side = agent.sideCall('session-title', {
       messages: [user('title please')],
       options: { model: 'gpt-4o' },
-      onExecutionEvent: (event) => delivered.push(event),
+      onExecutionEvent: (event) => order.push(event),
     });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(provider.calls).toEqual(['title please']);
+    await provider.reached(1);
 
     const run = agent.run('next turn');
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    // The turn has not reached the provider: it waits for the side call's cost to settle.
-    expect(provider.calls).toEqual(['title please']);
-    expect(delivered).toEqual([]);
-
+    await anotherRunEnds();
+    order.push('side call released');
     provider.release();
     await side;
-    expect(delivered).toEqual(['provider_call_completed']);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(provider.calls).toEqual(['title please', expect.stringContaining('next turn')]);
+    await provider.reached(2);
     provider.release();
     await run;
+
+    // The turn reaches the provider only after the side call's cost has settled.
+    expect(order).toEqual([
+      'title please',
+      'side call released',
+      'provider_call_completed',
+      expect.stringContaining('next turn'),
+    ]);
   });
 
   it('stops waiting for a pending side call when the run is cancelled', async () => {
@@ -193,16 +223,20 @@ describe('ConversationAgent.sideCall', () => {
     void agent
       .sideCall('session-title', { messages: [user('x')], options: { model: 'gpt-4o' } })
       .catch(() => undefined);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await provider.reached(1);
     const controller = new AbortController();
     const run = agent.run('next turn', { signal: controller.signal });
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await anotherRunEnds();
     controller.abort();
-    await expect(run).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(run).rejects.toMatchObject({
+      name: 'AbortError',
+      message: 'Run aborted while a side call was outstanding',
+    });
     provider.release();
   });
 
   it('settles a side call that never answers after the configured timeout and lets the next run start', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const hung = new GatedProvider('own', true);
     const agent = agentOn(hung, 40);
     const events: Array<[string, Record<string, unknown>]> = [];
@@ -216,9 +250,11 @@ describe('ConversationAgent.sideCall', () => {
       (error: Error) => error.message,
     );
 
-    // A deadline the call must beat, so a missing bound fails this test instead of hanging it.
-    const deadline = new Promise<string>((resolve) => setTimeout(() => resolve('hung'), 1000));
-    await expect(Promise.race([outcome, deadline])).resolves.toMatch(/idle timeout/);
+    await hung.reached(1);
+    await vi.advanceTimersByTimeAsync(39);
+    expect(events).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(outcome).resolves.toMatch(/idle timeout/);
 
     expect(events).toHaveLength(1);
     expect(events[0]![1]).toMatchObject({
@@ -229,22 +265,9 @@ describe('ConversationAgent.sideCall', () => {
 
     // The ledger is released: the next run reaches the provider instead of waiting forever.
     const run = agent.run('next turn');
-    run.catch(() => undefined);
-    const reached = new Promise<string>((resolve) => {
-      const poll = setInterval(() => {
-        if (hung.calls.length > 1) {
-          clearInterval(poll);
-          resolve('started');
-        }
-      }, 5);
-      setTimeout(() => {
-        clearInterval(poll);
-        resolve('blocked');
-      }, 1000);
-    });
-    await expect(reached).resolves.toBe('started');
+    await hung.reached(2);
     hung.release();
-    await run.catch(() => undefined);
+    await expect(run).resolves.toBe('own answered');
   });
 
   it('rejects a purpose the observation could not carry', async () => {
