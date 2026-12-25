@@ -63,6 +63,26 @@ it('shows a registered service as unproven and grants only selected read tools',
   expect(screen.getByText(/Desk cannot confirm that it is running/u)).toBeTruthy();
 });
 
+it('keeps a selection made the moment the card appears', async () => {
+  renderOnDesk(<CompanionServices />, {}, {
+    'GET /companion-services': () => ({ services: [service] }),
+  });
+  await new Promise<void>((resolve) => {
+    const appeared = new MutationObserver(() => {
+      const tool = screen.queryByRole('checkbox', { name: /search_notes/u });
+      if (!tool) return;
+      appeared.disconnect();
+      fireEvent.click(tool);
+      resolve();
+    });
+    appeared.observe(document.body, { childList: true, subtree: true });
+  });
+  const save = await screen.findByRole('button', { name: 'Save available read tools' });
+  expect((screen.getByRole('checkbox', { name: /search_notes/u }) as HTMLInputElement).checked)
+    .toBe(true);
+  expect((save as HTMLButtonElement).disabled).toBe(false);
+});
+
 it('labels a successful read and last contact as historical, without claiming the computer is online', async () => {
   renderOnDesk(<CompanionServices />, {}, {
     'GET /companion-services': () => ({ services: [{

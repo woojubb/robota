@@ -13,8 +13,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { readCurrentProcessIdentity, readProcessStartTime } from '@robota-sdk/agent-core/node';
-import { leaveProcessScopedDirectory } from '@robota-sdk/agent-core/testing';
+import { holdProcessScopedDirectory } from '@robota-sdk/agent-os/node-lock/testing';
 import { TRANSPORT_ENVIRONMENT } from '@robota-sdk/agent-executor';
 import {
   createSubagentLogger,
@@ -23,7 +22,7 @@ import {
   resolveSubagentTranscriptPath,
 } from '@robota-sdk/agent-framework/node';
 import { createKeyring } from '@robota-sdk/agent-keyring';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { KeyHolderArtifactSealer } from '@robota-sdk/agent-local-host';
@@ -308,13 +307,9 @@ describe('a product subagent worker marks its presence when it binds its parentâ
   it('and refuses to bind while a migration of its state root is running', async () => {
     const { sealer } = await parent();
     const runtime = createTestProductRuntime();
-    leaveProcessScopedDirectory(runtime.layout.userPaths.presence, 'migration-', {
-      ...readCurrentProcessIdentity(),
-      pid: process.ppid,
-      ...(readProcessStartTime(process.ppid) === undefined
-        ? {}
-        : { startTime: readProcessStartTime(process.ppid) as string }),
-    });
+    // The marker of a migration that runs in another process.
+    const migration = holdProcessScopedDirectory(runtime.layout.userPaths.presence, 'migration-');
+    onTestFinished(() => migration.abandon());
     const composition = createProductSubagentComposition(runtime, workerDefinitions());
 
     expect(() => composition.bindWriteGrant?.(sealer.writeGrant())).toThrow(

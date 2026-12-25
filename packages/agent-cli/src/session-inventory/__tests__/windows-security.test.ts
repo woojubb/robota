@@ -13,13 +13,14 @@ import {
   writeFileSync,
   symlinkSync,
   rmSync,
+  unlinkSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
-import { createProcessOperationLock, NodeSessionStore } from '@robota-sdk/agent-session/node';
-import { createProcessMarkers } from '@robota-sdk/agent-core/node';
+import { NodeSessionStore } from '@robota-sdk/agent-session/node';
+import { createProcessMarkers } from '@robota-sdk/agent-os/node-lock';
 
 import {
   assertWindowsPrivatePath,
@@ -164,10 +165,7 @@ describe('Windows session operation guard', () => {
         mkdirSync(target);
         writeFileSync(join(target, 'keep'), 'unchanged');
         symlinkSync(target, join(claims, 'session_a.owner'), 'junction');
-        const markers = createProcessMarkers(claims, {
-          operationLock: createProcessOperationLock(claims),
-          lockWaitMs: 0,
-        });
+        const markers = createProcessMarkers(claims);
         expect(markers.inspect('session_a')).toMatchObject({
           status: 'held',
           holder: { liveness: 'unknown' },
@@ -223,11 +221,13 @@ describe('Windows session operation guard', () => {
         const old = first.claim(id, { fresh: true });
         first.save(record('old'), { claim: old });
         const claims = join(root, 'claims');
-        const breaker = createProcessMarkers(claims, {
-          operationLock: createProcessOperationLock(claims),
-          lockWaitMs: 0,
+        // A claim that runs here keeps its marker against a forced removal.
+        expect(createProcessMarkers(claims).remove(id, { force: true })).toMatchObject({
+          status: 'held',
+          holder: { liveness: 'alive' },
         });
-        expect(breaker.remove(id, { force: true }).status).toBe('removed');
+        // Removed from where its lock is not visible, the marker is no longer the first claim's.
+        unlinkSync(join(claims, `${id}.owner`));
         const second = new NodeSessionStore(root, { sealing: 'plain' });
         const current = second.claim(id);
         second.save(record('new'), { claim: current });
@@ -245,13 +245,13 @@ describe('Windows session operation guard', () => {
   );
 
   it.runIf(process.platform === 'win32')(
-    'excludes another process and recovers after the holder is killed',
+    'refuses a session another process has open, and takes it once that process was killed',
     async () => {
-      const root = mkdtempSync(join(tmpdir(), 'test-session-guard-'));
+      const root = mkdtempSync(join(tmpdir(), 'test-session-held-'));
       const moduleUrl = pathToFileURL(
         createRequire(import.meta.url).resolve('@robota-sdk/agent-session/node'),
       ).href;
-      const script = `import session from ${JSON.stringify(moduleUrl)}; import { join } from 'node:path'; const { createProcessOperationLock, NodeSessionStore } = session; const root = process.argv[1]; const store = new NodeSessionStore(root, { sealing: 'plain' }); store.claim('session_a', { fresh: true }); const lock = createProcessOperationLock(join(root, 'claims')).tryAcquire('session_a'); if (!lock) process.exit(2); process.send('ready'); setInterval(() => {}, 1000);`;
+      const script = `import session from ${JSON.stringify(moduleUrl)}; const { NodeSessionStore } = session; const store = new NodeSessionStore(process.argv[1], { sealing: 'plain' }); store.claim('session_a', { fresh: true }); process.send('ready'); setInterval(() => {}, 1000);`;
       const child = spawn(process.execPath, ['--input-type=module', '-e', script, root], {
         stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
       });
@@ -259,15 +259,12 @@ describe('Windows session operation guard', () => {
         expect((await once(child, 'message', { signal: AbortSignal.timeout(10_000) }))[0]).toBe(
           'ready',
         );
-        const lock = createProcessOperationLock(join(root, 'claims'));
-        expect(lock.tryAcquire('session_a')).toBeUndefined();
+        const store = new NodeSessionStore(root, { sealing: 'plain' });
+        expect(store.hasWriter('session_a')).toBe(true);
+        expect(() => store.claim('session_a')).toThrow(/is open in another process/u);
         const exited = once(child, 'exit', { signal: AbortSignal.timeout(5_000) });
         child.kill('SIGKILL');
         await exited;
-        const recovered = lock.tryAcquire('session_a');
-        expect(recovered).toBeDefined();
-        recovered?.release();
-        const store = new NodeSessionStore(root, { sealing: 'plain' });
         const claim = store.claim('session_a', { fresh: true });
         claim.release();
         expect(store.hasWriter('session_a')).toBe(false);

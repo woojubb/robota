@@ -20,10 +20,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { createProcessMarkers } from '@robota-sdk/agent-core/node';
+import { createProcessMarkers } from '@robota-sdk/agent-os/node-lock';
 import { createNodeHostSessionStore } from '@robota-sdk/agent-framework/node';
 import { stopSupervisedSession } from '@robota-sdk/agent-local-host';
-import { createProcessOperationLock } from '@robota-sdk/agent-session/node';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
@@ -114,9 +113,7 @@ function createWorkspace() {
   /** The saved session ids, and the pid of the process holding each one's writer claim. */
   function claimHolders(): Record<string, number | undefined> {
     const claims = join(sessionsDirectory, 'claims');
-    const markers = createProcessMarkers(claims, {
-      operationLock: createProcessOperationLock(claims),
-    });
+    const markers = createProcessMarkers(claims);
     const ids = existsSync(sessionsDirectory)
       ? readdirSync(sessionsDirectory)
           .filter((file) => file.endsWith('.json'))
@@ -196,7 +193,7 @@ describe('served runtimes in one workspace, started by the real composition', ()
     first.child.kill('SIGKILL');
     await exited;
 
-    // The killed runtime never released its claim; its owner is provably gone, so the claim is broken.
+    // The killed runtime never released its claim; nobody holds it any more, so the next one takes it.
     const second = await workspace.launch();
 
     expect(Object.keys(workspace.claimHolders())).toEqual([session]);

@@ -26,7 +26,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { goneProcessOwner, leaveProcessScopedDirectory } from '@robota-sdk/agent-core/testing';
+import { leaveProcessScopedDirectory } from '@robota-sdk/agent-os/node-lock/testing';
 import {
   createWorkspaceProjectMutation,
   getWorkspaceProjectStateStorage,
@@ -90,7 +90,10 @@ afterEach(async () => {
   await broker?.close();
   broker = undefined;
   if (process.platform !== 'win32')
-    rmSync(dirname(workspaceRootBrokerEndpoint(runtime.layout.userRoot)), { recursive: true, force: true });
+    rmSync(dirname(workspaceRootBrokerEndpoint(runtime.layout.userRoot)), {
+      recursive: true,
+      force: true,
+    });
   rmSync(home, { recursive: true, force: true });
 });
 
@@ -197,8 +200,13 @@ async function seedProject(): Promise<void> {
   ).grant(project);
   const endpoint = workspaceRootBrokerEndpoint(runtime.layout.userRoot);
   mkdirSync(dirname(endpoint), { recursive: true, mode: 0o700 });
-  broker = await startTestBroker(endpoint, dirname(endpoint), runtime.layout.userPaths.workspaceTrust);
-  if (await approveTestWorkspace(project, runtime) !== 0) throw new Error('live project approval failed');
+  broker = await startTestBroker(
+    endpoint,
+    dirname(endpoint),
+    runtime.layout.userPaths.workspaceTrust,
+  );
+  if ((await approveTestWorkspace(project, runtime)) !== 0)
+    throw new Error('live project approval failed');
   const authority = await projectAuthority();
   const sessions = getWorkspaceProjectStateStorage(authority, 'sessions');
   const logs = getWorkspaceProjectStateStorage(authority, 'session-logs');
@@ -278,7 +286,6 @@ async function seedStateRoot(): Promise<void> {
   const scratch = leaveProcessScopedDirectory(
     runtime.layout.userPaths.spill,
     'agent-tool-results-',
-    goneProcessOwner(),
   );
   writeFileSync(join(scratch, 'content.txt'), CANARY);
   const sdkSpill = join(temporary, 'agent-tool-results-XyZ987');
