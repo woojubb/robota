@@ -237,7 +237,10 @@ function reactionFacts(body: TBody): unknown {
   );
 }
 
-/** A case whose question waits in the feed, built through the agent's own books. */
+/**
+ * A case whose question waits in the feed, built through the agent's own books. Asking does not wait for
+ * the count of what was asked to be kept, so this does.
+ */
 async function asked(
   started: IHarness,
   options: {
@@ -245,13 +248,15 @@ async function asked(
     ask?: { question?: string; options?: string[]; allowsReply?: boolean; urgency?: string };
   } = {},
 ) {
-  const { cases } = started.capabilities;
+  const { cases, reactions } = started.capabilities;
+  const counted = vi.spyOn(reactions, 'asked');
   const { case: opened } = await cases.open({ ...SIGN_IN, ...options.over });
   const { item } = await cases.ask(opened.id, {
     question: 'Did you sign in just now?',
     options: ['Yes, it was me', 'No'],
     ...options.ask,
   });
+  await counted.mock.results.at(-1)!.value;
   return { opened, item };
 }
 
