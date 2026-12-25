@@ -53,12 +53,13 @@ const body = (change: Record<string, unknown> = {}): Record<string, unknown> => 
   ...change,
 });
 
-async function started(options: { browser?: boolean; stateDir?: string } = {}) {
+async function started(options: { browser?: boolean; stateDir?: string; guiPort?: number } = {}) {
   harness = await startHarness({
     gui: true,
     webRoot: createFixtureWebRoot(),
     browserAvailable: () => options.browser !== false,
     ...(options.stateDir !== undefined && { stateDir: options.stateDir }),
+    ...(options.guiPort !== undefined && { guiPort: options.guiPort }),
   });
   harness.model.script({ text: 'The page says shipping is free.' });
   return { harness, api: await client(harness) };
@@ -141,12 +142,15 @@ describe('starting a task over the API', () => {
 
   it('answers a second tab’s own key for the same work with the launch already under way', async () => {
     const { harness: target, api } = await started();
+    // The first launch stays under way until the second tab has its answer.
+    const { promise: bothAnswered, resolve: release } = Promise.withResolvers<void>();
     harness!.model.script(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      await bothAnswered;
       return { text: 'Done.' };
     });
     const first = await api.send('POST', START, body({ idempotencyKey: keyOf(1) }));
     const second = await api.send('POST', START, body({ idempotencyKey: keyOf(2) }));
+    release();
     expect(first.status).toBe(201);
     expect(second.status).toBe(200);
     expect(second.body).toEqual(first.body);
@@ -163,7 +167,8 @@ describe('starting a task over the API', () => {
     await one.harness.close();
     harness = undefined;
 
-    const two = await started({ stateDir });
+    // Any free port: the one the first start had may be another process's by now.
+    const two = await started({ stateDir, guiPort: 0 });
     const again = await two.api.send('POST', START, body());
     expect(again.status).toBe(200);
     expect(again.body).toEqual(first.body);
