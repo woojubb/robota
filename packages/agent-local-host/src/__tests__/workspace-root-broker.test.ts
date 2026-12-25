@@ -28,6 +28,8 @@ import type { Socket } from 'node:net';
 
 /** Above the highest pid Linux hands out, so no process has it. */
 const NEVER_A_PID = 2 ** 22 + 1;
+/** The longest a timer runs. */
+const LONGEST_LIMIT_MS = 2 ** 31 - 1;
 
 const roots: string[] = [];
 const servers: Array<{ close(): Promise<void> }> = [];
@@ -551,24 +553,46 @@ describe('root broker lifetime', () => {
     expect(received).toBe('');
   });
 
-  it('drops a connection that stays silent past the limit it was started with', async () => {
-    const f = owned();
-    servers.push(await startWorkspaceRootBroker(f.endpoint, f.privateDirectory, f.history, { requestTimeoutMs: 1 }));
-    const silent = createConnection(f.endpoint);
-    silent.on('error', () => undefined);
-    silent.resume();
-    await new Promise<void>((resolve) => silent.once('close', () => resolve()));
+  it('drops a silent connection after the limit it was started with', async () => {
+    /** A silent connection to a broker with this limit; `ended` gives all it received by its close. */
+    const connected = async (requestTimeoutMs: number) => {
+      const f = owned();
+      servers.push(await startWorkspaceRootBroker(f.endpoint, f.privateDirectory, f.history, { requestTimeoutMs }));
+      const silent = createConnection(f.endpoint);
+      let received = '';
+      silent.on('data', (chunk: Buffer) => {
+        received += chunk.toString('utf8');
+        // A Windows pipe says nothing about the end of an answer, so whoever has it hangs up.
+        if (received.endsWith('\n')) silent.destroy();
+      });
+      silent.on('error', () => undefined);
+      const ended = new Promise<string>((resolve) => silent.once('close', () => resolve(received)));
+      await once(silent, 'connect');
+      return { silent, ended };
+    };
+    // The patient one connects first, so with one limit for both it would be dropped by then as well.
+    const patient = await connected(LONGEST_LIMIT_MS);
+    const impatient = await connected(1);
+    expect(await impatient.ended).toBe('');
+    patient.silent.write(`${JSON.stringify({ version: 1, op: 'ping' })}\n`);
+    expect(JSON.parse(await patient.ended)).toEqual({ status: 'ready', pid: process.pid });
   });
 
-  it('gives up on a broker that stays silent past the limit of the request', async () => {
+  it('gives up on a silent broker after the limit of the request', async () => {
     const f = owned();
     const connections: Socket[] = [];
     const silent = createServer((socket) => { connections.push(socket); });
     silent.listen(f.endpoint);
     await once(silent, 'listening');
     try {
-      await expect(requestWithin(f.endpoint, { op: 'ping' }, undefined, { timeoutMs: 1 }))
-        .rejects.toThrow('Root broker timed out.');
+      const outcome = (timeoutMs: number): Promise<unknown> =>
+        requestWithin(f.endpoint, { op: 'ping' }, undefined, { timeoutMs })
+          .catch((error: unknown) => ({ timeoutMs, error }));
+      // The patient one asks first, so with one limit for both it would also be the first to give up.
+      const patient = outcome(LONGEST_LIMIT_MS);
+      const impatient = outcome(1);
+      expect(await Promise.race([patient, impatient]))
+        .toEqual({ timeoutMs: 1, error: new Error('Root broker timed out.') });
     } finally {
       const closed = once(silent, 'close');
       silent.close();

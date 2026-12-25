@@ -129,6 +129,7 @@ describe.skipIf(process.platform !== 'linux')('brokered CLI project state', () =
 
     renameSync(root, join(parent, 'parked'));
     mkdirSync(root);
+    writeFileSync(join(root, 'outside.txt'), 'B');
     expect(() => state.writeText('outside.txt', 'B', 'broker test')).toThrow();
   });
 
