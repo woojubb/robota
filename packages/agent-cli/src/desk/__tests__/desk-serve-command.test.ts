@@ -19,9 +19,11 @@ const fixture = fileURLToPath(new URL('./fixtures/desk-read-stdio.mjs', import.m
 const previousMarker = process.env.DESK_FIXTURE_MARKER;
 const previousLargeCatalog = process.env.DESK_FIXTURE_LARGE_CATALOG;
 const roots: string[] = [];
-/** The longest start an MCP server may take, and as long as a case here, whose time began earlier. */
+/** The longest an MCP server may take to start or to end, and as long as a case here, whose time began earlier. */
 const LONGEST_MS = 120_000;
-const limits = { startupMs: LONGEST_MS, requestMs: LONGEST_MS, callMs: LONGEST_MS };
+const limits = {
+  startupMs: LONGEST_MS, requestMs: LONGEST_MS, callMs: LONGEST_MS, cleanupMs: LONGEST_MS,
+};
 /** A job that no run is slow enough to outlive. */
 const NEVER_EXPIRES = '9999-01-01T00:00:00.000Z';
 
