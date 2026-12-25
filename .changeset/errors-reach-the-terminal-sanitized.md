@@ -8,10 +8,10 @@ A link whose words hide its target, or a sequence that rewrites the line above, 
 
 What a program reads stays as it is, byte for byte:
 
-- the JSON of `usage --format json`, `session list --format json`, `user-local --format json`, and of `daemon start`, `daemon status`, `trust status` and `session events list` with `--json`;
+- the JSON of `usage --format json`, `session list --format json`, `user-local --format json`, and of `daemon start`, `daemon status`, `trust status` and `session events list` with `--json`; the source rows of `trust status --json` are the lines a person sees, and its `workspace` is the exact path;
 - the answer of a print run, as text too, since a print run is made to be piped;
 - the protocol of `acp` and `mcp serve` and the log lines of the two on stderr;
 - on stderr as well, the reason why a headless runtime or the workspace-root broker ended, the line in which `--serve` says where its WebSocket listens, and the records of the console telemetry exporter;
 - the output of a hosted run, which comes from the CLI in its task VM.
 
-Three outputs are not the CLI's own writes and are as they were: what the terminal interface shows, which it sanitizes itself; the dialog in which a passphrase, a recovery key or a confirmation is typed at the terminal; and what the launcher prints when the CLI does not load. The exit codes are the same.
+Four outputs are not the CLI's own writes and are as they were: what the terminal interface shows, which it sanitizes itself; what a library prints, such as a warning of the process; the dialog in which a passphrase, a recovery key or a confirmation is typed at the terminal; and what the launcher prints when the CLI does not load. The exit codes are the same.
