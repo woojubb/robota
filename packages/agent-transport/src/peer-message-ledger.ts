@@ -130,11 +130,10 @@ export function admitPeerMessage(
   // A sequence this origin ACTUALLY delivered before, under a different id: a sender reusing a
   // sequence, which is a protocol error rather than a duplicate.
   //
-  // Membership, not `<= highestSequence`. The high-water form refused the late arrival of a gap it
-  // had itself reported — deliver 1, receive 3 (gap at 2 reported), then 2 arrives and is rejected
-  // as "already used" although it was never delivered. That contradicted this module's own stated
-  // rule that a gap is reported so the SESSION layer can decide, since the session never got the
-  // chance.
+  // Membership, not `<= highestSequence`. That would refuse the late arrival of a gap this ledger
+  // has itself reported: 1 is delivered, 3 arrives and the gap at 2 is reported, then 2 arrives and
+  // is rejected as "already used" although it was never delivered. A gap is reported so that the
+  // SESSION layer can decide, and it would never get the chance.
   if (record.delivered.has(message.sequence)) {
     const ack: IPeerMessageAck = {
       id: message.id,

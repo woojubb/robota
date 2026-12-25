@@ -1,22 +1,14 @@
 /**
  * A `submit` prompt that is not a string must not reach the session.
  *
- * `parseClientMessage` does `JSON.parse(data) as TClientMessage`, and the only guard in the submit
- * handler is `if (!msg.prompt)`. That is a FALSY check, not a type check: `{}`, `[]` and `42` are
- * truthy, so they pass it and reach `session.submit(input: string)`.
+ * Two checks refuse one, and either alone is enough for these cases: the frame decoder, which takes
+ * only a string as `prompt`, and the submit handler's own TYPE check. A falsy check there would not
+ * do by itself, because `{}`, `[]` and `42` are truthy.
  *
- * Why this one field and not the other thirteen with payloads: the value does not stop at the
- * session. `interactive-session-execution-controller.ts:249` does
- * `emit('user_message', displayInput ?? input)`, `session-events.ts` classifies `user_message` as
- * `'forwarded'` and delivers `{ type: 'user_message', content, … }` — declared `content: string` —
- * to EVERY attached client, not only the sender. Both client cast sites (`ws-session-client.ts:66`,
- * `rtc-responder-gate.ts:118`) accept it with `as TServerMessage`, so nothing on the receiving side
- * rejects it either.
- *
- * So one unguarded field lets a client put a shape-invalid value into a typed frame delivered to its
- * peers. The permission and resume paths were measured too and do NOT cross that way: `interpretApproval`
- * compares by strict equality against a closed set and defaults to deny, and a malformed `ack`/`resume`
- * seq degrades only the sender's own attachment.
+ * It matters for this field because the value does not stop at the session: it is emitted as
+ * `user_message`, and `session-events.ts` delivers `{ type: 'user_message', content, … }` —
+ * declared `content: string` — to EVERY attached client, not only the sender. Unguarded, it would
+ * let a client put a shape-invalid value into a typed frame delivered to its peers.
  */
 
 import { describe, expect, it, vi } from 'vitest';
@@ -58,8 +50,8 @@ describe('a non-string submit prompt is refused at the ingress', () => {
   });
 
   it('still refuses an EMPTY prompt, which the falsy guard already caught', () => {
-    // The control for the guard that exists. A type check that replaced it would otherwise let
-    // `''` through — a regression hidden by the new assertions above.
+    // The control for the cases above: a check of the type alone would let `''` through, and none
+    // of them would show it.
     const { submit, sent, onMessage } = setup();
 
     onMessage(JSON.stringify({ type: 'submit', prompt: '' }));

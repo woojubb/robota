@@ -717,10 +717,9 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
               break;
             }
           }
-          // `display` is the server's projection of this same history into tool rows,
-          // diffs and "Changed files" — a reload/reconnect/resume replay renders THAT. `display` is
-          // absent only for a host that predates it; that host still gets a working (text-only)
-          // transcript, exactly what this branch always did.
+          // `display` is the server's projection of this same history into tool rows, diffs and
+          // "Changed files" — a reload/reconnect/resume replay renders THAT. Without `display`, as
+          // in the frame a WebSocket connection opens with, the transcript is text only.
           const reconstructed: TConversationEntry[] = msg.display
             ? buildConversationEntriesFromDisplaySegments(msg.display)
             : msg.messages.flatMap((m) => {

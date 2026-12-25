@@ -75,9 +75,9 @@ export interface IWebRtcTransportOptions {
   readonly onPairingFailed?: () => void;
   /** Host reconnect/enrollment config. When set, the gate admits first-pair (with enrollment) OR a pinned-device reconnect. */
   readonly reconnect?: IHostReconnectConfig;
-  /** Require a guarded-rendezvous nonce before the session is exposed. Absent → unchanged. */
+  /** Require a guarded-rendezvous nonce before the session is exposed. Absent → none is asked. */
   readonly localPeer?: ILocalPeerProof;
-  /** Ask the receiving operator before each connection reaches the session. Absent → unchanged. */
+  /** Ask the receiving operator before each connection reaches the session. Absent → not asked. */
   readonly connectionApproval?: IConnectionApproval;
   /** A session-scoped resume bridge (owned by the controller across reconnects). Passed to the gate so the paired session flows through it (seq/buffer) and survives channel drops. */
   readonly resumeBridge?: SessionResumeBridge;
