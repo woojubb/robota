@@ -83,7 +83,6 @@ import type {
   IInteractiveSessionEvents,
   IPermissionRequestEvent,
   ISessionListingEntry,
-  ISessionRenamedEvent,
   ISessionStatusSnapshot,
   IUiIntentEvent,
   TWaitingLoopStopOutcome,
@@ -148,11 +147,11 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** The React-facing `ui_intent` / `session_renamed` port, fed from frames instead of a session. */
+/** The React-facing `ui_intent` port, fed from frames instead of a session. */
 class WireSessionUiEvents implements ITuiSessionUiEventPort {
   private readonly handlers: {
     [E in TTuiSessionUiEventName]: Set<IInteractiveSessionEvents[E]>;
-  } = { ui_intent: new Set(), session_renamed: new Set() };
+  } = { ui_intent: new Set() };
 
   on<E extends TTuiSessionUiEventName>(event: E, handler: IInteractiveSessionEvents[E]): void {
     this.handlers[event].add(handler);
@@ -164,10 +163,6 @@ class WireSessionUiEvents implements ITuiSessionUiEventPort {
 
   emitUiIntent(event: IUiIntentEvent): void {
     for (const handler of [...this.handlers.ui_intent]) handler(event);
-  }
-
-  emitSessionRenamed(event: ISessionRenamedEvent): void {
-    for (const handler of [...this.handlers.session_renamed]) handler(event);
   }
 }
 
@@ -823,7 +818,6 @@ export class WireTuiChannel implements ITuiAppChannelPort {
 
   private rename(name: string): void {
     this.sessionName = name;
-    this.uiEvents.emitSessionRenamed({ name });
     this.notify();
   }
 

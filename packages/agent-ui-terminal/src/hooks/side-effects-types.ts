@@ -5,15 +5,13 @@ export type { TStatusLineSettings };
 
 /**
  * The TUI is a pure renderer. This hook only manages the UI screens
- * (driven by the requester-routed `ui_intent` session event), reflects the broadcast
- * `session_renamed` title, and refreshes the statusline display after a command result — it
- * executes no command semantics (the session layer applies host actions before the result returns).
+ * (driven by the requester-routed `ui_intent` session event) and refreshes the statusline display
+ * after a command result — it executes no command semantics (the session layer applies host actions
+ * before the result returns).
  */
 export interface IUseSideEffectsOptions {
   uiEventPort: ITuiSessionUiEventPort;
   baseHandleSubmit: (input: string) => Promise<void>;
-  /** Reflect the host-executed rename (broadcast `session_renamed`) into the rendered title. */
-  setSessionName: (name: string) => void;
   /** Re-read the persisted statusline settings (the HOST applied any patch) — refresh-on-result. */
   refreshStatusLineSettings: () => void;
   /**

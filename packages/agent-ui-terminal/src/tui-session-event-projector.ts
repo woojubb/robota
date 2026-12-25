@@ -31,6 +31,8 @@ export interface ITuiSessionEventProjectorOptions {
   ) => Promise<TPermissionResultValue>;
   askUser: (request: IActionRequest, id: string) => Promise<TActionResponse>;
   dismissPrompt: (id: string) => void;
+  /** The session has a new name, which its owner reads from it. */
+  onRenamed: () => void;
   onDeliveryError?: (error: Error, event: TInteractiveEventName) => void;
   /** Fed the events the interval recap counts; absent ⇒ nothing is counted. */
   attention?: AttentionCoordinator;
@@ -84,6 +86,7 @@ export class TuiSessionEventProjector {
     this.bind('memory_event', syncHistory);
     this.bind('execution_workspace_event', onExecutionWorkspaceEvent);
     this.bind('history_cleared', () => manager.clearHistory());
+    this.bind('session_renamed', () => this.options.onRenamed());
     // Subscribed regardless, so the channel's subscribed set equals the classification.
     this.bind('turn_source', (source) => attention?.onTurnSource(source));
     bindTuiSessionNoticeEvents(this.bind.bind(this), manager);
