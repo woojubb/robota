@@ -77,9 +77,8 @@ afterEach(async () => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-const SUPPORTED = process.platform === 'darwin' || process.platform === 'linux';
-
-describe.skipIf(!SUPPORTED)('the sidecar a desktop owner opening spawns', () => {
+// Secure conversations are unavailable on Windows, so no desktop owner opens one there.
+describe.skipIf(process.platform === 'win32')('the sidecar a desktop owner opening spawns', () => {
   it.each([{ restricted: false }, { restricted: true }])(
     'is the one the CLI adapter spawns for the same input (%j)',
     async ({ restricted }) => {

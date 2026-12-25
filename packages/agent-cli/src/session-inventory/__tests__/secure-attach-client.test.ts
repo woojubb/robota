@@ -1,7 +1,6 @@
 // @runs-on darwin (and Linux): process start, pipes and ownership differ by platform.
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -15,19 +14,19 @@ import { overrideProductSecureMode } from '../../product/session-sealing.js';
 import { FIXTURE_PASSPHRASE, fixtureKeyring } from '../../secure/__tests__/helpers.js';
 import { launchCertifiedRuntime } from '../certified-runtime-launch.js';
 import { openSecureAttach } from '../secure-attach-client.js';
-import { startTestBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
+import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import { runSessionAttachCommand } from '../session-attach-command.js';
 import { runSessionViewCommand } from '../session-view-command.js';
 import { resolveSupervisedDirectory } from '../supervised-session-control.js';
 import * as supervisedControl from '../supervised-session-control.js';
 
-it('attaches an owner over the verified link and unlocks before detaching', async () => {
-  const home = realpathSync(mkdtempSync(join(process.platform === 'win32' ? tmpdir() : realpathSync('/tmp'), 'sat-')));
+// Secure conversations are unavailable on Windows, so there is no secure runtime to attach to.
+it.skipIf(process.platform === 'win32')('attaches an owner over the verified link and unlocks before detaching', async () => {
+  const home = realpathSync(mkdtempSync(join(realpathSync('/tmp'), 'sat-')));
   const env = createTestBinaryEnvironment(home, { PRODUCT_TELEMETRY_ENABLED: '0' });
   const runtime = createTestProductRuntime('test-product', env);
   const brokerEndpoint = workspaceRootBrokerEndpoint(runtime.layout.userRoot);
-  mkdirSync(dirname(brokerEndpoint), { recursive: true, mode: 0o700 });
-  const broker = await startTestBroker(brokerEndpoint, dirname(brokerEndpoint), runtime.layout.userPaths.workspaceTrust);
+  const broker = await startTestRuntimeBroker(runtime);
   const root = resolveSupervisedDirectory(runtime);
   const { keyring } = await fixtureKeyring();
   mkdirSync(dirname(runtime.layout.userPaths.keyring), { recursive: true, mode: 0o700 });

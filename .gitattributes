@@ -4,5 +4,7 @@
 # the `.jsonl` ledgers ONLY: the JSON ratchet baselines are whole documents, and union-merging a JSON
 # object produces a file that no reader can parse.
 
-# A stored artifact whose exact bytes the tests pin: a Windows checkout would convert it to CRLF.
-packages/agent-keyring/src/__tests__/fixtures/keyring-v1.json text eol=lf
+# Stored artifacts whose exact bytes the tests pin, some of them binary: a Windows checkout would
+# convert what it takes for text to CRLF.
+packages/agent-keyring/src/__tests__/fixtures/keyring-v1.json -text
+packages/agent-cli/src/secure/__tests__/fixtures/** -text

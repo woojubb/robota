@@ -83,8 +83,11 @@ async function started(argv: readonly string[]) {
   }
 }
 
+// On Windows a state with secure mode on refuses every command but `secure`, before anything is composed.
+const secureIt = it.skipIf(process.platform === 'win32');
+
 describe('the startup of the surfaces that run as their own process, in secure conversations', () => {
-  it.each([
+  secureIt.each([
     ['print mode', ['-p', 'hello']],
     ['--goal', ['--goal', 'finish']],
     ['acp', ['acp']],
@@ -103,7 +106,7 @@ describe('the startup of the surfaces that run as their own process, in secure c
     },
   );
 
-  it.each([
+  secureIt.each([
     ['the terminal', []],
     ['a continued terminal session', ['--continue']],
   ])('gets %s past every store it builds on a locked key holder', async (_surface, argv) => {

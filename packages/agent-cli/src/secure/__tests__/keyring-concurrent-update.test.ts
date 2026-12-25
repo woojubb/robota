@@ -1,11 +1,12 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, realpathSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, realpathSync, readdirSync, rmSync, statSync, utimesSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { readBootId } from '@robota-sdk/agent-core/node';
 import { expect, it } from 'vitest';
 import { createKeyringFileStore, KeyringStoreError } from '@robota-sdk/agent-local-host';
 import { fixtureKeyring } from './helpers.js';
@@ -121,6 +122,24 @@ it('recovers a keyring update after a process holding the guard is terminated', 
     child.kill('SIGKILL');
     await completion;
     const changed = { ...keyring, slots: [...keyring.slots].reverse() };
+    if (readBootId() === undefined) {
+      // Where the system names no boot (Windows), nothing proves that the dead writer ran on this
+      // machine, so what it left holds the next update off until it is old. No lock is old to `patient`.
+      const patient = createKeyringFileStore({
+        root,
+        path,
+        lockStaleAfterMs: Number.POSITIVE_INFINITY,
+      });
+      expect(() => patient.save(changed, keyring)).toThrow(
+        expect.objectContaining<Partial<KeyringStoreError>>({ code: 'busy' }),
+      );
+      for (const name of readdirSync(join(root, 'secure'))) {
+        if (!/\.(?:lock|tmp)$/u.test(name)) continue;
+        const left = join(root, 'secure', name);
+        const longAgo = new Date(statSync(left).mtimeMs - 10 * 60_000);
+        utimesSync(left, longAgo, longAgo);
+      }
+    }
     store.save(changed, keyring);
     expect(store.load()).toEqual({ status: 'present', keyring: changed });
     expect(readdirSync(join(root, 'secure')).sort()).toEqual(['keyring.guard', 'keyring.json']);

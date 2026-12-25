@@ -47,6 +47,7 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
+// Windows has no mode bits, so the store never asks for one there.
 describe.skipIf(process.platform === 'win32')(
   'keyring store — a filesystem that refuses chmod',
   () => {

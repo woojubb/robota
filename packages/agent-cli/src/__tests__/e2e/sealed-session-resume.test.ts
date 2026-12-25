@@ -41,7 +41,8 @@ import type { IProviderDefinition } from '@robota-sdk/agent-core';
 
 const testHost = createTestFrameworkHost();
 
-const TMP_BASE = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-sealed-resume-')));
+// Messages name paths in here, so the name keeps clear of the words the cases look for.
+const TMP_BASE = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-resume-')));
 const ORIGINAL_ARGV = process.argv;
 const ORIGINAL_HOME = process.env.HOME;
 const LOCKED_ID = 'session_sealed_locked';

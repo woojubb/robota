@@ -175,6 +175,9 @@ function mountedPresentation() {
   };
 }
 
+// On Windows a state with secure mode on refuses every command but `secure`, before anything is composed.
+const secureIt = it.skipIf(process.platform === 'win32');
+
 describe('the writer surfaces in secure conversations', () => {
   let project: string;
   let home: string;
@@ -279,7 +282,7 @@ describe('the writer surfaces in secure conversations', () => {
     rmSync(home, { recursive: true, force: true });
   });
 
-  it('answers a prompt and seals the record to the keyring through a locked key holder', async () => {
+  secureIt('answers a prompt and seals the record to the keyring through a locked key holder', async () => {
     // With the terminal UI's entry points present, as in the real binary, so the gate could be built.
     const result = await run(['-p', PROMPT], { presentation: spiedPresentation() });
 
@@ -300,7 +303,7 @@ describe('the writer surfaces in secure conversations', () => {
     expect(stderr.join('')).not.toMatch(/passphrase/iu);
   });
 
-  it('persists nothing and still answers with --no-session-persistence', async () => {
+  secureIt('persists nothing and still answers with --no-session-persistence', async () => {
     const result = await run(['-p', PROMPT, '--no-session-persistence']);
 
     expect(result.exitCode).toBe(0);
@@ -309,7 +312,7 @@ describe('the writer surfaces in secure conversations', () => {
     expect(gate.terminals).toBe(0);
   });
 
-  it('runs a slash command in print mode, and has no /unlock for anyone to run', async () => {
+  secureIt('runs a slash command in print mode, and has no /unlock for anyone to run', async () => {
     const context = await run(['-p', '/context prompt']);
     expect(context.exitCode).toBe(0);
     expect(stdout.join('')).toMatch(/context/iu);
@@ -321,7 +324,7 @@ describe('the writer surfaces in secure conversations', () => {
     expect(gate.terminals).toBe(0);
   });
 
-  it('never reads what it did not write: a continued session is said to be sealed and locked, and left alone', async () => {
+  secureIt('never reads what it did not write: a continued session is said to be sealed and locked, and left alone', async () => {
     await run(['-p', PROMPT]);
     const [[name, before]] = [...sessionRecords()];
     gate.terminals = 0;
@@ -334,7 +337,7 @@ describe('the writer surfaces in secure conversations', () => {
     expect(gate.terminals).toBe(0);
   });
 
-  it('never reads what it did not write: a resumed session is refused without a prompt', async () => {
+  secureIt('never reads what it did not write: a resumed session is refused without a prompt', async () => {
     await run(['-p', PROMPT]);
     const [[name, before]] = [...sessionRecords()];
     const id = name!.replace(/\.json$/u, '');
@@ -348,7 +351,7 @@ describe('the writer surfaces in secure conversations', () => {
     expect(gate.terminals).toBe(0);
   });
 
-  it('keeps refusing every store when the keyring file is gone, with no plaintext fallback', async () => {
+  secureIt('keeps refusing every store when the keyring file is gone, with no plaintext fallback', async () => {
     const gone = createTestProductRuntime('test-product', {
       HOME: join(TMP_BASE, 'no-keyring-home'),
     });
@@ -409,7 +412,7 @@ describe('the writer surfaces in secure conversations', () => {
       };
     }
 
-    it('starts on a locked key holder with no passphrase prompt, and has the unlock gate', async () => {
+    secureIt('starts on a locked key holder with no passphrase prompt, and has the unlock gate', async () => {
       const options = await startedTerminal();
 
       const holder = productKeyHolder(runtime);
@@ -427,7 +430,7 @@ describe('the writer surfaces in secure conversations', () => {
       expect(commands).toContain('lock');
     });
 
-    it('seals what it writes, reads it back after /unlock, and refuses it again after /lock', async () => {
+    secureIt('seals what it writes, reads it back after /unlock, and refuses it again after /lock', async () => {
       const options = await startedTerminal();
       const holder = productKeyHolder(runtime)!;
       options.sessionStore.save(record);
@@ -487,7 +490,7 @@ describe('the writer surfaces in secure conversations', () => {
       }
     }
 
-    it('locks by itself after the idle bound, which a key typed at the terminal moves', async () => {
+    secureIt('locks by itself after the idle bound, which a key typed at the terminal moves', async () => {
       const options = await startedTerminal();
       const holder = productKeyHolder(runtime)!;
       options.sessionStore.save(record);
@@ -506,7 +509,7 @@ describe('the writer surfaces in secure conversations', () => {
       });
     });
 
-    it('locks at the idle bound when nothing was typed since the unlock', async () => {
+    secureIt('locks at the idle bound when nothing was typed since the unlock', async () => {
       await startedTerminal();
       const holder = productKeyHolder(runtime)!;
       await withControlledTerminal(async (_typed, minutes) => {
@@ -518,7 +521,7 @@ describe('the writer surfaces in secure conversations', () => {
       });
     });
 
-    it('is not asked to unlock by any tool or command the model runs, and offers it neither', async () => {
+    secureIt('is not asked to unlock by any tool or command the model runs, and offers it neither', async () => {
       const options = await startedTerminal();
       const holder = productKeyHolder(runtime)!;
       const handovers = vi.fn();
@@ -560,7 +563,7 @@ describe('the writer surfaces in secure conversations', () => {
       expect(holder.isUnlocked).toBe(false);
     }, 60_000);
 
-    it('binds no WebSocket listener, so it starts instead of failing on the one the table refuses', async () => {
+    secureIt('binds no WebSocket listener, so it starts instead of failing on the one the table refuses', async () => {
       const options = await startedTerminal();
 
       await options.bindTransports({} as IInteractiveSession);
@@ -589,7 +592,7 @@ describe('the writer surfaces in secure conversations', () => {
       rmSync(plainHome, { recursive: true, force: true });
     });
 
-    it('starts from an open link on the same locked holder, which reads as the terminal it starts', async () => {
+    secureIt('starts from an open link on the same locked holder, which reads as the terminal it starts', async () => {
       // What the link's host does on success: drop the two tokens, so the arguments read as a terminal.
       launch.apply = () => {
         process.argv.splice(2, 2);
@@ -611,7 +614,7 @@ describe('the writer surfaces in secure conversations', () => {
       }
     });
 
-    it('refuses to start without its keyring file, with no holder and no mount', async () => {
+    secureIt('refuses to start without its keyring file, with no holder and no mount', async () => {
       const gone = createTestProductRuntime('test-product', {
         HOME: join(TMP_BASE, 'no-keyring-terminal-home'),
       });
@@ -633,7 +636,7 @@ describe('the writer surfaces in secure conversations', () => {
     });
   });
 
-  it.each([
+  secureIt.each([
     ['usage', ['usage'], 'usage'],
     ['a usage report, even with a print flag', ['usage', '-p'], 'usage'],
     ['a session analysis', ['session', 'analyze'], 'session analyze'],
@@ -650,7 +653,7 @@ describe('the writer surfaces in secure conversations', () => {
     expect(gate.terminals).toBe(0);
   });
 
-  it('gives a session listing, even with a print flag, no holder and builds no store for it', async () => {
+  secureIt('gives a session listing, even with a print flag, no holder and builds no store for it', async () => {
     const result = await run(['session', 'list', '-p']);
 
     // The print flag makes it no print run, so it is answered as the listing's own usage error, not
@@ -679,7 +682,7 @@ describe('the writer surfaces in secure conversations', () => {
     rmSync(plainHome, { recursive: true, force: true });
   });
 
-  it('gives a subagent worker no holder: the worker entry runs and no CLI composition starts', async () => {
+  secureIt('gives a subagent worker no holder: the worker entry runs and no CLI composition starts', async () => {
     process.argv = ['node', '/embedder/entry.js', SUBAGENT_WORKER_MODE_FLAG];
 
     const called = new Promise<void>((resolve) => {

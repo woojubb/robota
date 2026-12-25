@@ -121,6 +121,7 @@ const LAUNCH_ARGUMENTS = [
 ];
 const BARE_READY = /BARE-READY/u;
 
+// Secure conversations are unavailable on Windows, and `scripts/dev/agent` is a POSIX shell script.
 describe.skipIf(process.platform === 'win32')(
   'the terminal in secure conversations, from source',
   () => {

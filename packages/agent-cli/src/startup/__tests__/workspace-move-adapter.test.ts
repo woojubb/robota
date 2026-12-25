@@ -112,6 +112,7 @@ describe('createWorkspaceMoveAdapter', () => {
   }
 
   // Guard: the re-exec is the terminal handover's exemption from children in their own session.
+  // On Windows no child gets a session of its own, so there is nothing to be exempt from.
   it.skipIf(process.platform === 'win32')('reruns the target with the terminal even in secure mode', async () => {
     let exitListener: (() => void) | undefined;
     const runSync = vi.fn().mockReturnValue({ status: 0 });

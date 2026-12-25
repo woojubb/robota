@@ -22,19 +22,29 @@ import { secureOwnerControl } from '../secure-owner-control.js';
 import { runSessionViewCommand } from '../session-view-command.js';
 import { listSupervisedSessions, resolveSupervisedDirectory } from '../supervised-session-control.js';
 
-it('requires an owner before taking a start lock and certifies a new background runtime', async () => {
-  const home = realpathSync(mkdtempSync(join(process.platform === 'win32' ? tmpdir() : realpathSync('/tmp'), 'sb-')));
+it('requires an owner before taking a start lock', async () => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'sb-')));
+  const env = createTestBinaryEnvironment(home, { PRODUCT_TELEMETRY_ENABLED: '0' });
+  const runtime = createTestProductRuntime('test-product', env);
+  const root = resolveSupervisedDirectory(runtime);
+  const lock = vi.fn(async () => () => {});
+  try {
+    await expect(startSecureBackground(home, { productRuntime: runtime, env, root, openOwner: async () => undefined, lock })).rejects.toThrow(/needs an unlock/i);
+    await expect(startSecureBackground(home, { productRuntime: runtime, env, root, openOwner: async () => undefined, lock })).rejects.toThrow('test-product session start --background');
+    expect(lock).not.toHaveBeenCalled();
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+// Secure conversations are unavailable on Windows: the runtime refuses to start there.
+it.skipIf(process.platform === 'win32')('certifies a new background runtime, which its owner alone controls', async () => {
+  const home = realpathSync(mkdtempSync(join(realpathSync('/tmp'), 'sb-')));
   const env = createTestBinaryEnvironment(home, { PRODUCT_TELEMETRY_ENABLED: '0' });
   const runtime = createTestProductRuntime('test-product', env);
   const root = resolveSupervisedDirectory(runtime);
   const { keyring } = await fixtureKeyring();
   mkdirSync(dirname(runtime.layout.userPaths.keyring), { recursive: true, mode: 0o700 });
   writeFileSync(runtime.layout.userPaths.keyring, serializeKeyring(keyring), { mode: 0o600 });
-  const lock = vi.fn(async () => () => {});
   try {
-    await expect(startSecureBackground(home, { productRuntime: runtime, env, root, openOwner: async () => undefined, lock })).rejects.toThrow(/needs an unlock/i);
-    await expect(startSecureBackground(home, { productRuntime: runtime, env, root, openOwner: async () => undefined, lock })).rejects.toThrow('test-product session start --background');
-    expect(lock).not.toHaveBeenCalled();
     const owner = await openOwnerHandover(keyring, { type: 'passphrase', passphrase: FIXTURE_PASSPHRASE });
     const started = await startSecureBackground(home, { productRuntime: runtime, env, root, restricted: true, openOwner: async () => owner,
       launch: (cwd, options) => launchCertifiedRuntime(cwd, { ...options, deadline: noStartDeadline(),
