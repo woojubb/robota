@@ -34,9 +34,12 @@ export function installCliCrashPolicy(cliName: string): () => void {
     throw error;
   };
   process.on('uncaughtException', onException);
-  uninstall = () => {
+  const remove = (): void => {
+    // A later installation is not this disposer's to undo.
+    if (uninstall !== remove) return;
     process.off('uncaughtException', onException);
     uninstall = undefined;
   };
-  return uninstall;
+  uninstall = remove;
+  return remove;
 }

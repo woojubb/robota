@@ -39,8 +39,15 @@ async function holderAndSealer(): Promise<{ holder: KeyHolder; sealer: KeyHolder
  * on `deref()` finds nothing. Which targets were held this way, and nothing about when V8 collects
  * them, is what the sealer's code decides.
  */
-function controlWeakReferences(): { held: object[]; collect(target: object): void } {
+function controlWeakReferences(): {
+  held: object[];
+  registrations: { target: object; heldValue: unknown; token: unknown }[];
+  referenceTo(target: object): unknown;
+  collect(target: object): void;
+} {
   const held: object[] = [];
+  const references = new Map<object, unknown>();
+  const registrations: { target: object; heldValue: unknown; token: unknown }[] = [];
   const collected = new WeakSet<object>();
   vi.stubGlobal(
     'WeakRef',
@@ -49,6 +56,7 @@ function controlWeakReferences(): { held: object[]; collect(target: object): voi
       constructor(target: object) {
         this.#target = target;
         held.push(target);
+        references.set(target, this);
       }
       deref(): object | undefined {
         return collected.has(this.#target) ? undefined : this.#target;
@@ -59,11 +67,18 @@ function controlWeakReferences(): { held: object[]; collect(target: object): voi
   vi.stubGlobal(
     'FinalizationRegistry',
     class {
-      register(): void {}
+      register(target: object, heldValue: unknown, token?: unknown): void {
+        registrations.push({ target, heldValue, token });
+      }
       unregister(): void {}
     },
   );
-  return { held, collect: (target) => void collected.add(target) };
+  return {
+    held,
+    registrations,
+    referenceTo: (target) => references.get(target),
+    collect: (target) => void collected.add(target),
+  };
 }
 
 afterEach(() => {
@@ -139,6 +154,11 @@ describe('KeyHolderArtifactSealer unlock listeners', () => {
       heard += 1;
     };
     sealer.onUnlock(listener);
+    // The registry must be handed the weak reference only: a listener it held would never be collected.
+    const registration = weak.registrations.find(({ target }) => target === listener);
+    expect(weak.referenceTo(listener)).toBeDefined();
+    expect(registration?.heldValue).toBe(weak.referenceTo(listener));
+    expect(registration?.token).toBe(weak.referenceTo(listener));
     await holder.unlock(passphrase);
     weak.collect(listener);
     holder.lock('explicit');

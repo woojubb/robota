@@ -60,6 +60,8 @@ describe('process guards', () => {
     expect(listenerCount('uncaughtException')).toBe(baseException);
 
     uninstall = installTuiProcessGuards();
+    undo();
+    expect(areTuiProcessGuardsActive()).toBe(true);
     const handler = process.listeners('uncaughtException').slice(-1)[0] as (err: unknown) => void;
     handler(new Error('boom'));
     expect(reportBackgroundError).not.toHaveBeenCalled();

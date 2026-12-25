@@ -100,11 +100,14 @@ export function installTuiProcessGuards(cliName = 'robota'): () => void {
   process.on('unhandledRejection', onRejection);
   process.on('uncaughtException', onException);
 
-  uninstallGuards = () => {
+  const uninstall = (): void => {
+    // A later installation is not this disposer's to undo.
+    if (uninstallGuards !== uninstall) return;
     process.off('unhandledRejection', onRejection);
     process.off('uncaughtException', onException);
     uninstallGuards = null;
     liveChannel = null;
   };
-  return uninstallGuards;
+  uninstallGuards = uninstall;
+  return uninstall;
 }

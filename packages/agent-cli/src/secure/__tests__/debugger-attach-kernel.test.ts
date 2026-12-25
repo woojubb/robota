@@ -77,6 +77,8 @@ function startEntry(mode: 'apply' | 'control', env: NodeJS.ProcessEnv = {}): Pro
 interface IAttach {
   readonly attached: boolean;
   readonly output: string;
+  /** lldb did not end in time, so nothing was judged. */
+  readonly timedOut: boolean;
 }
 
 /** Attaches to `pid` with lldb and detaches again; a refused attach prints why and never detaches. */
@@ -90,7 +92,8 @@ function attach(pid: number): IAttach {
   if (process.env['DEBUGGER_ATTACH_TEST_VERBOSE'] !== undefined) {
     process.stderr.write(`--- lldb -p ${pid}\n${output}\n`);
   }
-  return { attached: /Process \d+ detached/u.test(output), output };
+  const timedOut = (result.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT';
+  return { attached: /Process \d+ detached/u.test(output), output, timedOut };
 }
 
 /**
@@ -102,11 +105,16 @@ async function cannotRunBecause(): Promise<string | undefined> {
   if (spawnSync('xcrun', ['--find', 'lldb']).status !== 0) return 'lldb is not installed';
   const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)']);
   children.push(child);
-  await once(child, 'spawn');
-  if (child.pid === undefined || !attach(child.pid).attached)
-    return 'lldb may not attach to a process of this user in this session';
-  child.kill('SIGKILL');
-  return undefined;
+  // Ended here: no hook runs for a file whose every case is skipped.
+  try {
+    await once(child, 'spawn');
+    const outcome = child.pid === undefined ? undefined : attach(child.pid);
+    if (outcome?.timedOut) return 'lldb did not finish attaching in time in this session';
+    if (!outcome?.attached) return 'lldb may not attach to a process of this user in this session';
+    return undefined;
+  } finally {
+    child.kill('SIGKILL');
+  }
 }
 
 const skipReason = await cannotRunBecause();
