@@ -1,4 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
@@ -125,15 +127,15 @@ describe('message files', () => {
   });
 
   it('are the only files of the pages with Korean in them', () => {
-    const root = new URL('../', import.meta.url);
+    const root = fileURLToPath(new URL('../', import.meta.url));
     const hangul = /[\u1100-\u11FF\u3130-\u318F\uAC00-\uD7AF]/u;
     const files = readdirSync(root, { recursive: true, withFileTypes: true })
       .filter((entry) => entry.isFile())
-      .map((entry) => `${entry.parentPath}/${entry.name}`)
+      .map((entry) => relative(root, join(entry.parentPath, entry.name)).split(sep).join('/'))
       .filter((file) => !/messages\/(?:[^/]+\/)*ko\.json$|__fixtures__\/[^/]+\.json$/u.test(file));
     expect(files.length).toBeGreaterThan(30);
     const hasKorean = (file: string) => {
-      const bytes = readFileSync(file);
+      const bytes = readFileSync(join(root, file));
       // A NUL byte marks a picture; it has no text to check.
       return !bytes.includes(0) && hangul.test(bytes.toString('utf8'));
     };

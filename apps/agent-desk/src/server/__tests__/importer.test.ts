@@ -1,6 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { ImportFailed, admitUrl, importPage, MAX_BYTES, MAX_REDIRECTS } from '../importer';
+import {
+  ImportFailed,
+  IMPORT_TIMEOUT_MS,
+  admitUrl,
+  importPage,
+  MAX_BYTES,
+  MAX_REDIRECTS,
+} from '../importer';
 
 const BODY = `<html><head><title>Shop</title></head><body><p>${'We bake bread every morning. '.repeat(10)}</p></body></html>`;
 const html = (body = BODY, status = 200) =>
@@ -142,16 +149,26 @@ describe('importPage', () => {
   });
 
   it('gives up when the page never answers', async () => {
-    const never = (_url: string, init?: RequestInit) =>
-      new Promise<Response>((_resolve, reject) =>
-        init?.signal?.addEventListener('abort', () => reject(new Error('aborted'))),
-      );
-    const started = Date.now();
-    await expect(importPage('https://example.com/', never, 'agent')).rejects.toBeInstanceOf(
-      ImportFailed,
-    );
-    expect(Date.now() - started).toBeGreaterThanOrEqual(9_000);
-  }, 15_000);
+    vi.useFakeTimers();
+    try {
+      let signal: AbortSignal | null | undefined;
+      const never = (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          signal = init?.signal;
+          signal?.addEventListener('abort', () => reject(new Error('aborted')));
+        });
+      const failed = expect(
+        importPage('https://example.com/', never, 'agent'),
+      ).rejects.toBeInstanceOf(ImportFailed);
+      vi.advanceTimersByTime(IMPORT_TIMEOUT_MS - 1);
+      expect(signal?.aborted).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(signal?.aborted).toBe(true);
+      await failed;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it('cuts the text at the entry limit', async () => {
     const long = 'Plenty of words here. '.repeat(5_000);

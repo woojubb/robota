@@ -9,10 +9,10 @@ import { createApi, type IApiDeps } from '../api';
 import { createStore, remoteOf, type IDeskStore } from '../store';
 
 let turnCounter = 0;
-/** A turn id of the length the page sends, different on every call. */
+/** A turn id of the length the page sends, different on every call; ids sort in the order they were made. */
 export function newTurnId(): string {
   turnCounter += 1;
-  return `turn${turnCounter}`.padEnd(22, 'x');
+  return `turn${String(turnCounter).padStart(18, '0')}`;
 }
 
 /** A parsed JSON body, as the tests read it. */
@@ -30,6 +30,8 @@ export interface IHarness {
   shown: string[];
   clock: { now: number };
   sleeps: number[];
+  /** How long the platform's client rested before it asked again. */
+  pauses: number[];
   limited: Set<string>;
   background: Promise<unknown>[];
   pages: Map<
@@ -69,6 +71,7 @@ export function harness(
   const shown: string[] = [];
   const clock = { now: START };
   const sleeps: number[] = [];
+  const pauses: number[] = [];
   const limited = new Set<string>();
   const background: Promise<unknown>[] = [];
   const pages: IHarness['pages'] = new Map();
@@ -82,6 +85,7 @@ export function harness(
       baseUrl: 'https://platform.test',
       token: 'test-key',
       fetch: platform.fetch,
+      pause: async (ms) => void pauses.push(ms),
     }),
     secret: SECRET,
     now: () => clock.now,
@@ -165,6 +169,7 @@ export function harness(
     shown,
     clock,
     sleeps,
+    pauses,
     limited,
     background,
     pages,
