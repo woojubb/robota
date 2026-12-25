@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { Duplex } from 'node:stream';
 
 import { createKeyring, serializeKeyring } from '@robota-sdk/agent-keyring';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -405,6 +406,22 @@ describe.skipIf(!SUPPORTED)('opening a native owner: a start that fails after th
     expect(hoisted.fences[0]?.close).toHaveBeenCalledTimes(1);
     expect(hoisted.handovers[0]?.dispose).toHaveBeenCalledTimes(1);
   });
+
+  it('waits for a runtime that says nothing until the caller’s deadline, then ends it', async () => {
+    const s = await scenario();
+    await startBroker(s);
+    const deadline = new AbortController();
+    child.stdio = [null, null, child.stderr, null, new Duplex({ read: () => undefined, write: (_chunk, _encoding, done) => done() })];
+    hoisted.spawn.mockImplementation(() => {
+      deadline.abort();
+      return child;
+    });
+    await expect(openNativeSecureOwner(options(s, { deadline: deadline.signal }))).rejects.toThrow(
+      'Supervised session did not become ready in time.',
+    );
+    expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+    expectFenceAndHandoverReleased();
+  });
 });
 
 describe.skipIf(!SUPPORTED)('opening a native owner: a daemon that already serves the workspace', () => {
@@ -457,6 +474,19 @@ describe.skipIf(!SUPPORTED)('opening a native owner: a daemon that already serve
     expect(hoisted.handovers[0]?.dispose).not.toHaveBeenCalled();
     owner.release();
     expectFenceAndHandoverReleased();
+  });
+
+  it('gives the daemon’s proof and its owner link until the caller’s deadline', async () => {
+    const s = await scenario();
+    await startBroker(s);
+    const { prove, open } = servingDaemon(s, false, runtimeLink());
+    const { signal: deadline } = new AbortController();
+    const owner = await openNativeSecureOwner(options(s, { deadline }));
+    owner.release();
+    for (const step of [prove, open]) {
+      const [given] = step.mock.calls[0] as unknown as [{ readonly deadline?: AbortSignal }];
+      expect(given.deadline).toBe(deadline);
+    }
   });
 });
 

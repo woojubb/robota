@@ -159,6 +159,5 @@ describe.skipIf(process.platform === 'win32')('the sidecar a desktop owner openi
         env: { PATH: '/bin', KEPT: 'yes' },
       });
     },
-    60_000,
   );
 });

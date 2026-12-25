@@ -16,6 +16,7 @@ import {
 import { afterEach, expect, it } from 'vitest';
 
 import { createTestBinaryEnvironment, createTestProductRuntime } from './helpers/product-runtime.js';
+import { noStartDeadline } from './helpers/start-deadline.js';
 import { resolveDesktopSecureLayout } from '../desktop-secure-layout.js';
 import { FIXTURE_PASSPHRASE, fixtureKeyring } from '../secure/__tests__/helpers.js';
 import { resolveSupervisedDirectory } from '../session-inventory/supervised-session-control.js';
@@ -61,6 +62,7 @@ it.skipIf(process.platform === 'win32').each([
     restricted: true,
     restrictedHold: retained.hold,
     signal: new AbortController().signal,
+    deadline: noStartDeadline(),
     environment,
     command: { executable: launchCommand.executable, execArgs: [], entryArgs: launchCommand.args },
   };
@@ -112,7 +114,7 @@ it.skipIf(process.platform === 'win32').each([
   } finally {
     owner.link.close();
     owner.release();
-    await stopSupervisedSession(owner.selected.runtimeId, resolveSupervisedDirectory(runtime), owner.selected.generation);
+    await stopSupervisedSession(owner.selected.runtimeId, resolveSupervisedDirectory(runtime), owner.selected.generation, { deadline: noStartDeadline() });
     await broker.close();
   }
-}, 60_000);
+});
