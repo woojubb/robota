@@ -5,18 +5,16 @@ const testIdentity = createIdentityContext('test-product');
  * but a relayed one is dropped on the way (a symmetric NAT on both sides), and the connections are
  * told to use relay candidates only.
  */
+import { createSocket } from 'node:dgram';
+import { once } from 'node:events';
+
 import {
   derivePairRendezvous,
   extractDtlsFingerprint,
   startDeviceHandshake,
 } from '@robota-sdk/agent-remote-pairing';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import {
-  loadDataChannel,
-  type IDataChannelModule,
-  type INdcPeerConnection,
-} from '../datachannel-loader.js';
 import {
   DeviceMeshNode,
   type IDeviceMeshLink,
@@ -36,12 +34,29 @@ import {
 } from '../mesh-turn-relay.js';
 import { RtcPeer } from '../rtc-peer.js';
 import { TurnServer } from '../turn-server.js';
+import { inProcessDataChannel, loopbackDataChannel } from './in-process-datachannel.js';
+import {
+  CLOSE_GRACE_MS,
+  holdClock,
+  nextMessage,
+  nextRefusal,
+  pass,
+  releaseClock,
+} from './mesh-clock.js';
 import {
   ALL_CAPABILITIES,
   buildMeshWorld,
   type IMeshTestDevice,
   type IMeshTestWorld,
 } from './mesh-fixtures.js';
+
+import type { IDataChannelModule, INdcPeerConnection } from '../datachannel-loader.js';
+
+/**
+ * What an attempt has where one must fail: less than `connect` waits, so the attempt's own end is
+ * reported. The clock is held, so it runs out only where the test lets it.
+ */
+const ATTEMPT_MS = 4_000;
 
 let world: IMeshTestWorld;
 const nodes: DeviceMeshNode[] = [];
@@ -51,14 +66,26 @@ beforeAll(async () => {
   world = await buildMeshWorld();
 });
 
+beforeEach(holdClock);
+
 afterEach(async () => {
   for (const node of nodes.splice(0)) node.stop();
+  releaseClock();
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
 /** Every candidate crossing the signaling path, and whether it was relayed. */
 interface INatLog {
   readonly candidates: string[];
+  /** An answer was sent: once it is delivered, both ends are trying to connect. */
+  readonly answered: Promise<void>;
+  readonly answer: () => void;
+}
+
+function natLog(): INatLog {
+  let answer!: () => void;
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  return { candidates: [], answered, answer };
 }
 
 /** A relay client behind a symmetric NAT: only relayed candidates ever reach the peer. */
@@ -76,6 +103,7 @@ function behindSymmetricNat(relay: IMeshRelay, log: INatLog): IMeshRelay {
         log.candidates.push(candidate);
         if (!/ typ relay/.test(candidate)) return;
       }
+      if (signal.kind === 'answer') log.answer();
       if ((signal.kind === 'offer' || signal.kind === 'answer') && signal.sdp !== undefined) {
         const sdp = signal.sdp
           .split('\r\n')
@@ -95,7 +123,7 @@ function recordingDataChannel(): {
   readonly local: Set<string>;
   readonly verified: Set<string>;
 } {
-  const real = loadDataChannel();
+  const real = loopbackDataChannel();
   const local = new Set<string>();
   const verified = new Set<string>();
   const Recorded = function (
@@ -169,32 +197,24 @@ function node(
   log: INatLog,
   over: Partial<IDeviceMeshNodeOptions> = {},
 ): DeviceMeshNode {
-  const created = new DeviceMeshNode({cryptoContext: testIdentity,
+  const created = new DeviceMeshNode({
+    cryptoContext: testIdentity,
     identity: world.identity(device),
     sessionDescriptor: device.session,
     localPolicy: ALL_CAPABILITIES,
     relay: behindSymmetricNat(hub.connect(), log),
-    connectTimeoutMs: 15_000,
+    loadDataChannel: loopbackDataChannel,
     ...over,
   });
   nodes.push(created);
   return created;
 }
 
-function nextMessage(link: IDeviceMeshLink): Promise<string> {
-  return new Promise((resolve) => {
-    const off = link.onMessage((body) => {
-      off();
-      resolve(body);
-    });
-  });
-}
-
 describe('DeviceMeshNode — through the embedded TURN relay behind symmetric NATs', () => {
   it('two devices connect only through the relay a third device runs; DTLS stays end to end', async () => {
     const hub = createInMemoryMeshRelayHub();
     const relay = await embeddedRelay(world.third);
-    const log: INatLog = { candidates: [] };
+    const log = natLog();
     const atLowPc = recordingDataChannel();
     const atHighPc = recordingDataChannel();
     const relays = { advertised: advertising(world.third, relay.endpoint), relayOnly: true };
@@ -223,18 +243,17 @@ describe('DeviceMeshNode — through the embedded TURN relay behind symmetric NA
     expect(atLowPc.verified.size).toBeGreaterThan(0);
     for (const fingerprint of atLowPc.verified) expect(atHighPc.local).toContain(fingerprint);
     for (const fingerprint of atHighPc.verified) expect(atLowPc.local).toContain(fingerprint);
-  }, 40_000);
+  });
 
   it("through the relay, another rostered device reaching the pair's inbox is still refused by the handshake", async () => {
     const hub = createInMemoryMeshRelayHub();
     // low runs the relay; high and the impostor (third) are both its peers.
     const relay = await embeddedRelay(world.low);
-    const log: INatLog = { candidates: [] };
+    const log = natLog();
     const high = node(hub, world.high, log, {
       relays: { advertised: advertising(world.low, relay.endpoint), relayOnly: true },
     });
-    const refusals: string[] = [];
-    high.onRefusal((refusal) => refusals.push(refusal.end));
+    const refused = nextRefusal(high);
     const linked: IDeviceMeshLink[] = [];
     high.onLink((link) => linked.push(link));
     await high.start();
@@ -250,9 +269,12 @@ describe('DeviceMeshNode — through the embedded TURN relay behind symmetric NA
     const instance = 'DDDDDDDDDDDDDDDDDDDDDD';
     const cid = 'EEEEEEEEEEEEEEEEEEEEEE';
     let impostorAdmitted = false;
+    let impostorEnds!: () => void;
+    const impostorEnded = new Promise<void>((resolve) => (impostorEnds = resolve));
     const impostor = new MeshPeerLink({
       role: 'offerer',
-      createPeer: () => new RtcPeer({ iceServers, forceTurn: true }),
+      createPeer: () =>
+        new RtcPeer({ iceServers, forceTurn: true, loadDataChannel: loopbackDataChannel }),
       sendSignal: (signal) =>
         impostorRelay.send(topics.outbound, {
           v: 1,
@@ -275,7 +297,7 @@ describe('DeviceMeshNode — through the embedded TURN relay behind symmetric NA
         }),
       connectTimeoutMs: 10_000,
       onAdmitted: () => (impostorAdmitted = true),
-      onEnded: () => undefined,
+      onEnded: impostorEnds,
     });
     impostorRelay.onMessage((_topic, data) => {
       const signal = data as { kind: string; sdp?: string; candidate?: never };
@@ -286,12 +308,13 @@ describe('DeviceMeshNode — through the embedded TURN relay behind symmetric NA
     await impostor.offer();
 
     // The relay carried the connection far enough for the handshake to refuse it.
-    await expect.poll(() => refusals, { timeout: 15_000 }).toEqual(['handshake']);
+    await expect(refused).resolves.toMatchObject({ end: 'handshake' });
     expect(relay.allocationCount(world.third.cert.deviceId)).toBeGreaterThan(0);
-    await expect.poll(() => impostor.ended, { timeout: 5_000 }).toBe(true);
+    await pass(CLOSE_GRACE_MS);
+    await impostorEnded;
     expect(impostorAdmitted).toBe(false);
     expect(linked).toEqual([]);
-  }, 30_000);
+  });
 });
 
 describe('DeviceMeshNode — relay fallback order', () => {
@@ -315,7 +338,7 @@ describe('DeviceMeshNode — relay fallback order', () => {
       configured: [{ urls: configured.urls, username: 'mine', credential: 'secret' }],
       relayOnly: true,
     };
-    const log: INatLog = { candidates: [] };
+    const log = natLog();
     const low = node(hub, world.low, log, { relays });
     const high = node(hub, world.high, log, { relays });
     await Promise.all([low.start(), high.start()]);
@@ -327,30 +350,33 @@ describe('DeviceMeshNode — relay fallback order', () => {
 
     expect(relay.allocationCount()).toBeGreaterThan(0);
     expect(configured.server.allocationCount()).toBe(0);
-  }, 40_000);
+  });
 
   it('when the embedded relay does not carry a connection, the next attempt uses the configured TURN server', async () => {
     const hub = createInMemoryMeshRelayHub();
-    // An advertised relay that is gone.
-    const gone = await MeshTurnRelay.start({ host: '127.0.0.1', port: 0 });
-    const endpoint = gone.endpoint;
-    await gone.close();
+    // An advertised relay that is gone: its address is held here, and nothing answers at it.
+    const gone = createSocket('udp4').bind(0, '127.0.0.1');
+    cleanups.push(() => void gone.close());
+    await once(gone, 'listening');
     const configured = await configuredTurn();
     const relays = {
-      advertised: advertising(world.third, endpoint),
+      advertised: advertising(world.third, { host: '127.0.0.1', port: gone.address().port }),
       configured: [{ urls: configured.urls, username: 'mine', credential: 'secret' }],
       relayOnly: true,
     };
-    const log: INatLog = { candidates: [] };
-    const low = node(hub, world.low, log, { relays, connectTimeoutMs: 4_000 });
-    const high = node(hub, world.high, log, { relays, connectTimeoutMs: 4_000 });
+    const log = natLog();
+    const low = node(hub, world.low, log, { relays, connectTimeoutMs: ATTEMPT_MS });
+    const high = node(hub, world.high, log, { relays, connectTimeoutMs: ATTEMPT_MS });
+    const asked = once(gone, 'message');
     await Promise.all([low.start(), high.start()]);
 
-    const first = await Promise.allSettled([
+    const first = Promise.allSettled([
       low.connect(world.high.cert.deviceId),
       high.connect(world.low.cert.deviceId),
     ]);
-    expect(first.map((r) => r.status)).toEqual(['rejected', 'rejected']);
+    await Promise.all([asked, log.answered]);
+    await pass(ATTEMPT_MS);
+    expect((await first).map((r) => r.status)).toEqual(['rejected', 'rejected']);
     expect(configured.server.allocationCount()).toBe(0);
 
     const [atLow] = await Promise.all([
@@ -359,11 +385,11 @@ describe('DeviceMeshNode — relay fallback order', () => {
     ]);
     expect(atLow.admission.deviceId).toBe(world.high.cert.deviceId);
     expect(configured.server.allocationCount()).toBeGreaterThan(0);
-  }, 40_000);
+  });
 
   it('with no relay advertised or configured and relay candidates required, the connection fails closed at once', async () => {
     const hub = createInMemoryMeshRelayHub();
-    const log: INatLog = { candidates: [] };
+    const log = natLog();
     const low = node(hub, world.low, log, { relays: { relayOnly: true } });
     const high = node(hub, world.high, log, { relays: { relayOnly: true } });
     await Promise.all([low.start(), high.start()]);
@@ -375,19 +401,23 @@ describe('DeviceMeshNode — relay fallback order', () => {
     await expect(result).rejects.toThrow(/a relay device is needed/);
     // It says why: relayed connections were required and there was nothing to relay through.
     await expect(result).rejects.toThrow(/only relayed connections are allowed/);
-  }, 20_000);
+  });
 
   it('with no relay at all, a direct attempt the network defeats ends in the explicit relay error, not a silent failure', async () => {
     const hub = createInMemoryMeshRelayHub();
-    const log: INatLog = { candidates: [] };
-    const low = node(hub, world.low, log, { connectTimeoutMs: 4_000 });
-    const high = node(hub, world.high, log, { connectTimeoutMs: 4_000 });
+    const log = natLog();
+    const over = { connectTimeoutMs: ATTEMPT_MS, loadDataChannel: () => inProcessDataChannel };
+    const low = node(hub, world.low, log, over);
+    const high = node(hub, world.high, log, over);
     await Promise.all([low.start(), high.start()]);
 
-    const [atLow, atHigh] = await Promise.allSettled([
+    const outcome = Promise.allSettled([
       low.connect(world.high.cert.deviceId),
       high.connect(world.low.cert.deviceId),
     ]);
+    await log.answered;
+    await pass(ATTEMPT_MS);
+    const [atLow, atHigh] = await outcome;
 
     expect(atLow.status === 'rejected' && atLow.reason).toBeInstanceOf(MeshRelayNeededError);
     expect(atHigh.status === 'rejected' && atHigh.reason).toBeInstanceOf(MeshRelayNeededError);
@@ -399,43 +429,36 @@ describe('DeviceMeshNode — relay fallback order', () => {
     expect(reason.message).toMatch(/ice \w+/);
     // Candidates were gathered, and none could cross.
     expect(log.candidates.length).toBeGreaterThan(0);
-  }, 20_000);
+  });
 
   it('a direct attempt that fails before any path is tried is not called a missing relay', async () => {
     const hub = createInMemoryMeshRelayHub();
-    const log: INatLog = { candidates: [] };
+    const log = natLog();
     // The answer never reaches the offerer: signaling failed, which no relay would fix.
     const dropAnswers = (relay: IMeshRelay): IMeshRelay => ({
       ...relay,
-      declarePresence: (topics) => relay.declarePresence(topics),
-      onMessage: (handler) => relay.onMessage(handler),
-      onAbsent: (handler) => relay.onAbsent(handler),
-      close: () => relay.close(),
       send: (topic, data) => {
-        if ((data as { kind?: string }).kind === 'answer') return;
-        relay.send(topic, data);
+        if ((data as { kind?: string }).kind === 'answer') log.answer();
+        else relay.send(topic, data);
       },
     });
-    const low = node(hub, world.low, log, { connectTimeoutMs: 2_000 });
-    const high = new DeviceMeshNode({cryptoContext: testIdentity,
-      identity: world.identity(world.high),
-      sessionDescriptor: world.high.session,
-      localPolicy: ALL_CAPABILITIES,
-      relay: dropAnswers(hub.connect()),
-      connectTimeoutMs: 2_000,
-    });
-    nodes.push(high);
+    const over = { connectTimeoutMs: ATTEMPT_MS, loadDataChannel: () => inProcessDataChannel };
+    const low = node(hub, world.low, log, over);
+    const high = node(hub, world.high, log, { ...over, relay: dropAnswers(hub.connect()) });
     await Promise.all([low.start(), high.start()]);
 
-    const [atLow] = await Promise.allSettled([
+    const outcome = Promise.allSettled([
       low.connect(world.high.cert.deviceId),
       high.connect(world.low.cert.deviceId),
     ]);
+    await log.answered;
+    await pass(ATTEMPT_MS);
+    const [atLow] = await outcome;
 
     expect(atLow.status).toBe('rejected');
     const reason = (atLow as PromiseRejectedResult).reason as unknown;
     expect(reason).not.toBeInstanceOf(MeshRelayNeededError);
     expect(reason).toBeInstanceOf(MeshLinkEndedError);
     expect((reason as MeshLinkEndedError).stage).toBe('signaling');
-  }, 20_000);
+  });
 });
