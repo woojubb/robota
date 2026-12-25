@@ -78,16 +78,28 @@ export function parseSse(raw: string): ISubmitEvent[] {
   return events;
 }
 
+/** What the agent's own requests meet unless a test brings a network: no name resolves, nothing is sent. */
+const CLOSED_NETWORK = {
+  lookup: async (host: string): Promise<never> => {
+    throw new Error(`This test gives the agent no network to resolve ${host}`);
+  },
+  fetch: async (): Promise<never> => {
+    throw new Error('This test gives the agent no network to send a request');
+  },
+};
+
 export async function startHarness(
   options: {
     gui?: boolean;
     webRoot?: string;
     stateDir?: string;
     browserAllowedHosts?: readonly string[];
+    /** The network of the connectors and the notifications; without one they reach nothing. */
     connectorNetwork?: import('../compose.js').IPersonalCapabilityOptions['connectorNetwork'];
     /** Exact hostnames the owner names as reachable although they are loopback or private. */
     connectorAllowedHosts?: readonly string[];
     connectorClientMetadataUrl?: string;
+    /** Where the add form looks for services; none unless a test names one. */
     connectorRegistryUrl?: string | null;
     server?: import('../base/server/local-mode.js').IServerExposure;
     guiPort?: number;
@@ -148,15 +160,13 @@ export async function startHarness(
     ...(options.browserAllowedHosts !== undefined && {
       browserAllowedHosts: options.browserAllowedHosts,
     }),
-    ...(options.connectorNetwork !== undefined && { connectorNetwork: options.connectorNetwork }),
+    connectorNetwork: { ...CLOSED_NETWORK, ...options.connectorNetwork },
+    connectorRegistryUrl: options.connectorRegistryUrl ?? null,
     ...(options.connectorAllowedHosts !== undefined && {
       connectorAllowedHosts: options.connectorAllowedHosts,
     }),
     ...(options.connectorClientMetadataUrl !== undefined && {
       connectorClientMetadataUrl: options.connectorClientMetadataUrl,
-    }),
-    ...(options.connectorRegistryUrl !== undefined && {
-      connectorRegistryUrl: options.connectorRegistryUrl,
     }),
   });
   const local = await startLocalMode({
