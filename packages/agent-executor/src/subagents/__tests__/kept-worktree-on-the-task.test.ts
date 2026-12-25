@@ -1,0 +1,221 @@
+/**
+ * Whoever started a job finds its work on the task: a worktree that is kept although no result names
+ * it, because the job failed, was cancelled, or changed it after its answer.
+ */
+import { setGlobalLoggerSink, SilentLogger } from '@robota-sdk/agent-core';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { SubagentManager } from '../subagent-manager.js';
+import { WorktreeSubagentRunner } from '../worktree-subagent-runner.js';
+
+import type { TBackgroundTaskEvent } from '@robota-sdk/agent-interface/execution';
+import type { ISubagentJobHandle, ISubagentJobResult } from '../types.js';
+import type { IPreparedSubagentWorktree } from '../worktree-subagent-runner.js';
+
+const WORKTREE: IPreparedSubagentWorktree = {
+  repoRoot: '/repo',
+  worktreePath: '/repo/.worktrees/agent_1-ab',
+  branchName: 'agent/agent_1-ab',
+  baseRevision: '0123456789abcdef',
+};
+
+/** The fields of a task that name a kept worktree. */
+const NAMED = {
+  worktreePath: WORKTREE.worktreePath,
+  branchName: WORKTREE.branchName,
+  worktreeStatus: '?? work.txt',
+  worktreeNextAction: `Review ${WORKTREE.worktreePath}, then merge or delete branch ${WORKTREE.branchName} based on 0123456789ab.`,
+  worktreeBaseRevision: WORKTREE.baseRevision,
+};
+
+// The runner logs a kept worktree too, which its own tests look at.
+beforeEach(() => setGlobalLoggerSink(SilentLogger));
+afterEach(() => setGlobalLoggerSink(undefined));
+
+/**
+ * An isolated job that runs until the test ends it, and whose process is gone when the test says so.
+ * `duringStart` runs while its runner starts it.
+ */
+async function startIsolatedJob(
+  duringStart: (manager: SubagentManager, taskId: string) => void = () => undefined,
+) {
+  let answer: (result: ISubagentJobResult) => void = () => undefined;
+  let fail: (error: Error) => void = () => undefined;
+  let leave: () => void = () => undefined;
+  const result = new Promise<ISubagentJobResult>((resolve, reject) => {
+    answer = resolve;
+    fail = reject;
+  });
+  const gone = new Promise<void>((resolve) => (leave = resolve));
+  const worktree = { clean: true, removed: 0 };
+  let handle: ISubagentJobHandle | undefined;
+  const isolated = new WorktreeSubagentRunner({
+    runner: {
+      start: (job) => {
+        duringStart(manager, job.taskId);
+        return {
+          taskId: job.taskId,
+          result,
+          released: gone,
+          cancel: () => Promise.resolve(),
+          send: () => Promise.resolve(),
+        };
+      },
+    },
+    worktreeAdapter: {
+      prepare: () => WORKTREE,
+      isClean: () => worktree.clean,
+      getStatus: () => '?? work.txt',
+      remove: () => void (worktree.removed += 1),
+    },
+    hookTypeExecutors: [],
+    trackBackgroundHook: undefined,
+  });
+  const manager: SubagentManager = new SubagentManager({
+    runner: { start: (job) => (handle = isolated.start(job)) },
+  });
+  const tasks = manager.getBackgroundTaskManager();
+  const events: TBackgroundTaskEvent[] = [];
+  const updated = new Promise<TBackgroundTaskEvent>((resolve) => {
+    tasks.subscribe((event) => {
+      events.push(event);
+      if (event.type === 'background_task_updated') resolve(event);
+    });
+  });
+  const { id } = await manager.spawn({
+    agentType: 'general-purpose',
+    label: 'Isolated job',
+    parentSessionId: 'session_parent',
+    mode: 'background',
+    depth: 1,
+    cwd: '/repo',
+    prompt: 'Work',
+    isolation: 'worktree',
+    permissionPolicy: 'inherit-allowlist',
+  });
+  return {
+    id,
+    manager,
+    tasks,
+    events,
+    updated,
+    worktree,
+    fail,
+    answer: () => answer({ taskId: id, output: 'done' }),
+    /** The process of the job goes, and everything that follows from it has happened. */
+    leave: async (): Promise<void> => {
+      leave();
+      await handle!.released;
+      // By the next macrotask every promise that could settle has settled.
+      await new Promise((resolve) => setImmediate(resolve));
+    },
+  };
+}
+
+const types = (events: readonly TBackgroundTaskEvent[]): string[] => events.map(({ type }) => type);
+
+describe('a kept worktree that no result names is on the task', () => {
+  it('of a job that failed with changes', async () => {
+    const job = await startIsolatedJob();
+    job.worktree.clean = false;
+    job.fail(new Error('the worker died'));
+    await expect(job.manager.wait(job.id)).rejects.toThrow('the worker died');
+    expect(job.tasks.get(job.id)).not.toHaveProperty('worktreePath');
+
+    void job.leave();
+    expect(await job.updated).toMatchObject({
+      task: { id: job.id, status: 'failed', error: { message: 'the worker died' }, ...NAMED },
+    });
+    expect(job.tasks.get(job.id)).toMatchObject({ status: 'failed', ...NAMED });
+    // What the list of agent jobs is written from.
+    expect(job.manager.get(job.id)).toMatchObject({ status: 'failed', ...NAMED });
+    expect(job.worktree.removed).toBe(0);
+  });
+
+  it('of a job that was cancelled with changes', async () => {
+    const job = await startIsolatedJob();
+    job.worktree.clean = false;
+    await job.manager.cancel(job.id, 'no longer needed');
+    job.fail(new Error('cancelled'));
+
+    void job.leave();
+    expect(await job.updated).toMatchObject({
+      task: { status: 'cancelled', error: { message: 'no longer needed' }, ...NAMED },
+    });
+  });
+
+  it('of a job cancelled while its answer, which names it, was on the way', async () => {
+    const job = await startIsolatedJob();
+    job.worktree.clean = false;
+    await job.manager.cancel(job.id);
+    job.answer();
+
+    void job.leave();
+    expect(await job.updated).toMatchObject({ task: { status: 'cancelled', ...NAMED } });
+  });
+
+  it('of a job cancelled while it was being started', async () => {
+    const job = await startIsolatedJob((manager, taskId) => void manager.cancel(taskId, 'stop'));
+    job.worktree.clean = false;
+    job.fail(new Error('cancelled'));
+
+    void job.leave();
+    expect(await job.updated).toMatchObject({
+      task: { status: 'cancelled', error: { message: 'stop' }, ...NAMED },
+    });
+  });
+
+  it('of a job whose worktree changed after it had answered', async () => {
+    const job = await startIsolatedJob();
+    job.answer();
+    await job.manager.wait(job.id);
+    expect(job.tasks.get(job.id)).not.toHaveProperty('worktreePath');
+
+    job.worktree.clean = false;
+    void job.leave();
+    expect(await job.updated).toMatchObject({ task: { status: 'completed', ...NAMED } });
+  });
+});
+
+describe('a task is left as it ended', () => {
+  it.each(['answered', 'failed', 'was cancelled'])(
+    'when the job %s and its worktree is clean',
+    async (outcome) => {
+      const job = await startIsolatedJob();
+      if (outcome === 'answered') job.answer();
+      else if (outcome === 'failed') job.fail(new Error('the worker died'));
+      else {
+        await job.manager.cancel(job.id);
+        job.fail(new Error('cancelled'));
+      }
+      await job.leave();
+
+      expect(job.worktree.removed).toBe(1);
+      expect(types(job.events)).not.toContain('background_task_updated');
+      for (const field of Object.keys(NAMED)) {
+        expect(job.tasks.get(job.id)).not.toHaveProperty(field);
+      }
+    },
+  );
+
+  it('when its result has named the worktree already', async () => {
+    const job = await startIsolatedJob();
+    job.worktree.clean = false;
+    job.answer();
+    await job.leave();
+
+    expect(job.tasks.get(job.id)).toMatchObject({ status: 'completed', ...NAMED });
+    expect(types(job.events).at(-1)).toBe('background_task_completed');
+  });
+
+  it('when it was closed before the job was gone', async () => {
+    const job = await startIsolatedJob();
+    job.worktree.clean = false;
+    job.fail(new Error('the worker died'));
+    await expect(job.manager.wait(job.id)).rejects.toThrow('the worker died');
+    await job.manager.close(job.id);
+    await job.leave();
+
+    expect(types(job.events).at(-1)).toBe('background_task_closed');
+  });
+});

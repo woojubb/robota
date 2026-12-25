@@ -14,7 +14,7 @@ import type {
   ISubagentJobStart,
   ISubagentRunner,
 } from './types.js';
-import type { TBackgroundPrimitive } from '../background-tasks/index.js';
+import type { IKeptTaskWorktree } from '../background-tasks/index.js';
 
 const logger = createLogger('WorktreeSubagentRunner');
 
@@ -100,12 +100,12 @@ export class WorktreeSubagentRunner implements ISubagentRunner {
     job: ISubagentJobStart,
     worktree: IPreparedSubagentWorktree,
   ): ISubagentJobHandle {
-    let keptByResult = false;
+    let keptAtAnswer: IKeptTaskWorktree | undefined;
     const result = handle.result.then((inner) => {
-      const keep = !this.options.worktreeAdapter.isClean(worktree);
-      const decided = withWorktreeDecision(inner, keep, this.options, worktree);
-      keptByResult = keep;
-      return decided;
+      if (!this.options.worktreeAdapter.isClean(worktree)) {
+        keptAtAnswer = describeKeptWorktree(this.options, worktree);
+      }
+      return withWorktreeDecision(inner, keptAtAnswer);
     });
     // The process of the job works in the worktree until it is gone, which can be well after its answer.
     const released = result
@@ -113,9 +113,7 @@ export class WorktreeSubagentRunner implements ISubagentRunner {
         () => handle.released,
         () => handle.released,
       )
-      .then(() => {
-        if (!keptByResult) this.removeUnlessChanged(job, worktree);
-      });
+      .then(() => keptAtAnswer ?? this.removeUnlessChanged(job, worktree));
     // From the answer on, whoever ends the parent session can wait for the removal and its hook. A job
     // that still runs is not theirs to wait for: they cancel it, which brings its result.
     const follow = (): void => this.options.trackBackgroundHook?.(released);
@@ -139,20 +137,26 @@ export class WorktreeSubagentRunner implements ISubagentRunner {
   }
 
   /**
-   * Removes the worktree of a job of which nothing runs any more. One that has changes is kept: they
-   * were made after the job answered, or by a job that never did, so no result names them and they are
-   * logged. Never throws: the job's own outcome stands, whatever becomes of its worktree.
+   * Removes the worktree of a job of which nothing runs any more. One that has changes is kept and
+   * returned: they were made after the job answered, or by a job that never did, so no result names
+   * them. They are logged too, for a session that ends before anyone reads the task. Never throws: the
+   * job's own outcome stands, whatever becomes of its worktree.
    */
-  private removeUnlessChanged(job: ISubagentJobStart, worktree: IPreparedSubagentWorktree): void {
+  private removeUnlessChanged(
+    job: ISubagentJobStart,
+    worktree: IPreparedSubagentWorktree,
+  ): IKeptTaskWorktree | undefined {
     const { worktreePath, branchName } = worktree;
     try {
       if (!this.options.worktreeAdapter.isClean(worktree)) {
+        const kept = describeKeptWorktree(this.options, worktree);
         logger.warn('worktree kept: it has changes no job result names', {
           taskId: job.taskId,
           worktreePath,
           branchName,
+          next: kept.worktreeNextAction,
         });
-        return;
+        return kept;
       }
       this.options.worktreeAdapter.remove(worktree);
     } catch (error) {
@@ -162,9 +166,10 @@ export class WorktreeSubagentRunner implements ISubagentRunner {
         branchName,
         error: error instanceof Error ? error.message : String(error),
       });
-      return;
+      return undefined;
     }
     this.fireHook('WorktreeRemove', job, worktree, true);
+    return undefined;
   }
 
   private fireHook(
@@ -206,27 +211,31 @@ function createWorktreeJob(
  */
 function withWorktreeDecision(
   result: ISubagentJobResult,
-  keep: boolean,
-  options: IWorktreeSubagentRunnerOptions,
-  worktree: IPreparedSubagentWorktree,
+  kept: IKeptTaskWorktree | undefined,
 ): ISubagentJobResult {
   return {
     ...result,
-    metadata: mergeMetadata(
-      result.metadata,
-      keep
-        ? withOptionalMetadata({
-            isolation: 'worktree',
-            worktreeDecision: 'keep',
-            worktreePath: worktree.worktreePath,
-            branchName: worktree.branchName,
-            worktreeBaseRevision: worktree.baseRevision,
-            parentWorktreeStatus: worktree.parentStatus,
-            worktreeStatus: getWorktreeStatus(options, worktree),
-            worktreeNextAction: formatWorktreeNextAction(worktree),
-          })
-        : { isolation: 'worktree', worktreeDecision: 'remove' },
-    ),
+    metadata: {
+      ...result.metadata,
+      isolation: 'worktree',
+      ...(kept ? { worktreeDecision: 'keep', ...kept } : { worktreeDecision: 'remove' }),
+    },
+  };
+}
+
+/** What whoever is to act on a kept worktree needs to know of it. */
+function describeKeptWorktree(
+  options: IWorktreeSubagentRunnerOptions,
+  worktree: IPreparedSubagentWorktree,
+): IKeptTaskWorktree {
+  const { worktreePath, branchName, baseRevision, parentStatus } = worktree;
+  return {
+    worktreePath,
+    branchName,
+    ...(baseRevision !== undefined ? { worktreeBaseRevision: baseRevision } : {}),
+    ...(parentStatus !== undefined ? { parentWorktreeStatus: parentStatus } : {}),
+    worktreeStatus: getWorktreeStatus(options, worktree),
+    worktreeNextAction: formatWorktreeNextAction(worktree),
   };
 }
 
@@ -246,24 +255,6 @@ function formatWorktreeNextAction(worktree: IPreparedSubagentWorktree): string {
     ? ' Parent checkout had uncommitted changes when this worktree was created; review the base before merging.'
     : '';
   return `Review ${worktree.worktreePath}, then merge or delete branch ${worktree.branchName}${revision}.${parentRisk}`;
-}
-
-function mergeMetadata(
-  existing: Record<string, TBackgroundPrimitive> | undefined,
-  next: Record<string, TBackgroundPrimitive>,
-): Record<string, TBackgroundPrimitive> {
-  return { ...(existing ?? {}), ...next };
-}
-
-function withOptionalMetadata(
-  metadata: Record<string, TBackgroundPrimitive | undefined>,
-): Record<string, TBackgroundPrimitive> {
-  return Object.fromEntries(
-    Object.entries(metadata).filter((entry): entry is [string, TBackgroundPrimitive] => {
-      const value = entry[1];
-      return value !== undefined;
-    }),
-  );
 }
 
 function fireWorktreeHook(

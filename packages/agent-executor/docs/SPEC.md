@@ -169,8 +169,11 @@ The job's process works in the worktree until it is gone, which can be after its
 its session may still run there, and Windows removes no directory a process is in. So the result says
 only what was decided when the job answered (`worktreeDecision`: `keep` or `remove`), the removal
 follows the inner handle's `released`, and this handle's `released` says when it is over. The worktree
-is looked at once more before it is removed: changes made after the answer keep it, and since no
-result can name them they are logged, as is a removal that fails. Neither changes the job's outcome.
+is looked at once more before it is removed. One kept although no result names it, changed after the
+answer or left with changes by a job that failed or was cancelled, is carried by `released` and named
+on the task in the fields a result would have filled, so whoever started the job can fetch the work; it
+is also logged, for a session that ends before anyone reads the task. A removal that fails is logged.
+None of this changes the job's outcome.
 
 The hook executors that run the worktree hooks are required options: running a hook needs a host, so
 the composition root supplies them. The runner awaits none of those hooks and hands each to the owner

@@ -252,6 +252,7 @@ function createSubagentBackgroundRunner(runner: ISubagentRunner): IBackgroundTas
         logPath: subagentHandle.logPath,
         transcriptPath: subagentHandle.transcriptPath,
         ...(subagentHandle.transcriptSealed === true ? { transcriptSealed: true as const } : {}),
+        ...(subagentHandle.released !== undefined ? { released: subagentHandle.released } : {}),
         result: subagentHandle.result.then((result) => toBackgroundResult(result)),
         cancel: (reason?: string) => subagentHandle.cancel(reason),
         send: async (input) => {
