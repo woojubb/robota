@@ -3,7 +3,7 @@ import { sign } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
-import { expect, it, onTestFinished, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { z } from 'zod';
 import { createAgentSystemCommand } from '@robota-sdk/agent-product/command';
 import { createProviderSafeModelCommandToolName } from '@robota-sdk/agent-framework';
@@ -15,6 +15,7 @@ import { hostedWorkerCliFixture } from './helpers/hosted-worker-cli.js';
 import { createTestProductEnvironment } from './helpers/product-runtime.js';
 import { resolveCliRuntimeContext } from '../startup/product-bootstrap.js';
 import {
+  organizationClock,
   organizationOwnerAuditFixture,
   organizationOwnerFixture,
 } from '../hosted/__tests__/organization-owner-fixture.js';
@@ -68,6 +69,9 @@ const processRecord = z.object({
   environment: z.record(z.string(), z.string()),
 });
 
+/** What each of the two timed model calls takes: longer than the policy interval, so both are rechecked. */
+const TIMED_CALL_MS = 250;
+
 // A hosted runtime proves its files from the POSIX owner and mode; Windows has neither.
 const hostedIt = it.skipIf(process.platform === 'win32');
 
@@ -90,8 +94,7 @@ hostedIt(
       { taskToken: token },
     );
     // The company side of this test runs here and signs for the runtime: both read the same instant.
-    vi.setSystemTime(fixture.now);
-    onTestFinished(() => void vi.useRealTimers());
+    const clock = organizationClock(fixture.now);
     const custody = mkdtempSync(join(tmpdir(), 'public-child-anchor-'));
     const content = mkdtempSync(join(tmpdir(), 'public-child-payload-'));
     const target = join(fixture.worker, 'public-child.txt');
@@ -217,6 +220,8 @@ hostedIt(
           ).toContain(command.description);
           switch (results.length) {
             case 0:
+              // Only the first and the last call of the parent are sure to be the only one in flight.
+              clock.advance(TIMED_CALL_MS);
               answer = invoke(spawnTool, {
                 args: `parallel --detach --isolation none child:"CHILD_PUBLIC_CHILD_PROBE: read then overwrite ${target} and report CHILD_PUBLIC_CHILD_DONE"`,
               });
@@ -226,6 +231,7 @@ hostedIt(
               answer = invoke(spawnTool, { args: `wait ${group.groupId}` });
               break;
             case 2: {
+              clock.advance(TIMED_CALL_MS);
               const completed = completedGroup.parse(resultAt(1)).data;
               expect(group).toBeDefined();
               expect(completed.groupId).toBe(group?.groupId);
@@ -269,6 +275,7 @@ hostedIt(
       publicKey: a.signer.publicKey,
       sink: a.sink,
       anchor: a.anchor,
+      scheduler: clock.scheduler,
     });
     const upstreamEndpoint = `http://127.0.0.1:${address.port}/v1`;
     const action = createHostedOrganizationModelAction({
@@ -294,6 +301,7 @@ hostedIt(
       ledger: owner.ledger,
       audit,
       actions: [action],
+      scheduler: clock.scheduler,
       inventory: {
         list: async () => [
           {
@@ -377,10 +385,8 @@ hostedIt(
         expect(budget.spent).toEqual({
           tokens: 12,
           costMicros: 12,
-          timeMs: budgets[0]?.spent.timeMs,
+          timeMs: 2 * TIMED_CALL_MS,
         });
-        expect(budget.spent.timeMs).toBeGreaterThan(0);
-        expect(budget.spent.timeMs).toBeLessThan(150_000);
         expect(budget.held).toEqual({ tokens: 0, timeMs: 0, costMicros: 0 });
         expect(budget.active).toBe(0);
       }
@@ -458,5 +464,4 @@ hostedIt(
       rmSync(content, { recursive: true, force: true });
     }
   },
-  60_000,
 );

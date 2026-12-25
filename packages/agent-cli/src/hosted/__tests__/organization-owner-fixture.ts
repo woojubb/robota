@@ -2,6 +2,7 @@ import { generateKeyPairSync, randomUUID, sign, type KeyObject } from 'node:cryp
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { onTestFinished, vi } from 'vitest';
 import {
   OrganizationLedger, OrganizationAuditAppendConflict, organizationSigningBytes,
   organizationAuditGenesis, organizationAuditHash, organizationAuditSigningBytes,
@@ -9,8 +10,28 @@ import {
 import type {
   IOrganizationGrant, IOrganizationRequest, IOrganizationLedgerAnchor, IOrganizationAuditHead,
   IOrganizationAuditEntry, IOrganizationEnvelope, IOrganizationAuditSink, IOrganizationAuditAnchor,
-  TOrganizationSigningDomain,
+  IOrganizationScheduler, TOrganizationSigningDomain,
 } from '@robota-sdk/agent-organization-host';
+import { drivenClock } from './hosted-fixture.js';
+
+/**
+ * The time of everything a test's company runs in this process. Its wall clock stands at `now`, as that of
+ * a hosted runtime of the test does, so no proof of either expires or comes from the other's future. What
+ * its broker, audit, control and gateway measure passes only when the test advances it.
+ */
+export function organizationClock(now = Date.now()) {
+  vi.setSystemTime(now);
+  onTestFinished(() => void vi.useRealTimers());
+  const clock = drivenClock();
+  const scheduler: IOrganizationScheduler = {
+    monotonicNow: clock.now,
+    schedule: (callback, delayMs) => {
+      const timer = clock.setTimeout(callback, delayMs);
+      return () => clock.clearTimeout(timer);
+    },
+  };
+  return { scheduler, advance: clock.advance };
+}
 
 function keys() {
   const pair = generateKeyPairSync('ed25519');

@@ -1,5 +1,6 @@
+import { performance } from 'node:perf_hooks';
 import { OrganizationBroker, OrganizationRefused, organizationAuditEvent, organizationOperationDigest } from '@robota-sdk/agent-organization-host';
-import type { OrganizationAudit, OrganizationLedger, IOrganizationAction, IOrganizationCall, IOrganizationGrant, IOrganizationReceipt, IOrganizationRequest, TOrganizationJson } from '@robota-sdk/agent-organization-host';
+import type { OrganizationAudit, OrganizationLedger, IOrganizationAction, IOrganizationCall, IOrganizationGrant, IOrganizationReceipt, IOrganizationRequest, IOrganizationScheduler, TOrganizationJson } from '@robota-sdk/agent-organization-host';
 import type { IHostedIdentity } from './hosted-runtime-types.js';
 
 export interface IHostedOrganizationWorker {
@@ -37,17 +38,30 @@ export interface IHostedOrganizationControlOptions {
   readonly incidentOwners: IHostedOrganizationIncidentOwners;
   readonly policyIntervalMs?: number;
   readonly providerTimeoutMs?: number;
+  /** Drives the sweeps, the time a provider gets and every limit of an action; the gateway in front takes it from here. */
+  readonly scheduler?: IOrganizationScheduler;
 }
+
+/** Node's timers, which keep no process alive: a control that only waits must not. */
+const timers: IOrganizationScheduler = {
+  monotonicNow: () => performance.now(),
+  schedule: (callback, delayMs) => {
+    const timer = setTimeout(callback, delayMs);
+    timer.unref();
+    return () => clearTimeout(timer);
+  },
+};
 
 /** Owner-side company composition. No administrator operations are exposed to workers or model tools. */
 export class HostedOrganizationControl {
+  readonly scheduler: IOrganizationScheduler;
   private readonly ledger: OrganizationLedger;
   private readonly audit: OrganizationAudit;
   private readonly broker: OrganizationBroker;
   private readonly inventory: IHostedOrganizationInventory;
   private readonly incidents: IHostedOrganizationIncidentOwners;
   private readonly timeout: number;
-  private readonly timer: ReturnType<typeof setInterval>;
+  private cancelSweep: () => void;
   private readonly calls = new Map<AbortController, string>();
   private sweepPending?: Promise<void>;
   private closed = false;
@@ -56,7 +70,7 @@ export class HostedOrganizationControl {
   constructor(options: IHostedOrganizationControlOptions) {
     this.ledger = options.ledger;
     this.audit = options.audit;
-    this.broker = new OrganizationBroker({ ledger: options.ledger, audit: options.audit, actions: options.actions, hosted: true, policyIntervalMs: options.policyIntervalMs });
+    this.broker = new OrganizationBroker({ ledger: options.ledger, audit: options.audit, actions: options.actions, hosted: true, policyIntervalMs: options.policyIntervalMs, scheduler: options.scheduler });
     const interval = options.policyIntervalMs ?? 100;
     this.timeout = options.providerTimeoutMs ?? 10_000;
     if (!Number.isSafeInteger(this.timeout) || this.timeout < 1 || this.timeout > 30_000 ||
@@ -68,8 +82,20 @@ export class HostedOrganizationControl {
       })) throw new OrganizationRefused('invalid-schema');
     this.inventory = Object.freeze({ list: options.inventory.list.bind(options.inventory), terminate: options.inventory.terminate.bind(options.inventory) });
     this.incidents = Object.freeze({ ...options.incidentOwners, report: options.incidentOwners.report.bind(options.incidentOwners) });
-    this.timer = setInterval(() => { void this.sweep().catch(() => undefined); }, interval);
-    this.timer.unref();
+    this.scheduler = options.scheduler ?? timers;
+    const sweep = (): void => {
+      this.cancelSweep = this.scheduler.schedule(sweep, interval);
+      void this.sweep().catch(() => undefined);
+    };
+    this.cancelSweep = this.scheduler.schedule(sweep, interval);
+  }
+
+  /** `work` with a signal that aborts once a provider has had its time, and with `outer`. */
+  private async bounded<T>(work: (signal: AbortSignal) => Promise<T>, outer?: AbortSignal): Promise<T> {
+    const limit = new AbortController();
+    const cancel = this.scheduler.schedule(() => limit.abort(new DOMException('The provider timed out.', 'TimeoutError')), this.timeout);
+    try { return await work(outer === undefined ? limit.signal : AbortSignal.any([outer, limit.signal])); }
+    finally { cancel(); }
   }
 
   private identity(grantId: string, identity: IHostedIdentity, epoch: number): IOrganizationGrant {
@@ -88,7 +114,7 @@ export class HostedOrganizationControl {
     this.ledger.verifyAnchoredAuthority();
     const grant = this.identity(worker.grantId, worker.identity, worker.epoch);
     await this.audit.verify(signal);
-    const live = await this.inventory.list(signal === undefined ? AbortSignal.timeout(this.timeout) : AbortSignal.any([signal, AbortSignal.timeout(this.timeout)]));
+    const live = await this.bounded((limit) => this.inventory.list(limit), signal);
     if (!live.some((entry) => entry.resource === worker.resource && entry.grantId === worker.grantId &&
       entry.epoch === worker.epoch && Object.entries(worker.identity).every(([key, value]) => entry.identity[key as keyof IHostedIdentity] === value)))
       throw new OrganizationRefused('not-authorized');
@@ -150,7 +176,7 @@ export class HostedOrganizationControl {
   private async sweepOnce(): Promise<void> {
     const firstFailure = !this.closed && !this.quarantined;
     let unavailable = this.closed || this.quarantined;
-    try { this.ledger.verifyAnchoredAuthority(); await this.audit.verify(AbortSignal.timeout(this.timeout)); }
+    try { this.ledger.verifyAnchoredAuthority(); await this.bounded((limit) => this.audit.verify(limit)); }
     catch { unavailable = true; }
     if (unavailable && !this.closed) { this.quarantined = true; this.broker.close(); }
     for (const [controller, grantId] of this.calls) {
@@ -158,7 +184,7 @@ export class HostedOrganizationControl {
       catch { controller.abort(); }
     }
     let workers: readonly IHostedOrganizationWorker[];
-    try { workers = await this.inventory.list(AbortSignal.timeout(this.timeout)); }
+    try { workers = await this.bounded((limit) => this.inventory.list(limit)); }
     catch {
       this.quarantined = true;
       this.broker.close();
@@ -170,7 +196,7 @@ export class HostedOrganizationControl {
       try { if (unavailable) return true; this.identity(worker.grantId, worker.identity, worker.epoch); return false; }
       catch { return true; }
     });
-    const outcomes = await Promise.allSettled(stopped.map((worker) => this.inventory.terminate(worker, AbortSignal.timeout(this.timeout))));
+    const outcomes = await Promise.allSettled(stopped.map((worker) => this.bounded((limit) => this.inventory.terminate(worker, limit))));
     const unresolved = stopped.filter((_worker, index) => outcomes[index]!.status === 'rejected').map((worker) => worker.resource);
     if (unavailable && firstFailure) await this.incidents.report({ kind: 'authority-unavailable', resources: stopped.map((worker) => worker.resource) });
     if (unresolved.length > 0) {
@@ -181,7 +207,7 @@ export class HostedOrganizationControl {
 
   async close(): Promise<void> {
     this.closed = true;
-    clearInterval(this.timer);
+    this.cancelSweep();
     this.broker.close();
     for (const controller of this.calls.keys()) controller.abort();
     await this.afterWithdrawal();

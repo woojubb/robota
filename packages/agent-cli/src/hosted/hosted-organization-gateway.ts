@@ -48,12 +48,12 @@ export function createHostedOrganizationGateway(options: {
     let pending = pendingAdmissions.get(binding.grantId);
     if (pending === undefined) {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 30_000);
+      const cancelLimit = options.control.scheduler.schedule(() => controller.abort(), 30_000);
       pending = options.control.admit(
         { resource: binding.config.worker.resource, grantId: binding.grantId, identity: binding.config.identity, epoch: binding.config.epoch },
         controller.signal,
       ).finally(() => {
-        clearTimeout(timeout);
+        cancelLimit();
         pendingAdmissions.delete(binding.grantId);
       });
       void pending.catch(() => undefined);
@@ -85,7 +85,7 @@ export function createHostedOrganizationGateway(options: {
     const controller = new AbortController();
     const disconnected = (): void => { if (!response.writableFinished) controller.abort(); };
     response.once('close', disconnected);
-    const timeout = setTimeout(() => { controller.abort(); request.destroy(); response.destroy(); }, 30_000);
+    const cancelLimit = options.control.scheduler.schedule(() => { controller.abort(); request.destroy(); response.destroy(); }, 30_000);
     const reply = (status: number, body: unknown): void => {
       if (response.destroyed || response.writableEnded) return;
       response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
@@ -177,7 +177,7 @@ export function createHostedOrganizationGateway(options: {
         else reply(error instanceof OrganizationRefused && ['policy-unavailable', 'outcome-unknown'].includes(error.reason) ? 503 : 403,
           { error: { message: error instanceof OrganizationRefused ? error.message : 'Organization ingress refused', type: 'organization_refusal' } });
         request.resume();
-      } finally { clearTimeout(timeout); response.removeListener('close', disconnected); }
+      } finally { cancelLimit(); response.removeListener('close', disconnected); }
     })();
   };
 }
