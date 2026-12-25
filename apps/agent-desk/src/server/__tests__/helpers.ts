@@ -181,6 +181,13 @@ export function harness(
   };
 }
 
+/** What the newest run was asked and told; there has to be one. */
+export function newestRequest(h: IHarness): { input: string; instructions: string } {
+  const request = [...h.platform.runs.values()].pop()?.request;
+  if (!request?.instructions) throw new Error('no run was asked with instructions');
+  return { input: request.input, instructions: request.instructions };
+}
+
 /** Creates an agent as `cookie` and returns its view. */
 export async function makeAgent(
   h: IHarness,

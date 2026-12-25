@@ -19,7 +19,7 @@ describe('signing in', () => {
     expect(answer.headers.get('set-cookie')).toMatch(
       /^__Host-assistant_session=.*Max-Age=7776000.*HttpOnly.*Secure/u,
     );
-    const [[id, object]] = [...s.objects] as [[string, NonNullable<unknown>]];
+    const [id, object] = only(s.objects);
     expect(object).toMatchObject({
       openings: [{ person: id, email: 'jiwoo@example.org', locale: 'en', zone: 'Europe/Paris' }],
     });
@@ -311,6 +311,9 @@ describe('an opening that is overtaken by leaving', () => {
     await s.work();
     expect(object.holdsData()).toBe(false);
     expect(object.asked).toEqual([]);
+    // The one who had left before is gone from the platform as well.
+    expect(s.world.forgotten).toHaveLength(1);
+    expect(s.world.logs).not.toContain('failed');
   });
 });
 

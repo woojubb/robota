@@ -1,12 +1,11 @@
 /** The Korean conversations on the whole person: every one can be prepared, and what it asks for can be done. */
 import { PlatformClient } from '@robota-sdk/agent-platform/client';
 import * as contract from '@robota-sdk/agent-platform-robota/contract';
-import { fakePlatform, type IStage } from '@robota-sdk/agent-platform-robota/testing';
+import { fakePlatform, outputsOf, type IStage } from '@robota-sdk/agent-platform-robota/testing';
 import { describe, expect, it } from 'vitest';
 
 import { openDesk, runSet } from '../../../../scripts/korean-check.mjs';
 import { stage } from '../../__tests__/stage';
-import type { IPorts } from '../../person/ports';
 import set from '../__fixtures__/korean.json';
 
 const { cases, ...manner } = set;
@@ -69,8 +68,8 @@ describe('every conversation of the Korean set', () => {
     const sum = await runSet({
       cases,
       manner,
-      open: async (one: TCase) => {
-        const desk = (await openDesk(stage, one, manner)) as { ports: IPorts };
+      open: async (one) => {
+        const desk = await openDesk(stage, one, manner);
         const { request } = desk.ports.agent.compose({ words: one.say, searches: 0 });
         told.set(one.say, String(request['instructions']));
         return desk;
@@ -79,15 +78,15 @@ describe('every conversation of the Korean set', () => {
       contract,
       limitUsd: 1,
       usdPerMillion: 1,
-      print: (line: string) => lines.push(line),
+      print: (line) => lines.push(line),
     });
     expect(sum.left).toBe(0);
     expect(lines.filter((line) => /- (?:no |called )/u.test(line))).toEqual([]);
-    const refused = [...fake.runs.values()].flatMap(({ request, answered }) =>
-      answered.flatMap(({ toolResults }) =>
-        toolResults
+    const refused = [...fake.runs.values()].flatMap((run) =>
+      run.answered.flatMap((_, action) =>
+        outputsOf(run, action)
           .filter(({ isError }) => isError)
-          .map(({ output }) => [request['input'], output]),
+          .map(({ output }) => [run.request.input, output]),
       ),
     );
     expect(refused).toEqual([]);

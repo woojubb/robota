@@ -6,18 +6,26 @@ import { fileURLToPath } from 'node:url';
 
 import { PlatformApiError, PlatformClient } from '@robota-sdk/agent-platform/client';
 import * as contract from '@robota-sdk/agent-platform-robota/contract';
-import { fakePlatform, type IStage } from '@robota-sdk/agent-platform-robota/testing';
+import { fakePlatform, outputsOf, type IStage } from '@robota-sdk/agent-platform-robota/testing';
 import { isClock, isDate } from '@robota-sdk/service-kit';
 import { describe, expect, it } from 'vitest';
 
-import { judge, matches, openDesk, runSet } from '../../../../scripts/korean-check.mjs';
+import {
+  judge,
+  matches,
+  openDesk,
+  runSet,
+  type ICase,
+  type ISeen,
+  type IWanted,
+} from '../../../../scripts/korean-check.mjs';
 import set from '../__fixtures__/korean.json';
 import { agentStage } from './parts';
 
 const script = fileURLToPath(new URL('../../../../scripts/korean-check.mjs', import.meta.url));
 const { cases, ...manner } = set;
 const good = { status: 'succeeded', calls: [], text: 'Fine.', used: [] };
-const faults = (one: object, seen: object = {}): string[] =>
+const faults = (one: IWanted, seen: Partial<ISeen> = {}): string[] =>
   judge(one, { ...good, ...seen }, manner);
 
 const TOOLS = [
@@ -181,7 +189,7 @@ function trial(script: (input: string) => IStage[]) {
   const platform = Object.assign(reach, {
     deleteRun: (id: string) => Promise.resolve(deleted.push(id)),
   });
-  const run = (list: object[], limitUsd = 1) =>
+  const run = (list: ICase[], limitUsd = 1) =>
     runSet({
       cases: list,
       manner,
@@ -224,9 +232,9 @@ describe('the set is run', () => {
     expect(deleted).toEqual([...fake.runs.keys()]);
     const [first] = [...fake.runs.values()];
     expect(first?.request).not.toHaveProperty('web');
-    expect(first?.answered[0]?.toolResults[0]?.output).toContain('"url":"https://a.example"');
+    expect(outputsOf(first, 0)[0]?.output).toContain('"url":"https://a.example"');
     // It had read from the web by then.
-    expect(first?.answered[1]?.toolResults[0]?.isError).toBe(true);
+    expect(outputsOf(first, 1)[0]?.isError).toBe(true);
     expect(lines).toContain('pass  web: tea');
     expect(lines).toContain('FAIL  small talk: thanks');
     expect(lines.at(-1)).toContain(

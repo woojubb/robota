@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CallError } from '@robota-sdk/service-kit/web';
 
-import type { ITurnView } from '../../shared/contract';
+import type { ITurnView, TTurnStep } from '../../shared/contract';
 import { canRetry, createConversation, randomTurnId, type ITurnPort } from '../chat/turn';
 import { held } from './fake-api';
 import { until } from './until';
@@ -54,7 +54,7 @@ beforeEach(() => {
 
 describe('a conversation', () => {
   it('follows an answer through its steps until it settles, then goes on in the same conversation', async () => {
-    const search = { kind: 'search', query: 'keys', titles: ['Check-in'] } as const;
+    const search: TTurnStep = { kind: 'search', query: 'keys', titles: ['Check-in'] };
     const from = port({
       say: [turn(), turn({ id: 'turn-2', status: 'done', reply: 'Bye' })],
       read: [turn({ steps: [search] }), turn({ status: 'done', steps: [search], reply: 'Hello' })],

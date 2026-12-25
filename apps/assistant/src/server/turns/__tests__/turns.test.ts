@@ -387,7 +387,7 @@ describe('a run that failed', () => {
   });
 
   it('because nobody answered it or ran it goes on as another run, unless it saved something', async () => {
-    for (const code of ['expired', 'unavailable']) {
+    for (const code of ['expired', 'unavailable'] as const) {
       const t = talk();
       let runs = 0;
       t.s.platform.state.script = () =>

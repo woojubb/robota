@@ -22,6 +22,7 @@ import {
   type IAgentRunRequest,
   type IAgentRunResult,
   type IAgentToolCall,
+  type IAgentToolOutput,
   type IAgentToolResult,
   type TAgentStep,
 } from '../contract/index.js';
@@ -42,7 +43,8 @@ export interface IStage {
   /** Stay running until `resume`. */
   pause?: boolean;
 }
-interface IFakeRun {
+/** A run as the stand-in keeps it: how it was asked, how far it is, and what it was answered. */
+export interface IFakeRun {
   id: string;
   status: TRunStatus;
   endUserId?: string;
@@ -56,6 +58,20 @@ interface IFakeRun {
   cut?: boolean;
   error?: { code: TRunErrorCode; message: string; reason?: string };
   answered: { actionId: string; toolResults: IAgentToolResult[] }[];
+}
+
+/**
+ * What a run was given for the calls of one of its actions, by a service whose own tools answer with text.
+ * Throws when that action was not answered, and for a decision on an MCP call, which is no output.
+ */
+export function outputsOf(run: IFakeRun | undefined, action = 0): IAgentToolOutput<string>[] {
+  const given = run?.answered[action];
+  if (!given) throw new Error(`The run has no answer to its action ${action}`);
+  return given.toolResults.map((result) => {
+    if (!('output' in result) || typeof result.output !== 'string')
+      throw new TypeError(`${result.toolCallId} was not given text`);
+    return { ...result, output: result.output };
+  });
 }
 
 const CREATED_AT = '2026-12-19T00:00:00.000Z';
