@@ -669,13 +669,13 @@ describe('ChildProcessSubagentRunner — injected built-in agents', () => {
     return runner.start(jobFor(agentType));
   };
 
-  it('an empty injected set removes the module built-ins', () => {
-    expect(() => startWith(depsWithBuiltIns([]), 'general-purpose')).toThrow(
+  it('an empty injected set removes the module built-ins', async () => {
+    await expect(startWith(depsWithBuiltIns([]), 'general-purpose').result).rejects.toThrow(
       /Unknown agent type: general-purpose/,
     );
   });
 
-  it('an injected set REPLACES the module built-ins rather than extending them', () => {
+  it('an injected set REPLACES the module built-ins rather than extending them', async () => {
     const injected = [
       {
         name: 'only-this-one',
@@ -684,13 +684,15 @@ describe('ChildProcessSubagentRunner — injected built-in agents', () => {
       },
     ] as unknown as IInProcessSubagentRunnerDeps['builtInAgents'];
 
-    expect(() => startWith(depsWithBuiltIns(injected), 'general-purpose')).toThrow(
+    await expect(startWith(depsWithBuiltIns(injected), 'general-purpose').result).rejects.toThrow(
       /Unknown agent type: general-purpose/,
     );
-    expect(() => startWith(depsWithBuiltIns(injected), 'only-this-one')).not.toThrow();
+    await expect(
+      startWith(depsWithBuiltIns(injected), 'only-this-one').result,
+    ).resolves.toBeDefined();
   });
 
-  it('resolves from the PARENT’s roster when nothing is injected', () => {
+  it('resolves from the PARENT’s roster when nothing is injected', async () => {
     // This used to fall back to `getBuiltInAgent` imported from `agent-framework`'s barrel — the
     // "compose from imported defaults instead of from the product" shape already closed on the
     // provider axis and on the tool axis. The parent already computes its roster
@@ -698,17 +700,18 @@ describe('ChildProcessSubagentRunner — injected built-in agents', () => {
     const roster = [
       { name: 'general-purpose', description: 'the parent’s own', systemPrompt: 'do the thing' },
     ] as unknown as IInProcessSubagentRunnerDeps['agentDefinitions'];
-    expect(() =>
-      startWith({ ...depsWithBuiltIns(undefined), agentDefinitions: roster }, 'general-purpose'),
-    ).not.toThrow();
+    await expect(
+      startWith({ ...depsWithBuiltIns(undefined), agentDefinitions: roster }, 'general-purpose')
+        .result,
+    ).resolves.toBeDefined();
   });
 
-  it('fails CLOSED when neither an injection nor a roster names the type', () => {
+  it('fails CLOSED when neither an injection nor a roster names the type', async () => {
     // The behaviour change, stated rather than absorbed: with no import to fall back on, a
     // composition root that offers nothing gets an error instead of a set it never chose. Silently
     // supplying the framework's built-ins is exactly what made the runner's surface differ from the
     // product's.
-    expect(() => startWith(depsWithBuiltIns(undefined), 'general-purpose')).toThrow(
+    await expect(startWith(depsWithBuiltIns(undefined), 'general-purpose').result).rejects.toThrow(
       /Unknown agent type: general-purpose/,
     );
   });
@@ -922,7 +925,7 @@ describe('ChildProcessSubagentRunner — a payload that cannot be built after th
     expect(exited(spawnedChildren()[0])).toBe(true);
   });
 
-  it('cancels the child when start itself throws for it', async () => {
+  it('rejects at once for a payload start itself refuses, and is released once the child has gone', async () => {
     const runner = new ChildProcessSubagentRunner(
       { ...createDeps(), customAgentRegistry: () => undefined },
       {
@@ -934,9 +937,11 @@ describe('ChildProcessSubagentRunner — a payload that cannot be built after th
       },
     );
 
-    expect(() => runner.start(createJob())).toThrow(/Unknown agent type: tester/);
+    const handle = runner.start(createJob());
+
+    await expect(handle.result).rejects.toThrow(/Unknown agent type: tester/);
     expect(spawnedChildren()).toHaveLength(1);
-    await spawnedChildrenGone();
+    await handle.released;
     expect(exited(spawnedChildren()[0])).toBe(true);
   });
 });

@@ -1,5 +1,5 @@
-import { BackgroundHooks } from '@robota-sdk/agent-core';
-import { describe, expect, it, vi } from 'vitest';
+import { BackgroundHooks, setGlobalLoggerSink, SilentLogger } from '@robota-sdk/agent-core';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { subagentExecutionRoot } from '../execution-root.js';
 import type { IHookInput, THookOutcome, IHookTypeExecutor } from '@robota-sdk/agent-core';
@@ -14,6 +14,7 @@ import {
   WorktreeSubagentRunner,
   type IPreparedSubagentWorktree,
   type ISubagentWorktreeAdapter,
+  type IWorktreeSubagentRunnerOptions,
 } from '../worktree-subagent-runner.js';
 
 interface ICapturedRunner {
@@ -123,7 +124,9 @@ describe('WorktreeSubagentRunner', () => {
       trackBackgroundHook: undefined,
     });
 
-    const result = await runner.start(createJob('worktree')).result;
+    const handle = runner.start(createJob('worktree'));
+    const result = await handle.result;
+    await handle.released;
 
     // The runner no longer rewrites `request.cwd` to the worktree. The request keeps what the
     // CALLER asked for; the worktree the runner PREPARED rides on the envelope, and
@@ -136,7 +139,7 @@ describe('WorktreeSubagentRunner', () => {
     expect(result.metadata).toEqual({
       existing: 'value',
       isolation: 'worktree',
-      worktreeRemoved: true,
+      worktreeDecision: 'remove',
     });
   });
 
@@ -150,13 +153,15 @@ describe('WorktreeSubagentRunner', () => {
       trackBackgroundHook: undefined,
     });
 
-    const result = await runner.start(createJob('worktree')).result;
+    const handle = runner.start(createJob('worktree'));
+    const result = await handle.result;
+    await handle.released;
     const metadata = result.metadata ?? {};
 
     expect(adapter.removed).toEqual([]);
     expect(getStringMetadata(metadata, 'worktreePath')).toBe(TEST_WORKTREE.worktreePath);
     expect(getStringMetadata(metadata, 'branchName')).toBe(TEST_WORKTREE.branchName);
-    expect(metadata.worktreeRemoved).toBe(false);
+    expect(metadata.worktreeDecision).toBe('keep');
     expect(getStringMetadata(metadata, 'worktreeStatus')).toBe('?? dirty.txt');
     expect(getStringMetadata(metadata, 'worktreeNextAction')).toContain(TEST_WORKTREE.worktreePath);
     expect(getStringMetadata(metadata, 'worktreeNextAction')).toContain(TEST_WORKTREE.branchName);
@@ -181,7 +186,9 @@ describe('WorktreeSubagentRunner', () => {
       trackBackgroundHook: undefined,
     });
 
-    await expect(runner.start(createJob('worktree')).result).rejects.toThrow('worker failed');
+    const handle = runner.start(createJob('worktree'));
+    await expect(handle.result).rejects.toThrow('worker failed');
+    await handle.released;
     expect(adapter.removed).toEqual([TEST_WORKTREE]);
   });
 
@@ -225,24 +232,21 @@ describe('WorktreeSubagentRunner', () => {
 
     const handle = runner.start(createJob('worktree'));
     await handle.cancel('stop requested');
-    await Promise.resolve();
-    deferred.resolve({ taskId: 'agent_1', output: 'cancelled after cleanup' });
-    const result = await handle.result;
+    deferred.reject(new Error('stop requested'));
+    await expect(handle.result).rejects.toThrow('stop requested');
+    await handle.released;
 
     expect(adapter.removed).toEqual([TEST_WORKTREE]);
-    expect(result.metadata).toMatchObject({
-      isolation: 'worktree',
-      worktreeRemoved: true,
-    });
   });
 
   it('preserves a dirty worktree when an isolated job is cancelled', async () => {
     const adapter = createAdapter(false);
+    const deferred = createDeferredResult();
     const cancellableRunner: ISubagentRunner = {
       start(job: ISubagentJobStart): ISubagentJobHandle {
         return {
           taskId: job.taskId,
-          result: new Promise<ISubagentJobResult>(() => undefined),
+          result: deferred.promise,
           cancel: () => Promise.resolve(),
           send: () => Promise.resolve(),
         };
@@ -257,7 +261,8 @@ describe('WorktreeSubagentRunner', () => {
 
     const handle = runner.start(createJob('worktree'));
     await handle.cancel('stop requested');
-    await Promise.resolve();
+    deferred.reject(new Error('stop requested'));
+    await handle.released;
 
     expect(adapter.removed).toEqual([]);
   });
@@ -382,7 +387,7 @@ describe('WorktreeSubagentRunner keeps the transcript of the handle it wraps', (
     expect(pages).toEqual([{ offset: 3 }]);
   });
 
-  it('adds none of the optional ones when the wrapped handle has none', () => {
+  it('adds only the end of its worktree when the wrapped handle has none of the optional ones', () => {
     const runner = new WorktreeSubagentRunner({
       runner: createCapturedRunner().runner,
       worktreeAdapter: createAdapter(true),
@@ -392,11 +397,14 @@ describe('WorktreeSubagentRunner keeps the transcript of the handle it wraps', (
 
     const handle = runner.start(createJob('worktree'));
 
-    expect(Object.keys(handle).sort()).toEqual(['cancel', 'result', 'send', 'taskId']);
+    expect(Object.keys(handle).sort()).toEqual(['cancel', 'released', 'result', 'send', 'taskId']);
   });
 
   /** A started isolated job whose wrapped handle the test settles, and the order it settles in. */
-  function startReleasableJob() {
+  function startReleasableJob(
+    adapter: IFakeWorktreeAdapter = createAdapter(true),
+    owned: Partial<IWorktreeSubagentRunnerOptions> = {},
+  ) {
     const inner = createDeferredResult();
     let releaseInner: () => void = () => undefined;
     const innerReleased = new Promise<void>((resolve) => {
@@ -412,24 +420,117 @@ describe('WorktreeSubagentRunner keeps the transcript of the handle it wraps', (
           send: () => Promise.resolve(),
         }),
       },
-      worktreeAdapter: createAdapter(true),
+      worktreeAdapter: adapter,
       hookTypeExecutors: [],
       trackBackgroundHook: undefined,
+      ...owned,
     }).start(createJob('worktree'));
     const order: string[] = [];
     const settled = (): unknown => order.push('result');
     const result = handle.result.then(settled, settled);
     const released = handle.released?.then(() => order.push('released'));
-    return { inner, releaseInner, result, released, order };
+    return { handle, inner, releaseInner, result, released, order };
   }
+
+  /** The warnings of this test, as one text each. */
+  function recordWarnings(): string[] {
+    const warnings: string[] = [];
+    setGlobalLoggerSink({
+      ...SilentLogger,
+      warn: (...args) => void warnings.push(JSON.stringify(args)),
+    });
+    onTestFinished(() => setGlobalLoggerSink(undefined));
+    return warnings;
+  }
+
+  /** By the next macrotask every promise that could settle has settled. */
+  const settlePromises = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+  it('removes the worktree only once nothing of the job it wraps is left', async () => {
+    const adapter = createAdapter(true);
+    const { handle, inner, releaseInner } = startReleasableJob(adapter);
+
+    inner.resolve({ taskId: 'agent_1', output: 'done' });
+    await expect(handle.result).resolves.toMatchObject({
+      metadata: { worktreeDecision: 'remove' },
+    });
+    await settlePromises();
+    expect(adapter.removed).toEqual([]);
+
+    releaseInner();
+    await handle.released;
+    expect(adapter.removed).toEqual([TEST_WORKTREE]);
+  });
+
+  it('keeps what a hook of the job changed after its answer, and says so', async () => {
+    const warnings = recordWarnings();
+    let clean = true;
+    const adapter = { ...createAdapter(true), isClean: () => clean };
+    const { handle, inner, releaseInner } = startReleasableJob(adapter);
+
+    inner.resolve({ taskId: 'agent_1', output: 'done' });
+    await handle.result;
+    clean = false;
+    releaseInner();
+    await handle.released;
+
+    expect(adapter.removed).toEqual([]);
+    expect(warnings).toEqual([expect.stringContaining(TEST_WORKTREE.worktreePath)]);
+  });
+
+  it('lets the answer stand when its worktree cannot be removed, and says why', async () => {
+    const warnings = recordWarnings();
+    const adapter = createAdapter(true);
+    adapter.remove = () => {
+      throw new Error('resource busy');
+    };
+    const { handle, inner, releaseInner } = startReleasableJob(adapter);
+
+    inner.resolve({ taskId: 'agent_1', output: 'done' });
+    releaseInner();
+
+    await expect(handle.result).resolves.toMatchObject({ output: 'done' });
+    await expect(handle.released).resolves.toBeUndefined();
+    expect(warnings).toEqual([expect.stringContaining('resource busy')]);
+  });
+
+  it('has its removal and the hook of it waited for by the parent session from its answer on', async () => {
+    const owner = new BackgroundHooks();
+    const events: string[] = [];
+    const executor: IHookTypeExecutor = {
+      type: 'prompt',
+      execute: async (_definition, input): Promise<THookOutcome> => {
+        events.push(input.hook_event_name);
+        return { outcome: 'allow', source: 'prompt', stdout: '' };
+      },
+    };
+    const { handle, inner, releaseInner } = startReleasableJob(createAdapter(true), {
+      hooks: {
+        WorktreeRemove: [{ matcher: 'Agent', hooks: [{ type: 'prompt', prompt: 'remove' }] }],
+      },
+      hookTypeExecutors: [executor],
+      trackBackgroundHook: owner.track,
+    });
+
+    // A job that still runs is cancelled by whoever ends the session, not waited for.
+    await owner.whenSettled();
+    inner.resolve({ taskId: 'agent_1', output: 'done' });
+    await handle.result;
+    const ended = owner.whenSettled().then(() => events.push('session ended'));
+    await settlePromises();
+    expect(events).toEqual([]);
+
+    releaseInner();
+    await ended;
+    expect(events).toEqual(['WorktreeRemove', 'session ended']);
+  });
 
   it('says the job is released only once the job it wraps is', async () => {
     const { inner, releaseInner, result, released, order } = startReleasableJob();
 
     inner.resolve({ taskId: 'agent_1', output: 'done' });
     await result;
-    // By the next macrotask every promise that could settle has settled.
-    await new Promise((resolve) => setImmediate(resolve));
+    await settlePromises();
     expect(order).toEqual(['result']);
 
     releaseInner();

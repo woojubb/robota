@@ -64,9 +64,10 @@ export interface ISubagentJobHandle {
   result: Promise<ISubagentJobResult>;
   /**
    * Settles once nothing of the job is left: its process is gone, and everything the runner held for
-   * it (the lease of its record, its watches of the parent's sandbox and sealing key) is let go. It
-   * settles after `result`, which a job can give while its process is still leaving, and never
-   * rejects. Optional: a runner whose jobs have no process of their own leaves it out.
+   * it (the lease of its record, its watches of the parent's sandbox and sealing key) or made for it (a
+   * worktree without changes) is let go. It settles after `result`, which a job can give while its
+   * process is still leaving, and never rejects. Optional: a runner that holds nothing past `result`
+   * leaves it out.
    */
   readonly released?: Promise<void>;
   cancel(reason?: string): Promise<void>;
@@ -88,6 +89,10 @@ export interface ISubagentRunner {
    * runner that wraps another calls this first. Optional: a runner without one checks in `start`.
    */
   preflight?(job: ISubagentJobStart): void;
+  /**
+   * Starts a job. It throws only when nothing of the job is left running: one refused once its process
+   * exists is a handle whose `result` rejects, since only a handle can say when that process is gone.
+   */
   start(job: ISubagentJobStart): ISubagentJobHandle;
 }
 
