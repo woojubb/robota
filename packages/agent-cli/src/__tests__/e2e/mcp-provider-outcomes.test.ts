@@ -21,6 +21,7 @@ import {
   type Step,
   type WireRequest,
 } from '../helpers/provider-wire-fixture.js';
+import { NO_REQUEST_TIMEOUT } from '../helpers/start-deadline.js';
 
 const host = join(dirname(fileURLToPath(import.meta.url)), 'fixtures/mcp-bidirectional-host.ts');
 const tsx = fileURLToPath(new URL('../../../node_modules/.bin/tsx', import.meta.url));
@@ -204,11 +205,11 @@ async function runFixture(
   let report: Record<string, unknown> | undefined;
   const started = performance.now();
   try {
-    await client.connect(transport);
+    await client.connect(transport, NO_REQUEST_TIMEOUT);
     const result = await client.callTool({
       name: 'test-product_submit',
       arguments: { prompt: 'Execute the fixture observations and report the outcome.' },
-    });
+    }, NO_REQUEST_TIMEOUT);
     expect(serverFailure).toBeUndefined();
     expect(result.isError, diagnostics).not.toBe(true);
     expect(JSON.stringify(result), diagnostics).toContain('Done');
@@ -324,18 +325,15 @@ describe('native provider product-route outcomes', () => {
       it(
         `${provider} retains ${count} mixed observations through its native wire adapter`,
         () => runFixture(provider, count),
-        60_000,
       );
     it(
       `${provider} retains failure and continues independent work`,
       () => runFixture(provider, 20, false, 2),
-      30_000,
     );
     for (const failed of [false, true])
       it(
         `${provider} reads an oversized ${failed ? 'failure' : 'success'} without replaying its effect`,
         () => runFixture(provider, 3, true, failed ? 0 : undefined),
-        30_000,
       );
   }
 });
