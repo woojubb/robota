@@ -307,6 +307,7 @@ export async function lockSupervisedSession(
   }
 }
 
+/** The deadline of a stop also ends the wait for the exit, in place of the default fifteen seconds. */
 export interface ISupervisedStopOptions extends ISupervisedControlDeadline {
   /** What the wait for the runtime's exit runs on. */
   readonly clock?: IWaitClock;
@@ -327,7 +328,7 @@ export async function stopSupervisedSession(
   if (!('status' in response) || response.status !== 'stopping') {
     throw new Error('Supervised session did not confirm shutdown.');
   }
-  await awaitRuntimeExit(directory, record, options.clock);
+  await awaitRuntimeExit(directory, record, options);
 }
 
 /**
@@ -349,17 +350,17 @@ export async function stopStartedSupervisedSession(
   } catch {
     // allow-fallback: the runtime may already be stopping itself; the wait below decides.
   }
-  await awaitRuntimeExit(directory, record, options.clock);
+  await awaitRuntimeExit(directory, record, options);
 }
 
 /** Resolves once the registration is removed and the registered process has exited. */
 export async function awaitRuntimeExit(
   directory: string,
   record: Pick<IRegistration, 'pid' | 'startedAt'>,
-  clock: IWaitClock = NODE_WAIT_CLOCK,
+  { clock = NODE_WAIT_CLOCK, deadline }: ISupervisedStopOptions = {},
 ): Promise<void> {
-  const deadline = clock.now() + 15_000;
-  while (clock.now() < deadline) {
+  const latest = clock.now() + 15_000;
+  while (deadline === undefined ? clock.now() < latest : !deadline.aborted) {
     let registrationRemoved = false;
     try {
       lstatSync(directory);

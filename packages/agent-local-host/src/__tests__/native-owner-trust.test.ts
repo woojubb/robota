@@ -15,7 +15,7 @@ import {
 } from '../native-owner-trust.js';
 import { startTestWorkspaceRootBroker } from '../testing.js';
 import { workspaceRootBrokerEndpoint } from '../workspace-root-broker-process.js';
-import { requestWorkspaceRootBroker } from '../workspace-root-broker.js';
+import { requestWorkspaceRootBroker } from './helpers/patient-broker.js';
 import { fixtureBrokerLauncher, testProductState } from './helpers/fixture-broker.js';
 
 const CHANGED = 'The Restricted folder changed after approval.';

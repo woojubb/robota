@@ -1,27 +1,15 @@
 import { openRegisteredOwnerLink, openRegisteredSpawnerLink } from './owner-link-client.js';
 import { listSupervisedRuntimes, stopStartedSupervisedSession } from './supervised-control-client.js';
+import { deadlineOfCleanup, withinDeadline } from './within-deadline.js';
 
 import type { IOwnerHandover } from '@robota-sdk/agent-keyring';
 import type { ISpawnerPairResult } from '@robota-sdk/agent-transport/link';
 
-/** How long each step of the owner's admission may take when the caller sets no deadline. */
-const DEFAULT_ADMISSION_DEADLINE_MS = 5_000;
-
-async function withinDeadline<T>(
-  action: Promise<T>,
-  deadline = AbortSignal.timeout(DEFAULT_ADMISSION_DEADLINE_MS),
-): Promise<T> {
-  let expire = (): void => undefined;
-  try {
-    return await Promise.race([action, new Promise<never>((_resolve, reject) => {
-      expire = () => reject(new Error('The runtime did not complete owner admission in time.'));
-      if (deadline.aborted) expire();
-      else deadline.addEventListener('abort', expire, { once: true });
-    })]);
-  } finally {
-    deadline.removeEventListener('abort', expire);
-  }
-}
+/** The limit of each step of the owner's admission. */
+const ADMISSION = {
+  defaultMs: 5_000,
+  expired: 'The runtime did not complete owner admission in time.',
+} as const;
 
 /** What a certified launch needs from its caller: where runtimes register, who the owner is, and how to start one. */
 export interface ICertifiedRuntimeLaunch {
@@ -31,8 +19,9 @@ export interface ICertifiedRuntimeLaunch {
   /** The runtime takes its workspace's daemon role once it is certified. */
   readonly daemonRole?: boolean;
   /**
-   * Until when the started runtime may answer on its control and complete its owner's admission.
-   * Without it the answer has 2 seconds and each step of the admission 5. The start itself is
+   * Until when the started runtime may answer on its control, complete its owner's admission and, if
+   * that fails, leave. Without it the answer has 2 seconds, each step of the admission 5 and the exit
+   * 15; a runtime that has to leave because the deadline passed has those 15 too. The start itself is
    * bounded by what `start` passes on.
    */
   readonly deadline?: AbortSignal;
@@ -67,14 +56,14 @@ export async function launchAndCertifyRuntime(
       await withinDeadline((async () => {
         await spawner.installTrustRoot(handover.certify(spawner.instancePublicKey, spawner.binding));
         await spawner.closed;
-      })(), deadline);
+      })(), { ...ADMISSION, deadline });
     } finally {
       spawner.close();
     }
     const owner = await openRegisteredOwnerLink({ ...registration, handover });
     try {
       if (launch.daemonRole === true) {
-        const result = await withinDeadline(owner.control({ command: 'take-daemon-role', fields: {} }), deadline);
+        const result = await withinDeadline(owner.control({ command: 'take-daemon-role', fields: {} }), { ...ADMISSION, deadline });
         if (result.status !== 'daemon') throw new Error('The runtime did not accept its daemon role.');
       }
     } finally {
@@ -83,7 +72,7 @@ export async function launchAndCertifyRuntime(
     return { id: started.id, generation: runtime.generation };
   } catch (error) {
     if (provenGeneration !== undefined) {
-      try { await stopStartedSupervisedSession(started.id, root, provenGeneration); } catch { /* It may already be gone, or refuse to leave; the launch's own failure is what the caller needs. */ }
+      try { await stopStartedSupervisedSession(started.id, root, provenGeneration, { deadline: deadlineOfCleanup(deadline) }); } catch { /* It may already be gone, or refuse to leave; the launch's own failure is what the caller needs. */ }
     }
     throw error;
   } finally {

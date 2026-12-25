@@ -8,3 +8,6 @@ export function noStartDeadline(): AbortSignal {
 
 /** The same for a test that completes a runtime's pair or opens its link itself: those take a number, so the longest there is. */
 export const NO_TIMEOUT = { timeoutMs: 2 ** 31 - 1 } as const;
+
+/** The same for a request of the MCP client, which gives up after a minute when nothing is said. */
+export const NO_REQUEST_TIMEOUT = { timeout: 2 ** 31 - 1 } as const;

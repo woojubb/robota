@@ -55,6 +55,8 @@ export interface IDaemonAttachCommandOptions {
   readonly confirm?: (question: IAttachConfirmation) => Promise<boolean>;
   readonly open?: typeof openSupervisedAttach;
   readonly openSecureOwner?: () => Promise<IOwnerHandover | undefined>;
+  /** Ends the waits for a runtime in place of each step's default; opening a link keeps the link's own limit. */
+  readonly deadline?: AbortSignal;
 }
 
 /** `the CLI --attach …`: the flag given to the CLI itself, not to a subcommand. */
@@ -113,12 +115,13 @@ export async function runDaemonAttachCommand(
     return 1;
   }
   const root = options.root ?? resolveSupervisedDirectory(options.productRuntime);
+  const { deadline } = options;
   let workspace: string;
   let daemon: Awaited<ReturnType<typeof findWorkspaceDaemon>>;
   try {
     workspace = canonicalDirectory(options.cwd);
     daemon = productSecureMode(options.productRuntime) ? undefined : await findWorkspaceDaemon(workspace, {
-      root, ...(options.list !== undefined ? { list: options.list } : {}),
+      root, deadline, ...(options.list !== undefined ? { list: options.list } : {}),
     });
   } catch (error) {
     process.stderr.write(`${error instanceof Error ? error.message : 'Unable to find the daemon.'}\n`);
@@ -151,16 +154,16 @@ export async function runDaemonAttachCommand(
       }
       const handover = owner;
       const rows = await (options.list ?? listSupervisedSessions)(root, undefined, {
-        includeGeneration: true,
+        includeGeneration: true, deadline,
       });
-      const selected = await proveWorkspaceDaemon({ root, workspace, candidates: rows, handover });
+      const selected = await proveWorkspaceDaemon({ root, workspace, candidates: rows, handover, deadline });
       if (selected === undefined) throw new Error('No reported daemon could be proved by this owner.');
       const { id, generation } = selected;
       return await runConfirmedAttach({
         id, mode: 'drive', generation, root,
         open: async (selectedId, mode, selectedRoot, selectedGeneration) => {
           if (selectedGeneration === undefined) throw new Error('Secure attach needs a runtime generation.');
-          return openSecureAttach({ id: selectedId, mode, root: selectedRoot, generation: selectedGeneration, handover,
+          return openSecureAttach({ id: selectedId, mode, root: selectedRoot, generation: selectedGeneration, handover, deadline,
             workspace, brokerEndpoint: await ensureWorkspaceRootBroker(product),
             onMismatch: () => process.stderr.write('Warning: the runtime keyring sealing key differs from the unlocked key. Run secure verify to investigate.\n') });
         },
@@ -186,6 +189,7 @@ export async function runDaemonAttachCommand(
     mode: 'drive',
     generation,
     root,
+    deadline,
     render: (open) =>
       render({ ...open, mode: 'drive', sessionLabel: name ?? id, screenReaderFlag: parsed.screenReader }),
     messages: {

@@ -141,23 +141,23 @@ describe('the core harness in a default run', () => {
 
     const section = await run('/context prompt core-harness');
     expect(section.result).toBe(CORE_HARNESS_PROMPT);
-  }, 60_000);
+  });
 
   it('lists a preset’s own system prompt as a section of its own after the core', async () => {
     const listing = await run('/context prompt', ['--preset', 'acme']);
     const ids = (listing.data?.sections ?? []).map((section) => section.id);
     expect(ids.indexOf('core-harness')).toBeGreaterThanOrEqual(0);
     expect(ids.indexOf('preset-system-prompt')).toBeGreaterThan(ids.indexOf('core-harness'));
-  }, 60_000);
+  });
 
   it('keeps a preset’s own system prompt after the core', async () => {
     const prompt = await run('hello', ['--preset', 'acme']);
     expect(systemText(prompt.scripted)).toContain(`${CORE_HARNESS_PROMPT}\n\nACME-PRESET-GUIDANCE`);
-  }, 60_000);
+  });
 
   it('leaves a caller-supplied whole prompt as the whole prompt', async () => {
     const prompt = await run('hello', ['--system-prompt', 'WHOLE-PROMPT-ONLY']);
     expect(systemText(prompt.scripted)).toContain('WHOLE-PROMPT-ONLY');
     expect(systemText(prompt.scripted)).not.toContain(CORE_HARNESS_PROMPT);
-  }, 60_000);
+  });
 });

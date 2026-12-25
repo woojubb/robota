@@ -25,10 +25,12 @@ describe('daemon proof owner lifetime', () => {
     });
     const dispose = vi.fn();
     const handover = { dispose } as unknown as IOwnerHandover;
-    const attempt = proveWorkspaceDaemon({ root: '/fixture', workspace: '/fixture', candidates: [row], handover, timeoutMs: 20 });
+    const deadline = new AbortController();
+    const attempt = proveWorkspaceDaemon({ root: '/fixture', workspace: '/fixture', candidates: [row], handover, deadline: deadline.signal });
     const disposed = attempt.finally(dispose);
     void disposed.catch(() => {});
     expect(opener.open).toHaveBeenCalled();
+    deadline.abort();
     await timedOut.promise;
     expect(dispose).not.toHaveBeenCalled();
     const close = vi.fn();
@@ -48,9 +50,11 @@ describe('daemon proof owner lifetime', () => {
     });
     const dispose = vi.fn();
     const handover = { dispose } as unknown as IOwnerHandover;
-    const attempt = proveWorkspaceDaemon({ root: '/fixture', workspace: '/fixture', candidates: [row], handover, timeoutMs: 20 });
+    const deadline = new AbortController();
+    const attempt = proveWorkspaceDaemon({ root: '/fixture', workspace: '/fixture', candidates: [row], handover, deadline: deadline.signal });
     const disposed = attempt.finally(dispose);
     void disposed.catch(() => {});
+    deadline.abort();
     await timedOut.promise;
     const closing = deferred<void>();
     const close = vi.fn(() => closing.resolve());
@@ -71,7 +75,9 @@ describe('daemon proof owner lifetime', () => {
       return late.promise;
     });
     const handover = {} as IOwnerHandover;
-    const attempt = proveWorkspaceDaemon({ root: '/fixture', workspace: '/fixture', candidates: [row], handover, timeoutMs: 20 });
+    const deadline = new AbortController();
+    const attempt = proveWorkspaceDaemon({ root: '/fixture', workspace: '/fixture', candidates: [row], handover, deadline: deadline.signal });
+    deadline.abort();
     await timedOut.promise;
     late.resolve({ close: () => { throw new Error('close failed'); }, closed: Promise.resolve() } as unknown as IOwnerRuntimeLinkClient);
     await expect(attempt).rejects.toThrow(/cleanup/i);

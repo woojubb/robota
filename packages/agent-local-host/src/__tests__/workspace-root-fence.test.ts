@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 
 import { startTestWorkspaceRootBroker } from '../testing.js';
-import { requestWorkspaceRootBroker } from '../workspace-root-broker.js';
+import { requestWorkspaceRootBroker } from './helpers/patient-broker.js';
 import { workspaceRootBrokerEndpoint } from '../workspace-root-broker-process.js';
 import { SecureWorkspaceRootFence } from '../workspace-root-fence.js';
 import { fixtureBrokerLauncher, testProductState } from './helpers/fixture-broker.js';
@@ -47,7 +47,7 @@ it.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')('refuse
   } finally {
     fence.close();
   }
-}, 30_000);
+});
 
 // The broker holds a Restricted choice only on the platforms that can keep the folder open.
 it.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')('binds a native Restricted choice to the displayed folder through a replacement', async () => {
@@ -76,4 +76,4 @@ it.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')('binds 
       op: 'assertRestricted', root, hold: retained.hold,
     })).status).toBe('refused');
   } finally { fence.close(); }
-}, 30_000);
+});

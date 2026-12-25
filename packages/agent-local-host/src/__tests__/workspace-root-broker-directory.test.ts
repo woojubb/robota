@@ -16,7 +16,7 @@ import {
   BROKER_SOCKET_NAME,
   claimBrokerNamespaceDirectory,
 } from '../workspace-root-broker-directory.js';
-import { startWorkspaceRootBroker } from '../workspace-root-broker.js';
+import { startWorkspaceRootBroker } from './helpers/patient-broker.js';
 import { manualTimers } from './fixtures/manual-broker-timers.js';
 
 const owner = process.getuid?.() ?? -1;

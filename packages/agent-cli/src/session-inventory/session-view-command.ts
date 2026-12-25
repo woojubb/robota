@@ -77,6 +77,8 @@ export interface ISessionViewCommandOptions {
   readonly launchCwd?: string;
   readonly openUrl?: (url: string) => Promise<unknown>;
   readonly openSecureOwner?: () => Promise<IOwnerHandover | undefined>;
+  /** Ends the waits for a runtime in place of each step's default; opening a link keeps the link's own limit. */
+  readonly deadline?: AbortSignal;
 }
 
 /** Run the global supervised view without constructing a foreground interactive session. */
@@ -158,7 +160,7 @@ export async function runSessionViewCommand(
   }
   try {
     const root = options.root ?? resolveSupervisedDirectory(options.productRuntime);
-    const start = options.start;
+    const { start, deadline } = options;
     const startTrustQuestion = options.startTrustQuestion;
     const startCwd = cwd ?? options.launchCwd ?? process.cwd();
     const render = options.render;
@@ -178,13 +180,14 @@ export async function runSessionViewCommand(
           includeCwd: true,
           includePr: true,
           includeGeneration: true,
+          deadline,
         }),
       ...(productSecureMode(options.productRuntime) ? { attachWithoutConfirmation: true } : {}),
       ...(productSecureMode(options.productRuntime) && start !== undefined ? { deferStart: true } : {}),
       ...(productSecureMode(options.productRuntime) ? { deferPr: true } : {}),
-      onStop: (id, generation) => (options.stop ?? stopSupervisedSession)(id, root, generation),
+      onStop: (id, generation) => (options.stop ?? stopSupervisedSession)(id, root, generation, { deadline }),
       onOpenPr: async (id, url, generation) => {
-        const verified = await getVerifiedSupervisedPr(id, root, generation);
+        const verified = await getVerifiedSupervisedPr(id, root, generation, { deadline });
         if (verified?.url !== url)
           throw new Error('Supervised session PR link changed or is stale.');
         await (options.openUrl ?? createProductSessionPrOpener())(url);
@@ -207,7 +210,7 @@ export async function runSessionViewCommand(
       if (ended?.kind === 'open-pr') {
         try {
           const status = await secureOwnerControl({ productRuntime: options.productRuntime, root, id: ended.id,
-            generation: ended.generation, command: 'status', fields: {},
+            generation: ended.generation, command: 'status', fields: {}, deadline,
             ...(options.openSecureOwner === undefined ? {} : { openOwner: options.openSecureOwner }) });
           const pr = typeof status.pr === 'object' && status.pr !== null && !Array.isArray(status.pr) && 'url' in status.pr
             ? parseSupervisedPr(status.pr.url) : undefined;
@@ -233,7 +236,7 @@ export async function runSessionViewCommand(
         continue;
       }
       // The yes was given in the view for this row's process start; the attach holds it to that start.
-      const rows = await listSupervisedSessions(root, undefined, { includeName: true, includeCwd: true }).catch(() => []);
+      const rows = await listSupervisedSessions(root, undefined, { includeName: true, includeCwd: true, deadline }).catch(() => []);
       const { mode } = ended;
       const sessionLabel = rows.find((row) => row.id === ended.id)?.name ?? ended.id;
       if (productSecureMode(options.productRuntime)) {
@@ -256,7 +259,7 @@ export async function runSessionViewCommand(
               if (generation === undefined) throw new Error('Secure attach needs a runtime generation.');
               const selectedWorkspace = rows.find((row) => row.id === id)?.cwd;
               if (!selectedWorkspace) throw new Error('The secure runtime workspace is unavailable.');
-              return openSecureAttach({ id, mode: selectedMode, root: selectedRoot, generation, handover,
+              return openSecureAttach({ id, mode: selectedMode, root: selectedRoot, generation, handover, deadline,
                 workspace: selectedWorkspace, brokerEndpoint: await ensureWorkspaceRootBroker(product),
                 onMismatch: () => process.stderr.write('Warning: the runtime keyring sealing key differs from the unlocked key. Run secure verify to investigate.\n') });
             },
@@ -273,6 +276,7 @@ export async function runSessionViewCommand(
         mode,
         generation: ended.generation,
         root,
+        deadline,
         // The view already printed this process's screen-reader line.
         render: (open) =>
           renderAttached({ ...open, mode, sessionLabel, screenReaderFlag: flag, announce: false }),

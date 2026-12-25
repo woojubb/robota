@@ -68,13 +68,15 @@ export interface IConfirmedAttach {
   /** Printed once the view ended: the user left, or the session closed the connection. */
   readonly messages: { readonly detached: string; readonly closed: string };
   readonly open?: typeof openSupervisedAttach;
+  /** Ends the wait for the runtime's answer in place of the default two seconds. */
+  readonly deadline?: AbortSignal;
 }
 
 /** Attach after the user said yes, run the view until it ends, and always detach. */
 export async function runConfirmedAttach(attach: IConfirmedAttach): Promise<number> {
   let connection: ISupervisedAttachConnection;
   try {
-    connection = await (attach.open ?? openSupervisedAttach)(attach.id, attach.mode, attach.root, attach.generation);
+    connection = await (attach.open ?? openSupervisedAttach)(attach.id, attach.mode, attach.root, attach.generation, { deadline: attach.deadline });
   } catch (error) {
     process.stderr.write(`${error instanceof Error ? error.message : 'Unable to attach.'}\n`);
     return 1;
@@ -118,6 +120,8 @@ export interface ISessionAttachCommandOptions {
   readonly render?: TAttachedAppRender;
   readonly confirm?: (question: IAttachConfirmation) => Promise<boolean>;
   readonly openSecureOwner?: () => Promise<IOwnerHandover | undefined>;
+  /** Ends the waits for the runtime in place of each step's default; opening a link keeps the link's own limit. */
+  readonly deadline?: AbortSignal;
 }
 
 export async function runSessionAttachCommand(
@@ -141,6 +145,7 @@ export async function runSessionAttachCommand(
     return 1;
   }
   const mode = observe ? 'observe' : 'drive';
+  const { deadline } = options;
   const command = `${cliName} session attach ${id}${observe ? ' --observe' : ''}`;
   if (!(options.isTTY ?? (process.stdin.isTTY === true && process.stdout.isTTY === true))) {
     process.stderr.write(
@@ -158,7 +163,7 @@ export async function runSessionAttachCommand(
   const root = options.root ?? resolveSupervisedDirectory(options.productRuntime);
   let row;
   try {
-    row = (await listSupervisedSessions(root, undefined, { includeName: true, includeCwd: true, includeGeneration: true }))
+    row = (await listSupervisedSessions(root, undefined, { includeName: true, includeCwd: true, includeGeneration: true, deadline }))
       .find((candidate) => candidate.id === id);
   } catch {
     row = undefined;
@@ -186,7 +191,7 @@ export async function runSessionAttachCommand(
         open: async (selectedId, selectedMode, selectedRoot, generation) => {
           if (generation === undefined) throw new Error('Secure attach needs a runtime generation.');
           if (!row.cwd) throw new Error('The secure runtime workspace is unavailable.');
-          return openSecureAttach({ id: selectedId, mode: selectedMode, root: selectedRoot, generation, handover,
+          return openSecureAttach({ id: selectedId, mode: selectedMode, root: selectedRoot, generation, handover, deadline,
             workspace: row.cwd, brokerEndpoint: await ensureWorkspaceRootBroker(product),
             onMismatch: () => process.stderr.write('Warning: the runtime keyring sealing key differs from the unlocked key. Run secure verify to investigate.\n') });
         },
@@ -206,7 +211,7 @@ export async function runSessionAttachCommand(
   // Bound to the generation the user confirmed: a restart in the meantime is a different session.
   const sessionLabel = row.name ?? id;
   return runConfirmedAttach({
-    id, mode, generation: row.generation, root,
+    id, mode, generation: row.generation, root, deadline,
     render: (open) => render({ ...open, mode, sessionLabel, screenReaderFlag }),
     messages: supervisedSessionAttachMessages(id, cliName),
   });
