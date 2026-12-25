@@ -228,18 +228,18 @@ describe('what a run withholds from the web', () => {
       expect(kind(text), text).toBeUndefined();
   });
 
-  it('answers soon, however the text is made', () => {
+  it('judges a long text, however it is made', () => {
     const withhold = Array.from({ length: 600 }, (_, i) => 'ab'.repeat(30) + i);
-    for (const text of [
-      'ab '.repeat(85),
-      '1 '.repeat(1_000),
-      'a@a.'.repeat(500),
-      'ab '.repeat(700),
-      '1,111'.repeat(400),
-    ]) {
-      const start = performance.now();
-      privateKindIn(text, withhold);
-      expect(performance.now() - start, text.slice(0, 10)).toBeLessThan(1_000);
+    const phone = 'a phone number, or digits that look like one';
+    for (const [unit, found] of [
+      ['ab ', undefined],
+      ['1 ', phone],
+      ['a@a.', undefined],
+      ['1,111', phone],
+    ] as const) {
+      // So long that work growing with the square of the text would outlast the test itself.
+      const text = unit.repeat(Math.ceil(1_000_000 / unit.length));
+      expect(privateKindIn(text, withhold), unit).toBe(found);
     }
   });
 });
