@@ -1,4 +1,5 @@
 import { createBuiltInBinaryEnvironment, createBuiltInBinaryRuntime } from '../helpers/product-runtime.js';
+import { removeTestHome } from '../helpers/test-home.js';
 /**
  * Cross-fidelity proof that `IAgentDriver` is a real contract.
  *
@@ -68,8 +69,9 @@ describe('IAgentDriver cross-fidelity', () => {
     writeProviderSettings(homeDir);
   });
 
-  afterEach(() => {
-    for (const d of [progCwd, binCwd, homeDir]) rmSync(d, { recursive: true, force: true });
+  afterEach(async () => {
+    for (const d of [progCwd, binCwd]) rmSync(d, { recursive: true, force: true });
+    await removeTestHome(homeDir, createBuiltInBinaryRuntime(homeDir));
   });
 
   it('the same scenario observes the recorded reply via the programmatic AND binary drivers', async () => {
