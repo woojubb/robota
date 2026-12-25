@@ -1,11 +1,11 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { mergeCapabilityPacks } from '../../capability-pack/index.js';
 import { BUILT_IN_AGENTS } from '@robota-sdk/agent-framework';
 import { createDefaultTools } from '@robota-sdk/agent-tools/defaults';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createCodingPack } from '../coding-pack.js';
 
@@ -152,6 +152,30 @@ describe('codingPack — the file tools are SCOPED to the supplied cwd', () => {
     // Outside the OTHER pack's root, so denied — the scope travels with the instance, not the module.
     expect(other.success).toBe(false);
     expect(other.error).toContain('outside the working directory');
+  });
+});
+
+/** The pack hands the caller's search deadline to the Grep tool it builds. */
+describe('codingPack — a search deadline reaches its Grep tool', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    ['ends a search at the time the options name', { grepDeadlineMs: 750 }, 750],
+    ['leaves a search its two seconds when they name none', {}, 2000],
+  ])('%s', async (_title, options, deadlineMs) => {
+    const cwd = mkdtempSync(join(PRIVATE_BASE, 'deadline-'));
+    // The match backtracks for years, so nothing but the deadline can end it.
+    writeFileSync(join(cwd, 'runaway.txt'), `${'a'.repeat(60)}!`);
+    const pack = createCodingPack({ cwd, ...options });
+    const setTimer = vi.spyOn(globalThis, 'setTimeout').mockImplementationOnce((passDeadline) => {
+      queueMicrotask(passDeadline);
+      return undefined as never;
+    });
+
+    await expect(invoke(pack, 'Grep', { pattern: '^(a+)+$' })).rejects.toMatchObject({
+      reason: 'timeout',
+    });
+    expect(setTimer.mock.calls[0]?.[1]).toBe(deadlineMs);
   });
 });
 

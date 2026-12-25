@@ -55,6 +55,8 @@ export interface ICreateDefaultToolsOptions {
    * sandbox with its own filesystem keeps every file tool, since its files are not the editor's.
    */
   editorFiles?: () => IEditorFileAccess | undefined;
+  /** Milliseconds one `Grep` search may run before it fails with a timeout. Default: 2000. */
+  grepDeadlineMs?: number;
 }
 
 /**
@@ -85,7 +87,12 @@ export function createDefaultTools(options: ICreateDefaultToolsOptions): Functio
     createEditTool(fileOptions),
     // Built per call, because each is bound to this session's `cwd`: a shared instance would search
     // under another session's root.
-    ...(separate ? [] : [createGlobTool(hostFileOptions), createGrepTool(hostFileOptions)]),
+    ...(separate
+      ? []
+      : [
+          createGlobTool(hostFileOptions),
+          createGrepTool({ ...hostFileOptions, deadlineMs: options.grepDeadlineMs }),
+        ]),
     // Also built per call. `webFetchTool` is a module-level singleton in `agent-tools`: two
     // concurrently open sessions built from this set (e.g. two `sessionParticipant`s) would share
     // it and trip `resource-reused`, though nothing about a WebFetch tool needs sharing.

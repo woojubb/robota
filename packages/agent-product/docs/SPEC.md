@@ -516,8 +516,7 @@ re-implements none of them.
 
 ### Contract
 
-- The factory passes the caller's tool options (`cwd`, `sandboxClient`, `editorFiles`, `shellExecutable`,
-  `httpUserAgent`) straight through to the default tool factory; it does not maintain a separate tool list, so pack
+- The factory passes the caller's tool options straight through to the default tool factory; it does not maintain a separate tool list, so pack
   composition adds, drops, or reorders no defaults relative to that source.
 - Tools that need an adapter, a credential or an external service (`CodebaseRetrieval`, `Computer`)
   are absent: the default set it consumes holds none.
