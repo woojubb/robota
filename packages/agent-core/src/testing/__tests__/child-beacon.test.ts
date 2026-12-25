@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { connect } from 'node:net';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -80,5 +81,24 @@ describe('openChildBeacon', () => {
     await beacon.close();
     await never;
     expect(await ended).toEqual([0, null]);
+  });
+
+  it('releases a process that is still starting when it is closed', async () => {
+    const port = Number(/connect\((\d+)/.exec(beacon.program)?.[1]);
+    // Stands for a process that connects and does not yet say which one it is.
+    const starting = connect(port, '127.0.0.1');
+    await once(starting, 'connect');
+    // Connections are taken in turn, so the first is held once a second one has been heard.
+    const second = connect(port, '127.0.0.1');
+    second.once('data', () => second.destroy());
+    second.write('1\n');
+    await beacon.next();
+
+    const closed = beacon.close();
+    starting.write('2\n');
+    const [released] = await once(starting, 'data');
+    starting.destroy();
+    await closed;
+    expect(String(released)).toBe('!');
   });
 });

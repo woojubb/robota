@@ -108,8 +108,11 @@ export async function openChildBeacon(): Promise<IChildBeacon> {
   const running = new Set<IBeaconProcess>();
   const unclaimed: IBeaconProcess[] = [];
   const waiting: IDeferred<IBeaconProcess>[] = [];
+  let closing = false;
   const server = createServer((socket) => {
     follow(socket, (process) => {
+      // It connected before the beacon stopped listening and says only now which one it is.
+      if (closing) return process.release();
       running.add(process);
       void process.gone.then(() => running.delete(process));
       const next = waiting.shift();
@@ -131,6 +134,7 @@ export async function openChildBeacon(): Promise<IChildBeacon> {
       return next.promise;
     },
     close: async () => {
+      closing = true;
       const closed = new Promise<void>((resolve) => {
         server.close(() => resolve());
       });
