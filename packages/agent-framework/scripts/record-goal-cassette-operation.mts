@@ -2,12 +2,11 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-import { scriptedSession } from '@robota-sdk/agent-framework/testing';
-
 import {
   buildGoalObjective,
   GOAL_MAX_ITERATIONS,
 } from '../src/testing/__fixtures__/goal-cassette-fixture.js';
+import { scriptedSession } from '../src/testing/index.js';
 
 import type { IAIProvider } from '@robota-sdk/agent-core';
 

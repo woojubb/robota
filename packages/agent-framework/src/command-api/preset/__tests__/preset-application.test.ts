@@ -4,10 +4,7 @@ import { applyPresetToSession } from '../preset-application.js';
 
 import type { ICommandHostContext, ICommandSessionRuntime } from '../../host-context.js';
 import type { IContextWindowState, TPermissionMode } from '@robota-sdk/agent-core';
-import {
-  createTestCommandHost,
-  createTestSessionRuntime,
-} from '@robota-sdk/agent-framework/testing';
+import { createTestCommandHost, createTestSessionRuntime } from '../../../testing/index.js';
 
 const CONTEXT_STATE: IContextWindowState = {
   maxTokens: 100,
