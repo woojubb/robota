@@ -4,14 +4,13 @@
  * command chain lives in one handler that the owner link's `control` request shares, so these
  * answers are what that handler must keep giving.
  */
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
-import { createConnection } from 'node:net';
-import { tmpdir } from 'node:os';
+import { once } from 'node:events';
+import { readFileSync, readdirSync } from 'node:fs';
+import { createConnection, type Socket } from 'node:net';
 import { join } from 'node:path';
 
+import { createSupervisedTestRoot } from '@robota-sdk/agent-local-host/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-
-import { openDescriptorCount } from './descriptor-count.js';
 
 import {
   parseSupervisedPr,
@@ -23,35 +22,47 @@ import {
 const ID = '8bf9bc27-d773-4e88-b88f-f7a43e9eb1f4';
 const PR_URL = 'https://github.com/team/repo/pull/7';
 
-const scratch: string[] = [];
+const removals: Array<() => void> = [];
 const running: ISupervisedControl[] = [];
 
 afterEach(async () => {
   for (const control of running.splice(0)) await control.close();
-  for (const directory of scratch.splice(0)) rmSync(directory, { recursive: true, force: true });
+  for (const remove of removals.splice(0)) remove();
 });
+
+/** No connection ends because this process was slow to send its request line or to read it. */
+const NEVER = new AbortController().signal;
 
 async function start(
   options: Partial<ISupervisedControlOptions> = {},
-): Promise<{ root: string; generation: string }> {
-  const directory = mkdtempSync(join(tmpdir(), 'rs-endpoint-'));
-  scratch.push(directory);
-  const root = join(directory, 'supervised');
-  running.push(await startSupervisedControl({ id: ID, onStop: () => undefined, root, ...options }));
-  const generation = (
-    JSON.parse((await import('node:fs')).readFileSync(join(root, ID, 'state.json'), 'utf8')) as {
-      generation: string;
-    }
-  ).generation;
-  return { root, generation };
+): Promise<{ root: string; generation: string; control: ISupervisedControl }> {
+  const { root, remove } = createSupervisedTestRoot();
+  removals.push(remove);
+  const control = await startSupervisedControl({
+    id: ID,
+    onStop: () => undefined,
+    root,
+    requestDeadline: () => NEVER,
+    ...options,
+  });
+  running.push(control);
+  const { generation } = JSON.parse(readFileSync(join(root, ID, 'state.json'), 'utf8')) as {
+    generation: string;
+  };
+  return { root, generation, control };
+}
+
+async function connectTo(root: string): Promise<Socket> {
+  const socketName = readdirSync(root).find((name) => name.endsWith('.sock'))!;
+  const client = createConnection(join(root, socketName));
+  await once(client, 'connect');
+  return client;
 }
 
 /** One request line out and the one reply line back, as a same-user program would send it. */
 async function ask(root: string, frame: unknown): Promise<Record<string, unknown>> {
-  const socketName = readdirSync(root).find((name) => name.endsWith('.sock'))!;
-  const client = createConnection(join(root, socketName));
+  const client = await connectTo(root);
   try {
-    await new Promise<void>((resolve) => client.once('connect', resolve));
     client.setEncoding('utf8');
     client.write(`${typeof frame === 'string' ? frame : JSON.stringify(frame)}\n`);
     let received = '';
@@ -73,9 +84,7 @@ async function ask(root: string, frame: unknown): Promise<Record<string, unknown
  * the whole connection end.
  */
 async function askAndTrail(root: string, frame: unknown, trailing: number): Promise<Record<string, unknown>> {
-  const socketName = readdirSync(root).find((name) => name.endsWith('.sock'))!;
-  const client = createConnection(join(root, socketName));
-  await new Promise<void>((resolve) => client.once('connect', resolve));
+  const client = await connectTo(root);
   client.setEncoding('utf8');
   let received = '';
   client.on('data', (chunk: string) => {
@@ -83,13 +92,7 @@ async function askAndTrail(root: string, frame: unknown, trailing: number): Prom
   });
   const closed = new Promise<void>((resolve) => client.once('close', () => resolve()));
   client.end(`${JSON.stringify(frame)}\n${'x'.repeat(trailing)}`);
-  let gaveUp: NodeJS.Timeout | undefined;
-  await Promise.race([
-    closed,
-    new Promise<never>((_resolve, reject) => {
-      gaveUp = setTimeout(() => reject(new Error('The endpoint never closed the connection.')), 2_000);
-    }),
-  ]).finally(() => clearTimeout(gaveUp));
+  await closed;
   return JSON.parse(received.slice(0, received.indexOf('\n'))) as Record<string, unknown>;
 }
 
@@ -138,6 +141,7 @@ describe.skipIf(process.platform === 'win32')('the plain control socket', () => 
 
   it('confirms stop and stops once the reply has been sent', async () => {
     const onStop = vi.fn();
+    const stopped = new Promise<void>((resolve) => { onStop.mockImplementation(() => resolve()); });
     const { root, generation } = await start({ onStop });
 
     expect(await ask(root, { command: 'stop', id: ID, generation })).toEqual({
@@ -145,7 +149,8 @@ describe.skipIf(process.platform === 'win32')('the plain control socket', () => 
       generation,
       status: 'stopping',
     });
-    await vi.waitFor(() => expect(onStop).toHaveBeenCalledTimes(1));
+    await stopped;
+    expect(onStop).toHaveBeenCalledTimes(1);
   });
 
   it('renames, links and unlinks through the handlers it was given, and refuses what they refuse', async () => {
@@ -222,7 +227,7 @@ describe.skipIf(process.platform === 'win32')('the plain control socket', () => 
   });
 
   it('answers a request that carries more bytes than its line, and lets go of the connection', async () => {
-    const { root, generation } = await start({ rename: () => undefined });
+    const { root, generation, control } = await start({ rename: () => undefined });
     const requests = [
       { command: 'status', id: ID, generation },
       { command: 'stop', id: ID, generation },
@@ -231,18 +236,65 @@ describe.skipIf(process.platform === 'win32')('the plain control socket', () => 
       { command: 'status', id: ID, generation: 'A'.repeat(22) },
       { command: 'status', id: 'another', generation },
     ];
-    // One round first, so what the endpoint holds for good (its listener, its registration) is counted.
-    for (const request of requests) await askAndTrail(root, request, 200 * 1024);
-    const baseline = openDescriptorCount();
-
-    for (let round = 0; round < 5; round += 1) {
-      for (const request of requests) {
-        expect(await askAndTrail(root, request, 200 * 1024)).toHaveProperty('status');
-      }
+    for (const request of requests) {
+      expect(await askAndTrail(root, request, 200 * 1024)).toHaveProperty('status');
+      // A connection that was only answered keeps its descriptor until it is read to its end.
+      await control.idle();
     }
+  });
 
-    // A connection that was only answered keeps its descriptors until it is read to its end.
-    await vi.waitFor(() => expect(openDescriptorCount()).toBeLessThanOrEqual(baseline), { timeout: 2_000 });
+  it('drops a connection that sent no request line by its deadline', async () => {
+    const deadline = new AbortController();
+    const { root, control } = await start({ requestDeadline: () => deadline.signal });
+    const client = await connectTo(root);
+    client.resume();
+    const closed = once(client, 'close');
+
+    deadline.abort();
+
+    await closed;
+    await control.idle();
+  });
+
+  it('waits two seconds for a request line unless it is told otherwise', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const { root, generation } = await start({ requestDeadline: undefined });
+      const client = await connectTo(root);
+      client.resume();
+      const closed = once(client, 'close');
+      // Connections are taken in order, so the endpoint waits on the first once it answered a second.
+      expect(await ask(root, { command: 'status', id: ID, generation })).toHaveProperty('status', 'running');
+
+      vi.advanceTimersByTime(1_999);
+      expect(vi.getTimerCount()).toBe(1);
+      vi.advanceTimersByTime(1);
+
+      await closed;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('answers a request line that arrived in time although it was too busy to read it', async () => {
+    const deadline = new AbortController();
+    let accepted = (): void => undefined;
+    const accepting = new Promise<void>((resolve) => { accepted = resolve; });
+    const { root, generation } = await start({
+      requestDeadline: () => {
+        accepted();
+        return deadline.signal;
+      },
+    });
+    const client = await connectTo(root);
+    await accepting;
+    const replied = once(client.setEncoding('utf8'), 'data');
+
+    client.write(`${JSON.stringify({ command: 'status', id: ID, generation })}\n`);
+    deadline.abort();
+
+    expect(JSON.parse(String((await replied)[0]))).toHaveProperty('status', 'running');
+    client.destroy();
   });
 
   it('tells a caller that does not hold the generation nothing but that it was refused', async () => {
