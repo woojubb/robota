@@ -35,12 +35,12 @@ function onceMessage(ws: WebSocket): Promise<Record<string, unknown>> {
   });
 }
 
-async function poll(predicate: () => boolean, timeoutMs = 2000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > timeoutMs) throw new Error('poll timed out');
-    await new Promise((r) => setTimeout(r, 10));
-  }
+/**
+ * Resolves once the server has released enough connections to count `count`: its side of a close can
+ * come after the client's. An accept needs no wait, the server counts before the client sees `open`.
+ */
+async function released(server: ISignalingServerHandle, count: number): Promise<void> {
+  while (server.connectionCount !== count) await new Promise((r) => setImmediate(r));
 }
 
 async function withServer(
@@ -61,7 +61,7 @@ describe('signaling server transport caps', () => {
       const a = connect(url);
       const b = connect(url);
       await Promise.all([onceOpen(a), onceOpen(b)]);
-      await poll(() => server.connectionCount === 2);
+      expect(server.connectionCount).toBe(2);
 
       const c = connect(url); // over the cap
       const closed = await onceClose(c);
@@ -69,15 +69,15 @@ describe('signaling server transport caps', () => {
       expect(server.connectionCount).toBe(2);
 
       a.close();
-      await poll(() => server.connectionCount === 1);
+      await released(server, 1);
       const d = connect(url); // room again
       await onceOpen(d);
-      await poll(() => server.connectionCount === 2);
+      expect(server.connectionCount).toBe(2);
 
       b.close();
       d.close();
     });
-  }, 15000);
+  });
 
   it('per-IP cap refuses a second connection sharing a source key, admits a different key', async () => {
     // Inject an address resolver keyed off a test header so distinct source keys are testable over loopback.
@@ -92,20 +92,20 @@ describe('signaling server transport caps', () => {
       async (server, url) => {
         const a1 = connect(url, { 'x-test-ip': 'A' });
         await onceOpen(a1);
-        await poll(() => server.connectionCount === 1);
+        expect(server.connectionCount).toBe(1);
 
         const a2 = connect(url, { 'x-test-ip': 'A' }); // same source key → refused
         expect((await onceClose(a2)).code).toBe(1013);
 
         const b1 = connect(url, { 'x-test-ip': 'B' }); // different key → admitted
         await onceOpen(b1);
-        await poll(() => server.connectionCount === 2);
+        expect(server.connectionCount).toBe(2);
 
         a1.close();
         b1.close();
       },
     );
-  }, 15000);
+  });
 
   it('maxConnectionsPerIp:0 disables the per-IP cap', async () => {
     await withServer(
@@ -117,12 +117,12 @@ describe('signaling server transport caps', () => {
         const a = connect(url, { 'x-test-ip': 'A' });
         const b = connect(url, { 'x-test-ip': 'A' });
         await Promise.all([onceOpen(a), onceOpen(b)]); // both admitted despite one key
-        await poll(() => server.connectionCount === 2);
+        expect(server.connectionCount).toBe(2);
         a.close();
         b.close();
       },
     );
-  }, 15000);
+  });
 
   it('uses the custom source key for relay rate limiting as well as connection caps', async () => {
     await withServer(
@@ -147,7 +147,7 @@ describe('signaling server transport caps', () => {
         second.close();
       },
     );
-  }, 15000);
+  });
 
   it('does not turn an empty custom source key into a per-connection relay key', async () => {
     await withServer(
@@ -169,7 +169,7 @@ describe('signaling server transport caps', () => {
         second.close();
       },
     );
-  }, 15000);
+  });
 
   it('a frame over maxFrameBytes closes with 1009; a small frame still relays (joined)', async () => {
     await withServer({ maxFrameBytes: 1024 }, async (_server, url) => {
@@ -188,18 +188,17 @@ describe('signaling server transport caps', () => {
       big.send('x'.repeat(4096));
       expect((await closed).code).toBe(1009);
     });
-  }, 15000);
+  });
 
   it('the connection counter returns to 0 after all sockets disconnect (memory bound)', async () => {
     await withServer({}, async (server, url) => {
       const a = connect(url);
       const b = connect(url);
       await Promise.all([onceOpen(a), onceOpen(b)]);
-      await poll(() => server.connectionCount === 2);
+      expect(server.connectionCount).toBe(2);
       a.close();
       b.close();
-      await poll(() => server.connectionCount === 0);
-      expect(server.connectionCount).toBe(0);
+      await released(server, 0);
     });
-  }, 15000);
+  });
 });
