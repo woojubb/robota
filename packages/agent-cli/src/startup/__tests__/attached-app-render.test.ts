@@ -1,3 +1,4 @@
+import { OUTSIDE, OUTSIDE_SHOWN } from '../../__tests__/helpers/failing-interface.js';
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { makeCanonicalTempDir } from '../../__tests__/helpers/temporary-directory.js';
 import { createCliRuntimeContext } from '../../product/runtime-context.js';
@@ -301,6 +302,39 @@ describe("test-product --attach's own commands follow the plain TUI's module sel
       success: false,
       message: expect.stringContaining('unavailable in secure conversations'),
     });
+  });
+
+  it('names a skipped theme and preset without the control sequences of their files', async () => {
+    const presetsDirectory = join(scratch, '.test-product', 'presets');
+    mkdirSync(presetsDirectory, { recursive: true });
+    writeFileSync(join(presetsDirectory, 'broken.json'), OUTSIDE);
+    const printed = captureWrites(process.stderr);
+    const render = createAttachedAppRender(
+      {
+        renderAttachedApp: async () => 'user',
+        createThemeSurface: (...input) => ({
+          ...createThemeSurface(...input),
+          skipped: [{ id: 'custom:mine', fileName: 'mine.json', reason: OUTSIDE }],
+        }),
+        createNodeKeybindingsSource,
+        createDefaultTuiCliAdapter,
+        installTuiProcessGuards: vi.fn(),
+      },
+      {
+        productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'] }),
+        cwd: scratch,
+        projectAccess: createRestrictedWorkspaceProjectAccess('untrusted', scratch),
+        providerDefinitions: [],
+      },
+    );
+    const { connection } = closingConnection();
+    const { driverId } = connection;
+    const options = { connection, driverId, sessionLabel: 'Main daemon', mode: 'drive' as const };
+    await render({ ...options, screenReaderFlag: undefined });
+
+    expect(printed.text()).toContain(`Skipped theme "mine.json": ${OUTSIDE_SHOWN}\n`);
+    expect(printed.text()).toContain('Skipped external preset "');
+    expect(printed.text()).not.toContain('\u001b');
   });
 
   it('leaves out a client command whose module the selected preset disables', async () => {

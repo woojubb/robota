@@ -7,6 +7,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { OUTSIDE, OUTSIDE_SHOWN } from '../../__tests__/helpers/failing-interface.js';
 import { runEvalCommand } from '../eval-command.js';
 
 import type { IEvalDefinition, IMetric } from '@robota-sdk/agent-framework';
@@ -47,6 +48,26 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+describe('runEvalCommand — what it prints of an error', () => {
+  const fails = (): Promise<never> => Promise.reject(new Error(OUTSIDE));
+
+  it.each([
+    [
+      'a definition that does not load',
+      { loadDefinition: fails },
+      'Failed to load eval definition',
+    ],
+    [
+      'a run the provider refused',
+      { loadDefinition: () => Promise.resolve(definition()), runFn: fails },
+      'Eval run failed',
+    ],
+  ])('holds no control sequence of outside text: %s', async (_what, deps, said) => {
+    expect(await runEvalCommand(['demo.mjs'], '/tmp', deps)).toBe(1);
+    expect(stderrText).toBe(`${said}: ${OUTSIDE_SHOWN}\n`);
+  });
 });
 
 describe('runEvalCommand — exit-code contract', () => {

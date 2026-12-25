@@ -25,6 +25,7 @@ import { goalRunOptions } from '../goal/goal-run-options.js';
 import { optionArgv } from '../utils/option-argv.js';
 import { presetSessionFields } from '../startup/preset-session-fields.js';
 import { describeRefusal } from '../startup/refusal-remedy.js';
+import { forTerminal } from '../terminal-error.js';
 import type { IGoalState } from '@robota-sdk/agent-interface/session';
 import type { IBackgroundTaskRunner } from '@robota-sdk/agent-executor';
 import type { createChildProcessSubagentRunnerFactory } from '@robota-sdk/agent-subagent-runner';
@@ -165,7 +166,11 @@ export async function runPrintMode(
     ...(contributionSources !== undefined ? { contributionSources } : {}),
     ...(skillRoots !== undefined ? { skillRoots } : {}),
     ...(taskContext !== undefined ? { taskContext } : {}),
-    output: { stdout: process.stdout, stderr: process.stderr },
+    output: {
+      stdout: process.stdout,
+      // The run reports why it failed here, in the provider's words.
+      stderr: { write: (text) => process.stderr.write(forTerminal(text)) },
+    },
     outputFormat: args.outputFormat ?? 'text',
     // Forward the resolved model so `--model` takes effect (an invalid model then surfaces the
     // provider's error and a non-zero exit, instead of a silent substitution succeeding with exit 0).
@@ -272,7 +277,8 @@ export async function runPrintMode(
       await channel.run(prompt);
     }
   } catch (error) {
-    process.stderr.write(describeRefusal(error, productRuntime.config.identity.cliName) + '\n');
+    const said = describeRefusal(error, productRuntime.config.identity.cliName);
+    process.stderr.write(`${forTerminal(said)}\n`);
     await beforeExit?.();
     await exitAfterFlush(1);
   }

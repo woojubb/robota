@@ -8,6 +8,8 @@
 
 import * as readline from 'node:readline';
 
+import { forTerminal } from './terminal-error.js';
+
 import type { ITerminalOutput, ISpinner } from '@robota-sdk/agent-core';
 
 export class PrintTerminal implements ITerminalOutput {
@@ -21,7 +23,7 @@ export class PrintTerminal implements ITerminalOutput {
     process.stdout.write(md);
   }
   writeError(text: string): void {
-    process.stderr.write(text + '\n');
+    process.stderr.write(`${forTerminal(text)}\n`);
   }
   prompt(question: string): Promise<string> {
     return new Promise<string>((resolve) => {

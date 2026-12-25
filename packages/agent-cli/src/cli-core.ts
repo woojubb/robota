@@ -42,6 +42,7 @@ import { applyModelFallbackChain } from './startup/model-fallback-startup.js';
 import { createSetupPlaceholderProvider } from './startup/setup-placeholder-provider.js';
 import { readCliProviderSettings } from './startup/provider-startup.js';
 import { createCliOpenRouterConnectionHost } from './startup/openrouter-connection-host.js';
+import { forTerminal } from './terminal-error.js';
 import { checkForCliUpdate, formatCliUpdateCheckMessage } from './update-check/update-check.js';
 import { resolveCliUpdateNotice } from './update-check/resolve-cli-update-notice.js';
 import { parseCliArgs, printHelp, subcommandWord, type IParsedCliArgs } from './utils/cli-args.js';
@@ -456,7 +457,8 @@ async function runCliCore(
     });
     const message = formatCliUpdateCheckMessage(result);
     if (result.status === 'error') {
-      process.stderr.write(`${message}\n`);
+      // The reason can quote what the registry, or a proxy before it, answered.
+      process.stderr.write(`${forTerminal(message)}\n`);
       process.exit(1);
     }
     process.stdout.write(`${message}\n`);

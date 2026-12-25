@@ -14,6 +14,7 @@ import { productSecureMode } from '../product/session-sealing.js';
 import { canonicalDirectory, createKeyringFileStore, proveWorkspaceDaemon } from '@robota-sdk/agent-local-host';
 import { openOwnerAtTerminal } from '../secure/owner-at-terminal.js';
 import { openSecureTerminal } from '../secure/secure-terminal.js';
+import { writeTerminalError } from '../terminal-error.js';
 import { confirmAttachOnTerminal, type IAttachConfirmation } from './attach-confirmation.js';
 import { findWorkspaceDaemon } from './daemon-command.js';
 import { runConfirmedAttach, type TAttachedAppRender } from './session-attach-command.js';
@@ -124,7 +125,7 @@ export async function runDaemonAttachCommand(
       root, deadline, ...(options.list !== undefined ? { list: options.list } : {}),
     });
   } catch (error) {
-    process.stderr.write(`${error instanceof Error ? error.message : 'Unable to find the daemon.'}\n`);
+    writeTerminalError(error, 'Unable to find the daemon.');
     return 1;
   }
   // Before the terminal check: a script learns the step it can take itself.
@@ -172,7 +173,7 @@ export async function runDaemonAttachCommand(
           closed: 'The daemon closed the connection (it stopped, or cut this terminal off).' },
       });
     } catch (error) {
-      process.stderr.write(`${error instanceof Error ? error.message : 'Unable to attach.'}\n`);
+      writeTerminalError(error, 'Unable to attach.');
       return 1;
     } finally { owner?.dispose(); }
   }
