@@ -9,7 +9,17 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { createRestrictedWorkspaceProjectAccess } from '@robota-sdk/agent-framework';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import { askToTrustWorkspace, startsNewTuiSession, trustQuestionFor } from '../interactive-trust-prompt.js';
 import { resolveInitialCliWorkspaceProjectAccess } from '../workspace-project-composition.js';
@@ -65,6 +75,37 @@ function untrustedRepository(): string {
   execFileSync('git', ['init', '--quiet', repo]);
   return repo;
 }
+
+describe('a folder whose name holds a control sequence', () => {
+  it.each([
+    [
+      'the question before a start',
+      async (cwd: string): Promise<unknown> =>
+        askToTrustWorkspace(
+          await resolveInitialCliWorkspaceProjectAccess(cwd, { productRuntime: runtime }),
+          cwd,
+          { productRuntime: runtime, interactive: true, accessFixed: false, confirm: async () => false },
+        ),
+    ],
+    [
+      '`trust status`',
+      (cwd: string): Promise<unknown> =>
+        runWorkspaceTrustCommand(['status'], cwd, runtime, productProviderDefinitions()),
+    ],
+  ])('is named without it by %s', async (_what, show) => {
+    // In the 8-bit spelling, which every platform takes in a name.
+    const cwd = join(untrustedRepository(), 'pla\u009b31min');
+    mkdirSync(cwd);
+    const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    onTestFinished(() => stdout.mockRestore());
+
+    await show(cwd);
+
+    const shown = stdout.mock.calls.join('');
+    expect(shown).toContain(`${join('plain', '.test-product')}`);
+    expect(shown).not.toContain('\u009b');
+  });
+});
 
 describe('askToTrustWorkspace', () => {
   it('asks at an interactive start, and a yes starts it Trusted and records the grant', async () => {

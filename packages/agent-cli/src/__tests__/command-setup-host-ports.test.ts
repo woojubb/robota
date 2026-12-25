@@ -25,8 +25,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createTestCommandHost } from '@robota-sdk/agent-framework/testing';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { PrintTerminal } from '../print-terminal.js';
 import { createProductCapabilityPacks } from '../product/product-profile.js';
 import { userLocalStorageRoot } from '../product/user-paths.js';
 import { buildCommandSetup } from '../startup/command-setup.js';
@@ -164,7 +165,7 @@ describe('buildCommandSetup gives the commands their host ports', () => {
 
   it('the `user-local` subcommand reads the same storage through the Node file system', async () => {
     const lines: string[] = [];
-    const terminal = { writeLine: (line: string) => lines.push(line) };
+    const terminal = { write: (text: string) => lines.push(text) };
 
     const ran = await runUserLocalDirectCommandIfRequested(
       {
@@ -177,7 +178,26 @@ describe('buildCommandSetup gives the commands their host ports', () => {
     );
 
     expect(ran).toBe(true);
-    expect(JSON.parse(lines.join('\n'))).toMatchObject({ root: userLocalStorageRoot(runtime) });
+    expect(JSON.parse(lines.join(''))).toMatchObject({ root: userLocalStorageRoot(runtime) });
+  });
+
+  it('the `user-local` subcommand prints its result as it is, for the program that parses it', async () => {
+    const written = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    onTestFinished(() => written.mockRestore());
+    const summary = 'Open \u009d the\u0085panel';
+    const run = (positional: readonly string[], options: object): Promise<boolean> =>
+      runUserLocalDirectCommandIfRequested(
+        { positional: ['user-local', 'memory', ...positional], ...options } as unknown as IParsedCliArgs,
+        REPOSITORY,
+        new PrintTerminal(),
+        runtime,
+      );
+    await run(['set', 'view-preference', 'raw', 'panel'], { summary, source: 'user-input' });
+    written.mockClear();
+
+    await run(['inspect', 'view-preference', 'raw'], { format: 'json' });
+
+    expect(JSON.stringify(JSON.parse(written.mock.calls.join('')))).toContain(summary);
   });
 
   it('/git reads a real repository', async () => {

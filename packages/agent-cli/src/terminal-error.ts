@@ -8,7 +8,7 @@
  * about trust and resuming. A sentence of the CLI's own is written directly.
  *
  * Not altered, because a program reads it: what the headless and the broker entry report to the
- * process that started them, what `acp` and `mcp serve` log for their client, and what a command puts
+ * process that started them, what `acp` and `mcp serve` log while they serve, and what a command puts
  * on stdout as its result, a model's answer in print mode included. A fatal crash is printed by Node.
  *
  * Two limits of the sanitizer. Characters that change the direction of text stay; they can reorder a
