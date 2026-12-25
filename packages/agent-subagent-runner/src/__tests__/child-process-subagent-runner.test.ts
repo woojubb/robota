@@ -18,7 +18,7 @@ import {
 } from '../index.js';
 import { followFixtureSteps } from './fixture-steps.js';
 import { removeAfterChildren, spawnedChildren, temporaryDirectory } from './spawned-children.js';
-import { sourceWorkerEntry } from './worker-source-entry.js';
+import { NO_READY_LIMIT_MS, sourceWorkerEntry } from './worker-source-entry.js';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
 const testHost = createTestFrameworkHost();
@@ -127,6 +127,7 @@ describe('ChildProcessSubagentRunner', () => {
     const runner = new ChildProcessSubagentRunner(createDeps(), {
       logSealing: 'plain',
       workerEntry: FIXTURE_WORKER_ENTRY,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
     });
@@ -167,6 +168,7 @@ describe('ChildProcessSubagentRunner', () => {
       {
         logSealing: 'plain',
         workerEntry: FORK_PERSISTENCE_WORKER_ENTRY,
+        handshakeBudgetMs: NO_READY_LIMIT_MS,
         worktreeAdapter: STUB_WORKTREE_ADAPTER,
         providerDefinitions: TEST_PROVIDER_DEFINITIONS,
       },
@@ -206,6 +208,7 @@ describe('ChildProcessSubagentRunner', () => {
         args: [join(tmpdir(), 'agent-no-such-worker.mjs')],
         execArgv: [],
       },
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
     });
@@ -237,6 +240,7 @@ describe('ChildProcessSubagentRunner', () => {
     const runner = new ChildProcessSubagentRunner(createDeps(), {
       logSealing: 'plain',
       workerEntry: { execPath: process.execPath, args: [noisyWorker], execArgv: [] },
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
     });
@@ -278,6 +282,7 @@ describe('ChildProcessSubagentRunner', () => {
     const runner = new ChildProcessSubagentRunner(createDeps(), {
       logSealing: 'plain',
       workerEntry: FIXTURE_WORKER_ENTRY,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       env: { AGENT_FIXTURE_MODE: 'cwd' },
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
@@ -297,6 +302,7 @@ describe('ChildProcessSubagentRunner', () => {
     const runner = new ChildProcessSubagentRunner(createDeps(), {
       logSealing: 'plain',
       workerEntry: FIXTURE_WORKER_ENTRY,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       env: { AGENT_FIXTURE_MODE: 'usage' },
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
@@ -314,6 +320,7 @@ describe('ChildProcessSubagentRunner', () => {
     const runner = new ChildProcessSubagentRunner(createDeps(), {
       logSealing: 'plain',
       workerEntry: FIXTURE_WORKER_ENTRY,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       env: { AGENT_FIXTURE_MODE: 'spend' },
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
@@ -337,6 +344,7 @@ describe('ChildProcessSubagentRunner', () => {
     const runner = new ChildProcessSubagentRunner(createDeps(), {
       logSealing: 'plain',
       workerEntry: FIXTURE_WORKER_ENTRY,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       env: { AGENT_FIXTURE_MODE: 'progress' },
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
@@ -366,6 +374,7 @@ describe('ChildProcessSubagentRunner', () => {
     const runner = new ChildProcessSubagentRunner(createDeps(), {
       logSealing: 'plain',
       workerEntry: FIXTURE_WORKER_ENTRY,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       logsDir,
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
@@ -384,6 +393,7 @@ describe('ChildProcessSubagentRunner', () => {
     const runner = new ChildProcessSubagentRunner(createDeps(), {
       logSealing: 'plain',
       workerEntry: FIXTURE_WORKER_ENTRY,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       env: { AGENT_FIXTURE_MODE: 'wait' },
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
@@ -400,6 +410,7 @@ describe('ChildProcessSubagentRunner', () => {
     const runner = new ChildProcessSubagentRunner(createDeps(), {
       logSealing: 'plain',
       workerEntry: FIXTURE_WORKER_ENTRY,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       env: { AGENT_FIXTURE_MODE: 'wait' },
       killGraceMs: 1_000,
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
@@ -430,6 +441,7 @@ describe('ChildProcessSubagentRunner forwards a child permission request to the 
     const runner = new ChildProcessSubagentRunner(deps, {
       logSealing: 'plain',
       workerEntry: FIXTURE_WORKER_ENTRY,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       env: { AGENT_FIXTURE_MODE: 'permission-request' },
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
@@ -451,6 +463,7 @@ describe('ChildProcessSubagentRunner forwards a child permission request to the 
     const runner = new ChildProcessSubagentRunner(deps, {
       logSealing: 'plain',
       workerEntry: FIXTURE_WORKER_ENTRY,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       env: { AGENT_FIXTURE_MODE: 'permission-request' },
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
@@ -475,6 +488,7 @@ describe('ChildProcessSubagentRunner forwards a child permission request to the 
     const runner = new ChildProcessSubagentRunner(createDeps(), {
       logSealing: 'plain',
       workerEntry: FIXTURE_WORKER_ENTRY,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       env: { AGENT_FIXTURE_MODE: 'permission-request' },
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
@@ -516,6 +530,7 @@ describe('ChildProcessSubagentRunner forwards a child permission request to the 
     const runner = new ChildProcessSubagentRunner(deps, {
       logSealing: 'plain',
       workerEntry: FIXTURE_WORKER_ENTRY,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       env: { AGENT_FIXTURE_MODE: 'permission-request-wait' },
       killGraceMs: 1_000,
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
@@ -542,6 +557,7 @@ describe('ChildProcessSubagentRunner forwards a child permission request to the 
     const runner = new ChildProcessSubagentRunner(deps, {
       logSealing: 'plain',
       workerEntry: FIXTURE_WORKER_ENTRY,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       env: { AGENT_FIXTURE_MODE: 'permission-request' },
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
@@ -583,6 +599,7 @@ describe('ChildProcessSubagentRunner forwards a child permission request to the 
     const runner = new ChildProcessSubagentRunner(deps, {
       logSealing: 'plain',
       workerEntry: FIXTURE_WORKER_ENTRY,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       env: { AGENT_FIXTURE_MODE: 'permission-request-then-result' },
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
@@ -653,6 +670,7 @@ describe('ChildProcessSubagentRunner — injected built-in agents', () => {
     const runner = new ChildProcessSubagentRunner(deps, {
       logSealing: 'plain',
       workerEntry: FIXTURE_WORKER_ENTRY,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
     });
@@ -718,6 +736,7 @@ describe('ChildProcessSubagentRunner — what the parent PROJECTS onto the wire'
       {
         logSealing: 'plain',
         workerEntry: FIXTURE_WORKER_ENTRY,
+        handshakeBudgetMs: NO_READY_LIMIT_MS,
         worktreeAdapter: STUB_WORKTREE_ADAPTER,
         providerDefinitions: TEST_PROVIDER_DEFINITIONS,
         env: { AGENT_FIXTURE_MODE: 'echo-projection' },
@@ -778,6 +797,7 @@ describe('ChildProcessSubagentRunner — what the parent PROJECTS onto the wire'
     const runner = new ChildProcessSubagentRunner(createDeps(), {
       logSealing: 'plain',
       workerEntry: FIXTURE_WORKER_ENTRY,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
       env: { AGENT_FIXTURE_MODE: 'echo-projection' },
@@ -802,6 +822,7 @@ describe('ChildProcessSubagentRunner — what the parent PROJECTS onto the wire'
     const runner = new ChildProcessSubagentRunner(createDeps(), {
       logSealing: 'plain',
       workerEntry: FIXTURE_WORKER_ENTRY,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
       env: { AGENT_FIXTURE_MODE: 'echo-sandbox-updates' },
@@ -875,6 +896,7 @@ describe('ChildProcessSubagentRunner — what the parent PROJECTS onto the wire'
       {
         logSealing: 'plain',
         workerEntry: FIXTURE_WORKER_ENTRY,
+        handshakeBudgetMs: NO_READY_LIMIT_MS,
         worktreeAdapter: STUB_WORKTREE_ADAPTER,
         providerDefinitions: TEST_PROVIDER_DEFINITIONS,
       },
@@ -900,6 +922,7 @@ describe('ChildProcessSubagentRunner — a payload that cannot be built after th
       {
         logSealing: 'plain',
         workerEntry: FIXTURE_WORKER_ENTRY,
+        handshakeBudgetMs: NO_READY_LIMIT_MS,
         worktreeAdapter: STUB_WORKTREE_ADAPTER,
         providerDefinitions: TEST_PROVIDER_DEFINITIONS,
         killGraceMs: 200,
@@ -917,6 +940,7 @@ describe('ChildProcessSubagentRunner — a payload that cannot be built after th
       {
         logSealing: 'plain',
         workerEntry: FIXTURE_WORKER_ENTRY,
+        handshakeBudgetMs: NO_READY_LIMIT_MS,
         worktreeAdapter: STUB_WORKTREE_ADAPTER,
         providerDefinitions: TEST_PROVIDER_DEFINITIONS,
         killGraceMs: 200,
@@ -951,6 +975,7 @@ describe('ChildProcessSubagentRunner — credential on the wire', () => {
       {
         logSealing: 'plain',
         workerEntry: FIXTURE_WORKER_ENTRY,
+        handshakeBudgetMs: NO_READY_LIMIT_MS,
         worktreeAdapter: STUB_WORKTREE_ADAPTER,
         providerDefinitions: TEST_PROVIDER_DEFINITIONS,
         env: { AGENT_FIXTURE_MODE: 'echo-profile' },

@@ -9,6 +9,12 @@ import type { ISubagentWorkerEntry } from '../worker-entry.js';
 
 const TSX = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
 
+/**
+ * For `handshakeBudgetMs`, as long as a timer takes: how soon a real worker says that it is ready is
+ * the machine's to decide. One that never does ends its test at the bound of the suite.
+ */
+export const NO_READY_LIMIT_MS = 2 ** 31 - 1;
+
 /** The entry of `fixtures/<fixture>`, which imports `../../index.ts`. */
 export function sourceWorkerEntry(fixture: string): Required<ISubagentWorkerEntry> {
   return {

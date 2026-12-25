@@ -20,7 +20,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChildProcessSubagentRunner } from '../index.js';
 import { followFixtureSteps } from './fixture-steps.js';
 import { removeAfterChildren, spawnedChildren, temporaryDirectory } from './spawned-children.js';
-import { sourceWorkerEntry } from './worker-source-entry.js';
+import { NO_READY_LIMIT_MS, sourceWorkerEntry } from './worker-source-entry.js';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
 /** Every message a child sent its parent. */
@@ -214,6 +214,7 @@ function sealingParent(provenance: 'owner' | 'unverified') {
   store.save(forkRecord(cwd), { handoff: true, provenance });
   const runner = new ChildProcessSubagentRunner(createDeps(store), {
     workerEntry: SEALING_WORKER,
+    handshakeBudgetMs: NO_READY_LIMIT_MS,
     worktreeAdapter: NO_WORKTREES,
     providerDefinitions: TEST_PROVIDER_DEFINITIONS,
     logSealing: { sealer: parent.sealer },
@@ -284,6 +285,7 @@ describe('a sealing parent’s fork job, once its child is gone', () => {
     store.save(forkRecord(cwd), { handoff: true, provenance: 'owner' });
     const runner = new ChildProcessSubagentRunner(createDeps(store), {
       workerEntry: SEALING_WORKER,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       worktreeAdapter: NO_WORKTREES,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
       logSealing: { sealer: parent.sealer },

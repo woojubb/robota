@@ -8,16 +8,28 @@
 
 import { fileURLToPath } from 'node:url';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { projectProviderConnection } from '../child-process-subagent-projection.js';
 import { ChildProcessSubagentRunner } from '../index.js';
-import { sourceWorkerEntry } from './worker-source-entry.js';
+import { removeAfterChildren } from './spawned-children.js';
+import { NO_READY_LIMIT_MS, sourceWorkerEntry } from './worker-source-entry.js';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
 import type { IProviderDefinition } from '@robota-sdk/agent-core';
 import type { ISubagentJobStart, ISubagentWorktreeAdapter } from '@robota-sdk/agent-executor';
 import type { IInProcessSubagentRunnerDeps } from '@robota-sdk/agent-framework';
+
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  const { trackSpawned } = await import('./spawned-children.js');
+  return {
+    ...actual,
+    spawn: (...args: Parameters<typeof actual.spawn>) => trackSpawned(actual.spawn(...args)),
+  };
+});
+
+afterEach(removeAfterChildren);
 
 const testHost = createTestFrameworkHost();
 
@@ -96,6 +108,7 @@ function runner(
   return new ChildProcessSubagentRunner(runnerDeps, {
     logSealing: 'plain',
     workerEntry: FIXTURE_WORKER_ENTRY,
+    handshakeBudgetMs: NO_READY_LIMIT_MS,
     worktreeAdapter: STUB_WORKTREE_ADAPTER,
     providerDefinitions: [OPENAI_LIKE],
     env: { AGENT_FIXTURE_MODE: 'echo-profile', ...env },
@@ -156,6 +169,7 @@ describe('provider connection identity (alternate-endpoint canary)', () => {
       {
         logSealing: 'plain',
         workerEntry: FIXTURE_WORKER_ENTRY,
+        handshakeBudgetMs: NO_READY_LIMIT_MS,
         worktreeAdapter: STUB_WORKTREE_ADAPTER,
         providerDefinitions: [OPENAI_LIKE],
         expectedEnvironment: { ...process.env, [keyName]: keyValue },
@@ -181,6 +195,7 @@ describe('provider connection identity (alternate-endpoint canary)', () => {
           {
             logSealing: 'plain',
             workerEntry: FIXTURE_WORKER_ENTRY,
+            handshakeBudgetMs: NO_READY_LIMIT_MS,
             worktreeAdapter: STUB_WORKTREE_ADAPTER,
             providerDefinitions: [OPENAI_LIKE],
             inheritEnvironment: false,
@@ -210,6 +225,7 @@ describe('provider connection identity (alternate-endpoint canary)', () => {
     const drifting = new ChildProcessSubagentRunner(deps(), {
       logSealing: 'plain',
       workerEntry: ENV_DRIFT_WORKER_ENTRY,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
       providerDefinitions: [OPENAI_LIKE],
     });

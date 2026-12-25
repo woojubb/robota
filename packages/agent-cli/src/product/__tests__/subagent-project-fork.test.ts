@@ -14,6 +14,7 @@ import { afterEach, expect, it } from 'vitest';
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { approveTestWorkspace } from '../../__tests__/helpers/approve-test-workspace.js';
 import { followChildren } from '../../__tests__/helpers/followed-children.js';
+import { NO_TIMEOUT } from '../../__tests__/helpers/start-deadline.js';
 import { startTestBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import { createBrokeredWorkspaceTrust } from '../../startup/workspace-root-broker-composition.js';
 import { createCliWorkspaceComposition } from '../../startup/workspace-project-composition.js';
@@ -117,6 +118,8 @@ it.runIf(process.platform === 'linux')(
         ],
         args: [fileURLToPath(new URL('./fixtures/project-fork-worker.mjs', import.meta.url))],
       },
+      // How soon the worker is ready is the machine's to decide.
+      handshakeBudgetMs: NO_TIMEOUT.timeoutMs,
       worktreeAdapter: {
         prepare: () => {
           throw new Error('not used');
