@@ -11,11 +11,14 @@ import {
   realpathSync,
   renameSync,
 } from 'node:fs';
+import { subscribe, unsubscribe } from 'node:diagnostics_channel';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import type { ClientRequest, IncomingMessage } from 'node:http';
 
 /** Raw HTTP GET that sends `rawPath` verbatim (no client-side URL normalization) — to exercise the
  * traversal guard, since `fetch` collapses `../` before it reaches the server. */
@@ -36,6 +39,40 @@ function rawGet(
     );
     req.on('error', reject);
     req.end();
+  });
+}
+
+/**
+ * A login whose body never completes. `handled` settles when the server has the request: it writes
+ * `100 Continue` and runs its handler in the same turn.
+ */
+function unfinishedLogin(url: string): {
+  req: ClientRequest;
+  handled: Promise<void>;
+  dropped: Promise<void>;
+} {
+  const req = request(`${url}/__monitor_login`, {
+    method: 'POST',
+    headers: { 'content-length': '1000', expect: '100-continue' },
+  });
+  const dropped = new Promise<void>((resolve) => req.once('error', () => resolve()));
+  const handled = new Promise<void>((resolve) => req.once('continue', () => resolve()));
+  return { req, handled, dropped };
+}
+
+/** Resolves once the server's side of the next request has read `text`. */
+function serverReads(text: string): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const onRequest = (message: unknown): void => {
+      unsubscribe('http.server.request.start', onRequest);
+      let body = '';
+      const { request: incoming } = message as { request: IncomingMessage };
+      incoming.on('data', (chunk: Buffer | string) => {
+        body += String(chunk);
+        if (body.includes(text)) resolve();
+      });
+    };
+    subscribe('http.server.request.start', onRequest);
   });
 }
 
@@ -120,7 +157,9 @@ describe('startMonitorUiServer', () => {
     expect(await landing.text()).not.toContain('dummy-token');
     expect((await fetch(`${server.url}/index.html`)).status).toBe(403);
     const bad = await fetch(`${server.url}/__monitor_login`, {
-      method: 'POST', body: new URLSearchParams({ code: 'wrong' }), redirect: 'manual',
+      method: 'POST',
+      body: new URLSearchParams({ code: 'wrong' }),
+      redirect: 'manual',
     });
     expect(bad.status).toBe(403);
     const { path, cookie } = await authenticate();
@@ -137,55 +176,36 @@ describe('startMonitorUiServer', () => {
 
   it('closes even when a login request has not finished sending its body', async () => {
     const temporary = await startMonitorUiServer(webRoot, wsUrl, createTestProductRuntime());
-    const req = request(`${temporary.url}/__monitor_login`, {
-      method: 'POST', headers: { 'content-length': '1000' },
-    });
-    req.on('error', () => {});
+    const { req, handled } = unfinishedLogin(temporary.url);
+    await handled;
     req.write('code=partial');
-    await new Promise<void>((resolve, reject) => {
-      req.once('socket', (socket) => socket.once('connect', resolve));
-      req.once('error', reject);
-    });
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    const closing = temporary.close();
-    let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
-      await Promise.race([
-        closing,
-        new Promise<never>((_, reject) => {
-          timeout = setTimeout(() => reject(new Error('Monitor close was delayed')), 1500);
-        }),
-      ]);
+      await temporary.close();
     } finally {
-      if (timeout) clearTimeout(timeout);
       req.destroy();
-      await closing;
     }
   });
 
   it('bounds a login request even while the client keeps sending data', async () => {
     const temporary = await startMonitorUiServer(webRoot, wsUrl, createTestProductRuntime());
-    const req = request(`${temporary.url}/__monitor_login`, {
-      method: 'POST', headers: { 'content-length': '1000' },
-    });
-    req.on('error', () => {});
-    req.write('code=partial');
-    const drip = setInterval(() => req.write('x'), 500);
-    let timeout: ReturnType<typeof setTimeout> | undefined;
+    // The login deadline is a timer the server arms when the request arrives.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const read = serverReads('still sending');
+    const { req, handled, dropped } = unfinishedLogin(temporary.url);
     try {
-      await Promise.race([
-        new Promise<void>((resolve) => req.once('error', () => resolve())),
-        new Promise<never>((_, reject) => {
-          timeout = setTimeout(() => reject(new Error('Login exceeded its deadline')), 12_000);
-        }),
-      ]);
+      await handled;
+      await vi.advanceTimersByTimeAsync(9_999);
+      // Data that arrives just before the deadline does not move it.
+      req.write('still sending');
+      await read;
+      await vi.advanceTimersByTimeAsync(1);
+      await dropped;
     } finally {
-      clearInterval(drip);
-      if (timeout) clearTimeout(timeout);
+      vi.useRealTimers();
       req.destroy();
       await temporary.close();
     }
-  }, 15_000);
+  });
 
   it('serves a static asset with a JS content-type', async () => {
     const res = await fetch(`${server.url}/assets/app.js`);
