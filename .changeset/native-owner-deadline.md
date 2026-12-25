@@ -2,4 +2,4 @@
 '@robota-sdk/agent-local-host': patch
 ---
 
-`openNativeSecureOwner` takes `deadline`, which ends every wait for a runtime that is found, started or joined in place of the limit each step has of its own. Without it every limit is what it was.
+`openNativeSecureOwner` takes `deadline`, until which a runtime may answer, start and admit its owner, in place of the limit each of those steps has of its own. Opening a link keeps its ten seconds, and asking the workspace broker and waiting for another start keep their limits too. Without a deadline every limit is what it was.
