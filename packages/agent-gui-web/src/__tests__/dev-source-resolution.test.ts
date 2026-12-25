@@ -3,12 +3,17 @@ import path from 'node:path';
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { createServer } from 'vite';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { publicProductConfig } from '@robota-sdk/product-config';
+import { loadProductConfig } from '@robota-sdk/product-config/node';
+import { createServer, mergeConfig } from 'vite';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { guiWebConfig } from '../../vite.config.js';
 
 const packageRoot = fileURLToPath(new URL('../..', import.meta.url));
 const installedUi = realpathSync(path.join(packageRoot, 'node_modules/@robota-sdk/agent-ui-web'));
 const workspaceUi = path.resolve(packageRoot, '../agent-ui-web/src');
+const product = publicProductConfig(loadProductConfig({ environment: productEnvironment() }));
 
 describe.each([
   { mode: 'development', expected: installedUi },
@@ -17,21 +22,19 @@ describe.each([
   let server: Awaited<ReturnType<typeof createServer>>;
 
   beforeAll(async () => {
-    for (const [key, value] of Object.entries(productEnvironment('cedar'))) vi.stubEnv(key, value);
-    server = await createServer({
-      root: packageRoot,
-      configFile: path.join(packageRoot, 'vite.config.ts'),
-      mode,
-      server: { middlewareMode: true, hmr: false },
-      optimizeDeps: { noDiscovery: true, include: [] },
-      logLevel: 'silent',
-    });
+    server = await createServer(
+      mergeConfig(guiWebConfig(product, { command: 'serve', mode }), {
+        root: packageRoot,
+        configFile: false,
+        mode,
+        server: { middlewareMode: true, hmr: false, watch: null },
+        optimizeDeps: { noDiscovery: true, include: [] },
+        logLevel: 'silent',
+      }),
+    );
   });
 
-  afterAll(async () => {
-    await server?.close();
-    vi.unstubAllEnvs();
-  });
+  afterAll(() => server?.close());
 
   it.each(['client', 'styles/theme.css'])('resolves the UI library %s export', async (subpath) => {
     const resolved = await server.pluginContainer.resolveId(
