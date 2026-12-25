@@ -1,6 +1,7 @@
 /**
- * Deadlines for a session whose deadline is not what the test is about. They are longer than any
- * test may run, so a hang ends at the test's own timeout and a slow machine never ends a session.
+ * Deadlines for a session whose deadline is not what the test is about. The test's own hang bound is
+ * no longer than they are and starts before any session, so it is the one that ends a hang, and a
+ * slow machine never ends a session.
  */
 
 /** The longest budget the stdio authority accepts, which caps a stdio session's own. */
