@@ -138,6 +138,7 @@ function setup(
       sessionOptions: sessionOptions as TInteractiveSessionOptions,
       version: '9.9.9',
       cwd: '/workspace',
+      startedIn: '/workspace',
       input,
       output,
       admitWorkspace,

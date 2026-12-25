@@ -1,9 +1,10 @@
 import { createInventoryRuntime as createTestProductRuntime } from './product-runtime.js';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createRestrictedWorkspaceProjectAccess, InteractiveSession } from '@robota-sdk/agent-framework';
+import { canonicalDirectory } from '@robota-sdk/agent-local-host';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { runPreparsedCliCommand } from '../../startup/preparsed-command-routing.js';
@@ -29,7 +30,7 @@ let workspace: string;
 
 beforeEach(() => {
   scratch = mkdtempSync(join(tmpdir(), 'rs-dat-'));
-  workspace = realpathSync(scratch);
+  workspace = canonicalDirectory(scratch);
 });
 
 afterEach(() => {

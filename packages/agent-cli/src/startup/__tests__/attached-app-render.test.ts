@@ -1,4 +1,5 @@
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { makeCanonicalTempDir } from '../../__tests__/helpers/temporary-directory.js';
 import { createCliRuntimeContext } from '../../product/runtime-context.js';
 /**
  * `the product --attach` end to end in process: the real renderer, with the presentation the CLI
@@ -12,13 +13,10 @@ import { createCliRuntimeContext } from '../../product/runtime-context.js';
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
-  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { createRestrictedWorkspaceProjectAccess } from '@robota-sdk/agent-framework';
@@ -45,7 +43,7 @@ let scratch: string;
 let restoreStdin: () => void = () => undefined;
 
 beforeEach(() => {
-  scratch = realpathSync(mkdtempSync(join(tmpdir(), 'rs-aar-')));
+  scratch = makeCanonicalTempDir('rs-aar-');
   // Settings, keybindings, themes and prompt history are all read from this home, not the real one.
   vi.stubEnv('HOME', scratch);
   const stdin = process.stdin as NodeJS.ReadStream;

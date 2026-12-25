@@ -1,6 +1,5 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -14,6 +13,7 @@ import {
   createTestProductRuntime,
 } from '../helpers/product-runtime.js';
 import { fromSource } from '../helpers/source-run.js';
+import { makeCanonicalTempDir } from '../helpers/temporary-directory.js';
 import { removeTestHome } from '../helpers/test-home.js';
 import {
   respond,
@@ -42,7 +42,7 @@ const MARKER = /outcome-chain:([a-z0-9-]+):/u;
  * One product process serves every chain in this file. Its stand-ins answer from the request alone,
  * so no chain's replies depend on which chains ran before it.
  */
-const root = mkdtempSync(join(tmpdir(), 'product-outcome-'));
+const root = makeCanonicalTempDir('product-outcome-');
 const home = join(root, 'home');
 const chains = new Map<string, IChain>();
 
