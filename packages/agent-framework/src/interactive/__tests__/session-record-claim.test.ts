@@ -41,6 +41,7 @@ import {
 } from './helpers/sealed-session-fixtures.js';
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
 
+import type { InteractiveSession } from '../interactive-session.js';
 import type {
   IInteractiveSessionRecord,
   IInteractiveSessionStore,
@@ -69,12 +70,16 @@ function holdAsAnotherProcess(claims: string, id: string): void {
   heldElsewhere.push(holdProcessMarker(claims, id, { pid: OTHER_PID }));
 }
 
-/** Waits until nothing the session started on its own is still running. */
-async function settle(session: { isExecuting(): boolean; getPendingCount(): number }) {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    if (!session.isExecuting() && session.getPendingCount() === 0) return;
-  }
+/** Settles when a turn of `session` starts (`busy`), or has ended and let the session go. */
+function nextTurn(session: InteractiveSession, busy: boolean): Promise<void> {
+  return new Promise((resolve) => {
+    const listener = (now: boolean): void => {
+      if (now !== busy) return;
+      session.off('thinking', listener);
+      resolve();
+    };
+    session.on('thinking', listener);
+  });
 }
 
 /** What one store was asked, in order, and the claims it handed out. */
@@ -449,12 +454,7 @@ describe('the saves a claimed session makes of its own record', () => {
     const sealer = createTestArtifactSealer();
     const store = sealedStore(dir, sealer);
     const session = await started(
-      sessionOptions(cwd, store, {}, [
-        { text: 'first reply' },
-        { text: 'a loop reply' },
-        { text: 'a goal reply' },
-        { text: 'a spare reply' },
-      ]),
+      sessionOptions(cwd, store, {}, [{ text: 'first reply' }, { text: 'a loop reply' }]),
     );
     const id = session.sessionId;
     const errors: Error[] = [];
@@ -463,19 +463,27 @@ describe('the saves a claimed session makes of its own record', () => {
     await turn(session, 'a turn');
     // `/rename` is a host action that lands here.
     session.setName('renamed in session');
-    // A loop's transitions are strict writes: a refused one would throw here.
+    // A loop's transitions are strict writes: a refused one would throw here. The iteration that
+    // runs when the loop is stopped runs to its end.
+    const iterating = nextTurn(session, true);
+    const iterated = nextTurn(session, false);
     const loop = await session.createSelfPacedLoop('check the build');
+    await iterating;
     await session.stopSelfPacedLoop(loop.loopId);
     await session.setPlan('an objective', ['a step']);
     session.approvePlan();
     session.setAutoCompactThreshold(0.5);
     await session.setGoal('a goal', { maxIterations: 1 });
+    // Cancelled before its first turn, which a cancelled goal no longer wants.
     session.cancelGoal();
-    await settle(session);
+    await iterated;
+    expect(session.isExecuting()).toBe(false);
+    expect(session.getPendingCount()).toBe(0);
 
-    expect(errors).toEqual([]);
     // Claimed the whole time, and what it wrote is the owner's.
     expect(claimable(store, id)).toBe(false);
+    await session.shutdown();
+    expect(errors).toEqual([]);
     const stored = readFresh(dir, sealer, id);
     expect(authorshipOf(stored)).toBe('verified');
     if (stored.status !== 'valid') throw new Error(`expected valid, got ${stored.status}`);

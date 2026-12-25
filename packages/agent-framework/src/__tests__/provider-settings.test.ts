@@ -82,8 +82,6 @@ describe('provider settings helpers', () => {
   });
 
   it('stores api-key-env as an env reference without reading the environment value', () => {
-    process.env.ANTHROPIC_API_KEY = 'sk-real-value';
-
     const patch = buildProviderSetupPatch(
       {
         profile: 'anthropic',
@@ -92,7 +90,7 @@ describe('provider settings helpers', () => {
         apiKeyEnv: 'ANTHROPIC_API_KEY',
         setCurrent: true,
       },
-      { providerDefinitions, env: process.env },
+      { providerDefinitions, env: { ANTHROPIC_API_KEY: 'sk-real-value' } },
     );
 
     expect(patch.providers.anthropic?.apiKey).toBe('$ENV:ANTHROPIC_API_KEY');
@@ -115,11 +113,12 @@ describe('provider settings helpers', () => {
     );
 
     expect(patch.providers.anthropic?.apiKey).toBe('$ENV:SELECTED_PROVIDER_KEY');
-    expect(() => validateProviderProfile(
-      'anthropic',
-      patch.providers.anthropic!,
-      { providerDefinitions, env: {} },
-    )).toThrow('missing apiKey');
+    expect(() =>
+      validateProviderProfile('anthropic', patch.providers.anthropic!, {
+        providerDefinitions,
+        env: {},
+      }),
+    ).toThrow('missing apiKey');
   });
 
   it('validates required fields by provider type', () => {
@@ -149,7 +148,10 @@ describe('provider settings helpers', () => {
     ];
     const input = { profile: 'p', type: 'held', model: 'm' };
     expect(() =>
-      buildProviderSetupPatch({ ...input, apiKey: 'plaintext-secret' }, { providerDefinitions: held }),
+      buildProviderSetupPatch(
+        { ...input, apiKey: 'plaintext-secret' },
+        { providerDefinitions: held },
+      ),
     ).toThrow('credential reference');
     expect(() =>
       validateProviderProfile(

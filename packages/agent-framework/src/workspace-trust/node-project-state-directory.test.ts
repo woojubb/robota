@@ -4,12 +4,13 @@
  * would put what is kept there outside the project.
  */
 
-import { mkdirSync, rmSync, symlinkSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { makeCanonicalTempDir } from '../testing/canonical-temp-dir.js';
+import { linkDirectory } from '../testing/directory-link.js';
 import { createNodeWorkspaceProjectFiles } from './node-project-files.js';
 import { workspaceProjectStateDirectoryPath } from './node-project-state-directory.js';
 import { getWorkspaceProjectStateStorage } from './project-state-storage.js';
@@ -57,7 +58,7 @@ describe('workspaceProjectStateDirectoryPath', () => {
     mkdirSync(join(root, '.agent'));
     const elsewhere = makeCanonicalTempDir('project-state-elsewhere-');
     extras.push(elsewhere);
-    symlinkSync(elsewhere, join(root, '.agent', 'sessions'), 'dir');
+    linkDirectory(elsewhere, join(root, '.agent', 'sessions'));
     const storage = await createTrustedProjectStateFixture(root, 'sessions');
 
     expect(() => workspaceProjectStateDirectoryPath(storage, 'claims')).toThrow(
@@ -82,7 +83,9 @@ describe('workspaceProjectStateDirectoryPath', () => {
  * layout is spelled.
  */
 describe('workspaceProjectStateDirectoryPath on a layout the host spelled with the other separator', () => {
-  async function storageOver(layout: string): Promise<ReturnType<typeof getWorkspaceProjectStateStorage>> {
+  async function storageOver(
+    layout: string,
+  ): Promise<ReturnType<typeof getWorkspaceProjectStateStorage>> {
     const identity: IWorkspaceIdentity = {
       repositoryKey: `test:${root}`,
       displayPath: root,
@@ -112,7 +115,7 @@ describe('workspaceProjectStateDirectoryPath on a layout the host spelled with t
     mkdirSync(join(root, '.agent'));
     const elsewhere = makeCanonicalTempDir('project-state-elsewhere-');
     extras.push(elsewhere);
-    symlinkSync(elsewhere, join(root, '.agent', 'sessions'), 'dir');
+    linkDirectory(elsewhere, join(root, '.agent', 'sessions'));
     const storage = await storageOver('.agent\\sessions');
 
     expect(() => workspaceProjectStateDirectoryPath(storage, 'claims')).toThrow(
@@ -123,7 +126,7 @@ describe('workspaceProjectStateDirectoryPath on a layout the host spelled with t
   it('refuses a link at the first segment of a backslash-spelled layout', async () => {
     const elsewhere = makeCanonicalTempDir('project-state-elsewhere-');
     extras.push(elsewhere);
-    symlinkSync(elsewhere, join(root, '.agent'), 'dir');
+    linkDirectory(elsewhere, join(root, '.agent'));
     const storage = await storageOver('.agent\\sessions');
 
     expect(() => workspaceProjectStateDirectoryPath(storage, 'claims')).toThrow(REFUSAL);

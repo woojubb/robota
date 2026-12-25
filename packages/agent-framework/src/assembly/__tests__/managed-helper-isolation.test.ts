@@ -1,8 +1,8 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExecutionCapabilityError } from '@robota-sdk/agent-core';
 import { createScriptedManagedProvider } from '@robota-sdk/agent-core/testing';
 
@@ -27,7 +27,13 @@ vi.mock('../model-permission-classifier.js', async (importOriginal) => {
 const classifierFactory = vi.mocked(createModelPermissionClassifier);
 const testHost = createTestFrameworkHost();
 
+const directories: string[] = [];
+
 beforeEach(() => classifierFactory.mockClear());
+afterEach(() => {
+  for (const directory of directories.splice(0))
+    rmSync(directory, { recursive: true, force: true });
+});
 
 const terminal: ICreateSessionOptions['terminal'] = {
   write: () => undefined,
@@ -70,9 +76,9 @@ function managed(
 }
 
 function journals(): NodeExecutionJournalStore {
-  return new NodeExecutionJournalStore(mkdtempSync(join(tmpdir(), 'create-session-')), {
-    sealing: 'plain',
-  });
+  const directory = mkdtempSync(join(tmpdir(), 'create-session-'));
+  directories.push(directory);
+  return new NodeExecutionJournalStore(directory, { sealing: 'plain' });
 }
 
 /** A managed run composed the way the options' types require: its journal store, and optionally a helper. */

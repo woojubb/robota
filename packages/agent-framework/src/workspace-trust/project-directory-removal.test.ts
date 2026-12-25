@@ -3,9 +3,11 @@ import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { WorkspaceAuthorityRequiredError } from './workspace-authority-required-error.js';
+
+import type { MockInstance } from 'vitest';
 
 /**
  * One-shot interceptions of the filesystem calls the removal makes, keyed by the path the call names
@@ -67,7 +69,15 @@ const created: string[] = [];
 const servers: Server[] = [];
 const mounts: string[] = [];
 
+/** The clock the removal reads its time budget from; it stands still until a test moves it. */
+let clock: MockInstance<typeof performance.now>;
+
+beforeEach(() => {
+  clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+});
+
 afterEach(async () => {
+  clock.mockRestore();
   hooks.open.length = 0;
   hooks.unlink.length = 0;
   hooks.rmdir.length = 0;
@@ -493,6 +503,25 @@ describe('project directory removal', () => {
     ]) {
       expect(() => remove(boundary, 'state/victim', options)).toThrow(/budget/u);
     }
+  });
+
+  it.runIf(linux)('stops at its time budget with a partial result that a retry finishes', () => {
+    const f = fixture();
+    const files = ['a', 'b', 'c'].map((name) => join(f.victim, name));
+    for (const file of files) {
+      fs.writeFileSync(file, 'x');
+      // Whichever goes first uses the budget up.
+      hooks.unlink.push({ path: file, act: () => clock.mockReturnValue(100) });
+    }
+    const boundary = boundaryFor(f.root);
+
+    expect(remove(boundary, 'state/victim', { maxMs: 100 })).toEqual({
+      status: 'partial',
+      reason: 'budget',
+    });
+    expect(fs.readdirSync(f.victim)).toHaveLength(2);
+    expect(remove(boundary, 'state/victim', { maxMs: 100 })).toEqual({ status: 'removed' });
+    expect(fs.existsSync(f.victim)).toBe(false);
   });
 
   it.runIf(linux)(
