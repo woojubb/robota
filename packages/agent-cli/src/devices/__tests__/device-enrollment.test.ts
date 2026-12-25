@@ -16,6 +16,7 @@ import {
   enrollmentCommitment,
   generateDeviceKeyAgreementKeyPair,
   generateDeviceSignKeyPair,
+  generateEnrollmentCode,
   newEnrollmentContribution,
   signEnrollmentRequest,
   startEnrollmentProof,
@@ -37,15 +38,17 @@ import { scriptedSession, type ScriptedSessionHarness } from '@robota-sdk/agent-
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createFileCredentialStore } from '../../credentials/file-credential-store.js';
+import { ENROLLMENT_CODE_TTL_MS } from '../device-enrollment.js';
 import { openDeviceMesh, type IDeviceMeshEndpoint } from '../device-mesh.js';
 import { deviceIdentityCredentialKeys } from '../identity-keys.js';
 import { readIdentityState } from '../identity-state.js';
-import { createDevicesCommandPort } from '../index.js';
+import { createDevicesCommandPort, type IDevicesCommandPortOptions } from '../index.js';
 import {
   scriptedOperator,
   type IScriptedOperator,
   type IScriptedOperatorOptions,
 } from './fake-secret-terminal.js';
+import { inProcessDataChannels } from './in-process-data-channel.js';
 import { filesUnder } from './secret-leak.js';
 import { createTestRuntimeContext } from './runtime-context-fixture.js';
 
@@ -66,11 +69,14 @@ let previousHome: string | undefined;
 const sessions: ScriptedSessionHarness[] = [];
 const endpoints: IDeviceMeshEndpoint[] = [];
 const cryptoContext = createIdentityContext('test-agent-domain');
+/** The peer connections of every enrollment but the one that runs on real WebRTC. */
+let loadDataChannel: ReturnType<typeof inProcessDataChannels>;
 
 beforeEach(() => {
   world = mkdtempSync(join(tmpdir(), 'agent-fixture-enrol-'));
   previousHome = process.env.HOME;
   process.env.HOME = world;
+  loadDataChannel = inProcessDataChannels();
 });
 
 afterEach(async () => {
@@ -93,10 +99,16 @@ function makeHome(label: string): IHome {
   };
 }
 
+type TEnrollmentSeams = Omit<
+  NonNullable<IDevicesCommandPortOptions['enrollment']>,
+  'loadDataChannel'
+>;
+
 function portOf(
   home: IHome,
   hub: IInMemoryMeshRelayHub | undefined,
-  enrollment: { ttlMs?: number; maxFailedAttempts?: number } = {},
+  enrollment: TEnrollmentSeams = {},
+  webrtc: 'in-process' | 'real' = 'in-process',
 ): IDevicesCommandPort {
   return createDevicesCommandPort({
     productRuntime: home.productRuntime,
@@ -105,8 +117,26 @@ function portOf(
     openTerminal: () => home.operator.session,
     openEnrollmentRelay: () => hub?.connect(),
     iceServers: () => undefined,
-    enrollment: { connectTimeoutMs: 10_000, ...enrollment },
+    enrollment: { ...enrollment, ...(webrtc === 'real' ? {} : { loadDataChannel }) },
   });
+}
+
+/** A code lifetime the test ends itself. */
+function controlledExpiry() {
+  let arm!: (armed: { expire: () => void; delayMs: number }) => void;
+  const armed = new Promise<{ expire: () => void; delayMs: number }>((resolve) => (arm = resolve));
+  return {
+    scheduleExpiry: (expire: () => void, delayMs: number): (() => void) => {
+      arm({ expire, delayMs });
+      return () => {};
+    },
+    /** End the lifetime once the code waits for a device; resolves with that lifetime. */
+    expire: async (): Promise<number> => {
+      const { expire, delayMs } = await armed;
+      expire();
+      return delayMs;
+    },
+  };
 }
 
 async function initialized(label: string, hub: IInMemoryMeshRelayHub): Promise<IHome> {
@@ -125,22 +155,14 @@ function reason<T>(outcome: TDevicesOutcome<T>): string {
 }
 
 function snapshot(home: IHome): string {
-  return JSON.stringify(readIdentityState(home.productRuntime.cryptoContext, home.directory) ?? null);
-}
-
-/** Resolves with `read()` once it is defined. */
-async function until<T>(read: () => T | undefined): Promise<T> {
-  for (let waited = 0; waited < 10_000; waited += 20) {
-    const value = read();
-    if (value !== undefined) return value;
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  throw new Error('timed out waiting');
+  return JSON.stringify(
+    readIdentityState(home.productRuntime.cryptoContext, home.directory) ?? null,
+  );
 }
 
 /** An operator who says yes only when the other device's screen shows the same digits. */
 function comparing(other: () => IHome): (sas: string | undefined) => Promise<string> {
-  return async (sas) => ((await until(() => other().operator.shownSas())) === sas ? 'yes' : 'no');
+  return async (sas) => ((await other().operator.sasShown) === sas ? 'yes' : 'no');
 }
 
 /** The frames of an enrollment channel, one at a time, and its proof. */
@@ -202,7 +224,7 @@ async function adding<T>(
 }
 
 describe('/devices add and /devices join between two HOMEs', () => {
-  it('enrols the new device, which then passes the device handshake; the code is nowhere else', async () => {
+  it('enrols the new device over WebRTC, which then passes the device handshake; the code is nowhere else', async () => {
     const hub = createInMemoryMeshRelayHub();
     const laptop = await initialized('laptop', hub);
     const desktop = makeHome('desktop');
@@ -214,13 +236,13 @@ describe('/devices add and /devices join between two HOMEs', () => {
       turns: [{ text: 'laptop answer' }],
       persistence: true,
       terminalHandoff: terminal,
-      commandModules: [createDevicesCommandModule(portOf(laptop, hub))],
+      commandModules: [createDevicesCommandModule(portOf(laptop, hub, {}, 'real'))],
     });
     const atDesktop = scriptedSession({
       turns: [{ text: 'desktop answer' }],
       persistence: true,
       terminalHandoff: terminal,
-      commandModules: [createDevicesCommandModule(portOf(desktop, hub))],
+      commandModules: [createDevicesCommandModule(portOf(desktop, hub, {}, 'real'))],
     });
     sessions.push(atLaptop, atDesktop);
 
@@ -241,7 +263,10 @@ describe('/devices add and /devices join between two HOMEs', () => {
     expect(joined?.message).toMatch(/Joined the devices/);
 
     const laptopState = readIdentityState(laptop.productRuntime.cryptoContext, laptop.directory)!;
-    const desktopState = readIdentityState(desktop.productRuntime.cryptoContext, desktop.directory)!;
+    const desktopState = readIdentityState(
+      desktop.productRuntime.cryptoContext,
+      desktop.directory,
+    )!;
     expect(laptopState.roster.devices.map((d) => d.name).sort()).toEqual(['desktop', 'laptop']);
     expect(desktopState.deviceCertificate.name).toBe('desktop');
     expect(desktopState.holdsSigningKey).toBe(false);
@@ -265,7 +290,6 @@ describe('/devices add and /devices join between two HOMEs', () => {
         credentialServiceNamespace: home.productRuntime.config.credentials.serviceNamespace,
         store: home.store,
         relay: hub.connect(),
-        connectTimeoutMs: 10_000,
       });
       endpoints.push(endpoint);
       return endpoint.node;
@@ -312,20 +336,31 @@ describe('/devices add and /devices join between two HOMEs', () => {
     const laptop = await initialized('laptop', hub);
     const desktop = makeHome('desktop');
     const before = snapshot(laptop);
+    const expiry = controlledExpiry();
     const { added, joined } = await adding(
       laptop,
-      portOf(laptop, hub, { ttlMs: 1_500 }),
-      (code) => {
+      portOf(laptop, hub, { scheduleExpiry: expiry.scheduleExpiry }),
+      async (code) => {
         const wrong = code.startsWith('0') ? `1${code.slice(1)}` : `0${code.slice(1)}`;
         operate(desktop, { code: () => wrong });
-        return portOf(desktop, hub).join({ name: 'desktop' });
+        const refused = await portOf(desktop, hub).join({ name: 'desktop' });
+        // Refused while the code still works; only now does it run out.
+        await expiry.expire();
+        return refused;
       },
     );
     expect(reason(joined)).toBe('code-not-accepted');
     expect(reason(added)).toBe('enrollment-expired');
     expect(snapshot(laptop)).toBe(before);
-    expect(readIdentityState(desktop.productRuntime.cryptoContext, desktop.directory)).toBeUndefined();
-    expect(await desktop.store.get(deviceIdentityCredentialKeys(desktop.productRuntime.config.credentials.serviceNamespace).deviceSign)).toBeUndefined();
+    expect(
+      readIdentityState(desktop.productRuntime.cryptoContext, desktop.directory),
+    ).toBeUndefined();
+    expect(
+      await desktop.store.get(
+        deviceIdentityCredentialKeys(desktop.productRuntime.config.credentials.serviceNamespace)
+          .deviceSign,
+      ),
+    ).toBeUndefined();
   }, 30_000);
 
   it('refuses an expired code, and a code already used', async () => {
@@ -333,9 +368,16 @@ describe('/devices add and /devices join between two HOMEs', () => {
     const laptop = await initialized('laptop', hub);
 
     let expiredCode = '';
-    const expired = await adding(laptop, portOf(laptop, hub, { ttlMs: 200 }), async (code) => {
-      expiredCode = code;
-    });
+    const expiry = controlledExpiry();
+    const expired = await adding(
+      laptop,
+      portOf(laptop, hub, { scheduleExpiry: expiry.scheduleExpiry }),
+      async (code) => {
+        expiredCode = code;
+        return expiry.expire();
+      },
+    );
+    expect(expired.joined).toBe(ENROLLMENT_CODE_TTL_MS);
     expect(reason(expired.added)).toBe('enrollment-expired');
     const late = makeHome('late');
     operate(late, { code: () => expiredCode });
@@ -353,8 +395,12 @@ describe('/devices add and /devices join between two HOMEs', () => {
     const replay = makeHome('replay');
     operate(replay, { code: () => usedCode });
     expect(reason(await portOf(replay, hub).join({}))).toBe('code-not-accepted');
-    expect(readIdentityState(replay.productRuntime.cryptoContext, replay.directory)).toBeUndefined();
-    expect(readIdentityState(laptop.productRuntime.cryptoContext, laptop.directory)!.roster.devices).toHaveLength(2);
+    expect(
+      readIdentityState(replay.productRuntime.cryptoContext, replay.directory),
+    ).toBeUndefined();
+    expect(
+      readIdentityState(laptop.productRuntime.cryptoContext, laptop.directory)!.roster.devices,
+    ).toHaveLength(2);
   }, 60_000);
 
   it('a relay in the middle cannot enrol anyone: the proof is bound to the DTLS fingerprints', async () => {
@@ -375,11 +421,13 @@ describe('/devices add and /devices join between two HOMEs', () => {
           relay: relays[1]!,
           inbound: existingInbox,
           outbound: joinerInbox,
+          loadDataChannel,
           onChannel: (fromDesktop: IEnrollmentChannel) => {
             void dialEnrollment({
               relay: relays[0]!,
               inbound: joinerInbox,
               outbound: existingInbox,
+              loadDataChannel,
             }).then((toLaptop) => {
               fromDesktop.onFrame((frame) => toLaptop.send(frame));
               toLaptop.onFrame((frame) => fromDesktop.send(frame));
@@ -400,7 +448,9 @@ describe('/devices add and /devices join between two HOMEs', () => {
     expect(reason(joined)).toBe('code-not-accepted');
     expect(reason(added)).toBe('too-many-attempts');
     expect(snapshot(laptop)).toBe(before);
-    expect(readIdentityState(desktop.productRuntime.cryptoContext, desktop.directory)).toBeUndefined();
+    expect(
+      readIdentityState(desktop.productRuntime.cryptoContext, desktop.directory),
+    ).toBeUndefined();
   }, 30_000);
 
   it('bounds guessing: after failed proofs the code stops working, even for the right device', async () => {
@@ -423,6 +473,7 @@ describe('/devices add and /devices join between two HOMEs', () => {
           relay,
           inbound: material.joinerInbox,
           outbound: material.existingInbox,
+          loadDataChannel,
         });
         const closedByLaptop = new Promise<void>((resolve) => channel.onClose(resolve));
         const proved = await attackerSide(channel, 'joiner', material).binding.then(
@@ -452,7 +503,9 @@ describe('/devices add and /devices join between two HOMEs', () => {
     operate(desktop, { code: () => shownCode });
     expect(reason(await portOf(desktop, hub).join({ name: 'desktop' }))).toBe('code-not-accepted');
     expect(snapshot(laptop)).toBe(before);
-    expect(readIdentityState(desktop.productRuntime.cryptoContext, desktop.directory)).toBeUndefined();
+    expect(
+      readIdentityState(desktop.productRuntime.cryptoContext, desktop.directory),
+    ).toBeUndefined();
   }, 60_000);
 
   it('someone who knows the code and sits in the middle cannot make the two screens agree', async () => {
@@ -463,7 +516,6 @@ describe('/devices add and /devices join between two HOMEs', () => {
     const desktop = makeHome('desktop');
     const before = snapshot(laptop);
     const relays = [towardLaptop.connect(), towardDesktop.connect()];
-    const order: string[] = [];
     let attacking: Promise<void> = Promise.resolve();
     // Waiting at the desktop's side before the desktop dials; a relay sees these topics anyway.
     const attack = async (material: IEnrollmentMaterial): Promise<void> => {
@@ -472,6 +524,7 @@ describe('/devices add and /devices join between two HOMEs', () => {
           relay: relays[1]!,
           inbound: material.existingInbox,
           outbound: material.joinerInbox,
+          loadDataChannel,
           onChannel: (channel) => {
             listener.close();
             resolve(channel);
@@ -482,12 +535,10 @@ describe('/devices add and /devices join between two HOMEs', () => {
         relay: relays[0]!,
         inbound: material.joinerInbox,
         outbound: material.existingInbox,
+        loadDataChannel,
       });
       const laptopSide = attackerSide(toLaptop, 'joiner', material);
       const laptopBinding: IEnrollmentBinding = await laptopSide.binding;
-      // The laptop reveals nothing the digits cover before the request and its commitment are in.
-      await new Promise((resolve) => setTimeout(resolve, 200));
-      order.push(`laptop sent ${laptopSide.held()} before the request`);
       // Toward the laptop: a request for the attacker's own keys.
       const sign = await generateDeviceSignKeyPair(false);
       const ka = await generateDeviceKeyAgreementKeyPair(false);
@@ -515,9 +566,6 @@ describe('/devices add and /devices join between two HOMEs', () => {
       const desktopSide = attackerSide(desktopChannel, 'existing', material);
       await desktopSide.binding;
       await desktopSide.next();
-      // Nor does the desktop open its commitment before the anchor is in.
-      await new Promise((resolve) => setTimeout(resolve, 200));
-      order.push(`desktop sent ${desktopSide.held()} before the anchor`);
       desktopChannel.send({ ...laptopAnchor, contribution: newEnrollmentContribution() });
       await desktopSide.next();
       toLaptop.send({ t: 'en-reveal', contribution: mine });
@@ -535,15 +583,82 @@ describe('/devices add and /devices join between two HOMEs', () => {
     );
     await attacking;
     for (const relay of relays) relay.close();
-    expect(order).toEqual(['laptop sent 0 before the request', 'desktop sent 0 before the anchor']);
     // A one-in-a-million chance aside, the operators see different digits and both decline.
     expect(laptop.operator.shownSas()).not.toBe(desktop.operator.shownSas());
     expect(reason(added)).toBe('enrollment-declined');
     expect(reason(joined)).toBe('enrollment-declined');
     expect(snapshot(laptop)).toBe(before);
-    expect(readIdentityState(desktop.productRuntime.cryptoContext, desktop.directory)).toBeUndefined();
-    expect(await desktop.store.get(deviceIdentityCredentialKeys(desktop.productRuntime.config.credentials.serviceNamespace).deviceSign)).toBeUndefined();
+    expect(
+      readIdentityState(desktop.productRuntime.cryptoContext, desktop.directory),
+    ).toBeUndefined();
+    expect(
+      await desktop.store.get(
+        deviceIdentityCredentialKeys(desktop.productRuntime.config.credentials.serviceNamespace)
+          .deviceSign,
+      ),
+    ).toBeUndefined();
   }, 30_000);
+
+  it('neither side reveals what the digits cover before the frame it waits for', async () => {
+    // Someone who knows the code sends something else in that frame's place: the side refuses and
+    // closes, and everything it had sent has arrived by then.
+    const hub = createInMemoryMeshRelayHub();
+    const laptop = await initialized('laptop', hub);
+    const desktop = makeHome('desktop');
+
+    const { added, joined: afterProof } = await adding(
+      laptop,
+      portOf(laptop, hub),
+      async (code) => {
+        const material = await deriveEnrollmentMaterial(cryptoContext, code);
+        const relay = hub.connect();
+        const channel = await dialEnrollment({
+          relay,
+          inbound: material.joinerInbox,
+          outbound: material.existingInbox,
+          loadDataChannel,
+        });
+        const side = attackerSide(channel, 'joiner', material);
+        await side.binding;
+        const closed = new Promise<void>((resolve) => channel.onClose(resolve));
+        channel.send({ t: 'en-confirmed' });
+        await closed;
+        relay.close();
+        return side.held();
+      },
+    );
+    expect(afterProof).toBe(0);
+    expect(reason(added)).toBe('enrollment-failed');
+
+    const code = generateEnrollmentCode();
+    const material = await deriveEnrollmentMaterial(cryptoContext, code);
+    const relay = hub.connect();
+    const afterRequest = new Promise<number>((resolve) => {
+      const listener = listenForEnrollment({
+        relay,
+        inbound: material.existingInbox,
+        outbound: material.joinerInbox,
+        loadDataChannel,
+        onChannel: (channel) => {
+          listener.close();
+          const side = attackerSide(channel, 'existing', material);
+          const closed = new Promise<void>((done) => channel.onClose(done));
+          void side.binding
+            .then(() => side.next())
+            .then(async () => {
+              channel.send({ t: 'en-stored' });
+              await closed;
+              resolve(side.held());
+            });
+        },
+      });
+    });
+    operate(desktop, { code: () => code });
+    const joined = await portOf(desktop, hub).join({ name: 'desktop' });
+    expect(await afterRequest).toBe(0);
+    relay.close();
+    expect(reason(joined)).toBe('enrollment-failed');
+  });
 
   it("stores nothing and issues nothing when the new device's operator declines", async () => {
     const hub = createInMemoryMeshRelayHub();
@@ -557,8 +672,15 @@ describe('/devices add and /devices join between two HOMEs', () => {
     expect(reason(joined)).toBe('enrollment-declined');
     expect(reason(added)).toBe('enrollment-declined');
     expect(snapshot(laptop)).toBe(before);
-    expect(readIdentityState(desktop.productRuntime.cryptoContext, desktop.directory)).toBeUndefined();
-    expect(await desktop.store.get(deviceIdentityCredentialKeys(desktop.productRuntime.config.credentials.serviceNamespace).deviceSign)).toBeUndefined();
+    expect(
+      readIdentityState(desktop.productRuntime.cryptoContext, desktop.directory),
+    ).toBeUndefined();
+    expect(
+      await desktop.store.get(
+        deviceIdentityCredentialKeys(desktop.productRuntime.config.credentials.serviceNamespace)
+          .deviceSign,
+      ),
+    ).toBeUndefined();
   }, 30_000);
 
   it('issues nothing when the operator declines', async () => {
@@ -579,8 +701,15 @@ describe('/devices add and /devices join between two HOMEs', () => {
     expect(reason(joined)).toBe('enrollment-declined');
     expect(laptop.operator.shownSas()).toBe(desktop.operator.shownSas());
     expect(snapshot(laptop)).toBe(before);
-    expect(readIdentityState(desktop.productRuntime.cryptoContext, desktop.directory)).toBeUndefined();
-    expect(await desktop.store.get(deviceIdentityCredentialKeys(desktop.productRuntime.config.credentials.serviceNamespace).deviceSign)).toBeUndefined();
+    expect(
+      readIdentityState(desktop.productRuntime.cryptoContext, desktop.directory),
+    ).toBeUndefined();
+    expect(
+      await desktop.store.get(
+        deviceIdentityCredentialKeys(desktop.productRuntime.config.credentials.serviceNamespace)
+          .deviceSign,
+      ),
+    ).toBeUndefined();
   }, 30_000);
 
   it('refuses without an interactive terminal, without a relay, and a code typed as an argument', async () => {
@@ -607,6 +736,8 @@ describe('/devices add and /devices join between two HOMEs', () => {
     operate(laptop, { cancelWaiting: true });
     expect(reason(await portOf(laptop, hub).add())).toBe('cancelled');
     expect(snapshot(laptop)).toBe(before);
-    expect(readIdentityState(desktop.productRuntime.cryptoContext, desktop.directory)).toBeUndefined();
+    expect(
+      readIdentityState(desktop.productRuntime.cryptoContext, desktop.directory),
+    ).toBeUndefined();
   }, 30_000);
 });

@@ -42,6 +42,7 @@ import {
   joinEnrollment,
   offerEnrollment,
   type IEnrollmentEnvironment,
+  type IOfferEnrollmentOptions,
 } from './device-enrollment.js';
 import { addDialog, joinDialog } from './enrollment-dialog.js';
 import {
@@ -112,11 +113,16 @@ export interface IDeviceIdentityServiceOptions {
    */
   readonly openEnrollmentRelay?: (onError: (error: Error) => void) => IMeshRelay | undefined;
   readonly iceServers?: () => readonly IIceServer[] | undefined;
-  /** Test seams: the code's lifetime, failed attempts it survives, and the connection timeout. */
+  /**
+   * Test seams of an enrollment: when the code expires, the failed attempts it survives, the
+   * connection timeout and the WebRTC implementation.
+   */
   readonly enrollment?: {
     readonly ttlMs?: number;
+    readonly scheduleExpiry?: IOfferEnrollmentOptions['scheduleExpiry'];
     readonly maxFailedAttempts?: number;
     readonly connectTimeoutMs?: number;
+    readonly loadDataChannel?: IEnrollmentEnvironment['loadDataChannel'];
   };
 }
 
@@ -482,6 +488,7 @@ export function createDeviceIdentityService(
   ): IEnrollmentEnvironment {
     const iceServers = options.iceServers?.();
     const connectTimeoutMs = options.enrollment?.connectTimeoutMs;
+    const loadDataChannel = options.enrollment?.loadDataChannel;
     return {
       productRuntime: options.productRuntime,
       directory: options.directory,
@@ -492,6 +499,7 @@ export function createDeviceIdentityService(
       now,
       ...(iceServers !== undefined ? { iceServers } : {}),
       ...(connectTimeoutMs !== undefined ? { connectTimeoutMs } : {}),
+      ...(loadDataChannel !== undefined ? { loadDataChannel } : {}),
     };
   }
 
@@ -536,6 +544,9 @@ export function createDeviceIdentityService(
           before,
           signingKey,
           ...(options.enrollment?.ttlMs !== undefined ? { ttlMs: options.enrollment.ttlMs } : {}),
+          ...(options.enrollment?.scheduleExpiry !== undefined
+            ? { scheduleExpiry: options.enrollment.scheduleExpiry }
+            : {}),
           ...(options.enrollment?.maxFailedAttempts !== undefined
             ? { maxFailedAttempts: options.enrollment.maxFailedAttempts }
             : {}),

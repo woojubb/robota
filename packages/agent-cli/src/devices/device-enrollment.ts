@@ -43,6 +43,7 @@ import {
   dialEnrollment,
   listenForEnrollment,
   type IEnrollmentChannel,
+  type IEnrollmentRendezvous,
   type IIceServer,
   type IMeshRelay,
 } from '@robota-sdk/agent-transport/webrtc';
@@ -97,6 +98,8 @@ export interface IEnrollmentEnvironment {
   readonly now: () => number;
   /** From the first signal of a connection attempt to its open channel. */
   readonly connectTimeoutMs?: number;
+  /** The WebRTC implementation; the transport's own when absent. */
+  readonly loadDataChannel?: IEnrollmentRendezvous['loadDataChannel'];
 }
 
 type TOutcome<T> = TDevicesOutcome<T>;
@@ -311,12 +314,19 @@ export interface IOfferEnrollmentOptions extends IEnrollmentEnvironment {
   readonly before: IDeviceIdentityState;
   readonly signingKey: ISigningKey;
   readonly ttlMs?: number;
+  /** Call `expire` once the code's lifetime has passed; returns a cancel. A timer when absent. */
+  readonly scheduleExpiry?: (expire: () => void, delayMs: number) => () => void;
   readonly maxFailedAttempts?: number;
   /** Show the code to the operator, and only to the operator. */
   readonly showCode: (code: string, expiresAt: number) => void;
   readonly operator: IEnrollmentOperator;
   /** The operator cancelled while waiting for a device. */
   readonly cancelled: AbortSignal;
+}
+
+function scheduleOnTimer(expire: () => void, delayMs: number): () => void {
+  const timer = setTimeout(expire, delayMs);
+  return () => clearTimeout(timer);
 }
 
 type TProven = {
@@ -341,7 +351,7 @@ function awaitProvenDevice(
         return;
       }
       settled = true;
-      clearTimeout(timer);
+      cancelExpiry();
       options.cancelled.removeEventListener('abort', onCancel);
       options.relayFailed?.removeEventListener('abort', onRelayFailed);
       listener.close();
@@ -350,7 +360,7 @@ function awaitProvenDevice(
         if (typeof value !== 'object' || channel !== value.channel) channel.close();
       resolve(value);
     };
-    const timer = setTimeout(
+    const cancelExpiry = (options.scheduleExpiry ?? scheduleOnTimer)(
       () => settle('enrollment-expired'),
       options.ttlMs ?? ENROLLMENT_CODE_TTL_MS,
     );
@@ -363,6 +373,9 @@ function awaitProvenDevice(
       ...(options.iceServers !== undefined ? { iceServers: options.iceServers } : {}),
       ...(options.connectTimeoutMs !== undefined
         ? { connectTimeoutMs: options.connectTimeoutMs }
+        : {}),
+      ...(options.loadDataChannel !== undefined
+        ? { loadDataChannel: options.loadDataChannel }
         : {}),
       onChannel: (channel) => {
         proving.add(channel);
@@ -568,6 +581,9 @@ export async function joinEnrollment(
       ...(options.iceServers !== undefined ? { iceServers: options.iceServers } : {}),
       ...(options.connectTimeoutMs !== undefined
         ? { connectTimeoutMs: options.connectTimeoutMs }
+        : {}),
+      ...(options.loadDataChannel !== undefined
+        ? { loadDataChannel: options.loadDataChannel }
         : {}),
     }),
   );
