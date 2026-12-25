@@ -71,7 +71,7 @@ const NOT_BACKLOG = new Set([
 ]);
 const BACKLOG_ID =
   /(?<![\w/.])((?:[A-Z][A-Z0-9]*-)*[A-Z][A-Z0-9]{1,20})-[A-Z]?\d{2,4}[a-z]?(?![\w-])/gu;
-/** Tracker prefixes in any case: `-NN`, `_NN`, `NN`. Not the words that also number fixtures. */
+/** Tracker prefixes; none numbers fixtures. On a false hit, drop the word here, not in the text. */
 const KNOWN_ID =
   /(?<![a-z])(?:arch|sec|tc|cli|mcp|screen|selfhost|observability|plg|core|gui|runtime|dist|struct|trans|neut|behavior|flow|issue)[-_]?\d{2,4}(?!\d)/iu;
 const ISSUE_REFERENCE =
