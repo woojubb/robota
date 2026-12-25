@@ -20,7 +20,7 @@ it.skipIf(process.platform === 'win32')('the stock hosted CLI collects broker ac
     const receipts = readFileSync(fixture.receipts, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as { kind?: string });
     expect(receipts.filter((receipt) => receipt.kind === 'delete')).toHaveLength(1);
   } finally { await fixture.close(); }
-}, 60_000);
+});
 
 // A hosted runtime proves its files from the POSIX owner and mode; Windows has neither.
 it.skipIf(process.platform === 'win32')('the stock hosted CLI refuses exhausted accounting before worker connection or model execution', async () => {
@@ -38,4 +38,4 @@ it.skipIf(process.platform === 'win32')('the stock hosted CLI refuses exhausted 
     const status = JSON.parse(readFileSync(fixture.usageReceipt, 'utf8')) as { state: string; usage: unknown };
     expect(status).toEqual({ state: 'failed', usage: fixture.f.usage() });
   } finally { await fixture.close(); }
-}, 60_000);
+});

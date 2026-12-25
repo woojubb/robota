@@ -103,4 +103,4 @@ it.skipIf(process.platform === 'win32').each([false, true])('runs the stock host
     await fixture.close();
     if (workspace !== undefined) rmSync(workspace, { recursive: true, force: true });
   }
-}, 75000);
+});

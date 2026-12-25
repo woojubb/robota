@@ -92,6 +92,5 @@ describe.skipIf(process.platform === 'win32')('hosted worker command expansion',
         await fixture.close();
       }
     },
-    75000,
   );
 });

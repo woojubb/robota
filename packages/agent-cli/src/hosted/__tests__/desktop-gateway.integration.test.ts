@@ -507,5 +507,4 @@ it.skipIf(process.platform === 'win32').each(['/desktop/', '/'])(
         rmSync(path, { recursive: true, force: true });
     }
   },
-  120_000,
 );
