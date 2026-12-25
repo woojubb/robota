@@ -2,14 +2,17 @@ import { createHash } from 'node:crypto';
 import {
   closeSync,
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   openSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
@@ -23,10 +26,26 @@ import {
   createProcessMarkers,
   createProcessMarkersInOpenDirectory,
 } from '../index.js';
+import { createLockFile, openLockFile } from '../host-lock-file.js';
+import { writeUnpublishedMarker } from '../marker-file.js';
 import { readBootId } from '../machine-identity.js';
 import { holdProcessMarker, leaveProcessMarker } from '../testing/index.js';
 
 import type { IProcessMarkerHandle, TProcessMarkerAcquireResult } from '../process-marker-types.js';
+
+// Both pass through: one to step in just before a publication is linked, one to see what a call
+// creates and opens.
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  return { ...actual, linkSync: vi.fn(actual.linkSync) };
+});
+vi.mock('../host-lock-file.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../host-lock-file.js')>();
+  return {
+    createLockFile: vi.fn(actual.createLockFile),
+    openLockFile: vi.fn(actual.openLockFile),
+  };
+});
 
 const roots: string[] = [];
 const cleanups: (() => void)[] = [];
@@ -119,13 +138,7 @@ describe('a marker one process holds', () => {
     cleanups.push(() => other.abandon());
     leaveProcessMarker(directory, 'unknown', { hostname: 'another-machine', bootId: 'its-boot' });
     const standing = readdirSync(directory).sort();
-    // A file created and removed again still moves the folder's modification time on. The pause
-    // puts that change past the folder clock of the filesystems this suite runs on, which count in
-    // milliseconds or finer; on a coarser clock the check passes without showing anything.
-    const modified = (): bigint => statSync(directory, { bigint: true }).mtimeNs;
-    const before = modified();
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30);
-
+    vi.mocked(createLockFile).mockClear();
     for (const [name, holder] of [
       ['held_here', { self: true, liveness: 'alive' }],
       ['held_elsewhere', { self: false, liveness: 'alive' }],
@@ -133,8 +146,11 @@ describe('a marker one process holds', () => {
     ] as const) {
       expect(markers.acquire(name)).toMatchObject({ status: 'held', holder });
     }
-    expect(modified()).toBe(before);
+    expect(createLockFile).not.toHaveBeenCalled();
     expect(readdirSync(directory).sort()).toEqual(standing);
+    // A publication does go through there.
+    acquired(markers.acquire('free'));
+    expect(createLockFile).toHaveBeenCalledTimes(1);
   });
 
   it('answers for a marker of its own from the files it holds open, and asks the kernel about another', () => {
@@ -175,6 +191,107 @@ describe('a marker one process holds', () => {
     handle.release();
     expect(existsSync(markerPath(directory, 'session_a'))).toBe(true);
     expect(handle.withGuard(() => 'late')).toEqual({ status: 'lost' });
+  });
+});
+
+// Another holder acts exactly between two steps of a call: while a refused probe pauses, or before a
+// publication is linked into place.
+describe('a name that changes hands during a call', () => {
+  it('keeps the marker published while the old one was being looked at', () => {
+    const directory = folder();
+    const path = leaveProcessMarker(directory, 'session_a');
+    // A removal in progress: its exclusive lock refuses the probe, which pauses and asks again.
+    const removal = openLockFile(path);
+    if (typeof removal === 'string' || !removal.tryLock('exclusive')) {
+      throw new Error('The left marker could not be seized.');
+    }
+    cleanups.push(() => removal.close());
+    let placed = 0;
+    const pauses = vi.spyOn(Atomics, 'wait').mockImplementationOnce(() => {
+      placed += 1;
+      unlinkSync(path);
+      const other = holdProcessMarker(directory, 'session_a', { pid: 4242 });
+      cleanups.push(() => other.abandon());
+      removal.close();
+      return 'timed-out';
+    });
+    cleanups.push(() => pauses.mockRestore());
+
+    expect(createProcessMarkers(directory).acquire('session_a')).toMatchObject({
+      status: 'held',
+      holder: { owner: { pid: 4242 }, self: false, liveness: 'alive' },
+    });
+    expect(placed).toBe(1);
+    expect(existsSync(path)).toBe(true);
+  });
+
+  it.runIf(process.platform !== 'win32')(
+    'names an alive holder when the file at a name is another at every look (POSIX: a file is moved over an open one)',
+    () => {
+      const directory = folder();
+      mkdirSync(directory, { recursive: true, mode: 0o700 });
+      const path = markerPath(directory, 'session_a');
+      // The name is held at every moment, and never twice through the same file.
+      let standing: ReturnType<typeof writeUnpublishedMarker>['file'] | undefined;
+      let moved = 0;
+      const moveNext = (): void => {
+        const next = writeUnpublishedMarker(path, { pid: 4242 });
+        renameSync(next.temporaryPath, path);
+        standing?.close();
+        standing = next.file;
+        moved += 1;
+      };
+      moveNext();
+      cleanups.push(() => standing?.close());
+      const pauses = vi.spyOn(Atomics, 'wait').mockImplementation(() => {
+        moveNext();
+        return 'timed-out';
+      });
+      cleanups.push(() => pauses.mockRestore());
+      const markers = createProcessMarkers(directory);
+      const alive = {
+        status: 'held',
+        holder: { owner: { pid: 4242 }, self: false, liveness: 'alive' },
+      };
+
+      for (const ask of [() => markers.inspect('session_a'), () => markers.acquire('session_a')]) {
+        vi.mocked(openLockFile).mockClear();
+        moved = 0;
+        expect(ask()).toMatchObject(alive);
+        const looks = vi.mocked(openLockFile).mock.calls.length;
+        expect(looks).toBeGreaterThan(1);
+        expect(moved).toBeGreaterThanOrEqual(looks);
+      }
+    },
+  );
+
+  it('answers alive, never unknown, when another publisher is first every time', () => {
+    const directory = folder();
+    const path = markerPath(directory, 'session_a');
+    const link = vi.mocked(linkSync);
+    const passThrough = link.getMockImplementation() as typeof linkSync;
+    cleanups.push(() => link.mockReset());
+    let placed = 0;
+    link.mockImplementation((from, to) => {
+      // The stand-in publishes through this function too.
+      link.mockImplementationOnce(passThrough);
+      const other = holdProcessMarker(directory, 'session_a');
+      placed += 1;
+      try {
+        passThrough(from, to);
+      } finally {
+        // It lets go again, so the next look finds nothing standing.
+        other.abandon();
+        unlinkSync(path);
+      }
+    });
+
+    expect(createProcessMarkers(directory).acquire('session_a')).toEqual({
+      status: 'held',
+      holder: { self: false, liveness: 'alive' },
+    });
+    expect(placed).toBeGreaterThan(1);
+    expect(readdirSync(directory)).toEqual([]);
   });
 });
 

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { afterEach, expect, it } from 'vitest';
+import { HANG_ONLY_TIMEOUTS } from './fixtures/session-timeouts.js';
 import { openMcpSession, type IMCPSession } from '../client/session.js';
 import { admitHttpEndpoint, constructStreamableHttpTransport } from '../client/transport.js';
 import { createNodeHttpEgress } from '../node/http-egress.js';
@@ -77,7 +78,7 @@ async function fixture(
     protocolVersion: '2026-07-28',
     skills: enabled,
     transport: constructStreamableHttpTransport(admitted.admitted),
-    timeouts: { startupMs: 5000, perCallMs: 5000 },
+    timeouts: HANG_ONLY_TIMEOUTS,
   };
   session = await openMcpSession(options);
   return session;

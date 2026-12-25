@@ -33,6 +33,7 @@ import {
   readSessionStoreWorkingDirectories,
 } from '../session-record-migration.js';
 import { NodeSessionStore } from '../session-store.js';
+import { canSymlink } from './can-symlink.js';
 
 import type { IArtifactSealer } from '@robota-sdk/agent-core';
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/session';
@@ -253,7 +254,7 @@ describe('migrateNodeSessionStore', () => {
     expect(readFileSync(join(dir, 'newer_one.json'))).toEqual(newer);
   });
 
-  it('never follows a record name that is a link', () => {
+  it.runIf(canSymlink)('never follows a record name that is a link', () => {
     const dir = directory();
     const elsewhere = join(directory(), 'elsewhere.json');
     writeFileSync(elsewhere, envelope(record('linked')));
@@ -415,13 +416,24 @@ describe('readSessionStoreWorkingDirectories', () => {
       envelope({ id: 'corrupt_one', cwd: '/work/corrupt' }),
     );
     mkdirSync(join(dir, 'nested.json'));
-    const before = readdirSync(dir).map((name) => statSync(join(dir, name)).mtimeMs);
+    // Long past, so a write is seen whatever the resolution of the file system's timestamps.
+    const longAgo = new Date('2020-01-01T00:00:00.000Z');
+    for (const name of readdirSync(dir)) utimesSync(join(dir, name), longAgo, longAgo);
+    const contents = (): unknown[] =>
+      readdirSync(dir).map((name) => {
+        const path = join(dir, name);
+        const stat = statSync(path);
+        if (stat.isDirectory()) return [name, stat.mtimeMs, readdirSync(path)];
+        const digest = createHash('sha256').update(readFileSync(path)).digest('hex');
+        return [name, stat.mtimeMs, digest];
+      });
+    const before = contents();
 
     expect(readSessionStoreWorkingDirectories(dir, { sealer }).slice().sort()).toEqual([
       '/work/corrupt',
       '/work/plain',
       '/work/sealed',
     ]);
-    expect(readdirSync(dir).map((name) => statSync(join(dir, name)).mtimeMs)).toEqual(before);
+    expect(contents()).toEqual(before);
   });
 });

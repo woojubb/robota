@@ -5,11 +5,12 @@
  */
 
 import { createTestInteractiveSession } from '@robota-sdk/agent-interface/session/testing';
-import { WebSocket } from 'ws';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createWsTransport } from '../ws-transport.js';
 import { WsTransport } from '../ws-transport-configurable.js';
+
+import { openWsClient } from './ws-test-client.js';
 
 import type { IWsTransportConfig } from '../ws-transport-config.js';
 import type {
@@ -17,6 +18,7 @@ import type {
   ISessionBinder,
   ISessionBinding,
 } from '@robota-sdk/agent-interface/session';
+import type { IWsTestClient } from './ws-test-client.js';
 import type { IProtocolSession, TServerMessage } from '../../index';
 
 function mockSession(): IInteractiveSession & { submit: ReturnType<typeof vi.fn> } {
@@ -39,8 +41,7 @@ async function startTransport(
   session: IProtocolSession = mockSession(),
 ): Promise<WsTransport> {
   const transport = new WsTransport({
-    port: 17860,
-    maxRetries: 30,
+    port: 0,
     open: true,
     openReason: 'surface-role regression test',
     ...config,
@@ -51,39 +52,25 @@ async function startTransport(
   return transport;
 }
 
-interface IClient {
-  ws: WebSocket;
-  received: TServerMessage[];
-  closed: Promise<{ code: number; reason: string }>;
-}
-
-function open(transport: WsTransport, query = ''): IClient {
-  const ws = new WebSocket(`ws://127.0.0.1:${transport.boundPort}/${query}`);
-  const received: TServerMessage[] = [];
-  ws.on('message', (data) => received.push(JSON.parse(String(data)) as TServerMessage));
-  const closed = new Promise<{ code: number; reason: string }>((resolve) =>
-    ws.once('close', (code, reason) => resolve({ code, reason: reason.toString() })),
-  );
-  return { ws, received, closed };
-}
-
-async function connect(transport: WsTransport, query = ''): Promise<IClient> {
-  const client = open(transport, query);
-  await vi.waitFor(() => expect(client.received.some((m) => m.type === 'messages')).toBe(true));
+async function connect(transport: WsTransport, query = ''): Promise<IWsTestClient> {
+  const client = openWsClient(transport.boundPort, query);
+  await client.next('messages');
   return client;
 }
 
-async function ask(client: IClient, message: object, type: string): Promise<TServerMessage> {
-  const before = client.received.length;
-  client.ws.send(JSON.stringify(message));
-  await vi.waitFor(() =>
-    expect(client.received.slice(before).some((m) => m.type === type)).toBe(true),
-  );
-  return client.received.slice(before).find((m) => m.type === type)!;
+async function ask<T extends TServerMessage['type']>(
+  client: IWsTestClient,
+  message: object,
+  type: T,
+): Promise<Extract<TServerMessage, { type: T }>> {
+  const from = client.received.length;
+  client.send(message);
+  const [answer] = await client.next(type, { from });
+  return answer!;
 }
 
 async function refused(transport: WsTransport, query: string, reason: string): Promise<void> {
-  const client = open(transport, query);
+  const client = openWsClient(transport.boundPort, query);
   expect(await client.closed).toEqual({ code: 1008, reason });
   expect(client.received).toEqual([]);
 }
@@ -142,15 +129,24 @@ describe('a default listener', () => {
 });
 
 describe('the session binder', () => {
+  interface IRecordedBinding {
+    role: string;
+    release: ReturnType<typeof vi.fn>;
+    /** Settles when the server releases the binding, which is after the client sees its close. */
+    released: Promise<void>;
+  }
+
   function recordingBinder(): {
     binder: ISessionBinder<IProtocolSession>;
-    bindings: { role: string; release: ReturnType<typeof vi.fn> }[];
+    bindings: IRecordedBinding[];
   } {
-    const bindings: { role: string; release: ReturnType<typeof vi.fn> }[] = [];
+    const bindings: IRecordedBinding[] = [];
     const binder: ISessionBinder<IProtocolSession> = {
       bind: (role) => {
-        const release = vi.fn();
-        bindings.push({ role, release });
+        let settle!: () => void;
+        const released = new Promise<void>((resolve) => (settle = resolve));
+        const release = vi.fn(() => settle());
+        bindings.push({ role, release, released });
         return {
           session: mockSession(),
           directory: {
@@ -178,10 +174,9 @@ describe('the session binder', () => {
     await refused(transport, '?role=admin', 'unsupported-role');
     expect(bindings).toHaveLength(2);
 
-    const closed = new Promise<void>((resolve) => observer.ws.once('close', () => resolve()));
-    observer.ws.close();
-    await closed;
-    await vi.waitFor(() => expect(bindings[1]!.release).toHaveBeenCalledTimes(1));
+    await observer.close();
+    await bindings[1]!.released;
+    expect(bindings[1]!.release).toHaveBeenCalledTimes(1);
     expect(bindings[0]!.release).not.toHaveBeenCalled();
     driver.ws.close();
   });
@@ -189,15 +184,19 @@ describe('the session binder', () => {
 
 describe('the simple adapter', () => {
   it('answers get-surface-role with the granted role', async () => {
-    const sent: TServerMessage[] = [];
-    const adapter = createWsTransport({ send: (m) => void sent.push(m), role: 'observe' });
+    let answer!: (message: TServerMessage) => void;
+    const answered = new Promise<TServerMessage>((resolve) => (answer = resolve));
+    const adapter = createWsTransport({
+      send: (m) => {
+        if (m.type === 'surface_role') answer(m);
+      },
+      role: 'observe',
+    });
     adapter.attach(mockSession());
     await adapter.start();
 
     adapter.onMessage!(JSON.stringify({ type: 'get-surface-role' }));
-    await vi.waitFor(() =>
-      expect(sent.find((m) => m.type === 'surface_role')).toMatchObject({ role: 'observe' }),
-    );
+    expect(await answered).toMatchObject({ role: 'observe' });
     await adapter.stop();
   });
 });

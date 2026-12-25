@@ -4,6 +4,8 @@ import { join } from 'node:path';
 
 import { defineConfig } from 'vitest/config';
 
+import { HANG_BOUND_MS } from './vitest.hang-bound';
+
 /**
  * The resource ceiling every vitest config in this repo inherits.
  *
@@ -166,6 +168,9 @@ export const resourceCeiling = defineConfig({
     pool: 'forks',
     maxWorkers: MAX_WORKERS,
     execArgv: [`--max-old-space-size=${WORKER_HEAP_MB}`],
+    // A hang bound, not a speed assertion: no package or platform sets its own.
+    testTimeout: HANG_BOUND_MS,
+    hookTimeout: HANG_BOUND_MS,
   },
 });
 

@@ -16,6 +16,7 @@ import WaveText from '../WaveText.js';
 import { ScreenReaderProvider } from '../screen-reader-context.js';
 import { DARK_THEME } from '../theme/built-in-themes.js';
 import { foreground } from '../theme/index.js';
+import { driveClock, mount, passTime } from './helpers/ink-input.js';
 
 /** Cadence is not themed; the component owns it. */
 const WAVE_INTERVAL_MS = 400;
@@ -50,7 +51,6 @@ afterAll(() => {
 
 afterEach(() => {
   gateMock.value = true;
-  vi.useRealTimers();
 });
 
 describe('WaveText motion tokens', () => {
@@ -73,11 +73,11 @@ describe('WaveText motion tokens', () => {
     expect(outside).toEqual([]);
   });
 
-  it('gated/static frame renders with the theme’s muted token and no color churn', () => {
+  it('gated/static frame renders with the theme’s muted token and no color churn', async () => {
     gateMock.value = false;
-    vi.useFakeTimers();
+    driveClock();
 
-    const { lastFrame, unmount } = render(<WaveText text="Thinking" />);
+    const { lastFrame } = await mount(<WaveText text="Thinking" />);
     const first = lastFrame() ?? '';
 
     // The muted token (not a wave hex stop) styles the static frame.
@@ -86,11 +86,10 @@ describe('WaveText motion tokens', () => {
       expect(first).toContain(`\u001b[${code}m`);
     }
 
-    // No interval ⇒ no motion: advancing time produces the identical frame.
-    vi.advanceTimersByTime(WAVE_INTERVAL_MS * 5);
-    const later = lastFrame() ?? '';
-    unmount();
-    expect(later).toBe(first);
+    // No interval ⇒ no motion: nothing is pending, and time passing produces the identical frame.
+    expect(vi.getTimerCount()).toBe(0);
+    await passTime(WAVE_INTERVAL_MS * 5);
+    expect(lastFrame()).toBe(first);
   });
 });
 
@@ -99,11 +98,11 @@ describe('WaveText motion tokens', () => {
  * the text is written once and no interval is ever scheduled.
  */
 describe('WaveText in screen-reader mode', () => {
-  it('renders its text once and schedules no interval', () => {
+  it('renders its text once and schedules no interval', async () => {
     gateMock.value = true; // the colour gate is OPEN — the mode alone must stop the animation
-    vi.useFakeTimers();
+    driveClock();
 
-    const { lastFrame, unmount } = render(
+    const { lastFrame } = await mount(
       <ScreenReaderProvider enabled={true}>
         <WaveText text="Thinking" />
       </ScreenReaderProvider>,
@@ -113,21 +112,22 @@ describe('WaveText in screen-reader mode', () => {
     // No pending timer at all — not merely a frame that happens to look the same.
     expect(vi.getTimerCount()).toBe(0);
 
-    vi.advanceTimersByTime(WAVE_INTERVAL_MS * 5);
-    const later = lastFrame() ?? '';
-    unmount();
+    await passTime(WAVE_INTERVAL_MS * 5);
 
     expect(first).toContain('Thinking');
-    expect(later).toBe(first);
+    expect(lastFrame()).toBe(first);
     expect(sgrCodes(first).filter((code) => code !== '0' && code !== '39')).toEqual([]);
   });
 
-  it('leaves the 400 ms ramp exactly as it is outside the mode', () => {
+  it('leaves the 400 ms ramp exactly as it is outside the mode', async () => {
     gateMock.value = true;
-    vi.useFakeTimers();
+    driveClock();
 
-    const { unmount } = render(<WaveText text="Thinking" />);
-    expect(vi.getTimerCount()).toBeGreaterThan(0);
-    unmount();
+    const { lastFrame } = await mount(<WaveText text="Thinking" />);
+    const first = lastFrame();
+    await passTime(WAVE_INTERVAL_MS - 1);
+    expect(lastFrame()).toBe(first);
+    await passTime(1);
+    expect(lastFrame()).not.toBe(first);
   });
 });

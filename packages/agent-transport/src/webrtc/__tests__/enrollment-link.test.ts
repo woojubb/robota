@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { loadDataChannel } from '../datachannel-loader.js';
 import {
   EnrollmentLinkError,
   dialEnrollment,
@@ -20,27 +21,33 @@ function nextFrame(channel: IEnrollmentChannel): Promise<unknown> {
   });
 }
 
+// An attempt's deadline comes only when a case brings it on.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+});
+
+afterEach(() => {
+  vi.runOnlyPendingTimers(); // connections close after a grace period
+  vi.useRealTimers();
+});
+
 describe('enrollment link — a data channel bound to the negotiated connection', () => {
   it('connects dialer and listener through the relay; each names the other by its verified certificate', async () => {
     const hub = createInMemoryMeshRelayHub();
     const listenerRelay = hub.connect();
     const dialerRelay = hub.connect();
-    const accepted: IEnrollmentChannel[] = [];
+    const accepted = Promise.withResolvers<IEnrollmentChannel>();
     const listener = listenForEnrollment({
       relay: listenerRelay,
       inbound: EXISTING,
       outbound: JOINER,
-      onChannel: (channel) => accepted.push(channel),
+      onChannel: accepted.resolve,
     });
     try {
-      const dialed = await dialEnrollment({
-        relay: dialerRelay,
-        inbound: JOINER,
-        outbound: EXISTING,
-        connectTimeoutMs: 10_000,
-      });
-      await expect.poll(() => accepted.length, { timeout: 10_000 }).toBe(1);
-      const existing = accepted[0]!;
+      const [dialed, existing] = await Promise.all([
+        dialEnrollment({ relay: dialerRelay, inbound: JOINER, outbound: EXISTING }),
+        accepted.promise,
+      ]);
       expect(dialed.remoteFingerprint).toBe(existing.localFingerprint);
       expect(existing.remoteFingerprint).toBe(dialed.localFingerprint);
       expect(dialed.localFingerprint).not.toBe(existing.localFingerprint);
@@ -50,6 +57,7 @@ describe('enrollment link — a data channel bound to the negotiated connection'
       expect(await arrived).toEqual({ t: 'hello' });
       const closed = new Promise<void>((resolve) => existing.onClose(resolve));
       dialed.close();
+      vi.runOnlyPendingTimers(); // the close leaves after a grace period
       await closed;
     } finally {
       listener.close();
@@ -77,23 +85,33 @@ describe('enrollment link — a data channel bound to the negotiated connection'
     const listenerRelay = hub.connect();
     const first = hub.connect();
     const second = hub.connect();
-    const accepted: IEnrollmentChannel[] = [];
+    const accepted = Promise.withResolvers<IEnrollmentChannel>();
+    // A taken offer gets a connection at once, so their number tells without waiting for an answer.
+    const connect = vi.fn(loadDataChannel);
     const listener = listenForEnrollment({
       relay: listenerRelay,
       inbound: EXISTING,
       outbound: JOINER,
-      onChannel: (channel) => accepted.push(channel),
+      loadDataChannel: connect,
+      onChannel: accepted.resolve,
     });
     try {
-      const one = await dialEnrollment({ relay: first, inbound: JOINER, outbound: EXISTING });
-      const other = await dialEnrollment({
-        relay: second,
-        inbound: JOINER,
-        outbound: EXISTING,
-        connectTimeoutMs: 1_500,
-      }).catch((e: unknown) => e);
-      expect((other as EnrollmentLinkError).reason).toBe('timeout');
-      expect(accepted).toHaveLength(1);
+      const [one] = await Promise.all([
+        dialEnrollment({ relay: first, inbound: JOINER, outbound: EXISTING }),
+        accepted.promise,
+      ]);
+      const offered = new Promise<void>((resolve) => {
+        listenerRelay.onMessage((_topic, data) => {
+          if ((data as { kind?: string }).kind === 'offer') resolve();
+        });
+      });
+      const other = dialEnrollment({ relay: second, inbound: JOINER, outbound: EXISTING }).catch(
+        (e: unknown) => e,
+      );
+      await offered;
+      await vi.runOnlyPendingTimersAsync();
+      expect(((await other) as EnrollmentLinkError).reason).toBe('timeout');
+      expect(connect).toHaveBeenCalledTimes(1);
       one.close();
     } finally {
       listener.close();

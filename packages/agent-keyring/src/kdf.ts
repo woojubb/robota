@@ -13,12 +13,16 @@ export interface IScryptParameters {
   readonly p: number;
 }
 
-/** The cost a new passphrase slot is written with (OWASP's scrypt baseline, ~128 MiB, ~160 ms). */
+/**
+ * The cost a new passphrase slot is written with unless its maker chooses one (OWASP's scrypt
+ * baseline, ~128 MiB, ~160 ms).
+ */
 export const DEFAULT_SCRYPT_PARAMETERS: IScryptParameters = { N: 2 ** 17, r: 8, p: 1 };
 
 /**
- * The cost range an unlock accepts. The floor stops a hostile keyring from downgrading the work
- * factor; the ceiling stops one from making unlock allocate gigabytes or run for minutes. The file
+ * The cost range of a passphrase slot, the same for one that is written and one that is read. The
+ * floor stops a hostile keyring, or the host that writes one, from downgrading the work factor; the
+ * ceiling stops a keyring from making unlock allocate gigabytes or run for minutes. The file
  * is writable by every program of the user, so the memory a keyring may ask for is capped at 512 MiB
  * (four times the default) however N and r are combined. All of it is checked before any key
  * derivation starts.
@@ -35,21 +39,27 @@ export const SCRYPT_BOUNDS = {
 const SCRYPT_BLOCK_BYTES = 128;
 const SCRYPT_MEMORY_HEADROOM_BYTES = 1024 * 1024;
 
+/** Refuses a cost outside {@link SCRYPT_BOUNDS}, naming the bound it breaks. */
 export function assertScryptParametersInBounds(parameters: IScryptParameters): void {
   const { N, r, p } = parameters;
-  const nInBounds =
-    Number.isInteger(N) &&
-    N >= SCRYPT_BOUNDS.minN &&
-    N <= SCRYPT_BOUNDS.maxN &&
-    (N & (N - 1)) === 0;
-  const rInBounds = Number.isInteger(r) && r >= SCRYPT_BOUNDS.minR && r <= SCRYPT_BOUNDS.maxR;
-  const memoryInBounds = SCRYPT_BLOCK_BYTES * r * N <= SCRYPT_BOUNDS.maxMemoryBytes;
-  if (!nInBounds || !rInBounds || !memoryInBounds || p !== SCRYPT_BOUNDS.p) {
-    throw new KeyringError(
-      'kdf-parameters-out-of-bounds',
-      'A passphrase slot requests scrypt parameters outside the accepted range.',
-    );
+  const { minN, maxN, minR, maxR, maxMemoryBytes } = SCRYPT_BOUNDS;
+  if (!Number.isInteger(N) || N < minN || N > maxN || (N & (N - 1)) !== 0) {
+    throw costOutOfBounds(`N must be a power of two from ${minN} to ${maxN}`);
   }
+  if (!Number.isInteger(r) || r < minR || r > maxR) {
+    throw costOutOfBounds(`r must be a whole number from ${minR} to ${maxR}`);
+  }
+  if (SCRYPT_BLOCK_BYTES * r * N > maxMemoryBytes) {
+    throw costOutOfBounds(`N and r together may take at most ${maxMemoryBytes} bytes`);
+  }
+  if (p !== SCRYPT_BOUNDS.p) throw costOutOfBounds(`p must be ${SCRYPT_BOUNDS.p}`);
+}
+
+function costOutOfBounds(bound: string): KeyringError {
+  return new KeyringError(
+    'kdf-parameters-out-of-bounds',
+    `The scrypt cost of a passphrase slot is out of bounds: ${bound}.`,
+  );
 }
 
 /**

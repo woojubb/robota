@@ -1,12 +1,13 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { makeCanonicalTempDir } from '../testing/canonical-temp-dir.js';
+import { linkDirectory } from '../testing/directory-link.js';
 import * as MainEntry from '../index.js';
 import * as NodeEntry from '../node.js';
 import { createNodeFrameworkHost } from '../node.js';
@@ -64,7 +65,7 @@ describe('createNodeFrameworkHost', () => {
   it('resolves symlinks to a real path and throws on a missing directory', () => {
     const workspace = join(root, 'ws');
     mkdirSync(workspace);
-    symlinkSync(workspace, join(root, 'alias'));
+    linkDirectory(workspace, join(root, 'alias'));
     expect(host.canonicalizePath?.(join(root, 'alias'))).toBe(workspace);
     expect(() => host.canonicalizePath?.(join(root, 'missing'))).toThrow();
   });
@@ -73,7 +74,7 @@ describe('createNodeFrameworkHost', () => {
     const workspace = join(root, 'ws');
     mkdirSync(workspace);
     execFileSync('git', ['init', '--quiet', workspace], { stdio: 'ignore' });
-    symlinkSync(workspace, join(root, 'alias'));
+    linkDirectory(workspace, join(root, 'alias'));
     for (const spelled of [workspace, join(root, 'alias')]) {
       const { worktreeRoot } = createNodeWorkspaceIdentityResolver().resolve(spelled);
       expect(host.canonicalizePath?.(spelled)).toBe(worktreeRoot);
@@ -83,13 +84,16 @@ describe('createNodeFrameworkHost', () => {
 
   it('builds a workspace resolver that follows symlinks and refuses a path that leaves the root', () => {
     const workspace = join(root, 'ws');
+    const outside = join(root, 'outside');
     mkdirSync(workspace);
+    mkdirSync(outside);
     writeFileSync(join(workspace, 'note.txt'), 'note');
-    writeFileSync(join(root, 'secret'), 'secret');
-    symlinkSync(join(root, 'secret'), join(workspace, 'link'));
+    writeFileSync(join(outside, 'secret'), 'secret');
+    linkDirectory(outside, join(workspace, 'link'));
     const resolve = host.createWorkspacePathResolver?.(workspace);
     expect(resolve?.(undefined, 'note.txt')).toBe(join(workspace, 'note.txt'));
     expect(resolve?.(undefined, 'link')).toBeUndefined();
+    expect(resolve?.(undefined, 'link/secret')).toBeUndefined();
   });
 
   it('reads the process environment by name', () => {
@@ -105,7 +109,7 @@ describe('createNodeFrameworkHost', () => {
     await host.files?.async.writeFile(file, 'async', 'utf8');
     expect(await host.files?.async.readFile(file, 'utf8')).toBe('async');
     mkdirSync(join(root, 'inside'));
-    symlinkSync(root, join(root, 'inside', 'out'));
+    linkDirectory(root, join(root, 'inside', 'out'));
     expect(host.files?.isPathInside(root, join(root, 'inside'))).toBe(true);
     expect(host.files?.isPathInside(join(root, 'inside'), join(root, 'a.txt'))).toBe(false);
     expect(

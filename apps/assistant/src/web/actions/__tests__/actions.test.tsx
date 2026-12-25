@@ -61,13 +61,10 @@ describe('a mail that waits', () => {
 
   it('is sent once however often it is pressed', async () => {
     let arrive = (_action: IActionView): void => undefined;
-    const { calls } = show(
-      action('waiting'),
-      () => new Promise<IActionView>((resolve) => (arrive = resolve)),
-    );
+    const answer = new Promise<IActionView>((resolve) => (arrive = resolve));
+    const { calls } = show(action('waiting'), () => answer);
     press('Send');
     press('Send');
-    await vi.waitFor(() => expect(calls).toHaveLength(1));
     arrive(action('doing'));
     expect(await screen.findByText('Sending.')).toBeTruthy();
     expect(screen.queryByRole('button')).toBeNull();
@@ -81,9 +78,8 @@ describe('a mail that waits', () => {
     press('Change');
     write('Subject', 'Saturday');
     press('Send');
-    await vi.waitFor(() =>
-      expect(calls[0]?.body).toEqual({ approve: true, letter: { ...letter, subject: 'Saturday' } }),
-    );
+    expect(await screen.findByText('Sending.')).toBeTruthy();
+    expect(calls[0]?.body).toEqual({ approve: true, letter: { ...letter, subject: 'Saturday' } });
   });
 
   it('can be put back as it was', async () => {
@@ -93,7 +89,8 @@ describe('a mail that waits', () => {
     press('Undo changes');
     expect(document.body.textContent).toContain(letter.body);
     press('Send');
-    await vi.waitFor(() => expect(calls[0]?.body).toEqual({ approve: true }));
+    expect(await screen.findByText('Sending.')).toBeTruthy();
+    expect(calls[0]?.body).toEqual({ approve: true });
   });
 
   it('says at the field what keeps it from being sent', () => {

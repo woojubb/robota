@@ -88,6 +88,30 @@ export const DEFAULT_UNAUTHENTICATED_LIMITS: IUnauthenticatedLimits = {
   totalPerSecond: 2_000,
 };
 
+/** What became of one datagram: it was answered, relayed, or dropped for the reason named. */
+export type TTurnDatagramOutcome =
+  | 'answered'
+  | 'relayed'
+  /** It does not parse, or lacks what its kind has to carry. */
+  | 'malformed'
+  /** A message the server has no use for: an answer, or an indication other than Send. */
+  | 'unsupported'
+  /** Nobody authenticated the request, and its answer would have been larger than it. */
+  | 'would-amplify'
+  /** The request's source has had its {@link IUnauthenticatedLimits.perSourcePerSecond}. */
+  | 'source-rate'
+  /** {@link IUnauthenticatedLimits.totalPerSecond} are answered. */
+  | 'total-rate'
+  | 'no-allocation'
+  | 'no-channel'
+  | 'no-permission'
+  /** The peer it is for is this server's own listening socket. */
+  | 'own-socket'
+  /** The owner has had its {@link ITurnQuotas.bytesPerSecondPerOwner}. */
+  | 'byte-quota'
+  /** The server closed before the request was answered. */
+  | 'closed';
+
 export interface ITurnServerOptions {
   /** The address the server and its relayed sockets bind (default every IPv4 interface). */
   readonly host?: string;
@@ -124,8 +148,14 @@ export interface ITurnServerOptions {
    */
   readonly allowPeer?: (address: string) => boolean;
   readonly now?: () => number;
-  /** A socket failed; the server keeps running. */
+  /** A socket, the handling of a request or `onDatagram` failed; the server keeps running. */
   readonly onError?: (error: Error) => void;
+  /**
+   * Called once for every datagram the server or a relayed socket received, when it has been
+   * handled. A dropped datagram is told to nobody else. A request whose handling failed goes to
+   * `onError` instead.
+   */
+  readonly onDatagram?: (outcome: TTurnDatagramOutcome) => void;
 }
 
 const DEFAULT_LIFETIME_SECONDS = 600;
@@ -407,17 +437,30 @@ export class TurnServer {
   private receive(data: Buffer, rinfo: RemoteInfo): void {
     if (this.closed) return;
     if (isChannelData(data)) {
-      this.fromClientChannel(data, rinfo);
+      this.report(this.fromClientChannel(data, rinfo));
       return;
     }
     const message = decodeStun(data);
-    if (message === undefined) return;
-    if (message.cls === StunClass.Indication) {
-      if (message.method === StunMethod.Send) this.fromClientSend(message, rinfo);
-      return;
+    if (message === undefined) {
+      this.report('malformed');
+    } else if (message.cls === StunClass.Request) {
+      this.request(message, rinfo)
+        .then((outcome) => this.report(outcome))
+        .catch((error: unknown) => this.options.onError?.(asError(error)));
+    } else if (message.cls === StunClass.Indication && message.method === StunMethod.Send) {
+      this.report(this.fromClientSend(message, rinfo));
+    } else {
+      this.report('unsupported');
     }
-    if (message.cls !== StunClass.Request) return;
-    this.request(message, rinfo).catch((error: unknown) => this.options.onError?.(asError(error)));
+  }
+
+  /** Tell the observer. It only watches: when it throws, the relay goes on. */
+  private report(outcome: TTurnDatagramOutcome): void {
+    try {
+      this.options.onDatagram?.(outcome);
+    } catch (error) {
+      this.options.onError?.(asError(error));
+    }
   }
 
   private send(data: Buffer, to: ITransportAddress): void {
@@ -493,18 +536,18 @@ export class TurnServer {
     cls: TStunClass,
     minimumAnswerBytes: number,
     attrs: () => { type: number; value: Buffer }[],
-  ): void {
+  ): TTurnDatagramOutcome {
     const now = this.now();
     // Refuse requests that can never carry an answer before retaining any attacker-selected key.
-    if (request.raw.length < minimumAnswerBytes) return;
+    if (request.raw.length < minimumAnswerBytes) return 'would-amplify';
     // Check an existing source before doing nonce/HMAC and encoding work. A new source stays
     // allocation-free until its answer is known to fit the anti-amplification boundary below.
     const existing = this.answerBuckets.get(to.address);
     const source = existing ?? { tokens: this.limits.perSourcePerSecond, at: now };
-    if (!refill(source, this.limits.perSourcePerSecond, now)) return;
+    if (!refill(source, this.limits.perSourcePerSecond, now)) return 'source-rate';
     const total = (this.answerBudget ??= { tokens: this.limits.totalPerSecond, at: now });
     // The global budget is allocation-free: once exhausted, new source identities retain nothing.
-    if (!refill(total, this.limits.totalPerSecond, now)) return;
+    if (!refill(total, this.limits.totalPerSecond, now)) return 'total-rate';
     // Charge every attempt that can reach nonce/HMAC generation, even when the encoded response is
     // later rejected by the anti-amplification boundary. Otherwise a deliberately undersized request
     // gets unlimited cryptographic work without ever spending an answer token.
@@ -512,10 +555,11 @@ export class TurnServer {
     const response = encodeStun(request.method, cls, request.transactionId, attrs(), {
       fingerprint: false,
     });
-    if (response.length > request.raw.length) return;
+    if (response.length > request.raw.length) return 'would-amplify';
     if (existing === undefined) this.answerBuckets.set(to.address, source);
     source.tokens -= 1;
     this.send(response, to);
+    return 'answered';
   }
 
   /** An error answer to an unauthenticated request; the reason phrase is left empty to keep it small. */
@@ -525,8 +569,8 @@ export class TurnServer {
     code: number,
     extraBytes = 0,
     extra: () => { type: number; value: Buffer }[] = () => [],
-  ): void {
-    this.answerUnauthenticated(
+  ): TTurnDatagramOutcome {
+    return this.answerUnauthenticated(
       request,
       to,
       StunClass.Error,
@@ -535,9 +579,13 @@ export class TurnServer {
     );
   }
 
-  private challenge(request: IStunMessage, to: ITransportAddress, code: 401 | 438): void {
+  private challenge(
+    request: IStunMessage,
+    to: ITransportAddress,
+    code: 401 | 438,
+  ): TTurnDatagramOutcome {
     const paddedRealmBytes = Math.ceil(Buffer.byteLength(this.realm) / 4) * 4;
-    this.refuseUnauthenticated(request, to, code, 4 + paddedRealmBytes + 4 + 16, () => [
+    return this.refuseUnauthenticated(request, to, code, 4 + paddedRealmBytes + 4 + 16, () => [
       { type: StunAttr.Realm, value: Buffer.from(this.realm) },
       { type: StunAttr.Nonce, value: Buffer.from(this.nonce(to)) },
     ]);
@@ -545,7 +593,7 @@ export class TurnServer {
 
   /**
    * Authenticate a request. On an existing allocation only its own username and key count;
-   * otherwise the caller's authorization is asked. `undefined`: already answered with an error.
+   * otherwise the caller's authorization is asked. Refused, it is what became of the request.
    */
   private async authenticate(
     request: IStunMessage,
@@ -553,36 +601,30 @@ export class TurnServer {
     allocation: IAllocation | undefined,
   ): Promise<
     | { readonly auth: ITurnAuthorization; readonly key: Buffer; readonly username: string }
-    | undefined
+    | TTurnDatagramOutcome
   > {
     const integrity = attribute(request, StunAttr.MessageIntegrity);
     if (integrity === undefined) {
-      this.challenge(request, client, 401);
-      return undefined;
+      return this.challenge(request, client, 401);
     }
     const username = attribute(request, StunAttr.Username)?.toString('utf8');
     const realm = attribute(request, StunAttr.Realm)?.toString('utf8');
     const nonce = attribute(request, StunAttr.Nonce)?.toString('utf8');
     if (username === undefined || realm === undefined || nonce === undefined) {
-      this.refuseUnauthenticated(request, client, 400);
-      return undefined;
+      return this.refuseUnauthenticated(request, client, 400);
     }
     if (realm !== this.realm) {
-      this.challenge(request, client, 401);
-      return undefined;
+      return this.challenge(request, client, 401);
     }
     if (!this.nonceValid(nonce, client)) {
-      this.challenge(request, client, 438);
-      return undefined;
+      return this.challenge(request, client, 438);
     }
     if (allocation !== undefined) {
       if (username !== allocation.username) {
-        this.refuseUnauthenticated(request, client, 441);
-        return undefined;
+        return this.refuseUnauthenticated(request, client, 441);
       }
       if (!verifyIntegrity(request, allocation.integrityKey)) {
-        this.challenge(request, client, 401);
-        return undefined;
+        return this.challenge(request, client, 401);
       }
       return {
         auth: { owner: allocation.owner, password: '' },
@@ -597,11 +639,10 @@ export class TurnServer {
       // allow-fallback: an authorization that cannot be answered refuses, like an unknown username
       auth = undefined;
     }
-    if (this.closed) return undefined;
+    if (this.closed) return 'closed';
     const key = auth === undefined ? undefined : longTermKey(username, this.realm, auth.password);
     if (auth === undefined || key === undefined || !verifyIntegrity(request, key)) {
-      this.challenge(request, client, 401);
-      return undefined;
+      return this.challenge(request, client, 401);
     }
     return { auth, key, username };
   }
@@ -612,20 +653,22 @@ export class TurnServer {
       .filter((type) => type < 0x8000 && !UNDERSTOOD.has(type));
   }
 
-  private async request(request: IStunMessage, rinfo: RemoteInfo): Promise<void> {
+  private async request(request: IStunMessage, rinfo: RemoteInfo): Promise<TTurnDatagramOutcome> {
     const client: ITransportAddress = { address: rinfo.address, port: rinfo.port };
     if (request.method === StunMethod.Binding) {
       const addressBytes = isIPv4(client.address) ? 8 : 20;
-      this.answerUnauthenticated(
+      return this.answerUnauthenticated(
         request,
         client,
         StunClass.Success,
         20 + 4 + addressBytes,
         () => [
-          { type: StunAttr.XorMappedAddress, value: encodeXorAddress(client, request.transactionId) },
+          {
+            type: StunAttr.XorMappedAddress,
+            value: encodeXorAddress(client, request.transactionId),
+          },
         ],
       );
-      return;
     }
     const known: number[] = [
       StunMethod.Allocate,
@@ -634,8 +677,7 @@ export class TurnServer {
       StunMethod.ChannelBind,
     ];
     if (!known.includes(request.method)) {
-      this.refuseUnauthenticated(request, client, 400);
-      return;
+      return this.refuseUnauthenticated(request, client, 400);
     }
     const held = this.allocations.get(clientKey(client));
     const existing = this.live(held) ? held : undefined;
@@ -646,15 +688,18 @@ export class TurnServer {
     ) {
       // A retransmission of the request that made the allocation; like any unauthenticated answer,
       // never larger than what asked for it.
-      if (existing.response.length <= request.raw.length) this.send(existing.response, client);
-      return;
+      if (existing.response.length > request.raw.length) return 'would-amplify';
+      this.send(existing.response, client);
+      return 'answered';
     }
     const authenticated = await this.authenticate(request, client, existing);
-    if (authenticated === undefined) return;
+    if (typeof authenticated === 'string') return authenticated;
     // Only what MESSAGE-INTEGRITY covers counts: anyone on the path can append after it.
     await this.authenticatedRequest(integrityProtected(request), client, authenticated);
+    return this.closed ? 'closed' : 'answered';
   }
 
+  /** Serve an authenticated request. Every one is answered, with a success or an error. */
   private async authenticatedRequest(
     request: IStunMessage,
     client: ITransportAddress,
@@ -774,7 +819,7 @@ export class TurnServer {
       channelsByPeer: new Map(),
       response: Buffer.alloc(0),
     };
-    socket.on('message', (data, rinfo) => this.fromPeer(allocation, data, rinfo));
+    socket.on('message', (data, rinfo) => this.report(this.fromPeer(allocation, data, rinfo)));
     socket.on('error', (error) => this.options.onError?.(error));
     this.allocations.set(allocation.key, allocation);
     allocation.response = this.reply(
@@ -967,40 +1012,45 @@ export class TurnServer {
     return false;
   }
 
-  private fromClientSend(message: IStunMessage, rinfo: RemoteInfo): void {
+  private fromClientSend(message: IStunMessage, rinfo: RemoteInfo): TTurnDatagramOutcome {
     const allocation = this.allocations.get(clientKey(rinfo));
-    if (!this.live(allocation)) return;
+    if (!this.live(allocation)) return 'no-allocation';
     const peerValue = attribute(message, StunAttr.XorPeerAddress);
     const data = attribute(message, StunAttr.Data);
-    if (peerValue === undefined || data === undefined) return;
+    if (peerValue === undefined || data === undefined) return 'malformed';
     const peer = decodeXorAddress(peerValue, message.transactionId);
-    if (peer === undefined || !this.permitted(allocation, peer.address)) return;
-    if (this.isServerItself(peer)) return;
-    if (!this.spend(allocation.owner, data.length)) return;
+    if (peer === undefined) return 'malformed';
+    if (!this.permitted(allocation, peer.address)) return 'no-permission';
+    if (this.isServerItself(peer)) return 'own-socket';
+    if (!this.spend(allocation.owner, data.length)) return 'byte-quota';
     allocation.socket.send(data, peer.port, peer.address);
+    return 'relayed';
   }
 
-  private fromClientChannel(data: Buffer, rinfo: RemoteInfo): void {
+  private fromClientChannel(data: Buffer, rinfo: RemoteInfo): TTurnDatagramOutcome {
     const allocation = this.allocations.get(clientKey(rinfo));
-    if (!this.live(allocation)) return;
+    if (!this.live(allocation)) return 'no-allocation';
     const frame = decodeChannelData(data);
-    if (frame === undefined) return;
+    if (frame === undefined) return 'malformed';
     const channel = allocation.channelsByNumber.get(frame.channel);
-    if (channel === undefined || channel.expiresAt <= this.now()) return;
-    if (!this.permitted(allocation, channel.peer.address)) return;
-    if (this.isServerItself(channel.peer)) return;
-    if (!this.spend(allocation.owner, frame.payload.length)) return;
+    if (channel === undefined || channel.expiresAt <= this.now()) return 'no-channel';
+    if (!this.permitted(allocation, channel.peer.address)) return 'no-permission';
+    if (this.isServerItself(channel.peer)) return 'own-socket';
+    if (!this.spend(allocation.owner, frame.payload.length)) return 'byte-quota';
     allocation.socket.send(frame.payload, channel.peer.port, channel.peer.address);
+    return 'relayed';
   }
 
-  private fromPeer(allocation: IAllocation, data: Buffer, rinfo: RemoteInfo): void {
-    if (this.allocations.get(allocation.key) !== allocation || !this.live(allocation)) return;
-    if (!this.permitted(allocation, rinfo.address)) return;
-    if (!this.spend(allocation.owner, data.length)) return;
+  private fromPeer(allocation: IAllocation, data: Buffer, rinfo: RemoteInfo): TTurnDatagramOutcome {
+    if (this.allocations.get(allocation.key) !== allocation || !this.live(allocation)) {
+      return 'no-allocation';
+    }
+    if (!this.permitted(allocation, rinfo.address)) return 'no-permission';
+    if (!this.spend(allocation.owner, data.length)) return 'byte-quota';
     const channel = allocation.channelsByPeer.get(clientKey(rinfo));
     if (channel !== undefined && channel.expiresAt > this.now()) {
       this.send(encodeChannelData(channel.number, data), allocation.client);
-      return;
+      return 'relayed';
     }
     const transactionId = randomBytes(12);
     this.send(
@@ -1013,6 +1063,7 @@ export class TurnServer {
       ]),
       allocation.client,
     );
+    return 'relayed';
   }
 
   private remove(allocation: IAllocation): void {

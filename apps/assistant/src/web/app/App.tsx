@@ -1,5 +1,12 @@
 /** The page of a signed-in person, and the way to it: is there a session, and what does it hold. */
-import { Component, useCallback, useEffect, useState, type ReactNode } from 'react';
+import {
+  Component,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  type ReactNode,
+} from 'react';
 
 import { LOCALES, type ISessionView, type IStart, type TLocale } from '../../shared/contract';
 import { words } from '../messages/app';
@@ -98,7 +105,8 @@ function Stages() {
     await settle({ person, pushKey, call: callAs(person) }).catch(() => undefined);
   }, []);
   useEffect(() => void open(), [open]);
-  useEffect(() => {
+  // Before the page is seen: one that says there is no connection already waits for it to come back.
+  useLayoutEffect(() => {
     if (stage.name === 'desk') return undefined;
     document.title = fill(t.title, { screen: t.signIn, name: t.name });
     if (stage.name !== 'away') return undefined;

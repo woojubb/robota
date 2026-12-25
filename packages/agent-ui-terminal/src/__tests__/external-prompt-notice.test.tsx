@@ -14,8 +14,7 @@ import ExternalPromptNotice, {
   EXTERNAL_PROMPT_NOTICE,
   EXTERNAL_PROMPT_REVIEW_THRESHOLD,
 } from '../external-prompt-notice.js';
-
-const delay = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 20));
+import { mount, press } from './helpers/ink-input.js';
 
 describe('externalPromptNotice', () => {
   it('labels a prompt, escalates a long one, and says nothing about an empty composer', () => {
@@ -51,7 +50,7 @@ describe('ExternalPromptNotice', () => {
 describe('the prefill is consumed once, and the label belongs to that text', () => {
   it('seeds the composer, tells the controller, and drops the label once the text changes', async () => {
     const consume = vi.fn();
-    const { lastFrame, stdin } = render(
+    const { lastFrame, stdin } = await mount(
       <InputArea
         onSubmit={vi.fn()}
         isDisabled={false}
@@ -60,22 +59,20 @@ describe('the prefill is consumed once, and the label belongs to that text', () 
         externalPromptOrigin
       />,
     );
-    await delay();
     expect(lastFrame()).toContain('from a link');
     expect(lastFrame()).toContain(EXTERNAL_PROMPT_NOTICE);
     expect(consume).toHaveBeenCalledTimes(1);
 
     // The user edits: what is in the composer is no longer what the link supplied, so the
     // provenance line goes with it. A label that outlived the text would mark the user's own words.
-    stdin.write('!');
-    await delay();
+    await press(stdin, '!');
     expect(lastFrame()).toContain('from a link!');
     expect(lastFrame() ?? '').not.toContain(EXTERNAL_PROMPT_NOTICE);
   });
 
   it('does not re-seed on the handoff remount, after the controller dropped the value', async () => {
     const consume = vi.fn();
-    const remounted = render(
+    const remounted = await mount(
       <InputArea
         onSubmit={vi.fn()}
         isDisabled={false}
@@ -84,16 +81,13 @@ describe('the prefill is consumed once, and the label belongs to that text', () 
         externalPromptOrigin
       />,
     );
-    await delay();
     expect(remounted.lastFrame() ?? '').not.toContain(EXTERNAL_PROMPT_NOTICE);
     expect(consume).not.toHaveBeenCalled();
   });
 
   it('never labels a prompt the user typed themselves', async () => {
-    const { lastFrame, stdin } = render(<InputArea onSubmit={vi.fn()} isDisabled={false} />);
-    await delay();
-    stdin.write('my own prompt');
-    await delay();
+    const { lastFrame, stdin } = await mount(<InputArea onSubmit={vi.fn()} isDisabled={false} />);
+    await press(stdin, 'my own prompt');
     expect(lastFrame()).toContain('my own prompt');
     expect(lastFrame() ?? '').not.toContain(EXTERNAL_PROMPT_NOTICE);
   });

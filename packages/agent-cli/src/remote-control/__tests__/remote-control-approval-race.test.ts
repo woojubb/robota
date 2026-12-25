@@ -31,12 +31,18 @@ async function pendingFirstPair(lateCarrierCleanup = false) {
   };
   const answer = deferred<boolean>();
   const cleanup = deferred<void>();
+  // Each settles from the call to the double it names, so nothing here guesses how long it takes.
+  const asked = deferred<void>();
+  const finished = deferred<void>();
+  const paired = deferred<void>();
+  const enrollmentOffered = deferred<void>();
   let approvalSignal: AbortSignal | undefined;
   const approve = vi.fn((_request: ICapabilityApprovalRequest, signal?: AbortSignal) => {
     approvalSignal = signal;
+    asked.resolve();
     return answer.promise;
   });
-  const approvalFinished = vi.fn();
+  const approvalFinished = vi.fn(() => finished.resolve());
   const bridge = {
     attach: vi.fn(),
     detach: vi.fn(),
@@ -44,19 +50,18 @@ async function pendingFirstPair(lateCarrierCleanup = false) {
     onClientMessage: vi.fn(),
     setDriverId: vi.fn(),
   };
-  const accepted = vi.fn();
+  const accepted = vi.fn(() => paired.resolve());
   const rejected = vi.fn();
-  const frames: { t?: string }[] = [];
   const waiting: TPairingFrame[] = [];
   let device: ReturnType<typeof startPairingHandshake> | undefined;
   let secret = '';
   const carrier = fakeCarrier((data) => {
-      const frame = JSON.parse(data) as { t?: string };
-      frames.push(frame);
-      if (frame.t === 'pair-nonce' || frame.t === 'pair-confirm') {
-        if (device) device.onFrame(frame as TPairingFrame);
-        else waiting.push(frame as TPairingFrame);
-      }
+    const frame = JSON.parse(data) as { t?: string };
+    if (frame.t === 'enroll-key') enrollmentOffered.resolve();
+    if (frame.t === 'pair-nonce' || frame.t === 'pair-confirm') {
+      if (device) device.onFrame(frame as TPairingFrame);
+      else waiting.push(frame as TPairingFrame);
+    }
   });
   const session = createTestInteractiveSession();
   const controller = new RemoteControlController({
@@ -119,23 +124,23 @@ async function pendingFirstPair(lateCarrierCleanup = false) {
     },
   });
   await controller.enable();
-  await vi.waitFor(() => expect(carrier.ready()).toBe(true));
+  await carrier.opened;
   device = startPairingHandshake(runtime.cryptoContext, {
     secret,
     role: 'responder',
     localFingerprint: 'BB:BB',
     remoteFingerprint: 'AA:AA',
     send: (frame) => carrier.receive(JSON.stringify(frame)),
-    timeoutMs: 1000,
   });
   for (const frame of waiting.splice(0)) device.onFrame(frame);
   await device.result;
-  await vi.waitFor(() => expect(frames.some((f) => f.t === 'enroll-key')).toBe(true));
+  await enrollmentOffered.promise;
   const deviceKeys = await generateIdentityKeyPair(false);
   const deviceSpki = await exportPublicKey(deviceKeys.publicKey);
   const deviceId = await deriveIdentityId(deviceSpki);
   carrier.receive(JSON.stringify({ t: 'enroll-key', spki: deviceSpki }));
-  await vi.waitFor(() => expect(approve).toHaveBeenCalledOnce());
+  await asked.promise;
+  expect(approve).toHaveBeenCalledOnce();
   expect(approve.mock.calls[0]?.[0].deviceId).toBe(deviceId);
   expect(store.get(deviceId)).toBeUndefined();
   const heldFrame = JSON.stringify({ type: 'get-messages' });
@@ -152,6 +157,8 @@ async function pendingFirstPair(lateCarrierCleanup = false) {
     deviceId,
     heldFrame,
     approvalFinished,
+    approvalDone: finished.promise,
+    paired: paired.promise,
     approvalSignal: () => approvalSignal,
   };
 }
@@ -161,7 +168,8 @@ describe('controller and actual pairing gate approval race', () => {
     const f = await pendingFirstPair();
     try {
       f.answer.resolve(true);
-      await vi.waitFor(() => expect(f.accepted).toHaveBeenCalledOnce());
+      await f.paired;
+      expect(f.accepted).toHaveBeenCalledOnce();
       expect(f.store.get(f.deviceId)).toBeDefined();
       expect(f.bridge.attach).toHaveBeenCalledOnce();
       expect(f.bridge.onClientMessage).toHaveBeenCalledWith(f.heldFrame);
@@ -177,7 +185,9 @@ describe('controller and actual pairing gate approval race', () => {
       try {
         expect(f.controller.revokeDevice(f.deviceId)).toBe(false);
         f.answer.resolve(true);
-        await vi.waitFor(() => expect(f.approvalFinished).toHaveBeenCalledOnce());
+        await f.approvalDone;
+        expect(f.approvalFinished).toHaveBeenCalledOnce();
+        // The gate acts on the verdict in microtasks alone, all of which run before this turn.
         await new Promise<void>((resolve) => setImmediate(resolve));
         expect(f.accepted).not.toHaveBeenCalled();
         expect(f.bridge.attach).not.toHaveBeenCalled();
@@ -198,29 +208,46 @@ describe('controller and actual pairing gate approval race', () => {
 /** Drive the installed transport's native boundary while exercising its real pairing gate. */
 function fakeCarrier(send: (data: string) => void) {
   let inbound: ((message: string) => void) | undefined;
+  const opened = deferred<void>();
   let onDescription: ((sdp: string, type: string) => void) | undefined;
   let onState: ((state: string) => void) | undefined;
   const PeerConnection = function () {
     return {
       close: () => {},
-      setLocalDescription: (type: string) => queueMicrotask(() => onDescription?.('a=fingerprint:sha-256 AA:AA', type)),
+      setLocalDescription: (type: string) =>
+        queueMicrotask(() => onDescription?.('a=fingerprint:sha-256 AA:AA', type)),
       setRemoteDescription: () => onState?.('connected'),
       remoteFingerprint: () => ({ value: 'BB:BB', algorithm: 'sha-256' }),
       addRemoteCandidate: () => {},
-      onStateChange: (callback: (state: string) => void) => { onState = callback; },
-      onLocalDescription: (callback: (sdp: string, type: string) => void) => { onDescription = callback; },
+      onStateChange: (callback: (state: string) => void) => {
+        onState = callback;
+      },
+      onLocalDescription: (callback: (sdp: string, type: string) => void) => {
+        onDescription = callback;
+      },
       onLocalCandidate: () => {},
       onDataChannel: () => {},
       createDataChannel: () => ({
-        close: () => {}, sendMessage: (data: string) => { send(data); return true; },
-        isOpen: () => true, bufferedAmount: () => 0, onOpen: () => {}, onClosed: () => {}, onError: () => {},
-        onMessage: (callback: (message: string) => void) => { inbound = callback; },
+        close: () => {},
+        sendMessage: (data: string) => {
+          send(data);
+          return true;
+        },
+        isOpen: () => true,
+        bufferedAmount: () => 0,
+        onOpen: () => {},
+        onClosed: () => {},
+        onError: () => {},
+        onMessage: (callback: (message: string) => void) => {
+          inbound = callback;
+          opened.resolve();
+        },
       }),
     };
   } as unknown as IDataChannelModule['PeerConnection'];
   return {
     module: { PeerConnection },
-    ready: () => inbound !== undefined,
+    opened: opened.promise,
     receive: (message: string) => {
       if (!inbound) throw new Error('The data channel is not ready.');
       inbound(message);

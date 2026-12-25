@@ -1,22 +1,19 @@
 import React from 'react';
-import { render } from 'ink-testing-library';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   createLoopCommandEntry,
   createRemoteControlCommandEntry,
 } from '@robota-sdk/agent-product/command';
+import { IME_SUBMIT_DEFER_MS } from '../flows/defer-submit.js';
 import InputArea from '../InputArea.js';
 import { KeybindingsProvider } from '../keybindings/keybindings-context.js';
 import { parseKeybindingsDocument } from '../keybindings/keybinding-registry.js';
+import { driveClock, mount, passTime, press } from './helpers/ink-input.js';
 
 import type { IInputAreaHistorySearch } from '../hooks/useInputAreaHistorySearch.js';
 import type { IKeybindingsSource } from '../keybindings/node-keybindings-source.js';
 import type { ITuiCommandQueryPort } from '../tui-app-channel-port.js';
-
-async function tick(ms = 25): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, ms));
-}
 
 function source(
   bindings: Record<string, Record<string, string>> = {
@@ -41,29 +38,29 @@ function source(
 }
 
 describe('InputArea contextual keybindings', () => {
+  beforeEach(driveClock);
+
   it('uses the same chord for autocomplete accept and then chat submit without double execution', async () => {
     const onSubmit = vi.fn();
     const commandQueryPort: ITuiCommandQueryPort = {
       getCommands: () => [{ name: 'help', description: 'Show help', source: 'test' }],
       getSubcommands: () => [],
     };
-    const { stdin, lastFrame } = render(
+    const { stdin, lastFrame } = await mount(
       <KeybindingsProvider source={source()}>
         <InputArea onSubmit={onSubmit} isDisabled={false} commandQueryPort={commandQueryPort} />
       </KeybindingsProvider>,
     );
-    await tick();
-    stdin.write('/he');
-    await tick();
+    await press(stdin, '/he');
     expect(lastFrame()).toContain('/help');
     expect(lastFrame()).toContain('Ctrl+J Submit');
 
-    stdin.write('\r\n');
-    await tick();
+    await press(stdin, '\r\n');
+    await passTime(IME_SUBMIT_DEFER_MS);
     expect(onSubmit).not.toHaveBeenCalled();
 
-    stdin.write('\r\n');
-    await tick(50);
+    await press(stdin, '\r\n');
+    await passTime(IME_SUBMIT_DEFER_MS);
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(onSubmit).toHaveBeenCalledWith('/help');
   });
@@ -86,7 +83,7 @@ describe('InputArea contextual keybindings', () => {
         getSubcommands: (parent) =>
           parent === 'other' ? otherChildren : parent === name ? (entry.subcommands ?? []) : [],
       };
-      const { stdin, lastFrame } = render(
+      const { stdin, lastFrame } = await mount(
         <KeybindingsProvider source={source()}>
           <InputArea
             initialValue="/other "
@@ -96,23 +93,19 @@ describe('InputArea contextual keybindings', () => {
           />
         </KeybindingsProvider>,
       );
-      await tick();
 
-      stdin.write('\x1b[B\x1b[B'); // select index 2 under /other
-      await tick();
+      await press(stdin, '\x1b[B\x1b[B'); // select index 2 under /other
       expect(lastFrame()).toContain('> third');
-      stdin.write('\x1b'); // dismiss so the text editor owns the next key
-      await tick();
-      stdin.write('\x15'); // Ctrl+U clears the current line
-      stdin.write(`/${name} `);
-      await tick();
+      await press(stdin, '\x1b'); // dismiss so the text editor owns the next key
+      await press(stdin, '\x15'); // Ctrl+U clears the current line
+      await press(stdin, `/${name} `);
       expect(lastFrame()).toContain(`> ${firstAction}`);
 
-      stdin.write('\r\n');
-      await tick();
+      await press(stdin, '\r\n');
+      await passTime(IME_SUBMIT_DEFER_MS);
       expect(onSubmit).not.toHaveBeenCalled();
-      stdin.write('\r\n');
-      await tick(50);
+      await press(stdin, '\r\n');
+      await passTime(IME_SUBMIT_DEFER_MS);
       expect(onSubmit).toHaveBeenCalledWith(`/${name} ${firstAction}`);
     },
   );
@@ -135,7 +128,7 @@ describe('InputArea contextual keybindings', () => {
       sessionId: 's1',
       project: '/p',
     };
-    const { stdin, lastFrame } = render(
+    const { stdin, lastFrame } = await mount(
       <KeybindingsProvider
         source={source({
           'chat-input': { 'history-search': 'ctrl+o' },
@@ -145,17 +138,13 @@ describe('InputArea contextual keybindings', () => {
         <InputArea onSubmit={onSubmit} isDisabled={false} historySearch={historySearch} />
       </KeybindingsProvider>,
     );
-    await tick();
-    stdin.write('\x12'); // the default ctrl+r no longer opens it
-    await tick();
+    await press(stdin, '\x12'); // the default ctrl+r no longer opens it
     expect(lastFrame()).not.toContain('(reverse-i-search)');
-    stdin.write('\x0f'); // ctrl+o
-    await tick();
+    await press(stdin, '\x0f'); // ctrl+o
     expect(lastFrame()).toContain('(reverse-i-search)');
     expect(lastFrame()).toContain('Ctrl+X Run');
     expect(lastFrame()).toContain('Ctrl+G Close');
-    stdin.write('\x18'); // ctrl+x
-    await tick();
+    await press(stdin, '\x18'); // ctrl+x
     expect(onSubmit).toHaveBeenCalledWith('rotate the staging secrets');
   });
 });

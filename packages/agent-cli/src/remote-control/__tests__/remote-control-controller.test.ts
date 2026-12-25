@@ -230,25 +230,16 @@ describe('RemoteControlController', () => {
 
   it('stop withdraws enable without waiting for an unresponsive identity reader', async () => {
     const identity = deferred<IHostIdentity>();
-    const settled = vi.fn();
     const { deps, registered } = makeDeps({
       trustedDeviceStore: emptyStore(),
       loadHostIdentity: () => identity.promise,
     });
     const controller = new RemoteControlController(deps);
-    const enabling = controller.enable().then(settled);
-    try {
-      await controller.stop();
-      await vi.waitFor(
-        () => expect(settled).toHaveBeenCalledWith(expect.stringMatching(/cancelled/i)),
-        { timeout: 100 },
-      );
-      expect(registered).toHaveLength(0);
-    } finally {
-      identity.resolve(syntheticIdentity());
-      await enabling;
-      await controller.stop();
-    }
+    const enabling = controller.enable();
+    await controller.stop();
+    // The identity is still unresolved: an enable that waited for it would never settle.
+    expect(await enabling).toMatch(/cancelled/i);
+    expect(registered).toHaveLength(0);
   });
 
   it('a transport construction failure releases its already allocated signaling', async () => {
@@ -342,20 +333,19 @@ describe('RemoteControlController', () => {
     const controller = new RemoteControlController(deps);
     await controller.enable();
     hooks.onPairingFailed?.();
-    await new Promise((r) => setTimeout(r, 0)); // let the detached async teardown run to completion
     expect(transport.stop).toHaveBeenCalledTimes(1);
     expect(signaling.close).toHaveBeenCalledTimes(1);
     expect(controller.getStatus()).toEqual({ state: 'off' });
   });
 
   it('a start() failure resets to off and reports to the operator (not swallowed)', async () => {
-    const reportError = vi.fn();
+    const reported = deferred<string>();
+    const reportError = vi.fn(reported.resolve);
     const { deps, transport } = makeDeps({ reportError });
     transport.start.mockRejectedValue(new Error('WebRTC unavailable'));
     const controller = new RemoteControlController(deps);
     await controller.enable();
-    await Promise.resolve(); // let the detached start().catch run
-    await Promise.resolve();
+    await reported.promise;
     expect(reportError).toHaveBeenCalledWith(
       expect.stringMatching(/failed to start.*WebRTC unavailable/i),
     );
@@ -363,14 +353,14 @@ describe('RemoteControlController', () => {
   });
 
   it('in secure mode refuses to start the transport, says why and returns to off', async () => {
-    const reportError = vi.fn();
+    const reported = deferred<string>();
+    const reportError = vi.fn(reported.resolve);
     const { deps, transport } = makeDeps({ reportError });
     overrideProductSecureMode(deps.productRuntime, true);
     const { secure } = SECURE_SURFACES['remote-control'];
     const controller = new RemoteControlController(deps);
     await controller.enable();
-    await Promise.resolve(); // let the detached start().catch run
-    await Promise.resolve();
+    await reported.promise; // the refusal, which comes in place of a start
     expect(transport.start).not.toHaveBeenCalled();
     expect(reportError).toHaveBeenCalledWith(
       `Remote control failed to start: ${secure.admit === 'none' ? secure.reason : ''}`,

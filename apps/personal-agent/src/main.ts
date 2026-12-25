@@ -37,7 +37,9 @@ import { createUnitActivity } from './base/unit/activity.js';
 import { registryUrlFrom } from './connectors/catalog-source.js';
 import { clientMetadataUrlFrom } from './connectors/client-metadata-url.js';
 import { ensureEnvFile, openInEditor, withEnvFile } from './settings/env-file.js';
+import type { IUnitActivityOptions } from './base/unit/activity.js';
 import type { IMaintenanceChannel } from './base/unit/maintenance-channel.js';
+import type { IStopSettle } from './base/unit/maintenance-control.js';
 import type { IMaintenanceSettings } from './base/unit/maintenance-settings.js';
 import {
   DEFAULT_GUI_PORT,
@@ -64,6 +66,10 @@ export interface IMainOptions {
    * Absent, the real channel is bound on the contract's port. An unmanaged unit never binds one.
    */
   readonly bindMaintenance?: (settings: IMaintenanceSettings) => Promise<IMaintenanceChannel>;
+  /** What the gate of a managed unit's work waits on; its real pause and lease timers when absent. */
+  readonly unitActivity?: IUnitActivityOptions;
+  /** How a managed unit's stop waits for work still in flight; a few seconds when absent. */
+  readonly stopSettle?: IStopSettle;
 }
 
 const bindMaintenance = (settings: IMaintenanceSettings): Promise<IMaintenanceChannel> =>
@@ -214,6 +220,7 @@ export async function main(
       merged,
       managedProvider,
       channel,
+      mainOptions,
     });
   } finally {
     await channel?.close();
@@ -228,11 +235,20 @@ interface IRunAgentOptions {
   readonly merged: Record<string, string | undefined>;
   readonly managedProvider: ReturnType<typeof providerFromLaunchEnvironment>;
   readonly channel: IMaintenanceChannel | undefined;
+  readonly mainOptions: IMainOptions;
 }
 
 /** Starts the agent and serves it until the process is told to stop. */
 async function runAgent(options: IRunAgentOptions): Promise<number> {
-  const { flags: values, stateDir, environment, merged, managedProvider, channel } = options;
+  const {
+    flags: values,
+    stateDir,
+    environment,
+    merged,
+    managedProvider,
+    channel,
+    mainOptions,
+  } = options;
   const profile = managedProvider ?? loadConfig(stateDir).provider;
   if (profile === undefined) {
     process.stderr.write('No provider is configured. Run `personal-agent configure` first.\n');
@@ -270,7 +286,7 @@ async function runAgent(options: IRunAgentOptions): Promise<number> {
     managedProvider === undefined ? merged : environment,
   );
   const contextWindow = resolveContextWindow(undefined, serving.provider, profile.model);
-  const activity = channel === undefined ? undefined : createUnitActivity();
+  const activity = channel === undefined ? undefined : createUnitActivity(mainOptions.unitActivity);
   const capabilities = createPersonalCapabilities({
     stateDir,
     environment: merged,
@@ -313,6 +329,7 @@ async function runAgent(options: IRunAgentOptions): Promise<number> {
         closeBrowser: () => capabilities.browser.close(),
         checkpointSessions: () => local.checkpoint(),
         releaseSessions: () => local.releaseSessions(),
+        ...(mainOptions.stopSettle !== undefined && { settle: mainOptions.stopSettle }),
       }),
     );
   }

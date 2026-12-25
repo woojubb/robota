@@ -57,8 +57,9 @@ is, when to lock, what each link standing may do and how link messages travel st
 - A wrong credential and a tampered slot are indistinguishable to the caller.
 - Slot wrapping authenticates the format version, the slot id and the slot type, and nothing else.
   In particular it does not authenticate the sealing public key.
-- A stored key-derivation cost is checked against fixed bounds before any derivation runs, so editing
-  the file can neither downgrade the work factor nor make unlock allocate without limit.
+- A key-derivation cost, stored in the file or chosen by the host for a new slot, is checked against
+  the same fixed bounds before any derivation runs, so neither an edited file nor a host can take the
+  work factor below the floor or make unlock allocate without limit.
 - The keyring document has a fixed schema. Unknown fields (including any attach public key), unknown
   slot types and non-canonical encodings are refused rather than ignored; an unknown version is its
   own error. Parsing builds fresh values from validated primitives, so prototype-shaped input is
@@ -123,8 +124,9 @@ is, when to lock, what each link standing may do and how link messages travel st
 - **`node:crypto` only, AES-GCM and scrypt.** ChaCha20-Poly1305 and Argon2 are missing on Bun or Node
   22, and a native module would break the cross-runtime guarantee and the install surface. These are
   the strongest primitives every supported runtime provides.
-- **Cost parameters live in the slot and are bounded at unlock.** Storing them lets the default cost
-  rise without breaking old keyrings; the bounds stop a hostile file from using that freedom.
+- **Cost parameters live in the slot and are bounded at every use.** Storing them lets the default
+  cost rise without breaking old keyrings and lets a host on small hardware choose a lower one; the
+  bounds stop a hostile file, or such a host, from using that freedom to make guessing cheap.
 - **The recovery key is derived with HKDF, not scrypt.** It is random and high-entropy, so stretching
   adds latency and no strength.
 - **One label per derived key.** The sealing keypair, the attach keypair and the authorship key come

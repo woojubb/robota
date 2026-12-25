@@ -207,6 +207,11 @@ export interface IDeviceHandshakeController {
   readonly result: Promise<IDeviceHandshakeResult>;
   /** Feed one inbound frame exactly as received. Never throws. */
   onFrame(frame: unknown): void;
+  /**
+   * Resolves once every frame fed so far has been handled to its end. `result` can settle while a
+   * frame is still being worked on; this says when that work is over. Never rejects.
+   */
+  idle(): Promise<void>;
 }
 
 type TListKind = 'roster' | 'revocation' | 'signingKeyRevocation';
@@ -732,5 +737,6 @@ export function startDeviceHandshake(
       }
       queue = queue.then(() => handle(decoded.frame)).catch((error: unknown) => fail(error));
     },
+    idle: () => queue,
   };
 }

@@ -3,9 +3,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { encodeEntry, readTar, TAR_TRAILER } from '../archive/tar.js';
 import { parseSubnetPool } from '../config.js';
 import { ContainerRuntime } from '../runtime/container/backend.js';
-import { EngineClient } from '../runtime/container/engine-client.js';
 import type { IUnitSpec } from '../runtime/port.js';
 import { TEST_IMAGE_ID, TEST_MAINTENANCE_KEY, unitSpecFor } from '../runtime/testing/contract.js';
+import { manualClock, untimedEngine } from './container-test-clock.js';
 import { FakeEngine } from './fake-engine.js';
 import { cleanTempDirs } from './harness.js';
 
@@ -32,13 +32,12 @@ async function stoppedWithState(): Promise<{ fake: FakeEngine; runtime: Containe
   fake.resolvConf = 'nameserver 192.0.2.53\n';
   engines.push(fake);
   const runtime = new ContainerRuntime({
-    engine: new EngineClient({ endpoint: fake.endpoint, timeoutMs: 2_000 }),
+    engine: untimedEngine(fake),
     installId: INSTALL,
     subnetPool: POOL as Exclude<typeof POOL, string>,
     guardImage: 'guard:test',
     maintenanceKey: TEST_MAINTENANCE_KEY,
-    readyTimeoutMs: 500,
-    pollMs: 5,
+    ...manualClock(),
   });
   await runtime.provision(spec());
   await runtime.start(spec(), {});

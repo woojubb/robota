@@ -14,6 +14,13 @@ export function cleanupTestProductRuntimes(): void {
   temporaryRoots.splice(0).forEach((directory) => rmSync(directory, { recursive: true, force: true }));
 }
 
+// The homes made here are removed here: after the test file when a test runner loads this module
+// (each file loads its own copy, and this hook runs after the file's own), otherwise when the script
+// or child process ends. Removal is tried once, so a process still writing into a home is reported.
+const { afterAll } = globalThis as { afterAll?: (hook: () => void) => void };
+if (afterAll) afterAll(cleanupTestProductRuntimes);
+else process.once('exit', cleanupTestProductRuntimes);
+
 /** Synthetic identity and isolated roots; never loads the operator's environment or state. */
 export function createTestProductEnvironment(label = 'test-product'): Record<string, string> {
   return {

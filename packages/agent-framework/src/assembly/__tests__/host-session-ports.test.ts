@@ -4,13 +4,14 @@
  * its host lends, wherever it builds one. A member the host leaves out stays out. These cases watch
  * what reaches the real `Session` constructor.
  */
-import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { makeCanonicalTempDir } from '../../testing/canonical-temp-dir.js';
+import { linkDirectory } from '../../testing/directory-link.js';
 import { createSession } from '../create-session.js';
 import { createSubagentSession } from '../create-subagent-session.js';
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
@@ -71,9 +72,11 @@ beforeEach(() => {
   workspace = join(root, 'ws');
   mkdirSync(workspace);
   writeFileSync(join(workspace, 'note.txt'), 'note');
-  writeFileSync(join(root, 'secret'), 'secret');
-  symlinkSync(join(root, 'secret'), join(workspace, 'link'));
-  symlinkSync(workspace, join(root, 'alias'));
+  const outside = join(root, 'outside');
+  mkdirSync(outside);
+  writeFileSync(join(outside, 'secret'), 'secret');
+  linkDirectory(outside, join(workspace, 'link'));
+  linkDirectory(workspace, join(root, 'alias'));
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
@@ -90,6 +93,7 @@ function expectNodePorts(options: ISessionOptions): void {
   // Symlinks are followed, as the gate's read-only check requires.
   expect(options.resolveInWorkspace?.(undefined, 'note.txt')).toBe(join(workspace, 'note.txt'));
   expect(options.resolveInWorkspace?.(undefined, 'link')).toBeUndefined();
+  expect(options.resolveInWorkspace?.(undefined, 'link/secret')).toBeUndefined();
   expect(options.canonicalizePath?.(join(root, 'alias'))).toBe(workspace);
   // A directory that is gone is an error, as it always was for the snapshot and journal checks.
   expect(() => options.canonicalizePath?.(join(root, 'missing'))).toThrow();

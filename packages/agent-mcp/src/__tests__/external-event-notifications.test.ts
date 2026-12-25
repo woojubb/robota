@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import * as agentMcp from '../index.js';
 import { openMcpSession } from '../client/session.js';
 import { admitHttpEndpoint, constructStreamableHttpTransport } from '../client/transport.js';
+import { HANG_ONLY_TIMEOUTS } from './fixtures/session-timeouts.js';
 import { startMockMcpServer } from './mock-mcp-server.js';
 
 import type { IMockMcpServer } from './mock-mcp-server.js';
@@ -22,7 +23,7 @@ async function openSession(server: IMockMcpServer): Promise<IMCPSession> {
   return openMcpSession({
     serverId: 'chat',
     transport: constructStreamableHttpTransport(admission.admitted),
-    timeouts: { startupMs: 2_000, perCallMs: 2_000 },
+    timeouts: HANG_ONLY_TIMEOUTS,
   });
 }
 

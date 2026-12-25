@@ -45,6 +45,17 @@ function open(port: Partial<ITurnPort>, limitNote?: ReactNode) {
   return { container, thread: container.querySelector('.thread')! };
 }
 
+/** Asks something that gets lost, and lets the second pass after which it is sent again by itself. */
+async function askAndRest() {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Hours?' }));
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
 describe('Conversation', () => {
   beforeEach(browserGaps);
   afterEach(cleanup);
@@ -158,8 +169,8 @@ describe('Conversation', () => {
       .mockReturnValueOnce(new Promise((resolve) => (second = resolve)));
     const { container } = open({ say });
     const spoken = () => container.querySelector('[aria-live]')?.textContent;
-    fireEvent.click(screen.getByRole('button', { name: 'Hours?' }));
-    await screen.findByText(en.errors.rate_limited, undefined, { timeout: 3_000 });
+    await askAndRest();
+    expect(screen.getByText(en.errors.rate_limited)).toBeTruthy();
 
     const box = screen.getByLabelText(en.chat.composerLabel);
     fireEvent.change(box, { target: { value: 'And on Sunday?' } });
@@ -184,8 +195,8 @@ describe('Conversation', () => {
     const say = vi.fn<ITurnPort['say']>().mockRejectedValue(new CallError('rate_limited'));
     say.mockRejectedValueOnce(new CallError('offline'));
     const { container } = open({ say });
-    fireEvent.click(screen.getByRole('button', { name: 'Hours?' }));
-    await screen.findByText(en.errors.rate_limited, undefined, { timeout: 3_000 });
+    await askAndRest();
+    expect(screen.getByText(en.errors.rate_limited)).toBeTruthy();
     const box = screen.getByLabelText(en.chat.composerLabel);
     fireEvent.change(box, { target: { value: 'And on Sunday?' } });
     fireEvent.click(screen.getByRole('button', { name: en.chat.send }));

@@ -17,8 +17,12 @@ const NO_ROOM = [
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Resolves to `answered`, or to the code of a refusal for want of room; throws when nobody can be answered. */
-export async function askGuide(site, slug, { every = 2_000, within = TURN_TIMEOUT_MS } = {}) {
-  const deadline = Date.now() + within;
+export async function askGuide(
+  site,
+  slug,
+  { every = 2_000, within = TURN_TIMEOUT_MS, now = Date.now, sleep = pause } = {},
+) {
+  const deadline = now() + within;
   const said = {
     method: 'POST',
     // A browser sends the origin of its own page; this stands in for one.
@@ -53,15 +57,15 @@ export async function askGuide(site, slug, { every = 2_000, within = TURN_TIMEOU
     if (NO_ROOM.includes(refused) && !tooOften) return refused;
     if (status < 500 && !body.status && !tooOften)
       throw new Error(`the guide agent refused: ${refused}`);
-    if (Date.now() >= deadline)
+    if (now() >= deadline)
       throw new Error(
         `the guide agent did not answer in time, with ${errors} errors: ${refused ?? body.status ?? status}`,
       );
-    if (status >= 500 || tooOften) await pause(every);
+    if (status >= 500 || tooOften) await sleep(every);
   }
 }
 
-/** Resolves to what was seen; throws when a visitor could not be answered. */
+/** Resolves to what was seen; throws when a visitor could not be answered. `times` as for `askGuide`. */
 export async function checkLive(site, times) {
   const page = await (await fetchSite(`${site}/`)).text();
   const guides = /<meta name="desk-guide" content="([^"]*)"/u.exec(page)?.[1]?.split(' ') ?? [];

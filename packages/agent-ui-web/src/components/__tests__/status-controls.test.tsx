@@ -9,7 +9,7 @@
  */
 import { render } from '../../testing/product-provider.js';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { StatusRow } from '../StatusControls.js';
 
@@ -452,5 +452,23 @@ describe('StatusRow — context indicator', () => {
     const indicator = screen.getByLabelText('context 24,000 tokens used');
     expect(indicator.textContent).toBe('24,000 tokens');
     expect(indicator.textContent).not.toMatch(/NaN|%/);
+  });
+
+  it('groups the token count in English when the machine has another default locale', () => {
+    const native = Number.prototype.toLocaleString;
+    const german = vi.spyOn(Number.prototype, 'toLocaleString').mockImplementation(function (
+      this: number,
+      locales,
+      options,
+    ) {
+      return native.call(this, locales ?? 'de-DE', options);
+    });
+    onTestFinished(() => german.mockRestore());
+    expect((24000).toLocaleString()).toBe('24.000');
+
+    render(<StatusRow {...baseProps({ status: statusFor({ context: { usedTokens: 24000 } }) })} />);
+
+    const indicator = screen.getByLabelText('context 24,000 tokens used');
+    expect(indicator.textContent).toBe('24,000 tokens');
   });
 });

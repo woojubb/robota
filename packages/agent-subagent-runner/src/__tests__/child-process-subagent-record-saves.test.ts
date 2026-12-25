@@ -19,6 +19,7 @@ import { createTestArtifactSealer, openTestWriteGrant } from '@robota-sdk/agent-
 import { createUserSessionStore } from '@robota-sdk/agent-framework/node';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { followChildEnd } from '../child-process-subagent-end.js';
 import {
   followForkRecordSaves,
   reportRecordSaves,
@@ -113,7 +114,7 @@ function forkedParent(options: { readonly locked?: boolean } = {}) {
   return { dir, sealer, parent, child, lease, digestOnDisk, seenFresh };
 }
 
-type TFollow = Parameters<typeof followForkRecordSaves>[1];
+type TFollow = Parameters<typeof followForkRecordSaves>[2];
 
 /** A lease the follower can only end, recording that it did. */
 function stubLease(calls: string[] = []): TFollow['lease'] {
@@ -128,7 +129,8 @@ function follow(
   lease: TFollow['lease'] = stubLease(),
 ): TCountersignOutcome[] {
   const settled: TCountersignOutcome[] = [];
-  const follower = followForkRecordSaves(child as unknown as ChildProcess, {
+  const childProcess = child as unknown as ChildProcess;
+  const follower = followForkRecordSaves(childProcess, followChildEnd(childProcess), {
     sessionId: FORK_ID,
     lease,
     store,

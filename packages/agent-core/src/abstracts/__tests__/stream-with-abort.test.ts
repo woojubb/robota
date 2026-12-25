@@ -35,11 +35,14 @@ async function* fromArray<T>(items: T[]): AsyncGenerator<T> {
   }
 }
 
-function createHangingIterable(onReturn: () => void): AsyncIterable<string> {
+function createHangingIterable(onNext: () => void, onReturn: () => void): AsyncIterable<string> {
   return {
     [Symbol.asyncIterator](): AsyncIterator<string> {
       return {
-        next: () => new Promise<IteratorResult<string>>(() => {}),
+        next: () => {
+          onNext();
+          return new Promise<IteratorResult<string>>(() => {});
+        },
         return: () => {
           onReturn();
           return Promise.resolve({ done: true, value: '' });
@@ -93,10 +96,14 @@ describe('BaseAIProvider.streamWithAbort', () => {
   it('stops while waiting for the next stream item when signal aborts', async () => {
     const controller = new AbortController();
     let returned = false;
+    let reportWaiting!: () => void;
+    const waiting = new Promise<void>((resolve) => {
+      reportWaiting = resolve;
+    });
     const result: string[] = [];
     const consuming = (async (): Promise<void> => {
       for await (const item of provider.testStreamWithAbort(
-        createHangingIterable(() => {
+        createHangingIterable(reportWaiting, () => {
           returned = true;
         }),
         controller.signal,
@@ -105,14 +112,9 @@ describe('BaseAIProvider.streamWithAbort', () => {
       }
     })();
 
-    setTimeout(() => controller.abort(), 0);
-
-    await Promise.race([
-      consuming,
-      new Promise((_resolve, reject) =>
-        setTimeout(() => reject(new Error('stream abort did not settle')), 100),
-      ),
-    ]);
+    await waiting;
+    controller.abort();
+    await consuming;
 
     expect(result).toHaveLength(0);
     expect(returned).toBe(true);

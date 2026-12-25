@@ -1,6 +1,6 @@
 import { createIdentityContext } from '../identity/crypto-context.js';
 const testIdentity = createIdentityContext('test-product');
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { generatePairingSecret } from '../pairing.js';
 import { startPairingHandshake, type TPairingFrame } from '../handshake.js';
@@ -8,6 +8,14 @@ import { startPairingHandshake, type TPairingFrame } from '../handshake.js';
 const FP_A = 'AA:AA:AA:AA:AA:AA:AA:AA';
 const FP_B = 'BB:BB:BB:BB:BB:BB:BB:BB';
 const FP_M = 'CC:CC:CC:CC:CC:CC:CC:CC';
+
+// The deadline passes only when a case moves the clock, so real crypto never races it.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 /**
  * Wire two handshake controllers together through a `relay` function that may tamper with frames — models the
@@ -40,7 +48,6 @@ function pair(
     localFingerprint: fingerprints.aLocal,
     remoteFingerprint: fingerprints.aRemote,
     send: (frame) => deliver('a', frame),
-    timeoutMs: 2000,
   });
   controllers.b = startPairingHandshake(testIdentity, {
     secret: secret.b,
@@ -48,7 +55,6 @@ function pair(
     localFingerprint: fingerprints.bLocal,
     remoteFingerprint: fingerprints.bRemote,
     send: (frame) => deliver('b', frame),
-    timeoutMs: 2000,
   });
   return controllers as {
     a: ReturnType<typeof startPairingHandshake>;
@@ -92,7 +98,10 @@ describe('pairing handshake', () => {
       (from, frame) => ({ to: from, frame }),
     );
     // Both reject at nearly the same microtask — attach both handlers synchronously (see above).
-    await Promise.all([expect(a.result).rejects.toThrow(), expect(b.result).rejects.toThrow()]);
+    await Promise.all([
+      expect(a.result).rejects.toThrow(/channel-confirmation mismatch/),
+      expect(b.result).rejects.toThrow(/channel-confirmation mismatch/),
+    ]);
   });
 
   it('rejects when the peers hold different secrets', async () => {
@@ -116,6 +125,7 @@ describe('pairing handshake', () => {
       send: () => {}, // drop everything → no counterpart
       timeoutMs: 100,
     });
+    vi.advanceTimersByTime(100);
     await expect(a.result).rejects.toThrow(/timed out/);
   });
 });

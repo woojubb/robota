@@ -7,8 +7,8 @@
  * - `malformed-keyring` / `unsupported-version` — the keyring document is not a valid version-1
  *   document, or names a version this build does not know. `unsupported-version` also covers an
  *   unknown version byte on a sealed key, record or blob.
- * - `kdf-parameters-out-of-bounds` — a slot asks for a scrypt cost outside the accepted range; raised
- *   before any key derivation runs. `kdf-failed` means a key derivation or key generation could not
+ * - `kdf-parameters-out-of-bounds` — a slot, stored or about to be written, asks for a scrypt cost
+ *   outside the accepted range; raised before any key derivation runs. `kdf-failed` means a key derivation or key generation could not
  *   run on this host (for example memory, or a crypto build without the curve), with inputs that
  *   were in range.
  * - `empty-passphrase` / `invalid-recovery-key` — the credential has the wrong form; no key
