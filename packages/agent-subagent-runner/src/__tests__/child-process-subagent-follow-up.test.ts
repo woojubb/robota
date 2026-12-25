@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChildProcessSubagentRunner } from '../index.js';
 import { followFixtureSteps } from './fixture-steps.js';
 import { removeAfterChildren, temporaryDirectory } from './spawned-children.js';
-import { sourceWorkerEntry } from './worker-source-entry.js';
+import { NO_READY_LIMIT_MS, sourceWorkerEntry } from './worker-source-entry.js';
 
 import type { IProviderDefinition } from '@robota-sdk/agent-core';
 import type {
@@ -84,6 +84,7 @@ function startJob(environment: Record<string, string> = {}) {
   const runner = new ChildProcessSubagentRunner(createDeps(), {
     logSealing: 'plain',
     workerEntry: FOLLOW_WORKER,
+    handshakeBudgetMs: NO_READY_LIMIT_MS,
     env: { FOLLOW_FIXTURE_DIR: directory, ...environment },
     worktreeAdapter: NO_WORKTREES,
     providerDefinitions: TEST_PROVIDER_DEFINITIONS,

@@ -13,10 +13,9 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { hostname, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { readBootId, readPidNamespace } from '@robota-sdk/agent-core/node';
 import { changePassphrase, serializeKeyring, type IKeyring } from '@robota-sdk/agent-keyring';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -30,6 +29,15 @@ import { FIXTURE_PASSPHRASE, OTHER_PASSPHRASE, fixtureKeyring } from './helpers.
 
 const PERMISSIVE_UMASK = 0o022;
 const isWindows = process.platform === 'win32';
+
+/**
+ * The machines of these tests. The store is told which one it runs on, so what it makes of a lock or a
+ * temp file does not rest on what the system says of itself, or on how soon.
+ */
+const THIS_MACHINE: IMachineIdentity = { host: 'this-host', bootId: 'this-boot' };
+const OTHER_HOST: IMachineIdentity = { host: 'another-host', bootId: 'another-boot' };
+/** As on Windows, whose system names no boot. */
+const NO_KNOWN_BOOT: IMachineIdentity = { host: 'this-host' };
 
 let root: string;
 let previousUmask: number;
@@ -51,7 +59,7 @@ const mode = (path: string): number => statSync(path).mode & 0o7777;
 function storeFor(
   extra: Partial<Parameters<typeof createKeyringFileStore>[0]> = {},
 ): IKeyringStore {
-  return createKeyringFileStore({ path: keyringPath, root, ...extra });
+  return createKeyringFileStore({ path: keyringPath, root, machine: THIS_MACHINE, ...extra });
 }
 
 function refusal(action: () => unknown): KeyringStoreError {
@@ -302,7 +310,7 @@ describe('keyring store — saving', () => {
     const crashed = join(
       root,
       'secure',
-      `keyring.json.${deadPid()}-${ownTag()}-0000000000000000.tmp`,
+      `keyring.json.${deadPid()}-${tagOf(THIS_MACHINE)}-0000000000000000.tmp`,
     );
     // An earlier build's name says nothing about whose it is, so only its age lets it go.
     const legacy = join(root, 'secure', 'keyring.json.424242.tmp');
@@ -314,12 +322,6 @@ describe('keyring store — saving', () => {
     writeFileSync(unrelated, 'keep', { mode: 0o600 });
 
     storeFor().create(keyring);
-    if (readBootId() === undefined) {
-      // The pid is not trustworthy without a boot identity: leave the fresh file alone.
-      expect(existsSync(crashed)).toBe(true);
-      ageFile(crashed, 10 * 60_000);
-      storeFor().save(reordered(keyring), keyring);
-    }
     expect(existsSync(crashed)).toBe(false);
     expect(existsSync(legacy)).toBe(false);
     expect(existsSync(unrelated)).toBe(true);
@@ -359,19 +361,6 @@ function deadPid(): number {
 
 const lockPath = (): string => `${keyringPath}.lock`;
 
-/** This machine as the store reads it. */
-function thisMachine(): IMachineIdentity {
-  const bootId = readBootId();
-  const pidNamespace = readPidNamespace();
-  return {
-    host: hostname(),
-    ...(bootId === undefined ? {} : { bootId }),
-    ...(pidNamespace === undefined ? {} : { pidNamespace }),
-  };
-}
-
-const OTHER_HOST: IMachineIdentity = { host: 'another-host', bootId: 'another-boot' };
-
 function monotonicNowMs(): number {
   return Number(process.hrtime.bigint() / 1_000_000n);
 }
@@ -396,11 +385,8 @@ function ageFile(file: string, ms: number): void {
   utimesSync(file, at, at);
 }
 
-let cachedTag: string | undefined;
-
-/** The machine tag this store puts in its temp file names, seen during a real save. */
-function ownTag(): string {
-  if (cachedTag !== undefined) return cachedTag;
+/** The tag a store on `machine` puts in its temp file names, seen during a real save. */
+function tagOf(machine: IMachineIdentity): string {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'keyring-tag-')));
   const target = join(scratch, 'secure', 'keyring.json');
   let seen: string[] = [];
@@ -408,6 +394,7 @@ function ownTag(): string {
     createKeyringFileStore({
       path: target,
       root: scratch,
+      machine,
       durability: {
         syncFile: () => {
           seen = readdirSync(join(scratch, 'secure'));
@@ -421,7 +408,6 @@ function ownTag(): string {
     .map((name) => /^keyring\.json\.\d+-([0-9a-f]{12})-[0-9a-f]{16}\.tmp$/.exec(name)?.[1])
     .find(Boolean);
   if (tag === undefined) throw new Error(`no tagged temp file among ${seen.join(', ')}`);
-  cachedTag = tag;
   return tag;
 }
 
@@ -459,7 +445,7 @@ describe('keyring store — one writer at a time', () => {
   it('waits for a lock a live process holds, then refuses with busy and writes nothing', async () => {
     const { keyring } = await fixtureKeyring();
     writeKeyringFile(keyring);
-    const held = lockOf(process.pid, thisMachine());
+    const held = lockOf(process.pid, THIS_MACHINE);
     writeFileSync(lockPath(), held, { mode: 0o600 });
 
     const error = refusal(() => storeFor().save(reordered(keyring), keyring));
@@ -471,13 +457,22 @@ describe('keyring store — one writer at a time', () => {
   it('breaks a lock this machine holds whose process is gone, and leaves no lock behind', async () => {
     const { keyring } = await fixtureKeyring();
     writeKeyringFile(keyring);
-    writeFileSync(lockPath(), lockOf(deadPid(), thisMachine()), { mode: 0o600 });
-    if (readBootId() === undefined) {
-      expect(refusal(() => storeFor().save(reordered(keyring), keyring)).code).toBe('busy');
-      ageFile(lockPath(), 10 * 60_000);
-    }
+    writeFileSync(lockPath(), lockOf(deadPid(), THIS_MACHINE), { mode: 0o600 });
 
     storeFor().save(reordered(keyring), keyring);
+    expect(readFileSync(keyringPath, 'utf8')).toBe(serializeKeyring(reordered(keyring)));
+    expect(existsSync(lockPath())).toBe(false);
+  });
+
+  it('judges a lock by its age alone where the system names no boot, even its own of a process that is gone', async () => {
+    const { keyring } = await fixtureKeyring();
+    writeKeyringFile(keyring);
+    writeFileSync(lockPath(), lockOf(deadPid(), NO_KNOWN_BOOT), { mode: 0o600 });
+    const store = storeFor({ machine: NO_KNOWN_BOOT });
+
+    expect(refusal(() => store.save(reordered(keyring), keyring)).code).toBe('busy');
+    ageFile(lockPath(), 10 * 60_000);
+    store.save(reordered(keyring), keyring);
     expect(readFileSync(keyringPath, 'utf8')).toBe(serializeKeyring(reordered(keyring)));
     expect(existsSync(lockPath())).toBe(false);
   });
@@ -515,7 +510,7 @@ describe('keyring store — one writer at a time', () => {
     writeKeyringFile(keyring);
     const realNow = Date.now();
     for (const step of [60 * 60_000, -60 * 60_000]) {
-      for (const held of [lockOf(process.pid, thisMachine()), lockOf(process.pid, OTHER_HOST)]) {
+      for (const held of [lockOf(process.pid, THIS_MACHINE), lockOf(process.pid, OTHER_HOST)]) {
         writeFileSync(lockPath(), held, { mode: 0o600 });
         const clock = vi.spyOn(Date, 'now').mockReturnValue(realNow + step);
         try {
@@ -551,9 +546,10 @@ describe('keyring store — one writer at a time', () => {
     const { keyring } = await fixtureKeyring();
     writeKeyringFile(keyring);
     const dir = join(root, 'secure');
-    const gone = join(dir, `keyring.json.${deadPid()}-${ownTag()}-0000000000000000.tmp`);
+    const tag = tagOf(THIS_MACHINE);
+    const gone = join(dir, `keyring.json.${deadPid()}-${tag}-0000000000000000.tmp`);
     // The parent of this test process is alive: its temp file may be a save in progress.
-    const live = join(dir, `keyring.json.${process.ppid}-${ownTag()}-0000000000000000.tmp`);
+    const live = join(dir, `keyring.json.${process.ppid}-${tag}-0000000000000000.tmp`);
     // Another machine's pid is no process here, which says nothing about whether it is still writing.
     const elsewhereFresh = join(dir, `keyring.json.${deadPid()}-0123456789ab-0000000000000000.tmp`);
     const elsewhereOld = join(dir, `keyring.json.${deadPid()}-ba9876543210-0000000000000000.tmp`);
@@ -563,15 +559,28 @@ describe('keyring store — one writer at a time', () => {
     ageFile(elsewhereOld, 10 * 60_000);
 
     storeFor().save(reordered(keyring), keyring);
-    if (readBootId() === undefined) {
-      expect(existsSync(gone)).toBe(true);
-      ageFile(gone, 10 * 60_000);
-      storeFor().save(keyring, reordered(keyring));
-    }
     expect(existsSync(gone)).toBe(false);
     expect(existsSync(live)).toBe(true);
     expect(existsSync(elsewhereFresh)).toBe(true);
     expect(existsSync(elsewhereOld)).toBe(false);
+  });
+
+  it('sweeps a temp file only once it is old where the system names no boot, whoever wrote it', async () => {
+    const { keyring } = await fixtureKeyring();
+    writeKeyringFile(keyring);
+    const gone = join(
+      root,
+      'secure',
+      `keyring.json.${deadPid()}-${tagOf(NO_KNOWN_BOOT)}-0000000000000000.tmp`,
+    );
+    writeFileSync(gone, serializeKeyring(keyring), { mode: 0o600 });
+    const store = storeFor({ machine: NO_KNOWN_BOOT });
+
+    store.save(reordered(keyring), keyring);
+    expect(existsSync(gone)).toBe(true);
+    ageFile(gone, 10 * 60_000);
+    store.save(keyring, reordered(keyring));
+    expect(existsSync(gone)).toBe(false);
   });
 });
 

@@ -21,7 +21,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChildProcessSubagentRunner, createChildProcessSubagentRunnerFactory } from '../index.js';
 import { followFixtureSteps } from './fixture-steps.js';
 import { removeAfterChildren, spawnedChildren, temporaryDirectory } from './spawned-children.js';
-import { sourceWorkerEntry } from './worker-source-entry.js';
+import { NO_READY_LIMIT_MS, sourceWorkerEntry } from './worker-source-entry.js';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
 vi.mock('node:child_process', async (importOriginal) => {
@@ -268,6 +268,7 @@ describe('the transcript the parent reads is the one the child wrote', () => {
     const runner = new ChildProcessSubagentRunner(createDeps({ resumeSessionStore: store }), {
       logSealing: 'plain',
       workerEntry: FORK_WORKER,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       worktreeAdapter: NO_WORKTREES,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
       logsDir,
@@ -298,6 +299,7 @@ describe('the transcript the parent reads is the one the child wrote', () => {
     const runner = createChildProcessSubagentRunnerFactory({
       logSealing: 'plain',
       workerEntry: FORK_WORKER,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       worktreeAdapter: worktrees,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
       logsDir,
@@ -350,6 +352,7 @@ describe('a plain transcript pages by its display lines', () => {
     const runner = new ChildProcessSubagentRunner(createDeps(), {
       logSealing: 'plain',
       workerEntry: ECHO_WORKER,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       worktreeAdapter: NO_WORKTREES,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
       logsDir,
@@ -370,6 +373,7 @@ describe('a plain transcript pages by its display lines', () => {
     const missing = new ChildProcessSubagentRunner(createDeps(), {
       logSealing: 'plain',
       workerEntry: ECHO_WORKER,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       worktreeAdapter: NO_WORKTREES,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
       logsDir: temporaryDirectory('plain-pages-none-'),
@@ -395,6 +399,7 @@ describe('a sealing parent’s fork job', () => {
     const payloadPath = join(cwd, 'payload.json');
     const runner = new ChildProcessSubagentRunner(createDeps({ resumeSessionStore: store }), {
       workerEntry: ECHO_WORKER,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       env: { AGENT_FIXTURE_MODE: 'record-payload', AGENT_FIXTURE_PAYLOAD_PATH: payloadPath },
       worktreeAdapter: NO_WORKTREES,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
@@ -441,6 +446,7 @@ describe('a sealing parent’s fork job', () => {
     const { cwd, sealer, store } = lockedSealingParent();
     const { runner, prepare } = isolatedRunner(createDeps({ resumeSessionStore: store }), {
       workerEntry: ECHO_WORKER,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       env: {
         AGENT_FIXTURE_MODE: 'record-payload',
         AGENT_FIXTURE_PAYLOAD_PATH: join(cwd, 'p.json'),
@@ -552,6 +558,7 @@ describe('a sealing parent’s fork job', () => {
     const payloadPath = join(cwd, 'payload.json');
     const { runner, prepare } = isolatedRunner(createDeps({ resumeSessionStore: store }), {
       workerEntry: ECHO_WORKER,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       env: { AGENT_FIXTURE_MODE: 'record-payload', AGENT_FIXTURE_PAYLOAD_PATH: payloadPath },
       logSealing: { sealer },
     });
@@ -577,6 +584,7 @@ describe('a sealing parent’s fork job', () => {
     };
     const { runner, prepare } = isolatedRunner(createDeps({ resumeSessionStore: store }), {
       workerEntry: ECHO_WORKER,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       env: {
         AGENT_FIXTURE_MODE: 'record-payload',
         AGENT_FIXTURE_PAYLOAD_PATH: payloadPath,
@@ -618,6 +626,7 @@ describe('a sealing parent’s fork job', () => {
     store.save(forkRecord('session_fork_child', cwd), { handoff: true, provenance: 'owner' });
     const runner = new ChildProcessSubagentRunner(createDeps({ resumeSessionStore: store }), {
       workerEntry: SEALING_WORKER,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       worktreeAdapter: NO_WORKTREES,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
       logsDir,
@@ -655,6 +664,7 @@ describe('a child whose parent seals', () => {
     const cwd = temporaryDirectory('sealing-unbound-');
     const runner = new ChildProcessSubagentRunner(createDeps(), {
       workerEntry: SEALING_WORKER,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       env: { SEALING_FIXTURE_BIND: 'none' },
       worktreeAdapter: NO_WORKTREES,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
@@ -680,6 +690,7 @@ describe('a child whose parent seals', () => {
       const cwd = temporaryDirectory('sealing-misbound-');
       const runner = new ChildProcessSubagentRunner(createDeps(), {
         workerEntry: SEALING_WORKER,
+        handshakeBudgetMs: NO_READY_LIMIT_MS,
         env: { SEALING_FIXTURE_BIND: bind },
         worktreeAdapter: NO_WORKTREES,
         providerDefinitions: TEST_PROVIDER_DEFINITIONS,
@@ -704,6 +715,7 @@ describe('a child whose parent seals', () => {
     const listeners = new Set<() => void>();
     const runner = new ChildProcessSubagentRunner(createDeps(), {
       workerEntry: SEALING_WORKER,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       env: {
         SEALING_FIXTURE_BIND: 'stale',
         SEALING_FIXTURE_HOLD_UNTIL: marker,
@@ -739,6 +751,7 @@ describe('a child whose parent seals', () => {
     const listeners = new Set<() => void>();
     const runner = new ChildProcessSubagentRunner(createDeps(), {
       workerEntry: SEALING_WORKER,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       worktreeAdapter: NO_WORKTREES,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
       logsDir,
@@ -781,6 +794,7 @@ describe('a child whose parent seals', () => {
     store.save(forkRecord('session_fork_changed', cwd), { handoff: true });
     const runner = new ChildProcessSubagentRunner(createDeps({ resumeSessionStore: store }), {
       workerEntry: SEALING_WORKER,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       worktreeAdapter: NO_WORKTREES,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
       logSealing: { sealer: parent.sealer },
@@ -820,6 +834,7 @@ describe('a child whose parent seals', () => {
     const listeners = new Set<() => void>();
     const runner = new ChildProcessSubagentRunner(createDeps(), {
       workerEntry: SEALING_WORKER,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       env: { SEALING_FIXTURE_HOLD_UNTIL: marker },
       worktreeAdapter: NO_WORKTREES,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
@@ -870,6 +885,7 @@ describe('a child whose parent seals', () => {
     const runner = new ChildProcessSubagentRunner(createDeps({ resumeSessionStore: parentStore }), {
       logSealing: 'plain',
       workerEntry: SEALING_WORKER,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       worktreeAdapter: NO_WORKTREES,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
     });
@@ -895,6 +911,7 @@ describe('a child whose parent seals', () => {
       createDeps({ sandboxClient: snapshotting, sandboxType: 'fixture' }),
       {
         workerEntry: SEALING_WORKER,
+        handshakeBudgetMs: NO_READY_LIMIT_MS,
         env: {
           SEALING_FIXTURE_BIND: 'stale',
           SEALING_FIXTURE_RESTORE_UNTIL: marker,
@@ -949,6 +966,7 @@ describe('a job whose start cannot be sent', () => {
     };
     const runner = new ChildProcessSubagentRunner(createDeps(), {
       workerEntry: ECHO_WORKER,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       worktreeAdapter: NO_WORKTREES,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
       killGraceMs: 200,
