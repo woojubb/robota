@@ -269,7 +269,7 @@ describe('test-product daemon', () => {
     h.list.mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValue([daemonRow(STARTED)]);
     expect(await runDaemonCommand(['start', '--json'], h.options)).toBe(1);
     expect(h.launch).toHaveBeenCalledTimes(1);
-    expect(h.stop).toHaveBeenCalledWith(STARTED, h.options.root, GENERATION, { deadline: undefined });
+    expect(h.stop).toHaveBeenCalledWith(STARTED, h.options.root, GENERATION, { deadline: undefined, cleanup: true });
     expect(h.out()).toBe('');
     expect(h.err()).toBe('No connection.\n');
   });
@@ -279,10 +279,14 @@ describe('test-product daemon', () => {
     const h = harness([], { deadline: deadline.signal, connect: async () => { deadline.abort(); throw new Error('No connection.'); } });
     h.list.mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValue([daemonRow(STARTED)]);
     expect(await runDaemonCommand(['start', '--json'], h.options)).toBe(1);
-    const asked = h.list.mock.calls.map((call: readonly unknown[]) => (call[2] as { deadline?: AbortSignal }).deadline);
-    expect(asked).toEqual([deadline.signal, deadline.signal, undefined]);
+    const asked = h.list.mock.calls.map((call: readonly unknown[]) => {
+      const { deadline: until, cleanup } = call[2] as { deadline?: AbortSignal; cleanup?: boolean };
+      return { until, cleanup };
+    });
+    // What undoes the start has its own time beside a deadline that is up or nearly so.
+    expect(asked).toEqual([{ until: deadline.signal }, { until: deadline.signal }, { until: deadline.signal, cleanup: true }]);
     expect(h.launch).toHaveBeenCalledWith(workspace, expect.objectContaining({ deadline: deadline.signal }));
-    expect(h.stop).toHaveBeenCalledWith(STARTED, h.options.root, GENERATION, { deadline: undefined });
+    expect(h.stop).toHaveBeenCalledWith(STARTED, h.options.root, GENERATION, { deadline: deadline.signal, cleanup: true });
   });
 
   describe('concurrent starts in one workspace', () => {

@@ -1,4 +1,4 @@
-import { SecureWorkspaceRootFence, deadlineOfCleanup, openPreparedOwnerLink, secureWorkspaceRoot, withinDeadline } from '@robota-sdk/agent-local-host';
+import { SecureWorkspaceRootFence, openPreparedOwnerLink, secureWorkspaceRoot, withinDeadline } from '@robota-sdk/agent-local-host';
 
 import { MAX_EARLY_FRAMES, type ISupervisedAttachConnection } from './supervised-attach-client.js';
 
@@ -76,7 +76,7 @@ export async function openSecureAttach(options: {
       fence.close();
       return;
     }
-    const limit = () => ({ deadline: deadlineOfCleanup(deadline), defaultMs: 5_000, expired: 'Secure detach timed out.' });
+    const limit = { deadline, cleanup: true, defaultMs: 5_000, expired: 'Secure detach timed out.' };
     let failed = false;
     detaching = true;
     listeners.clear();
@@ -84,9 +84,9 @@ export async function openSecureAttach(options: {
     try {
       if (global) {
         link.revokeToCleanup();
-        await withinDeadline(link.lock('fault'), limit());
+        await withinDeadline(link.lock('fault'), limit);
       } else {
-        const answer = await withinDeadline(link.control({ command: 'owner-detach', fields: {} }), limit());
+        const answer = await withinDeadline(link.control({ command: 'owner-detach', fields: {} }), limit);
         if (answer.status !== 'detached') throw new Error('The runtime did not confirm owner detach.');
       }
     } catch {
@@ -96,7 +96,7 @@ export async function openSecureAttach(options: {
       link.close();
       fence.close();
     }
-    try { await withinDeadline(link.closed, limit()); }
+    try { await withinDeadline(link.closed, limit); }
     catch { failed = true; }
     if (failed) throw new Error('Secure detach could not confirm the runtime disposition.');
   }

@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { openOwnerHandover, serializeKeyring } from '@robota-sdk/agent-keyring';
-import { deadlineOfCleanup, proveWorkspaceDaemon, stopSupervisedSession } from '@robota-sdk/agent-local-host';
+import { proveWorkspaceDaemon, stopSupervisedSession } from '@robota-sdk/agent-local-host';
 import { expect, it, onTestFinished, vi } from 'vitest';
 
 import { createTestBinaryEnvironment, createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
@@ -129,8 +129,8 @@ secureIt('refuses forged daemon status relayed to either real runtime', async ({
     }
   } finally {
     owner.dispose();
-    if (ordinary) await stopSupervisedSession(ordinary.id, root, ordinary.generation, { deadline: deadlineOfCleanup(signal) });
-    if (daemon) await stopSupervisedSession(daemon.id, root, daemon.generation, { deadline: deadlineOfCleanup(signal) });
+    if (ordinary) await stopSupervisedSession(ordinary.id, root, ordinary.generation, { deadline: signal, cleanup: true });
+    if (daemon) await stopSupervisedSession(daemon.id, root, daemon.generation, { deadline: signal, cleanup: true });
   }
 });
 
@@ -216,6 +216,6 @@ secureIt('finds a real daemon despite forged public role or workspace', async ({
     }
   } finally {
     owner.dispose();
-    if (daemon) await stopSupervisedSession(daemon.id, root, daemon.generation, { deadline: deadlineOfCleanup(signal) });
+    if (daemon) await stopSupervisedSession(daemon.id, root, daemon.generation, { deadline: signal, cleanup: true });
   }
 });

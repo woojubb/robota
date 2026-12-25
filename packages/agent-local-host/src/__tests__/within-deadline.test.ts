@@ -39,6 +39,29 @@ describe('a wait for another process', () => {
     expect(await outcome).toEqual(new Error('The step took too long.'));
   });
 
+  it.each([
+    ['has passed', 0, 5_000],
+    ['is about to pass', 1, 5_000],
+    ['is further away than its default', 60_000, 60_000],
+  ])('has at least its default when it cleans up and the deadline %s', async (_name, passesAt, endsAt) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const deadline = new AbortController();
+    if (passesAt === 0) deadline.abort();
+    else setTimeout(() => deadline.abort(), passesAt);
+    const ended = vi.fn();
+    const outcome = withinDeadline(never, { ...LIMIT, deadline: deadline.signal, cleanup: true }).catch(
+      (error: unknown) => {
+        ended();
+        return error;
+      },
+    );
+    await vi.advanceTimersByTimeAsync(endsAt - 1);
+    expect(ended).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(ended).toHaveBeenCalledOnce();
+    expect(await outcome).toEqual(new Error('The step took too long.'));
+  });
+
   it('is over at once when the deadline has passed', async () => {
     await expect(
       withinDeadline(never, { ...LIMIT, deadline: AbortSignal.abort() }),

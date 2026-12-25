@@ -8,12 +8,14 @@ import {
   type IRegistration,
 } from './supervised-control-carrier.js';
 import { NODE_WAIT_CLOCK, type IWaitClock } from './wait-clock.js';
+import { watchLimit, type IStepDeadline } from './within-deadline.js';
 
 import type { TControlCommandName } from './control-access.js';
 import type { IControlChannel } from './windows-control-pipe.js';
 
 const MAX_STATUS_RESPONSE_BYTES = 32_768;
 const CONTROL_REQUEST_TIMEOUT_MS = 2_000;
+const EXIT_TIMEOUT_MS = 15_000;
 
 /** A peer that is there did not do its part in time, unlike one that refused or is gone. */
 export class SupervisedControlTimeoutError extends Error {
@@ -23,13 +25,8 @@ export class SupervisedControlTimeoutError extends Error {
   }
 }
 
-export interface ISupervisedControlDeadline {
-  /**
-   * Ends the wait for the peer in place of the default two seconds. It is the caller's own: with a
-   * signal that never fires, only an answer, a closed connection or a cancellation ends the wait.
-   */
-  readonly deadline?: AbortSignal;
-}
+/** The wait for the peer of a control connection has two seconds by default. */
+export type ISupervisedControlDeadline = IStepDeadline;
 
 /**
  * Calls `expired` once the peer of the control connection `channel` is out of time: the client's for
@@ -37,7 +34,7 @@ export interface ISupervisedControlDeadline {
  */
 export function watchControlDeadline(
   channel: IControlChannel,
-  deadline: AbortSignal | undefined,
+  { deadline, cleanup }: ISupervisedControlDeadline,
   expired: () => void,
 ): () => void {
   let judging: NodeJS.Immediate | undefined;
@@ -51,13 +48,10 @@ export function watchControlDeadline(
       channel.readArrived?.();
     });
   };
-  const timer = deadline === undefined ? setTimeout(judge, CONTROL_REQUEST_TIMEOUT_MS) : undefined;
-  if (deadline?.aborted) judge();
-  else deadline?.addEventListener('abort', judge, { once: true });
+  const stop = watchLimit({ deadline, cleanup, defaultMs: CONTROL_REQUEST_TIMEOUT_MS }, judge);
   return () => {
-    clearTimeout(timer);
+    stop();
     clearImmediate(judging);
-    deadline?.removeEventListener('abort', judge);
   };
 }
 
@@ -94,9 +88,9 @@ function isRegisteredLinuxZombie(pid: number, startedAt: string): boolean {
   }
 }
 
-function waitForConnection(socket: IControlChannel, deadline: AbortSignal | undefined): Promise<void> {
+function waitForConnection(socket: IControlChannel, limit: ISupervisedControlDeadline): Promise<void> {
   return new Promise((resolve, reject) => {
-    const unwatch = watchControlDeadline(socket, deadline, () => reject(new SupervisedControlTimeoutError()));
+    const unwatch = watchControlDeadline(socket, limit, () => reject(new SupervisedControlTimeoutError()));
     socket.once('connect', () => {
       unwatch();
       resolve();
@@ -111,14 +105,14 @@ function waitForConnection(socket: IControlChannel, deadline: AbortSignal | unde
 /** `onRest` receives whatever arrived after the line, for a connection that stays open. */
 function readLine(
   socket: IControlChannel,
-  deadline: AbortSignal | undefined,
+  limit: ISupervisedControlDeadline,
   maxBytes = MAX_CONTROL_FRAME_BYTES,
   onRest?: (rest: string) => void,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     let received = '';
     let done = false;
-    const unwatch = watchControlDeadline(socket, deadline, () => finish(() => reject(new SupervisedControlTimeoutError())));
+    const unwatch = watchControlDeadline(socket, limit, () => finish(() => reject(new SupervisedControlTimeoutError())));
     const finish = (action: () => void): void => {
       if (done) return;
       done = true;
@@ -190,23 +184,23 @@ export async function requestSupervisedControl(
   command: TControlCommand,
   options: ISupervisedControlRequestOptions = {},
 ): Promise<object> {
-  const { signal, deadline, fields = {} } = options;
+  const { signal, fields = {} } = options;
   const reserved = Object.keys(fields).find((name) => BOUND_REQUEST_KEYS.has(name));
   if (reserved !== undefined) {
     throw new Error(`Supervised session control field "${reserved}" is reserved: the request binds its own command, id and generation.`);
   }
   signal?.throwIfAborted();
-  if (deadline?.aborted) throw new SupervisedControlTimeoutError();
+  if (options.deadline?.aborted && options.cleanup !== true) throw new SupervisedControlTimeoutError();
   const socket = await connectControlSocket(directory, id, signal);
   const onAbort = (): void => { socket.destroy(new Error('Supervised session control aborted.')); };
   signal?.addEventListener('abort', onAbort, { once: true });
   try {
     signal?.throwIfAborted();
-    await waitForConnection(socket, deadline);
+    await waitForConnection(socket, options);
     signal?.throwIfAborted();
     socket.write(`${JSON.stringify({ command, id, generation, ...fields })}\n`);
     const response = JSON.parse(
-      await readLine(socket, deadline, command === 'status' || command === 'events-list'
+      await readLine(socket, options, command === 'status' || command === 'events-list'
         ? MAX_STATUS_RESPONSE_BYTES : MAX_CONTROL_FRAME_BYTES),
     ) as unknown;
     if (typeof response !== 'object' || response === null || !('id' in response) || response.id !== id ||
@@ -314,7 +308,7 @@ export async function lockSupervisedSession(
   }
 }
 
-/** The deadline of a stop also ends the wait for the exit, in place of the default fifteen seconds. */
+/** The deadline of a stop is also that of the wait for the exit, which has fifteen seconds by default. */
 export interface ISupervisedStopOptions extends ISupervisedControlDeadline {
   /** What the wait for the runtime's exit runs on. */
   readonly clock?: IWaitClock;
@@ -331,7 +325,7 @@ export async function stopSupervisedSession(
   options: ISupervisedStopOptions = {},
 ): Promise<void> {
   const { directory, record, generation } = verifyLiveOwner(root, id, expectedGeneration);
-  const response = await requestSupervisedControl(directory, id, generation, 'stop', { deadline: options.deadline });
+  const response = await requestSupervisedControl(directory, id, generation, 'stop', { deadline: options.deadline, cleanup: options.cleanup });
   if (!('status' in response) || response.status !== 'stopping') {
     throw new Error('Supervised session did not confirm shutdown.');
   }
@@ -353,7 +347,7 @@ export async function stopStartedSupervisedSession(
 ): Promise<void> {
   const { directory, record, generation } = verifyLiveOwner(root, id, expectedGeneration);
   try {
-    await requestSupervisedControl(directory, id, generation, 'stop', { deadline: options.deadline });
+    await requestSupervisedControl(directory, id, generation, 'stop', { deadline: options.deadline, cleanup: options.cleanup });
   } catch {
     // allow-fallback: the runtime may already be stopping itself; the wait below decides.
   }
@@ -364,10 +358,11 @@ export async function stopStartedSupervisedSession(
 export async function awaitRuntimeExit(
   directory: string,
   record: Pick<IRegistration, 'pid' | 'startedAt'>,
-  { clock = NODE_WAIT_CLOCK, deadline }: ISupervisedStopOptions = {},
+  { clock = NODE_WAIT_CLOCK, deadline, cleanup }: ISupervisedStopOptions = {},
 ): Promise<void> {
-  const latest = clock.now() + 15_000;
-  while (deadline === undefined ? clock.now() < latest : !deadline.aborted) {
+  const hasDefault = deadline === undefined || cleanup === true;
+  const latest = clock.now() + EXIT_TIMEOUT_MS;
+  while ((hasDefault && clock.now() < latest) || deadline?.aborted === false) {
     let registrationRemoved = false;
     try {
       lstatSync(directory);
@@ -411,16 +406,16 @@ export async function openSupervisedAttachSocket(
   mode: 'drive' | 'observe',
   root: string,
   expectedGeneration?: string,
-  { deadline }: ISupervisedControlDeadline = {},
+  limit: ISupervisedControlDeadline = {},
 ): Promise<ISupervisedAttachSocket> {
   const { directory, generation } = verifyLiveOwner(root, id, expectedGeneration);
   const socket = await connectControlSocket(directory, id);
   try {
-    await waitForConnection(socket, deadline);
+    await waitForConnection(socket, limit);
     socket.write(`${JSON.stringify({ command: 'attach', id, generation, mode, protocol: 1 })}\n`);
     let rest = '';
     // Paused until the caller reads the protocol, so no frame is dropped in between.
-    const reply = JSON.parse(await readLine(socket, deadline, MAX_CONTROL_FRAME_BYTES, (remaining) => {
+    const reply = JSON.parse(await readLine(socket, limit, MAX_CONTROL_FRAME_BYTES, (remaining) => {
       rest = remaining;
       socket.pause();
     })) as unknown;

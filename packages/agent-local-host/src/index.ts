@@ -13,7 +13,7 @@ export type { INativeSecureOwner, INativeSecureOwnerOptions, TNativeOwnerSecret 
 export { acquireSupervisedDaemonStartLock, removeSupervisedDaemonStartLock } from './supervised-start-lock.js';
 export type { ISupervisedDaemonStartLockOptions } from './supervised-start-lock.js';
 export type { IWaitClock } from './wait-clock.js';
-export { deadlineOfCleanup, withinDeadline } from './within-deadline.js';
+export { withinDeadline } from './within-deadline.js';
 export type { IWaitLimit } from './within-deadline.js';
 export { SupervisedControlTimeoutError, isControlCwd, isCurrentActivity, listSupervisedRuntimes, lockSupervisedSession, openSupervisedAttachSocket, requestSupervisedControl, stopStartedSupervisedSession, stopSupervisedSession, watchControlDeadline } from './supervised-control-client.js';
 export type { ISupervisedAttachSocket, ISupervisedControlDeadline, ISupervisedControlRequestOptions, ISupervisedRuntime, ISupervisedRuntimeStatus, ISupervisedStopOptions, TSupervisedActivity } from './supervised-control-client.js';

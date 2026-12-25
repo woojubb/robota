@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { openOwnerHandover, serializeKeyring } from '@robota-sdk/agent-keyring';
 import { createRestrictedWorkspaceProjectAccess } from '@robota-sdk/agent-framework';
-import { deadlineOfCleanup, stopSupervisedSession } from '@robota-sdk/agent-local-host';
+import { stopSupervisedSession } from '@robota-sdk/agent-local-host';
 import { expect, it, onTestFinished, vi } from 'vitest';
 
 import { createTestBinaryEnvironment, createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
@@ -99,5 +99,5 @@ it.skipIf(process.platform === 'win32')('certifies a new background runtime, whi
       expect(await runSessionViewCommand([], { productRuntime: runtime, root, deadline: signal, isTTY: true, settings: {}, render, openUrl, openSecureOwner: openOwner })).toBe(0);
       expect(openUrl).toHaveBeenCalledExactlyOnceWith('https://github.com/woojubb/robota/pull/1');
     } finally { patient.mockRestore(); terminal.mockRestore(); stderr.mockRestore(); stdout.mockRestore(); process.exitCode = previousExitCode; }
-  } finally { await stopSupervisedSession(started.id, root, started.generation, { deadline: deadlineOfCleanup(signal) }); }
+  } finally { await stopSupervisedSession(started.id, root, started.generation, { deadline: signal, cleanup: true }); }
 });

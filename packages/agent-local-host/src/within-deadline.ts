@@ -1,37 +1,57 @@
-/** The limit of a wait for another process: the caller's own deadline, or the step's default without one. */
-export interface IWaitLimit {
-  /** With a signal that never fires, only the awaited action ends the wait. */
+/** Until when a step waits for another process, as far as its caller decides that. */
+export interface IStepDeadline {
+  /**
+   * The caller's own deadline, in place of the step's default. With a signal that never fires, only the
+   * awaited action ends the wait.
+   */
   readonly deadline?: AbortSignal | undefined;
+  /**
+   * The step undoes what the caller's operation started. That the time was up, or nearly, is often why
+   * it is needed, so it has its default time whatever is left until the deadline, and until then if
+   * that is longer.
+   */
+  readonly cleanup?: boolean | undefined;
+}
+
+export interface IStepLimit extends IStepDeadline {
   /** How long the step may take when the caller set no deadline. */
   readonly defaultMs: number;
+}
+
+export interface IWaitLimit extends IStepLimit {
   /** What the wait reports when its limit comes first. */
   readonly expired: string;
 }
 
-/** Waits for `action` until its limit. The action itself is not cancelled, and its late end is ignored. */
-export async function withinDeadline<T>(
-  action: Promise<T>,
-  { deadline, defaultMs, expired }: IWaitLimit,
-): Promise<T> {
-  let expire = (): void => undefined;
-  const limit = new Promise<never>((_resolve, reject) => {
-    expire = () => reject(new Error(expired));
-  });
-  const timer = deadline === undefined ? setTimeout(expire, defaultMs) : undefined;
-  if (deadline?.aborted) expire();
-  else deadline?.addEventListener('abort', expire, { once: true });
-  try {
-    return await Promise.race([action, limit]);
-  } finally {
+/** Calls `expired` once the time of a step is up. Returns the way to stop. */
+export function watchLimit(
+  { deadline, cleanup, defaultMs }: IStepLimit,
+  expired: () => void,
+): () => void {
+  const hasDefault = deadline === undefined || cleanup === true;
+  let running = Number(hasDefault) + Number(deadline !== undefined);
+  const passed = (): void => {
+    running -= 1;
+    if (running === 0) expired();
+  };
+  const timer = hasDefault ? setTimeout(passed, defaultMs) : undefined;
+  if (deadline?.aborted) passed();
+  else deadline?.addEventListener('abort', passed, { once: true });
+  return () => {
     clearTimeout(timer);
-    deadline?.removeEventListener('abort', expire);
-  }
+    deadline?.removeEventListener('abort', passed);
+  };
 }
 
-/**
- * The deadline of a step that undoes what the caller's operation started. A deadline that has passed is
- * often why the step is needed, and must not keep it from happening: the step then has its default time.
- */
-export function deadlineOfCleanup(deadline: AbortSignal | undefined): AbortSignal | undefined {
-  return deadline?.aborted ? undefined : deadline;
+/** Waits for `action` until its limit. The action itself is not cancelled, and its late end is ignored. */
+export async function withinDeadline<T>(action: Promise<T>, limit: IWaitLimit): Promise<T> {
+  let stop = (): void => undefined;
+  const late = new Promise<never>((_resolve, reject) => {
+    stop = watchLimit(limit, () => reject(new Error(limit.expired)));
+  });
+  try {
+    return await Promise.race([action, late]);
+  } finally {
+    stop();
+  }
 }
