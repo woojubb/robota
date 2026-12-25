@@ -8,10 +8,10 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { isObserverMessageType as isObserverMessageTypeFromClient } from '../client.js';
 import { isObserverMessageType } from '../index.js';
-import { createOutboundDelivery } from '../outbound-delivery.js';
 import { createSessionMessageHandler } from '../session-message-handler.js';
+import { recordFrames } from './recorded-frames.js';
 
-import type { TClientMessage, TServerMessage } from '../wire-messages.js';
+import type { TClientMessage } from '../wire-messages.js';
 import type { IExecutionDetailPage } from '@robota-sdk/agent-interface/execution';
 import type {
   IInteractiveSession,
@@ -50,20 +50,15 @@ function createSession(overrides: Partial<IInteractiveSession> = {}): IInteracti
   });
 }
 
-function attach(
-  session: IInteractiveSession,
-  role: 'drive' | 'observe' = 'drive',
-): { sent: TServerMessage[]; send: (message: TClientMessage) => void } {
-  const sent: TServerMessage[] = [];
-  const { onMessage } = createSessionMessageHandler({
-    session,
-    role,
-    deliver: createOutboundDelivery((message) => sent.push(message), vi.fn()),
-  });
-  return { sent, send: (message) => onMessage(JSON.stringify(message)) };
+function attach(session: IInteractiveSession, role: 'drive' | 'observe' = 'drive') {
+  const { sent, received, deliver } = recordFrames();
+  const { onMessage } = createSessionMessageHandler({ session, role, deliver });
+  return {
+    sent,
+    received,
+    send: (message: TClientMessage) => onMessage(JSON.stringify(message)),
+  };
 }
-
-const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('read-execution-detail', () => {
   it('answers with the page the session read, under the request id', async () => {
@@ -75,11 +70,12 @@ describe('read-execution-detail', () => {
       entryId: 'main',
       cursor: { offset: 20 },
     });
-    await flush();
+    expect(await client.received(1)).toEqual([
+      { type: 'execution_detail', requestId: 'detail-1', page },
+    ]);
     expect(session.readExecutionWorkspaceDetail).toHaveBeenCalledExactlyOnceWith('main', {
       offset: 20,
     });
-    expect(client.sent).toEqual([{ type: 'execution_detail', requestId: 'detail-1', page }]);
   });
 
   it('answers with an error reply when the session cannot read the entry', async () => {
@@ -88,8 +84,7 @@ describe('read-execution-detail', () => {
     });
     const client = attach(session);
     client.send({ type: 'read-execution-detail', requestId: 'detail-2', entryId: 'gone' });
-    await flush();
-    expect(client.sent).toEqual([
+    expect(await client.received(1)).toEqual([
       { type: 'execution_detail_error', requestId: 'detail-2', message: 'Unknown entry: gone' },
     ]);
   });
@@ -100,15 +95,14 @@ describe('stop-waiting-loop', () => {
     const session = createSession();
     const client = attach(session);
     client.send({ type: 'stop-waiting-loop', requestId: 'loop-1' });
-    await flush();
-    expect(session.stopWaitingSelfPacedLoop).toHaveBeenCalledOnce();
-    expect(client.sent).toEqual([
+    expect(await client.received(1)).toEqual([
       {
         type: 'waiting_loop_stop',
         requestId: 'loop-1',
         outcome: { kind: 'stopped', loopId: 'loop-a' },
       },
     ]);
+    expect(session.stopWaitingSelfPacedLoop).toHaveBeenCalledOnce();
   });
 
   it('reports a session that throws as a failed stop', async () => {
@@ -117,8 +111,7 @@ describe('stop-waiting-loop', () => {
     });
     const client = attach(session);
     client.send({ type: 'stop-waiting-loop', requestId: 'loop-2' });
-    await flush();
-    expect(client.sent).toEqual([
+    expect(await client.received(1)).toEqual([
       {
         type: 'waiting_loop_stop',
         requestId: 'loop-2',
@@ -134,12 +127,11 @@ describe('observers', () => {
     const observer = attach(session, 'observe');
     observer.send({ type: 'read-execution-detail', requestId: 'detail-3', entryId: 'main' });
     observer.send({ type: 'stop-waiting-loop', requestId: 'loop-3' });
-    await flush();
-    expect(session.stopWaitingSelfPacedLoop).not.toHaveBeenCalled();
-    expect(observer.sent).toEqual([
+    expect(await observer.received(2)).toEqual([
       { type: 'protocol_error', message: 'Not permitted for an observer: stop-waiting-loop' },
       { type: 'execution_detail', requestId: 'detail-3', page },
     ]);
+    expect(session.stopWaitingSelfPacedLoop).not.toHaveBeenCalled();
   });
 
   it('share one allowlist between the host and both package entries', () => {

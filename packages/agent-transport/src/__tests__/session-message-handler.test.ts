@@ -8,7 +8,9 @@ import { describe, it, expect, vi } from 'vitest';
 import { decodeFrame, decodeServerMessage } from '../message-decoders.js';
 import { createOutboundDelivery } from '../outbound-delivery.js';
 import { createSessionMessageHandler } from '../session-message-handler.js';
+import { recordFrames } from './recorded-frames.js';
 import { PROTOCOL_SESSION_EVENT_CLASSIFICATION } from '../session-events.js';
+import type { ISessionMessageHandlerOptions } from '../session-message-handler.js';
 import type { TServerMessage } from '../wire-messages.js';
 import type { IInteractiveSession } from '@robota-sdk/agent-interface/session';
 import type { ICommandListEntry } from '@robota-sdk/agent-interface/command';
@@ -113,14 +115,13 @@ function createMockSession() {
 }
 
 describe('WebSocket Transport Handler', () => {
-  function setup() {
+  function setup(
+    options: Pick<ISessionMessageHandlerOptions, 'driverId' | 'commandSurfaceLocality'> = {},
+  ) {
     const session = createMockSession();
-    const sent: TServerMessage[] = [];
-    const { onMessage, cleanup } = createSessionMessageHandler({
-      session,
-      deliver: createOutboundDelivery((msg) => sent.push(msg), vi.fn()),
-    });
-    return { session, sent, onMessage, cleanup };
+    const { sent, received, deliver } = recordFrames();
+    const { onMessage, cleanup } = createSessionMessageHandler({ session, deliver, ...options });
+    return { session, sent, received, onMessage, cleanup };
   }
 
   it('submit calls session.submit()', () => {
@@ -211,8 +212,16 @@ describe('WebSocket Transport Handler', () => {
   it('get-agent-definitions sends the roster and the current default, echoing requestId', () => {
     const { onMessage, session, sent } = setup();
     const agents = [
-      { name: 'general-purpose', description: 'General-purpose task execution agent.', definedIn: 'Built-in' },
-      { name: 'Explore', description: 'Read-only codebase exploration agent.', definedIn: 'Built-in' },
+      {
+        name: 'general-purpose',
+        description: 'General-purpose task execution agent.',
+        definedIn: 'Built-in',
+      },
+      {
+        name: 'Explore',
+        description: 'Read-only codebase exploration agent.',
+        definedIn: 'Built-in',
+      },
     ];
     Object.assign(session, {
       listAgentDefinitions: vi.fn().mockReturnValue(agents),
@@ -239,7 +248,7 @@ describe('WebSocket Transport Handler', () => {
   });
 
   it('answers a submit with the queue once the prompt is taken, so a queued prompt shows', async () => {
-    const { onMessage, sent, session } = setup();
+    const { onMessage, received, sent, session } = setup();
     const mock = session as unknown as {
       submit: ReturnType<typeof vi.fn>;
       getPendingPrompt: ReturnType<typeof vi.fn>;
@@ -262,7 +271,7 @@ describe('WebSocket Transport Handler', () => {
     onMessage(JSON.stringify({ type: 'get-pending' }));
     expect(sent).toEqual([{ type: 'pending', pending: null, pendingCount: 0 }]);
     queue();
-    await new Promise((r) => setTimeout(r, 0));
+    await received(2);
     expect(sent.at(-1)).toEqual({ type: 'pending', pending: 'follow-up', pendingCount: 1 });
   });
 
@@ -317,10 +326,10 @@ describe('WebSocket Transport Handler', () => {
   });
 
   it('wait-background-job-group waits and sends the completed group', async () => {
-    const { onMessage, sent, session } = setup();
+    const { onMessage, received, sent, session } = setup();
     onMessage(JSON.stringify({ type: 'wait-background-job-group', groupId: 'group_1' }));
 
-    await new Promise((r) => setTimeout(r, 10));
+    await received(1);
 
     expect(
       (session as unknown as { waitBackgroundJobGroup: ReturnType<typeof vi.fn> })
@@ -334,10 +343,10 @@ describe('WebSocket Transport Handler', () => {
   });
 
   it('cancel-background-task maps to session control and emits control result', async () => {
-    const { onMessage, sent, session } = setup();
+    const { onMessage, received, sent, session } = setup();
     onMessage(JSON.stringify({ type: 'cancel-background-task', taskId: 'task_1', reason: 'stop' }));
 
-    await new Promise((r) => setTimeout(r, 10));
+    await received(1);
 
     expect(
       (session as unknown as { cancelBackgroundTask: ReturnType<typeof vi.fn> })
@@ -352,7 +361,7 @@ describe('WebSocket Transport Handler', () => {
   });
 
   it('send-background-task maps prompt input to session control', async () => {
-    const { onMessage, sent, session } = setup();
+    const { onMessage, received, sent, session } = setup();
     onMessage(
       JSON.stringify({
         type: 'send-background-task',
@@ -361,7 +370,7 @@ describe('WebSocket Transport Handler', () => {
       }),
     );
 
-    await new Promise((r) => setTimeout(r, 10));
+    await received(1);
 
     expect(
       (session as unknown as { sendBackgroundTask: ReturnType<typeof vi.fn> }).sendBackgroundTask,
@@ -375,7 +384,7 @@ describe('WebSocket Transport Handler', () => {
   });
 
   it('read-background-task-log sends log page', async () => {
-    const { onMessage, sent, session } = setup();
+    const { onMessage, received, sent, session } = setup();
     onMessage(
       JSON.stringify({
         type: 'read-background-task-log',
@@ -384,7 +393,7 @@ describe('WebSocket Transport Handler', () => {
       }),
     );
 
-    await new Promise((r) => setTimeout(r, 10));
+    await received(1);
 
     expect(
       (session as unknown as { readBackgroundTaskLog: ReturnType<typeof vi.fn> })
@@ -400,7 +409,7 @@ describe('WebSocket Transport Handler', () => {
   // A sealed transcript's page says how many records it could not show; the field
   // rides the wire to a client unchanged, and a page without it carries no such field.
   it('carries unreadable counts to the client, and a plain page byte for byte', async () => {
-    const { onMessage, sent, session } = setup();
+    const { onMessage, received, session } = setup();
     const sealedPage: IBackgroundTaskLogPage = {
       taskId: 'task_1',
       cursor: { offset: 0 },
@@ -414,9 +423,8 @@ describe('WebSocket Transport Handler', () => {
 
     onMessage(JSON.stringify({ type: 'read-background-task-log', taskId: 'task_1' }));
     onMessage(JSON.stringify({ type: 'read-background-task-log', taskId: 'task_1' }));
-    await new Promise((r) => setTimeout(r, 10));
 
-    const [sealed, plain] = sent.map((message) => {
+    const [sealed, plain] = (await received(2)).map((message) => {
       const decoded = decodeFrame(JSON.stringify(message), decodeServerMessage);
       if (!decoded.ok) throw new Error(decoded.reason);
       return decoded.message;
@@ -431,9 +439,9 @@ describe('WebSocket Transport Handler', () => {
   });
 
   it('command executes via session.executeCommand() tagged as a remote origin', async () => {
-    const { onMessage, sent, session } = setup();
+    const { onMessage, received, sent, session } = setup();
     onMessage(JSON.stringify({ type: 'command', name: 'clear' }));
-    await new Promise((r) => setTimeout(r, 10));
+    await received(1);
     expect(sent).toHaveLength(1);
     expect(sent[0]!.type).toBe('command_result');
     // A transport-origin command is an untrusted remote origin — the handler tags it `'remote'` so the session
@@ -448,30 +456,18 @@ describe('WebSocket Transport Handler', () => {
   });
 
   it('command carries the SERVER-ASSIGNED driver id as the command origin', async () => {
-    const session = createMockSession();
-    const sent: TServerMessage[] = [];
-    const { onMessage } = createSessionMessageHandler({
-      session,
-      deliver: createOutboundDelivery((msg) => sent.push(msg), vi.fn()),
-      driverId: 'device-7',
-    });
+    const { onMessage, received, session } = setup({ driverId: 'device-7' });
     onMessage(JSON.stringify({ type: 'command', name: 'settings' }));
-    await new Promise((r) => setTimeout(r, 10));
+    await received(1);
     expect(
       (session as unknown as { executeCommand: ReturnType<typeof vi.fn> }).executeCommand,
     ).toHaveBeenCalledWith('settings', '', 'remote', 'device-7', undefined);
   });
 
   it("forwards this carrier's commandSurfaceLocality to executeCommand", async () => {
-    const session = createMockSession();
-    const sent: TServerMessage[] = [];
-    const { onMessage } = createSessionMessageHandler({
-      session,
-      deliver: createOutboundDelivery((msg) => sent.push(msg), vi.fn()),
-      commandSurfaceLocality: 'remote',
-    });
+    const { onMessage, received, session } = setup({ commandSurfaceLocality: 'remote' });
     onMessage(JSON.stringify({ type: 'command', name: 'plugin', args: 'install demo@community' }));
-    await new Promise((r) => setTimeout(r, 10));
+    await received(1);
     expect(
       (session as unknown as { executeCommand: ReturnType<typeof vi.fn> }).executeCommand,
     ).toHaveBeenCalledWith('plugin', 'install demo@community', 'remote', undefined, 'remote');
@@ -575,27 +571,25 @@ describe('WebSocket Transport Handler', () => {
   });
 
   it('submit rejection surfaces a protocol_error', async () => {
-    const { onMessage, sent, session } = setup();
+    const { onMessage, received, session } = setup();
     (session as unknown as { submit: ReturnType<typeof vi.fn> }).submit.mockRejectedValueOnce(
       new Error('submit failed'),
     );
     onMessage(JSON.stringify({ type: 'submit', prompt: 'hello' }));
-    await new Promise((r) => setTimeout(r, 10));
-    expect(sent).toEqual([{ type: 'protocol_error', message: 'submit failed' }]);
+    expect(await received(1)).toEqual([{ type: 'protocol_error', message: 'submit failed' }]);
   });
 
   it('command rejection surfaces a protocol_error', async () => {
-    const { onMessage, sent, session } = setup();
+    const { onMessage, received, session } = setup();
     (
       session as unknown as { executeCommand: ReturnType<typeof vi.fn> }
     ).executeCommand.mockRejectedValueOnce(new Error('command failed'));
     onMessage(JSON.stringify({ type: 'command', name: 'clear' }));
-    await new Promise((r) => setTimeout(r, 10));
-    expect(sent).toEqual([{ type: 'protocol_error', message: 'command failed' }]);
+    expect(await received(1)).toEqual([{ type: 'protocol_error', message: 'command failed' }]);
   });
 
   it("echoes a command's requestId on its result and on its failure, and on nothing else", async () => {
-    const { onMessage, sent, session } = setup();
+    const { onMessage, received, sent, session } = setup();
     const { executeCommand, submit } = session as unknown as {
       executeCommand: ReturnType<typeof vi.fn>;
       submit: ReturnType<typeof vi.fn>;
@@ -606,7 +600,7 @@ describe('WebSocket Transport Handler', () => {
     onMessage(JSON.stringify({ type: 'command', name: 'clear', requestId: 'c1' }));
     onMessage(JSON.stringify({ type: 'command', name: 'broken', requestId: 'c2' }));
     onMessage(JSON.stringify({ type: 'submit', prompt: 'hello' }));
-    await new Promise((r) => setTimeout(r, 10));
+    await received(3);
     expect(sent).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ type: 'command_result', name: 'clear', requestId: 'c1' }),
