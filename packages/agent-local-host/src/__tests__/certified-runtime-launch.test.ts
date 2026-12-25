@@ -77,7 +77,7 @@ describe('certified runtime launch', () => {
   it('proves the runtime, installs the owner trust root, then opens the owner link, wiping the key last', async () => {
     await expect(launch()).resolves.toEqual({ id: ID, generation: GENERATION });
     expect(calls).toEqual(['start', 'list', 'open-spawner', 'install-trust-root', 'close-spawner', 'open-owner', 'close-owner', 'wipe']);
-    expect(control.list).toHaveBeenCalledWith(ROOT);
+    expect(control.list).toHaveBeenCalledWith(ROOT, { deadline: undefined });
     expect(links.openSpawner).toHaveBeenCalledWith({ root: ROOT, id: ID, generation: GENERATION, spawnerKey, instancePublicKey: INSTANCE_KEY });
     expect(handover.certify).toHaveBeenCalledWith(INSTANCE_KEY, BINDING);
     expect(spawner.installTrustRoot).toHaveBeenCalledWith('certificate');
@@ -152,6 +152,12 @@ describe('certified runtime launch', () => {
     await expect(outcome).rejects.toThrow('The runtime did not complete owner admission in time.');
     expect(spawner.close).toHaveBeenCalledOnce();
     expect(control.stop).toHaveBeenCalledExactlyOnceWith(ID, ROOT, GENERATION);
+  });
+
+  it('lists the started runtime under the deadline its caller sets', async () => {
+    const { signal } = new AbortController();
+    await launch({ deadline: signal });
+    expect(control.list).toHaveBeenCalledExactlyOnceWith(ROOT, { deadline: signal });
   });
 
   it('gives each step of the admission five seconds when the caller sets no deadline', async () => {

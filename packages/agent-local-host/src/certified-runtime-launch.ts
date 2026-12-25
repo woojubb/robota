@@ -31,8 +31,9 @@ export interface ICertifiedRuntimeLaunch {
   /** The runtime takes its workspace's daemon role once it is certified. */
   readonly daemonRole?: boolean;
   /**
-   * Until when the started runtime may complete its owner's admission. Without it each step of the
-   * admission has 5 seconds. The start itself is bounded by what `start` passes on.
+   * Until when the started runtime may answer its first status request and complete its owner's
+   * admission. Without it the request has its own default and each step of the admission 5 seconds.
+   * The start itself is bounded by what `start` passes on.
    */
   readonly deadline?: AbortSignal;
   /**
@@ -55,7 +56,7 @@ export async function launchAndCertifyRuntime(
   const started = await launch.start();
   let provenGeneration: string | undefined;
   try {
-    const runtimes = await listSupervisedRuntimes(root);
+    const runtimes = await listSupervisedRuntimes(root, { deadline });
     const runtime = runtimes.find((item) => item.id === started.id && item.liveness === 'alive' && item.control === 'available');
     if (runtime?.generation === undefined) throw new Error('The started runtime has no live registration.');
     const registration = { root, id: started.id, generation: runtime.generation };
