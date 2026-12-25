@@ -19,9 +19,6 @@ let bodies: string[] = [];
 
 beforeEach(() => {
   bodies = [];
-  vi.stubEnv('GOOGLE_VERTEX_BASE_URL', undefined);
-  vi.stubEnv('GOOGLE_GENAI_USE_VERTEXAI', undefined);
-  vi.stubEnv('GOOGLE_GENAI_USE_ENTERPRISE', undefined);
   vi.stubGlobal('fetch', async (_url: string | URL, init?: RequestInit): Promise<Response> => {
     bodies.push(String(init?.body));
     return new Response(JSON.stringify(chunk), {
@@ -50,7 +47,6 @@ async function effortCall(): Promise<IModelEffortOutcome | undefined> {
 
 describe('Gemini effort by endpoint', () => {
   it('sends the thinking level on the vendor endpoint', async () => {
-    vi.stubEnv('GOOGLE_GEMINI_BASE_URL', undefined);
     await effortCall();
     expect(bodies[0]).toContain('"thinkingLevel":"LOW"');
   });

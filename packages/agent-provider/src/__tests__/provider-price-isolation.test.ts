@@ -1,5 +1,5 @@
 import OpenAI from 'openai';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { AnthropicProvider } from '../anthropic/provider';
 import { GeminiProvider } from '../gemini/provider';
@@ -40,14 +40,6 @@ function expectIsolation(
 }
 
 describe('provider construction changes no shared price state', () => {
-  beforeEach(() => {
-    vi.stubEnv('GOOGLE_GEMINI_BASE_URL', undefined);
-    vi.stubEnv('GOOGLE_VERTEX_BASE_URL', undefined);
-    vi.stubEnv('GOOGLE_GENAI_USE_VERTEXAI', undefined);
-    vi.stubEnv('GOOGLE_GENAI_USE_ENTERPRISE', undefined);
-  });
-  afterEach(() => vi.unstubAllEnvs());
-
   it('Anthropic instances answer their own stated price', () => {
     const client = { baseURL: 'https://api.anthropic.com', messages: {} } as unknown as Anthropic;
     expectIsolation(

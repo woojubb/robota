@@ -66,10 +66,6 @@ let replies: object[][] = [];
 beforeEach(() => {
   bodies = [];
   replies = [];
-  vi.stubEnv('GOOGLE_GEMINI_BASE_URL', undefined);
-  vi.stubEnv('GOOGLE_VERTEX_BASE_URL', undefined);
-  vi.stubEnv('GOOGLE_GENAI_USE_VERTEXAI', undefined);
-  vi.stubEnv('GOOGLE_GENAI_USE_ENTERPRISE', undefined);
   vi.stubGlobal('fetch', async (url: string | URL, init?: RequestInit): Promise<Response> => {
     bodies.push(JSON.parse(String(init?.body)) as IWireBody);
     const chunks = replies.shift() ?? [reply([{ text: 'ok' }])];
