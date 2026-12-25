@@ -205,7 +205,7 @@ describe('TurnClaim', () => {
     expect(claim.isRunning()).toBe(true);
   });
 
-  // Passes without the claim too.
+  // Passes without the ownership check too.
   it('aborts nothing when idle', () => {
     const claim = new TurnClaim();
     expect(() => claim.abort()).not.toThrow();

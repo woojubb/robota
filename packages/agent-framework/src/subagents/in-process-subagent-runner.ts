@@ -95,9 +95,10 @@ export interface IInProcessSubagentRunnerDeps {
   }) => void;
   customAgentRegistry?: (name: string) => IAgentDefinition | undefined;
   /**
-   * Injectable built-in agent set, consulted before `agentDefinitions`. In the child-process runner
-   * it REPLACES the module built-ins (`BUILT_IN_AGENTS`), and an empty array removes them all; the
-   * in-process runner still falls back to them.
+   * Injectable built-in agent set, consulted after `customAgentRegistry` and before
+   * `agentDefinitions`. A type it does not name is looked up in `agentDefinitions` next, so it
+   * removes no built-in that roster holds. After that the child-process runner fails, and the
+   * in-process runner falls back to `BUILT_IN_AGENTS`.
    */
   builtInAgents?: readonly IAgentDefinition[];
   /**

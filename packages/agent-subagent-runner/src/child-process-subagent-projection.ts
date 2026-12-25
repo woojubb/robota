@@ -382,11 +382,11 @@ export function projectStartPayload(
 }
 
 /**
- * `builtInAgents` is threaded through because an injected set REPLACES the
- * module built-ins — an empty array removes them entirely — and the in-process sibling already
- * honours it (`agent-framework/src/subagents/in-process-subagent-runner.ts`). Reading only
- * `customAgentRegistry` here meant the composition root's choice reached one runner and not the
- * other, so selecting a runner for isolation silently also selected a capability.
+ * `builtInAgents` is read here as the in-process runner reads it
+ * (`agent-framework/src/subagents/in-process-subagent-runner.ts`): were only `customAgentRegistry`
+ * read, the composition root's choice would reach one runner and not the other, and selecting a
+ * runner for isolation would silently also select a capability. An unmatched type fails here: this
+ * package has no built-ins of its own.
  */
 function resolveAgentDefinition(
   agentType: string,
