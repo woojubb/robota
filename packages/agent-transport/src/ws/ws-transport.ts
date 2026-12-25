@@ -30,7 +30,7 @@ export interface IWsTransportOptions {
    */
   pendingBytes: () => number;
   /**
-   * Called once when a send fails or the peer has stopped reading. Nothing more is sent after it;
+   * Called once when `send` throws or the peer has stopped reading. Nothing more is sent after it;
    * closing the socket is the caller's part.
    */
   onDeliveryError?: (error: Error, event: string) => void;

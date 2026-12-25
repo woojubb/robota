@@ -117,7 +117,8 @@ export interface ISessionMessageHandlerOptions {
  * ```typescript
  * const delivery = createOutboundDelivery(
  *   (msg) => ws.send(JSON.stringify(msg)),
- *   (error) => ws.close(1011, error.message),
+ *   () => ws.close(1011, 'Outbound delivery failed'),
+ *   () => ws.bufferedAmount,
  * );
  * const { onMessage, cleanup } = createSessionMessageHandler({ session: interactiveSession, deliver: delivery });
  *

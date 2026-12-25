@@ -34,7 +34,7 @@ wss.on('connection', async (ws) => {
     send: (msg) => ws.send(JSON.stringify(msg)),
     // What the socket still holds unwritten; this is how a client that stopped reading is noticed.
     pendingBytes: () => ws.bufferedAmount,
-    // Called once if a send fails or the client stops reading; the transport stops forwarding after it.
+    // Called once if `send` throws or the client stops reading; nothing more is forwarded after it.
     onDeliveryError: () => ws.close(1011, 'Outbound delivery failed'),
   });
 
