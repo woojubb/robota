@@ -13,6 +13,9 @@ import {
 } from './supervisor-test-helpers.js';
 import { MCPConnectionSupervisor, MCPSupervisorError } from '../supervisor/connection.js';
 
+/** One turn of the event loop: whatever needs no further event has happened by the end of it. */
+const turn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
 describe('MCPConnectionSupervisor — shutdown leaves no live request', () => {
   it('closes the live session and clears the idle timer, leaving zero pending timers', async () => {
     const clock = new FakeSupervisorClock();
@@ -33,6 +36,48 @@ describe('MCPConnectionSupervisor — shutdown leaves no live request', () => {
     expect(session.closeCalls).toBe(1);
     expect(clock.pendingCount).toBe(0);
     expect(supervisor.getState()).toEqual({ kind: 'closed' });
+  });
+
+  it.each([
+    ['settles only once the idle close in flight has ended', undefined],
+    ['shares the failure of the idle close in flight', new Error('the server would not end')],
+  ])('%s', async (_case, failure) => {
+    const clock = new FakeSupervisorClock();
+    const identity = fixtureIdentity();
+    let endClose!: () => void;
+    const closeMayEnd = new Promise<void>((resolve) => {
+      endClose = resolve;
+    });
+    const session = new FakeMcpSession({
+      identity,
+      close: async () => {
+        await closeMayEnd;
+        if (failure) throw failure;
+      },
+    });
+    const supervisor = new MCPConnectionSupervisor({
+      serverId: identity.serverId,
+      openSession: async () => session,
+      timeouts: fixtureTimeouts({ idleMs: 10 }),
+      clock,
+    });
+    await supervisor.ensureConnected();
+    clock.advance(10);
+    expect(supervisor.getState()).toEqual({ kind: 'idle' });
+
+    let settled = false;
+    const outcome = supervisor
+      .shutdown()
+      .catch((error: unknown) => error)
+      .finally(() => {
+        settled = true;
+      });
+    await turn();
+    expect(settled).toBe(false);
+
+    endClose();
+    expect(await outcome).toBe(failure);
+    expect(session.closeCalls).toBe(1);
   });
 
   it('is idempotent — a second shutdown() does not close the session again', async () => {
