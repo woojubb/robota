@@ -17,6 +17,7 @@ import {
   KEY_BYTES,
   normalizePassphrase,
   SCRYPT_SALT_BYTES,
+  type IScryptParameters,
 } from './kdf.js';
 import { getSealingPublicKey, validateKeyring } from './keyring-document.js';
 import {
@@ -35,7 +36,23 @@ export type TKeyringCredential =
   | { readonly type: 'passphrase'; readonly passphrase: string }
   | { readonly type: 'recoveryKey'; readonly recoveryKey: string };
 
-export interface ICreateKeyringOptions {
+/** How a new passphrase slot is written. */
+export interface IPassphraseSlotOptions {
+  /**
+   * The scrypt cost of the slot. Leave it out unless the host's hardware cannot carry the default
+   * (N 2^17, r 8, p 1: about 128 MiB for every unlock); the slot records its cost, so every host that
+   * opens the keyring pays the one chosen here.
+   *
+   * Whoever copies the keyring file can guess the passphrase offline, and this cost is what each guess
+   * takes. The floor (N 2^15, r 8, p 1: a quarter of the default) is the least a guess may ever take.
+   * There is no way below it: a cost out of bounds is refused with `kdf-parameters-out-of-bounds`,
+   * naming the bound, before anything is derived or written, by the same check an unlock applies to a
+   * stored slot.
+   */
+  readonly scrypt?: IScryptParameters;
+}
+
+export interface ICreateKeyringOptions extends IPassphraseSlotOptions {
   /** Any non-empty string; minimum length and strength are the caller's policy. */
   readonly passphrase: string;
 }
@@ -50,7 +67,7 @@ export interface ICreatedKeyring {
   readonly unlocked: IReadKeys;
 }
 
-export interface IAssembleKeyringInput {
+export interface IAssembleKeyringInput extends IPassphraseSlotOptions {
   readonly masterKey: Uint8Array;
   /** Normalized passphrase bytes (see `normalizePassphrase`). */
   readonly passphrase: Uint8Array;
@@ -69,15 +86,18 @@ async function makePassphraseSlot(
   masterKey: Uint8Array,
   passphrase: Uint8Array,
   slotId: string,
+  { N, r, p }: IScryptParameters = DEFAULT_SCRYPT_PARAMETERS,
 ): Promise<IPassphraseKeyslot> {
+  // Its own copy: a slot that recorded another cost than it was derived at could never be opened.
+  const cost: IScryptParameters = { N, r, p };
   const salt = randomBytes(SCRYPT_SALT_BYTES);
-  const kek = await deriveKeyFromPassphrase(passphrase, salt, DEFAULT_SCRYPT_PARAMETERS);
+  const kek = await deriveKeyFromPassphrase(passphrase, salt, cost);
   try {
     const wrapped = wrapMasterKey(kek, masterKey, slotId, 'passphrase');
     return {
       id: slotId,
       type: 'passphrase',
-      kdf: { algorithm: 'scrypt', ...DEFAULT_SCRYPT_PARAMETERS, salt: toBase64Url(salt) },
+      kdf: { algorithm: 'scrypt', ...cost, salt: toBase64Url(salt) },
       ...wrapped,
     };
   } finally {
@@ -104,7 +124,12 @@ export async function assembleKeyring(
   input: IAssembleKeyringInput,
 ): Promise<{ keyring: IKeyring; pairs: IDerivedKeyPairs }> {
   const pairs = deriveKeyPairs(input.masterKey);
-  const passphraseSlot = await makePassphraseSlot(input.masterKey, input.passphrase, newSlotId());
+  const passphraseSlot = await makePassphraseSlot(
+    input.masterKey,
+    input.passphrase,
+    newSlotId(),
+    input.scrypt,
+  );
   const recoverySlot = makeRecoverySlot(input.masterKey, input.recoveryKeyBytes);
   const keyring = validateKeyring({
     version: KEYRING_VERSION,
@@ -123,7 +148,12 @@ export async function createKeyring(options: ICreateKeyringOptions): Promise<ICr
   const masterKey = randomBytes(KEY_BYTES);
   const recoveryKeyBytes = randomBytes(RECOVERY_KEY_BYTES);
   try {
-    const { keyring, pairs } = await assembleKeyring({ masterKey, passphrase, recoveryKeyBytes });
+    const { keyring, pairs } = await assembleKeyring({
+      masterKey,
+      passphrase,
+      recoveryKeyBytes,
+      scrypt: options.scrypt,
+    });
     return {
       keyring,
       recoveryKey: formatRecoveryKey(recoveryKeyBytes),
@@ -245,16 +275,20 @@ export function unlockWithRecoveryKey(keyring: IKeyring, recoveryKey: string): P
  * returns the new keyring; the input is untouched. Everything encrypted under the keys stays
  * readable because the master key does not change. The caller must prove the right to change it by
  * supplying a working credential — the current passphrase, or the recovery key to reset a forgotten
- * one. The new slot is written at the current default scrypt cost with a fresh salt and IV, and
- * keeps the old slot's id. The stored sealing public key and the recovery slot are carried over
- * as they are.
+ * one. The new slot is written with a fresh salt and IV, at the default scrypt cost unless `options`
+ * chooses one, and keeps the old slot's id. The old slot's cost is not carried over: the file that
+ * holds it does not get to choose what the next passphrase is worth. The stored sealing public key
+ * and the recovery slot are carried over as they are.
  */
 export async function changePassphrase(
   keyring: IKeyring,
   credential: TKeyringCredential,
   newPassphrase: string,
+  options: IPassphraseSlotOptions = {},
 ): Promise<IKeyring> {
   const document = validateKeyring(keyring);
+  // Before the credential's own derivation, so a refused cost does no work.
+  if (options.scrypt !== undefined) assertScryptParametersInBounds(options.scrypt);
   const replacement = normalizePassphrase(newPassphrase);
   let recovered: IRecoveredMasterKey | undefined;
   try {
@@ -266,7 +300,12 @@ export async function changePassphrase(
     if (targetId === undefined) {
       throw new KeyringError('slot-not-found', 'The keyring has no passphrase slot.');
     }
-    const slot = await makePassphraseSlot(recovered.masterKey, replacement, targetId);
+    const slot = await makePassphraseSlot(
+      recovered.masterKey,
+      replacement,
+      targetId,
+      options.scrypt,
+    );
     return validateKeyring({
       ...document,
       slots: document.slots.map((existing) => (existing.id === targetId ? slot : existing)),
