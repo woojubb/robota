@@ -83,6 +83,8 @@ export interface ICliRuntimeContext {
   readonly artifact?: IProductCliRuntimeArtifact;
   /** Variables the entry declared besides the product's own; every child and restart environment carries them. */
   readonly forwardedEnvironment?: readonly string[];
+  /** How long the workspace-root broker may stay silent on each request: see `IStartCliOptions`. */
+  readonly brokerTimeoutMs?: number;
 }
 
 function freeze<T>(value: T): T {
@@ -100,6 +102,7 @@ export function createCliRuntimeContext(
   artifact?: IProductCliRuntimeArtifact,
   conversationMode: TProductConversationMode = 'plain',
   forwardedEnvironment?: readonly string[],
+  brokerTimeoutMs?: number,
 ): ICliRuntimeContext {
   for (const root of [config.storage.userRoot, config.storage.cacheRoot, config.storage.logRoot]) {
     if (!isAbsolute(root)) throw new Error('CLI product state, cache and log roots must be resolved absolute paths.');
@@ -195,6 +198,7 @@ export function createCliRuntimeContext(
     cryptoContext: createIdentityContext(config.crypto.namespace),
     ...(artifact === undefined ? {} : { artifact }),
     ...(forwardedEnvironment === undefined ? {} : { forwardedEnvironment }),
+    ...(brokerTimeoutMs === undefined ? {} : { brokerTimeoutMs }),
     vocabulary: {
       displayName: config.identity.displayName,
       cliName: config.identity.cliName,
@@ -212,4 +216,18 @@ export function createCliRuntimeContext(
       resumeCommand: (sessionId: string) => `${config.identity.cliName} --resume ${sessionId}`,
     },
   });
+}
+
+/** The context of the same host with these parts replaced; everything else its host gave it stays. */
+export function deriveCliRuntimeContext(
+  runtime: ICliRuntimeContext,
+  replaced: Partial<Pick<ICliRuntimeContext, 'environment' | 'artifact' | 'conversationMode'>>,
+): ICliRuntimeContext {
+  const { config, environment, artifact, conversationMode, forwardedEnvironment, brokerTimeoutMs } = {
+    ...runtime,
+    ...replaced,
+  };
+  return createCliRuntimeContext(
+    config, environment, artifact, conversationMode, forwardedEnvironment, brokerTimeoutMs,
+  );
 }

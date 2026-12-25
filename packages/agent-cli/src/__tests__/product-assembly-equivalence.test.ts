@@ -157,7 +157,7 @@ const BASELINE_CAREFUL_REVIEWER_POSTURE = {
 
 /* ── The assembly, driven exactly as `startCli` drives it ─────────────────────────────────────── */
 
-/** A private per-run root: the tools built on it are real, so it is never a fixed name under /tmp. */
+/** A private per-run root: the tools built on it are real, so it has no fixed name under /tmp. */
 const EQUIVALENCE_CWD = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-equivalence-')));
 afterAll(() => rmSync(EQUIVALENCE_CWD, { recursive: true, force: true }));
 /** The packs the shell builds — same factory, same cwd `startCli` would pass. */

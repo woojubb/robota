@@ -2,27 +2,16 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
-import {
-  BrokeredWorkspaceTrustService,
-  ensureWorkspaceRootBroker,
-  prepareRestrictedRoot,
-} from '@robota-sdk/agent-local-host';
-import { TEST_BROKER_TIMEOUT_MS } from '@robota-sdk/agent-local-host/testing';
+import { prepareRestrictedRoot } from '@robota-sdk/agent-local-host';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { stopTestWorkspaceBroker } from '../../__tests__/helpers/approve-test-workspace.js';
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { makeCanonicalTempDir } from '../../__tests__/helpers/temporary-directory.js';
-import { openTestTrust, startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
-import { staleBrokerMessage } from '../workspace-root-broker-composition.js';
+import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
+import { createBrokeredWorkspaceTrust, staleBrokerMessage } from '../workspace-root-broker-composition.js';
 import { productProviderDefinitions } from '../../product/provider-definitions.js';
 import { runWorkspaceTrustCommand } from '../workspace-trust-command.js';
-
-// The real function, with what the composition gave it on record.
-vi.mock('@robota-sdk/agent-local-host', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@robota-sdk/agent-local-host')>();
-  return { ...actual, ensureWorkspaceRootBroker: vi.fn(actual.ensureWorkspaceRootBroker) };
-});
 
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -79,7 +68,7 @@ describe('the CLI runs its own binary as the workspace-root broker', () => {
     cleanups.push(async () => rmSync(parent, { recursive: true, force: true }));
     const broker = await startTestRuntimeBroker(runtime);
     cleanups.push(() => broker.close());
-    const service = await openTestTrust(runtime);
+    const service = await createBrokeredWorkspaceTrust(runtime);
     cleanups.push(async () => service.close());
 
     expect(await service.inspect(root)).toMatchObject({
@@ -99,24 +88,6 @@ describe('the CLI runs its own binary as the workspace-root broker', () => {
       status: 'restricted',
       trustState: 'untrusted',
     });
-  });
-});
-
-describe('the trust service of the CLI', () => {
-  it('lets the broker be silent for as long as its caller says, when it looks for one and after', async () => {
-    const home = makeCanonicalTempDir('brokered-cli-limit-');
-    cleanups.push(async () => rmSync(home, { recursive: true, force: true }));
-    const runtime = createTestProductRuntime('test-product', { HOME: home });
-    const broker = await startTestRuntimeBroker(runtime);
-    cleanups.push(() => broker.close());
-    const create = vi.spyOn(BrokeredWorkspaceTrustService, 'create');
-    vi.mocked(ensureWorkspaceRootBroker).mockClear();
-
-    (await openTestTrust(runtime)).close();
-
-    const limit = expect.objectContaining({ requestTimeoutMs: TEST_BROKER_TIMEOUT_MS });
-    expect(create).toHaveBeenCalledExactlyOnceWith(limit);
-    expect(ensureWorkspaceRootBroker).toHaveBeenCalledExactlyOnceWith(limit, expect.any(Function));
   });
 });
 

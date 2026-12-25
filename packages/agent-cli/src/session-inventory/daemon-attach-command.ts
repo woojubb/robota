@@ -164,7 +164,7 @@ export async function runDaemonAttachCommand(
         open: async (selectedId, mode, selectedRoot, selectedGeneration) => {
           if (selectedGeneration === undefined) throw new Error('Secure attach needs a runtime generation.');
           return openSecureAttach({ id: selectedId, mode, root: selectedRoot, generation: selectedGeneration, handover, deadline,
-            workspace, brokerEndpoint: await ensureWorkspaceRootBroker(product),
+            workspace, brokerEndpoint: await ensureWorkspaceRootBroker(product), brokerTimeoutMs: product.brokerTimeoutMs,
             onMismatch: () => process.stderr.write('Warning: the runtime keyring sealing key differs from the unlocked key. Run secure verify to investigate.\n') });
         },
         render: (open) => render({ ...open, mode: 'drive', sessionLabel: id, screenReaderFlag: parsed.screenReader }),

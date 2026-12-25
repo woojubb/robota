@@ -11,7 +11,7 @@ import {
 import { homedir } from 'node:os';
 import { robotaEnvironment } from '../../../../products/robota.mjs';
 
-import { createCliRuntimeContext } from '../product/runtime-context.js';
+import { createCliRuntimeContext, deriveCliRuntimeContext } from '../product/runtime-context.js';
 import { readProductConversationMode } from '@robota-sdk/agent-local-host';
 
 import type {
@@ -40,17 +40,22 @@ export function withConsumerCliArtifact(options: IStartCliOptions, artifact: IPr
 
 /**
  * The Node host resolves one invocation before launch, trust, network or persistent storage. The
- * variables the entry declares through `providerAdditions` become part of the context, so an entry
- * resolves its context with its additions before anything is registered on it.
+ * variables the entry declares through `providerAdditions` and its limit on the broker become part of
+ * the context, so an entry resolves its context with them before anything is registered on it.
  */
 export function resolveCliRuntimeContext(options: IStartCliOptions): ICliRuntimeContext {
   const runtime = resolveBaseRuntimeContext(options);
   const declared = options.providerAdditions?.childEnvironment ?? [];
   const known = new Set(runtime.forwardedEnvironment);
-  if (declared.every((name) => known.has(name))) return runtime;
+  const brokerTimeoutMs = options.brokerTimeoutMs ?? runtime.brokerTimeoutMs;
+  const forwardsAll = declared.every((name) => known.has(name));
+  if (forwardsAll && brokerTimeoutMs === runtime.brokerTimeoutMs) return runtime;
   return Object.freeze({
     ...runtime,
-    forwardedEnvironment: Object.freeze([...new Set([...known, ...declared])]),
+    ...(brokerTimeoutMs === undefined ? {} : { brokerTimeoutMs }),
+    ...(forwardsAll
+      ? {}
+      : { forwardedEnvironment: Object.freeze([...new Set([...known, ...declared])]) }),
   });
 }
 
@@ -65,7 +70,7 @@ function resolveBaseRuntimeContext(options: IStartCliOptions): ICliRuntimeContex
       throw new Error('Consumer artifact metadata requires a product CLI host.');
     return selectedArtifact === undefined
       ? options.productRuntime
-      : createCliRuntimeContext(options.productRuntime.config, options.productRuntime.environment, selectedArtifact, options.productRuntime.conversationMode);
+      : deriveCliRuntimeContext(options.productRuntime, { artifact: selectedArtifact });
   }
   const suppliedEnvironment = options.environment ?? process.env;
   const home = suppliedEnvironment.HOME ?? suppliedEnvironment.USERPROFILE ?? homedir();

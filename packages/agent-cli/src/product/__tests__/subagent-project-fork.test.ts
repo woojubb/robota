@@ -14,7 +14,8 @@ import { afterEach, expect, it } from 'vitest';
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { approveTestWorkspace } from '../../__tests__/helpers/approve-test-workspace.js';
 import { followChildren } from '../../__tests__/helpers/followed-children.js';
-import { openTestTrust, startTestBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
+import { startTestBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
+import { createBrokeredWorkspaceTrust } from '../../startup/workspace-root-broker-composition.js';
 import { createCliWorkspaceComposition } from '../../startup/workspace-project-composition.js';
 import type { IInProcessSubagentRunnerDeps } from '@robota-sdk/agent-framework';
 import type { BrokeredWorkspaceTrustService } from '@robota-sdk/agent-local-host';
@@ -48,7 +49,7 @@ it.runIf(process.platform === 'linux')(
     mkdirSync(dirname(endpoint), { recursive: true, mode: 0o700 });
     broker = await startTestBroker(endpoint, dirname(endpoint), runtime.layout.userPaths.workspaceTrust);
     if (await approveTestWorkspace(cwd, runtime) !== 0) throw new Error('Expected a live trust grant');
-    trust = await openTestTrust(runtime);
+    trust = await createBrokeredWorkspaceTrust(runtime);
     const access = await trust.inspect(cwd);
     if (access.status !== 'trusted') throw new Error('Expected a trusted fixture');
     const identity = getWorkspaceProjectIdentity(access.authority);

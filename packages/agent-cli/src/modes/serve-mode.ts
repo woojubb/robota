@@ -787,7 +787,8 @@ export async function runServeMode(opts: IServeModeOptions): Promise<void> {
           const endpoint = await ensureWorkspaceRootBroker(opts.productRuntime);
           secureWorkspaceFence = new SecureWorkspaceRootFence(
             secureWorkspaceRoot(supervisedCwd, opts.projectAccess?.identity),
-            endpoint, opts.projectAccess?.status === 'trusted',
+            endpoint, opts.projectAccess?.status === 'trusted', undefined,
+            { timeoutMs: opts.productRuntime.brokerTimeoutMs },
           );
         }
         let linkedPr: ISupervisedPr | undefined;

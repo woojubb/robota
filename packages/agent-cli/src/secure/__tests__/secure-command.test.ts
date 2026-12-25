@@ -26,10 +26,10 @@ import {
 } from '@robota-sdk/agent-keyring';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { resolveRuntimeAgain } from '../../__tests__/helpers/secure-product-state.js';
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import { overrideProductSecureMode } from '../../product/session-sealing.js';
-import { resolveCliRuntimeContext } from '../../startup/product-bootstrap.js';
 import { createKeyringFileStore, writeProductConversationMode } from '@robota-sdk/agent-local-host';
 import { SECURE_USAGE, runSecureCommand, type ISecureCommandOptions } from '../secure-command.js';
 import {
@@ -332,7 +332,7 @@ describe('secure status', () => {
     ] as const) {
       writeProductConversationMode(root, expected, next);
       stdout = [];
-      const selected = resolveCliRuntimeContext({ productConfig: plain.config, environment: plain.environment });
+      const selected = resolveRuntimeAgain(plain);
       const { code } = await secure(['status'], {}, { productRuntime: selected, openTerminal: noTerminal });
       expect(code).toBe(0);
       expect(out()).toContain(`Conversation mode: ${label}`);
@@ -407,15 +407,15 @@ describe('secure disable', () => {
     const archive = join(root, 'secure-v1', 'sessions');
     mkdirSync(archive, { recursive: true, mode: 0o700 });
     writeFileSync(join(archive, 'sealed-record'), 'sealed bytes', { mode: 0o600 });
-    const selected = resolveCliRuntimeContext({ productConfig: plain.config, environment: plain.environment });
+    const selected = resolveRuntimeAgain(plain);
 
     const cancelled = await secure(['disable'], {}, { productRuntime: selected, confirm: async () => 'no' });
     expect(cancelled.code).toBe(1);
-    expect(resolveCliRuntimeContext({ productConfig: plain.config, environment: plain.environment }).conversationMode).toBe('secure');
+    expect(resolveRuntimeAgain(plain).conversationMode).toBe('secure');
 
     const accepted = await secure(['disable'], {}, { productRuntime: selected, confirm: async () => 'yes' });
     expect(accepted.code).toBe(0);
-    expect(resolveCliRuntimeContext({ productConfig: plain.config, environment: plain.environment }).conversationMode).toBe('plain');
+    expect(resolveRuntimeAgain(plain).conversationMode).toBe('plain');
     expect(readFileSync(join(archive, 'sealed-record'), 'utf8')).toBe('sealed bytes');
     expect(out()).toContain('New conversations will be saved in plaintext');
   });
@@ -423,10 +423,10 @@ describe('secure disable', () => {
   it('refuses to turn an unfinished preparation into ordinary mode', async () => {
     const plain = runtime();
     writeProductConversationMode(plain.layout.userRoot, 'plain', 'preparing');
-    const selected = resolveCliRuntimeContext({ productConfig: plain.config, environment: plain.environment });
+    const selected = resolveRuntimeAgain(plain);
     const { code } = await secure(['disable'], {}, { productRuntime: selected, confirm: async () => 'yes' });
     expect(code).toBe(1);
-    expect(resolveCliRuntimeContext({ productConfig: plain.config, environment: plain.environment }).conversationMode).toBe('preparing');
+    expect(resolveRuntimeAgain(plain).conversationMode).toBe('preparing');
   });
 });
 
@@ -463,7 +463,7 @@ describe.skipIf(isWindows)('secure enable', () => {
   it('turns on secure conversations only after the owner confirms an empty-state plan', async () => {
     await installFixtureKeyring();
     const plain = runtime();
-    const selected = resolveCliRuntimeContext({ productConfig: plain.config, environment: plain.environment });
+    const selected = resolveRuntimeAgain(plain);
 
     const cancelled = await secure(['enable'], { passphrase: FIXTURE_PASSPHRASE }, {
       productRuntime: selected,
@@ -471,7 +471,7 @@ describe.skipIf(isWindows)('secure enable', () => {
       migrationSteps: [],
     });
     expect(cancelled.code).toBe(1);
-    expect(resolveCliRuntimeContext({ productConfig: plain.config, environment: plain.environment }).conversationMode).toBe('plain');
+    expect(resolveRuntimeAgain(plain).conversationMode).toBe('plain');
 
     const accepted = await secure(['enable'], { passphrase: FIXTURE_PASSPHRASE }, {
       productRuntime: selected,
@@ -479,13 +479,13 @@ describe.skipIf(isWindows)('secure enable', () => {
       migrationSteps: [],
     });
     expect(accepted.code).toBe(0);
-    expect(resolveCliRuntimeContext({ productConfig: plain.config, environment: plain.environment }).conversationMode).toBe('secure');
+    expect(resolveRuntimeAgain(plain).conversationMode).toBe('secure');
   });
 
   it('keeps incomplete preparation blocked and resumes it on another invocation', async () => {
     await installFixtureKeyring();
     const plain = runtime();
-    const selected = resolveCliRuntimeContext({ productConfig: plain.config, environment: plain.environment });
+    const selected = resolveRuntimeAgain(plain);
     const incomplete = await secure(['enable'], { passphrase: FIXTURE_PASSPHRASE }, {
       productRuntime: selected,
       confirm: async () => 'yes',
@@ -496,7 +496,7 @@ describe.skipIf(isWindows)('secure enable', () => {
       }],
     });
     expect(incomplete.code).toBe(5);
-    const preparing = resolveCliRuntimeContext({ productConfig: plain.config, environment: plain.environment });
+    const preparing = resolveRuntimeAgain(plain);
     expect(preparing.conversationMode).toBe('preparing');
 
     const resumed = await secure(['enable'], { passphrase: FIXTURE_PASSPHRASE }, {
@@ -505,7 +505,7 @@ describe.skipIf(isWindows)('secure enable', () => {
       migrationSteps: [],
     });
     expect(resumed.code).toBe(0);
-    expect(resolveCliRuntimeContext({ productConfig: plain.config, environment: plain.environment }).conversationMode).toBe('secure');
+    expect(resolveRuntimeAgain(plain).conversationMode).toBe('secure');
   });
 
   it('refuses an uncertain process before changing the mode choice', async () => {
@@ -515,14 +515,14 @@ describe.skipIf(isWindows)('secure enable', () => {
       recursive: true,
       mode: 0o700,
     });
-    const selected = resolveCliRuntimeContext({ productConfig: plain.config, environment: plain.environment });
+    const selected = resolveRuntimeAgain(plain);
     const result = await secure(['enable'], { passphrase: FIXTURE_PASSPHRASE }, {
       productRuntime: selected,
       confirm: async () => 'yes',
       migrationSteps: [],
     });
     expect(result.code).toBe(1);
-    expect(resolveCliRuntimeContext({ productConfig: plain.config, environment: plain.environment }).conversationMode).toBe('plain');
+    expect(resolveRuntimeAgain(plain).conversationMode).toBe('plain');
     expect(err()).toContain('active or uncertain');
   });
 });

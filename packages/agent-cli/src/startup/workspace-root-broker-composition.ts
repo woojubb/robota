@@ -7,7 +7,7 @@ import {
   ensureWorkspaceRootBroker as ensureLocalWorkspaceRootBroker,
 } from '@robota-sdk/agent-local-host';
 
-import type { IBrokeredWorkspaceTrustOptions, TWorkspaceRootBrokerLauncher } from '@robota-sdk/agent-local-host';
+import type { TWorkspaceRootBrokerLauncher } from '@robota-sdk/agent-local-host';
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
 
 const START_MS = 5_000;
@@ -46,19 +46,13 @@ export const launchCliBroker: TWorkspaceRootBrokerLauncher = ({
   };
 };
 
-/** How long the broker may stay silent on each request, in place of the ten seconds a request has. */
-type TBrokerRequestLimit = Pick<IBrokeredWorkspaceTrustOptions, 'requestTimeoutMs'>;
-
 /** Start this product's workspace-root broker once, or attach to the live one; resolves to its endpoint. */
-export function ensureWorkspaceRootBroker(
-  runtime: ICliRuntimeContext,
-  limit: TBrokerRequestLimit = {},
-): Promise<string> {
+export function ensureWorkspaceRootBroker(runtime: ICliRuntimeContext): Promise<string> {
   return ensureLocalWorkspaceRootBroker(
     {
       userRoot: runtime.layout.userRoot,
       historyFile: runtime.layout.userPaths.workspaceTrust,
-      ...limit,
+      requestTimeoutMs: runtime.brokerTimeoutMs,
     },
     launchCliBroker,
   );
@@ -76,12 +70,11 @@ export function staleBrokerMessage(operation: string): string {
 /** The trust service over this product's live broker, laid out by this product's project state directories. */
 export function createBrokeredWorkspaceTrust(
   runtime: ICliRuntimeContext,
-  limit: TBrokerRequestLimit = {},
 ): Promise<BrokeredWorkspaceTrustService> {
   return BrokeredWorkspaceTrustService.create({
     projectStateDirectories: runtime.layout.projectStateDirectories,
-    ensureBroker: () => ensureWorkspaceRootBroker(runtime, limit),
+    ensureBroker: () => ensureWorkspaceRootBroker(runtime),
     staleBrokerMessage,
-    ...limit,
+    requestTimeoutMs: runtime.brokerTimeoutMs,
   });
 }

@@ -14,6 +14,7 @@ import { createMemoryKeyringStore } from '../../secure/__tests__/helpers.js';
 import { unlessEnded } from '../../__tests__/helpers/unless-ended.js';
 
 import type { IAIProvider } from '@robota-sdk/agent-core';
+import type { ICliRuntimeContext } from '../../product/runtime-context.js';
 import type { IServeModeOptions } from '../serve-mode.js';
 
 const testHost = createTestFrameworkHost();
@@ -22,6 +23,7 @@ const ID = '8bf9bc27-d773-4e88-b88f-f7a43e9eb1f4';
 const hosts: Array<{ shutdown: ReturnType<typeof vi.fn> }> = [];
 const controls: Array<Record<string, unknown>> = [];
 const startedHosts = vi.fn();
+const openedFence = vi.fn();
 
 vi.mock('@robota-sdk/agent-framework', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@robota-sdk/agent-framework')>();
@@ -63,11 +65,14 @@ vi.mock('../../session-inventory/supervised-session-control.js', () => ({
 
 // This suite checks serve-mode wiring; the broker and physical-root contract have dedicated suites.
 vi.mock('../../startup/workspace-root-broker-composition.js', () => ({
-  ensureWorkspaceRootBroker: async () => '/test-broker',
+  ensureWorkspaceRootBroker: async (runtime: ICliRuntimeContext) => `/test-broker/${runtime.brokerTimeoutMs}`,
 }));
 vi.mock('@robota-sdk/agent-local-host', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@robota-sdk/agent-local-host')>()),
   SecureWorkspaceRootFence: class {
+    constructor(...args: unknown[]) {
+      openedFence(...args);
+    }
     assertCurrent() {}
     proof() {
       return { tag: 'test-root', generation: 1, trustTag: 'untrusted' };
@@ -92,6 +97,7 @@ beforeEach(() => {
   hosts.length = 0;
   controls.length = 0;
   startedHosts.mockClear();
+  openedFence.mockClear();
   sent = [];
   let announceAcknowledged!: () => void;
   acknowledged = new Promise<void>((resolve) => (announceAcknowledged = resolve));
@@ -229,6 +235,23 @@ describe('a secure runtime at start', () => {
     expect(controls[0]!['admission']).toBeTypeOf('function');
     expect(controls[0]!['daemon']).toBeUndefined();
     expect(controls[0]!['attachTarget']).toBeDefined();
+
+    (controls[0]!['onStop'] as () => void)();
+    await run;
+  });
+
+  it('lets the broker be silent for as long as its host says, when it looks for one and for its fence', async () => {
+    const productRuntime = { ...createTestProductRuntime(), brokerTimeoutMs: 47_000 };
+    const run = runServeMode(secureOptions({}, { productRuntime }));
+    await unlessEnded(acknowledged, run);
+
+    expect(openedFence).toHaveBeenCalledExactlyOnceWith(
+      expect.any(String),
+      '/test-broker/47000',
+      false,
+      undefined,
+      { timeoutMs: 47_000 },
+    );
 
     (controls[0]!['onStop'] as () => void)();
     await run;

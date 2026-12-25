@@ -16,7 +16,8 @@ import { workspaceRootBrokerEndpoint } from '@robota-sdk/agent-local-host';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
-import { openTestTrust, startTestBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
+import { startTestBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
+import { createBrokeredWorkspaceTrust } from '../workspace-root-broker-composition.js';
 import { createCliWorkspaceComposition } from '../workspace-project-composition.js';
 
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/session';
@@ -62,7 +63,7 @@ describe.skipIf(process.platform !== 'linux')('deleting a project session in the
       dirname(endpoint),
       runtime.layout.userPaths.workspaceTrust,
     );
-    const service = await openTestTrust(runtime);
+    const service = await createBrokeredWorkspaceTrust(runtime);
     cleanups.push(async () => {
       service.close();
       await broker.close();
