@@ -111,7 +111,13 @@ describe('admin socket', () => {
         runtime: new FakeRuntime(),
         reconcileMs: 3_600_000,
       });
-    const results = await Promise.allSettled([start(), start()]);
+    const umask = 0o022;
+    const previous = process.umask(umask);
+    const starting = [start(), start()];
+    const umaskWhileStarting = process.umask(umask);
+    const results = await Promise.allSettled(starting);
+    const umaskAfterwards = process.umask(previous);
+    expect([umaskWhileStarting, umaskAfterwards]).toEqual([umask, umask]);
     const won = results.filter((r) => r.status === 'fulfilled');
     const lost = results.filter((r) => r.status === 'rejected');
     expect(won).toHaveLength(1);
