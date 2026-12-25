@@ -119,8 +119,8 @@ describe('two real processes on one project session', () => {
       "  process.stdout.write(JSON.stringify({ claimed: true }) + '\\n');",
       '  setInterval(() => {}, 1000);',
       '} catch (error) {',
-      "  process.stdout.write(JSON.stringify({ claimed: false, reason: error.reason, holder: error.holder }) + '\\n');",
-      '  process.exit(0);',
+      '  const refusal = { claimed: false, reason: error.reason, holder: error.holder };',
+      "  process.stdout.write(JSON.stringify(refusal) + '\\n', () => process.exit(0));",
       '}',
     ].join('\n');
     const child = spawn(
@@ -135,8 +135,11 @@ describe('two real processes on one project session', () => {
         out += chunk.toString('utf8');
         if (out.includes('\n')) resolve(out.trim());
       });
-      child.once('exit', (code, signal) => {
-        if (!out.includes('\n')) reject(new Error(`child ended (${code}, ${signal})`));
+      child.once('error', reject);
+      // `close` follows the last of the child's output, which `exit` may come before; a line that
+      // was read has settled the promise by then.
+      child.once('close', (code, signal) => {
+        reject(new Error(`child ended without a line (${code}, ${signal})`));
       });
     });
     return { child, report: JSON.parse(line) as Record<string, unknown> };
