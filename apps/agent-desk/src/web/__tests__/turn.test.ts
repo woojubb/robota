@@ -324,12 +324,11 @@ describe('a conversation', () => {
         { turnId: 'id-1', text: 'First' },
         { turnId: 'id-2', text: 'Second', conversationId: 'talk-1' },
       ]);
-      // The new one left only after the first had its answer.
+      // The new one left only after the first had its answer, and nothing looked idle before both had one.
       expect([...new Set(seen)]).toEqual([
-        'idle:undefined:true:undefined',
         'working:undefined:true:undefined',
         'working:working:true:undefined',
-        'idle:done:true:undefined',
+        'working:done:true:undefined',
         'working:done:undefined:undefined',
         'idle:done:undefined:done',
       ]);
@@ -382,6 +381,54 @@ describe('a conversation', () => {
       conversation.send('Second');
       await until(conversation, () => expect(shown()).toMatchObject([{ failure }, { reply: '2' }]));
       // The visitor wrote something else, so the first is not asked anew.
+      expect(texts(from)).toEqual(['First', 'Second']);
+    });
+
+    describe.each([
+      ['answered', done('1')],
+      ['refused for certain', new CallError('agent_daily_limit')],
+      ['a turn that failed', turn({ status: 'failed', error: 'unavailable' })],
+    ])('keeps the order for whoever reacts at once to the first being %s', (_, answer) => {
+      it('with another message', async () => {
+        const { from, conversation, shown } = await unanswered({
+          say: [answer, done('2'), done('3')],
+        });
+        let takenWhile: string | undefined;
+        conversation.subscribe(() => {
+          if (takenWhile) return;
+          takenWhile = phase(conversation);
+          if (!conversation.send('Third')) takenWhile = undefined;
+        });
+        conversation.send('Second');
+        await until(conversation, () => expect(shown()[2]?.reply).toBe('3'));
+        expect(texts(from)).toEqual(['First', 'Second', 'Third']);
+        expect(takenWhile).toBe('idle');
+      });
+
+      it('with another try', async () => {
+        const { from, conversation, shown } = await unanswered({ say: [answer, done('2')] });
+        conversation.subscribe(() => {
+          // As many as are to be sent; a try that is taken adds one.
+          if (texts(from).length <= 2) conversation.retry();
+        });
+        conversation.send('Second');
+        await until(conversation, () => expect(shown()[1]?.reply).toBe('2'));
+        expect(texts(from)).toEqual(['First', 'Second']);
+      });
+    });
+
+    it('goes on when the decision about the first is refused for certain', async () => {
+      const draft = { name: 'Dana', contact: 'dana@example.com', note: 'Call me' };
+      const { from, conversation, shown } = await unanswered({
+        say: [turn({ status: 'confirm', draft }), done('2')],
+        decide: [new CallError('not_found')],
+      });
+      conversation.send('Second');
+      await until(conversation, () => expect(phase(conversation)).toBe('confirm'));
+      conversation.decide({ approve: true, ...draft });
+      await until(conversation, () =>
+        expect(shown()).toMatchObject([{ failure: 'not_found' }, { reply: '2' }]),
+      );
       expect(texts(from)).toEqual(['First', 'Second']);
     });
 
@@ -469,6 +516,14 @@ describe('a conversation', () => {
       expect(last()).toMatchObject({ written, turn: { status: 'confirm' } });
       conversation.check();
       await until(conversation, () => expect(last()).toMatchObject({ ending: 'lapsed', written }));
+    });
+
+    it('is not looked after once its decision was refused for certain', async () => {
+      const { from, conversation, last } = await waiting({ decide: [new CallError('not_found')] });
+      conversation.decide({ approve: true, ...written });
+      await until(conversation, () => expect(last().failure).toBe('not_found'));
+      conversation.check();
+      expect(from.read).not.toHaveBeenCalled();
     });
 
     it.each(['before', 'right after'])(

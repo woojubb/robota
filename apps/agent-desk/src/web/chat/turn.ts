@@ -73,7 +73,10 @@ export interface IConversationState {
   exchanges: readonly IExchange[];
   /** The one being worked on: the last, or the one that others wait for. */
   current?: IExchange;
-  /** `confirm`: the visitor decides about a drafted message. */
+  /**
+   * `idle`: takes another message, or another try of the current one. It is `working` as long as a message
+   * is still to go out by itself. `confirm`: the visitor decides about a drafted message.
+   */
   phase: 'idle' | 'working' | 'confirm';
   /** The decision is on its way. */
   deciding: boolean;
@@ -84,7 +87,7 @@ export interface IConversationState {
 export interface IConversation {
   getState(): IConversationState;
   subscribe(listener: () => void): () => void;
-  /** Returns whether the message was taken: not while another one is open, and not a blank one. */
+  /** Returns whether the message was taken: only while `idle`, and not a blank one. */
   send(text: string): boolean;
   retry(): void;
   /** Keeps what the visitor changes in a drafted message. */
@@ -187,6 +190,8 @@ export function createConversation(port: ITurnPort, options: IOptions = {}): ICo
       if (at.turn?.status === 'confirm' && !deciding) phase = 'confirm';
       else if (!at.turn || isOpen(at.turn)) phase = 'working';
     }
+    // The one that waited for it goes out next.
+    if (at && at !== exchanges.at(-1) && isSettled(at)) phase = 'working';
     if (deciding) phase = 'confirm';
     return { conversationId, exchanges, current: at, phase, deciding, decisionFailure };
   }
@@ -221,7 +226,7 @@ export function createConversation(port: ITurnPort, options: IOptions = {}): ICo
     const ending = failure && unsaid ? (declined ? 'declined' : 'lapsed') : undefined;
     // From here on the draft is the visitor's: the server drops its copy when the card ends.
     const written = turn.status === 'confirm' && !waited ? turn.draft : exchange?.written;
-    // Before anybody is told: whoever sees the message settled can go on from it at once.
+    // Before anybody is told: whoever sees it `idle` can go on at once, with a loop of its own.
     following = turn.status === 'working';
     update(key, { turn, failure, ending, written, unsure: undefined });
   }
@@ -328,7 +333,7 @@ export function createConversation(port: ITurnPort, options: IOptions = {}): ICo
     const at = current();
     const turn = at?.turn;
     const { signal } = controller;
-    if (!turn || turn.status !== 'confirm' || deciding || following || checking === signal) return;
+    if (!turn || state.phase !== 'confirm' || deciding || following || checking === signal) return;
     checking = signal;
     const done = () => {
       if (checking === signal) checking = undefined;
@@ -352,21 +357,24 @@ export function createConversation(port: ITurnPort, options: IOptions = {}): ICo
     },
     send(text) {
       const trimmed = text.trim();
-      if (!trimmed || following || state.phase !== 'idle') return false;
+      if (!trimmed || state.phase !== 'idle') return false;
       const before = current();
       const exchange: IExchange = { key: nextKey++, turnId: newTurnId(), text: trimmed };
       // The answer to the message before got lost: what became of it comes first, or the server, which
       // may still be answering that one, would refuse this one.
       const open = before && !isSettled(before) ? before : undefined;
       exchanges = [...exchanges, open ? { ...exchange, waiting: true } : exchange];
-      publish();
+      // Told in one step: in between it would look as if nothing were under way.
       if (open) settle(open, false);
-      else say(exchange);
+      else {
+        publish();
+        say(exchange);
+      }
       return true;
     },
     retry() {
       const at = current();
-      if (!at || !canRetry(at) || following) return;
+      if (!at || !canRetry(at) || state.phase !== 'idle') return;
       if (!at.turn || isOpen(at.turn)) {
         settle(at, true);
         return;
@@ -403,6 +411,7 @@ export function createConversation(port: ITurnPort, options: IOptions = {}): ICo
             decisionFailure = failure;
             publish();
           } else update(at.key, { failure });
+          if (!signal.aborted) goOn();
         },
       );
     },
