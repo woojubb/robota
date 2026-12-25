@@ -6,7 +6,7 @@
  * (suspend → spawn shell with inherited stdio → restore) and reports its exit code; and is
  * unavailable when no interactive terminal exists. (Real interactive input is checked manually.)
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { scriptedSession, type ScriptedSessionHarness } from '@robota-sdk/agent-framework/testing';
 
@@ -15,6 +15,9 @@ import { createShellCommandModule } from '../shell-command-module.js';
 import type { ITerminalHandoff } from '@robota-sdk/agent-interface/session';
 
 const TEST_TIMEOUT = 20_000;
+
+/** The shell every system of its kind has, named so that no result follows the machine's `$SHELL`. */
+const SYSTEM_SHELL = process.platform === 'win32' ? 'powershell.exe' : '/bin/sh';
 
 function fakeHandoff(canHandoff: boolean): ITerminalHandoff & { readonly events: string[] } {
   const events: string[] = [];
@@ -36,27 +39,24 @@ let h: ScriptedSessionHarness | undefined;
 afterEach(async () => {
   await h?.dispose();
   h = undefined;
+  vi.unstubAllEnvs();
 });
 
 describe('/shell command (framework functional)', () => {
-  it(
-    'uses the host-selected executable captured by its module',
+  // Windows has no `$SHELL` for the host's choice to come before.
+  it.skipIf(process.platform === 'win32')(
+    'uses the host-selected executable captured by its module, not $SHELL',
     async () => {
-      if (process.platform === 'win32') return;
-      const previousShell = process.env['SHELL'];
-      process.env['SHELL'] = '/bin/false';
-      try {
-        h = scriptedSession({
-          turns: [{ text: 'unused' }],
-          terminalHandoff: fakeHandoff(true),
-          commandModules: [createShellCommandModule('/bin/bash')],
-        });
-        const result = await h.command('shell', 'exit 0');
-        expect(result?.success).toBe(true);
-      } finally {
-        if (previousShell === undefined) delete process.env['SHELL'];
-        else process.env['SHELL'] = previousShell;
-      }
+      vi.stubEnv('SHELL', '/no-such-directory/no-such-shell');
+      h = scriptedSession({
+        turns: [{ text: 'unused' }],
+        terminalHandoff: fakeHandoff(true),
+        commandModules: [createShellCommandModule(SYSTEM_SHELL)],
+      });
+
+      const result = await h.command('shell', 'exit 0');
+
+      expect(result?.success).toBe(true);
     },
     TEST_TIMEOUT,
   );
@@ -68,7 +68,7 @@ describe('/shell command (framework functional)', () => {
       h = scriptedSession({
         turns: [{ text: 'unused' }],
         terminalHandoff: handoff,
-        commandModules: [createShellCommandModule()],
+        commandModules: [createShellCommandModule(SYSTEM_SHELL)],
       });
 
       const result = await h.command('shell', 'exit 0');
@@ -88,7 +88,7 @@ describe('/shell command (framework functional)', () => {
       h = scriptedSession({
         turns: [{ text: 'unused' }],
         terminalHandoff: handoff,
-        commandModules: [createShellCommandModule()],
+        commandModules: [createShellCommandModule(SYSTEM_SHELL)],
       });
 
       const result = await h.command('shell', 'exit 3');

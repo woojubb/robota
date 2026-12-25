@@ -3,13 +3,14 @@
  * shell tool's own gate — the user's Bash/Shell rules — never by consent to `/monitor` itself.
  */
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { scriptedSession, type ScriptedSessionHarness } from '@robota-sdk/agent-framework/testing';
 
 import { createScheduleCommandModule } from '../schedule-command-module.js';
 
 import type { THooksConfig, TPermissionMode } from '@robota-sdk/agent-core';
+import type { IBackgroundTaskRunner } from '@robota-sdk/agent-framework';
 type ISandboxClient = NonNullable<Parameters<typeof scriptedSession>[0]['sandboxClient']>;
 
 /** A sandbox that would let every confined shell command run without a prompt. */
@@ -22,10 +23,30 @@ const autoApprovingSandbox: ISandboxClient = {
   writeFile: () => Promise.reject(new Error('not used')),
 };
 
+/** The commands the session started as processes; each one runs until it is cancelled. */
+let started: string[];
+
+const processRunner: IBackgroundTaskRunner<'process'> = {
+  kind: 'process',
+  start: ({ taskId, request }) => {
+    started.push(request.command);
+    const ended = Promise.withResolvers<{ taskId: string; kind: 'process'; output: string }>();
+    return {
+      taskId,
+      result: ended.promise,
+      cancel: async () => ended.resolve({ taskId, kind: 'process', output: '' }),
+    };
+  },
+};
+
 let harness: ScriptedSessionHarness | undefined;
+beforeEach(() => {
+  started = [];
+});
 afterEach(async () => {
   await harness?.dispose();
   harness = undefined;
+  vi.unstubAllEnvs();
 });
 
 function session(options: {
@@ -37,7 +58,7 @@ function session(options: {
   harness = scriptedSession({
     turns: [],
     commandModules: [createScheduleCommandModule()],
-    backgroundTasks: true,
+    backgroundTaskRunners: [processRunner],
     ...options,
   });
   return harness;
@@ -61,6 +82,7 @@ describe('/monitor from the model is decided by the shell gate', () => {
     expect(result?.success).toBe(false);
     expect(result?.message).toContain('shell permission rules refused this command');
     expect(monitorTasks(h)).toEqual([]);
+    expect(started).toEqual([]);
   });
 
   it('an allow rule for a different command does not approve it', async () => {
@@ -71,6 +93,7 @@ describe('/monitor from the model is decided by the shell gate', () => {
 
     expect(result?.success).toBe(false);
     expect(monitorTasks(h)).toEqual([]);
+    expect(started).toEqual([]);
   });
 
   it('starts the monitor when the shell rules allow that command', async () => {
@@ -80,6 +103,7 @@ describe('/monitor from the model is decided by the shell gate', () => {
 
     expect(result?.success).toBe(true);
     expect(monitorTasks(h)).toHaveLength(1);
+    expect(started).toEqual(['sleep 30']);
   });
 
   it('leaves the user-typed command to the user', async () => {
@@ -91,6 +115,7 @@ describe('/monitor from the model is decided by the shell gate', () => {
     const result = await h.command('monitor', MONITOR_ARGS);
 
     expect(result?.success).toBe(true);
+    expect(started).toEqual(['sleep 30']);
   });
 
   it('never takes the sandbox auto-approval: the monitor does not run inside the sandbox', async () => {
@@ -103,16 +128,20 @@ describe('/monitor from the model is decided by the shell gate', () => {
 
     expect(result?.success).toBe(false);
     expect(monitorTasks(h)).toEqual([]);
+    expect(started).toEqual([]);
   });
 
   it('runs the PreToolUse hooks, so a guardrail blocks the monitored command', async () => {
+    // A command hook runs in the platform's shell: this one, or PowerShell on Windows, which does not
+    // read `$SHELL`. `exit 2`, the block verdict, is the same in both.
+    vi.stubEnv('SHELL', '/bin/sh');
     const h = session({
       permissionMode: 'bypassPermissions',
       hooks: {
         PreToolUse: [
           {
             matcher: 'Shell',
-            hooks: [{ type: 'command', command: 'echo "no sleeping" >&2; exit 2' }],
+            hooks: [{ type: 'command', command: 'exit 2' }],
           },
         ],
       },
@@ -122,5 +151,6 @@ describe('/monitor from the model is decided by the shell gate', () => {
 
     expect(result?.success).toBe(false);
     expect(monitorTasks(h)).toEqual([]);
+    expect(started).toEqual([]);
   });
 });
