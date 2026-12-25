@@ -20,13 +20,13 @@ export interface IGuardableChannel {
 }
 
 let liveChannel: IGuardableChannel | null = null;
-let guardsInstalled = false;
+let uninstallGuards: (() => void) | null = null;
 let guardDiagnosticName = 'robota';
 
 /** bin.ts consults this so its own uncaughtException fallback keeps fail-fast semantics
  * whenever the TUI guards are NOT active (headless/print mode). */
 export function areTuiProcessGuardsActive(): boolean {
-  return guardsInstalled;
+  return uninstallGuards !== null;
 }
 
 /** What bin.ts should do with an uncaught exception. */
@@ -81,21 +81,30 @@ function routeProcessError(error: Error, source: string): void {
 /**
  * Install the interactive-mode guards. Idempotent. Never masks errors silently — every
  * routed error is visible in the transcript (styled block) and the session log.
+ * Returns what removes the guards and forgets the live channel.
  */
-export function installTuiProcessGuards(cliName = 'robota'): void {
+export function installTuiProcessGuards(cliName = 'robota'): () => void {
   guardDiagnosticName = cliName;
-  if (guardsInstalled) return;
-  guardsInstalled = true;
+  if (uninstallGuards !== null) return uninstallGuards;
 
-  process.on('unhandledRejection', (reason) => {
+  const onRejection = (reason: unknown): void => {
     const error = reason instanceof Error ? reason : new Error(String(reason));
     routeProcessError(error, 'unhandled rejection');
-  });
-
+  };
   // Note: bin.ts installed its IME-aware uncaughtException handler first; it checks
   // areTuiProcessGuardsActive() and defers to this handler instead of re-throwing.
-  process.on('uncaughtException', (err) => {
+  const onException = (err: Error): void => {
     const error = err instanceof Error ? err : new Error(String(err));
     routeProcessError(error, 'uncaught exception');
-  });
+  };
+  process.on('unhandledRejection', onRejection);
+  process.on('uncaughtException', onException);
+
+  uninstallGuards = () => {
+    process.off('unhandledRejection', onRejection);
+    process.off('uncaughtException', onException);
+    uninstallGuards = null;
+    liveChannel = null;
+  };
+  return uninstallGuards;
 }

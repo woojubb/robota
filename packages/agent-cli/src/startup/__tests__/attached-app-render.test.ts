@@ -183,6 +183,7 @@ describe('test-product --attach with the real renderer', () => {
         createDefaultTuiCliAdapter,
         installTuiProcessGuards: vi.fn(() => {
           order.push('guards');
+          return () => undefined;
         }),
       },
       {
