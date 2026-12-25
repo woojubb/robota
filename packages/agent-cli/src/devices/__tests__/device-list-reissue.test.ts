@@ -11,6 +11,7 @@ import {
   LIST_REISSUE_MARGIN_MS,
   reissueDueLists,
   scheduleListReissue,
+  type TListReissueOutcome,
 } from '../device-list-reissue.js';
 import {
   readIdentityState,
@@ -123,49 +124,45 @@ describe('revocation list and roster reissue', () => {
     expect(state().revocation.sig).toBe(before.revocation.sig);
   });
 
-  it('the schedule checks at once and stops cleanly', async () => {
+  /** A running schedule, up to the end of its first check. */
+  async function firstCheck(): Promise<TListReissueOutcome> {
+    let stop = (): void => {};
+    try {
+      return await new Promise<TListReissueOutcome>((resolve, reject) => {
+        stop = scheduleListReissue({
+          productRuntime,
+          directory,
+          withinRoot: root,
+          store,
+          now: () => clock,
+          onChecked: resolve,
+          onError: reject,
+        });
+      });
+    } finally {
+      stop();
+    }
+  }
+
+  it('the schedule checks at once', async () => {
     const before = state();
     clock = START + 2 * DAY;
-    const errors: unknown[] = [];
-    const stop = scheduleListReissue({
-      productRuntime,
-      directory,
-      withinRoot: root,
-      store,
-      now: () => clock,
-      onError: (error) => errors.push(error),
-    });
-    await expect.poll(() => state().revocation.seq).toBeGreaterThan(before.revocation.seq);
-    stop();
-    expect(errors).toEqual([]);
+    await expect(firstCheck()).resolves.toBe('reissued');
+    expect(state().revocation.seq).toBeGreaterThan(before.revocation.seq);
   });
 
-  it('the schedule says when it reissued, so a running mesh can push the new lists', async () => {
-    const reissued: string[] = [];
+  it('the schedule says how each check ended, with or without new lists', async () => {
     clock = START + 2 * DAY;
-    const stop = scheduleListReissue({
-      productRuntime,
-      directory,
-      withinRoot: root,
-      store,
-      now: () => clock,
-      onReissued: () => reissued.push('reissued'),
-    });
-    await expect.poll(() => reissued).toEqual(['reissued']);
-    stop();
+    await expect(firstCheck()).resolves.toBe('reissued');
+    const reissued = state();
+    await expect(firstCheck()).resolves.toBe('not-due');
+    expect(state().revocation.sig).toBe(reissued.revocation.sig);
+  });
 
-    // Nothing due: nothing said.
-    const quiet: string[] = [];
-    const again = scheduleListReissue({
-      productRuntime,
-      directory,
-      withinRoot: root,
-      store,
-      now: () => clock,
-      onReissued: () => quiet.push('reissued'),
-    });
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    again();
-    expect(quiet).toEqual([]);
+  it('a check that fails is told to onError, not as an outcome', async () => {
+    const failure = new Error('the credential store is locked');
+    store = { ...store, get: () => Promise.reject(failure) };
+    clock = START + 2 * DAY;
+    await expect(firstCheck()).rejects.toBe(failure);
   });
 });
