@@ -41,7 +41,7 @@ function createTtyCapture(): { stdout: NodeJS.WriteStream; bytes: () => string }
 async function renderToTty(element: ReactElement): Promise<string> {
   const capture = createTtyCapture();
   const instance = render(element, { stdout: capture.stdout, patchConsole: false });
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await instance.waitUntilRenderFlush();
   instance.unmount();
   return capture.bytes();
 }

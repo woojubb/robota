@@ -78,7 +78,7 @@ async function streamOf(element: React.ReactElement): Promise<string> {
   }) as unknown as NodeJS.WriteStream;
   Object.assign(stdout, { isTTY: true, columns: 80, rows: 24 });
   const app = inkRender(element, { stdout, patchConsole: false });
-  await new Promise((resolve) => setTimeout(resolve, 40));
+  await app.waitUntilRenderFlush();
   app.unmount();
   return chunks.join('');
 }

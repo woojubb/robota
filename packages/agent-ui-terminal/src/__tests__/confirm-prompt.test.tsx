@@ -3,8 +3,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { render } from 'ink-testing-library';
 import ConfirmPrompt from '../ConfirmPrompt.js';
 import { formatKeyHints } from '../key-hint-footer.js';
-
-const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
+import { mount, press } from './helpers/ink-input.js';
 
 describe('ConfirmPrompt', () => {
   it('renders message text', () => {
@@ -45,11 +44,10 @@ describe('ConfirmPrompt', () => {
 
   it('navigates to second option with arrow down and selects', async () => {
     const onSelect = vi.fn();
-    const { stdin } = render(<ConfirmPrompt message="Confirm?" onSelect={onSelect} />);
+    const { stdin } = await mount(<ConfirmPrompt message="Confirm?" onSelect={onSelect} />);
     // Arrow down (move to No)
-    stdin.write('\x1b[B');
-    await delay(50);
-    stdin.write('\r');
+    await press(stdin, '\x1b[B');
+    await press(stdin, '\r');
     expect(onSelect).toHaveBeenCalledWith(1);
   });
 

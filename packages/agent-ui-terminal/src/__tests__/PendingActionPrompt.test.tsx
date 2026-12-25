@@ -1,18 +1,19 @@
-import { render } from 'ink-testing-library';
 import React from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import PendingActionPrompt from '../PendingActionPrompt.js';
 import { formatKeyHints } from '../key-hint-footer.js';
+import { driveClock, mount, press } from './helpers/ink-input.js';
 
 import type { IActionRequest } from '@robota-sdk/agent-core';
 
-const delay = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 20));
 const ESC = String.fromCharCode(27);
 const DOWN = `${ESC}[B`;
 const ENTER = '\r';
 
 describe('PendingActionPrompt (unified action renderer)', () => {
+  beforeEach(driveClock);
+
   it('single-select: renders options and answers with the chosen value', async () => {
     const onAnswer = vi.fn();
     const request: IActionRequest = {
@@ -24,16 +25,14 @@ describe('PendingActionPrompt (unified action renderer)', () => {
       ],
       maxSelect: 1,
     };
-    const { stdin, lastFrame } = render(
+    const { stdin, lastFrame } = await mount(
       <PendingActionPrompt request={request} onAnswer={onAnswer} />,
     );
     expect(lastFrame()).toContain('Select mode');
     expect(lastFrame()).toContain('Plan');
 
-    stdin.write(DOWN);
-    await delay();
-    stdin.write(ENTER);
-    await delay();
+    await press(stdin, DOWN);
+    await press(stdin, ENTER);
     expect(onAnswer).toHaveBeenCalledWith({ type: 'answer', values: ['default'] });
   });
 
@@ -49,14 +48,13 @@ describe('PendingActionPrompt (unified action renderer)', () => {
       maxSelect: 1,
       default: { values: ['no'] },
     };
-    const { stdin, lastFrame } = render(
+    const { stdin, lastFrame } = await mount(
       <PendingActionPrompt request={request} onAnswer={onAnswer} />,
     );
     expect(lastFrame()).toContain('> No');
     expect(lastFrame()).not.toContain('> Yes');
 
-    stdin.write(ENTER);
-    await delay();
+    await press(stdin, ENTER);
     expect(onAnswer).toHaveBeenCalledWith({ type: 'answer', values: ['no'] });
   });
 
@@ -73,20 +71,16 @@ describe('PendingActionPrompt (unified action renderer)', () => {
       minSelect: 1,
       maxSelect: 3,
     };
-    const { stdin, lastFrame } = render(
+    const { stdin, lastFrame } = await mount(
       <PendingActionPrompt request={request} onAnswer={onAnswer} />,
     );
     expect(lastFrame()).toContain('[ ] Alpha');
 
-    stdin.write(' ');
-    await delay();
+    await press(stdin, ' ');
     expect(lastFrame()).toContain('[x] Alpha');
-    stdin.write(DOWN);
-    await delay();
-    stdin.write(' ');
-    await delay();
-    stdin.write(ENTER);
-    await delay();
+    await press(stdin, DOWN);
+    await press(stdin, ' ');
+    await press(stdin, ENTER);
     expect(onAnswer).toHaveBeenCalledWith({ type: 'answer', values: ['a', 'b'] });
   });
 
@@ -98,17 +92,15 @@ describe('PendingActionPrompt (unified action renderer)', () => {
       allowFreeText: true,
       masked: true,
     };
-    const { stdin, lastFrame } = render(
+    const { stdin, lastFrame } = await mount(
       <PendingActionPrompt request={request} onAnswer={onAnswer} />,
     );
     expect(lastFrame()).toContain('Enter API key');
 
-    stdin.write('sk-secret');
-    await delay();
+    await press(stdin, 'sk-secret');
     expect(lastFrame()).not.toContain('sk-secret');
     expect(lastFrame()).toContain('*'.repeat('sk-secret'.length));
-    stdin.write(ENTER);
-    await delay();
+    await press(stdin, ENTER);
     expect(onAnswer).toHaveBeenCalledWith({ type: 'answer', values: [], text: 'sk-secret' });
   });
 
@@ -123,9 +115,8 @@ describe('PendingActionPrompt (unified action renderer)', () => {
       ],
       maxSelect: 1,
     };
-    const { stdin } = render(<PendingActionPrompt request={request} onAnswer={onAnswer} />);
-    stdin.write(ESC);
-    await delay();
+    const { stdin } = await mount(<PendingActionPrompt request={request} onAnswer={onAnswer} />);
+    await press(stdin, ESC);
     expect(onAnswer).toHaveBeenCalledWith({ type: 'cancelled' });
   });
 
@@ -138,17 +129,14 @@ describe('PendingActionPrompt (unified action renderer)', () => {
       maxSelect: 1,
       allowFreeText: true,
     };
-    const { stdin, lastFrame } = render(
+    const { stdin, lastFrame } = await mount(
       <PendingActionPrompt request={request} onAnswer={onAnswer} />,
     );
     expect(lastFrame()).toContain('Type a custom answer');
 
-    stdin.write(DOWN); // move to the synthetic "type a custom answer" entry
-    await delay();
-    stdin.write(ENTER); // enter free-text mode
-    await delay();
-    stdin.write(ESC); // Esc here returns to the picker, does NOT cancel the request
-    await delay();
+    await press(stdin, DOWN); // move to the synthetic "type a custom answer" entry
+    await press(stdin, ENTER); // enter free-text mode
+    await press(stdin, ESC); // Esc here returns to the picker, does NOT cancel the request
     expect(onAnswer).not.toHaveBeenCalled();
     expect(lastFrame()).toContain('OpenAI'); // back at the picker
   });
@@ -167,7 +155,7 @@ describe('PendingActionPrompt (unified action renderer)', () => {
       minSelect: 1,
       maxSelect: 2,
     };
-    const { stdin, lastFrame } = render(
+    const { stdin, lastFrame } = await mount(
       <PendingActionPrompt request={request} onAnswer={onAnswer} />,
     );
     expect(lastFrame()).toContain(
@@ -179,8 +167,7 @@ describe('PendingActionPrompt (unified action renderer)', () => {
       ]),
     );
 
-    stdin.write(' '); // toggle Alpha → selection satisfiable → min segment drops
-    await delay();
+    await press(stdin, ' '); // toggle Alpha → selection satisfiable → min segment drops
     expect(lastFrame()).toContain(
       formatKeyHints([
         { keys: '↑↓', label: 'Navigate' },

@@ -6,9 +6,9 @@
  * background entry was selected. This test pins the callbacks to a stable identity.
  */
 import React from 'react';
-import { render } from 'ink-testing-library';
 import { describe, expect, it } from 'vitest';
 
+import { mount, settle } from '../../__tests__/helpers/ink-input.js';
 import { useTuiChannel } from '../useTuiChannel.js';
 
 import type { ITuiAppChannelPort } from '../../tui-app-channel-port.js';
@@ -65,10 +65,6 @@ function makeFakeChannel(): ITuiAppChannelPort & { emitChange: () => void } {
   };
 }
 
-async function tick(ms = 25): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 describe('useTuiChannel callback stability', () => {
   it('keeps readExecutionWorkspaceDetail + selectExecutionWorkspaceEntry stable across re-renders', async () => {
     const channel = makeFakeChannel();
@@ -83,13 +79,13 @@ describe('useTuiChannel callback stability', () => {
       return null;
     }
 
-    render(<Probe />);
-    await tick();
+    await mount(<Probe />);
 
     // Force a re-render the way the channel does on every state change.
-    channel.emitChange();
-    channel.emitChange();
-    await tick();
+    await settle(() => {
+      channel.emitChange();
+      channel.emitChange();
+    });
 
     expect(seen.length).toBeGreaterThanOrEqual(2);
     const first = seen[0]!;

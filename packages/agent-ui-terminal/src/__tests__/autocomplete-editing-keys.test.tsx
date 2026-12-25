@@ -1,17 +1,13 @@
 import React from 'react';
-import { render } from 'ink-testing-library';
 import { describe, expect, it, vi } from 'vitest';
 
 import InputArea from '../InputArea.js';
 import { KeybindingsProvider } from '../keybindings/keybindings-context.js';
 import { parseKeybindingsDocument } from '../keybindings/keybinding-registry.js';
+import { mount, press } from './helpers/ink-input.js';
 
 import type { IKeybindingsSource } from '../keybindings/node-keybindings-source.js';
 import type { ITuiCommandQueryPort } from '../tui-app-channel-port.js';
-
-async function tick(ms = 25): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, ms));
-}
 
 const commandQueryPort: ITuiCommandQueryPort = {
   getCommands: (filter) =>
@@ -27,67 +23,52 @@ const commandQueryPort: ITuiCommandQueryPort = {
 
 describe('InputArea editing keys while the slash autocomplete is open', () => {
   it('deletes with backspace', async () => {
-    const { stdin, lastFrame } = render(
+    const { stdin, lastFrame } = await mount(
       <InputArea onSubmit={vi.fn()} isDisabled={false} commandQueryPort={commandQueryPort} />,
     );
-    await tick();
-    stdin.write('/per');
-    await tick();
+    await press(stdin, '/per');
     expect(lastFrame()).toContain('permissions');
 
-    stdin.write('\x7f');
-    await tick();
+    await press(stdin, '\x7f');
     expect(lastFrame()).toMatch(/> \/pe$/m);
 
-    stdin.write('\x7f\x7f\x7f');
-    await tick();
+    await press(stdin, '\x7f\x7f\x7f');
     expect(lastFrame()).toContain('Type a message or /help');
   });
 
   it('deletes back out of a tab-completed command whose subcommands stay listed', async () => {
-    const { stdin, lastFrame } = render(
+    const { stdin, lastFrame } = await mount(
       <InputArea onSubmit={vi.fn()} isDisabled={false} commandQueryPort={commandQueryPort} />,
     );
-    await tick();
-    stdin.write('/per');
-    await tick();
-    stdin.write('\t');
-    await tick();
+    await press(stdin, '/per');
+    await press(stdin, '\t');
     expect(lastFrame()).toContain('> /permissions');
     expect(lastFrame()).toContain('retry');
 
-    stdin.write('\x7f\x7f');
-    await tick();
+    await press(stdin, '\x7f\x7f');
     expect(lastFrame()).toMatch(/> \/permission$/m);
     expect(lastFrame()).not.toContain('retry');
   });
 
   it('clears the line with ctrl+u', async () => {
-    const { stdin, lastFrame } = render(
+    const { stdin, lastFrame } = await mount(
       <InputArea onSubmit={vi.fn()} isDisabled={false} commandQueryPort={commandQueryPort} />,
     );
-    await tick();
-    stdin.write('/he');
-    await tick();
+    await press(stdin, '/he');
     expect(lastFrame()).toContain('help');
 
-    stdin.write('\x15');
-    await tick();
+    await press(stdin, '\x15');
     expect(lastFrame()).toContain('Type a message or /help');
   });
 
   it('moves the cursor with the arrow keys so an insertion lands mid-word', async () => {
-    const { stdin, lastFrame } = render(
+    const { stdin, lastFrame } = await mount(
       <InputArea onSubmit={vi.fn()} isDisabled={false} commandQueryPort={commandQueryPort} />,
     );
-    await tick();
-    stdin.write('/pe');
-    await tick();
+    await press(stdin, '/pe');
     expect(lastFrame()).toContain('permissions');
-    stdin.write('\x1b[D');
-    await tick();
-    stdin.write('r');
-    await tick();
+    await press(stdin, '\x1b[D');
+    await press(stdin, 'r');
     expect(lastFrame()).toMatch(/> \/pre$/m);
   });
 
@@ -106,22 +87,18 @@ describe('InputArea editing keys while the slash autocomplete is open', () => {
       subscribe: () => () => undefined,
       dispose: () => undefined,
     };
-    const { stdin, lastFrame } = render(
+    const { stdin, lastFrame } = await mount(
       <KeybindingsProvider source={source}>
         <InputArea onSubmit={vi.fn()} isDisabled={false} commandQueryPort={commandQueryPort} />
       </KeybindingsProvider>,
     );
-    await tick();
-    stdin.write('/he');
-    await tick();
+    await press(stdin, '/he');
     expect(lastFrame()).toContain('help');
 
-    stdin.write('\x15'); // ctrl+u is no longer bound
-    await tick();
+    await press(stdin, '\x15'); // ctrl+u is no longer bound
     expect(lastFrame()).toMatch(/> \/he$/m);
 
-    stdin.write('\x0b'); // ctrl+k
-    await tick();
+    await press(stdin, '\x0b'); // ctrl+k
     expect(lastFrame()).toContain('Type a message or /help');
   });
 });

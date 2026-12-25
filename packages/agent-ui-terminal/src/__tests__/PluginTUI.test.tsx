@@ -3,6 +3,7 @@ import React from 'react';
 import { render } from 'ink-testing-library';
 import { describe, it, expect, vi } from 'vitest';
 import PluginTUI from '../PluginTUI.js';
+import { driveClock, mount, press } from './helpers/ink-input.js';
 import type { ICommandPluginAdapter } from '@robota-sdk/agent-interface/command';
 
 function mockCallbacks(): ICommandPluginAdapter {
@@ -30,8 +31,9 @@ describe('PluginTUI', () => {
   });
 
   it('calls onClose when Escape on main menu', async () => {
+    driveClock();
     let closed = false;
-    const { stdin } = render(
+    const { stdin } = await mount(
       <PluginTUI
         callbacks={mockCallbacks()}
         onClose={() => {
@@ -39,8 +41,7 @@ describe('PluginTUI', () => {
         }}
       />,
     );
-    stdin.write('\x1B');
-    await new Promise((r) => setTimeout(r, 50));
+    await press(stdin, '\x1B');
     expect(closed).toBe(true);
   });
 
@@ -49,19 +50,17 @@ describe('PluginTUI', () => {
     cbs.listInstalled = vi
       .fn()
       .mockResolvedValue([{ name: 'my-plugin', description: 'A plugin', enabled: true }]);
-    const { stdin, lastFrame } = render(<PluginTUI callbacks={cbs} onClose={() => {}} />);
-    stdin.write('\x1B[B'); // Down to "Installed Plugins"
-    stdin.write('\r');
-    await new Promise((r) => setTimeout(r, 100));
+    const { stdin, lastFrame } = await mount(<PluginTUI callbacks={cbs} onClose={() => {}} />);
+    await press(stdin, '\x1B[B'); // Down to "Installed Plugins"
+    await press(stdin, '\r');
     expect(lastFrame()!).toContain('my-plugin');
   });
 
   it('navigates to marketplace list on Enter', async () => {
     const cbs = mockCallbacks();
     cbs.marketplaceList = vi.fn().mockResolvedValue([{ name: 'test-mp', type: 'github' }]);
-    const { stdin, lastFrame } = render(<PluginTUI callbacks={cbs} onClose={() => {}} />);
-    stdin.write('\r'); // Enter on "Marketplace"
-    await new Promise((r) => setTimeout(r, 100));
+    const { stdin, lastFrame } = await mount(<PluginTUI callbacks={cbs} onClose={() => {}} />);
+    await press(stdin, '\r'); // Enter on "Marketplace"
     const frame = lastFrame()!;
     expect(frame).toContain('Add Marketplace');
   });
@@ -73,19 +72,16 @@ describe('PluginTUI', () => {
       { name: 'mp-a', type: 'github' },
       { name: 'mp-b', type: 'git' },
     ]);
-    const { stdin, lastFrame } = render(<PluginTUI callbacks={cbs} onClose={() => {}} />);
-    stdin.write('\r'); // Enter on "Marketplace"
-    await new Promise((r) => setTimeout(r, 100));
+    const { stdin, lastFrame } = await mount(<PluginTUI callbacks={cbs} onClose={() => {}} />);
+    await press(stdin, '\r'); // Enter on "Marketplace"
     // Should be on marketplace-list with arrow keys working
-    stdin.write('\x1B[B'); // Down from "Add Marketplace" to "mp-a"
-    stdin.write('\x1B[B'); // Down to "mp-b"
-    await new Promise((r) => setTimeout(r, 50));
+    await press(stdin, '\x1B[B'); // Down from "Add Marketplace" to "mp-a"
+    await press(stdin, '\x1B[B'); // Down to "mp-b"
     const frame = lastFrame()!;
     // "mp-b" should be highlighted (has > prefix)
     expect(frame).toContain('mp-b');
     // Select mp-b → should navigate to marketplace-action
-    stdin.write('\r');
-    await new Promise((r) => setTimeout(r, 50));
+    await press(stdin, '\r');
     expect(lastFrame()!).toContain('Browse plugins');
   });
 
@@ -97,20 +93,16 @@ describe('PluginTUI', () => {
       { name: 'my-plugin', description: 'A plugin', installed: true },
       { name: 'new-plugin', description: 'Not installed', installed: false },
     ]);
-    const { stdin, lastFrame } = render(<PluginTUI callbacks={cbs} onClose={() => {}} />);
+    const { stdin, lastFrame } = await mount(<PluginTUI callbacks={cbs} onClose={() => {}} />);
     // Main → Marketplace
-    stdin.write('\r');
-    await new Promise((r) => setTimeout(r, 100));
+    await press(stdin, '\r');
     // Marketplace list → select test-mp
-    stdin.write('\x1B[B'); // Down to "test-mp"
-    stdin.write('\r');
-    await new Promise((r) => setTimeout(r, 50));
+    await press(stdin, '\x1B[B'); // Down to "test-mp"
+    await press(stdin, '\r');
     // Marketplace action → Browse plugins
-    stdin.write('\r');
-    await new Promise((r) => setTimeout(r, 100));
+    await press(stdin, '\r');
     // Browse → select installed "my-plugin"
-    stdin.write('\r');
-    await new Promise((r) => setTimeout(r, 50));
+    await press(stdin, '\r');
     // Should show uninstall action, not install scope
     expect(lastFrame()!).toContain('Uninstall');
     expect(lastFrame()!).not.toContain('User scope');
@@ -123,20 +115,16 @@ describe('PluginTUI', () => {
     cbs.listAvailablePlugins = vi
       .fn()
       .mockResolvedValue([{ name: 'new-plugin', description: 'Not installed', installed: false }]);
-    const { stdin, lastFrame } = render(<PluginTUI callbacks={cbs} onClose={() => {}} />);
+    const { stdin, lastFrame } = await mount(<PluginTUI callbacks={cbs} onClose={() => {}} />);
     // Main → Marketplace
-    stdin.write('\r');
-    await new Promise((r) => setTimeout(r, 100));
+    await press(stdin, '\r');
     // Marketplace list → select test-mp
-    stdin.write('\x1B[B');
-    stdin.write('\r');
-    await new Promise((r) => setTimeout(r, 50));
+    await press(stdin, '\x1B[B');
+    await press(stdin, '\r');
     // Marketplace action → Browse plugins
-    stdin.write('\r');
-    await new Promise((r) => setTimeout(r, 100));
+    await press(stdin, '\r');
     // Browse → select "new-plugin"
-    stdin.write('\r');
-    await new Promise((r) => setTimeout(r, 50));
+    await press(stdin, '\r');
     // Should show install scope, not uninstall
     expect(lastFrame()!).toContain('User scope');
     expect(lastFrame()!).toContain('Project scope');
@@ -149,19 +137,14 @@ describe('PluginTUI', () => {
     cbs.listAvailablePlugins = vi
       .fn()
       .mockResolvedValue([{ name: 'new-plugin', description: 'A plugin', installed: false }]);
-    const { stdin } = render(<PluginTUI callbacks={cbs} onClose={() => {}} />);
+    const { stdin } = await mount(<PluginTUI callbacks={cbs} onClose={() => {}} />);
     // Main → Marketplace → test-mp → Browse → new-plugin → User scope
-    stdin.write('\r');
-    await new Promise((r) => setTimeout(r, 100));
-    stdin.write('\x1B[B');
-    stdin.write('\r');
-    await new Promise((r) => setTimeout(r, 50));
-    stdin.write('\r'); // Browse plugins
-    await new Promise((r) => setTimeout(r, 100));
-    stdin.write('\r'); // new-plugin
-    await new Promise((r) => setTimeout(r, 50));
-    stdin.write('\r'); // User scope
-    await new Promise((r) => setTimeout(r, 100));
+    await press(stdin, '\r');
+    await press(stdin, '\x1B[B');
+    await press(stdin, '\r');
+    await press(stdin, '\r'); // Browse plugins
+    await press(stdin, '\r'); // new-plugin
+    await press(stdin, '\r'); // User scope
     expect(cbs.install).toHaveBeenCalledWith('new-plugin@test-mp', 'user');
   }, 15000);
 });
