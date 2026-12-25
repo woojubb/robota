@@ -11,6 +11,7 @@ import {
 import type {
   ICommandHostAdapterAccess,
   ICommandHostSessionAccess,
+  IPermissionRuleRemoval,
 } from '@robota-sdk/agent-framework';
 import type { TPermissionMode } from '@robota-sdk/agent-core';
 import type { ICommandResult } from '@robota-sdk/agent-interface/command';
@@ -50,12 +51,58 @@ function executeRetry(
   };
 }
 
+/** `remove <scope> <kind> <rule>`; the rule is the rest of the line, for it may hold spaces. */
+const REMOVE_ARGUMENTS = /^remove\s+(\S+)\s+(allow|deny|ask)\s+(.+)$/su;
+
+function parseRuleRemoval(args: string): IPermissionRuleRemoval | undefined {
+  const match = REMOVE_ARGUMENTS.exec(args.trim());
+  if (match === null) return undefined;
+  const [, scope, kind, pattern] = match;
+  return { scope, kind, pattern } as IPermissionRuleRemoval;
+}
+
+/**
+ * Delete one rule from the settings file that declares it. A surface that offers the deletion runs
+ * this command for it, so that whatever refuses the command refuses the deletion.
+ */
+function executeRemove(context: ICommandHostAdapterAccess, args: string): ICommandResult {
+  const removal = parseRuleRemoval(args);
+  if (removal === undefined) {
+    return {
+      message:
+        'Usage: /permissions remove <scope> <allow|deny|ask> <rule>, with the scope and the rule ' +
+        'as /permissions lists them.',
+      success: false,
+    };
+  }
+  const removeRule = context.getCommandHostAdapters?.().permissionRules?.removeRule;
+  if (removeRule === undefined) {
+    return { message: 'Permission rules cannot be changed on this host.', success: false };
+  }
+  const { scope, kind, pattern } = removal;
+  if (!removeRule(removal)) {
+    return {
+      message:
+        `There is no ${kind} rule "${pattern}" in the ${scope} settings ` +
+        'this host can change.',
+      success: false,
+    };
+  }
+  return {
+    message:
+      `Removed the ${kind} rule "${pattern}" from the ${scope} settings, ` +
+      'for sessions that start from now on. This one keeps it.',
+    success: true,
+  };
+}
+
 export function executePermissionsCommand(
   context: ICommandHostAdapterAccess & ICommandHostSessionAccess,
   args: string,
 ): ICommandResult {
   const arg = parsePermissionModeArgument(args);
   if (arg === 'retry') return executeRetry(context, args);
+  if (arg === 'remove') return executeRemove(context, args);
   if (arg !== undefined) {
     if (!isPermissionMode(arg)) {
       return {
