@@ -53,6 +53,7 @@ async function hookInputsFor(sealed: boolean): Promise<IHookInput[]> {
     undefined as never,
     [],
     [executor],
+    () => undefined,
   );
   const task = await runtime.backgroundTaskManager.spawn({
     kind: 'agent',

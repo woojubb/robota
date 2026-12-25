@@ -159,6 +159,7 @@ export function createChildProcessSubagentRunnerFactory(
       worktreeAdapter: options.worktreeAdapter,
       hooks: deps.config.hooks,
       hookTypeExecutors: deps.hookTypeExecutors ?? [new CommandExecutor(), new HttpExecutor()],
+      trackBackgroundHook: deps.trackBackgroundHook,
     });
   };
 }

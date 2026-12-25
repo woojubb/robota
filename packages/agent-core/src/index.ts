@@ -424,7 +424,14 @@ export type {
   IHookInput,
   THookOutcome,
   IHookTypeExecutor,
+  TTrackBackgroundHook,
 } from './hooks/index.js';
-export { runHooks, GuardrailExecutor, decodeHookVerdict, isEnforcing } from './hooks/index.js';
+export {
+  BackgroundHooks,
+  runHooks,
+  GuardrailExecutor,
+  decodeHookVerdict,
+  isEnforcing,
+} from './hooks/index.js';
 
 export { nonVisualObservationText } from './utils/non-visual-observation-text.js';

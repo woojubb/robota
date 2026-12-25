@@ -5,6 +5,7 @@ import {
   type IHookTypeExecutor,
   type THookEvent,
   type THooksConfig,
+  type TTrackBackgroundHook,
 } from '@robota-sdk/agent-core';
 
 import type {
@@ -48,6 +49,11 @@ export interface IWorktreeSubagentRunnerOptions {
    * need a host (a shell, the network), so the composition root supplies them.
    */
   hookTypeExecutors: readonly IHookTypeExecutor[];
+  /**
+   * Hands those hooks, which nothing here awaits, to the owner that knows when they have ended.
+   * Stated even when there is none (`undefined`): then nothing can follow them.
+   */
+  trackBackgroundHook: TTrackBackgroundHook | undefined;
 }
 
 export function createWorktreeSubagentRunner(
@@ -278,11 +284,9 @@ function fireWorktreeHook(
       removed,
     },
   };
-  // `.catch(() => undefined)` made a failing worktree hook indistinguishable from one
-  // that ran. Fire-and-forget is deliberate — these are notifications, not vetoes
-  // (packages/agent-cli/docs/design/subagent-wiring.md) — so the result stays unawaited, but the
-  // failure is now sayable. Same shape as the session hooks in agent-session.
-  void runHooks(options.hooks, event, input, hookTypeExecutors).catch((error: unknown) => {
+  // Notifications, not vetoes (packages/agent-cli/docs/design/subagent-wiring.md), so nothing here
+  // awaits them: their owner knows when they have ended, and a failure is said rather than dropped.
+  const hook = runHooks(options.hooks, event, input, hookTypeExecutors).catch((error: unknown) => {
     logger.warn('worktree hook failed', {
       event,
       taskId: job.taskId,
@@ -290,4 +294,5 @@ function fireWorktreeHook(
       error: error instanceof Error ? error.message : String(error),
     });
   });
+  options.trackBackgroundHook?.(hook);
 }

@@ -12,7 +12,6 @@ import {
   compactionReceiptMessage,
 } from './compaction-tool-receipts.js';
 
-import type { TTrackBackgroundHook } from './background-hooks.js';
 import type { CompactionOrchestrator } from './compaction-orchestrator.js';
 import type { ContextWindowTracker } from './context-window-tracker.js';
 import type { TSessionLogData } from './session-logger.js';
@@ -26,6 +25,7 @@ import type {
   IHookInput,
   IHookTypeExecutor,
   ISubprocessTraceEnv,
+  TTrackBackgroundHook,
 } from '@robota-sdk/agent-core';
 import type {
   IInteractiveSessionRecord,

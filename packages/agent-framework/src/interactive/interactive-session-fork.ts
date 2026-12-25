@@ -76,6 +76,7 @@ export async function runSkillInFork(
     ...subagentCommandSandbox(deps.sandboxClient),
     hooks: deps.hooks,
     hookTypeExecutors: deps.hookTypeExecutors,
+    trackBackgroundHook: deps.trackBackgroundHook,
     onTextDelta: deps.onTextDelta,
     onToolExecution: deps.onToolExecution,
   });
