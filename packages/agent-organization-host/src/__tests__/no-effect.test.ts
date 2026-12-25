@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OrganizationNoEffect } from '../index.js';
-import { fixture } from './fixtures.js';
+import { continuations, fixture, reached } from './fixtures.js';
 
 const fixtures: ReturnType<typeof fixture>[] = [];
 function setup() {
@@ -16,6 +16,7 @@ describe('trusted no-effect evidence', () => {
   it('charges trusted usage, releases a confirmed rollback once and returns the same refusal without executing on a fresh proof', async () => {
     const f = setup();
     const execute = vi.fn(async () => {
+      f.scheduler.advance(2.5);
       throw new OrganizationNoEffect('operation-conflict', {
         tokens: 3,
         timeMs: 0,
@@ -39,7 +40,7 @@ describe('trusted no-effect evidence', () => {
     expect(state.active).toBe(0);
     expect(state.spent.tokens).toBe(3);
     expect(state.spent.costMicros).toBe(4);
-    expect(state.spent.timeMs).toBeGreaterThanOrEqual(1);
+    expect(state.spent.timeMs).toBe(3);
     await expect(broker.apply(f.call({ ...request, nonce: 'fresh-proof' }))).rejects.toThrow(
       'operation-conflict',
     );
@@ -93,6 +94,8 @@ describe('trusted no-effect evidence', () => {
   it('retains the hold when evidence exceeds the reservation or arrives after timeout', async () => {
     for (const mode of ['usage', 'late'] as const) {
       const f = setup();
+      const entered = Promise.withResolvers<void>();
+      const evidence = Promise.withResolvers<void>();
       const broker = f.broker([
         {
           resource: 'asset',
@@ -101,7 +104,8 @@ describe('trusted no-effect evidence', () => {
           requiresApproval: false,
           reserve: () => ({ tokens: 10, timeMs: 20, costMicros: 10 }),
           execute: async () => {
-            if (mode === 'late') await new Promise((resolve) => setTimeout(resolve, 40));
+            entered.resolve();
+            if (mode === 'late') await evidence.promise;
             throw new OrganizationNoEffect('operation-conflict', {
               tokens: mode === 'usage' ? 11 : 0,
               timeMs: 0,
@@ -110,8 +114,14 @@ describe('trusted no-effect evidence', () => {
           },
         },
       ]);
-      await expect(broker.apply(f.call(f.request()))).rejects.toThrow('outcome-unknown');
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      const applied = broker.apply(f.call(f.request()));
+      if (mode === 'late') {
+        await reached(entered.promise, applied);
+        f.scheduler.advance(20);
+      }
+      await expect(applied).rejects.toThrow('outcome-unknown');
+      evidence.resolve();
+      await continuations();
       expect(f.ledger.budgetState('global').held.tokens).toBe(10);
       expect(f.ledger.budgetState('global').active).toBe(1);
     }
