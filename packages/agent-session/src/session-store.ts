@@ -11,8 +11,6 @@
  * lends are kept in `claims/` beside the records, so every process over these files sees them.
  */
 
-import { createProcessOperationLock } from '@robota-sdk/agent-os/node-lock';
-
 import {
   closeSync,
   existsSync,
@@ -28,11 +26,11 @@ import { dirname, join, resolve, sep } from 'path';
 
 import { SEALED_ARTIFACT_MAGIC, isSealedArtifactBytes } from '@robota-sdk/agent-core';
 import {
-  createProcessMarkers,
   ensureOwnerOnlyDirectory,
   tightenExistingFile,
   writeOwnerOnlyFile,
 } from '@robota-sdk/agent-core/node';
+import { createProcessMarkers } from '@robota-sdk/agent-os/node-lock';
 
 import { removeSessionJournals } from './node-execution-journal-store.js';
 import { assertSafeSessionId, isSafeSessionId } from './session-id.js';
@@ -181,9 +179,7 @@ export class NodeSessionStore implements IInteractiveSessionStore {
           writeOwnerOnlyFile(path, stored, { durable: true, syncFile: fsyncSync, syncDirectory });
         },
       },
-      createProcessMarkers(join(resolve(baseDir), SESSION_CLAIMS_DIRECTORY), {
-        operationLock: createProcessOperationLock(join(resolve(baseDir), SESSION_CLAIMS_DIRECTORY)),
-      }),
+      createProcessMarkers(join(baseDir, SESSION_CLAIMS_DIRECTORY)),
       options.releaseCommand === undefined ? {} : { releaseCommand: options.releaseCommand },
     );
     this.baseDir = baseDir;

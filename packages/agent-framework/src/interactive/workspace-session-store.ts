@@ -1,7 +1,5 @@
-import { createProcessOperationLock } from '@robota-sdk/agent-session/node';
-
 import { isArtifactCorruptError, isArtifactLockedError } from '@robota-sdk/agent-core';
-import { createProcessMarkers } from '@robota-sdk/agent-core/node';
+import { createProcessMarkers } from '@robota-sdk/agent-os/node-lock';
 import {
   SessionLogDecodeError,
   SessionLogPayloadResolutionError,
@@ -187,9 +185,7 @@ export class WorkspaceProjectSessionStore implements IInteractiveSessionStore {
     this.deletion = options.deletion;
     // The writer markers are published by hard links, which no facet call makes, so the claims
     // directory beside the records is reached by its path, checked through the authority-gated facet.
-    const markers = createProcessMarkers(projectSessionClaimsDirectory(this.sessions), {
-      operationLock: createProcessOperationLock(projectSessionClaimsDirectory(this.sessions)),
-    });
+    const markers = createProcessMarkers(projectSessionClaimsDirectory(this.sessions));
     this.records = new StoredSessionRecords(
       this.sealing,
       {
@@ -434,9 +430,9 @@ export class WorkspaceProjectSessionStore implements IInteractiveSessionStore {
    * directory still `partial` after the retry bound) leaves the record in place: the session is still
    * listed and loads from its record, and deleting it again finishes the job; once the record is gone
    * nothing that `list` or `load` reads is left. A host that cannot remove directories is refused
-   * before anything is touched. The claim markers' lock file (`claims/<id>.guard`) stays: it is the
-   * markers' lock identity, and removing it would reopen a race between lockers. A delete frees the
-   * id: a session later claimed under it is a new one.
+   * before anything is touched. The writer marker goes when the delete lets go of it, so nothing of
+   * the session stays in `claims`. A delete frees the id: a session later claimed under it is a new
+   * one.
    */
   delete(id: string): void {
     assertSafeSessionId(id);

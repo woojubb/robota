@@ -20,8 +20,8 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { SEALED_ARTIFACT_MAX_OVERHEAD_BYTES } from '@robota-sdk/agent-core';
-import { PROCESS_OWNER_RECORD_NAME } from '@robota-sdk/agent-core/node';
 import { createTestArtifactSealer } from '@robota-sdk/agent-core/testing';
+import { PROCESS_OWNER_RECORD_NAME } from '@robota-sdk/agent-os/node-lock';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { expectKilled } from './__tests__/killed-child-helpers.js';
@@ -45,7 +45,7 @@ afterEach(() => {
   for (const path of parents.splice(0)) rmSync(path, { recursive: true, force: true });
 });
 
-/** The store's own directory under `root` and the results in it, without the owner record. */
+/** The store's own directory under `root` and the results in it, without the owner's marker. */
 function storeDirectory(root: string): { directory: string; results: string[] } {
   const [name] = readdirSync(root);
   const directory = join(root, name!);

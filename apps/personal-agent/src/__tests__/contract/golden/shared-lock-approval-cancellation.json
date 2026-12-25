@@ -1,6 +1,6 @@
 {
   "approval cancellation :: authorize": {
-    "lock": ".feed-write.lock",
+    "lock": ".locks/feed-write.owner",
     "waitedMs": 5000,
     "thrown": {
       "name": "GoalRefusedError",
@@ -10,7 +10,7 @@
     }
   },
   "approval cancellation :: finish": {
-    "lock": ".feed-write.lock",
+    "lock": ".locks/feed-write.owner",
     "waitedMs": 5000,
     "thrown": {
       "name": "GoalRefusedError",

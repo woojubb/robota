@@ -132,7 +132,7 @@ it.runIf(process.platform === 'linux')(
     expect(lstatSync(at(SESSION, 'turn-0007')).isSymbolicLink()).toBe(true);
     expect(lstatSync(at(SESSION, 'turn-0008')).isFIFO()).toBe(true);
     expect(readFileSync(join(scratch, 'outside', 'canary.txt'), 'utf8')).toBe('CANARY');
-    expect(existsSync(at(SESSION, '.writer', 'active.guard'))).toBe(true);
+    expect(existsSync(at(SESSION, '.writer', 'active.owner'))).toBe(true);
     expect(existsSync(at(SIBLING, 'turn-0001'))).toBe(true);
   },
   30_000,

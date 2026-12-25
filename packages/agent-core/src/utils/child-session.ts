@@ -16,7 +16,7 @@
  * ## Why process-wide
  *
  * The controlling terminal belongs to the process, not to a session, a store or a tool; and this
- * package's own hook executor and identity readers spawn, while it may depend on nothing. Threading
+ * package's own hook executor and start-time reader spawn, while it may depend on nothing. Threading
  * an option through every constructor instead would leave each default sharing the terminal. The
  * decision lives on `globalThis` so two loaded copies of this module agree, and it only ever turns on:
  * a process that started secure keeps its children out of its terminal until it ends.
@@ -104,7 +104,9 @@ export function holdChildSpawns(): () => void {
   const holds = spawnHolds();
   const hold = {};
   holds.add(hold);
-  return () => { holds.delete(hold); };
+  return () => {
+    holds.delete(hold);
+  };
 }
 
 function assertChildSpawnsAllowed(): void {

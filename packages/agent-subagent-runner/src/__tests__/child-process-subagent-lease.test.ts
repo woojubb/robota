@@ -212,7 +212,7 @@ describe('a plain parent’s child-process fork', () => {
       });
       // Ended, the job's record still has its writer until the child is gone: continue is refused.
       expect(resolveExecutionAttach(fork('completed'), facts).type).toBe('refused');
-      // A second opener — this process is another one to the child — is refused, naming the child.
+      // A second opener is refused: the marker is held, by this process that lent it and by the child.
       let refusal: unknown;
       try {
         createUserSessionStore(sessions, { sealing: 'plain' }).claim(FORK_ID);
@@ -221,7 +221,7 @@ describe('a plain parent’s child-process fork', () => {
       }
       expect(refusal).toMatchObject({
         reason: 'has_writer',
-        holder: { pid: handle.pid, self: false },
+        holder: { pid: process.pid, self: true, liveness: 'alive' },
       });
 
       writeFileSync(release, '');
@@ -240,7 +240,7 @@ describe('a plain parent’s child-process fork', () => {
         type: 'switch-session',
         sessionId: FORK_ID,
       });
-      expect(readdirSync(join(sessions, 'claims'))).toEqual([`${FORK_ID}.guard`]);
+      expect(readdirSync(join(sessions, 'claims'))).toEqual([]);
       createUserSessionStore(sessions, { sealing: 'plain' }).claim(FORK_ID).release();
     },
     TEST_TIMEOUT_MS,

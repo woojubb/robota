@@ -468,8 +468,10 @@ is a sealer writes it sealed and bound to that reference, so the file holds no p
 moved to another reference does not open. No path, digest or payload appears in references or
 diagnostics, failures carry no secret material, and spilled results are removed on expiry and on
 shutdown. They are also removed when the process ends without reaching shutdown, and a directory
-whose recorded owner can no longer be alive is removed by the host's next start. The directory
-prefix is product-neutral and does not disclose the host product's name.
+a killed process left is removed by the host's next start: the owner keeps a marker inside it
+locked, so a directory is taken only once nobody holds that lock, never while its owner runs or may
+run on another machine. The directory prefix is product-neutral and does not disclose the host
+product's name.
 
 ## Error Taxonomy
 
@@ -512,11 +514,16 @@ prefix is product-neutral and does not disclose the host product's name.
   claims the ids its process runs, exclusively across every process and store instance over the same
   files: a claim holds the id's writer marker in a directory beside the records, so a second opener
   anywhere is refused and told which process holds it, and every other write of the id — a save
-  without a claim, a delete, an adoption, a tag at unlock — holds the marker for that write. A claim
-  fences every save made under it once it is released or its marker is no longer its own; a shared
-  operation lock keeps the marker check and record mutation indivisible with respect to cooperating
-  forced releases, so a session that lost its marker cannot overwrite the one that took the id next; a read made only to copy a session takes no marker, so a session another process runs
-  can still be copied. The marker is a coordination device and never a trust anchor: any program of
+  without a claim, a delete, an adoption, a tag at unlock — holds the marker for that write. The
+  marker is a file its holder keeps locked, so whether a writer still runs is asked of the lock and
+  never inferred: a writer that runs is never displaced, not by a forced release either, so no save
+  has to be shielded from one; a writer that was killed is replaced by the next opener at once; and
+  a writer whose lock lives where this process cannot see it (another machine that shares the files)
+  stands until it is released by force. A claim fences every save made under it once it is released
+  or its marker is no longer its own (which only a release from where its lock cannot be seen brings
+  about), so a session that lost its marker cannot overwrite the one that took the id next; a read made only to
+  copy a session takes no marker, so a session another process runs can still be copied. The marker
+  is a coordination device and never a trust anchor: any program of
   the same user can plant or remove one, so a planted marker denies service until it is released. In a
   store that seals a claimed id is also answered only from the owner's content, so a file something
   unverifiable changed is neither merged into it nor overwritten by it. A sealed file the keys
@@ -536,11 +543,11 @@ prefix is product-neutral and does not disclose the host product's name.
   except for the sessions it runs, and forgotten on delete. A record
   written for a fork job another process will run is kept apart from it, so a fork never pushes out
   a running session, and is handed over once as a token naming the sealed bytes. Its id is lent to that
-  process for as long as it runs, in every store: the lend publishes the writer marker with the digest
-  of a nonce only that process is given, which it claims the id with, taking the marker over, and the
-  lender ends the lease once the process is gone, whoever holds the marker then — so neither a
-  surface nor a second process opens it meanwhile, and it cannot be deleted under that process, whose
-  pid a refusal names once it took the marker over; only a session of this store that has not let its
+  process for as long as it runs, in every store: the lender holds the writer marker with the digest
+  of a nonce only that process is given, which it claims the id with, holding the same marker beside
+  the lender, and the marker stands until both have let go, in either order — so neither a
+  surface nor a second process opens it meanwhile, it cannot be deleted under that process, and a
+  lease that ends while the borrower still runs never takes the id from it; only a session of this store that has not let its
   claim go is a refusal to wait out; a store that cannot
   open the file (a process with only a write grant) takes the token as a record it holds, and a store
   that seals nothing refuses it, since it would write the record in plaintext over the sealed one. Sealing

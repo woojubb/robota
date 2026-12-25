@@ -1,6 +1,6 @@
 {
   "the feed :: list": {
-    "lock": ".feed-write.lock",
+    "lock": ".locks/feed-write.owner",
     "waitedMs": 5000,
     "thrown": {
       "name": "GoalRefusedError",
@@ -10,7 +10,7 @@
     }
   },
   "the feed :: read one": {
-    "lock": ".feed-write.lock",
+    "lock": ".locks/feed-write.owner",
     "waitedMs": 5000,
     "thrown": {
       "name": "GoalRefusedError",
@@ -20,7 +20,7 @@
     }
   },
   "case reactions :: reconcile": {
-    "lock": "case-reactions/.write.lock",
+    "lock": "case-reactions/.locks/write.owner",
     "waitedMs": 5000,
     "thrown": {
       "name": "GoalRefusedError",
@@ -30,12 +30,12 @@
     }
   },
   "case reactions :: summary": {
-    "lock": "case-reactions/.write.lock",
+    "lock": "case-reactions/.locks/write.owner",
     "waitedMs": 5000,
     "returned": []
   },
   "forgetting :: reach": {
-    "lock": ".forget-reach.lock",
+    "lock": ".locks/forget-reach.owner",
     "waitedMs": 5000,
     "thrown": {
       "name": "RefusedError",
@@ -45,7 +45,7 @@
     }
   },
   "case-action-scope :: exclusive": {
-    "lock": ".case-action-scope-connector-settings.lock",
+    "lock": ".locks/case-action-scope-connector-settings.owner",
     "waitedMs": 5000,
     "thrown": {
       "name": "ConnectorRefusedError",
@@ -55,14 +55,14 @@
     }
   },
   "case-action-scope :: tryExclusive": {
-    "lock": ".case-action-scope-connector-settings.lock",
+    "lock": ".locks/case-action-scope-connector-settings.owner",
     "waitedMs": 0,
     "returned": {
       "acquired": false
     }
   },
   "case-action-scope :: exclusiveConnector": {
-    "lock": ".case-action-scope-connector-a.lock",
+    "lock": ".locks/case-action-scope-connector-a.owner",
     "waitedMs": 15000,
     "thrown": {
       "name": "ConnectorRefusedError",
@@ -72,7 +72,7 @@
     }
   },
   "case-action-scope :: withDispatch": {
-    "lock": ".case-action-scope-connector-a.dispatch.lock",
+    "lock": ".locks/case-action-scope-connector-a.dispatch.owner",
     "thrown": {
       "name": "ConnectorRefusedError",
       "goalRefused": false,
@@ -81,7 +81,7 @@
     }
   },
   "cases :: exclusive": {
-    "lock": ".cases-connector-settings.lock",
+    "lock": ".locks/cases-connector-settings.owner",
     "waitedMs": 5000,
     "thrown": {
       "name": "ConnectorRefusedError",
@@ -91,14 +91,14 @@
     }
   },
   "cases :: tryExclusive": {
-    "lock": ".cases-connector-settings.lock",
+    "lock": ".locks/cases-connector-settings.owner",
     "waitedMs": 0,
     "returned": {
       "acquired": false
     }
   },
   "cases :: exclusiveConnector": {
-    "lock": ".cases-connector-a.lock",
+    "lock": ".locks/cases-connector-a.owner",
     "waitedMs": 15000,
     "thrown": {
       "name": "ConnectorRefusedError",
@@ -108,7 +108,7 @@
     }
   },
   "cases :: withDispatch": {
-    "lock": ".cases-connector-a.dispatch.lock",
+    "lock": ".locks/cases-connector-a.dispatch.owner",
     "thrown": {
       "name": "ConnectorRefusedError",
       "goalRefused": false,
@@ -117,7 +117,7 @@
     }
   },
   "agent presence :: whenAlone": {
-    "lock": ".agent-presence/startup.lock",
+    "lock": ".agent-presence/.locks/startup.owner",
     "waitedMs": 5000,
     "thrown": {
       "name": "RefusedError",
@@ -127,7 +127,7 @@
     }
   },
   "agent presence :: enter": {
-    "lock": ".agent-presence/startup.lock",
+    "lock": ".agent-presence/.locks/startup.owner",
     "waitedMs": 5000,
     "thrown": {
       "name": "RefusedError",

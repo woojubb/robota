@@ -7,18 +7,13 @@
  * one store it is also kept here, released by its own handle only, and it fences saves: a save of a
  * claimed id must carry the live claim, and one carrying a claim that has ended, or whose marker is no
  * longer its own, is refused, so a session that outlived its claim (a shutdown that timed out, a
- * marker another process broke) cannot overwrite the writer that holds the id after it. A lend
- * publishes the marker with a lease digest for another process to take over, and counts as a writer
- * here until it ends; a refusal of a lent id names the process it went to once that took the marker
- * over, and says a subagent this process started holds it before. Every store keeps them, sealing or
- * not, so no store lets a session run unclaimed.
+ * marker removed where its lock is not visible) cannot overwrite the writer that holds the id after
+ * it. A lend holds the marker with a lease digest, which the process given the nonce joins it by, and
+ * counts as a writer here until it ends. Every store keeps them, sealing or not, so no store lets a
+ * session run unclaimed.
  */
 
-import type {
-  IProcessMarkerHandle,
-  IProcessMarkerHolder,
-  TProcessOwnerLiveness,
-} from '@robota-sdk/agent-core';
+import type { IProcessMarkerHandle, IProcessMarkerHolder } from '@robota-sdk/agent-core';
 import type { ISessionClaim, TSessionLoadOutcome } from '@robota-sdk/agent-interface/session';
 
 /** Why a claim, a lend or a write was refused. */
@@ -34,33 +29,25 @@ export type TSessionClaimRefusal =
    */
   | 'released';
 
-/** Who holds a session's writer marker, as a refusal names it. */
+/**
+ * Who holds a session's writer marker, as a refusal names it. A refusal never names a holder that is
+ * gone: a marker nobody holds where its lock would be is taken, not refused.
+ */
 export interface ISessionWriterHolder {
+  /** The process the marker names; for messages only. */
   readonly pid?: number;
   readonly hostname?: string;
-  /** The holder's start time, where the platform reads one. */
-  readonly startTime?: string;
-  /** This process holds it: a session of this store running or closing here, or a lend not yet taken over. */
+  /** This process holds it: a session running or closing here, or an id it lent. */
   readonly self: boolean;
-  readonly liveness: TProcessOwnerLiveness;
-  /** The id is lent: the holder is the subagent this process started, or this process until it takes over. */
+  /** `alive`: its lock is held. `unknown`: its lock is free here, and lives where this process cannot see. */
+  readonly liveness: 'alive' | 'unknown';
+  /** The id is lent to a subagent this process started. */
   readonly lent?: true;
 }
 
-/** How a store words its refusals: the command that releases a marker whose holder is not running. */
+/** How a store words its refusals: the command that releases a marker whose holder cannot be checked from here. */
 export interface ISessionClaimRefusalWords {
   readonly releaseCommand?: (sessionId: string) => string;
-}
-
-/**
- * The process a store runs in, as a refusal names it: the Node store states it, because this module
- * is neutral and reads no process. A refusal from a store with none names no pid and adds no
- * platform sentence.
- */
-export interface ISessionClaimProcess {
-  readonly pid: number;
-  /** Windows reads no start time, so a holder that crashed may still be shown as holding the id. */
-  readonly windows: boolean;
 }
 
 /** What a refusal carries beside its reason. */
@@ -68,74 +55,64 @@ export interface ISessionClaimRefusalDetails extends ISessionClaimRefusalWords {
   readonly holder?: ISessionWriterHolder;
   /** A `released` refusal of a claim under a lease, not of a save. */
   readonly lease?: true;
-  /** The process the refusing store runs in. */
-  readonly ownProcess?: ISessionClaimProcess;
+  /**
+   * The pid of the process the refusing store runs in, which the Node store states: this module is
+   * neutral and reads no process. Without it a refusal of this process's own id names no pid.
+   */
+  readonly ownPid?: number;
 }
 
 /** The holder this process is, for a refusal of an id it claims or lends itself. */
-function selfWriterHolder(ownProcess: ISessionClaimProcess | undefined): ISessionWriterHolder {
-  return {
-    ...(ownProcess === undefined ? {} : { pid: ownProcess.pid }),
-    self: true,
-    liveness: 'alive',
-  };
+function selfWriterHolder(ownPid: number | undefined): ISessionWriterHolder {
+  return { ...(ownPid === undefined ? {} : { pid: ownPid }), self: true, liveness: 'alive' };
 }
 
-/** A marker's holder as a refusal names it. */
+/** A marker's holder as a refusal names it: alive while its lock is held, and unknown otherwise. */
 export function writerHolderOf(holder: IProcessMarkerHolder): ISessionWriterHolder {
   const owner = holder.owner;
   return {
     ...(owner === undefined ? {} : { pid: owner.pid }),
     ...(owner?.hostname === undefined ? {} : { hostname: owner.hostname }),
-    ...(owner?.startTime === undefined ? {} : { startTime: owner.startTime }),
     self: holder.self,
-    liveness: holder.liveness,
+    liveness: holder.liveness === 'alive' ? 'alive' : 'unknown',
   };
 }
 
-function holderText(holder: ISessionWriterHolder): string {
-  const parts = [holder.pid === undefined ? 'a process this one cannot read' : `pid ${holder.pid}`];
-  if (holder.hostname !== undefined) parts.push(`on ${holder.hostname}`);
-  if (holder.startTime !== undefined) parts.push(`started ${holder.startTime}`);
-  return parts.join(' ');
+/** `" (pid N on HOST)"` for a holder that is alive, as far as its marker names it. */
+function processText(holder: ISessionWriterHolder): string {
+  if (holder.pid === undefined) return '';
+  return ` (pid ${holder.pid}${holder.hostname === undefined ? '' : ` on ${holder.hostname}`})`;
 }
 
 function hasWriterMessage(sessionId: string, details: ISessionClaimRefusalDetails): string {
-  const holder = details.holder ?? selfWriterHolder(details.ownProcess);
+  const holder = details.holder ?? selfWriterHolder(details.ownPid);
   if (holder.lent === true) {
     // The lend ends when the subagent has exited, so nothing here is released by hand.
-    return holder.self
-      ? `Session ${sessionId} is lent to a subagent this process started, which has not taken it up ` +
-          'yet; try again once that subagent has finished.'
-      : `Session ${sessionId} is lent to a subagent this process started (${holderText(holder)}), ` +
-          'which writes it; try again once that subagent has finished.';
+    return (
+      `Session ${sessionId} is lent to a subagent this process started, which writes it; ` +
+      'try again once that subagent has finished.'
+    );
   }
   if (holder.self) {
-    const pid = details.ownProcess === undefined ? '' : ` (pid ${details.ownProcess.pid})`;
+    const pid = details.ownPid ?? holder.pid;
     return (
-      `Session ${sessionId} is already open in this process${pid}: a session ` +
-      'running or still closing here. Try again once that has ended.'
+      `Session ${sessionId} is already open in this process${pid === undefined ? '' : ` (pid ${pid})`}: ` +
+      'a session running or still closing here. Try again once that has ended.'
+    );
+  }
+  if (holder.liveness === 'alive') {
+    return (
+      `Session ${sessionId} is open in another process${processText(holder)}, which writes it; ` +
+      'close it there first.'
     );
   }
   const release = details.releaseCommand?.(sessionId);
-  if (holder.liveness === 'gone') {
-    return (
-      `Session ${sessionId} is held by a process that is no longer running (${holderText(holder)}), ` +
-      `and another process is releasing it now. Try again${release === undefined ? '' : `, or run: ${release}`}.`
-    );
-  }
-  const where =
-    holder.liveness === 'alive' ? 'is open in another process' : 'may be open in another process';
-  let message =
-    `Session ${sessionId} ${where} (${holderText(holder)}), which writes it; close it there first.` +
-    (release === undefined
-      ? ''
-      : ` If that process is no longer running, release the session with: ${release}`);
-  // Windows reads no start time, so a pid reused after a crash keeps the marker standing.
-  if (details.ownProcess?.windows === true) {
-    message += ' On Windows, a process that crashed may still be shown as holding it.';
-  }
-  return message;
+  const machine = holder.hostname === undefined ? '' : ` (${holder.hostname})`;
+  return (
+    `Session ${sessionId} may be open on another machine${machine}, which this one cannot check; ` +
+    'close it there first.' +
+    (release === undefined ? '' : ` If it is not open there, release the session with: ${release}`)
+  );
 }
 
 function claimRefusalMessage(
@@ -177,9 +154,7 @@ export class SessionClaimedError extends Error {
     this.sessionId = sessionId;
     this.reason = reason;
     this.holder =
-      reason === 'has_writer'
-        ? (details.holder ?? selfWriterHolder(details.ownProcess))
-        : undefined;
+      reason === 'has_writer' ? (details.holder ?? selfWriterHolder(details.ownPid)) : undefined;
     this.closing = this.holder?.self === true && this.holder.lent !== true;
   }
 }
@@ -196,11 +171,6 @@ export function isSessionClaimedError(error: unknown): error is SessionClaimedEr
   );
 }
 
-/** One lend: the id's marker's holder now, which is the subagent once it took the marker over. */
-interface ILend {
-  readonly holder: () => IProcessMarkerHolder | undefined;
-}
-
 /** One live claim: its handle once the claim's own read is done, and its writer marker. */
 interface IClaimState {
   handle?: ISessionClaim;
@@ -211,13 +181,14 @@ interface IClaimState {
 /** The live claims and lends of one store, by id. */
 export class SessionClaims {
   readonly #live = new Map<string, IClaimState>();
-  readonly #lent = new Map<string, ILend>();
+  readonly #lent = new Set<string>();
   readonly #words: ISessionClaimRefusalWords;
-  readonly #ownProcess: ISessionClaimProcess | undefined;
+  readonly #ownPid: number | undefined;
 
-  constructor(words: ISessionClaimRefusalWords = {}, ownProcess?: ISessionClaimProcess) {
+  /** @param ownPid the pid of the process this store runs in (`ISessionClaimRefusalDetails.ownPid`). */
+  constructor(words: ISessionClaimRefusalWords = {}, ownPid?: number) {
     this.#words = words;
-    this.#ownProcess = ownProcess;
+    this.#ownPid = ownPid;
   }
 
   /** Whether `id` is claimed in this store. */
@@ -238,7 +209,7 @@ export class SessionClaims {
   ): SessionClaimedError {
     return new SessionClaimedError(id, reason, {
       ...this.#words,
-      ...(this.#ownProcess === undefined ? {} : { ownProcess: this.#ownProcess }),
+      ...(this.#ownPid === undefined ? {} : { ownPid: this.#ownPid }),
       ...details,
     });
   }
@@ -249,19 +220,14 @@ export class SessionClaims {
   }
 
   /**
-   * `has_writer` for an id this store claims or lends. A claim is a session of this process, running
-   * or closing; a lend names the process it went to once that took the marker over, and says a
-   * subagent this process started holds it before.
+   * `has_writer` for an id this store claims or lends: a session of this process, running or closing,
+   * or a subagent this process started.
    */
   #heldRefusal(id: string): SessionClaimedError {
-    const lend = this.#lent.get(id);
-    if (lend === undefined) return this.refusal(id, 'has_writer');
-    const marker = lend.holder();
-    const holder =
-      marker === undefined || marker.self
-        ? selfWriterHolder(this.#ownProcess)
-        : writerHolderOf(marker);
-    return this.refusal(id, 'has_writer', { holder: { ...holder, lent: true } });
+    if (!this.#lent.has(id)) return this.refusal(id, 'has_writer');
+    return this.refusal(id, 'has_writer', {
+      holder: { ...selfWriterHolder(this.#ownPid), lent: true },
+    });
   }
 
   /**
@@ -319,7 +285,7 @@ export class SessionClaims {
   /**
    * The writer marker a save of `id` holds, after the checks a save must pass: a claimed or lent id is
    * saved only under its live claim (`has_writer` without one), a claim that is not the id's live one
-   * is `released`, and so is one whose marker another process took. `undefined` for an id this store
+   * is `released`, and so is one whose marker is no longer its own. `undefined` for an id this store
    * does not claim, and for a claim that took no marker (a copy's read): the save takes one itself.
    */
   markerForSave(id: string, claim: ISessionClaim | undefined): IProcessMarkerHandle | undefined {
@@ -346,15 +312,14 @@ export class SessionClaims {
     return live.marker;
   }
 
-  /**
-   * Records `id` as lent until the returned end runs; the caller checked that it is unclaimed.
-   * `holder` reads the id's marker, which a refusal of the lent id names.
-   */
-  lend(id: string, holder: () => IProcessMarkerHolder | undefined): () => void {
-    const lend: ILend = { holder };
-    this.#lent.set(id, lend);
+  /** Records `id` as lent until the returned end runs; the caller checked that it is unclaimed. */
+  lend(id: string): () => void {
+    this.#lent.add(id);
+    let ended = false;
     return () => {
-      if (this.#lent.get(id) === lend) this.#lent.delete(id);
+      if (ended) return;
+      ended = true;
+      this.#lent.delete(id);
     };
   }
 }

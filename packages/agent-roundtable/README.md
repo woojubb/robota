@@ -215,6 +215,9 @@ Limits:
   host that can stall for longer must renew first or keep the lease long.
 - Old revisions are kept, because a retried commit must get its original receipt back; nothing prunes
   them. Conversation ids are at most 120 UTF-8 bytes.
+- A writer that is killed in the middle of a write leaves a scratch file (`.tmp-…`) beside the records.
+  It is never read and never removed: the store cannot ask whether its writer still runs, and a writer in
+  another container of the host would look ended by its process id.
 - `fsync` of a directory is not available on Windows, so there the newest acknowledged entry can be lost
   to a power cut. On macOS
   `fsync` does not force the drive's cache, so a power cut can lose the newest acknowledged write too.

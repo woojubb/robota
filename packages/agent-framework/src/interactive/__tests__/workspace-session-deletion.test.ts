@@ -119,12 +119,15 @@ class VirtualProject {
       acquireWriter: (relativeDirectory) => {
         this.trip('acquireWriter', relativeDirectory);
         if (this.writerHeld) return undefined;
-        this.ensureParents(`${relativeDirectory}/active.guard`);
-        this.files.set(`${relativeDirectory}/active.guard`, new Uint8Array());
+        // As the host does: the marker stands in the writer directory for as long as it is held.
+        const marker = `${relativeDirectory}/active.owner`;
+        this.ensureParents(marker);
+        this.files.set(marker, new Uint8Array());
         const handle: IProcessMarkerHandle = {
           holds: () => true,
           withGuard: <T>(operation: () => T) => ({ status: 'ran' as const, value: operation() }),
           release: () => {
+            this.files.delete(marker);
             this.operations.push(`release ${relativeDirectory}`);
           },
         };
@@ -297,7 +300,8 @@ async function fixture(project = new VirtualProject()): Promise<IFixture> {
     project.put(`.state/checkpoints/${id}/turn-0001/manifest.json`, '{}');
     project.put(`.state/checkpoints/${id}/turn-0001/files/000001.content`, 'x');
     project.put(`.state/checkpoints/${id}/turn-0002/manifest.json`, '{}');
-    project.put(`.state/checkpoints/${id}/.writer/active.guard`, '');
+    // What an earlier writer's lease left: its emptied directory.
+    project.directories.add(`.state/checkpoints/${id}/.writer`);
   };
   return { project, sessions, logs, checkpoints, removedSubagentLogs, store, deletion, seed };
 }

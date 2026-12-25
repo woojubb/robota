@@ -15,8 +15,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 
-import { createProcessMarkersInOpenDirectory } from '@robota-sdk/agent-core/node';
-import { createProcessOperationLock } from '@robota-sdk/agent-session/node';
+import { createProcessMarkersInOpenDirectory } from '@robota-sdk/agent-os/node-lock';
 
 import {
   descriptorPath,
@@ -484,9 +483,7 @@ function acquireWorkspaceRelativeWriter(
       }) ?? false;
     if (!stillNamed())
       refuseProjectRead('The checkpoint writer directory is no longer named by the project.');
-    const result = createProcessMarkersInOpenDirectory(retained, {
-      operationLock: createProcessOperationLock(descriptorPath(retained)),
-    }).acquire('active');
+    const result = createProcessMarkersInOpenDirectory(retained).acquire('active');
     if (result.status !== 'acquired') return undefined;
     acquired = result.handle;
     if (!stillNamed())

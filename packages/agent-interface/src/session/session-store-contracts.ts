@@ -160,8 +160,8 @@ export interface ISessionSaveOptions {
   readonly provenance?: TSessionProvenance;
   /**
    * The claim this save is made under ({@link IInteractiveSessionStore.claim}). A save of a claimed id
-   * must carry its live claim, and a claim that was released, or whose writer marker another process
-   * broke, fences every later save made under it, so a session that outlived its claim cannot
+   * must carry its live claim, and a claim that was released, or whose writer marker is no longer
+   * its own, fences every later save made under it, so a session that outlived its claim cannot
    * overwrite the one that claimed the id after it.
    */
   readonly claim?: ISessionClaim;
@@ -189,8 +189,8 @@ export interface ISessionClaimOptions {
   readonly fresh?: true;
   /**
    * The nonce of a lease another process lent this id with ({@link IInteractiveSessionStore.lend}):
-   * the claim takes that process's writer marker over instead of publishing its own, and is refused
-   * when the marker no longer carries the lease.
+   * the claim holds that process's writer marker beside it instead of one of its own, and is refused
+   * when no marker carries the lease any more.
    */
   readonly lease?: string;
   /**
@@ -209,8 +209,9 @@ export interface ISessionLease {
   /** What the borrowing process claims the id with (`claim(id, { lease: nonce })`); goes only to it. */
   readonly nonce: string;
   /**
-   * Ends the lease: the writer marker is removed while it still carries this lease, whether it names
-   * the lender or the process that took it over, and the id is no longer lent here. Idempotent.
+   * Ends the lease: the lender lets its hold on the writer marker go, and the id is no longer lent
+   * here. A borrower that still runs keeps the marker, and with it the id, until it lets go too.
+   * Idempotent.
    */
   end(): void;
 }
@@ -334,17 +335,17 @@ export interface IInteractiveSessionStore {
    */
   claim(id: string, options?: ISessionClaimOptions): ISessionClaim;
   /**
-   * Lends session `id` to another process that will write it (a fork job's child): the id's writer
-   * marker is published for this process with the digest of a fresh nonce, the id counts as written
-   * here (a claim of it is refused, and {@link hasWriter} is true) until the lease ends, and the
-   * process given the nonce claims the id with it, taking the marker over. Throws as {@link claim}
-   * does while the id has a writer.
+   * Lends session `id` to another process that will write it (a fork job's child): this process
+   * holds the id's writer marker with the digest of a fresh nonce, the id counts as written here (a
+   * claim of it is refused, and {@link hasWriter} is true) until the lease ends, and the process
+   * given the nonce claims the id with it, holding the same marker. The marker stands until both
+   * have let go. Throws as {@link claim} does while the id has a writer.
    */
   lend(id: string): ISessionLease;
   /**
    * Whether session `id` may have a writer now: a claim or a lend of this store, or a writer marker of
-   * any other holder — another store instance, another process — whose owner is not provably gone. A
-   * surface that would open the id as another session asks this first.
+   * any other holder — another store instance, another process — that runs, or that may run where
+   * this process cannot tell. A surface that would open the id as another session asks this first.
    */
   hasWriter(id: string): boolean;
   /**

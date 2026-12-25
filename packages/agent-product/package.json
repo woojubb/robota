@@ -112,6 +112,7 @@
     "@robota-sdk/agent-core": "workspace:^",
     "@robota-sdk/agent-framework": "workspace:^",
     "@robota-sdk/agent-interface": "workspace:^",
+    "@robota-sdk/agent-session": "workspace:^",
     "@robota-sdk/agent-session-analytics": "workspace:^",
     "@robota-sdk/agent-tools": "workspace:^"
   },

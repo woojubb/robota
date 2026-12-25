@@ -52,8 +52,8 @@ interface IChildEnd {
  */
 function runChild(setup: string, send?: NodeJS.Signals): Promise<IChildEnd> {
   const script = [
-    `import { createProcessScopedDirectory, removeDirectoryOnProcessExit } from ${JSON.stringify(nodeSurface)};`,
-    "const directory = createProcessScopedDirectory(process.argv[1], 'scratch-');",
+    `import { removeDirectoryOnProcessExit } from ${JSON.stringify(nodeSurface)};`,
+    "const directory = (await import('node:fs')).mkdtempSync(process.argv[1] + '/scratch-');",
     "(await import('node:fs')).writeFileSync(directory + '/content.txt', 'conversation content');",
     'removeDirectoryOnProcessExit(directory);',
     setup,

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { link, open, readdir, unlink } from 'node:fs/promises';
+import { link, open, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
 /** Named points in a file write at which a test can end the process. */
@@ -19,22 +19,16 @@ export function errorCode(error: unknown): string | undefined {
     : undefined;
 }
 
-/** A name no reader mistakes for data; its owner process id lets a later open clean it up. */
+/**
+ * A name no reader mistakes for data. Its writer removes it once the write is published or has failed;
+ * one whose writer was killed stays, because whether a writer still runs cannot be asked from here.
+ */
 export function tempPath(directory: string, label = ''): string {
-  return join(directory, `${TEMP_PREFIX}${process.pid}-${label}${randomUUID()}`);
+  return join(directory, `${TEMP_PREFIX}${label}${randomUUID()}`);
 }
 
 export function isTempName(name: string): boolean {
   return name.startsWith(TEMP_PREFIX);
-}
-
-export function processIsAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return errorCode(error) !== 'ESRCH';
-  }
 }
 
 /** Writes `bytes[from, to)`, looping over short writes. */
@@ -108,22 +102,5 @@ export async function syncDirectory(directory: string): Promise<void> {
     }
   } finally {
     await handle?.close();
-  }
-}
-
-/** Removes temp files left by processes that no longer exist; a live process's file is never touched. */
-export async function sweepDeadTemps(directory: string): Promise<void> {
-  let names: string[];
-  try {
-    names = await readdir(directory);
-  } catch {
-    return;
-  }
-  for (const name of names) {
-    if (!isTempName(name)) continue;
-    const pid = Number(/^\.tmp-(\d+)-/u.exec(name)?.[1]);
-    if (Number.isSafeInteger(pid) && !processIsAlive(pid)) {
-      await unlink(join(directory, name)).catch(() => undefined);
-    }
   }
 }

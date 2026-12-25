@@ -18,10 +18,7 @@ import { readMCPOAuthCredentialState, runMCPOAuthLogout } from '../client/oauth/
 import { runMCPOAuthLogin } from '../client/oauth/login.js';
 import { oauthCredentialKey } from '../client/oauth/store.js';
 import { loopbackOAuthCallbackListener } from '../node/oauth-callback.js';
-import {
-  createFileOAuthCredentialStore,
-  credentialKeyDigest,
-} from '../node/oauth-file-store.js';
+import { createFileOAuthCredentialStore, credentialKeyDigest } from '../node/oauth-file-store.js';
 import { createNodeOAuthNetwork } from '../node/oauth-network.js';
 import { createFileOAuthRefreshLock } from '../node/oauth-refresh-lock.js';
 import {
@@ -149,7 +146,7 @@ describe('signing in with a pasted redirect', () => {
     const store = createFileOAuthCredentialStore(directory);
     const shown: { url: URL; redirectUri: string }[] = [];
     const result = runMCPOAuthLogin({
-    clientName: 'Test Client',
+      clientName: 'Test Client',
       securityIdentity: 'identity-1',
       serverUrl: MCP_URL,
       config: {},
@@ -196,14 +193,14 @@ describe('signing in with a pasted redirect', () => {
     ) => {
       let readSignal: AbortSignal | undefined;
       const result = runMCPOAuthLogin({
-    clientName: 'Test Client',
+        clientName: 'Test Client',
         securityIdentity: 'identity-1',
         serverUrl: MCP_URL,
         config: {},
         store: createFileOAuthCredentialStore(directory),
         lock: createFileOAuthRefreshLock(directory),
         callbackListener: loopbackOAuthCallbackListener,
-      network: createNodeOAuthNetwork({ fetch: server.fetch, lookup: server.lookup }),
+        network: createNodeOAuthNetwork({ fetch: server.fetch, lookup: server.lookup }),
         openBrowser: async () => undefined,
         // A user who never pastes.
         readRedirect: (signal) => {
@@ -233,7 +230,7 @@ describe('signing in with a pasted redirect', () => {
     const store = createFileOAuthCredentialStore(directory);
     const shown: { url: URL; redirectUri: string }[] = [];
     const result = runMCPOAuthLogin({
-    clientName: 'Test Client',
+      clientName: 'Test Client',
       securityIdentity: 'identity-1',
       serverUrl: MCP_URL,
       config: {},
@@ -256,7 +253,7 @@ describe('signing in with a pasted redirect', () => {
 
     // Without the fallback, the same failure still ends the sign-in.
     const without = runMCPOAuthLogin({
-    clientName: 'Test Client',
+      clientName: 'Test Client',
       securityIdentity: 'identity-1',
       serverUrl: MCP_URL,
       config: {},
@@ -274,7 +271,7 @@ describe('signing in with a pasted redirect', () => {
     // A sign-in the user cancelled before the browser opened is not turned into a paste.
     let asked = 0;
     const cancelled = runMCPOAuthLogin({
-    clientName: 'Test Client',
+      clientName: 'Test Client',
       securityIdentity: 'identity-1',
       serverUrl: MCP_URL,
       config: {},
@@ -547,8 +544,8 @@ describe('the authenticator across a sign-in lifetime', () => {
     const directory = temporaryDirectory();
     const rotated = credential({ accessToken: 'at-rotated', refreshToken: 'rt-rotated' });
     const other = createFileOAuthCredentialStore(directory);
-    // A holder whose lock was taken over as stale rotates the token while this refresh is on the
-    // network; the refresh token this one spent is then refused.
+    // A writer this lock does not hold out, such as one on another machine, rotates the token while
+    // this refresh is on the network; the refresh token this one spent is then refused.
     const fetch = (async (input: string | URL, init?: RequestInit) => {
       if (String(input).endsWith('/token')) await other.set(KEY, rotated);
       return server.fetch(input, init);

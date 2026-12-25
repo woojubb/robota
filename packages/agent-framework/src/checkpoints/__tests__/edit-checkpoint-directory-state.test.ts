@@ -267,10 +267,8 @@ describe('an EditCheckpointStore given state held outside the project', () => {
     );
 
     expect(readdirSync(project)).toEqual(['notes.txt']);
-    // The writer lease leaves its operation-lock file behind: the lock file is never unlinked while its
-    // directory is in use, and it holds no session data.
+    // The writer lease is over, and its marker went with it.
     expect(filesUnder(root)).toEqual([
-      'session_1/.writer/active.guard',
       'session_1/turn-0001/files/000001.content',
       'session_1/turn-0001/manifest.json',
     ]);

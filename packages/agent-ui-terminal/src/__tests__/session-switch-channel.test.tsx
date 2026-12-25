@@ -14,8 +14,7 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { readCurrentProcessIdentity, readProcessStartTime } from '@robota-sdk/agent-core/node';
-import { leaveProcessMarker } from '@robota-sdk/agent-core/testing';
+import { holdProcessMarker } from '@robota-sdk/agent-os/node-lock/testing';
 import { createNodeHostSessionStore } from '@robota-sdk/agent-framework/node';
 import { render } from 'ink-testing-library';
 import React from 'react';
@@ -865,8 +864,6 @@ describe('App session-switch channel ownership', () => {
  */
 describe('picking a session the store will not claim', () => {
   const HELD_ID = 'session_aaaaaaaa-held';
-  // Windows reads no process start time, so the store cannot say the holder is alive and says it may be.
-  const HOLDER_OPEN = process.platform === 'win32' ? 'may be open' : 'is open';
   const FREE_ID = 'session_bbbbbbbb-free';
   const CURRENT_ID = 'session_cccccccc-current';
   const DOWN = '\x1b[B';
@@ -878,15 +875,13 @@ describe('picking a session the store will not claim', () => {
   /** Runs inside the factory just before the claim of the picked session, as a writer arriving late would. */
   let beforeClaim: (() => void) | undefined;
 
-  /** A live process other than this one: the one that started this test worker. */
-  function liveOther() {
-    const { startTime: _ignored, ...here } = readCurrentProcessIdentity();
-    const startTime = readProcessStartTime(process.ppid);
-    return { ...here, pid: process.ppid, ...(startTime === undefined ? {} : { startTime }) };
-  }
+  /** A pid no test process has: a marker's record names it for messages only. */
+  const OTHER_PID = 4242;
+  const heldElsewhere: { abandon(): void }[] = [];
 
+  /** Holds the writer marker of `id` as another process that runs holds it. */
   const holdBy = (id: string): void => {
-    leaveProcessMarker(join(directory, 'claims'), id, liveOther());
+    heldElsewhere.push(holdProcessMarker(join(directory, 'claims'), id, { pid: OTHER_PID }));
   };
 
   function stored(id: string, updatedAt: string): IInteractiveSessionRecord {
@@ -935,6 +930,7 @@ describe('picking a session the store will not claim', () => {
   });
 
   afterEach(() => {
+    for (const held of heldElsewhere.splice(0)) held.abandon();
     rmSync(directory, { recursive: true, force: true });
   });
 
@@ -961,13 +957,13 @@ describe('picking a session the store will not claim', () => {
     stdin.write('\r'); // the newest row: the held session
     await waitForFrame(
       () => saidIn(created[0]!),
-      (said) => said.includes(`pid ${process.ppid}`),
+      (said) => said.includes(`pid ${OTHER_PID}`),
     );
 
     // Nothing was stopped or built over the held id, and the notice is the store's.
     expect(created[0]!.stop).not.toHaveBeenCalled();
     expect(createChannel).toHaveBeenCalledTimes(1);
-    expect(saidIn(created[0]!)).toContain(`Session ${HELD_ID} ${HOLDER_OPEN} in another process`);
+    expect(saidIn(created[0]!)).toContain(`Session ${HELD_ID} is open in another process`);
     expect(lastFrame()).not.toContain('Session switch failed');
     expect(lastFrame()).not.toContain('Press Enter to retry');
 
@@ -1017,7 +1013,7 @@ describe('picking a session the store will not claim', () => {
     stdin.write('\r'); // the newest row: the held session
     await waitForFrame(
       () => saidIn(created[0]!),
-      (said) => said.includes(`pid ${process.ppid}`),
+      (said) => said.includes(`pid ${OTHER_PID}`),
     );
 
     expect(lastFrame()).not.toContain('will be stopped');
@@ -1055,7 +1051,7 @@ describe('picking a session the store will not claim', () => {
     expect(createChannel).toHaveBeenCalledTimes(3);
     expect(createChannel).toHaveBeenNthCalledWith(2, HELD_ID);
     expect(createChannel).toHaveBeenNthCalledWith(3, CURRENT_ID);
-    expect(saidIn(created[1]!)).toContain(`pid ${process.ppid}`);
+    expect(saidIn(created[1]!)).toContain(`pid ${OTHER_PID}`);
     expect(lastFrame()).not.toContain('Session switch failed');
     expect(lastFrame()).not.toContain('Press Enter to retry');
   });

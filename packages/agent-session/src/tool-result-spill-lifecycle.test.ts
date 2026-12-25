@@ -65,7 +65,7 @@ describe('many stores in one process', () => {
 });
 
 describe('a shutdown that finds a file it did not write', () => {
-  it('fails and keeps the owner record, so a later start can still sweep the directory', async () => {
+  it('fails and keeps the owner’s marker, so a later start can still sweep the directory', async () => {
     const root = parent();
     const store = new NodeToolResultSpillStore({ sealing: 'plain', parentDirectory: root });
     const [name] = readdirSync(root);

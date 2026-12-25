@@ -9,15 +9,10 @@
  * every save it makes while it runs carries the claim.
  */
 
-import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 
-import { readCurrentProcessIdentity, readProcessStartTime } from '@robota-sdk/agent-core/node';
-import {
-  createScriptedProvider,
-  createTestArtifactSealer,
-  leaveProcessMarker,
-} from '@robota-sdk/agent-core/testing';
+import { createScriptedProvider, createTestArtifactSealer } from '@robota-sdk/agent-core/testing';
+import { holdProcessMarker } from '@robota-sdk/agent-os/node-lock/testing';
 import { isSessionClaimedError, Session } from '@robota-sdk/agent-session';
 import { NodeSessionStore } from '@robota-sdk/agent-session/node';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -60,13 +55,18 @@ const testHost = createTestFrameworkHost();
 const OWNER_TEXT = 'CANARY-3e2-owner-conversation-41d8';
 const FORGED_TEXT = 'CANARY-3e2-forged-conversation-9c02';
 
-afterEach(cleanUpSealedSessionFixtures);
+/** A pid no test process has: a marker's record names it for messages only. */
+const OTHER_PID = 4242;
+const heldElsewhere: { abandon(): void }[] = [];
 
-/** A live process other than this one — the one that started this test worker. */
-function anotherLiveProcess() {
-  const { startTime: _ignored, ...here } = readCurrentProcessIdentity();
-  const startTime = readProcessStartTime(process.ppid);
-  return { ...here, pid: process.ppid, ...(startTime === undefined ? {} : { startTime }) };
+afterEach(async () => {
+  for (const held of heldElsewhere.splice(0)) held.abandon();
+  await cleanUpSealedSessionFixtures();
+});
+
+/** Holds the writer marker of `id` in `claims` as another process that runs does. */
+function holdAsAnotherProcess(claims: string, id: string): void {
+  heldElsewhere.push(holdProcessMarker(claims, id, { pid: OTHER_PID }));
 }
 
 /** Waits until nothing the session started on its own is still running. */
@@ -313,7 +313,7 @@ describe('where a session claims its record', () => {
     const dir = directory();
     const sealer = createTestArtifactSealer();
     writeOwnerRecord(dir, sealer, record('sess_elsewhere', cwd, OWNER_TEXT));
-    leaveProcessMarker(join(dir, 'claims'), 'sess_elsewhere', anotherLiveProcess());
+    holdAsAnotherProcess(join(dir, 'claims'), 'sess_elsewhere');
     const store = sealedStore(dir, sealer);
 
     const host = await startRuntimeHost({ session: sessionOptions(cwd, store), pool: {} });
@@ -322,7 +322,7 @@ describe('where a session claims its record', () => {
       (error: unknown) => error,
     );
     expect(refusal).toMatchObject({ name: 'SessionChangeRefusal', code: 'has_writer' });
-    expect((refusal as Error).message).toContain(`pid ${process.ppid}`);
+    expect((refusal as Error).message).toContain(`pid ${OTHER_PID}`);
     await host.shutdown();
   });
 
@@ -334,7 +334,6 @@ describe('where a session claims its record', () => {
     store.save(record('sess_handed', cwd, OWNER_TEXT), { handoff: true, provenance: 'owner' });
     const lease = store.lend('sess_handed');
 
-    // The child has not taken the marker over yet.
     const host = await startRuntimeHost({ session: sessionOptions(cwd, store), pool: {} });
     const refusal = await host.pool!.acquire('sess_handed').then(
       () => undefined,
@@ -347,33 +346,6 @@ describe('where a session claims its record', () => {
     await host.shutdown();
   });
 
-  it('names the child that took a lent record over, with has_writer, not that the session is closing', async () => {
-    const cwd = directory();
-    const dir = directory();
-    const sealer = createTestArtifactSealer();
-    const store = sealedStore(dir, sealer);
-    store.save(record('sess_handed', cwd, OWNER_TEXT), { handoff: true, provenance: 'owner' });
-    const lease = store.lend('sess_handed');
-    // The child process took the marker over, keeping the lease's digest.
-    const child = anotherLiveProcess();
-    leaveProcessMarker(
-      join(dir, 'claims'),
-      'sess_handed',
-      child,
-      createHash('sha256').update(lease.nonce).digest('hex'),
-    );
-
-    const host = await startRuntimeHost({ session: sessionOptions(cwd, store), pool: {} });
-    const refusal = await host.pool!.acquire('sess_handed').then(
-      () => undefined,
-      (error: unknown) => error,
-    );
-    expect(refusal).toMatchObject({ name: 'SessionChangeRefusal', code: 'has_writer' });
-    expect((refusal as Error).message).toContain(`pid ${child.pid}`);
-    lease.end();
-    await host.shutdown();
-  });
-
   it('holds the session claim until its underlying session finishes shutdown', async () => {
     const cwd = directory();
     const dir = directory();
@@ -381,8 +353,12 @@ describe('where a session claims its record', () => {
     const active = await started(sessionOptions(cwd, store));
     let beginShutdown: () => void = () => undefined;
     let finishShutdown: () => void = () => undefined;
-    const began = new Promise<void>((resolve) => { beginShutdown = resolve; });
-    const mayFinish = new Promise<void>((resolve) => { finishShutdown = resolve; });
+    const began = new Promise<void>((resolve) => {
+      beginShutdown = resolve;
+    });
+    const mayFinish = new Promise<void>((resolve) => {
+      finishShutdown = resolve;
+    });
     const session = active.getSession();
     const originalShutdown = session.shutdown.bind(session);
     vi.spyOn(session, 'shutdown').mockImplementation(async (options) => {

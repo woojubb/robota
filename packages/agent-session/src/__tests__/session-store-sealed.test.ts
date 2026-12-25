@@ -13,8 +13,6 @@
  *   - a store with no sealer is the store it always was.
  */
 
-import { createProcessOperationLock } from '@robota-sdk/agent-os/node-lock';
-
 import {
   chmodSync,
   copyFileSync,
@@ -28,8 +26,8 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { createProcessMarkers } from '@robota-sdk/agent-core/node';
 import { createTestArtifactSealer } from '@robota-sdk/agent-core/testing';
+import { createProcessMarkers } from '@robota-sdk/agent-os/node-lock';
 import { describe, expect, it } from 'vitest';
 
 import { persistSession } from '../session-history-ops.js';
@@ -61,10 +59,7 @@ function decodeStoredSessionBytes(
       current: () => ({ kind: 'absent' }),
       replace: () => undefined,
     },
-    ((directory: string) =>
-      createProcessMarkers(directory, { operationLock: createProcessOperationLock(directory) }))(
-      path.join(newStoreDir(), 'claims'),
-    ),
+    createProcessMarkers(path.join(newStoreDir(), 'claims')),
   ).load(id);
 }
 

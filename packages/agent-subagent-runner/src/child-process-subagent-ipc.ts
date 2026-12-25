@@ -5,7 +5,11 @@ import {
   type ISubagentWorkerParentContextDto,
 } from './subagent-worker-start-dto.js';
 
-import type { ISandboxProjection, TParentSandboxSettings, TResumeStoreReference } from './worker-composition.js';
+import type {
+  ISandboxProjection,
+  TParentSandboxSettings,
+  TResumeStoreReference,
+} from './worker-composition.js';
 import type {
   IModelCallTotals,
   ISessionUsageTotals,
@@ -114,8 +118,9 @@ export interface ISubagentWorkerStartPayload {
   resumeHeld?: string;
   /**
    * A fork job, in either mode: the nonce of the lease the parent lent `request.resumeSessionId`
-   * under. The child claims the record with it, taking the parent's writer marker over, so the record
-   * has one writer while the child runs. Not the conversation; it rides only beside the id it resumes.
+   * under. The child claims the record with it, holding the writer marker beside the parent, so the
+   * record has one writer while the child runs. Not the conversation; it rides only beside the id it
+   * resumes.
    */
   resumeLease?: string;
   /** The product must independently verify a project reference before opening its store. */

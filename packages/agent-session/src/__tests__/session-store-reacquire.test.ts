@@ -1,10 +1,8 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createProcessMarkers } from '@robota-sdk/agent-core/node';
 import { createTestArtifactSealer } from '@robota-sdk/agent-core/testing';
-import { createProcessOperationLock } from '@robota-sdk/agent-os/node-lock';
 import { expect, it } from 'vitest';
 
 import { NodeSessionStore } from '../session-store.js';
@@ -30,26 +28,28 @@ function record(text: string): IInteractiveSessionRecord {
 }
 
 it.each(['plain', 'sealed'] as const)(
-  'refuses a stale %s save after forced release and same-process reacquisition',
+  'refuses a stale %s save once its marker was removed from under it and the id claimed again',
   (mode) => {
     const root = mkdtempSync(join(tmpdir(), 'session-reacquire-'));
     const sealing = mode === 'plain' ? 'plain' : { sealer: createTestArtifactSealer() };
-    const directory = join(root, 'claims');
-    const breaker = createProcessMarkers(directory, {
-      operationLock: createProcessOperationLock(directory),
-      lockWaitMs: 0,
-    });
     try {
       const older = new NodeSessionStore(root, { sealing });
       const olderClaim = older.claim('session_a', { fresh: true });
       older.save(record('old'), { claim: olderClaim });
-      expect(breaker.remove('session_a', { force: true }).status).toBe('removed');
+      // A marker a process holds is only ever removed from where its lock is not visible: by force,
+      // on another machine that shares the files. The removal there is this unlink.
+      unlinkSync(join(root, 'claims', 'session_a.owner'));
 
       const newer = new NodeSessionStore(root, { sealing });
       const newerClaim = newer.claim('session_a');
       newer.save(record('new'), { claim: newerClaim });
-      expect(() => older.save(record('stale'), { claim: olderClaim })).toThrow();
+      expect(olderClaim.holdsWriter?.()).toBe(false);
+      expect(() => older.save(record('stale'), { claim: olderClaim })).toThrow(
+        expect.objectContaining({ code: 'SESSION_CLAIMED', reason: 'released' }),
+      );
+      // Letting the lost claim go leaves the marker of the writer that holds the id now.
       olderClaim.release();
+      expect(newerClaim.holdsWriter?.()).toBe(true);
       expect(newer.hasWriter('session_a')).toBe(true);
       expect(newer.load('session_a')).toMatchObject({ status: 'valid', record: record('new') });
       newerClaim.release();
