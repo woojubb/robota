@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { RtcPeer, WebRtcTransport, WsSignalingClient } from '@robota-sdk/agent-transport/webrtc';
 
 import { startSignalingServer } from '../server.js';
+import { loopbackDataChannel } from './loopback-datachannel.js';
 
 import type { IInteractiveSession } from '@robota-sdk/agent-interface/session';
 
@@ -37,7 +38,7 @@ function connectRemoteAnswerer(
   let markReady!: () => void;
   const ready = new Promise<void>((r) => (markReady = r));
   const reply = new Promise<Record<string, unknown>>((resolve, reject) => {
-    const peer = new RtcPeer();
+    const peer = new RtcPeer({ loadDataChannel: loopbackDataChannel });
     const signaling = new WsSignalingClient({
       url,
       rendezvous,
@@ -90,6 +91,7 @@ describe('WebRtc P2P over the real signaling relay', () => {
       // suite, so the transport is opened deliberately rather than by omitting a field.
       open: true,
       openReason: 'relay integration — the pairing gate is exercised by the pairing suite',
+      loadDataChannel: loopbackDataChannel,
     });
     host.attach(session);
 
@@ -106,5 +108,5 @@ describe('WebRtc P2P over the real signaling relay', () => {
     await host.stop();
     hostSignaling.close();
     await server.close();
-  }, 20000);
+  });
 });
