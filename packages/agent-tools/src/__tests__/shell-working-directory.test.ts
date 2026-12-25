@@ -27,12 +27,6 @@ import type { IToolInvocationResult } from '../types/tool-result.js';
 import type { FunctionTool, TToolParameters } from '@robota-sdk/agent-core';
 
 /**
- * Every case here SPAWNS A REAL SHELL, so vitest's 10 s default — sized for in-process units — is the
- * wrong bound; `shell-tool.test.ts` flaked at exactly that wall against PowerShell on a Windows
- * runner. What is under test is which directory the command runs in, never how fast the OS starts it.
- */
-
-/**
  * The platform shell prints and changes directory in its own dialect: PowerShell is the Windows shell,
  * where `pwd` prints a table rather than a path and 5.1 has no `&&`.
  */
