@@ -42,6 +42,8 @@ export interface IDevicesCommandPortOptions {
    * recover), so the running session's mesh opens for a new identity or pushes the new lists.
    */
   readonly onIdentityChanged?: () => void;
+  /** The phrase source of a new identity, for composition code alone: see {@link IDeviceIdentityServiceOptions}. */
+  readonly drawRecoveryPhrase?: IDeviceIdentityServiceOptions['drawRecoveryPhrase'];
   /** Test seams of an enrollment: see {@link IDeviceIdentityServiceOptions}. */
   readonly enrollment?: IDeviceIdentityServiceOptions['enrollment'];
 }
@@ -71,6 +73,7 @@ export function createDevicesCommandPort(
     describeKeyStorage: () => credentials.describe(),
     openEnrollmentRelay: options.openEnrollmentRelay ?? ((onError) => openConfiguredRelay(options.productRuntime, onError)),
     iceServers: options.iceServers ?? (() => parseIceServers(readWebrtcRawOption(options.productRuntime, 'iceServers'))),
+    ...(options.drawRecoveryPhrase !== undefined ? { drawRecoveryPhrase: options.drawRecoveryPhrase } : {}),
     ...(options.enrollment !== undefined ? { enrollment: options.enrollment } : {}),
   });
   const onChanged = options.onIdentityChanged;

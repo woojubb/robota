@@ -107,6 +107,12 @@ export interface IDeviceIdentityServiceOptions {
   readonly defaultDeviceName?: () => string;
   readonly randomInt?: TRandomInt;
   /**
+   * Draws the recovery phrase of a new identity; {@link generateRecoveryPhrase} by default. For
+   * composition code alone: whoever chooses this phrase holds the identity, so no command, setting,
+   * file or environment variable may reach it.
+   */
+  readonly drawRecoveryPhrase?: () => string;
+  /**
    * Opens the signaling relay two devices meet through to enrol one of them, or `undefined` when none
    * is configured; `onError` ends the enrollment. Absent: enrollment is refused.
    */
@@ -182,6 +188,7 @@ export function createDeviceIdentityService(
   const credentialKeys = deviceIdentityCredentialKeys(serviceNamespace);
   const now = options.now ?? Date.now;
   const random = options.randomInt ?? ((max: number) => randomInt(max));
+  const drawRecoveryPhrase = options.drawRecoveryPhrase ?? generateRecoveryPhrase;
   const lockPath = join(options.directory, 'identity.lock');
   const read = (): IDeviceIdentityState | undefined => readIdentityState(cryptoContext, options.directory);
   const write = (state: IDeviceIdentityState): void =>
@@ -201,7 +208,7 @@ export function createDeviceIdentityService(
     if (session === undefined) return refuse('no-terminal');
 
     const derived = await atTerminal(session, async (terminal) => {
-      const phrase = generateRecoveryPhrase();
+      const phrase = drawRecoveryPhrase();
       if (!(await presentNewPhrase(terminal, phrase, random))) {
         return { ok: false, reason: 'confirmation-failed' };
       }
