@@ -9,7 +9,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 
 import type { IToolInvocationResult } from '../types/tool-result.js';
 
@@ -81,29 +81,20 @@ describe('Edit bounds its file input before materializing content', () => {
         writerError += chunk.toString();
       });
 
-      let watchdog: ReturnType<typeof setTimeout> | undefined;
-      try {
-        const tool = createEditTool({ cwd: root });
-        const execution = run(tool, { filePath: pipe, oldString: 'x', newString: 'y' });
-        const outcome = await Promise.race([
-          execution.then((result) =>
-            result.success ? 'unexpected success' : (result.error ?? ''),
-          ),
-          new Promise<string>((resolve) => {
-            watchdog = setTimeout(() => resolve('read waited for EOF'), 5000);
-          }),
-        ]);
-        expect(outcome, writerError).toMatch(/limit/i);
-      } finally {
-        if (watchdog) clearTimeout(watchdog);
+      // Registered rather than in a `finally`: a read that waits for EOF never gets there.
+      onTestFinished(async () => {
         writer.kill('SIGKILL');
         if (writer.exitCode === null && writer.signalCode === null) {
           await new Promise<void>((resolve) => writer.once('exit', () => resolve()));
         }
         rmSync(root, { recursive: true, force: true });
-      }
+      });
+
+      const tool = createEditTool({ cwd: root });
+      const result = await run(tool, { filePath: pipe, oldString: 'x', newString: 'y' });
+      expect(result.success, writerError).toBe(false);
+      expect(result.error, writerError).toMatch(/limit/i);
     },
-    10000,
   );
 
   it('refuses a replaceAll whose output would exceed the ceiling and leaves the file unmodified', async () => {

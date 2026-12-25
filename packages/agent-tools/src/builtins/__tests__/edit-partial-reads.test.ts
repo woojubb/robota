@@ -1,9 +1,9 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 
-const observation = vi.hoisted(() => ({ file: '', peak: 0 }));
+const observation = vi.hoisted(() => ({ file: '', memory: new Set<ArrayBufferLike>() }));
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
@@ -14,9 +14,8 @@ vi.mock('node:fs/promises', async (importOriginal) => {
       Object.defineProperty(handle, 'read', {
         configurable: true,
         value: async (buffer: Buffer, offset: number, length: number, position: number | null) => {
-          const result = await read(buffer, offset, Math.min(length, 1), position);
-          observation.peak = Math.max(observation.peak, process.memoryUsage().external);
-          return result;
+          observation.memory.add(buffer.buffer);
+          return read(buffer, offset, Math.min(length, 1), position);
         },
       });
     }
@@ -27,14 +26,12 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 
 import { createEditTool } from '../edit-tool.js';
 
-it('bounds memory when the input arrives one byte at a time', async () => {
-  const directory = mkdtempSync(join(tmpdir(), 'edit-partial-'));
+it('fills one buffer when the input arrives one byte at a time', async () => {
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), 'edit-partial-')));
   const file = join(directory, 'note');
   try {
     writeFileSync(file, 'x'.repeat(4096));
     observation.file = file;
-    const before = process.memoryUsage().external;
-    observation.peak = before;
     const result = await createEditTool({ cwd: directory }).execute({
       filePath: file,
       oldString: 'x',
@@ -43,7 +40,7 @@ it('bounds memory when the input arrives one byte at a time', async () => {
     });
     expect(JSON.parse(String(result.data))).toMatchObject({ success: true });
     expect(readFileSync(file, 'utf8')).toBe('y'.repeat(4096));
-    expect(observation.peak - before).toBeLessThan(32 * 1024 * 1024);
+    expect([...observation.memory].map((memory) => memory.byteLength)).toEqual([64 * 1024]);
   } finally {
     observation.file = '';
     rmSync(directory, { recursive: true, force: true });
