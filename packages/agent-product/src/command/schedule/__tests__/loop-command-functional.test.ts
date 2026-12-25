@@ -1,14 +1,38 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { scriptedSession, type ScriptedSessionHarness } from '@robota-sdk/agent-framework/testing';
 
 import { createScheduleCommandModule } from '../schedule-command-module.js';
 
 let harness: ScriptedSessionHarness | undefined;
-afterEach(async () => {
-  await harness?.dispose();
-  harness = undefined;
+beforeEach(() => {
+  // The session, its loops and the schedules' own timers read this clock, which stands still: no
+  // schedule comes due because of when, or for how long, a test runs.
+  vi.useFakeTimers({
+    toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+    now: new Date('2026-09-24T09:01:00.000Z'),
+  });
 });
+afterEach(async () => {
+  try {
+    await harness?.dispose();
+  } finally {
+    harness = undefined;
+    vi.useRealTimers();
+  }
+});
+
+/** Runs `/loop`, whose first iteration of a self-paced loop is a turn of its own, to that turn's end. */
+async function loopThroughItsFirstTurn(session: ScriptedSessionHarness, args: string) {
+  const turn = Promise.race([
+    session.awaitEvent('complete'),
+    session.awaitEvent('error').then(([error]) => Promise.reject(error)),
+  ]);
+  const created = await session.command('loop', args);
+  expect(created?.success).toBe(true);
+  await turn;
+  return created;
+}
 
 /**
  * A bare/interval-only loop now asks before it falls back to the default prompt, even in
@@ -31,21 +55,16 @@ describe('/loop command in a real interactive session', () => {
       backgroundTasks: true,
       persistence: true,
     });
-    const created = await harness.command('loop', '');
-    expect(created?.success).toBe(true);
+    const created = await loopThroughItsFirstTurn(harness, '');
     const loopId = (created?.data as { loopId: string }).loopId;
-    await vi.waitFor(() => expect(harness?.session.listSelfPacedLoops()[0]?.phase).toBe('waiting'));
+    expect(harness.session.listSelfPacedLoops()[0]?.phase).toBe('waiting');
     expect(JSON.stringify(harness.requests[0])).toContain('project first');
 
     prompt = 'project second';
     const timer = harness.session.listSchedules().find((task) => task.metadata?.['sessionLoopId'] === loopId)!;
     const nextAllowedAt = harness.session.listSelfPacedLoops()[0]!.nextAllowedAt!;
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(nextAllowedAt) + 1);
-    try {
-      expect(await harness.wake('project first', timer.id)).not.toBeNull();
-    } finally {
-      clock.mockRestore();
-    }
+    vi.setSystemTime(Date.parse(nextAllowedAt) + 1);
+    expect(await harness.wake('project first', timer.id)).not.toBeNull();
     expect(harness.requests[1]?.filter((message) => message.role === 'user').at(-1)?.content)
       .toBe('project second');
     expect(harness.session.getFullHistory().filter((entry) => entry.type === 'user').at(-1))
@@ -70,14 +89,10 @@ describe('/loop command in a real interactive session', () => {
     const { loopId, taskId, firstAllowedAt } = created?.data as {
       loopId: string; taskId: string; firstAllowedAt: string;
     };
-    const eligibleClock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(firstAllowedAt) + 1);
-    try {
-      expect(await harness.wake('user first', taskId)).not.toBeNull();
-      prompt = 'user second';
-      expect(await harness.wake('user first', taskId)).not.toBeNull();
-    } finally {
-      eligibleClock.mockRestore();
-    }
+    vi.setSystemTime(Date.parse(firstAllowedAt) + 1);
+    expect(await harness.wake('user first', taskId)).not.toBeNull();
+    prompt = 'user second';
+    expect(await harness.wake('user first', taskId)).not.toBeNull();
     expect(JSON.stringify(harness.requests[0])).toContain('user first');
     expect(harness.requests[1]?.filter((message) => message.role === 'user').at(-1)?.content)
       .toBe('user second');
@@ -102,12 +117,8 @@ describe('/loop command in a real interactive session', () => {
     const { loopId, taskId, firstAllowedAt } = created?.data as {
       loopId: string; taskId: string; firstAllowedAt: string;
     };
-    const eligibleClock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(firstAllowedAt) + 1);
-    try {
-      expect(await harness.wake('explicit check', taskId)).not.toBeNull();
-    } finally {
-      eligibleClock.mockRestore();
-    }
+    vi.setSystemTime(Date.parse(firstAllowedAt) + 1);
+    expect(await harness.wake('explicit check', taskId)).not.toBeNull();
     expect(harness.requests[0]?.filter((message) => message.role === 'user').at(-1)?.content)
       .toBe('explicit check');
     expect((await harness.command('loop', `stop ${loopId}`))?.success).toBe(true);
@@ -132,12 +143,8 @@ describe('/loop command in a real interactive session', () => {
     expect((await harness.command('schedule', `edit ${taskId} cron "*/5 * * * *" explicit edit`))?.success)
       .toBe(true);
     prompt = 'default changed';
-    const eligibleClock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(firstAllowedAt) + 1);
-    try {
-      expect(await harness.wake('explicit edit', taskId)).not.toBeNull();
-    } finally {
-      eligibleClock.mockRestore();
-    }
+    vi.setSystemTime(Date.parse(firstAllowedAt) + 1);
+    expect(await harness.wake('explicit edit', taskId)).not.toBeNull();
     expect(harness.requests[0]?.filter((message) => message.role === 'user').at(-1)?.content)
       .toBe('explicit edit');
     expect((await harness.command('loop', `stop ${loopId}`))?.success).toBe(true);
@@ -161,13 +168,10 @@ describe('/loop command in a real interactive session', () => {
       phaseAtComplete = harness?.session.listSelfPacedLoops()[0]?.phase;
       historyAtComplete = JSON.stringify(harness?.session.getFullHistory());
     });
-    const created = await harness.command('loop', 'check the build');
-    expect(created?.success).toBe(true);
+    const created = await loopThroughItsFirstTurn(harness, 'check the build');
     const loopId = (created?.data as { loopId: string }).loopId;
-    await vi.waitFor(() =>
-      expect(harness?.session.listSelfPacedLoops().find((loop) => loop.loopId === loopId))
-        .toMatchObject({ phase: 'waiting', generation: 1, delaySeconds: 60, fallbackUsed: false }),
-    );
+    expect(harness.session.listSelfPacedLoops().find((loop) => loop.loopId === loopId))
+      .toMatchObject({ phase: 'waiting', generation: 1, delaySeconds: 60, fallbackUsed: false });
     const timer = harness.session.listSchedules().find(
       (task) => task.metadata?.['sessionLoopId'] === loopId && task.metadata?.['sessionLoopSelfPaced'],
     );
@@ -194,12 +198,10 @@ describe('/loop command in a real interactive session', () => {
       backgroundTasks: true,
       persistence: true,
     });
-    const created = await harness.command('loop', 'check the build');
+    const created = await loopThroughItsFirstTurn(harness, 'check the build');
     const loopId = (created?.data as { loopId: string }).loopId;
-    await vi.waitFor(() =>
-      expect(harness?.session.listSelfPacedLoops().find((loop) => loop.loopId === loopId)?.phase)
-        .toBe('waiting'),
-    );
+    expect(harness.session.listSelfPacedLoops().find((loop) => loop.loopId === loopId)?.phase)
+      .toBe('waiting');
     const firstTimer = harness.session.listSchedules().find(
       (task) => task.metadata?.['sessionLoopId'] === loopId,
     )!;
@@ -213,12 +215,18 @@ describe('/loop command in a real interactive session', () => {
       backgroundTasks: true,
       persistence: true,
     });
+    // A session restores after its constructor has returned, so nothing has been armed before this.
+    const rearmed = resumed.awaitEvent(
+      'background_task_event',
+      (event) =>
+        event.type === 'background_task_created' &&
+        event.task.metadata?.['sessionLoopId'] === loopId,
+    );
     try {
-      await vi.waitFor(() =>
-        expect(resumed.session.listSchedules().some(
-          (task) => task.metadata?.['sessionLoopId'] === loopId && task.id !== firstTimer.id,
-        )).toBe(true),
-      );
+      await rearmed;
+      expect(resumed.session.listSchedules().filter(
+        (task) => task.metadata?.['sessionLoopId'] === loopId && task.id !== firstTimer.id,
+      )).toHaveLength(1);
       expect(resumed.requests).toHaveLength(0);
       expect(resumed.session.listSelfPacedLoops().find((loop) => loop.loopId === loopId)?.phase)
         .toBe('waiting');
@@ -241,12 +249,9 @@ describe('/loop command in a real interactive session', () => {
       deniedTools: ['report_loop_decision'],
       permissionMode: 'default',
     });
-    const created = await harness.command('loop', 'check');
-    expect(created?.success).toBe(true);
-    await vi.waitFor(() =>
-      expect(harness?.session.listSelfPacedLoops()[0]?.phase).toBe('waiting'),
-    );
+    await loopThroughItsFirstTurn(harness, 'check');
     expect(harness.session.listSelfPacedLoops()[0]).toMatchObject({
+      phase: 'waiting',
       delaySeconds: 1200,
       fallbackUsed: true,
     });
@@ -259,28 +264,20 @@ describe('/loop command in a real interactive session', () => {
       backgroundTasks: true,
       persistence: true,
     });
-    const created = await harness.command('loop', 'check');
+    const created = await loopThroughItsFirstTurn(harness, 'check');
     const loopId = (created?.data as { loopId: string }).loopId;
-    await vi.waitFor(() =>
-      expect(harness?.session.listSelfPacedLoops()[0]).toMatchObject({
-        phase: 'waiting', generation: 1, fallbackUsed: true,
-      }),
-    );
+    expect(harness.session.listSelfPacedLoops()[0]).toMatchObject({
+      phase: 'waiting', generation: 1, fallbackUsed: true,
+    });
     const timer = harness.session.listSchedules().find(
       (task) => task.metadata?.['sessionLoopId'] === loopId,
     )!;
     const nextAllowedAt = harness.session.listSelfPacedLoops()[0]!.nextAllowedAt!;
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(nextAllowedAt) + 1);
-    try {
-      expect(await harness.wake('check', timer.id)).not.toBeNull();
-    } finally {
-      clock.mockRestore();
-    }
-    await vi.waitFor(() =>
-      expect(harness?.session.listSelfPacedLoops()[0]).toMatchObject({
-        phase: 'stopped', terminalReason: 'missing-reschedule-decision',
-      }),
-    );
+    vi.setSystemTime(Date.parse(nextAllowedAt) + 1);
+    expect(await harness.wake('check', timer.id)).not.toBeNull();
+    expect(harness.session.listSelfPacedLoops()[0]).toMatchObject({
+      phase: 'stopped', terminalReason: 'missing-reschedule-decision',
+    });
     expect(harness.requests).toHaveLength(2);
   });
 
@@ -294,12 +291,10 @@ describe('/loop command in a real interactive session', () => {
       backgroundTasks: true,
       persistence: true,
     });
-    await harness.command('loop', 'check');
-    await vi.waitFor(() =>
-      expect(harness?.session.listSelfPacedLoops()[0]).toMatchObject({
-        phase: 'stopped', terminalReason: 'model-stopped',
-      }),
-    );
+    await loopThroughItsFirstTurn(harness, 'check');
+    expect(harness.session.listSelfPacedLoops()[0]).toMatchObject({
+      phase: 'stopped', terminalReason: 'model-stopped',
+    });
     expect(harness.session.listSchedules().filter((task) => task.metadata?.['sessionLoopSelfPaced']))
       .toHaveLength(0);
   });
@@ -328,26 +323,21 @@ describe('/loop command in a real interactive session', () => {
     expect(scheduled?.metadata?.['sessionLoopExpiresAt']).toBe(expiresAt);
     expect(scheduled?.metadata?.['sessionLoopFirstAllowedAt']).toBe(firstAllowedAt);
 
-    const earlyClock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(firstAllowedAt) - 1);
-    try {
-      expect(await harness.wake(maintenancePrompt, taskId)).toBeNull();
-      expect(harness.requests).toHaveLength(0);
-    } finally {
-      earlyClock.mockRestore();
-    }
+    vi.setSystemTime(Date.parse(firstAllowedAt) - 1);
+    expect(await harness.wake(maintenancePrompt, taskId)).toBeNull();
+    expect(harness.requests).toHaveLength(0);
 
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(expiresAt) + 1);
-    try {
-      expect(await harness.wake(maintenancePrompt, taskId)).toBeNull();
-      await vi.waitFor(() =>
-        expect(harness?.session.listSchedules().find((task) => task.id === taskId)?.status).toBe(
-          'cancelled',
-        ),
-      );
-      expect(harness.requests).toHaveLength(0);
-    } finally {
-      clock.mockRestore();
-    }
+    vi.setSystemTime(Date.parse(expiresAt) + 1);
+    const cancelled = harness.awaitEvent(
+      'background_task_event',
+      (event) => event.type === 'background_task_cancelled' && event.task.id === taskId,
+    );
+    expect(await harness.wake(maintenancePrompt, taskId)).toBeNull();
+    await cancelled;
+    expect(harness.session.listSchedules().find((task) => task.id === taskId)?.status).toBe(
+      'cancelled',
+    );
+    expect(harness.requests).toHaveLength(0);
   });
 
   it('creates, lists, and stops one scheduled wake without cancelling another schedule', async () => {
@@ -375,13 +365,9 @@ describe('/loop command in a real interactive session', () => {
     expect(listed?.message).toContain(loopId);
     expect(listed?.message).not.toContain('unrelated check');
 
-    const eligibleClock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(firstAllowedAt) + 1);
-    const fired = await harness
-      .wake('check the build', taskId)
-      .finally(() => eligibleClock.mockRestore());
-    expect(fired).not.toBeNull();
+    vi.setSystemTime(Date.parse(firstAllowedAt) + 1);
+    expect(await harness.wake('check the build', taskId)).not.toBeNull();
     expect(harness.requests.length).toBe(1);
-    await new Promise<void>((resolve) => setImmediate(resolve));
 
     const edited = await harness.command(
       'schedule',
@@ -395,5 +381,5 @@ describe('/loop command in a real interactive session', () => {
     expect(await harness.wake('check the build', taskId)).toBeNull();
     expect((await harness.command('loop', 'list'))?.message).toBe('No active loops.');
     expect((await harness.command('schedule', 'list'))?.message).toContain('unrelated check');
-  }, 20_000);
+  });
 });
