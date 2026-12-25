@@ -17,6 +17,12 @@ export interface ILockWording {
 /** Lets that much time pass. */
 export type TSleep = (ms: number) => Promise<void>;
 
+/**
+ * Lets the time pass that a piece of work may take, and never rejects. The signal says that the work ended
+ * and nothing waits for it any more.
+ */
+export type TWait = (ms: number, over: AbortSignal) => Promise<void>;
+
 /** A lock this agent holds until it lets go of it. */
 export interface IHeldLock {
   release(): void;

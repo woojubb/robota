@@ -23,6 +23,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { FEED_URL } from '../node/push-sink.js';
 import { VAPID_SUBJECT, createVapid } from '../node/vapid.js';
+import { createDeliveryTime } from '../../testing/delivery-time.js';
 import { decryptPush, newBrowserKeys, subscriptionOf } from '../../testing/push-decrypt.js';
 import { toolResults } from '../../testing/scripted-model.js';
 import { createFixtureWebRoot, startHarness } from '../../testing/harness.js';
@@ -31,6 +32,7 @@ import { startStandInWebhook } from '../../testing/stand-in-webhook.js';
 import { virtualHostFetch } from '../../testing/stand-in-connector.js';
 
 import type { IBrowserKeys } from '../../testing/push-decrypt.js';
+import type { IDeliveryTime } from '../../testing/delivery-time.js';
 import type { IHarness } from '../../testing/harness.js';
 import type { IModelRequest } from '../../testing/scripted-model.js';
 import type { IReceivedPush, IStandInPushService } from '../../testing/stand-in-push-service.js';
@@ -109,6 +111,8 @@ interface IWorld {
   readonly hook: IStandInWebhook;
   /** What the stand-in's names resolve to; the policy judges it each time. */
   readonly resolves: { to: string[] };
+  /** The time a delivery may take. */
+  readonly time: IDeliveryTime;
   send(
     method: string,
     path: string,
@@ -128,10 +132,12 @@ async function world(
   const hook = await startStandInWebhook();
   closers.push(hook.close);
   const resolves = { to: ['203.0.113.10'] };
+  const time = createDeliveryTime();
   const started = await startHarness({
     gui: true,
     webRoot: createFixtureWebRoot(),
     deliveryClock: () => clock.now,
+    deliveryWait: time.wait,
     connectorNetwork: {
       fetch: virtualHostFetch({ [PUSH_HOST]: push.port, [HOOK_HOST]: hook.port }),
       lookup: async () => resolves.to,
@@ -171,6 +177,7 @@ async function world(
     push,
     hook,
     resolves,
+    time,
     send,
     subscribe: async (name) => {
       const keys = newBrowserKeys();
@@ -738,15 +745,16 @@ describe('a question the agent asks', () => {
   });
 
   it('is not counted when the push service does not answer in time, and not tried again', async () => {
-    const { started, send, push, subscribe } = await world();
+    const { started, send, push, subscribe, time } = await world();
     await subscribe('a');
     push.hang();
+    void push.nextReceived().then(() => time.pass(10_000));
     await askInChat(started, 'New sign-in from Lagos', 'now');
     expect(push.received).toHaveLength(1);
     expect(await sent(started)).toBe(0);
     expect(await openQuestions(started)).toBe(1);
     expect((await send('GET', 'push')).body.subscribed).toBe(1);
-  }, 30_000);
+  });
 
   it('never follows a redirect: what was sent goes to the address that was given and nowhere else', async () => {
     const { started, send, push, subscribe } = await world();

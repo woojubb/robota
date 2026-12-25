@@ -72,7 +72,7 @@ import type { IApprovalRegistry } from './goals/approvals.js';
 import type { ILaunchRecipe, TCapabilityTools } from './tasks/launch/recipes.js';
 import { createLayoutBook } from './menu/layout.js';
 import { createNodeHost } from './base/host/node/state-files.js';
-import { createNotificationTransport } from './base/host/node/egress.js';
+import { createNotificationTransport, waitInRealTime } from './base/host/node/egress.js';
 import { createDeliveryRoutes } from './delivery/routes.js';
 import { createPushSink } from './delivery/node/push-sink.js';
 import { createPushSubscriptions } from './delivery/node/push-subscriptions.js';
@@ -113,7 +113,7 @@ import { createUnitLifecycle } from './base/unit/lifecycle.js';
 
 import type { IToolWithEventService } from '@robota-sdk/agent-core';
 import type { TEgressLookup } from '@robota-sdk/agent-core/node';
-import type { TSleep } from './base/host/host.js';
+import type { TSleep, TWait } from './base/host/host.js';
 import type { IBrowserPort } from './browser/port.js';
 import type { ICaseRoutesOptions } from './cases/routes.js';
 import type { IConnectorRoutesOptions } from './connectors/routes.js';
@@ -206,6 +206,11 @@ export interface IPersonalCapabilityOptions {
   readonly deliveryTickMs?: number;
   /** The clock delivery reads the local day and time from; the machine's own when absent. */
   readonly deliveryClock?: () => Date;
+  /**
+   * How the time passes that a delivery may take, ten seconds for a request and twenty for each place the
+   * person is told; real time when absent.
+   */
+  readonly deliveryWait?: TWait;
   /** Exact hostnames the connectors may reach although they are loopback or private; the owner names them. */
   readonly connectorAllowedHosts?: readonly string[];
   /** The clock the connectors read a credential's lifetime and the age of a tool list against; the machine's own when absent. */
@@ -457,10 +462,12 @@ export function createPersonalCapabilities(
   };
   const deliveryFiles = host.files('delivery');
   const deliveryStores = createFileDeliveryStores(deliveryFiles);
+  const deliveryWait = options.deliveryWait ?? waitInRealTime;
   // The address the person gave, and the push services of the browsers they subscribed, are reached
   // through the same outbound-request policy the connectors use, so a loopback or private destination is
   // refused unless the owner named its host.
   const egress = createNotificationTransport({
+    wait: deliveryWait,
     ...(options.connectorAllowedHosts !== undefined && {
       allowedHosts: options.connectorAllowedHosts,
     }),
@@ -538,6 +545,7 @@ export function createPersonalCapabilities(
     offers: shelf,
     // The person is where this machine is: nothing else says which clock is theirs.
     zone: machineZone,
+    wait: deliveryWait,
     ...(options.deliveryClock !== undefined && { now: options.deliveryClock }),
   });
   // The door the agent's proposals come through. Every proposal goes through the host's gate, which looks

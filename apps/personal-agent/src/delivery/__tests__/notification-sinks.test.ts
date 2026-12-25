@@ -475,6 +475,7 @@ function deliveryWorld(
     feed: goals,
     now: () => clock.now,
     zone: machineZone,
+    wait: () => new Promise(() => undefined),
   });
   const book = new CaseBook({
     store: createMemoryCaseStore(),
