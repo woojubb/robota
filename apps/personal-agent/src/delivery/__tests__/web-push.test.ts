@@ -276,9 +276,8 @@ function checkVapid(
   >;
   expect(parsed['aud']).toBe(new URL(endpoint).origin);
   expect(parsed['sub']).toBe(VAPID_SUBJECT);
-  const now = Date.now() / 1000;
-  expect(parsed['exp']).toBeGreaterThan(now);
-  expect(parsed['exp']).toBeLessThanOrEqual(now + 24 * 60 * 60);
+  // Half a day from when it was signed, within the day a push service allows.
+  expect(parsed['exp']).toBe(clock.now.getTime() / 1000 + 12 * 60 * 60);
   return parsed;
 }
 

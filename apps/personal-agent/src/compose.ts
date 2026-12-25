@@ -204,7 +204,10 @@ export interface IPersonalCapabilityOptions {
   readonly goalTickMs?: number;
   /** How often to look for a digest that is due; 0 sends one only when asked. */
   readonly deliveryTickMs?: number;
-  /** The clock delivery goes by: the local day and time, and how long a page counts as open; the machine's own when absent. */
+  /**
+   * The clock delivery goes by: the local day and time, how long a page counts as open, and until when a
+   * push is signed; the machine's own when absent.
+   */
   readonly deliveryClock?: () => Date;
   /**
    * How the time passes that a delivery may take, ten seconds for a request and twenty for each place the
@@ -497,6 +500,7 @@ export function createPersonalCapabilities(
     vapid: pushVapid,
     subscriptions: pushSubscriptions,
     transport: egress,
+    now: deliveryNow,
   });
   // A page the person has open takes a push only while it polls; with none open it refuses, so the push
   // is neither counted nor lost: the question is in the feed.
