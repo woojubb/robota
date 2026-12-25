@@ -3,6 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { Duplex } from 'node:stream';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -14,11 +15,14 @@ import {
   requestSupervisedControl,
   stopStartedSupervisedSession,
   stopSupervisedSession,
+  watchControlDeadline,
   type TControlCommand,
 } from '../supervised-control-client.js';
 import { createSupervisedTestRoot, type ISupervisedTestRoot } from '../testing-supervised-root.js';
 import { FIXTURE_GENERATION, replyOf, startControlEndpoint, writeRegistration, type IControlEndpoint, type TControlAnswer } from '../testing/control-endpoint.js';
 import { steppedClock, type ISteppedClock } from './helpers/stepped-clock.js';
+
+import type { IControlChannel } from '../windows-control-pipe.js';
 
 const ID = '8bf9bc27-d773-4e88-b88f-f7a43e9eb1f4';
 const GENERATION = FIXTURE_GENERATION;
@@ -228,15 +232,33 @@ describe('the deadline of a control request', () => {
     }
   });
 
-  // A Windows pipe looks at its I/O from a timer, so what arrived since its last look can be missed.
-  it.skipIf(process.platform === 'win32')('is judged only after what has already arrived was read', async () => {
+  it('is judged only after what has already arrived was read', async () => {
     const { endpoint, asked } = await silentEndpoint();
     const deadline = new AbortController();
     const pending = requestSupervisedControl(endpoint.directory, ID, GENERATION, 'status', { deadline: deadline.signal });
     await asked;
+    // A turn of the event loop later the client has looked for its answer, which then comes behind that look.
+    await new Promise<void>((resolve) => { setImmediate(resolve); });
     endpoint.connections[0]!.end(`${JSON.stringify(replyOf(ID, GENERATION, { status: 'running' }))}\n`);
     deadline.abort();
     await expect(pending).resolves.toMatchObject({ status: 'running' });
+  });
+
+  it('has a channel that looks at its I/O at times of its own look once more before it is judged', async () => {
+    const channel: IControlChannel = Object.assign(new Duplex({ read: () => undefined }), {
+      setTimeout: () => channel,
+      // Nothing but this look delivers what has arrived.
+      readArrived: () => { channel.push('in time'); },
+    });
+    const outcome = new Promise<string>((resolve) => {
+      const unwatch = watchControlDeadline(channel, AbortSignal.abort(), () => resolve('out of time'));
+      channel.once('data', (chunk: Buffer) => {
+        unwatch();
+        resolve(chunk.toString('utf8'));
+      });
+    });
+    expect(await outcome).toBe('in time');
+    channel.destroy();
   });
 });
 

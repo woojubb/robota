@@ -18,6 +18,11 @@ const lookAgain = setTimeout;
 
 export interface IControlChannel extends Duplex {
   setTimeout(milliseconds: number, callback?: () => void): this;
+  /**
+   * Reads what has arrived by now, for a channel that looks at its I/O at times of its own: its `data`
+   * follows before the event loop's next turn. A socket has none, as the event loop itself reads it.
+   */
+  readArrived?(): void;
 }
 
 export function windowsControlPipePath(root: string, id: string): string {
@@ -73,12 +78,14 @@ const invalidHandle = (handle: unknown) => !handle || koffi.address(handle) === 
 
 /**
  * The buffers, event and OVERLAPPED remain alive until Windows reports completion, including
- * cancellation. A read is answered with 0 bytes once the peer has closed its end.
+ * cancellation. A read is answered with 0 bytes once the peer has closed its end. `onPending` gets
+ * the way to look at a request Windows did not complete at once before its next look is due.
  */
 function performIo(
   handle: unknown,
   kind: 'connect' | 'read' | 'write',
   buffer?: Buffer,
+  onPending?: (look: () => void) => void,
 ): Promise<number> {
   const win = api();
   const event = win.event(null, 1, 0, null);
@@ -123,15 +130,16 @@ function performIo(
     return Promise.reject(new Error('Windows pipe I/O was refused.'));
   }
   return new Promise<number>((resolve, reject) => {
-    const poll = () => {
+    let ended = false;
+    const look = (): void => {
+      // What the request used is released once it has ended, so nothing may look at it after that.
+      if (ended) return;
       // Do not occupy a finite FFI worker with an idle pipe read or accept.
       const completed = win.result(handle, state, transferred, 0);
       const failure = completed ? 0 : win.error();
-      if (failure === 996) {
-        lookAgain(poll, 10);
-        return;
-      }
+      if (failure === 996) return;
       // Windows has completed this request, including cancellation, before release.
+      ended = true;
       if (kind === 'read' && failure === PEER_CLOSED) resolve(0);
       else if (!completed) reject(new Error('Windows pipe I/O ended.'));
       else {
@@ -142,13 +150,19 @@ function performIo(
         }
       }
     };
+    const poll = (): void => {
+      look();
+      if (!ended) lookAgain(poll, 10);
+    };
     poll();
+    onPending?.(look);
   }).finally(release);
 }
 
 class WindowsPipeChannel extends Duplex implements IControlChannel {
   private readonly pending = new Set<Promise<unknown>>();
   private reading = false;
+  private lookAtRead: (() => void) | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private timeout = 0;
 
@@ -173,6 +187,10 @@ class WindowsPipeChannel extends Duplex implements IControlChannel {
     return this;
   }
 
+  readArrived(): void {
+    this.lookAtRead?.();
+  }
+
   private touch(): void {
     if (this.timer) clearTimeout(this.timer);
     this.timer =
@@ -192,7 +210,10 @@ class WindowsPipeChannel extends Duplex implements IControlChannel {
     if (this.reading || this.destroyed) return;
     this.reading = true;
     const buffer = Buffer.alloc(64 * 1024);
-    void this.track(performIo(this.handle, 'read', buffer)).then(
+    const read = performIo(this.handle, 'read', buffer, (look) => {
+      this.lookAtRead = look;
+    });
+    void this.track(read).then(
       (length) => {
         this.reading = false;
         if (this.destroyed) return;
