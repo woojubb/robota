@@ -221,6 +221,8 @@ export function createConversation(port: ITurnPort, options: IOptions = {}): ICo
     const ending = failure && unsaid ? (declined ? 'declined' : 'lapsed') : undefined;
     // From here on the draft is the visitor's: the server drops its copy when the card ends.
     const written = turn.status === 'confirm' && !waited ? turn.draft : exchange?.written;
+    // Before anybody is told: whoever sees the message settled can go on from it at once.
+    following = turn.status === 'working';
     update(key, { turn, failure, ending, written, unsure: undefined });
   }
 
@@ -258,13 +260,11 @@ export function createConversation(port: ITurnPort, options: IOptions = {}): ICo
       take(key, turn);
       await follow(key, turn, signal);
     } catch (error) {
-      if (!signal.aborted) update(key, { failure: failureOf(error) });
-    } finally {
-      if (!signal.aborted) {
-        following = false;
-        goOn();
-      }
+      if (signal.aborted) return;
+      following = false;
+      update(key, { failure: failureOf(error) });
     }
+    if (!signal.aborted) goOn();
   }
 
   /** Sends what waited for a message, once it is known what became of that one. */
