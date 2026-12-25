@@ -89,7 +89,6 @@ describe('Windows supervised pipe endpoint', () => {
         await new Promise<void>((resolve) => server.close(resolve));
       }
     },
-    15000,
   );
 
   it.runIf(process.platform === 'win32')(
@@ -137,6 +136,5 @@ describe('Windows supervised pipe endpoint', () => {
         [first, second].map((server) => new Promise<void>((resolve) => server.close(resolve))),
       );
     },
-    5000,
   );
 });
