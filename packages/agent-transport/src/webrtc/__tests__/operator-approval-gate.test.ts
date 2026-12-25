@@ -28,6 +28,9 @@ import type { createSessionMessageHandler } from '../../index';
  * Until they say yes nothing reaches the session, and a device they refuse is not remembered.
  */
 
+/** A product timeout no run reaches: a handshake that never ends is left to the runner's hang bound. */
+const NEVER_MS = 2 ** 31 - 1;
+
 const FP = { localFingerprint: 'HOST:FP', remoteFingerprint: 'DEV:FP' };
 
 function deferred(): { promise: Promise<boolean>; resolve: (value: boolean) => void } {
@@ -36,6 +39,15 @@ function deferred(): { promise: Promise<boolean>; resolve: (value: boolean) => v
     resolve = res;
   });
   return { promise, resolve };
+}
+
+/** The gate's two verdicts, and a promise for each that settles when the gate gives it. */
+function verdicts() {
+  const onAccept = vi.fn();
+  const onReject = vi.fn();
+  const accepted = new Promise<void>((resolve) => { onAccept.mockImplementation(() => resolve()); });
+  const rejected = new Promise<void>((resolve) => { onReject.mockImplementation(() => resolve()); });
+  return { onAccept, onReject, accepted, rejected };
 }
 
 function makeGate(over: Partial<IPairingGateOptions> = {}) {
@@ -54,8 +66,7 @@ function makeGate(over: Partial<IPairingGateOptions> = {}) {
     onMessage: sessionOnMessage,
     cleanup: vi.fn(),
   });
-  const onAccept = vi.fn();
-  const onReject = vi.fn();
+  const { onAccept, onReject, accepted, rejected } = verdicts();
   const fakeHandshake = (() => ({
     result: Promise.resolve({ sessionKey: 'k' }),
     onFrame: () => {},
@@ -72,7 +83,7 @@ function makeGate(over: Partial<IPairingGateOptions> = {}) {
     onReject,
     ...over,
   });
-  return { gate, sent, closed: () => closed, sessionOnMessage, onAccept, onReject };
+  return { gate, sent, closed: () => closed, sessionOnMessage, onAccept, onReject, accepted, rejected };
 }
 
 async function flush(): Promise<void> {
@@ -92,7 +103,7 @@ describe('operator approval of a driving connection', () => {
   it('exposes nothing while the operator has not answered', async () => {
     const answer = deferred();
     const approve = vi.fn(() => answer.promise);
-    const { gate, sessionOnMessage, onAccept } = makeGate({ connectionApproval: { approve } });
+    const { gate, sessionOnMessage, onAccept, accepted } = makeGate({ connectionApproval: { approve } });
     await flush();
     expect(approve).toHaveBeenCalledTimes(1);
     gate.onInbound(JSON.stringify({ type: 'submit', prompt: 'p' }));
@@ -100,7 +111,8 @@ describe('operator approval of a driving connection', () => {
     expect(onAccept).not.toHaveBeenCalled();
 
     answer.resolve(true);
-    await vi.waitFor(() => expect(onAccept).toHaveBeenCalledTimes(1));
+    await accepted;
+    expect(onAccept).toHaveBeenCalledTimes(1);
     // What the peer said while waiting reaches the session only now, in order, then live frames.
     expect(sessionOnMessage).toHaveBeenCalledTimes(1);
     gate.onInbound(JSON.stringify({ type: 'get-messages' }));
@@ -112,13 +124,14 @@ describe('operator approval of a driving connection', () => {
 
   it('drops what the peer said while waiting when the operator refuses', async () => {
     const answer = deferred();
-    const { gate, sessionOnMessage, onReject } = makeGate({
+    const { gate, sessionOnMessage, onReject, rejected } = makeGate({
       connectionApproval: { approve: () => answer.promise },
     });
     await flush();
     gate.onInbound(JSON.stringify({ type: 'submit', prompt: 'p' }));
     answer.resolve(false);
-    await vi.waitFor(() => expect(onReject).toHaveBeenCalledTimes(1));
+    await rejected;
+    expect(onReject).toHaveBeenCalledTimes(1);
     expect(sessionOnMessage).not.toHaveBeenCalled();
   });
 
@@ -149,7 +162,12 @@ describe('operator approval of a driving connection', () => {
   it('does not pin an enrolling device whose channel closed while the operator decided', async () => {
     const cfg = await hostConfig();
     const answer = deferred();
-    const approve = vi.fn(() => answer.promise);
+    let asked!: () => void;
+    const operatorAsked = new Promise<void>((resolve) => { asked = resolve; });
+    const approve = vi.fn(() => {
+      asked();
+      return answer.promise;
+    });
     const { gate, onAccept } = makeGate({ reconnect: cfg, connectionApproval: { approve } });
     gate.onInbound(JSON.stringify({ t: 'pair-nonce', nonce: 'n' }));
     await flush();
@@ -157,7 +175,8 @@ describe('operator approval of a driving connection', () => {
     gate.onInbound(
       JSON.stringify({ t: 'enroll-key', spki: await exportPublicKey(deviceKey.publicKey) }),
     );
-    await vi.waitFor(() => expect(approve).toHaveBeenCalledTimes(1));
+    await operatorAsked;
+    expect(approve).toHaveBeenCalledTimes(1);
     gate.onChannelClosed();
     answer.resolve(true);
     await flush();
@@ -166,10 +185,11 @@ describe('operator approval of a driving connection', () => {
   });
 
   it('an accepted channel closing is the transport’s drop, not a refusal', async () => {
-    const { gate, onAccept, onReject } = makeGate({
+    const { gate, onAccept, onReject, accepted } = makeGate({
       connectionApproval: { approve: async () => true },
     });
-    await vi.waitFor(() => expect(onAccept).toHaveBeenCalledTimes(1));
+    await accepted;
+    expect(onAccept).toHaveBeenCalledTimes(1);
     gate.onChannelClosed();
     expect(onReject).not.toHaveBeenCalled();
   });
@@ -189,10 +209,11 @@ describe('operator approval of a driving connection', () => {
   });
 
   it('refuses the connection the operator declines: closed, and the session never reached', async () => {
-    const { gate, closed, sessionOnMessage, onAccept, onReject } = makeGate({
+    const { gate, closed, sessionOnMessage, onAccept, onReject, rejected } = makeGate({
       connectionApproval: { approve: async () => false },
     });
-    await vi.waitFor(() => expect(onReject).toHaveBeenCalledTimes(1));
+    await rejected;
+    expect(onReject).toHaveBeenCalledTimes(1);
     expect(closed()).toBe(true);
     gate.onInbound(JSON.stringify({ type: 'submit', prompt: 'p' }));
     expect(sessionOnMessage).not.toHaveBeenCalled();
@@ -200,10 +221,11 @@ describe('operator approval of a driving connection', () => {
   });
 
   it('refuses when asking the operator fails', async () => {
-    const { closed, onAccept, onReject } = makeGate({
+    const { closed, onAccept, onReject, rejected } = makeGate({
       connectionApproval: { approve: () => Promise.reject(new Error('no terminal')) },
     });
-    await vi.waitFor(() => expect(onReject).toHaveBeenCalledTimes(1));
+    await rejected;
+    expect(onReject).toHaveBeenCalledTimes(1);
     expect(closed()).toBe(true);
     expect(onAccept).not.toHaveBeenCalled();
   });
@@ -250,8 +272,9 @@ describe('operator approval with trusted-device enrollment', () => {
 
   it('asks about the device that enrolled, and pins it only once the operator allows it', async () => {
     const approve = vi.fn(async () => true);
-    const { cfg, onAccept, deviceId, deviceSpki } = await enrollingGate({ approve });
-    await vi.waitFor(() => expect(onAccept).toHaveBeenCalledTimes(1));
+    const { cfg, onAccept, deviceId, deviceSpki, accepted } = await enrollingGate({ approve });
+    await accepted;
+    expect(onAccept).toHaveBeenCalledTimes(1);
     expect(approve).toHaveBeenCalledWith(
       expect.objectContaining({ deviceId, viaReconnect: false }),
     );
@@ -259,8 +282,9 @@ describe('operator approval with trusted-device enrollment', () => {
   });
 
   it('does not pin a device the operator refuses', async () => {
-    const { cfg, onReject } = await enrollingGate({ approve: async () => false });
-    await vi.waitFor(() => expect(onReject).toHaveBeenCalledTimes(1));
+    const { cfg, onReject, rejected } = await enrollingGate({ approve: async () => false });
+    await rejected;
+    expect(onReject).toHaveBeenCalledTimes(1);
     expect(cfg.onEnroll).not.toHaveBeenCalled();
   });
 
@@ -274,8 +298,7 @@ describe('operator approval with trusted-device enrollment', () => {
     });
     const approve = vi.fn(async () => false);
     let deviceCtrl!: ReturnType<typeof startDeviceReconnect>;
-    const onAccept = vi.fn();
-    const onReject = vi.fn();
+    const { onAccept, onReject, rejected } = verdicts();
     const gate = new PairingGate({cryptoContext: testIdentity,
       channel: {
         send: (d: string) => deviceCtrl.onFrame(JSON.parse(d) as TReconnectFrame),
@@ -298,10 +321,11 @@ describe('operator approval with trusted-device enrollment', () => {
       devicePrivateKey: keyPair.privateKey,
       pinnedHostPublicKey: await importPublicKey(cfg.hostPublicSpki),
       send: (frame) => gate.onInbound(JSON.stringify(frame)),
-      timeoutMs: 1000,
+      timeoutMs: NEVER_MS,
     });
     await deviceCtrl.result;
-    await vi.waitFor(() => expect(onReject).toHaveBeenCalledTimes(1));
+    await rejected;
+    expect(onReject).toHaveBeenCalledTimes(1);
     expect(approve).toHaveBeenCalledWith(expect.objectContaining({ deviceId, viaReconnect: true }));
     expect(onAccept).not.toHaveBeenCalled();
   });
