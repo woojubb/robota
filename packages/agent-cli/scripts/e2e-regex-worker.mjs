@@ -144,7 +144,8 @@ function failure(label, detail) {
  * A run that outlasts `limitMs` is killed and flagged.
  */
 async function runWorkflow(context, file, { limitMs }) {
-  const started = Date.now();
+  const { listWorkers, now, schedule } = context;
+  const started = now();
   const child = spawn(
     context.binary,
     ['-p', `/workflows run ${file}`, '--output-format', 'json', '--no-session-persistence'],
@@ -174,13 +175,13 @@ async function runWorkflow(context, file, { limitMs }) {
     });
   });
   let overran = false;
-  const limit = setTimeout(() => {
+  const cancelLimit = schedule(() => {
     overran = true;
     if (child.pid !== undefined) killProcess(child.pid);
   }, limitMs);
   const workers = new Set();
   while (!exited) {
-    for (const { pid, ppid } of workerProcesses(context.binary)) {
+    for (const { pid, ppid } of listWorkers(context.binary)) {
       if (ppid === child.pid) {
         workers.add(pid);
       }
@@ -188,8 +189,8 @@ async function runWorkflow(context, file, { limitMs }) {
     await Promise.race([closed, sleep(100)]);
   }
   const { status, signal } = await closed;
-  clearTimeout(limit);
-  return { status, signal, stdout, stderr, wallMs: Date.now() - started, overran, workers };
+  cancelLimit();
+  return { status, signal, stdout, stderr, wallMs: now() - started, overran, workers };
 }
 
 /** The `{ type, result, subtype }` envelope print mode writes with `--output-format json`. */
@@ -211,12 +212,12 @@ function describe(run) {
 }
 
 /** Waits briefly for a worker's exit to be reaped, then removes any that remain so a failure leaves no busy process. */
-async function leftoverWorkers(binary) {
+async function leftoverWorkers(binary, listWorkers) {
   const deadline = Date.now() + 5000;
-  let remaining = workerProcesses(binary);
+  let remaining = listWorkers(binary);
   while (remaining.length > 0 && Date.now() < deadline) {
     await sleep(250);
-    remaining = workerProcesses(binary);
+    remaining = listWorkers(binary);
   }
   for (const { pid } of remaining) killProcess(pid);
   return remaining.map(({ pid }) => pid);
@@ -266,7 +267,17 @@ export function assertHostileRun(run, { timeoutMs, marginMs, baselineMs }) {
   }
 }
 
+function limitTimer(expire, ms) {
+  const timer = setTimeout(expire, ms);
+  return () => clearTimeout(timer);
+}
+
+/**
+ * `listWorkers(binary)` reads the process table, `now()` times a run and `schedule(expire, ms)` arms the limit of
+ * one run, returning its cancel.
+ */
 export async function runRegexWorkerE2e(binaryPath, options = {}) {
+  const { listWorkers = workerProcesses, now = Date.now, schedule = limitTimer } = options;
   const timeoutMs = options.timeoutMs ?? HOSTILE_TIMEOUT_MS;
   const marginMs = options.marginMs ?? MARGIN_MS;
   const hostileInput = options.hostileInput ?? HOSTILE_INPUT;
@@ -278,7 +289,7 @@ export async function runRegexWorkerE2e(binaryPath, options = {}) {
   // Reassigned once the repository exists: see below.
   let workspace = join(root, 'workspace');
   const env = fixtureProcessEnvironment(home);
-  const context = { binary, workspace, env };
+  const context = { binary, workspace, env, listWorkers, now, schedule };
   const cli = (args) =>
     spawnSync(binary, args, { cwd: workspace, env, encoding: 'utf8', timeout: 120_000 });
   const writeWorkflow = (name, definition) =>
@@ -296,10 +307,12 @@ export async function runRegexWorkerE2e(binaryPath, options = {}) {
     context.workspace = workspace;
 
     const trust = await approveOnTerminal(binary, ['trust', '--yes'], workspace, env);
-    if (trust.status !== 0 || !/Workspace trust: trusted/u.test(trust.stdout ?? '')) {
+    // The terminal can be torn down before its last output is read, so the outcome is asked for through a pipe.
+    const trusted = trust.status === 0 ? cli(['trust', 'status']) : undefined;
+    if (!/Workspace trust: trusted/u.test(trusted?.stdout ?? '')) {
       throw failure(
         'trust --yes failed.',
-        `${trust.stdout}\n${trust.stderr}\nworkspace given to the CLI: ${workspace}`,
+        `${trust.stdout}\n${trusted?.stdout ?? ''}${trusted?.stderr ?? ''}\nworkspace given to the CLI: ${workspace}`,
       );
     }
     // Print mode needs a configured provider to start. A local one whose address is never dialled: a workflow
@@ -347,7 +360,7 @@ export async function runRegexWorkerE2e(binaryPath, options = {}) {
       }
     };
     const expectNoWorkerLeft = async (label) => {
-      const leaked = await leftoverWorkers(binary);
+      const leaked = await leftoverWorkers(binary, listWorkers);
       if (leaked.length > 0) {
         throw failure(
           `${label}: regex worker process(es) ${leaked.join(', ')} outlived the run (now killed).`,
@@ -367,7 +380,7 @@ export async function runRegexWorkerE2e(binaryPath, options = {}) {
       assertHostileRun(hostile, { timeoutMs, marginMs, baselineMs: ordinary.wallMs });
     } catch (error) {
       // A run that failed its own checks may have left its worker busy; remove it before reporting.
-      await leftoverWorkers(binary);
+      await leftoverWorkers(binary, listWorkers);
       throw error;
     }
     await expectNoWorkerLeft('Hostile run');
@@ -381,7 +394,7 @@ export async function runRegexWorkerE2e(binaryPath, options = {}) {
       `hostile=timeout refusal in ${hostile.wallMs}ms (ordinary ${ordinary.wallMs}ms); leaked=0; recovery=passed`
     );
   } finally {
-    await leftoverWorkers(binary).catch(() => undefined);
+    await leftoverWorkers(binary, listWorkers).catch(() => undefined);
     await stopFixtureBroker(env);
     rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 });
   }
