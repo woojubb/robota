@@ -1,5 +1,5 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { defineConfig, mergeConfig } from 'vitest/config';
@@ -164,6 +164,16 @@ for (const name of Object.keys(process.env))
  * such an assertion passes identically before and after this block.
  */
 const ISOLATED_HOME = mkdtempSync(join(tmpdir(), 'robota-vitest-home-'));
+// Every worker of the run shares it, so what one test wrote here another would read: a write fails at
+// once instead, and a test that needs a writable home makes its own. Windows holds no directory to its mode.
+if (process.platform !== 'win32') chmodSync(ISOLATED_HOME, 0o555);
+
+// Corepack keeps the package manager in the home, by this rule: without it, a test that starts `pnpm`
+// would fetch it from the network again in every run.
+process.env.COREPACK_HOME ??= join(
+  process.env.XDG_CACHE_HOME ?? process.env.LOCALAPPDATA ?? join(homedir(), '.cache'),
+  'node/corepack',
+);
 
 // ASSIGNED, not deleted — the opposite of the git block above, and deliberately so. With `HOME`
 // absent, `os.homedir()` falls back to the password database and hands back the real home anyway,

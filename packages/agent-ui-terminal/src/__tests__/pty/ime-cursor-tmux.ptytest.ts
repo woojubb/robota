@@ -9,7 +9,7 @@
  * confirmation short of macOS hardware: a second implementation agrees the cursor sits on the
  * input row at the composition column — which is the cell an OS IME anchors its window to.
  *
- * Skipped when tmux is not installed; `PRODUCT_TMUX_BIN` overrides the binary. GitHub's ubuntu
+ * Skipped when tmux is not installed; `TMUX_BIN` overrides the binary. GitHub's ubuntu
  * runner images ship tmux, so this runs in CI rather than quietly evaporating there.
  */
 
@@ -46,7 +46,7 @@ const COMPOSITION = korean.greetingFirstTwoSyllables;
 const COMPOSITION_WIDTH = 4;
 
 function resolveTmux(): string | undefined {
-  const override = process.env['PRODUCT_TMUX_BIN'];
+  const override = process.env['TMUX_BIN'];
   if (override !== undefined && override !== '') return override;
   const which = spawnSync('sh', ['-c', 'command -v tmux'], { encoding: 'utf8' });
   const found = which.stdout.trim();

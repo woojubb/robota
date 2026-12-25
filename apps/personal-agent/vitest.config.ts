@@ -24,6 +24,7 @@ export default mergeConfig(
       environment: 'node',
       include: ['src/**/*.test.ts'],
       exclude: ['node_modules', 'dist'],
+      setupFiles: ['./src/testing/browser-directories.ts'],
       pool: 'forks',
       fileParallelism: false,
       server: { deps: { inline: [/@robota-sdk\//] } },
