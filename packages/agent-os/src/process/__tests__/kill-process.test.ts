@@ -115,10 +115,13 @@ describe('killProcessTree', () => {
 
   it('a cooperative child exits on SIGTERM without the escalation', async () => {
     const child = track(spawn(process.execPath, ['-e', IDLE], { detached: isPosix }));
-    // The grace timer never advances, so only the child's exit can resolve the call.
+    // The grace is on a clock that never advances, so only the child's exit can resolve the call. The
+    // look at what else is left goes on in real time.
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const killed = killProcessTree(child, { graceMs: 5000, processGroup: isPosix });
+    vi.useRealTimers();
 
-    await killProcessTree(child, { graceMs: 5000, processGroup: isPosix });
+    await killed;
 
     // Windows ends the tree with taskkill, which leaves an exit code and no signal.
     if (isPosix) expect(child.signalCode).toBe('SIGTERM');
@@ -180,6 +183,33 @@ describe('killProcessTree', () => {
 
     await closed;
   });
+
+  it.skipIf(isPosix)(
+    'is not over while a descendant that outlives the child still ends',
+    async () => {
+      const child = track(spawn(process.execPath, ['-e', IDLE]));
+      const descendant = track(spawn(process.execPath, ['-e', IDLE]));
+      // taskkill names both and returns while they end; here the child is the first to be gone.
+      vi.mocked(spawnSync).mockImplementationOnce(() => {
+        child.kill();
+        const stdout = `PID ${descendant.pid} (child process of PID ${child.pid})\r\nPID ${child.pid} (child process of PID ${process.pid})\r\n`;
+        return { stdout, stderr: '' } as ReturnType<typeof spawnSync>;
+      });
+      const exited = exitedOf(child);
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      let over = false;
+      const killed = killProcessTree(child).then(() => (over = true));
+
+      await exited;
+      await vi.advanceTimersByTimeAsync(500);
+      expect(over).toBe(false);
+
+      descendant.kill();
+      await exitedOf(descendant);
+      await vi.runAllTimersAsync();
+      await killed;
+    },
+  );
 
   it('runs preKill before signalling and tolerates a throwing preKill', async () => {
     const order: string[] = [];
