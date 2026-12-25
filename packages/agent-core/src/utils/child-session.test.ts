@@ -10,10 +10,11 @@
  */
 
 import { execFile, execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 // Passed through, so every test runs the real call; the plain-mode test reads what `execFile` was given.
 vi.mock('node:child_process', async (importOriginal) => {
@@ -29,22 +30,36 @@ import {
   signalChildGroup,
   withChildSession,
 } from '../node.js';
-import { resetChildSessionsForTesting } from '../testing/index.js';
+import { openChildBeacon, resetChildSessionsForTesting } from '../testing/index.js';
 
 import type { ChildProcess, ExecFileException } from 'node:child_process';
+import type { IBeaconProcess, IChildBeacon } from '../testing/index.js';
 
 const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
 const nodeSurface = pathToFileURL(fileURLToPath(new URL('../node.ts', import.meta.url))).href;
-const CHILD_TIMEOUT_MS = 30_000;
+// Process groups, sessions and the signals that end them: Windows has none of these.
 const POSIX = process.platform !== 'win32';
+const TIMEOUT_MS = 500;
 
-const strays = new Set<number>();
+let beacon: IChildBeacon;
+
+beforeEach(async () => {
+  beacon = await openChildBeacon();
+});
+
+afterEach(async () => {
+  vi.useRealTimers();
+  resetChildSessionsForTesting();
+  await beacon.close();
+});
 
 it('refuses child spawn paths while a handover descriptor is held, then restores them', () => {
   const release = holdChildSpawns();
   try {
     expect(() => withChildSession({ stdio: 'ignore' })).toThrow(/spawn.*handover/iu);
-    expect(() => execFileInChildSession(process.execPath, ['-v'], {}, () => {})).toThrow(/spawn.*handover/iu);
+    expect(() => execFileInChildSession(process.execPath, ['-v'], {}, () => {})).toThrow(
+      /spawn.*handover/iu,
+    );
   } finally {
     release();
   }
@@ -61,41 +76,31 @@ it('keeps child spawns held until every overlapping handover releases its hold',
   expect(withChildSession({})).toEqual({});
 });
 
-afterEach(() => {
-  resetChildSessionsForTesting();
-  for (const pid of strays) {
-    try {
-      process.kill(pid, 'SIGKILL');
-    } catch {
-      // already gone, which is what the test wanted
-    }
-  }
-  strays.clear();
-});
+/**
+ * A shell line that says whether the shell leads a process group. A group's id is the pid of its
+ * leader, so a group of the shell's own number exists only if it does.
+ */
+const LEADS_GROUP = 'if kill -0 "-$$"; then echo leads; else echo follows; fi 2>/dev/null';
 
-function processGroupOf(pid: number): number {
-  return Number(
-    execFileSync('ps', ['-o', 'pgid=', '-p', String(pid)], { encoding: 'utf8' }).trim(),
-  );
-}
+/** Shell arguments for a leader and a program it started, which both run until they are ended. */
+const group = (): string[] => [
+  '-c',
+  '"$0" -e "$1" & exec "$0" -e "$1"',
+  process.execPath,
+  beacon.program,
+];
 
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
+/** The two processes of {@link group}, once both run. */
+const groupMembers = async (): Promise<IBeaconProcess[]> => [
+  await beacon.next(),
+  await beacon.next(),
+];
 
-async function goneWithin(pids: readonly number[], ms: number): Promise<boolean> {
-  const deadline = Date.now() + ms;
-  while (Date.now() < deadline) {
-    if (pids.every((pid) => !alive(pid))) return true;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  return pids.every((pid) => !alive(pid));
-}
+const allGone = (processes: readonly IBeaconProcess[]): Promise<unknown> =>
+  Promise.all(processes.map(({ gone }) => gone));
+
+/** The timers of the code under test run on a clock that only the test moves; Node's own do not. */
+const stopTheClock = (): void => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 
 function output(child: ChildProcess): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -103,30 +108,6 @@ function output(child: ChildProcess): Promise<string> {
     child.stdout?.on('data', (chunk: Buffer) => (text += chunk.toString('utf8')));
     child.once('error', reject);
     child.once('close', () => resolve(text));
-  });
-}
-
-/** A shell whose group holds a grandchild; resolves with the leader's and the grandchild's pids. */
-function groupWithGrandchild(): Promise<{
-  child: ChildProcess;
-  leader: number;
-  grandchild: number;
-}> {
-  const child = endWithProcess(
-    spawn(
-      '/bin/sh',
-      ['-c', 'sleep 60 & echo $!; wait'],
-      withChildSession({ stdio: ['ignore', 'pipe', 'ignore'] }),
-    ),
-  );
-  return new Promise((resolve, reject) => {
-    child.once('error', reject);
-    child.stdout?.once('data', (chunk: Buffer) => {
-      const grandchild = Number(chunk.toString('utf8').trim());
-      strays.add(child.pid!);
-      strays.add(grandchild);
-      resolve({ child, leader: child.pid!, grandchild });
-    });
   });
 }
 
@@ -159,15 +140,15 @@ describe('while off (plain mode)', () => {
   it.skipIf(!POSIX)('leaves the child in this process group', async () => {
     const child = spawn(
       '/bin/sh',
-      ['-c', 'ps -o pgid= -p $$'],
+      ['-c', LEADS_GROUP],
       withChildSession({ stdio: ['ignore', 'pipe', 'ignore'] }),
     );
 
-    expect(Number((await output(child)).trim())).toBe(processGroupOf(process.pid));
+    expect(await output(child)).toBe('follows\n');
   });
 
   it('runs execFile itself, with the very options it was given', async () => {
-    const options = { timeout: 5000 };
+    const options = { windowsHide: true };
     const result = await new Promise<{ error: ExecFileException | null; stdout: string }>(
       (resolve) => {
         execFileInChildSession(
@@ -204,11 +185,11 @@ describe.skipIf(!POSIX)('while on (secure mode)', () => {
     enableOwnChildSessions();
     const child = spawn(
       '/bin/sh',
-      ['-c', 'ps -o pgid= -p $$'],
+      ['-c', LEADS_GROUP],
       withChildSession({ stdio: ['ignore', 'pipe', 'ignore'] }),
     );
 
-    expect(Number((await output(child)).trim())).toBe(child.pid);
+    expect(await output(child)).toBe('leads\n');
   });
 
   it('refuses a child that would inherit a terminal descriptor of this process', () => {
@@ -240,54 +221,51 @@ describe.skipIf(!POSIX)('while on (secure mode)', () => {
     enableOwnChildSessions();
     const result = execFileSync(
       '/bin/sh',
-      ['-c', 'echo $$ $(ps -o pgid= -p $$)'],
+      ['-c', LEADS_GROUP],
       withChildSession({ encoding: 'utf8' }),
     );
-    const [pid, group] = result.trim().split(/\s+/u).map(Number);
 
-    expect(group).toBe(pid);
+    expect(result).toBe('leads\n');
   });
 
   it('signals the whole group of a tracked child', async () => {
     enableOwnChildSessions();
-    const { child, leader, grandchild } = await groupWithGrandchild();
+    const child = endWithProcess(spawn('/bin/sh', group(), withChildSession({ stdio: 'ignore' })));
+    const members = await groupMembers();
 
     signalChildGroup(child, 'SIGTERM');
 
-    expect(await goneWithin([leader, grandchild], 3000)).toBe(true);
+    await allGone(members);
   });
 });
 
-/** Run execFile's contract through the off path (execFile) and the on path, and keep what callers read. */
-function runBoth(
+/** Starts a program through {@link execFileInChildSession} and keeps what callers read at the end. */
+function start(
   file: string,
   args: readonly string[],
   options: Parameters<typeof execFileInChildSession>[2],
-  abortAfterMs?: number,
-): Promise<Record<string, unknown>> {
-  return new Promise((resolve) => {
-    const controller = new AbortController();
-    const child = execFileInChildSession(
-      file,
-      args,
-      abortAfterMs === undefined ? options : { ...options, signal: controller.signal },
-      (error, stdout, stderr) =>
-        resolve({
-          stdout,
-          stderr,
-          stdoutLength: stdout.length,
-          code: error?.code ?? null,
-          killed: error?.killed ?? null,
-          // The returned child's own flag, which a signal sent through `child.kill` sets.
-          childKilled: child.killed,
-          signal: error?.signal ?? null,
-          name: error?.name ?? null,
-        }),
+): { child: ChildProcess; result: Promise<Record<string, unknown>> } {
+  let child!: ChildProcess;
+  const result = new Promise<Record<string, unknown>>((resolve) => {
+    child = execFileInChildSession(file, args, options, (error, stdout, stderr) =>
+      resolve({
+        stdout,
+        stderr,
+        stdoutLength: stdout.length,
+        code: error?.code ?? null,
+        killed: error?.killed ?? null,
+        // The returned child's own flag, which a signal sent through `child.kill` sets.
+        childKilled: child.killed,
+        signal: error?.signal ?? null,
+        name: error?.name ?? null,
+      }),
     );
-    if (abortAfterMs !== undefined) setTimeout(() => controller.abort(), abortAfterMs);
-    void child;
   });
+  return { child, result };
 }
+
+/** What a call reports whose program ended by itself, with exit code 0. */
+const SUCCEEDED = { code: null, killed: null, signal: null, name: null };
 
 describe.skipIf(!POSIX)('execFile in a child session', () => {
   const cases: Array<{
@@ -295,7 +273,7 @@ describe.skipIf(!POSIX)('execFile in a child session', () => {
     file: string;
     args: string[];
     options: Parameters<typeof execFileInChildSession>[2];
-    abortAfterMs?: number;
+    aborted?: boolean;
     pick: string[];
   }> = [
     {
@@ -313,17 +291,18 @@ describe.skipIf(!POSIX)('execFile in a child session', () => {
       pick: ['stdout', 'stderr', 'code', 'killed', 'signal'],
     },
     {
+      // `cat` waits for input that never comes, so whenever the timeout fires it finds a program.
       name: 'a timeout',
-      file: '/bin/sh',
-      args: ['-c', 'sleep 5'],
-      options: { timeout: 200 },
+      file: 'cat',
+      args: [],
+      options: { timeout: 1 },
       pick: ['code', 'killed', 'signal', 'childKilled'],
     },
     {
       // `execFile` keeps what fits under `maxBuffer` and drops the rest.
       name: 'too much output',
       file: '/bin/sh',
-      args: ['-c', 'head -c 5000 /dev/zero | tr "\\0" x'],
+      args: ['-c', 'printf %0200d 0; exec cat'],
       options: { maxBuffer: 100 },
       pick: ['code', 'stdoutLength', 'childKilled'],
     },
@@ -336,33 +315,33 @@ describe.skipIf(!POSIX)('execFile in a child session', () => {
     },
     {
       name: 'an abort',
-      file: '/bin/sh',
-      args: ['-c', 'sleep 5'],
+      file: 'cat',
+      args: [],
       options: {},
-      abortAfterMs: 200,
+      aborted: true,
       pick: ['name', 'childKilled'],
     },
   ];
 
   for (const testCase of cases) {
     it(`reports ${testCase.name} as execFile does`, async () => {
-      const plain = await runBoth(
-        testCase.file,
-        testCase.args,
-        testCase.options,
-        testCase.abortAfterMs,
-      );
+      const run = async (): Promise<Record<string, unknown>> => {
+        const controller = new AbortController();
+        const { result } = start(
+          testCase.file,
+          testCase.args,
+          testCase.aborted === true
+            ? { ...testCase.options, signal: controller.signal }
+            : testCase.options,
+        );
+        if (testCase.aborted === true) controller.abort();
+        const read = await result;
+        return Object.fromEntries(testCase.pick.map((key) => [key, read[key]]));
+      };
+      const plain = await run();
       enableOwnChildSessions();
-      const own = await runBoth(
-        testCase.file,
-        testCase.args,
-        testCase.options,
-        testCase.abortAfterMs,
-      );
-      const picked = (result: Record<string, unknown>): Record<string, unknown> =>
-        Object.fromEntries(testCase.pick.map((key) => [key, result[key]]));
 
-      expect(picked(own)).toEqual(picked(plain));
+      expect(await run()).toEqual(plain);
     });
   }
 
@@ -371,63 +350,71 @@ describe.skipIf(!POSIX)('execFile in a child session', () => {
   // ends. An abort it ignores once the program has exited, waiting for the output to close. A child
   // session does the same, signalling nothing: the group id of an exited leader may be another
   // process's, so a descendant that outlives its leader is left alone, as `execFile` leaves it.
-  const leftBehind: Array<{
-    name: string;
-    args: string[];
-    options: Parameters<typeof execFileInChildSession>[2];
-    abortAfterMs?: number;
-    waitsForDescendant?: boolean;
-  }> = [
-    { name: 'a timeout', args: ['-c', 'sleep 3 & echo $!'], options: { timeout: 500 } },
-    {
-      name: 'too much output',
-      args: ['-c', '(sleep 0.3; head -c 5000 /dev/zero; sleep 3) & exit 0'],
-      options: { maxBuffer: 100 },
-    },
-    {
-      name: 'an abort',
-      args: ['-c', 'sleep 3 & echo $!'],
-      options: {},
-      abortAfterMs: 500,
-      waitsForDescendant: true,
-    },
-  ];
+  describe('while a descendant of the exited program holds the output', () => {
+    /** Starts a program that leaves `before` and a beacon's program behind, and waits for its exit. */
+    async function leaveDescendant(
+      options: Parameters<typeof execFileInChildSession>[2],
+      before = '',
+    ): Promise<{ result: Promise<Record<string, unknown>>; descendant: IBeaconProcess }> {
+      const { child, result } = start(
+        '/bin/sh',
+        ['-c', '"$0" -e "$1" &', process.execPath, `${before}${beacon.program}`],
+        options,
+      );
+      const [descendant] = await Promise.all([beacon.next(), once(child, 'exit')]);
+      return { result, descendant };
+    }
 
-  for (const testCase of leftBehind) {
-    it(`settles on ${testCase.name} as execFile does while a descendant holds the output`, async () => {
-      const timed = async (): Promise<{ result: Record<string, unknown>; ms: number }> => {
-        const started = Date.now();
-        const result = await runBoth(
-          '/bin/sh',
-          testCase.args,
-          testCase.options,
-          testCase.abortAfterMs,
-        );
-        const descendant = Number(String(result.stdout).trim());
-        if (descendant > 0) strays.add(descendant);
-        return { result, ms: Date.now() - started };
-      };
-      const plain = await timed();
+    // Node's own timer cannot be made to wait for the program's exit, so what `execFile` reports is
+    // written out here.
+    it('settles on a timeout as execFile does', async () => {
       enableOwnChildSessions();
-      const own = await timed();
-      const picked = ({
-        result,
-      }: {
-        result: Record<string, unknown>;
-      }): Record<string, unknown> => ({
-        code: result.code,
-        killed: result.killed,
-        signal: result.signal,
-        name: result.name,
-      });
+      stopTheClock();
+      const { result, descendant } = await leaveDescendant({ timeout: TIMEOUT_MS });
 
-      for (const { ms } of [plain, own]) {
-        if (testCase.waitsForDescendant === true) expect(ms).toBeGreaterThan(2500);
-        else expect(ms).toBeLessThan(1500);
-      }
-      expect(picked(own)).toEqual(picked(plain));
-    }, 15_000);
-  }
+      vi.advanceTimersByTime(TIMEOUT_MS);
+
+      expect(await result).toMatchObject(SUCCEEDED);
+      await descendant.answers();
+    });
+
+    it('settles on too much output as execFile does', async () => {
+      const run = async (): Promise<Record<string, unknown>> => {
+        const { result, descendant } = await leaveDescendant(
+          { maxBuffer: 100 },
+          "process.on('SIGUSR2', () => process.stdout.write('x'.repeat(200)));",
+        );
+        process.kill(descendant.pid, 'SIGUSR2');
+        const settled = await result;
+        await descendant.answers();
+        return settled;
+      };
+      const plain = await run();
+      enableOwnChildSessions();
+
+      expect(plain).toMatchObject({ code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' });
+      expect(await run()).toEqual(plain);
+    });
+
+    it('waits on an abort for the descendant, as execFile does', async () => {
+      const run = async (): Promise<Record<string, unknown>> => {
+        const controller = new AbortController();
+        const { result, descendant } = await leaveDescendant({ signal: controller.signal });
+        const settled = vi.fn();
+        void result.then(settled);
+        controller.abort();
+        await descendant.answers();
+        expect(settled).not.toHaveBeenCalled();
+        descendant.release();
+        return result;
+      };
+      const plain = await run();
+      enableOwnChildSessions();
+
+      expect(plain).toMatchObject(SUCCEEDED);
+      expect(await run()).toEqual(plain);
+    });
+  });
 
   it('does not call back before the call returns when the signal is already aborted', async () => {
     const run = async (): Promise<{ name: string; order: string[] }> => {
@@ -435,15 +422,10 @@ describe.skipIf(!POSIX)('execFile in a child session', () => {
       const controller = new AbortController();
       controller.abort();
       const name = await new Promise<string>((resolve) => {
-        execFileInChildSession(
-          '/bin/sh',
-          ['-c', 'sleep 5'],
-          { signal: controller.signal },
-          (error) => {
-            order.push('callback');
-            resolve(error?.name ?? 'none');
-          },
-        );
+        execFileInChildSession('cat', [], { signal: controller.signal }, (error) => {
+          order.push('callback');
+          resolve(error?.name ?? 'none');
+        });
         order.push('returned');
         process.nextTick(() => order.push('tick'));
       });
@@ -458,129 +440,66 @@ describe.skipIf(!POSIX)('execFile in a child session', () => {
   });
 
   it('keeps the group registered until the leader is gone when an abort leaves a program that ignores SIGTERM running', async () => {
-    const run = async (): Promise<{
-      ms: number;
-      name: string;
-      leaderAlive: boolean;
-      registered: boolean;
-      registeredAfterLeaderExit: boolean;
-    }> => {
+    const run = async (): Promise<Record<string, unknown>> => {
       const baseline = process.listenerCount('exit');
+      const registered = (): boolean => process.listenerCount('exit') > baseline;
       const controller = new AbortController();
-      const started = Date.now();
-      let child!: ChildProcess;
-      const atCallback = await new Promise<{
-        name: string;
-        leaderAlive: boolean;
-        registered: boolean;
-      }>((resolve) => {
-        child = execFileInChildSession(
-          '/bin/sh',
-          ['-c', "trap '' TERM; echo ready; while :; do sleep 0.1; done"],
-          { signal: controller.signal },
-          (error) =>
-            resolve({
-              name: error?.name ?? 'none',
-              leaderAlive: child.exitCode === null && child.signalCode === null,
-              registered: process.listenerCount('exit') > baseline,
-            }),
-        );
-        child.stdout?.once('data', () => controller.abort());
-      });
-      const ms = Date.now() - started;
-      strays.add(child.pid!);
-      const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
-      child.kill('SIGKILL');
+      const { child, result } = start(
+        process.execPath,
+        ['-e', `process.on('SIGTERM', () => undefined);${beacon.program}`],
+        { signal: controller.signal },
+      );
+      // Not `once`, which the error an abort emits would reject.
+      const exited = new Promise((resolve) => child.once('exit', resolve));
+      const program = await beacon.next();
+      controller.abort();
+      const { name } = await result;
+      // The call has settled, and the program still runs.
+      await program.answers();
+      const whileRunning = registered();
+      program.release();
       await exited;
-      return {
-        ms,
-        ...atCallback,
-        registeredAfterLeaderExit: process.listenerCount('exit') > baseline,
-      };
+      return { name, whileRunning, afterExit: registered() };
     };
     const plain = await run();
     enableOwnChildSessions();
     const own = await run();
 
-    // `execFile` settles the abort at once, with the program still running.
-    expect(plain).toMatchObject({ name: 'AbortError', leaderAlive: true });
-    expect(plain.ms).toBeLessThan(1500);
-    expect({ ...own, ms: 0 }).toMatchObject({ name: 'AbortError', leaderAlive: true });
-    expect(own.ms).toBeLessThan(1500);
-    // The group is still this process's to end while its leader runs, and not after.
-    expect(own.registered).toBe(true);
-    expect(own.registeredAfterLeaderExit).toBe(false);
-  }, 15_000);
+    expect(plain).toEqual({ name: 'AbortError', whileRunning: false, afterExit: false });
+    // The group is this process's to end while its leader runs, and not after.
+    expect(own).toEqual({ name: 'AbortError', whileRunning: true, afterExit: false });
+  });
 
   it('signals and registers nothing for a leader that exited while a descendant in another session holds the output', async () => {
     const leaderScript =
-      "const { spawn } = require('node:child_process');" +
-      "const held = spawn('/bin/sleep', ['4'], { detached: true, stdio: ['ignore', 'inherit', 'ignore'] });" +
-      'console.log(held.pid); held.unref();';
-    const run = async (): Promise<{
-      ms: number;
-      error: ExecFileException | null;
-      groupSignals: number;
-      registeredWhilePending: boolean;
-      registeredAfter: boolean;
-    }> => {
-      const baseline = process.listenerCount('exit');
-      const kills = vi.spyOn(process, 'kill');
-      try {
-        const started = Date.now();
-        let child!: ChildProcess;
-        let registeredWhilePending = true;
-        const outcome = await new Promise<{ error: ExecFileException | null; stdout: string }>(
-          (resolve) => {
-            child = execFileInChildSession(
-              process.execPath,
-              ['-e', leaderScript],
-              { timeout: 1500 },
-              (error, stdout) => resolve({ error, stdout }),
-            );
-            // Well after the leader exited, well before the timeout.
-            setTimeout(() => {
-              registeredWhilePending = process.listenerCount('exit') > baseline;
-            }, 900);
-          },
-        );
-        const held = Number(outcome.stdout.trim());
-        if (held > 0) strays.add(held);
-        return {
-          ms: Date.now() - started,
-          error: outcome.error,
-          groupSignals: kills.mock.calls.filter(([pid]) => pid === -child.pid!).length,
-          registeredWhilePending,
-          registeredAfter: process.listenerCount('exit') > baseline,
-        };
-      } finally {
-        kills.mockRestore();
-      }
-    };
-    const plain = await run();
+      "require('node:child_process').spawn(process.execPath, ['-e', process.argv[1]], " +
+      "{ detached: true, stdio: ['ignore', 'inherit', 'ignore'] }).unref();";
     enableOwnChildSessions();
-    const own = await run();
+    stopTheClock();
+    const baseline = process.listenerCount('exit');
+    const kills = vi.spyOn(process, 'kill');
+    onTestFinished(() => kills.mockRestore());
+    const { child, result } = start(process.execPath, ['-e', leaderScript, beacon.program], {
+      timeout: TIMEOUT_MS,
+    });
+    const [descendant] = await Promise.all([beacon.next(), once(child, 'exit')]);
 
-    // `execFile` lets go of the pipes at the timeout and reports the program's own, successful, end.
-    for (const result of [plain, own]) {
-      expect(result.error).toBeNull();
-      expect(result.ms).toBeGreaterThan(1400);
-      expect(result.ms).toBeLessThan(3500);
-    }
-    expect(own.groupSignals).toBe(0);
-    expect(own.registeredWhilePending).toBe(false);
-    expect(own.registeredAfter).toBe(false);
-  }, 20_000);
+    expect(process.listenerCount('exit')).toBe(baseline);
+    vi.advanceTimersByTime(TIMEOUT_MS);
+
+    expect(await result).toMatchObject(SUCCEEDED);
+    await descendant.answers();
+    expect(kills).not.toHaveBeenCalled();
+    expect(process.listenerCount('exit')).toBe(baseline);
+  });
 
   it('reports killed after the returned child was killed, as execFile does', async () => {
-    const run = (): Promise<Record<string, unknown>> =>
-      new Promise((resolve) => {
-        // `exec`, so the shell is the program: killing only the leader must end the output too.
-        const child = execFileInChildSession('/bin/sh', ['-c', 'exec sleep 5'], {}, (error) =>
-          resolve({ killed: error?.killed, signal: error?.signal, code: error?.code ?? null }),
-        );
-        setTimeout(() => child.kill(), 200);
-      });
+    const run = async (): Promise<Record<string, unknown>> => {
+      const { child, result } = start('cat', [], {});
+      child.kill();
+      const { killed, signal, code } = await result;
+      return { killed, signal, code };
+    };
     const plain = await run();
     enableOwnChildSessions();
     const own = await run();
@@ -591,131 +510,82 @@ describe.skipIf(!POSIX)('execFile in a child session', () => {
 
   it('starts the program in its own group, so its descendants go with it', async () => {
     enableOwnChildSessions();
-    const group = await new Promise<string>((resolve) => {
-      const child = execFileInChildSession(
-        '/bin/sh',
-        ['-c', 'echo $$ $(ps -o pgid= -p $$)'],
-        {},
-        (_error, stdout) => resolve(stdout),
-      );
-      void child;
-    });
-    const [pid, pgid] = group.trim().split(/\s+/u).map(Number);
+    const { result } = start('/bin/sh', ['-c', LEADS_GROUP], {});
 
-    expect(pgid).toBe(pid);
+    expect(await result).toMatchObject({ stdout: 'leads\n' });
   });
 
   it('ends the group, not only the program, when the timeout fires', async () => {
     enableOwnChildSessions();
-    const grandchild = await new Promise<number>((resolve) => {
-      let reported = 0;
-      const child = execFileInChildSession(
-        '/bin/sh',
-        ['-c', 'sleep 60 & echo $!; wait'],
-        { timeout: 300 },
-        () => resolve(reported),
-      );
-      child.stdout?.on('data', (chunk: Buffer) => {
-        reported = Number(chunk.toString('utf8').trim());
-        strays.add(reported);
-      });
-    });
+    stopTheClock();
+    const { result } = start('/bin/sh', group(), { timeout: TIMEOUT_MS });
+    const members = await groupMembers();
 
-    expect(await goneWithin([grandchild], 3000)).toBe(true);
+    vi.advanceTimersByTime(TIMEOUT_MS);
+
+    expect(await result).toMatchObject({ killed: true, signal: 'SIGTERM' });
+    await allGone(members);
   });
 });
 
-interface IEnding {
-  readonly pids: readonly number[];
-  readonly code: number | null;
-  readonly signal: NodeJS.Signals | null;
-}
-
 /**
- * A process with own child sessions on starts a group holding a grandchild, reports both pids, then
- * ends as `ending` says; `send` is delivered once the pids are reported.
+ * A process with own child sessions on starts a group, then ends as `ending` says or by `send`, once
+ * the whole group runs. Settles when the process has ended and nothing of the group is left.
  */
-function runEnding(ending: string, send?: NodeJS.Signals): Promise<IEnding> {
+async function runEnding(
+  ending: string,
+  send?: NodeJS.Signals,
+): Promise<{ code: number | null; signal: NodeJS.Signals | null }> {
   const script = [
     `import { enableOwnChildSessions, endWithProcess, runProcessEndNow, withChildSession } from ${JSON.stringify(nodeSurface)};`,
     "import { spawn } from 'node:child_process';",
     'enableOwnChildSessions();',
-    "const child = endWithProcess(spawn('/bin/sh', ['-c', 'sleep 60 & echo $!; wait'], withChildSession({ stdio: ['ignore', 'pipe', 'ignore'] })));",
-    "child.stdout.once('data', (chunk) => {",
-    "  process.stdout.write(child.pid + ' ' + chunk.toString().trim() + '\\n');",
-    `  ${ending}`,
-    '});',
-    'setInterval(() => {}, 1000);',
+    `endWithProcess(spawn('/bin/sh', ${JSON.stringify(group())}, withChildSession({ stdio: 'ignore' })));`,
+    `process.stdin.once('data', () => { ${ending} });`,
     'void runProcessEndNow;',
+    "process.stdout.write('ready');",
   ].join('\n');
-  return new Promise((resolve, reject) => {
-    const parent = spawn(
-      process.execPath,
-      ['--import', tsx, '--conditions=source', '--input-type=module', '-e', script],
-      { stdio: ['ignore', 'pipe', 'pipe'] },
-    );
-    const timer = setTimeout(() => parent.kill('SIGKILL'), CHILD_TIMEOUT_MS);
-    let stdout = '';
-    let stderr = '';
-    let sent = false;
-    parent.stdout.on('data', (chunk: Buffer) => {
-      stdout += chunk.toString('utf8');
-      if (!stdout.includes('\n')) return;
-      for (const pid of stdout.trim().split(/\s+/u).map(Number)) strays.add(pid);
-      if (send !== undefined && !sent) {
-        sent = true;
-        parent.kill(send);
-      }
-    });
-    parent.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString('utf8')));
-    parent.once('error', reject);
-    parent.once('close', (code, signal) => {
-      clearTimeout(timer);
-      const pids = stdout.trim().split(/\s+/u).filter(Boolean).map(Number);
-      if (pids.length !== 2) reject(new Error(`the parent reported no group: ${stderr}`));
-      else resolve({ pids, code, signal });
-    });
-  });
+  const parent = spawn(
+    process.execPath,
+    ['--import', tsx, '--conditions=source', '--input-type=module', '-e', script],
+    { stdio: ['pipe', 'pipe', 'pipe'] },
+  );
+  onTestFinished(() => void parent.kill('SIGKILL'));
+  let stderr = '';
+  parent.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString('utf8')));
+  const ended = once(parent, 'close') as Promise<[number | null, NodeJS.Signals | null]>;
+  const [members] = await Promise.race([
+    Promise.all([groupMembers(), once(parent.stdout, 'data')]),
+    ended.then(() => {
+      throw new Error(`the parent ended before its group ran: ${stderr}`);
+    }),
+  ]);
+  if (send === undefined) parent.stdin.write('end');
+  else parent.kill(send);
+  const [code, signal] = await ended;
+  await allGone(members);
+  return { code, signal };
 }
 
 describe.skipIf(!POSIX)(
   'a process with own child sessions ends its children however it ends',
   () => {
-    it(
-      'at a normal exit, keeping its exit code',
-      async () => {
-        const end = await runEnding('process.exit(4);');
-
-        expect(end.code).toBe(4);
-        expect(await goneWithin(end.pids, 3000)).toBe(true);
-      },
-      CHILD_TIMEOUT_MS,
-    );
+    it('at a normal exit, keeping its exit code', async () => {
+      expect(await runEnding('process.exit(4);')).toEqual({ code: 4, signal: null });
+    });
 
     for (const signal of ['SIGHUP', 'SIGINT', 'SIGTERM'] as const) {
-      it(
-        `on ${signal} that nothing handles, still dying by ${signal}`,
-        async () => {
-          const end = await runEnding('', signal);
-
-          expect({ code: end.code, signal: end.signal }).toEqual({ code: null, signal });
-          expect(await goneWithin(end.pids, 3000)).toBe(true);
-        },
-        CHILD_TIMEOUT_MS,
-      );
+      it(`on ${signal} that nothing handles, still dying by ${signal}`, async () => {
+        expect(await runEnding('', signal)).toEqual({ code: null, signal });
+      });
     }
 
-    it(
-      'through a crash handler that ends its scope now and rethrows',
-      async () => {
-        const end = await runEnding(
-          "process.on('uncaughtException', (error) => { runProcessEndNow(); throw error; }); setTimeout(() => { throw new Error('crash'); }, 10);",
-        );
+    it('through a crash handler that ends its scope now and rethrows', async () => {
+      const { code } = await runEnding(
+        "process.on('uncaughtException', (error) => { runProcessEndNow(); throw error; }); throw new Error('crash');",
+      );
 
-        expect(end.code).not.toBe(0);
-        expect(await goneWithin(end.pids, 3000)).toBe(true);
-      },
-      CHILD_TIMEOUT_MS,
-    );
+      expect(code).not.toBe(0);
+    });
   },
 );

@@ -8,19 +8,24 @@
  */
 
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 
 import { removeDirectoryOnProcessExit, runProcessEndNow } from '../node.js';
+import { openChildBeacon } from '../testing/index.js';
+
+import type { ChildProcessWithoutNullStreams } from 'node:child_process';
+import type { IBeaconProcess, IChildBeacon } from '../testing/index.js';
 
 const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
 const nodeSurface = pathToFileURL(fileURLToPath(new URL('../node.ts', import.meta.url))).href;
-const CHILD_TIMEOUT_MS = 30_000;
 
 let root: string;
 
@@ -39,52 +44,62 @@ function scratch(name: string): string {
   return directory;
 }
 
-interface IChildEnd {
-  readonly code: number | null;
-  readonly signal: NodeJS.Signals | null;
-  readonly directory: string;
-  readonly stderr: string;
+type TEnd = [code: number | null, signal: NodeJS.Signals | null];
+
+interface IScript {
+  readonly process: ChildProcessWithoutNullStreams;
+  /** Settles with how the script ended. */
+  readonly ended: Promise<TEnd>;
+  /** What the script says next; rejects with what it wrote on standard error if it ended instead. */
+  nextLine(): Promise<string>;
+}
+
+/** Runs `lines` as an ES module that can import the Node entry's source. */
+function runScript(lines: readonly string[], ...args: string[]): IScript {
+  const child = spawn(process.execPath, [
+    '--import',
+    tsx,
+    '--conditions=source',
+    '--input-type=module',
+    '-e',
+    lines.join('\n'),
+    ...args,
+  ]);
+  onTestFinished(() => void child.kill('SIGKILL'));
+  let stderr = '';
+  child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString('utf8')));
+  const output = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  return {
+    process: child,
+    ended: once(child, 'close') as Promise<TEnd>,
+    nextLine: async () => {
+      const line = await output.next();
+      if (line.done === true) throw new Error(`The script has ended: ${stderr}`);
+      return line.value;
+    },
+  };
 }
 
 /**
- * Run a child that registers a fresh scratch directory under `root`, runs `setup`, reports the
- * directory, and then waits. `send` (if given) is delivered once the directory is reported.
+ * Starts a process that registers a fresh scratch directory under `root` and runs `setup`. It then
+ * runs until something ends it.
  */
-function runChild(setup: string, send?: NodeJS.Signals): Promise<IChildEnd> {
-  const script = [
-    `import { removeDirectoryOnProcessExit } from ${JSON.stringify(nodeSurface)};`,
-    "const directory = (await import('node:fs')).mkdtempSync(process.argv[1] + '/scratch-');",
-    "(await import('node:fs')).writeFileSync(directory + '/content.txt', 'conversation content');",
-    'removeDirectoryOnProcessExit(directory);',
-    setup,
-    "process.stdout.write(directory + '\\n');",
-    'setInterval(() => {}, 1000);',
-  ].join('\n');
-  return new Promise((resolve, reject) => {
-    const child = spawn(
-      process.execPath,
-      ['--import', tsx, '--conditions=source', '--input-type=module', '-e', script, root],
-      { stdio: ['ignore', 'pipe', 'pipe'] },
-    );
-    const timer = setTimeout(() => child.kill('SIGKILL'), CHILD_TIMEOUT_MS);
-    let stdout = '';
-    let stderr = '';
-    let sent = false;
-    child.stdout.on('data', (chunk: Buffer) => {
-      stdout += chunk.toString('utf8');
-      if (send !== undefined && !sent && stdout.includes('\n')) {
-        sent = true;
-        expect(existsSync(stdout.trim())).toBe(true);
-        child.kill(send);
-      }
-    });
-    child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString('utf8')));
-    child.once('error', reject);
-    child.once('close', (code, signal) => {
-      clearTimeout(timer);
-      resolve({ code, signal, directory: stdout.trim().split('\n')[0] ?? '', stderr });
-    });
-  });
+async function startOwner(setup = ''): Promise<IScript & { readonly directory: string }> {
+  const script = runScript(
+    [
+      `import { removeDirectoryOnProcessExit } from ${JSON.stringify(nodeSurface)};`,
+      "const directory = (await import('node:fs')).mkdtempSync(process.argv[1] + '/scratch-');",
+      "(await import('node:fs')).writeFileSync(directory + '/content.txt', 'conversation content');",
+      'removeDirectoryOnProcessExit(directory);',
+      setup,
+      "process.stdout.write(directory + '\\n');",
+      'setInterval(() => {}, 1000);',
+    ],
+    root,
+  );
+  const directory = await script.nextLine();
+  expect(existsSync(directory)).toBe(true);
+  return { ...script, directory };
 }
 
 describe('one registry for the whole process', () => {
@@ -125,175 +140,126 @@ describe('one registry for the whole process', () => {
 });
 
 describe('a process that ends on its own', () => {
-  it(
-    'removes its registered directory at a normal exit and keeps its exit code',
-    async () => {
-      const end = await runChild('setTimeout(() => process.exit(3), 50);');
+  it('removes its registered directory at a normal exit and keeps its exit code', async () => {
+    const owner = await startOwner("process.stdin.on('end', () => process.exit(3)).resume();");
 
-      expect(end.code).toBe(3);
-      expect(existsSync(end.directory)).toBe(false);
-    },
-    CHILD_TIMEOUT_MS,
-  );
+    owner.process.stdin.end();
+
+    expect(await owner.ended).toEqual([3, null]);
+    expect(existsSync(owner.directory)).toBe(false);
+  });
 });
 
+// A process on Windows receives no signals.
 describe.skipIf(process.platform === 'win32')('a process that receives a signal', () => {
   for (const signal of ['SIGHUP', 'SIGINT', 'SIGTERM'] as const) {
-    it(
-      `removes its registered directory on ${signal} and still dies by ${signal}`,
-      async () => {
-        const end = await runChild('', signal);
+    it(`removes its registered directory on ${signal} and still dies by ${signal}`, async () => {
+      const owner = await startOwner();
 
-        expect({ code: end.code, signal: end.signal }).toEqual({ code: null, signal });
-        expect(existsSync(end.directory)).toBe(false);
-      },
-      CHILD_TIMEOUT_MS,
-    );
-  }
+      owner.process.kill(signal);
 
-  it(
-    'leaves the signal to a handler the process installed, and removes at the exit that handler makes',
-    async () => {
-      const end = await runChild(
-        "process.on('SIGINT', () => setTimeout(() => process.exit(0), 50));",
-        'SIGINT',
-      );
-
-      expect({ code: end.code, signal: end.signal }).toEqual({ code: 0, signal: null });
-      expect(existsSync(end.directory)).toBe(false);
-    },
-    CHILD_TIMEOUT_MS,
-  );
-
-  it(
-    'leaves a signal the process own handler ignores, and removes at the exit that comes later',
-    async () => {
-      const end = await runChild(
-        "process.on('SIGTERM', () => {}); setTimeout(() => process.exit(5), 1500);",
-        'SIGTERM',
-      );
-
-      expect({ code: end.code, signal: end.signal }).toEqual({ code: 5, signal: null });
-      expect(existsSync(end.directory)).toBe(false);
-    },
-    CHILD_TIMEOUT_MS,
-  );
-
-  it(
-    'gets along with signal-exit, which also acts only when every listener is its own',
-    async () => {
-      // The protocol of signal-exit 3 (which Ink loads): one listener per loaded copy, counted on
-      // `process.__signal_exit_emitter__`; it runs its exit handlers and re-raises only when every
-      // listener on the signal is one of its copies.
-      const marker = join(root, 'signal-exit-ran');
-      const end = await runChild(
-        [
-          "const { writeFileSync } = await import('node:fs');",
-          'process.__signal_exit_emitter__ = { count: 1 };',
-          'const listener = () => {',
-          "  if (process.listeners('SIGHUP').length !== process.__signal_exit_emitter__.count) return;",
-          `  writeFileSync(${JSON.stringify(marker)}, 'ran');`,
-          "  process.removeListener('SIGHUP', listener);",
-          "  process.kill(process.pid, 'SIGHUP');",
-          '};',
-          "process.on('SIGHUP', listener);",
-        ].join('\n'),
-        'SIGHUP',
-      );
-
-      expect({ code: end.code, signal: end.signal }).toEqual({ code: null, signal: 'SIGHUP' });
-      expect(existsSync(marker)).toBe(true);
-      expect(existsSync(end.directory)).toBe(false);
-    },
-    CHILD_TIMEOUT_MS,
-  );
-});
-
-/** Whether the process `pid` is still running. */
-function isRunning(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    // allow-fallback: a process that cannot be signalled is not running
-    return false;
-  }
-}
-
-/**
- * Run a child that starts a detached grandchild in its own process group, registers that group
- * through the Node entry (cancelling the registration when asked), reports the grandchild's id and
- * exits on its own.
- */
-function runGroupOwner(cancel: boolean): Promise<number> {
-  const script = [
-    `import { endProcessGroupOnProcessExit } from ${JSON.stringify(nodeSurface)};`,
-    "const { spawn } = await import('node:child_process');",
-    "const grandchild = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' });",
-    'const cancelEnd = endProcessGroupOnProcessExit(grandchild.pid);',
-    cancel ? 'cancelEnd();' : '',
-    'grandchild.unref();',
-    "process.stdout.write(String(grandchild.pid) + '\\n');",
-    'setTimeout(() => process.exit(0), 50);',
-  ].join('\n');
-  return new Promise((resolve, reject) => {
-    const child = spawn(
-      process.execPath,
-      ['--import', tsx, '--conditions=source', '--input-type=module', '-e', script],
-      { stdio: ['ignore', 'pipe', 'pipe'] },
-    );
-    const timer = setTimeout(() => child.kill('SIGKILL'), CHILD_TIMEOUT_MS);
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString('utf8')));
-    child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString('utf8')));
-    child.once('error', reject);
-    child.once('close', () => {
-      clearTimeout(timer);
-      const pid = Number(stdout.trim().split('\n')[0]);
-      if (Number.isSafeInteger(pid) && pid > 0) resolve(pid);
-      else reject(new Error(`The group owner reported no child: ${stderr}`));
+      expect(await owner.ended).toEqual([null, signal]);
+      expect(existsSync(owner.directory)).toBe(false);
     });
-  });
-}
-
-async function settles(condition: () => boolean, withinMs = 5_000): Promise<boolean> {
-  const deadline = Date.now() + withinMs;
-  while (Date.now() < deadline) {
-    if (condition()) return true;
-    await new Promise((resolve) => setTimeout(resolve, 50));
   }
-  return condition();
-}
+
+  it('leaves the signal to a handler the process installed, and removes at the exit that handler makes', async () => {
+    const owner = await startOwner("process.on('SIGINT', () => process.exit(0));");
+
+    owner.process.kill('SIGINT');
+
+    expect(await owner.ended).toEqual([0, null]);
+    expect(existsSync(owner.directory)).toBe(false);
+  });
+
+  it('leaves a signal the process own handler ignores, and removes at the exit that comes later', async () => {
+    const owner = await startOwner(
+      "process.on('SIGTERM', () => process.stdout.write('ignored\\n'));" +
+        "process.stdin.on('end', () => process.exit(5)).resume();",
+    );
+
+    owner.process.kill('SIGTERM');
+    expect(await owner.nextLine()).toBe('ignored');
+    expect(existsSync(owner.directory)).toBe(true);
+    owner.process.stdin.end();
+
+    expect(await owner.ended).toEqual([5, null]);
+    expect(existsSync(owner.directory)).toBe(false);
+  });
+
+  it('gets along with signal-exit, which also acts only when every listener is its own', async () => {
+    // The protocol of signal-exit 3 (which Ink loads): one listener per loaded copy, counted on
+    // `process.__signal_exit_emitter__`; it runs its exit handlers and re-raises only when every
+    // listener on the signal is one of its copies.
+    const marker = join(root, 'signal-exit-ran');
+    const owner = await startOwner(
+      [
+        "const { writeFileSync } = await import('node:fs');",
+        'process.__signal_exit_emitter__ = { count: 1 };',
+        'const listener = () => {',
+        "  if (process.listeners('SIGHUP').length !== process.__signal_exit_emitter__.count) return;",
+        `  writeFileSync(${JSON.stringify(marker)}, 'ran');`,
+        "  process.removeListener('SIGHUP', listener);",
+        "  process.kill(process.pid, 'SIGHUP');",
+        '};',
+        "process.on('SIGHUP', listener);",
+      ].join('\n'),
+    );
+
+    owner.process.kill('SIGHUP');
+
+    expect(await owner.ended).toEqual([null, 'SIGHUP']);
+    expect(existsSync(marker)).toBe(true);
+    expect(existsSync(owner.directory)).toBe(false);
+  });
+});
 
 // Process groups and their signals are POSIX: Windows has neither.
 describe.skipIf(process.platform === 'win32')(
   'a child group registered through the Node entry',
   () => {
-    it(
-      'is gone once the registering process exits',
-      async () => {
-        const pid = await runGroupOwner(false);
-        expect(await settles(() => !isRunning(pid))).toBe(true);
-      },
-      CHILD_TIMEOUT_MS,
-    );
+    let beacon: IChildBeacon;
 
-    it(
-      'is left running when its registration was cancelled',
-      async () => {
-        const pid = await runGroupOwner(true);
-        try {
-          expect(await settles(() => !isRunning(pid), 300)).toBe(false);
-        } finally {
-          try {
-            process.kill(-pid, 'SIGKILL');
-          } catch {
-            // allow-fallback: the group may already be gone
-          }
-        }
-      },
-      CHILD_TIMEOUT_MS,
-    );
+    beforeEach(async () => {
+      beacon = await openChildBeacon();
+    });
+
+    afterEach(async () => {
+      await beacon.close();
+    });
+
+    /**
+     * Runs a process that starts a program in a group of its own, registers that group through the
+     * Node entry, runs `then`, and exits once the program runs. Settles after that exit.
+     */
+    async function runGroupOwner(then = ''): Promise<IBeaconProcess> {
+      const owner = runScript([
+        `import { endProcessGroupOnProcessExit } from ${JSON.stringify(nodeSurface)};`,
+        "const { spawn } = await import('node:child_process');",
+        `const member = spawn(process.execPath, ['-e', ${JSON.stringify(beacon.program)}], { detached: true, stdio: 'ignore' });`,
+        'const cancelEnd = endProcessGroupOnProcessExit(member.pid);',
+        then,
+        "process.stdin.on('end', () => process.exit(0)).resume();",
+        "process.stdout.write('registered\\n');",
+      ]);
+      expect(await owner.nextLine()).toBe('registered');
+      const member = await beacon.next();
+      owner.process.stdin.end();
+      expect(await owner.ended).toEqual([0, null]);
+      return member;
+    }
+
+    it('is gone once the registering process exits', async () => {
+      const member = await runGroupOwner();
+
+      // Nothing else ends it: it stays until it is killed.
+      await member.gone;
+    });
+
+    it('is left running when its registration was cancelled', async () => {
+      const member = await runGroupOwner('cancelEnd();');
+
+      await member.answers();
+    });
   },
 );
