@@ -9,12 +9,16 @@ async function* asyncIterableFrom<T>(items: T[]): AsyncIterable<T> {
 }
 
 function createHangingChunkStream(
+  onNext: () => void,
   onReturn: () => void,
 ): AsyncIterable<OpenAI.Chat.ChatCompletionChunk> {
   return {
     [Symbol.asyncIterator](): AsyncIterator<OpenAI.Chat.ChatCompletionChunk> {
       return {
-        next: () => new Promise<IteratorResult<OpenAI.Chat.ChatCompletionChunk>>(() => {}),
+        next: () => {
+          onNext();
+          return new Promise<IteratorResult<OpenAI.Chat.ChatCompletionChunk>>(() => {});
+        },
         return: () => {
           onReturn();
           return Promise.resolve({
@@ -269,24 +273,19 @@ describe('assembleOpenAICompatibleStream', () => {
 
   it('settles when aborted while awaiting the next stream chunk', async () => {
     const controller = new AbortController();
-    let returned = false;
+    const awaitingChunk = Promise.withResolvers<void>();
+    const onReturn = vi.fn();
     const resultPromise = assembleOpenAICompatibleStream({
-      stream: createHangingChunkStream(() => {
-        returned = true;
-      }),
+      stream: createHangingChunkStream(awaitingChunk.resolve, onReturn),
       signal: controller.signal,
     });
 
-    setTimeout(() => controller.abort(), 0);
-    const result = await Promise.race([
-      resultPromise,
-      new Promise<never>((_resolve, reject) =>
-        setTimeout(() => reject(new Error('stream abort did not settle')), 100),
-      ),
-    ]);
+    await awaitingChunk.promise;
+    controller.abort();
+    const result = await resultPromise;
 
     expect(result.content).toBe('');
-    expect(returned).toBe(true);
+    expect(onReturn).toHaveBeenCalledOnce();
     expect(result).not.toHaveProperty('usage');
   });
 });

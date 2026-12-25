@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 
 import { classifyProviderFailure } from '@robota-sdk/agent-core';
 import { APIUserAbortError } from 'openai';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { OpenAIProvider } from '../provider';
 
@@ -117,6 +117,12 @@ const CALL_SITES: ReadonlyArray<
   ],
 ];
 
+let closeServer: (() => Promise<void>) | undefined;
+afterEach(async () => {
+  await closeServer?.();
+  closeServer = undefined;
+});
+
 describe('OpenAI run AbortSignal on the wire', () => {
   for (const apiSurface of ['chat-completions', 'responses'] as const) {
     for (const [callSite, run] of CALL_SITES) {
@@ -138,42 +144,31 @@ describe('OpenAI run AbortSignal on the wire', () => {
 
   it('closes the HTTP request when the run aborts a non-streaming Chat Completions call', async () => {
     const server = await startUnansweringServer();
-    let bound: ReturnType<typeof setTimeout> | undefined;
-    try {
-      const provider = new OpenAIProvider({
-        apiKey: 'test-key',
-        baseURL: server.baseURL,
-        apiSurface: 'chat-completions',
-      });
-      const controller = new AbortController();
-      const pending = provider.chat(messages, { model: 'gpt-test', signal: controller.signal });
-      const outcome = pending.then(
-        () => 'resolved' as const,
-        (error: unknown) => error,
-      );
+    closeServer = server.close;
+    const provider = new OpenAIProvider({
+      apiKey: 'test-key',
+      baseURL: server.baseURL,
+      apiSurface: 'chat-completions',
+    });
+    const controller = new AbortController();
+    const pending = provider.chat(messages, { model: 'gpt-test', signal: controller.signal });
+    const outcome = pending.then(
+      () => 'resolved' as const,
+      (error: unknown) => error,
+    );
 
-      await server.requestReceived;
-      controller.abort();
+    await server.requestReceived;
+    controller.abort();
 
-      // The server never answers, so only the client hanging up can close the request. Without the
-      // signal it stays open until the SDK's own 10-minute timeout; the bound only decides failure.
-      const closed = await Promise.race([
-        server.clientHungUp.then(() => 'closed' as const),
-        new Promise<'still open'>((resolve) => {
-          bound = setTimeout(() => resolve('still open'), 2_000);
-        }),
-      ]);
-      expect(closed).toBe('closed');
+    // The server never answers, so only the client hanging up can close the request. Without the
+    // signal it stays open until the SDK's own 10-minute timeout, and this wait does not end.
+    await server.clientHungUp;
 
-      // The SDK's own abort error, passed through rather than wrapped as a provider failure, so the
-      // run layer classifies it as an interruption — without needing the signal to tell it so.
-      const error = await outcome;
-      expect(error).toBeInstanceOf(APIUserAbortError);
-      expect(classifyProviderFailure(error)).toEqual({ switchable: false, reason: 'aborted' });
-    } finally {
-      clearTimeout(bound);
-      await server.close();
-    }
+    // The SDK's own abort error, passed through rather than wrapped as a provider failure, so the
+    // run layer classifies it as an interruption — without needing the signal to tell it so.
+    const error = await outcome;
+    expect(error).toBeInstanceOf(APIUserAbortError);
+    expect(classifyProviderFailure(error)).toEqual({ switchable: false, reason: 'aborted' });
   });
 });
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   mapVideoStatus,
   mapInitialStatus,
@@ -98,6 +98,10 @@ describe('mapInitialStatus', () => {
 });
 
 describe('toIsoTimestamp', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('converts epoch seconds to ISO string', () => {
     const epochSeconds = 1700000000;
     const result = toIsoTimestamp(epochSeconds);
@@ -121,31 +125,13 @@ describe('toIsoTimestamp', () => {
     expect(result).toBe(new Date(isoString).toISOString());
   });
 
-  it('returns current time for undefined', () => {
-    const before = Date.now();
-    const result = toIsoTimestamp(undefined);
-    const after = Date.now();
-    const resultMs = new Date(result).getTime();
-    expect(resultMs).toBeGreaterThanOrEqual(before);
-    expect(resultMs).toBeLessThanOrEqual(after);
-  });
-
-  it('returns current time for non-parsable string', () => {
-    const before = Date.now();
-    const result = toIsoTimestamp('not-a-date');
-    const after = Date.now();
-    const resultMs = new Date(result).getTime();
-    expect(resultMs).toBeGreaterThanOrEqual(before);
-    expect(resultMs).toBeLessThanOrEqual(after);
-  });
-
-  it('returns current time for NaN number', () => {
-    const before = Date.now();
-    const result = toIsoTimestamp(NaN);
-    const after = Date.now();
-    const resultMs = new Date(result).getTime();
-    expect(resultMs).toBeGreaterThanOrEqual(before);
-    expect(resultMs).toBeLessThanOrEqual(after);
+  it.each([
+    ['undefined', undefined],
+    ['non-parsable string', 'not-a-date'],
+    ['NaN number', NaN],
+  ])('returns current time for %s', (_name, value) => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2024, 5, 1, 10, 20, 30, 456) });
+    expect(toIsoTimestamp(value)).toBe('2024-06-01T10:20:30.456Z');
   });
 });
 
