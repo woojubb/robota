@@ -15,6 +15,7 @@ import {
 } from '../supervised-session-control.js';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
+import type { ISupervisedAttachConnection } from '../supervised-attach-client.js';
 import type { IAttachedAppPresentation } from '../../startup/attached-app-render.js';
 import type { TServerMessage } from '@robota-sdk/agent-transport';
 
@@ -74,9 +75,42 @@ function runtime(): Record<string, unknown> {
   };
 }
 
+/** Resolves once a frame satisfies `accepts`; a connection that closes first ends the wait. */
+function sendAndAwait(
+  connection: Pick<ISupervisedAttachConnection, 'send' | 'subscribe' | 'onClose'>,
+  send: Parameters<ISupervisedAttachConnection['send']>[0],
+  accepts: (message: TServerMessage) => boolean,
+): Promise<TServerMessage> {
+  return new Promise((resolve, reject) => {
+    const frames: TServerMessage[] = [];
+    connection.onClose(() => reject(new Error(`The connection closed first: ${JSON.stringify(frames)}`)));
+    connection.subscribe((message) => {
+      frames.push(message);
+      if (accepts(message)) resolve(message);
+    });
+    connection.send(send);
+  });
+}
+
+/** Resolves once the session has no `text_delta` listener left, which is what a released connection leaves. */
+function released(session: InteractiveSession): Promise<void> {
+  return new Promise((resolve) => {
+    const off = session.off.bind(session);
+    const listeners = (session as unknown as { listeners: Map<string, Set<unknown>> }).listeners;
+    const look = (): void => {
+      if ((listeners.get('text_delta')?.size ?? 0) === 0) resolve();
+    };
+    vi.spyOn(session, 'off').mockImplementation((event, handler) => {
+      off(event, handler);
+      look();
+    });
+    look();
+  });
+}
+
 /** A live daemon of `workspace` on a real control socket, as `test-product daemon start` leaves one. */
 async function withDaemon(
-  run: (daemon: { root: string; listeners: (event: string) => number }) => Promise<void>,
+  run: (daemon: { root: string; session: InteractiveSession; listeners: (event: string) => number }) => Promise<void>,
 ): Promise<void> {
   const root = join(scratch, 'supervised');
   const session = new InteractiveSession({ host: testHost, session: runtime() as never, cwd: workspace });
@@ -95,6 +129,7 @@ async function withDaemon(
   try {
     await run({
       root,
+      session,
       listeners: (event) =>
         (session as unknown as { listeners: Map<string, Set<unknown>> }).listeners.get(event)?.size ?? 0,
     });
@@ -192,7 +227,7 @@ describe('test-product --attach', () => {
   });
 
   it('drives the daemon through the renderer, then detaches and leaves it running', async () => {
-    await withDaemon(async ({ root, listeners }) => {
+    await withDaemon(async ({ root, session, listeners }) => {
       const io = output();
       const confirm = vi.fn(async () => true);
       try {
@@ -201,10 +236,8 @@ describe('test-product --attach', () => {
           expect(options.sessionLabel).toBe('Main daemon');
           expect(options.screenReaderFlag).toBe(true);
           expect(options.mode).toBe('drive');
-          const frames: TServerMessage[] = [];
-          options.connection.subscribe((message) => frames.push(message));
-          options.connection.send({ type: 'get-executing' });
-          await vi.waitFor(() => expect(frames).toContainEqual({ type: 'executing', executing: false }));
+          expect(await sendAndAwait(options.connection, { type: 'get-executing' }, (message) => message.type === 'executing'))
+            .toEqual({ type: 'executing', executing: false });
           expect(listeners('text_delta')).toBeGreaterThan(0);
           return 'user';
         };
@@ -214,7 +247,8 @@ describe('test-product --attach', () => {
         expect(confirm).toHaveBeenCalledExactlyOnceWith({ id: ID, name: 'Main daemon', mode: 'drive' });
         expect(io.stdout()).toBe(`Detached from daemon ${ID}. It keeps running; stop it with test-product daemon stop.\n`);
         // Detached: the daemon's session no longer streams to this terminal.
-        await vi.waitFor(() => expect(listeners('text_delta')).toBe(0));
+        await released(session);
+        expect(listeners('text_delta')).toBe(0);
       } finally {
         io.restore();
       }

@@ -276,17 +276,25 @@ describe('test-product daemon', () => {
       join(root, `.daemon-${createHash('sha256').update(workspace).digest('hex').slice(0, 16)}.lock`);
 
     it('waits for a start in progress, then reuses its daemon instead of launching another', async () => {
-      const h = harness([]);
+      // The lock's wait pauses only after it has found the lock held, and goes on when told to.
+      let foundHeld: () => void = () => {};
+      let lookAgain: () => void = () => {};
+      const contended = new Promise<void>((resolve) => { foundHeld = resolve; });
+      const h = harness([], {
+        lock: (directory, supervised, options) => acquireSupervisedDaemonStartLock(directory, supervised, { ...options,
+          clock: { now: () => 0, pause: () => new Promise<void>((resolve) => { lookAgain = resolve; foundHeld(); }) } }),
+      });
       const root = h.options.root as string;
       const first = await acquireSupervisedDaemonStartLock(workspace, root, { removalHint: 'test-product daemon clear-start-lock' });
       expect(readdirSync(root)).toEqual([expect.stringMatching(/^\.daemon-[0-9a-f]{16}\.lock$/u)]);
       let released = false;
       h.list.mockImplementation(async () => (released ? [daemonRow(LIVE)] : []));
       const second = runDaemonCommand(['start', '--json'], h.options);
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      await Promise.race([contended, second.then(() => { throw new Error(`The second start did not wait: ${h.err()}`); })]);
       expect(h.launch).not.toHaveBeenCalled();
       released = true;
       first();
+      lookAgain();
       expect(await second).toBe(0);
       expect(h.launch).not.toHaveBeenCalled();
       expect(h.connect).toHaveBeenCalledWith(LIVE, root, GENERATION);

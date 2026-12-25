@@ -113,15 +113,19 @@ describe('certified runtime launch', () => {
   it('does not return a failure before the runtime it stopped is gone', async () => {
     handover.certify.mockImplementation(() => { throw new Error('Certification refused'); });
     let gone!: () => void;
-    control.stop.mockImplementation(() => new Promise<void>((resolve) => { gone = resolve; }));
-    let settled = false;
-    const outcome = launch().catch((error: unknown) => error).finally(() => { settled = true; });
-    await vi.waitFor(() => { expect(control.stop).toHaveBeenCalledOnce(); });
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(settled).toBe(false);
-    expect(spawnerKey.wipe).not.toHaveBeenCalled();
+    let asked!: () => void;
+    const stopAsked = new Promise<void>((resolve) => { asked = resolve; });
+    control.stop.mockImplementation(() => new Promise<void>((resolve) => {
+      gone = () => { calls.push('gone'); resolve(); };
+      asked();
+    }));
+    const outcome = launch().catch((error: unknown) => error).finally(() => { calls.push('settled'); });
+    await stopAsked;
+    // Every port is a double, so whatever does not wait for the stop has run by the next turn of the loop.
+    await new Promise<void>((resolve) => setImmediate(resolve));
     gone();
     expect(await outcome).toEqual(new Error('Certification refused'));
+    expect(calls.slice(-3)).toEqual(['gone', 'wipe', 'settled']);
     expect(spawnerKey.wipe).toHaveBeenCalledOnce();
   });
 
