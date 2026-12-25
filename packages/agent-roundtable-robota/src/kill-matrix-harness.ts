@@ -1,4 +1,4 @@
-import { expect } from 'vitest';
+import { expect, vi } from 'vitest';
 import { FunctionTool } from '@robota-sdk/agent-core';
 import type { IAIProvider, IChatOptions, TUniversalMessage } from '@robota-sdk/agent-core';
 import {
@@ -454,8 +454,8 @@ export function expectRecovered(options: {
 /** How a conversation is stopped without its process dying. */
 export type Stop = 'cancel' | 'dispose' | 'time';
 
-/** A timeout no test waits for: its timer is found by this delay and fired by hand. */
-const TIMEOUT_MS = 7_777_777;
+/** A run time limit on the drill's stopped clock, which only `InProcessStop.fire` advances. */
+const TIMEOUT_MS = 1;
 
 /**
  * Stops a running conversation in-process at a chosen point and continues it as its host would:
@@ -464,10 +464,8 @@ const TIMEOUT_MS = 7_777_777;
  */
 export class InProcessStop {
   private abort = new AbortController();
-  private expire: (() => void) | undefined;
   private room: Roundtable | undefined;
   private disposing: Promise<void> | undefined;
-  private readonly realSetTimeout = globalThis.setTimeout;
   /** Stops that landed, and how many of them ended a run. */
   fired = 0;
 
@@ -478,19 +476,6 @@ export class InProcessStop {
     return this.kind === 'time' ? { timeoutMs: TIMEOUT_MS } : {};
   }
 
-  /** Makes the room's timeout timer one this stop can fire by hand; undone by `restore`. */
-  hook(): () => void {
-    if (this.kind !== 'time') return () => {};
-    const real = globalThis.setTimeout;
-    globalThis.setTimeout = ((handler: () => void, ms?: number, ...rest: unknown[]) => {
-      if (ms === TIMEOUT_MS) this.expire = handler;
-      return this.realSetTimeout(handler, ms === TIMEOUT_MS ? 0x7fffffff : ms, ...rest);
-    }) as typeof setTimeout;
-    return () => {
-      globalThis.setTimeout = real;
-    };
-  }
-
   attach(room: Roundtable): void {
     this.room = room;
   }
@@ -499,7 +484,7 @@ export class InProcessStop {
     this.fired++;
     if (this.kind === 'cancel') this.abort.abort();
     else if (this.kind === 'dispose') this.disposing = this.room!.dispose().catch(() => {});
-    else this.expire?.();
+    else vi.advanceTimersByTime(TIMEOUT_MS);
   };
 
   /** The room to use next: a disposed one is replaced by one loaded from what it saved. */
