@@ -33,7 +33,7 @@ const repoRoot = fileURLToPath(new URL('../../../..', import.meta.url));
 const launcher = path.join(repoRoot, 'scripts', 'dev', 'agent');
 const home = mkdtempSync(path.join(tmpdir(), 'test-product-launcher-'));
 
-function launcherEnvironment(userHome: string): Record<string, string> {
+function launcherEnvironment(userHome: string): Record<string, string> & { HOME: string } {
   const environment = Object.fromEntries(
     ['PATH', 'SystemRoot', 'SYSTEMROOT', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LC_ALL'].flatMap(
       (key) => (process.env[key] === undefined ? [] : [[key, process.env[key]!]]),
@@ -188,6 +188,5 @@ describe('scripts/dev/agent', () => {
       await stopTestWorkspaceBroker(state);
       rmSync(root, { recursive: true, force: true });
     }
-    // Longer than the shared bound: a trust command and two runs, each a start from source.
-  }, 190_000);
+  });
 });
