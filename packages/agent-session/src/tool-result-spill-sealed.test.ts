@@ -4,7 +4,6 @@
  * is. A spilled result is conversation content, and the directory it sits in is open to every program
  * of the same user.
  */
-import { spawnSync } from 'node:child_process';
 import {
   mkdirSync,
   mkdtempSync,
@@ -14,17 +13,15 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { SEALED_ARTIFACT_MAX_OVERHEAD_BYTES } from '@robota-sdk/agent-core';
 import { createTestArtifactSealer } from '@robota-sdk/agent-core/testing';
 import { PROCESS_OWNER_RECORD_NAME } from '@robota-sdk/agent-os/node-lock';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { expectKilled } from './__tests__/killed-child-helpers.js';
+import { expectKilled, runSourceChild, sourceModule } from './__tests__/killed-child-helpers.js';
 import {
   NodeToolResultSpillStore,
   sweepStaleToolResultSpillDirectories,
@@ -275,25 +272,18 @@ describe('a sealing spill store', () => {
     expect(readdirSync(root)).toEqual([]);
   });
 
-  it('leaves a directory a killed process left to the sweep, sealed files and all', () => {
+  it('leaves a directory a killed process left to the sweep, sealed files and all', async () => {
     const root = parent();
-    const module = (path: string): string =>
-      JSON.stringify(pathToFileURL(fileURLToPath(new URL(path, import.meta.url))).href);
     const script = [
-      `import { NodeToolResultSpillStore } from ${module('./tool-result-spill-store.ts')};`,
-      `import { createTestArtifactSealer } from ${module('../../agent-core/src/testing/index.ts')};`,
+      `import { NodeToolResultSpillStore } from ${sourceModule('tool-result-spill-store.ts')};`,
+      "import { createTestArtifactSealer } from '@robota-sdk/agent-core/testing';",
       'const sealing = { sealer: createTestArtifactSealer() };',
       'const store = new NodeToolResultSpillStore({ parentDirectory: process.argv[1], sealing });',
       `await store.write(${JSON.stringify(CANARY)});`,
       "process.kill(process.pid, 'SIGKILL');",
     ].join('\n');
-    const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
 
-    const child = spawnSync(
-      process.execPath,
-      ['--import', tsx, '--conditions=source', '--input-type=module', '-e', script, root],
-      { encoding: 'utf8', timeout: 30_000 },
-    );
+    const child = await runSourceChild(script, [root]).ended;
 
     expectKilled(child);
     const [left] = readdirSync(root);
