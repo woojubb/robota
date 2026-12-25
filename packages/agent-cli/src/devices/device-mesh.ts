@@ -93,6 +93,9 @@ export interface IOpenDeviceMeshOptions {
   readonly iceServers?: readonly IIceServer[];
   /** The WebRTC implementation; the transport's own when absent. */
   readonly loadDataChannel?: IDeviceMeshNodeOptions['loadDataChannel'];
+  /** How long one attempt to connect may take, and the handshake in it; the transport's own limits when absent. */
+  readonly connectTimeoutMs?: number;
+  readonly handshakeTimeoutMs?: number;
   readonly now?: () => number;
   /**
    * How saving the lists a peer handed over ended, once for each time one did. They are in force
@@ -462,6 +465,8 @@ export async function openDeviceMesh(
       ...(options.loadDataChannel !== undefined
         ? { loadDataChannel: options.loadDataChannel }
         : {}),
+      ...(options.connectTimeoutMs !== undefined ? { connectTimeoutMs: options.connectTimeoutMs } : {}),
+      ...(options.handshakeTimeoutMs !== undefined ? { handshakeTimeoutMs: options.handshakeTimeoutMs } : {}),
       now,
     });
     await node.start();

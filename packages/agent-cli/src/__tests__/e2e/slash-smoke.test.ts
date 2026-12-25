@@ -134,7 +134,7 @@ describe('slash-command smoke through print mode', () => {
 
     expect(crashed, `commands crashed the CLI: ${crashed.join('; ')}`).toEqual([]);
     expect(malformed, `commands emitted non-envelope output: ${malformed.join(', ')}`).toEqual([]);
-  }, 120_000);
+  });
 
   // User-execution: draft a plan through the real CLI product surface (print mode).
   it('/plan <objective> drafts a reviewable plan via the CLI', async () => {
@@ -144,7 +144,7 @@ describe('slash-command smoke through print mode', () => {
     const envelope = JSON.parse(lastLine) as { type?: string; result?: string };
     expect(envelope.type).toBe('result');
     expect(envelope.result ?? '').toContain('/plan approve'); // drafted, read-only until approved
-  }, 60_000);
+  });
 
   it('/plan status reports no active plan in a fresh session', async () => {
     const run = await runPrintJson('/plan status');
@@ -152,7 +152,7 @@ describe('slash-command smoke through print mode', () => {
     const lastLine = run.stdout.trim().split('\n').at(-1) ?? '{}';
     const envelope = JSON.parse(lastLine) as { type?: string; result?: string };
     expect(envelope.result ?? '').toContain('No plan is active.');
-  }, 60_000);
+  });
 
   it('refuses a detached workflow run before print mode exits', async () => {
     const run = await runPrintJson('/workflows run missing.json --detach');
@@ -161,5 +161,5 @@ describe('slash-command smoke through print mode', () => {
     expect(envelope.type).toBe('result');
     expect(envelope.result).toContain('unavailable in print mode');
     expect(envelope.result).not.toContain('Run ID:');
-  }, 60_000);
+  });
 });

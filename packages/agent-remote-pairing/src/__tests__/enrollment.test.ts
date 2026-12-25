@@ -316,63 +316,31 @@ describe('enrollment request and short authentication string', () => {
     });
   });
 
-  it('both sides compute the same six digits, which depend on everything they cover', async () => {
-    const { material, binding } = await proven();
-    const fields = { name: 'desktop', signKey: 's', kaKey: 'k' };
-    const anchor = { masterPublicKey: 'm', userId: 'u' };
-    const contributions = {
-      joiner: newEnrollmentContribution(),
-      existing: newEnrollmentContribution(),
+  it('shows the same six digits for the same exchange, and others once anything they cover differs', async () => {
+    // Every input is fixed, so the digits are too: whether two of them coincide is not left to chance.
+    const material = await deriveEnrollmentMaterial(testIdentity, 'ABCDE-FGHJK-MNPQR-STVWX-YZ012');
+    const exchange = {
+      binding: { fingerprintJoiner: 'A1', fingerprintExisting: 'B2', nonceJoiner: 'n1', nonceExisting: 'n2' },
+      request: { name: 'desktop', signKey: 's', kaKey: 'k' },
+      anchor: { masterPublicKey: 'm', userId: 'u' },
+      contributions: { joiner: 'c1', existing: 'c2' },
     };
-    const sas = await enrollmentSas(testIdentity, {
-      material,
-      binding,
-      request: fields,
-      anchor,
-      contributions,
-    });
-    expect(sas).toMatch(/^\d{3} \d{3}$/);
-    expect(
-      await enrollmentSas(testIdentity, {
-        material,
-        binding,
-        request: fields,
-        anchor,
-        contributions,
-      }),
-    ).toBe(sas);
-    const variants = await Promise.all([
-      enrollmentSas(testIdentity, {
-        material,
-        binding,
-        request: fields,
-        contributions,
-        anchor: { ...anchor, masterPublicKey: 'n' },
-      }),
-      enrollmentSas(testIdentity, {
-        material,
-        binding,
-        anchor,
-        contributions,
-        request: { ...fields, name: 'laptop' },
-      }),
-      enrollmentSas(testIdentity, {
-        material,
-        binding,
-        request: fields,
-        anchor,
-        contributions: { ...contributions, existing: newEnrollmentContribution() },
-      }),
-      enrollmentSas(testIdentity, {
-        material,
-        binding,
-        request: fields,
-        anchor,
-        contributions: { ...contributions, joiner: newEnrollmentContribution() },
-      }),
-    ]);
-    // Each could collide by a one-in-a-million chance; all four colliding would be a defect.
-    expect(variants.every((variant) => variant === sas)).toBe(false);
+    const digits = (of: typeof exchange): Promise<string> =>
+      enrollmentSas(testIdentity, { material, ...of });
+
+    const shown = await digits(exchange);
+    expect(shown).toMatch(/^\d{3} \d{3}$/);
+    expect(await digits(structuredClone(exchange))).toBe(shown);
+    const covered = Object.entries(exchange).flatMap(([part, fields]) =>
+      Object.keys(fields).map((field) => [part as keyof typeof exchange, field] as const),
+    );
+    expect(covered).toHaveLength(11);
+    for (const [part, field] of covered) {
+      const other = { ...exchange, [part]: { ...exchange[part], [field]: 'changed' } };
+      expect(await digits(other), `${part}.${field}`).not.toBe(shown);
+    }
+    const otherCode = await deriveEnrollmentMaterial(testIdentity, 'ABCDE-FGHJK-MNPQR-STVWX-YZ013');
+    expect(await enrollmentSas(testIdentity, { material: otherCode, ...exchange })).not.toBe(shown);
   });
 
   it('decodes each frame strictly and names the field, never the value', () => {

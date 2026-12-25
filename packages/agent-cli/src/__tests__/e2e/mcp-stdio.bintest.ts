@@ -1,4 +1,5 @@
 import { createBuiltInBinaryEnvironment, createTestBinaryEnvironment } from '../helpers/product-runtime.js';
+import { NO_REQUEST_TIMEOUT } from '../helpers/start-deadline.js';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawn } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -163,16 +164,16 @@ describe('MCP serve through a synthetic host and the built-in binary', () => {
       diagnostics += chunk.toString();
     });
     try {
-      await client.connect(transport).catch((error: unknown) => {
+      await client.connect(transport, NO_REQUEST_TIMEOUT).catch((error: unknown) => {
         throw new Error(`Bidirectional host refused startup: ${String(error)}\n${diagnostics}`);
       });
-      const names = (await client.listTools()).tools.map((tool) => tool.name);
+      const names = (await client.listTools(undefined, NO_REQUEST_TIMEOUT)).tools.map((tool) => tool.name);
       expect(names).toContain('probe__echo');
       expect(names).toContain('test-product_submit');
       const turn = await client.callTool({
         name: 'test-product_submit',
         arguments: { prompt: 'Use probe' },
-      });
+      }, NO_REQUEST_TIMEOUT);
       expect(turn.isError, diagnostics).not.toBe(true);
       expect(JSON.stringify(turn)).toContain('BIDIRECTIONAL_COMPLETE');
       const turnCall = server.calls.find((call) => call.method === 'tools/call');
@@ -180,7 +181,7 @@ describe('MCP serve through a synthetic host and the built-in binary', () => {
       const directResult = await client.callTool({
         name: 'probe__echo',
         arguments: { text: 'DIRECT_CALL' },
-      });
+      }, NO_REQUEST_TIMEOUT);
       expect(directResult.isError).not.toBe(true);
       expect(JSON.stringify(directResult)).toContain('EXTERNAL_MCP_OK');
       expect(server.calls.filter((call) => call.method === 'tools/call').at(-1)?.params).toEqual({
@@ -193,13 +194,13 @@ describe('MCP serve through a synthetic host and the built-in binary', () => {
       const failedOutbound = await client.callTool({
         name: 'probe__echo',
         arguments: { text: 'FAIL_CALL' },
-      });
+      }, NO_REQUEST_TIMEOUT);
       expect(failedOutbound.isError).toBe(true);
       expect(JSON.stringify(failedOutbound)).toContain('EXTERNAL_MCP_FAILURE');
       const servedAfterClientClose = await client.callTool({
         name: 'Read',
         arguments: { filePath: join(cwd, 'served-after-client-close.txt') },
-      });
+      }, NO_REQUEST_TIMEOUT);
       expect(servedAfterClientClose.isError).not.toBe(true);
       expect(JSON.stringify(servedAfterClientClose)).toContain('SERVED_STILL_READY');
       await client.close();
@@ -212,7 +213,7 @@ describe('MCP serve through a synthetic host and the built-in binary', () => {
       rmSync(cwd, { recursive: true, force: true });
       rmSync(home, { recursive: true, force: true });
     }
-  }, 30000);
+  });
 
   it('serves canonical tools, executes an allowed tool, denies a blocked tool and exits on stdin close', async () => {
     const cwd = mkdtempSync(join(tmpdir(), 'test-product-mcp-cwd-'));
@@ -243,9 +244,10 @@ describe('MCP serve through a synthetic host and the built-in binary', () => {
     const control = new Client({ name: 'binary-test-control', version: '1' });
     await control.connect(
       new StdioClientTransport({ command: process.execPath, args: serveArgs, cwd, env }),
+      NO_REQUEST_TIMEOUT,
     );
     try {
-      const controlNames = (await control.listTools()).tools.map((tool) => tool.name);
+      const controlNames = (await control.listTools(undefined, NO_REQUEST_TIMEOUT)).tools.map((tool) => tool.name);
       expect(controlNames).toContain('Shell');
       expect(controlNames).toContain('Bash');
     } finally {
@@ -264,8 +266,8 @@ describe('MCP serve through a synthetic host and the built-in binary', () => {
       diagnostics += chunk.toString();
     });
     try {
-      await client.connect(transport);
-      const names = (await client.listTools()).tools.map((tool) => tool.name);
+      await client.connect(transport, NO_REQUEST_TIMEOUT);
+      const names = (await client.listTools(undefined, NO_REQUEST_TIMEOUT)).tools.map((tool) => tool.name);
       expect(names).toContain('Read');
       expect(names).toContain('robota_submit');
       // A tool denied outright by name is withheld from the catalog rather than listed and then refused.
@@ -275,10 +277,10 @@ describe('MCP serve through a synthetic host and the built-in binary', () => {
       const allowed = await client.callTool({
         name: 'Read',
         arguments: { filePath: join(cwd, 'message.txt') },
-      });
+      }, NO_REQUEST_TIMEOUT);
       expect(allowed.isError).not.toBe(true);
       expect(JSON.stringify(allowed)).toContain('MCP_STDIO_OK');
-      const denied = await client.callTool({ name: 'Shell', arguments: { command: 'true' } });
+      const denied = await client.callTool({ name: 'Shell', arguments: { command: 'true' } }, NO_REQUEST_TIMEOUT);
       expect(denied.isError).toBe(true);
       expect(JSON.stringify(denied)).toContain('Unknown tool: Shell');
       expect(diagnostics).not.toMatch(/MCP_STDIO_OK/);
@@ -287,7 +289,7 @@ describe('MCP serve through a synthetic host and the built-in binary', () => {
       rmSync(cwd, { recursive: true, force: true });
       rmSync(home, { recursive: true, force: true });
     }
-  }, 30000);
+  });
 
   it('keeps startup refusal off stdout and exits nonzero', async () => {
     const home = mkdtempSync(join(tmpdir(), 'test-product-mcp-invalid-home-'));
@@ -299,12 +301,12 @@ describe('MCP serve through a synthetic host and the built-in binary', () => {
     let stderr = '';
     child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
     child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
-    const exit = await new Promise<number | null>((resolve) => child.once('exit', resolve));
+    const exit = await new Promise<number | null>((resolve) => child.once('close', resolve));
     expect(exit).toBe(1);
     expect(stdout).toBe('');
     expect(stderr).toContain('cannot be combined');
     rmSync(home, { recursive: true, force: true });
-  }, 10000);
+  });
 
   it('refuses an untrusted Git workspace before connecting the carrier', async () => {
     const cwd = mkdtempSync(join(tmpdir(), 'test-product-mcp-untrusted-cwd-'));
@@ -320,7 +322,7 @@ describe('MCP serve through a synthetic host and the built-in binary', () => {
     child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
     child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
     try {
-      const exit = await new Promise<number | null>((resolve) => child.once('exit', resolve));
+      const exit = await new Promise<number | null>((resolve) => child.once('close', resolve));
       expect(exit).toBe(1);
       expect(stdout).toBe('');
       expect(stderr).toContain('Workspace trust is required');
@@ -329,7 +331,7 @@ describe('MCP serve through a synthetic host and the built-in binary', () => {
       rmSync(cwd, { recursive: true, force: true });
       rmSync(home, { recursive: true, force: true });
     }
-  }, 10000);
+  });
 
   it('exits cleanly on SIGTERM after the carrier is ready', async () => {
     const cwd = mkdtempSync(join(tmpdir(), 'test-product-mcp-signal-cwd-'));
@@ -360,7 +362,7 @@ describe('MCP serve through a synthetic host and the built-in binary', () => {
         if (stdout.includes('\n')) resolve();
       });
     });
-    const exit = new Promise<number | null>((resolve) => child.once('exit', resolve));
+    const exit = new Promise<number | null>((resolve) => child.once('close', resolve));
     try {
       child.stdin.write(
         JSON.stringify({
@@ -389,5 +391,5 @@ describe('MCP serve through a synthetic host and the built-in binary', () => {
       rmSync(cwd, { recursive: true, force: true });
       rmSync(home, { recursive: true, force: true });
     }
-  }, 15000);
+  });
 });

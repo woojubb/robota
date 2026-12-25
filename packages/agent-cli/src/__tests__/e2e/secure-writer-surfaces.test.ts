@@ -561,7 +561,7 @@ describe('the writer surfaces in secure conversations', () => {
       expect(handovers).not.toHaveBeenCalled();
       expect(gate.terminals).toBe(0);
       expect(holder.isUnlocked).toBe(false);
-    }, 60_000);
+    });
 
     secureIt('binds no WebSocket listener, so it starts instead of failing on the one the table refuses', async () => {
       const options = await startedTerminal();

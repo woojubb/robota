@@ -1,5 +1,6 @@
 import { createBuiltInBinaryEnvironment } from '../helpers/product-runtime.js';
 import { endSourceRuns, spawnSourceRun, type ISourceRun } from '../helpers/source-run.js';
+import { NO_REQUEST_TIMEOUT } from '../helpers/start-deadline.js';
 import { spawnSync } from 'node:child_process';
 import { request as httpRequest } from 'node:http';
 import {
@@ -105,8 +106,9 @@ describe('built-in mcp serve loopback HTTP binary', () => {
         new StreamableHTTPClientTransport(new URL(url), {
           requestInit: { headers: { Authorization: `Bearer ${token}` } },
         }),
+        NO_REQUEST_TIMEOUT,
       );
-      const tools = (await client.listTools()).tools;
+      const tools = (await client.listTools(undefined, NO_REQUEST_TIMEOUT)).tools;
       expect(tools.map((tool) => tool.name)).toContain('robota_submit');
       expect(tools.find((tool) => tool.name === 'robota_submit')?.description).toBe(
         'Submit a prompt to the agent and await its own turn',
@@ -114,7 +116,7 @@ describe('built-in mcp serve loopback HTTP binary', () => {
       const result = await client.callTool({
         name: 'Read',
         arguments: { filePath: join(cwd, 'message.txt') },
-      });
+      }, NO_REQUEST_TIMEOUT);
       expect(result.isError).not.toBe(true);
       expect(JSON.stringify(result)).toContain('MCP_HTTP_OK');
       expect((await fetch(url, { method: 'POST' })).status).toBe(401);
