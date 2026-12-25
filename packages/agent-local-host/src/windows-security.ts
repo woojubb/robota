@@ -61,6 +61,7 @@ function loadApi() {
     free: kernel.func('void* __stdcall LocalFree(void*)'),
     openProcess: kernel.func('void* __stdcall OpenProcess(uint32_t, int, uint32_t)'),
     processTimes: kernel.func('int __stdcall GetProcessTimes(void*, void*, void*, void*, void*)'),
+    wait: kernel.func('uint32_t __stdcall WaitForSingleObject(void*, uint32_t)'),
     attributes: kernel.func('uint32_t __stdcall GetFileAttributesW(str16)'),
     openToken: security.func('int __stdcall OpenProcessToken(void*, uint32_t, _Out_ void**)'),
     tokenInfo: security.func(
@@ -232,15 +233,26 @@ export function createWindowsPrivateDirectory(path: string, exclusive = false): 
   assertWindowsPrivatePath(path, true);
 }
 
+/** SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION: to ask whether it has ended, and when it began. */
+const PROCESS_STATE_ACCESS = 0x100000 | 0x1000;
+const WAIT_TIMEOUT = 0x102;
+
+/**
+ * When the running process `pid` started; undefined once it has exited. Windows keeps an ended
+ * process, its start time included, for as long as anyone holds a handle to it, such as the parent
+ * that started it.
+ */
 export function readWindowsProcessStartTime(pid: number): string | undefined {
   if (!Number.isSafeInteger(pid) || pid <= 0) return undefined;
   const win = api();
-  const handle = win.openProcess(0x1000, 0, pid);
+  const handle = win.openProcess(PROCESS_STATE_ACCESS, 0, pid);
   if (!handle) return undefined;
   try {
     const creation = Buffer.alloc(8);
     if (!win.processTimes(handle, creation, Buffer.alloc(8), Buffer.alloc(8), Buffer.alloc(8)))
       return undefined;
+    // A process handle is signalled from its end on, so only a wait that times out names a live one.
+    if (win.wait(handle, 0) !== WAIT_TIMEOUT) return undefined;
     return creation.readBigUInt64LE().toString();
   } finally {
     win.close(handle);

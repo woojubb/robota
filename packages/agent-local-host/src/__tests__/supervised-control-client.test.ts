@@ -1,3 +1,4 @@
+// @runs-on win32 (and Linux): a control is a socket or a pipe, and a process ends in its own way.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, rmSync } from 'node:fs';
@@ -5,7 +6,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { controlSocketPath, ensurePrivateDirectory } from '../supervised-control-carrier.js';
+import { ensurePrivateDirectory } from '../supervised-control-carrier.js';
 import {
   SupervisedControlTimeoutError,
   lockSupervisedSession,
@@ -154,7 +155,7 @@ describe('control request replies', () => {
     const endpoint = await endpointAnswering(() => undefined);
     await expect(requestSupervisedControl(endpoint.directory, ID, GENERATION, 'status', PATIENT))
       .rejects.toThrow(/closed before replying/i);
-    rmSync(controlSocketPath(root, ID), { force: true });
+    await endpoint.withdraw();
     await expect(requestSupervisedControl(endpoint.directory, ID, GENERATION, 'status', PATIENT)).rejects.toThrow();
   });
 
@@ -190,7 +191,7 @@ describe('the deadline of a control request', () => {
     const failure = (): Promise<unknown> =>
       requestSupervisedControl(endpoint.directory, ID, GENERATION, 'status', PATIENT).catch((error: unknown) => error);
     expect(await failure()).not.toBeInstanceOf(SupervisedControlTimeoutError);
-    rmSync(controlSocketPath(root, ID), { force: true });
+    await endpoint.withdraw();
     expect(await failure()).not.toBeInstanceOf(SupervisedControlTimeoutError);
   });
 

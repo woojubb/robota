@@ -1,3 +1,4 @@
+// @runs-on win32 (and Linux): Windows keeps an ended process for whoever holds a handle to it.
 import { spawn } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

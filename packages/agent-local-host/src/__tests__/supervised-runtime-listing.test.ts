@@ -1,10 +1,10 @@
+// @runs-on win32 (and Linux): a control is a socket or a pipe.
 import { once } from 'node:events';
-import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { controlSocketPath, ensurePrivateDirectory, readRegisteredProcessStartTime } from '../supervised-control-carrier.js';
+import { ensurePrivateDirectory, readRegisteredProcessStartTime } from '../supervised-control-carrier.js';
 import { isControlCwd, isCurrentActivity, listSupervisedRuntimes } from '../supervised-control-client.js';
 import { createSupervisedTestRoot, type ISupervisedTestRoot } from '../testing-supervised-root.js';
 import { FIXTURE_GENERATION, replyOf, startControlEndpoint, writeRegistration, type IControlEndpoint, type TControlAnswer } from './helpers/control-endpoint.js';
@@ -105,8 +105,7 @@ describe('listing supervised runtimes', () => {
   });
 
   it('lists a live runtime whose socket is gone as unavailable', async () => {
-    await runtime(FIRST, running());
-    rmSync(controlSocketPath(root, FIRST));
+    await (await runtime(FIRST, running())).withdraw();
     expect(await listSupervisedRuntimes(root, PATIENT)).toStrictEqual([
       { id: FIRST, liveness: 'alive', control: 'unavailable' },
     ]);

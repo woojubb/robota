@@ -36,6 +36,8 @@ export interface IControlEndpoint {
   /** Every request line received, exactly as it arrived and without its newline. */
   readonly lines: string[];
   readonly connections: IControlChannel[];
+  /** Ends the control and leaves the registration: a live runtime that nobody can reach. */
+  withdraw(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -97,12 +99,15 @@ export async function startControlEndpoint(options: IControlEndpointOptions): Pr
     server.listen(controlSocketPath(root, id), resolve);
   });
   writeRegistration(root, id, { id, pid, startedAt, generation });
+  // Node removes the socket file it bound when the server closes; a Windows pipe goes with its last handle.
+  const withdraw = async (): Promise<void> => {
+    for (const socket of connections) socket.destroy();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  };
   return {
-    id, generation, directory, lines, connections,
+    id, generation, directory, lines, connections, withdraw,
     close: async () => {
-      for (const socket of connections) socket.destroy();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-      if (process.platform !== 'win32') rmSync(controlSocketPath(root, id), { force: true });
+      await withdraw();
       rmSync(directory, { recursive: true, force: true });
     },
   };

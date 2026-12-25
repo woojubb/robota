@@ -63,6 +63,14 @@ let cachedApi: ReturnType<typeof loadPipeApi> | undefined;
 const api = () => (cachedApi ??= loadPipeApi());
 const invalidHandle = (handle: unknown) => !handle || koffi.address(handle) === 0xffffffffffffffffn;
 
+const ERROR_BROKEN_PIPE = 109;
+const ERROR_IO_INCOMPLETE = 996;
+const ERROR_IO_PENDING = 997;
+
+/** The peer has closed its end: for a read that is the end of the stream, as it is on a socket. */
+const isEnd = (kind: 'connect' | 'read' | 'write', code: number): boolean =>
+  kind === 'read' && code === ERROR_BROKEN_PIPE;
+
 /** The buffers, event and OVERLAPPED remain alive until Windows reports completion, including cancellation. */
 function performIo(
   handle: unknown,
@@ -106,20 +114,24 @@ function performIo(
       release();
     }
   }
-  if (code !== 997) {
+  if (code !== ERROR_IO_PENDING) {
     release();
-    return Promise.reject(new Error('Windows pipe I/O was refused.'));
+    return isEnd(kind, code)
+      ? Promise.resolve(0)
+      : Promise.reject(new Error('Windows pipe I/O was refused.'));
   }
   return new Promise<number>((resolve, reject) => {
     const poll = () => {
       // Do not occupy a finite FFI worker with an idle pipe read or accept.
       const completed = win.result(handle, state, transferred, 0);
-      if (!completed && win.error() === 996) {
+      const failure = completed ? 0 : win.error();
+      if (failure === ERROR_IO_INCOMPLETE) {
         setTimeout(poll, 10);
         return;
       }
       // Windows has completed this request, including cancellation, before release.
-      if (!completed) reject(new Error('Windows pipe I/O ended.'));
+      if (isEnd(kind, failure)) resolve(0);
+      else if (!completed) reject(new Error('Windows pipe I/O ended.'));
       else {
         try {
           resolve(completeRead());
@@ -142,7 +154,8 @@ class WindowsPipeChannel extends Duplex implements IControlChannel {
     private readonly handle: unknown,
     connecting = false,
   ) {
-    super();
+    // Once the peer is gone nothing can be answered, so the end of its stream closes this side too.
+    super({ allowHalfOpen: false });
     if (connecting)
       setImmediate(() => {
         if (!this.destroyed) this.emit('connect');
