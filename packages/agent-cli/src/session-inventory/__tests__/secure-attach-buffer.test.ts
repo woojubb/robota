@@ -41,6 +41,7 @@ it('drops a buffered private frame when the root changes before subscription', a
     const delivered = vi.fn();
     expect(() => attached.subscribe(delivered)).toThrow('Workspace root changed.');
     expect(delivered).not.toHaveBeenCalled();
-    await vi.waitFor(() => expect(link.lock).toHaveBeenCalledWith('fault'));
+    // The refused subscription has asked for the lock by the time it throws.
+    expect(link.lock).toHaveBeenCalledWith('fault');
   } finally { rmSync(workspace, { recursive: true, force: true }); }
 });
