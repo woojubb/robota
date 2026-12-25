@@ -143,12 +143,9 @@ jobs:
             tests-rest-2,
             tests-rest-3,
           ]
-        # Most of agent-cli's suite assumes POSIX without saying so: on Windows its Windows-only cases run above.
+        # This one also runs agent-ui-terminal's real-terminal suite, which does not hold on Windows yet.
         exclude:
-          - { runner: windows-2025, kind: tests-cli-1 }
           - { runner: windows-2025, kind: tests-cli-2 }
-          - { runner: windows-2025, kind: tests-cli-3 }
-          - { runner: windows-2025, kind: tests-cli-4 }
     uses: ./.github/workflows/ci-check.yml
     with:
       kind: ${{ matrix.kind }}
