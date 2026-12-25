@@ -26,6 +26,9 @@ const eslint = new ESLint({
   },
 });
 
+// The first lint loads the configuration, parser and plugins: paid here, not inside a case.
+await eslint.lintText('', { filePath: `${REPO_ROOT}packages/agent-cli/src/startup/new-command.ts` });
+
 async function restrictedImports(code, filePath) {
   const [result] = await eslint.lintText(code, { filePath: `${REPO_ROOT}${filePath}` });
   return result.messages.filter((message) => message.ruleId === RULE).length;
