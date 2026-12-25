@@ -43,13 +43,15 @@ it.runIf(process.platform === 'linux' && existsSync('/usr/bin/perl'))(
     parent.stdout.setEncoding('utf8').on('data', (chunk: string) => { stdout += chunk; });
     parent.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk; });
     const exited = once(parent, 'exit');
-    /** Settles once the worker or its parent has printed the line; a worker that left before says no more. */
+    /** Settles once the worker or its parent has printed the line; one that left before says no more. */
     const said = (line: RegExp): Promise<RegExpExecArray> => new Promise((resolve, reject) => {
       const look = (): void => {
         const match = line.exec(stdout);
         if (match) resolve(match);
         else if (stdout.includes('EXITED')) reject(new Error(`The worker left before ${line}: ${stderr}`));
       };
+      const parentLeft = (): void => reject(new Error(`The worker's parent left before ${line}: ${stderr}`));
+      exited.then(parentLeft, parentLeft);
       parent.stdout.on('data', look);
       look();
     });
