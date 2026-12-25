@@ -6,6 +6,7 @@
  */
 import { Buffer } from 'node:buffer';
 import { createServer, connect as connectSocket, type Server, type Socket } from 'node:net';
+import type { Duplex } from 'node:stream';
 
 import {
   createKeyring,
@@ -16,11 +17,14 @@ import {
   type IOwnerHandover,
   type IReadKeys,
   type IRuntimeIdentity,
+  type SpawnerKey,
 } from '@robota-sdk/agent-keyring';
 
 import {
   OwnerRequestRefusedError,
   isLinkRequest,
+  openOwnerLink,
+  openSpawnerLink,
   serveRuntimeLink,
   type IAdmittedRuntimeLink,
   type IOwnerControlRequest,
@@ -38,6 +42,18 @@ export const BINDING: ILinkBinding = {
  * that never ends is left to the runner's hang bound. A test of a timeout passes its own.
  */
 export const NEVER_MS = 2 ** 31 - 1;
+
+/**
+ * Opens as a client that never gives up: its own limit rejects as a closed link does, so it would pass
+ * for a runtime that refused and closed.
+ */
+export const openOwner = (stream: Duplex, handover: IOwnerHandover) =>
+  openOwnerLink(stream, handover, { timeoutMs: NEVER_MS });
+export const openSpawner = (
+  stream: Duplex,
+  spawnerKey: SpawnerKey,
+  instancePublicKey: Uint8Array,
+) => openSpawnerLink(stream, spawnerKey, instancePublicKey, { timeoutMs: NEVER_MS });
 
 export interface IListening {
   readonly port: number;

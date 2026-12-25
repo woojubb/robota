@@ -28,7 +28,6 @@ import {
   LINK_REQUEST_LINE,
   OwnerLinkClosedError,
   OwnerRequestRefusedError,
-  openOwnerLink,
   openSpawnerLink,
   serveRuntimeLink,
   type IAdmittedRuntimeLink,
@@ -51,6 +50,8 @@ import {
   handRuntime,
   keyrings,
   listen,
+  openOwner,
+  openSpawner,
   recordingRuntime,
   until,
   type IListening,
@@ -199,7 +200,7 @@ async function startCertifiedRuntime(
   options: { readonly keepSpawnerKey?: boolean } = {},
 ): Promise<IStartedRuntime> {
   const started = await startRuntime();
-  const spawner = await openSpawnerLink(
+  const spawner = await openSpawner(
     await connect(started.port),
     started.spawnerKey,
     started.instancePublicKey,
@@ -214,9 +215,9 @@ describe('a spawner link', () => {
   it('bounds queued writes, closes an overloaded link and leaves a different link usable', async () => {
     const { spawnerKey, instancePublicKey, runtime, port } = await startRuntime();
     const stream = new PausableWriteDuplex(await connect(port));
-    const client = await openSpawnerLink(stream, spawnerKey, instancePublicKey);
+    const client = await openSpawner(stream, spawnerKey, instancePublicKey);
     await client.installTrustRoot(owner.certify(client.instancePublicKey, client.binding));
-    const other = await openOwnerLink(await connect(port), owner);
+    const other = await openOwner(await connect(port), owner);
     const pending = client.question('gated').then(
       () => undefined,
       (error: unknown) => error,
@@ -257,7 +258,7 @@ describe('a spawner link', () => {
   it('continues in message order when a temporarily stalled stream drains', async () => {
     const { spawnerKey, instancePublicKey, runtime, port } = await startRuntime();
     const stream = new PausableWriteDuplex(await connect(port));
-    const client = await openSpawnerLink(stream, spawnerKey, instancePublicKey);
+    const client = await openSpawner(stream, spawnerKey, instancePublicKey);
     try {
       stream.blocked = true;
       client.session.send({ type: 'submit', prompt: 'first '.repeat(256) });
@@ -278,7 +279,7 @@ describe('a spawner link', () => {
 
   it('admits the spawner, which learns the binding and certifies the runtime', async () => {
     const { identity, spawnerKey, instancePublicKey, runtime, port } = await startRuntime();
-    const client = await openSpawnerLink(await connect(port), spawnerKey, instancePublicKey);
+    const client = await openSpawner(await connect(port), spawnerKey, instancePublicKey);
     expect(client.standing).toBe('spawner');
     expect(client.binding).toEqual(BINDING);
     expect(client.custody).toEqual({ unlocked: false, certified: false });
@@ -295,7 +296,7 @@ describe('a spawner link', () => {
 
   it('keeps the link when a listener throws', async () => {
     const { spawnerKey, instancePublicKey, runtime, port } = await startRuntime();
-    const client = await openSpawnerLink(await connect(port), spawnerKey, instancePublicKey);
+    const client = await openSpawner(await connect(port), spawnerKey, instancePublicKey);
     const received: unknown[] = [];
     client.session.onMessage(() => {
       throw new Error('a listener bug');
@@ -311,7 +312,7 @@ describe('a spawner link', () => {
 
   it('carries the session protocol both ways', async () => {
     const { spawnerKey, instancePublicKey, runtime, port } = await startRuntime();
-    const client = await openSpawnerLink(await connect(port), spawnerKey, instancePublicKey);
+    const client = await openSpawner(await connect(port), spawnerKey, instancePublicKey);
     client.session.send({ type: 'submit', prompt: 'hello' });
     await until(() => runtime.record.sessionData.length === 1);
     expect(JSON.parse(runtime.record.sessionData[0]!)).toEqual({ type: 'submit', prompt: 'hello' });
@@ -360,7 +361,7 @@ describe('what a runtime sends from inside admit', () => {
 
   it('does not make the client refuse the link it was just admitted to', async () => {
     const { spawnerKey, instancePublicKey, runtime, port } = await startRuntime({ onAdmit: early });
-    const client = await openSpawnerLink(await connect(port), spawnerKey, instancePublicKey);
+    const client = await openSpawner(await connect(port), spawnerKey, instancePublicKey);
     // Listeners attached as the open resolves hear what was sent behind the notice.
     const received: unknown[] = [];
     client.session.onMessage((message) => received.push(message));
@@ -402,7 +403,7 @@ describe('what a runtime sends right behind its custody notice', () => {
 
   it('reaches listeners attached as the open resolves', async () => {
     const port = await behindTheNotice((socket, bytes) => socket.write(bytes));
-    const client = await openOwnerLink(await connect(port), owner);
+    const client = await openOwner(await connect(port), owner);
     const received: unknown[] = [];
     client.session.onMessage((message) => received.push(message));
     await until(() => received.length === 1);
@@ -412,7 +413,7 @@ describe('what a runtime sends right behind its custody notice', () => {
 
   it('reaches them though the runtime closed the stream right behind it', async () => {
     const port = await behindTheNotice((socket, bytes) => socket.end(bytes));
-    const client = await openOwnerLink(await connect(port), owner);
+    const client = await openOwner(await connect(port), owner);
     const received: unknown[] = [];
     client.session.onMessage((message) => received.push(message));
     await until(() => received.length === 1);
@@ -423,7 +424,7 @@ describe('what a runtime sends right behind its custody notice', () => {
   describe('when the stream ends in the turn the open resolved, before the caller has had its own', () => {
     const behindAndEnded = async (payloads: readonly string[]) => {
       const port = await behindTheNotice((socket, bytes) => socket.end(bytes), payloads);
-      const client = await openOwnerLink(new EndsRightBehindItsData(await connect(port)), owner);
+      const client = await openOwner(new EndsRightBehindItsData(await connect(port)), owner);
       const received: unknown[] = [];
       client.session.onMessage((message) => received.push(message));
       return { client, received };
@@ -475,7 +476,7 @@ describe('a session message at and over the bound the receiving decoder applies'
 
   it('from the runtime: an over-bound send throws, the link stays open, and the next message arrives', async () => {
     const { spawnerKey, instancePublicKey, runtime, port } = await startRuntime();
-    const client = await openSpawnerLink(await connect(port), spawnerKey, instancePublicKey);
+    const client = await openSpawner(await connect(port), spawnerKey, instancePublicKey);
     const received: unknown[] = [];
     client.session.onMessage((message) => received.push(message));
     const link = runtime.record.links[0]!;
@@ -492,7 +493,7 @@ describe('a session message at and over the bound the receiving decoder applies'
 
   it('from the client: an over-bound send throws, the link stays open, and the next message arrives', async () => {
     const { spawnerKey, instancePublicKey, runtime, port } = await startRuntime();
-    const client = await openSpawnerLink(await connect(port), spawnerKey, instancePublicKey);
+    const client = await openSpawner(await connect(port), spawnerKey, instancePublicKey);
 
     client.session.send(JSON.parse(sized(submit, MAX_INBOUND_FRAME_BYTES)));
     for (const data of over(submit)) {
@@ -514,7 +515,7 @@ describe('an owner link', () => {
   it('revokes raw owner operations immediately while retaining only a lock confirmation channel', async () => {
     const { runtime, port } = await startCertifiedRuntime();
     runtime.record.gateUnlock = true;
-    const client = await openOwnerLink(await connect(port), owner);
+    const client = await openOwner(await connect(port), owner);
     const pending = client.unlock();
     await until(() => runtime.record.gates.length === 1);
 
@@ -532,7 +533,7 @@ describe('an owner link', () => {
 
   it('admits the owner of a certified runtime and unlocks it with a read grant', async () => {
     const { runtime, port } = await startCertifiedRuntime();
-    const client = await openOwnerLink(await connect(port), owner);
+    const client = await openOwner(await connect(port), owner);
     expect(client.standing).toBe('owner');
     expect(client.custody).toEqual({ unlocked: false, certified: true });
 
@@ -546,7 +547,7 @@ describe('an owner link', () => {
 
   it('asks and answers the owner vocabulary, and hears custody notices', async () => {
     const { runtime, port } = await startCertifiedRuntime();
-    const client = await openOwnerLink(await connect(port), owner);
+    const client = await openOwner(await connect(port), owner);
     await client.lock('screen-lock');
     expect(await client.question('sess_1')).toEqual({
       kind: 'accept',
@@ -576,7 +577,7 @@ describe('an owner link', () => {
 
   it('reports a refusal the runtime decided, with its code and message', async () => {
     const { port } = await startCertifiedRuntime();
-    const client = await openOwnerLink(await connect(port), owner);
+    const client = await openOwner(await connect(port), owner);
     const refusal = await client
       .installTrustRoot(owner.certify(client.instancePublicKey, client.binding))
       .catch((error: unknown) => error);
@@ -595,15 +596,11 @@ describe('the runtime refuses, and says nothing', () => {
   it('spawner standing once certified, and owner standing before', async () => {
     const certified = await startCertifiedRuntime({ keepSpawnerKey: true });
     await expect(
-      openSpawnerLink(
-        await connect(certified.port),
-        certified.spawnerKey,
-        certified.instancePublicKey,
-      ),
+      openSpawner(await connect(certified.port), certified.spawnerKey, certified.instancePublicKey),
     ).rejects.toBeInstanceOf(OwnerLinkClosedError);
     expect(certified.runtime.record.links.map((link) => link.standing)).toEqual(['spawner']);
     const uncertified = await startRuntime();
-    await expect(openOwnerLink(await connect(uncertified.port), owner)).rejects.toBeInstanceOf(
+    await expect(openOwner(await connect(uncertified.port), owner)).rejects.toBeInstanceOf(
       OwnerLinkClosedError,
     );
     expect(uncertified.runtime.record.links).toEqual([]);
@@ -713,7 +710,7 @@ describe('the requests a client has waiting at once', () => {
   it('may be as many as the runtime allows; one more is refused locally and the link carries on', async () => {
     const { runtime, port } = await startCertifiedRuntime();
     runtime.record.gateUnlock = true;
-    const client = await openOwnerLink(await connect(port), owner);
+    const client = await openOwner(await connect(port), owner);
     const waiting = [
       client.unlock(),
       ...Array.from({ length: MAX_REQUESTS_IN_FLIGHT - 1 }, () => client.question('gated')),
@@ -752,14 +749,14 @@ describe('the client', () => {
       }),
     );
     servers.push(server);
-    await expect(openOwnerLink(await connect(server.port), owner)).rejects.toBeInstanceOf(
+    await expect(openOwner(await connect(server.port), owner)).rejects.toBeInstanceOf(
       OwnerLinkClosedError,
     );
   });
 
   it('rejects what it was waiting for when the link closes', async () => {
     const { runtime, port } = await startCertifiedRuntime();
-    const client = await openOwnerLink(await connect(port), owner);
+    const client = await openOwner(await connect(port), owner);
     const pending = client.question('held');
     runtime.record.links.at(-1)!.close();
     await expect(pending).rejects.toBeInstanceOf(OwnerLinkClosedError);
@@ -783,9 +780,8 @@ describe('a stream that cannot answer', () => {
   it('rejects an opening on a stream that is already closed, as a closed link', async () => {
     const { spawnerKey, instancePublicKey, port } = await startRuntime();
     const openings = [
-      (stream: Socket) =>
-        openSpawnerLink(stream, spawnerKey, instancePublicKey, { timeoutMs: NEVER_MS }),
-      (stream: Socket) => openOwnerLink(stream, owner, { timeoutMs: NEVER_MS }),
+      (stream: Socket) => openSpawner(stream, spawnerKey, instancePublicKey),
+      (stream: Socket) => openOwner(stream, owner),
     ];
     for (const open of openings) {
       const socket = await connect(port);

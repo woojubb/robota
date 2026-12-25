@@ -19,8 +19,8 @@ import type { Duplex } from 'node:stream';
 import { SPAWNER_EXCHANGE_REPLY_BYTES, startSpawnerExchange } from '@robota-sdk/agent-keyring';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { completeSpawnerPair, openSpawnerLink } from '../index.js';
-import { BINDING, NEVER_MS, connect } from './harness.js';
+import { completeSpawnerPair } from '../index.js';
+import { BINDING, NEVER_MS, connect, openSpawner } from './harness.js';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/pair-runtime.ts', import.meta.url));
 const PACKAGE_DIR = fileURLToPath(new URL('../../..', import.meta.url));
@@ -116,7 +116,7 @@ describe('the spawner pair between real processes', () => {
     });
     const { port } = await runtime.ready;
 
-    const client = await openSpawnerLink(await connect(port), spawnerKey, instancePublicKey);
+    const client = await openSpawner(await connect(port), spawnerKey, instancePublicKey);
     expect(client.standing).toBe('spawner');
     expect(client.binding).toEqual(BINDING);
     client.close();
