@@ -16,7 +16,7 @@ import {
   type TControlCommand,
 } from '../supervised-control-client.js';
 import { createSupervisedTestRoot, type ISupervisedTestRoot } from '../testing-supervised-root.js';
-import { FIXTURE_GENERATION, replyOf, startControlEndpoint, writeRegistration, type IControlEndpoint, type TControlAnswer } from '../testing-control-endpoint.js';
+import { FIXTURE_GENERATION, replyOf, startControlEndpoint, writeRegistration, type IControlEndpoint, type TControlAnswer } from '../testing/control-endpoint.js';
 import { steppedClock, type ISteppedClock } from './helpers/stepped-clock.js';
 
 const ID = '8bf9bc27-d773-4e88-b88f-f7a43e9eb1f4';

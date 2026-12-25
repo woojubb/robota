@@ -19,12 +19,12 @@ import type {
   TWorkspaceRootBrokerLauncher,
 } from './workspace-root-broker-process.js';
 
-export { replyOf, startControlEndpoint, writeRegistration } from './testing-control-endpoint.js';
+export { replyOf, startControlEndpoint, writeRegistration } from './testing/control-endpoint.js';
 export type {
   IControlEndpoint,
   IControlEndpointOptions,
   TControlAnswer,
-} from './testing-control-endpoint.js';
+} from './testing/control-endpoint.js';
 export { createSupervisedTestRoot } from './testing-supervised-root.js';
 export type { ISupervisedTestRoot } from './testing-supervised-root.js';
 

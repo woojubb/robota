@@ -3,8 +3,8 @@ import { rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 
-import { controlSocketPath, ensurePrivateDirectory, readRegisteredProcessStartTime, sessionDirectory } from './supervised-control-carrier.js';
-import { WindowsControlPipeServer, type IControlChannel } from './windows-control-pipe.js';
+import { controlSocketPath, ensurePrivateDirectory, readRegisteredProcessStartTime, sessionDirectory } from '../supervised-control-carrier.js';
+import { WindowsControlPipeServer, type IControlChannel } from '../windows-control-pipe.js';
 
 export const FIXTURE_GENERATION = 'AAAAAAAAAAAAAAAAAAAAAA';
 
