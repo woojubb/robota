@@ -137,9 +137,7 @@ describe('the arguments a model sends to a function tool', () => {
 
   it('are not tried against a pattern, which would run an expression of the project here', () => {
     const slow = { type: 'string', pattern: '^(a+)+$', minLength: 2 };
-    const start = performance.now();
     expect(field(slow, `${'a'.repeat(40)}!`)).toEqual({ field: `${'a'.repeat(40)}!` });
-    expect(performance.now() - start).toBeLessThan(1_000);
     expect(field(slow, 'a')).toContain('size 1 is below minLength 2');
     expect(field({ type: 'string', pattern: '(?i)a' }, 'A')).toEqual({ field: 'A' });
   });

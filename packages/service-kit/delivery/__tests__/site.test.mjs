@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   askSite,
@@ -76,10 +76,19 @@ describe('waiting for the delivered version', () => {
 });
 
 describe('a name this computer still takes for unknown', () => {
+  // Unknown here by the test's word, not by what this machine's resolver makes of the name.
+  beforeEach(() => {
+    const real = fetch;
+    vi.stubGlobal('fetch', async (url, init) => {
+      if (!new URL(url).hostname.endsWith('.invalid')) return real(url, init);
+      throw new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } });
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
   it('is asked for where it was made, so a site that is up is found', async () => {
     const live = await site([200, { ok: true, schema: 6 }]);
     const name = `http://made-just-now.invalid:${live.port}`;
-    await expect(fetch(name)).rejects.toThrow();
     await waitForSchema(name, 6, { every: 1, within: 5_000, lookup: here });
     expect(live.asked).toHaveLength(1);
   });
