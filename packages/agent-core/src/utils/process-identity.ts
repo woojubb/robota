@@ -85,23 +85,28 @@ export function readProcessStartTime(
   return readProcStartTime(pid);
 }
 
-/** The identity of the machine's current boot, or undefined where the platform offers none. */
-export function readBootId(platform: string = process.platform): string | undefined {
+/**
+ * The identity of the machine's current boot, or undefined where the platform offers none. macOS has
+ * no `/proc`; `sysctl` supplies it there.
+ */
+export function readBootId(
+  platform: string = process.platform,
+  runSysctl: () => string = () =>
+    execFileSync(
+      '/usr/sbin/sysctl',
+      ['-n', 'kern.bootsessionuuid'],
+      withChildSession({
+        encoding: 'utf8',
+        timeout: PROBE_TIMEOUT_MS,
+        maxBuffer: 128,
+        env: { LC_ALL: 'C' },
+      }),
+    ),
+): string | undefined {
   try {
     let bootId = '';
     if (platform === 'linux') bootId = readFileSync('/proc/sys/kernel/random/boot_id', 'utf8');
-    if (platform === 'darwin') {
-      bootId = execFileSync(
-        '/usr/sbin/sysctl',
-        ['-n', 'kern.bootsessionuuid'],
-        withChildSession({
-          encoding: 'utf8',
-          timeout: PROBE_TIMEOUT_MS,
-          maxBuffer: 128,
-          env: { LC_ALL: 'C' },
-        }),
-      );
-    }
+    if (platform === 'darwin') bootId = runSysctl();
     return bootId.trim() === '' ? undefined : bootId.trim();
   } catch {
     // allow-fallback: an unreadable boot id is an unknown boot, never a guessed one.
