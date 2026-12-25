@@ -1,11 +1,18 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
-import { createConnection, createServer, type Socket } from 'node:net';
+import { once } from 'node:events';
+import { chmodSync, existsSync, mkdirSync, symlinkSync } from 'node:fs';
+import { createConnection } from 'node:net';
 import { join } from 'node:path';
 
-import { stopSupervisedSession } from '@robota-sdk/agent-local-host';
-import { createSupervisedTestRoot } from '@robota-sdk/agent-local-host/testing';
+import {
+  controlSocketPath, ensurePrivateDirectory, readRegisteredProcessStartTime, stopSupervisedSession,
+  type IControlChannel,
+} from '@robota-sdk/agent-local-host';
+import {
+  createSupervisedTestRoot, startControlEndpoint, writeRegistration, type IControlEndpoint,
+} from '@robota-sdk/agent-local-host/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { askControl, connectToControl, generationOf } from './control-client.js';
 import {
   getVerifiedSupervisedPr,
   linkSupervisedPr,
@@ -19,8 +26,12 @@ import {
 const ID = '8bf9bc27-d773-4e88-b88f-f7a43e9eb1f4';
 const INCOMPLETE_ID = 'fe2c7f72-ecb3-4a05-9bb1-2563ec80e615';
 
-function generationOf(root: string): unknown {
-  return (JSON.parse(readFileSync(join(root, ID, 'state.json'), 'utf8')) as { generation?: unknown }).generation;
+/** Registers this process, which runs, under an id whose control endpoint is not there. */
+function registerWithoutEndpoint(root: string): void {
+  ensurePrivateDirectory(root);
+  writeRegistration(root, ID, {
+    id: ID, pid: process.pid, startedAt: readRegisteredProcessStartTime(process.pid), generation: 'A'.repeat(22),
+  });
 }
 
 describe('supervised session control', () => {
@@ -120,33 +131,26 @@ describe('supervised session control', () => {
   async function startSilentControl(): Promise<{
     root: string;
     /** Settles with the connection that carried the first request. */
-    asked: Promise<Socket>;
+    asked: Promise<IControlChannel>;
     close: () => Promise<void>;
   }> {
     const { root, remove } = createSupervisedTestRoot();
-    const control = await startSupervisedControl({
-      id: ID,
-      onStop: () => undefined,
+    let sawRequest: (connection: IControlChannel) => void = () => undefined;
+    const asked = new Promise<IControlChannel>((resolve) => { sawRequest = resolve; });
+    ensurePrivateDirectory(root);
+    const silent: IControlEndpoint = await startControlEndpoint({
       root,
+      id: ID,
+      answer: () => {
+        sawRequest(silent.connections[0]!);
+        return new Promise(() => undefined);
+      },
     });
-    const socketName = readdirSync(root).find((name) => name.endsWith('.sock'))!;
-    const socketPath = join(root, socketName);
-    rmSync(socketPath);
-    const accepted: Socket[] = [];
-    let sawRequest: (socket: Socket) => void = () => undefined;
-    const asked = new Promise<Socket>((resolve) => { sawRequest = resolve; });
-    const silent = createServer((socket) => {
-      accepted.push(socket);
-      socket.once('data', () => sawRequest(socket));
-    });
-    await new Promise<void>((resolve) => silent.listen(socketPath, resolve));
     return {
       root,
       asked,
       close: async () => {
-        for (const socket of accepted) socket.destroy();
-        await new Promise<void>((resolve) => silent.close(() => resolve()));
-        await control.close();
+        await silent.close();
         remove();
       },
     };
@@ -315,17 +319,8 @@ describe('supervised session control', () => {
 
   it('keeps activity unknown when the live process control reply cannot be verified', async () => {
     const { root, remove } = createSupervisedTestRoot();
-    const control = await startSupervisedControl({
-      id: ID,
-      onStop: () => undefined,
-      root,
-      observe: {
-        activity: () => 'working',
-      },
-    });
     try {
-      const socketName = readdirSync(root).find((name) => name.endsWith('.sock'));
-      rmSync(join(root, socketName!));
+      registerWithoutEndpoint(root);
       expect(await listSupervisedSessions(root)).toEqual([
         { id: ID, liveness: 'alive', control: 'unavailable', activity: 'unknown' },
       ]);
@@ -333,7 +328,6 @@ describe('supervised session control', () => {
         { id: ID, liveness: 'alive', control: 'unavailable', activity: 'unknown' },
       ]);
     } finally {
-      await control.close();
       remove();
     }
   });
@@ -359,8 +353,8 @@ describe('supervised session control', () => {
       expect(await listSupervisedSessions(root, undefined, { includeCwd: true })).toEqual([{ ...row, cwd: project }]);
       expect(await listSupervisedSessions(root, undefined, { cwd: other })).toEqual([]);
       expect(JSON.stringify(await listSupervisedSessions(root))).not.toContain(project);
-      const socketName = readdirSync(root).find((name) => name.endsWith('.sock'))!;
-      rmSync(join(root, socketName));
+      await control.close();
+      registerWithoutEndpoint(root);
       expect(await listSupervisedSessions(root, undefined, { cwd: project })).toEqual([]);
       expect(await listSupervisedSessions(root)).toEqual([
         { id: ID, liveness: 'alive', control: 'unavailable', activity: 'unknown' },
@@ -388,12 +382,8 @@ describe('supervised session control', () => {
       ]);
       await expect(stopSupervisedSession('../escape', root)).rejects.toThrow(/invalid/i);
       expect(stop).not.toHaveBeenCalled();
-      const socketName = readdirSync(root).find((name) => name.endsWith('.sock'));
-      const client = createConnection(join(root, socketName!));
-      await new Promise<void>((resolve) => client.once('connect', resolve));
-      client.write(`${JSON.stringify({ command: 'stop', id: ID, generation: generationOf(root) })}\n`);
-      await new Promise<void>((resolve) => client.once('data', () => resolve()));
-      client.destroy();
+      expect(await askControl(root, ID, { command: 'stop', id: ID, generation: generationOf(root, ID) }))
+        .toHaveProperty('status', 'stopping');
       await stopped;
       expect(stop).toHaveBeenCalledTimes(1);
       expect(await listSupervisedSessions(root)).toEqual([]);
@@ -416,7 +406,7 @@ describe('supervised session control', () => {
       })).rejects.toThrow(/private/i);
 
       const linked = join(scratch, 'linked');
-      symlinkSync(unsafe, linked);
+      symlinkSync(unsafe, linked, 'junction');
       await expect(startSupervisedControl({
         id: ID,
         onStop: () => undefined,
@@ -427,20 +417,19 @@ describe('supervised session control', () => {
     }
   });
 
-  it('does not let a half-open control client block supervisor shutdown', async () => {
+  // A Windows pipe closes as a whole: no client of one is left half-open.
+  it.skipIf(process.platform === 'win32')('does not let a half-open control client block supervisor shutdown', async () => {
     const { root, remove } = createSupervisedTestRoot();
     const control = await startSupervisedControl({
       id: ID,
       onStop: () => undefined,
       root,
     });
-    const socketName = readdirSync(root).find((name) => name.endsWith('.sock'));
-    expect(socketName).toBeDefined();
-    const client = createConnection({ path: join(root, socketName!), allowHalfOpen: true });
+    const client = createConnection({ path: controlSocketPath(root, ID), allowHalfOpen: true });
     try {
-      await new Promise<void>((resolve) => client.once('connect', resolve));
-      client.write(`${JSON.stringify({ command: 'status', id: ID, generation: generationOf(root) })}\n`);
-      await new Promise<void>((resolve) => client.once('data', () => resolve()));
+      await once(client, 'connect');
+      client.write(`${JSON.stringify({ command: 'status', id: ID, generation: generationOf(root, ID) })}\n`);
+      await once(client, 'data');
       expect(client.writable).toBe(true);
       await expect(control.close()).resolves.toBeUndefined();
     } finally {
@@ -481,15 +470,13 @@ describe('supervised session control', () => {
       onStop: () => undefined,
       root,
     });
-    const socketName = readdirSync(root).find((name) => name.endsWith('.sock'));
     try {
-      await Promise.all(Array.from({ length: 16 }, async () => {
-        const client = createConnection(join(root, socketName!));
-        client.on('error', () => undefined);
-        await new Promise<void>((resolve) => client.once('connect', resolve));
-        client.write(`${JSON.stringify({ command: 'status', id: ID, generation: generationOf(root) })}\n`);
+      const clients: IControlChannel[] = [];
+      while (clients.length < 16) clients.push(await connectToControl(root, ID));
+      for (const client of clients) {
+        client.write(`${JSON.stringify({ command: 'status', id: ID, generation: generationOf(root, ID) })}\n`);
         client.destroy();
-      }));
+      }
       expect(await listSupervisedSessions(root)).toEqual([
         { id: ID, liveness: 'alive', control: 'available', activity: 'unknown' },
       ]);
@@ -499,7 +486,8 @@ describe('supervised session control', () => {
     }
   });
 
-  it('refuses an overlong macOS socket path without publishing a false session', async () => {
+  // Windows names its pipe by a digest of the path, so no directory is too deep for one.
+  it.skipIf(process.platform === 'win32')('refuses an overlong macOS socket path without publishing a false session', async () => {
     const { scratch, remove } = createSupervisedTestRoot();
     const root = join(scratch, 'x'.repeat(85));
     try {

@@ -23,6 +23,7 @@ vi.mock('../supervised-session-control.js', async (importOriginal) => ({
 
 import { launchSupervisedSession } from '../supervised-session-launch.js';
 import { runPreparsedCliCommand } from '../../startup/preparsed-command-routing.js';
+import { stopTestWorkspaceBroker } from '../../__tests__/helpers/approve-test-workspace.js';
 
 async function route(
   argv: readonly string[],
@@ -55,11 +56,16 @@ async function route(
   } finally {
     stdout.mockRestore();
     stderr.mockRestore();
+    await stopTestWorkspaceBroker(createTestProductRuntime());
     vi.unstubAllEnvs();
     process.exitCode = previousExitCode;
     rmSync(scratch, { recursive: true, force: true });
   }
 }
+
+/** Where this product looks for a project's settings, in the spelling its notice has. */
+const projectSettings = (): string[] =>
+  createTestProductRuntime().layout.projectSettingsPaths.map(({ relativePath }) => relativePath);
 
 describe('test-product daemon start in an untrusted workspace', () => {
   it('reports ignored project settings for a plain new daemon outside Git', async () => {
@@ -67,7 +73,7 @@ describe('test-product daemon start in an untrusted workspace', () => {
     expect(result.code).toBe(0);
     expect(result.out).toContain('"id":"synthetic-session"');
     expect(result.err).toContain('Restricted workspace mode');
-    expect(result.err).toContain('.test-product/settings.json');
+    for (const path of projectSettings()) expect(result.err).toContain(path);
     expect(launchSupervisedSession).toHaveBeenCalledWith(
       expect.any(String),
       expect.not.objectContaining({ restricted: true }),
@@ -79,7 +85,7 @@ describe('test-product daemon start in an untrusted workspace', () => {
     expect(result.code).not.toBe(1);
     expect(result.out).toContain('Supervised session: synthetic-session');
     expect(result.err).toContain('Restricted workspace mode');
-    expect(result.err).toContain('.test-product/settings.json');
+    for (const path of projectSettings()) expect(result.err).toContain(path);
     expect(launchSupervisedSession).toHaveBeenCalledWith(
       expect.any(String),
       expect.not.objectContaining({ restricted: true }),
@@ -89,8 +95,7 @@ describe('test-product daemon start in an untrusted workspace', () => {
     const flags = command === 'daemon' ? ['--json'] : ['--background'];
     const result = await route(['start', ...flags, '--restricted-workspace'], command);
     expect(result.err).toContain('Restricted workspace mode');
-    expect(result.err).toContain('.test-product/settings.json');
-    expect(result.err).toContain('.claude/settings.local.json');
+    for (const path of projectSettings()) expect(result.err).toContain(path);
   });
 
   it('is refused before anything is launched', async () => {

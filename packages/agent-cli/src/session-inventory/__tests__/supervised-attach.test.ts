@@ -1,5 +1,4 @@
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
-import { createConnection, type Socket } from 'node:net';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -8,7 +7,8 @@ import { InteractiveSession, SessionChangeRefusal } from '@robota-sdk/agent-fram
 import { MAX_INBOUND_FRAME_BYTES } from '@robota-sdk/agent-transport';
 import { describe, expect, it, vi } from 'vitest';
 
-import { MAX_ATTACHED_SURFACES } from '@robota-sdk/agent-local-host';
+import { MAX_ATTACHED_SURFACES, type IControlChannel } from '@robota-sdk/agent-local-host';
+import { connectToControl, generationOf } from './control-client.js';
 import {
   listSupervisedExternalEvents,
   revokeSupervisedExternalEventGrant,
@@ -49,7 +49,7 @@ function runtime(run: () => Promise<string>): Record<string, unknown> {
 }
 
 /** Resolves once `condition` holds, looking again after each chunk; a socket that closes first ends the wait. */
-function fromSocket(socket: Socket, condition: () => boolean, failure: () => string): Promise<void> {
+function fromSocket(socket: IControlChannel, condition: () => boolean, failure: () => string): Promise<void> {
   return new Promise((resolve, reject) => {
     const finish = (): void => {
       socket.off('data', look);
@@ -72,7 +72,7 @@ function fromSocket(socket: Socket, condition: () => boolean, failure: () => str
 }
 
 interface IClient {
-  readonly socket: Socket;
+  readonly socket: IControlChannel;
   readonly frames: TServerMessage[];
   readonly closed: Promise<void>;
   send(frame: unknown): void;
@@ -84,11 +84,8 @@ async function handshake(
   frame: Record<string, unknown>,
   pipelined = '',
 ): Promise<{ reply: Record<string, unknown>; client: IClient }> {
-  const socketName = readdirSync(root).find((name) => name.endsWith('.sock'))!;
-  const socket = createConnection(join(root, socketName));
-  socket.on('error', () => undefined);
+  const socket = await connectToControl(root, ID);
   const closed = new Promise<void>((resolve) => socket.once('close', () => resolve()));
-  await new Promise<void>((resolve) => socket.once('connect', resolve));
   socket.setEncoding('utf8');
   const frames: TServerMessage[] = [];
   let buffered = '';
@@ -125,10 +122,6 @@ async function handshake(
     },
   };
   return { reply: reply ?? {}, client };
-}
-
-function generationOf(root: string): string {
-  return String((JSON.parse(readFileSync(join(root, ID, 'state.json'), 'utf8')) as { generation?: unknown }).generation);
 }
 
 function binderOf(
@@ -193,7 +186,7 @@ async function withTarget(
     });
     const attach = (mode: 'drive' | 'observe', extra: Record<string, unknown> = {}, pipelined = '') =>
       handshake(
-        root, { command: 'attach', id: ID, generation: generationOf(root), mode, protocol: 1, ...extra },
+        root, { command: 'attach', id: ID, generation: generationOf(root, ID), mode, protocol: 1, ...extra },
         pipelined,
       );
     await run({ root, session, registry, attach, closeControl: () => control!.close() });
@@ -206,7 +199,7 @@ async function withTarget(
 describe('supervised attach carrier', () => {
   it('refuses a handshake with another generation, mode, protocol or id without revealing the generation', async () => {
     await withTarget('rs-a1-', async ({ root, attach }) => {
-      const generation = generationOf(root);
+      const generation = generationOf(root, ID);
       const stale = await handshake(root, { command: 'attach', id: ID, generation: 'A'.repeat(22), mode: 'drive', protocol: 1 });
       expect(stale.reply).toEqual({ id: ID, status: 'refused', reason: 'stale-generation' });
       await stale.client.closed;
@@ -260,7 +253,7 @@ describe('supervised attach carrier', () => {
   it('attributes a submitted turn to the server-assigned driver, never a client-sent one', async () => {
     await withTarget('rs-a4-', async ({ root, session, attach }) => {
       const { reply, client } = await attach('drive', { driverId: 'owner' });
-      expect(reply).toEqual({ id: ID, status: 'attached', driverId: 'attach:1', generation: generationOf(root) });
+      expect(reply).toEqual({ id: ID, status: 'attached', driverId: 'attach:1', generation: generationOf(root, ID) });
       client.send({ type: 'submit', prompt: 'hello', driverId: 'owner' });
       const complete = await client.waitFor('complete');
       expect(complete.driverId).toBe('attach:1');
@@ -285,15 +278,12 @@ describe('supervised attach carrier', () => {
 
   it('keeps a multi-byte character whole when the first frame is cut inside it, behind the handshake line', async () => {
     await withTarget('rs-mb-', async ({ root, session }) => {
-      const socketName = readdirSync(root).find((name) => name.endsWith('.sock'))!;
-      const socket = createConnection(join(root, socketName));
-      socket.on('error', () => undefined);
-      await new Promise<void>((resolve) => socket.once('connect', resolve));
+      const socket = await connectToControl(root, ID);
       let received = '';
       socket.setEncoding('utf8');
       socket.on('data', (chunk: string) => { received += chunk; });
       const line = `${JSON.stringify({
-        command: 'attach', id: ID, generation: generationOf(root), mode: 'drive', protocol: 1,
+        command: 'attach', id: ID, generation: generationOf(root, ID), mode: 'drive', protocol: 1,
       })}\n`;
       const submit = Buffer.from(`${JSON.stringify({ type: 'submit', prompt: 'caf\u00e9 au lait' })}\n`);
       // The first byte of the two-byte \u00e9 is the last this write carries.
@@ -433,7 +423,7 @@ describe('supervised attach carrier', () => {
       expect((await listSupervisedExternalEvents(ID, root)).map((grant) => grant.state)).toEqual(['open']);
       await expect(revokeSupervisedExternalEventGrant(ID, 'ci', root, 'A'.repeat(22))).rejects.toThrow(/changed/i);
       expect(revoked).toEqual([]);
-      await revokeSupervisedExternalEventGrant(ID, 'ci', root, generationOf(root));
+      await revokeSupervisedExternalEventGrant(ID, 'ci', root, generationOf(root, ID));
       expect(revoked).toEqual(['ci']);
       client.send({ type: 'get-executing' });
       expect(await client.waitFor('executing')).toEqual({ type: 'executing', executing: false });

@@ -10,11 +10,12 @@
  * store elsewhere (project writes are Linux-only); the CLI composes whichever applies.
  */
 
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
+import { canonicalDirectory } from '@robota-sdk/agent-local-host';
 import { holdProcessMarker, leaveProcessMarker } from '@robota-sdk/agent-os/node-lock/testing';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 import { createNodeHostSessionStore } from '@robota-sdk/agent-framework/node';
@@ -34,7 +35,7 @@ import { createTrustedWorkspaceProjectAccess } from '../helpers/trusted-workspac
 import type { IScriptedProvider } from '@robota-sdk/agent-core/testing';
 import type { IProviderDefinition } from '@robota-sdk/agent-core';
 
-const TMP_BASE = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-held-resume-')));
+const TMP_BASE = canonicalDirectory(mkdtempSync(join(tmpdir(), 'test-product-held-resume-')));
 const ORIGINAL_ARGV = process.argv;
 const ORIGINAL_HOME = process.env.HOME;
 const HELD_ID = 'session_held_elsewhere';

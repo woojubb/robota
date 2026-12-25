@@ -146,6 +146,18 @@ function readLine(
   });
 }
 
+/** Settles once this end is closed: a Windows pipe keeps its name for as long as either end is open. */
+function closeConnection(socket: IControlChannel): Promise<void> {
+  return new Promise((resolve) => {
+    if (socket.closed) {
+      resolve();
+      return;
+    }
+    socket.once('close', () => resolve());
+    socket.destroy();
+  });
+}
+
 /** The request line's own keys: a field carrying one would replace the bound value on the wire. */
 const BOUND_REQUEST_KEYS: ReadonlySet<string> = new Set(['command', 'id', 'generation']);
 
@@ -197,7 +209,7 @@ export async function requestSupervisedControl(
     return response;
   } finally {
     signal?.removeEventListener('abort', onAbort);
-    socket.destroy();
+    await closeConnection(socket);
   }
 }
 
