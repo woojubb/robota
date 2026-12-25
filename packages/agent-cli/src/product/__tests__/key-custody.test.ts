@@ -32,10 +32,12 @@ import type { ITerminalHandoffHost } from '../../remote-control/operator-approva
 import type { IKeyring } from '@robota-sdk/agent-keyring';
 import type { IAttachedSessionConnection, ITuiCliAdapter, TUserReadRequest } from '@robota-sdk/agent-ui-terminal';
 
-// The UI renderer writes its frames as they happen only outside CI and to a terminal, and reads the
-// former when it is imported. The fixture below follows those frames, so it states both itself.
+// The UI renderer writes its frames as they happen only outside CI and to a terminal, wraps them at
+// the terminal's width, and reads the CI variables when it is imported. The fixture below follows
+// those frames, so it states all of that itself.
 vi.hoisted(() => {
   vi.stubEnv('CI', 'false');
+  vi.stubEnv('CONTINUOUS_INTEGRATION', 'false');
 });
 
 let userRead: TUserReadRequest | undefined;
@@ -49,8 +51,11 @@ beforeAll(async () => {
   if (!originalStdin) throw new Error('Cannot replace stdin for the terminal fixture.');
   const input = Object.assign(new PassThrough(), { isTTY: true, setRawMode() { return this; } });
   Object.defineProperty(process, 'stdin', { configurable: true, value: input });
-  const stdoutIsTty = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY');
-  Object.defineProperty(process.stdout, 'isTTY', { configurable: true, value: true });
+  const terminal = Object.entries({ isTTY: true, columns: 100, rows: 40 }).map(([name, value]) => {
+    const original = Object.getOwnPropertyDescriptor(process.stdout, name);
+    Object.defineProperty(process.stdout, name, { configurable: true, value });
+    return { name, original };
+  });
   // Each step of the fixture is something the UI itself does: it subscribes, writes a frame, asks.
   let subscribed!: () => void;
   const listening = new Promise<void>((resolve) => { subscribed = resolve; });
@@ -107,8 +112,10 @@ beforeAll(async () => {
       await rendered;
     } finally {
       output.mockRestore();
-      if (stdoutIsTty) Object.defineProperty(process.stdout, 'isTTY', stdoutIsTty);
-      else Reflect.deleteProperty(process.stdout, 'isTTY');
+      for (const { name, original } of terminal) {
+        if (original) Object.defineProperty(process.stdout, name, original);
+        else Reflect.deleteProperty(process.stdout, name);
+      }
       Object.defineProperty(process, 'stdin', originalStdin);
       input.destroy();
     }
