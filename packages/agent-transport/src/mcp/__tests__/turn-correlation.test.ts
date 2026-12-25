@@ -24,9 +24,13 @@ import { createAgentMcpServer } from '../mcp-server.js';
 
 /**
  * A session that behaves the way the real one does: one turn at a time, later submissions queued,
- * and every turn answered with the text it was given so a crossed answer is visible by name.
+ * and every turn answered with the text it was given so a crossed answer is visible by name. No turn
+ * ends before `work` is done; `submitted` hears how many submissions there have been.
  */
-function createQueueingSession() {
+function createQueueingSession(
+  work: Promise<void> = Promise.resolve(),
+  submitted?: (count: number) => void,
+) {
   const listeners = new Map<string, Set<(data: unknown) => void>>();
   const emit = (event: string, data: unknown): void => {
     for (const handler of [...(listeners.get(event) ?? [])]) handler(data);
@@ -48,7 +52,7 @@ function createQueueingSession() {
       return;
     }
     running = true;
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await work;
     const result = { success: true, response: `answer to ${next.prompt}` };
     // Both are emitted: the session-global event (what every attached surface still sees) AND the
     // settling of this submission's own handle. Keeping the event is what lets the case tell the two
@@ -71,6 +75,7 @@ function createQueueingSession() {
       });
       queue.push({ prompt: input, turnId, settle });
       if (!running) void runNext();
+      submitted?.(minted);
       return { turnId, completed };
     },
     listRuntimeTools: async () => [],
@@ -109,12 +114,23 @@ function textOf(result: unknown): string {
 
 describe('an MCP submit is answered by its own turn', () => {
   it('does not hand one turn’s answer to two callers', async () => {
-    const client = await connectedClient(createQueueingSession());
+    const work = Promise.withResolvers<void>();
+    const bothSubmitted = Promise.withResolvers<void>();
+    const client = await connectedClient(
+      createQueueingSession(work.promise, (count) => {
+        if (count === 2) bothSubmitted.resolve();
+      }),
+    );
 
-    const [first, second] = await Promise.all([
+    const answers = Promise.all([
       client.callTool({ name: 'agent_submit', arguments: { prompt: 'AAAA' } }),
       client.callTool({ name: 'agent_submit', arguments: { prompt: 'BBBB' } }),
     ]);
+    // The first turn ends while both callers wait for an answer.
+    await bothSubmitted.promise;
+    await client.listTools();
+    work.resolve();
+    const [first, second] = await answers;
 
     // The failure is not that an answer is missing — both calls return. It is that they return the
     // SAME answer, because both were listening to one session-global event.

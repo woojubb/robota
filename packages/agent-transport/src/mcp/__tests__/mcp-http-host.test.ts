@@ -1,4 +1,5 @@
 import { request as httpRequest } from 'node:http';
+import { Server } from 'node:net';
 
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { createTestInteractiveSession } from '@robota-sdk/agent-interface/session/testing';
@@ -164,13 +165,19 @@ describe('loopback MCP HTTP host', () => {
   });
 
   it('admits only one concurrent start, leaving no hidden listener after stop', async () => {
-    const session = fixture();
-    const host = createMcpHttpHost({ name: 'fixture-agent', version: '1', session });
-    const first = host.start();
-    await expect(host.start()).rejects.toThrow(/already started/);
-    const endpoint = await first;
-    await host.stop();
-    await expect(host.waitForClose()).resolves.toBeUndefined();
-    await expect(fetch(endpoint.url)).rejects.toThrow();
+    const listen = vi.spyOn(Server.prototype, 'listen');
+    try {
+      const session = fixture();
+      const host = createMcpHttpHost({ name: 'fixture-agent', version: '1', session });
+      const first = host.start();
+      await expect(host.start()).rejects.toThrow(/already started/);
+      await first;
+      await host.stop();
+      await expect(host.waitForClose()).resolves.toBeUndefined();
+      const servers = listen.mock.contexts as Server[];
+      expect(servers.map((server) => server.listening)).toEqual([false]);
+    } finally {
+      listen.mockRestore();
+    }
   });
 });
