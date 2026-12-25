@@ -13,7 +13,8 @@ import { TestTerminal } from '../helpers/terminal.js';
 
 /**
  * Installs the packed CLI as a user does, from the npm registry, so its answer is about what the
- * registry serves today. It belongs to the acceptance of a release and is left out of the change checks.
+ * registry serves today and not only about this source. No job runs it; run it on a built CLI, by hand,
+ * when the React of the CLI or of its terminal UI changes: `test:bin react-identity`.
  */
 it.each(['19.2.7', '19.3.1'])(
   'starts an installed interactive CLI alongside a web UI using React %s',
