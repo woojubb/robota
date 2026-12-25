@@ -10,4 +10,6 @@ The second file writes as it is, for a program. Examples are the JSON of `usage 
 
 Some names are shown whole, for example the folder and the sources of a trust decision, the machine that `session release` or `secure migrate` names, and the MCP server in the notice that a scope is missing. A character in them that cannot be seen for what it is, be it a control character, one that shows as nothing, or a space other than the plain one, is written out as in `<U+001B>`, and so is the `<` of a `<U+` that the name itself holds.
 
-This says nothing of what other code prints in the same process: a library, Node itself for a warning of the process or a crash, or the launcher when the CLI does not load. The exit codes are the same.
+This says nothing of what other code prints in the same process: a library, Node itself for a warning of the process or a crash, or the launcher when the CLI does not load.
+
+The exit codes are the same but for one: Ctrl-C or Ctrl-D at the question of `doctor --repair` ends with 1 and says so. It ended with 0 without a word.

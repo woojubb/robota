@@ -26,8 +26,8 @@
  * - what Node prints itself, such as the line it makes of a warning of the process, or a crash;
  * - `bin/agent.cjs` and the version check a build puts in front of the bundle, which run before this;
  * - the output of a child that was given the streams of this process;
- * - a descriptor of the terminal under a name or in an option, or a write to `process.stdin`, which on
- *   a terminal leads there as well;
+ * - a descriptor of the terminal under a name or in an option, its path, or a write to `process.stdin`,
+ *   which on a terminal leads there as well;
  * - a module loaded under a name that is made at run time.
  */
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -46,7 +46,7 @@ const TEST_FILE = /\.test\.[cm]?[jt]sx?$/u;
 /** What a file may read of a stream without writing to it. */
 const STREAM_STATE: ReadonlySet<string> = new Set(['isTTY', 'columns', 'rows', 'writableLength']);
 /** The calls that follow its events; they answer with the stream, so nothing may take the answer. */
-const STREAM_EVENTS: ReadonlySet<string> = new Set(['on', 'once', 'off']);
+const STREAM_EVENTS: ReadonlySet<string> = new Set(['on', 'once', 'off', 'removeListener']);
 /** What of `process` prints on stderr besides the stream. */
 const PROCESS_PRINTS: ReadonlySet<string> = new Set(['emitWarning', '_rawDebug']);
 /** The names that lead to a terminal stream wherever they stand. */
@@ -211,6 +211,14 @@ function waysAround(file: string, source: string): string[] {
       if (role === 'binding') report(node, `names something of its own ${node.text}`);
       if (role === undefined) readName(node);
     }
+    // The older name of `globalThis`, which is an ordinary name too: only what is taken from it tells.
+    if (
+      ts.isPropertyAccessExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === 'global' &&
+      WATCHED.has(node.name.text)
+    )
+      report(node, `takes ${node.name.text} from global`);
     ts.forEachChild(node, visit);
   };
   visit(root);
@@ -262,6 +270,8 @@ describe('the product source of this package writes to a terminal stream through
     ['(process as NodeJS.Process).stdout.write(text);', 'takes process other than'],
     ['globalThis.process.stdout.write(text);', 'takes process from globalThis'],
     ['globalThis.console.log(text);', 'takes console from globalThis'],
+    ['global.process.stdout.write(text);', 'takes process from global'],
+    ['global.console.log(text);', 'takes console from global'],
     ["globalThis['process'].stdout.write(text);", 'takes globalThis other than'],
     ['const { process: self } = globalThis;', 'takes globalThis other than'],
     ["import { stdout } from 'node:process';", 'takes process from a module'],
@@ -316,6 +326,7 @@ describe('the product source of this package writes to a terminal stream through
     'type TWrite = typeof process.stdout.write;\nlet self: typeof process;',
     "import type { WriteStream } from 'node:tty';\nimport { isatty, type WriteStream as Out } from 'node:tty';",
     "import type { Process } from 'node:process';",
+    'const global = layers.global;\nprint(global.settings);',
     'globalThis.fetch(url);\nconst call: typeof globalThis.fetch = fetch;',
     "import { writeSync } from 'node:fs';\nwriteSync(fd, bytes, 1, 2);\nwriteFileSync('1', text);",
     '// process.stdout.write(text)\nconst script = "process.stdout.write(\'ready\')";',

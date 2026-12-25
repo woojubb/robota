@@ -2,14 +2,14 @@
  * Three of the commands that quote a name from outside on stdout: their text comes without its control
  * sequence, and where the name stands in their JSON it is the exact one.
  */
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { withHoldReadClaim } from '@robota-sdk/agent-interface/session/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createTestProductRuntime } from './helpers/product-runtime.js';
+import { makeCanonicalTempDir } from './helpers/temporary-directory.js';
 import { runSessionListCommand } from '../session-inventory/session-list-command.js';
 import { createInventoryRuntime } from '../session-inventory/__tests__/product-runtime.js';
 import { runPreparsedCliCommand } from '../startup/preparsed-command-routing.js';
@@ -29,7 +29,7 @@ let home: string;
 let printed: string;
 
 beforeEach(() => {
-  home = realpathSync(mkdtempSync(join(tmpdir(), 'command-results-')));
+  home = makeCanonicalTempDir('command-results-');
   printed = '';
   vi.spyOn(process.stdout, 'write').mockImplementation((text) => ((printed += String(text)), true));
   vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
