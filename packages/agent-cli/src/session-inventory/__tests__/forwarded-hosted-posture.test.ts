@@ -11,6 +11,7 @@ import { completeSpawnerPair } from '@robota-sdk/agent-transport/link';
 import { expect, it } from 'vitest';
 
 import { createTestBinaryEnvironment } from '../../__tests__/helpers/product-runtime.js';
+import { NO_PAIR_DEADLINE } from '../../__tests__/helpers/start-deadline.js';
 
 it('cannot erase an initially hosted posture through forwarded IPC', async () => {
   const home = realpathSync(mkdtempSync(join(process.platform === 'win32' ? tmpdir() : realpathSync('/tmp'), 'hosted-fd-')));
@@ -20,6 +21,7 @@ it('cannot erase an initially hosted posture through forwarded IPC', async () =>
   const child = spawn(process.execPath, ['--import', tsx, '--conditions=product-source', fixture, '--serve', '--supervised-session-id', id, '--supervised-spawner-pair', '--supervised-forwarded-environment', '--restricted-workspace'], {
     cwd: home, env: createTestBinaryEnvironment(home, { PRODUCT_RUNTIME_POSTURE: 'hosted', PRODUCT_TELEMETRY_ENABLED: '0' }), stdio: ['ignore', 'pipe', 'pipe', 'ipc', 'pipe'],
   });
+  const closed = once(child, 'close');
   let stderr = '';
   let requested = false;
   child.stderr?.on('data', (part: Buffer) => { stderr += part.toString(); });
@@ -32,14 +34,18 @@ it('cannot erase an initially hosted posture through forwarded IPC', async () =>
   try {
     const pipe = child.stdio[4];
     if (!(pipe instanceof Duplex)) throw new Error('Missing spawner pipe');
-    const pair = await completeSpawnerPair(pipe);
+    const pair = await completeSpawnerPair(pipe, NO_PAIR_DEADLINE).catch(async (error: unknown) => {
+      await closed;
+      throw new Error(`Pair failed: ${stderr}`, { cause: error });
+    });
     pair.spawnerKey.wipe();
-    const [code] = await once(child, 'exit');
+    const [code] = await closed;
     expect(code).not.toBe(0);
     expect(requested).toBe(false);
     expect(stderr).toMatch(/hosted runtime admission refused/i);
   } finally {
-    if (child.exitCode === null && child.signalCode === null) { const exited = once(child, 'exit'); child.kill(); await exited; }
+    child.kill();
+    await closed;
     rmSync(home, { recursive: true, force: true });
   }
 }, 30_000);
@@ -58,6 +64,7 @@ it.each([
   const child = spawn(process.execPath, ['--import', tsx, '--conditions=product-source', fixture, '--serve', '--supervised-session-id', id, '--supervised-spawner-pair', '--supervised-forwarded-environment', '--restricted-workspace'], {
     cwd: home, env: createTestBinaryEnvironment(home, { PRODUCT_TELEMETRY_ENABLED: '0' }), stdio: ['ignore', 'pipe', 'pipe', 'ipc', 'pipe'],
   });
+  const closed = once(child, 'close');
   let stderr = '';
   let ready = false;
   child.stderr?.on('data', (part: Buffer) => { stderr += part.toString(); });
@@ -69,13 +76,17 @@ it.each([
   try {
     const pipe = child.stdio[4];
     if (!(pipe instanceof Duplex)) throw new Error('Missing spawner pipe');
-    const pair = await completeSpawnerPair(pipe);
+    const pair = await completeSpawnerPair(pipe, NO_PAIR_DEADLINE).catch(async (error: unknown) => {
+      await closed;
+      throw new Error(`Pair failed: ${stderr}`, { cause: error });
+    });
     pair.spawnerKey.wipe();
-    await once(child, 'exit');
+    await closed;
     expect(ready).toBe(false);
     expect(stderr).toMatch(/forwarded.*not admitted/i);
   } finally {
-    if (child.exitCode === null && child.signalCode === null) { const exited = once(child, 'exit'); child.kill(); await exited; }
+    child.kill();
+    await closed;
     rmSync(home, { recursive: true, force: true });
   }
 }, 30_000);

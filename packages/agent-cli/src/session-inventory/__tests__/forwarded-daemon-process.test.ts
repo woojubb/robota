@@ -22,19 +22,48 @@ import { completeSpawnerPair } from '@robota-sdk/agent-transport/link';
 import { afterEach, expect, it } from 'vitest';
 
 import { createTestBinaryEnvironment, createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { NO_PAIR_DEADLINE } from '../../__tests__/helpers/start-deadline.js';
 import { hostedFixture } from '../../hosted/__tests__/hosted-fixture.js';
 import { listSupervisedSessions, resolveSupervisedDirectory } from '../supervised-session-control.js';
 
 import type { ChildProcess } from 'node:child_process';
+import type { TServerMessage } from '@robota-sdk/agent-transport';
+import type { IRuntimeLinkClient } from '@robota-sdk/agent-transport/link';
 
 const fixture = fileURLToPath(new URL('../../testing/secure-runtime-entry.ts', import.meta.url));
 const recorder = new URL('../../testing/forward-spawn-recorder.mjs', import.meta.url).href;
 const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
 const execFileAsync = promisify(execFile);
 const roots: string[] = [];
-const children: ChildProcess[] = [];
+const children: Array<{ child: ChildProcess; closed: Promise<unknown[]> }> = [];
 const servers: Server[] = [];
 const brokers: Array<{ close(): Promise<void> }> = [];
+/** Listens for the child's end from the start, so a child that has already left is still heard. */
+function follow(child: ChildProcess): Promise<unknown[]> {
+  const closed = once(child, 'close');
+  children.push({ child, closed });
+  return closed;
+}
+
+/** The runtime's next frame that `accepts` takes; a link that closes first ends the wait. */
+function nextFrame(
+  link: IRuntimeLinkClient,
+  accepts: (message: TServerMessage) => boolean,
+  context: () => string,
+): Promise<TServerMessage> {
+  return new Promise((resolve, reject) => {
+    const off = link.session.onMessage((message) => {
+      if (!accepts(message)) return;
+      off();
+      resolve(message);
+    });
+    void link.closed.then(() => {
+      off();
+      reject(new Error(`The link closed first. ${context()}`));
+    });
+  });
+}
+
 async function trustWorkspace(runtime: ReturnType<typeof createTestProductRuntime>, root: string): Promise<void> {
   const endpoint = workspaceRootBrokerEndpoint(runtime.layout.userRoot);
   const directory = process.platform === 'win32' ? join(runtime.layout.userRoot, 'root-broker') : dirname(endpoint);
@@ -48,14 +77,11 @@ async function trustWorkspace(runtime: ReturnType<typeof createTestProductRuntim
 afterEach(async () => {
   for (const broker of brokers.splice(0)) await broker.close();
   for (const server of servers.splice(0)) await new Promise<void>((resolve) => server.close(() => resolve()));
-  for (const child of children.splice(0)) {
-    if (child.exitCode === null && child.signalCode === null) {
-      const exited = once(child, 'exit');
-      child.kill();
-      await exited;
-    }
+  for (const { child, closed } of children.splice(0)) {
+    child.kill();
+    await closed;
   }
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 25 });
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 it.each([false, true])('forwards the pair with project-local provider override: %s', async (projectOverride) => {
@@ -118,8 +144,7 @@ it.each([false, true])('forwards the pair with project-local provider override: 
   await trustWorkspace(runtime, root);
   telemetryRequests = 0;
   const child = spawn(process.execPath, ['--import', tsx, '--import', recorder, '--conditions=product-source', fixture, 'daemon', 'start', '--spawner-fd', '4', '--json'], { cwd: launchCwd, env, stdio: ['ignore', 'pipe', 'pipe', 'ipc', 'pipe'] });
-  children.push(child);
-  const closed = once(child, 'close');
+  const closed = follow(child);
   let stdout = '';
   let stderr = '';
   child.stdout?.on('data', (part: Buffer) => { stdout += part.toString(); });
@@ -127,7 +152,7 @@ it.each([false, true])('forwards the pair with project-local provider override: 
   const pipe = child.stdio[4];
   if (!(pipe instanceof Duplex)) throw new Error('Missing desktop spawner pair');
   let pair: Awaited<ReturnType<typeof completeSpawnerPair>>;
-  try { pair = await completeSpawnerPair(pipe); } catch (error) { throw new Error(`Pair failed: ${stderr}`, { cause: error }); }
+  try { pair = await completeSpawnerPair(pipe, NO_PAIR_DEADLINE); } catch (error) { throw new Error(`Pair failed: ${stderr}`, { cause: error }); }
   const [code] = await closed;
   expect(code, stderr).toBe(0);
   expect(stderr).toContain('TEST_FORWARD_FD_CLOSED');
@@ -143,28 +168,21 @@ it.each([false, true])('forwards the pair with project-local provider override: 
   const link = await openRegisteredSpawnerLink({ root: supervisedRoot, id: reply.id, generation: row.generation, ...pair });
   expect(link.standing).toBe('spawner');
   await link.control({ command: 'attach', fields: { mode: 'drive' } });
-  const received: unknown[] = [];
-  const complete = new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`Runtime did not complete: ${JSON.stringify(received)}; request: ${authorization}; stderr: ${stderr}`)), 15_000);
-    link.session.onMessage((message) => {
-      received.push(message);
-      if (message.type === 'complete') { clearTimeout(timer); resolve(); }
-      else if (message.type === 'error') { clearTimeout(timer); reject(new Error(`Runtime reported an error: ${JSON.stringify(message)}; request: ${authorization}; stderr: ${stderr}`)); }
-    });
-  });
+  const turnEnd = (): Promise<TServerMessage> =>
+    nextFrame(link, (message) => message.type === 'complete' || message.type === 'error', () => `request: ${authorization}; stderr: ${stderr}`);
+  const commandResult = async (requestId: string): Promise<{ success: boolean; message: string }> => {
+    const result = await nextFrame(link, (message) => message.type === 'command_result' && message.requestId === requestId, () => `stderr: ${stderr}`);
+    if (result.type !== 'command_result') throw new Error('The command did not answer.');
+    return result;
+  };
+  const complete = turnEnd();
   link.session.send({ type: 'submit', prompt: 'Hello from the desktop spawner' });
-  await complete;
+  expect(await complete, `request: ${authorization}; stderr: ${stderr}`).toMatchObject({ type: 'complete' });
   expect(authorization).toBe('Bearer owner-provider-key');
   failPrimary = true;
-  const fallbackComplete = new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('The configured fallback did not complete.')), 30_000);
-    link.session.onMessage((message) => {
-      if (message.type === 'complete') { clearTimeout(timer); resolve(); }
-      else if (message.type === 'error') { clearTimeout(timer); reject(new Error(`Fallback failed: ${JSON.stringify(message)}`)); }
-    });
-  });
+  const fallbackComplete = turnEnd();
   link.session.send({ type: 'submit', prompt: 'Exercise the configured fallback' });
-  await fallbackComplete;
+  expect(await fallbackComplete).toMatchObject({ type: 'complete' });
   expect(fallbackAuthorization).toBe('Bearer fallback-key');
   for (const [name, args, expectation] of [
     ['provider', 'switch unused', /reported.*UNSELECTED_PROVIDER_REF.*set.*not forwarded/i],
@@ -173,12 +191,7 @@ it.each([false, true])('forwards the pair with project-local provider override: 
     ['model', 'missing-model', /did not report.*MISSING_PROVIDER_REF.*as set/i],
   ] as const) {
     const requestId = `switch-${name}-${args}`;
-    const command = new Promise<{ success: boolean; message: string }>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('The provider switch did not answer.')), 10_000);
-      link.session.onMessage((message) => {
-        if (message.type === 'command_result' && message.requestId === requestId) { clearTimeout(timer); resolve(message); }
-      });
-    });
+    const command = commandResult(requestId);
     link.session.send({ type: 'command', name, args, requestId });
     const result = await command;
     expect(result.success).toBe(false);
@@ -187,12 +200,7 @@ it.each([false, true])('forwards the pair with project-local provider override: 
     expect(result.message).toMatch(/currentProvider.*stop.*start/i);
   }
   expect(JSON.parse(readFileSync(runtime.layout.userPaths.settings, 'utf8')).currentProvider).toBe('openai');
-  const switchBackup = new Promise<{ success: boolean; message: string }>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('The admitted provider switch did not answer.')), 10_000);
-    link.session.onMessage((message) => {
-      if (message.type === 'command_result' && message.requestId === 'switch-backup') { clearTimeout(timer); resolve(message); }
-    });
-  });
+  const switchBackup = commandResult('switch-backup');
   link.session.send({ type: 'command', name: 'provider', args: 'switch backup', requestId: 'switch-backup' });
   expect((await switchBackup).success).toBe(true);
   if (process.platform !== 'win32') {
@@ -205,8 +213,10 @@ it.each([false, true])('forwards the pair with project-local provider override: 
     expect(launcherGit).not.toContain(`${child.pid} present`);
     expect(runtimeGit).not.toContain(`${registration.pid} present`);
   }
-  await execFileAsync(process.execPath, ['--import', tsx, '--conditions=product-source', fixture, 'session', 'stop', reply.id],
-    { cwd: root, env, timeout: 30_000 });
+  const stop = execFileAsync(process.execPath, ['--import', tsx, '--conditions=product-source', fixture, 'session', 'stop', reply.id],
+    { cwd: root, env });
+  void follow(stop.child);
+  await stop;
   expect(telemetryRequests).toBe(0);
   link.close();
   pair.spawnerKey.wipe();
@@ -220,15 +230,18 @@ it('refuses untrusted project startup after forwarding without granting trust', 
   const env = createTestBinaryEnvironment(root, { PRODUCT_TELEMETRY_ENABLED: '0' });
   const runtime = createTestProductRuntime('test-product', env);
   const child = spawn(process.execPath, ['--import', tsx, '--import', recorder, '--conditions=product-source', fixture, 'daemon', 'start', '--spawner-fd=4', '--json'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe', 'ipc', 'pipe'] });
-  children.push(child);
+  const closed = follow(child);
   let stdout = '';
   let stderr = '';
   child.stdout?.on('data', (part: Buffer) => { stdout += part.toString(); });
   child.stderr?.on('data', (part: Buffer) => { stderr += part.toString(); });
   const pipe = child.stdio[4];
   if (!(pipe instanceof Duplex)) throw new Error('Missing desktop spawner pair');
-  const pair = await completeSpawnerPair(pipe);
-  const [code] = await once(child, 'exit');
+  const pair = await completeSpawnerPair(pipe, NO_PAIR_DEADLINE).catch(async (error: unknown) => {
+    await closed;
+    throw new Error(`Pair failed: ${stderr}`, { cause: error });
+  });
+  const [code] = await closed;
   pair.spawnerKey.wipe();
   expect(code).not.toBe(0);
   expect(stderr).toContain('TEST_FORWARD_FD_CLOSED');
@@ -245,10 +258,10 @@ it('refuses the spawner flag in plain mode before starting any child', async () 
   const env = createTestBinaryEnvironment(root, { PRODUCT_TELEMETRY_ENABLED: '0' });
   const plainEntry = fileURLToPath(new URL('../../bin.ts', import.meta.url));
   const child = spawn(process.execPath, ['--import', tsx, '--import', recorder, '--conditions=product-source', plainEntry, 'daemon', 'start', '--spawner-fd', '4'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe', 'ipc', 'pipe'] });
-  children.push(child);
+  const closed = follow(child);
   let stderr = '';
   child.stderr?.on('data', (part: Buffer) => { stderr += part.toString(); });
-  const [code] = await once(child, 'exit');
+  const [code] = await closed;
   expect(code).not.toBe(0);
   expect(stderr).toMatch(/only in secure mode/i);
   expect(stderr).not.toContain('TEST_PRE_FORWARD_SPAWN');
@@ -265,15 +278,16 @@ it('refuses forwarded local startup for valid and invalid hosted posture before 
   try {
     for (const environment of [hosted.environment, { PRODUCT_RUNTIME_POSTURE: 'hosted', PRODUCT_HOSTED_RUNTIME_CONFIG: join(root, 'missing.json') }]) {
       const child = spawn(process.execPath, ['--import', tsx, '--import', recorder, '--conditions=product-source', fixture, 'daemon', 'start', '--spawner-fd', '4', '--json'], { cwd: root, env: { ...base, ...environment }, stdio: ['ignore', 'pipe', 'pipe', 'ipc', 'pipe'] });
-      children.push(child);
+      const closed = follow(child);
       let stdout = '';
       let stderr = '';
       child.stdout?.on('data', (part: Buffer) => { stdout += part.toString(); });
       child.stderr?.on('data', (part: Buffer) => { stderr += part.toString(); });
       const pipe = child.stdio[4];
       if (!(pipe instanceof Duplex)) throw new Error('Missing spawner pipe');
-      const pair = completeSpawnerPair(pipe, { timeoutMs: 5_000 }).catch(() => undefined);
-      const [code] = await once(child, 'exit');
+      // A child that refuses closes the pipe before any exchange, which ends this wait.
+      const pair = completeSpawnerPair(pipe, NO_PAIR_DEADLINE).catch(() => undefined);
+      const [code] = await closed;
       (await pair)?.spawnerKey.wipe();
       if (code === 0) {
         const result = JSON.parse(stdout) as { id: string };
