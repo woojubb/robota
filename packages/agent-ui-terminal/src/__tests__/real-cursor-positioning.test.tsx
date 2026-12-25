@@ -13,14 +13,13 @@
  * so the default gate would (correctly) refuse.
  */
 
-import { EventEmitter } from 'node:events';
-
 import chalk from 'chalk';
 import { Box, Text, render } from 'ink';
 import React, { useState } from 'react';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { interpretVtStream } from './helpers/vt-cursor-interpreter.js';
+import { FakeTtyStdin, FakeTtyStdout } from './helpers/fake-tty.js';
+import { interpretVtStream, type ICursorShowEvent } from './helpers/vt-cursor-interpreter.js';
 import CjkTextInput from '../CjkTextInput.js';
 import { TerminalCapabilitiesProvider } from '../terminal-capabilities-context.js';
 import korean from './__fixtures__/korean-text.json';
@@ -28,42 +27,6 @@ import korean from './__fixtures__/korean-text.json';
 const COLS = 60;
 const ROWS = 24;
 const PROMPT = '> ';
-
-class FakeTtyStdout extends EventEmitter {
-  readonly isTTY = true;
-  readonly columns = COLS;
-  readonly rows = ROWS;
-  private chunks: string[] = [];
-  write = (chunk: string, callback?: () => void): boolean => {
-    this.chunks.push(String(chunk));
-    callback?.();
-    return true;
-  };
-  stream(): string {
-    return this.chunks.join('');
-  }
-}
-
-class FakeStdin extends EventEmitter {
-  readonly isTTY = true;
-  private pending: string | null = null;
-  setEncoding(): void {}
-  setRawMode(): void {}
-  resume(): void {}
-  pause(): void {}
-  ref(): void {}
-  unref(): void {}
-  read(): string | null {
-    const data = this.pending;
-    this.pending = null;
-    return data;
-  }
-  send(data: string): void {
-    this.pending = data;
-    this.emit('readable');
-    this.emit('data', data);
-  }
-}
 
 function Harness({
   focus = true,
@@ -88,36 +51,50 @@ function Harness({
   );
 }
 
-interface IScenario {
-  stdout: FakeTtyStdout;
-  stdin: FakeStdin;
-  unmount: () => void;
-}
+const tree = (props: React.ComponentProps<typeof Harness>): React.ReactElement => (
+  <TerminalCapabilitiesProvider overrides={{ imeCursorPositioning: true }}>
+    <Harness {...props} />
+  </TerminalCapabilitiesProvider>
+);
 
-function renderScenario(focus?: boolean, bannerLines?: number): IScenario {
-  const stdout = new FakeTtyStdout();
-  const stdin = new FakeStdin();
-  const instance = render(
-    <TerminalCapabilitiesProvider overrides={{ imeCursorPositioning: true }}>
-      <Harness
-        {...(focus === undefined ? {} : { focus })}
-        {...(bannerLines === undefined ? {} : { bannerLines })}
-      />
-    </TerminalCapabilitiesProvider>,
-    {
-      // Cast: ink wants real process streams; the fakes implement the parts its render loop uses.
-      stdout: stdout as unknown as NodeJS.WriteStream,
-      stdin: stdin as unknown as NodeJS.ReadStream,
-      interactive: true,
-      exitOnCtrlC: false,
-      patchConsole: false,
+/** Renders the harness and settles with what the terminal shows and is told to do. */
+function renderScenario(props: React.ComponentProps<typeof Harness> = {}) {
+  const stdout = new FakeTtyStdout(COLS, ROWS);
+  const stdin = new FakeTtyStdin();
+  const instance = render(tree(props), {
+    stdout: stdout.asInkStdout(),
+    stdin: stdin.asInkStdin(),
+    interactive: true,
+    exitOnCtrlC: false,
+    patchConsole: false,
+  });
+  const terminal = () => interpretVtStream(stdout.stream(), ROWS, COLS);
+  return {
+    stdout,
+    stdin,
+    terminal,
+    /** The show that puts the cursor in this column, once Ink has written it. */
+    shownAt: async (col: number): Promise<ICursorShowEvent> => {
+      await stdout.until(() => terminal().showEvents.at(-1)?.col === col);
+      return terminal().showEvents.at(-1)!;
     },
-  );
-  return { stdout, stdin, unmount: instance.unmount };
+    /** Settles once the screen holds this text. */
+    screenShows: (text: string) =>
+      stdout.until(() => terminal().screen.some((line) => line.includes(text))),
+    rerender: (next: React.ComponentProps<typeof Harness>) => instance.rerender(tree(next)),
+    exit: async (): Promise<void> => {
+      instance.unmount();
+      await instance.waitUntilExit();
+    },
+  };
 }
 
-/** Ink throttles frames (≤30fps) and React effects settle asynchronously — allow both to flush. */
-const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 120));
+/** The writes a spy saw that move, show or hide the cursor. */
+const cursorWrites = (spy: { mock: { calls: unknown[][] } }): string[] =>
+  spy.mock.calls
+    .map(([chunk]) => String(chunk))
+    // eslint-disable-next-line no-control-regex -- the escape byte is what is looked for
+    .filter((text) => /\u001b\[(?:\?25[hl]|[\d;]*[A-HfJK])/.test(text));
 
 const INPUT_ROW = 1; // banner is row 0, input row is row 1 in the harness frame
 
@@ -141,39 +118,32 @@ describe('real cursor positioning (interactive ink render)', () => {
     const stdoutSpy = vi.spyOn(process.stdout, 'write');
     const stderrSpy = vi.spyOn(process.stderr, 'write');
 
-    const { stdout, stdin, unmount } = renderScenario();
-    await settle();
+    const { stdout, stdin, terminal, shownAt, exit } = renderScenario();
+    await stdin.listening;
 
-    stdin.send(korean.greetingFirstTwoSyllables);
-    await settle();
-
-    const afterTwo = interpretVtStream(stdout.stream(), ROWS, COLS);
-    const showsAfterTwo = afterTwo.showEvents;
-    expect(showsAfterTwo.length).toBeGreaterThan(0);
-    // Every show lands on the input row (never the banner/top region — the crash geometry).
-    for (const event of showsAfterTwo) {
-      expect(event.row).toBe(INPUT_ROW);
-    }
     // Composition column: '> ' (2 cols) + two syllables (2 wide chars = 4 cols).
-    expect(showsAfterTwo.at(-1)).toMatchObject({ row: INPUT_ROW, col: 6 });
+    stdin.send(korean.greetingFirstTwoSyllables);
+    expect(await shownAt(6)).toMatchObject({ row: INPUT_ROW });
 
     stdin.send(korean.greetingThirdSyllable); // one more wide char → +2 columns
-    await settle();
+    expect(await shownAt(8)).toMatchObject({ row: INPUT_ROW });
 
-    const afterThree = interpretVtStream(stdout.stream(), ROWS, COLS);
-    expect(afterThree.showEvents.at(-1)).toMatchObject({ row: INPUT_ROW, col: 8 });
+    // Every show lands on the input row (never the banner/top region — the crash geometry).
+    const { showEvents } = terminal();
+    for (const event of showEvents) {
+      expect(event.row).toBe(INPUT_ROW);
+    }
 
     // Drawn-cursor suppression: before the first measurement the fallback legitimately draws the
     // inverse block (I1: no guessed rows), but from the first positioned show onward the hardware
     // cursor and the inverse block must never coexist.
-    const firstShowOffset = afterThree.showEvents[0]!.offset;
-    expect(stdout.stream().slice(firstShowOffset)).not.toContain('\u001b[7m');
+    expect(stdout.stream().slice(showEvents[0]!.offset)).not.toContain('\u001b[7m');
 
-    // I3/PoC lesson: the production path writes NOTHING to the real process streams.
-    expect(stdoutSpy).not.toHaveBeenCalled();
-    expect(stderrSpy).not.toHaveBeenCalled();
+    // I3/PoC lesson: the production path never moves the cursor of the real process streams.
+    expect(cursorWrites(stdoutSpy)).toEqual([]);
+    expect(cursorWrites(stderrSpy)).toEqual([]);
 
-    unmount();
+    await exit();
   });
 
   /**
@@ -188,77 +158,57 @@ describe('real cursor positioning (interactive ink render)', () => {
   it('SIGSEGV guard: the positioned row FOLLOWS the layout, so a constant y (the y:0 bug) is unrepresentable', async () => {
     const rowsSeen: number[] = [];
     for (const bannerLines of [1, 4]) {
-      const { stdout, stdin, unmount } = renderScenario(true, bannerLines);
-      await settle();
+      const { stdin, shownAt, exit } = renderScenario({ bannerLines });
+      await stdin.listening;
       stdin.send(korean.greetingFirstTwoSyllables);
-      await settle();
 
-      const vt = interpretVtStream(stdout.stream(), ROWS, COLS);
-      expect(vt.showEvents.length, `banner=${bannerLines}`).toBeGreaterThan(0);
-      const row = vt.showEvents.at(-1)!.row;
+      const { row } = await shownAt(6);
       // The input box starts immediately below the banner, so its measured row IS bannerLines.
       expect(row, `banner=${bannerLines}`).toBe(bannerLines);
       // ...and never the top of the frame while any banner occupies it (the crash geometry).
       expect(row, `banner=${bannerLines}`).toBeGreaterThan(0);
       rowsSeen.push(row);
-      unmount();
-      await settle();
+      await exit();
     }
     // Two different layouts must yield two different rows — a constant cannot pass both.
     expect(new Set(rowsSeen).size).toBe(2);
   });
 
   it('I4: unfocused input never positions the cursor (and keeps the fallback drawn-cursor path off)', async () => {
-    const { stdout, stdin, unmount } = renderScenario(false);
-    await settle();
+    const { stdin, terminal, screenShows, rerender, exit } = renderScenario({ focus: false });
+    await screenShows('status line');
     stdin.send('x'); // ignored — not focused
-    await settle();
+    // A frame that comes after the key: a position the key or the mount caused is in it at the latest.
+    rerender({ focus: false, bannerLines: 2 });
+    await screenShows('banner line 1');
 
-    const vt = interpretVtStream(stdout.stream(), ROWS, COLS);
-    expect(vt.showEvents).toEqual([]);
-    unmount();
+    expect(terminal().showEvents).toEqual([]);
+    await exit();
   });
 
   it('I4: blur withdraws the position (no shows after focus loss) and unmount leaves the cursor visible', async () => {
-    const stdout = new FakeTtyStdout();
-    const stdin = new FakeStdin();
-    const instance = render(
-      <TerminalCapabilitiesProvider overrides={{ imeCursorPositioning: true }}>
-        <Harness />
-      </TerminalCapabilitiesProvider>,
-      {
-        stdout: stdout as unknown as NodeJS.WriteStream,
-        stdin: stdin as unknown as NodeJS.ReadStream,
-        interactive: true,
-        exitOnCtrlC: false,
-        patchConsole: false,
-      },
-    );
-    await settle();
+    const { stdout, stdin, terminal, shownAt, screenShows, rerender, exit } = renderScenario();
+    await stdin.listening;
     stdin.send(korean.greetingFirstSyllable);
-    await settle();
-    expect(interpretVtStream(stdout.stream(), ROWS, COLS).showEvents.length).toBeGreaterThan(0);
+    await shownAt(4);
 
     // Blur: the guard fails → setCursorPosition(undefined) → ink hides the hardware cursor and
     // emits NO further positioned shows (the I4 fallback path).
-    instance.rerender(
-      <TerminalCapabilitiesProvider overrides={{ imeCursorPositioning: true }}>
-        <Harness focus={false} />
-      </TerminalCapabilitiesProvider>,
-    );
-    await settle();
-    const afterBlurMark = stdout.stream().length;
+    rerender({ focus: false });
     stdin.send('x'); // ignored — not focused; also must not resurrect the cursor
-    await settle();
-    const blurShows = interpretVtStream(stdout.stream(), ROWS, COLS).showEvents.filter(
-      (event) => event.offset >= afterBlurMark,
+    const before = stdout.writes.length;
+    rerender({ focus: false, bannerLines: 2 });
+    await screenShows('banner line 1');
+    const frame = stdout.writes.findIndex(
+      (text, at) => at >= before && text.includes('banner line 1'),
     );
-    expect(blurShows).toEqual([]);
+    const offset = stdout.stream().length - stdout.stream(frame).length;
+    expect(terminal().showEvents.filter((event) => event.offset >= offset)).toEqual([]);
+    expect(terminal().visible).toBe(false);
 
     // Unmount: useCursor's cleanup propagates `undefined`; ink's teardown restores a bare,
     // visible cursor (never a freshly positioned one).
-    instance.unmount();
-    await settle();
-    expect(interpretVtStream(stdout.stream(), ROWS, COLS).visible).toBe(true);
+    await exit();
+    expect(terminal().visible).toBe(true);
   });
 });
