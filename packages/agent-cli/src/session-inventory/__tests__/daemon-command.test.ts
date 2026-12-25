@@ -45,7 +45,7 @@ function harness(rows: readonly ISupervisedSessionRow[], overrides: Partial<IDae
   let stderr = '';
   const list = vi.fn(async () => rows);
   const connect = vi.fn(async () => URL_WITH_TOKEN);
-  const launch = vi.fn(async () => STARTED);
+  const launch = vi.fn(async () => ({ id: STARTED }));
   const stop = vi.fn(async () => undefined);
   const admit = vi.fn(async () => undefined);
   const trusted = vi.fn(async () => false);

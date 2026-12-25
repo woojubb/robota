@@ -11,7 +11,7 @@ import { completeSpawnerPair } from '@robota-sdk/agent-transport/link';
 import { afterEach, expect, it } from 'vitest';
 
 import { createTestBinaryEnvironment } from '../../__tests__/helpers/product-runtime.js';
-import { NO_PAIR_DEADLINE } from '../../__tests__/helpers/start-deadline.js';
+import { NO_TIMEOUT } from '../../__tests__/helpers/start-deadline.js';
 
 import type { ChildProcess } from 'node:child_process';
 
@@ -48,7 +48,7 @@ it('cannot erase an initially hosted posture through forwarded IPC', async () =>
   });
   const pipe = child.stdio[4];
   if (!(pipe instanceof Duplex)) throw new Error('Missing spawner pipe');
-  const pair = await completeSpawnerPair(pipe, NO_PAIR_DEADLINE).catch(async (error: unknown) => {
+  const pair = await completeSpawnerPair(pipe, NO_TIMEOUT).catch(async (error: unknown) => {
     await closed;
     throw new Error(`Pair failed: ${stderr}`, { cause: error });
   });
@@ -86,7 +86,7 @@ it.each([
   });
   const pipe = child.stdio[4];
   if (!(pipe instanceof Duplex)) throw new Error('Missing spawner pipe');
-  const pair = await completeSpawnerPair(pipe, NO_PAIR_DEADLINE).catch(async (error: unknown) => {
+  const pair = await completeSpawnerPair(pipe, NO_TIMEOUT).catch(async (error: unknown) => {
     await closed;
     throw new Error(`Pair failed: ${stderr}`, { cause: error });
   });

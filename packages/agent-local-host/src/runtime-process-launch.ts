@@ -34,6 +34,8 @@ interface IHandshakeMessage {
   readonly code?: string;
   /** On `ready`: the labels of the grants the child opened. On a `grant-refused` error: the one refused. */
   readonly grants?: unknown;
+  /** On `ready`: the loopback port the child serves those grants on. */
+  readonly eventPort?: unknown;
   readonly grant?: unknown;
   /** On a `control-path-too-long` error: the supervised directory the socket did not fit under. */
   readonly directory?: unknown;
@@ -55,6 +57,10 @@ function sameGrants(reported: unknown, sent: readonly string[]): boolean {
   if (!Array.isArray(reported) || reported.length !== sent.length) return false;
   const expected = [...sent].sort();
   return [...reported].sort().every((grantId, index) => grantId === expected[index]);
+}
+
+function isPort(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 65_535;
 }
 
 const REFUSED = 'Supervised session refused to start.';
@@ -308,12 +314,19 @@ export interface IRuntimeStartRequest {
 
 export type TPreparedForwardedEnvironment = { readonly environment: NodeJS.ProcessEnv; readonly availableCredentialNames: readonly string[] };
 type TLaunchMode = { readonly kind: 'plain' } | { readonly kind: 'spawner' } | { readonly kind: 'forwarded'; readonly spawnerFd: number; readonly closeParent: () => void; readonly prepareEnvironment?: () => Promise<TPreparedForwardedEnvironment> };
-type TLaunchResult = { readonly kind: 'plain' | 'forwarded'; readonly id: string } | ({ readonly kind: 'spawner'; readonly id: string } & ISpawnerPairResult);
+
+export interface IStartedRuntime {
+  readonly id: string;
+  /** The loopback port the runtime serves its grants on; present exactly when it was handed some. */
+  readonly eventPort?: number;
+}
+
+type TLaunchResult = ({ readonly kind: 'plain' | 'forwarded' } & IStartedRuntime) | ({ readonly kind: 'spawner'; readonly id: string } & ISpawnerPairResult);
 
 /** Start one runtime without sending credentials through the control channel. */
-export async function startPlainRuntime(cwd: string, request: IRuntimeStartRequest): Promise<string> {
-  const result = await launchRuntime(cwd, request, { kind: 'plain' });
-  return result.id;
+export async function startPlainRuntime(cwd: string, request: IRuntimeStartRequest): Promise<IStartedRuntime> {
+  const { kind: _kind, ...started } = await launchRuntime(cwd, request, { kind: 'plain' });
+  return started;
 }
 
 /** Start a secure runtime and receive its spawner key over the inherited pair before readiness. */
@@ -434,6 +447,7 @@ async function launchRuntime(
     let done = false;
     let ready = false;
     let acknowledged = false;
+    let eventPort: number | undefined;
     let pair: ISpawnerPairResult | undefined;
     let admissionRequested = false;
     let admissionSent = false;
@@ -459,7 +473,7 @@ async function launchRuntime(
       try {
         child.disconnect();
         child.unref();
-        if (mode.kind !== 'spawner') resolve({ kind: mode.kind, id });
+        if (mode.kind !== 'spawner') resolve({ kind: mode.kind, id, ...(eventPort === undefined ? {} : { eventPort }) });
         else if (pair !== undefined) resolve({ kind: 'spawner', id, ...pair });
         else reject(new Error('The secure runtime did not complete its spawner exchange.'));
       } catch {
@@ -495,14 +509,14 @@ async function launchRuntime(
       await stderrRead(child);
       return lateRefusal ?? (childsWords() || fallback);
     });
-    // One turn of the event loop first: a launcher that was itself held up still hears what the child
-    // did in time. A child that is only silent is ended, and what it says then is about being ended, so
-    // only what it said until now counts.
+    // The pipes are certain to have been looked at only between two immediates, so a launcher that was
+    // itself held up still hears what the child did in time. A child that is only silent is ended, and
+    // what it says then is about being ended, so only what it said until now counts.
     const onDeadline = (): void => {
-      setImmediate(() => {
+      setImmediate(() => setImmediate(() => {
         const said = childsWords();
         abandon(() => said || 'Supervised session did not become ready in time.');
-      });
+      }));
     };
     if (mode.kind === 'spawner') {
       if (!(pairPipe instanceof Duplex)) fail('Supervised session could not receive its spawner pair.');
@@ -570,6 +584,10 @@ async function launchRuntime(
         if (!sameGrants(message.grants, sentGrantIds)) {
           return fail('Supervised session did not open exactly the external event grants it was given.');
         }
+        if (handoff === undefined ? message.eventPort !== undefined : !isPort(message.eventPort)) {
+          return fail('Supervised session did not report the port of exactly the event endpoint it was asked for.');
+        }
+        if (isPort(message.eventPort)) eventPort = message.eventPort;
         ready = true;
         child.send({ kind: 'ack', id }, (error) => {
           if (error) failFromChild('Supervised session acknowledgement failed.');

@@ -22,7 +22,7 @@ import { completeSpawnerPair } from '@robota-sdk/agent-transport/link';
 import { afterEach, expect, it } from 'vitest';
 
 import { createTestBinaryEnvironment, createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
-import { NO_PAIR_DEADLINE } from '../../__tests__/helpers/start-deadline.js';
+import { NO_TIMEOUT } from '../../__tests__/helpers/start-deadline.js';
 import { hostedFixture } from '../../hosted/__tests__/hosted-fixture.js';
 import { listSupervisedSessions, resolveSupervisedDirectory } from '../supervised-session-control.js';
 
@@ -152,7 +152,7 @@ it.each([false, true])('forwards the pair with project-local provider override: 
   const pipe = child.stdio[4];
   if (!(pipe instanceof Duplex)) throw new Error('Missing desktop spawner pair');
   let pair: Awaited<ReturnType<typeof completeSpawnerPair>>;
-  try { pair = await completeSpawnerPair(pipe, NO_PAIR_DEADLINE); } catch (error) {
+  try { pair = await completeSpawnerPair(pipe, NO_TIMEOUT); } catch (error) {
     await closed;
     throw new Error(`Pair failed: ${stderr}`, { cause: error });
   }
@@ -240,7 +240,7 @@ it('refuses untrusted project startup after forwarding without granting trust', 
   child.stderr?.on('data', (part: Buffer) => { stderr += part.toString(); });
   const pipe = child.stdio[4];
   if (!(pipe instanceof Duplex)) throw new Error('Missing desktop spawner pair');
-  const pair = await completeSpawnerPair(pipe, NO_PAIR_DEADLINE).catch(async (error: unknown) => {
+  const pair = await completeSpawnerPair(pipe, NO_TIMEOUT).catch(async (error: unknown) => {
     await closed;
     throw new Error(`Pair failed: ${stderr}`, { cause: error });
   });
@@ -289,7 +289,7 @@ it('refuses forwarded local startup for valid and invalid hosted posture before 
       const pipe = child.stdio[4];
       if (!(pipe instanceof Duplex)) throw new Error('Missing spawner pipe');
       // A child that refuses closes the pipe before any exchange, which ends this wait.
-      const pair = completeSpawnerPair(pipe, NO_PAIR_DEADLINE).catch(() => undefined);
+      const pair = completeSpawnerPair(pipe, NO_TIMEOUT).catch(() => undefined);
       const [code] = await closed;
       (await pair)?.spawnerKey.wipe();
       if (code === 0) {

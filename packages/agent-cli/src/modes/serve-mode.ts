@@ -713,6 +713,7 @@ export async function runServeMode(opts: IServeModeOptions): Promise<void> {
     let supervisedControl: ISupervisedControl | undefined;
     let disarmUncertifiedStop: (() => void) | undefined;
     let eventEndpoint: IExternalEventHttpHost | undefined;
+    let eventPort: number | undefined;
     let requestSettle: (reason: string) => void = () => undefined;
     const readinessAbort = new AbortController();
     const lifetime = new Promise<void>((resolve) => {
@@ -819,9 +820,9 @@ export async function runServeMode(opts: IServeModeOptions): Promise<void> {
                 : {}),
               audit,
             });
-            await startListener(SECURE_SURFACES['external-events'], productSecureMode(opts.productRuntime), () =>
+            ({ port: eventPort } = await startListener(SECURE_SURFACES['external-events'], productSecureMode(opts.productRuntime), () =>
               endpoint.start(),
-            );
+            ));
             eventEndpoint = endpoint;
           } catch {
             throw new ExternalEventEndpointError();
@@ -915,7 +916,9 @@ export async function runServeMode(opts: IServeModeOptions): Promise<void> {
           args.supervisedSessionId,
           readinessAbort.signal,
           undefined,
-          grantHost?.adapter.list().map((grant) => grant.grantId),
+          grantHost === undefined || eventPort === undefined
+            ? undefined
+            : { grants: grantHost.adapter.list().map((grant) => grant.grantId), eventPort },
         );
         if (settling) throw new Error('Supervised runtime stopped during readiness.');
         if (custody !== undefined) {
@@ -981,9 +984,17 @@ class DaemonNoEndpointError extends Error {
   }
 }
 
+/** What a runtime tells its launcher about the external events it was handed. */
+export interface IOpenedExternalEvents {
+  /** The labels of the grants it opened, so the launcher can check them. */
+  readonly grants: readonly string[];
+  /** The loopback port their endpoint is bound to. */
+  readonly eventPort: number;
+}
+
 export interface ISupervisedReadinessChannel {
   send(
-    message: { kind: 'ready' | 'acknowledged'; id: string; grants?: readonly string[] },
+    message: { kind: 'ready' | 'acknowledged'; id: string } & Partial<IOpenedExternalEvents>,
     done: (error?: Error | null) => void,
   ): void;
   onMessage(listener: (message: unknown) => void): void;
@@ -1013,13 +1024,16 @@ function processReadinessChannel(): ISupervisedReadinessChannel {
   };
 }
 
-/** The launcher must receive readiness and acknowledge it before this runtime detaches. */
+/**
+ * The launcher must receive readiness and acknowledge it before this runtime detaches. The wait has no
+ * limit of its own: a launcher that is gone closes the channel, and one that is there owns the start's
+ * deadline and ends this process with it.
+ */
 export async function acknowledgeSupervisedStartup(
   id: string,
   signal: AbortSignal,
   channel: ISupervisedReadinessChannel = processReadinessChannel(),
-  /** The labels of the external-event grants this runtime opened, so the launcher can check them. */
-  grants?: readonly string[],
+  externalEvents?: IOpenedExternalEvents,
 ): Promise<void> {
   if (signal.aborted) throw new Error('Supervised runtime stopped before readiness.');
   await new Promise<void>((resolve, reject) => {
@@ -1027,7 +1041,6 @@ export async function acknowledgeSupervisedStartup(
     const finish = (action: () => void): void => {
       if (done) return;
       done = true;
-      clearTimeout(timer);
       channel.offMessage(onMessage);
       channel.offDisconnect(onDisconnect);
       signal.removeEventListener('abort', onAbort);
@@ -1059,14 +1072,10 @@ export async function acknowledgeSupervisedStartup(
       finish(() => reject(new Error('Supervised runtime stopped during readiness.')));
     const onDisconnect = (): void =>
       finish(() => reject(new Error('Supervised launcher closed before acknowledgement.')));
-    const timer = setTimeout(
-      () => finish(() => reject(new Error('Supervised launcher did not acknowledge startup.'))),
-      10_000,
-    );
     channel.onMessage(onMessage);
     channel.onDisconnect(onDisconnect);
     signal.addEventListener('abort', onAbort, { once: true });
-    channel.send({ kind: 'ready', id, ...(grants !== undefined ? { grants } : {}) }, (error) => {
+    channel.send({ kind: 'ready', id, ...externalEvents }, (error) => {
       if (error) finish(() => reject(new Error('Supervised readiness could not be sent.')));
     });
   });

@@ -154,12 +154,6 @@ describe('certified runtime launch', () => {
     expect(control.stop).toHaveBeenCalledExactlyOnceWith(ID, ROOT, GENERATION);
   });
 
-  it('lists the started runtime under the deadline its caller sets', async () => {
-    const { signal } = new AbortController();
-    await launch({ deadline: signal });
-    expect(control.list).toHaveBeenCalledExactlyOnceWith(ROOT, { deadline: signal });
-  });
-
   it('gives each step of the admission five seconds when the caller sets no deadline', async () => {
     const timeout = vi.spyOn(AbortSignal, 'timeout')
       .mockReturnValueOnce(new AbortController().signal)
@@ -171,6 +165,15 @@ describe('certified runtime launch', () => {
   });
 
   describe('before the runtime was proved', () => {
+    it('listens for the runtime no longer than the deadline, and says that it was late', async () => {
+      const deadline = new AbortController().signal;
+      control.list.mockResolvedValue([{ id: ID, liveness: 'alive', control: 'unavailable', timedOut: true }]);
+      await expect(launch({ deadline })).rejects.toThrow('The started runtime did not answer on its control in time.');
+      expect(control.list).toHaveBeenCalledExactlyOnceWith(ROOT, { deadline });
+      expect(control.stop).not.toHaveBeenCalled();
+      expect(spawnerKey.wipe).toHaveBeenCalledOnce();
+    });
+
     it.each([
       ['no registration at all', async () => []],
       ['only registrations of other runtimes', async () => [alive('another', 'generation-x')]],
