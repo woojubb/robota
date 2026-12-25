@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 
 import { startHarness } from '../../testing/harness.js';
+import { programArgs } from '../../testing/program.js';
 
 it.each([
   'claim',
@@ -18,7 +19,6 @@ it.each([
 ] as const)(
   'recovers an interrupted case run at %s',
   async (phase) => {
-    if (process.platform === 'win32') return;
     const root = mkdtempSync(join(tmpdir(), 'personal-case-run-recovery-'));
     const harnessUrl = new URL('../../testing/harness.ts', import.meta.url).href;
     const program = `
@@ -53,13 +53,9 @@ it.each([
       await h.capabilities.api({ method: 'POST', path: '/feed/' + item.id + '/answer',
         segments: ['feed', item.id, 'answer'], query: new URLSearchParams(), body: { choice: 'Yes' } });
     `;
-    const child = spawn(
-      process.execPath,
-      ['--import', 'tsx', '--input-type=module', '-e', program],
-      {
-        stdio: ['ignore', 'pipe', 'pipe'],
-      },
-    );
+    const child = spawn(process.execPath, programArgs(program), {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
     const ended = new Promise<void>((resolve) => child.once('exit', () => resolve()));
     let errors = '';
     child.stderr!.on('data', (chunk: Buffer) => {

@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createStateFiles } from '../../base/host/node/state-files.js';
 import { createSharedFeedStore } from '../feed-store.js';
 import { createLockWaits } from '../../testing/lock-waits.js';
+import { programArgs } from '../../testing/program.js';
 
 import type { IFeedItem } from '../types.js';
 
@@ -23,6 +24,9 @@ function directory(): string {
   return path;
 }
 
+const windows = process.platform === 'win32';
+const NO_FOLDER_SYNC = 'Windows syncs no folder, and that sync failing is the case';
+
 const approval: IFeedItem = {
   id: 'feed-approval',
   at: '2026-01-01T00:00:00.000Z',
@@ -34,21 +38,19 @@ const approval: IFeedItem = {
 };
 
 describe('the shared feed', () => {
-  it.each([
+  it.for([
     ['approval', 'sync-failure'],
     ['question', 'sync-failure'],
     ['approval', 'read-only'],
     ['question', 'read-only'],
     ['approval', 'commit-read-only'],
     ['question', 'commit-read-only'],
-  ] as const)(
-    'recovers a failed %s post after %s',
-    async (kind, failure) => {
-      if (process.platform === 'win32') return;
-      const root = directory();
-      const moduleUrl = new URL('../feed-store.ts', import.meta.url).href;
-      const stateFilesUrl = new URL('../../base/host/node/state-files.ts', import.meta.url).href;
-      const program = `
+  ] as const)('recovers a failed %s post after %s', async ([kind, failure], { skip }) => {
+    skip(windows, NO_FOLDER_SYNC);
+    const root = directory();
+    const moduleUrl = new URL('../feed-store.ts', import.meta.url).href;
+    const stateFilesUrl = new URL('../../base/host/node/state-files.ts', import.meta.url).href;
+    const program = `
         import fs from 'node:fs';
         import path from 'node:path';
         import { syncBuiltinESMExports } from 'node:module';
@@ -87,30 +89,24 @@ describe('the shared feed', () => {
         if (${JSON.stringify(failure)} !== 'sync-failure') fs.chmodSync(path.join(${JSON.stringify(root)}, 'goals'), 0o700);
         fs.writeSync(1, JSON.stringify({ failed, feed: await book.feed(), question: (await cases.get(opened.case.id)).question ?? null }));
       `;
-      const child = spawn(
-        process.execPath,
-        ['--import', 'tsx', '--input-type=module', '-e', program],
-        {
-          stdio: ['ignore', 'pipe', 'pipe'],
-        },
-      );
-      let output = '';
-      let errors = '';
-      child.stdout!.on('data', (chunk: Buffer) => {
-        output += chunk.toString();
-      });
-      child.stderr!.on('data', (chunk: Buffer) => {
-        errors += chunk.toString();
-      });
-      const code = await new Promise<number | null>((resolve, reject) => {
-        child.once('exit', resolve);
-        child.once('error', reject);
-      });
-      expect(code, errors).toBe(0);
-      expect(JSON.parse(output)).toEqual({ failed: true, feed: [], question: null });
-    },
-    15_000,
-  );
+    const child = spawn(process.execPath, programArgs(program), {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let output = '';
+    let errors = '';
+    child.stdout!.on('data', (chunk: Buffer) => {
+      output += chunk.toString();
+    });
+    child.stderr!.on('data', (chunk: Buffer) => {
+      errors += chunk.toString();
+    });
+    const code = await new Promise<number | null>((resolve, reject) => {
+      child.once('exit', resolve);
+      child.once('error', reject);
+    });
+    expect(code, errors).toBe(0);
+    expect(JSON.parse(output)).toEqual({ failed: true, feed: [], question: null });
+  });
 
   it('keeps an uncertain commit closed after a restart', async () => {
     const root = directory();
@@ -123,8 +119,10 @@ describe('the shared feed', () => {
     await expect(store.listFeed(10)).rejects.toThrow(/commit outcome is uncertain/u);
   });
 
-  it('does not restore another instance’s committed feed using an older failed record', async () => {
-    if (process.platform === 'win32') return;
+  it('does not restore another instance’s committed feed using an older failed record', async ({
+    skip,
+  }) => {
+    skip(windows, NO_FOLDER_SYNC);
     const root = directory();
     const moduleUrl = new URL('../feed-store.ts', import.meta.url).href;
     const stateFilesUrl = new URL('../../base/host/node/state-files.ts', import.meta.url).href;
@@ -165,13 +163,9 @@ describe('the shared feed', () => {
       const file = JSON.parse(fs.readFileSync(${JSON.stringify(join(root, 'goals', 'feed.json'))}, 'utf8'));
       fs.writeSync(1, JSON.stringify({ failed, blocked, retained: Boolean(file['feed-second']) }));
     `;
-    const child = spawn(
-      process.execPath,
-      ['--import', 'tsx', '--input-type=module', '-e', program],
-      {
-        stdio: ['ignore', 'pipe', 'pipe'],
-      },
-    );
+    const child = spawn(process.execPath, programArgs(program), {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
     let output = '';
     let errors = '';
     child.stdout!.on('data', (chunk: Buffer) => {
@@ -186,7 +180,7 @@ describe('the shared feed', () => {
     });
     expect(code, errors).toBe(0);
     expect(JSON.parse(output)).toEqual({ failed: true, blocked: true, retained: true });
-  }, 15_000);
+  });
 
   it('does not let a stale item change an approved call or restore pending', async () => {
     const store = createSharedFeedStore(createStateFiles(directory(), { tighten: false }));
@@ -222,7 +216,6 @@ describe('the shared feed', () => {
   });
 
   it('retains an approval posted while another process is rewriting the feed', async () => {
-    if (process.platform === 'win32') return;
     const root = directory();
     const waits = createLockWaits();
     const store = createSharedFeedStore(
@@ -232,10 +225,11 @@ describe('the shared feed', () => {
     const stateFilesUrl = new URL('../../base/host/node/state-files.ts', import.meta.url).href;
     const program = `
       import fs from 'node:fs';
+      import path from 'node:path';
       import { syncBuiltinESMExports } from 'node:module';
       const rename = fs.renameSync;
       fs.renameSync = (source, target) => {
-        if (String(target).endsWith('/goals/feed.json')) {
+        if (path.basename(String(target)) === 'feed.json') {
           fs.writeSync(1, 'ready\\n');
           fs.readSync(0, Buffer.alloc(1));
         }
@@ -248,11 +242,9 @@ describe('the shared feed', () => {
       await store.putFeedItem({ id: 'feed-notice', at: '2026-01-01T00:00:00.000Z',
         kind: 'notice', title: 'Notice', body: '', dismissed: false });
     `;
-    const child = spawn(
-      process.execPath,
-      ['--conditions=source', '--import', 'tsx', '--input-type=module', '-e', program],
-      { stdio: ['pipe', 'pipe', 'inherit'] },
-    );
+    const child = spawn(process.execPath, programArgs(program), {
+      stdio: ['pipe', 'pipe', 'inherit'],
+    });
     const exited = new Promise<void>((resolve, reject) => {
       child.once('exit', (code) =>
         code === 0 ? resolve() : reject(new Error(`writer exited: ${code}`)),
@@ -282,5 +274,5 @@ describe('the shared feed', () => {
       waits.release();
       await Promise.allSettled([exited, ...(pending === undefined ? [] : [pending])]);
     }
-  }, 15_000);
+  });
 });

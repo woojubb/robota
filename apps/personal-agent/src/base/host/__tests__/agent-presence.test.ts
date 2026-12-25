@@ -7,6 +7,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { nextApproval } from '../../../testing/approval-events.js';
 import { reachedBy } from '../../../testing/held-run.js';
 import { endedWhileHeld, loopTurn } from '../../../testing/loop-turn.js';
+import { programArgs } from '../../../testing/program.js';
 import { createAgentPresence } from '../node/presence.js';
 
 const directories: string[] = [];
@@ -43,7 +44,6 @@ it('recovers only when no other agent may still own a prompt', async () => {
 it.each(['run', 'answer'] as const)(
   'recovers an orphaned goal after its owning process exits: %s',
   async (trigger) => {
-    if (process.platform === 'win32') return;
     const { spawn } = await import('node:child_process');
     const { startHarness } = await import('../../../testing/harness.js');
     const root = mkdtempSync(join(tmpdir(), 'personal-presence-process-'));
@@ -66,11 +66,9 @@ it.each(['run', 'answer'] as const)(
       fs.writeSync(1, 'READY:' + JSON.stringify({ goal: goal.id, approval: item.id }) + '\\n');
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
     `;
-    const child = spawn(
-      process.execPath,
-      ['--import', 'tsx', '--input-type=module', '-e', program],
-      { stdio: ['ignore', 'pipe', 'inherit'] },
-    );
+    const child = spawn(process.execPath, programArgs(program), {
+      stdio: ['ignore', 'pipe', 'inherit'],
+    });
     const ended = new Promise<void>((resolve) => child.once('exit', () => resolve()));
     let other: Awaited<ReturnType<typeof startHarness>> | undefined;
     try {
@@ -109,7 +107,6 @@ it.each(['run', 'answer'] as const)(
 );
 
 it('adopts a stopped owner’s pending answer while other agents remain active', async () => {
-  if (process.platform === 'win32') return;
   const { spawn } = await import('node:child_process');
   const { startHarness } = await import('../../../testing/harness.js');
   const { offeredTools } = await import('../../../testing/scripted-model.js');
@@ -128,7 +125,7 @@ it('adopts a stopped owner’s pending answer while other agents remain active',
     fs.writeSync(1, 'READY:' + JSON.stringify({ caseId: opened.id, feedId: item.id }) + '\\n');
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
   `;
-  const child = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', program], {
+  const child = spawn(process.execPath, programArgs(program), {
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   const ended = new Promise<void>((resolve) => child.once('exit', () => resolve()));
@@ -168,7 +165,6 @@ it('adopts a stopped owner’s pending answer while other agents remain active',
 });
 
 it('recovers an active case run when its owner exits and other agents remain active', async () => {
-  if (process.platform === 'win32') return;
   const { spawn } = await import('node:child_process');
   const { startHarness } = await import('../../../testing/harness.js');
   const { offeredTools } = await import('../../../testing/scripted-model.js');
@@ -189,7 +185,7 @@ it('recovers an active case run when its owner exits and other agents remain act
     await h.capabilities.api({ method: 'POST', path: '/feed/' + item.id + '/answer',
       segments: ['feed', item.id, 'answer'], query: new URLSearchParams(), body: { choice: 'Yes' } });
   `;
-  const child = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', program], {
+  const child = spawn(process.execPath, programArgs(program), {
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   const ended = new Promise<void>((resolve) => child.once('exit', () => resolve()));
@@ -277,7 +273,6 @@ it('adopts a normally closed owner’s pending answer while other agents remain 
 });
 
 it('adopts an unqueued answer after its owner closes normally', async () => {
-  if (process.platform === 'win32') return;
   const { startHarness } = await import('../../../testing/harness.js');
   const { offeredTools } = await import('../../../testing/scripted-model.js');
   const root = mkdtempSync(join(tmpdir(), 'personal-answer-close-unqueued-'));
@@ -369,7 +364,6 @@ it('does not accept a case answer before this agent has attached', async () => {
 });
 
 it('retains owner shutdown evidence when another agent queues its answer first', async () => {
-  if (process.platform === 'win32') return;
   const { startHarness } = await import('../../../testing/harness.js');
   const root = mkdtempSync(join(tmpdir(), 'personal-answer-close-recovered-'));
   directories.push(root);
@@ -433,7 +427,6 @@ it('removes unreferenced stopped-owner markers after normal shutdown', async () 
 });
 
 it('drains an answer already being recorded before marking its owner stopped', async () => {
-  if (process.platform === 'win32') return;
   const { startHarness } = await import('../../../testing/harness.js');
   const root = mkdtempSync(join(tmpdir(), 'personal-answer-close-inflight-'));
   directories.push(root);

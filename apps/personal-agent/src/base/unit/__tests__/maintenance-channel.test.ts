@@ -410,13 +410,14 @@ describe('connections', () => {
     expect((await unit.send(unit.key.request({ action: 'quiesce' }))).status).toBe('idle');
   });
 
-  it('listens on the IPv4 loopback address and on no other, so a wildcard bind cannot be what answers', async () => {
-    const unit = await setup();
+  it('listens on the IPv4 loopback address and on no other, so a wildcard bind cannot be what answers', async ({
+    skip,
+  }) => {
     const outward = Object.values(networkInterfaces())
       .flat()
       .find((entry) => entry !== undefined && !entry.internal && entry.family === 'IPv4');
-    // A machine with no other IPv4 address has nothing to show; the others refuse the port.
-    if (outward === undefined) return;
+    if (outward === undefined) return skip('this machine has no IPv4 address but the loopback one');
+    const unit = await setup();
     const error = await new Promise<NodeJS.ErrnoException>((resolve) => {
       const socket = connect({ host: outward.address, port: unit.channel.port });
       sockets.push(socket);
