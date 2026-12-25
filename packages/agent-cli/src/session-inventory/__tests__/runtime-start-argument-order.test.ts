@@ -7,6 +7,7 @@ import { Duplex, PassThrough, Writable } from 'node:stream';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { unlessEnded } from '../../__tests__/helpers/unless-ended.js';
 import { childProductEnvironment } from '../../product/child-environment.js';
 
 import type { ISubagentWorkerEntry } from '@robota-sdk/agent-subagent-runner';
@@ -463,8 +464,17 @@ describe('the arguments a supervised launch spawns', () => {
       '--supervised-forwarded-environment',
     ]);
     const id = launchedId();
+    const handedOver = new Promise<void>((resolve) => {
+      child.send.mockImplementationOnce((message, done) => {
+        child.sent.push(message);
+        done?.(null);
+        resolve();
+        return true;
+      });
+    });
     child.emit('message', { kind: 'forwarded-environment-needed', id });
-    await vi.waitFor(() => expect(child.sent).toHaveLength(1));
+    await unlessEnded(handedOver, launched);
+    expect(child.sent).toHaveLength(1);
     expect(child.sent[0]).toEqual({
       kind: 'forwarded-environment',
       id,

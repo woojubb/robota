@@ -23,9 +23,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createProcessMarkers } from '@robota-sdk/agent-os/node-lock';
 import { createNodeHostSessionStore } from '@robota-sdk/agent-framework/node';
 import { stopSupervisedSession } from '@robota-sdk/agent-local-host';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { endChild } from '../../__tests__/helpers/real-runtime.js';
 import { noStartDeadline } from '../../__tests__/helpers/start-deadline.js';
 import {
   listSupervisedSessions,
@@ -51,9 +52,7 @@ afterEach(async () => {
       // Already stopped or killed by the test itself.
     }
   }
-  for (const child of spawned.splice(0)) {
-    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-  }
+  await Promise.all(spawned.splice(0).map(endChild));
   for (const scratch of scratchRoots.splice(0)) rmSync(scratch, { recursive: true, force: true });
 });
 
@@ -166,15 +165,11 @@ describe('served runtimes in one workspace, started by the real composition', ()
     expect(firstSession).not.toBe(secondSession);
 
     // Each runtime writes its own record: a name given to one lands on its session and not the other's.
+    // A runtime confirms a rename only after it has written the record.
     await renameSupervisedSession(first.id, 'first runtime', workspace.root);
     await renameSupervisedSession(second.id, 'second runtime', workspace.root);
-    await vi.waitFor(
-      () => {
-        expect(workspace.savedName(firstSession!)).toBe('first runtime');
-        expect(workspace.savedName(secondSession!)).toBe('second runtime');
-      },
-      { timeout: 15_000, interval: 100 },
-    );
+    expect(workspace.savedName(firstSession!)).toBe('first runtime');
+    expect(workspace.savedName(secondSession!)).toBe('second runtime');
     expect(Object.keys(workspace.claimHolders())).toHaveLength(2);
   }, 90_000);
 

@@ -10,6 +10,7 @@ import {
   createTestProductEnvironment,
   createTestProductRuntime,
 } from '../../__tests__/helpers/product-runtime.js';
+import { unlessEnded } from '../../__tests__/helpers/unless-ended.js';
 import { hostedFixture } from './hosted-fixture.js';
 import { admitHostedRuntime } from '../hosted-runtime-admission.js';
 import { createE2BHostedRuntimeExecutorFactory } from '../e2b-hosted-executor.js';
@@ -613,12 +614,17 @@ describe('installed hosted worker CLI composition', () => {
         abort.signal,
         { mode: 'interactive', argv: [], resume: false },
       );
-      const running = executor.run(f.admission, { signal: abort.signal, observe: vi.fn() });
-      await vi.waitFor(() => {
-        const sent = f.sandbox.pty.sendInput.mock.calls.map(([, bytes]) => Buffer.from(bytes));
-        expect(sent.some((bytes) => bytes.toString() === 'worker input')).toBe(true);
-        expect(sent.some((bytes) => bytes.equals(Buffer.from([3])))).toBe(true);
+      // The input and the interrupt, in whichever order they are sent.
+      const awaited = new Set(['worker input', '\u0003']);
+      const bothSent = new Promise<void>((resolve) => {
+        f.sandbox.pty.sendInput.mockImplementation(async (_pid: number, data: Uint8Array) => {
+          awaited.delete(Buffer.from(data).toString());
+          if (awaited.size === 0) resolve();
+          return undefined;
+        });
       });
+      const running = executor.run(f.admission, { signal: abort.signal, observe: vi.fn() });
+      await unlessEnded(bothSent, running);
       finish();
       await running;
       expect(f.sandbox.pty.sendInput).toHaveBeenCalledWith(456, expect.any(Uint8Array));

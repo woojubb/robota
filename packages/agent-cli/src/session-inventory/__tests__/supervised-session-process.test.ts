@@ -30,6 +30,7 @@ const SECRET_MARKER = 'SUPERVISED_SECRET_MUST_NOT_APPEAR';
 /**
  * Lists until the listing is as expected: for a state that stays once it is reached, so no look can
  * miss it. `deadline` is the test's own, and the last listing is what a test that ran out reports.
+ * A control listing is only ever asked for, so nothing announces the change to wait for instead.
  */
 async function untilListed(
   list: () => ReturnType<typeof listSupervisedSessions>,

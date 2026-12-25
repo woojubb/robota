@@ -48,6 +48,7 @@ export async function stopRuntime(id: string, root: string, deadline: AbortSigna
       now: () => 0,
       pause: (ms) => {
         deadline.throwIfAborted();
+        // Nothing announces the exit of a process that is not this one's child, so the wait looks again.
         return new Promise((resolve) => setTimeout(resolve, ms));
       },
     },

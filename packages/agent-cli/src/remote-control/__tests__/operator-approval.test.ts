@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { unlessEnded } from '../../__tests__/helpers/unless-ended.js';
 import { createTerminalOperatorApprover, type ITerminalHandoffHost } from '../operator-approval.js';
 
 import type { ISecretTerminal, ISecretTerminalSession } from '../../devices/secret-terminal.js';
@@ -178,6 +179,10 @@ describe('createTerminalOperatorApprover', () => {
   it('withdraws the question when the connection goes away, and the next one is asked', async () => {
     const prompts: string[] = [];
     let answerNext: string | undefined;
+    let asked!: () => void;
+    const firstQuestion = new Promise<void>((resolve) => {
+      asked = resolve;
+    });
     const session: ISecretTerminalSession = {
       run: (work) =>
         work({
@@ -185,6 +190,7 @@ describe('createTerminalOperatorApprover', () => {
           clearScreen: () => {},
           readLine: (prompt, readOptions) => {
             prompts.push(prompt);
+            asked();
             if (answerNext !== undefined) return Promise.resolve(answerNext);
             // Nobody answers; only the withdrawal ends this question.
             return new Promise((_resolve, reject) => {
@@ -200,7 +206,10 @@ describe('createTerminalOperatorApprover', () => {
     const leaving = new AbortController();
     const first = approver.approve(DRIVE, leaving.signal);
     const second = approver.approve(DRIVE, new AbortController().signal);
-    await vi.waitFor(() => expect(prompts).toHaveLength(1));
+    await unlessEnded(firstQuestion, first);
+    // Everything already queued has run, a second question included if one were asked.
+    await new Promise(setImmediate);
+    expect(prompts).toHaveLength(1);
     answerNext = 'yes';
     leaving.abort();
     await expect(first).resolves.toBe(false);
@@ -217,7 +226,8 @@ describe('createTerminalOperatorApprover', () => {
         active += 1;
         maxActive = Math.max(maxActive, active);
         try {
-          await new Promise((resolve) => setTimeout(resolve, 5));
+          // Held until everything already queued has run, a second question included.
+          await new Promise(setImmediate);
           return await fn();
         } finally {
           active -= 1;

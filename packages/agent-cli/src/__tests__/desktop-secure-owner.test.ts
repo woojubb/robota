@@ -23,7 +23,7 @@ import { resolveSupervisedDirectory } from '../session-inventory/supervised-sess
 import { startTestBroker } from './helpers/test-workspace-root-broker.js';
 
 const roots: string[] = [];
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true, maxRetries: 10 }); });
+afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 
 it.each([
   { nestedGit: false, revokeBeforeLock: false },
@@ -103,6 +103,8 @@ it.each([
     reused.release();
     if (!revokeBeforeLock) {
       const recovered = await openNativeSecureOwner({ ...options, secret: { type: 'passphrase', value: FIXTURE_PASSPHRASE } });
+      // Still the one runtime this test started: stopping it below ends every writer of the state.
+      expect(recovered.selected).toEqual(owner.selected);
       expect(recovered.grantNeeded).toBe(true);
       expect(recovered.link.custody.unlocked).toBe(false);
       recovered.link.close();

@@ -246,7 +246,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   for (const broker of brokers.splice(0)) await broker.close();
-  for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true, maxRetries: 10 });
+  for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
 });
 
 describe.skipIf(!SUPPORTED)('opening a native owner: what is refused before anything is unlocked', () => {
