@@ -93,6 +93,16 @@ export interface IRtcSessionClientOptions {
   readonly deriveRendezvous?: typeof deriveReconnectRendezvous;
 }
 
+/** What a warm reconnect (same page session) needs to rediscover + re-authenticate the host. */
+interface IReconnectContext {
+  readonly relayOrigin: string;
+  readonly hostIdentityId: string;
+  readonly seed: string;
+  readonly deviceKeyPair: CryptoKeyPair;
+  readonly deviceId: string;
+  readonly pinnedHostPublicKey: CryptoKey;
+}
+
 /** Stable origin for the credential-store key (falls back to the raw url if it does not parse). */
 function originOf(relayUrl: string): string {
   try {
@@ -145,14 +155,7 @@ export function createRtcSessionClient(
   const sleep =
     options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const deriveRendezvous = options.deriveRendezvous ?? deriveReconnectRendezvous;
-  let reconnectCtx: {
-    relayOrigin: string;
-    hostIdentityId: string;
-    seed: string;
-    deviceKeyPair: CryptoKeyPair;
-    deviceId: string;
-    pinnedHostPublicKey: CryptoKey;
-  } | null = null;
+  let reconnectCtx: IReconnectContext | null = null;
   const ACK_EVERY = 16; // ack roughly every N applied messages (frees the host buffer)
   const MAX_RECONNECT_ATTEMPTS = 8; // bounded backoff ceiling → surface `failed`
   /**
@@ -219,7 +222,6 @@ export function createRtcSessionClient(
             hostPublicSpki,
             ...(reconnectSeed ? { reconnectSeed, reconnectCounter: 0 } : {}),
           });
-          // Capture what a WARM reconnect (same page session) needs to rediscover + re-authenticate the host.
           if (reconnectSeed) {
             reconnectCtx = {
               relayOrigin,
@@ -322,7 +324,7 @@ export function createRtcSessionClient(
       const deviceIdentity = await buildDeviceIdentity();
       gate = makeGate(channel, deviceIdentity);
       for (const data of buffered) gate.onInbound(data);
-    })();
+    })().catch(fail);
   }
 
   async function handleOffer(offer: RTCSessionDescriptionInit): Promise<void> {
@@ -374,19 +376,19 @@ export function createRtcSessionClient(
       if (event.candidate) signaling?.send({ kind: 'ice', data: event.candidate.toJSON() });
     };
     p.ondatachannel = (event): void => wireDataChannel(event.channel);
-    // A connection drop AFTER a first successful connect, with a stored credential, self-heals via reconnect.
     p.onconnectionstatechange = (): void => {
-      const s = p.connectionState;
-      const dropped = s === 'failed' || s === 'disconnected' || s === 'closed';
+      // A replaced peer has no say any more, and a room being probed is the reconnect loop's to judge.
+      if (p !== peer || reconnecting) return;
       // A refusal is not a drop to recover from: reconnecting would only ask the operator again.
       if (status === 'refused') return;
-      // A first connection lost before the host admitted it has nothing to resume.
-      if ((s === 'failed' || s === 'closed') && status === 'awaiting-approval' && !everConnected) {
+      const s = p.connectionState;
+      const lost = s === 'failed' || s === 'closed';
+      // A drop AFTER a first successful connect, with a stored credential, self-heals via reconnect.
+      if (everConnected && reconnectCtx && (lost || s === 'disconnected')) {
+        startReconnect(reconnectCtx);
+      } else if (lost) {
+        // Without one a passing `disconnected` may still recover by itself; a lost link has no way back.
         fail();
-        return;
-      }
-      if (dropped && everConnected && reconnectCtx && !reconnecting) {
-        void startReconnect();
       }
     };
 
@@ -415,16 +417,10 @@ export function createRtcSessionClient(
 
   /**
    * Warm reconnect loop: on a drop, probe `rendezvous(counter)` then `rendezvous(counter+1)`
-   * (the 2-room window), reconnecting via the device reconnect and resuming. Bounded attempts →
-   * `failed`.
+   * (the 2-room window), reconnecting via the device reconnect and resuming. It settles when the
+   * attempts are used up or the loop is no longer live, and rejects when a step of it fails.
    */
-  async function startReconnect(): Promise<void> {
-    if (!reconnectCtx || reconnecting) return;
-    const ctx = reconnectCtx;
-    reconnecting = true;
-    const generation = ++reconnectGeneration;
-    // Still this loop's turn: no accept ended it, and no newer loop or disconnect replaced it.
-    const live = (): boolean => reconnecting && generation === reconnectGeneration;
+  async function probeRooms(ctx: IReconnectContext, live: () => boolean): Promise<void> {
     while (reconnectAttempts < MAX_RECONNECT_ATTEMPTS && live()) {
       reconnectAttempts += 1;
       const cred = await options.deviceCredentials?.get(ctx.relayOrigin, ctx.hostIdentityId);
@@ -450,11 +446,22 @@ export function createRtcSessionClient(
         if (!live()) return; // accepted (onAccept cleared `reconnecting`), or replaced
       }
     }
-    if (!live()) return;
-    // Exhausted the window without a resume → surface failure (the operator re-pairs via QR).
-    reconnecting = false;
-    activeReconnectIdentity = null;
-    fail();
+  }
+
+  function startReconnect(ctx: IReconnectContext): void {
+    reconnecting = true;
+    const generation = ++reconnectGeneration;
+    // Still this loop's turn: no accept ended it, and no newer loop or disconnect replaced it.
+    const live = (): boolean => reconnecting && generation === reconnectGeneration;
+    // The window exhausted without a resume, or a step that failed (reading the credential, deriving a
+    // room, opening a peer): either way the session does not come back, and the operator re-pairs via QR.
+    const giveUp = (): void => {
+      if (!live()) return;
+      reconnecting = false;
+      activeReconnectIdentity = null;
+      fail();
+    };
+    probeRooms(ctx, live).then(giveUp, giveUp);
   }
 
   return {

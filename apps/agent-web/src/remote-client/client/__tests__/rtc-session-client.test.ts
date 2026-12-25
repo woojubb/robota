@@ -362,6 +362,49 @@ describe('createRtcSessionClient (answerer glue)', () => {
     h.client.disconnect();
   });
 
+  it('a session that cannot come back ends when its link is lost; a passing blip does not end it', async () => {
+    const { store } = memoryCredentials();
+    const { h } = await warmPaired({
+      deviceCredentials: { ...store, save: () => Promise.reject(new Error('storage is full')) },
+    });
+    h.drop('disconnected');
+    expect(h.status()).toBe('connected');
+    h.drop('failed');
+    expect(h.status()).toBe('failed');
+    expect(h.rooms).toHaveLength(1);
+  });
+
+  it.each([
+    [
+      'the stored credential cannot be read',
+      {
+        deviceCredentials: {
+          ...memoryCredentials().store,
+          get: () => Promise.reject(new Error('blocked')),
+        },
+      },
+    ],
+    ['no room can be derived', { deriveRendezvous: () => Promise.reject(new Error('no crypto')) }],
+  ])('a reconnect fails when %s', async (_why, extra) => {
+    const { h } = await warmPaired(extra);
+    const failed = h.nextStatus('failed');
+    h.drop('failed');
+    await failed;
+    expect(h.rooms).toHaveLength(1);
+  });
+
+  it('a pairing fails when this device cannot make its key', async () => {
+    const h = harness({
+      startHandshake: makeHandshakeStub().start,
+      deviceCredentials: memoryCredentials().store,
+      generateDeviceKeyPair: () => Promise.reject(new Error('no crypto')),
+    });
+    h.client.connect();
+    const failed = h.nextStatus('failed');
+    await h.open();
+    await failed;
+  });
+
   it('reports a pairing it could not save, and the session goes on', async () => {
     const error = new Error('storage is full');
     const { store } = memoryCredentials();
