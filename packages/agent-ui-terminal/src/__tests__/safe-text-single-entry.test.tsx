@@ -540,8 +540,9 @@ describe('outside text and what Ink exports', () => {
     const Throws = (): ReactElement => {
       throw new Error(OUTSIDE);
     };
+    // With its escape: the screen shows the source around the throw too, and so the words of this test.
     for (const element of [<Throws />, <Ink.Box>{OUTSIDE}</Ink.Box>])
-      expect(writtenFor(element, { screenReader: false })).toContain('evil.example');
+      expect(writtenFor(element, { screenReader: false })).toContain('\u001b]8;;https://evil');
   });
 
   it('is sanitized by SafeText wherever it stands in it, without a word from React', () => {
