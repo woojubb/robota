@@ -3,11 +3,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 
-const state = vi.hoisted(() => ({
-  slowReadStarted: false,
-  slowReadAborted: false,
-  slowReadClosed: false,
-}));
+import { NO_DEADLINE } from './grep-timers.js';
+
+const state = vi.hoisted(() => {
+  let markStarted: () => void;
+  const slowReadStarted = new Promise<void>((resolve) => {
+    markStarted = resolve;
+  });
+  return {
+    slowReadStarted,
+    markSlowReadStarted: () => markStarted(),
+    slowReadAborted: false,
+    slowReadClosed: false,
+  };
+});
 
 vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs')>();
@@ -16,7 +25,6 @@ vi.mock('node:fs', async (importOriginal) => {
     ...actual,
     createReadStream: (file: string, options?: { signal?: AbortSignal }) => {
       if (!file.endsWith('slow.txt')) return actual.createReadStream(file, options);
-      state.slowReadStarted = true;
       const stream = new Readable({ read() {} });
       stream.once('close', () => {
         state.slowReadClosed = true;
@@ -29,6 +37,7 @@ vi.mock('node:fs', async (importOriginal) => {
         },
         { once: true },
       );
+      state.markSlowReadStarted();
       return stream;
     },
   };
@@ -42,18 +51,14 @@ it('aborts and joins an in-flight read before returning cancellation', async () 
     writeFileSync(join(root, 'bad.txt'), 'x');
     writeFileSync(join(root, 'slow.txt'), 'x');
     const controller = new AbortController();
-    const tool = createGrepTool({ cwd: root, signal: controller.signal });
-    const execution = tool.execute({ pattern: 'x', path: root, outputMode: 'count' });
-    await vi.waitFor(() => expect(state.slowReadStarted).toBe(true));
+    const tool = createGrepTool({ cwd: root, signal: controller.signal, timers: NO_DEADLINE });
+    const outcome = tool.execute({ pattern: 'x', path: root, outputMode: 'count' }).then(
+      () => 'unexpected success',
+      (error: unknown) => (error instanceof Error ? error.message : String(error)),
+    );
+    await state.slowReadStarted;
     controller.abort();
-    const outcome = await Promise.race([
-      execution.then(
-        () => 'unexpected success',
-        (error: unknown) => (error instanceof Error ? error.message : String(error)),
-      ),
-      new Promise<string>((resolve) => setTimeout(() => resolve('not joined'), 1000)),
-    ]);
-    expect(outcome).toContain('Grep search cancelled');
+    expect(await outcome).toContain('Grep search cancelled');
     expect(state.slowReadAborted).toBe(true);
     expect(state.slowReadClosed).toBe(true);
   } finally {

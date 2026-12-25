@@ -25,6 +25,7 @@ import { IsolatedGrepSearch } from './isolated-grep-search.js';
 import { resolveSearchRoot } from './path-guard.js';
 import { createZodFunctionTool } from '../implementations/function-tool';
 
+import type { IGrepDeadlineOptions } from './isolated-grep-search.js';
 import type { IContainedBuiltinToolOptions } from './tool-options.js';
 import type { IToolInvocationResult } from '../types/tool-result.js';
 import type { FunctionTool } from '@robota-sdk/agent-core';
@@ -132,7 +133,7 @@ async function grepFileTool(args: TGrepArgs, options: IGrepToolOptions): Promise
 
   // A fixed number of readers prevents a directory's file count from creating
   // one promise per file. Result slots retain file-enumeration order.
-  const search = new IsolatedGrepSearch(pattern, options.signal);
+  const search = new IsolatedGrepSearch(pattern, options.signal, options);
   const readAbort = new AbortController();
   const abortReads = (): void => readAbort.abort();
   options.signal?.addEventListener('abort', abortReads, { once: true });
@@ -262,8 +263,8 @@ async function grepFileTool(args: TGrepArgs, options: IGrepToolOptions): Promise
 /** The registered name of the shell tool this package's default assembly ships. */
 const DEFAULT_SHELL_TOOL_NAME = 'Shell';
 
-/** Options for the grep tool factory: containment root + description seam + shell-tool reference. */
-export interface IGrepToolOptions extends IContainedBuiltinToolOptions {
+/** Options for the grep tool factory: containment root, deadline, description seam, shell-tool reference. */
+export interface IGrepToolOptions extends IContainedBuiltinToolOptions, IGrepDeadlineOptions {
   /** Cancels the isolated regex search and waits for its worker to exit. */
   signal?: AbortSignal;
   /**
