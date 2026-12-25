@@ -67,7 +67,8 @@ async function runJob({ id, file }) {
     await bundle.link((specifier) => {
       throw new Error(`the bundle still imports "${specifier}"`);
     });
-    await bundle.evaluate({ timeout: jobTimeoutMs });
+    // The option stops only code that runs without a pause; a load that awaits for ever needs the timer.
+    await withTimeout(bundle.evaluate({ timeout: jobTimeoutMs }), jobTimeoutMs, 'load');
     outcome.result = JSON.parse(await withTimeout(bundle.namespace.run(), jobTimeoutMs, 'run()'));
   } catch (error) {
     outcome.error = describe(error);
