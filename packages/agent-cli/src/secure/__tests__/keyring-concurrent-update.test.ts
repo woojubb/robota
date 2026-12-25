@@ -124,8 +124,13 @@ it('recovers a keyring update after a process holding the guard is terminated', 
     const changed = { ...keyring, slots: [...keyring.slots].reverse() };
     if (readBootId() === undefined) {
       // Where the system names no boot (Windows), nothing proves that the dead writer ran on this
-      // machine, so what it left holds the next update off until it is old.
-      expect(() => store.save(changed, keyring)).toThrow(
+      // machine, so what it left holds the next update off until it is old. No lock is old to `patient`.
+      const patient = createKeyringFileStore({
+        root,
+        path,
+        lockStaleAfterMs: Number.POSITIVE_INFINITY,
+      });
+      expect(() => patient.save(changed, keyring)).toThrow(
         expect.objectContaining<Partial<KeyringStoreError>>({ code: 'busy' }),
       );
       for (const name of readdirSync(join(root, 'secure'))) {
