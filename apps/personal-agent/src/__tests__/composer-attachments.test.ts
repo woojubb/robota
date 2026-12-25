@@ -1,4 +1,3 @@
-import { ok as assert } from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -8,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 
 import { startHarness, type IHarness } from '../testing/harness.js';
+import { heldReply } from '../testing/held-run.js';
+import { followFrames } from '../testing/socket-frames.js';
 
 type TFrameType = TServerMessage['type'];
 type TFrame<Type extends TFrameType> = Extract<TServerMessage, { type: Type }>;
@@ -35,23 +36,23 @@ afterEach(async () => {
 async function openClient(url = new URL(harness.local.wsUrl)) {
   const socket = new WebSocket(url);
   sockets.add(socket);
-  const frames: TServerMessage[] = [];
-  socket.on('message', (raw) => {
-    const decoded = decodeServerMessage(JSON.parse(String(raw)));
-    if (decoded.ok) frames.push(decoded.message);
+  const { frames, next } = followFrames(socket, (raw) => {
+    const decoded = decodeServerMessage(raw);
+    return decoded.ok ? decoded.message : undefined;
   });
-  function frameFrom<Type extends TFrameType>(type: Type, from: number): TFrame<Type> | undefined {
-    return frames.slice(from).find((frame): frame is TFrame<Type> => frame.type === type);
-  }
-  async function waitFor<Type extends TFrameType>(type: Type, from = 0): Promise<TFrame<Type>> {
-    await expect.poll(() => frameFrom(type, from), { timeout: 3_000 }).toBeDefined();
-    const frame = frameFrom(type, from);
-    assert(frame);
-    return frame;
-  }
+  const nextOf = <Type extends TFrameType>(type: Type, from = 0): Promise<TFrame<Type>> =>
+    next(`a ${type} frame`, (frame): frame is TFrame<Type> => frame.type === type, from);
+  /** Rejects when a turn fails or the connection ends, so nothing waits for what cannot come any more. */
+  const failed = nextOf('error').then(({ message }): never => {
+    throw new Error(`The turn failed: ${message}`);
+  });
+  failed.catch(() => undefined);
+  const waitFor = <Type extends TFrameType>(type: Type, from = 0): Promise<TFrame<Type>> =>
+    Promise.race([nextOf(type, from), failed]);
   await waitFor('messages');
   return {
     frames,
+    failed,
     waitFor,
     async request<Type extends TFrameType>(request: unknown, reply: Type): Promise<TFrame<Type>> {
       const from = frames.length;
@@ -80,16 +81,15 @@ describe('browser text attachments over Personal Agent WebSocket', () => {
   });
 
   it('reports that a queued message includes files without broadcasting the file body', async () => {
-    let finish = (): void => {};
-    const first = new Promise<{ text: string }>((resolve) => {
-      finish = () => resolve({ text: 'First reply.' });
-    });
-    harness.model.script(() => first, { text: 'Second reply.' });
+    const first = heldReply({ text: 'First reply.' });
+    const second = heldReply({ text: 'Second reply.' });
+    harness.model.script(first.reply, second.reply);
     const owner = await openClient();
     const { status } = await owner.request({ type: 'get-status' }, 'session_status');
     try {
       await owner.request({ type: 'submit', prompt: 'Hold this turn.' }, 'user_message');
-      await expect.poll(() => harness.model.requests).toHaveLength(1);
+      await Promise.race([first.asked, owner.failed]);
+      expect(harness.model.requests).toHaveLength(1);
       const oldPending = await owner.request(
         { type: 'submit', sessionId: status.sessionId, prompt: 'Earlier plain queue entry.' },
         'pending',
@@ -142,9 +142,11 @@ describe('browser text attachments over Personal Agent WebSocket', () => {
         ),
       ).toMatchObject(stale);
     } finally {
-      finish();
+      first.release();
+      second.release();
     }
-    await expect.poll(() => harness.model.requests).toHaveLength(2);
+    await Promise.race([second.asked, owner.failed]);
+    expect(harness.model.requests).toHaveLength(2);
     expect(JSON.stringify(harness.model.requests[1])).toContain(MAIN_TEXT);
   });
 
