@@ -34,7 +34,11 @@ const isWindows = process.platform === 'win32';
  * The machines of these tests. The store is told which one it runs on, so what it makes of a lock or a
  * temp file does not rest on what the system says of itself, or on how soon.
  */
-const THIS_MACHINE: IMachineIdentity = { host: 'this-host', bootId: 'this-boot' };
+const THIS_MACHINE: IMachineIdentity = {
+  host: 'this-host',
+  bootId: 'this-boot',
+  pidNamespace: 'pid:[1]',
+};
 const OTHER_HOST: IMachineIdentity = { host: 'another-host', bootId: 'another-boot' };
 /** As on Windows, whose system names no boot. */
 const NO_KNOWN_BOOT: IMachineIdentity = { host: 'this-host' };

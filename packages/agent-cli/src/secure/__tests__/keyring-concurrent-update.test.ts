@@ -13,7 +13,7 @@ import { fixtureKeyring } from './helpers.js';
 const source = new URL('../../../../agent-local-host/src/index.ts', import.meta.url).href;
 
 /** Both processes of a test are told that they run on one machine: each asking the system could hear two answers. */
-const machine = { host: 'this-host', bootId: 'this-boot' };
+const machine = { host: 'this-host', bootId: 'this-boot', pidNamespace: 'pid:[1]' };
 
 /**
  * Waits for a writer child to report on its fourth pipe that it is inside its write; one that ends

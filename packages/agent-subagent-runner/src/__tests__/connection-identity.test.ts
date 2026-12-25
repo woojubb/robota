@@ -8,16 +8,28 @@
 
 import { fileURLToPath } from 'node:url';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { projectProviderConnection } from '../child-process-subagent-projection.js';
 import { ChildProcessSubagentRunner } from '../index.js';
+import { removeAfterChildren } from './spawned-children.js';
 import { NO_READY_LIMIT_MS, sourceWorkerEntry } from './worker-source-entry.js';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
 import type { IProviderDefinition } from '@robota-sdk/agent-core';
 import type { ISubagentJobStart, ISubagentWorktreeAdapter } from '@robota-sdk/agent-executor';
 import type { IInProcessSubagentRunnerDeps } from '@robota-sdk/agent-framework';
+
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  const { trackSpawned } = await import('./spawned-children.js');
+  return {
+    ...actual,
+    spawn: (...args: Parameters<typeof actual.spawn>) => trackSpawned(actual.spawn(...args)),
+  };
+});
+
+afterEach(removeAfterChildren);
 
 const testHost = createTestFrameworkHost();
 
