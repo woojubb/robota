@@ -51,22 +51,27 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-describe('keyring store — the read is bounded, not only the check', () => {
-  it('refuses as too large a file that grew past the limit after its size was checked', async () => {
-    const { keyring } = await fixtureKeyring();
-    const path = join(root, 'secure', 'keyring.json');
-    mkdirSync(join(root, 'secure'));
-    writeFileSync(path, serializeKeyring(keyring), { mode: 0o600 });
-    growth.path = path;
-    growth.bytes = 1024 * 1024;
+// On Windows the store reads through file handles of its own and never calls `fstatSync`; the package that
+// owns that reader grows a file under it.
+describe.skipIf(process.platform === 'win32')(
+  'keyring store — the read is bounded, not only the check',
+  () => {
+    it('refuses as too large a file that grew past the limit after its size was checked', async () => {
+      const { keyring } = await fixtureKeyring();
+      const path = join(root, 'secure', 'keyring.json');
+      mkdirSync(join(root, 'secure'));
+      writeFileSync(path, serializeKeyring(keyring), { mode: 0o600 });
+      growth.path = path;
+      growth.bytes = 1024 * 1024;
 
-    let thrown: unknown;
-    try {
-      createKeyringFileStore({ path, root }).load();
-    } catch (error) {
-      thrown = error;
-    }
-    expect(thrown).toBeInstanceOf(KeyringStoreError);
-    expect((thrown as InstanceType<typeof KeyringStoreError>).code).toBe('too-large');
-  });
-});
+      let thrown: unknown;
+      try {
+        createKeyringFileStore({ path, root }).load();
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(KeyringStoreError);
+      expect((thrown as InstanceType<typeof KeyringStoreError>).code).toBe('too-large');
+    });
+  },
+);
