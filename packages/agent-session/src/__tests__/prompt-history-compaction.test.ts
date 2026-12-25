@@ -33,6 +33,7 @@ import {
 } from '../prompt-history-compaction.js';
 import { NodePromptHistoryFile, PROMPT_HISTORY_OWNER_ID } from '../prompt-history-file.js';
 import { StoredLines } from '../stored-append-lines.js';
+import { canSymlink } from './can-symlink.js';
 
 import type { IArtifactSealer } from '@robota-sdk/agent-core';
 import type { IPromptHistoryEntry } from '@robota-sdk/agent-interface/session';
@@ -353,22 +354,25 @@ describe('compactPromptHistoryFile', () => {
     expect(lines).toHaveLength(4);
   });
 
-  it('refuses a history that is a symbolic link, leaving the link and its target as they are', async () => {
-    const root = directory();
-    const target = join(root, 'synced-history.jsonl');
-    writeFileSync(target, line(1));
-    const path = join(root, 'history.jsonl');
-    symlinkSync(target, path);
+  it.runIf(canSymlink)(
+    'refuses a history that is a symbolic link, leaving the link and its target as they are',
+    async () => {
+      const root = directory();
+      const target = join(root, 'synced-history.jsonl');
+      writeFileSync(target, line(1));
+      const path = join(root, 'history.jsonl');
+      symlinkSync(target, path);
 
-    const result = await compactPromptHistoryFile(path, {
-      sealer: createTestArtifactSealer(),
-      pause: NO_PAUSE,
-    });
+      const result = await compactPromptHistoryFile(path, {
+        sealer: createTestArtifactSealer(),
+        pause: NO_PAUSE,
+      });
 
-    expect(result).toEqual({ status: 'refused', reason: 'not-a-regular-file' });
-    expect(lstatSync(path).isSymbolicLink()).toBe(true);
-    expect(readFileSync(target, 'utf8')).toBe(line(1));
-  });
+      expect(result).toEqual({ status: 'refused', reason: 'not-a-regular-file' });
+      expect(lstatSync(path).isSymbolicLink()).toBe(true);
+      expect(readFileSync(target, 'utf8')).toBe(line(1));
+    },
+  );
 
   it('refuses a history with another name, which a rename would leave holding the plaintext', async () => {
     const root = directory();
@@ -460,18 +464,21 @@ describe('inspectPromptHistoryFile', () => {
     });
   });
 
-  it('refuses what compaction refuses, and answers missing for no file', () => {
+  it.runIf(canSymlink)('refuses what compaction refuses', () => {
     const root = directory();
     writeFileSync(join(root, 'target'), line(1));
     symlinkSync(join(root, 'target'), join(root, 'history.jsonl'));
-    const sealer = createTestArtifactSealer();
 
-    expect(inspectPromptHistoryFile(join(root, 'history.jsonl'), { sealer })).toEqual({
-      status: 'refused',
-      reason: 'not-a-regular-file',
-    });
-    expect(inspectPromptHistoryFile(join(root, 'absent.jsonl'), { sealer })).toEqual({
-      status: 'missing',
-    });
+    expect(
+      inspectPromptHistoryFile(join(root, 'history.jsonl'), { sealer: createTestArtifactSealer() }),
+    ).toEqual({ status: 'refused', reason: 'not-a-regular-file' });
+  });
+
+  it('answers missing for no file', () => {
+    expect(
+      inspectPromptHistoryFile(join(directory(), 'absent.jsonl'), {
+        sealer: createTestArtifactSealer(),
+      }),
+    ).toEqual({ status: 'missing' });
   });
 });

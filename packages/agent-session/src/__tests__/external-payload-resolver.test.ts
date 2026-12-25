@@ -14,6 +14,7 @@ import {
 import type { IExternalPayloadSource } from '../external-payload-source-types.js';
 import type { IExternalPayloadReference } from '../session-logger.js';
 import { NodeExternalPayloadSource } from '../session-log-sources.js';
+import { canSymlink } from './can-symlink.js';
 
 const temporaryDirectories: string[] = [];
 
@@ -99,7 +100,7 @@ describe('resolveSessionLogExternalPayloads', () => {
     );
   });
 
-  it('rejects a symlink target outside the base directory', () => {
+  it.runIf(canSymlink)('rejects a symlink target outside the base directory', () => {
     const baseDirectory = createTemporaryDirectory();
     const outsideDirectory = createTemporaryDirectory();
     const outsidePath = join(outsideDirectory, 'outside.json');
@@ -118,22 +119,25 @@ describe('resolveSessionLogExternalPayloads', () => {
     );
   });
 
-  it('refuses even an in-root symlink instead of reopening a checked pathname', () => {
-    const baseDirectory = createTemporaryDirectory();
-    const reference = writePayload(baseDirectory, 'inside', 'target.json');
-    symlinkSync('target.json', join(baseDirectory, 'linked.json'));
+  it.runIf(canSymlink)(
+    'refuses even an in-root symlink instead of reopening a checked pathname',
+    () => {
+      const baseDirectory = createTemporaryDirectory();
+      const reference = writePayload(baseDirectory, 'inside', 'target.json');
+      symlinkSync('target.json', join(baseDirectory, 'linked.json'));
 
-    expectResolutionCode(
-      () =>
-        resolveSessionLogExternalPayloads(
-          { ...reference, relativePath: 'linked.json' },
-          payloadOptions(baseDirectory),
-        ),
-      'OUTSIDE_ROOT',
-    );
-  });
+      expectResolutionCode(
+        () =>
+          resolveSessionLogExternalPayloads(
+            { ...reference, relativePath: 'linked.json' },
+            payloadOptions(baseDirectory),
+          ),
+        'OUTSIDE_ROOT',
+      );
+    },
+  );
 
-  it('refuses an in-root symlink in an ancestor component', () => {
+  it.runIf(canSymlink)('refuses an in-root symlink in an ancestor component', () => {
     const baseDirectory = createTemporaryDirectory();
     mkdirSync(join(baseDirectory, 'real'));
     const reference = writePayload(baseDirectory, 'inside', join('real', 'target.json'));

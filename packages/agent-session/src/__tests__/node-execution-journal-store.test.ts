@@ -20,6 +20,8 @@ import { NodeExecutionJournalStore, SESSION_JOURNALS_DIRECTORY } from '../node.j
 import { NodeSessionStore } from '../node.js';
 
 const EXECUTION = 'exec_1';
+/** Windows defines no permission bits: its inherited ACLs say who can read, so no mode is asserted there. */
+const HAS_PERMISSION_BITS = process.platform !== 'win32';
 let baseDir: string;
 
 beforeEach(() => {
@@ -255,8 +257,7 @@ describe('NodeExecutionJournalStore', () => {
     });
   });
 
-  it('keeps files and directories owner-only', async () => {
-    if (process.platform === 'win32') return;
+  it.runIf(HAS_PERMISSION_BITS)('keeps files and directories owner-only', async () => {
     const previous = process.umask(0o022);
     try {
       const journal = store().forSession('s1');
@@ -271,8 +272,7 @@ describe('NodeExecutionJournalStore', () => {
     }
   });
 
-  it('tightens a journal an older writer left readable', async () => {
-    if (process.platform === 'win32') return;
+  it.runIf(HAS_PERMISSION_BITS)('tightens a journal an older writer left readable', async () => {
     const journal = store().forSession('s1');
     await journal.append(request('a'));
     const { chmodSync } = await import('node:fs');
@@ -352,8 +352,7 @@ describe('NodeExecutionJournalStore evidence, restart position and connection di
       join(baseDir, SESSION_JOURNALS_DIRECTORY, 's1', 'connections', 'conn-1'),
     );
     expect(statSync(directory).isDirectory()).toBe(true);
-    // Windows has no POSIX permission bits to check.
-    if (process.platform !== 'win32') expect(statSync(directory).mode & 0o077).toBe(0);
+    if (HAS_PERMISSION_BITS) expect(statSync(directory).mode & 0o077).toBe(0);
     expect(journals.connectionDirectory({ sessionId: 's1', connectionId: 'conn-1' })).toBe(
       directory,
     );
