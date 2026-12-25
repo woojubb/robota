@@ -45,5 +45,5 @@ runs:
         pnpm --filter './packages/agent-keyring' smoke:bun
         pnpm --filter './packages/agent-transport' smoke:bun:link
         if [ "${#test_filters[@]}" -gt 0 ]; then
-          pnpm -r "${test_filters[@]}" --workspace-concurrency=1 --if-present run test
+          pnpm -r --no-bail "${test_filters[@]}" --workspace-concurrency=1 --if-present run test
         fi
