@@ -565,7 +565,7 @@ describe('a page the person has open', () => {
       [2, 'question', 'Second'],
     ]);
     expect(everything.body.messages[0].text).toBe(`First: Was this you?\n${POINTER}`);
-    expect(typeof everything.body.messages[0].at).toBe('string');
+    expect(everything.body.messages[0].at).toBe(clock.now.toISOString());
     expect(
       (await send('GET', 'notifications?after=1')).body.messages.map(
         (message: { id: number }) => message.id,
@@ -590,6 +590,10 @@ describe('a page the person has open', () => {
         (message: { title: string }) => message.title,
       ),
     ).toEqual(['Someone is looking']);
+    // Two minutes without another poll, and the page counts as closed.
+    clock.now = at(10, 2);
+    await askInChat(started, 'Nobody looking any more', 'now');
+    expect(await sent(started)).toBe(1);
   });
 
   it('is handed the digest too', async () => {

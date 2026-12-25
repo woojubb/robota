@@ -461,6 +461,9 @@ describe('the browser outbox', () => {
   });
 });
 
+/** A page's clock that stands still, so a page that has polled stays open however long a case takes. */
+const STILL = { now: () => 0 };
+
 /** A question asked on a case, and delivery has dealt with it. */
 function deliveryWorld(
   sinks: ConstructorParameters<typeof QuestionDelivery>[0]['sinks'],
@@ -554,7 +557,7 @@ describe('the address and the page as places a question is delivered to', () => 
     const fake = transport();
     const book = address(fake);
     await book.set({ url: ADDRESS });
-    const page = new BrowserOutbox();
+    const page = new BrowserOutbox(STILL);
     const { ask, delivery } = deliveryWorld(async () => [page, book.sink]);
     await ask('now', 'Nobody looking');
     expect(fake.posted).toHaveLength(1);
@@ -567,7 +570,7 @@ describe('the address and the page as places a question is delivered to', () => 
   });
 
   it('does not count a push when only a page that is not open could have taken it', async () => {
-    const page = new BrowserOutbox();
+    const page = new BrowserOutbox(STILL);
     const { ask, delivery } = deliveryWorld([page]);
     await ask('now');
     expect((await delivery.status()).today.sent).toBe(0);
@@ -581,7 +584,7 @@ describe('the address and the page as places a question is delivered to', () => 
     const fake = transport();
     const book = address(fake);
     await book.set({ url: ADDRESS });
-    const page = new BrowserOutbox();
+    const page = new BrowserOutbox(STILL);
     page.poll();
     const { ask, delivery, clock } = deliveryWorld(async () => [page, book.sink]);
     await ask('digest', 'Alpha');

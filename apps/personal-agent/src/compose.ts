@@ -204,7 +204,7 @@ export interface IPersonalCapabilityOptions {
   readonly goalTickMs?: number;
   /** How often to look for a digest that is due; 0 sends one only when asked. */
   readonly deliveryTickMs?: number;
-  /** The clock delivery reads the local day and time from; the machine's own when absent. */
+  /** The clock delivery goes by: the local day and time, and how long a page counts as open; the machine's own when absent. */
   readonly deliveryClock?: () => Date;
   /**
    * How the time passes that a delivery may take, ten seconds for a request and twenty for each place the
@@ -463,6 +463,7 @@ export function createPersonalCapabilities(
   const deliveryFiles = host.files('delivery');
   const deliveryStores = createFileDeliveryStores(deliveryFiles);
   const deliveryWait = options.deliveryWait ?? waitInRealTime;
+  const deliveryNow = (): number => options.deliveryClock?.().getTime() ?? Date.now();
   // The address the person gave, and the push services of the browsers they subscribed, are reached
   // through the same outbound-request policy the connectors use, so a loopback or private destination is
   // refused unless the owner named its host.
@@ -499,7 +500,7 @@ export function createPersonalCapabilities(
   });
   // A page the person has open takes a push only while it polls; with none open it refuses, so the push
   // is neither counted nor lost: the question is in the feed.
-  const notifications = new BrowserOutbox();
+  const notifications = new BrowserOutbox({ now: deliveryNow });
   // What the offers rest on, read again whenever one is shown, started or proposed: the person's
   // connected services, the library, and the case records as they are then.
   const offerReaders: IOfferReaders = {
