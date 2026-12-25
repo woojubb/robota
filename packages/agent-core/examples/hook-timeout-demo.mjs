@@ -3,8 +3,8 @@
  * User Execution Test Scenario
  *
  * Demonstrates that:
- *   1. A hook with explicit timeout: 1 times out when its command goes on for longer
- *   2. A hook with explicit timeout: 60 is left to finish when its command takes 2s
+ *   1. A hook with explicit timeout: 1 times out when its command never ends
+ *   2. A hook with explicit timeout: 300 is left to finish when its command takes 2s
  *   3. The default timeout is 600s (verified by reading the constant)
  *
  * Usage: node packages/agent-core/examples/hook-timeout-demo.mjs
@@ -39,14 +39,21 @@ const defaultTimeout = match ? Number(match[1]) : null;
 console.log(`  command-executor.ts DEFAULT_TIMEOUT_SECONDS = ${defaultTimeout}`);
 check('DEFAULT_TIMEOUT_SECONDS === 600', defaultTimeout === 600);
 
-// ── Part 1: timeout: 1 → command that goes on times out ──────────────────────
-console.log('\n=== Part 1: timeout:1 + 60s command → hook times out ===\n');
+// ── Part 1: timeout: 1 → command that never ends times out ───────────────────
+console.log('\n=== Part 1: timeout:1 + endless command → hook times out ===\n');
 
 const hooksTimedOut = {
   PreToolUse: [
     {
       matcher: '',
-      hooks: [{ type: 'command', command: 'sleep 60', timeout: 1 }],
+      hooks: [
+        {
+          type: 'command',
+          // It writes so that it ends with this script, when nothing reads its output any more.
+          command: `node -e "setInterval(() => process.stdout.write('.'), 1000)"`,
+          timeout: 1,
+        },
+      ],
     },
   ],
 };
@@ -71,8 +78,8 @@ check(
   s1result.errors?.some((error) => error.kind === 'timeout'),
 );
 
-// ── Part 2: timeout: 60 → command taking 2s succeeds ─────────────────────────
-console.log('\n=== Part 2: timeout:60 + 2s command → hook succeeds ===\n');
+// ── Part 2: timeout: 300 → command taking 2s succeeds ────────────────────────
+console.log('\n=== Part 2: timeout:300 + 2s command → hook succeeds ===\n');
 
 const hooksOk = {
   PreToolUse: [
@@ -82,7 +89,7 @@ const hooksOk = {
         {
           type: 'command',
           command: `node -e "setTimeout(() => console.log('hook completed'), 2000)"`,
-          timeout: 60,
+          timeout: 300,
         },
       ],
     },

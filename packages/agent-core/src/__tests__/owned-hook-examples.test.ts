@@ -1,7 +1,8 @@
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { promisify } from 'node:util';
+import { describe, expect, it, onTestFinished } from 'vitest';
 
 const packageRoot = fileURLToPath(new URL('../../', import.meta.url));
 const cases = [
@@ -22,33 +23,36 @@ const cases = [
 ] as const;
 
 /** Runs a demo on the source instead of the last build, its hooks in `/bin/sh` and not the login shell. */
-function runDemo(script: string, cwd: string): string {
+async function runDemo(script: string, cwd: string): Promise<string> {
   const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
-  return execFileSync(process.execPath, ['--import', tsx, '--conditions=source', script], {
-    cwd,
-    encoding: 'utf8',
-    env: process.platform === 'win32' ? process.env : { ...process.env, SHELL: '/bin/sh' },
-    timeout: 15000,
-  });
+  const demo = promisify(execFile)(
+    process.execPath,
+    ['--import', tsx, '--conditions=source', script],
+    {
+      cwd,
+      env: process.platform === 'win32' ? process.env : { ...process.env, SHELL: '/bin/sh' },
+    },
+  );
+  onTestFinished(() => void demo.child.kill('SIGKILL'));
+  return (await demo).stdout;
 }
 
 describe('owner-local hook commands', () => {
   it.each(cases)(
     '%s preserves actual hook observations from the owner cwd',
-    (name, observations) => {
-      const output = runDemo(`examples/${name}`, packageRoot);
+    async (name, observations) => {
+      const output = await runDemo(`examples/${name}`, packageRoot);
       for (const observation of observations) expect(output).toContain(observation);
       expect(output).toContain('PASS');
       expect(output).not.toContain('NO ✗');
     },
-    20000,
   );
 
-  it('resolves timeout runtime and inspected source independently of caller cwd', () => {
+  it('resolves timeout runtime and inspected source independently of caller cwd', async () => {
     const script = fileURLToPath(new URL('../../examples/hook-timeout-demo.mjs', import.meta.url));
-    const output = runDemo(script, fileURLToPath(new URL('./', import.meta.url)));
+    const output = await runDemo(script, fileURLToPath(new URL('./', import.meta.url)));
     expect(output).toContain('DEFAULT_TIMEOUT_SECONDS = 600');
     expect(output).toContain('"kind": "timeout"');
     expect(output).toContain('PASS');
-  }, 20000);
+  });
 });

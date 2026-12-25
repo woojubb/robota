@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 
 let directory: string;
 let certificate: string;
@@ -93,12 +93,13 @@ async function client(
     process.stdout.write(JSON.stringify(result.ok ? { ok: true, body: Buffer.from(result.body).toString() } : { ok: false, code: result.rejection.reason }));
   } catch (error) { process.stdout.write(JSON.stringify({ ok: false, code: error.cause?.code ?? error.code ?? error.name })); }`;
   // The disposable certificate is trusted only in this fixture child. Parent/user trust settings stay untouched.
-  const { stdout } = await promisify(execFile)(
+  const request = promisify(execFile)(
     process.execPath,
     ['--import', tsx, '--conditions=source', '--input-type=module', '-e', script, url],
     { env: trusted ? { NODE_EXTRA_CA_CERTS: trusted } : {} },
   );
-  return JSON.parse(stdout) as { ok: boolean; body?: string; code?: string };
+  onTestFinished(() => void request.child.kill('SIGKILL'));
+  return JSON.parse((await request).stdout) as { ok: boolean; body?: string; code?: string };
 }
 
 describe('actual pinned HTTPS identity and certificate validation', () => {
