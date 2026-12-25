@@ -100,7 +100,7 @@ secureIt('refuses forged daemon status relayed to either real runtime', async ({
   const stderr: string[] = [];
   const base = { productRuntime: runtime, cwd: home, root, deadline: signal, list: onlyOrdinary, openSecureOwner, env: () => env,
     admit: async () => { throw new Error('Unexpected launch'); }, trusted: async () => false,
-    stdout: (value: string) => stdout.push(value), stderr: (value: string) => stderr.push(value) };
+    stdout: (value: string) => stdout.push(value), json: (value: string) => stdout.push(value), stderr: (value: string) => stderr.push(value) };
   const render = vi.fn(async () => 'user' as const);
   const errorSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
   const outputSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
@@ -185,7 +185,7 @@ secureIt('finds a real daemon despite forged public role or workspace', async ({
       const result = await runDaemonCommand(['start'], { productRuntime: runtime, cwd: home, root, deadline: signal, env: () => env,
         openSecureOwner: () => openOwnerHandover(keyring, { type: 'passphrase', passphrase: FIXTURE_PASSPHRASE }),
         admit: async () => {}, trusted: async () => false, launchSecure,
-        stdout: (value) => stdout.push(value), stderr: () => {} });
+        stdout: (value) => stdout.push(value), json: (value) => stdout.push(value), stderr: () => {} });
       expect(result).toBe(0);
       expect(stdout.join('')).toContain(daemon.id);
       expect(launchSecure).not.toHaveBeenCalled();
@@ -201,7 +201,7 @@ secureIt('finds a real daemon despite forged public role or workspace', async ({
     expect(await runDaemonCommand(['start'], { productRuntime: runtime, cwd: home, root, deadline: signal, env: () => env,
       openSecureOwner: () => openOwnerHandover(keyring, { type: 'passphrase', passphrase: FIXTURE_PASSPHRASE }),
       admit: async () => {}, trusted: async () => false, launchSecure,
-      stdout: () => {}, stderr: () => {} })).toBe(1);
+      stdout: () => {}, json: () => {}, stderr: () => {} })).toBe(1);
     expect(launchSecure).not.toHaveBeenCalled();
   } finally {
     outputSpy.mockRestore(); errorSpy.mockRestore();

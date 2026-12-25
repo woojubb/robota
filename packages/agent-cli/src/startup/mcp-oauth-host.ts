@@ -29,6 +29,7 @@ import {
 import { userLocalStorageRoot } from '../product/user-paths.js';
 import { SECURE_SURFACES, startListener } from '@robota-sdk/agent-local-host';
 import { productSecureMode } from '../product/session-sealing.js';
+import { nameForTerminal } from '../terminal-output/for-person.js';
 import { openInBrowser } from './browser-opener.js';
 
 import type { ICommandMCPOAuthRedirectPrompt } from '@robota-sdk/agent-framework';
@@ -57,17 +58,6 @@ export function mcpCredentialDirectory(runtime: ICliRuntimeContext): string {
   return join(userLocalStorageRoot(runtime), 'mcp-credentials');
 }
 
-/** What JSON leaves unescaped but a terminal would act on or hide: DEL, C1 controls, separators, format characters. */
-const INVISIBLE = /[\u007f-\u009f\u2028\u2029\p{Cf}]/gu;
-
-/** A name a repository chose, quoted, with every control and format character escaped. */
-function quotedName(name: string): string {
-  return JSON.stringify(name).replace(INVISIBLE, (char) => {
-    const code = (char.codePointAt(0) ?? 0).toString(16);
-    return code.length > 4 ? `\\u{${code}}` : `\\u${code.padStart(4, '0')}`;
-  });
-}
-
 /** What the user is told; the server's name and scope tokens only. */
 export function formatMcpOAuthNotice(notice: TMCPOAuthNotice): string {
   if (notice.kind === 'login-required') {
@@ -79,7 +69,8 @@ export function formatMcpOAuthNotice(notice: TMCPOAuthNotice): string {
       ? `An MCP server whose name cannot be shown safely needs you to sign in: ${how}`
       : `MCP server ${argument} needs you to sign in: ${how}`;
   }
-  const name = quotedName(notice.serverId);
+  // The quotes and the backslashes of the name are escaped, so that its end is seen.
+  const name = JSON.stringify(nameForTerminal(notice.serverId));
   return notice.scope === undefined
     ? `MCP server ${name} refused the request: the signed-in account lacks a required scope.`
     : `MCP server ${name} refused the request: it requires the scope "${notice.scope}".`;
@@ -121,7 +112,7 @@ export function createMcpOAuthHost(options: {
               return pasted;
             };
       await runMCPOAuthLogin({
-      clientName: options.productRuntime.config.identity.mcpClientName,
+        clientName: options.productRuntime.config.identity.mcpClientName,
         securityIdentity: request.securityIdentity,
         serverUrl: definition.url ?? '',
         config: definition.oauth ?? {},

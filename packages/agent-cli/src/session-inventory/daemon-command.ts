@@ -42,8 +42,8 @@ export interface IDaemonCommandOptions {
   /** Where the command says what it did, to a person; a JSON result goes to `json` instead. */
   readonly stdout: (text: string) => void;
   readonly stderr: (text: string) => void;
-  /** Where the result of `--json` goes, for the program that asked for it; `stdout` without it. */
-  readonly json?: (text: string) => void;
+  /** Where the result of `--json` goes, for the program that asked for it. */
+  readonly json: (text: string) => void;
   readonly root?: string;
   readonly list?: typeof listSupervisedSessions;
   readonly connect?: typeof connectSupervisedDaemon;
@@ -102,7 +102,7 @@ export async function findWorkspaceDaemon(
 
 /** Gives the result of a `--json` command to the program that asked for it. */
 function giveJson(options: IDaemonCommandOptions, result: Readonly<Record<string, unknown>>): void {
-  (options.json ?? options.stdout)(`${JSON.stringify(result)}\n`);
+  options.json(`${JSON.stringify(result)}\n`);
 }
 
 function findDaemon(options: IDaemonCommandOptions, workspace: string): Promise<TWorkspaceDaemon | undefined> {

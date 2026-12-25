@@ -43,7 +43,7 @@ async function startSecureDaemon(deadline: AbortSignal, workspace?: string) {
   const errors: string[] = [];
   const code = await runDaemonCommand(['start', '--json', '--restricted-workspace'], {
     productRuntime: runtime, cwd: workspace ?? home, root, deadline, env: () => env, admit: async () => {}, trusted: async () => false,
-    stdout: (s) => output.push(s), stderr: (s) => errors.push(s),
+    stdout: (s) => output.push(s), json: (s) => output.push(s), stderr: (s) => errors.push(s),
     openSecureOwner: () => openOwnerHandover(keyring, { type: 'passphrase', passphrase: FIXTURE_PASSPHRASE }),
     launchSecure: (cwd, options) => launchCertifiedRuntime(cwd, { ...options,
       entrypoint: fileURLToPath(new URL('../../testing/secure-runtime-entry.ts', import.meta.url)),
@@ -96,7 +96,7 @@ secureIt('certifies a real launched runtime and assigns its daemon role under ow
   const stranger = await createKeyring({ passphrase: 'another strong passphrase' });
   stranger.unlocked.lock();
   const base = { productRuntime: runtime, cwd: home, root, deadline: signal, env: () => env, admit: async () => { throw new Error('Unexpected launch'); },
-    trusted: async () => false, stdout: (s: string) => output.push(s), stderr: (s: string) => errors.push(s) };
+    trusted: async () => false, stdout: (s: string) => output.push(s), json: (s: string) => output.push(s), stderr: (s: string) => errors.push(s) };
   const refused = await runDaemonCommand(['start', '--json'], { ...base, openSecureOwner: () => openOwnerHandover(stranger.keyring, { type: 'passphrase', passphrase: 'another strong passphrase' }) });
   expect(refused).toBe(1);
   expect(errors.join('')).toMatch(/unproven runtime/i);

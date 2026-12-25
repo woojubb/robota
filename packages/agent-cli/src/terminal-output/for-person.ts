@@ -1,20 +1,20 @@
 /**
- * What this package writes to a terminal stream for a person to read.
+ * The writes to a terminal stream that are made for a person to read.
  *
  * A message can quote a settings file, a model's reply or another process, and a terminal obeys the
- * control sequences in it. The terminal interface shows such text through its sanitizer, and every
- * write here goes through the same one: text on stdout and stderr, a question, a diagnostic and a
- * warning. A sentence of the CLI's own goes through it too and comes out the same, so no caller has to
- * decide which text is from outside.
+ * control sequences in it. The terminal interface shows such text through its sanitizer, and each
+ * function here that writes puts its text through the same one. A sentence of the CLI's own goes
+ * through it too and comes out the same, so no caller has to decide which text is from outside.
  *
- * Every write of the package goes through this folder or to a stream it handed out, which
- * `terminal-output-single-entry.test.ts` holds. What a program reads stands in `for-program.ts`, with
- * the reasons: it is written as it is.
+ * `terminal-output-single-entry.test.ts` holds that a write of this package's own product source to a
+ * terminal stream leaves through this file, through `for-program.ts`, or on a stream which that one
+ * handed out for a named use. It holds no more than that, and its header says what it does not see: for
+ * one, whether a text that a person reads was given to this file.
  *
  * Two limits of the sanitizer. Characters that change the direction of text stay; they can reorder a
  * line on the screen. And a sequence that is opened and never closed takes the rest of its line with
- * it, words included. So the folder and the sources of a trust decision, and the machine that `session
- * release` and `secure migrate` name, are written out with `nameForTerminal` first.
+ * it, words included. `nameForTerminal` is there for a name that must not lose any of it, such as the
+ * folder of a trust decision: the caller writes the name out with it first.
  */
 import { createInterface } from 'node:readline/promises';
 
@@ -36,13 +36,16 @@ export function forTerminal(text: string): string {
 }
 
 /**
- * `name` with each character that a terminal obeys or does not show written out, as in `<U+009D>`. For
- * the name of a folder or a machine in a question or a refusal: a person reads all of it, on one line,
+ * `name` with each character that a person cannot see for what it is written out, as in `<U+009D>`: one
+ * that a terminal obeys, one that shows as nothing, and one that shows as a space but is not the plain
+ * one. The `<` of a `<U+` that the name itself holds is written out too, so what reads as a written-out
+ * character always is one. For a name in a question or a refusal: a person reads all of it, on one line,
  * and it takes nothing of the sentence around it away.
  */
 export function nameForTerminal(name: string): string {
   return name.replace(
-    /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu,
+    // Unicode counts the empty Braille pattern, the last of these, as a symbol and not as a space.
+    /<(?=U\+)|(?! )[\p{Cc}\p{Cf}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/gu,
     (character) =>
       `<U+${(character.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}>`,
   );
@@ -102,7 +105,7 @@ export function writeDiagnosticLine(line: string): void {
   console.error(forTerminal(line));
 }
 
-/** Hands `message` to Node's own warnings, which it prints on stderr unless they are turned off. */
+/** Hands `message` to Node's own warnings; Node decides whether and how it prints them on stderr. */
 export function writeProcessWarning(message: string): void {
   process.emitWarning(forTerminal(message));
 }

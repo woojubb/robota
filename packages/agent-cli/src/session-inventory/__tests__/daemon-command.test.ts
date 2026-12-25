@@ -57,6 +57,7 @@ function harness(rows: readonly ISupervisedSessionRow[], overrides: Partial<IDae
     admit,
     trusted,
     stdout: (text) => { stdout += text; },
+    json: (text) => { stdout += text; },
     stderr: (text) => { stderr += text; },
     root: join(scratch, 'supervised'),
     list: list as unknown as IDaemonCommandOptions['list'],
