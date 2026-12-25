@@ -1477,6 +1477,11 @@ describe('NativeRuntimeProvider', () => {
   });
 
   describe('a cancelled turn', () => {
+    // How long a stop may take is held against a clock only the test moves.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    });
+
     const stream = (event: object) => ({ type: 'stream_event', parent_tool_use_id: null, event });
     const begin = (id: string) =>
       stream({
@@ -1664,7 +1669,6 @@ describe('NativeRuntimeProvider', () => {
     };
 
     it('lets the host settle a held call after the stop, past the grace for the stop itself', async () => {
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
       const GRACE_MS = 50;
       const { fake, letHostSettle, ended } = await cancelledWhileHeld('reject', GRACE_MS);
       vi.advanceTimersByTime(GRACE_MS * 4);
@@ -1814,7 +1818,6 @@ describe('NativeRuntimeProvider', () => {
       });
 
       it('no result within the grace period', async () => {
-        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
         const GRACE_MS = 50;
         const { host, abort } = fakeHost();
         const { provider: native, fake } = provider(
