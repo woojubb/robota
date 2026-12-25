@@ -29,6 +29,7 @@ import {
   createTestBinaryEnvironment,
   createTestProductRuntime,
 } from '../../__tests__/helpers/product-runtime.js';
+import { noStartDeadline } from '../../__tests__/helpers/start-deadline.js';
 import { overrideProductSecureMode } from '../../product/session-sealing.js';
 import { FIXTURE_PASSPHRASE, fixtureKeyring } from '../../secure/__tests__/helpers.js';
 import { createAttachedAppRender } from '../../startup/attached-app-render.js';
@@ -114,6 +115,7 @@ it.skipIf(process.platform === 'win32')(
         restricted: true,
         daemonRole: true,
         handover: launchOwner,
+        deadline: noStartDeadline(),
         entrypoint: fileURLToPath(
           new URL('../../testing/secure-runtime-entry.ts', import.meta.url),
         ),

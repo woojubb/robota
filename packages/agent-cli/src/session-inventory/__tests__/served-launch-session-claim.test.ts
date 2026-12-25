@@ -26,6 +26,7 @@ import { stopSupervisedSession } from '@robota-sdk/agent-local-host';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { noStartDeadline } from '../../__tests__/helpers/start-deadline.js';
 import {
   listSupervisedSessions,
   renameSupervisedSession,
@@ -91,6 +92,7 @@ function createWorkspace() {
     let child: ChildProcess | undefined;
     const id = await launchSupervisedSession(project, {
       productRuntime,
+      deadline: noStartDeadline(),
       entrypoint: fixture,
       execArgs: ['--import', tsxLoader, '--conditions=product-source'],
       env: {

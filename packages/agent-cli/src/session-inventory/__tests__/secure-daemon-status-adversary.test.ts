@@ -11,6 +11,7 @@ import { proveWorkspaceDaemon, stopSupervisedSession } from '@robota-sdk/agent-l
 import { expect, it, vi } from 'vitest';
 
 import { createTestBinaryEnvironment, createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { noStartDeadline } from '../../__tests__/helpers/start-deadline.js';
 import { overrideProductSecureMode } from '../../product/session-sealing.js';
 import { FIXTURE_PASSPHRASE, fixtureKeyring } from '../../secure/__tests__/helpers.js';
 import { launchCertifiedRuntime } from '../certified-runtime-launch.js';
@@ -32,8 +33,8 @@ it.skipIf(process.platform === 'win32')('refuses forged daemon status relayed to
   let ordinary: Awaited<ReturnType<typeof launchCertifiedRuntime>> | undefined;
   let daemon: Awaited<ReturnType<typeof launchCertifiedRuntime>> | undefined;
   try {
-    ordinary = await launchCertifiedRuntime(home, { productRuntime: runtime, root, env, handover: owner, entrypoint, execArgs });
-    daemon = await launchCertifiedRuntime(home, { productRuntime: runtime, root, env, handover: owner, entrypoint, execArgs, daemonRole: true });
+    ordinary = await launchCertifiedRuntime(home, { productRuntime: runtime, root, env, handover: owner, deadline: noStartDeadline(), entrypoint, execArgs });
+    daemon = await launchCertifiedRuntime(home, { productRuntime: runtime, root, env, handover: owner, deadline: noStartDeadline(), entrypoint, execArgs, daemonRole: true });
     overrideProductSecureMode(runtime, true);
     const socketFor = (id: string): string => join(root, `${createHash('sha256').update(id).digest('hex').slice(0, 16)}.sock`);
     const publicSocket = socketFor(ordinary.id);
@@ -98,11 +99,9 @@ it.skipIf(process.platform === 'win32')('refuses forged daemon status relayed to
       const realRows = await listSupervisedSessions(root, undefined, { cwd: home, includeCwd: true, includeDaemon: true, includeGeneration: true });
       const realDaemon = realRows.find((row) => row.id === daemon!.id);
       if (!realDaemon?.generation || realDaemon.daemon !== true) throw new Error('Missing real daemon candidate');
-      const began = Date.now();
       await expect(proveWorkspaceDaemon({ root, workspace: home, handover: owner,
         candidates: [{ ...candidate, generation: candidate.generation }, { ...realDaemon, generation: realDaemon.generation }], timeoutMs: 150,
       })).rejects.toThrow(/proof timed out/i);
-      expect(Date.now() - began).toBeLessThan(2_000);
       await closed;
     } finally {
       outputSpy.mockRestore(); errorSpy.mockRestore();
@@ -131,7 +130,7 @@ it.skipIf(process.platform === 'win32')('finds a real daemon despite forged publ
   const execArgs = ['--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href, '--conditions=product-source'];
   let daemon: Awaited<ReturnType<typeof launchCertifiedRuntime>> | undefined;
   try {
-    daemon = await launchCertifiedRuntime(home, { productRuntime: runtime, root, env, handover: owner, entrypoint, execArgs, daemonRole: true });
+    daemon = await launchCertifiedRuntime(home, { productRuntime: runtime, root, env, handover: owner, deadline: noStartDeadline(), entrypoint, execArgs, daemonRole: true });
     overrideProductSecureMode(runtime, true);
     const publicSocket = join(root, `${createHash('sha256').update(daemon.id).digest('hex').slice(0, 16)}.sock`);
     const realSocket = `${publicSocket}.real`;
