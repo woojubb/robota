@@ -174,7 +174,7 @@ describe('test-product --attach with the real renderer', () => {
     expect(stdout.text()).toContain(
       'The daemon closed the connection (it stopped, or cut this terminal off).\n',
     );
-  }, 20_000);
+  });
 
   it("installs the plain TUI's process guards before it renders", async () => {
     // Without them, an error the plain TUI survives (the macOS IME error, a stray rejection) is
