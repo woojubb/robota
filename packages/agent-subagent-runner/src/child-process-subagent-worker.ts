@@ -125,19 +125,33 @@ function withRecordSaveRefusal(
 }
 
 /**
- * Send the terminal message and exit ONLY after the IPC write has drained.
+ * Settles once no hook of this child's session runs any more: those it fired without awaiting them,
+ * which would end with this process, and those of its shutdown when the child was cancelled, which is
+ * asked last since the parent can cancel while a hook still runs.
+ */
+async function sessionHooksEnded(): Promise<void> {
+  await session?.whenBackgroundHooksSettled();
+  if (cancelled) await session?.shutdown({ reason: 'other' });
+}
+
+/**
+ * Send the terminal message and exit ONLY after the IPC write has drained and the session's hooks have
+ * ended: the answer never waits for a hook, and no hook is cut off by the exit.
  * `process.send` is asynchronous; exiting from a `finally` before the write flushes made the
  * parent's `onExit` fire before the `result` arrived — a successful run was misreported as a crash
  * and its `usage` payload was lost. Exit from the flush callback; a fallback timer guards a broken
  * channel so the worker never hangs.
  */
 function sendTerminalMessageAndExit(message: TSubagentWorkerChildMessage, exitCode: number): void {
-  let exited = false;
+  let leaving = false;
   const exitOnce = (): void => {
-    if (exited) return;
-    exited = true;
-    releaseClaimedRecord();
-    process.exit(exitCode);
+    if (leaving) return;
+    leaving = true;
+    // Neither rejects by its contract; were one to, the child must still go.
+    void sessionHooksEnded().finally(() => {
+      releaseClaimedRecord();
+      process.exit(exitCode);
+    });
   };
   if (process.send) {
     const fallback = setTimeout(exitOnce, FLUSH_EXIT_FALLBACK_MS);

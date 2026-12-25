@@ -194,13 +194,13 @@ class ChildProcessSubagentResultController {
 
   private readonly onMessage = (message: TSubagentWorkerWireValue): void => {
     if (!isSubagentWorkerChildMessage(message)) {
-      this.rejectOnce(
+      this.stopAndRejectOnce(
         new BackgroundTaskError('runner', 'Received malformed subagent worker message'),
       );
       return;
     }
     if (message.type === 'record_saved' && this.options.followsRecordSaves !== true) {
-      this.rejectOnce(
+      this.stopAndRejectOnce(
         new BackgroundTaskError('runner', 'Received a record save this job did not hand over'),
       );
       return;
@@ -281,7 +281,7 @@ class ChildProcessSubagentResultController {
   }
 
   private readonly onError = (error: Error): void => {
-    this.rejectOnce(new BackgroundTaskError('crash', error.message));
+    this.stopAndRejectOnce(new BackgroundTaskError('crash', error.message));
   };
 
   private readonly onExit = (code: number | null, signal: NodeJS.Signals | null): void => {
@@ -330,6 +330,17 @@ class ChildProcessSubagentResultController {
     if (this.settled) return;
     this.settled = true;
     void this.settleAfterPendingPermissionRequests(() => this.reject(error));
+  };
+
+  /**
+   * The job failed while its child may go on working: nobody would stop it, since a job that has its
+   * result is not cancelled any more, and whoever waits for the job to be released would wait for it.
+   */
+  private readonly stopAndRejectOnce = (error: Error): void => {
+    if (this.settled) return;
+    // allow-fallback: a child that never started cannot be stopped, and needs no stop.
+    void cancelChildProcess(this.options.runtime, error.message).catch(() => undefined);
+    this.rejectOnce(error);
   };
 
   /**

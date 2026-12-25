@@ -309,9 +309,7 @@ export class ChildProcessSubagentRunner implements ISubagentRunner {
     try {
       sealing = projectStartPayloadSealing(job, this.deps, this.logSealing);
     } catch (error) {
-      // The child would wait for a `start` that is never coming; it must not outlive the refusal.
-      void cancelUnstartedChild(runtime);
-      throw error;
+      return refusedAfterSpawn(runtime, end, error);
     }
     // A sealing parent's fork job: the parent keeps the child's reports of its record saves, past the
     // job's result, to vouch for the last of them once the child is gone and the lease has ended.
@@ -326,9 +324,7 @@ export class ChildProcessSubagentRunner implements ISubagentRunner {
         ...(lease !== undefined ? { resumeLease: lease.nonce } : {}),
       });
     } catch (error) {
-      // The child would wait for a `start` that is never coming; it must not outlive the refusal.
-      void cancelUnstartedChild(runtime);
-      throw error;
+      return refusedAfterSpawn(runtime, end, error);
     }
     // Owned here (not inside the result controller) so `cancel()` below can abort it
     // the moment cancellation is REQUESTED — a still-parked permission ask must not outlive that
@@ -368,8 +364,8 @@ export class ChildProcessSubagentRunner implements ISubagentRunner {
         logSealing !== 'plain' && { transcriptSealed: true as const }),
       result,
       released: result.then(
-        () => end.released,
-        () => end.released,
+        () => jobReleased(runtime, end),
+        () => jobReleased(runtime, end),
       ),
       cancel: async (reason?: string) => {
         // Dismiss a still-parked permission ask before anything else — the GUI must
@@ -538,6 +534,34 @@ export class ChildProcessSubagentRunner implements ISubagentRunner {
     };
     return (toolName, toolArgs, signal) => handler(toolName, toolArgs, { requester, signal });
   }
+}
+
+/** Once the child is gone, and with it the descendants a stop of it had to end: they work where it did. */
+function jobReleased(runtime: IChildProcessRuntime, end: IChildEnd): Promise<void> {
+  return end.released.then(() => runtime.stopped);
+}
+
+/**
+ * The handle of a job refused once its child exists: it rejects at once, and the child, which would
+ * wait for a `start` that is never coming, is cancelled. A throw could not say when the child is gone,
+ * and what was made for the job (its worktree) must not be taken away before that.
+ */
+function refusedAfterSpawn(
+  runtime: IChildProcessRuntime,
+  end: IChildEnd,
+  reason: unknown,
+): ISubagentJobHandle {
+  const result = Promise.reject<never>(reason);
+  void result.catch(() => undefined);
+  const exited = cancelUnstartedChild(runtime);
+  return {
+    taskId: runtime.job.taskId,
+    ...(runtime.child.pid !== undefined && { pid: runtime.child.pid }),
+    result,
+    released: jobReleased(runtime, end),
+    cancel: () => exited,
+    send: createSendChannel(runtime.child),
+  };
 }
 
 /**
