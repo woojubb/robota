@@ -15,7 +15,8 @@ afterEach(() => {
 });
 
 function createGitRepo(): string {
-  const repo = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-worktree-test-')));
+  // Spelled as git reports it: with long names on Windows.
+  const repo = realpathSync.native(mkdtempSync(join(tmpdir(), 'test-product-worktree-test-')));
   tempRepos.push(repo);
   runGit(repo, ['init']);
   runGit(repo, ['config', 'user.email', 'test@example.com']);
@@ -58,7 +59,7 @@ describe('GitWorktreeIsolationAdapter', () => {
 
       const worktree = adapter.prepare({ taskId: 'agent_1', cwd: repo });
 
-      expect(worktree.repoRoot).toBe(realpathSync(repo));
+      expect(worktree.repoRoot).toBe(repo);
       expect(worktree.worktreePath).toContain(join('.test-product', 'worktrees'));
       expect(worktree.branchName).toContain('test-product/agent_1');
       expect(worktree.baseRevision).toMatch(/^[0-9a-f]{40}$/);
@@ -91,7 +92,7 @@ describe('GitWorktreeIsolationAdapter', () => {
 
       const worktree = adapter.prepare({ taskId: 'agent_1', cwd: repo });
 
-      expect(worktree.repoRoot).toBe(realpathSync(repo));
+      expect(worktree.repoRoot).toBe(repo);
       expect(worktree.parentStatus).toBe('');
       expect(readGit(hooked, ['branch', '--list', 'test-product/*'])).toBe('');
 
@@ -145,7 +146,7 @@ describe('GitWorktreeIsolationAdapter', () => {
 
       const worktree = adapter.prepare({ taskId: 'agent_1', cwd: nested });
 
-      expect(worktree.repoRoot).toBe(realpathSync(repo));
+      expect(worktree.repoRoot).toBe(repo);
       expect(existsSync(worktree.worktreePath)).toBe(true);
 
       adapter.remove(worktree);
