@@ -153,6 +153,7 @@ async function runObservableCarrierPhase(markerPath: string): Promise<Record<str
       if (!socketOpen) throw new Error('WebSocket is not open');
       delivered.push(message);
     },
+    pendingBytes: () => 0,
     onDeliveryError: (error, event) => deliveryErrors.push({ message: error.message, event }),
   });
   transport.attach(gated.session);

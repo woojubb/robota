@@ -79,6 +79,7 @@ describe('WsTransport session directory', () => {
     const sent: TServerMessage[] = [];
     const transport = createWsTransport({
       send: (message) => sent.push(message),
+      pendingBytes: () => 0,
       sessionDirectory: directory,
     });
     transport.attach(mockSession());

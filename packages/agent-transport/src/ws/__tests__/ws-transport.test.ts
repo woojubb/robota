@@ -2,6 +2,7 @@ import { runTransportLifecycleConformance } from '@robota-sdk/agent-interface/tr
 import { createTestInteractiveSession } from '@robota-sdk/agent-interface/session/testing';
 
 import { describe, it, expect, expectTypeOf, vi } from 'vitest';
+import { DEFAULT_MAX_PENDING_BYTES } from '../../index';
 import { createWsTransport } from '../ws-transport.js';
 import type { ITransportAdapter } from '@robota-sdk/agent-interface/transport';
 import type { IInteractiveSession } from '@robota-sdk/agent-interface/session';
@@ -25,20 +26,23 @@ function createMockSession(): IInteractiveSession {
   });
 }
 
+/** The unwritten bytes of a socket whose peer reads everything. */
+const drained = (): number => 0;
+
 describe('createWsTransport', () => {
   it('accepts only the protocol session roles required by the carrier', () => {
-    const transport = createWsTransport({ send: vi.fn() });
+    const transport = createWsTransport({ send: vi.fn(), pendingBytes: drained });
     expectTypeOf(transport).toMatchTypeOf<ITransportAdapter<IProtocolSession>>();
     expectTypeOf(transport.attach).toEqualTypeOf<(session: IProtocolSession) => void>();
   });
 
   it('returns an adapter with name "ws"', () => {
-    const transport = createWsTransport({ send: vi.fn() });
+    const transport = createWsTransport({ send: vi.fn(), pendingBytes: drained });
     expect(transport.name).toBe('ws');
   });
 
   it('throws if start() is called without attach()', async () => {
-    const transport = createWsTransport({ send: vi.fn() });
+    const transport = createWsTransport({ send: vi.fn(), pendingBytes: drained });
     await expect(transport.start()).rejects.toMatchObject({
       name: 'TransportLifecycleError',
       code: 'not-attached',
@@ -46,19 +50,19 @@ describe('createWsTransport', () => {
   });
 
   it('onMessage is null before start()', () => {
-    const transport = createWsTransport({ send: vi.fn() });
+    const transport = createWsTransport({ send: vi.fn(), pendingBytes: drained });
     expect(transport.onMessage).toBeNull();
   });
 
   it('provides onMessage after attach + start', async () => {
-    const transport = createWsTransport({ send: vi.fn() });
+    const transport = createWsTransport({ send: vi.fn(), pendingBytes: drained });
     transport.attach(createMockSession() as never);
     await transport.start();
     expect(typeof transport.onMessage).toBe('function');
   });
 
   it('clears onMessage after stop()', async () => {
-    const transport = createWsTransport({ send: vi.fn() });
+    const transport = createWsTransport({ send: vi.fn(), pendingBytes: drained });
     transport.attach(createMockSession() as never);
     await transport.start();
     await transport.stop();
@@ -80,6 +84,7 @@ describe('createWsTransport', () => {
       send: () => {
         throw new Error('functional adapter socket closed');
       },
+      pendingBytes: drained,
       onDeliveryError,
     });
     transport.attach(session);
@@ -100,11 +105,39 @@ describe('createWsTransport', () => {
     expect(transport.onMessage).toBeNull();
   });
 
+  it('stops sending to a peer that stops reading, and reports it to the carrier owner', async () => {
+    const session = createMockSession();
+    const send = vi.fn();
+    const onDeliveryError = vi.fn();
+    let unwritten = 0;
+    const transport = createWsTransport({ send, pendingBytes: () => unwritten, onDeliveryError });
+    transport.attach(session);
+    await transport.start();
+    const say = vi.mocked(session.on).mock.calls.find(([event]) => event === 'text_delta')![1] as (
+      delta: string,
+    ) => void;
+
+    unwritten = DEFAULT_MAX_PENDING_BYTES;
+    say('at the limit');
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(onDeliveryError).not.toHaveBeenCalled();
+
+    unwritten += 1;
+    say('over it');
+    say('after it');
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(onDeliveryError).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ message: expect.stringContaining('budget exceeded') }),
+      'text_delta',
+    );
+    expect(transport.onMessage).toBeNull();
+  });
+
   it('invokes the shared lifecycle conformance suite', async () => {
     await runTransportLifecycleConformance({
       subjectId: '@robota-sdk/agent-transport/ws#createWsTransport',
       kind: 'service',
-      createAdapter: () => createWsTransport({ send: vi.fn() }),
+      createAdapter: () => createWsTransport({ send: vi.fn(), pendingBytes: drained }),
       createSession: createMockSession,
       assertReady: (transport) => {
         if (typeof transport.onMessage !== 'function') throw new Error('WS handler not ready');
