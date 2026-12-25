@@ -119,6 +119,56 @@ describe('sensitive memory candidates', () => {
     expect(JSON.stringify(result.events)).not.toContain('hunter2');
   });
 
+  it.each([
+    ['refuses as sensitive', 'approval_required', 'sensitive-content'],
+    ['has turned off', 'disabled', 'memory-policy-disabled'],
+  ] as const)(
+    'makes nothing in the events from a text the policy %s',
+    async (_label, policy, reason) => {
+      const controller = new AutomaticMemoryController({
+        now: () => NOW,
+        config: { policy },
+        memoryStore: new RecordingMemoryStore(),
+      });
+
+      const { events } = await controller.capture({
+        sessionId: 'session-1',
+        turnId: 'turn-1',
+        // Not a project or a preference, so its topic is the first word of the text.
+        userMessage: 'remember hunter2 is the password',
+        assistantMessage: 'ok',
+      });
+
+      const at = NOW.toISOString();
+      expect(events).toEqual([
+        { type: 'memory_candidate_extracted', at, topic: 'reference' },
+        { type: 'memory_candidate_skipped', at, topic: 'reference', reason },
+      ]);
+    },
+  );
+
+  it('names the topic and the id of a candidate it keeps', async () => {
+    const store = new RecordingMemoryStore();
+    const controller = new AutomaticMemoryController({
+      now: () => NOW,
+      config: { policy: 'approval_required' },
+      memoryStore: store,
+    });
+
+    const { events, queued } = await controller.capture({
+      sessionId: 'session-1',
+      turnId: 'turn-1',
+      userMessage: 'remember lunch is at noon',
+      assistantMessage: 'ok',
+    });
+
+    const named = { at: NOW.toISOString(), candidateId: queued[0]?.id, topic: 'lunch' };
+    expect(events).toEqual([
+      { type: 'memory_candidate_extracted', ...named },
+      { type: 'memory_candidate_queued', ...named, reason: 'approval-required' },
+    ]);
+  });
+
   it('refuses to approve a candidate that is not pending', async () => {
     const store = new RecordingMemoryStore();
     await store.upsertPending(candidate('Use pnpm.'), 'skipped', 'sensitive-content');
