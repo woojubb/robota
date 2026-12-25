@@ -855,23 +855,18 @@ describe('malformed input is a reason, never a throw, never an echo', () => {
     Object.assign(Object.create({ inherited: MARKER }), clone(world.deviceCert)),
   ];
 
-  it('in every slot of verifyDeviceChain', async () => {
-    const slots = [
-      'signingKeyCert',
-      'deviceCert',
-      'roster',
-      'revocation',
-      'signingKeyRevocation',
-    ] as const;
-    for (const slot of slots) {
-      const optional =
-        slot === 'roster' || slot === 'revocation' || slot === 'signingKeyRevocation';
-      for (const value of garbage()) {
-        if (optional && value === undefined) continue;
-        const verdict = await verifyDeviceChain(testIdentity, full({ [slot]: value }));
-        expect(verdict.ok, `${slot} ← ${typeof value}`).toBe(false);
-        expect(JSON.stringify(verdict)).not.toContain(MARKER);
-      }
+  it.each([
+    { slot: 'signingKeyCert', optional: false },
+    { slot: 'deviceCert', optional: false },
+    { slot: 'roster', optional: true },
+    { slot: 'revocation', optional: true },
+    { slot: 'signingKeyRevocation', optional: true },
+  ])('in the $slot slot of verifyDeviceChain', async ({ slot, optional }) => {
+    for (const value of garbage()) {
+      if (optional && value === undefined) continue;
+      const verdict = await verifyDeviceChain(testIdentity, full({ [slot]: value }));
+      expect(verdict.ok, `${slot} ← ${typeof value}`).toBe(false);
+      expect(JSON.stringify(verdict)).not.toContain(MARKER);
     }
   });
 

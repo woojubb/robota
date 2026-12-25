@@ -391,42 +391,75 @@ describe('JSON escaped inside a JSON string', () => {
 });
 
 describe('masking stays linear on long input', () => {
-  const huge = 200_000;
-  // A super-linear pattern takes tens of seconds on this input; a linear pass takes well under
-  // a second even on a loaded CI runner. The bound sits between the two, far from both.
-  const boundMs = 2_000;
-  it.each([
-    ['a scheme-character run', 'a'.repeat(huge)],
-    ['a URL', `https://${'a'.repeat(huge)}`],
+  // Quadratic scanning needs many minutes on this much input, so it cannot end within the bound a
+  // hanging test gets; a linear pass takes a fraction of a second.
+  const huge = 1_500_000;
+  /** What is shown where it is not the input itself. */
+  const cases: [label: string, value: string, shown?: string][] = [
+    ['a scheme-character run', 'a'.repeat(huge), 'secret:literal'],
+    ['a URL', `https://${'a'.repeat(huge)}`, 'https://secret:literal'],
     ['a URL with a long query', `https://h/?${'k=v&'.repeat(huge / 8)}`],
     ['spaced words', 'ab '.repeat(huge / 3)],
-    ['a header name before a space run', `${'a'.repeat(huge)}${' '.repeat(huge)}`],
+    [
+      'a header name before a space run',
+      `${'a'.repeat(huge)}${' '.repeat(huge)}`,
+      `secret:literal${' '.repeat(huge)}`,
+    ],
     ['an encoded run followed by padding', `${'aB3'.repeat(huge / 3)}===x`],
     ['a dotted token', `eyJ${'a.'.repeat(huge / 2)}`],
     ['repeated flags', '--token '.repeat(huge / 8)],
     ['repeated JSON names', '{"a":'.repeat(huge / 5)],
     ['repeated quoted names', '"a" '.repeat(huge / 4)],
-    ['an unclosed credential string', `{"token":"${'\\"'.repeat(huge / 2)}`],
-    ['repeated credential assignments', 'password= '.repeat(huge / 10)],
+    [
+      'an unclosed credential string',
+      `{"token":"${'\\"'.repeat(huge / 2)}`,
+      '{"token":"secret:literal',
+    ],
+    [
+      'repeated credential assignments',
+      'password= '.repeat(huge / 10),
+      'password= secret:literal '.repeat(huge / 20),
+    ],
     ['repeated empty headers', 'X-Api-Key: \n'.repeat(huge / 12)],
     ['a long name before a separator run', `${'a'.repeat(huge)}${'='.repeat(huge)}`],
-    ['a deeply nested credential value', `{"token":${'['.repeat(huge)}`],
-    ['repeated unbalanced credential arrays', '{"token":['.repeat(huge / 10)],
-    ['a credential array of unclosed strings', `token=[${'"a\\'.repeat(huge / 3)}`],
+    [
+      'a deeply nested credential value',
+      `{"token":${'['.repeat(huge)}`,
+      '{"token":[secret:literal',
+    ],
+    [
+      'repeated unbalanced credential arrays',
+      '{"token":['.repeat(huge / 10),
+      '{"token":[secret:literal',
+    ],
+    [
+      'a credential array of unclosed strings',
+      `token=[${'"a\\'.repeat(huge / 3)}`,
+      'token=[secret:literal',
+    ],
     ['deep nesting under a plain name', `{"a":${'[{'.repeat(huge / 2)}`],
     ['a spaced separator run', `token${' ='.repeat(huge / 2)}`],
     ['repeated backtick names', '`a`: '.repeat(huge / 5)],
     ['a long backslash run', `{${'\\'.repeat(huge)}"token":1`],
-    ['repeated escaped credential names', String.raw`{\"token\":\"a`.repeat(huge / 14)],
+    [
+      'repeated escaped credential names',
+      String.raw`{\"token\":\"a`.repeat(huge / 14),
+      String.raw`{\"token\":\"secret:literal` +
+        String.raw`\"token\":\"secret:literal`.repeat(Math.floor(huge / 14) - 1),
+    ],
     [
       'an escaped credential value of backslash runs',
       `{\\"token\\":\\"${'\\\\\\x'.repeat(huge / 4)}`,
+      String.raw`{\"token\":\"secret:literal`,
     ],
-    ['an escaped credential array of backslash runs', `{\\"token\\":[${'\\'.repeat(huge)}`],
-  ])('masks %s within the time bound', (_label, value) => {
+    [
+      'an escaped credential array of backslash runs',
+      `{\\"token\\":[${'\\'.repeat(huge)}`,
+      String.raw`{\"token\":[secret:literal`,
+    ],
+  ];
+  it.each(cases)('masks %s', (_label, value, shown = value) => {
     const definition = resolve(stdio({ args: [value] }));
-    const started = performance.now();
-    activationEndpoint(definition);
-    expect(performance.now() - started).toBeLessThan(boundMs);
+    expect(activationEndpoint(definition)).toBe(`npx ${shown}`.trimEnd());
   });
 });

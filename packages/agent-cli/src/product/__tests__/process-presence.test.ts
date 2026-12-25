@@ -110,6 +110,11 @@ function leavePresence(
   );
 }
 
+/** Stops the clock the owner marker window is judged by, so no pause ages a folder. */
+function freezeClock(): void {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.now());
+}
+
 /** A presence (or marker) as a crash between creating it and publishing its marker left it, `ageMs` ago. */
 function leaveOwnerless(prefix: string, suffix: string, ageMs: number): string {
   const directory = join(presenceDirectory(), `${prefix}4194305-${suffix}`);
@@ -282,6 +287,7 @@ describe.skipIf(posixOnly)('presence at store construction', () => {
   });
 
   it('passes, and the startup sweep removes, a marker folder its marker never reached once its creation is long past', () => {
+    freezeClock();
     const crashed = leaveOwnerless('migration-', 'CrAsh1', 10 * 60 * 1000);
     const creating = leaveOwnerless('migration-', 'N0wN0w', 0);
 
@@ -409,6 +415,7 @@ describe.skipIf(posixOnly)('a migration marker', () => {
   });
 
   it('passes over, and sweeps, a presence folder its marker never reached once its creation is long past', () => {
+    freezeClock();
     const crashed = leaveOwnerless('process-', 'CrAsh2', 10 * 60 * 1000);
     const creating = leaveOwnerless('process-', 'N0wN0w', 0);
     const marker = writeProductMigrationMarker(runtime);

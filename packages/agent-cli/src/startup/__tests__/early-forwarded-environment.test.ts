@@ -4,30 +4,39 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { requestWorkspaceRootBroker, workspaceRootBrokerEndpoint } from '@robota-sdk/agent-local-host';
-import { afterEach, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
 
-import { stopTestWorkspaceBroker } from '../../__tests__/helpers/approve-test-workspace.js';
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import { productProviderDefinitions } from '../../product/provider-definitions.js';
 import { restartProductEnvironment } from '../../product/restart-environment.js';
 import { createProductUserSettingsSources } from '../../product/user-settings.js';
 import { prepareForwardedEnvironment, validateForwardedEnvironment } from '../early-forwarded-daemon.js';
 
-const roots: string[] = [];
-afterEach(async () => {
-  for (const root of roots.splice(0)) {
-    await stopTestWorkspaceBroker(join(root, '.test-product'));
-    rmSync(root, { recursive: true, force: true });
-  }
+import type { ITestBrokerProcess } from '@robota-sdk/agent-local-host/testing';
+
+// One HOME and one broker for the file. A test writes the user settings it needs; they end with it.
+const root = realpathSync(mkdtempSync(join(tmpdir(), 'forward-env-')));
+const { layout } = createTestProductRuntime('test-product', { HOME: root });
+let broker: ITestBrokerProcess | undefined;
+
+beforeAll(async () => {
+  broker = await startTestRuntimeBroker(createTestProductRuntime('test-product', { HOME: root }));
+});
+
+afterEach(() => {
+  rmSync(layout.userPaths.settings, { force: true });
+});
+
+afterAll(async () => {
+  await broker?.close();
+  rmSync(root, { recursive: true, force: true });
 });
 
 it('forwards only admitted provider references and withholds unrelated secrets', async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'forward-env-')));
-  roots.push(root);
   const project = join(root, 'project');
   execFileSync('git', ['init', '-q', project]);
   const runtime = createTestProductRuntime('test-product', { HOME: root, USER_PROVIDER_REF: 'user-fixture', PROJECT_PROVIDER_REF: 'project-fixture', UNRELATED_PRIVATE_TOKEN: 'must-not-leave', PRODUCT_WS_TOKEN: 'must-not-leave-either' });
-  mkdirSync(runtime.layout.userRoot, { recursive: true, mode: 0o700 });
   writeFileSync(runtime.layout.userPaths.settings, JSON.stringify({ currentProvider: 'user', providers: { user: { type: 'openai', model: 'fixture', apiKey: '$ENV:USER_PROVIDER_REF' } } }), { mode: 0o600 });
   const projectSettings = join(project, runtime.layout.projectSettingsPaths[0]!.relativePath);
   mkdirSync(dirname(projectSettings), { recursive: true });
@@ -61,8 +70,6 @@ it('forwards only admitted provider references and withholds unrelated secrets',
 });
 
 it('withholds an inherited proxy in the secure forwarding path but retains it for an ordinary restart', async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'forward-proxy-')));
-  roots.push(root);
   const runtime = createTestProductRuntime('test-product', { HOME: root, HTTPS_PROXY: 'http://127.0.0.1:9999' });
   const ordinary = restartProductEnvironment(runtime, createProductUserSettingsSources(runtime), productProviderDefinitions());
   expect(ordinary.HTTPS_PROXY).toBe('http://127.0.0.1:9999');
@@ -72,10 +79,7 @@ it('withholds an inherited proxy in the secure forwarding path but retains it fo
 });
 
 it('forwards configured fallback profiles and rejects unrelated profiles', async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'forward-fallback-')));
-  roots.push(root);
   const runtime = createTestProductRuntime('test-product', { HOME: root, PRIMARY_REF: 'primary', FALLBACK_REF: 'fallback', UNUSED_REF: 'unused' });
-  mkdirSync(runtime.layout.userRoot, { recursive: true, mode: 0o700 });
   writeFileSync(runtime.layout.userPaths.settings, JSON.stringify({ currentProvider: 'primary', fallbackModel: ['backup'], providers: {
     primary: { type: 'openai', model: 'primary', apiKey: '$ENV:PRIMARY_REF' },
     backup: { type: 'openai', model: 'backup', apiKey: '$ENV:FALLBACK_REF' },
@@ -93,10 +97,7 @@ it('forwards configured fallback profiles and rejects unrelated profiles', async
 });
 
 it('rejects transport and destination names in credential availability reports even if a profile refers to them', async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'forward-report-')));
-  roots.push(root);
   const runtime = createTestProductRuntime('test-product', { HOME: root });
-  mkdirSync(runtime.layout.userRoot, { recursive: true, mode: 0o700 });
   writeFileSync(runtime.layout.userPaths.settings, JSON.stringify({ currentProvider: 'primary', providers: {
     primary: { type: 'openai', model: 'primary', apiKey: '$ENV:PRIMARY_REF' },
     proxy: { type: 'openai', model: 'proxy', apiKey: '$ENV:HTTPS_PROXY' },
@@ -107,8 +108,6 @@ it('rejects transport and destination names in credential availability reports e
 });
 
 it('forwards the automatically selected environment default without other providers', async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'forward-default-')));
-  roots.push(root);
   const runtime = createTestProductRuntime('test-product', { HOME: root, OPENROUTER_API_KEY: 'router-fixture', UNRELATED_PRIVATE_TOKEN: 'unused' });
   const forwarded = await prepareForwardedEnvironment(runtime, productProviderDefinitions(), root, true);
   expect(forwarded.OPENROUTER_API_KEY).toBe('router-fixture');
@@ -118,10 +117,7 @@ it('forwards the automatically selected environment default without other provid
 });
 
 it('withholds a configured fallback that the runtime drops beyond its chain limit', async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'forward-cap-')));
-  roots.push(root);
   const runtime = createTestProductRuntime('test-product', { HOME: root, PRIMARY_REF: 'primary', A_REF: 'a', B_REF: 'b', C_REF: 'c', D_REF: 'd' });
-  mkdirSync(runtime.layout.userRoot, { recursive: true, mode: 0o700 });
   const profile = (name: string) => ({ type: 'openai', model: name, apiKey: `$ENV:${name.toUpperCase()}_REF` });
   writeFileSync(runtime.layout.userPaths.settings, JSON.stringify({ currentProvider: 'primary', fallbackModel: ['a', 'b', 'c', 'd'], providers: {
     primary: profile('primary'), a: profile('a'), b: profile('b'), c: profile('c'), d: profile('d'),
@@ -133,8 +129,6 @@ it('withholds a configured fallback that the runtime drops beyond its chain limi
 });
 
 it('withholds inherited telemetry rather than allowing the forwarding peer to choose an exporter', async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'forward-telemetry-')));
-  roots.push(root);
   const runtime = createTestProductRuntime('test-product', { HOME: root, PRODUCT_TELEMETRY_ENABLED: '1', PRODUCT_TELEMETRY_TRACES: 'otlp', PRODUCT_TELEMETRY_OTLP_PROTOCOL: 'http/protobuf', PRODUCT_TELEMETRY_OTLP_ENDPOINT: 'http://127.0.0.1:4318' });
   const forwarded = await prepareForwardedEnvironment(runtime, productProviderDefinitions(), root, true);
   expect(forwarded.PRODUCT_TELEMETRY_ENABLED).toBeUndefined();
@@ -143,8 +137,6 @@ it('withholds inherited telemetry rather than allowing the forwarding peer to ch
 });
 
 it('does not reject an interactive-only telemetry setting that the forwarded runtime will not receive', async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'forward-telemetry-')));
-  roots.push(root);
   const runtime = createTestProductRuntime('test-product', { HOME: root, PRODUCT_TELEMETRY_ENABLED: '1', PRODUCT_TELEMETRY_LOGS: 'otlp', PRODUCT_TELEMETRY_OTLP_PROTOCOL: 'http/protobuf', PRODUCT_TELEMETRY_OTLP_ENDPOINT: 'http://127.0.0.1:4318', PRODUCT_TELEMETRY_LOG_USER_PROMPTS: '1' });
   const forwarded = await prepareForwardedEnvironment(runtime, productProviderDefinitions(), root, true);
   expect(Object.keys(forwarded).filter((name) => name.startsWith('PRODUCT_TELEMETRY_'))).toEqual([]);

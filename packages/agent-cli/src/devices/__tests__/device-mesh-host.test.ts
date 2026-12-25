@@ -39,6 +39,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   rmSync(home, { recursive: true, force: true });
 });
 
@@ -80,12 +81,7 @@ function fakeOpen() {
 const APPROVER: IOperatorApprover = { approve: async () => false };
 const NO_INTERNET = { dht: false, pkarrRelays: [], nostrRelays: [] };
 
-function host(
-  transports: unknown,
-  open: ReturnType<typeof fakeOpen>['open'],
-  said: string[] = [],
-  lockStaleMs?: number,
-) {
+function host(transports: unknown, open: ReturnType<typeof fakeOpen>['open'], said: string[] = []) {
   return createDeviceMeshHost({
     productRuntime,
     root,
@@ -95,7 +91,6 @@ function host(
     lan: false,
     relay: () => undefined,
     report: (message) => said.push(message),
-    ...(lockStaleMs !== undefined ? { lockStaleMs } : {}),
   });
 }
 
@@ -296,7 +291,8 @@ describe('opening the mesh at startup', () => {
     await withIdentity();
     const { open, close } = fakeOpen();
     const said: string[] = [];
-    const mesh = host({ mesh: { enabled: true, options: NO_INTERNET } }, open, said, 150);
+    const mesh = host({ mesh: { enabled: true, options: NO_INTERNET } }, open, said);
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     await mesh.start({ operatorApprover: APPROVER });
     expect(mesh.status().state).toBe('on');
 
@@ -304,7 +300,9 @@ describe('opening the mesh at startup', () => {
     const lock = join(root, 'devices', 'mesh.lock');
     writeFileSync(lock, 'another-session');
 
-    await vi.waitFor(() => expect(close).toHaveBeenCalledTimes(1), { timeout: 2_000 });
+    // It learns of it when it next refreshes its lock.
+    vi.advanceTimersToNextTimer();
+    expect(close).toHaveBeenCalledTimes(1);
     expect(mesh.status().state).toBe('failed');
     expect(mesh.status().reason).toMatch(/another session on this device took it over/);
     expect(mesh.ownDeviceId()).toBeUndefined();
@@ -456,19 +454,13 @@ describe('opening the mesh at startup', () => {
   it('closes a mesh that finishes opening after exit', async () => {
     await withIdentity();
     const { close } = fakeOpen();
-    let finish: () => void = () => undefined;
+    // Exit comes while the mesh opens.
     const open = vi.fn(async () => {
-      await new Promise<void>((resolve) => {
-        finish = resolve;
-      });
+      mesh.close();
       return { node: { onLink: () => () => undefined }, close } as unknown as IDeviceMeshEndpoint;
     });
     const mesh = host({ mesh: { enabled: true, options: NO_INTERNET } }, open);
-    const starting = mesh.start({ operatorApprover: APPROVER });
-    await vi.waitFor(() => expect(open).toHaveBeenCalled());
-    mesh.close();
-    finish();
-    await starting;
+    await mesh.start({ operatorApprover: APPROVER });
     expect(close).toHaveBeenCalledTimes(1);
     expect(mesh.status().state).toBe('off');
   });

@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
+import { createServer, type AddressInfo } from 'node:net';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { hostedWorkerCliFixture } from './helpers/hosted-worker-cli.js';
 import { scriptedHostedBroker } from './helpers/hosted-scripted-broker.js';
 
@@ -17,7 +18,8 @@ describe('hosted stock CLI task-owned tools', () => {
       const probe = join(worker, 'capture.mjs');
       writeFileSync(
         probe,
-        `import { writeFileSync } from 'node:fs'; writeFileSync(process.argv[2], JSON.stringify({cwd: process.cwd(), env: process.env}));`,
+        // Renamed into place, so a record that exists is a whole record.
+        `import { renameSync, writeFileSync } from 'node:fs'; const partial = process.argv[2] + '.' + process.pid; writeFileSync(partial, JSON.stringify({cwd: process.cwd(), env: process.env})); renameSync(partial, process.argv[2]);`,
       );
       writeFileSync(target, 'before-worker-edit');
       const capture = (path: string): string =>
@@ -38,14 +40,9 @@ describe('hosted stock CLI task-owned tools', () => {
         }),
       );
       const calls: Array<[string, Record<string, unknown>]> = [
-        ['BackgroundProcess', { command: capture(backgroundOutput), timeout: 5000 }],
-        [
-          'Bash',
-          {
-            command: `for attempt in 1 2 3 4 5 6 7 8 9 10; do test -f ${quote(backgroundOutput)} && exit 0; sleep 0.1; done; exit 1`,
-            timeout: 2000,
-          },
-        ],
+        ['BackgroundProcess', { command: capture(backgroundOutput) }],
+        // Returns once the background process has done its work, however long it takes to start.
+        ['Bash', { command: `until test -f ${quote(backgroundOutput)}; do sleep 0.1; done` }],
         ['Read', { filePath: target }],
         [
           'Edit',
@@ -88,7 +85,9 @@ describe('hosted stock CLI task-owned tools', () => {
           (message) => message.type === 'function_call_output' || message.role === 'tool',
         ),
       );
-      const resultFor = (name: string): { success: boolean; output: string; error?: string } => {
+      const resultFor = (
+        name: string,
+      ): { success: boolean; output: string; error?: string; exitCode?: number } => {
         const index = calls.findIndex(([tool]) => tool === name);
         const result = results.find(
           (message) => (message.call_id ?? message.tool_call_id) === `call-${index + 1}`,
@@ -98,27 +97,50 @@ describe('hosted stock CLI task-owned tools', () => {
           success: boolean;
           output: string;
           error?: string;
+          exitCode?: number;
         };
         expect(parsed.success, `${name}: ${parsed.error ?? parsed.output}`).toBe(true);
         return parsed;
       };
+      resultFor('BackgroundProcess');
+      // A shell that ran and failed is still a successful call: its exit code tells them apart.
+      expect(resultFor('Bash').exitCode).toBe(0);
       expect(resultFor('Read').output).toBe(`[File: ${target} (1 lines)]\n1\tbefore-worker-edit`);
       expect(resultFor('Glob').output).toBe('editable.txt');
       expect(resultFor('Grep').output).toBe(`${target}:1:after-worker-edit`);
     } finally {
       await fixture.close();
     }
-  }, 75_000);
+  });
   it('a runtime SIGTERM requests provider deletion while an actual worker shell is active', async () => {
     const fixture = await hostedWorkerCliFixture();
     const abort = new AbortController();
-    const started = join(fixture.worker, 'active-shell.json');
     const program = join(fixture.worker, 'active-shell.mjs');
+    // The shell reports over a connection that keeps it alive for as long as the test holds it.
+    const shell = createServer();
+    const reported = new Promise<{ pid: number; cwd: string }>((resolve) => {
+      shell.once('connection', (socket) => {
+        let record = '';
+        socket.on('data', (data) => {
+          record += String(data);
+          if (record.endsWith('\n')) resolve(JSON.parse(record) as { pid: number; cwd: string });
+        });
+        // The provider's deletion kills the shell, which may reset the connection.
+        socket.on('error', () => undefined);
+      });
+    });
+    await new Promise<void>((resolve) => shell.listen(0, '127.0.0.1', resolve));
     let pid: number | undefined;
+    const receipts = (): Array<{ kind?: string; sandboxId?: string }> =>
+      readFileSync(fixture.receipts, 'utf8')
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line) as { kind?: string; sandboxId?: string });
+    const deletions = () => receipts().filter((receipt) => receipt.kind === 'delete');
     try {
       writeFileSync(
         program,
-        `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(started)}, JSON.stringify({pid: process.pid,cwd:process.cwd()})); setTimeout(() => {}, 5000);`,
+        `import { connect } from 'node:net'; const socket = connect(${(shell.address() as AddressInfo).port}, '127.0.0.1', () => socket.write(JSON.stringify({pid: process.pid, cwd: process.cwd()}) + '\\n'));`,
       );
       scriptedHostedBroker(fixture.f, (_body, index) =>
         index === 0
@@ -127,7 +149,6 @@ describe('hosted stock CLI task-owned tools', () => {
                 name: 'Bash',
                 arguments: JSON.stringify({
                   command: `${quote(process.execPath)} ${quote(program)}`,
-                  timeout: 10_000,
                 }),
               },
             }
@@ -145,31 +166,23 @@ describe('hosted stock CLI task-owned tools', () => {
         ],
         abort.signal,
       );
-      // The shell creates the file before it finishes writing it: wait for a complete record.
-      const observed = await vi.waitFor(
-        () => JSON.parse(readFileSync(started, 'utf8')) as { pid: number; cwd: string },
-        { timeout: 40_000 },
-      );
+      const observed = await Promise.race([
+        reported,
+        running.then(({ status, stderr }) => {
+          throw new Error(`run ended with ${status} before its shell started: ${stderr}`);
+        }),
+      ]);
       pid = observed.pid;
       expect(observed.cwd).toBe(fixture.worker);
-      const stoppingAt = Date.now();
+      // No deletion while the shell is active, one once the stop has ended the run.
+      expect(deletions()).toEqual([]);
       abort.abort();
       const result = await running;
       expect(result.status, result.stderr).not.toBe(0);
       expect(result.stderr).toContain('process signal stopped the hosted runtime');
-      const receipts = readFileSync(fixture.receipts, 'utf8')
-        .trim()
-        .split('\n')
-        .map((line) => JSON.parse(line) as { kind?: string; sandboxId?: string; at?: number });
-      expect(receipts.filter((receipt) => receipt.kind === 'delete')).toEqual([
-        expect.objectContaining({
-          sandboxId: fixture.f.config.worker.resource,
-          at: expect.any(Number),
-        }),
+      expect(deletions()).toEqual([
+        expect.objectContaining({ sandboxId: fixture.f.config.worker.resource }),
       ]);
-      expect(receipts.find((receipt) => receipt.kind === 'delete')!.at!).toBeGreaterThanOrEqual(
-        stoppingAt,
-      );
       // The mock only reports provider deletion; physical descendant termination remains cloud validation.
     } finally {
       if (pid !== undefined) {
@@ -180,6 +193,7 @@ describe('hosted stock CLI task-owned tools', () => {
         }
       }
       await fixture.close();
+      shell.close();
     }
-  }, 75_000);
+  });
 });

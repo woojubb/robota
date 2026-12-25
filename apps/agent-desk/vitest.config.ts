@@ -1,16 +1,14 @@
 import { defineConfig, mergeConfig } from 'vitest/config';
 
-import { resourceCeiling } from '../../vitest.shared';
+import { fromSource } from '../../vitest.shared';
 
 export default mergeConfig(
-  resourceCeiling,
+  fromSource,
   defineConfig({
-    resolve: { conditions: ['source'] },
-    ssr: { resolve: { conditions: ['source'], externalConditions: ['source'] } },
     test: {
       environment: 'node',
       include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
-      testTimeout: 20_000,
+      setupFiles: ['./src/web/__tests__/setup.ts'],
     },
   }),
 );

@@ -10,7 +10,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { advanceManagedBinding } from '@robota-sdk/agent-core';
 import {
@@ -42,6 +42,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
   for (const native of created) await native.close();
   created = [];
   rmSync(scratchRoot, { recursive: true, force: true });
@@ -55,7 +56,8 @@ const call = (id: string, value: number) => ({
 
 /**
  * The real host turn over the adapter: the harness asks the adapter to prepare the turn it was
- * given and runs what the adapter answered. `quiet` drops the adapter's reports of activity.
+ * given and runs what the adapter answered. `quiet` drops the adapter's reports of activity;
+ * `reported` answers when the host has taken the last event it was sent.
  */
 function hosted(script: IFakeScript, options: { timeout?: number; quiet?: boolean } = {}) {
   const fake = fakeNativeRuntime(script);
@@ -70,16 +72,21 @@ function hosted(script: IFakeScript, options: { timeout?: number; quiet?: boolea
     fake.dependencies,
   );
   created.push(native);
+  let lastEvent = Promise.resolve();
   const preparing = async (
     ...[input, signal]: Parameters<NativeRuntimeProvider['prepare']>
   ): Promise<TManagedPreparation> => {
     const prepared = await native.prepare(input, signal);
-    if (prepared.kind !== 'ready' || options.quiet !== true) return prepared;
-    const quiet = (host: IManagedTurnHost): IManagedTurnHost => ({
+    if (prepared.kind !== 'ready') return prepared;
+    const watched = (host: IManagedTurnHost): IManagedTurnHost => ({
       ...host,
-      emit: async (event) => (event.kind === 'activity' ? undefined : host.emit(event)),
+      emit: (event) => {
+        if (event.kind === 'activity' && options.quiet === true) return Promise.resolve();
+        lastEvent = host.emit(event);
+        return lastEvent;
+      },
     });
-    return { kind: 'ready', turn: { run: (host) => prepared.turn.run(quiet(host)) } };
+    return { kind: 'ready', turn: { run: (host) => prepared.turn.run(watched(host)) } };
   };
   const harness = createManagedRunHarness([], {
     continuation: 'live',
@@ -88,7 +95,7 @@ function hosted(script: IFakeScript, options: { timeout?: number; quiet?: boolea
     ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
     preparing,
   });
-  return { ...harness, fake, native };
+  return { ...harness, fake, native, reported: () => lastEvent };
 }
 
 const usage = (message: TUniversalMessage) =>
@@ -315,16 +322,28 @@ describe('the managed-run conformance cases against the native runtime adapter',
   );
 
   it('keeps a long reply from ending at the host idle bound by reporting activity', async () => {
-    const script: IFakeScript = {
-      frames: [],
-      final: 'A long reply.',
-      finalPacing: { chunks: 12, everyMs: 25 },
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const IDLE_MS = 120;
+    // Every wait for a part of the reply is shorter than the idle bound; two of them are longer.
+    const longReply = (quiet: boolean) => {
+      const turn = hosted(
+        {
+          frames: [],
+          final: 'A long reply.',
+          finalChunks: {
+            count: 3,
+            release: async () => {
+              await turn.reported();
+              vi.advanceTimersByTime(IDLE_MS - 1);
+            },
+          },
+        },
+        { timeout: IDLE_MS, quiet },
+      );
+      return turn.execute();
     };
-    // The reply takes about 300 ms and the host ends a run that is silent for 120 ms.
-    const reporting = hosted(script, { timeout: 120 });
-    expect(await reporting.execute()).toMatchObject({ success: true });
-    const silent = hosted(script, { timeout: 120, quiet: true });
-    const result = await silent.execute();
+    expect(await longReply(false)).toMatchObject({ success: true });
+    const result = await longReply(true);
     expect(result.success).toBe(false);
     expect(result.error?.message).toContain('idle timeout');
   });

@@ -62,6 +62,8 @@ describe('keyring reseal', () => {
     const both = createSecretBox(BOTH);
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
+    let reach!: () => void;
+    const reached = new Promise<void>((resolve) => (reach = resolve));
     // The reseal opens the connection's value, then a person saves new secrets before it writes.
     const slow: ISecretBox = {
       sealingKey: both.sealingKey,
@@ -69,12 +71,15 @@ describe('keyring reseal', () => {
       seal: (secrets, binding) => both.seal(secrets, binding),
       open: async (sealed, binding) => {
         const opened = await both.open(sealed, binding);
-        if (binding === connectionBinding(projectId, 'svc')) await held;
+        if (binding === connectionBinding(projectId, 'svc')) {
+          reach();
+          await held;
+        }
         return opened;
       },
     };
     const resealing = new Keyring(storage, slow).reseal();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await reached;
     const newer = new Directory(storage, undefined, { secretBox: both });
     await newer.putConnection(projectId, 'svc', {
       kind: 'demo',

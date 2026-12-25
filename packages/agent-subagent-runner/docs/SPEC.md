@@ -63,7 +63,9 @@ extra dependency.
   with it, holding the writer marker beside the parent, saves it only under that claim and lets it go
   on every way out. The parent ends the lease once the child has exited and disconnected — a spawn that
   fails ends it at once — and only then raises what the child saved, under a marker of its own, so
-  neither this process nor another opens the record while the child may still write it. Queued
+  neither this process nor another opens the record while the child may still write it. The result can
+  come before that end, so the job's handle reports the end by itself (`released`), once this lease and
+  every watch kept for the child are let go. Queued
   fork jobs live only in the parent's memory (tasks are not persisted), so a parent that crashes
   loses them and a fresh fork is the way back. A composition with no registered session store fails
   such a job outright rather than starting it with an empty history. A follow-up accepted by a child

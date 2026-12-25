@@ -1,9 +1,9 @@
 import { defineConfig, mergeConfig } from 'vitest/config';
-import { resourceCeiling } from '../../vitest.shared';
+import { fromSource } from '../../vitest.shared';
 
 export default mergeConfig(
-  resourceCeiling,
+  fromSource,
   defineConfig({
-    test: { include: ['src/**/*.test.ts'], environment: 'node', testTimeout: 10_000 },
+    test: { include: ['src/**/*.test.ts'], environment: 'node' },
   }),
 );

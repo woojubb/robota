@@ -14,12 +14,12 @@
  * session. Recovery is for absence; a damaged record is reported.
  */
 
-import { mkdtemp, readFile, writeFile, realpath } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { SESSION_RECORD_ENVELOPE_VERSION } from '@robota-sdk/agent-session';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { getWorkspaceProjectStateStorage } from '../../workspace-trust/index.js';
 import {
@@ -54,8 +54,20 @@ function record(id = SESSION_ID, cwd = '/work'): IInteractiveSessionRecord {
   };
 }
 
+const roots: string[] = [];
+
+afterEach(async () => {
+  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
+});
+
+async function temporaryRoot(prefix: string): Promise<string> {
+  const root = await realpath(await mkdtemp(join(tmpdir(), prefix)));
+  roots.push(root);
+  return root;
+}
+
 async function projectFixture(): Promise<{ root: string; sessionsDir: string }> {
-  const root = await realpath(await mkdtemp(join(tmpdir(), 'trans-007-project-')));
+  const root = await temporaryRoot('session-routing-project-');
   return { root, sessionsDir: join(root, '.agent', 'sessions') };
 }
 
@@ -312,7 +324,7 @@ describe.runIf(process.platform === 'linux')(
      * can present itself as a resumable session.
      */
     async function projectWithLog(lines: readonly string[]): Promise<string> {
-      const root = await realpath(await mkdtemp(join(tmpdir(), 'trans-007-replay-')));
+      const root = await temporaryRoot('session-routing-replay-');
       const access = await createTrustedProjectAccessFixture(root);
       if (access.status !== 'trusted') throw new Error('expected trusted project fixture');
       new WorkspaceSessionLogSink(

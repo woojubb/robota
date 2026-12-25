@@ -1,12 +1,15 @@
-import { defineConfig } from 'vitest/config';
+import { defineConfig, mergeConfig } from 'vitest/config';
+
+import { resourceCeiling } from '../../vitest.shared';
 
 /** The loopback qualification runs the real pinned executable; it is never part of `test`. */
-export default defineConfig({
-  test: {
-    include: ['src/qualification/**/*.qualify.ts'],
-    environment: 'node',
-    testTimeout: 120_000,
-    hookTimeout: 120_000,
-    fileParallelism: false,
-  },
-});
+export default mergeConfig(
+  resourceCeiling,
+  defineConfig({
+    test: {
+      include: ['src/qualification/**/*.qualify.ts'],
+      environment: 'node',
+      fileParallelism: false,
+    },
+  }),
+);

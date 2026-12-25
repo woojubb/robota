@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { createManagedRunHarness } from '@robota-sdk/agent-core/testing';
 import { ExecutionAnalyticsPlugin } from '../execution-analytics-plugin';
 import type { TUniversalMessage, IToolExecutionContext } from '@robota-sdk/agent-core';
@@ -44,12 +44,16 @@ describe('ExecutionAnalyticsPlugin', () => {
 
   describe('run tracking', () => {
     it('tracks beforeRun and afterRun lifecycle', async () => {
-      const plugin = new ExecutionAnalyticsPlugin();
+      let now = 1_000;
+      const plugin = new ExecutionAnalyticsPlugin({ now: () => now });
 
       await plugin.beforeRun('hello world');
-      expect(plugin.getActiveExecutions()).toHaveLength(1);
-      expect(plugin.getActiveExecutions()[0].operation).toBe('run');
+      now = 1_030;
+      expect(plugin.getActiveExecutions()).toEqual([
+        { executionId: 'exec-1000-1', operation: 'run', duration: 30 },
+      ]);
 
+      now = 1_250;
       await plugin.afterRun('hello world', 'response text');
       expect(plugin.getActiveExecutions()).toHaveLength(0);
 
@@ -57,7 +61,11 @@ describe('ExecutionAnalyticsPlugin', () => {
       expect(stats).toHaveLength(1);
       expect(stats[0].success).toBe(true);
       expect(stats[0].operation).toBe('run');
-      expect(stats[0].duration).toBeGreaterThanOrEqual(0);
+      expect(stats[0]).toMatchObject({
+        startTime: new Date(1_000),
+        endTime: new Date(1_250),
+        duration: 250,
+      });
     });
 
     it('records metadata with input/output lengths', async () => {
@@ -74,19 +82,22 @@ describe('ExecutionAnalyticsPlugin', () => {
 
   describe('provider call tracking', () => {
     it('tracks provider call lifecycle', async () => {
-      const plugin = new ExecutionAnalyticsPlugin();
+      let now = 0;
+      const plugin = new ExecutionAnalyticsPlugin({ now: () => now });
       const messages = [userMsg('what is 1+1?')];
       const response = assistantMsg('2');
 
       await plugin.beforeProviderCall(messages);
       expect(plugin.getActiveExecutions()).toHaveLength(1);
 
+      now = 40;
       await plugin.afterProviderCall(messages, response);
       expect(plugin.getActiveExecutions()).toHaveLength(0);
 
       const stats = plugin.getExecutionStats('provider-call');
       expect(stats).toHaveLength(1);
       expect(stats[0].success).toBe(true);
+      expect(stats[0].duration).toBe(40);
     });
   });
 
@@ -95,28 +106,23 @@ describe('ExecutionAnalyticsPlugin', () => {
       ['slow', 'fast'],
       ['same', 'same'],
     ])('pairs out-of-order calls by execution ID (%s/%s)', async (slow, fast) => {
-      const clock = vi.spyOn(Date, 'now');
-      const plugin = new ExecutionAnalyticsPlugin();
+      let now = 0;
+      const plugin = new ExecutionAnalyticsPlugin({ now: () => now });
       const context = (id: string, toolName: string): IToolExecutionContext => ({
         executionId: id,
         toolName,
         parameters: {},
       });
-      try {
-        clock.mockReturnValue(0);
-        await plugin.beforeToolCall(slow, {}, context('slow-id', slow));
-        clock.mockReturnValue(80);
-        await plugin.beforeToolCall(fast, {}, context('fast-id', fast));
-        clock.mockReturnValue(82);
-        await plugin.afterToolCall(fast, {}, { success: true, executionId: 'fast-id' });
-        expect(plugin.getExecutionStats('tool-call')[0].duration).toBe(2);
-        clock.mockReturnValue(100);
-        await plugin.afterToolCall(slow, {}, { success: true, executionId: 'slow-id' });
-        expect(plugin.getExecutionStats('tool-call')[1].duration).toBe(100);
-        expect(plugin.getActiveExecutions()).toHaveLength(0);
-      } finally {
-        clock.mockRestore();
-      }
+      await plugin.beforeToolCall(slow, {}, context('slow-id', slow));
+      now = 80;
+      await plugin.beforeToolCall(fast, {}, context('fast-id', fast));
+      now = 82;
+      await plugin.afterToolCall(fast, {}, { success: true, executionId: 'fast-id' });
+      expect(plugin.getExecutionStats('tool-call')[0].duration).toBe(2);
+      now = 100;
+      await plugin.afterToolCall(slow, {}, { success: true, executionId: 'slow-id' });
+      expect(plugin.getExecutionStats('tool-call')[1].duration).toBe(100);
+      expect(plugin.getActiveExecutions()).toHaveLength(0);
     });
 
     it('pairs a legacy two-argument start with a result that includes an ID', async () => {
@@ -171,18 +177,23 @@ describe('ExecutionAnalyticsPlugin', () => {
     });
 
     it('closes every operation the error cut short, not only the run', async () => {
-      const plugin = new ExecutionAnalyticsPlugin();
+      let now = 0;
+      const plugin = new ExecutionAnalyticsPlugin({ now: () => now });
 
       await plugin.beforeRun('test input');
+      now = 5;
       await plugin.beforeProviderCall([userMsg('test input')]);
+      now = 20;
       await plugin.onError(new Error('provider crashed'));
 
       expect(plugin.getPluginStats().activeExecutions).toBe(0);
       expect(
-        plugin.getExecutionStats().map(({ operation, success }) => [operation, success]),
+        plugin
+          .getExecutionStats()
+          .map(({ operation, success, duration }) => [operation, success, duration]),
       ).toEqual([
-        ['run', false],
-        ['provider-call', false],
+        ['run', false, 20],
+        ['provider-call', false, 15],
       ]);
     });
 

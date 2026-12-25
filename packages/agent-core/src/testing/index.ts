@@ -48,3 +48,7 @@ export type {
 // The child-session policy only ever turns on in a product process; a test that turned it on turns it
 // back off, so the next test starts as a plain process does.
 export { resetChildSessionPolicy as resetChildSessionsForTesting } from '../utils/child-session.js';
+
+// Follows a process a test did not start itself: started, still running, gone.
+export { openChildBeacon } from './child-beacon.js';
+export type { IBeaconProcess, IChildBeacon } from './child-beacon.js';

@@ -184,6 +184,7 @@ module.exports = {
         '**/*.test.ts',
         '**/*.test.tsx',
         '**/*.bintest.ts',
+        '**/*.disttest.ts',
         '**/__tests__/fixtures/**/*.{js,mjs,cjs}',
       ],
       env: {

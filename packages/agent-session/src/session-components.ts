@@ -8,6 +8,7 @@ import { CompactionOrchestrator } from './compaction-orchestrator.js';
 import { ContextWindowTracker } from './context-window-tracker.js';
 import { PermissionEnforcer } from './permission-enforcer.js';
 
+import type { TTrackBackgroundHook } from './background-hooks.js';
 import type { ISessionOptions } from './session-types.js';
 import type {
   TAgentExecutionConfig,
@@ -25,6 +26,7 @@ export function buildPermissionEnforcer(
   getPermissionMode: () => TPermissionMode,
   transcriptPath: string | undefined,
   sideCall: TSideCall,
+  trackBackground?: TTrackBackgroundHook,
 ): PermissionEnforcer {
   return new PermissionEnforcer({
     pathProtection: options.pathProtection,
@@ -53,6 +55,7 @@ export function buildPermissionEnforcer(
     sessionLogger: options.sessionLogger,
     onToolExecution: options.onToolExecution,
     hookTypeExecutors: options.hookTypeExecutors,
+    trackBackground,
     ...(options.homeDirectory !== undefined ? { homeDirectory: options.homeDirectory } : {}),
     ...(options.resolveInWorkspace !== undefined
       ? { resolveInWorkspace: options.resolveInWorkspace }

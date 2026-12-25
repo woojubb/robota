@@ -1,5 +1,5 @@
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
-import { runSubagentWorkerMain } from '../../../dist/node/index.js';
+import { runSubagentWorkerMain } from '../../index.ts';
 
 // Stands in for anything that changes the child's environment after the parent checked it and
 // before the worker builds a provider — a preload, a wrapper script.

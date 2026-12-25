@@ -204,8 +204,11 @@ export class FakeSupervisorClock implements IMCPSupervisorClock {
     return this.timers.size;
   }
 
-  /** Advances logical time and fires every timer now due, in due-order, flushing microtasks between. */
-  async advance(ms: number): Promise<void> {
+  /**
+   * Advances logical time and fires every timer now due, in due-order. What a timer starts is
+   * followed by its own promise: the caller's, or `whenBackgroundSettled()` when nobody holds one.
+   */
+  advance(ms: number): void {
     this.currentTime += ms;
     for (;;) {
       const ready = [...this.timers.values()]
@@ -217,14 +220,6 @@ export class FakeSupervisorClock implements IMCPSupervisorClock {
       }
       this.timers.delete(next.id);
       next.callback();
-      await flushMicrotasks();
     }
-  }
-}
-
-/** Lets already-queued promise continuations (e.g. an async catch handler) run before assertions. */
-export async function flushMicrotasks(times = 4): Promise<void> {
-  for (let i = 0; i < times; i += 1) {
-    await Promise.resolve();
   }
 }

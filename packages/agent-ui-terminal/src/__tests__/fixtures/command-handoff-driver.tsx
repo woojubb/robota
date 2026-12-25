@@ -14,7 +14,8 @@
  *
  * Markers: `@@READY canHandoff=…@@`, `@@CMD_DONE@@`, `@@INPUT_READY n@@` (the input hook has mounted
  * for the n-th time: 2 once the TUI has taken the terminal back), `@@INPUT_AFTER_HANDOFF …@@`. Each is
- * also recorded as an event (`pty/fixture-event-log.ts`), which is what a test waits on. A JSON result
+ * also recorded as an event (`pty/fixture-event-log.ts`), which is what a test waits on, and so is the
+ * line the `/shell` child read. A JSON result
  * `{ success, exitCode?, message }` is written to outputPath.
  */
 import { writeFileSync } from 'node:fs';
@@ -26,8 +27,8 @@ import React from 'react';
 
 import { useTerminalHandoffSuspension } from '../../hooks/useTerminalHandoffSuspension.js';
 import { TerminalHandoffController } from '../../terminal-handoff-controller.js';
-import { recordFixtureEvent } from '../pty/fixture-event-log.js';
-import { readOneLineScript } from './read-one-line-script.js';
+import { fixtureEventsPath, recordFixtureEvent } from '../pty/fixture-event-log.js';
+import { FIXTURE_EVENTS_ENV, readOneLineScript } from './read-one-line-script.js';
 
 import type {
   ICommandHostTerminalHandoff,
@@ -41,6 +42,9 @@ const OUTPUT_PATH = process.argv[3];
  * A `node -e` command runs the same in `sh` and in PowerShell, the shell `/shell` resolves on Windows.
  */
 const SHELL_COMMAND = `node -e "${readOneLineScript('SHELL_GOT')}"`;
+
+// The command's child inherits this environment.
+process.env[FIXTURE_EVENTS_ENV] = fixtureEventsPath(OUTPUT_PATH);
 
 const controller = new TerminalHandoffController();
 let resolveInputAfterHandoff: ((input: string) => void) | undefined;
@@ -64,8 +68,14 @@ function InputCapture(): React.ReactElement {
   return <Text>READY</Text>;
 }
 
+let mounted!: () => void;
+/** Settles once the App has registered its suspend hooks. */
+const ready = new Promise<void>((resolve) => (mounted = resolve));
+
 function CommandApp(): React.ReactElement {
   const suspended = useTerminalHandoffSuspension(controller);
+  // Declared after the hook, so its registration has run.
+  React.useEffect(() => mounted(), []);
   if (suspended) return <Box />;
   return (
     <Box>
@@ -86,7 +96,7 @@ function writeResult(result: Record<string, string | number | boolean | undefine
 async function main(): Promise<void> {
   const instance = render(<CommandApp />);
   controller.setInkInstance(instance);
-  await new Promise((resolve) => setTimeout(resolve, 300));
+  await ready;
   marker(`READY canHandoff=${controller.canHandoffTerminal}`);
 
   // The fixture's `satisfies Pick<>` above is the honest part — it declares exactly the three
@@ -104,15 +114,15 @@ async function main(): Promise<void> {
   });
   marker(`INPUT_AFTER_HANDOFF ${inputAfterHandoff}`);
   instance.unmount();
-  await new Promise((resolve) => setTimeout(resolve, 150));
+  await instance.waitUntilExit();
 
   writeResult({
     success: result.success,
     message: result.message,
     exitCode: (result.data as { exitCode?: number } | undefined)?.exitCode,
   });
-  await new Promise((resolve) => setTimeout(resolve, 100));
-  process.exit(0);
+  // Ends once the terminal has taken everything written to it.
+  process.stdout.write('', () => process.exit(0));
 }
 
 process.on('uncaughtException', (error) => {

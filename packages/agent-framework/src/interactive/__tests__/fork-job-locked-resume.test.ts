@@ -8,14 +8,14 @@
  * the fork does not push out a running session either.
  */
 
-import { mkdtempSync, realpathSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createTestArtifactSealer } from '@robota-sdk/agent-core/testing';
 import { loadSessionForUpdate } from '@robota-sdk/agent-session';
 import { NodeSessionStore } from '@robota-sdk/agent-session/node';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { writeForkedSessionRecord } from '../interactive-session-fork-record.js';
 import { restoreSessionRecordIntoSession } from '../interactive-session-restore.js';
@@ -23,7 +23,8 @@ import { restoreSessionRecordIntoSession } from '../interactive-session-restore.
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/session';
 import type { TUniversalMessage } from '@robota-sdk/agent-core';
 
-const STORE_HEAVY_TIMEOUT_MS = 60_000;
+/** How many records the store of a test holds, so that a few saves reach the bound. */
+const HELD_RECORDS = 2;
 
 const CANARY = 'CANARY-in-process-fork-9b31-conversation';
 
@@ -47,10 +48,19 @@ function record(id: string): IInteractiveSessionRecord {
   };
 }
 
-function lockedSealedStore() {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'framework-fork-locked-')));
-  const sealer = createTestArtifactSealer({ locked: true });
-  return { sealer, store: new NodeSessionStore(dir, { sealing: { sealer } }) };
+const roots: string[] = [];
+
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+function lockedSealedStore(): NodeSessionStore {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'framework-fork-locked-')));
+  roots.push(root);
+  return new NodeSessionStore(root, {
+    sealing: { sealer: createTestArtifactSealer({ locked: true }) },
+    maxHeldRecords: HELD_RECORDS,
+  });
 }
 
 /** `/fork`'s write, from a live session holding the canary. */
@@ -82,7 +92,7 @@ function childSession() {
 
 describe('a fork job in this process while the keys are locked', () => {
   it('restores the fork this store just wrote', () => {
-    const { store } = lockedSealedStore();
+    const store = lockedSealedStore();
     const forkId = forkFrom(store);
     const session = childSession();
 
@@ -100,41 +110,37 @@ describe('a fork job in this process while the keys are locked', () => {
     expect(session.updateSystemMessage).toHaveBeenCalledWith('the parent prompt', undefined);
   });
 
-  // Sealed saves are slow on some CI machines; these cases write dozens of records, so they get a
-  // budget sized for that work rather than the default.
-  it(
-    'still restores it after many other sessions were saved through the store',
-    { timeout: STORE_HEAVY_TIMEOUT_MS },
-    () => {
-      const { store } = lockedSealedStore();
-      const forkId = forkFrom(store);
-      for (let index = 0; index < 40; index += 1) store.save(record(`sess_other_${index}`));
-      const session = childSession();
+  it('still restores it after more sessions than the store holds were saved through it', () => {
+    const store = lockedSealedStore();
+    const forkId = forkFrom(store);
+    const others = Array.from({ length: HELD_RECORDS + 1 }, (_, index) => `sess_other_${index}`);
+    for (const id of others) store.save(record(id));
+    // The store is full: the oldest of the others is what it pushed out.
+    expect(others.map((id) => store.loadHeld(id)?.status)).toEqual([undefined, 'valid', 'valid']);
+    const session = childSession();
 
-      restoreSessionRecordIntoSession(
-        store,
-        forkId,
-        session as never,
-        loadSessionForUpdate(store, forkId),
-      );
+    restoreSessionRecordIntoSession(
+      store,
+      forkId,
+      session as never,
+      loadSessionForUpdate(store, forkId),
+    );
 
-      expect(session.injectRawMessage).toHaveBeenCalledWith(
-        expect.objectContaining({ content: CANARY }),
-      );
-    },
-  );
+    expect(session.injectRawMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ content: CANARY }),
+    );
+  });
 
-  it(
-    'does not push a running session out of what the store holds',
-    { timeout: STORE_HEAVY_TIMEOUT_MS },
-    () => {
-      const { store } = lockedSealedStore();
-      const running = Array.from({ length: 32 }, (_, index) => `sess_running_${index}`);
-      for (const id of running) store.save(record(id));
+  it('does not push a running session out of what the store holds', () => {
+    const store = lockedSealedStore();
+    const running = Array.from({ length: HELD_RECORDS }, (_, index) => `sess_running_${index}`);
+    for (const id of running) store.save(record(id));
 
-      forkFrom(store);
+    forkFrom(store);
 
-      for (const id of running) expect(store.loadHeld?.(id)?.status, id).toBe('valid');
-    },
-  );
+    expect(running.map((id) => store.loadHeld(id)?.status)).toEqual(['valid', 'valid']);
+    // The store was full: one more running session is what pushes the oldest out.
+    store.save(record('sess_running_next'));
+    expect(running.map((id) => store.loadHeld(id)?.status)).toEqual([undefined, 'valid']);
+  });
 });

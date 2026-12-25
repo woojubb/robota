@@ -1,8 +1,10 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { defineConfig } from 'vitest/config';
+import { defineConfig, mergeConfig } from 'vitest/config';
+
+import { HANG_BOUND_MS } from './vitest.hang-bound';
 
 /**
  * The resource ceiling every vitest config in this repo inherits.
@@ -105,6 +107,21 @@ const GIT_AMBIENT_ENV: string[] = JSON.parse(
 // and the fixture's own `git init` then fails, which turned a silent corruption into four red tests
 // pointing at nothing. Deleting in this process is enough: vitest forks inherit its environment.
 for (const name of GIT_AMBIENT_ENV) delete process.env[name];
+// Git's other two sources on the machine, the system file and the XDG one; the isolated home below is the third.
+process.env.GIT_CONFIG_NOSYSTEM = '1';
+delete process.env.XDG_CONFIG_HOME;
+
+/**
+ * The launching shell's vendor and product settings, removed for the same reason.
+ *
+ * A vendor SDK reads its destination and credentials from the environment on its own, so a gateway
+ * URL in the shell moves a provider under test; and CI exports a whole fixture product, with one state
+ * directory for every file of a job, where a local run has none. A test that needs either sets its own.
+ */
+const AMBIENT_SETTINGS =
+  /^(?:ANTHROPIC|OPENAI|AZURE_OPENAI|GOOGLE|GEMINI|ROBOTA|PRODUCT|PROJECT|SERVICE|SECURITY|DEPLOY)_/iu;
+for (const name of Object.keys(process.env))
+  if (AMBIENT_SETTINGS.test(name)) delete process.env[name];
 
 /**
  * The runner's home directory, replaced with an empty one before any test runs.
@@ -147,6 +164,16 @@ for (const name of GIT_AMBIENT_ENV) delete process.env[name];
  * such an assertion passes identically before and after this block.
  */
 const ISOLATED_HOME = mkdtempSync(join(tmpdir(), 'robota-vitest-home-'));
+// Every worker of the run shares it, so what one test wrote here another would read: a write fails at
+// once instead, and a test that needs a writable home makes its own. Windows holds no directory to its mode.
+if (process.platform !== 'win32') chmodSync(ISOLATED_HOME, 0o555);
+
+// Corepack keeps the package manager in the home, by this rule: without it, a test that starts `pnpm`
+// would fetch it from the network again in every run.
+process.env.COREPACK_HOME ??= join(
+  process.env.XDG_CACHE_HOME ?? process.env.LOCALAPPDATA ?? join(homedir(), '.cache'),
+  'node/corepack',
+);
 
 // ASSIGNED, not deleted — the opposite of the git block above, and deliberately so. With `HOME`
 // absent, `os.homedir()` falls back to the password database and hands back the real home anyway,
@@ -166,7 +193,39 @@ export const resourceCeiling = defineConfig({
     pool: 'forks',
     maxWorkers: MAX_WORKERS,
     execArgv: [`--max-old-space-size=${WORKER_HEAP_MB}`],
+    // A hang bound, not a speed assertion: no package or platform sets its own.
+    testTimeout: HANG_BOUND_MS,
+    hookTimeout: HANG_BOUND_MS,
   },
 });
+
+/**
+ * The ceiling, plus where a suite finds the packages beside it: in their sources, so a run follows the
+ * checkout and not the build last left on disk.
+ *
+ * A workspace that pins published SDK packages takes `fromProductSource`: an installed copy declares the
+ * `source` export but ships only `dist`, and only the product packages export `product-source`.
+ *
+ * Vitest starts its workers with the same conditions, so Node would load the TypeScript that
+ * `eventsource` exports under `source` and refuse it below node_modules: it is inlined with its importer.
+ */
+const fromSources = (condition: 'source' | 'product-source') =>
+  mergeConfig(
+    resourceCeiling,
+    defineConfig({
+      resolve: { conditions: [condition] },
+      ssr: {
+        resolve: {
+          conditions: [condition],
+          // Vite's own two, which naming any replaces.
+          externalConditions: [condition, 'node', 'module-sync'],
+        },
+      },
+      test: { server: { deps: { inline: [/@modelcontextprotocol\//, /eventsource/] } } },
+    }),
+  );
+
+export const fromSource = fromSources('source');
+export const fromProductSource = fromSources('product-source');
 
 export default resourceCeiling;

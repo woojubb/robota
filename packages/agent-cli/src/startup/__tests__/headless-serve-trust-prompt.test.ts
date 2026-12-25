@@ -1,4 +1,4 @@
-import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { cleanupTestProductRuntimes, createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 /**
  * `the product --serve --open` asks the same trust question the TUI does, but with the
  * `pnpm gui:dev` sidecar wrapper's three-way answer (trust / start Restricted / quit) instead of the
@@ -6,13 +6,13 @@ import { createTestProductRuntime } from '../../__tests__/helpers/product-runtim
  * at all.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createRestrictedWorkspaceProjectAccess } from '@robota-sdk/agent-framework';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { stopTestWorkspaceBroker } from '../../__tests__/helpers/approve-test-workspace.js';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 
 import {
   askServeOpenTrustQuestion,
@@ -20,9 +20,30 @@ import {
 } from '../headless-serve-trust-prompt.js';
 import { resolveInitialCliWorkspaceProjectAccess } from '../workspace-project-composition.js';
 
-const cleanup: Array<() => void | Promise<void>> = [];
-afterEach(async () => {
-  for (const undo of cleanup.splice(0).reverse()) await undo();
+import type { ITestBrokerProcess } from '@robota-sdk/agent-local-host/testing';
+
+// One HOME and one broker for the file: a trust decision is about one folder, and every test decides
+// about a repository of its own.
+const runtime = createTestProductRuntime();
+let broker: ITestBrokerProcess | undefined;
+const scratches: string[] = [];
+
+beforeAll(async () => {
+  broker = await startTestRuntimeBroker(runtime);
+});
+
+afterAll(async () => {
+  await broker?.close();
+  cleanupTestProductRuntimes();
+});
+
+beforeEach(() => {
+  vi.stubEnv('HOME', runtime.userHome);
+});
+
+afterEach(() => {
+  for (const scratch of scratches.splice(0)) rmSync(scratch, { recursive: true, force: true });
+  vi.unstubAllEnvs();
 });
 
 /** `isTTY` is a plain own property (not a getter) on Node's stdio streams — set and restore it directly. */
@@ -37,28 +58,19 @@ function stubTty(stdin: boolean, stdout: boolean): () => void {
   };
 }
 
-/** An untrusted Git workspace, with the trust store in a temporary HOME. */
+/** A Git workspace nobody was asked about yet. */
 function untrustedRepository(): string {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-serve-open-trust-')));
-  cleanup.push(() => rmSync(scratch, { recursive: true, force: true }));
-  const home = join(scratch, 'home');
+  scratches.push(scratch);
   const repo = join(scratch, 'repo');
-  mkdirSync(home);
   execFileSync('git', ['init', '--quiet', repo]);
-  const previousHome = process.env['HOME'];
-  process.env['HOME'] = home;
-  cleanup.push(() => {
-    if (previousHome === undefined) delete process.env['HOME'];
-    else process.env['HOME'] = previousHome;
-  });
-  cleanup.push(() => stopTestWorkspaceBroker(createTestProductRuntime('test-product', { HOME: home })));
   return repo;
 }
 
 describe('canAskServeOpenTrustQuestion', () => {
   it('is true only with an askable state and a TTY on both streams', async () => {
     const repo = untrustedRepository();
-    const access = await resolveInitialCliWorkspaceProjectAccess(repo, { productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'] }) });
+    const access = await resolveInitialCliWorkspaceProjectAccess(repo, { productRuntime: runtime });
 
     let restore = stubTty(true, true);
     try {
@@ -90,11 +102,11 @@ describe('canAskServeOpenTrustQuestion', () => {
 describe('askServeOpenTrustQuestion', () => {
   it('trusts and starts on a "y" answer, recording the grant', async () => {
     const repo = untrustedRepository();
-    const access = await resolveInitialCliWorkspaceProjectAccess(repo, { productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'] }) });
+    const access = await resolveInitialCliWorkspaceProjectAccess(repo, { productRuntime: runtime });
     const written: string[] = [];
     const ask = vi.fn(async () => 'y');
 
-    const answer = await askServeOpenTrustQuestion(access, repo, {productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'] }),
+    const answer = await askServeOpenTrustQuestion(access, repo, { productRuntime: runtime,
       ask,
       write: (text) => written.push(text),
     });
@@ -107,34 +119,34 @@ describe('askServeOpenTrustQuestion', () => {
     if (answer.decision !== 'trust') throw new Error('expected trust');
     expect(answer.access.status).toBe('trusted');
     // Recorded, so the next start is Trusted without asking.
-    await expect(resolveInitialCliWorkspaceProjectAccess(repo, { productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'] }) })).resolves.toMatchObject({
+    await expect(resolveInitialCliWorkspaceProjectAccess(repo, { productRuntime: runtime })).resolves.toMatchObject({
       status: 'trusted',
     });
   });
 
   it('starts Restricted on an "r" answer, without recording anything', async () => {
     const repo = untrustedRepository();
-    const access = await resolveInitialCliWorkspaceProjectAccess(repo, { productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'] }) });
+    const access = await resolveInitialCliWorkspaceProjectAccess(repo, { productRuntime: runtime });
     const written: string[] = [];
 
-    const answer = await askServeOpenTrustQuestion(access, repo, {productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'] }),
+    const answer = await askServeOpenTrustQuestion(access, repo, { productRuntime: runtime,
       ask: async () => 'r',
       write: (text) => written.push(text),
     });
 
     expect(answer).toEqual({ decision: 'restricted', access });
     expect(written.join('')).toContain('Starting Restricted.');
-    await expect(resolveInitialCliWorkspaceProjectAccess(repo, { productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'] }) })).resolves.toMatchObject({
+    await expect(resolveInitialCliWorkspaceProjectAccess(repo, { productRuntime: runtime })).resolves.toMatchObject({
       status: 'restricted',
     });
   });
 
   it.each([['N'], [''], ['nope'], ['no']])('quits on %j, same as sidecar-trust.mjs', async (raw) => {
     const repo = untrustedRepository();
-    const access = await resolveInitialCliWorkspaceProjectAccess(repo, { productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'] }) });
+    const access = await resolveInitialCliWorkspaceProjectAccess(repo, { productRuntime: runtime });
     const written: string[] = [];
 
-    const answer = await askServeOpenTrustQuestion(access, repo, {productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'] }),
+    const answer = await askServeOpenTrustQuestion(access, repo, { productRuntime: runtime,
       ask: async () => raw,
       write: (text) => written.push(text),
     });
@@ -145,10 +157,10 @@ describe('askServeOpenTrustQuestion', () => {
 
   it('falls back to Restricted, saying so, when recording the grant fails', async () => {
     const repo = untrustedRepository();
-    const access = await resolveInitialCliWorkspaceProjectAccess(repo, { productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'] }) });
+    const access = await resolveInitialCliWorkspaceProjectAccess(repo, { productRuntime: runtime });
     const written: string[] = [];
 
-    const answer = await askServeOpenTrustQuestion(access, repo, {productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'] }),
+    const answer = await askServeOpenTrustQuestion(access, repo, { productRuntime: runtime,
       ask: async () => 'y',
       write: (text) => written.push(text),
       grant: async () => {
@@ -166,7 +178,7 @@ describe('askServeOpenTrustQuestion', () => {
     const ask = vi.fn(async () => 'y');
     const access = createRestrictedWorkspaceProjectAccess('store-unavailable', '/nowhere');
 
-    const answer = await askServeOpenTrustQuestion(access, '/nowhere', {productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'] }),  ask });
+    const answer = await askServeOpenTrustQuestion(access, '/nowhere', { productRuntime: runtime, ask });
 
     expect(ask).not.toHaveBeenCalled();
     expect(answer).toEqual({ decision: 'restricted', access });

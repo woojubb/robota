@@ -1,11 +1,14 @@
 import { admitHostedRuntime } from './hosted-runtime-admission.js';
+import { systemClock } from './hosted-runtime-clock.js';
 import { hostedAdmissionError } from './hosted-runtime-config.js';
 
 import type {
   IHostedAdmission,
   IHostedAdmissionOptions,
+  IHostedRuntimeClock,
   IHostedRuntimeExecutor,
   IHostedRuntimeUsage,
+  THostedRuntimeTimer,
 } from './hosted-runtime-types.js';
 
 export interface IHostedRuntimeControllerOptions extends IHostedAdmissionOptions {
@@ -26,6 +29,7 @@ export class HostedRuntimeController {
   private abort?: AbortController;
   private stopping?: Promise<void>;
   private limits?: IHostedRuntimeUsage;
+  private readonly clock: IHostedRuntimeClock;
   private usage: IHostedRuntimeUsage = {
     sessions: 0,
     modelCalls: 0,
@@ -33,7 +37,9 @@ export class HostedRuntimeController {
     costMicros: 0,
   };
 
-  constructor(private readonly options: IHostedRuntimeControllerOptions) {}
+  constructor(private readonly options: IHostedRuntimeControllerOptions) {
+    this.clock = options.clock ?? systemClock;
+  }
 
   status(): { state: THostedRuntimeState; usage: IHostedRuntimeUsage } {
     return { state: this.state, usage: { ...this.usage } };
@@ -66,10 +72,11 @@ export class HostedRuntimeController {
       void this.stop('supervisor stopped the runtime').catch(() => undefined);
     };
     this.options.signal?.addEventListener('abort', externalStop, { once: true });
-    let refresh: ReturnType<typeof setInterval> | undefined;
+    const clock = this.clock;
+    let refresh: THostedRuntimeTimer | undefined;
     let refreshWork: Promise<void> | undefined;
-    let deadline: ReturnType<typeof setTimeout> | undefined;
-    let expiry: ReturnType<typeof setTimeout> | undefined;
+    let deadline: THostedRuntimeTimer | undefined;
+    let expiry: THostedRuntimeTimer | undefined;
     let removeAbort: (() => void) | undefined;
     let admission: IHostedAdmission | undefined;
     let failure: unknown;
@@ -83,21 +90,23 @@ export class HostedRuntimeController {
       this.observe(admission.broker.usage!);
       abort.signal.throwIfAborted();
       const admittedConfig = JSON.stringify(admission.config);
-      const now = this.options.now ?? Date.now;
       const fail = (reason: string): void => {
         void this.stop(reason).catch(() => undefined);
       };
       const armExpiry = (at: number): void => {
-        if (expiry !== undefined) clearTimeout(expiry);
-        const remaining = at - now();
+        if (expiry !== undefined) clock.clearTimeout(expiry);
+        const remaining = at - clock.now();
         if (remaining <= 0) {
           fail('admission expired');
           return;
         }
-        expiry = setTimeout(() => fail('admission expired'), remaining);
+        expiry = clock.setTimeout(() => fail('admission expired'), remaining);
       };
       armExpiry(admission.expiresAt);
-      deadline = setTimeout(() => fail('runtime lifetime exhausted'), admission.config.lifetimeMs);
+      deadline = clock.setTimeout(
+        () => fail('runtime lifetime exhausted'),
+        admission.config.lifetimeMs,
+      );
       const stopped = new Promise<never>((_resolve, reject) => {
         const onAbort = (): void => reject(abort.signal.reason as Error);
         removeAbort = () => abort.signal.removeEventListener('abort', onAbort);
@@ -112,31 +121,39 @@ export class HostedRuntimeController {
       this.executor = await Promise.race([this.provisioning, stopped]);
       abort.signal.throwIfAborted();
       this.state = 'running';
-      refresh = setInterval(
-        () => {
-          if (refreshWork !== undefined || abort.signal.aborted) return;
-          refreshWork = admitHostedRuntime({ ...this.options, signal: abort.signal })
-            .then((next) => {
-              if (abort.signal.aborted) return;
-              if (next === undefined || JSON.stringify(next.config) !== admittedConfig) {
-                fail('deployment identity or policy changed; a fresh admission is required');
-                return;
-              }
-              try {
-                this.observe(next.broker.usage!);
-              } catch {
-                fail('broker accounting moved backward or runtime usage limit exhausted');
-                return;
-              }
-              armExpiry(next.expiresAt);
-            })
-            .catch(() => fail('mandatory worker or broker admission was lost'))
-            .finally(() => {
-              refreshWork = undefined;
-            });
-        },
-        Math.max(10, Math.min(5000, Math.floor((admission.expiresAt - now()) / 2))),
+      const refreshAdmission = (): void => {
+        if (refreshWork !== undefined || abort.signal.aborted) return;
+        refreshWork = admitHostedRuntime({ ...this.options, signal: abort.signal })
+          .then((next) => {
+            if (abort.signal.aborted) return;
+            if (next === undefined || JSON.stringify(next.config) !== admittedConfig) {
+              fail('deployment identity or policy changed; a fresh admission is required');
+              return;
+            }
+            try {
+              this.observe(next.broker.usage!);
+            } catch {
+              fail('broker accounting moved backward or runtime usage limit exhausted');
+              return;
+            }
+            armExpiry(next.expiresAt);
+          })
+          .catch(() => fail('mandatory worker or broker admission was lost'))
+          .finally(() => {
+            refreshWork = undefined;
+          });
+      };
+      const refreshEveryMs = Math.max(
+        10,
+        Math.min(5000, Math.floor((admission.expiresAt - clock.now()) / 2)),
       );
+      const scheduleRefresh = (): void => {
+        refresh = clock.setTimeout(() => {
+          scheduleRefresh();
+          refreshAdmission();
+        }, refreshEveryMs);
+      };
+      scheduleRefresh();
       await Promise.race([
         this.executor.run(admission, {
           signal: abort.signal,
@@ -145,7 +162,7 @@ export class HostedRuntimeController {
         stopped,
       ]);
       // Settle a refresh before collecting the final accounting for short executions.
-      if (refresh !== undefined) clearInterval(refresh);
+      if (refresh !== undefined) clock.clearTimeout(refresh);
       refresh = undefined;
       await refreshWork;
       abort.signal.throwIfAborted();
@@ -158,9 +175,9 @@ export class HostedRuntimeController {
       failure = error;
       failed = true;
     } finally {
-      if (refresh !== undefined) clearInterval(refresh);
-      if (deadline !== undefined) clearTimeout(deadline);
-      if (expiry !== undefined) clearTimeout(expiry);
+      if (refresh !== undefined) clock.clearTimeout(refresh);
+      if (deadline !== undefined) clock.clearTimeout(deadline);
+      if (expiry !== undefined) clock.clearTimeout(expiry);
       removeAbort?.();
       this.options.signal?.removeEventListener('abort', externalStop);
       try {
@@ -222,19 +239,19 @@ export class HostedRuntimeController {
   }
 
   private async boundedCleanup<T>(operation: () => Promise<T>): Promise<T> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timer: THostedRuntimeTimer | undefined;
     try {
       return await Promise.race([
         Promise.resolve().then(operation),
         new Promise<never>((_resolve, reject) => {
-          timer = setTimeout(
+          timer = this.clock.setTimeout(
             () => reject(hostedAdmissionError('resource teardown timed out')),
             5000,
           );
         }),
       ]);
     } finally {
-      if (timer !== undefined) clearTimeout(timer);
+      if (timer !== undefined) this.clock.clearTimeout(timer);
     }
   }
 }

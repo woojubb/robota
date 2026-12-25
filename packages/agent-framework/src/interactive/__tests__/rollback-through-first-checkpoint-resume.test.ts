@@ -26,16 +26,15 @@ const testHost = createTestFrameworkHost();
  * file, so nothing here needs a project write host and the test runs on every platform.
  */
 const TMP_BASE = realpathSync(mkdtempSync(join(tmpdir(), 'agent-rollback-resume-')));
-const ORIGINAL_HOME = process.env.HOME;
 
 beforeEach(() => {
   const home = join(TMP_BASE, 'home');
   mkdirSync(home, { recursive: true });
-  process.env.HOME = home;
+  vi.stubEnv('HOME', home);
 });
 
 afterEach(() => {
-  process.env.HOME = ORIGINAL_HOME;
+  vi.unstubAllEnvs();
   if (existsSync(TMP_BASE)) rmSync(TMP_BASE, { recursive: true, force: true });
 });
 

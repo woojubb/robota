@@ -380,6 +380,8 @@ export class MCPConnectionSupervisor {
   private idleTimerHandle: TMCPTimerHandle | undefined;
   private unsubscribeListChanged: (() => void) | undefined;
   private shutdownPromise: Promise<void> | undefined;
+  /** Work in flight that no caller awaits; only `trackBackground` adds to it, and no entry rejects. */
+  private readonly backgroundWork = new Set<Promise<void>>();
 
   constructor(private readonly options: IMCPConnectionSupervisorOptions) {
     this.backoff = { ...DEFAULT_MCP_BACKOFF, ...options.backoff };
@@ -449,29 +451,9 @@ export class MCPConnectionSupervisor {
 
   /** Re-list ONE domain over the live session — never reconnects; on failure keeps last-known-good and marks it stale. */
   async refresh(domain: TMCPCapabilityDomain, signal?: AbortSignal): Promise<IMCPDiscovery> {
-    return this.withDefaultBudget(signal, async (effectiveSignal) => {
-      const session = await this.ensureConnected(effectiveSignal);
-      this.noteActivity();
-      try {
-        // `IMCPSession.discover` has no per-domain filter in its contract (`../client/session.ts`), so
-        // a single-domain refresh is implemented by re-listing every domain over the SAME live session
-        // and keeping only the one domain asked for. What matters is "no reconnect" — asserted
-        // by `openSession` having been called exactly once across the whole test — not a smaller
-        // request.
-        const full = await session.discover({
-          maxPages: this.options.discovery?.maxPages ?? DEFAULT_DISCOVERY_MAX_PAGES,
-          perRequestTimeoutMs: this.options.timeouts.perCallMs,
-          signal: effectiveSignal,
-        });
-        return this.recordRefreshSuccess(domain, session.identity, full);
-      } catch (error) {
-        this.retireSelfClosedStdioSession(session, error);
-        const classification = classifyMcpFailure(error);
-        const message = extractErrorMessage(error);
-        this.recordRefreshFailure(domain, classification, message);
-        throw new MCPSupervisorError(classification, message, { cause: error });
-      }
-    });
+    return this.withDefaultBudget(signal, (effectiveSignal) =>
+      this.relistDomain(domain, effectiveSignal),
+    );
   }
 
   async callTool(
@@ -588,6 +570,18 @@ export class MCPConnectionSupervisor {
     return this.lastBackgroundCloseFailure;
   }
 
+  /**
+   * Resolves once no work the supervisor started on its own is in flight — a `list_changed` refresh,
+   * an idle close, a scheduled reconnect attempt — with the state each one leaves already readable
+   * (`getLastKnownGood()`, `lastRefreshFailure`, `lastCloseFailure`, `getState()`). Work that starts
+   * meanwhile is waited for too; a timer that has not fired yet is not work in flight. Never rejects.
+   */
+  async whenBackgroundSettled(): Promise<void> {
+    while (this.backgroundWork.size > 0) {
+      await Promise.all(this.backgroundWork);
+    }
+  }
+
   /** Explicit operator action after `manual-retry`. */
   async retry(signal?: AbortSignal): Promise<IMCPSession> {
     const state = this.state;
@@ -653,6 +647,16 @@ export class MCPConnectionSupervisor {
   }
 
   // ---- internal helpers -----------------------------------------------------------------------
+
+  private trackBackground(work: Promise<void>): void {
+    const settled = work.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.backgroundWork.add(settled);
+    // A rejection the work did not record as state stays unhandled here: tracking must not hide it.
+    void work.finally(() => this.backgroundWork.delete(settled));
+  }
 
   private setState(next: TMCPConnectionState): void {
     this.state = next;
@@ -915,19 +919,53 @@ export class MCPConnectionSupervisor {
         stale: { ...this.lastKnownGood.stale, [domain]: true },
       };
     }
-    void this.refreshInBackground(domain);
+    this.trackBackground(this.refreshInBackground(domain));
   }
 
   /**
    * A `list_changed` refresh has no caller awaiting it. Its failure is not dropped and not a fallback:
-   * `refresh()` already marked the domain stale, and the rejection is recorded as STATE
+   * the re-listing already marked the domain stale, and the rejection is recorded as STATE
    * (`lastBackgroundRefreshFailure`, readable via `lastRefreshFailure`) so a consumer can observe it.
    */
-  private refreshInBackground(domain: TMCPCapabilityDomain): Promise<void> {
-    return this.refresh(domain).then(
-      () => undefined,
-      (error: unknown) => this.recordBackgroundRefreshFailure(domain, error),
-    );
+  private async refreshInBackground(domain: TMCPCapabilityDomain): Promise<void> {
+    let relisting: Promise<IMCPDiscovery> | undefined;
+    try {
+      await this.withDefaultBudget(undefined, (effectiveSignal) => {
+        relisting = this.relistDomain(domain, effectiveSignal);
+        return relisting;
+      });
+    } catch (error) {
+      this.recordBackgroundRefreshFailure(domain, error);
+      // A spent budget gives up on the re-listing before it ends, and it still records its outcome.
+      await Promise.allSettled([relisting]);
+    }
+  }
+
+  private async relistDomain(
+    domain: TMCPCapabilityDomain,
+    signal: AbortSignal | undefined,
+  ): Promise<IMCPDiscovery> {
+    const session = await this.ensureConnected(signal);
+    this.noteActivity();
+    try {
+      // `IMCPSession.discover` has no per-domain filter in its contract (`../client/session.ts`), so
+      // a single-domain refresh is implemented by re-listing every domain over the SAME live session
+      // and keeping only the one domain asked for. What matters is "no reconnect" — asserted
+      // by `openSession` having been called exactly once across the whole test — not a smaller
+      // request.
+      const full = await session.discover({
+        maxPages: this.options.discovery?.maxPages ?? DEFAULT_DISCOVERY_MAX_PAGES,
+        perRequestTimeoutMs: this.options.timeouts.perCallMs,
+        signal,
+      });
+      return this.recordRefreshSuccess(domain, session.identity, full);
+    } catch (error) {
+      this.retireSelfClosedStdioSession(session, error);
+      const classification = classifyMcpFailure(error);
+      const message = extractErrorMessage(error);
+      this.recordRefreshFailure(domain, classification, message);
+      throw new MCPSupervisorError(classification, message, { cause: error });
+    }
   }
 
   private recordBackgroundRefreshFailure(domain: TMCPCapabilityDomain, error: unknown): void {
@@ -994,7 +1032,7 @@ export class MCPConnectionSupervisor {
       const resolve = this.resolvePendingRetry;
       this.resolvePendingRetry = undefined;
       const next = this.startAttempt(attempt + 1);
-      void next.then((outcome) => resolve?.(outcome));
+      this.trackBackground(next.then((outcome) => resolve?.(outcome)));
     }, delay);
   }
 
@@ -1016,7 +1054,7 @@ export class MCPConnectionSupervisor {
     this.clearIdleTimer();
     this.idleTimerHandle = this.clock.setTimeout(() => {
       this.idleTimerHandle = undefined;
-      void this.handleIdleTimeout();
+      this.trackBackground(this.handleIdleTimeout());
     }, this.options.timeouts.idleMs);
   }
 

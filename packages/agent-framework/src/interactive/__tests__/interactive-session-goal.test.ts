@@ -5,7 +5,7 @@
  * in goal/__tests__/goal-controller.test.ts.
  */
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { InteractiveSession } from '../interactive-session.js';
 
@@ -18,11 +18,24 @@ import type { SessionExecutionController } from '../interactive-session-executio
 
 const testHost = createTestFrameworkHost();
 
-const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 5));
-
 function getExecCtrl(session: InteractiveSession): SessionExecutionController {
   return (session as unknown as { execCtrl: SessionExecutionController }).execCtrl;
 }
+
+/** Lets the goal's deferred wake through, to where its turn has been queued or refused. */
+async function goalTurnAdmitted(execCtrl: SessionExecutionController): Promise<void> {
+  expect(vi.getTimerCount()).toBe(1);
+  vi.advanceTimersToNextTimer();
+  await execCtrl.executionClaim.submissionsSettled;
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 function holdExecution(execCtrl: SessionExecutionController): void {
   void execCtrl.executeForegroundCommand(
@@ -50,7 +63,7 @@ describe('InteractiveSession goal wiring', () => {
     expect(session.getGoalState()?.status).toBe('active');
     expect(events[0]?.type).toBe('goal_started');
 
-    await tick(); // let the scheduled wakeup fire
+    await goalTurnAdmitted(execCtrl);
     expect(execCtrl.pending.contents).toHaveLength(1);
     expect(execCtrl.pending.contents[0]?.input).toContain('write a file');
     expect(execCtrl.pending.contents[0]?.options).toMatchObject({ turnSource: 'agent-wakeup' });
@@ -66,7 +79,7 @@ describe('InteractiveSession goal wiring', () => {
     holdExecution(execCtrl);
 
     await session.setGoal('write a file', { maxIterations: 5 });
-    await tick();
+    await goalTurnAdmitted(execCtrl);
 
     const turn = execCtrl.pending.contents[0];
     // The model still gets the full instruction …
@@ -123,7 +136,8 @@ describe('InteractiveSession goal cancel as a mid-turn control action', () => {
     expect(execCtrl.executing).toBe(true);
 
     await session.setGoal('write a file', { maxIterations: 5 });
-    await tick(); // the next iteration cannot run yet (the claim above holds it) — it queues instead
+    // The next iteration cannot run yet (the claim above holds it) — it queues instead.
+    await goalTurnAdmitted(execCtrl);
     expect(execCtrl.pending.contents).toHaveLength(1);
 
     const result = await session.executeCommand('goal', 'cancel');

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TUniversalMessage, IAssistantMessage, IToolSchema } from '@robota-sdk/agent-core';
 import {
   mapMessagePartsToGeminiParts,
@@ -704,6 +704,10 @@ describe('convertToolsToGeminiFormat', () => {
 });
 
 describe('generateCallId', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('returns a string starting with "call_"', () => {
     const id = generateCallId();
     expect(id).toMatch(/^call_/);
@@ -715,14 +719,8 @@ describe('generateCallId', () => {
   });
 
   it('contains a timestamp component', () => {
-    const before = Date.now();
-    const id = generateCallId();
-    const after = Date.now();
-    // Extract timestamp between "call_" and the second "_"
-    const parts = id.split('_');
-    const timestamp = Number(parts[1]);
-    expect(timestamp).toBeGreaterThanOrEqual(before);
-    expect(timestamp).toBeLessThanOrEqual(after);
+    vi.useFakeTimers({ toFake: ['Date'], now: 1_700_000_000_123 });
+    expect(generateCallId()).toMatch(/^call_1700000000123_/);
   });
 });
 

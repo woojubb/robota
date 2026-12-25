@@ -21,8 +21,26 @@ const TOKEN_COSTS = new Set<TOutputStyleTokenCost>([
   'unspecified',
 ]);
 
+const LINE_BREAK = /[\n\r\u2028\u2029]/;
+
 function stripScalarQuotes(value: string): string {
-  return value.replace(/^(?:"([\s\S]*)"|'([\s\S]*)')$/, '$1$2');
+  const quote = value.charAt(0);
+  const quoted = value.length > 1 && (quote === '"' || quote === "'") && value.endsWith(quote);
+  return quoted ? value.slice(1, -1) : value;
+}
+
+/**
+ * The `key: value` of a frontmatter line, or undefined when it is not one: a slug before the first
+ * colon, and a value on one line after it. The line is passed over once and never re-split, so
+ * reading it takes time in proportion to its length whatever it holds.
+ */
+function parseEntry(line: string): { key: string; value: string } | undefined {
+  const colon = line.indexOf(':');
+  if (colon < 0) return undefined;
+  const key = line.slice(0, colon);
+  const value = line.slice(colon + 1).trimStart();
+  if (!/^[a-z][a-z0-9-]*$/.test(key) || LINE_BREAK.test(value)) return undefined;
+  return { key, value: stripScalarQuotes(value.trimEnd()) };
 }
 
 function parseBoolean(field: string, raw: string): boolean {
@@ -35,11 +53,12 @@ function parseFrontmatter(
   fileName: string,
   content: string,
 ): { values: Record<string, string>; instructions: string } {
-  const lines = content.split('\n');
+  const lines = content.split(/\r?\n/);
   if (lines[0]?.trim() !== '---') {
     throw new Error('frontmatter: expected an opening --- marker');
   }
-  const values: Record<string, string> = {};
+  // Without a prototype, a key such as `constructor` is not taken for one already read.
+  const values: Record<string, string> = Object.create(null);
   let end = -1;
   for (let index = 1; index < lines.length; index += 1) {
     const line = lines[index]!;
@@ -48,13 +67,11 @@ function parseFrontmatter(
       break;
     }
     if (line.trim() === '') continue;
-    // The value starts at its first non-space character, so the space before it is never split
-    // two ways between `\s*` and the value — that ambiguity made a rejected line quadratic.
-    const match = /^([a-z][a-z0-9-]*):\s*(\S[^\n\r\u2028\u2029]*)?$/.exec(line);
-    if (!match) throw new Error(`frontmatter: invalid entry at line ${index + 1}`);
-    const key = match[1]!;
+    const entry = parseEntry(line);
+    if (!entry) throw new Error(`frontmatter: invalid entry at line ${index + 1}`);
+    const { key, value } = entry;
     if (values[key] !== undefined) throw new Error(`frontmatter.${key}: duplicate field`);
-    values[key] = stripScalarQuotes((match[2] ?? '').trim());
+    values[key] = value;
   }
   if (end < 0) throw new Error('frontmatter: expected a closing --- marker');
   const unknown = Object.keys(values).filter(

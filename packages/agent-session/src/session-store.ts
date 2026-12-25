@@ -38,7 +38,10 @@ import { classifyStoredSessionBytes } from './stored-session-codec.js';
 import { StoredSessionRecords, sessionSealingOf } from './stored-session-record.js';
 
 import type { TStoredSessionFile } from './stored-session-codec.js';
-import type { ISessionStoreOptions } from './stored-session-record.js';
+import type {
+  ISessionStoreOptions,
+  IStoredSessionRecordsOptions,
+} from './stored-session-record.js';
 import type {
   IInteractiveSessionRecord,
   IInteractiveSessionStore,
@@ -129,7 +132,8 @@ function compareListEntriesByRecency(left: ISessionListEntry, right: ISessionLis
 }
 
 /** How a {@link NodeSessionStore} is built. */
-export interface INodeSessionStoreOptions extends ISessionStoreOptions {
+export interface INodeSessionStoreOptions
+  extends ISessionStoreOptions, IStoredSessionRecordsOptions {
   /**
    * An ancestor of the store's directory the HOST also owns, tightened along with it.
    * Optional because this adapter does not interpret its base directory as a trusted root and must
@@ -160,6 +164,7 @@ export class NodeSessionStore implements IInteractiveSessionStore {
    * @param options `sealing` (required): `{ sealer }` seals what `save` writes and opens what `load`
    *   reads; `'plain'` writes plain JSON and reports a sealed file it finds as `locked`.
    *   `ownedRoot`: see {@link INodeSessionStoreOptions}. `releaseCommand`: see `ISessionStoreOptions`.
+   *   `maxHeldRecords`: see `IStoredSessionRecordsOptions`.
    */
   constructor(baseDir: string, options: INodeSessionStoreOptions) {
     const sealing = sessionSealingOf(options);
@@ -180,7 +185,7 @@ export class NodeSessionStore implements IInteractiveSessionStore {
         },
       },
       createProcessMarkers(join(baseDir, SESSION_CLAIMS_DIRECTORY)),
-      options.releaseCommand === undefined ? {} : { releaseCommand: options.releaseCommand },
+      options,
     );
     this.baseDir = baseDir;
     this.ownedRoot = options.ownedRoot;

@@ -18,6 +18,7 @@ import { decorateSessionStore } from '@robota-sdk/agent-framework';
 
 import { isSubagentWorkerChildMessage } from './child-process-subagent-ipc.js';
 
+import type { IChildEnd } from './child-process-subagent-end.js';
 import type {
   ISubagentWorkerRecordSavedMessage,
   TSubagentWorkerWireValue,
@@ -105,12 +106,6 @@ export function reportRecordSaves(
 /** The parent's store, as far as vouching for a fork record goes. */
 export type TCountersignStore = Pick<TResumeSessionStore, 'authorship'>;
 
-/** What the parent decided once its child was gone, for a caller that wants to know. */
-export type TCountersignOutcome =
-  | ReturnType<NonNullable<TResumeSessionStore['authorship']>['adopt']>
-  /** Nothing was raised: the job did not start from the owner's content, or a save was refused. */
-  | 'not-vouched';
-
 export interface IForkRecordFollow {
   /** The fork record the job runs. */
   readonly sessionId: string;
@@ -118,8 +113,6 @@ export interface IForkRecordFollow {
   readonly lease: ReturnType<TResumeSessionStore['lend']>;
   /** The parent's store, which raises the child's last save when the follow vouches. */
   readonly store: TCountersignStore;
-  /** Told what was decided, once. */
-  readonly onSettled?: (outcome: TCountersignOutcome) => void;
 }
 
 /** What a follower is told after it is attached: whether the child's saves may be vouched for. */
@@ -133,9 +126,9 @@ export interface IForkRecordFollower {
 
 /**
  * The parent's own listener for a fork job's child: it keeps the child's last report of a record
- * save, and once the child has both exited and disconnected — every message it sent is in, including
- * any sent after its result — it ends the lease, and then, when told to vouch, raises the last
- * reported bytes to the owner's if the job started from the owner's content and no save was refused.
+ * save, and once the child is gone (`end`) — every message it sent is in, including any sent after its
+ * result — it ends the lease, and then, when told to vouch, raises the last reported bytes to the
+ * owner's if the job started from the owner's content and no save was refused.
  * Raising is bound to those bytes and holds the record's writer marker: a file that changed since,
  * or a record another writer took meanwhile, raises nothing, and while the keys are locked it is
  * settled at the next unlock. It outlives the job's result, and anything it cannot do raises nothing.
@@ -143,13 +136,11 @@ export interface IForkRecordFollower {
  */
 export function followForkRecordSaves(
   child: ChildProcess,
+  end: IChildEnd,
   follow: IForkRecordFollow,
 ): IForkRecordFollower {
   let last: ISubagentWorkerRecordSavedMessage | undefined;
   let refused = false;
-  let exited = false;
-  let disconnected = !child.connected;
-  let settled = false;
   let startedOwner: boolean | undefined;
   const onMessage = (message: TSubagentWorkerWireValue): void => {
     // The union's own guard, the strict one: a malformed report fails the job and is never vouched for.
@@ -162,38 +153,18 @@ export function followForkRecordSaves(
       refused = true;
     }
   };
-  const settle = (): void => {
-    if (settled || !exited || !disconnected) return;
-    settled = true;
+  child.on('message', onMessage);
+  end.whenGone(() => {
     child.off('message', onMessage);
-    let outcome: TCountersignOutcome = 'not-vouched';
     try {
       // The lease ends first: the child is gone, and the raise takes the record's marker for itself.
       follow.lease.end();
       if (startedOwner === true && last !== undefined && !refused) {
-        outcome = follow.store.authorship?.adopt(follow.sessionId, last.sha256) ?? 'changed';
+        follow.store.authorship?.adopt(follow.sessionId, last.sha256);
       }
     } catch {
       // allow-fallback: a record the parent could not vouch for stays unverified and prompts on resume.
-      outcome = 'changed';
     }
-    follow.onSettled?.(outcome);
-  };
-  child.on('message', onMessage);
-  child.once('exit', () => {
-    exited = true;
-    settle();
-  });
-  child.once('disconnect', () => {
-    disconnected = true;
-    settle();
-  });
-  // A child that never started emits `error` and neither of the two: nothing can come from it.
-  child.once('error', () => {
-    if (child.pid !== undefined) return;
-    exited = true;
-    disconnected = true;
-    settle();
   });
   return {
     vouch: (owner) => {

@@ -1,3 +1,4 @@
+// @runs-on win32 (and Linux): process start, pipes and ownership differ by platform.
 import { createRuntimeIdentity } from '@robota-sdk/agent-keyring';
 import { withChildSession } from '@robota-sdk/agent-core/node';
 import { resetChildSessionsForTesting } from '@robota-sdk/agent-core/testing';

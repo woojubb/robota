@@ -1,24 +1,45 @@
 import { expect, it } from 'vitest';
 import { OrganizationAudit, organizationAuditEvent } from '../audit.js';
 import { auditFixture } from './audit-fixtures.js';
-import { fixture } from './fixtures.js';
+import { fixture, reached } from './fixtures.js';
 
 it('waits for a concurrent owner append to confirm its checkpoint without adopting an unconfirmed tail', async () => {
-  const a = auditFixture(); const f = fixture();
-  let appended!: () => void; let release!: () => void;
-  const written = new Promise<void>((resolve) => { appended = resolve; });
-  const confirmation = new Promise<void>((resolve) => { release = resolve; });
-  const audit = new OrganizationAudit({ stream: a.stream, publicKey: a.signer.publicKey,
-    sink: { read: a.sink.read, append: async (...args) => { const result = await a.sink.append(...args); appended(); return result; } },
-    anchor: { load: a.anchor.load, compareAndSet: async (...args) => { await confirmation; return a.anchor.compareAndSet(...args); } },
+  const a = auditFixture();
+  const f = fixture();
+  const written = Promise.withResolvers<void>();
+  const confirmation = Promise.withResolvers<void>();
+  const audit = new OrganizationAudit({
+    stream: a.stream,
+    publicKey: a.signer.publicKey,
+    scheduler: f.scheduler,
+    sink: {
+      read: a.sink.read,
+      append: async (...args) => {
+        const result = await a.sink.append(...args);
+        written.resolve();
+        return result;
+      },
+    },
+    anchor: {
+      load: a.anchor.load,
+      compareAndSet: async (...args) => {
+        await confirmation.promise;
+        return a.anchor.compareAndSet(...args);
+      },
+    },
   });
   try {
     const recording = audit.record(organizationAuditEvent(f.request(), 'dispatch'));
-    await written;
-    const readiness = audit.verify().then((head) => head.sequence, () => -1);
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await reached(written.promise, recording);
+    const readiness = audit.verify();
+    // It has read the unconfirmed tail, and pauses before it looks again.
+    await reached(f.scheduler.scheduled(5), readiness);
     expect(a.anchored.claims.sequence).toBe(0);
-    release(); await recording;
-    expect(await readiness).toBe(1);
-  } finally { release(); f.cleanup(); }
+    confirmation.resolve();
+    await recording;
+    f.scheduler.advance(5);
+    expect((await readiness).sequence).toBe(1);
+  } finally {
+    f.cleanup();
+  }
 });

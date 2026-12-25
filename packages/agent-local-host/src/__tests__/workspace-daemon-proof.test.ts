@@ -102,13 +102,14 @@ describe('authenticated workspace daemon proof', () => {
     const aborter = new AbortController();
     const pending = deferred<ReturnType<typeof link>>();
     const open = vi.fn(() => pending.promise);
-    const proof = proveWorkspaceDaemon({ workspace: '/workspace', open, candidates: [row], signal: aborter.signal });
-    await vi.waitFor(() => expect(open).toHaveBeenCalledOnce());
+    const attempt = createWorkspaceDaemonProver({ open }).start({ workspace: '/workspace', candidates: [row], signal: aborter.signal });
+    expect(open).toHaveBeenCalledOnce();
     aborter.abort();
-    await expect(proof).rejects.toThrow(/cancelled/i);
+    await expect(attempt.result).rejects.toThrow(/cancelled/i);
     const late = link();
     pending.resolve(late);
-    await vi.waitFor(() => expect(late.close).toHaveBeenCalledOnce());
+    await attempt.settled;
+    expect(late.close).toHaveBeenCalledOnce();
     expect(late.control).not.toHaveBeenCalled();
   });
 
@@ -117,7 +118,7 @@ describe('authenticated workspace daemon proof', () => {
     const pending = deferred<ReturnType<typeof link>>();
     const open = vi.fn(() => pending.promise);
     const proof = proveWorkspaceDaemon({ workspace: '/workspace', open, candidates: [row], signal: aborter.signal });
-    await vi.waitFor(() => expect(open).toHaveBeenCalledOnce());
+    expect(open).toHaveBeenCalledOnce();
     const opened = link();
     pending.resolve(opened);
     queueMicrotask(() => aborter.abort());
@@ -150,7 +151,7 @@ describe('authenticated workspace daemon proof', () => {
     const open = vi.fn(() => pending.promise);
     const prover = createWorkspaceDaemonProver({ open });
     const attempt = prover.start({ workspace: '/workspace', candidates: [row], signal: aborter.signal });
-    await vi.waitFor(() => expect(open).toHaveBeenCalledOnce());
+    expect(open).toHaveBeenCalledOnce();
     aborter.abort();
     await expect(attempt.result).rejects.toThrow(/cancelled/i);
     expect(() => prover.start({ workspace: '/workspace', candidates: [row] })).toThrow(/busy/i);
@@ -169,7 +170,7 @@ describe('authenticated workspace daemon proof', () => {
     const open = vi.fn(() => pending.promise);
     const prover = createWorkspaceDaemonProver({ open });
     const attempt = prover.start({ workspace: '/workspace', candidates: [row], signal: aborter.signal });
-    await vi.waitFor(() => expect(open).toHaveBeenCalledOnce());
+    expect(open).toHaveBeenCalledOnce();
     aborter.abort();
     await expect(attempt.result).rejects.toThrow(/cancelled/i);
     const late = link();
@@ -184,11 +185,13 @@ describe('authenticated workspace daemon proof', () => {
     const aborter = new AbortController();
     const pending = deferred<typeof status>();
     const first = link();
-    first.control.mockReturnValueOnce(pending.promise);
+    const asked = deferred<void>();
+    first.control.mockImplementationOnce(() => { asked.resolve(); return pending.promise; });
     first.close.mockImplementation(() => { throw new Error('close failed'); });
     const prover = createWorkspaceDaemonProver({ open: async () => first });
     const attempt = prover.start({ workspace: '/workspace', candidates: [row], signal: aborter.signal });
-    await vi.waitFor(() => expect(first.control).toHaveBeenCalledOnce());
+    await asked.promise;
+    expect(first.control).toHaveBeenCalledOnce();
     aborter.abort();
     await expect(attempt.result).rejects.toThrow(/cleanup/i);
     await expect(attempt.settled).rejects.toThrow(/cleanup/i);
@@ -225,9 +228,12 @@ describe('authenticated workspace daemon proof', () => {
     const closed = deferred<void>();
     const first = link();
     first.closed = closed.promise;
+    const closing = deferred<void>();
+    first.close.mockImplementation(() => closing.resolve());
     const prover = createWorkspaceDaemonProver({ open: async () => first });
     const attempt = prover.start({ workspace: '/workspace', candidates: [row] });
-    await vi.waitFor(() => expect(first.close).toHaveBeenCalledOnce());
+    await closing.promise;
+    expect(first.close).toHaveBeenCalledOnce();
     let settled = false;
     void attempt.settled.then(() => { settled = true; });
     await Promise.resolve();

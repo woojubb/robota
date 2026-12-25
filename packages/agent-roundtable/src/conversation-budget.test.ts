@@ -454,7 +454,7 @@ describe('what a strict budget and an estimated budget admit', () => {
       process.on('unhandledRejection', listener);
       try {
         await run();
-        await new Promise((resolve) => setTimeout(resolve, 20));
+        await new Promise((resolve) => setImmediate(resolve));
       } finally {
         process.off('unhandledRejection', listener);
       }

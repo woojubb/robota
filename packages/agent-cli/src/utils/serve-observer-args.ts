@@ -66,7 +66,11 @@ export function resolveServeObserverOptions(
       `${tokenName} must differ from the driver token and ${envPrefix}HTTP_TOKEN: a shared token would let an observer drive`,
     );
   }
-  if (args.observerPort === args.httpPort || args.observerPort === neighbours.driverPort) {
+  // Port 0 asks the system for a free port, so two listeners that name it never meet.
+  if (
+    args.observerPort !== 0 &&
+    (args.observerPort === args.httpPort || args.observerPort === neighbours.driverPort)
+  ) {
     throw new Error('--observer-port must differ from --http-port and the driver listener port');
   }
   return { port: args.observerPort, token };

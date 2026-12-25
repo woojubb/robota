@@ -27,7 +27,7 @@ vi.mock('@robota-sdk/agent-local-host', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@robota-sdk/agent-local-host')>()),
   startPlainRuntime: async (_cwd: string, request: IRuntimeStartRequest) => {
     hoisted.requests.push(request);
-    return 'plain-id';
+    return { id: 'plain-id' };
   },
   startSpawnerRuntime: async (_cwd: string, request: IRuntimeStartRequest) => {
     hoisted.requests.push(request);

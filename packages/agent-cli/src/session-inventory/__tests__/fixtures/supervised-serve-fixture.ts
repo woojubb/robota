@@ -1,3 +1,5 @@
+import { createConnection } from 'node:net';
+
 import { createTestProductRuntime } from '../../../__tests__/helpers/product-runtime.js';
 import { createServeSessionDirectory } from '@robota-sdk/agent-framework';
 import { createUserSessionStore } from '@robota-sdk/agent-framework/node';
@@ -16,13 +18,22 @@ const nameArg = process.argv.find((arg) => arg.startsWith('--name='));
 const supervisedRoot = process.env['PRODUCT_TEST_SUPERVISED_ROOT'];
 // Given, the runtime saves its sessions there and offers them, as `test-product daemon start` does.
 const sessionsDirectory = process.env['PRODUCT_TEST_SESSIONS_DIR'];
-if (!id || !supervisedRoot) throw new Error('supervised test fixture requires an id and private root');
+// The test's own home: without one the product runtime below would make, and leave, a directory for it.
+const home = process.env['HOME'];
+if (!id || !supervisedRoot || !home) throw new Error('supervised test fixture requires an id, a private root and a home');
 // As the real runtime does at startup: the token a daemon's launcher wrote to its pipe.
 const pipedToken = process.argv.includes('--supervised-transport-token-fd')
   ? readSupervisedTransportToken()
   : undefined;
-if (process.env['PRODUCT_TEST_LATE_STDERR'] === '1' && process.platform !== 'win32') {
-  process.on('SIGUSR2', () => { process.stderr.write('late fixture stderr\n'); });
+// Where the runtime says that it outlived a late write to stderr. An error nobody handles is raised
+// before any immediate runs, so a runtime that dies of the write never gets to say it.
+const survivors = process.env['PRODUCT_TEST_LATE_STDERR'];
+if (survivors !== undefined) {
+  process.on('SIGUSR2', () => {
+    process.stderr.write('late fixture stderr\n', () => {
+      setImmediate(() => createConnection(survivors).end());
+    });
+  });
 }
 
 const provider: IAIProvider = {
@@ -37,7 +48,7 @@ const provider: IAIProvider = {
 const never = new Promise<never>(() => undefined);
 const options = {
   host: testHost,
-  productRuntime: createTestProductRuntime('test-product', { PRODUCT_USER_STATE_DIR: supervisedRoot }),
+  productRuntime: createTestProductRuntime('test-product', { HOME: home, PRODUCT_USER_STATE_DIR: supervisedRoot }),
   cwd: process.cwd(),
   supervisedRoot,
   args: parseCliArgs([

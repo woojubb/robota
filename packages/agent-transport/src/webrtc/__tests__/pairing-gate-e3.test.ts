@@ -11,9 +11,11 @@ import {
   type TReconnectFrame,
 } from '@robota-sdk/agent-remote-pairing';
 import type { IInteractiveSession } from '@robota-sdk/agent-interface/session';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PairingGate, type IHostReconnectConfig } from '../pairing-gate.js';
+
+import { admissionOutcome } from './admission-outcome.js';
 
 /**
  * The host gate's device-identity admission paths, in isolation with a stub channel: first-pair
@@ -32,26 +34,21 @@ function stubSession(): IInteractiveSession {
   });
 }
 
-/** A channel that captures sends and can route parsed frames to a sink (the counterpart controller). */
+/** A channel that can route parsed frames to a sink (the counterpart controller). */
 function stubChannel(sink?: (frame: unknown) => void): {
   channel: { send: (d: string) => void; close: () => void };
-  sent: unknown[];
   closed: () => boolean;
 } {
-  const sent: unknown[] = [];
   let closed = false;
   return {
     channel: {
       send(d: string): void {
-        const parsed = JSON.parse(d);
-        sent.push(parsed);
-        sink?.(parsed);
+        sink?.(JSON.parse(d));
       },
       close(): void {
         closed = true;
       },
     },
-    sent,
     closed: () => closed,
   };
 }
@@ -77,10 +74,19 @@ async function hostConfig(over: Partial<IHostReconnectConfig> = {}): Promise<{
   };
 }
 
+// The handshake's own deadline never comes: only what the two sides say to each other ends a case.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe('PairingGate first-pair enrollment', () => {
   it('after the pairing handshake accepts, advertises the host key, pins the device key, and exposes the session', async () => {
     const { cfg } = await hostConfig();
-    const onAccept = vi.fn();
+    const { outcome, onAccept, onReject } = admissionOutcome();
     // Fake handshake that accepts immediately (isolates the enrollment path from real pairing
     // crypto).
     const fakeHandshake = (() => ({
@@ -88,8 +94,12 @@ describe('PairingGate first-pair enrollment', () => {
       onFrame: () => {},
     })) as never;
 
-    const { channel, sent } = stubChannel();
-    const gate = new PairingGate({cryptoContext: testIdentity,
+    const hostKeyAdvertised = Promise.withResolvers<void>();
+    const { channel } = stubChannel((frame) => {
+      if ((frame as { t?: string }).t === 'enroll-key') hostKeyAdvertised.resolve();
+    });
+    const gate = new PairingGate({
+      cryptoContext: testIdentity,
       channel,
       session: stubSession(),
       secret: 's',
@@ -97,21 +107,19 @@ describe('PairingGate first-pair enrollment', () => {
       ...FP,
       reconnect: cfg,
       onAccept,
+      onReject,
       startHandshake: fakeHandshake,
     });
 
     // Client opens first-pair mode.
     gate.onInbound(JSON.stringify({ t: 'pair-nonce', nonce: 'n' }));
-    await Promise.resolve();
-    await Promise.resolve();
-    // Host advertised its identity key.
-    expect(sent.some((f) => (f as { t?: string }).t === 'enroll-key')).toBe(true);
+    await hostKeyAdvertised.promise;
 
     // Device replies with its public key → host pins it and exposes the session.
     const deviceKey = await generateIdentityKeyPair(false);
     const deviceSpki = await exportPublicKey(deviceKey.publicKey);
     gate.onInbound(JSON.stringify({ t: 'enroll-key', spki: deviceSpki }));
-    await vi.waitFor(() => expect(onAccept).toHaveBeenCalledTimes(1));
+    await expect(outcome).resolves.toBe('accepted');
     expect(cfg.onEnroll).toHaveBeenCalledWith(await deriveIdentityId(deviceSpki), deviceSpki);
   });
 });
@@ -137,14 +145,14 @@ describe('PairingGate reconnect', () => {
       resolveDevicePublicKey: async (id) => (id === device.deviceId ? device.publicKey : undefined),
     });
     const hostPublicKey = await importPublicKey(cfg.hostPublicSpki);
-    const onAccept = vi.fn();
-    const onReject = vi.fn();
+    const { outcome, onAccept, onReject } = admissionOutcome();
 
     let gate!: PairingGate;
     let deviceCtrl!: ReturnType<typeof startDeviceReconnect>;
     // Route host→device frames into the device controller.
     const { channel } = stubChannel((frame) => deviceCtrl.onFrame(frame as TReconnectFrame));
-    gate = new PairingGate({cryptoContext: testIdentity,
+    gate = new PairingGate({
+      cryptoContext: testIdentity,
       channel,
       session: stubSession(),
       secret: 's',
@@ -163,21 +171,20 @@ describe('PairingGate reconnect', () => {
       devicePrivateKey: device.keyPair.privateKey,
       pinnedHostPublicKey: hostPublicKey,
       send: (frame) => gate.onInbound(JSON.stringify(frame)),
-      timeoutMs: 1000,
     });
 
     await deviceCtrl.result;
-    await vi.waitFor(() => expect(onAccept).toHaveBeenCalledTimes(1));
+    await expect(outcome).resolves.toBe('accepted');
     expect(onReject).not.toHaveBeenCalled();
     expect(cfg.onEnroll).not.toHaveBeenCalled();
   });
 
   it('fail-closed: an unknown/revoked device is denied (channel closed, no session)', async () => {
     const { cfg } = await hostConfig({ resolveDevicePublicKey: async () => undefined });
-    const onAccept = vi.fn();
-    const onReject = vi.fn();
+    const { outcome, onAccept, onReject } = admissionOutcome();
     const { channel, closed } = stubChannel();
-    const gate = new PairingGate({cryptoContext: testIdentity,
+    const gate = new PairingGate({
+      cryptoContext: testIdentity,
       channel,
       session: stubSession(),
       secret: 's',
@@ -188,7 +195,7 @@ describe('PairingGate reconnect', () => {
       onReject,
     });
     gate.onInbound(JSON.stringify({ t: 'rc-hello', deviceId: 'ghost', nonceDevice: 'ZGV2' }));
-    await vi.waitFor(() => expect(onReject).toHaveBeenCalledTimes(1));
+    await expect(outcome).resolves.toBe('refused');
     expect(onAccept).not.toHaveBeenCalled();
     expect(closed()).toBe(true);
   });

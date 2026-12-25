@@ -65,12 +65,23 @@ describe('trimTrailingChars', () => {
 });
 
 describe('linearity', () => {
-  const PUMP = 200_000;
+  // The regexes these functions stand in for need some minutes for a run this long, so the case of a
+  // scan that is not linear exceeds the hang bound; it returns, and is reported, within a CI job.
+  const PUMP = 1_000_000;
 
-  it('trims a 200 000-character run under 250 ms', () => {
-    const started = performance.now();
-    expect(trimEdgeChars(`x${'-'.repeat(PUMP)}y`, '-')).toHaveLength(PUMP + 2);
-    expect(trimTrailingChars(`x${'/'.repeat(PUMP)}y`, '/')).toHaveLength(PUMP + 2);
-    expect(performance.now() - started).toBeLessThan(250);
+  it('trimEdgeChars leaves a very long run between two other characters alone', () => {
+    const value = `x${'-'.repeat(PUMP)}y`;
+    expect(trimEdgeChars(value, '-') === value).toBe(true);
+  });
+
+  it('trimTrailingChars leaves a very long run between two other characters alone', () => {
+    const value = `x${'/'.repeat(PUMP)}y`;
+    expect(trimTrailingChars(value, '/') === value).toBe(true);
+  });
+
+  it('removes a very long run at an end', () => {
+    const run = '-'.repeat(PUMP);
+    expect(trimEdgeChars(`${run}x${run}`, '-')).toBe('x');
+    expect(trimTrailingChars(`x${run}`, '-')).toBe('x');
   });
 });

@@ -11,7 +11,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterAll, expect, it } from 'vitest';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -213,7 +213,6 @@ function run(fixture, { failure = fixture.failure, args = [], registryMode = 'mi
     {
       cwd: fixture.directory,
       encoding: 'utf8',
-      timeout: 30_000,
       env: {
         PATH: [
           path.join(fixture.directory, 'bin'),
@@ -232,7 +231,7 @@ function run(fixture, { failure = fixture.failure, args = [], registryMode = 'mi
         PACK_RECORD: fixture.packRecord,
         FIXTURE_FAILURE: failure,
         FIXTURE_REGISTRY_MODE: registryMode,
-        NODE_OPTIONS: `--import=${path.join(fixture.directory, 'registry-fixture.mjs')}`,
+        NODE_OPTIONS: `--import=${pathToFileURL(path.join(fixture.directory, 'registry-fixture.mjs')).href}`,
       },
     },
   );
@@ -278,13 +277,35 @@ it('selects only the CLI for a CLI release', () => {
   expect(result.records.map(({ name }) => name)).toEqual(['@robota-sdk/agent-cli']);
 });
 
-it('retries a failed package and then skips it once published', () => {
-  const fixture = makeFixture({ failure: 'second' });
-  expect(run(fixture).status).toBe(1);
-  const repeated = run(fixture, { failure: '' });
-  expect(repeated.status, repeated.output).toBe(0);
-  expect(repeated.records.filter((entry) => entry.name.endsWith('cedar-new'))).toHaveLength(2);
-  expect(run(fixture, { failure: '' }).output).toContain('already exists');
+/** What an earlier run's `npm publish` of the selected package leaves behind. */
+function recordEarlierPublish(fixture, accepted) {
+  writeFileSync(
+    fixture.record,
+    `${JSON.stringify({ name: '@robota-sdk/cedar-new', version, accepted })}\n`,
+  );
+}
+
+it('fails when npm refuses the package', () => {
+  const result = run(makeFixture({ failure: 'second' }));
+  expect(result.status, result.output).toBe(1);
+  expect(result.records).toMatchObject([{ name: '@robota-sdk/cedar-new', accepted: false }]);
+});
+
+it('publishes a package an earlier run failed to publish', () => {
+  const fixture = makeFixture();
+  recordEarlierPublish(fixture, false);
+  const result = run(fixture);
+  expect(result.status, result.output).toBe(0);
+  expect(result.records).toMatchObject([{ accepted: false }, { accepted: true }]);
+});
+
+it('skips a package an earlier run published', () => {
+  const fixture = makeFixture();
+  recordEarlierPublish(fixture, true);
+  const result = run(fixture);
+  expect(result.status, result.output).toBe(0);
+  expect(result.output).toContain('already exists');
+  expect(result.records).toHaveLength(1);
 });
 
 it('refuses trusted publication when a package has never been published', () => {

@@ -437,6 +437,7 @@ describe('the platform refusing', () => {
     h.platform.state.fail5xx = 1;
     expect((await say('hi')).status).toBe(202);
     expect(h.platform.state.requests).toBe(2);
+    expect(h.pauses).toEqual([500]);
     h.platform.state.down = true;
     const down = await say('again');
     expect(down.status).toBe(503);

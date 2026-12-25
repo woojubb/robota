@@ -22,7 +22,7 @@ class StableRootedFileWriter implements INamedStableRootedFileWriter {
     private readonly rootDirectory: string,
     private readonly hooks: IFileAuthorityTestHooks,
   ) {
-    const backend = createHostBackend(validateRootDirectory(rootDirectory));
+    const backend = createHostBackend(validateRootDirectory(rootDirectory), hooks);
     this.backend = backend;
     finalizer.register(this, backend, this.finalizerToken);
   }

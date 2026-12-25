@@ -78,6 +78,8 @@ export interface IExecutionAnalyticsOptions extends IPluginOptions {
   performanceThreshold?: number;
   /** Enable performance warnings */
   enableWarnings?: boolean;
+  /** The clock, in milliseconds, each execution's start, end and duration are read from. Default: `Date.now`. */
+  now?: () => number;
 }
 
 /**

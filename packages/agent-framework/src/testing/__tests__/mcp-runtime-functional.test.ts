@@ -203,16 +203,29 @@ describe('in-memory MCP with real session execution', () => {
     const signal = await ready;
     controller.abort();
     expect(await observed).toBe('cancelled');
-    await vi.waitFor(() => expect(signal.aborted).toBe(true));
-    expect(await client.callTool({ name: 'Bash', arguments: { command: 'true' } })).toMatchObject({
-      isError: true,
-    });
+    if (!signal.aborted) {
+      await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+    }
+    expect(await client.callTool({ name: 'Bash', arguments: { command: 'exit 0' } })).toMatchObject(
+      {
+        isError: true,
+      },
+    );
     const independent = await connect(toolSession('allow').port);
     expect(await independent.callTool({ name: 'Write' })).toMatchObject({ isError: false });
-    finish();
-    await vi.waitFor(() => expect(harness.session.isExecuting()).toBe(false));
-    expect(await client.callTool({ name: 'Bash', arguments: { command: 'true' } })).toMatchObject({
-      isError: false,
+    // The call lets the session go in the same step in which it says so.
+    const released = new Promise<void>((resolve) => {
+      harness.session.on('thinking', (busy) => {
+        if (!busy) resolve();
+      });
     });
+    finish();
+    await released;
+    expect(harness.session.isExecuting()).toBe(false);
+    expect(await client.callTool({ name: 'Bash', arguments: { command: 'exit 0' } })).toMatchObject(
+      {
+        isError: false,
+      },
+    );
   }, 20000);
 });

@@ -16,6 +16,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { createConversationForgetting } from '../forgetting.js';
 import { createOwedRedactions } from '../../base/sessions/owed-redactions.js';
+import { debtPaid } from '../../testing/owed-redactions.js';
 import { createSideChatBook } from '../side-chats.js';
 import {
   createPersonalGoalSessionStore,
@@ -26,7 +27,8 @@ import type { IInteractiveSessionRecord } from '@robota-sdk/agent-framework';
 import type { ILiveConversation } from '../../base/sessions/live-sessions.js';
 import { createUnitActivity } from '../../base/unit/activity.js';
 
-const FACT = 'The vault code is 4471-ZETA';
+const CODE = '4471-ZETA';
+const FACT = `The vault code is ${CODE}`;
 const GONE = '[forgotten]';
 
 const dirs: string[] = [];
@@ -279,7 +281,7 @@ describe('forgetting reaches the saved conversations', () => {
           filesUnder(join(dir, 'sessions')).find((f) => f.includes('chat-free'))!,
           'utf8',
         ),
-      ).not.toContain('4471');
+      ).not.toContain(CODE);
     } finally {
       claim.release();
     }
@@ -399,9 +401,10 @@ describe('forgetting reaches the saved conversations', () => {
     expect(owed.redactorFor('chat-live')?.(FACT)).toBe(GONE);
     expect(handlers.size).toBeGreaterThan(0);
 
+    const paid = debtPaid(owed, 'chat-live');
     busy = false;
     for (const handler of handlers) handler();
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await paid;
     expect(redactions).toBe(1);
     expect(owed.redactorFor('chat-live')).toBeUndefined();
     expect(handlers.size).toBe(0);

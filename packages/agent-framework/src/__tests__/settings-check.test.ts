@@ -2,7 +2,7 @@ import { mkdirSync, rmSync, writeFileSync, mkdtempSync, realpathSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 
 import { checkNodeHostSettingsFile } from '../command-api/provider/node-host-settings-check.js';
 
@@ -48,9 +48,15 @@ function writeJson(path: string, data: unknown): void {
 }
 
 describe('checkNodeHostSettingsFile', () => {
+  // The check resolves a key reference in this process's environment, where a developer has keys.
+  beforeEach(() => {
+    for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'DASHSCOPE_API_KEY']) {
+      vi.stubEnv(name, undefined);
+    }
+  });
+
   afterEach(() => {
-    delete process.env.ANTHROPIC_API_KEY;
-    delete process.env.DASHSCOPE_API_KEY;
+    vi.unstubAllEnvs();
     rmSync(TMP_BASE, { recursive: true, force: true });
   });
 
@@ -75,7 +81,7 @@ describe('checkNodeHostSettingsFile', () => {
   });
 
   it('accepts legacy provider config with an apiKey', () => {
-    process.env.ANTHROPIC_API_KEY = 'sk-ant-test';
+    vi.stubEnv('ANTHROPIC_API_KEY', 'sk-ant-test');
     mkdirSync(TMP_BASE, { recursive: true });
     const path = join(TMP_BASE, 'settings.json');
     writeJson(path, {
@@ -179,7 +185,7 @@ describe('checkNodeHostSettingsFile', () => {
   });
 
   it('accepts a required API key environment reference when it resolves', () => {
-    process.env.DASHSCOPE_API_KEY = 'dashscope-key';
+    vi.stubEnv('DASHSCOPE_API_KEY', 'dashscope-key');
     mkdirSync(TMP_BASE, { recursive: true });
     const path = join(TMP_BASE, 'settings.json');
     writeJson(path, {

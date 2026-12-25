@@ -3,6 +3,7 @@
  */
 import { EDITOR_COMMAND_DESCRIPTION, executeEditorCommand } from './editor-command.js';
 
+import type { IResolvedEditor } from './resolve-editor.js';
 import type { ICommandModule, ISystemCommand } from '@robota-sdk/agent-framework';
 import type { ICommand, ICommandSource } from '@robota-sdk/agent-interface/command';
 
@@ -23,6 +24,7 @@ export function createEditorCommandEntry(unavailableMessage?: string): ICommand 
 function createEditorSystemCommand(
   temporaryDirectoryPrefix?: string,
   unavailableMessage?: string,
+  editor?: IResolvedEditor,
 ): ISystemCommand {
   const entry = createEditorCommandEntry(unavailableMessage);
   return {
@@ -37,7 +39,7 @@ function createEditorSystemCommand(
     lifecycle: 'inline',
     execute: (context, args) =>
       unavailableMessage === undefined
-        ? executeEditorCommand(context, args, temporaryDirectoryPrefix)
+        ? executeEditorCommand(context, args, temporaryDirectoryPrefix, editor)
         : { message: unavailableMessage, success: false },
   };
 }
@@ -52,13 +54,17 @@ export class EditorCommandSource implements ICommandSource {
   }
 }
 
+/** `editor` is the program `/editor` opens; without it, the one the environment names at each call. */
 export function createEditorCommandModule(
   temporaryDirectoryPrefix?: string,
   unavailableMessage?: string,
+  editor?: IResolvedEditor,
 ): ICommandModule {
   return {
     name: 'agent-command-editor',
     commandSources: [new EditorCommandSource(unavailableMessage)],
-    systemCommands: [createEditorSystemCommand(temporaryDirectoryPrefix, unavailableMessage)],
+    systemCommands: [
+      createEditorSystemCommand(temporaryDirectoryPrefix, unavailableMessage, editor),
+    ],
   };
 }

@@ -1,3 +1,4 @@
+// @runs-on win32 (and Linux): process start, pipes and ownership differ by platform.
 import { createTestBinaryEnvironment } from './helpers/product-runtime.js';
 /**
  * A supervised runtime told to read its WebSocket transport token from the pipe its launcher
@@ -11,7 +12,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { afterAll, describe, expect, it } from 'vitest';
+import type { ChildProcess } from 'node:child_process';
+
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 
 const repoRoot = fileURLToPath(new URL('../../../..', import.meta.url));
 const entry = path.join(repoRoot, 'packages', 'agent-cli', 'src', 'bin.ts');
@@ -21,6 +24,11 @@ const workspace = path.join(scratch, 'workspace');
 mkdirSync(home);
 mkdirSync(workspace);
 
+const running = new Map<ChildProcess, Promise<void>>();
+afterEach(async () => {
+  for (const child of running.keys()) child.kill('SIGKILL');
+  await Promise.all(running.values());
+});
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 const SESSION_ID = '0f6c3a5e-8c1b-4d2a-9f3e-1a2b3c4d5e6f';
@@ -104,14 +112,14 @@ function startWithTokenPipe(
       },
     );
     let stderr = '';
-    // A runtime that hangs instead of refusing is reaped here, and fails the exit code assertion.
-    const reaper = setTimeout(() => child.kill('SIGKILL'), 30_000);
+    // A runtime that hangs instead of refusing fails the test's limit, and is ended after it.
+    running.set(child, new Promise((closed) => child.once('close', () => closed())));
     child.stderr?.on('data', (chunk: Buffer) => {
       stderr += chunk.toString('utf8');
     });
     child.once('error', reject);
     child.once('close', (code) => {
-      clearTimeout(reaper);
+      running.delete(child);
       resolve({ code, stderr });
     });
     if (pipe !== undefined) {
@@ -133,7 +141,6 @@ describe('a supervised runtime told to read its transport token from a pipe', ()
         '--supervised-transport-token-fd: descriptor 4 is not the pipe the launcher hands over',
       );
     },
-    40_000,
   );
 
   it('refuses to start when the pipe carries something that is not a token, without echoing it', async () => {
@@ -143,7 +150,7 @@ describe('a supervised runtime told to read its transport token from a pipe', ()
       'descriptor 4 did not carry a transport token of 64 lowercase hex characters',
     );
     expect(run.stderr).not.toContain('sensitive-but-malformed-value');
-  }, 40_000);
+  });
 
   // Started from the workspace, the runtime's trust check runs `git` before anything else: that
   // process and every later one must find the pipe already read and closed.
@@ -155,6 +162,5 @@ describe('a supervised runtime told to read its transport token from a pipe', ()
       expect(run.stderr).toContain('probe: token pipe closed');
       expect(run.code).toBe(0);
     },
-    40_000,
   );
 });

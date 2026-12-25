@@ -16,6 +16,8 @@ export interface IFixtureChannel extends IChannelAdapter {
   press(approvalId: string, approve: boolean, senderId: string): Promise<void>;
   readonly sent: readonly { readonly conversationId: string; readonly text: string }[];
   readonly approvalRequests: readonly IChannelApprovalRequest[];
+  /** The first approval the agent asks for here, once it has. */
+  readonly approvalRequested: Promise<IChannelApprovalRequest>;
 }
 
 export function createFixtureChannel(
@@ -29,6 +31,10 @@ export function createFixtureChannel(
   };
   const sent: { conversationId: string; text: string }[] = [];
   const approvalRequests: IChannelApprovalRequest[] = [];
+  let announce!: (request: IChannelApprovalRequest) => void;
+  const approvalRequested = new Promise<IChannelApprovalRequest>((resolve) => {
+    announce = resolve;
+  });
   let handler: IChannelHandler | undefined;
   const running = (): IChannelHandler => {
     if (handler === undefined) throw new Error('The channel is not started');
@@ -39,6 +45,7 @@ export function createFixtureChannel(
     capabilities,
     sent,
     approvalRequests,
+    approvalRequested,
     start: async (next) => {
       handler = next;
     },
@@ -58,6 +65,7 @@ export function createFixtureChannel(
       ...channel,
       requestApproval: async (request) => {
         approvalRequests.push(request);
+        announce(request);
       },
     };
   }

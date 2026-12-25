@@ -16,7 +16,7 @@ import {
   splitSealedBlob,
 } from '../index.js';
 import { deriveKeyPairs } from '../key-pairs.js';
-import { RECORD_OVERHEAD_BYTES, SEALED_KEY_BYTES } from '../sealing.js';
+import { RECORD_OVERHEAD_BYTES, SEALED_FORMAT_VERSION, SEALED_KEY_BYTES } from '../sealing.js';
 import { bytesOf, codeOf, FIXED_MASTER_KEY, hex, tamper } from './helpers.js';
 
 const owner = deriveKeyPairs(FIXED_MASTER_KEY);
@@ -207,9 +207,12 @@ describe('content records', () => {
     expect(
       codeOf(() => decryptRecord(artifactKey, record.subarray(0, record.length - 1), aad)),
     ).toBe('decryption-failed');
-    expect(codeOf(() => decryptRecord(artifactKey, record.subarray(1), aad))).toBe(
-      'unsupported-version',
-    );
+    // The byte behind the version is random, so a record that lost its first byte is given one.
+    const shifted = Buffer.from(record.subarray(1));
+    shifted[0] = SEALED_FORMAT_VERSION + 1;
+    expect(codeOf(() => decryptRecord(artifactKey, shifted, aad))).toBe('unsupported-version');
+    shifted[0] = SEALED_FORMAT_VERSION;
+    expect(codeOf(() => decryptRecord(artifactKey, shifted, aad))).toBe('decryption-failed');
     expect(
       codeOf(() => decryptRecord(artifactKey, Buffer.concat([record, Buffer.alloc(1)]), aad)),
     ).toBe('decryption-failed');

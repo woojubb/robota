@@ -4,7 +4,10 @@ import { test } from 'vitest';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { makeEvidence, assertEvidence } from '../desktop-release-evidence.mjs';
+
+const verifier = fileURLToPath(new URL('../verify-desktop-evidence.mjs', import.meta.url));
 
 test('only the same tag, attempt, product and published bytes satisfy producer evidence', () => {
   const dir = mkdtempSync(join(tmpdir(), 'robota-release-evidence-'));
@@ -57,7 +60,7 @@ test('verifies an app-only release against its exact producer evidence', async (
     const env = { ...process.env, PRODUCT_BUILD_ENV: config, PRODUCT_ARTIFACT_PREFIX: 'robota', PROJECT_RELEASE_TAG_PREFIX: 'v', GH_REPO: 'owner/repo',
       RELEASE_TAG: evidence.tag, RELEASE_SHA: evidence.sha, DESKTOP_RUN: '2', DESKTOP_ATTEMPT: '1' };
     const verify = () => spawnSync(process.execPath,
-      ['scripts/release/verify-desktop-evidence.mjs', '--desktop-only', record, dir], { env, encoding: 'utf8' });
+      [verifier, '--desktop-only', record, dir], { env, encoding: 'utf8' });
     assert.equal(verify().status, 0);
     env.PRODUCT_ARTIFACT_PREFIX = '';
     env.PRODUCT_CLI_NAME = 'robota';
@@ -124,7 +127,7 @@ test('the published-asset verifier accepts matching producer receipts and reject
     const verify = () =>
       spawnSync(
         process.execPath,
-        ['scripts/release/verify-desktop-evidence.mjs', nativePath, desktopPath, dir],
+        [verifier, nativePath, desktopPath, dir],
         { env, encoding: 'utf8' },
       );
     assert.equal(verify().status, 0);

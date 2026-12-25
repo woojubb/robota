@@ -414,7 +414,8 @@ daemon; it is not published to npm. See [The GUI and the Desktop App](../../cont
 ### Let other apps and services use the agent
 
 `robota --serve --http-port <port>` also serves the agent over HTTP on `127.0.0.1:<port>`, so another
-application or service can use it without a Robota client library. Every request presents the
+application or service can use it without a Robota client library. With port `0` the system picks a free
+port, and stderr names the bound address. Every request presents the
 bearer you choose in `ROBOTA_HTTP_TOKEN` (at least 32 characters); the runtime removes it from its
 environment, so the commands it runs do not inherit it. A command running as the same OS user can
 still read the server's launch environment unless the OS sandbox confines it (or the server runs
@@ -461,7 +462,8 @@ would. See [Editors](../../content/guide/cli.md#editors-agent-client-protocol).
 `?token=` or as the WebSocket subprotocol, as on the driver listener. The token and the port must
 differ from the driver listener's and from `ROBOTA_HTTP_TOKEN` and `--http-port`: a shared
 credential would let the holder of the read-only token drive through the other listener. A busy
-port fails the start instead of moving to the next one.
+port fails the start instead of moving to the next one. With port `0` the system picks a free port,
+which that line names.
 
 ```bash
 ROBOTA_OBSERVER_TOKEN="$(openssl rand -hex 32)" robota --serve --observer-port 7171
@@ -752,8 +754,10 @@ scoped broker token through the OpenAI-compatible provider interface. Management
 credentials stay outside the worker. Interactive input uses a PTY; input EOF requests the stock
 CLI's Ctrl-C shutdown. For `--serve`, include `serve: { port, workerPort, token }` in the private
 execution input. `port` selects the runtime's IPv4 loopback ingress (`0` assigns a free port);
-`workerPort` selects the worker daemon port. Generate a fresh, unpredictable owner client `token`
-of 32–256 URL-safe characters and connect to the printed runtime URL with `?token=<token>`.
+`workerPort` selects the worker daemon port (`0` lets the worker's system choose). Generate a fresh,
+unpredictable owner client `token` of 32–256 URL-safe characters and connect to the printed runtime
+URL with `?token=<token>`. The runtime prints it once the worker's CLI has written
+`WebSocket listening on ws://127.0.0.1:<port>`, so the pinned worker artifact must be a CLI that does.
 The runtime validates the client token, Host and Origin, then carries binary WebSocket traffic
 through an owned provider command to the pinned worker loopback listener. It replaces client
 headers and credentials with a separate per-launch worker token. The owner token and provider
@@ -766,6 +770,7 @@ Embedders can override the installed executor with `hostedRuntimeExecutorFactory
 `release`. The adapter owns authenticated communication, input/output and trusted usage reporting;
 stop and release settle only after cleanup. Missing or invalid authority refuses execution without
 entering local host adapters. CLI flags request behavior and never confer company authority.
+`hostedRuntimeClock` replaces the clock that admissions, credentials and lifetimes are measured by.
 
 ## Remote desktop owner composition
 

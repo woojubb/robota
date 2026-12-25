@@ -96,14 +96,6 @@ async function askInChat(
 
 const status = (started: IHarness) => started.capabilities.delivery.status();
 
-async function until(check: () => boolean | Promise<boolean>, what: string): Promise<void> {
-  for (let attempt = 0; attempt < 200; attempt += 1) {
-    if (await check()) return;
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  throw new Error(`timed out waiting for ${what}`);
-}
-
 /** The personal API, called the way the GUI server calls it once the person is let in. */
 const call = (started: IHarness, method: string, segments: string[], body?: unknown) =>
   started.capabilities.api({
@@ -113,9 +105,6 @@ const call = (started: IHarness, method: string, segments: string[], body?: unkn
     query: new URLSearchParams(),
     body,
   });
-
-/** Everything queued on the way to the channel has been sent: the fixture channel takes no real time. */
-const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 /**
  * A case whose first question is in the feed. The person answers it, the agent takes its turn on the
@@ -140,19 +129,11 @@ async function takeCaseTurn(
   expect((await call(started, 'POST', ['feed', item.id, 'answer'], { choice: 'No' })).status).toBe(
     200,
   );
-  const caseGoal = async () => (await goals.list()).find((goal) => goal.caseId === opened.id);
-  await until(async () => {
-    const goal = await caseGoal();
-    return (
-      goal !== undefined &&
-      (goal.status === 'done' || goal.status === 'failed') &&
-      (await goals.runs(goal.id)).length >= 1
-    );
-  }, 'the turn on the case');
   await started.capabilities.runner()!.settled();
   await started.capabilities.delivery.idle();
-  await flush();
-  return { caseId: opened.id, goalId: (await caseGoal())!.id };
+  const goal = (await goals.list()).find((entry) => entry.caseId === opened.id)!;
+  expect(await goals.runs(goal.id)).toHaveLength(1);
+  return { caseId: opened.id, goalId: goal.id };
 }
 
 describe('a question the agent marks as needing the person now', () => {
@@ -378,7 +359,6 @@ async function syncWorld() {
       await runner.runDue();
       await runner.settled();
       await started.capabilities.delivery.idle();
-      await flush();
     },
   };
 }
@@ -472,6 +452,56 @@ describe('the report of a run the agent started on its own', () => {
     await sync();
     expect(channel.sent).toHaveLength(1);
     expect(channel.sent[0]!.text).toMatch(/: I did not look\.$/u);
+  });
+});
+
+describe('a report on its way to a channel', () => {
+  /** An agent with one due goal, and a channel whose messages arrive once `arrival` resolves. */
+  async function reporting(arrival: Promise<void>) {
+    const { started, channel } = await start({ channel: false });
+    const arrived: string[] = [];
+    await connect(started, {
+      ...channel,
+      send: async (_conversationId, text) => {
+        await arrival;
+        arrived.push(text);
+      },
+    });
+    started.model.script({ text: 'Watered.' });
+    const { goals } = started.capabilities;
+    const goal = await goals.create({ title: 'Plants', instructions: 'Water them.' });
+    return { started, arrived, goals, goal, runner: started.capabilities.runner()! };
+  }
+
+  it('is waited for by whoever waits for the agent to settle, and not by who waits for the run', async () => {
+    let arrive!: () => void;
+    const { started, arrived, goal, runner } = await reporting(
+      new Promise<void>((resolve) => (arrive = resolve)),
+    );
+    expect(await runner.runDue()).toBe(1);
+    let settled = false;
+    const settling = runner.settled().then(() => {
+      settled = true;
+    });
+    await runner.settled(goal.id);
+    // A round trip after the run: had the agent settled with it, this would come later.
+    expect((await started.get('/prompts')).status).toBe(200);
+    expect(settled).toBe(false);
+    arrive();
+    await settling;
+    expect(arrived).toEqual(['Plants: Watered.']);
+  });
+
+  it('holds up neither the next run nor the stop when the channel never answers', async () => {
+    const { started, goals, goal, runner } = await reporting(new Promise<void>(() => undefined));
+    expect(await runner.runDue()).toBe(1);
+    await runner.settled(goal.id);
+    const next = await goals.create({ title: 'Post', instructions: 'Fetch it.' });
+    expect(await runner.runDue()).toBe(1);
+    await runner.settled(next.id);
+    expect((await goals.runs(next.id)).map((run) => run.outcome)).toEqual(['done']);
+    await started.close();
+    harness = undefined;
   });
 });
 

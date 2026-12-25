@@ -64,6 +64,7 @@ it('binds owner decisions to the driver returned by this exact link and signals 
   invalidated.mockClear();
   cancelQuestion.mockRejectedValueOnce(new Error('cancel refused'));
   await expect(owner.directory.cancelQuestion()).rejects.toThrow('cancel refused');
+  // The invalidation follows the link's closure, and was attached to it before this wait.
   await closed;
-  await vi.waitFor(() => expect(invalidated).toHaveBeenCalledOnce());
+  expect(invalidated).toHaveBeenCalledOnce();
 });

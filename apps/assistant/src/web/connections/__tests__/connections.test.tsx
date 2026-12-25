@@ -99,7 +99,7 @@ describe('personal connections', () => {
     });
     fireEvent.click(screen.getByRole('checkbox', { name: /current_weather/u }));
     const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Save available tools' });
-    await vi.waitFor(() => expect(save.disabled).toBe(false));
+    expect(save.disabled).toBe(false);
     fireEvent.click(save);
     expect(await screen.findByText('Available tools saved.')).toBeTruthy();
     expect(calls.find((call) => call.route === 'PATCH /connections/:id')).toEqual({
@@ -116,6 +116,26 @@ describe('personal connections', () => {
     expect(
       screen.getByText(/Each call, including a read, waits for your approval/u),
     ).toBeTruthy();
+  });
+
+  it('keeps a selection made the moment the card appears', async () => {
+    renderOnDesk(<Connections />, {}, {
+      'GET /connections': () => ({ connections: [discovered] }),
+    });
+    await new Promise<void>((resolve) => {
+      const appeared = new MutationObserver(() => {
+        const tool = screen.queryByRole('checkbox', { name: /current_weather/u });
+        if (!tool) return;
+        appeared.disconnect();
+        fireEvent.click(tool);
+        resolve();
+      });
+      appeared.observe(document.body, { childList: true, subtree: true });
+    });
+    const save = await screen.findByRole('button', { name: 'Save available tools' });
+    expect((screen.getByRole('checkbox', { name: /current_weather/u }) as HTMLInputElement).checked)
+      .toBe(true);
+    expect((save as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('refuses credential-bearing URLs in the page before contacting a service', async () => {

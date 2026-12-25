@@ -1,8 +1,7 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { spawn as spawnMock } from 'node:child_process';
+import { once } from 'node:events';
 
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { nextScheduledFireOnOrAfter } from '../scheduled-fire-time.js';
 import { createScheduledTaskRunner } from '../scheduled-task-runner.js';
 import { NODE_BINARY_ENV, nodeCommand } from './node-shell-command.js';
@@ -12,48 +11,71 @@ import type {
   TBackgroundTaskRunnerEvent,
 } from '../../types.js';
 
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  return { ...actual, spawn: vi.fn(actual.spawn) };
+});
+
 const TEST_TIMEOUT_MS = 15_000;
-// Two fires, 4 s apart, each with a 2.5 s timeout: the test needs time that a loaded runner can eat.
-const HUNG_FIRE_TEST_TIMEOUT_MS = 60_000;
-const HELD_WAKES_DEADLINE_MS = 25_000;
-const HELD_WAKES_TEST_TIMEOUT_MS = HELD_WAKES_DEADLINE_MS + 5_000;
 
 describe('nextScheduledFireOnOrAfter', () => {
   it('selects the first cron slot after a boundary between slots', () => {
     expect(
-      nextScheduledFireOnOrAfter(
-        '0 */10 * * * *',
-        new Date('2026-09-24T00:16:00.000Z'),
-      )?.toISOString(),
+      nextScheduledFireOnOrAfter('0 */10 * * * *', new Date('2026-09-24T00:16:00.000Z'), {
+        timezone: 'UTC',
+      })?.toISOString(),
     ).toBe('2026-09-24T00:20:00.000Z');
   });
 
   it('includes a cron slot exactly at the allowed boundary', () => {
     expect(
-      nextScheduledFireOnOrAfter(
-        '0 */10 * * * *',
-        new Date('2026-09-24T00:20:00.000Z'),
-      )?.toISOString(),
+      nextScheduledFireOnOrAfter('0 */10 * * * *', new Date('2026-09-24T00:20:00.000Z'), {
+        timezone: 'UTC',
+      })?.toISOString(),
     ).toBe('2026-09-24T00:20:00.000Z');
   });
 });
 
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false;
-    throw error;
-  }
+/** Holds the date and the timers the runner reads; the I/O of a real child goes on. */
+function holdClock(): void {
+  vi.useFakeTimers({
+    now: new Date('2026-01-01T00:00:00.000Z'),
+    toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+  });
 }
 
-function killObservedChild(pid: number): void {
-  try {
-    process.kill(pid, 'SIGKILL');
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
-  }
+/** Leaves no child behind, whatever the test did. Ending one takes real timers. */
+function endAfterTest(handle: IBackgroundTaskHandle<'scheduled'>): void {
+  onTestFinished(async () => {
+    vi.useRealTimers();
+    await handle.cancel();
+  });
+}
+
+/** What a runner emitted. A shell fire is over at the `sleeping` its child's end brings. */
+function recordEvents() {
+  const types: Array<TBackgroundTaskRunnerEvent['type']> = [];
+  const waiting: Array<{ count: number; resolve: () => void }> = [];
+  const sleepingCount = (): number =>
+    types.filter((type) => type === 'background_task_sleeping').length;
+  return {
+    types,
+    emit: (event: TBackgroundTaskRunnerEvent): void => {
+      types.push(event.type);
+      for (const { count, resolve } of waiting) if (sleepingCount() >= count) resolve();
+    },
+    /** Resolves once `count` sleeping events have been emitted in all. */
+    sleeping: (count: number): Promise<void> =>
+      new Promise((resolve) => {
+        if (sleepingCount() >= count) resolve();
+        else waiting.push({ count, resolve });
+      }),
+  };
+}
+
+async function logLines(handle: IBackgroundTaskHandle<'scheduled'>): Promise<string[]> {
+  if (!handle.readLog) throw new Error('readLog should be supported');
+  return (await handle.readLog({ offset: 0 })).lines;
 }
 
 function makeScheduledTask(
@@ -197,47 +219,34 @@ describe('createScheduledTaskRunner', () => {
     }
   });
 
-  it(
-    'runs held shell wakes without overlapping or losing a child process',
-    async () => {
-      const directory = mkdtempSync(join(tmpdir(), 'prepared-schedule-'));
-      const log = join(directory, 'fires.log');
-      let handle: IBackgroundTaskHandle<'scheduled'> | undefined;
-      vi.useFakeTimers();
-      try {
-        vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
-        const script =
-          "const fs=require('fs');fs.appendFileSync(process.env.LOG,'start\\n');setTimeout(()=>fs.appendFileSync(process.env.LOG,'end\\n'),150)";
-        const task = makeScheduledTask('* * * * * *', nodeCommand(script));
-        task.request.env = { ...task.request.env, LOG: log };
-        const prepared = createScheduledTaskRunner().prepareRestore!(task, { paused: false });
-        handle = prepared.handle;
-        await vi.advanceTimersByTimeAsync(3000);
-        vi.useRealTimers();
-        prepared.activate();
-        // Three fires run one after another, and each starts a shell and then node: PowerShell takes
-        // seconds to start the first time on a loaded Windows runner. The loop leaves at the sixth
-        // line, so a generous deadline costs nothing where the shell starts fast.
-        const deadline = Date.now() + HELD_WAKES_DEADLINE_MS;
-        let lines: string[] = [];
-        while (Date.now() < deadline) {
-          await new Promise((resolve) => setTimeout(resolve, 25));
-          try {
-            lines = readFileSync(log, 'utf8').trim().split('\n');
-          } catch {
-            /* Child has not written yet. */
-          }
-          if (lines.length >= 6) break;
-        }
-        expect(lines).toEqual(['start', 'end', 'start', 'end', 'start', 'end']);
-      } finally {
-        vi.useRealTimers();
-        await handle?.cancel();
-        rmSync(directory, { recursive: true, force: true });
-      }
-    },
-    HELD_WAKES_TEST_TIMEOUT_MS,
-  );
+  it('runs held shell wakes without overlapping or losing a child process', async () => {
+    holdClock();
+    const { types, emit, sleeping } = recordEvents();
+    const command = nodeCommand("process.stdout.write('ran\\n');");
+    const prepared = createScheduledTaskRunner().prepareRestore!(
+      makeScheduledTask('* * * * * *', command, emit),
+      { paused: false },
+    );
+    endAfterTest(prepared.handle);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(types).toEqual([]);
+
+    prepared.activate();
+    // The activation announces itself, then each of the three children its end.
+    await sleeping(4);
+
+    expect(types).toEqual([
+      'background_task_sleeping',
+      'background_task_waking',
+      'background_task_sleeping',
+      'background_task_waking',
+      'background_task_sleeping',
+      'background_task_waking',
+      'background_task_sleeping',
+    ]);
+    const lines = await logLines(prepared.handle);
+    expect(lines.filter((line) => line === '[stdout] ran')).toHaveLength(3);
+  });
 
   it('holds every wake until a prepared restore is activated, then delivers it asynchronously', async () => {
     vi.useFakeTimers();
@@ -363,7 +372,7 @@ describe('createScheduledTaskRunner', () => {
         const fixedNow = new Date('2026-01-01T00:00:30.000Z');
         vi.setSystemTime(fixedNow);
 
-        const runner = createScheduledTaskRunner();
+        const runner = createScheduledTaskRunner({ timezone: 'UTC' });
         const emittedEvents: TBackgroundTaskRunnerEvent[] = [];
         const task = makeScheduledTask('* * * * *', 'echo hello', (e) => emittedEvents.push(e));
         const handle = runner.start(task);
@@ -386,126 +395,63 @@ describe('createScheduledTaskRunner', () => {
     TEST_TIMEOUT_MS,
   );
 
-  it(
-    'executes two commands, retains both outputs in readLog, and emits waking → sleeping cycles',
-    async () => {
-      const runner = createScheduledTaskRunner();
-      const emittedEvents: TBackgroundTaskRunnerEvent[] = [];
+  it('executes two commands, retains both outputs in readLog, and emits waking → sleeping cycles', async () => {
+    holdClock();
+    const { types, emit, sleeping } = recordEvents();
+    const command = nodeCommand("process.stdout.write('ran\\n');");
+    const handle = createScheduledTaskRunner().start(
+      makeScheduledTask('* * * * * *', command, emit),
+    );
+    endAfterTest(handle);
 
-      const command = nodeCommand("process.stdout.write('scheduled-run:' + process.pid + '\\n');");
-      const task = makeScheduledTask('* * * * * *', command, (e) => emittedEvents.push(e));
+    vi.advanceTimersByTime(1000);
+    await sleeping(2);
+    vi.advanceTimersByTime(1000);
+    await sleeping(3);
 
-      const handle = runner.start(task);
+    expect(types).toEqual([
+      'background_task_sleeping',
+      'background_task_waking',
+      'background_task_sleeping',
+      'background_task_waking',
+      'background_task_sleeping',
+    ]);
+    const lines = await logLines(handle);
+    expect(lines.filter((line) => line === '[stdout] ran')).toHaveLength(2);
+  });
 
-      try {
-        const readLog = handle.readLog;
-        if (!readLog) throw new Error('readLog should be supported');
-        await vi.waitFor(
-          async () => {
-            const page = await readLog({ offset: 0 });
-            const pids = [...page.lines.join('\n').matchAll(/scheduled-run:(\d+)/g)].map(
-              (m) => m[1],
-            );
-            expect(new Set(pids).size).toBeGreaterThanOrEqual(2);
-            expect(
-              emittedEvents.filter((e) => e.type === 'background_task_sleeping').length,
-            ).toBeGreaterThanOrEqual(3);
-          },
-          { timeout: 10_000, interval: 20 },
-        );
-        expect(emittedEvents.slice(0, 5).map((e) => e.type)).toEqual([
-          'background_task_sleeping',
-          'background_task_waking',
-          'background_task_sleeping',
-          'background_task_waking',
-          'background_task_sleeping',
-        ]);
-      } finally {
-        await handle.cancel();
-      }
-    },
-    TEST_TIMEOUT_MS,
-  );
+  it('kills a hung fire after timeoutMs so subsequent fires still run', async () => {
+    holdClock();
+    vi.mocked(spawnMock).mockClear();
+    const { types, emit, sleeping } = recordEvents();
+    const command = nodeCommand("process.stdout.write('hung\\n'); setInterval(() => {}, 1000);");
+    const handle = createScheduledTaskRunner().start(
+      makeScheduledTask('*/4 * * * * *', command, emit, { timeoutMs: 2_500 }),
+    );
+    endAfterTest(handle);
 
-  it(
-    'kills a hung fire after timeoutMs so subsequent fires still run',
-    async () => {
-      const runner = createScheduledTaskRunner();
-      const emittedEvents: TBackgroundTaskRunnerEvent[] = [];
-      const pids: number[] = [];
-      const priorChildAliveAtWake: boolean[] = [];
-      const command = nodeCommand(
-        "process.stdout.write('hung-ready:' + process.pid + '\\n'); setInterval(() => {}, 1000);",
-      );
-      // The child has to start and report before its own timeout kills it, so the timeout and the
-      // cadence are sized for a Windows runner under load, where starting node takes over a second.
-      const task = makeScheduledTask(
-        '*/4 * * * * *',
-        command,
-        (e) => {
-          emittedEvents.push(e);
-          if (e.type === 'background_task_waking' && pids.length) {
-            priorChildAliveAtWake.push(isAlive(pids[0]!));
-          }
-        },
-        {
-          timeoutMs: 2_500,
-        },
-      );
+    vi.advanceTimersByTime(4000);
+    const child = vi.mocked(spawnMock).mock.results[0]?.value as ReturnType<typeof spawnMock>;
+    // The command itself runs now, so what the timeout ends is the shell and what it started.
+    await once(child.stdout!, 'data');
+    vi.advanceTimersByTime(2499);
+    expect((await logLines(handle)).join('\n')).not.toContain('timed out');
+    vi.advanceTimersByTime(1);
+    expect((await logLines(handle)).join('\n')).toContain('fire timed out after 2500ms');
 
-      const handle = runner.start(task);
-      try {
-        const readLog = handle.readLog;
-        if (!readLog) throw new Error('readLog should be supported');
-        await vi.waitFor(
-          async () => {
-            const page = await readLog({ offset: 0 });
-            pids.splice(
-              0,
-              pids.length,
-              ...[...page.lines.join('\n').matchAll(/hung-ready:(\d+)/g)].map((m) => Number(m[1])),
-            );
-            expect(pids.length).toBeGreaterThanOrEqual(1);
-          },
-          { timeout: 30_000, interval: 20 },
-        );
-        // No liveness assertion on a child here: each fire is killed by its own timeout, so on a loaded
-        // runner a child can already be gone when the poll that saw its readiness returns.
-        await vi.waitFor(
-          async () => {
-            const page = await readLog({ offset: 0 });
-            pids.splice(
-              0,
-              pids.length,
-              ...[...page.lines.join('\n').matchAll(/hung-ready:(\d+)/g)].map((m) => Number(m[1])),
-            );
-            expect(new Set(pids).size).toBeGreaterThanOrEqual(2);
-          },
-          { timeout: 30_000, interval: 20 },
-        );
-        expect((await readLog({ offset: 0 })).lines.join('\n')).toContain(
-          'fire timed out after 2500ms',
-        );
-        expect(priorChildAliveAtWake).toEqual([false]);
-        expect(isAlive(pids[0]!)).toBe(false);
-        expect(emittedEvents.slice(0, 4).map((e) => e.type)).toEqual([
-          'background_task_sleeping',
-          'background_task_waking',
-          'background_task_sleeping',
-          'background_task_waking',
-        ]);
-      } finally {
-        try {
-          await handle.cancel();
-        } finally {
-          // A deliberately broken timeout can orphan an earlier fire; clean up every observed child.
-          for (const pid of pids) killObservedChild(pid);
-          await vi.waitFor(() => expect(pids.every((pid) => !isAlive(pid))).toBe(true));
-        }
-      }
-    },
-    HUNG_FIRE_TEST_TIMEOUT_MS,
-  );
+    // It sleeps again at the child's `close`: everything that held its output has ended.
+    await sleeping(2);
+    expect(child.exitCode ?? child.signalCode).not.toBeNull();
+    vi.advanceTimersByTime(1500);
+
+    expect(spawnMock).toHaveBeenCalledTimes(2);
+    expect(types).toEqual([
+      'background_task_sleeping',
+      'background_task_waking',
+      'background_task_sleeping',
+      'background_task_waking',
+    ]);
+  });
 
   // A paused schedule does not fire, and resumes correctly with the same task id.
   it(
@@ -563,7 +509,7 @@ describe('createScheduledTaskRunner', () => {
     vi.useFakeTimers();
     try {
       vi.setSystemTime(new Date('2026-01-01T00:00:30.000Z'));
-      const runner = createScheduledTaskRunner();
+      const runner = createScheduledTaskRunner({ timezone: 'UTC' });
       const emitted: TBackgroundTaskRunnerEvent[] = [];
       const task = makeScheduledTask('0 * * * *', 'echo hi', (e) => emitted.push(e)); // hourly
       const handle = runner.start(task);
@@ -597,7 +543,7 @@ describe('createScheduledTaskRunner', () => {
     vi.useFakeTimers();
     try {
       vi.setSystemTime(new Date('2026-01-01T00:00:30.000Z'));
-      const runner = createScheduledTaskRunner();
+      const runner = createScheduledTaskRunner({ timezone: 'UTC' });
       const emitted: TBackgroundTaskRunnerEvent[] = [];
       const handle = runner.start(
         makeScheduledTask('0 * * * *', 'echo hi', (e) => emitted.push(e)),
@@ -627,22 +573,16 @@ describe('createScheduledTaskRunner', () => {
     }
   });
 
-  it(
-    'resolves result promise when cancelled',
-    async () => {
-      const runner = createScheduledTaskRunner();
-      const task = makeScheduledTask('* * * * *', 'echo hello');
-      const handle = runner.start(task);
+  it('resolves result promise when cancelled', async () => {
+    holdClock();
+    const handle = createScheduledTaskRunner().start(makeScheduledTask('* * * * *', 'echo hello'));
+    endAfterTest(handle);
 
-      // Small delay, then cancel
-      setTimeout(() => void handle.cancel(), 100);
+    await handle.cancel();
 
-      // result should settle (resolve or reject) after cancel
-      await expect(handle.result).resolves.toMatchObject({
-        taskId: 'sched_1',
-        kind: 'scheduled',
-      });
-    },
-    TEST_TIMEOUT_MS,
-  );
+    await expect(handle.result).resolves.toMatchObject({
+      taskId: 'sched_1',
+      kind: 'scheduled',
+    });
+  });
 });

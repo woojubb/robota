@@ -1,3 +1,4 @@
+// @runs-on win32 (and Linux): process start, pipes and ownership differ by platform.
 import { createInventoryRuntime as createTestProductRuntime } from './product-runtime.js';
 import { EventEmitter } from 'node:events';
 import { PassThrough, Writable } from 'node:stream';
@@ -72,6 +73,6 @@ describe('supervised launch transport token', () => {
     const id = args[args.indexOf('--supervised-session-id') + 1];
     child.emit('message', { kind: 'ready', id });
     child.emit('message', { kind: 'acknowledged', id });
-    await expect(launched).resolves.toMatch(/^[0-9a-f-]{36}$/u);
+    await expect(launched).resolves.toEqual({ id: expect.stringMatching(/^[0-9a-f-]{36}$/u) });
   });
 });

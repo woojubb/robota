@@ -54,6 +54,17 @@ async function liveSession(sessionId: string, turns: readonly TScriptedTurn[]) {
   const workspace = path.join(root, sessionId);
   mkdirSync(workspace);
   const scripted = createScriptedProvider(turns);
+  /** Settles when the session has asked the provider for the last scripted turn. */
+  let lastTurnAsked!: () => void;
+  const scriptPlayed = new Promise<void>((resolve) => {
+    lastTurnAsked = resolve;
+  });
+  const chat = scripted.provider.chat.bind(scripted.provider);
+  scripted.provider.chat = (messages, options) => {
+    const reply = chat(messages, options);
+    if (scripted.requests.length === turns.length) lastTurnAsked();
+    return reply;
+  };
   const adapters: ICommandHostAdapters = {
     localPeers: { list: () => [], ownSessionId: () => sessionId },
   };
@@ -77,13 +88,7 @@ async function liveSession(sessionId: string, turns: readonly TScriptedTurn[]) {
     () => session,
     report,
   createTestProductRuntime(),);
-  return { session, adapters, scripted, messaging, report, asked };
-}
-
-async function until(condition: () => boolean): Promise<void> {
-  for (let i = 0; i < 300 && !condition(); i += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
+  return { session, adapters, scripted, scriptPlayed, messaging, report, asked };
 }
 
 describe('peer_reply end to end', () => {
@@ -97,7 +102,8 @@ describe('peer_reply end to end', () => {
       const ack = await a.adapters.localPeers?.send?.('B', 'ping from A');
       expect(ack?.state).toBe('pending');
 
-      await until(() => a.scripted.requests.length > 0);
+      // A was asked for its turn, and B for the one that follows its reply.
+      await Promise.all([a.scriptPlayed, b.scriptPlayed]);
 
       const seenByA = JSON.stringify(a.scripted.requests[0]);
       expect(seenByA).toContain('<peer_message from=\\"peer:B\\">\\npong from B');

@@ -21,14 +21,11 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { spawnTui } from './pty-driver.js';
+import { exitTui, PROMPT, spawnTui } from './pty-driver.js';
 
 import type { IPtySession } from './pty-driver.js';
 
-const WAIT_MS = 20_000;
-const CASE_TIMEOUT_MS = 120_000;
 const QUESTION = /Trust this folder\? \[y\/N\]/;
-const READY = /Type a message or \/help/;
 
 interface IFixture {
   readonly root: string;
@@ -64,15 +61,10 @@ function trustedGrants(fixture: IFixture): number {
 }
 
 async function answerAndExit(session: IPtySession, answer: 'y' | 'n'): Promise<void> {
-  await session.waitFor(QUESTION, WAIT_MS);
-  await session.sendKeys(answer);
-  await session.pressEnter();
-  await session.waitFor(READY, WAIT_MS);
-  await session.sendKeys('/exit');
-  await session.pressEnter();
-  await session.waitFor(/Exit the session\?/, WAIT_MS);
-  await session.pressEnter();
-  await session.expectExit(WAIT_MS);
+  await session.waitFor(QUESTION);
+  await session.submit(answer, answer);
+  await session.waitFor(PROMPT);
+  await exitTui(session);
 }
 
 describe('the trust question at an interactive start', () => {
@@ -86,48 +78,36 @@ describe('the trust question at an interactive start', () => {
     fixture = undefined;
   });
 
-  it(
-    'a yes records the grant, and the next start is Trusted without asking',
-    async () => {
-      fixture = makeFixture();
-      session = spawnTui({ projectDir: fixture.repo, homeDir: fixture.home });
-      await answerAndExit(session, 'y');
-      expect(trustedGrants(fixture)).toBe(1);
+  it('a yes records the grant, and the next start is Trusted without asking', async () => {
+    fixture = makeFixture();
+    session = spawnTui({ projectDir: fixture.repo, homeDir: fixture.home });
+    await answerAndExit(session, 'y');
+    expect(trustedGrants(fixture)).toBe(1);
 
-      session = spawnTui({ projectDir: fixture.repo, homeDir: fixture.home });
-      await session.waitFor(READY, WAIT_MS);
-      expect(session.snapshot()).not.toMatch(QUESTION);
-    },
-    CASE_TIMEOUT_MS,
-  );
+    session = spawnTui({ projectDir: fixture.repo, homeDir: fixture.home });
+    await session.waitFor(PROMPT);
+    expect(session.snapshot()).not.toMatch(QUESTION);
+  });
 
   it.each([
     ['--safe-mode', ['--safe-mode']],
     // A resumed or continued session keeps the store it was saved in, so it is not asked.
     ['--continue', ['--continue']],
-  ])(
-    'does not ask with %s',
-    async (_case, args) => {
-      fixture = makeFixture();
-      session = spawnTui({ projectDir: fixture.repo, homeDir: fixture.home, args: [...args] });
-      await session.waitFor(READY, WAIT_MS);
-      expect(session.snapshot()).not.toMatch(QUESTION);
-      expect(trustedGrants(fixture)).toBe(0);
-    },
-    CASE_TIMEOUT_MS,
-  );
+  ])('does not ask with %s', async (_case, args) => {
+    fixture = makeFixture();
+    session = spawnTui({ projectDir: fixture.repo, homeDir: fixture.home, args: [...args] });
+    await session.waitFor(PROMPT);
+    expect(session.snapshot()).not.toMatch(QUESTION);
+    expect(trustedGrants(fixture)).toBe(0);
+  });
 
-  it(
-    'a no starts Restricted, records nothing, and the next start asks again',
-    async () => {
-      fixture = makeFixture();
-      session = spawnTui({ projectDir: fixture.repo, homeDir: fixture.home });
-      await answerAndExit(session, 'n');
-      expect(trustedGrants(fixture)).toBe(0);
+  it('a no starts Restricted, records nothing, and the next start asks again', async () => {
+    fixture = makeFixture();
+    session = spawnTui({ projectDir: fixture.repo, homeDir: fixture.home });
+    await answerAndExit(session, 'n');
+    expect(trustedGrants(fixture)).toBe(0);
 
-      session = spawnTui({ projectDir: fixture.repo, homeDir: fixture.home });
-      await session.waitFor(QUESTION, WAIT_MS);
-    },
-    CASE_TIMEOUT_MS,
-  );
+    session = spawnTui({ projectDir: fixture.repo, homeDir: fixture.home });
+    await session.waitFor(QUESTION);
+  });
 });

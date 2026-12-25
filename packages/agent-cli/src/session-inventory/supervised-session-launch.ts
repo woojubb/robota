@@ -3,6 +3,7 @@ import {
   startPlainRuntime,
   startSpawnerRuntime,
   type IRuntimeStartRequest,
+  type IStartedRuntime,
   type TPreparedForwardedEnvironment,
 } from '@robota-sdk/agent-local-host';
 
@@ -27,9 +28,11 @@ export interface ISupervisedLaunchOptions {
   readonly env?: NodeJS.ProcessEnv;
   readonly name?: string;
   readonly onSpawn?: (child: ChildProcess) => void;
+  /** Until when the runtime may become ready, and an owner may certify it; the launcher's own limits without it. */
+  readonly deadline?: AbortSignal;
   /** Validated external-event grants the child must open before it reports ready. */
   readonly grants?: readonly IExternalEventGrant[];
-  /** Where the child's external-event endpoint listens; required with grants. */
+  /** Where the child's external-event endpoint listens, 0 for a port of its choice; required with grants. */
   readonly eventEndpoint?: { readonly port: number; readonly trustedProxies?: readonly string[] };
   readonly root?: string;
   /**
@@ -60,6 +63,7 @@ function startRequest(options: ISupervisedLaunchOptions): IRuntimeStartRequest {
     transportToken: options.transportToken,
     handoff: cliGrantHandoff(options),
     onSpawn: options.onSpawn,
+    deadline: options.deadline,
     validate: () => {
       if (options.name !== undefined && !isSupervisedSessionName(options.name)) {
         throw new Error('Supervised session name is invalid or too long.');
@@ -72,16 +76,16 @@ function startRequest(options: ISupervisedLaunchOptions): IRuntimeStartRequest {
 export async function launchSupervisedSession(
   cwd: string,
   options: ISupervisedLaunchOptions,
-): Promise<string> {
+): Promise<IStartedRuntime> {
   return startPlainRuntime(cwd, startRequest(options));
 }
 
 /** Start a secure runtime and receive its spawner key over the inherited pair before readiness. */
 export async function launchRuntimeProcess(
   cwd: string,
-  options: ISupervisedLaunchOptions & { readonly mode: 'spawner'; readonly pairTimeoutMs?: number },
+  options: ISupervisedLaunchOptions & { readonly mode: 'spawner' },
 ): Promise<{ readonly id: string } & ISpawnerPairResult> {
-  return startSpawnerRuntime(cwd, startRequest(options), { pairTimeoutMs: options.pairTimeoutMs });
+  return startSpawnerRuntime(cwd, startRequest(options));
 }
 
 /** Forward a desktop spawner's inherited pair without reading or certifying it. */

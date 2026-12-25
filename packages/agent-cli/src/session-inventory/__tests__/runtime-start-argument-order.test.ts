@@ -7,10 +7,12 @@ import { Duplex, PassThrough, Writable } from 'node:stream';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { unlessEnded } from '../../__tests__/helpers/unless-ended.js';
 import { childProductEnvironment } from '../../product/child-environment.js';
 
 import type { ISubagentWorkerEntry } from '@robota-sdk/agent-subagent-runner';
 import type { IExternalEventGrant } from '@robota-sdk/agent-interface/transport';
+import type { IStartedRuntime } from '@robota-sdk/agent-local-host';
 
 const FORWARDED_FD = 57;
 const hoisted = vi.hoisted(() => ({
@@ -62,6 +64,8 @@ const INSPECTOR_FLAG =
     ? ['--disable-sigusr1']
     : [];
 const LOADER = ['--import', 'loader.mjs'];
+/** The port a fake runtime says it serves its grants on. */
+const EVENT_PORT = 8123;
 
 /** What the launcher drives of a spawned child: its channels, its signals and its exit. */
 class FakeChild extends EventEmitter {
@@ -90,6 +94,7 @@ class FakeChild extends EventEmitter {
   unref = vi.fn();
   kill = vi.fn(() => {
     this.signalCode = 'SIGTERM';
+    this.stderr.end();
     queueMicrotask(() => this.emit('exit'));
     return true;
   });
@@ -127,7 +132,11 @@ function argumentList(): string[] {
 /** The child reports ready and acknowledges, as a runtime that started does. */
 function completeHandshake(child: FakeChild, grants?: readonly string[]): void {
   const id = launchedId();
-  child.emit('message', { kind: 'ready', id, ...(grants === undefined ? {} : { grants }) });
+  child.emit('message', {
+    kind: 'ready',
+    id,
+    ...(grants === undefined ? {} : { grants, eventPort: EVENT_PORT }),
+  });
   child.emit('message', { kind: 'acknowledged', id });
 }
 
@@ -147,7 +156,7 @@ function grant(grantId: string): IExternalEventGrant {
 
 type TPlainOptions = Parameters<typeof launchSupervisedSession>[1];
 
-function start(options: Partial<TPlainOptions> = {}): Promise<string> {
+function start(options: Partial<TPlainOptions> = {}): Promise<IStartedRuntime> {
   return launchSupervisedSession('/work', {
     productRuntime: createTestProductRuntime(),
     entrypoint: 'runtime-entry.ts',
@@ -196,7 +205,7 @@ describe('the arguments a supervised launch spawns', () => {
     expect(options.stdio).toEqual(['ignore', 'ignore', 'pipe', 'ipc']);
     expect(options.env).toEqual({ PATH: '/bin', KEPT: 'yes' });
     completeHandshake(child);
-    await expect(launched).resolves.toBe(launchedId());
+    await expect(launched).resolves.toEqual({ id: launchedId() });
   });
 
   it('names the runtime', async () => {
@@ -331,8 +340,22 @@ describe('the arguments a supervised launch spawns', () => {
     ).toEqual(['g1', 'g2']);
     // The child must open exactly the grants it was given, in any order.
     completeHandshake(child, ['g2', 'g1']);
-    await expect(launched).resolves.toBe(id);
+    await expect(launched).resolves.toEqual({ id, eventPort: EVENT_PORT });
     expect(existsSync(file)).toBe(true);
+  });
+
+  it('leaves the port to the runtime when it is asked for any, and returns the one it reports', async () => {
+    const launched = start({
+      grants: [grant('g1')],
+      eventEndpoint: { port: 0, trustedProxies: ['10.0.0.1'] },
+      root: handoffRoot(),
+    });
+    expect(argumentList().slice(-2)).toEqual([
+      '--supervised-external-event-grants',
+      '--external-event-trusted-proxy=10.0.0.1',
+    ]);
+    completeHandshake(child, ['g1']);
+    await expect(launched).resolves.toEqual({ id: launchedId(), eventPort: EVENT_PORT });
   });
 
   it('adds no trusted-proxy flag when there are none', async () => {
@@ -353,6 +376,7 @@ describe('the arguments a supervised launch spawns', () => {
   it('puts the secure pair flag after the name and nothing for a token, on a spawner launch', async () => {
     const pair = new Duplex({ read() {}, write: (_chunk, _encoding, done) => done() });
     child.stdio = [null, null, child.stderr, null, pair];
+    const deadline = new AbortController();
     const launched = launchRuntimeProcess('/work', {
       productRuntime: createTestProductRuntime(),
       entrypoint: 'runtime-entry.ts',
@@ -360,7 +384,7 @@ describe('the arguments a supervised launch spawns', () => {
       name: 'Secure',
       restricted: true,
       mode: 'spawner',
-      pairTimeoutMs: 20,
+      deadline: deadline.signal,
       env: {
         PATH: '/bin',
         KEPT: 'yes',
@@ -382,9 +406,8 @@ describe('the arguments a supervised launch spawns', () => {
     expect(spawnCall().options.stdio).toEqual(['ignore', 'ignore', 'pipe', 'ipc', 'pipe']);
     // A secure runtime reads no token from its environment either.
     expect(spawnCall().options.env).toEqual({ PATH: '/bin', KEPT: 'yes' });
-    await expect(launched).rejects.toThrow(
-      'Supervised session could not complete its spawner exchange.',
-    );
+    deadline.abort();
+    await expect(launched).rejects.toThrow('Supervised session did not become ready in time.');
     expect(child.kill).toHaveBeenCalledWith('SIGTERM');
   });
 
@@ -441,8 +464,17 @@ describe('the arguments a supervised launch spawns', () => {
       '--supervised-forwarded-environment',
     ]);
     const id = launchedId();
+    const handedOver = new Promise<void>((resolve) => {
+      child.send.mockImplementationOnce((message, done) => {
+        child.sent.push(message);
+        done?.(null);
+        resolve();
+        return true;
+      });
+    });
     child.emit('message', { kind: 'forwarded-environment-needed', id });
-    await vi.waitFor(() => expect(child.sent).toHaveLength(1));
+    await unlessEnded(handedOver, launched);
+    expect(child.sent).toHaveLength(1);
     expect(child.sent[0]).toEqual({
       kind: 'forwarded-environment',
       id,
@@ -470,6 +502,24 @@ describe('the arguments a supervised launch spawns', () => {
     await expect(launched).rejects.toThrow(
       'Supervised session admission environment is too large.',
     );
+    expect(child.sent).toEqual([]);
+  });
+
+  it('ends a runtime that still waits for its admission at the deadline', async () => {
+    const deadline = new AbortController();
+    const launched = launchForwardedRuntime('/work', {
+      productRuntime: createTestProductRuntime(),
+      entrypoint: 'runtime-entry.ts',
+      execArgs: LOADER,
+      spawnerFd: FORWARDED_FD,
+      env: { PATH: '/bin' },
+      deadline: deadline.signal,
+      prepareEnvironment: () => new Promise(() => undefined),
+    });
+    child.emit('message', { kind: 'forwarded-environment-needed', id: launchedId() });
+    deadline.abort();
+    await expect(launched).rejects.toThrow('Supervised session did not become ready in time.');
+    expect(child.kill).toHaveBeenCalledWith('SIGTERM');
     expect(child.sent).toEqual([]);
   });
 

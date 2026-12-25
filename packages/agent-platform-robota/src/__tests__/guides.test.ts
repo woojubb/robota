@@ -56,15 +56,9 @@ function expectWithin(shown: unknown, real: unknown, at = 'run'): void {
   } else expect(typeof real, at).toBe(typeof shown);
 }
 
-async function works(command: string): Promise<boolean> {
-  return run(command, ['--version']).then(
-    () => true,
-    () => false,
-  );
-}
-const python = await works('python3');
-const shell =
-  process.platform !== 'win32' && (await works('bash')) && (await works('curl')) ? 'bash' : '';
+// The shell samples are POSIX shell. A missing tool fails its test: these samples are what we ship.
+const posix = process.platform !== 'win32';
+const python = process.platform === 'win32' ? 'python' : 'python3';
 
 describe('what the agent capabilities say about themselves', () => {
   let server: Server;
@@ -90,16 +84,32 @@ describe('what the agent capabilities say about themselves', () => {
     await new Promise((resolve) => server.close(resolve));
   });
 
-  const env = () => ({ ...process.env, ROBOTA_API_KEY: key });
+  // Nothing of the machine reaches a sample. Naming NO_PROXY also keeps Python off the system proxy.
+  const env = (apiKey = key) => ({
+    PATH: process.env.PATH,
+    HOME: folder,
+    NO_PROXY: '127.0.0.1',
+    ROBOTA_API_KEY: apiKey,
+  });
   const filled = (source: string) =>
     source.replaceAll('{{api}}', api).replaceAll('{{key}}', '$ROBOTA_API_KEY');
-  const program = async (command: string, file: string, source: string) => {
+  const program = async (command: string, file: string, source: string, apiKey?: string) => {
     const path = join(folder, file);
     writeFileSync(path, filled(source));
-    return run(command, [path], { env: env() });
+    return run(command, [path], { env: env(apiKey) });
   };
+  // -f: a refused request fails the command instead of passing for an answer.
   const bash = (source: string, extra: Record<string, string> = {}) =>
-    run(shell, ['-c', filled(source)], { env: { ...env(), ...extra } });
+    run('bash', ['-c', filled(source).replaceAll('curl ', 'curl -fsS ')], {
+      env: { ...env(), ...extra },
+    });
+  /** Runs a Submit sample under an id of the test: its own names the run after the current second. */
+  const submit = (codes: ICodeSample[], id: string) => {
+    const source = sample(codes, 'Submit');
+    const assignment = 'RUN="run-$(date +%s)"';
+    expect(source).toContain(assignment);
+    return bash(source.replace(assignment, `RUN="${id}"`));
+  };
 
   it('gives a JavaScript program that serves its own tool as it stands', async () => {
     const source = sample(codesOf(guide.steps), 'agent.mjs');
@@ -109,32 +119,28 @@ describe('what the agent capabilities say about themselves', () => {
     expect(stdout).toContain('"status":"shipped"');
   });
 
-  it.skipIf(!python)('gives the same program in Python', async () => {
+  it('gives the same program in Python', async () => {
     const source = sample(codesOf(guide.steps), 'agent.py');
-    const { stdout } = await program('python3', 'agent.py', source);
+    const { stdout } = await program(python, 'agent.py', source);
     expect(stdout).toContain('find_order says:');
     expect(stdout).toContain('"status":"shipped"');
   });
 
   it('prints the refusal when the key is wrong, in both programs', async () => {
-    const wrong = { env: { ...process.env, ROBOTA_API_KEY: 'sk_wrong' } };
     const codes = codesOf(guide.steps);
-    writeFileSync(join(folder, 'wrong.mjs'), filled(sample(codes, 'agent.mjs')));
-    await expect(run(process.execPath, [join(folder, 'wrong.mjs')], wrong)).rejects.toThrow(
-      /unauthenticated/,
-    );
-    if (!python) return;
-    writeFileSync(join(folder, 'wrong.py'), filled(sample(codes, 'agent.py')));
-    await expect(run('python3', [join(folder, 'wrong.py')], wrong)).rejects.toThrow(
-      /unauthenticated/,
-    );
+    await expect(
+      program(process.execPath, 'wrong.mjs', sample(codes, 'agent.mjs'), 'sk_wrong'),
+    ).rejects.toThrow(/unauthenticated/);
+    await expect(
+      program(python, 'wrong.py', sample(codes, 'agent.py'), 'sk_wrong'),
+    ).rejects.toThrow(/unauthenticated/);
   });
 
-  it.skipIf(!shell)('gives shell commands that submit, read and continue a run', async () => {
+  it.runIf(posix)('gives shell commands that submit, read and continue a run', async () => {
     const codes = codesOf(guide.steps);
-    const { stdout } = await bash(`${sample(codes, 'Submit')} -s -o /dev/null && echo "$RUN"`);
-    const id = stdout.trim();
-    await client.waitForRun(id);
+    const id = 'shell-agent-run';
+    await submit(codes, id);
+    expect(await client.waitForRun(id)).toMatchObject({ capability: 'agent.run@1' });
     const read = JSON.parse((await bash(sample(codes, 'Read'), { RUN: id })).stdout) as object;
     expect(read).toMatchObject({ id, status: 'succeeded' });
     expectWithin(JSON.parse(sample(codes, 'The finished run, shortened')), read);
@@ -146,18 +152,17 @@ describe('what the agent capabilities say about themselves', () => {
     });
   });
 
-  it.skipIf(!shell)('shows a landing exchange and a single turn that are real', async () => {
+  it.runIf(posix)('shows a landing exchange and a single turn that are real', async () => {
     await bash(sample(landing.exchange, 'You send'));
     expectWithin(
       JSON.parse(sample(landing.exchange, 'You read')),
       await client.waitForRun('run-0001'),
     );
     const codes = codesOf(turnGuide.steps);
-    const { stdout } = await bash(`${sample(codes, 'Submit')} -s -o /dev/null && echo "$RUN"`);
-    expectWithin(
-      JSON.parse(sample(codes, 'The finished run, shortened')),
-      await client.waitForRun(stdout.trim()),
-    );
+    await submit(codes, 'shell-agent-turn');
+    const turn = await client.waitForRun('shell-agent-turn');
+    expect(turn).toMatchObject({ capability: 'agent.turn@1' });
+    expectWithin(JSON.parse(sample(codes, 'The finished run, shortened')), turn);
   });
 
   it('shows requests and answers the capability accepts', () => {

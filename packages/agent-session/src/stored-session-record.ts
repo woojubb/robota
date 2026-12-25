@@ -73,6 +73,15 @@ export interface ISessionStoreOptions extends ISessionClaimRefusalWords {
   readonly sealing: TArtifactSealing;
 }
 
+/** What a store may state about its {@link StoredSessionRecords}. */
+export interface IStoredSessionRecordsOptions extends ISessionClaimRefusalWords {
+  /**
+   * How many records a store that seals remembers so it can save them while the keys are locked,
+   * beside those of the sessions it runs; 32 by default.
+   */
+  readonly maxHeldRecords?: number;
+}
+
 /** The writer markers of a store's `claims` directory, which every store is built with. */
 function assertProcessMarkers(value: unknown): asserts value is IProcessMarkers {
   const markers = value as Partial<IProcessMarkers> | null | undefined;
@@ -151,13 +160,14 @@ export class StoredSessionRecords {
   /**
    * @param markers the writer markers of the store's `claims` directory, beside its records: every
    *   claim, lend and write of an id holds the id's marker, so a store without them does not exist.
-   * @param words how refusals are worded (`ISessionStoreOptions.releaseCommand`).
+   * @param options how refusals are worded (`ISessionStoreOptions.releaseCommand`), and how many
+   *   records are held.
    */
   constructor(
     sealing: TArtifactSealing,
     files: IStoredSessionFiles,
     markers: IProcessMarkers,
-    words: ISessionClaimRefusalWords = {},
+    options: IStoredSessionRecordsOptions = {},
   ) {
     assertSessionSealing(sealing);
     assertProcessMarkers(markers);
@@ -165,7 +175,7 @@ export class StoredSessionRecords {
     this.#files = files;
     this.#markers = markers;
     this.#claims = new SessionClaims(
-      words.releaseCommand === undefined ? {} : { releaseCommand: words.releaseCommand },
+      options.releaseCommand === undefined ? {} : { releaseCommand: options.releaseCommand },
       process.pid,
     );
     if (this.#sealer === undefined) {
@@ -176,7 +186,7 @@ export class StoredSessionRecords {
     const engine = new StoredSessionAuthorship(
       this.#sealer,
       files,
-      new SealedSessionMemory((id) => this.#claims.has(id)),
+      new SealedSessionMemory((id) => this.#claims.has(id), options.maxHeldRecords),
       this.#claims,
       (id, write) => this.#underWriteMarker(id, write),
     );

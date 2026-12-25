@@ -16,7 +16,7 @@ import { errorMessage, HostError } from './errors.js';
 import { MaintenanceKey } from './maintenance.js';
 import { CaddyProxy, unixSocketTransport } from './proxy/caddy.js';
 import { FakeProxy } from './proxy/fake.js';
-import { RECONCILE_AUDIT_WRITE_FAILURE } from './reconcile.js';
+import { realSchedule, RECONCILE_AUDIT_WRITE_FAILURE, type Schedule } from './reconcile.js';
 import type { IProxyPort } from './proxy/port.js';
 import { FakeRuntime } from './runtime/fake.js';
 import { ContainerRuntime } from './runtime/container/backend.js';
@@ -28,7 +28,7 @@ export const FAKE_RUNTIME_SETTING = 'PERSONAL_AGENT_HOST_DEV_FAKE_RUNTIME';
 const RECONCILE_SETTING = 'PERSONAL_AGENT_HOST_RECONCILE_SECONDS';
 const DEFAULT_RECONCILE_SECONDS = 30;
 /** Live connections get this long to finish before shutdown cuts them. */
-const DRAIN_MS = 5_000;
+export const DRAIN_MS = 5_000;
 
 export interface IServeOptions {
   log(line: string): void;
@@ -36,12 +36,16 @@ export interface IServeOptions {
   runtime?: IRuntimePort;
   proxy?: IProxyPort;
   reconcileMs?: number;
+  /** Replaces the timers of the reconcile loop, of its steps and of the shutdown grace; for tests. */
+  schedule?: Schedule;
 }
 
 export interface IRunningHost {
   config: IHostConfig;
   socket: string;
   plane: ControlPlane;
+  /** Settles when the scheduled pass under way, if any, has ended and the next one is scheduled. */
+  passEnded(): Promise<void>;
   /** Stops accepting commands, lets running ones finish, and removes the socket. Idempotent. */
   stop(): Promise<void>;
 }
@@ -168,13 +172,14 @@ export async function startServe(
   const { log } = options;
   const config = loadConfig(env);
   const interval = options.reconcileMs ?? reconcileMs(env);
+  const schedule = options.schedule ?? realSchedule;
   const paths = adminPaths({ PERSONAL_AGENT_HOST_STATE_DIR: config.stateDir });
 
   let open!: (deps: IAdminServerDeps | undefined) => void;
   const ready = new Promise<IAdminServerDeps | undefined>((resolve) => {
     open = resolve;
   });
-  const { server, drain } = createAdminServer(ready);
+  const { server, drain } = createAdminServer(ready, schedule);
   const bound = await bindAdminSocket(server, paths);
   const close = async (): Promise<void> => {
     const closed = new Promise<void>((resolve) => server.close(() => resolve()));
@@ -186,7 +191,7 @@ export async function startServe(
   let plane: ControlPlane;
   let audit: AuditLog;
   let stopping = false;
-  let timer: NodeJS.Timeout | undefined;
+  let cancelNext: (() => void) | undefined;
   let pass: Promise<void> = Promise.resolve();
 
   const reconcileOnce = async (): Promise<void> => {
@@ -199,10 +204,10 @@ export async function startServe(
       log(`reconcile failed: ${errorMessage(error)}`);
     }
   };
-  const schedule = (): void => {
+  const scheduleNext = (): void => {
     if (stopping) return;
-    timer = setTimeout(() => {
-      pass = reconcileOnce().then(schedule);
+    cancelNext = schedule(() => {
+      pass = reconcileOnce().then(scheduleNext);
     }, interval);
   };
 
@@ -235,6 +240,7 @@ export async function startServe(
       proxy,
       spool,
       maintenanceKey,
+      schedule,
     });
     const policy = env[PROJECTS_SETTING];
     if (policy) {
@@ -260,19 +266,19 @@ export async function startServe(
     throw error;
   }
   open({ plane, audit });
-  schedule();
+  scheduleNext();
   log(`serving ${config.baseDomain} on ${paths.socket}`);
 
   let stopped: Promise<void> | undefined;
   const stop = (): Promise<void> => {
     stopped ??= (async () => {
       stopping = true;
-      if (timer) clearTimeout(timer);
+      cancelNext?.();
       await Promise.all([closeProjects?.(), drain(DRAIN_MS), pass]);
       await plane.waitForIdle();
       await close();
     })();
     return stopped;
   };
-  return { config, socket: paths.socket, plane, stop };
+  return { config, socket: paths.socket, plane, passEnded: () => pass, stop };
 }

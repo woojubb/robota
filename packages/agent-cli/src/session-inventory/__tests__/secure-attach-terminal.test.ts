@@ -9,6 +9,7 @@
  * one and raw mode is a no-op. Nothing is typed: the daemon ends the app.
  */
 
+import type { ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -22,13 +23,15 @@ import {
   createNodeKeybindingsSource,
   renderAttachedApp,
 } from '@robota-sdk/agent-ui-terminal';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 
 import { startTestBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import {
   createTestBinaryEnvironment,
   createTestProductRuntime,
 } from '../../__tests__/helpers/product-runtime.js';
+import { endChild } from '../../__tests__/helpers/real-runtime.js';
+import { noStartDeadline } from '../../__tests__/helpers/start-deadline.js';
 import { overrideProductSecureMode } from '../../product/session-sealing.js';
 import { FIXTURE_PASSPHRASE, fixtureKeyring } from '../../secure/__tests__/helpers.js';
 import { createAttachedAppRender } from '../../startup/attached-app-render.js';
@@ -98,101 +101,13 @@ it.skipIf(process.platform === 'win32')(
       runtime.layout.userPaths.workspaceTrust,
     );
     const root = resolveSupervisedDirectory(runtime);
-    const { keyring } = await fixtureKeyring();
-    mkdirSync(dirname(runtime.layout.userPaths.keyring), { recursive: true, mode: 0o700 });
-    writeFileSync(runtime.layout.userPaths.keyring, serializeKeyring(keyring), { mode: 0o600 });
-    const launchOwner = await openOwnerHandover(keyring, {
-      type: 'passphrase',
-      passphrase: FIXTURE_PASSPHRASE,
-    });
+    let launchOwner: Awaited<ReturnType<typeof openOwnerHandover>> | undefined;
     let daemon: Awaited<ReturnType<typeof launchCertifiedRuntime>> | undefined;
-    try {
-      daemon = await launchCertifiedRuntime(home, {
-        productRuntime: runtime,
-        env,
-        root,
-        restricted: true,
-        daemonRole: true,
-        handover: launchOwner,
-        entrypoint: fileURLToPath(
-          new URL('../../testing/secure-runtime-entry.ts', import.meta.url),
-        ),
-        execArgs: [
-          '--import',
-          pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href,
-          '--conditions=product-source',
-        ],
-      });
-      overrideProductSecureMode(runtime, true);
-      const stdout = captureWrites(process.stdout);
-      const stderr = captureWrites(process.stderr);
-      const rendered = vi.fn<typeof renderAttachedApp>(async (options) =>
-        renderAttachedApp(options),
-      );
-      const renderTerminal = createAttachedAppRender(
-        {
-          renderAttachedApp: rendered,
-          createThemeSurface,
-          createNodeKeybindingsSource,
-          createDefaultTuiCliAdapter,
-          installTuiProcessGuards: vi.fn(),
-        },
-        {
-          productRuntime: runtime,
-          cwd: home,
-          projectAccess: createRestrictedWorkspaceProjectAccess('untrusted', home),
-          providerDefinitions: [],
-        },
-      );
-      const sent: string[] = [];
-      const render: TAttachedAppRender = (options) =>
-        renderTerminal({
-          ...options,
-          connection: {
-            ...options.connection,
-            send: (message) => {
-              sent.push(message.type);
-              options.connection.send(message);
-            },
-          },
-        });
-      const owner = await openOwnerHandover(keyring, {
-        type: 'passphrase',
-        passphrase: FIXTURE_PASSPHRASE,
-      });
-      const attached = runDaemonAttachCommand(['--attach'], {
-        productRuntime: runtime,
-        cwd: home,
-        root,
-        isTTY: true,
-        list: listSupervisedSessions,
-        openSecureOwner: async () => owner,
-        render,
-      });
-      // An attach that ends before the terminal is up reports why, rather than waiting it out.
-      const endedEarly = attached.then((code) => {
-        throw new Error(
-          `The attach ended with ${code} before the terminal was up: ${stderr.text()}`,
-        );
-      });
-      endedEarly.catch(() => undefined);
-      // The app is up once it asks the daemon for the conversation it attached to.
-      await Promise.race([
-        vi.waitFor(() => expect(sent).toContain('get-history'), { timeout: 20_000 }),
-        endedEarly,
-      ]);
-      const options = rendered.mock.calls[0]?.[0];
-      expect(options?.promptHistorySource).toBeUndefined();
-      expect(existsSync(runtime.layout.userPaths.history)).toBe(false);
-      await stopSupervisedSession(daemon.id, root, daemon.generation);
-      expect(await attached).toBe(0);
-      expect(owner.disposed).toBe(true);
-      expect(stderr.text()).toBe('');
-      expect(stdout.text()).toContain(
-        'The daemon closed the connection (it stopped, or cut this terminal off).\n',
-      );
-    } finally {
-      launchOwner.dispose();
+    let child: ChildProcess | undefined;
+    // Not a `finally`: an attach that never asks for the history is still waited for when the test
+    // limit ends it.
+    onTestFinished(async () => {
+      launchOwner?.dispose();
       if (daemon) {
         try {
           await stopSupervisedSession(daemon.id, root, daemon.generation);
@@ -200,9 +115,99 @@ it.skipIf(process.platform === 'win32')(
           // Already stopped by the test body.
         }
       }
+      await endChild(child);
       await broker.close();
       rmSync(home, { recursive: true, force: true });
-    }
+    });
+    const { keyring } = await fixtureKeyring();
+    mkdirSync(dirname(runtime.layout.userPaths.keyring), { recursive: true, mode: 0o700 });
+    writeFileSync(runtime.layout.userPaths.keyring, serializeKeyring(keyring), { mode: 0o600 });
+    launchOwner = await openOwnerHandover(keyring, {
+      type: 'passphrase',
+      passphrase: FIXTURE_PASSPHRASE,
+    });
+    daemon = await launchCertifiedRuntime(home, {
+      onSpawn: (spawned) => {
+        child = spawned;
+      },
+      productRuntime: runtime,
+      env,
+      root,
+      restricted: true,
+      daemonRole: true,
+      handover: launchOwner,
+      deadline: noStartDeadline(),
+      entrypoint: fileURLToPath(new URL('../../testing/secure-runtime-entry.ts', import.meta.url)),
+      execArgs: [
+        '--import',
+        pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href,
+        '--conditions=product-source',
+      ],
+    });
+    overrideProductSecureMode(runtime, true);
+    const stdout = captureWrites(process.stdout);
+    const stderr = captureWrites(process.stderr);
+    const rendered = vi.fn<typeof renderAttachedApp>(async (options) => renderAttachedApp(options));
+    const renderTerminal = createAttachedAppRender(
+      {
+        renderAttachedApp: rendered,
+        createThemeSurface,
+        createNodeKeybindingsSource,
+        createDefaultTuiCliAdapter,
+        installTuiProcessGuards: vi.fn(),
+      },
+      {
+        productRuntime: runtime,
+        cwd: home,
+        projectAccess: createRestrictedWorkspaceProjectAccess('untrusted', home),
+        providerDefinitions: [],
+      },
+    );
+    let askedForHistory!: () => void;
+    const historyAsked = new Promise<void>((resolve) => {
+      askedForHistory = resolve;
+    });
+    const render: TAttachedAppRender = (options) =>
+      renderTerminal({
+        ...options,
+        connection: {
+          ...options.connection,
+          send: (message) => {
+            options.connection.send(message);
+            if (message.type === 'get-history') askedForHistory();
+          },
+        },
+      });
+    const owner = await openOwnerHandover(keyring, {
+      type: 'passphrase',
+      passphrase: FIXTURE_PASSPHRASE,
+    });
+    const attached = runDaemonAttachCommand(['--attach'], {
+      productRuntime: runtime,
+      cwd: home,
+      root,
+      isTTY: true,
+      list: listSupervisedSessions,
+      openSecureOwner: async () => owner,
+      render,
+    });
+    // An attach that ends before the terminal is up reports why, rather than waiting it out.
+    const endedEarly = attached.then((code) => {
+      throw new Error(`The attach ended with ${code} before the terminal was up: ${stderr.text()}`);
+    });
+    endedEarly.catch(() => undefined);
+    // The app is up once it asks the daemon for the conversation it attached to.
+    await Promise.race([historyAsked, endedEarly]);
+    const options = rendered.mock.calls[0]?.[0];
+    expect(options?.promptHistorySource).toBeUndefined();
+    expect(existsSync(runtime.layout.userPaths.history)).toBe(false);
+    await stopSupervisedSession(daemon.id, root, daemon.generation);
+    expect(await attached).toBe(0);
+    expect(owner.disposed).toBe(true);
+    expect(stderr.text()).toBe('');
+    expect(stdout.text()).toContain(
+      'The daemon closed the connection (it stopped, or cut this terminal off).\n',
+    );
   },
   90_000,
 );

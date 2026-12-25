@@ -2,7 +2,7 @@ import {
   createTestProductEnvironment,
   createTestProductRuntime,
 } from '../../__tests__/helpers/product-runtime.js';
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { rmSync, readFileSync, mkdirSync, writeFileSync, mkdtempSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -239,11 +239,15 @@ async function projectSettingsAccess(project: string, home: string) {
 }
 
 describe('provider startup', () => {
+  // Whatever keys the shell running the suite exports, a test sees only the ones it sets.
+  beforeEach(() => {
+    vi.stubEnv('OPENAI_API_KEY', undefined);
+    vi.stubEnv('DASHSCOPE_API_KEY', undefined);
+    vi.stubEnv('DEEPSEEK_API_KEY', undefined);
+  });
   afterEach(() => {
     process.env.HOME = ORIGINAL_HOME;
-    delete process.env.OPENAI_API_KEY;
-    delete process.env.DASHSCOPE_API_KEY;
-    delete process.env.DEEPSEEK_API_KEY;
+    vi.unstubAllEnvs();
     Object.defineProperty(process.stdin, 'isTTY', {
       value: ORIGINAL_STDIN_TTY,
       configurable: true,
@@ -511,7 +515,7 @@ describe('provider startup', () => {
   it('writes OpenAI settings during interactive setup', async () => {
     const home = join(TMP_BASE, 'home-openai');
     process.env.HOME = home;
-    process.env.OPENAI_API_KEY = 'sk-openai-from-env';
+    vi.stubEnv('OPENAI_API_KEY', 'sk-openai-from-env');
     const answers = ['1', 'openai', 'gpt-4o', '', 'ko'];
     const promptInput = async (): Promise<string> => answers.shift() ?? '';
 
@@ -539,7 +543,7 @@ describe('provider startup', () => {
   it('writes provider selected from the first-run provider list', async () => {
     const home = join(TMP_BASE, 'home-qwen');
     process.env.HOME = home;
-    process.env.DASHSCOPE_API_KEY = 'dashscope-key';
+    vi.stubEnv('DASHSCOPE_API_KEY', 'dashscope-key');
     const answers = ['1', '3', '', '', '', 'ko'];
     const prompts: string[] = [];
     const promptInput = async (label: string): Promise<string> => {
@@ -573,7 +577,7 @@ describe('provider startup', () => {
   it('writes a DeepSeek profile from provider-owned setup metadata', async () => {
     const home = join(TMP_BASE, 'home-deepseek');
     process.env.HOME = home;
-    process.env.DEEPSEEK_API_KEY = 'deepseek-key';
+    vi.stubEnv('DEEPSEEK_API_KEY', 'deepseek-key');
     const answers = ['1', '4', '', '', '', 'ko'];
     const prompts: string[] = [];
     const promptInput = async (label: string): Promise<string> => {

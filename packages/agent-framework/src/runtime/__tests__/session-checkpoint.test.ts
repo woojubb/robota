@@ -100,7 +100,6 @@ describe('InteractiveSession.checkpointDurable', () => {
   it('saves the claimed record through the store flush, not an ordinary save', async () => {
     const { store, save, saveDurable } = memoryStore(() => undefined);
     const session = await idleSession(store);
-    await vi.waitFor(() => expect(session.isExecuting()).toBe(false));
     save.mockClear();
 
     session.checkpointDurable();
@@ -149,6 +148,10 @@ describe('InteractiveSession.checkpointDurable', () => {
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
+    let enter!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      enter = resolve;
+    });
     const cwd = await scratch();
     const session = createAgentRuntime({
       host: testHost,
@@ -156,6 +159,7 @@ describe('InteractiveSession.checkpointDurable', () => {
       provider: {
         ...running,
         async chat(...args) {
+          enter();
           await held;
           return running.chat(...args);
         },
@@ -165,13 +169,12 @@ describe('InteractiveSession.checkpointDurable', () => {
     sessions.push(session);
     try {
       const turn = session.submit('hold this turn open');
-      await vi.waitFor(() => expect(session.isExecuting()).toBe(true));
+      await entered;
       expect(() => session.checkpointDurable()).toThrow(/still working/i);
       release();
       await (
         await turn
       ).completed;
-      await vi.waitFor(() => expect(session.isExecuting()).toBe(false));
 
       const tasks = vi.spyOn(session, 'listBackgroundTasks');
       tasks.mockReturnValue([{ kind: 'agent', status: 'running' } as never]);
@@ -198,7 +201,6 @@ describe('InteractiveSession.checkpointDurable', () => {
       const store = createNodeHostSessionStore(baseDir, { sealing: 'plain' });
       const saveDurable = vi.spyOn(store, 'saveDurable');
       const session = await idleSession(store);
-      await vi.waitFor(() => expect(session.isExecuting()).toBe(false));
 
       session.checkpointDurable();
 
@@ -283,13 +285,18 @@ describe('SessionPool.checkpointAll', () => {
   it('throws while a session is still starting, and after the pool has stopped', async () => {
     const starting = checkpointable('starting');
     let ready!: () => void;
-    starting.whenInitialized = () =>
-      new Promise<void>((resolve) => {
-        ready = resolve;
-      });
+    const initialized = new Promise<void>((resolve) => {
+      ready = resolve;
+    });
+    const awaited = new Promise<void>((resolve) => {
+      starting.whenInitialized = () => {
+        resolve();
+        return initialized;
+      };
+    });
     const { live, primary } = pool(starting);
     const acquiring = live.acquire('starting');
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await awaited;
     expect(() => live.checkpointAll()).toThrow(/changing/i);
     expect(primary.checkpointDurable).not.toHaveBeenCalled();
     ready();

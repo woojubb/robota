@@ -1,10 +1,10 @@
 import { createTestInteractiveSession } from '@robota-sdk/agent-interface/session/testing';
 
-import { mkdtempSync, realpathSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { TransportRegistry } from '../transport-registry';
 import { createFileTransportSettingsRepository } from '../transport-settings-repository.js';
@@ -41,12 +41,19 @@ class RecordingTransport implements IConfigurableTransport<IInteractiveSession> 
   }
 }
 
+const directories: string[] = [];
+
+afterEach(() => {
+  for (const directory of directories.splice(0))
+    rmSync(directory, { recursive: true, force: true });
+});
+
 function newRegistry(): TransportRegistry {
   // A fresh temp settings path → no saved overrides → each transport's `defaultEnabled` decides (true here).
+  const directory = realpathSync(mkdtempSync(path.join(tmpdir(), 'deploy-matrix-')));
+  directories.push(directory);
   return new TransportRegistry(
-    createFileTransportSettingsRepository(
-      path.join(realpathSync(mkdtempSync(path.join(tmpdir(), 'deploy-matrix-'))), 'settings.json'),
-    ),
+    createFileTransportSettingsRepository(path.join(directory, 'settings.json')),
   );
 }
 

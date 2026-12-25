@@ -1,4 +1,8 @@
-/** Same-user probes against a real source CLI runtime, with a plain negative control. */
+/**
+ * Same-user probes against a real source CLI runtime, with a plain negative control. One run plays one
+ * scenario, named by the argument, and starts only the runtimes that scenario needs. No step has a time
+ * limit of its own: whoever runs this ends a hang with SIGTERM.
+ */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -26,7 +30,10 @@ const { NodeSessionStore } = await import(resolveSdk('@robota-sdk/agent-session/
 const repo = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 const cli = join(repo, 'packages/agent-cli');
 const loader = pathToFileURL(createRequire(join(cli, 'package.json')).resolve('tsx')).href;
-const plain = process.argv.includes('--plain-negative-control');
+const scenarios = ['first-runtime', 'spawner-replay', 'refused-grant-start', 'plain-control'];
+const scenario = process.argv[2];
+assert.ok(scenarios.includes(scenario), `usage: adversary.mjs <${scenarios.join('|')}>`);
+const plain = scenario === 'plain-control';
 const temporaryRoot = process.platform === 'win32' ? tmpdir() : realpathSync('/tmp');
 const root = realpathSync(mkdtempSync(join(temporaryRoot, 'adversary-')));
 const modelRequests = [];
@@ -50,55 +57,80 @@ writeFileSync(runtime.layout.userPaths.settings, JSON.stringify({
   autoCompactThreshold: false, currentProvider: 'openai',
   providers: { openai: { type: 'openai', model: 'fixture-model', apiKey: '$ENV:SMOKE_FIXTURE_KEY', baseURL: `http://127.0.0.1:${address.port}/v1`, options: { apiSurface: 'chat-completions' } } },
 }), { mode: 0o600 });
-const id = randomUUID();
 const entry = join(cli, plain ? 'src/testing/plain-runtime-entry.ts' : 'src/testing/secure-runtime-entry.ts');
-const mode = plain ? ['--daemon', '--supervised-transport-token-fd'] : ['--supervised-spawner-pair'];
-const child = spawn(process.execPath, ['--import', loader, '--conditions=product-source', entry, '--serve', '--safe-mode', '--supervised-session-id', id, ...mode], {
-  cwd: root, env, stdio: ['ignore', 'pipe', 'pipe', 'ipc', 'pipe'],
+const started = [];
+process.once('SIGTERM', () => {
+  for (const { child } of started) child.kill('SIGKILL');
+  process.exit(1);
 });
-let secondChild;
-let grantChild;
-const watchdog = setTimeout(() => { child.kill('SIGKILL'); secondChild?.kill('SIGKILL'); grantChild?.kill('SIGKILL'); }, 25_000);
-watchdog.unref();
-let stderr = '';
-child.stderr?.on('data', (chunk) => { stderr += chunk.toString(); });
-const ready = new Promise((resolve, reject) => {
-  child.on('message', (message) => {
-    if (message?.kind === 'ready' && message.id === id) child.send({ kind: 'ack', id });
-    else if (message?.kind === 'acknowledged' && message.id === id) resolve();
+/** Starts one runtime. `closed` settles only after its output has been read to the end. */
+function startRuntime(...options) {
+  const id = randomUUID();
+  const child = spawn(process.execPath, ['--import', loader, '--conditions=product-source', entry, '--serve', '--safe-mode', '--supervised-session-id', id, ...options], {
+    cwd: root, env, stdio: ['ignore', 'pipe', 'pipe', 'ipc', 'pipe'],
   });
-  child.once('exit', () => reject(new Error(`Runtime exited before readiness: ${stderr}`)));
-});
-const pair = child.stdio[4];
+  let stderr = '';
+  child.stdout.resume();
+  child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
+  const runtimeProcess = { id, child, closed: once(child, 'close'), stderr: () => stderr };
+  started.push(runtimeProcess);
+  return runtimeProcess;
+}
+/** Resolves once the runtime has announced itself and been acknowledged. */
+function ready({ id, child, stderr }) {
+  return new Promise((resolve, reject) => {
+    child.on('message', (message) => {
+      if (message?.kind === 'ready' && message.id === id) child.send({ kind: 'ack', id });
+      else if (message?.kind === 'acknowledged' && message.id === id) resolve();
+    });
+    child.once('close', () => reject(new Error(`Runtime exited before readiness: ${stderr()}`)));
+  });
+}
+async function startSpawned() {
+  const runtimeProcess = startRuntime('--supervised-spawner-pair');
+  const [key] = await Promise.all([completeSpawnerPair(runtimeProcess.child.stdio[4]), ready(runtimeProcess)]);
+  return { ...runtimeProcess, key };
+}
+const supervised = resolveSupervisedDirectory(runtime);
+const socketOf = (id) =>
+  process.platform === 'win32'
+    ? windowsControlPipePath(supervised, id)
+    : join(supervised, `${createHash('sha256').update(id).digest('hex').slice(0, 16)}.sock`);
+const connectTo = async (id) => {
+  const socket = createConnection(socketOf(id));
+  await once(socket, 'connect');
+  return socket;
+};
+async function mustRefuse(name, attempt) {
+  try { await attempt(); } catch { return; }
+  throw new Error(`${name} unexpectedly succeeded`);
+}
 let key;
 let link;
 let ownerLink;
 let owner;
-try {
+
+async function probeFirstRuntime() {
+  let first;
   if (plain) {
-    pair.end(randomBytes(32).toString('hex'));
-    await ready;
+    first = startRuntime('--daemon', '--supervised-transport-token-fd');
+    const acknowledged = ready(first);
+    first.child.stdio[4].end(randomBytes(32).toString('hex'));
+    await acknowledged;
   } else {
-    [key] = await Promise.all([completeSpawnerPair(pair), ready]);
+    first = await startSpawned();
+    key = first.key;
   }
-  const supervised = resolveSupervisedDirectory(runtime);
+  const { id } = first;
+  const connect = () => connectTo(id);
+  const socketPath = socketOf(id);
+  const exited = first.closed.then(() => { throw new Error(`Runtime exited during an owner turn: ${first.stderr()}`); });
+  exited.catch(() => {});
   const rows = await listSupervisedSessions(supervised, undefined, { includeGeneration: true });
   const row = rows.find((candidate) => candidate.id === id);
   assert.ok(row?.generation && row.control === 'available', 'the real runtime must be reachable');
-  async function mustRefuse(name, attempt) {
-    try { await attempt(); } catch { return; }
-    throw new Error(`${name} unexpectedly succeeded`);
-  }
   await mustRefuse('plain connect', () => connectSupervisedDaemon(id, supervised, row.generation));
   await mustRefuse('plain attach', () => openSupervisedAttachSocket(id, 'drive', supervised, row.generation));
-  const socketPath = process.platform === 'win32'
-    ? windowsControlPipePath(supervised, id)
-    : join(supervised, `${createHash('sha256').update(id).digest('hex').slice(0, 16)}.sock`);
-  const connect = async () => {
-    const socket = createConnection(socketPath);
-    await once(socket, 'connect');
-    return socket;
-  };
   const staleGeneration = row.generation === 'A'.repeat(22) ? 'B'.repeat(22) : 'A'.repeat(22);
   const staleSocket = await connect();
   const staleAnswer = new Promise((resolve, reject) => {
@@ -161,13 +193,13 @@ try {
   const attached = await ownerLink.control({ command: 'attach', fields: { mode: 'drive' } });
   assert.equal(attached.status, 'attached');
   function nextMessage(predicate) {
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { stop(); reject(new Error('The owner turn did not finish.')); }, 12_000);
+    const answered = new Promise((resolve, reject) => {
       const stop = ownerLink.session.onMessage((message) => {
-        if (message.type === 'protocol_error') { clearTimeout(timer); stop(); reject(new Error(message.message)); }
-        else if (predicate(message)) { clearTimeout(timer); stop(); resolve(message); }
+        if (message.type === 'protocol_error') { stop(); reject(new Error(message.message)); }
+        else if (predicate(message)) { stop(); resolve(message); }
       });
     });
+    return Promise.race([answered, exited]);
   }
   const completed = nextMessage((message) => message.type === 'complete');
   ownerLink.session.send({ type: 'submit', prompt: 'SEALED_FIXTURE_CANARY' });
@@ -253,71 +285,51 @@ try {
       writeFileSync(statePath, originalState, { mode: 0o600 });
     }
   } finally { strangerOwner.dispose(); }
-  const secondId = randomUUID();
-  secondChild = spawn(process.execPath, ['--import', loader, '--conditions=product-source', entry, '--serve', '--safe-mode', '--supervised-session-id', secondId, '--supervised-spawner-pair'], {
-    cwd: root, env, stdio: ['ignore', 'pipe', 'pipe', 'ipc', 'pipe'],
-  });
-  let secondStderr = '';
-  secondChild.stderr?.on('data', (chunk) => { secondStderr += chunk.toString(); });
-  const secondReady = new Promise((resolve, reject) => {
-    secondChild.on('message', (message) => {
-      if (message?.kind === 'ready' && message.id === secondId) secondChild.send({ kind: 'ack', id: secondId });
-      else if (message?.kind === 'acknowledged' && message.id === secondId) resolve();
-    });
-    secondChild.once('exit', () => reject(new Error(`Second runtime exited before readiness: ${secondStderr}`)));
-  });
-  const [secondKey] = await Promise.all([completeSpawnerPair(secondChild.stdio[4]), secondReady]);
+  console.log('secure runtime refused plain connect, plain attach, a wrong spawner key, a missing proof and spawner owner requests; certification admitted the owner; swapped-key grant reported mismatch and the owner key opened a sealed turn; a socket squatter with forged state received no proof');
+}
+
+async function probeSpawnerReplay() {
+  const first = await startSpawned();
+  const second = await startSpawned();
   try {
-    const secondPath = process.platform === 'win32'
-      ? windowsControlPipePath(supervised, secondId)
-      : join(supervised, `${createHash('sha256').update(secondId).digest('hex').slice(0, 16)}.sock`);
-    const connectSecond = async () => {
-      const socket = createConnection(secondPath);
-      await once(socket, 'connect');
-      return socket;
-    };
-    await mustRefuse('spawner key replay into a second runtime', async () => openSpawnerLink(await connectSecond(), key.spawnerKey, secondKey.instancePublicKey));
-    const secondLink = await openSpawnerLink(await connectSecond(), secondKey.spawnerKey, secondKey.instancePublicKey);
+    const own = await openSpawnerLink(await connectTo(first.id), first.key.spawnerKey, first.key.instancePublicKey);
+    assert.equal(own.standing, 'spawner', 'the replayed key must be one its own runtime admits');
+    own.close();
+    await mustRefuse('spawner key replay into a second runtime', async () => openSpawnerLink(await connectTo(second.id), first.key.spawnerKey, second.key.instancePublicKey));
+    const secondLink = await openSpawnerLink(await connectTo(second.id), second.key.spawnerKey, second.key.instancePublicKey);
     assert.equal(secondLink.standing, 'spawner');
     secondLink.close();
   } finally {
-    secondKey.spawnerKey.wipe();
+    first.key.spawnerKey.wipe();
+    second.key.spawnerKey.wipe();
   }
-  const grantId = randomUUID();
-  grantChild = spawn(process.execPath, ['--import', loader, '--conditions=product-source', entry, '--serve', '--safe-mode', '--supervised-session-id', grantId, '--supervised-spawner-pair', '--supervised-external-event-grants', '--external-event-port', '34567'], {
-    cwd: root, env, stdio: ['ignore', 'pipe', 'pipe', 'ipc', 'pipe'],
-  });
-  let grantStderr = '';
-  grantChild.stderr?.on('data', (chunk) => { grantStderr += chunk.toString(); });
-  const grantExit = once(grantChild, 'exit');
-  const grantKey = await completeSpawnerPair(grantChild.stdio[4]);
+  console.log('secure runtime refused a spawner key replayed into a second runtime');
+}
+
+async function probeRefusedGrantStart() {
+  const grant = startRuntime('--supervised-spawner-pair', '--supervised-external-event-grants', '--external-event-port', '34567');
+  const grantKey = await completeSpawnerPair(grant.child.stdio[4]);
   grantKey.spawnerKey.wipe();
-  const [grantCode] = await grantExit;
+  const [grantCode] = await grant.closed;
   assert.equal(grantCode, 1, 'secure start with external-event grants must fail');
-  assert.match(grantStderr, /External events do not start in secure mode/u);
+  assert.match(grant.stderr(), /External events do not start in secure mode/u);
   const afterGrant = await listSupervisedSessions(supervised);
-  assert.equal(afterGrant.some((candidate) => candidate.id === grantId), false, 'the refused start must not register a control endpoint');
-  console.log('secure runtime refused plain connect, plain attach, a wrong spawner key, a missing proof, spawner owner requests, and replay into a second runtime; certification admitted the owner; swapped-key grant reported mismatch and the owner key opened a sealed turn; a socket squatter with forged state received no proof; external-event start was refused');
+  assert.equal(afterGrant.some((candidate) => candidate.id === grant.id), false, 'the refused start must not register a control endpoint');
+  console.log('external-event start was refused');
+}
+
+try {
+  if (scenario === 'spawner-replay') await probeSpawnerReplay();
+  else if (scenario === 'refused-grant-start') await probeRefusedGrantStart();
+  else await probeFirstRuntime();
 } finally {
-  clearTimeout(watchdog);
   ownerLink?.close();
   owner?.dispose();
   link?.close();
   key?.spawnerKey.wipe();
-  if (grantChild && grantChild.exitCode === null && grantChild.signalCode === null) {
-    const ended = once(grantChild, 'exit');
-    grantChild.kill();
-    await ended;
-  }
-  if (secondChild && secondChild.exitCode === null && secondChild.signalCode === null) {
-    const ended = once(secondChild, 'exit');
-    secondChild.kill();
-    await ended;
-  }
-  if (child.exitCode === null && child.signalCode === null) {
-    const ended = once(child, 'exit');
-    child.kill();
-    await ended;
+  for (const { child, closed } of started) {
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+    await closed;
   }
   model.closeAllConnections();
   await new Promise((resolve) => model.close(resolve));

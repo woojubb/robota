@@ -40,6 +40,8 @@ export interface INativeSecureOwnerOptions {
   readonly broker: {
     readonly historyFile: string;
     readonly launcher: TWorkspaceRootBrokerLauncher;
+    /** Where the broker's namespace directory lives; see `IWorkspaceRootBrokerStart`. */
+    readonly sharedDirectory?: string;
   };
   /** The copy a refused workspace start lock carries. */
   readonly startLock: { readonly removalHint: string };
@@ -114,7 +116,7 @@ export async function openNativeSecureOwner(options: INativeSecureOwnerOptions):
     workspaceFence = new SecureWorkspaceRootFence(
       fencedRoot,
       await ensureWorkspaceRootBroker(
-        { userRoot: options.userRoot, historyFile: options.broker.historyFile },
+        { userRoot: options.userRoot, ...options.broker },
         options.broker.launcher,
       ), !options.restricted, options.restrictedHold,
     );

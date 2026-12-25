@@ -18,6 +18,7 @@ import { createOwedRedactions } from '../base/sessions/owed-redactions.js';
 import { createPersonalSessionStore } from '../base/sessions/session-stores.js';
 import { UNIT_SEALED_MESSAGE } from '../base/unit/activity.js';
 import { createFixtureWebRoot, loginClient, startHarness } from '../testing/harness.js';
+import { followFrames } from '../testing/socket-frames.js';
 import { testUnit } from '../testing/unit-kit.js';
 
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-framework';
@@ -42,10 +43,9 @@ interface IReply {
 
 /** One WebSocket client of the agent, as the page is: it asks and waits for the answer to its request. */
 async function connect(url: string) {
-  const received: IReply[] = [];
   const client = new WebSocket(url);
   socket = client;
-  client.on('message', (data) => received.push(JSON.parse(String(data)) as IReply));
+  const received = followFrames(client, (message) => message as IReply);
   await new Promise<void>((resolve, reject) => {
     client.once('open', () => resolve());
     client.once('error', reject);
@@ -56,14 +56,10 @@ async function connect(url: string) {
       counter += 1;
       const requestId = `request-${counter}`;
       client.send(JSON.stringify({ ...message, requestId }));
-      for (let attempt = 0; attempt < 200; attempt += 1) {
-        const reply = received.find(
-          (entry) => entry.requestId === requestId && entry.type !== 'sessions',
-        );
-        if (reply !== undefined) return reply;
-        await new Promise((resolve) => setTimeout(resolve, 25));
-      }
-      throw new Error(`no answer to ${String(message['type'])}`);
+      return received.next(
+        `the answer to ${String(message['type'])}`,
+        (entry): entry is IReply => entry.requestId === requestId && entry.type !== 'sessions',
+      );
     },
   };
 }
@@ -186,12 +182,21 @@ describe('a unit that has flushed its state', () => {
     const held = new Promise<void>((resolve) => (finish = resolve));
     const goals = harness.capabilities.goals;
     const list = goals.list.bind(goals);
-    goals.list = async () => {
-      await held;
-      return list();
-    };
+    const reached = new Promise<void>((resolve) => {
+      goals.list = async () => {
+        resolve();
+        await held;
+        return list();
+      };
+    });
     const reading = api.send('GET', 'goals');
-    await expect.poll(() => unit.activity.stats().permits).toBe(1);
+    await Promise.race([
+      reached,
+      reading.then(() => {
+        throw new Error('The read was answered without the goals');
+      }),
+    ]);
+    expect(unit.activity.stats().permits).toBe(1);
 
     unit.activity.quiesce('op-1', 60_000);
     const controller = createMaintenanceController({

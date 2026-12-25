@@ -10,8 +10,10 @@
  */
 import { createServer } from 'node:http';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { holdClock } from './fixtures/held-clock.js';
+import { HANG_ONLY_MS, HANG_ONLY_TIMEOUTS } from './fixtures/session-timeouts.js';
 import { fixtureTimeouts } from './supervisor-test-helpers.js';
 import { buildCatalog } from '../catalog/build.js';
 import { createDiscoveredTool } from '../catalog/discovered-tool.js';
@@ -127,7 +129,9 @@ async function startFakeServer(onToolsCall?: TToolsCallHandler): Promise<IFakeSe
   if (!address || typeof address === 'string') throw new Error('no port');
   const origin = `http://127.0.0.1:${address.port}`;
   const matching = (method: string) =>
-    requests.filter((request) => request.httpMethod === 'POST' && request.rpc?.['method'] === method);
+    requests.filter(
+      (request) => request.httpMethod === 'POST' && request.rpc?.['method'] === method,
+    );
   return {
     url: `${origin}/mcp`,
     origin,
@@ -147,12 +151,61 @@ async function startFakeServer(onToolsCall?: TToolsCallHandler): Promise<IFakeSe
   };
 }
 
-const ADMISSION_HEADERS = { 'x-tenant': 'acme' } as const;
+interface IReportingCarrier {
+  readonly fetch: typeof globalThis.fetch;
+  /**
+   * Resolves once the client has read the answer to a matching request to its end and acted on it.
+   * What it does with the end is promises only, so one turn of the event loop settles it.
+   */
+  answerRead(matches: (request: RequestInit) => boolean): Promise<void>;
+}
 
-async function admitted(server: IFakeServer) {
+/** Carries every request to the real server and watches the client read the answers. */
+function reportingCarrier(fetch: typeof globalThis.fetch): IReportingCarrier {
+  const read: RequestInit[] = [];
+  const waiters: Array<() => void> = [];
+  return {
+    fetch: async (input, init = {}) => {
+      const response = await fetch(input, init);
+      const reader = response.body?.getReader();
+      if (!reader) return response;
+      const body = new ReadableStream<Uint8Array>(
+        {
+          async pull(controller) {
+            const { done, value } = await reader.read();
+            if (!done) return controller.enqueue(value);
+            controller.close();
+            read.push(init);
+            for (const wake of waiters.splice(0)) wake();
+          },
+          cancel: (reason) => reader.cancel(reason),
+        },
+        { highWaterMark: 0 },
+      );
+      return new Response(body, { status: response.status, headers: response.headers });
+    },
+    async answerRead(matches) {
+      while (!read.some(matches)) await new Promise<void>((resolve) => waiters.push(resolve));
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    },
+  };
+}
+
+const ADMISSION_HEADERS = { 'x-tenant': 'acme' } as const;
+/** Passes only when a test advances the clock, after the request it bounds has arrived. */
+const CALL_DEADLINE_MS = 5_000;
+/** How long the SDK waits before it reopens a dropped stream for the first time. */
+const FIRST_RECONNECT_MS = 1_000;
+
+async function admitted(server: IFakeServer, fetch?: typeof globalThis.fetch) {
   const admission = await admitHttpEndpoint(
     { url: server.url, headers: ADMISSION_HEADERS },
-    { egress: createNodeHttpEgress({ policy: { allowedHosts: ['127.0.0.1'] } }) },
+    {
+      egress: createNodeHttpEgress({
+        policy: { allowedHosts: ['127.0.0.1'] },
+        ...(fetch ? { fetch } : {}),
+      }),
+    },
   );
   if (!admission.ok) throw new Error('test MCP endpoint admission failed');
   return admission.admitted;
@@ -160,20 +213,25 @@ async function admitted(server: IFakeServer) {
 
 async function openSession(
   server: IFakeServer,
+  fetch?: typeof globalThis.fetch,
 ): Promise<{ session: IMCPSession; transport: Transport; registry: MCPCallRequests }> {
-  const endpoint = await admitted(server);
+  const endpoint = await admitted(server, fetch);
   const transport = constructStreamableHttpTransport(endpoint);
   const session = await openMcpSession({
     serverId: 'traced',
     transport,
-    timeouts: { startupMs: 2_000, perCallMs: 2_000 },
+    timeouts: HANG_ONLY_TIMEOUTS,
   });
   const registry = callRequestsOf(transport);
   if (!registry) throw new Error('an HTTP transport must track its calls');
   return { session, transport, registry };
 }
 
-function outbound(server: IFakeServer, span: string, origins = [server.origin]): IOutboundTraceContext {
+function outbound(
+  server: IFakeServer,
+  span: string,
+  origins = [server.origin],
+): IOutboundTraceContext {
   return { traceparent: traceparent(span), allowedOrigins: origins };
 }
 
@@ -184,6 +242,7 @@ function withoutTraceparent(requests: readonly IRecorded[]): boolean {
 describe('traceparent on MCP HTTP tool calls', () => {
   const cleanups: Array<() => Promise<void>> = [];
   afterEach(async () => {
+    vi.useRealTimers();
     for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
   });
 
@@ -193,8 +252,8 @@ describe('traceparent on MCP HTTP tool calls', () => {
     return server;
   }
 
-  async function sessionFor(server: IFakeServer) {
-    const opened = await openSession(server);
+  async function sessionFor(server: IFakeServer, fetch?: typeof globalThis.fetch) {
+    const opened = await openSession(server, fetch);
     cleanups.push(() => opened.session.close());
     return opened;
   }
@@ -202,34 +261,39 @@ describe('traceparent on MCP HTTP tool calls', () => {
   it.each(['abort', 'timeout'] as const)(
     'withdraws the request of a call cancelled by %s on a legacy connection while an independent call stays live',
     async (mode) => {
-      let cancelledClosed = false;
+      const fetch = mode === 'timeout' ? holdClock() : undefined;
+      let withdrawn!: () => void;
+      const withdrawal = new Promise<void>((resolve) => {
+        withdrawn = resolve;
+      });
       const held = new Map<string, { rpc: Record<string, unknown>; res: ServerResponse }>();
       const server = await serve((rpc, res) => {
         const text = (rpc['params'] as { arguments: { text: string } }).arguments.text;
         held.set(text, { rpc, res });
-        if (text === 'cancel')
-          res.once('close', () => {
-            cancelledClosed = true;
-          });
+        if (text === 'cancel') res.once('close', withdrawn);
       });
-      const { session, registry } = await sessionFor(server);
+      const { session, registry } = await sessionFor(server, fetch);
       const controller = new AbortController();
       const cancelled = session.callTool(
         'echo',
         { text: 'cancel' },
-        { signal: controller.signal, timeoutMs: mode === 'timeout' ? 1000 : 5000 },
+        {
+          signal: controller.signal,
+          timeoutMs: mode === 'timeout' ? CALL_DEADLINE_MS : HANG_ONLY_MS,
+        },
       );
       const rejected = expect(cancelled).rejects.toBeDefined();
       const independent = session
-        .callTool('echo', { text: 'independent' }, { timeoutMs: 5000 })
+        .callTool('echo', { text: 'independent' }, { timeoutMs: HANG_ONLY_MS })
         .then(
           (result) => ({ result }),
           (error: unknown) => ({ error }),
         );
       await server.received('tools/call', 2);
       if (mode === 'abort') controller.abort();
+      else vi.advanceTimersByTime(CALL_DEADLINE_MS);
       await rejected;
-      await expect.poll(() => cancelledClosed, { timeout: 1000 }).toBe(true);
+      await withdrawal;
       const live = held.get('independent')!;
       sendJson(live.res, toolResult(live.rpc['id'], 'independent success'));
       expect(await independent).toMatchObject({
@@ -241,14 +305,13 @@ describe('traceparent on MCP HTTP tool calls', () => {
     },
   );
 
-
-  it('sends the call\'s traceparent on its tools/call only, beside the admission headers', async () => {
+  it("sends the call's traceparent on its tools/call only, beside the admission headers", async () => {
     const server = await serve();
     const { session, registry } = await sessionFor(server);
     const endpoint = await admitted(server);
 
     await session.callTool('echo', {}, { outboundTraceContext: outbound(server, SPAN_A) });
-    await session.discover({ maxPages: 1, perRequestTimeoutMs: 2_000 });
+    await session.discover({ maxPages: 1, perRequestTimeoutMs: HANG_ONLY_MS });
 
     const [call] = await server.received('tools/call');
     expect(call!.headers['traceparent']).toBe(traceparent(SPAN_A));
@@ -272,7 +335,11 @@ describe('traceparent on MCP HTTP tool calls', () => {
       [`https://127.0.0.1:${server.port}`],
       [],
     ]) {
-      await session.callTool('echo', {}, { outboundTraceContext: outbound(server, SPAN_A, origins) });
+      await session.callTool(
+        'echo',
+        {},
+        { outboundTraceContext: outbound(server, SPAN_A, origins) },
+      );
     }
     await session.callTool('echo', {});
     expect(await server.received('tools/call', 5)).toHaveLength(5);
@@ -298,10 +365,15 @@ describe('traceparent on MCP HTTP tool calls', () => {
         openMcpSession({
           serverId: 'traced',
           transport: constructStreamableHttpTransport(endpoint),
-          timeouts: { startupMs: 2_000, perCallMs: 2_000 },
+          timeouts: HANG_ONLY_TIMEOUTS,
           signal,
         }),
-      timeouts: fixtureTimeouts(),
+      timeouts: {
+        ...HANG_ONLY_TIMEOUTS,
+        globalDefaultMs: HANG_ONLY_MS,
+        idleMs: HANG_ONLY_MS,
+        toolCallMs: HANG_ONLY_MS,
+      },
     });
     cleanups.push(() => supervisor.shutdown());
     await supervisor.discover();
@@ -344,15 +416,19 @@ describe('traceparent on MCP HTTP tool calls', () => {
     expect(registry.size).toBe(0);
   });
 
-  it('sends the call\'s header on the cancellation an external abort issues', async () => {
+  it("sends the call's header on the cancellation an external abort issues", async () => {
     const server = await serve(() => undefined);
     const { session, registry } = await sessionFor(server);
     const abort = new AbortController();
 
-    const pending = session.callTool('echo', {}, {
-      signal: abort.signal,
-      outboundTraceContext: outbound(server, SPAN_A),
-    });
+    const pending = session.callTool(
+      'echo',
+      {},
+      {
+        signal: abort.signal,
+        outboundTraceContext: outbound(server, SPAN_A),
+      },
+    );
     const [call] = await server.received('tools/call');
     expect(registry.size).toBe(1);
     abort.abort();
@@ -369,35 +445,38 @@ describe('traceparent on MCP HTTP tool calls', () => {
     ['timeout', 'the stream ends with no event'],
     ['abort', 'a priming event, a dropped stream and a refused reconnect'],
   ] as const)(
-    "repeats the header on the %s of a call whose stream ended unanswered (%s)",
+    'repeats the header on the %s of a call whose stream ended unanswered (%s)',
     async (mode, shape) => {
+      const carrier = reportingCarrier(holdClock());
       const server = await serve((_rpc, res) => {
         res.writeHead(200, { 'Content-Type': 'text/event-stream' });
         if (shape.startsWith('a priming')) res.write('id: e1\ndata: \n\n');
         res.end();
       });
-      const { session, registry } = await sessionFor(server);
+      const { session, registry } = await sessionFor(server, carrier.fetch);
       const controller = new AbortController();
 
-      const pending = session.callTool('echo', {}, {
-        signal: controller.signal,
-        timeoutMs: mode === 'timeout' ? 400 : 8_000,
-        outboundTraceContext: outbound(server, SPAN_A),
-      });
+      const pending = session.callTool(
+        'echo',
+        {},
+        {
+          signal: controller.signal,
+          timeoutMs: mode === 'timeout' ? CALL_DEADLINE_MS : HANG_ONLY_MS,
+          outboundTraceContext: outbound(server, SPAN_A),
+        },
+      );
       const rejected = expect(pending).rejects.toThrow();
       const [call] = await server.received('tools/call');
-      if (mode === 'abort') {
-        // Let the stream end, and for the priming event let the reconnect it asks for be refused.
-        if (shape.startsWith('a priming')) {
-          await expect
-            .poll(() => server.requests.some((r) => r.headers['last-event-id'] === 'e1'), {
-              timeout: 4_000,
-            })
-            .toBe(true);
-        }
-        await new Promise((resolve) => setTimeout(resolve, 250));
-        controller.abort();
+      await carrier.answerRead((request) => String(request.body).includes('"tools/call"'));
+      if (shape.startsWith('a priming')) {
+        vi.advanceTimersByTime(FIRST_RECONNECT_MS); // the priming event asks for a reconnect
+        await carrier.answerRead(
+          (request) => new Headers(request.headers).get('last-event-id') === 'e1',
+        );
       }
+      expect(registry.size).toBe(1); // the end of its stream does not end the call
+      if (mode === 'abort') controller.abort();
+      else vi.advanceTimersByTime(CALL_DEADLINE_MS);
       await rejected;
 
       const [cancel] = await server.received('notifications/cancelled');
@@ -413,21 +492,28 @@ describe('traceparent on MCP HTTP tool calls', () => {
     });
     const { session, registry } = await sessionFor(server);
 
-    const result = await session.callTool('echo', {}, { timeoutMs: 2_000 });
+    const result = await session.callTool('echo', {}, { timeoutMs: HANG_ONLY_MS });
 
     expect(result.isError).toBe(false);
     expect(registry.size).toBe(0);
   });
 
-  it('sends the call\'s header on the cancellation a timeout issues', async () => {
+  it("sends the call's header on the cancellation a timeout issues", async () => {
+    const fetch = holdClock();
     const server = await serve(() => undefined);
-    const { session, registry } = await sessionFor(server);
+    const { session, registry } = await sessionFor(server, fetch);
 
-    await expect(
-      session.callTool('echo', {}, { timeoutMs: 50, outboundTraceContext: outbound(server, SPAN_B) }),
-    ).rejects.toThrow();
-
+    const timedOut = expect(
+      session.callTool(
+        'echo',
+        {},
+        { timeoutMs: CALL_DEADLINE_MS, outboundTraceContext: outbound(server, SPAN_B) },
+      ),
+    ).rejects.toThrow('Request timed out');
     const [call] = await server.received('tools/call');
+    vi.advanceTimersByTime(CALL_DEADLINE_MS);
+    await timedOut;
+
     const [cancel] = await server.received('notifications/cancelled');
     expect((cancel!.rpc?.['params'] as { requestId: unknown }).requestId).toBe(call!.rpc?.['id']);
     expect(cancel!.headers['traceparent']).toBe(traceparent(SPAN_B));
@@ -444,7 +530,11 @@ describe('traceparent on MCP HTTP tool calls', () => {
       sendJson(res, toolResult(rpc['id'], 'ok'));
     });
     const first = await openSession(server);
-    const pending = first.session.callTool('echo', {}, { outboundTraceContext: outbound(server, SPAN_A) });
+    const pending = first.session.callTool(
+      'echo',
+      {},
+      { outboundTraceContext: outbound(server, SPAN_A) },
+    );
     await server.received('tools/call');
     expect(first.registry.size).toBe(1);
     const rejected = expect(pending).rejects.toThrow();
@@ -569,7 +659,12 @@ describe('traceparent on MCP HTTP tool calls', () => {
 describe('outbound trace context through the MCP tool path', () => {
   function entry(): IMCPCatalogToolEntry {
     const discovery: IMCPDiscovery = {
-      identity: { serverId: 'srv', serverName: 'srv', serverVersion: '1', protocolVersion: '2025-06-18' },
+      identity: {
+        serverId: 'srv',
+        serverName: 'srv',
+        serverVersion: '1',
+        protocolVersion: '2025-06-18',
+      },
       tools: {
         state: { kind: 'supported', count: 1, listChanged: false },
         items: [{ name: 'echo', inputSchema: { type: 'object', properties: {} } }],
@@ -602,8 +697,11 @@ describe('outbound trace context through the MCP tool path', () => {
     expect(seen.map((options) => Object.keys(options as object))).toEqual([['signal'], ['signal']]);
   });
 
-  it('forwards the body\'s outbound context from the tool through the supervisor to the session', async () => {
-    const context: IOutboundTraceContext = { traceparent: traceparent(SPAN_A), allowedOrigins: ['https://mcp.example.com'] };
+  it("forwards the body's outbound context from the tool through the supervisor to the session", async () => {
+    const context: IOutboundTraceContext = {
+      traceparent: traceparent(SPAN_A),
+      allowedOrigins: ['https://mcp.example.com'],
+    };
     const sessionOptions: unknown[] = [];
     const { FakeMcpSession, fixtureIdentity } = await import('./supervisor-test-helpers.js');
     const supervisor = new MCPConnectionSupervisor({

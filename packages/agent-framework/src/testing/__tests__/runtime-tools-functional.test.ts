@@ -1,6 +1,7 @@
 import { rmSync } from 'node:fs';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 
+import { InteractiveSessionRuntimeTools } from '../../interactive/interactive-session-runtime-tools.js';
 import { scriptedSession, type ScriptedSessionHarness } from '../index.js';
 import type {
   IToolAppView,
@@ -27,6 +28,7 @@ let harness: ScriptedSessionHarness | undefined;
 afterEach(async () => {
   await harness?.dispose();
   harness = undefined;
+  vi.restoreAllMocks();
 });
 
 function deferred<T>() {
@@ -134,18 +136,43 @@ describe('canonical runtime tools through real InteractiveSession', () => {
       () => 'ran',
       (error: unknown) => (error as { reason?: string }).reason,
     );
-    await expect(harness.session.invokeRuntimeTool('Bash', { command: 'true' })).rejects.toThrow(
+    await expect(harness.session.invokeRuntimeTool('Bash', { command: 'exit 0' })).rejects.toThrow(
       /queued/i,
     );
-    let shutDown = false;
-    const shutdown = harness.session.shutdown().then(() => {
-      shutDown = true;
+    const order: string[] = [];
+    const draining = deferred<void>();
+    const { drain } = InteractiveSessionRuntimeTools.prototype;
+    vi.spyOn(InteractiveSessionRuntimeTools.prototype, 'drain').mockImplementation(async function (
+      this: InteractiveSessionRuntimeTools,
+    ) {
+      const drained = drain.call(this);
+      order.push('drain started');
+      draining.resolve();
+      await drained;
+      order.push('drained');
     });
-    await Promise.resolve();
-    expect(shutDown).toBe(false);
+    // What the shutdown goes on to once the drain has ended.
+    const running = harness.session.getSession();
+    const close = running.shutdown.bind(running);
+    vi.spyOn(running, 'shutdown').mockImplementation((options) => {
+      order.push('session closing');
+      return close(options);
+    });
+    const shutdown = harness.session.shutdown().then(() => order.push('shut down'));
+    await draining.promise;
+    // Whoever waits for nothing gets further in the turn of the event loop in which the drain starts.
+    await new Promise((resolve) => setImmediate(resolve));
+    order.push('tool released');
     finish.resolve();
     await expect(invocation).resolves.toMatchObject({ success: false });
     await shutdown;
+    expect(order).toEqual([
+      'drain started',
+      'tool released',
+      'drained',
+      'session closing',
+      'shut down',
+    ]);
     expect(await queuedOutcome).not.toBe('ran');
     expect(harness.requests).toHaveLength(0);
     await expect(harness.session.listRuntimeTools()).rejects.toThrow(/shutting down/i);
@@ -308,7 +335,7 @@ describe('a source view and the driver of a direct call through real Interactive
 
     const refused = await session.invokeRuntimeTool(
       'Bash',
-      { command: 'printf shown > shown.txt' },
+      { command: writeTextCommand('shown.txt', 'shown') },
       { permissionInteraction: 'interactive', driverId: 'drv-1' },
     );
 
@@ -329,7 +356,7 @@ describe('a source view and the driver of a direct call through real Interactive
 
     const call = session.invokeRuntimeTool(
       'Bash',
-      { command: 'printf ran > ran.txt' },
+      { command: writeTextCommand('ran.txt', 'ran') },
       { permissionInteraction: 'interactive', signal: abort.signal },
     );
     const promptId = await opened.promise;
@@ -350,16 +377,12 @@ describe('a source view and the driver of a direct call through real Interactive
 
     const call = session.invokeRuntimeTool(
       'Bash',
-      { command: 'printf ran > ran.txt' },
+      { command: writeTextCommand('ran.txt', 'ran') },
       { permissionInteraction: 'interactive' },
     );
     await opened.promise;
 
-    const settled = await Promise.race([
-      Promise.all([call, session.shutdown()]).then(() => 'settled'),
-      new Promise<string>((resolve) => setTimeout(() => resolve('hung'), 5_000)),
-    ]);
-    expect(settled).toBe('settled');
+    await session.shutdown();
     await expect(call).resolves.toMatchObject({ success: false });
     expect(harness.exists('ran.txt')).toBe(false);
   }, 20_000);

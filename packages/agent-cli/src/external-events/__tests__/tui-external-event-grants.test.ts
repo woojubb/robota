@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { unlessEnded } from '../../__tests__/helpers/unless-ended.js';
 import {
   createRefusalReporter,
   createTuiExternalEventGrants,
@@ -83,10 +84,13 @@ describe('TUI external event grants', () => {
       release = resolve;
     });
     const revokedIds: string[] = [];
-    let opening = false;
+    let entered!: () => void;
+    const opening = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
     const session = {
       openExternalEventSource: async (options: IExternalEventSourceOptions) => {
-        opening = true;
+        entered();
         await gate;
         return {
           grantId: options.grant.grantId,
@@ -97,7 +101,7 @@ describe('TUI external event grants', () => {
       },
     };
     const binding = tui.bind(session);
-    await vi.waitFor(() => expect(opening).toBe(true));
+    await unlessEnded(opening, binding);
     expect(tui.adapter.revoke('ci')).toBe('revoked');
     release();
     await binding;

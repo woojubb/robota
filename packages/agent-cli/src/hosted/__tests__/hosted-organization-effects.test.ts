@@ -136,7 +136,7 @@ it('two real worker processes race one company operation and retry its durable r
     expect(f.upstreamCalls).toHaveLength(1);
     expect(f.owner.ledger.budgetState('grant', f.owner.grant.id).spent.tokens).toBe(2);
   } finally { await Promise.all([stop(first.child), stop(second.child)]); await f.close(); }
-}, 15_000);
+});
 
 it('an unsupported-idempotency provider losing acknowledgement keeps the hold and routes reconciliation to its owner', async () => {
   const f = await organizationGatewayFixture({ idempotency: false }); f.setMode('lost-ack');
@@ -170,7 +170,7 @@ it('worker crash after dispatch retains the reservation and another worker canno
     expect(f.upstreamCalls).toHaveLength(1);
     expect(f.owner.ledger.budgetState('grant', f.owner.grant.id).held.tokens).toBe(10);
   } finally { await Promise.all([stop(first.child), stop(second.child)]); await f.close(); }
-}, 15_000);
+});
 
 it('owner withdrawal destroys the active client connection and withholds later admission', async () => {
   const f = await organizationGatewayFixture(); f.setMode('pending');
@@ -183,7 +183,7 @@ it('owner withdrawal destroys the active client connection and withholds later a
     const refused = await f.call('after-stop'); expect(refused.status).toBe(403); await refused.body?.cancel();
     expect(f.owner.ledger.budgetState('grant', f.owner.grant.id).held.tokens).toBe(10);
   } finally { await stop(active.child); await f.close(); }
-}, 15_000);
+});
 
 it('input plus maximum output exceeding the reserved budget refuses before provider generation', async () => {
   const f = await organizationGatewayFixture(); f.setInputTokens(9);

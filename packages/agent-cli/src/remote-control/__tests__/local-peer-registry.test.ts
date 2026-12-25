@@ -190,15 +190,14 @@ describe('telling a live session from a crashed one', () => {
   });
   it.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')(
     'recognizes this running process with the platform default start-time reader',
-    async () => {
-      // macOS reports a birth second, so wait until this process can safely certify it.
-      if (process.platform === 'darwin') {
-        await new Promise((resolve) =>
-          setTimeout(resolve, Math.max(0, 1_100 - process.uptime() * 1_000)),
-        );
-      }
+    () => {
       const guardedDirectory = scratch();
-      announcePeer({ guardedDirectory }, { sessionId: 'self', pid: process.pid });
+      // macOS reports a birth second and certifies it only for an announcement a whole second
+      // later, so the announcement is dated that far ahead of this process's start.
+      announcePeer(
+        { guardedDirectory, now: () => Date.now() + 1_000 },
+        { sessionId: 'self', pid: process.pid },
+      );
 
       expect(listPeers({ guardedDirectory })[0]?.liveness).toBe('alive');
       expect(listReachablePeers({ guardedDirectory }).map((peer) => peer.sessionId)).toEqual([

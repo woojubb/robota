@@ -3,11 +3,11 @@
  *
  * The real Ink suspend/resume + child-process TTY handoff can only be validated on a live terminal
  * (manual / User Execution evidence). These tests pin the controller's observable contract: TTY +
- * mounted-App gating, and the suspend → clear → fn → resume order (including resume-on-throw).
+ * mounted-App gating, and the suspend → flush → clear → fn → resume order (including resume-on-throw).
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { TerminalHandoffController } from '../terminal-handoff-controller.js';
+import { TerminalHandoffController, type IInkClearable } from '../terminal-handoff-controller.js';
 
 const origStdin = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY');
 const origStdout = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY');
@@ -16,6 +16,11 @@ function setTty(stdin: boolean, stdout: boolean): void {
   Object.defineProperty(process.stdin, 'isTTY', { value: stdin, configurable: true });
   Object.defineProperty(process.stdout, 'isTTY', { value: stdout, configurable: true });
 }
+
+const inkInstance = (order: string[]): IInkClearable => ({
+  clear: () => order.push('clear'),
+  waitUntilRenderFlush: async () => void order.push('flush'),
+});
 
 afterEach(() => {
   if (origStdin) Object.defineProperty(process.stdin, 'isTTY', origStdin);
@@ -39,7 +44,7 @@ describe('TerminalHandoffController', () => {
     expect(c.canHandoffTerminal).toBe(false); // App unmounted
   });
 
-  it('runs suspend → clear → fn → resume in order', async () => {
+  it('runs suspend → flush → clear → fn → resume in order', async () => {
     const order: string[] = [];
     const c = new TerminalHandoffController();
     setTty(true, true);
@@ -49,7 +54,7 @@ describe('TerminalHandoffController', () => {
       },
       resume: () => order.push('resume'),
     });
-    c.setInkInstance({ clear: () => order.push('clear') });
+    c.setInkInstance(inkInstance(order));
 
     const result = await c.runWithTerminal(async () => {
       order.push('child');
@@ -57,7 +62,7 @@ describe('TerminalHandoffController', () => {
     });
 
     expect(result).toBe(7);
-    expect(order).toEqual(['suspend', 'clear', 'child', 'resume']);
+    expect(order).toEqual(['suspend', 'flush', 'clear', 'child', 'resume']);
   });
 
   it('resumes even when the child fn throws', async () => {
@@ -99,7 +104,7 @@ describe('TerminalHandoffController terminal-mode hooks', () => {
       },
       resume: () => order.push('resume'),
     });
-    c.setInkInstance({ clear: () => order.push('clear') });
+    c.setInkInstance(inkInstance(order));
     c.setTerminalModeHooks({
       preSuspend: () => {
         order.push('mode-off');
@@ -115,12 +120,12 @@ describe('TerminalHandoffController terminal-mode hooks', () => {
         throw new Error('child failed');
       }),
     ).rejects.toThrow('child failed');
-    expect(order).toEqual(['suspend', 'mode-off', 'clear', 'child', 'resume', 'mode-on']);
+    expect(order).toEqual(['suspend', 'mode-off', 'flush', 'clear', 'child', 'resume', 'mode-on']);
 
     c.setTerminalModeHooks(undefined);
     order.length = 0;
     await c.runWithTerminal(async () => order.push('child'));
-    expect(order).toEqual(['suspend', 'clear', 'child', 'resume']);
+    expect(order).toEqual(['suspend', 'flush', 'clear', 'child', 'resume']);
   });
 
   /**
@@ -138,7 +143,7 @@ describe('TerminalHandoffController terminal-mode hooks', () => {
       },
       resume: () => order.push('resume'),
     });
-    c.setInkInstance({ clear: () => order.push('clear') });
+    c.setInkInstance(inkInstance(order));
     let finishDrain: () => void = () => {};
     const drained = new Promise<void>((resolve) => {
       finishDrain = resolve;
@@ -164,6 +169,7 @@ describe('TerminalHandoffController terminal-mode hooks', () => {
       'suspend',
       'drain-start',
       'drain-end',
+      'flush',
       'clear',
       'child',
       'resume',

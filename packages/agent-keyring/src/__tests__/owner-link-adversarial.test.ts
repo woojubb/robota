@@ -39,6 +39,7 @@ import { spawnerKeyBytes } from '../spawner-exchange.js';
 import {
   FIXTURE_RECOVERY_KEY,
   KAT_BINDING,
+  LOWEST_SCRYPT_COST,
   bytesOf,
   codeOf,
   hex,
@@ -65,7 +66,10 @@ beforeAll(async () => {
     type: 'recoveryKey',
     recoveryKey: FIXTURE_RECOVERY_KEY,
   });
-  const other = await createKeyring({ passphrase: 'a keyring another program made' });
+  const other = await createKeyring({
+    passphrase: 'a keyring another program made',
+    scrypt: LOWEST_SCRYPT_COST,
+  });
   stranger = await openOwnerHandover(other.keyring, {
     type: 'recoveryKey',
     recoveryKey: other.recoveryKey,

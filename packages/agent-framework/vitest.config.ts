@@ -1,14 +1,15 @@
 import { defineConfig, mergeConfig } from 'vitest/config';
 
-import { resourceCeiling } from '../../vitest.shared';
+import { fromSource } from '../../vitest.shared';
 
 export default mergeConfig(
-  resourceCeiling,
+  fromSource,
   defineConfig({
+    // The replay provider pins published copies, which ship no sources; this package's copies answer it.
+    resolve: { dedupe: ['@robota-sdk/agent-core', '@robota-sdk/agent-session'] },
     test: {
       environment: 'node',
       globals: true,
-      ...(process.platform === 'win32' ? { testTimeout: 20_000 } : {}),
       coverage: {
         provider: 'v8',
         reporter: ['text', 'json', 'html'],

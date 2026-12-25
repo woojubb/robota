@@ -94,13 +94,18 @@ describe('the Session holds its journal', () => {
 
     let release!: () => void;
     const hung = new Promise<void>((resolve) => (release = resolve));
+    let enter!: () => void;
+    const entered = new Promise<void>((resolve) => (enter = resolve));
     const busy = managedWithPosition(async () => {
+      enter();
       await hung;
       return managedFinalReply('final-b', 'b');
     });
     const turn = busy.session.run('go');
-    await vi.waitFor(() => expect(busy.session.isRunning()).toBe(true));
+    await entered;
+    expect(busy.session.isRunning()).toBe(true);
     // The turn's own start retired the saved position; name one again to prove the guard.
+    expect(busy.journal.restartPosition.current()).toBeUndefined();
     busy.journal.restartPosition.advanceIfNone('exec_again', () => undefined);
     try {
       expect(() => busy.session.endManagedContinuation('workspace-rewound')).toThrow(

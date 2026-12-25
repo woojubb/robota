@@ -1,4 +1,5 @@
 import { MemoryConversationStore } from '@robota-sdk/agent-roundtable';
+import { vi } from 'vitest';
 import type {
   ConversationClaim,
   ConversationCommit,
@@ -14,11 +15,13 @@ import type { RecoveryJournal, RecoveryJournalEntry, RecoveryScope } from './rec
  * of handles whose every I/O hangs forever once the generation is killed; what it already wrote stays
  * on the shared disk, which is all a later generation sees.
  */
-/**
- * Long enough that a stalled test machine never loses a live process's claim; a restart jumps the
- * clock past it.
- */
 export const LEASE_MS = 10_000;
+
+// Every importing test file runs on a clock that stands still, so a claim is never renewed or lost
+// because the machine stalled: only `World.generation` moves the store past a lease. `Date` itself
+// stays real, because the journal codec refuses a copied date once the global class is replaced.
+vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+vi.spyOn(Date, 'now').mockReturnValue(Date.now());
 
 /** Decides, for the n-th journal entry a generation appends, whether the kill lands before or after it is written. */
 export type KillGate = (entry: RecoveryJournalEntry, n: number) => 'before' | 'after' | undefined;

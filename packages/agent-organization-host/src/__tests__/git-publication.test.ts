@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
   chmodSync,
@@ -9,14 +10,20 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OrganizationGitAsset, OrganizationLedger } from '../index.js';
 import type { TOrganizationJson } from '../index.js';
 import { gitFixture } from './git-fixtures.js';
 
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  return { ...actual, execFileSync: vi.fn(actual.execFileSync) };
+});
+
 const fixtures: ReturnType<typeof gitFixture>[] = [];
 const reopened: OrganizationLedger[] = [];
 afterEach(() => {
+  vi.mocked(execFileSync).mockReset();
   for (const ledger of reopened.splice(0)) ledger.close();
   for (const f of fixtures.splice(0)) f.cleanup();
 });
@@ -153,11 +160,7 @@ describe('owner-controlled Git publication', () => {
     const intent = f.ledger.prepareGitPublication(proof, f.asset);
     f.asset.publish(intent);
     f.git(['update-ref', 'refs/heads/other', intent.publishedOid]);
-    const other = new OrganizationGitAsset({
-      path: f.path,
-      ref: 'refs/heads/other',
-      gitPath: f.gitPath,
-    });
+    const other = new OrganizationGitAsset({ ...f.assetOptions, ref: 'refs/heads/other' });
     expect(() => f.ledger.reconcileGitPublication(req, other)).toThrow('operation-conflict');
     f.git(['update-ref', 'refs/heads/work', f.initial, intent.publishedOid]);
     expect(() => f.ledger.reconcileGitPublication(req, f.asset)).toThrow('outcome-unknown');
@@ -185,5 +188,67 @@ describe('owner-controlled Git publication', () => {
     expect(owner.budgetState('global').held.timeMs).toBe(0);
     expect(() => owner.authenticate(proof)).toThrow('revoked');
     expect(f.git(['rev-parse', 'refs/heads/work'])).toBe(intent.publishedOid);
+  });
+
+  it('gives each command what is left of its phase and starts none once the limit has passed', () => {
+    const f = setup();
+    const intent = f.asset.prepare('a'.repeat(64), {
+      expectedRevision: 0,
+      fence: 1,
+      expectedOid: f.initial,
+      candidateOid: f.first,
+    });
+    let commandMs = 0;
+    let limits: unknown[] = [];
+    const asset = new OrganizationGitAsset({
+      ...f.assetOptions,
+      runGit: (file, args, options) => {
+        limits.push(options.timeout);
+        const output = f.assetOptions.runGit(file, args, options);
+        f.advance(commandMs);
+        return output;
+      },
+    });
+
+    commandMs = 500;
+    limits = [];
+    expect(() => asset.publish(intent)).toThrow('outcome-unknown');
+    expect(limits).toEqual([1000, 500]);
+    expect(f.git(['rev-parse', 'refs/heads/work'])).toBe(f.initial);
+
+    // Control: the same three commands publish when the last one starts before the limit.
+    commandMs = 499;
+    limits = [];
+    asset.publish(intent);
+    expect(limits).toEqual([1000, 501, 2]);
+    expect(f.git(['rev-parse', 'refs/heads/work'])).toBe(intent.publishedOid);
+  });
+
+  it('never lets a phase exceed one second, whatever limit or clock the owner composes', () => {
+    const f = setup();
+    expect(() => new OrganizationGitAsset({ ...f.assetOptions, phaseTimeoutMs: 1001 })).toThrow(
+      'invalid-schema',
+    );
+    for (const faulty of [-1, Number.NaN]) {
+      const readings = [0, faulty];
+      const runGit = vi.fn(f.assetOptions.runGit);
+      const monotonicNow = () => readings.shift()!;
+      expect(() => new OrganizationGitAsset({ ...f.assetOptions, monotonicNow, runGit })).toThrow(
+        'outcome-unknown',
+      );
+      expect(runGit).not.toHaveBeenCalled();
+    }
+  });
+
+  it('starts Git itself, killed at the phase limit, when the owner gives no runner', () => {
+    const f = setup();
+    const start = vi.mocked(execFileSync);
+    start.mockClear();
+    // What Git answers while an asset opens; no process runs, so nothing here takes time.
+    start.mockReturnValueOnce('true\n').mockReturnValueOnce('').mockReturnValueOnce(f.initial);
+    new OrganizationGitAsset({ ...f.assetOptions, runGit: undefined });
+    expect(start).toHaveBeenCalledTimes(3);
+    for (const [, , options] of start.mock.calls)
+      expect(options).toMatchObject({ timeout: 1000, killSignal: 'SIGKILL' });
   });
 });

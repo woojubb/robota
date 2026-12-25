@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { createTestBinaryEnvironment } from '../../__tests__/helpers/product-runtime.js';
 import { hostedFixture } from './hosted-fixture.js';
 
@@ -63,21 +63,16 @@ async function probe(
       );
       let stdout = '';
       let stderr = '';
-      const timer = setTimeout(() => child.kill('SIGKILL'), 30_000);
+      // A probe that hangs ends with its test.
+      onTestFinished(() => void child.kill('SIGKILL'));
       child.stdout.on('data', (data: Buffer) => {
         stdout += data.toString();
       });
       child.stderr.on('data', (data: Buffer) => {
         stderr += data.toString();
       });
-      child.once('error', (error) => {
-        clearTimeout(timer);
-        reject(error);
-      });
-      child.once('close', (status) => {
-        clearTimeout(timer);
-        resolve({ status, stdout, stderr });
-      });
+      child.once('error', reject);
+      child.once('close', (status) => resolve({ status, stdout, stderr }));
     });
   } finally {
     rmSync(directory, { recursive: true, force: true });
@@ -101,7 +96,6 @@ describe('optional E2B capability', () => {
       expect(result.status, result.stderr).toBe(0);
       expect(result.stdout).toContain('requires Node.js 22.19.0 or later');
     },
-    40_000,
   );
 
   it('imports public helpers without resolving the optional SDK', async () => {
@@ -118,7 +112,7 @@ describe('optional E2B capability', () => {
       provision: 'function',
       errorIdentity: true,
     });
-  }, 40_000);
+  });
 
   it('refuses before admission effects when the stock SDK is absent', async () => {
     const fixture = await hostedFixture();
@@ -144,10 +138,12 @@ describe('optional E2B capability', () => {
     } finally {
       await fixture.close();
     }
-  }, 40_000);
+  });
 
   it('keeps injected executors usable without the stock SDK', async () => {
-    const fixture = await hostedFixture();
+    // The proofs are signed and checked at this instant, so none ages while the probe starts.
+    const now = Date.now();
+    const fixture = await hostedFixture({ now: () => now });
     try {
       const result = await probe(
         `
@@ -155,7 +151,8 @@ describe('optional E2B capability', () => {
         const { createTestProductRuntime } = await import(${source('__tests__/helpers/product-runtime.ts')});
         process.argv.splice(2, process.argv.length, '-p', 'hello');
         const calls = [];
-        await runHostedRuntime({ hostedRuntimeExecutorFactory: async () => ({
+        const hostedRuntimeClock = { now: () => ${now}, setTimeout: () => 0, clearTimeout: () => undefined };
+        await runHostedRuntime({ hostedRuntimeClock, hostedRuntimeExecutorFactory: async () => ({
           run: async () => { calls.push('run'); }, stop: async () => { calls.push('stop'); }, release: async () => { calls.push('release'); },
         }) }, createTestProductRuntime('test-product', process.env));
         console.log(JSON.stringify(calls));
@@ -171,7 +168,7 @@ describe('optional E2B capability', () => {
     } finally {
       await fixture.close();
     }
-  }, 40_000);
+  });
 
   it.each(['broken-entry', 'nested-dependency', 'initialization', 'incompatible-exports'] as const)(
     'retains installed SDK failure causes for %s',
@@ -192,6 +189,5 @@ describe('optional E2B capability', () => {
       });
       expect(result.stdout).not.toMatch(/not installed/u);
     },
-    40_000,
   );
 });

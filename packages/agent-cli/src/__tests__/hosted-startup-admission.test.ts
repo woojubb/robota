@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, onTestFinished } from 'vitest';
 import { createTestBinaryEnvironment } from './helpers/product-runtime.js';
 import { hostedFixture } from '../hosted/__tests__/hosted-fixture.js';
 import { robotaEnvironment } from '../../../../products/robota.mjs';
@@ -15,20 +15,28 @@ const taskHome = join(scratch, 'home');
 const workspace = join(scratch, 'workspace');
 mkdirSync(taskHome);
 mkdirSync(workspace);
+// The proofs are signed and checked at this instant, so none ages while a CLI starts from source.
+const now = Date.now();
+const clock = `{ now: () => ${now}, setTimeout: () => 0, clearTimeout: () => undefined }`;
 const embeddedEntry = join(scratch, 'embedded-cli.mjs');
 writeFileSync(
   embeddedEntry,
   `import { startCli } from ${JSON.stringify(pathToFileURL(join(root, 'packages/agent-cli/src/cli.ts')).href)};
-startCli({ environment: process.env }).catch((error) => { process.stderr.write(error.message + '\\n'); process.exitCode = 1; });\n`,
+startCli({ environment: process.env, hostedRuntimeClock: ${clock} }).catch((error) => { process.stderr.write(error.message + '\\n'); process.exitCode = 1; });\n`,
 );
 const completeEntry = join(scratch, 'complete-cli.mjs');
 writeFileSync(
   completeEntry,
   `import { startCliEntry } from ${JSON.stringify(pathToFileURL(join(root, 'packages/agent-cli/src/cli-entry.ts')).href)};
-void startCliEntry({ environment: process.env });\n`,
+void startCliEntry({ environment: process.env, hostedRuntimeClock: ${clock} });\n`,
 );
 
 const fixtures: Awaited<ReturnType<typeof hostedFixture>>[] = [];
+async function fixture() {
+  const value = await hostedFixture({ now: () => now });
+  fixtures.push(value);
+  return value;
+}
 afterAll(async () => {
   for (const value of fixtures) await value.close();
   rmSync(scratch, { recursive: true, force: true });
@@ -69,18 +77,10 @@ function run(
       stdout += data.toString();
     });
     child.stdin.end();
-    const timer = setTimeout(() => {
-      child.kill('SIGKILL');
-      reject(new Error('CLI did not settle admission'));
-    }, 40_000);
-    child.once('error', (error) => {
-      clearTimeout(timer);
-      reject(error);
-    });
-    child.once('close', (status) => {
-      clearTimeout(timer);
-      resolve({ status, stderr, stdout });
-    });
+    child.once('error', reject);
+    child.once('close', (status) => resolve({ status, stderr, stdout }));
+    // A CLI that hangs ends with its test.
+    onTestFinished(() => void child.kill('SIGKILL'));
   });
 }
 
@@ -101,7 +101,6 @@ describe('the actual CLI admits hosted execution before composing a session', ()
       expect(result.stderr).not.toContain('No provider configuration found');
       expect(result.stdout).not.toContain('listening');
     },
-    60_000,
   );
 
   it.each([
@@ -111,8 +110,7 @@ describe('the actual CLI admits hosted execution before composing a session', ()
   ])(
     'refuses %s on a real backend outage before provider composition',
     async (_name, args) => {
-      const value = await hostedFixture();
-      fixtures.push(value);
+      const value = await fixture();
       value.setUnavailable('worker');
       const result = await run(args, value.environment);
       expect(result.status).toBe(1);
@@ -120,72 +118,64 @@ describe('the actual CLI admits hosted execution before composing a session', ()
       expect(result.stderr).not.toContain('No provider configuration found');
       expect(result.stdout).not.toContain('listening');
     },
-    60_000,
   );
 
   it('refuses a stale signed broker epoch through the CLI itself', async () => {
-    const value = await hostedFixture();
-    fixtures.push(value);
+    const value = await fixture();
     value.setProofTransform((proof) => (proof.role === 'broker' ? { ...proof, epoch: 2 } : proof));
     const result = await run(['-p', 'hello'], value.environment);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('broker identity, challenge or policy epoch does not match');
     expect(result.stderr).not.toContain('No provider configuration found');
-  }, 60_000);
+  });
 
   it.each([['--resume', 'old-session'], ['--resume=old-session']])(
     'refuses snapshot-free resume %j without reaching either backend',
     async (...args) => {
-      const value = await hostedFixture();
-      fixtures.push(value);
+      const value = await fixture();
       const result = await run(['-p', 'hello', ...args], value.environment);
       expect(result.status).toBe(1);
       expect(result.stderr).toContain('resume requires a verified worker snapshot');
       expect(value.requests()).toBe(0);
     },
-    60_000,
   );
 
   it('never accepts signed health proofs as a substitute for an execution adapter', async () => {
-    const value = await hostedFixture();
-    fixtures.push(value);
+    const value = await fixture();
     const result = await run(['-p', 'hello'], value.environment);
     expect(value.requests()).toBe(2);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('task worker execution adapter is unavailable');
     expect(result.stderr).toContain('host execution is refused');
-  }, 60_000);
+  });
 
   it.each(['complete', 'headless', 'embedded'] as const)(
     'refuses the private local subagent route before composing host tools (%s)',
     async (entry) => {
-      const value = await hostedFixture();
-      fixtures.push(value);
+      const value = await fixture();
       const result = await run(['--__agent-subagent-worker'], value.environment, entry);
       expect(result.status).toBe(1);
       expect(result.stderr).toContain('local subagent worker is unavailable in hosted posture');
       expect(result.stderr).toContain('host execution is refused');
       expect(value.requests()).toBe(0);
     },
-    60_000,
   );
 
   it('refuses corrupted resume snapshot configuration before any backend or host session', async () => {
-    const value = await hostedFixture();
-    fixtures.push(value);
+    const value = await fixture();
     value.writeConfig({ ...value.config, snapshot: { id: 'checkpoint-1', digest: 'corrupt' } });
     const result = await run(['-p', 'hello', '--resume', 'old-session'], value.environment);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('snapshot digest must be SHA-256');
     expect(result.stderr).not.toContain('No provider configuration found');
     expect(value.requests()).toBe(0);
-  }, 60_000);
+  });
 
   it('retains the local startup path when hosted posture was not selected', async () => {
     const result = await run(['-p', 'hello'], { PRODUCT_RUNTIME_POSTURE: 'local' });
     expect(result.stderr).not.toContain('Hosted runtime admission refused');
     expect(result.stderr).toContain('No provider configuration found');
-  }, 60_000);
+  });
 
   it('resolves a local open invocation before parsing an invalid flag', async () => {
     const result = await run(['open', 'invalid-launch-link', '--unknown-launch-flag'], {
@@ -195,5 +185,5 @@ describe('the actual CLI admits hosted execution before composing a session', ()
     expect(result.stderr).toContain('Link refused:');
     expect(result.stderr).not.toContain('Unknown option');
     expect(result.stderr).not.toContain('Hosted runtime admission refused');
-  }, 60_000);
+  });
 });

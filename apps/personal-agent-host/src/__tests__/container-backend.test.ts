@@ -12,6 +12,7 @@ import {
   TEST_MAINTENANCE_KEY,
   unitSpecFor,
 } from '../runtime/testing/contract.js';
+import { manualClock, untimedEngine } from './container-test-clock.js';
 import { FakeEngine } from './fake-engine.js';
 import { cleanTempDirs } from './harness.js';
 
@@ -38,13 +39,12 @@ function runtimeOn(
   extra: Partial<ConstructorParameters<typeof ContainerRuntime>[0]> = {},
 ): ContainerRuntime {
   return new ContainerRuntime({
-    engine: new EngineClient({ endpoint: fake.endpoint, timeoutMs: 2_000 }),
+    engine: untimedEngine(fake),
     installId: INSTALL,
     subnetPool: POOL as Exclude<typeof POOL, string>,
     guardImage: 'guard:test',
     maintenanceKey: TEST_MAINTENANCE_KEY,
-    readyTimeoutMs: 500,
-    pollMs: 5,
+    ...manualClock(),
     ...extra,
   });
 }
@@ -77,7 +77,7 @@ describeRuntimePortContract(
   },
 );
 
-it('waits for detached guest execution to exit before distinguishing busy from drained', async () => {
+it('waits for detached guest execution to exit before distinguishing busy from drained, and gives up at its bound', async () => {
   const fake = await newEngine();
   const runtime = runtimeOn(fake);
   const unit = spec('alpha', {
@@ -107,6 +107,13 @@ it('waits for detached guest execution to exit before distinguishing busy from d
     { Running: false, ExitCode: 0 },
   ];
   await runtime.releaseFence(unit, '12345678-1234-4234-9234-123456789abc', 'resume');
+
+  fake.requests.length = 0;
+  fake.execStates = Array.from({ length: 1_000 }, () => ({ Running: true, ExitCode: 0 }));
+  await expect(
+    runtime.releaseFence(unit, '12345678-1234-4234-9234-123456789abc', 'drain'),
+  ).rejects.toThrow(/did not finish in time/u);
+  expect(fake.requests.filter((r) => r.path === '/exec/release-command/json')).toHaveLength(200);
 });
 
 it('binds readiness to the observed process start, runtime configuration and credentials', async () => {
@@ -530,9 +537,13 @@ describe('rollback', () => {
   it('removes a unit that never becomes healthy', async () => {
     const fake = await newEngine();
     fake.healthyAfterPolls = Number.POSITIVE_INFINITY;
-    const runtime = runtimeOn(fake, { readyTimeoutMs: 60 });
+    const runtime = runtimeOn(fake, { readyTimeoutMs: 60, pollMs: 20 });
     await runtime.provision(spec('alpha'));
     await expect(runtime.start(spec('alpha'), {})).rejects.toThrow(/did not become healthy/u);
+    const calls = fake.requests.map((r) => `${r.method} ${r.path}`);
+    const from = calls.indexOf(`POST /containers/${NAME}/start`);
+    const to = calls.indexOf(`POST /containers/${NAME}/stop`);
+    expect(calls.slice(from + 1, to)).toEqual(Array(4).fill(`GET /containers/${NAME}/json`));
     expect(fake.containerNames()).toEqual([]);
   });
 
@@ -1072,7 +1083,7 @@ describe('provider checks', () => {
 
   it('recovers only provider checks from its own install, preserving other containers and account state', async () => {
     const { fake, runtime } = await started();
-    const engine = new EngineClient({ endpoint: fake.endpoint, timeoutMs: 2_000 });
+    const engine = untimedEngine(fake);
     const create = (name: string, installId: string) =>
       engine.json<{ Id: string }>('POST', '/containers/create', {
         query: { name },
@@ -1454,13 +1465,15 @@ describe.each([
     expect(await runtime.sendMaintenance('alpha', generation, 'request')).toBe('busy');
 
     const bounded = await running({ maintenanceMs: 300 });
-    const polls = Array.from({ length: 10_000 }, () => ({ Running: true, ExitCode: null }));
-    bounded.fake.execStates = polls;
-    const started = Date.now();
+    bounded.fake.execStates = Array.from({ length: 1_000 }, () => ({
+      Running: true,
+      ExitCode: null,
+    }));
     expect(await bounded.runtime.sendMaintenance('alpha', bounded.generation, 'request')).toBe(
       'unknown',
     );
-    expect(Date.now() - started).toBeLessThan(3_000);
+    const polls = bounded.fake.requests.filter((r) => r.path === '/exec/release-command/json');
+    expect(polls).toHaveLength(6);
   });
 
   it('is unknown, never an error, when the engine fails the exec or the poll', async () => {

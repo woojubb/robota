@@ -14,7 +14,9 @@ import { chromium as playwrightChromium } from 'playwright';
 
 import { resolveGuiRoot } from '../../base/server/page.js';
 import { findChromium } from '../../testing/browser-driver.js';
+import { signIn } from '../../testing/gui-page.js';
 import { startHarness } from '../../testing/harness.js';
+import { startReverseProxy } from '../../testing/reverse-proxy.js';
 
 import type { IHarness } from '../../testing/harness.js';
 
@@ -27,8 +29,6 @@ const chromium =
           playwrightChromium.launch({ executablePath: systemChromium, args: [...args] }),
       }
     : undefined);
-/** Runs in the page; passed as a function because the page's CSP refuses evaluated strings. */
-const bodyIncludes = (text: string): boolean => document.body.innerText.includes(text);
 
 let harness: IHarness | undefined;
 afterEach(async () => {
@@ -41,16 +41,21 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
   () => {
     it('registers under a stable scope, and nothing is asked or registered before the person presses a button', async () => {
       const stateDir = mkdtempSync(join(tmpdir(), 'personal-push-browser-'));
-      harness = await startHarness({ gui: true, stateDir });
+      harness = await startHarness({ gui: true, stateDir, guiPort: 0 });
       const gui = harness.local.gui!;
+      // A worker belongs to its origin. The browser keeps one across the agent's restart by way of a proxy
+      // that stays, since another process may take the port the agent lets go.
+      const proxy = await startReverseProxy((path) =>
+        harness === undefined
+          ? undefined
+          : { port: Number(new URL(harness.local.gui!.url).port), path },
+      );
+      const origin = `http://127.0.0.1:${proxy.port}`;
       const built = readFileSync(join(resolveGuiRoot()!, 'push-worker.js'), 'utf8');
       const browser = await chromium!.launch();
       try {
         const page = await browser.newPage({ viewport: { width: 1400, height: 820 } });
-        await page.goto(gui.url);
-        await page.fill('input[name=code]', gui.accessCode);
-        await page.click('button[type=submit]');
-        await page.waitForFunction(bodyIncludes, 'Session connected', { timeout: 15_000 });
+        await signIn(page, origin, gui.accessCode);
         const sessionPath = new URL(page.url()).pathname;
         expect(sessionPath).toMatch(/^\/[\w-]+\/$/u);
 
@@ -68,7 +73,7 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
           .getByRole('button', { name: 'Settings' })
           .click();
         const section = page.getByRole('region', { name: 'Notifications when the page is closed' });
-        await section.getByText(/^Off\./u).waitFor({ timeout: 10_000 });
+        await section.getByText(/^Off\./u).waitFor();
         await section.getByText('0 browsers are subscribed.').waitFor();
         expect(await untouched()).toEqual({ permission: 'default', registrations: 0 });
 
@@ -102,8 +107,6 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
           () =>
             (window as Window & { testPushRegistration?: ServiceWorkerRegistration })
               .testPushRegistration?.active?.state === 'activated',
-          undefined,
-          { timeout: 15_000 },
         );
         const registered = await page.evaluate(async () => {
           const registration = (await navigator.serviceWorker.getRegistration(
@@ -119,8 +122,8 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
           };
           return result;
         });
-        expect(registered.scope).toBe(new URL('/__robota_personal_push__/', gui.url).href);
-        expect(registered.script).toBe(new URL('/push-worker.js', gui.url).href);
+        expect(registered.scope).toBe(new URL('/__robota_personal_push__/', origin).href);
+        expect(registered.script).toBe(new URL('/push-worker.js', origin).href);
         expect(registered.state).toBe('activated');
         expect(registered.controlsPage).toBe(false);
         expect(registered.hasPush).toBe(true);
@@ -128,13 +131,8 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
 
         await harness.close();
         harness = undefined;
-        harness = await startHarness({ gui: true, stateDir });
-        const restarted = harness.local.gui!;
-        expect(new URL(restarted.url).origin).toBe(new URL(gui.url).origin);
-        await page.goto(restarted.url);
-        await page.fill('input[name=code]', restarted.accessCode);
-        await page.click('button[type=submit]');
-        await page.waitForFunction(bodyIncludes, 'Session connected', { timeout: 15_000 });
+        harness = await startHarness({ gui: true, stateDir, guiPort: 0 });
+        await signIn(page, origin, harness.local.gui!.accessCode);
         expect(new URL(page.url()).pathname).not.toBe(sessionPath);
         const retained = await page.evaluate(async () => {
           const registration = await navigator.serviceWorker.getRegistration(
@@ -148,6 +146,7 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
         expect(await untouched()).toEqual({ permission: 'default', registrations: 0 });
       } finally {
         await browser.close();
+        await proxy.close();
         await harness?.close();
         harness = undefined;
         rmSync(stateDir, { recursive: true, force: true });

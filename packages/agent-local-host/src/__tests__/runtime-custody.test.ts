@@ -38,7 +38,7 @@ import {
   type IRuntimeLinkClient,
 } from '@robota-sdk/agent-transport/link';
 import type { TServerMessage } from '@robota-sdk/agent-transport';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi, type Mock } from 'vitest';
 
 import { KeyHolder, type IKeyHolderTimer, type IKeyHolderTimers, type TLockReason } from '../key-holder.js';
 import { RuntimeCustody } from '../runtime-custody.js';
@@ -143,6 +143,8 @@ interface IStarted {
   readonly rename: ReturnType<typeof vi.fn>;
   readonly directory: ReturnType<typeof directoryDouble>;
   readonly released: ReturnType<typeof vi.fn>;
+  /** Called once the runtime has ended its side of a link and done all it does about that. */
+  readonly linkEnded: Mock<() => void>;
   /** The keyring file the holder checks grants against, and what it was when the runtime started. */
   readonly store: IMemoryKeyringStore;
   readonly file: IKeyring | undefined;
@@ -220,10 +222,23 @@ async function start(options: IStartOptions = {}): Promise<IStarted> {
       : { closeFlushTimeoutMs: options.closeFlushTimeoutMs }),
   });
   const rename = vi.fn();
+  const linkEnded = vi.fn<() => void>();
   const endpoint = await startLinkEndpoint({
     directory: directoryPath,
     runtimeId: ID,
-    admission: custody.admission,
+    admission: (context) => {
+      const admission = custody.admission(context);
+      return {
+        serveLink: (stream, rest) => {
+          // Heard in the same emit as the custody's own listener, so a waiter resumes after both.
+          stream.once('close', () => linkEnded());
+          admission.serveLink(stream, rest);
+        },
+        lock: () => admission.lock(),
+        status: () => admission.status(),
+        takeDaemonRole: () => admission.takeDaemonRole(),
+      };
+    },
     // What a runtime answers an admitted owner from its own state; the custody only carries it.
     control: (command, fields) => {
       if (command === 'status') return { status: 'running' };
@@ -237,8 +252,56 @@ async function start(options: IStartOptions = {}): Promise<IStarted> {
   endpoints.push(endpoint);
   return {
     socketPath: endpoint.socketPath, custody, holder, spawnerKey, instancePublicKey, session, runtime, timers,
-    locks, rename, directory, released, store, file,
+    locks, rename, directory, released, linkEnded, store, file,
   };
+}
+
+/**
+ * Settles with what `read` finds: at once when it already holds, else on the change that brings it.
+ * Rejects when `over` settles first, since the change can no longer be heard.
+ */
+function until<T>(
+  subscribe: (check: () => void) => () => void,
+  read: () => T | undefined,
+  over?: Promise<unknown>,
+): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const now = read();
+    if (now !== undefined) return resolve(now);
+    let waiting = true;
+    const stop = subscribe(() => {
+      const found = read();
+      if (!waiting || found === undefined) return;
+      waiting = false;
+      stop();
+      resolve(found);
+    });
+    void over?.then(() => {
+      if (!waiting) return;
+      waiting = false;
+      stop();
+      reject(new Error('The link closed before what was awaited on it.'));
+    });
+  });
+}
+
+/** Settles on the next call of `mock`, which still does what it did. */
+function nextCall(mock: ReturnType<typeof vi.fn>): Promise<void> {
+  const does = mock.getMockImplementation() as ((...args: unknown[]) => unknown) | undefined;
+  return new Promise((resolve) => {
+    mock.mockImplementationOnce((...args: unknown[]) => {
+      resolve();
+      return does?.(...args);
+    });
+  });
+}
+
+async function locked(holder: KeyHolder): Promise<void> {
+  await until((check) => holder.onLock(check), () => !holder.isUnlocked || undefined);
+}
+
+async function spawnerLinksAt(custody: RuntimeCustody, count: number): Promise<void> {
+  await until((check) => custody.onChange(check), () => custody.spawnerLinks() === count || undefined);
 }
 
 async function connectTo(socketPath: string): Promise<Socket> {
@@ -271,25 +334,25 @@ async function certified(options: IStartOptions = {}): Promise<IStarted> {
   await spawner.installTrustRoot(owner.certify(spawner.instancePublicKey, spawner.binding));
   await spawner.closed;
   // The client may observe its close before the runtime processes its end of the link.
-  await vi.waitFor(() => expect(started.custody.spawnerLinks()).toBe(0));
+  await spawnerLinksAt(started.custody, 0);
   return started;
 }
 
-/** What a client hears of the session protocol, in order. */
+/** What a client hears of the session protocol, in order; `waitFor` settles with the `count`th of a type. */
 function hear(client: IRuntimeLinkClient): {
   readonly frames: TServerMessage[];
-  waitFor<T extends TServerMessage['type']>(type: T): Promise<Extract<TServerMessage, { type: T }>>;
+  waitFor<T extends TServerMessage['type']>(type: T, count?: number): Promise<Extract<TServerMessage, { type: T }>>;
 } {
   const frames: TServerMessage[] = [];
   client.session.onMessage((message) => frames.push(message));
   return {
     frames,
-    waitFor: async (type) => {
-      await vi.waitFor(() => {
-        if (!frames.some((message) => message.type === type)) throw new Error(`no ${type} yet`);
-      });
-      return frames.find((message) => message.type === type) as never;
-    },
+    waitFor: (type, count = 1) =>
+      until(
+        (check) => client.session.onMessage(check),
+        () => frames.filter((message) => message.type === type)[count - 1] as never,
+        client.closed,
+      ),
   };
 }
 
@@ -471,17 +534,27 @@ describe.skipIf(process.platform === 'win32')('owner decisions over a real link'
     const closeQuestion = await resumed.question(closeId);
     if (closeQuestion.kind !== 'accept') throw new Error('Expected close owner question');
     const closeOriginal = readFileSync(join(records, `${closeId}.json`));
+    const claimEnded = vi.fn<() => void>();
+    const claimRecord = store.claim.bind(store);
+    vi.spyOn(store, 'claim').mockImplementation((id, claimOptions) => {
+      const held = claimRecord(id, claimOptions);
+      // An abandoned claim ends through `discard`, a finished one through `release`.
+      return {
+        ...held,
+        release: () => { held.release(); claimEnded(); },
+        discard: () => { held.discard?.(); claimEnded(); },
+      };
+    });
+    const sessionLetGo = nextCall(claimEnded);
     const closing = resumed.openAccepted(resumedAttached.driverId, closeId, closeQuestion.digest, closeQuestion.questionId).catch(() => undefined);
     await closeRestoring;
     const closeAdopted = readFileSync(join(records, `${closeId}.json`));
     expect(closeAdopted.equals(closeOriginal)).toBe(true);
     resumed.close();
     await closing;
-    await vi.waitFor(() => {
-      const released = store.claim(closeId);
-      released.release();
-    });
-    await vi.waitFor(() => expect(started.holder.isUnlocked).toBe(false));
+    await sessionLetGo;
+    claimRecord(closeId).release();
+    await locked(started.holder);
     releaseCloseRestore();
     await expect(closeSession?.whenInitialized()).rejects.toBeDefined();
     expect(readFileSync(join(records, `${closeId}.json`)).equals(closeAdopted)).toBe(true);
@@ -508,8 +581,10 @@ describe.skipIf(process.platform === 'win32')('owner decisions over a real link'
     expect(await first.question('sess_test')).toMatchObject({ kind: 'accept', digest });
     await expect(first.openAccepted(secondAttach.driverId, 'sess_test', digest, 'q1')).rejects.toBeDefined();
     expect(openAccepted).not.toHaveBeenCalled();
+    const accepting = nextCall(openAccepted);
     const opening = first.openAccepted(firstAttach.driverId, 'sess_test', digest, 'q1').catch(() => undefined);
-    await vi.waitFor(() => expect(openAccepted).toHaveBeenCalledTimes(1));
+    await accepting;
+    expect(openAccepted).toHaveBeenCalledTimes(1);
     const signal = openAccepted.mock.calls[0]![3];
     await first.lock('explicit');
     await opening;
@@ -545,13 +620,21 @@ describe.skipIf(process.platform === 'win32')('owner decisions over a real link'
     const attached = await attach(first, 'drive') as { driverId: string };
     await attach(second, 'observe');
     await first.question('sess_test');
+    const accepting = nextCall(openAccepted);
     const opening = first.openAccepted(attached.driverId, 'sess_test', digest, 'q1').catch(() => undefined);
-    await vi.waitFor(() => expect(openAccepted).toHaveBeenCalledTimes(1));
+    await accepting;
+    expect(openAccepted).toHaveBeenCalledTimes(1);
     const signal = openAccepted.mock.calls[0]![3];
     expect(await first.control({ command: 'owner-detach', fields: {} })).toEqual({ status: 'detached' });
     first.close();
     await opening;
-    await vi.waitFor(() => expect(signal.aborted).toBe(true));
+    await until(
+      (check) => {
+        signal.addEventListener('abort', check);
+        return () => signal.removeEventListener('abort', check);
+      },
+      () => signal.aborted || undefined,
+    );
     expect(started.holder.isUnlocked).toBe(true);
     expect(second.custody.unlocked).toBe(true);
   });
@@ -680,8 +763,10 @@ describe.skipIf(process.platform === 'win32')('a runtime before anyone certified
     const heard = hear(spawner);
     await attach(spawner, 'drive');
 
+    const created = nextCall(started.directory.newSession);
     spawner.session.send({ type: 'new-session', requestId: 'n1' });
-    await vi.waitFor(() => expect(started.directory.newSession).toHaveBeenCalledTimes(1));
+    await created;
+    expect(started.directory.newSession).toHaveBeenCalledTimes(1);
     spawner.session.send({ type: 'switch-session', sessionId: 'session_old', requestId: 's1' });
     spawner.session.send({ type: 'list-sessions', requestId: 'l1' });
     spawner.session.send({ type: 'rename-session', sessionId: 'session_old', name: 'x', requestId: 'r1' });
@@ -737,7 +822,8 @@ describe.skipIf(process.platform === 'win32')('a certified runtime and its owner
 
     expect(started.holder.isUnlocked).toBe(true);
     expect(started.store.saves).toEqual([]);
-    await vi.waitFor(() => expect(told).toEqual([true]));
+    await until((check) => second.onCustody(check), () => second.custody.unlocked || undefined, second.closed);
+    expect(told).toEqual([true]);
     expect(second.custody.unlocked).toBe(true);
   });
 
@@ -790,10 +876,11 @@ describe.skipIf(process.platform === 'win32')('a certified runtime and its owner
     const client = await ownerLink(started);
     await attach(client, 'drive');
 
+    const released = nextCall(started.released);
     client.close();
-    await client.closed;
+    await released;
 
-    await vi.waitFor(() => expect(started.released).toHaveBeenCalledTimes(1));
+    expect(started.released).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -812,10 +899,10 @@ describe.skipIf(process.platform === 'win32')('what the custody reports of its l
     expect(started.custody.spawnerLinks()).toBe(2);
     second.close();
     await second.closed;
-    await vi.waitFor(() => expect(started.custody.spawnerLinks()).toBe(1));
+    await spawnerLinksAt(started.custody, 1);
     await first.installTrustRoot(owner.certify(first.instancePublicKey, first.binding));
     await first.closed;
-    await vi.waitFor(() => expect(started.custody.spawnerLinks()).toBe(0));
+    await spawnerLinksAt(started.custody, 0);
 
     expect(events).toEqual([
       'spawner-linked:1',
@@ -838,7 +925,7 @@ describe.skipIf(process.platform === 'win32')('what the custody reports of its l
     client.close();
     await client.closed;
     // The last-link lock establishes that the runtime processed the owner close.
-    await vi.waitFor(() => expect(started.holder.isUnlocked).toBe(false));
+    await locked(started.holder);
 
     expect(started.custody.spawnerLinks()).toBe(0);
     expect(events).toEqual([]);
@@ -880,14 +967,15 @@ describe.skipIf(process.platform === 'win32')('what locks a runtime', () => {
     expect(await attach(client, 'drive')).toMatchObject({ status: 'attached' });
     const heard = hear(client);
 
+    const runtimeGone = nextCall(started.linkEnded);
     await client.lock('explicit');
-    await vi.waitFor(() => expect(client.custody.unlocked).toBe(false));
+    // Told ahead of the answer on the same link, so already heard.
+    expect(client.custody.unlocked).toBe(false);
     const framesBefore = heard.frames.length;
     client.session.send({ type: 'submit', prompt: 'must stay locked' });
     await client.closed;
-    const proof = await ownerLink(started);
-    await proof.control({ command: 'status', fields: {} });
-    await new Promise<void>((resolve) => setImmediate(resolve));
+    // The runtime reads nothing from a link it has ended.
+    await runtimeGone;
     expect(started.runtime.run).not.toHaveBeenCalled();
     expect(heard.frames).toHaveLength(framesBefore);
 
@@ -911,7 +999,7 @@ describe.skipIf(process.platform === 'win32')('what locks a runtime', () => {
 
       expect(started.holder.isUnlocked).toBe(false);
       expect(started.locks).toEqual([reason]);
-      await vi.waitFor(() => expect(client.custody.unlocked).toBe(false));
+      expect(client.custody.unlocked).toBe(false);
       await client.closed;
       const fresh = await ownerLink(started);
       expect(await fresh.control({ command: 'status', fields: {} })).toMatchObject({ status: 'running' });
@@ -927,20 +1015,22 @@ describe.skipIf(process.platform === 'win32')('what locks a runtime', () => {
     expect(await attach(first, 'drive')).toMatchObject({ status: 'attached' });
     expect(await attach(second, 'observe')).toMatchObject({ status: 'attached' });
 
+    const firstGone = nextCall(started.linkEnded);
     expect(await first.control({ command: 'owner-detach', fields: {} })).toEqual({ status: 'detached' });
     first.close();
-    await first.closed;
-    await vi.waitFor(() => expect(started.released).toHaveBeenCalledTimes(1));
+    await firstGone;
+    expect(started.released).toHaveBeenCalledTimes(1);
     expect(started.holder.isUnlocked).toBe(true);
     expect(started.locks).toEqual([]);
 
     expect(await second.control({ command: 'owner-detach', fields: {} })).toEqual({ status: 'detached' });
     second.close();
     await second.closed;
-    await vi.waitFor(() => expect(started.released).toHaveBeenCalledTimes(2));
-    await vi.waitFor(() => expect(started.holder.isUnlocked).toBe(false));
+    expect(started.released).toHaveBeenCalledTimes(2);
+    expect(started.holder.isUnlocked).toBe(false);
     expect(started.locks).toEqual(['last-client-detached']);
-    await vi.waitFor(() => expect(proofOnly.custody.unlocked).toBe(false));
+    await proofOnly.closed;
+    expect(proofOnly.custody.unlocked).toBe(false);
   });
 
   it('globally locks another attached owner when an owner disappears without detach acknowledgement', async () => {
@@ -952,8 +1042,8 @@ describe.skipIf(process.platform === 'win32')('what locks a runtime', () => {
     expect(await attach(second, 'observe')).toMatchObject({ status: 'attached' });
     first.close();
     await first.closed;
-    await vi.waitFor(() => expect(started.locks).toEqual(['fault']));
-    expect(started.holder.isUnlocked).toBe(false);
+    await locked(started.holder);
+    expect(started.locks).toEqual(['fault']);
     await second.closed;
   });
 
@@ -980,9 +1070,10 @@ describe.skipIf(process.platform === 'win32')('what locks a runtime', () => {
     expect(await control.control({ command: 'owner-detach', fields: {} })).toEqual({ status: 'detached' });
     control.close();
     await control.closed;
-    await vi.waitFor(() => expect(started.holder.isUnlocked).toBe(false));
+    expect(started.holder.isUnlocked).toBe(false);
     expect(started.locks).toEqual(['last-client-detached']);
-    await vi.waitFor(() => expect(proofOnly.custody.unlocked).toBe(false));
+    await proofOnly.closed;
+    expect(proofOnly.custody.unlocked).toBe(false);
   });
 
   it('locks after fifteen idle minutes counted from the owner at the keyboard, not from paging or status polls', async () => {
@@ -1000,8 +1091,8 @@ describe.skipIf(process.platform === 'win32')('what locks a runtime', () => {
     started.timers.advance(60_000);
 
     expect(started.locks).toEqual(['idle']);
-    await vi.waitFor(() => expect(client.custody.unlocked).toBe(false));
     await client.closed;
+    expect(client.custody.unlocked).toBe(false);
     const fresh = await ownerLink(started);
     expect(await fresh.control({ command: 'status', fields: {} })).toMatchObject({ status: 'running' });
   });
@@ -1163,7 +1254,7 @@ describe.skipIf(process.platform === 'win32')('the session protocol over a link'
     expect(await bound[0]!.control({ command: 'owner-detach', fields: {} })).toEqual({ status: 'detached' });
     bound[0]!.close();
     await bound[0]!.closed;
-    await vi.waitFor(async () => expect(await attach(extra, 'observe')).toMatchObject({ status: 'attached' }));
+    expect(await attach(extra, 'observe')).toMatchObject({ status: 'attached' });
   });
 
   it('locks when the last link closes even if the host cannot release its binding', async () => {
@@ -1173,9 +1264,8 @@ describe.skipIf(process.platform === 'win32')('the session protocol over a link'
     await attach(client, 'drive');
 
     client.close();
-    await client.closed;
+    await locked(started.holder);
 
-    await vi.waitFor(() => expect(started.holder.isUnlocked).toBe(false));
     expect(started.locks).toEqual(['fault']);
     expect(started.released).toHaveBeenCalledTimes(1);
   });
@@ -1191,10 +1281,12 @@ describe.skipIf(process.platform === 'win32')('the session protocol over a link'
     const extra = await ownerLink(started);
     expect(await attach(extra, 'observe')).toEqual({ status: 'refused', reason: 'attach-limit' });
 
+    const released = nextCall(started.released);
     bound[0]!.close();
-    await bound[0]!.closed;
+    // The slot is given back in the same tick as the binder's release.
+    await released;
 
-    await vi.waitFor(async () => expect(await attach(extra, 'observe')).toMatchObject({ status: 'attached' }));
+    expect(await attach(extra, 'observe')).toMatchObject({ status: 'attached' });
   });
 
   it('cuts a reader that stops reading, and only that one', async () => {
@@ -1216,7 +1308,8 @@ describe.skipIf(process.platform === 'win32')('the session protocol over a link'
     // The fast reader keeps up with every frame; the paused one falls behind by the whole stream.
     for (let index = 0; index < 64; index += 1) {
       emit('text_delta', delta);
-      await vi.waitFor(() => expect(deltas()).toBe(index + 1), { timeout: 5_000 });
+      await heard.waitFor('text_delta', index + 1);
+      expect(deltas()).toBe(index + 1);
     }
     slowSocket.resume();
 

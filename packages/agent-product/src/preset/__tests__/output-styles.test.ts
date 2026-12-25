@@ -111,11 +111,26 @@ describe('output style registry', () => {
     ).toThrow('frontmatter: invalid entry at line 2');
   });
 
-  it('rejects a pumped frontmatter line in linear time', () => {
-    // `\s*(.*)$` split the run of spaces two ways, so a line `.` cannot finish was rejected in
-    // O(n^2): about 4s for this input before the fix, well under a millisecond after it.
-    const hostile = `name:${'\t'.repeat(100_000)}\rx\ry`;
-    const started = performance.now();
+  it('reads a file with CRLF line endings as the same file with LF', () => {
+    const lines = ['---', 'name: Brief', 'token-cost: low', '---', 'Answer briefly.', '', 'Stop.'];
+    const read = (lineEnd: string) =>
+      parseOutputStyleFile({ fileName: 'brief.md', content: lines.join(lineEnd) }, 'user');
+
+    expect(read('\r\n')).toEqual(read('\n'));
+    expect(read('\r\n')).toMatchObject({ name: 'Brief', tokenCost: 'low' });
+  });
+
+  it('reports an unknown key by name even when every object has a property of that name', () => {
+    const content = ['---', 'constructor: x', '---', 'Body.'].join('\n');
+
+    expect(() => parseOutputStyleFile({ fileName: 'keys.md', content }, 'user')).toThrow(
+      'frontmatter.constructor: unknown field',
+    );
+  });
+
+  it('rejects a frontmatter value that breaks its line behind a long whitespace run', () => {
+    // Long enough that a parser which tries every split of the run does not end within a test's time.
+    const hostile = `name:${'\t'.repeat(1_000_000)}\rx\ry`;
 
     const result = loadOutputStylesFromSources([
       {
@@ -126,7 +141,6 @@ describe('output style registry', () => {
       },
     ]);
 
-    expect(performance.now() - started).toBeLessThan(250);
     expect(result.errors).toEqual([
       expect.objectContaining({ error: 'frontmatter: invalid entry at line 2' }),
     ]);

@@ -19,6 +19,7 @@ import { createTestArtifactSealer, openTestWriteGrant } from '@robota-sdk/agent-
 import { createUserSessionStore } from '@robota-sdk/agent-framework/node';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { followChildEnd } from '../child-process-subagent-end.js';
 import {
   followForkRecordSaves,
   reportRecordSaves,
@@ -27,7 +28,6 @@ import { isSubagentWorkerChildMessage } from '../child-process-subagent-ipc.js';
 
 import type { IArtifactSealerDouble } from '@robota-sdk/agent-core/testing';
 import type { TResumeSessionStore } from '../index.js';
-import type { TCountersignOutcome } from '../child-process-subagent-record-saves.js';
 import type { ChildProcess } from 'node:child_process';
 
 type IInteractiveSessionRecord = Parameters<TResumeSessionStore['save']>[0];
@@ -37,11 +37,7 @@ const DIGEST = 'a'.repeat(64);
 
 const roots: string[] = [];
 afterEach(() => {
-  // A fork job's child and the parent's follower let the record's marker go just after the job's
-  // result, so a removal can meet a marker or break lock written meanwhile; Node retries ENOTEMPTY.
-  for (const root of roots.splice(0)) {
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 25 });
-  }
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 /** A sessions directory inside a fresh root, which the store may tighten as it owns it. */
@@ -113,7 +109,7 @@ function forkedParent(options: { readonly locked?: boolean } = {}) {
   return { dir, sealer, parent, child, lease, digestOnDisk, seenFresh };
 }
 
-type TFollow = Parameters<typeof followForkRecordSaves>[1];
+type TFollow = Parameters<typeof followForkRecordSaves>[2];
 
 /** A lease the follower can only end, recording that it did. */
 function stubLease(calls: string[] = []): TFollow['lease'] {
@@ -126,16 +122,14 @@ function follow(
   store: TFollow['store'],
   startedOwner: boolean | 'never' = true,
   lease: TFollow['lease'] = stubLease(),
-): TCountersignOutcome[] {
-  const settled: TCountersignOutcome[] = [];
-  const follower = followForkRecordSaves(child as unknown as ChildProcess, {
+): void {
+  const childProcess = child as unknown as ChildProcess;
+  const follower = followForkRecordSaves(childProcess, followChildEnd(childProcess), {
     sessionId: FORK_ID,
     lease,
     store,
-    onSettled: (outcome) => settled.push(outcome),
   });
   if (startedOwner !== 'never') follower.vouch(startedOwner);
-  return settled;
 }
 
 describe('the record_saved message', () => {
@@ -158,7 +152,7 @@ describe('the record_saved message', () => {
   it('is never vouched for when malformed', () => {
     const { parent, lease, digestOnDisk, seenFresh } = forkedParent();
     const child = new FakeChild();
-    const settled = follow(child, parent, true, lease);
+    follow(child, parent, true, lease);
 
     child.emit('message', {
       type: 'record_saved',
@@ -168,7 +162,7 @@ describe('the record_saved message', () => {
     });
     child.end();
 
-    expect(settled).toEqual(['not-vouched']);
+    expect(parent.hasWriter(FORK_ID)).toBe(false);
     expect(seenFresh()).toBe('unverified');
   });
 });
@@ -177,36 +171,35 @@ describe('the parent’s countersign of a fork job', () => {
   it('raises the bytes the job last reported, once the child exited and disconnected', () => {
     const { parent, lease, digestOnDisk, seenFresh } = forkedParent();
     const child = new FakeChild();
-    const settled = follow(child, parent, true, lease);
+    follow(child, parent, true, lease);
 
     child.report(digestOnDisk());
     child.emit('exit', 0, null);
-    expect(settled).toEqual([]);
+    expect(parent.hasWriter(FORK_ID)).toBe(true);
+    expect(seenFresh()).toBe('unverified');
     child.connected = false;
     child.emit('disconnect');
 
-    expect(settled).toEqual(['adopted']);
     expect(seenFresh()).toBe('verified');
   });
 
   it('counts a report the child sent after its result', () => {
     const { parent, lease, digestOnDisk, seenFresh } = forkedParent();
     const child = new FakeChild();
-    const settled = follow(child, parent, true, lease);
+    follow(child, parent, true, lease);
 
     child.report(DIGEST);
     child.emit('message', { type: 'result', output: 'done' });
     child.report(digestOnDisk());
     child.end();
 
-    expect(settled).toEqual(['adopted']);
     expect(seenFresh()).toBe('verified');
   });
 
   it('waits for the last message when the exit comes first', () => {
     const { parent, lease, digestOnDisk, seenFresh } = forkedParent();
     const child = new FakeChild();
-    const settled = follow(child, parent, true, lease);
+    follow(child, parent, true, lease);
 
     child.report(DIGEST);
     child.emit('exit', 0, null);
@@ -214,7 +207,6 @@ describe('the parent’s countersign of a fork job', () => {
     child.connected = false;
     child.emit('disconnect');
 
-    expect(settled).toEqual(['adopted']);
     expect(seenFresh()).toBe('verified');
   });
 
@@ -222,42 +214,43 @@ describe('the parent’s countersign of a fork job', () => {
     {
       const { parent, lease, digestOnDisk, seenFresh } = forkedParent();
       const child = new FakeChild();
-      const settled = follow(child, parent, true, lease);
+      follow(child, parent, true, lease);
       child.report(digestOnDisk());
       child.emit('message', { type: 'error', message: 'x', recordSaveRefused: true });
       child.end();
-      expect(settled).toEqual(['not-vouched']);
+      expect(parent.hasWriter(FORK_ID)).toBe(false);
       expect(seenFresh()).toBe('unverified');
     }
     const { parent, lease, digestOnDisk, seenFresh } = forkedParent();
     const child = new FakeChild();
-    const settled = follow(child, parent, false, lease);
+    follow(child, parent, false, lease);
     child.report(digestOnDisk());
     child.end();
-    expect(settled).toEqual(['not-vouched']);
+    expect(parent.hasWriter(FORK_ID)).toBe(false);
     expect(seenFresh()).toBe('unverified');
   });
 
   it('raises nothing when the file is no longer the bytes reported', () => {
     const { parent, lease, seenFresh } = forkedParent();
     const child = new FakeChild();
-    const settled = follow(child, parent, true, lease);
+    follow(child, parent, true, lease);
 
     child.report(DIGEST);
     child.end();
 
-    expect(settled).toEqual(['changed']);
+    expect(parent.hasWriter(FORK_ID)).toBe(false);
     expect(seenFresh()).toBe('unverified');
   });
 
   it('defers the raise while the keys are locked, and the unlock settles it', () => {
     const { parent, sealer, lease, digestOnDisk, dir } = forkedParent({ locked: true });
     const child = new FakeChild();
-    const settled = follow(child, parent, true, lease);
+    follow(child, parent, true, lease);
 
     child.report(digestOnDisk());
     child.end();
-    expect(settled).toEqual(['pending']);
+    // The lease has ended, and nothing could be raised yet.
+    expect(parent.hasWriter(FORK_ID)).toBe(false);
     const lockedOutcome = createUserSessionStore(dir, { sealing: { sealer } }).load(FORK_ID);
     expect(lockedOutcome.status).toBe('locked');
 
@@ -306,12 +299,11 @@ describe('the parent’s countersign of a fork job', () => {
     const lease = parent.lend(FORK_ID);
     const child = new FakeChild();
 
-    const settled = follow(child, parent, 'never', lease);
+    follow(child, parent, 'never', lease);
     expect(parent.hasWriter(FORK_ID)).toBe(true);
     child.report(DIGEST);
     child.end();
 
-    expect(settled).toEqual(['not-vouched']);
     expect(parent.hasWriter(FORK_ID)).toBe(false);
   });
 
@@ -324,11 +316,10 @@ describe('the parent’s countersign of a fork job', () => {
     const child = new FakeChild();
     child.pid = undefined;
     const lease = stubLease();
-    const settled = follow(child, { authorship }, true, lease);
+    follow(child, { authorship }, true, lease);
 
     child.emit('error', new Error('spawn ENOENT'));
 
-    expect(settled).toEqual(['not-vouched']);
     expect(lease.end).toHaveBeenCalledOnce();
     expect(authorship.adopt).not.toHaveBeenCalled();
   });

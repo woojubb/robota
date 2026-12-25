@@ -3,6 +3,7 @@ import { Text } from 'ink';
 import { cleanup, render } from 'ink-testing-library';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { driveClock, mount, press, settle } from '../../__tests__/helpers/ink-input.js';
 import { useAppInputBindings } from '../useAppInputBindings.js';
 
 type TOptions = Parameters<typeof useAppInputBindings>[0];
@@ -110,26 +111,39 @@ describe('Esc for a waiting self-paced loop', () => {
   });
 
   it('keeps list-focus and overlay Esc with their owning surfaces', async () => {
+    driveClock();
     for (const blocked of [
       options({ backgroundListFocused: true }),
       options({ historySearchOpen: true }),
     ]) {
-      const view = render(<Probe options={blocked} />);
-      view.stdin.write('\u001b');
-      await new Promise<void>((resolve) => setTimeout(resolve, 10));
+      const view = await mount(<Probe options={blocked} />);
+      await press(view.stdin, '\u001b');
       expect(blocked.stopWaitingLoop).not.toHaveBeenCalled();
       view.unmount();
     }
   });
 
+  it('leaves Esc to an open permission prompt, and aborts the turn once that is answered', async () => {
+    driveClock();
+    const permissionRequest = { toolName: 'Bash', toolArgs: {}, resolve: vi.fn() };
+    const state = options({ isThinking: true });
+    const view = await mount(<Probe options={{ ...state, permissionRequest }} />);
+    await press(view.stdin, '\u001b');
+    expect(state.abort).not.toHaveBeenCalled();
+
+    await settle(() => view.rerender(<Probe options={state} />));
+    await press(view.stdin, '\u001b');
+    expect(state.abort).toHaveBeenCalledOnce();
+  });
+
   it('stops nothing on an observing terminal: neither the turn nor the loop', async () => {
+    driveClock();
     for (const observing of [
       options({ readOnly: true }),
       options({ readOnly: true, isThinking: true }),
     ]) {
-      const view = render(<Probe options={observing} />);
-      view.stdin.write('\u001b');
-      await new Promise<void>((resolve) => setTimeout(resolve, 200));
+      const view = await mount(<Probe options={observing} />);
+      await press(view.stdin, '\u001b');
       expect(observing.stopWaitingLoop).not.toHaveBeenCalled();
       expect(observing.abort).not.toHaveBeenCalled();
       view.unmount();

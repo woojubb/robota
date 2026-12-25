@@ -60,6 +60,8 @@ interface IFakeProtocol extends IConnectorProtocol {
   readonly events: string[];
   reply: IConnectorCallResult;
   failTools: boolean;
+  /** Ends the last sign-in; a sign-out ends it too. */
+  endSignIn(state: IConnectorStatus): void;
   /** What the last sign-in was handed. */
   context?: Parameters<IConnectorProtocol['signIn']>[1];
 }
@@ -72,13 +74,20 @@ function fakeProtocol(): IFakeProtocol {
     events: [],
     reply: { text: 'ok', isError: false },
     failTools: false,
+    endSignIn: () => undefined,
     status: async () => fake.state,
     signIn: async (connector, context) => {
       fake.context = context;
       fake.events.push(`signIn ${connector.id}`);
-      return { state: 'connecting', authorizationUrl: 'https://auth.example/authorize' };
+      return {
+        status: { state: 'connecting', authorizationUrl: 'https://auth.example/authorize' },
+        ended: new Promise((resolve) => {
+          fake.endSignIn = resolve;
+        }),
+      };
     },
     signOut: async (connector) => {
+      fake.endSignIn({ state: 'not-connected' });
       fake.events.push(`signOut ${connector.id}`);
       return { removed: true, revocation: 'revoked' };
     },
@@ -94,7 +103,7 @@ function fakeProtocol(): IFakeProtocol {
     forget: async (connector) => {
       fake.events.push(`forget ${connector.id}`);
     },
-    close: async () => undefined,
+    close: async () => fake.endSignIn({ state: 'not-connected' }),
   };
   return fake;
 }
@@ -622,9 +631,71 @@ describe('the connector registry', () => {
 
   it('starts a sign-in through the connector’s own protocol', async () => {
     const { registry, protocol, connector } = await setup();
-    const status = await registry.signIn(connector.id, { origin: 'https://agent.example' });
+    const { status } = await registry.signIn(connector.id, { origin: 'https://agent.example' });
     expect(status.authorizationUrl).toBe('https://auth.example/authorize');
     expect(protocol.events).toContain(`signIn ${connector.id}`);
+  });
+
+  describe('following a sign-in to its end', () => {
+    const PAGE = { origin: 'https://agent.example' };
+
+    /** A sign-in whose completion the test holds, and the order in which things happened. */
+    async function waitingSignIn() {
+      const made = await setup();
+      const { registry, connector } = made;
+      const order: string[] = [];
+      let finish!: () => void;
+      const finishing = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      const { settled } = await registry.signIn(connector.id, PAGE, async () => {
+        order.push('completing');
+        await finishing;
+        order.push('completed');
+      });
+      return { ...made, order, finish, settled };
+    }
+
+    it('settles once the sign-in has ended and the host has completed it, and is over then', async () => {
+      const { registry, protocol, connector, order, finish, settled } = await waitingSignIn();
+      const followed = registry.settled(connector.id).then(() => order.push('settled'));
+      finish();
+      order.push('ended');
+      protocol.endSignIn({ state: 'connected' });
+      await Promise.all([settled, followed]);
+      expect(order).toEqual(['ended', 'completing', 'completed', 'settled']);
+      // Nothing is left to wait for.
+      await registry.settled(connector.id);
+    });
+
+    it.each(['disconnect', 'close'] as const)(
+      'completes a sign-in that a %s cuts short',
+      async (way) => {
+        const { registry, connector, order, finish } = await waitingSignIn();
+        finish();
+        if (way === 'close') await registry.close();
+        else await (await registry.disconnect(connector.id)).settled;
+        expect(order).toEqual(['completing', 'completed']);
+      },
+    );
+
+    it('does not hold up a disconnect for a sign-in that began after it', async () => {
+      const { registry, connector, finish } = await waitingSignIn();
+      finish();
+      const { settled } = await registry.disconnect(connector.id);
+      await registry.signIn(connector.id, PAGE);
+      await settled;
+    });
+
+    it('says to whoever started the sign-in that it could not be completed, and holds up nobody else', async () => {
+      const { registry, protocol, connector } = await setup();
+      const { settled } = await registry.signIn(connector.id, PAGE, async () => {
+        throw new ConnectorRefusedError('The settings are busy');
+      });
+      protocol.endSignIn({ state: 'connected' });
+      await expect(settled).rejects.toThrow('The settings are busy');
+      await registry.settled(connector.id);
+    });
   });
 
   describe('replacing a token', () => {

@@ -10,27 +10,44 @@ const components = {
 const workflow = '.github/workflows/platform-deliver.yml';
 const full = () => ({ platform: true, desk: true, assistant: true });
 
-function git(...args) {
-  return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-}
-
-function manifestsAt(ref) {
-  const paths = git('ls-tree', '-r', '--name-only', '-z', ref).split('\0').filter(Boolean);
-  const manifests = new Map();
-  for (const path of paths) {
-    if (
-      !/^(apps|packages|examples)\/(?:[^/]+\/)?package\.json$/.test(path) &&
-      !/^examples\/capabilities\/[^/]+\/package\.json$/.test(path) &&
-      path !== 'scratch/package.json'
-    )
-      continue;
-    const manifest = JSON.parse(git('show', ref + ':' + path));
-    if (typeof manifest.name !== 'string' || manifests.has(manifest.name)) {
-      throw new Error('Invalid workspace manifest');
-    }
-    manifests.set(manifest.name, { path: path.slice(0, -'/package.json'.length), manifest });
-  }
-  return manifests;
+/** What the plan reads from the repository at `cwd`; a history that git cannot read is not an ancestor. */
+export function gitRepository(cwd) {
+  const git = (...args) =>
+    execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  return {
+    head: () => git('rev-parse', 'HEAD'),
+    isAncestor(ancestor, descendant) {
+      try {
+        git('merge-base', '--is-ancestor', ancestor, descendant);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    blobId: (ref, path) => git('rev-parse', ref + ':' + path),
+    manifestsAt(ref) {
+      const paths = git('ls-tree', '-r', '--name-only', '-z', ref).split('\0').filter(Boolean);
+      const manifests = new Map();
+      for (const path of paths) {
+        if (
+          !/^(apps|packages|examples)\/(?:[^/]+\/)?package\.json$/.test(path) &&
+          !/^examples\/capabilities\/[^/]+\/package\.json$/.test(path) &&
+          path !== 'scratch/package.json'
+        )
+          continue;
+        const manifest = JSON.parse(git('show', ref + ':' + path));
+        if (typeof manifest.name !== 'string' || manifests.has(manifest.name)) {
+          throw new Error('Invalid workspace manifest');
+        }
+        manifests.set(manifest.name, { path: path.slice(0, -'/package.json'.length), manifest });
+      }
+      return manifests;
+    },
+    changedPaths: (from, to) =>
+      git('diff', '--no-ext-diff', '--no-renames', '--name-only', '-z', from, to)
+        .split('\0')
+        .filter(Boolean),
+  };
 }
 
 function dependencies(manifest) {
@@ -236,6 +253,7 @@ export async function plan(
   env = process.env,
   readPrevious = previousRun,
   readDeployment = activeDeployment,
+  repository = gitRepository(),
 ) {
   if (
     env.GITHUB_EVENT_NAME !== 'push' ||
@@ -245,7 +263,7 @@ export async function plan(
     return { ...full(), reason: 'dispatch or retry' };
   let stage = 'run identity';
   try {
-    const head = git('rev-parse', 'HEAD');
+    const head = repository.head();
     if (
       head !== env.GITHUB_SHA ||
       !/^\d+$/.test(env.GITHUB_RUN_NUMBER ?? '') ||
@@ -266,14 +284,14 @@ export async function plan(
     if (!Number.isFinite(previousCompletion) || !/^[0-9a-f]{40}$/.test(run.head_sha)) {
       throw new Error('Invalid previous delivery');
     }
-    git('merge-base', '--is-ancestor', run.head_sha, head);
+    if (!repository.isAncestor(run.head_sha, head)) throw new Error('Unrelated previous delivery');
     const sameWorkflow =
-      git('rev-parse', run.head_sha + ':' + workflow) === git('rev-parse', head + ':' + workflow);
+      repository.blobId(run.head_sha, workflow) === repository.blobId(head, workflow);
     if (!previousDeliverySucceeded(run, jobs, sameWorkflow)) {
       throw new Error('Prior delivery is unverified');
     }
     stage = 'workspace manifests';
-    const current = manifestsAt(head);
+    const current = repository.manifestsAt(head);
     const oldGraphs = new Map();
     const decision = { platform: false, desk: false, assistant: false };
     for (const name of Object.keys(components)) {
@@ -282,20 +300,11 @@ export async function plan(
       if (!/^[0-9a-f]{40}$/.test(live.commit) || live.created >= previousCompletion) {
         throw new Error('Unverified live deployment');
       }
-      git('merge-base', '--is-ancestor', live.commit, head);
-      if (!oldGraphs.has(live.commit)) oldGraphs.set(live.commit, manifestsAt(live.commit));
+      if (!repository.isAncestor(live.commit, head)) throw new Error('Unrelated live deployment');
+      if (!oldGraphs.has(live.commit))
+        oldGraphs.set(live.commit, repository.manifestsAt(live.commit));
       stage = 'live ' + name + ' changes';
-      const paths = git(
-        'diff',
-        '--no-ext-diff',
-        '--no-renames',
-        '--name-only',
-        '-z',
-        live.commit,
-        head,
-      )
-        .split('\0')
-        .filter(Boolean);
+      const paths = repository.changedPaths(live.commit, head);
       decision[name] = affectedComponents(oldGraphs.get(live.commit), current, paths)[name];
     }
     return {

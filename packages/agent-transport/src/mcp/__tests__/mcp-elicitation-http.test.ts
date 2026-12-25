@@ -12,7 +12,12 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createMcpHttpHost, createMcpRemoteHttpHost } from '../mcp-http-host.js';
-import { ASK_TOOL, PERMISSION_TOOL, createPromptingSession } from './prompting-session.js';
+import {
+  ASK_TOOL,
+  PERMISSION_TOOL,
+  createPromptingSession,
+  firstToolCall,
+} from './prompting-session.js';
 
 import type { ElicitRequestFormParams, ElicitResult } from '@modelcontextprotocol/client';
 
@@ -159,7 +164,7 @@ describe('HTTP, 2026-07-28 era: a caller answers through input-required rounds',
     const foreign = fake.foreignTurn(gate);
 
     const call = client.callTool({ name: 'agent_submit', arguments: { prompt: 'ls' } });
-    await vi.waitFor(() => expect(fake.session.submit).toHaveBeenCalledOnce());
+    await fake.submitted;
     open();
 
     expect(await foreign).toBe(false);
@@ -221,7 +226,7 @@ describe('HTTP, 2026-07-28 era: a caller answers through input-required rounds',
       requestState?: string;
     };
     fake.settleClosed('p1');
-    await vi.waitFor(() => expect(fake.parkedIds()).toEqual([]));
+    await firstToolCall(fake);
 
     const retry = await client.callTool(
       {
@@ -250,7 +255,8 @@ describe('HTTP, 2026-07-28 era: a caller answers through input-required rounds',
     await served.stop();
 
     expect(signal?.aborted).toBe(true);
-    await vi.waitFor(() => expect(fake.parkedIds()).toEqual([]));
+    await expect(firstToolCall(fake)).resolves.toMatchObject({ success: false });
+    expect(fake.parkedIds()).toEqual([]);
   });
 });
 

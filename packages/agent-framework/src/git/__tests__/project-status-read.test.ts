@@ -1,8 +1,7 @@
 /**
  * The Project panel's git status against a REAL temporary repository: plain-word status
  * per file (never a raw XY code), added/removed counts, the non-repository case, and the file-count
- * cap. `HOME` is pointed at a temp dir (AGENTS.md: a test that runs git points `HOME` at a temp dir)
- * so no real user git config leaks in.
+ * cap.
  */
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,6 +10,7 @@ import { execFileSync } from 'node:child_process';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { hermeticGitEnv } from '../../testing/hermetic-git-env.js';
 import { createGitProcess } from '../node-git-process.js';
 import { MAX_STATUS_FILES, readProjectGitStatus } from '../project-status-read.js';
 
@@ -27,24 +27,20 @@ function tempDir(prefix: string): string {
   return dir;
 }
 
-function hermeticEnv(): NodeJS.ProcessEnv {
-  const home = tempDir('project-status-home-');
-  const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: home };
-  env.GIT_CONFIG_NOSYSTEM = '1';
-  env.GIT_CONFIG_GLOBAL = join(home, 'gitconfig');
-  writeFileSync(env.GIT_CONFIG_GLOBAL, '[commit]\n\tgpgsign = false\n');
-  return env;
-}
+const hermeticEnv = (): NodeJS.ProcessEnv => hermeticGitEnv(tempDir('project-status-home-'));
 
 function git(cwd: string, env: NodeJS.ProcessEnv, ...args: string[]): string {
-  return execFileSync('git', args, { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  return execFileSync('git', args, {
+    cwd,
+    env,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
 }
 
 function initRepo(env: NodeJS.ProcessEnv): string {
   const repo = tempDir('project-status-repo-');
-  git(repo, env, 'init', '-q', '-b', 'main');
-  git(repo, env, 'config', 'user.name', 'Status Test');
-  git(repo, env, 'config', 'user.email', 'status@example.com');
+  git(repo, env, 'init', '-q');
   return repo;
 }
 
@@ -64,7 +60,13 @@ describe('readProjectGitStatus', () => {
     const env = hermeticEnv();
     const repo = initRepo(env);
     const result = await readProjectGitStatus(port(env), repo);
-    expect(result).toMatchObject({ ok: true, repository: true, branch: 'main', unborn: true, files: [] });
+    expect(result).toMatchObject({
+      ok: true,
+      repository: true,
+      branch: 'main',
+      unborn: true,
+      files: [],
+    });
   });
 
   it('classifies Added, Modified, Deleted, Untracked with plain words and lines added/removed', async () => {
@@ -90,7 +92,12 @@ describe('readProjectGitStatus', () => {
     expect(result.unborn).toBe(false);
     const byPath = new Map(result.files.map((f) => [f.path, f]));
 
-    expect(byPath.get('a.txt')).toEqual({ path: 'a.txt', status: 'Modified', added: 2, removed: 1 });
+    expect(byPath.get('a.txt')).toEqual({
+      path: 'a.txt',
+      status: 'Modified',
+      added: 2,
+      removed: 1,
+    });
     expect(byPath.get('b.txt')).toMatchObject({ path: 'b.txt', status: 'Deleted' });
     expect(byPath.get('c.txt')).toEqual({ path: 'c.txt', status: 'Added', added: 2, removed: 0 });
     expect(byPath.get('d.txt')).toEqual({ path: 'd.txt', status: 'Untracked' });
@@ -153,7 +160,14 @@ describe('readProjectGitStatus', () => {
   });
 
   it('reports a real git failure (not the non-repository case) with a message', async () => {
-    const notGit: IGitProcessPort = { run: async () => ({ kind: 'exited', stdout: '', stderr: 'fatal: something else went wrong', exitCode: 128 }) };
+    const notGit: IGitProcessPort = {
+      run: async () => ({
+        kind: 'exited',
+        stdout: '',
+        stderr: 'fatal: something else went wrong',
+        exitCode: 128,
+      }),
+    };
     const result = await readProjectGitStatus(notGit, '/does-not-matter');
     expect(result).toMatchObject({ ok: false });
     if (result.ok) throw new Error('expected a failure');

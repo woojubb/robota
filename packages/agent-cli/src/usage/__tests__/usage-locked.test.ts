@@ -3,13 +3,13 @@
  * sessions only, so a report that stayed silent would read as the whole picture; and an export of
  * part of the sessions is refused the same way an export with unreadable records already is.
  */
-import { mkdtempSync, realpathSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createTestArtifactSealer } from '@robota-sdk/agent-core/testing';
 import { createNodeHostSessionStore } from '@robota-sdk/agent-framework/node';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   createPersonalUsageReporter,
@@ -20,6 +20,17 @@ import { executeUsageExportCommand } from '../usage-export-command.js';
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/session';
+
+const directories: string[] = [];
+function temporaryDirectory(prefix: string): string {
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  directories.push(directory);
+  return directory;
+}
+afterEach(() => {
+  for (const directory of directories.splice(0))
+    rmSync(directory, { recursive: true, force: true });
+});
 
 function record(id: string): IInteractiveSessionRecord {
   return {
@@ -34,7 +45,7 @@ function record(id: string): IInteractiveSessionRecord {
 
 function lockedStore(ids: readonly string[]) {
   const sealer = createTestArtifactSealer();
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'usage-locked-')));
+  const dir = temporaryDirectory('usage-locked-');
   const store = createNodeHostSessionStore(dir, { sealing: { sealer } });
   for (const id of ids) store.save(record(id));
   sealer.lock();
@@ -88,7 +99,7 @@ describe('usage with sealed sessions', () => {
   });
 
   it('says nothing extra when no session is locked', () => {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'usage-unlocked-')));
+    const dir = temporaryDirectory('usage-unlocked-');
     const store = createNodeHostSessionStore(dir, { sealing: 'plain' });
     store.save(record('sess_a'));
     const result = executeUsageCommand([], { userSessionStore: store }, 'test-product');
@@ -111,7 +122,7 @@ describe('usage with sealed sessions', () => {
 
 describe('usage with sessions sealed with keys this process does not have', () => {
   function noKeysStore(ids: readonly string[]) {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'usage-no-keys-')));
+    const dir = temporaryDirectory('usage-no-keys-');
     const writer = createNodeHostSessionStore(dir, {
       sealing: { sealer: createTestArtifactSealer() },
     });
@@ -151,7 +162,7 @@ describe('usage with sessions sealed with keys this process does not have', () =
 
 describe('the personal usage reporter a served runtime answers with', () => {
   it('counts the sealed sessions it could not include', () => {
-    const home = realpathSync(mkdtempSync(join(tmpdir(), 'usage-personal-')));
+    const home = temporaryDirectory('usage-personal-');
     const runtime = createTestProductRuntime('test-product', { HOME: home });
     const sessions = join(home, '.test-product', 'sessions');
     createNodeHostSessionStore(sessions, {
@@ -167,7 +178,7 @@ describe('the personal usage reporter a served runtime answers with', () => {
 
 describe('the stored-session usage reporter', () => {
   it('says a sealed session is locked instead of saying it cannot be analyzed', () => {
-    const home = realpathSync(mkdtempSync(join(tmpdir(), 'usage-reporter-')));
+    const home = temporaryDirectory('usage-reporter-');
     const runtime = createTestProductRuntime('test-product', { HOME: home });
     const sealer = createTestArtifactSealer();
     const sessions = join(home, '.test-product', 'sessions');

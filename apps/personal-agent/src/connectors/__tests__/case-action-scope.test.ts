@@ -21,6 +21,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { ConnectorBook, createFileConnectorStore } from '../book.js';
 import { createStateFiles } from '../../base/host/node/state-files.js';
+import { createLockWaits } from '../../testing/lock-waits.js';
 
 import { createCaseActionScope } from '../tool-scope.js';
 
@@ -679,7 +680,10 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
     'does not let a suspended holder overwrite a later block from another process',
     async () => {
       const root = directory();
-      const scope = createCaseActionScope(createStateFiles(join(root, 'scope')));
+      const waits = createLockWaits();
+      const scope = createCaseActionScope(
+        createStateFiles(join(root, 'scope'), { sleep: waits.sleep }),
+      );
       const storeDirectory = join(root, 'connectors');
       const book = new ConnectorBook({
         store: createFileConnectorStore(createStateFiles(storeDirectory)),
@@ -714,17 +718,15 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
       try {
         await message(child);
         child.kill('SIGSTOP');
-        let entered = false;
-        const blocking = scope.exclusive(async () => {
-          entered = true;
-          await book.decide(connector.id, 'send', 'blocked');
-        });
-        await new Promise((resolve) => setTimeout(resolve, 200));
-        expect(entered).toBe(false);
+        waits.hold();
+        const blocking = scope.exclusive(() => book.decide(connector.id, 'send', 'blocked'));
+        await waits.askedBy(blocking);
         const finished = message(child);
         child.kill('SIGCONT');
         child.send!('continue');
-        await Promise.all([finished, blocking]);
+        await finished;
+        waits.release();
+        await blocking;
         const updated = await book.existing(connector.id);
         expect(updated.decisions['send']).toBe('blocked');
         expect(updated.attention).toBe('Ask me about trips');
@@ -846,7 +848,8 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
 
   it('holds connector setting changes across processes', async () => {
     const root = directory();
-    const scope = createCaseActionScope(createStateFiles(root));
+    const waits = createLockWaits();
+    const scope = createCaseActionScope(createStateFiles(root, { sleep: waits.sleep }));
     const moduleUrl = new URL('../tool-scope.ts', import.meta.url).href;
     const program = `
       import { createCaseActionScope } from ${JSON.stringify(moduleUrl)};
@@ -867,16 +870,14 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
     );
     try {
       await message(child);
-      let entered = false;
-      const waiting = scope.exclusive(async () => {
-        entered = true;
-      });
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      expect(entered).toBe(false);
+      waits.hold();
+      const waiting = scope.exclusive(async () => 'entered');
+      await waits.askedBy(waiting);
       const released = message(child);
       child.send!('release');
-      await Promise.all([released, waiting]);
-      expect(entered).toBe(true);
+      await released;
+      waits.release();
+      expect(await waiting).toBe('entered');
     } finally {
       child.kill();
     }
@@ -888,7 +889,8 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
       const root = directory();
       const real = join(root, 'state');
       const alias = join(root, 'alias');
-      const scope = createCaseActionScope(createStateFiles(real));
+      const waits = createLockWaits();
+      const scope = createCaseActionScope(createStateFiles(real, { sleep: waits.sleep }));
       symlinkSync(real, alias, 'dir');
       const moduleUrl = new URL('../tool-scope.ts', import.meta.url).href;
       const program = `
@@ -908,16 +910,14 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
       );
       try {
         await message(child);
-        let entered = false;
-        const waiting = scope.exclusive(async () => {
-          entered = true;
-        });
-        await new Promise((resolve) => setTimeout(resolve, 100));
-        expect(entered).toBe(false);
+        waits.hold();
+        const waiting = scope.exclusive(async () => 'entered');
+        await waits.askedBy(waiting);
         const released = message(child);
         child.send!('release');
-        await Promise.all([released, waiting]);
-        expect(entered).toBe(true);
+        await released;
+        waits.release();
+        expect(await waiting).toBe('entered');
       } finally {
         child.kill();
       }

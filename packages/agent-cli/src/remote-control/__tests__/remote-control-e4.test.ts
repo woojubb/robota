@@ -67,30 +67,23 @@ interface ICreatedTransport {
   transport: IConfigurableTransport<IProtocolSession>;
 }
 
-/** Deterministically wait until the async reconnect-seed persist has landed (WebCrypto HKDF is not sync). */
-async function waitForSeed(store: ITrustedDeviceStore, deviceId: string): Promise<void> {
-  for (let i = 0; i < 100; i += 1) {
-    if (store.get(deviceId)?.reconnectSeed) return;
-    await new Promise((r) => setTimeout(r, 5));
-  }
-  throw new Error('reconnect seed was never persisted');
-}
-
-async function waitForReconnectRooms(created: ICreatedTransport[]): Promise<void> {
-  for (let i = 0; i < 100; i += 1) {
-    if (created.length === 3) return;
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-  throw new Error('reconnect rooms were not opened');
-}
-
-function memoryStore(): ITrustedDeviceStore {
+/** A store that also says when a device's reconnect seed lands: the derivation is detached. */
+function memoryStore(): ITrustedDeviceStore & { seeded(deviceId: string): Promise<void> } {
   const map = new Map<string, ITrustedDeviceRecord>();
+  const waiting = new Map<string, () => void>();
   return {
     list: () => [...map.values()],
     get: (id) => map.get(id),
-    upsert: (r) => void map.set(r.deviceId, r),
+    upsert: (r) => {
+      map.set(r.deviceId, r);
+      if (r.reconnectSeed) waiting.get(r.deviceId)?.();
+    },
     revoke: (id) => map.delete(id),
+    seeded: (deviceId) =>
+      new Promise((resolve) => {
+        if (map.get(deviceId)?.reconnectSeed) resolve();
+        else waiting.set(deviceId, resolve);
+      }),
   };
 }
 
@@ -134,6 +127,11 @@ function setup(
     getMessages: () => [],
   });
   const registry = realRegistry();
+  // Both settle from the controller's detached work: the second reconnect room, a failed start.
+  let openRooms: () => void = () => undefined;
+  const roomsOpened = new Promise<void>((resolve) => (openRooms = resolve));
+  let reportStartFailure: () => void = () => undefined;
+  const startFailed = new Promise<void>((resolve) => (reportStartFailure = resolve));
   const productRuntime = createTestRuntimeContext('/tmp/remote-control-e4-test');
   const controller = new RemoteControlController({
     productRuntime,
@@ -144,6 +142,7 @@ function setup(
     renderQr: () => Promise.resolve('[QR]'),
     trustedDeviceStore: store,
     loadHostIdentity: () => Promise.resolve(identity),
+    reportError: () => reportStartFailure(),
     createResumeBridge: () =>
       ({
         dispose: vi.fn(),
@@ -180,17 +179,29 @@ function setup(
         rendezvous: rendezvouses[rendezvouses.length - 1],
         transport,
       });
+      // The first pairing and then the two rooms of a drop.
+      if (created.length === 3) openRooms();
       return transport;
     },
   });
-  return { controller, created, rendezvouses, ceilings, session, registry, productRuntime };
+  return {
+    controller,
+    created,
+    rendezvouses,
+    ceilings,
+    session,
+    registry,
+    productRuntime,
+    roomsOpened,
+    startFailed,
+  };
 }
 
 describe('RemoteControlController reconnect', () => {
   it.each(['stop', 'pairing-failure', 'start-failure'] as const)(
     're-admits a fresh transport after %s without a duplicate registry entry',
     async (reason) => {
-      const { controller, created, registry } = setup(
+      const { controller, created, registry, startFailed } = setup(
         memoryStore(),
         await hostIdentity(),
         reason === 'start-failure',
@@ -198,7 +209,7 @@ describe('RemoteControlController reconnect', () => {
       await controller.enable();
       if (reason === 'stop') await controller.stop();
       else if (reason === 'pairing-failure') created[0].hooks.onPairingFailed();
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      else await startFailed;
 
       await controller.enable();
       expect(created).toHaveLength(2);
@@ -213,7 +224,7 @@ describe('RemoteControlController reconnect', () => {
 
   it('first pair persists the reconnect seed+counter; a drop re-arms the counter/counter+1 rooms', async () => {
     const store = memoryStore();
-    const { controller, created } = setup(store, await hostIdentity());
+    const { controller, created, roomsOpened } = setup(store, await hostIdentity());
     await controller.enable();
 
     // First-pair: enroll the device, then accept with a sessionKey → seed persisted.
@@ -221,7 +232,7 @@ describe('RemoteControlController reconnect', () => {
     reconnectCfg.onEnroll('dev-1', 'dev-spki');
     const sessionKey = generatePairingSecret().secret;
     created[0].hooks.onPaired({ sessionKey });
-    await waitForSeed(store, 'dev-1'); // let the async seed persist settle
+    await store.seeded('dev-1');
 
     const seed = await deriveReconnectSeed(cryptoContext, sessionKey);
     const record = store.get('dev-1');
@@ -231,7 +242,7 @@ describe('RemoteControlController reconnect', () => {
 
     // Drop the paired channel → the controller registers the two reconnect rooms (async HKDF derivations).
     created[0].hooks.onDropped?.();
-    await waitForReconnectRooms(created);
+    await roomsOpened;
     const reconnectRooms = created.slice(1).map((c) => c.rendezvous);
     expect(reconnectRooms).toContain(await deriveReconnectRendezvous(cryptoContext, seed, 0));
     expect(reconnectRooms).toContain(await deriveReconnectRendezvous(cryptoContext, seed, 1));
@@ -239,26 +250,27 @@ describe('RemoteControlController reconnect', () => {
 
   it('opens no reconnect room once secure mode is on, though the device paired before it', async () => {
     const store = memoryStore();
-    const { controller, created, productRuntime } = setup(store, await hostIdentity());
+    const { controller, created, productRuntime, roomsOpened } = setup(store, await hostIdentity());
     await controller.enable();
     (created[0].reconnect as { onEnroll: (id: string, spki: string) => void }).onEnroll(
       'dev-1',
       'dev-spki',
     );
     created[0].hooks.onPaired({ sessionKey: generatePairingSecret().secret });
-    await waitForSeed(store, 'dev-1');
+    await store.seeded('dev-1');
 
     overrideProductSecureMode(productRuntime, true);
     created[0].hooks.onDropped?.();
-    await waitForReconnectRooms(created);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await roomsOpened;
+    // Past a start deferred behind any await: microtasks all run before this turn.
+    await new Promise<void>((resolve) => setImmediate(resolve));
 
     for (const room of created.slice(1)) expect(room.transport.start).not.toHaveBeenCalled();
   });
 
   it('a confirmed reconnect advances the counter (resync-on-success) and promotes the winner', async () => {
     const store = memoryStore();
-    const { controller, created, ceilings } = setup(store, await hostIdentity());
+    const { controller, created, ceilings, roomsOpened } = setup(store, await hostIdentity());
     await controller.enable();
     (created[0].reconnect as { onEnroll: (id: string, spki: string) => void }).onEnroll(
       'dev-1',
@@ -266,10 +278,10 @@ describe('RemoteControlController reconnect', () => {
     );
     const sessionKey = generatePairingSecret().secret;
     created[0].hooks.onPaired({ sessionKey });
-    await waitForSeed(store, 'dev-1');
+    await store.seeded('dev-1');
 
     created[0].hooks.onDropped?.();
-    await waitForReconnectRooms(created);
+    await roomsOpened;
     const seed = (store.get('dev-1') as ITrustedDeviceRecord).reconnectSeed as string;
     // The device came back in the counter+1 room (it had advanced; host had not).
     const room1 = await deriveReconnectRendezvous(cryptoContext, seed, 1);
@@ -284,16 +296,16 @@ describe('RemoteControlController reconnect', () => {
 
   it('a trusted device returning to a reconnect room still needs the operator', async () => {
     const store = memoryStore();
-    const { controller, created } = setup(store, await hostIdentity());
+    const { controller, created, roomsOpened } = setup(store, await hostIdentity());
     await controller.enable();
     (created[0].reconnect as { onEnroll: (id: string, spki: string) => void }).onEnroll(
       'dev-1',
       'spki',
     );
     created[0].hooks.onPaired({ sessionKey: generatePairingSecret().secret });
-    await waitForSeed(store, 'dev-1');
+    await store.seeded('dev-1');
     created[0].hooks.onDropped?.();
-    await waitForReconnectRooms(created);
+    await roomsOpened;
 
     for (const room of created.slice(1)) {
       // No operator approver is configured in this setup, so nobody can say yes.
@@ -309,17 +321,17 @@ describe('RemoteControlController reconnect', () => {
 
   it('a drop leaves exactly one webrtc entry — candidates are not registered', async () => {
     const store = memoryStore();
-    const { controller, created, registry } = setup(store, await hostIdentity());
+    const { controller, created, registry, roomsOpened } = setup(store, await hostIdentity());
     await controller.enable();
     (created[0].reconnect as { onEnroll: (id: string, spki: string) => void }).onEnroll(
       'dev-1',
       'spki',
     );
     created[0].hooks.onPaired({ sessionKey: generatePairingSecret().secret });
-    await waitForSeed(store, 'dev-1');
+    await store.seeded('dev-1');
 
     created[0].hooks.onDropped?.();
-    await waitForReconnectRooms(created);
+    await roomsOpened;
 
     // A drop opens TWO reconnect rooms while the original entry is still present. Registering each
     // candidate threw `Duplicate transport name: webrtc` out of a callback nothing observed, so the
@@ -340,18 +352,18 @@ describe('RemoteControlController reconnect', () => {
 
   it('promotion swaps the registry entry to the winner, not the abandoned peer', async () => {
     const store = memoryStore();
-    const { controller, created, registry } = setup(store, await hostIdentity());
+    const { controller, created, registry, roomsOpened } = setup(store, await hostIdentity());
     await controller.enable();
     (created[0].reconnect as { onEnroll: (id: string, spki: string) => void }).onEnroll(
       'dev-1',
       'spki',
     );
     created[0].hooks.onPaired({ sessionKey: generatePairingSecret().secret });
-    await waitForSeed(store, 'dev-1');
+    await store.seeded('dev-1');
 
     const original = created[0].transport;
     created[0].hooks.onDropped?.();
-    await waitForReconnectRooms(created);
+    await roomsOpened;
     const seed = (store.get('dev-1') as ITrustedDeviceRecord).reconnectSeed as string;
     const room1 = await deriveReconnectRendezvous(cryptoContext, seed, 1);
     const winner = created.slice(1).find((c) => c.rendezvous === room1)!;
@@ -372,20 +384,20 @@ describe('RemoteControlController reconnect', () => {
 
   it('the reconnect-window ceiling frees the session when no device returns', async () => {
     const store = memoryStore();
-    const { controller, created, ceilings } = setup(store, await hostIdentity());
+    const { controller, created, ceilings, roomsOpened } = setup(store, await hostIdentity());
     await controller.enable();
     (created[0].reconnect as { onEnroll: (id: string, spki: string) => void }).onEnroll(
       'dev-1',
       'spki',
     );
     created[0].hooks.onPaired({ sessionKey: generatePairingSecret().secret });
-    await waitForSeed(store, 'dev-1');
+    await store.seeded('dev-1');
     created[0].hooks.onDropped?.();
-    await new Promise((r) => setTimeout(r, 25));
+    await roomsOpened;
+    expect(created).toHaveLength(3);
 
     expect(ceilings).toHaveLength(1);
     ceilings[0].cb(); // fire the ceiling — no device returned
-    await new Promise((r) => setTimeout(r, 0));
     expect(controller.getStatus()).toEqual({ state: 'off' });
     expect(
       (created[0].bridge as { dispose: ReturnType<typeof vi.fn> }).dispose,
@@ -420,7 +432,7 @@ describe('RemoteControlController reconnect', () => {
         'spki',
       );
       created[0].hooks.onPaired({ sessionKey: generatePairingSecret().secret });
-      await waitForSeed(store, 'dev-1');
+      await store.seeded('dev-1');
       created[0].hooks.onDropped?.();
       expect(ceilings).toHaveLength(1);
       expect(derivations).toHaveLength(2);

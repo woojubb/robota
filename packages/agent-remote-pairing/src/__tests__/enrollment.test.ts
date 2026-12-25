@@ -1,6 +1,6 @@
 import { createIdentityContext } from '../identity/crypto-context.js';
 const testIdentity = createIdentityContext('test-product');
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   generateDeviceKeyAgreementKeyPair,
@@ -31,6 +31,14 @@ const FP_E = 'BB:BB:BB:BB';
 const FP_R1 = 'C1:C1:C1:C1';
 const FP_R2 = 'C2:C2:C2:C2';
 
+// The deadline passes only when a case moves the clock, so real crypto never races it.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 async function refusal(promise: Promise<unknown>): Promise<EnrollmentError> {
   try {
     await promise;
@@ -52,7 +60,7 @@ interface ISide {
 type TTap = (from: TEnrollmentRole, frame: unknown) => unknown;
 
 /** Two sides wired to each other; `tap` sees (and may rewrite or hold) every frame in flight. */
-function run(joiner: ISide, existing: ISide, tap: TTap = (_from, frame) => frame, timeoutMs = 500) {
+function run(joiner: ISide, existing: ISide, tap: TTap = (_from, frame) => frame) {
   const sent: { joiner: TEnrollmentProofFrame[]; existing: TEnrollmentProofFrame[] } = {
     joiner: [],
     existing: [],
@@ -61,7 +69,6 @@ function run(joiner: ISide, existing: ISide, tap: TTap = (_from, frame) => frame
   let toJoiner: (frame: unknown) => void = () => undefined;
   const j = startEnrollmentProof(testIdentity, {
     ...joiner,
-    timeoutMs,
     send: (frame) => {
       sent.joiner.push(frame);
       const copy: unknown = JSON.parse(JSON.stringify(frame));
@@ -70,7 +77,6 @@ function run(joiner: ISide, existing: ISide, tap: TTap = (_from, frame) => frame
   });
   const e = startEnrollmentProof(testIdentity, {
     ...existing,
-    timeoutMs,
     send: (frame) => {
       sent.existing.push(frame);
       const copy: unknown = JSON.parse(JSON.stringify(frame));
@@ -197,7 +203,6 @@ describe('enrollment proof — knowledge of the code, bound to the negotiated ch
       material,
       localFingerprint: FP_E,
       remoteFingerprint: FP_J,
-      timeoutMs: 500,
       send: (frame) => {
         sent.push(frame);
         // A mirror: every frame comes straight back.
@@ -215,7 +220,6 @@ describe('enrollment proof — knowledge of the code, bound to the negotiated ch
       material,
       localFingerprint: FP_E,
       remoteFingerprint: FP_J,
-      timeoutMs: 500,
       send: () => undefined,
     });
     existing.onFrame({ t: 'en-request', name: 'x', signKey: 'x', kaKey: 'x', sig: 'x' });
@@ -232,6 +236,7 @@ describe('enrollment proof — knowledge of the code, bound to the negotiated ch
       timeoutMs: 50,
       send: () => undefined,
     });
+    vi.advanceTimersByTime(50);
     expect((await refusal(existing.result)).reason).toBe('timeout');
   });
 });

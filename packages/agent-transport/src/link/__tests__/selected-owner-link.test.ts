@@ -2,8 +2,8 @@ import { PassThrough, type Duplex } from 'node:stream';
 import { createRuntimeIdentity, startSpawnerExchange, type IOwnerHandover } from '@robota-sdk/agent-keyring';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { openSelectedOwnerLink, openSpawnerLink } from '../index.js';
-import { BINDING, connect, controlEndpoint, keyrings, listen, recordingRuntime } from './harness.js';
+import { openSelectedOwnerLink } from '../index.js';
+import { BINDING, connect, controlEndpoint, keyrings, listen, recordingRuntime, openSpawner, until } from './harness.js';
 
 let owner: IOwnerHandover;
 let stranger: IOwnerHandover;
@@ -18,7 +18,7 @@ describe('selected owner link', () => {
     const runtime = recordingRuntime(identity);
     const server = await listen(controlEndpoint(identity, runtime.admit));
     try {
-      const spawner = await openSpawnerLink(await connect(server.port), spawnerKey, instancePublicKey);
+      const spawner = await openSpawner(await connect(server.port), spawnerKey, instancePublicKey);
       await spawner.installTrustRoot(owner.certify(spawner.instancePublicKey, spawner.binding));
       spawner.close();
       const openStream = () => connect(server.port);
@@ -52,7 +52,7 @@ describe('selected owner link', () => {
     await expect(attempt).rejects.toThrow();
     const stream = new PassThrough();
     resolve(stream);
-    await vi.waitFor(() => expect(stream.destroyed).toBe(true));
+    await until(() => stream.destroyed);
   });
 
   it('closes a carrier when a handshake is aborted', async () => {

@@ -75,7 +75,9 @@ describe('IAgentDriver cross-fidelity', () => {
   it('the same scenario observes the recorded reply via the programmatic AND binary drivers', async () => {
     // In-process implementer.
     const scripted = createScriptedProvider([{ text: ANSWER }]);
-    const programmatic = createProgrammaticAgent({ host: testHost, provider: scripted.provider, cwd: progCwd });
+    const programmatic = createProgrammaticAgent({
+      host: testHost, provider: scripted.provider, cwd: progCwd, model: 'claude-test-model',
+    });
     const programmaticReply = await runScenario(programmatic);
 
     // Built-binary implementer (deterministic via --session-log).

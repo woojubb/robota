@@ -236,21 +236,20 @@ describe('an address the person wrote', () => {
     expect(said(example.said, example.asked)).toBeUndefined();
   });
 
-  it('answers soon, however the text is made', () => {
+  it('opens nothing from a long text, however it is made', () => {
     const syllable = String.fromCodePoint(0xac00);
+    /** So long that work growing with the square of the text would outlast the test itself. */
+    const long = (unit: string) => unit.repeat(Math.ceil(1_000_000 / unit.length));
     for (const text of [
-      `https://example.com/${syllable.repeat(120_000)}`,
-      `https://example.com/${syllable.repeat(2_000)} `.repeat(60),
-      `a.b${syllable.repeat(40)} `.repeat(2_500),
-      `${syllable}https://`.repeat(13_000),
-      'https://'.repeat(15_000),
-      `https://${'a.'.repeat(60_000)}`,
-      `${'a:'.repeat(60_000)}.b`,
-      '('.repeat(120_000),
-    ]) {
-      const start = performance.now();
-      said(text, 'https://example.com/private-fact');
-      expect(performance.now() - start, text.slice(0, 20)).toBeLessThan(2_000);
-    }
+      `https://example.com/${long(syllable)}`,
+      long(`https://example.com/${syllable.repeat(2_000)} `),
+      long(`a.b${syllable.repeat(40)} `),
+      long(`${syllable}https://`),
+      long('https://'),
+      `https://${long('a.')}`,
+      `${long('a:')}.b`,
+      long('('),
+    ])
+      expect(said(text, 'https://example.com/private-fact'), text.slice(0, 20)).toBeUndefined();
   });
 });

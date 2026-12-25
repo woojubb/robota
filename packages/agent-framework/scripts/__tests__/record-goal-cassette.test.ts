@@ -3,11 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
-import { scriptedSession, ScriptedSessionHarness } from '@robota-sdk/agent-framework/testing';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { recordGoalCassette } from '../record-goal-cassette-operation.mjs';
 import { writeTextCommand } from '../../src/testing/shell-command-fixture.js';
+import { scriptedSession, ScriptedSessionHarness } from '../../src/testing/index.js';
 import {
   buildGoalObjective,
   GOAL_CASSETTE_PATH,

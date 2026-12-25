@@ -26,6 +26,7 @@ import type { ISessionOptions } from '../session-types.js';
 
 const sessions: Session[] = [];
 afterEach(async () => {
+  vi.useRealTimers();
   await Promise.all(sessions.splice(0).map((session) => session.shutdown()));
 });
 
@@ -648,11 +649,23 @@ describe('managed Session turn', () => {
     });
 
     it('keeps the idle clock still while the prompt waits, however long the answer takes', async () => {
-      const handler = vi.fn(
-        () => new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 150)),
-      );
-      const f = fixture(runCall(), { ...ask, permissionHandler: handler, providerTimeout: 30 });
-      await expect(f.session.run('perform actions')).resolves.toBe('finished');
+      // The idle clock only: the journal compares records that carry real dates.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      let asked!: () => void;
+      const prompted = new Promise<void>((resolve) => (asked = resolve));
+      let answer!: (allowed: boolean) => void;
+      const answered = new Promise<boolean>((resolve) => (answer = resolve));
+      const handler = vi.fn(() => {
+        asked();
+        return answered;
+      });
+      const idleMs = 30;
+      const f = fixture(runCall(), { ...ask, permissionHandler: handler, providerTimeout: idleMs });
+      const running = f.session.run('perform actions');
+      await Promise.race([prompted, running]);
+      await vi.advanceTimersByTimeAsync(idleMs * 100);
+      answer(true);
+      await expect(running).resolves.toBe('finished');
       expect(f.effect).toHaveBeenCalledOnce();
     });
 

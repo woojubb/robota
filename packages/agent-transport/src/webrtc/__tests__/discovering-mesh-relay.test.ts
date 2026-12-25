@@ -1,9 +1,9 @@
 /**
- * The discovering relay on its own, over scripted endpoints: when a direct path is set aside, and for
- * how long.
+ * The discovering relay on its own, over scripted endpoints: when a direct path is set aside, for how
+ * long, and what closing waits for. Nothing here leaves the process, so time is the test's to move.
  */
 import type { IPairRendezvous } from '@robota-sdk/agent-remote-pairing';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DiscoveringMeshRelay } from '../discovering-mesh-relay.js';
 import type { IMeshCandidate, IMeshPeerRoute } from '../mesh-discovery.js';
@@ -17,9 +17,14 @@ const ENDPOINT: IMeshCandidate = { host: '10.0.0.9', port: 4242 };
 const ADMISSION_MS = 300;
 const RECHECK_MS = 1_000;
 
-const cleanups: (() => void)[] = [];
-afterEach(() => {
-  for (const cleanup of cleanups.splice(0).reverse()) cleanup();
+const cleanups: (() => unknown)[] = [];
+beforeEach(() => {
+  // Half past the hour: the relay redeclares its peers on the hour.
+  vi.useFakeTimers({ now: Date.UTC(2026, 0, 15, 12, 30) });
+});
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+  vi.useRealTimers();
 });
 
 const route: IMeshPeerRoute = {
@@ -130,36 +135,39 @@ const ice = {
   candidate: { candidate: 'c' },
 };
 
-function relayOver(connect: (candidate: IMeshCandidate) => IWebSocketLike, now: () => number) {
+function relayOver(
+  connect: (candidate: IMeshCandidate) => IWebSocketLike,
+  endpoint: IMeshLanListener = listener,
+) {
   const relay = recordingRelay();
   const discovering = new DiscoveringMeshRelay({
     relay,
-    listener,
+    listener: endpoint,
     sources: [{ candidates: () => Promise.resolve([ENDPOINT]) }],
     connect,
     admissionTimeoutMs: ADMISSION_MS,
     relayRecheckMs: RECHECK_MS,
-    now,
   });
   cleanups.push(() => discovering.close());
   discovering.declarePeers([route]);
   return { relay, discovering };
 }
 
-const settle = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+/** Let `ms` pass, and everything already under way run its course. */
+const pass = (ms = 0): Promise<unknown> => vi.advanceTimersByTimeAsync(ms);
 
 describe('the admission deadline of a direct path', () => {
   it('is not started by signals that trail an admitted attempt', async () => {
     const { endpoint, connect } = holdingEndpoint();
-    const { relay, discovering } = relayOver(connect, Date.now);
+    const { relay, discovering } = relayOver(connect);
     discovering.send(route.outbound, hello);
-    await vi.waitFor(() => expect(endpoint.signals).toEqual([hello]));
+    await pass();
     discovering.send(route.outbound, offer);
     discovering.confirmPeer(route.deviceId);
 
     // The admitted attempt's last candidates go out after the admission.
     discovering.send(route.outbound, ice);
-    await settle(ADMISSION_MS * 2);
+    await pass(ADMISSION_MS * 2);
     discovering.send(route.outbound, ice);
 
     expect(endpoint.signals).toEqual([hello, offer, ice, ice]);
@@ -169,13 +177,17 @@ describe('the admission deadline of a direct path', () => {
 
   it('is started by a new attempt after an admission, and sets the endpoint aside when it lapses', async () => {
     const { endpoint, connect } = holdingEndpoint();
-    const { relay, discovering } = relayOver(connect, Date.now);
+    const { relay, discovering } = relayOver(connect);
     discovering.send(route.outbound, hello);
-    await vi.waitFor(() => expect(endpoint.signals).toEqual([hello]));
+    await pass();
+    expect(endpoint.signals).toEqual([hello]);
     discovering.confirmPeer(route.deviceId);
 
     discovering.send(route.outbound, offer);
-    await vi.waitFor(() => expect(endpoint.closed).toBe(1));
+    await pass(ADMISSION_MS - 1);
+    expect(endpoint.closed).toBe(0);
+    await pass(1);
+    expect(endpoint.closed).toBe(1);
     discovering.send(route.outbound, hello);
     expect(relay.sent).toEqual([hello]);
   });
@@ -183,52 +195,82 @@ describe('the admission deadline of a direct path', () => {
 
 describe('an endpoint that keeps failing', () => {
   it('is set aside for longer each time, rather than probed again every cycle', async () => {
-    let now = Date.now();
     const { endpoint, connect } = holdingEndpoint();
-    const { relay, discovering } = relayOver(connect, () => now);
+    const { relay, discovering } = relayOver(connect);
 
     const failOnce = async (probes: number): Promise<void> => {
       discovering.send(route.outbound, hello);
-      await vi.waitFor(() => expect(endpoint.probes).toBe(probes));
-      await vi.waitFor(() => expect(endpoint.closed).toBe(probes));
+      await pass(ADMISSION_MS);
+      expect(endpoint.probes).toBe(probes);
+      expect(endpoint.closed).toBe(probes);
     };
     await failOnce(1);
     // The relay carries the pair until the recheck; then the endpoint is tried again, and fails again.
-    now += RECHECK_MS + 1;
+    await pass(RECHECK_MS);
     await failOnce(2);
 
     // One recheck later it is still set aside: the relay carries the pair without a probe.
-    now += RECHECK_MS + 1;
-    relay.sent.length = 0;
+    await pass(RECHECK_MS);
     discovering.send(route.outbound, hello);
-    await vi.waitFor(() => expect(relay.sent).toEqual([hello]));
+    await pass();
+    expect(relay.sent).toEqual([hello]);
     expect(endpoint.probes).toBe(2);
 
     // Twice as long, and it is tried again.
-    now += RECHECK_MS + 1;
+    await pass(RECHECK_MS);
     discovering.send(route.outbound, hello);
-    await vi.waitFor(() => expect(endpoint.probes).toBe(3));
+    await pass();
+    expect(endpoint.probes).toBe(3);
   });
 
   it('is trusted afresh once it carries an admission', async () => {
-    let now = Date.now();
     const { endpoint, connect } = holdingEndpoint();
-    const { discovering } = relayOver(connect, () => now);
+    const { discovering } = relayOver(connect);
 
     for (let failures = 1; failures <= 3; failures += 1) {
       discovering.send(route.outbound, hello);
-      await vi.waitFor(() => expect(endpoint.closed).toBe(failures));
-      now += RECHECK_MS * 2 ** failures + 1;
+      await pass(ADMISSION_MS);
+      expect(endpoint.closed).toBe(failures);
+      await pass(RECHECK_MS * 2 ** (failures - 1));
     }
     discovering.send(route.outbound, hello);
-    await vi.waitFor(() => expect(endpoint.probes).toBe(4));
+    await pass();
+    expect(endpoint.probes).toBe(4);
     discovering.confirmPeer(route.deviceId);
-    endpoint.signals.length = 0;
     // A later failure starts the backoff over: one recheck period, not eight.
     discovering.send(route.outbound, offer);
-    await vi.waitFor(() => expect(endpoint.closed).toBe(4));
-    now += RECHECK_MS + 1;
+    await pass(ADMISSION_MS);
+    expect(endpoint.closed).toBe(4);
+    await pass(RECHECK_MS);
     discovering.send(route.outbound, hello);
-    await vi.waitFor(() => expect(endpoint.probes).toBe(5));
+    await pass();
+    expect(endpoint.probes).toBe(5);
+  });
+});
+
+describe('closing the relay', () => {
+  it('waits for its endpoint to have closed, whichever call asks', async () => {
+    const order: string[] = [];
+    let endpointClosed = (): void => undefined;
+    const { discovering } = relayOver(holdingEndpoint().connect, {
+      ...listener,
+      close: () => new Promise((resolve) => (endpointClosed = resolve)),
+    });
+    const closing = [discovering.close(), discovering.close()].map((close) =>
+      close.then(() => order.push('relay')),
+    );
+    await pass();
+    order.push('endpoint');
+    endpointClosed();
+    await Promise.all(closing);
+    expect(order).toEqual(['endpoint', 'relay', 'relay']);
+  });
+
+  it('settles when its endpoint cannot be closed', async () => {
+    const { discovering } = relayOver(holdingEndpoint().connect, {
+      ...listener,
+      close: () => Promise.reject(new Error('not running')),
+    });
+    await expect(discovering.close()).resolves.toBeUndefined();
   });
 });

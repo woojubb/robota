@@ -343,6 +343,9 @@ export class WsTransport implements IConfigurableTransport<IProtocolSession>, IP
               wss.close(() => {
                 clearTimeout(deadline);
                 httpServer.close(() => res());
+                // What is left never became a WebSocket, a client that connected and said nothing
+                // for one, and the server would wait for it without end.
+                httpServer.closeAllConnections();
               });
             }),
         });

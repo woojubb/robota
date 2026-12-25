@@ -2,7 +2,7 @@ import { runProcessEndNow } from '@robota-sdk/agent-core/node';
 
 import { areTuiProcessGuardsActive, classifyUncaughtException } from './process-guards.js';
 
-let installed = false;
+let uninstall: (() => void) | undefined;
 let diagnosticName = 'CLI';
 
 export function formatCliImeHint(cliName: string): string {
@@ -13,12 +13,14 @@ export function formatCliImeHint(cliName: string): string {
   );
 }
 
-/** One process policy; interactive guards own TUI errors, while headless crashes fail fast. */
-export function installCliCrashPolicy(cliName: string): void {
+/**
+ * One process policy; interactive guards own TUI errors, while headless crashes fail fast.
+ * Returns what removes the policy.
+ */
+export function installCliCrashPolicy(cliName: string): () => void {
   diagnosticName = cliName;
-  if (installed) return;
-  installed = true;
-  process.on('uncaughtException', (error) => {
+  if (uninstall !== undefined) return uninstall;
+  const onException = (error: Error): void => {
     const decision = classifyUncaughtException(error, areTuiProcessGuardsActive());
     if (decision === 'ime-hint') {
       process.stderr.write(formatCliImeHint(diagnosticName));
@@ -30,5 +32,14 @@ export function installCliCrashPolicy(cliName: string): void {
     // ended, here; the exit code stays the fatal-handler one.
     runProcessEndNow();
     throw error;
-  });
+  };
+  process.on('uncaughtException', onException);
+  const remove = (): void => {
+    // A later installation is not this disposer's to undo.
+    if (uninstall !== remove) return;
+    process.off('uncaughtException', onException);
+    uninstall = undefined;
+  };
+  uninstall = remove;
+  return remove;
 }

@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { NO_DEADLINE } from './grep-timers.js';
+
 const statCallCount = vi.hoisted(() => ({ count: 0 }));
 
 // `vi.spyOn` cannot redefine a non-configurable ESM named export (node:fs/promises), so the walk's
@@ -80,7 +82,7 @@ describe('Grep tool surfaces enumeration truncation', () => {
         truncated: true,
       });
 
-      const tool = createGrepTool({ cwd: root });
+      const tool = createGrepTool({ cwd: root, timers: NO_DEADLINE });
       const wrapper = await tool.execute({ pattern: 'nothing', path: root, outputMode: 'content' });
       const data = (wrapper as { data: unknown }).data;
       const parsed = (typeof data === 'string' ? JSON.parse(data) : data) as {

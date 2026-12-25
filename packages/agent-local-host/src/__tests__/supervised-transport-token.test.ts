@@ -1,3 +1,4 @@
+// @runs-on win32 (and Linux): process start, pipes and ownership differ by platform.
 import { spawn } from 'node:child_process';
 import { closeSync, mkdtempSync, openSync, readSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -134,8 +135,7 @@ describe('supervised transport token pipe', () => {
           pipe.end(TOKEN);
         },
       );
-      expect(run.stderr).toBe('');
-      expect(run.code).toBe(0);
+      expect(run.code, run.stderr).toBe(0);
       const { resolved, realPath } = JSON.parse(run.stdout) as { resolved: string; realPath: string };
       expect(resolved).toBe(realPath);
     },

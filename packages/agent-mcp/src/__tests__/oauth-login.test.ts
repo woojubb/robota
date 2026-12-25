@@ -9,7 +9,7 @@ import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { MCPOAuthError } from '../client/oauth/errors.js';
 import { runMCPOAuthLogin } from '../client/oauth/login.js';
@@ -25,12 +25,15 @@ import {
   SECRET_DESCRIPTION,
   createFakeOAuthServer,
 } from './fixtures/fake-oauth-server.js';
+import { createFakeCallbackListener } from './fixtures/fake-callback-listener.js';
+import { HANG_ONLY_MS } from './fixtures/session-timeouts.js';
 
 import type { IMCPOAuthConfig } from '../definition/types.js';
 import type { IFakeOAuthServer } from './fixtures/fake-oauth-server.js';
 
 const directories: string[] = [];
 afterEach(() => {
+  vi.useRealTimers();
   for (const directory of directories.splice(0))
     rmSync(directory, { recursive: true, force: true });
 });
@@ -68,6 +71,14 @@ function rawRequest(
   });
 }
 
+/** Whether a redirect is accepted there. Once a listener has closed, its port may be anybody's. */
+function signsIn(url: string): Promise<boolean> {
+  return rawRequest(url).then(
+    (page) => page.body.includes('Signed in'),
+    () => false,
+  );
+}
+
 function fixedOpened(opened: readonly URL[]): URL {
   const authorization = opened[0];
   if (authorization === undefined) throw new Error('the authorization page was not shown first');
@@ -82,6 +93,8 @@ function login(
     clientMetadataUrl?: string;
     browse?: (url: URL) => URL;
     directory?: string;
+    /** Listen on a real loopback port the system picks, and let the browser reach it there. */
+    loopback?: boolean;
   } = {},
 ) {
   const directory = options.directory ?? temporaryDirectory();
@@ -89,6 +102,7 @@ function login(
   const opened: URL[] = [];
   const fileLock = createFileOAuthRefreshLock(directory);
   const locked: string[] = [];
+  const listener = createFakeCallbackListener();
   const result = runMCPOAuthLogin({
     clientName: 'Test Client',
     lock: {
@@ -105,17 +119,17 @@ function login(
       ? {}
       : { clientMetadataUrl: options.clientMetadataUrl }),
     store,
-    callbackListener: loopbackOAuthCallbackListener,
+    callbackListener: options.loopback ? loopbackOAuthCallbackListener : listener,
     network: createNodeOAuthNetwork({ fetch: server.fetch, lookup: server.lookup }),
-    callbackTimeoutMs: 5_000,
     openBrowser: async (url) => {
       opened.push(url);
       const redirect = (options.browse ?? server.approve)(url);
       // The browser follows the redirect on its own; the sign-in does not wait on it.
-      void rawRequest(redirect.href).catch(() => undefined);
+      if (options.loopback) void rawRequest(redirect.href).catch(() => undefined);
+      else listener.follow(redirect);
     },
   });
-  return { result, store, opened, directory, locked };
+  return { result, store, opened, directory, locked, listener };
 }
 
 async function failure(promise: Promise<unknown>): Promise<MCPOAuthError> {
@@ -147,7 +161,7 @@ describe('OAuth sign-in', () => {
 
   it('registers, authorizes with PKCE, state and resource, and stores a bearer credential', async () => {
     const server = createFakeOAuthServer();
-    const { result, store, opened, directory, locked } = login(server);
+    const { result, store, opened, directory, locked } = login(server, { loopback: true });
     await expect(result).resolves.toMatchObject({ issuer: AS_URL });
     // Stored under the refresh lock, so a refresh in flight cannot overwrite the new sign-in.
     expect(locked).toEqual([MCP_URL]);
@@ -255,13 +269,13 @@ describe('OAuth sign-in', () => {
 
   it('uses a pre-registered client on its fixed port, and keeps its secret with the tokens', async () => {
     const server = createFakeOAuthServer();
-    const port = 40_000 + Math.floor(Math.random() * 20_000);
-    const { result, store, opened } = login(server, {
-      config: { clientId: 'agent-test-cli', callbackPort: port },
+    const { result, store, opened, listener } = login(server, {
+      config: { clientId: 'agent-test-cli', callbackPort: 41_234 },
       clientSecret: 'client-secret-value',
     });
     await result;
-    expect(opened[0]!.searchParams.get('redirect_uri')).toBe(`http://127.0.0.1:${port}/callback`);
+    expect(listener.events[0]).toBe('listen 41234');
+    expect(opened[0]!.searchParams.get('redirect_uri')).toBe('http://127.0.0.1:41234/callback');
     expect(server.requests.some((request) => request.url.endsWith('/register'))).toBe(false);
     const token = server.requests.find((request) => request.url.endsWith('/token'))!;
     expect(token.headers.get('authorization')).toMatch(/^Basic /);
@@ -322,9 +336,10 @@ describe('OAuth sign-in', () => {
     await expect(login(server).result).resolves.toMatchObject({ issuer: AS_URL });
   });
 
-  it('counts the time limit from when the authorization page was handed over', async () => {
+  it('starts to wait for the redirect only when the authorization page was handed over', async () => {
     const server = createFakeOAuthServer();
     const directory = temporaryDirectory();
+    const listener = createFakeCallbackListener();
     const result = runMCPOAuthLogin({
       clientName: 'Test Client',
       securityIdentity: 'identity-1',
@@ -332,17 +347,17 @@ describe('OAuth sign-in', () => {
       config: {},
       store: createFileOAuthCredentialStore(directory),
       lock: createFileOAuthRefreshLock(directory),
-      callbackListener: loopbackOAuthCallbackListener,
+      callbackListener: listener,
       network: createNodeOAuthNetwork({ fetch: server.fetch, lookup: server.lookup }),
-      callbackTimeoutMs: 150,
       openBrowser: async (url) => {
-        // The user took longer than the whole limit to answer before the browser opened.
-        await new Promise((resolve) => setTimeout(resolve, 300));
-        const redirect = server.approve(url);
-        setTimeout(() => void rawRequest(redirect.href).catch(() => undefined), 50);
+        // The user takes a moment to answer before the browser opens.
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        listener.events.push('page handed over');
+        listener.follow(server.approve(url));
       },
     });
     await expect(result).resolves.toMatchObject({ issuer: AS_URL });
+    expect(listener.events).toEqual(['listen', 'page handed over', 'wait', 'closed']);
   });
 
   it('never follows a redirect from the token endpoint', async () => {
@@ -378,7 +393,7 @@ describe('OAuth sign-in', () => {
 });
 
 describe('how the client is registered', () => {
-  const randomPort = (): number => 40_000 + Math.floor(Math.random() * 20_000);
+  const port = 41_234;
   const redirectOn = (port: number): string => `http://127.0.0.1:${port}/callback`;
   const documentFor = (redirects: unknown, clientId: string = CLIENT_DOCUMENT_URL) => ({
     client_id: clientId,
@@ -443,7 +458,6 @@ describe('how the client is registered', () => {
   });
 
   it('uses the host’s client metadata document instead of registering, when the server takes one that lists this redirect', async () => {
-    const port = randomPort();
     const server = createFakeOAuthServer();
     server.overrides.clientDocuments = true;
     server.overrides.clientDocument = documentFor([redirectOn(port)]);
@@ -460,7 +474,6 @@ describe('how the client is registered', () => {
   });
 
   it('does not look at the document when the server does not take one, and registers', async () => {
-    const port = randomPort();
     const server = createFakeOAuthServer();
     server.overrides.clientDocument = documentFor([redirectOn(port)]);
     const { result, opened } = login(server, {
@@ -474,7 +487,6 @@ describe('how the client is registered', () => {
   });
 
   it('prefers a client the person registered over the document, and reads no document', async () => {
-    const port = randomPort();
     const server = createFakeOAuthServer();
     server.overrides.clientDocuments = true;
     server.overrides.clientDocument = documentFor([redirectOn(port)]);
@@ -581,7 +593,7 @@ describe('OAuth callback listener', () => {
       expect(accepted.body).not.toContain('the-code');
       await expect(callback.wait()).resolves.toEqual({ code: 'the-code', iss: 'x' });
       // Single use: the listener is gone once it has answered.
-      await expect(rawRequest(`${base}?code=again&state=expected-state`)).rejects.toThrow();
+      expect(await signsIn(`${base}?code=again&state=expected-state`)).toBe(false);
     } finally {
       await callback.close();
     }
@@ -600,10 +612,26 @@ describe('OAuth callback listener', () => {
   });
 
   it('gives up after its time limit', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const callback = await startOAuthCallbackServer({ expectedState: 's', timeoutMs: 30 });
-    const error = await callback.wait().catch((caught: unknown) => caught);
-    expect(error).toMatchObject({ reason: 'callback-timeout' });
-    await expect(rawRequest(`${callback.redirectUri}?state=s&code=c`)).rejects.toThrow();
+    const waited = callback.wait().catch((caught: unknown) => caught);
+    vi.advanceTimersByTime(30);
+    expect(await waited).toMatchObject({ reason: 'callback-timeout' });
+    expect(await signsIn(`${callback.redirectUri}?state=s&code=c`)).toBe(false);
+  });
+
+  it('counts its time limit from the first wait, not from when it starts to listen', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const callback = await startOAuthCallbackServer({ expectedState: 's', timeoutMs: 30 });
+    vi.advanceTimersByTime(HANG_ONLY_MS);
+    const waited = callback.wait();
+    expect(await signsIn(`${callback.redirectUri}?state=s&code=c`)).toBe(true);
+    await expect(waited).resolves.toEqual({ code: 'c' });
+  });
+
+  it('names a loopback port for a redirect nobody listens for', async () => {
+    const port = await loopbackOAuthCallbackListener.freePort();
+    expect(Number.isInteger(port) && port > 0 && port < 65_536).toBe(true);
   });
 
   it('refuses a port it cannot listen on', async () => {

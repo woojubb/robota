@@ -6,10 +6,8 @@
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 
 import { writeOwnerOnlyFile } from '@robota-sdk/agent-core/node';
 import { createTestArtifactSealer } from '@robota-sdk/agent-core/testing';
@@ -63,20 +61,25 @@ describe('a forced release while a save replaces the record', () => {
   it('is refused to a second OS process, which is told who holds the session', () => {
     const root = mkdtempSync(join(tmpdir(), 'session-forced-release-'));
     roots.push(root);
-    const markersModule = pathToFileURL(
-      createRequire(import.meta.url).resolve('@robota-sdk/agent-os/node-lock'),
-    ).href;
     const script = [
-      `import lock from ${JSON.stringify(markersModule)};`,
-      `const removal = lock.createProcessMarkers(process.argv[1]).remove(${JSON.stringify(ID)}, { force: true });`,
+      "import { createProcessMarkers } from '@robota-sdk/agent-os/node-lock';",
+      `const removal = createProcessMarkers(process.argv[1]).remove(${JSON.stringify(ID)}, { force: true });`,
       'console.log(JSON.stringify(removal));',
     ].join('\n');
     let removal: TProcessMarkerRemoveResult | undefined;
     const store = storeWritingSlowly(root, 'plain', () => {
       const run = spawnSync(
         process.execPath,
-        ['--input-type=module', '-e', script, join(root, 'claims')],
-        { encoding: 'utf8', timeout: 20_000 },
+        [
+          '--conditions=source',
+          '--import',
+          'tsx',
+          '--input-type=module',
+          '-e',
+          script,
+          join(root, 'claims'),
+        ],
+        { cwd: import.meta.dirname, encoding: 'utf8', timeout: 20_000 },
       );
       expect(run.status, run.stderr).toBe(0);
       removal = JSON.parse(run.stdout) as TProcessMarkerRemoveResult;

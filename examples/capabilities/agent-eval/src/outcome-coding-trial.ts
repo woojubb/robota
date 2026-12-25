@@ -149,7 +149,7 @@ export interface IWorkerProcess {
   readonly stdin: Writable;
   readonly stdout: Readable;
   readonly stderr: Readable;
-  /** Resolves when the process has exited. */
+  /** Resolves when the process has exited and its stdout and stderr have ended. */
   readonly exited: Promise<number | null>;
   /** Stops the worker and anything it started. */
   kill(): void;
@@ -486,8 +486,7 @@ export async function runTrial(spec: ITrialSpec): Promise<ITrialRecord> {
       readBoundedLines(worker.stderr, STDERR_LINE_LIMIT, noteDiagnostic, () =>
         noteDiagnostic('worker diagnostic line exceeded the bound; dropped'),
       );
-      // Output already written may still be queued when the exit is reported.
-      void worker.exited.then(() => setTimeout(() => finish(undefined), 100));
+      void worker.exited.then(() => finish(undefined));
       worker.stdin.write(encodeHostLine(init));
     });
     // The result is in; whatever the worker still runs is stopped before the tree is observed.

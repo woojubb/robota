@@ -1,4 +1,5 @@
 import { request as httpRequest } from 'node:http';
+import { Server } from 'node:net';
 
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { createTestInteractiveSession } from '@robota-sdk/agent-interface/session/testing';
@@ -88,7 +89,12 @@ describe('loopback MCP HTTP host', () => {
 
   it('refuses non-loopback binding before listening', () => {
     expect(() =>
-      createMcpHttpHost({ name: 'fixture-agent', version: '1', session: fixture(), host: '0.0.0.0' }),
+      createMcpHttpHost({
+        name: 'fixture-agent',
+        version: '1',
+        session: fixture(),
+        host: '0.0.0.0',
+      }),
     ).toThrow(/loopback/);
   });
 
@@ -114,12 +120,12 @@ describe('loopback MCP HTTP host', () => {
 
   it('aborts a modern in-flight runtime call when its client disconnects', async () => {
     const session = fixture();
-    let runtimeSignal: AbortSignal | undefined;
+    const running = Promise.withResolvers<void>();
+    const aborted = Promise.withResolvers<void>();
     session.invokeRuntimeTool.mockImplementation(async (_name, _parameters, options) => {
-      runtimeSignal = options.signal;
-      await new Promise<void>((resolve) =>
-        options.signal.addEventListener('abort', resolve, { once: true }),
-      );
+      options.signal.addEventListener('abort', () => aborted.resolve(), { once: true });
+      running.resolve();
+      await aborted.promise;
       return { success: false, error: 'cancelled' };
     });
     const host = createMcpHttpHost({ name: 'fixture-agent', version: '1', session });
@@ -131,10 +137,10 @@ describe('loopback MCP HTTP host', () => {
         { name: schema.name, arguments: {} },
         { signal: controller.signal },
       );
-      await vi.waitFor(() => expect(runtimeSignal).toBeDefined());
+      await running.promise;
       controller.abort();
       await expect(call).rejects.toThrow();
-      await vi.waitFor(() => expect(runtimeSignal?.aborted).toBe(true));
+      await expect(aborted.promise).resolves.toBeUndefined();
     } finally {
       await client.close();
       await host.stop();
@@ -143,30 +149,35 @@ describe('loopback MCP HTTP host', () => {
 
   it('does not open a listener after stop wins pending catalog validation', async () => {
     const session = fixture();
-    let release: (() => void) | undefined;
-    session.listRuntimeTools.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          release = () => resolve([schema]);
-        }),
-    );
+    const validating = Promise.withResolvers<void>();
+    const catalog = Promise.withResolvers<(typeof schema)[]>();
+    session.listRuntimeTools.mockImplementation(() => {
+      validating.resolve();
+      return catalog.promise;
+    });
     const host = createMcpHttpHost({ name: 'fixture-agent', version: '1', session });
     const start = host.start();
-    await vi.waitFor(() => expect(release).toBeDefined());
+    await validating.promise;
     await host.stop();
-    release?.();
+    catalog.resolve([schema]);
     await expect(start).rejects.toThrow(/stopped/);
     await expect(host.waitForClose()).resolves.toBeUndefined();
   });
 
   it('admits only one concurrent start, leaving no hidden listener after stop', async () => {
-    const session = fixture();
-    const host = createMcpHttpHost({ name: 'fixture-agent', version: '1', session });
-    const first = host.start();
-    await expect(host.start()).rejects.toThrow(/already started/);
-    const endpoint = await first;
-    await host.stop();
-    await expect(host.waitForClose()).resolves.toBeUndefined();
-    await expect(fetch(endpoint.url)).rejects.toThrow();
+    const listen = vi.spyOn(Server.prototype, 'listen');
+    try {
+      const session = fixture();
+      const host = createMcpHttpHost({ name: 'fixture-agent', version: '1', session });
+      const first = host.start();
+      await expect(host.start()).rejects.toThrow(/already started/);
+      await first;
+      await host.stop();
+      await expect(host.waitForClose()).resolves.toBeUndefined();
+      const servers = listen.mock.contexts as Server[];
+      expect(servers.map((server) => server.listening)).toEqual([false]);
+    } finally {
+      listen.mockRestore();
+    }
   });
 });

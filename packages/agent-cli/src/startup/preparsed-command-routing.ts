@@ -490,9 +490,9 @@ export async function runPreparsedCliCommand(
             productRuntime, env: supervisedEnv(targetCwd), ...(restricted ? { restricted: true } : {}),
           })).id;
         }
-        return launchSupervisedSession(targetCwd, {
+        return (await launchSupervisedSession(targetCwd, {
           productRuntime, env: supervisedEnv(targetCwd), ...(restricted ? { restricted: true } : {}),
-        });
+        })).id;
       },
     });
     return true;
@@ -763,7 +763,7 @@ export async function runPreparsedCliCommand(
           }).settingsSources,
         );
       }
-      const id = await launchSupervisedSession(cwd, {
+      const { id } = await launchSupervisedSession(cwd, {
         productRuntime,
         env: supervisedEnv(),
         ...(start.name !== undefined ? { name: start.name } : {}),

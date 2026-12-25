@@ -11,6 +11,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { KeyHolder, SECURE_SURFACES } from '@robota-sdk/agent-local-host';
 import { createMemoryKeyringStore } from '../../secure/__tests__/helpers.js';
 
+import { unlessEnded } from '../../__tests__/helpers/unless-ended.js';
+
 import type { IAIProvider } from '@robota-sdk/agent-core';
 import type { IServeModeOptions } from '../serve-mode.js';
 
@@ -67,7 +69,9 @@ vi.mock('@robota-sdk/agent-local-host', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@robota-sdk/agent-local-host')>()),
   SecureWorkspaceRootFence: class {
     assertCurrent() {}
-    proof() { return { tag: 'test-root', generation: 1, trustTag: 'untrusted' }; }
+    proof() {
+      return { tag: 'test-root', generation: 1, trustTag: 'untrusted' };
+    }
     close() {}
   },
 }));
@@ -76,22 +80,38 @@ const { runServeMode } = await import('../serve-mode.js');
 
 const realSend = process.send;
 let sent: Array<{ kind: string }> = [];
+/**
+ * Resolves once the runtime has told its launcher that startup is acknowledged and has finished
+ * starting: what follows that message runs on microtasks, which all run before an immediate.
+ */
+let acknowledged: Promise<void>;
 /** What the readiness exchange registered on `process`, kept apart from the test runner's own listeners. */
 const messageListeners = new Set<(message: unknown) => void>();
 
 beforeEach(() => {
+  hosts.length = 0;
+  controls.length = 0;
+  startedHosts.mockClear();
   sent = [];
+  let announceAcknowledged!: () => void;
+  acknowledged = new Promise<void>((resolve) => (announceAcknowledged = resolve));
   messageListeners.clear();
   const originalOn = process.on.bind(process);
   const originalOff = process.off.bind(process);
-  vi.spyOn(process, 'on').mockImplementation(((event: string, listener: (...args: unknown[]) => void) => {
+  vi.spyOn(process, 'on').mockImplementation(((
+    event: string,
+    listener: (...args: unknown[]) => void,
+  ) => {
     if (event === 'message') {
       messageListeners.add(listener);
       return process;
     }
     return originalOn(event, listener);
   }) as typeof process.on);
-  vi.spyOn(process, 'off').mockImplementation(((event: string, listener: (...args: unknown[]) => void) => {
+  vi.spyOn(process, 'off').mockImplementation(((
+    event: string,
+    listener: (...args: unknown[]) => void,
+  ) => {
     if (event === 'message') {
       messageListeners.delete(listener);
       return process;
@@ -99,9 +119,13 @@ beforeEach(() => {
     return originalOff(event, listener);
   }) as typeof process.off);
   // The launcher's end of the readiness exchange: it hears `ready` and acknowledges it.
-  process.send = ((message: { kind: string; id: string }, done?: (error?: Error | null) => void) => {
+  process.send = ((
+    message: { kind: string; id: string },
+    done?: (error?: Error | null) => void,
+  ) => {
     sent.push(message);
     done?.(null);
+    if (message.kind === 'acknowledged') setImmediate(announceAcknowledged);
     if (message.kind === 'ready') {
       queueMicrotask(() => {
         for (const listener of [...messageListeners]) listener({ kind: 'ack', id: message.id });
@@ -114,9 +138,6 @@ beforeEach(() => {
 afterEach(() => {
   process.send = realSend;
   vi.restoreAllMocks();
-  hosts.length = 0;
-  controls.length = 0;
-  startedHosts.mockClear();
   vi.useRealTimers();
 });
 
@@ -136,7 +157,8 @@ function secureOptions(
     providerOptions: { provider: {} as IAIProvider },
     sessionStore: {} as IServeModeOptions['sessionStore'],
     backgroundTaskRunners: [],
-    subagentRunnerFactory: (() => undefined) as unknown as IServeModeOptions['subagentRunnerFactory'],
+    subagentRunnerFactory: (() =>
+      undefined) as unknown as IServeModeOptions['subagentRunnerFactory'],
     commandModules: [],
     commandHostAdapters: {},
     transportRegistry: {} as IServeModeOptions['transportRegistry'],
@@ -160,16 +182,28 @@ describe('a secure runtime at start', () => {
     ['--http', { http: { port: 8080, token: 't' } }, {}, reasonOf('serve-http')],
     ['--open', {}, { open: true }, reasonOf('serve-monitor')],
     ['event grants', {}, { supervisedExternalEventGrants: true }, reasonOf('external-events')],
-    ['--daemon', {}, { daemon: true }, 'A secure runtime does not start as a daemon: it becomes its workspace daemon when its owner asks, over an owner link.'],
-  ])('refuses %s before its host starts, with the reason it states', async (_name, overrides, args, reason) => {
-    await expect(runServeMode(secureOptions(args, overrides as Partial<IServeModeOptions>))).rejects.toThrow(reason);
+    [
+      '--daemon',
+      {},
+      { daemon: true },
+      'A secure runtime does not start as a daemon: it becomes its workspace daemon when its owner asks, over an owner link.',
+    ],
+  ])(
+    'refuses %s before its host starts, with the reason it states',
+    async (_name, overrides, args, reason) => {
+      await expect(
+        runServeMode(secureOptions(args, overrides as Partial<IServeModeOptions>)),
+      ).rejects.toThrow(reason);
 
-    expect(startedHosts).not.toHaveBeenCalled();
-    expect(sent).toEqual([]);
-  });
+      expect(startedHosts).not.toHaveBeenCalled();
+      expect(sent).toEqual([]);
+    },
+  );
 
   it('is secure exactly when it answered its spawner pair', async () => {
-    await expect(runServeMode(secureOptions({ supervisedSpawnerPair: undefined }))).rejects.toThrow(/spawner pair/u);
+    await expect(runServeMode(secureOptions({ supervisedSpawnerPair: undefined }))).rejects.toThrow(
+      /spawner pair/u,
+    );
     const { secureRuntime: _secure, ...plain } = secureOptions();
     await expect(runServeMode(plain)).rejects.toThrow(/spawner pair/u);
 
@@ -188,8 +222,8 @@ describe('a secure runtime at start', () => {
   it('registers no WebSocket and gives its control socket to its custody', async () => {
     const bindTransports = vi.fn();
     const run = runServeMode(secureOptions({}, { bindTransports }));
-    await vi.waitFor(() => expect(controls).toHaveLength(1));
-    await vi.waitFor(() => expect(sent.map((message) => message.kind)).toContain('acknowledged'));
+    await unlessEnded(acknowledged, run);
+    expect(controls).toHaveLength(1);
 
     expect(bindTransports).not.toHaveBeenCalled();
     expect(controls[0]!['admission']).toBeTypeOf('function');
@@ -202,9 +236,13 @@ describe('a secure runtime at start', () => {
 
   it('serves a plain runtime as it always did, with no custody and its WebSocket bound', async () => {
     const bindTransports = vi.fn();
-    const { secureRuntime: _secure, ...plain } = secureOptions({ supervisedSpawnerPair: undefined }, { bindTransports });
+    const { secureRuntime: _secure, ...plain } = secureOptions(
+      { supervisedSpawnerPair: undefined },
+      { bindTransports },
+    );
     const run = runServeMode(plain);
-    await vi.waitFor(() => expect(controls).toHaveLength(1));
+    await unlessEnded(acknowledged, run);
+    expect(controls).toHaveLength(1);
 
     expect(bindTransports).toHaveBeenCalledTimes(1);
     expect(controls[0]!['admission']).toBeUndefined();

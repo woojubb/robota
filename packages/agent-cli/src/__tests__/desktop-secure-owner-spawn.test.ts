@@ -74,7 +74,7 @@ beforeEach(() => { hoisted.spawn.mockReset(); });
 
 afterEach(async () => {
   for (const broker of brokers.splice(0)) await broker.close();
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true, maxRetries: 10 });
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 const SUPPORTED = process.platform === 'darwin' || process.platform === 'linux';

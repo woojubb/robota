@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -16,32 +15,9 @@ import {
   TASK_MARKERS,
 } from './outcome-coding-image.js';
 import { CODING_TASKS, serializeCodingTasks } from './outcome-coding-tasks.js';
+import { commitFixture, withForeignGitDir } from './outcome-git-fixture.js';
 
 const EXAMPLE = 'examples/capabilities/agent-eval';
-
-function gitEnvironment(): NodeJS.ProcessEnv {
-  const environment = { ...process.env };
-  for (const key of Object.keys(environment)) if (key.startsWith('GIT_')) delete environment[key];
-  return environment;
-}
-
-function git(directory: string, ...args: string[]): void {
-  execFileSync(
-    'git',
-    [
-      '-C',
-      directory,
-      '-c',
-      'user.name=t',
-      '-c',
-      'user.email=t@example.invalid',
-      '-c',
-      'commit.gpgsign=false',
-      ...args,
-    ],
-    { env: gitEnvironment(), stdio: 'ignore' },
-  );
-}
 
 function put(root: string, path: string, content: string): void {
   mkdirSync(dirname(join(root, path)), { recursive: true });
@@ -77,9 +53,7 @@ function fixtureRepository(): { root: string; solution: string } {
     'research/delegation-topology/baseline/harness/tasks.py',
     `SOLVED = ${JSON.stringify(solution)}\n`,
   );
-  git(root, 'init', '--quiet');
-  git(root, 'add', '-A');
-  git(root, 'commit', '--quiet', '-m', 'fixture');
+  commitFixture(root);
   return { root, solution };
 }
 
@@ -121,6 +95,21 @@ test('the image context is an exported tree without solutions, verifiers, the ea
     assert.match(dockerfile, /^FROM base-image$/m);
     assert.match(dockerfile, /pnpm@10\.0\.1/);
     assert.match(dockerfile, new RegExp(context.commit));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('the image context comes from the given source, not from the repository the environment names', async () => {
+  const { root } = fixtureRepository();
+  const directory = mkdtempSync(join(tmpdir(), 'coding-image-context-'));
+  try {
+    const context = await withForeignGitDir(() =>
+      assembleImageContext({ source: root, revision: 'HEAD', directory, nodeImage: 'base-image' }),
+    );
+    assert.equal(existsSync(join(context.tree, 'packages/runtime/index.ts')), true);
+    assert.equal(existsSync(join(context.tree, 'other.txt')), false);
   } finally {
     rmSync(root, { recursive: true, force: true });
     rmSync(directory, { recursive: true, force: true });

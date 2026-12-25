@@ -8,7 +8,6 @@ import {
   realpathSync,
   renameSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer, type Server } from 'node:net';
@@ -17,6 +16,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { linkDirectory } from '../../testing/directory-link.js';
 import { SubagentLogRemovalRefusedError, removeSubagentLogs } from '../subagent-log-removal.js';
 
 let scratch: string;
@@ -49,11 +49,6 @@ function seed(parent: string): void {
   writeFileSync(join(subagents, 'task_1.jsonl'), '{}\n');
   writeFileSync(join(subagents, 'task_1.payloads', 'a.json'), '{}');
   writeFileSync(join(subagents, 'task_1.payloads', 'nested', 'b.json'), '{}');
-}
-
-/** Directory links need elevation on Windows; a junction does not. */
-function linkDirectory(target: string, path: string): void {
-  symlinkSync(target, path, process.platform === 'win32' ? 'junction' : 'dir');
 }
 
 describe('removeSubagentLogs', () => {

@@ -1,4 +1,6 @@
-import { defineConfig } from 'vitest/config';
+import { defineConfig, mergeConfig } from 'vitest/config';
+
+import { fromSource } from '../../vitest.shared';
 
 /**
  * Dedicated PTY project: real-terminal TUI suites against the built
@@ -7,13 +9,12 @@ import { defineConfig } from 'vitest/config';
  * after building @robota-sdk/agent-cli. The workspace packages a suite imports for its own
  * assertions resolve from source, so that one build is all the project needs.
  */
-export default defineConfig({
-  ssr: { resolve: { conditions: ['source'] } },
-  test: {
-    include: ['src/**/*.ptytest.ts'],
-    testTimeout: 60_000,
-    hookTimeout: 30_000,
-    pool: 'forks',
-    fileParallelism: false,
-  },
-});
+export default mergeConfig(
+  fromSource,
+  defineConfig({
+    test: {
+      include: ['src/**/*.ptytest.ts'],
+      fileParallelism: false,
+    },
+  }),
+);

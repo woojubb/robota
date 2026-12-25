@@ -25,6 +25,8 @@ export type TRtcChannelState = 'connecting' | 'open' | 'closed';
 export interface IRtcPeerDiagnostics {
   readonly state: TRtcPeerState;
   readonly ice?: string;
+  /** ICE had connected: there was a path to the peer, whatever ended the connection on it. */
+  readonly pathFound: boolean;
   readonly gathering?: string;
   readonly signaling?: string;
   /** The states the connection went through, in order. */
@@ -218,6 +220,7 @@ export class RtcPeer {
   private readonly history: TRtcPeerState[] = [];
   private closedBy?: 'local' | 'handler-error';
   private handlerError?: string;
+  private pathFound = false;
   private localCandidateCount = 0;
   private remoteCandidateCount = 0;
   /**
@@ -238,6 +241,10 @@ export class RtcPeer {
       iceServers: (options.iceServers ?? []).map(toNativeIceServer),
       ...(options.forceTurn === true ? { iceTransportPolicy: 'relay' as const } : {}),
       disableAutoNegotiation: true,
+    });
+    // Kept as it happens: when a failure is read here, the binding may already say that ICE is closed.
+    this.native.onIceStateChange?.((state) => {
+      if (state === 'connected' || state === 'completed') this.pathFound = true;
     });
     this.native.onStateChange((state) =>
       this.guard(() => {
@@ -300,6 +307,7 @@ export class RtcPeer {
     return {
       state: this.stateValue,
       ...(ice !== undefined ? { ice } : {}),
+      pathFound: this.pathFound,
       ...(gathering !== undefined ? { gathering } : {}),
       ...(signaling !== undefined ? { signaling } : {}),
       history: [...this.history],

@@ -36,7 +36,11 @@ export {
   assertSessionSealing,
   sessionSealingOf,
 } from './stored-session-record.js';
-export type { ISessionStoreOptions, IStoredSessionFiles } from './stored-session-record.js';
+export type {
+  ISessionStoreOptions,
+  IStoredSessionFiles,
+  IStoredSessionRecordsOptions,
+} from './stored-session-record.js';
 export {
   classifyStoredSessionBytes,
   isPlainSessionRecordOf,

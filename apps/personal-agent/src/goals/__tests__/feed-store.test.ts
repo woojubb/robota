@@ -7,6 +7,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { createStateFiles } from '../../base/host/node/state-files.js';
 import { createSharedFeedStore } from '../feed-store.js';
+import { createLockWaits } from '../../testing/lock-waits.js';
+
 import type { IFeedItem } from '../types.js';
 
 const directories: string[] = [];
@@ -222,7 +224,10 @@ describe('the shared feed', () => {
   it('retains an approval posted while another process is rewriting the feed', async () => {
     if (process.platform === 'win32') return;
     const root = directory();
-    const store = createSharedFeedStore(createStateFiles(root, { tighten: false }));
+    const waits = createLockWaits();
+    const store = createSharedFeedStore(
+      createStateFiles(root, { tighten: false, sleep: waits.sleep }),
+    );
     const moduleUrl = new URL('../feed-store.ts', import.meta.url).href;
     const stateFilesUrl = new URL('../../base/host/node/state-files.ts', import.meta.url).href;
     const program = `
@@ -232,7 +237,7 @@ describe('the shared feed', () => {
       fs.renameSync = (source, target) => {
         if (String(target).endsWith('/goals/feed.json')) {
           fs.writeSync(1, 'ready\\n');
-          process.kill(process.pid, 'SIGSTOP');
+          fs.readSync(0, Buffer.alloc(1));
         }
         return rename(source, target);
       };
@@ -246,7 +251,7 @@ describe('the shared feed', () => {
     const child = spawn(
       process.execPath,
       ['--conditions=source', '--import', 'tsx', '--input-type=module', '-e', program],
-      { stdio: ['ignore', 'pipe', 'inherit'] },
+      { stdio: ['pipe', 'pipe', 'inherit'] },
     );
     const exited = new Promise<void>((resolve, reject) => {
       child.once('exit', (code) =>
@@ -261,21 +266,20 @@ describe('the shared feed', () => {
         child.once('error', reject);
         child.once('exit', () => reject(new Error('writer exited before the test')));
       });
-      let completed = false;
-      pending = store.putFeedItem(approval).then(() => {
-        completed = true;
-      });
-      await new Promise<void>((resolve) => setTimeout(resolve, 150));
-      expect(completed).toBe(false);
-      child.kill('SIGCONT');
-      await Promise.all([exited, pending]);
+      waits.hold();
+      pending = store.putFeedItem(approval);
+      await waits.askedBy(pending);
+      child.stdin!.end('go');
+      await exited;
+      waits.release();
+      await pending;
       expect((await store.listFeed(10)).map((item) => item.id).sort()).toEqual([
         'feed-approval',
         'feed-notice',
       ]);
     } finally {
-      child.kill('SIGCONT');
       child.kill('SIGKILL');
+      waits.release();
       await Promise.allSettled([exited, ...(pending === undefined ? [] : [pending])]);
     }
   }, 15_000);

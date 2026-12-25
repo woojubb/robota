@@ -682,13 +682,20 @@ describe('the writer surfaces in secure conversations', () => {
   it('gives a subagent worker no holder: the worker entry runs and no CLI composition starts', async () => {
     process.argv = ['node', '/embedder/entry.js', SUBAGENT_WORKER_MODE_FLAG];
 
-    const started = startCli({ productRuntime: runtime });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    const called = new Promise<void>((resolve) => {
+      worker.runSubagentWorkerMain.mockImplementationOnce(() => resolve());
+    });
+    let settled = false;
+    const started = startCli({ productRuntime: runtime }).finally(() => {
+      settled = true;
+    });
+    // `startCli` ending without the worker call ends the wait too.
+    await Promise.race([called, started]);
+    // The call is made synchronously, so a composition or a return after it has happened by now.
+    await new Promise<void>((resolve) => setImmediate(resolve));
 
     expect(worker.runSubagentWorkerMain).toHaveBeenCalledTimes(1);
     expect(productKeyHolder(runtime)).toBeUndefined();
-    expect(await Promise.race([started.then(() => 'settled'), Promise.resolve('pending')])).toBe(
-      'pending',
-    );
+    expect(settled).toBe(false);
   });
 });

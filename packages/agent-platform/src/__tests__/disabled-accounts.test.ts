@@ -4,7 +4,7 @@ import { PlatformApiError, PlatformClient } from '../client/client.js';
 import { sha256Hex } from '../kernel/ids.js';
 import { CONSOLE_URL, capturingMailer, linkIn, startHarness, type IHarness } from './helpers.js';
 import { STORAGES } from './storages.js';
-import { TEXT_ECHO, textEchoBinding } from './toy.js';
+import { TEXT_ECHO, createGate, textEchoBinding } from './toy.js';
 
 const PASSWORD = 'correct horse battery';
 const ADDRESS = 'dev@example.com';
@@ -31,9 +31,10 @@ describe.each(STORAGES)('an account an operator disabled, over %s storage', (_na
     const mail = capturingMailer();
     let now = new Date('2026-12-19T10:00:00.000Z');
     const pending: Promise<unknown>[] = [];
+    const gate = createGate();
     const harness = await startHarness({
       storage,
-      capabilities: [textEchoBinding(400)],
+      capabilities: [textEchoBinding({ gate })],
       heartbeatMs: 20,
       accountMail: { mailer: mail.mailer, publicUrl: CONSOLE_URL },
       clock: () => now,
@@ -66,6 +67,7 @@ describe.each(STORAGES)('an account an operator disabled, over %s storage', (_na
       operator: harness.client,
       storage,
       sent: mail.sent,
+      gate,
       browser,
       signUp,
       nextDay: () => (now = new Date(now.getTime() + 86_400_000)),
@@ -73,16 +75,13 @@ describe.each(STORAGES)('an account an operator disabled, over %s storage', (_na
   }
 
   it('has no session, sign-in, key, run or new project, and gets no mail', async () => {
-    const { operator, browser, signUp, sent, nextDay } = await start();
+    const { operator, browser, signUp, sent, gate, nextDay } = await start();
     const person = await signUp();
     const account = await person.account();
     const project = await person.createProject('one');
     const caller = operator.withToken((await person.issueKey(project.id, 'k')).secret);
-    const working = await caller.putRun('run-working', {
-      capability: TEXT_ECHO,
-      request: { text: 'x' },
-    });
-    expect(['queued', 'running']).toContain(working.status);
+    await caller.putRun('run-working', { capability: TEXT_ECHO, request: { text: 'x' } });
+    await gate.reached;
 
     expect(await operator.disableAccount(account.id)).toEqual({
       disabled: true,
@@ -97,7 +96,10 @@ describe.each(STORAGES)('an account an operator disabled, over %s storage', (_na
       await code(caller.putRun('run-after-it', { capability: TEXT_ECHO, request: { text: 'x' } })),
     ).toBe('unauthenticated');
     // What was already working is stopped.
-    expect((await operator.getProjectRun(project.id, 'run-working', 5)).status).toBe('cancelled');
+    let working = await operator.getProjectRun(project.id, 'run-working', 5);
+    while (working.status === 'running')
+      working = await operator.getProjectRun(project.id, 'run-working', 5);
+    expect(working.status).toBe('cancelled');
     nextDay();
     const before = sent.length;
     await browser().signUp(ADDRESS);

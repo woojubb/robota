@@ -29,7 +29,7 @@ afterEach(() => {
  * assertions are the kill matrix's: every effect the uninterrupted run completed ran exactly once, the
  * transcript is the uninterrupted one, and every reserved call was answered once.
  */
-const reached = {
+const nothingReached = () => ({
   cases: 0,
   /** Stops that ended a run, rather than landing between runs or after the last one. */
   endedARun: 0,
@@ -39,7 +39,8 @@ const reached = {
   retainedEffects: 0,
   /** Runs ended by a spent model-call allowance. */
   limited: 0,
-};
+});
+type Paths = ReturnType<typeof nothingReached>;
 
 async function endCase(world: World): Promise<void> {
   world.teardown();
@@ -52,11 +53,11 @@ async function interrupted(
   stop: InProcessStop,
   plan: KillPlan | undefined,
   mode: HostMode,
+  reached: Paths,
   extra: { maxModelCallsPerRun?: number } = {},
 ): Promise<{ stopped: number; settled: SettledEffect[] }> {
   const world = new World();
   const settled: SettledEffect[] = [];
-  const restoreTimer = stop.hook();
   let room: Roundtable | undefined;
   try {
     const gen = world.generation(plan, stop.fire);
@@ -88,7 +89,6 @@ async function interrupted(
     reached.retainedEffects += counted.retainedEffects;
     return { stopped: out.stopped, settled };
   } finally {
-    restoreTimer();
     await room?.dispose().catch(() => {});
     await endCase(world);
   }
@@ -106,6 +106,45 @@ const points = (ref: Reference): KillPlan[] =>
 
 const stops: Stop[] = ['cancel', 'time', 'dispose'];
 
+/** One case of the matrix: a stop of one kind at one point. */
+async function stopAt(
+  scenario: MatrixScenario,
+  ref: Reference,
+  kind: Stop,
+  plan: KillPlan,
+  reached: Paths,
+): Promise<void> {
+  const run = (mode: HostMode) =>
+    interrupted(scenario, ref, new InProcessStop(kind), plan, mode, reached);
+  const { settled } = await run('value');
+  // Where the host had to settle an effect, it can also say the effect failed.
+  if (settled.length > 0) await run('failure');
+}
+
+async function limitedTo(
+  scenario: MatrixScenario,
+  ref: Reference,
+  allowance: number,
+  reached: Paths,
+): Promise<void> {
+  const { stopped } = await interrupted(
+    scenario,
+    ref,
+    new InProcessStop('cancel'),
+    undefined,
+    'value',
+    reached,
+    { maxModelCallsPerRun: allowance },
+  );
+  reached.limited += stopped;
+}
+
+/** Every smaller number of model calls a run may make than the whole conversation needs. */
+function allowances(ref: Reference): number[] {
+  const modelCalls = ref.completed.filter((call) => call.startsWith('model:')).length;
+  return Array.from({ length: Math.max(0, modelCalls - 1) }, (_, i) => i + 1);
+}
+
 describe.each(scenarios.map((scenario) => [scenario.name, scenario] as const))(
   'interruption matrix: %s',
   (_name, scenario) => {
@@ -115,42 +154,36 @@ describe.each(scenarios.map((scenario) => [scenario.name, scenario] as const))(
       it.each(points(ref).map((plan) => [label(plan), plan] as const))(
         'continues to the same end when stopped %s',
         async (_label, plan) => {
-          const { settled } = await interrupted(
-            scenario,
-            ref,
-            new InProcessStop(kind),
-            plan,
-            'value',
-          );
-          // Where the host had to settle an effect, it can also say the effect failed.
-          if (settled.length > 0)
-            await interrupted(scenario, ref, new InProcessStop(kind), plan, 'failure');
+          await stopAt(scenario, ref, kind, plan, nothingReached());
         },
-        120_000,
       );
     });
 
-    const modelCalls = ref.completed.filter((call) => call.startsWith('model:')).length;
-    it.each(Array.from({ length: Math.max(0, modelCalls - 1) }, (_, i) => i + 1))(
+    it.each(allowances(ref))(
       'continues to the same end when each run may make only %i model call(s)',
       async (allowance) => {
-        const { stopped } = await interrupted(
-          scenario,
-          ref,
-          new InProcessStop('cancel'),
-          undefined,
-          'value',
-          { maxModelCallsPerRun: allowance },
-        );
-        reached.limited += stopped;
+        await limitedTo(scenario, ref, allowance, nothingReached());
       },
-      120_000,
     );
   },
 );
 
 describe('interruption matrix: coverage', () => {
-  it('reaches runs that were stopped, effects the host had to settle, and every kind of retained call', () => {
+  it('reaches runs that were stopped, effects the host had to settle, and every kind of retained call', async () => {
+    // Runs the matrix's own cases until each path was seen, so it needs no other test to run first.
+    const reached = nothingReached();
+    const unreached = (): boolean => Object.values(reached).includes(0);
+    for (const scenario of scenarios) {
+      const ref = references.get(scenario)!;
+      for (const allowance of allowances(ref)) {
+        if (unreached()) await limitedTo(scenario, ref, allowance, reached);
+      }
+      for (const kind of stops) {
+        for (const plan of points(ref)) {
+          if (unreached()) await stopAt(scenario, ref, kind, plan, reached);
+        }
+      }
+    }
     expect(reached.cases).toBeGreaterThan(0);
     expect(reached.endedARun).toBeGreaterThan(0);
     expect(reached.parked).toBeGreaterThan(0);

@@ -17,6 +17,7 @@ export async function launchCertifiedRuntime(
     root: options.root ?? resolveSupervisedDirectory(options.productRuntime),
     handover: options.handover,
     ...(options.daemonRole === undefined ? {} : { daemonRole: options.daemonRole }),
+    ...(options.deadline === undefined ? {} : { deadline: options.deadline }),
     start: () => launchRuntimeProcess(cwd, { ...options, mode: 'spawner' }),
   });
 }

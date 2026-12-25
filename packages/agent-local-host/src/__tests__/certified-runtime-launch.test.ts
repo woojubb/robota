@@ -32,11 +32,12 @@ let handover: { certify: ReturnType<typeof vi.fn> };
 
 const alive = (id: string, generation: string): object => ({ id, liveness: 'alive', control: 'available', generation });
 
-function launch(options: { daemonRole?: boolean; start?: () => Promise<{ id: string } & ISpawnerPairResult> } = {}): Promise<{ id: string; generation: string }> {
+function launch(options: { daemonRole?: boolean; deadline?: AbortSignal; start?: () => Promise<{ id: string } & ISpawnerPairResult> } = {}): Promise<{ id: string; generation: string }> {
   return launchAndCertifyRuntime({
     root: ROOT,
     handover: handover as unknown as IOwnerHandover,
     ...(options.daemonRole === undefined ? {} : { daemonRole: options.daemonRole }),
+    ...(options.deadline === undefined ? {} : { deadline: options.deadline }),
     start: options.start ?? (async () => {
       calls.push('start');
       return { id: ID, spawnerKey: spawnerKey as unknown as ISpawnerPairResult['spawnerKey'], instancePublicKey: INSTANCE_KEY };
@@ -69,14 +70,14 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe('certified runtime launch', () => {
   it('proves the runtime, installs the owner trust root, then opens the owner link, wiping the key last', async () => {
     await expect(launch()).resolves.toEqual({ id: ID, generation: GENERATION });
     expect(calls).toEqual(['start', 'list', 'open-spawner', 'install-trust-root', 'close-spawner', 'open-owner', 'close-owner', 'wipe']);
-    expect(control.list).toHaveBeenCalledWith(ROOT);
+    expect(control.list).toHaveBeenCalledWith(ROOT, { deadline: undefined });
     expect(links.openSpawner).toHaveBeenCalledWith({ root: ROOT, id: ID, generation: GENERATION, spawnerKey, instancePublicKey: INSTANCE_KEY });
     expect(handover.certify).toHaveBeenCalledWith(INSTANCE_KEY, BINDING);
     expect(spawner.installTrustRoot).toHaveBeenCalledWith('certificate');
@@ -112,15 +113,19 @@ describe('certified runtime launch', () => {
   it('does not return a failure before the runtime it stopped is gone', async () => {
     handover.certify.mockImplementation(() => { throw new Error('Certification refused'); });
     let gone!: () => void;
-    control.stop.mockImplementation(() => new Promise<void>((resolve) => { gone = resolve; }));
-    let settled = false;
-    const outcome = launch().catch((error: unknown) => error).finally(() => { settled = true; });
-    await vi.waitFor(() => { expect(control.stop).toHaveBeenCalledOnce(); });
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(settled).toBe(false);
-    expect(spawnerKey.wipe).not.toHaveBeenCalled();
+    let asked!: () => void;
+    const stopAsked = new Promise<void>((resolve) => { asked = resolve; });
+    control.stop.mockImplementation(() => new Promise<void>((resolve) => {
+      gone = () => { calls.push('gone'); resolve(); };
+      asked();
+    }));
+    const outcome = launch().catch((error: unknown) => error).finally(() => { calls.push('settled'); });
+    await stopAsked;
+    // Every port is a double, so whatever does not wait for the stop has run by the next turn of the loop.
+    await new Promise<void>((resolve) => setImmediate(resolve));
     gone();
     expect(await outcome).toEqual(new Error('Certification refused'));
+    expect(calls.slice(-3)).toEqual(['gone', 'wipe', 'settled']);
     expect(spawnerKey.wipe).toHaveBeenCalledOnce();
   });
 
@@ -132,19 +137,43 @@ describe('certified runtime launch', () => {
     expect(spawnerKey.wipe).toHaveBeenCalledOnce();
   });
 
-  it('gives up on an owner admission that does not complete within its deadline', async () => {
-    vi.useFakeTimers();
-    spawner.installTrustRoot.mockReturnValue(new Promise(() => undefined));
-    const outcome = launch().catch((error: unknown) => error);
-    await vi.advanceTimersByTimeAsync(4_999);
+  it.each([
+    ['trust root', () => spawner.installTrustRoot],
+    ['daemon role', () => owner.control],
+  ])('stops the runtime it started when the deadline finds its %s unanswered', async (_step, request) => {
+    const deadline = new AbortController();
+    const asked = new Promise<void>((resolve) => {
+      request().mockImplementation(() => { resolve(); return new Promise(() => undefined); });
+    });
+    const outcome = launch({ daemonRole: true, deadline: deadline.signal });
+    await asked;
     expect(control.stop).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1);
-    expect(await outcome).toEqual(new Error('The runtime did not complete owner admission in time.'));
+    deadline.abort();
+    await expect(outcome).rejects.toThrow('The runtime did not complete owner admission in time.');
     expect(spawner.close).toHaveBeenCalledOnce();
     expect(control.stop).toHaveBeenCalledExactlyOnceWith(ID, ROOT, GENERATION);
   });
 
+  it('gives each step of the admission five seconds when the caller sets no deadline', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+      .mockReturnValueOnce(new AbortController().signal)
+      .mockReturnValueOnce(AbortSignal.abort());
+    owner.control.mockReturnValue(new Promise(() => undefined));
+    await expect(launch({ daemonRole: true })).rejects.toThrow('The runtime did not complete owner admission in time.');
+    expect(timeout.mock.calls).toEqual([[5_000], [5_000]]);
+    expect(control.stop).toHaveBeenCalledExactlyOnceWith(ID, ROOT, GENERATION);
+  });
+
   describe('before the runtime was proved', () => {
+    it('listens for the runtime no longer than the deadline, and says that it was late', async () => {
+      const deadline = new AbortController().signal;
+      control.list.mockResolvedValue([{ id: ID, liveness: 'alive', control: 'unavailable', timedOut: true }]);
+      await expect(launch({ deadline })).rejects.toThrow('The started runtime did not answer on its control in time.');
+      expect(control.list).toHaveBeenCalledExactlyOnceWith(ROOT, { deadline });
+      expect(control.stop).not.toHaveBeenCalled();
+      expect(spawnerKey.wipe).toHaveBeenCalledOnce();
+    });
+
     it.each([
       ['no registration at all', async () => []],
       ['only registrations of other runtimes', async () => [alive('another', 'generation-x')]],

@@ -11,15 +11,14 @@
  */
 
 import chalk from 'chalk';
-import { render } from 'ink-testing-library';
 import React from 'react';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import CjkTextInput from '../CjkTextInput.js';
+import { mount } from './helpers/ink-input.js';
 import korean from './__fixtures__/korean-text.json';
 
 const noop = (): void => {};
-const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 30));
 
 const ORIGINAL_CHALK_LEVEL = chalk.level;
 
@@ -37,46 +36,43 @@ describe('fallback rendering is byte-identical to pre-change output', () => {
   });
 
   it('ASCII value with drawn end-of-line cursor', async () => {
-    const { lastFrame, unmount } = render(<CjkTextInput value="hello" onChange={noop} />);
-    await tick();
+    const { lastFrame, unmount } = await mount(<CjkTextInput value="hello" onChange={noop} />);
     expect(lastFrame()).toBe('hello\u001b[7m \u001b[27m');
     unmount();
   });
 
   it('CJK value with drawn end-of-line cursor', async () => {
-    const { lastFrame, unmount } = render(<CjkTextInput value={korean.greeting} onChange={noop} />);
-    await tick();
+    const { lastFrame, unmount } = await mount(
+      <CjkTextInput value={korean.greeting} onChange={noop} />,
+    );
     expect(lastFrame()).toBe(`${korean.greeting}\u001b[7m \u001b[27m`);
     unmount();
   });
 
   it('empty value renders placeholder with inverse first character', async () => {
-    const { lastFrame, unmount } = render(
+    const { lastFrame, unmount } = await mount(
       <CjkTextInput value="" onChange={noop} placeholder="Type a message or /help" />,
     );
-    await tick();
     expect(lastFrame()).toBe('\u001b[7mT\u001b[27m\u001b[90mype a message or /help\u001b[39m');
     unmount();
   });
 
   it('unfocused input renders plain text without a drawn cursor', async () => {
-    const { lastFrame, unmount } = render(
+    const { lastFrame, unmount } = await mount(
       <CjkTextInput value="hello" onChange={noop} focus={false} />,
     );
-    await tick();
     expect(lastFrame()).toBe('hello');
     unmount();
   });
 
   it('long value wraps identically (the <Box ref> wrapper must not change layout)', async () => {
-    const { lastFrame, unmount } = render(
+    const { lastFrame, unmount } = await mount(
       <CjkTextInput
         value={'a'.repeat(150) + korean.greetingFirstTwoSyllables}
         onChange={noop}
         availableWidth={58}
       />,
     );
-    await tick();
     expect(lastFrame()).toBe(
       'a'.repeat(100) +
         '\n' +

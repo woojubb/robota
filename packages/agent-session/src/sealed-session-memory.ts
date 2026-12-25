@@ -51,7 +51,7 @@ export interface ISessionRecordState {
 }
 
 /** More sessions than one process runs at once; the oldest is forgotten past this, which only means it is refused while locked. */
-const MAX_HELD_RECORDS = 32;
+const DEFAULT_MAX_HELD_RECORDS = 32;
 /**
  * Fork records written for a handoff and not yet handed over. A fork job is spawned right after its
  * record is written, so a few suffice; the oldest goes first, and its job then needs a fresh fork.
@@ -67,10 +67,18 @@ export class SealedSessionMemory {
   readonly #heldOrder = new Set<string>();
   readonly #handoffOrder = new Set<string>();
   readonly #keepsHeld: (id: string) => boolean;
+  readonly #maxHeldRecords: number;
 
-  /** @param keepsHeld whether an id's held record must outlast the bound: a session here runs it. */
-  constructor(keepsHeld: (id: string) => boolean = () => false) {
+  /**
+   * @param keepsHeld whether an id's held record must outlast the bound: a session here runs it.
+   * @param maxHeldRecords the bound (`IStoredSessionRecordsOptions.maxHeldRecords`).
+   */
+  constructor(
+    keepsHeld: (id: string) => boolean = () => false,
+    maxHeldRecords: number = DEFAULT_MAX_HELD_RECORDS,
+  ) {
     this.#keepsHeld = keepsHeld;
+    this.#maxHeldRecords = maxHeldRecords;
   }
 
   /** How many held records it remembers now. */
@@ -88,7 +96,7 @@ export class SealedSessionMemory {
     this.#heldOrder.delete(id);
     this.#heldOrder.add(id);
     for (const oldest of this.#heldOrder) {
-      if (this.#heldOrder.size <= MAX_HELD_RECORDS) break;
+      if (this.#heldOrder.size <= this.#maxHeldRecords) break;
       if (this.#states.get(oldest)?.held?.kind === 'pinned' || this.#keepsHeld(oldest)) continue;
       this.dropHeld(oldest);
     }

@@ -40,9 +40,28 @@ const messages: TUniversalMessage[] = [
   { id: 'u1', role: 'user', content: 'hello', state: 'complete', timestamp: new Date() },
 ];
 
+/** Collects what a callback is given; `reached` settles once it was given that many. */
+function reports<T>() {
+  const seen: T[] = [];
+  const waiting = new Map<number, () => void>();
+  return {
+    seen,
+    add: (report: T): void => {
+      seen.push(report);
+      waiting.get(seen.length)?.();
+    },
+    reached: (count: number): Promise<void> =>
+      new Promise((resolve) => {
+        if (seen.length >= count) resolve();
+        else waiting.set(count, resolve);
+      }),
+  };
+}
+
 /** A provider over the real SDK, whose response body the test writes piece by piece. */
 function served() {
   let body!: ReadableStreamDefaultController<Uint8Array>;
+  const requested = Promise.withResolvers<void>();
   const fetch = async (_url: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const stream = new ReadableStream<Uint8Array>({
       start: (controller) => {
@@ -50,6 +69,7 @@ function served() {
         init?.signal?.addEventListener('abort', () => controller.error(init.signal?.reason));
       },
     });
+    requested.resolve();
     return new Response(stream, { headers: { 'content-type': 'text/event-stream' } });
   };
   const provider = new AnthropicProvider({
@@ -58,61 +78,63 @@ function served() {
   const encoder = new TextEncoder();
   return {
     provider,
+    /** Writes a piece of the response, once the SDK has asked for one. */
     send: async (text: string): Promise<void> => {
+      await requested.promise;
       body.enqueue(encoder.encode(text));
-      await new Promise((resolve) => setTimeout(resolve, 5));
     },
     end: () => body.close(),
   };
 }
 
-const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 5));
-
 describe('connection activity', () => {
   it('reports a ping, which reaches nobody who only reads the stream', async () => {
     const { provider, send, end } = served();
-    let arrivals = 0;
-    const events: string[] = [];
+    const arrivals = reports<void>();
+    const events = reports<string>();
     const options: IChatOptions = {
       model: 'claude-haiku-5-5',
-      onConnectionActivity: () => (arrivals += 1),
+      onConnectionActivity: arrivals.add,
       onProviderNativeRawPayload: ({ payloadKind, payload }) => {
-        if (payloadKind === 'stream_event') events.push((payload as { type: string }).type);
+        if (payloadKind === 'stream_event') events.add((payload as { type: string }).type);
       },
     };
     const reply = provider.chat(messages, options);
-    await settle();
     await send(START);
-    expect(arrivals).toBe(1);
+    await events.reached(1);
+    expect(arrivals.seen).toHaveLength(1);
     await send(PING);
+    await arrivals.reached(2);
     await send(PING);
-    expect(arrivals).toBe(3);
-    expect(events).toEqual(['message_start']);
+    await arrivals.reached(3);
+    expect(events.seen).toEqual(['message_start']);
     await send(REPLY);
     end();
     expect((await reply).content).toBe('hi');
-    expect(events).not.toContain('ping');
+    expect(arrivals.seen).toHaveLength(4);
+    expect(events.seen).not.toContain('ping');
   });
 
   it('reports a ping of the streaming call too', async () => {
     const { provider, send, end } = served();
-    let arrivals = 0;
+    const arrivals = reports<void>();
     const text: string[] = [];
     const reading = (async () => {
       for await (const chunk of provider.chatStream(messages, {
         model: 'claude-haiku-5-5',
-        onConnectionActivity: () => (arrivals += 1),
+        onConnectionActivity: arrivals.add,
       })) {
         if (typeof chunk.content === 'string') text.push(chunk.content);
       }
     })();
-    await settle();
     await send(START);
+    await arrivals.reached(1);
     await send(PING);
-    expect(arrivals).toBe(2);
+    await arrivals.reached(2);
     await send(REPLY);
     end();
     await reading;
+    expect(arrivals.seen).toHaveLength(3);
     expect(text.join('')).toBe('hi');
   });
 
@@ -139,13 +161,17 @@ describe('connection activity', () => {
   it('still lets the caller abort a call that is being watched', async () => {
     const { provider, send } = served();
     const controller = new AbortController();
+    const reading = Promise.withResolvers<void>();
     const reply = provider.chat(messages, {
       model: 'claude-haiku-5-5',
       signal: controller.signal,
       onConnectionActivity: () => {},
+      onProviderNativeRawPayload: ({ payloadKind }) => {
+        if (payloadKind === 'stream_event') reading.resolve();
+      },
     });
-    await settle();
     await send(START);
+    await reading.promise;
     controller.abort();
     await expect(reply).resolves.toMatchObject({ role: 'assistant', content: '' });
   });
