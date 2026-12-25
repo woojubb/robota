@@ -1049,8 +1049,9 @@ export class Session extends SessionBase {
    * Gracefully end the session and fire SessionEnd hooks once — **best-effort** (disposal
    * convention): never rejects, so `void session.shutdown()` cannot become an
    * unhandled rejection. Step failures are recorded to the session log and remaining steps
-   * still run. The hooks fired without being awaited settle before SessionEnd fires; the session
-   * sets them no time limit of its own.
+   * still run. SessionEnd does not wait for the hooks fired without being awaited; this promise
+   * does, so no hook of the session runs once it has resolved. The session sets hooks no time limit
+   * of its own.
    */
   shutdown(options: ISessionShutdownOptions = {}): Promise<void> {
     if (this.shutdownPromise) return this.shutdownPromise;
@@ -1074,7 +1075,6 @@ export class Session extends SessionBase {
       await step('release-managed-connection', () => this.managedContinuation.release());
       this.log('session_shutdown', { reason });
       await step('persist', () => this.persistSessionInternal());
-      await step('background-hooks', () => this.whenBackgroundHooksSettled());
       await step('session-end-hook', () =>
         fireSessionEndHook(
           this.sessionId,
@@ -1086,6 +1086,8 @@ export class Session extends SessionBase {
           this.transcriptPath,
         ),
       );
+      // After SessionEnd, so a host that gives up on a slow hook and exits has not lost SessionEnd.
+      await step('background-hooks', () => this.whenBackgroundHooksSettled());
       // (SPEC § Disposal Chain Contract): shutdown drives agent destruction —
       // plugins are disposed so no timers/listeners survive and the process can exit.
       await step('destroy-agent', async () => {

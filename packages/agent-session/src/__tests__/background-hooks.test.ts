@@ -1,7 +1,7 @@
 /**
  * A session fires its informational hooks without awaiting them, and one owner knows when they have
- * ended: `whenBackgroundHooksSettled()` follows every one of them and `shutdown()` lets them end
- * before `SessionEnd`, while the call that fired them has already returned.
+ * ended: `whenBackgroundHooksSettled()` follows every one of them and `shutdown()` settles after
+ * them, while the call that fired them has already returned. `SessionEnd` does not wait for them.
  *
  * A hook here ends only when the test releases it. That something still waits for it is shown by
  * order: the same call on a session that holds nothing is made later and goes all the way first.
@@ -64,25 +64,30 @@ const FIRES: ReadonlyArray<{
   },
 ];
 
-/** A session whose only hooks are `event`, which ends once `hold` opens, and `SessionEnd`. */
+/**
+ * A session with an `event` hook, which ends once `hold` opens, and with a `SessionEnd` hook, which
+ * opens `sessionEnded`, when that is given.
+ */
 function sessionWith(
   event: THookEvent,
   script: readonly TScriptedTurn[],
   order: string[],
   hold?: IGate,
+  sessionEnded?: IGate,
 ): Session {
   const executor: IHookTypeExecutor = {
     type: 'command',
     execute: async (_definition, input) => {
       if (input.hook_event_name === event) await hold?.opened;
       order.push(`${input.hook_event_name} ended`);
+      if (input.hook_event_name === 'SessionEnd') sessionEnded?.open();
       return { outcome: 'allow', source: 'command', stdout: '' };
     },
   };
   const group = { matcher: '', hooks: [{ type: 'command', command: 'noop' }] };
   return new Session({
     hookTypeExecutors: [executor],
-    hooks: { [event]: [group], SessionEnd: [group] },
+    hooks: { [event]: [group], ...(sessionEnded && { SessionEnd: [group] }) },
     cwd: '/tmp',
     systemMessage: 'Fixture',
     model: 'test-model',
@@ -131,7 +136,7 @@ describe.each(FIRES)('a $event hook still running', ({ event, script, act }) => 
     await Promise.all([session.shutdown(), unheld.shutdown()]);
   });
 
-  it('ends before shutdown() fires SessionEnd', async () => {
+  it('ends before shutdown() settles', async () => {
     const order: string[] = [];
     const hold = gate();
     const session = sessionWith(event, script, order, hold);
@@ -146,13 +151,28 @@ describe.each(FIRES)('a $event hook still running', ({ event, script, act }) => 
     hold.open();
     await closed;
 
-    expect(order).toEqual([
-      'call returned',
-      'released',
-      `${event} ended`,
-      'SessionEnd ended',
-      'shut down',
-    ]);
+    expect(order).toEqual(['call returned', 'released', `${event} ended`, 'shut down']);
+  });
+});
+
+describe('SessionEnd', () => {
+  it('has run while a slow Stop hook still holds back the end of shutdown()', async () => {
+    const order: string[] = [];
+    const hold = gate();
+    const sessionEnded = gate();
+    const session = sessionWith('Stop', [{ text: 'done' }], order, hold, sessionEnded);
+    const unheld = sessionWith('Stop', [{ text: 'done' }], [], undefined, gate());
+    await session.run('go');
+    await unheld.run('go');
+
+    const closed = session.shutdown().then(() => order.push('shut down'));
+    await sessionEnded.opened;
+    await unheld.shutdown();
+    order.push('released');
+    hold.open();
+    await closed;
+
+    expect(order).toEqual(['SessionEnd ended', 'released', 'Stop ended', 'shut down']);
   });
 });
 

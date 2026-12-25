@@ -331,9 +331,9 @@ could disagree.
 
 `SessionStart` fires once at construction; `UserPromptSubmit` before each turn; `Stop` after each
 successful response; `StopFailure` on a model-turn error; `SessionEnd` exactly once from
-`shutdown()`, after active execution has drained, local persistence has captured its settled
-history and every hook fired without being awaited has settled, before the wrapped agent is
-destroyed (so no session-owned timers or listeners survive shutdown). No-input continuation omits prompt submission and turn-level completion hooks because those hook effects have no durable receipts.
+`shutdown()`, after active execution has drained and local persistence has captured its settled
+history, whatever hook fired without being awaited still runs. Those settle next, before the
+wrapped agent is destroyed (so no session-owned hooks, timers or listeners survive shutdown). No-input continuation omits prompt submission and turn-level completion hooks because those hook effects have no durable receipts.
 Each shutdown step is best-effort. The session sets a hook no time limit of its own: its executor
 does, and a host that has to leave sooner bounds its own wait for `shutdown()`.
 
