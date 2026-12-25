@@ -150,9 +150,9 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-// ── Group D: display contract (what the user sees) ────────────────────────────
+// ── display contract (what the user sees) ────────────────────────────────────
 
-describe('Group D — display contract: history entries and active tools', () => {
+describe('display contract: history entries and active tools', () => {
   it('leaves naming to the session: a first prompt asks the provider for no name', async () => {
     const chat = vi.fn().mockResolvedValue({ role: 'assistant', content: 'Event summary' });
     const channel = makeChannel({ chat } as unknown as IAIProvider);
