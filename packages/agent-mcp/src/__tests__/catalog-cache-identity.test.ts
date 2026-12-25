@@ -41,7 +41,8 @@ describe('MCPConnectionSupervisor — last-known-good catalog identity', () => {
     expect(supervisor.getLastKnownGood()).toBeDefined();
 
     // Go idle (not a reconnect, and not an identity change) — the catalog must survive this.
-    await clock.advance(10);
+    clock.advance(10);
+    await supervisor.whenBackgroundSettled();
     expect(supervisor.getState().kind).toBe('idle');
     expect(supervisor.getLastKnownGood()).toBeDefined();
 
@@ -72,7 +73,8 @@ describe('MCPConnectionSupervisor — last-known-good catalog identity', () => {
     const before = supervisor.getLastKnownGood();
     expect(before).toBeDefined();
 
-    await clock.advance(10); // idle-close
+    clock.advance(10); // idle-close
+    await supervisor.whenBackgroundSettled();
     await supervisor.ensureConnected(); // reconnect with the SAME identity
     expect(openCount).toBe(2);
 

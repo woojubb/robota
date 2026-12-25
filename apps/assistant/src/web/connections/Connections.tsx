@@ -217,9 +217,10 @@ function Connection({
   const t = useWords(words);
   const explain = useProblemWords();
   const { busy, problem, attempt, forget } = useAttempt();
-  const [enabled, setEnabled] = useState<string[]>(connection.enabledTools);
+  /** The selection while it differs from what is saved; the saved list is read from the connection. */
+  const [unsaved, setUnsaved] = useState<string[]>();
   const [saved, setSaved] = useState(false);
-  useEffect(() => setEnabled(connection.enabledTools), [connection.enabledTools]);
+  const enabled = unsaved ?? connection.enabledTools;
 
   const current = new Set(connection.enabledTools);
   const selected = new Set(enabled);
@@ -227,7 +228,7 @@ function Connection({
   const host = new URL(connection.url).host;
 
   function toggle(name: string): void {
-    setEnabled((old) =>
+    setUnsaved((old = connection.enabledTools) =>
       old.includes(name) ? old.filter((item) => item !== name) : [...old, name],
     );
     setSaved(false);
@@ -246,6 +247,7 @@ function Connection({
     );
     if (!answer) return;
     onUpdated(answer.connection);
+    setUnsaved(undefined);
     setSaved(true);
   }
 
