@@ -12,6 +12,7 @@
  */
 
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -183,12 +184,13 @@ describe('what it refuses', () => {
     const dir = guardedDirectory();
     await listen(dir, 'session-receiver');
 
-    const { createConnection } = await import('node:net');
     const socketPath = peerSocketPath(dir, 'session-receiver');
     const reply = await new Promise<string>((resolve, reject) => {
       const socket = createConnection(socketPath, () => socket.write('not json at all\n'));
+      let text = '';
       socket.setEncoding('utf8');
-      socket.on('data', (chunk: string) => resolve(chunk));
+      socket.on('data', (chunk: string) => (text += chunk));
+      socket.on('close', () => resolve(text));
       socket.on('error', reject);
     });
     expect(JSON.parse(reply)).toMatchObject({ state: 'refused' });
@@ -256,8 +258,11 @@ describe('who a message is from', () => {
     // is still in flight while the altered one asks about it.
     let release: () => void = () => undefined;
     const held = new Promise<void>((resolve) => (release = resolve));
+    let arrived: () => void = () => undefined;
+    const inHand = new Promise<void>((resolve) => (arrived = resolve));
     await listen(dir, 'session-b', async (incoming) => {
       received.push(incoming);
+      arrived();
       if (received.length === 1) await held;
       return ACCEPT(incoming);
     });
@@ -265,9 +270,7 @@ describe('who a message is from', () => {
     const genuine = message({ id: 'a-1', origin: { sessionId: 'session-a' } });
 
     const sent = a.send('session-b', genuine);
-    for (let i = 0; i < 1000 && received.length === 0; i += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    }
+    await inHand;
     const altered = await sendPeerMessage({
       guardedDirectory: dir,
       targetSessionId: 'session-b',

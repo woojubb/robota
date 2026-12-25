@@ -28,13 +28,13 @@ export interface IOnceStore {
   claim(key: string, ttlSeconds: number): Promise<boolean>;
 }
 
-export function memoryOnce(): IOnceStore {
+export function memoryOnce(now: () => number = Date.now): IOnceStore {
   const used = new Map<string, number>();
   return {
     async claim(key, ttlSeconds) {
-      const now = Date.now();
-      if ((used.get(key) ?? 0) > now) return false;
-      used.set(key, now + ttlSeconds * 1000);
+      const claimedAt = now();
+      if ((used.get(key) ?? 0) > claimedAt) return false;
+      used.set(key, claimedAt + ttlSeconds * 1000);
       return true;
     },
   };
