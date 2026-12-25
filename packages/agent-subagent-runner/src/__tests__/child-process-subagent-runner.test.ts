@@ -23,6 +23,7 @@ import {
   spawnedChildrenGone,
   temporaryDirectory,
 } from './spawned-children.js';
+import { sourceWorkerEntry } from './worker-source-entry.js';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
 const testHost = createTestFrameworkHost();
@@ -44,11 +45,7 @@ const FIXTURE_WORKER_ENTRY = {
   args: [fileURLToPath(new URL('./fixtures/subagent-worker-fixture.mjs', import.meta.url))],
   execArgv: [] as readonly string[],
 };
-const FORK_PERSISTENCE_WORKER_ENTRY = {
-  execPath: process.execPath,
-  args: [fileURLToPath(new URL('./fixtures/fork-persistence-worker-entry.mjs', import.meta.url))],
-  execArgv: [] as readonly string[],
-};
+const FORK_PERSISTENCE_WORKER_ENTRY = sourceWorkerEntry('fork-persistence-worker-entry.mjs');
 const TEST_TIMEOUT_MS = 20_000;
 /** The parent's registry: the runner refuses a provider it has no definition for. */
 const TEST_PROVIDER_DEFINITIONS: readonly IProviderDefinition[] = [

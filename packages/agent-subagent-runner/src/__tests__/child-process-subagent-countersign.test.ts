@@ -1,7 +1,7 @@
 /**
  * A sealing parent vouches for the fork record its child-process subagent saved, on
- * the real spawn and IPC path (the sealing fixture enters `runSubagentWorkerMain` from the built
- * package and keeps its store with a write-only sealer, as a real child does).
+ * the real spawn and IPC path (the sealing fixture enters `runSubagentWorkerMain` and keeps its store
+ * with a write-only sealer, as a real child does).
  *
  * - The parent hands over only the copy `/fork` left (`handoffOnly`), never a record it opens from
  *   a file anyone with the public key could have sealed.
@@ -12,7 +12,6 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { ArtifactCorruptError, ArtifactLockedError } from '@robota-sdk/agent-core';
 import { createUserSessionStore } from '@robota-sdk/agent-framework/node';
@@ -21,6 +20,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChildProcessSubagentRunner } from '../index.js';
 import { followFixtureSteps } from './fixture-steps.js';
 import { removeAfterChildren, spawnedChildren, temporaryDirectory } from './spawned-children.js';
+import { sourceWorkerEntry } from './worker-source-entry.js';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
 /** Every message a child sent its parent. */
@@ -49,11 +49,7 @@ const testHost = createTestFrameworkHost();
 type IInteractiveSessionRecord = Parameters<TResumeSessionStore['save']>[0];
 
 const TEST_TIMEOUT_MS = 30_000;
-const SEALING_WORKER = {
-  execPath: process.execPath,
-  args: [fileURLToPath(new URL('./fixtures/sealing-worker-entry.mjs', import.meta.url))],
-  execArgv: [] as readonly string[],
-};
+const SEALING_WORKER = sourceWorkerEntry('sealing-worker-entry.mjs');
 const TEST_PROVIDER_DEFINITIONS: readonly IProviderDefinition[] = [
   { type: 'openai', destinationEnvironment: [], createProvider: () => ({}) as never },
 ];

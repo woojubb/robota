@@ -21,7 +21,7 @@ import { ArtifactCorruptError, ArtifactLockedError } from '@robota-sdk/agent-cor
 import { createUserSessionStore } from '@robota-sdk/agent-framework/node';
 
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
-import { runSubagentWorkerMain } from '../../../dist/node/index.js';
+import { runSubagentWorkerMain } from '../../index.ts';
 import { announce, gate } from './fixture-steps.mjs';
 
 const HOLD_UNTIL = process.env.SEALING_FIXTURE_HOLD_UNTIL;

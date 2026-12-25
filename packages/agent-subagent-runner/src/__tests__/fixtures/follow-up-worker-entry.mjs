@@ -11,7 +11,7 @@
 import { join } from 'node:path';
 
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
-import { runSubagentWorkerMain } from '../../../dist/node/index.js';
+import { runSubagentWorkerMain } from '../../index.ts';
 import { announce, gate } from './fixture-steps.mjs';
 
 if (!process.argv.includes('--__agent-subagent-worker')) {

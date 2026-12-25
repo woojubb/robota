@@ -78,6 +78,8 @@ const sendableProcess = process as unknown as { send: TProcessSend };
 
 describe('child-process-subagent-worker: the child session gets a permissionHandler', () => {
   let sendMock: ReturnType<typeof vi.fn>;
+  /** Resolves with the options the worker builds its session with. */
+  let sessionOptions: Promise<{ permissionHandler?: TPermissionHandlerLike }>;
   // A spy, not a global reassignment, and never `process.emit(...)`: this test runner is ITSELF a
   // Node worker process using `process.send`/`'message'` for its own IPC with the parent vitest
   // process (tinypool) — emitting a synthetic `'message'` event, or leaving `process.send` replaced,
@@ -89,10 +91,12 @@ describe('child-process-subagent-worker: the child session gets a permissionHand
     sendSpy = vi.spyOn(sendableProcess, 'send');
     sendSpy.mockImplementation(sendMock as unknown as TProcessSend);
     createSubagentSessionMock.mockReset();
-    // `run()` never settles — this test only needs the constructor call, not a finished turn.
-    createSubagentSessionMock.mockReturnValue({
-      run: () => new Promise<never>(() => {}),
-      getFullHistory: () => [],
+    sessionOptions = new Promise((resolve) => {
+      createSubagentSessionMock.mockImplementation((options) => {
+        resolve(options);
+        // `run()` never settles — this test only needs the constructor call, not a finished turn.
+        return { run: () => new Promise<never>(() => {}), getFullHistory: () => [] };
+      });
     });
   });
 
@@ -121,17 +125,13 @@ describe('child-process-subagent-worker: the child session gets a permissionHand
     try {
       handler({ type: 'start', payload: startPayload() });
 
-      await vi.waitFor(() => expect(createSubagentSessionMock).toHaveBeenCalledTimes(1));
-
-      const options = createSubagentSessionMock.mock.calls[0]?.[0] as {
-        permissionHandler?: TPermissionHandlerLike;
-      };
+      const options = await sessionOptions;
+      expect(createSubagentSessionMock).toHaveBeenCalledTimes(1);
       expect(options.permissionHandler).toBeTypeOf('function');
 
       // Invoke it exactly as the enforcer would for a call needing approval, and observe the send.
       sendMock.mockClear();
       void options.permissionHandler?.('Glob', { pattern: '**/*' });
-      await vi.waitFor(() => expect(sendMock).toHaveBeenCalled());
 
       expect(sendMock).toHaveBeenCalledWith(
         expect.objectContaining({

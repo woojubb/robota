@@ -14,7 +14,10 @@ import type { TestContext } from 'vitest';
 const ends = new Map<ChildProcess, Promise<unknown>>();
 const directories: string[] = [];
 
-/** Settles once `child` has exited, disconnected and closed its streams, or never started. */
+/**
+ * Settles once `child` has exited, disconnected and closed its streams, or never started. A child the
+ * test itself disconnects never reports `close`, so a test ends its children another way.
+ */
 function followToEnd(child: ChildProcess): Promise<unknown> {
   const reported = (event: 'exit' | 'disconnect' | 'close'): Promise<void> =>
     new Promise((resolve) => {

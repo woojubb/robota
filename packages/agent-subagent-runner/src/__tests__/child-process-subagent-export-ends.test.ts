@@ -9,13 +9,13 @@
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { createTestArtifactSealer } from '@robota-sdk/agent-core/testing';
 import { createUserSessionStore } from '@robota-sdk/agent-framework/node';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ChildProcessSubagentRunner } from '../index.js';
+import { sourceWorkerEntry } from './worker-source-entry.js';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
 const spawning = vi.hoisted(() => ({ fails: false, children: 0 }));
@@ -41,11 +41,7 @@ const testHost = createTestFrameworkHost();
 type IInteractiveSessionRecord = Parameters<TResumeSessionStore['save']>[0];
 
 const FORK_ID = 'session_fork_unstarted';
-const ECHO_WORKER = {
-  execPath: process.execPath,
-  args: [fileURLToPath(new URL('./fixtures/sealing-worker-entry.mjs', import.meta.url))],
-  execArgv: [] as readonly string[],
-};
+const SEALING_WORKER = sourceWorkerEntry('sealing-worker-entry.mjs');
 const TEST_PROVIDER_DEFINITIONS: readonly IProviderDefinition[] = [
   { type: 'openai', destinationEnvironment: [], createProvider: () => ({}) as never },
 ];
@@ -144,7 +140,7 @@ function sealingParent(text: string) {
   const store = createUserSessionStore(join(cwd, 'sessions'), { sealing: { sealer } });
   store.save(forkRecord(cwd, text), { handoff: true, provenance: 'owner' });
   const runner = new ChildProcessSubagentRunner(createDeps(store), {
-    workerEntry: ECHO_WORKER,
+    workerEntry: SEALING_WORKER,
     worktreeAdapter: NO_WORKTREES,
     providerDefinitions: TEST_PROVIDER_DEFINITIONS,
     logSealing: { sealer },

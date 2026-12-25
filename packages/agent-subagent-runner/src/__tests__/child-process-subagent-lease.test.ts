@@ -7,7 +7,6 @@
  */
 import { readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { resolveExecutionAttach } from '@robota-sdk/agent-framework';
 import { createUserSessionStore } from '@robota-sdk/agent-framework/node';
@@ -17,6 +16,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChildProcessSubagentRunner } from '../index.js';
 import { followFixtureSteps } from './fixture-steps.js';
 import { removeAfterChildren, spawnedChildren, temporaryDirectory } from './spawned-children.js';
+import { sourceWorkerEntry } from './worker-source-entry.js';
 
 const spawning = vi.hoisted(() => ({
   fails: false,
@@ -46,11 +46,7 @@ type IInteractiveSessionRecord = Parameters<TResumeSessionStore['save']>[0];
 
 const TEST_TIMEOUT_MS = 30_000;
 const FORK_ID = 'session_fork_lent';
-const SEALING_WORKER = {
-  execPath: process.execPath,
-  args: [fileURLToPath(new URL('./fixtures/sealing-worker-entry.mjs', import.meta.url))],
-  execArgv: [] as readonly string[],
-};
+const SEALING_WORKER = sourceWorkerEntry('sealing-worker-entry.mjs');
 const TEST_PROVIDER_DEFINITIONS: readonly IProviderDefinition[] = [
   { type: 'openai', destinationEnvironment: [], createProvider: () => ({}) as never },
 ];

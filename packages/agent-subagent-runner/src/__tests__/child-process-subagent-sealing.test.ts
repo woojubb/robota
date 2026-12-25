@@ -1,6 +1,6 @@
 /**
  * The child-process subagent path with a sealing parent, on the real spawn and IPC
- * path (the fixtures enter `runSubagentWorkerMain` from the built package).
+ * path (the fixtures enter `runSubagentWorkerMain`).
  *
  * - The transcript the parent reads is the file the child wrote, by one rule, with worktree isolation
  *   too (a fork job used to log under the fork id while the parent read `<taskId>.jsonl`, and the
@@ -23,6 +23,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChildProcessSubagentRunner, createChildProcessSubagentRunnerFactory } from '../index.js';
 import { followFixtureSteps } from './fixture-steps.js';
 import { removeAfterChildren, spawnedChildren, temporaryDirectory } from './spawned-children.js';
+import { sourceWorkerEntry } from './worker-source-entry.js';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
 vi.mock('node:child_process', async (importOriginal) => {
@@ -54,14 +55,13 @@ const testHost = createTestFrameworkHost();
 type IInteractiveSessionRecord = Parameters<TResumeSessionStore['save']>[0];
 
 const TEST_TIMEOUT_MS = 30_000;
-const entry = (fixture: string) => ({
+const ECHO_WORKER = {
   execPath: process.execPath,
-  args: [fileURLToPath(new URL(`./fixtures/${fixture}`, import.meta.url))],
+  args: [fileURLToPath(new URL('./fixtures/subagent-worker-fixture.mjs', import.meta.url))],
   execArgv: [] as readonly string[],
-});
-const ECHO_WORKER = entry('subagent-worker-fixture.mjs');
-const FORK_WORKER = entry('fork-persistence-worker-entry.mjs');
-const SEALING_WORKER = entry('sealing-worker-entry.mjs');
+};
+const FORK_WORKER = sourceWorkerEntry('fork-persistence-worker-entry.mjs');
+const SEALING_WORKER = sourceWorkerEntry('sealing-worker-entry.mjs');
 const TEST_PROVIDER_DEFINITIONS: readonly IProviderDefinition[] = [
   { type: 'openai', destinationEnvironment: [], createProvider: () => ({}) as never },
 ];

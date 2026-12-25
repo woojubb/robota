@@ -7,7 +7,6 @@
  */
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -15,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChildProcessSubagentRunner } from '../index.js';
 import { followFixtureSteps } from './fixture-steps.js';
 import { removeAfterChildren, temporaryDirectory } from './spawned-children.js';
+import { sourceWorkerEntry } from './worker-source-entry.js';
 
 import type { IProviderDefinition } from '@robota-sdk/agent-core';
 import type {
@@ -33,11 +33,7 @@ vi.mock('node:child_process', async (importOriginal) => {
 });
 
 const TEST_TIMEOUT_MS = 30_000;
-const FOLLOW_WORKER = {
-  execPath: process.execPath,
-  args: [fileURLToPath(new URL('./fixtures/follow-up-worker-entry.mjs', import.meta.url))],
-  execArgv: [] as readonly string[],
-};
+const FOLLOW_WORKER = sourceWorkerEntry('follow-up-worker-entry.mjs');
 const TEST_PROVIDER_DEFINITIONS: readonly IProviderDefinition[] = [
   { type: 'openai', destinationEnvironment: [], createProvider: () => ({}) as never },
 ];
