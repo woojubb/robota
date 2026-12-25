@@ -238,7 +238,7 @@ export interface IRenderOptionsBase {
   onChannelReady?: (channel: TuiInteractionChannel) => void;
   /**
    * Optional durable-memory store injected by the surface (agent-cli). Forwarded to the
-   * channel → `buildRuntimeSession`; absent ⇒ memory OFF (today's behavior). Enablement is surface-owned.
+   * channel → `buildRuntimeSession`; absent ⇒ memory OFF. Enablement is surface-owned.
    */
   memoryStore?: IMemoryStore;
   /** Optional automatic post-turn capture policy (absent ⇒ capture OFF). */
@@ -248,8 +248,7 @@ export interface IRenderOptionsBase {
   /**
    * The resolved screen-reader mode. DECLARED, not spread through — `toChannelOptions`
    * below copies field by field, so an undeclared field compiles, arrives and is silently dropped
-   * (the containment hazard the `orgPolicy` comment above records). Absent ⇒ mode OFF and
-   * today's byte stream is unchanged.
+   * (the containment hazard the `orgPolicy` comment above records). Absent ⇒ mode OFF.
    */
   screenReader?: boolean | undefined;
   /** Host-selected raw timing overrides; absent values use the renderer's defaults. */

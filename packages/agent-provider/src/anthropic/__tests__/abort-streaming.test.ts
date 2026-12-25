@@ -200,7 +200,7 @@ describe('AnthropicProvider abort streaming', () => {
 
 /**
  * The run's `AbortSignal` reaches the SDK request on every call site (agent-core SPEC, Cancellation
- * Contract). `chatStream()` used to send no signal, so an abort never reached its HTTP request.
+ * Contract). `chatStream()` included: without the signal an abort would not reach its HTTP request.
  */
 describe('AnthropicProvider run AbortSignal on the wire', () => {
   const userMsg: TUniversalMessage[] = [

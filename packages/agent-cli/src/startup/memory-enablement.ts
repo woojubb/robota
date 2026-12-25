@@ -8,8 +8,7 @@ import type { ICliRuntimeContext } from '../product/runtime-context.js';
  * here — the neutral `agent-framework` memory library is untouched (it stays neutral).
  *
  * Precedence (lowest → highest): `settings.json` `memory.enabled` (SSOT) ← `--memory`/`--no-memory`
- * CLI flag ← `PRODUCT_MEMORY=1|0` env (env wins). Default OFF ⇒ NO memory options injected (today's
- * behavior exactly).
+ * CLI flag ← `PRODUCT_MEMORY=1|0` env (env wins). Default OFF ⇒ NO memory options injected.
  */
 
 import { join } from 'node:path';
@@ -44,8 +43,8 @@ export interface IResolvedMemoryEnablement {
 
 /**
  * The memory-related session option fields. Empty (`{}`) when disabled — spreading it into the resolved
- * `TInteractiveSessionOptions` then injects nothing, preserving today's behavior. Field types are the
- * neutral library's own (`IMemoryStore` / `IAutomaticMemoryConfig` / `IPerTurnRecallConfig`).
+ * `TInteractiveSessionOptions` then injects nothing. Field types are the neutral library's own
+ * (`IMemoryStore` / `IAutomaticMemoryConfig` / `IPerTurnRecallConfig`).
  */
 export interface IMemorySessionOptions {
   memoryStore?: IMemoryStore;

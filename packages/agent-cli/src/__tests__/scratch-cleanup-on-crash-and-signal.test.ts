@@ -80,7 +80,7 @@ describe('a crash the CLI crash policy rethrows', () => {
 
     const run = runEntry(entry, { cwd: root, env: process.env });
 
-    // 7: an `uncaughtException` handler threw — what the rethrowing crash policy has always produced.
+    // 7: an `uncaughtException` handler threw — what the rethrowing crash policy produces.
     expect(await endOf(run), run.stderr()).toEqual({ code: 7, signal: null });
     expect(run.stderr()).toContain('boom from a headless run');
     expect(readdirSync(parent)).toEqual([]);

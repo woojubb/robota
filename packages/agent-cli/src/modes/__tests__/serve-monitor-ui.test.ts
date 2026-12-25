@@ -312,8 +312,8 @@ describe('startMonitorUiServer', () => {
   });
 
   it('rejects a bare-dot path instead of crashing on webRoot itself', async () => {
-    // `/.` used to resolve to webRoot and reach readFileSync(<dir>) → EISDIR → uncaught crash.
-    // A `.` is not a plain path segment, so it is now refused up front (403 rather than 404).
+    // `/.` resolves to webRoot, a directory and not a file to read. A `.` is not a plain path
+    // segment, so it is refused up front (403 rather than 404).
     const res = await rawGet(server.url, '/.');
     expect(res.status).toBe(403);
     expect((await fetch(`${server.url}/`)).status).toBe(200);
@@ -337,8 +337,7 @@ describe('startMonitorUiServer', () => {
 });
 
 /**
- * `--serve --open` used to print "Web monitor: <url>", naming an observability tool
- * rather than the running session the person just opened.
+ * `--serve --open` names the running session the person just opened, not an observability tool.
  */
 describe('servedAtMessage', () => {
   it('says test-product Agent is open, not "Web monitor"', () => {

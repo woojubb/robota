@@ -56,7 +56,7 @@ export function useScreenReaderTurnSignals(inputs: IUseScreenReaderTurnSignalsIn
   const bell = useMemo<IAttentionBell>(() => createAttentionBell({ enabled }), [enabled]);
   // The marks are POSITIONAL — the terminal records the line they arrive on — so they
   // travel through the owned write path, ordered with the commit they belong to. Outside a provider
-  // the port writes to the process's own stdout, which is exactly today's path.
+  // the port writes to the process's own stdout.
   const pacing = useScreenReaderPacing();
   const terminalCapabilities = useTerminalCapabilityOverrides();
   const marks = useMemo(

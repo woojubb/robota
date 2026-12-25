@@ -118,9 +118,9 @@ describe('the deferred roster reaches the assembled system prompt', () => {
     ]);
   });
 
-  it("is byte-identical to today's prompt when nothing is deferred", () => {
-    // The whole no-regression claim in one assertion: a session of resident tools — every session in
-    // the tree today — produces exactly the prompt it produced before the roster existed.
+  it('adds nothing to the prompt when nothing is deferred', () => {
+    // A session of resident tools gets the same prompt as one with no tools to list: no roster, no
+    // header.
     expect(promptFor([RESIDENT])).toBe(promptFor([]));
     expect(promptFor([RESIDENT])).not.toContain(DEFERRED_TOOL_ROSTER_HEADER);
     expect(formatDeferredToolRoster([RESIDENT])).toEqual([]);

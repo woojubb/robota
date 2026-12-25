@@ -3,8 +3,7 @@
  * every command that reads saved sessions build their stores through the product factory, and the
  * factory asks one resolver; so when that resolver answers with a sealer, BOTH stores the composition
  * builds (the user's directory and the trusted project's) seal, and so does a command's own store.
- * The resolver is replaced here because nothing in the product answers with a sealer yet; that it
- * answers plain today is asserted in `product/__tests__/session-stores.test.ts`.
+ * The resolver is replaced here, so that the case needs no key holder.
  */
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

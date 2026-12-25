@@ -37,8 +37,9 @@ describe('deepseek answers for the vendor and for each model', () => {
   });
 
   it('a model nobody listed gets the vendor default, not a denial', () => {
-    // The rule that makes a deviation list safe. Before this, a model absent from the catalog was
-    // indistinguishable from one that declares nothing, so the whole table had to enumerate.
+    // The rule that makes a deviation list safe. A model the table does not name takes the vendor
+    // default; were it to read as one that declares nothing, the table would have to enumerate
+    // every model.
     expect(
       modelDeclaresCapability(provider.capabilityTable(), 'deepseek-v9-unreleased', 'tools'),
     ).toBe(true);
@@ -50,8 +51,7 @@ describe('deepseek answers for the vendor and for each model', () => {
     const table = provider.capabilityTable();
     expect(modelDeclaresCapability(table, 'deepseek-reasoner', 'reasoning')).toBe(true);
     // `json_object`, not `json_schema`. DeepSeek guarantees the response PARSES; it takes
-    // no schema parameter and enforces no shape, and the old claim is why a structured turn sent an
-    // option the endpoint ignored.
+    // no schema parameter and enforces no shape, so a structured turn must not send one.
     expect(modelDeclaresCapability(table, 'deepseek-reasoner', 'json_object')).toBe(true);
     expect(modelDeclaresCapability(table, 'deepseek-reasoner', 'json_schema')).toBe(false);
     expect(modelDeclaresCapability(table, 'deepseek-reasoner', 'streaming')).toBe(true);

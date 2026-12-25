@@ -211,8 +211,8 @@ export default function PermissionPrompt({
           Requested by another session: {request.requestedByPeer}
         </Text>
       ) : null}
-      {/* The "always" options carry the consent scope, so they no longer fit one row
-          of the prompt box — a row wrapped `Allow [y]` across two lines. One option per line. */}
+      {/* The "always" options carry the consent scope, so together they do not fit one row
+          of the prompt box — `Allow [y]` would wrap across two lines. One option per line. */}
       <Box marginTop={1} flexDirection="column">
         {options.map((opt, i) => {
           const selected = armed && i === state.selectedIndex;

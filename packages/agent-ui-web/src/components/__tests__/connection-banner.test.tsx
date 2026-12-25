@@ -7,11 +7,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ConnectionBanner, SessionTitleBar } from '../SessionSurfaceChrome.js';
 
 /**
- * The connection banner shown directly above the conversation, in place of the silent
- * period a lost connection used to leave: nothing while the first connect is still in progress
- * (nothing has been lost yet), "reconnecting" once a working connection drops, and once retries give
- * up either a working Reconnect (a host that can restart the runtime) or the browser's restart
- * instructions — never a full-screen replacement.
+ * The connection banner shown directly above the conversation, so a lost connection is never
+ * silent: nothing while the first connect is still in progress (nothing has been lost yet),
+ * "reconnecting" once a working connection drops, and once retries give up either a working
+ * Reconnect (a host that can restart the runtime) or the browser's restart instructions — never a
+ * full-screen replacement.
  */
 
 afterEach(cleanup);
@@ -113,11 +113,10 @@ describe('ConnectionBanner', () => {
 });
 
 /**
- * The title bar's own corner status text used to show alongside the connection
- * banner ("Connecting…"/"Disconnected"/"Connection error"), duplicating what the banner already says
- * in a full sentence. It now shows only while the banner would not (the very first connect, before
- * anything could have been lost yet, and while connected) — once the banner is the one telling the
- * person the connection dropped, the corner stops repeating it.
+ * The title bar's own corner status text ("Connecting…"/"Disconnected"/"Connection error") would
+ * duplicate what the banner says in a full sentence. It shows only while the banner would not (the
+ * very first connect, before anything could have been lost yet, and while connected) — once the
+ * banner is the one telling the person the connection dropped, the corner does not repeat it.
  */
 function titleBarProps(
   overrides: Partial<React.ComponentProps<typeof SessionTitleBar>> = {},

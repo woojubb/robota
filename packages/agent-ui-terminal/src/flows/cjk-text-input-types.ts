@@ -1,9 +1,9 @@
 /**
  * Leaf type module for the CJK text-input flow state and effect union.
  *
- * Split out of `cjk-text-input-flow.ts` so `cjk-cursor-motion.ts` can depend on these types
- * without importing back from `cjk-text-input-flow.ts`, which previously created an import cycle
- * between the two (`cjk-cursor-motion.ts` -> `cjk-text-input-flow.ts` -> `cjk-cursor-motion.ts`).
+ * A module of its own so that `cjk-cursor-motion.ts` can depend on these types without importing
+ * back from `cjk-text-input-flow.ts`, which would be an import cycle between the two
+ * (`cjk-cursor-motion.ts` -> `cjk-text-input-flow.ts` -> `cjk-cursor-motion.ts`).
  */
 
 export interface ICjkTextInputFlowState {

@@ -1007,8 +1007,7 @@ class ScriptedSession extends EventEmitter {
       { name: 'resume', description: 'Resume another session', modelInvocable: false, runner: 'runtime' },
       { name: 'context', description: 'Show context window usage', modelInvocable: false, runner: 'runtime' },
       { name: 'theme', description: 'Change the terminal colour theme', modelInvocable: false, runner: 'client', surfaces: ['terminal'] },
-      // A command the terminal runs itself — the GUI's `/` menu leaves it out entirely
-      // now (it used to show with a "terminal" badge; that badge is gone).
+      // A command the terminal runs itself — the GUI's `/` menu leaves it out entirely.
       {
         name: 'shell',
         description: 'Open an interactive shell',

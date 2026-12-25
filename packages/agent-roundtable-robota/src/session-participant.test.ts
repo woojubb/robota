@@ -434,10 +434,9 @@ describe('sessionParticipant: speak path', () => {
     await lease.release();
   });
 
-  // `createDefaultTools` used to return the SAME `webFetchTool` module
-  // singleton on every call, so two sessionParticipants each built from it — even from two
-  // entirely separate `createDefaultTools({cwd})` calls, sharing nothing on purpose — collided in
-  // the resource guard the moment both were open at once.
+  // Two sessionParticipants, each built from a `createDefaultTools({cwd})` call of its own, share
+  // no tool instance — a shared `webFetchTool` singleton would collide in the resource guard the
+  // moment both are open at once.
   it('two participants each built from a separate createDefaultTools({cwd}) open together', async () => {
     const base = mkdtempSync(join(tmpdir(), 'roundtable-agent-default-tools-'));
     mkdirSync(join(base, 'A'));
@@ -790,9 +789,9 @@ describe('sessionParticipant: loadRoundtable resumes a parked wait', () => {
   });
 });
 
-// Optional: `options.journal()` used to run OUTSIDE the guard that released the lease on failure,
-// so a host factory that threw left the provider/tools permanently claimed — no later openSession
-// over them could ever succeed again in this process.
+// `options.journal()` runs inside the guard that releases the lease on failure. Outside it, a host
+// factory that throws would leave the provider and the tools claimed — no later openSession over
+// them could succeed in this process.
 describe('sessionParticipant: lease safety on openSession failure', () => {
   it('releases the lease when a host journal factory throws while opening', async () => {
     const scripted = createScriptedProvider([]);

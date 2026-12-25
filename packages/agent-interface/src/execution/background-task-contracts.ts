@@ -93,9 +93,9 @@ export interface IAgentBackgroundTaskRequest extends IBaseBackgroundTaskRequest 
   /**
    * The persisted session record the child RESTORES before its first turn — a fork of the
    * parent conversation written under a fresh id by `/fork`. Only the id crosses: the conversation
-   * itself never rides on the request, so the child-process wire stays as narrow as it is today
-   * (the child reads the record from the session store, exactly as `--fork-session` does). Absent ⇒
-   * the child starts with an empty conversation, unchanged.
+   * itself never rides on the request, which keeps the child-process wire narrow (the child reads
+   * the record from the session store, exactly as `--fork-session` does). Absent ⇒ the child starts
+   * with an empty conversation.
    */
   resumeSessionId?: string;
   allowedTools?: string[];

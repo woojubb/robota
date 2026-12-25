@@ -5,13 +5,12 @@
  *
  * A toggle SAVES a setting. It does not start or stop anything — `registry.setEnabled`
  * writes the settings file and returns, and `startAll` reads `getEnabled()` when a session starts, so
- * the change takes effect at the next start. This component used to render `[enabled]` on the way
- * back from that write, which told the user a transport was running when nothing had been started.
+ * the change takes effect at the next start. Rendering `[enabled]` on the way back from that write
+ * would tell the user a transport is running when nothing has been started.
  *
  * The badge therefore names the SAVED setting and the footer says when it applies. And a failed write
- * is rendered rather than swallowed: the previous `.catch(() => setSaving(false))` took the error and
- * discarded it, so a settings file that could not be written looked exactly like a successful save
- * with the row unchanged.
+ * is rendered rather than swallowed: with the error discarded, a settings file that could not be
+ * written would look exactly like a successful save with the row unchanged.
  */
 
 import { Box } from 'ink';

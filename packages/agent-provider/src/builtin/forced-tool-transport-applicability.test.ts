@@ -76,12 +76,10 @@ type DeclaredKeys<T> = {
  * Whether a provider's published options DECLARE strict tool arguments.
  *
  * Derived by the compiler from the interface itself, not written down. That distinction is the
- * whole point and was got wrong once: this table held hand-written booleans while the docblock
- * claimed they were "asserted by presence in the provider's published options". They were not, so a
- * provider that GAINED the capability would have left its `false` in place and silently disabled the
- * tripwire — a check that cannot fail, which is the defect this file exists to prevent, one level up.
+ * whole point: with hand-written booleans, a provider that GAINED the capability would leave its
+ * `false` in place and silently disable the tripwire — a check that cannot fail.
  *
- * Now a provider that adds `strictTools` flips this type to `true`, and the `false` recorded below
+ * A provider that adds `strictTools` flips this type to `true`, and the `false` recorded below
  * stops type-checking. The failure is a compile error, before any test runs.
  */
 type DeclaresStrictTools<T> = 'strictTools' extends keyof DeclaredKeys<T> ? true : false;
@@ -118,10 +116,9 @@ function resolveFor(provider: IAIProvider, model: string): TStructuredOutputMech
 /**
  * EVERY provider this workspace ships — all six — with a representative model.
  *
- * "Every" is load-bearing and was got wrong once: `gemma` was omitted while this file's own docblock
- * and `agent-core`'s SPEC both named six. A tripwire with a hole in its coverage is worse than no
+ * "Every" is load-bearing. A tripwire with a hole in its coverage is worse than no
  * tripwire, because it reads as a check. The first case below asserts the matrix against the
- * documented set, so the next omission fails instead of passing quietly.
+ * documented set, so an omission fails instead of passing quietly.
  *
  * Strict-tool support is read from {@link STRICT_TOOL_SUPPORT}, which the COMPILER derives from each
  * provider's published options interface — so a provider that GAINS the capability changes this
@@ -212,8 +209,8 @@ describe('the forced-tool-call transport has no applicable provider', () => {
     //   2. THE MODEL PICKS A REAL TOOL. Under `toolChoice: 'required'` it may call one of the
     //      user's own. Forcing applies to round 1 only, so this interacts with an
     //      existing rule rather than being free to define — and the run must still terminate.
-    //   3. IT MUST BEAT THE CURRENT BASELINE, which is no longer "guaranteed failure on attempt
-    //      one": the schema is now stated in the prompt on the FIRST attempt.
+    //   3. IT MUST BEAT THE CURRENT BASELINE, which states the schema in the prompt on the FIRST
+    //      attempt.
     //   4. ONE IMPLEMENTATION MAY NOT BE WORTH A VOCABULARY MEMBER — `'tool_strict'` is a branch
     //      every consumer of `TStructuredOutputMechanism` must then handle.
     expect(qualifying.map((entry) => entry.name)).toEqual([]);

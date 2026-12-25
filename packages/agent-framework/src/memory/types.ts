@@ -4,11 +4,11 @@
  * `IMemoryStore` is the single DIP seam for the memory capability, mirroring the STRUCTURE of the
  * sandbox precedent (`ISandboxClient` in `@robota-sdk/agent-tools`): the port + its neutral reference
  * adapter live IN the package that owns memory's consumers (session-lifecycle assembly + `/memory`
- * command-api), NOT in `agent-core` and NOT in a new interface package. It unifies what today is split
- * across `ProjectMemoryStore` (durable write/read), `MemoryRetrievalService` (budgeted keyword recall),
- * and `PendingMemoryStore` (curation queue) so a surface can swap the whole store without editing the
- * library — and is composed from segregated role interfaces so each consumer depends only on its
- * slice.
+ * command-api), NOT in `agent-core` and NOT in a new interface package. It is one port over
+ * `ProjectMemoryStore` (durable write/read), `MemoryRetrievalService` (budgeted keyword recall),
+ * and `PendingMemoryStore` (curation queue) so a surface can swap the whole store without editing
+ * the library — and is composed from segregated role interfaces so each consumer depends only on
+ * its slice.
  *
  * The surface is **async** (`Promise`-returning), matching the repo's I/O-capability port precedents
  * (`ISandboxClient`, `IRetrievalAdapter`) so a remote/heavy backend fits behind the same port. v1's recall

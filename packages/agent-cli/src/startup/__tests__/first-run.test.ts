@@ -35,8 +35,8 @@ describe('first-run', () => {
   });
 
   // The banner is the first thing a new user sees — and it is in the README demo recording.
-  // The box used to be hand-drawn for a longer binary name, so the lines carrying the interpolated
-  // name were five columns short and the right border stair-stepped.
+  // The binary name is interpolated into some of its lines, so a hand-drawn box would leave the
+  // right border stair-stepped.
   it('every welcome-box line is exactly the same display width', () => {
     const { terminal, lines } = createCapturingTerminal();
     printFirstRunWelcome(terminal, createTestProductRuntime());

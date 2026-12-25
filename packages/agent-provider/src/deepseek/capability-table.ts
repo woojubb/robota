@@ -6,8 +6,8 @@
  * deviation list is short and every line in it is something somebody checked.
  *
  * The claims stand here and not in the model catalog: the catalog is DISCOVERY and hangs off the
- * provider DEFINITION, which the running provider does not hold, so nothing could read them there
- * at call time.
+ * provider DEFINITION, which the running provider does not hold, so the execution seam could not
+ * read them there.
  */
 
 import type { IProviderCapabilityTable } from '@robota-sdk/agent-core';

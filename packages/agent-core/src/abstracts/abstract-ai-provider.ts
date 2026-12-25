@@ -310,8 +310,8 @@ export abstract class AbstractAIProvider<TConfig = IProviderRuntimeConfig> imple
 
   /**
    * This provider's tool-schema wire constraints, as data. `undefined` (the default) means
-   * "adopt every tool unchanged, no diagnostics" — today's behaviour, kept for `agent-provider-replay`
-   * and any embedding provider that overrides nothing.
+   * "adopt every tool unchanged, no diagnostics" — the answer of any provider that overrides
+   * nothing.
    */
   protected projectionProfile(): IToolSchemaProjectionProfile | undefined {
     return undefined;

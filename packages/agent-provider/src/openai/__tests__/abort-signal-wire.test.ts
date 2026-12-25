@@ -1,7 +1,7 @@
 /**
  * The run's `AbortSignal` reaches the SDK request on every call site of both API surfaces
  * (agent-core SPEC, Cancellation Contract). The non-streaming Chat Completions path is the one the
- * forced summary takes, and it used to send no signal, so an aborted run left that request running.
+ * forced summary takes, and without the signal an aborted run would leave that request running.
  */
 import { createServer } from 'node:http';
 

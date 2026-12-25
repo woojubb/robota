@@ -102,7 +102,7 @@ describe('scheduled agent-wake foundation', () => {
     });
   });
 
-  it('a shell-only wake carries no instruction (no regression)', async () => {
+  it('a shell-only wake carries no instruction', async () => {
     const { runner, started } = createFakeScheduledRunner();
     const events: TBackgroundTaskEvent[] = [];
     const manager = new BackgroundTaskManager({

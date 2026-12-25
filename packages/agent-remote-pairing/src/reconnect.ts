@@ -42,8 +42,8 @@ interface ISettle {
 
 /**
  * Run one fallible async frame transition so that a rejection SETTLES the controller.
- * Every spawned operation — resolver, crypto, storage — used to be `void`-detached, so a throw became
- * an unhandled rejection while `result` stayed pending until the timeout.
+ * A spawned operation — resolver, crypto, storage — that were only `void`-detached would turn a
+ * throw into an unhandled rejection, and `result` would stay pending until the timeout.
  */
 function guarded(settle: ISettle, transition: () => Promise<void>): void {
   transition().catch((error: unknown) => {

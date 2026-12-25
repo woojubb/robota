@@ -94,7 +94,7 @@ describe('theme colour grammar', () => {
   });
 });
 
-describe('the dark theme reproduces todays rendering', () => {
+describe('the dark theme', () => {
   it('keeps every Ink colour value the package shipped', () => {
     expect(DARK_THEME.colors).toEqual({
       text: {
@@ -190,8 +190,8 @@ describe('the dark theme reproduces todays rendering', () => {
     expect(() => foreground('not-a-colour')).toThrow(/not-a-colour/u);
     expect(() => background('not-a-colour')).toThrow(/not-a-colour/u);
     // The refusal names the grammar, because the value came from a file someone has to fix — and
-    // it names it COMPLETELY. `HEX` has always accepted the three-digit form, so a grammar string
-    // that lists only `#rrggbb` tells an author a value the builder accepts is invalid, in the one
+    // it names it COMPLETELY. `HEX` accepts the three-digit form, so a grammar string that listed
+    // only `#rrggbb` would tell an author a value the builder accepts is invalid, in the one
     // message they will read about it.
     expect(() => foreground('not-a-colour')).toThrow(/#rgb \| #rrggbb/u);
   });

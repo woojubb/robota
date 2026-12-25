@@ -63,7 +63,7 @@ function selectUniquePacks(packs: readonly ICapabilityPack[]): {
  *
  * This merger produces only the base ⊕ pack **superset**. A preset's
  * `enabledCommandModules`/`disabledCommandModules` delta is applied AFTER this merge by the product shell's
- * command-setup (as it does today) — the two compose (this widens, the preset delta filters), they do not
+ * command-setup — the two compose (this widens, the preset delta filters), they do not
  * fight.
  *
  * Pure w.r.t. its arguments: it reads only its inputs and returns fresh arrays; it mutates neither

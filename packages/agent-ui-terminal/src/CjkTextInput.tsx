@@ -145,7 +145,7 @@ export default function CjkTextInput({
           stateRef.current.cursor,
           placeholder,
           // I4: the drawn inverse cursor is suppressed ONLY while real positioning is active;
-          // any guard failure falls back to exactly today's rendering.
+          // any guard failure falls back to it.
           showCursor && focus && !realCursorActive,
           mutedPlaceholder,
         )}

@@ -31,7 +31,7 @@ export interface IResolvedPresetOptions {
   /**
    * Portable persona/behaviour block (tone, refusal philosophy, output style, proactivity).
    * Composed by the framework as a `source: 'persona'` system-prompt section (priority 5) —
-   * never runtime/tool/product-identity text. Empty/undefined adds no section (no regression).
+   * never runtime/tool/product-identity text. Empty/undefined adds no section.
    */
   persona?: string;
   systemPrompt?: string;

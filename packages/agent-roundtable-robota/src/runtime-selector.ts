@@ -68,8 +68,8 @@ function renderContext(context: SelectionContext): string {
   const roster = context.participants
     .map((p) => `- ${p.id} (${p.kind}${p.description ? `: ${p.description}` : ''})`)
     .join('\n');
-  // The model used to decide on ids and outcome kinds alone, never what was actually said.
-  // Rendered with the same per-message escaping `render.ts` uses. `context.messages` is the
+  // Without the messages the model would decide on ids and outcome kinds alone, never on what was
+  // said. Rendered with the same per-message escaping `render.ts` uses. `context.messages` is the
   // conversation's whole shared transcript, not a bounded window — no context policy limits a
   // selector's own view the way `contextPolicy` limits a participant's; every decision resends
   // everything sent so far, so its cost grows with the conversation (see the package README).
@@ -190,9 +190,9 @@ export function runtimeSelector(options: RuntimeSelectorOptions): TurnSelector {
           );
         if (!agentPromise) agentPromise = Promise.resolve(options.createAgent());
         const agent = await agentPromise;
-        // A tool left behind by a cancelled or failed PREVIOUS decision (before the `finally`
-        // below existed, or if it too were ever interrupted) must not permanently lock out
-        // every later decision — only a tool genuinely foreign to this selector should.
+        // A tool left behind by a cancelled or failed PREVIOUS decision (if the `finally` below
+        // were ever interrupted) must not permanently lock out every later decision — only a tool
+        // genuinely foreign to this selector should.
         const existingTools = (agent.getConfig().tools ?? []).filter(
           (tool) => tool.getName() !== DECISION_TOOL_NAME,
         );

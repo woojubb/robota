@@ -7,15 +7,15 @@ import type { IToolSchema } from '../interfaces/provider';
 import type { TToolParameters } from '../interfaces/tool';
 
 /**
- * Characterization tests (RED-first).
+ * Characterization tests.
  *
  * The core `FunctionTool` (used by the `tool-manager` path) must honor
- * `schema.parameters.additionalProperties`, matching the canonical
- * `additionalProperties`-aware validator relocated from agent-tools:
+ * `schema.parameters.additionalProperties`, by the canonical `additionalProperties`-aware
+ * validator:
  *
- *  - `additionalProperties: true`  → extra props ACCEPTED (RED on core today)
+ *  - `additionalProperties: true`  → extra props ACCEPTED
  *  - `additionalProperties: { type }` (object form) → extra props type-checked, ACCEPTED when valid
- *  - `additionalProperties: false` / omitted → extra props REJECTED (unchanged guard)
+ *  - `additionalProperties: false` / omitted → extra props REJECTED
  *
  * Plus the concrete `ToolRegistry` surface the engine relies on.
  */

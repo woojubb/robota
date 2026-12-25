@@ -38,7 +38,7 @@ export type TLiveMetricAttribute = 'session' | 'provider' | 'model';
 
 /**
  * Metric naming, parsed once at the config boundary from `PRODUCT_TELEMETRY_SEMCONV`. `agent` (the
- * default) is the export every collector has always seen; a GenAI mode adds the `gen_ai.*` metrics,
+ * default) exports the product's own `agent.*` metrics; a GenAI mode adds the `gen_ai.*` metrics,
  * and `gen_ai` drops only the two `agent.*` token counters those metrics replace exactly.
  */
 export interface ILiveMetricNaming {

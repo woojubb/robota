@@ -27,11 +27,11 @@ const CLIENT_ORIGIN = 'https://remote.example';
 /**
  * The pairing link the controller emitted: `renderPairingMessage` puts it on the message's last line.
  *
- * Shape-match (the `js/regex/missing-regexp-anchor` family, unflagged here): the assertions
- * used to be `expect(msg).toMatch(/https:\/\/remote\.example\//)` — an unanchored substring probe over
- * the whole message, which a link like `https://phish.test/?next=https://remote.example/` satisfies
- * just as well as the real one. Extracting the link and parsing it makes the check exact: the origin
- * is compared, not merely found somewhere in the prose.
+ * Shape-match (the `js/regex/missing-regexp-anchor` family, unflagged here): an unanchored probe
+ * such as `expect(msg).toMatch(/https:\/\/remote\.example\//)` over the whole message is satisfied
+ * by a link like `https://phish.test/?next=https://remote.example/` just as well as by the real
+ * one. Extracting the link and parsing it makes the check exact: the origin is compared, not merely
+ * found somewhere in the prose.
  */
 function pairingLinkOf(message: string): URL {
   const lastLine = message.split('\n').at(-1) ?? '';

@@ -97,8 +97,8 @@ describe('MessageList rendering', () => {
 
       expect(statusGlyphColor(DARK_THEME.colors, 'denied')).toBe('yellowBright');
       expect(output).toContain(STATUS_SYMBOL.denied);
-      // chalk yellowBright opens with ESC[93m; the old hand-rolled mapping drifted to
-      // plain yellow (ESC[33m) — this pins the tool summary to the SSOT color.
+      // chalk yellowBright opens with ESC[93m, plain yellow with ESC[33m — this pins the tool
+      // summary to the SSOT color.
       expect(output).toContain('\u001b[93m');
     } finally {
       chalk.level = originalChalkLevel;

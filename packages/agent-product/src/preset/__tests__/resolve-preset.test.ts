@@ -131,7 +131,7 @@ describe('agentName ownership + persona', () => {
     expect(preset.persona).toBe('Be concise and proactive.');
   });
 
-  it('default preset carries no persona (empty persona = no section = no regression)', () => {
+  it('default preset carries no persona (empty persona = no section)', () => {
     expect(resolvePreset('default').persona).toBeUndefined();
   });
 });

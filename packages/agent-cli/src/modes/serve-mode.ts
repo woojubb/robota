@@ -193,8 +193,8 @@ export interface IServeModeOptions {
   sandboxClient?: ISandboxClient;
   /**
    * The wrapper policy for MCP tool calls that outlive the threshold. Serve is one of
-   * the two runtimes that adopts it (spec § Modes); absent ⇒ no MCP tool is wrapped, today's
-   * behavior. Built by `mcp.buildToolCallHandoff(permissionMode)` AFTER `mcp.connect()`.
+   * the two runtimes that adopts it (spec § Modes); absent ⇒ no MCP tool is wrapped. Built by
+   * `mcp.buildToolCallHandoff(permissionMode)` AFTER `mcp.connect()`.
    */
   toolCallHandoff?: IToolCallHandoffPolicy;
   commandModules: readonly ICommandModule[];
@@ -209,7 +209,7 @@ export interface IServeModeOptions {
    */
   model?: string;
   preset: IServeModePresetOptions;
-  /** Surface-resolved memory fields (empty ⇒ memory OFF, today's behavior). */
+  /** Surface-resolved memory fields (empty ⇒ memory OFF). */
   memorySessionOptions?: IMemorySessionOptions;
   /**
    * Resolve the live WS URL for the served monitor (`ws://127.0.0.1:<boundPort>`), read AFTER the
@@ -226,7 +226,7 @@ export interface IServeModeOptions {
   /**
    * `provider` is a placeholder (never calls a model) because no provider was configured.
    * The session refuses a submitted turn and reports it in `session_status`, instead of the process
-   * exiting the way a served runtime with a missing provider used to.
+   * exiting.
    */
   setupRequired?: boolean;
   /** Also serve the agent HTTP API on this loopback port, admitted by this bearer. */
@@ -362,7 +362,7 @@ export function buildServeSessionOptions(opts: IServeModeOptions): TInteractiveS
     // Onto the SEED key, never onto `systemPrompt` — that one replaces the composed prompt.
     ...(preset.systemPrompt !== undefined ? { presetSystemPrompt: preset.systemPrompt } : {}),
     ...(preset.productSections !== undefined ? { productSections: preset.productSections } : {}),
-    // Surface-resolved memory fields (empty ⇒ memory OFF, today's behavior).
+    // Surface-resolved memory fields (empty ⇒ memory OFF).
     ...(opts.memorySessionOptions ?? {}),
     ...(opts.setupRequired === true ? { setupRequired: true } : {}),
   };

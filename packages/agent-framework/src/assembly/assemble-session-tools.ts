@@ -54,9 +54,9 @@ function dedupeToolsByName(tools: readonly IToolWithEventService[]): IToolWithEv
  * Whether this session has anything to search FOR.
  *
  * The search tool is added only when some assembled tool declares `deferLoading` — a session of ten
- * resident built-ins gets exactly the ten it gets today, and no eleventh tool appears in a prompt
- * that has nothing to load. Whether deferral actually ENGAGES is a separate, later question the
- * per-round policy answers (`resolveToolSearchMode`); this only decides whether the door exists.
+ * resident built-ins gets exactly those ten, and no eleventh tool appears in a prompt that has
+ * nothing to load. Whether deferral actually ENGAGES is a separate, later question the per-round
+ * policy answers (`resolveToolSearchMode`); this only decides whether the door exists.
  */
 function hasDeferrableTool(tools: readonly IToolWithEventService[]): boolean {
   return tools.some((tool) => tool.schema.deferLoading === true);

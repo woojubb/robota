@@ -7,8 +7,7 @@
  * `render.tsx`, and no component takes the mode as a prop from its parent — it reads it here — so a
  * missed prop cannot silently leave one component in the wrong mode.
  *
- * Default `false`: a component rendered outside the provider (every existing test) behaves exactly
- * as it does today.
+ * Default `false`: a component rendered outside the provider (most tests) renders without the mode.
  */
 
 import React, { createContext, useContext } from 'react';

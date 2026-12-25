@@ -204,7 +204,7 @@ export function SessionSidebar({
             const others = otherClients(session, isCurrent);
             const isRenaming = renamingId === session.id;
             // The explicit `aria-label` below replaces name-from-content outright, so
-            // the live dot's and "N other(s)" span's own text no longer reaches the accessible name —
+            // the live dot's and "N other(s)" span's own text does not reach the accessible name —
             // folded back in here as a description instead, alongside the relative time.
             const statusParts = [
               session.live === true ? 'Live' : null,

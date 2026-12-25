@@ -237,7 +237,7 @@ export async function runPrintMode(
       : {}),
     commandModules,
     commandHostAdapters,
-    // Surface-resolved memory fields (empty ⇒ memory OFF, today's behavior).
+    // Surface-resolved memory fields (empty ⇒ memory OFF).
     ...memorySessionOptions,
     ...(editCheckpointStore !== undefined ? { editCheckpointStore } : {}),
   });

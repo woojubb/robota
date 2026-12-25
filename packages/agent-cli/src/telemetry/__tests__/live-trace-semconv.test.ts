@@ -62,7 +62,7 @@ describe('live trace semantic-convention modes', () => {
     }
   });
 
-  it('prints the projected GenAI spans on the console, and today\'s record in agent mode', async () => {
+  it('prints the projected GenAI spans on the console, and the agent spans in agent mode', async () => {
     const lines: string[] = [];
     const print = async (naming?: Parameters<typeof createNodeLiveConsolePort>[5]) => {
       const port = createNodeLiveConsolePort('traces', (line) => { lines.push(line); }, undefined, FIXED_RESOURCE, new Set(), naming);

@@ -14,8 +14,9 @@ vi.mock('@robota-sdk/agent-framework', async () => {
   const actual = await vi.importActual<typeof import('@robota-sdk/agent-framework')>(
     '@robota-sdk/agent-framework',
   );
-  // Construction now flows through `buildRuntimeSession` (which wraps InteractiveSession inside
-  // agent-framework), so mocking `InteractiveSession` alone no longer intercepts it — mock both with one factory.
+  // Construction flows through `buildRuntimeSession` (which wraps InteractiveSession inside
+  // agent-framework), so mocking `InteractiveSession` alone does not intercept it — mock both with
+  // one factory.
   const makeMockSession = (): unknown => {
     {
       const handlers = new Map<string, Array<(...args: unknown[]) => void>>();

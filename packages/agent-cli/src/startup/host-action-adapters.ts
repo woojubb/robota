@@ -538,9 +538,8 @@ const TUI_PROCESS_EXIT_DELAY_MS = 500;
  * of this process (graceful channel shutdown → Ink exit → exit 0), so the terminal is restored and
  * the command result renders before teardown. They call them rather than send the signal, because
  * Windows delivers none: a process that sends itself one there ends at once, with nothing saved or
- * closed. Only a process that has no handler yet sends it. Restart in the TUI has always meant
- * "graceful exit, user/supervisor relaunches" (the legacy TUI effect handler ran the same
- * requestShutdown for both).
+ * closed. Only a process that has no handler yet sends it. Restart in the TUI means "graceful exit,
+ * user/supervisor relaunches".
  */
 export function createTuiProcessAdapter(): ICommandProcessAdapter {
   const scheduleShutdownSignal = (): void => {

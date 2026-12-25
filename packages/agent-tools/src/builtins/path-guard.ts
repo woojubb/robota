@@ -203,8 +203,8 @@ export async function openWithinCwd(
  * carries the tool-result JSON to return, or is `undefined` when the root is allowed.
  *
  * With no root there is nothing to anchor to, so this refuses rather than reaching for the process
- * directory. The previous `cwd ?? process.cwd()` was that reach: harmless once the guard
- * below refuses anyway, but it read as a supported fallback, which is the pattern being removed.
+ * directory. A `cwd ?? process.cwd()` here would read as a supported fallback, though the guard
+ * below refuses anyway.
  */
 export function resolveSearchRoot(
   requested: string | undefined,

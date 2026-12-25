@@ -27,10 +27,9 @@ import type { ITrustedDeviceRecord, ITrustedDeviceStore } from '../trusted-devic
 /**
  * The REAL registry, not `{ register: () => {} }`.
  *
- * These suites used to stub `register` with a no-op, which removed the one rule the
- * reconnect path breaks — `register` refuses a duplicate `transport.name`, and every
- * `WebRtcTransport` is named `webrtc`. A double whose refusal is the defect cannot fail on it, so
- * the reconnect tests passed while every reconnect registration threw in production.
+ * A no-op `register` would remove the one rule the reconnect path has to keep — `register` refuses
+ * a duplicate `transport.name`, and every `WebRtcTransport` is named `webrtc` — so these tests
+ * would pass even if every reconnect registration threw.
  *
  * Constructed with a temp settings path: the registry only reads it for saved transport config, and
  * an absent file means "no saved config", which is what these tests want.

@@ -70,8 +70,8 @@ export function computeCursorCell(input: ICursorCellInput): ICursorCell {
  *   the original crash geometry). Same for a y outside `[0, frameHeight)`.
  * - I5 lives in `supportsImeCursorPositioning()` and arrives here folded into `capability`.
  *
- * I3 (all movement rides ink's synchronized frame writes) and I4 (guard fail → no call → today's
- * rendering) are properties of the hook that consumes this guard (useRealCursorPosition).
+ * I3 (all movement rides ink's synchronized frame writes) and I4 (guard fail → no call → the drawn
+ * cursor) are properties of the hook that consumes this guard (useRealCursorPosition).
  */
 export function shouldPositionRealCursor(input: IRealCursorGuardInput): boolean {
   if (!input.capability) return false;
