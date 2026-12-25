@@ -12,7 +12,8 @@ import { startFixtureBroker, testProductState } from './helpers/fixture-broker.j
 it.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')('refuses a replacement at the same workspace path', async () => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'secure-root-fence-')));
   const state = testProductState(home);
-  const endpoint = workspaceRootBrokerEndpoint(state.userRoot);
+  const shared = mkdtempSync('/tmp/wrf-');
+  const endpoint = workspaceRootBrokerEndpoint(state.userRoot, shared);
   mkdirSync(dirname(endpoint), { recursive: true, mode: 0o700 });
   const broker = await startFixtureBroker(endpoint, dirname(endpoint), state.historyFile);
   const root = join(home, 'workspace');
@@ -30,13 +31,15 @@ it.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')('refuse
     fence.close();
     await broker.close();
     rmSync(home, { recursive: true, force: true });
+    rmSync(shared, { recursive: true, force: true });
   }
 }, 30_000);
 
 it.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')('binds a native Restricted choice to the displayed folder through a replacement', async () => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'restricted-root-fence-')));
   const state = testProductState(home);
-  const endpoint = workspaceRootBrokerEndpoint(state.userRoot);
+  const shared = mkdtempSync('/tmp/wrf-');
+  const endpoint = workspaceRootBrokerEndpoint(state.userRoot, shared);
   mkdirSync(dirname(endpoint), { recursive: true, mode: 0o700 });
   const root = join(home, 'workspace');
   mkdirSync(root);
@@ -64,5 +67,9 @@ it.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')('binds 
         op: 'assertRestricted', root, hold: retained.hold,
       })).status).toBe('refused');
     } finally { fence.close(); }
-  } finally { await broker.close(); rmSync(home, { recursive: true, force: true }); }
+  } finally {
+    await broker.close();
+    rmSync(home, { recursive: true, force: true });
+    rmSync(shared, { recursive: true, force: true });
+  }
 }, 30_000);

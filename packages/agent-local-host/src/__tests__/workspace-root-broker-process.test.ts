@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import {
   chmodSync,
   existsSync,
@@ -90,17 +90,26 @@ function duringNextPing(during: () => void): void {
   });
 }
 
-async function exited(pid: number): Promise<void> {
-  const deadline = Date.now() + 5_000;
-  while (Date.now() < deadline) {
-    try {
-      process.kill(pid, 0);
-    } catch {
-      return;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  throw new Error(`The broker ${pid} did not exit.`);
+/**
+ * A start in a shared directory of its own, with the sweeps it began. The user-state root lies inside
+ * that directory, which `fixture` removes.
+ */
+function startInOwnDirectory() {
+  const sharedDirectory = fixture();
+  const userRoot = join(sharedDirectory, 'user');
+  mkdirSync(userRoot);
+  const sweeps: Promise<number>[] = [];
+  return {
+    sharedDirectory,
+    directory: join(sharedDirectory, brokerNamespaceName(userRoot, owner)),
+    sweeps,
+    start: {
+      userRoot,
+      historyFile: join(userRoot, 'workspace-trust.json'),
+      sharedDirectory,
+      onSweep: (done: Promise<number>) => void sweeps.push(done),
+    },
+  };
 }
 
 afterEach(async () => {
@@ -260,12 +269,12 @@ describe.skipIf(process.platform === 'win32')(
   'a start claims the directory it launches a broker in',
   () => {
     it('renews a leftover directory before it spawns the broker', async () => {
-      const userRoot = mkdtempSync('/tmp/rbu-');
-      const directory = join('/tmp', brokerNamespaceName(userRoot, owner));
-      roots.push(userRoot, directory);
+      const { sharedDirectory, directory, sweeps, start } = startInOwnDirectory();
       mkdirSync(directory, { mode: 0o700 });
       leaveCrashedBroker(directory);
-      const start = { userRoot, historyFile: join(userRoot, 'workspace-trust.json') };
+      // Another state root's leftover in the same shared directory, which this start's sweep removes.
+      const other = makeDirectory(sharedDirectory, namespaceName('a'));
+      leaveCrashedBroker(other);
 
       // The broker never starts: the stand-in child ends at once, which fails the start after the spawn.
       let ageAtSpawn = Number.POSITIVE_INFINITY;
@@ -286,6 +295,8 @@ describe.skipIf(process.platform === 'win32')(
         'could not be attached',
       );
       expect(ageAtSpawn).toBeLessThan(60_000);
+      expect(await Promise.all(sweeps)).toEqual([1]);
+      expect(existsSync(other)).toBe(false);
     });
   },
 );
@@ -294,12 +305,10 @@ describe.skipIf(process.platform === 'win32')(
   'a start runs the launcher the composition root supplies',
   () => {
     it('launches one broker with the values it names and attaches to it afterwards', async () => {
-      const userRoot = mkdtempSync('/tmp/rbl-');
-      const endpoint = workspaceRootBrokerEndpoint(userRoot);
-      const directory = join('/tmp', brokerNamespaceName(userRoot, owner));
-      roots.push(userRoot, directory);
-      const start = { userRoot, historyFile: join(userRoot, 'workspace-trust.json') };
+      const { sharedDirectory, directory, sweeps, start } = startInOwnDirectory();
+      const endpoint = workspaceRootBrokerEndpoint(start.userRoot, sharedDirectory);
       const asked: IWorkspaceRootBrokerServe[] = [];
+      vi.mocked(spawn).mockClear();
 
       expect(
         await ensureWorkspaceRootBroker(start, (broker) => {
@@ -307,17 +316,19 @@ describe.skipIf(process.platform === 'win32')(
           return fixtureBrokerLauncher(broker);
         }),
       ).toBe(endpoint);
-      expect(asked).toEqual([
-        { endpoint, lockDirectory: directory, historyFile: start.historyFile },
-      ]);
-      const live = await requestWorkspaceRootBroker(endpoint, { op: 'ping' });
-      if (live.status !== 'ready') throw new Error('The launched broker does not answer.');
+      const child = vi.mocked(spawn).mock.results[0]!.value as ReturnType<typeof spawn>;
+      const exited = once(child, 'exit');
       try {
-        // A live broker needs no launch: the launcher is not asked again.
+        expect(endpoint).toBe(join(directory, BROKER_SOCKET_NAME));
+        expect(asked).toEqual([
+          { endpoint, lockDirectory: directory, historyFile: start.historyFile },
+        ]);
+        // A live broker needs no launch: the launcher is not asked again, and no second sweep begins.
         expect(await ensureWorkspaceRootBroker(start, neverLaunch)).toBe(endpoint);
+        expect(await Promise.all(sweeps)).toEqual([0]);
       } finally {
-        process.kill(live.pid);
-        await exited(live.pid);
+        await requestWorkspaceRootBroker(endpoint, { op: 'stop' });
+        await exited;
       }
     }, 30_000);
   },

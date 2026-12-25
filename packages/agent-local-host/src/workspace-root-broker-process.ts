@@ -22,6 +22,13 @@ export interface IWorkspaceRootBrokerStart {
   readonly userRoot: string;
   /** The approvals file inside that root; the broker ends when its root is gone. */
   readonly historyFile: string;
+  /**
+   * The directory that holds the brokers' namespace directories, `/tmp` unless named; the sweep a
+   * start begins looks only there. Unused on Windows. A socket path is limited to about 100 bytes.
+   */
+  readonly sharedDirectory?: string;
+  /** Receives the sweep a launching start begins and does not wait for: how many directories it removed. */
+  readonly onSweep?: (done: Promise<number>) => void;
 }
 
 /** The three values a broker child needs, the arguments of `startWorkspaceRootBroker`. */
@@ -52,7 +59,7 @@ export type TWorkspaceRootBrokerLauncher = (broker: IWorkspaceRootBrokerServe) =
 const STALE_DIRECTORY_MS = 5 * 60 * 1_000;
 const SHARED_DIRECTORY = '/tmp';
 
-function brokerDirectory(userRoot: string, create = false): string {
+function brokerDirectory(userRoot: string, sharedDirectory: string, create = false): string {
   if (process.platform === 'win32') {
     const directory = join(userRoot, 'root-broker');
     if (create) mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -65,7 +72,7 @@ function brokerDirectory(userRoot: string, create = false): string {
   }
   const owner = process.getuid?.();
   if (owner === undefined) throw new Error('The broker owner could not be determined.');
-  const directory = join(SHARED_DIRECTORY, brokerNamespaceName(userRoot, owner));
+  const directory = join(sharedDirectory, brokerNamespaceName(userRoot, owner));
   if (create) claimBrokerNamespaceDirectory(directory, owner);
   if (!existsSync(directory)) return directory;
   if (!isOwnerPrivateDirectory(lstatSync(directory), owner)) {
@@ -74,11 +81,14 @@ function brokerDirectory(userRoot: string, create = false): string {
   return directory;
 }
 
-export function workspaceRootBrokerEndpoint(userRoot: string): string {
+export function workspaceRootBrokerEndpoint(
+  userRoot: string,
+  sharedDirectory: string = SHARED_DIRECTORY,
+): string {
   if (process.platform === 'win32') {
     return `\\\\.\\pipe\\robota-root-${userRootNamespace(userRoot)}`;
   }
-  return join(brokerDirectory(userRoot), BROKER_SOCKET_NAME);
+  return join(brokerDirectory(userRoot, sharedDirectory), BROKER_SOCKET_NAME);
 }
 
 async function isReady(endpoint: string): Promise<boolean> {
@@ -142,12 +152,15 @@ export async function ensureWorkspaceRootBroker(
   launcher: TWorkspaceRootBrokerLauncher,
 ): Promise<string> {
   // Claiming the directory comes first: it is what keeps a sweep from reading a leftover as a broker that is gone.
-  const directory = brokerDirectory(start.userRoot, true);
-  const endpoint = workspaceRootBrokerEndpoint(start.userRoot);
+  const sharedDirectory = start.sharedDirectory ?? SHARED_DIRECTORY;
+  const directory = brokerDirectory(start.userRoot, sharedDirectory, true);
+  const endpoint = workspaceRootBrokerEndpoint(start.userRoot, sharedDirectory);
   if (await isReady(endpoint)) return endpoint;
   // A new broker is being started, so directories of brokers that are gone are the leftovers of earlier
   // ones; sweeping them is off the start's path, and a failed sweep never fails the start.
-  void removeStaleBrokerDirectories({ keep: directory }).catch(() => undefined);
+  const sweep = removeStaleBrokerDirectories({ parent: sharedDirectory, keep: directory });
+  void sweep.catch(() => undefined);
+  start.onSweep?.(sweep);
   const launch = launcher({ endpoint, lockDirectory: directory, historyFile: start.historyFile });
   // A persistent child must not pin a disposable workspace or user-state tree as its cwd on Windows.
   const child = spawn(launch.executable, [...launch.args], {

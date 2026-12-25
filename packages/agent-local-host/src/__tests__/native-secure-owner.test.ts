@@ -121,6 +121,7 @@ interface IScenario {
   readonly keyringPath: string;
   readonly supervisedDirectory: string;
   readonly workspace: string;
+  readonly sharedDirectory: string;
   readonly endpoint: string;
 }
 
@@ -142,10 +143,13 @@ async function scenario(options: { mode?: 'secure' | 'plain'; keyring?: boolean 
   const workspace = join(home, 'workspace');
   mkdirSync(workspace);
   execFileSync('git', ['init', '--quiet', workspace]);
+  // The broker's own directory of this test. A socket path is too long under the platform's temp directory.
+  const sharedDirectory = mkdtempSync('/tmp/nso-');
+  homes.push(sharedDirectory);
   return {
     home, userRoot: state.userRoot, historyFile: state.historyFile, keyringPath,
     supervisedDirectory: join(home, 'supervised'), workspace,
-    endpoint: workspaceRootBrokerEndpoint(state.userRoot),
+    sharedDirectory, endpoint: workspaceRootBrokerEndpoint(state.userRoot, sharedDirectory),
   };
 }
 
@@ -219,7 +223,7 @@ function options(s: IScenario, overrides: Partial<INativeSecureOwnerOptions> = {
     userRoot: s.userRoot,
     keyringPath: s.keyringPath,
     supervisedDirectory: s.supervisedDirectory,
-    broker: { historyFile: s.historyFile, launcher: neverLaunch },
+    broker: { historyFile: s.historyFile, launcher: neverLaunch, sharedDirectory: s.sharedDirectory },
     startLock: { removalHint: 'test-product daemon clear-start-lock' },
     runtimeLayout: layout,
     command: { executable: RUNTIME_EXECUTABLE, execArgs: ['--exec-flag'], entryArgs: ['entry.js'] },
