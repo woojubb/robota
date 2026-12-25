@@ -1,3 +1,4 @@
+// @runs-on darwin (and Linux): process start, pipes and ownership differ by platform.
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';

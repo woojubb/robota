@@ -1,3 +1,4 @@
+// @runs-on darwin (and Linux): process start, pipes and ownership differ by platform.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:net';

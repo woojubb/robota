@@ -1,44 +1,41 @@
-name: Windows development
+name: Platform suites
 
+# The pull request jobs run the package suites on Linux. Here they run where the other cases live, daily on develop.
 on:
-  push:
-    branches: [develop]
   schedule:
     - cron: '30 16 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: windows-development-${{ github.event_name == 'push' && github.sha || github.ref }}
+  group: platform-suites-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   scope:
-    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
+      sha: ${{ steps.source.outputs.sha }}
       plan: ${{ steps.scope.outputs.plan }}
-      native: ${{ steps.scope.outputs.native }}
-      windows: ${{ steps.scope.outputs.windows }}
-      followup: ${{ steps.scope.outputs.followup }}
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
+          ref: ${{ github.event_name == 'schedule' && 'develop' || github.sha }}
+      - id: source
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/ci-setup
         with:
           install: 'false'
       - id: scope
         run: node scripts/ci.mjs scope
         env:
-          CI_EVENT: push
-          CI_BASE: ${{ github.event.before }}
+          CI_EVENT: ${{ github.event_name }}
 
   windows:
     needs: scope
-    if: ${{ !cancelled() && (github.event_name == 'schedule' || needs.scope.result != 'success' || (needs.scope.outputs.followup == 'true' && needs.scope.outputs.native == 'true' && (needs.scope.outputs.windows != 'true' || fromJSON(needs.scope.outputs.plan).full))) }}
     runs-on: windows-2025
     timeout-minutes: 30
     env:
@@ -48,7 +45,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event_name == 'schedule' && 'develop' || github.sha }}
+          ref: ${{ needs.scope.outputs.sha }}
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with:
@@ -79,10 +76,7 @@ jobs:
           node packages/agent-cli/scripts/e2e-native-file-authority.mjs "$binary"
           node packages/agent-cli/scripts/e2e-standalone-autoload.mjs "$binary"
           node packages/agent-cli/scripts/e2e-regex-worker.mjs "$binary"
-          pnpm --filter './packages/agent-cli' exec vitest run --no-file-parallelism src/startup/__tests__/spawn-recorder.test.ts src/startup/__tests__/secure-runtime-process.test.ts
-          pnpm --filter './packages/agent-cli' exec vitest run --no-file-parallelism src/session-inventory/__tests__/forwarded-stderr-redaction.test.ts src/startup/__tests__/forwarded-environment.test.ts src/secure/__tests__/secure-lock-command.test.ts
-          pnpm --filter './packages/agent-cli' exec vitest run --no-file-parallelism src/session-inventory/__tests__/windows-security.test.ts src/session-inventory/__tests__/windows-control-pipe.test.ts src/session-inventory/__tests__/supervised-session-launch-token.test.ts src/__tests__/supervised-transport-token-refusal.test.ts
-          pnpm --filter './packages/agent-local-host' exec vitest run --no-file-parallelism src/__tests__/supervised-transport-token.test.ts src/__tests__/supervised-launch-token.test.ts src/__tests__/secure-runtime-spawn-guard.test.ts
+          node scripts/ci.mjs host-cases
           pnpm --filter './apps/agent-app' build
           pnpm --filter './apps/agent-app' bundle:runtime
           pnpm --filter './apps/agent-app' exec electron-builder --dir --publish never -c.mac.notarize=false -c.mac.identity=null
@@ -92,3 +86,40 @@ jobs:
         uses: ./.github/actions/windows-sdk-check
         with:
           workspace: ${{ env.PRODUCT_WORKSPACE }}
+
+  suites-build:
+    needs: scope
+    uses: ./.github/workflows/ci-check.yml
+    with:
+      kind: build
+      plan: ${{ needs.scope.outputs.plan }}
+      ref: ${{ needs.scope.outputs.sha }}
+  suites:
+    needs: [scope, suites-build]
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, windows-2025]
+        kind:
+          [
+            tests-cli-1,
+            tests-cli-2,
+            tests-cli-3,
+            tests-cli-4,
+            tests-rest-1,
+            tests-rest-2,
+            tests-rest-3,
+          ]
+        # Most of agent-cli's suite assumes POSIX without saying so: on Windows its Windows-only cases run above.
+        exclude:
+          - { runner: windows-2025, kind: tests-cli-1 }
+          - { runner: windows-2025, kind: tests-cli-2 }
+          - { runner: windows-2025, kind: tests-cli-3 }
+          - { runner: windows-2025, kind: tests-cli-4 }
+    uses: ./.github/workflows/ci-check.yml
+    with:
+      kind: ${{ matrix.kind }}
+      plan: ${{ needs.scope.outputs.plan }}
+      artifact-id: ${{ needs.suites-build.outputs.artifact-id }}
+      runner: ${{ matrix.runner }}
+      ref: ${{ needs.scope.outputs.sha }}

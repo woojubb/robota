@@ -1,3 +1,4 @@
+// @runs-on darwin win32 (and Linux): process start, pipes and ownership differ by platform.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { createRequire } from 'node:module';

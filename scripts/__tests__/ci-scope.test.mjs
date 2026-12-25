@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it } from 'vitest';
-import { assertNativeGate, cliSourceWorkspaces, isDeveloperDocument, selectScope } from '../ci.mjs';
+import { assertNativeGate, cliSourceWorkspaces, hostCases, isDeveloperDocument, selectScope } from '../ci.mjs';
 
 const roots = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -66,12 +66,11 @@ it('skips Windows package tests for a workspace range migration but keeps them f
   f.commit();
   const plan = selectScope({ cwd: f.root, event: 'pull_request', base: f.base });
   expect(plan.windowsChecks).toEqual(['packages/agent-core']);
-  expect(plan.windows).toBe(true);
 });
 
-it('requires Windows tests for a platform-sensitive SDK change without rebuilding the product', () => {
+it('requires Windows tests for an SDK change that names no platform, without rebuilding the product', () => {
   const f = fixture();
-  f.write('packages/agent-core/platform.ts', 'export const platform = process.platform;\n');
+  f.write('packages/agent-core/value.ts', 'export const value = 1;\n');
   f.commit();
   const plan = selectScope({ cwd: f.root, event: 'pull_request', base: f.base });
   expect(plan.windowsChecks).toEqual(['packages/agent-core']);
@@ -83,14 +82,11 @@ it('requires Windows tests for a platform-sensitive SDK change without rebuildin
   expect(() => assertNativeGate(needs)).toThrow('Windows SDK checks');
 });
 
-it('does not turn an ordinary SDK source change into a Windows check when only its version also changes', () => {
+it('runs no Windows suite for a version change alone', () => {
   const f = fixture();
-  f.write('packages/agent-extra/index.ts', 'export const value = 1;\n');
   f.write('packages/agent-extra/package.json', { name: '@fixture/extra', version: '1.0.1' });
   f.commit();
-  const plan = selectScope({ cwd: f.root, event: 'pull_request', base: f.base });
-  expect(plan.windowsChecks).toEqual(['packages/agent-extra']);
-  expect(plan.windows).toBe(false);
+  expect(selectScope({ cwd: f.root, event: 'pull_request', base: f.base }).windowsChecks).toEqual([]);
 });
 
 it('selects the Windows suite of agent-organization-host when that package changes and not otherwise', () => {
@@ -100,9 +96,21 @@ it('selects the Windows suite of agent-organization-host when that package chang
   expect(selectScope({ cwd: f.root, event: 'pull_request', base: f.base }).windowsChecks).not.toContain('packages/agent-organization-host');
   f.write('packages/agent-organization-host/index.ts', 'export const value = 1;\n');
   f.commit();
-  const plan = selectScope({ cwd: f.root, event: 'pull_request', base: f.base });
-  expect(plan.windowsChecks).toContain('packages/agent-organization-host');
-  expect(plan.windows).toBe(true);
+  expect(selectScope({ cwd: f.root, event: 'pull_request', base: f.base }).windowsChecks).toContain('packages/agent-organization-host');
+});
+
+it('reads from each test file which hosts besides Linux it runs on', () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'ci-hosts-'));
+  roots.push(root);
+  mkdirSync(path.join(root, 'src/deep'), { recursive: true });
+  const write = (file, text) => writeFileSync(path.join(root, 'src', file), text);
+  write('windows.test.ts', "it.runIf(process.platform === 'win32')('a', () => {});\n");
+  write('deep/not-linux.test.ts', "describe.skipIf(process.platform !== 'win32')('a', () => {});\n");
+  write('stated.test.ts', '// @runs-on darwin win32 (and Linux): starts processes.\n');
+  write('posix.test.ts', "it.skipIf(process.platform === 'win32')('a', () => {});\n");
+  write('product.ts', "it.runIf(process.platform === 'win32')\n");
+  expect(hostCases(root, 'win32')).toEqual(['src/deep/not-linux.test.ts', 'src/stated.test.ts', 'src/windows.test.ts']);
+  expect(hostCases(root, 'darwin')).toEqual(['src/stated.test.ts']);
 });
 
 it('widens the scope for a root input that feeds no binary without building native binaries', () => {

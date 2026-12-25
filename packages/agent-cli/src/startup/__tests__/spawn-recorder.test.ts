@@ -1,3 +1,4 @@
+// @runs-on darwin win32 (and Linux): process start, pipes and ownership differ by platform.
 import { spawnSync } from 'node:child_process';
 
 import { expect, it } from 'vitest';

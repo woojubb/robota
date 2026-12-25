@@ -1,10 +1,11 @@
-import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readProcessStartTime } from '@robota-sdk/agent-core/node';
 import { afterEach, expect, it } from 'vitest';
 
 import { listRegisteredCandidates } from '../registered-candidates.js';
+import { ensurePrivateDirectory } from '../supervised-control-carrier.js';
 import { readWindowsProcessStartTime } from '../windows-security.js';
 
 const roots: string[] = [];
@@ -18,7 +19,7 @@ function fixture() {
   if (!startedAt) throw new Error('Cannot establish synthetic process identity.');
   const write = (id: string, data: unknown) => {
     const directory = join(root, id);
-    mkdirSync(directory, { mode: 0o700 });
+    ensurePrivateDirectory(directory);
     writeFileSync(join(directory, 'state.json'), JSON.stringify(data), { mode: 0o600 });
   };
   return { root, startedAt, write };
@@ -75,7 +76,7 @@ it('refuses an oversized registry rather than truncating candidates', async () =
   const f = fixture();
   for (let count = 0; count < 257; count++) {
     const id = `${count.toString(16).padStart(8, '0')}-d773-4e88-b88f-f7a43e9eb1f4`;
-    mkdirSync(join(f.root, id), { mode: 0o700 });
+    ensurePrivateDirectory(join(f.root, id));
   }
   await expect(listRegisteredCandidates(f.root)).rejects.toThrow(/too many/i);
 });

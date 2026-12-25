@@ -1,3 +1,4 @@
+// @runs-on darwin (and Linux): process start, pipes and ownership differ by platform.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';

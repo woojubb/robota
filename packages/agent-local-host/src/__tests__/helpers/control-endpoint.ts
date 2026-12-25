@@ -1,8 +1,8 @@
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 
-import { controlSocketPath, readRegisteredProcessStartTime, sessionDirectory } from '../../supervised-control-carrier.js';
+import { controlSocketPath, ensurePrivateDirectory, readRegisteredProcessStartTime, sessionDirectory } from '../../supervised-control-carrier.js';
 import { WindowsControlPipeServer, type IControlChannel } from '../../windows-control-pipe.js';
 
 export const FIXTURE_GENERATION = 'AAAAAAAAAAAAAAAAAAAAAA';
@@ -51,7 +51,7 @@ export function replyOf(
 /** The registration a runtime publishes: one private directory holding its record. */
 export function writeRegistration(root: string, id: string, record: Record<string, unknown>): string {
   const directory = sessionDirectory(root, id);
-  mkdirSync(directory, { mode: 0o700 });
+  ensurePrivateDirectory(directory);
   writeFileSync(join(directory, 'state.json'), JSON.stringify(record), { flag: 'wx', mode: 0o600 });
   return directory;
 }
