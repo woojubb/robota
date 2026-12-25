@@ -21,19 +21,17 @@ function summary(
   return { id, cwd: '/w', updatedAt: UPDATED_AT, messageCount: 2, preview: '', ...extra };
 }
 
-/** The picker's own rendering of a time, so a golden row does not depend on the machine's zone. */
-function shownTime(): string {
-  return new Date(UPDATED_AT).toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
+/** One fixed way to say a time, so a golden row holds no text the machine's locale or zone decides. */
+const isoMinute = (updatedAt: Date): string => updatedAt.toISOString().slice(0, 16);
 
 function frameOf(sessions: readonly IResumableSessionSummary[]): string {
   const view = render(
-    <SessionPicker sessions={sessions} onSelect={() => undefined} onCancel={() => undefined} />,
+    <SessionPicker
+      sessions={sessions}
+      formatUpdatedAt={isoMinute}
+      onSelect={() => undefined}
+      onCancel={() => undefined}
+    />,
   );
   const frame = view.lastFrame() ?? '';
   view.unmount();
@@ -54,10 +52,10 @@ describe('a listing from a store that never seals', () => {
     expect(frame).toBe(
       [
         ' Select a session to resume:',
-        ` > auth work  ${shownTime()}  msgs: 2`,
+        ' > auth work  2026-09-26T10:00  msgs: 2',
         '     the last thing said',
         '',
-        `   bbbbbbbb  ${shownTime()}  msgs: 2`,
+        '   bbbbbbbb  2026-09-26T10:00  msgs: 2',
         '',
         '  ↑↓ Navigate · Enter Select · Esc Cancel',
         '',

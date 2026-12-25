@@ -46,14 +46,27 @@ export function sessionLiveBadge(session: ISessionListingEntry): string | null {
   return parts.length > 0 ? parts.join(' · ') : null;
 }
 
+/** A short date and time in the locale and zone of the machine the picker is read on. */
+function inLocalTime(updatedAt: Date): string {
+  return updatedAt.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
 interface IProps {
   sessions: readonly ISessionListingEntry[];
+  /** How a row says when its session was last updated. Default: in local time. */
+  formatUpdatedAt?: (updatedAt: Date) => string;
   onSelect: (sessionId: string) => void;
   onCancel: () => void;
 }
 
 export default function SessionPicker({
   sessions,
+  formatUpdatedAt = inLocalTime,
   onSelect,
   onCancel,
 }: IProps): React.ReactElement {
@@ -82,14 +95,7 @@ export default function SessionPicker({
               ) : null}
               <Text bold>{rowName(session)}</Text>
               {'  '}
-              <Text dimColor>
-                {new Date(session.updatedAt).toLocaleString(undefined, {
-                  month: 'short',
-                  day: 'numeric',
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })}
-              </Text>
+              <Text dimColor>{formatUpdatedAt(new Date(session.updatedAt))}</Text>
               {'  '}
               <Text dimColor>msgs: {session.messageCount}</Text>
               {badge !== null ? (
