@@ -1,8 +1,8 @@
-import { mkdtempSync, realpathSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestInteractiveSession } from '@robota-sdk/agent-interface/session/testing';
 
 import { TransportRegistry } from '../transport-registry';
@@ -11,6 +11,21 @@ import { bindTransportAdapter } from '../bind-transport-adapter.js';
 
 import type { IInteractiveSession } from '@robota-sdk/agent-interface/session';
 import type { IConfigurableTransport } from '@robota-sdk/agent-interface/transport';
+
+const directories: string[] = [];
+
+afterEach(() => {
+  for (const directory of directories.splice(0))
+    rmSync(directory, { recursive: true, force: true });
+});
+
+function newRegistry(): TransportRegistry {
+  const directory = realpathSync(mkdtempSync(path.join(tmpdir(), 'registry-')));
+  directories.push(directory);
+  return new TransportRegistry(
+    createFileTransportSettingsRepository(path.join(directory, 'settings.json')),
+  );
+}
 
 function makeTransport(
   name: string,
@@ -35,11 +50,7 @@ function register(
 
 describe('TransportRegistry.stopAll (best-effort)', () => {
   it('stops every transport even when one stop fails, and collects the error', async () => {
-    const registry = new TransportRegistry(
-      createFileTransportSettingsRepository(
-        path.join(realpathSync(mkdtempSync(path.join(tmpdir(), 'registry-'))), 'settings.json'),
-      ),
-    );
+    const registry = newRegistry();
     const stoppedSecond = vi.fn().mockResolvedValue(undefined);
     register(
       registry,
@@ -57,11 +68,7 @@ describe('TransportRegistry.stopAll (best-effort)', () => {
   });
 
   it('returns an empty error list when all stops succeed', async () => {
-    const registry = new TransportRegistry(
-      createFileTransportSettingsRepository(
-        path.join(realpathSync(mkdtempSync(path.join(tmpdir(), 'registry-'))), 'settings.json'),
-      ),
-    );
+    const registry = newRegistry();
     register(registry, makeTransport('a', vi.fn().mockResolvedValue(undefined)));
 
     await expect(registry.stopAll()).resolves.toEqual({ errors: [] });

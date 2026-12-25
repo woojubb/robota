@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 
 import { AutomaticMemoryController } from '../automatic-memory-controller.js';
 import { approvePendingMemoryCandidate } from '../memory-approval.js';
@@ -211,6 +211,7 @@ describe('sensitive memory candidates', () => {
   describe('pending store on disk', () => {
     async function storeWithLegacySkipped(): Promise<{ cwd: string; store: PendingMemoryStore }> {
       const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'agent-pending-memory-')));
+      onTestFinished(() => rmSync(cwd, { recursive: true, force: true }));
       mkdirSync(join(cwd, '.agent', 'memory'), { recursive: true });
       const legacy: IMemoryPendingRecord = {
         ...candidate('the deploy password is hunter2', 'mem_secret'),

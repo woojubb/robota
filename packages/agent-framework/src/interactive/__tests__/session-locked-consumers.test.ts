@@ -6,13 +6,13 @@
  */
 
 import { withHoldReadClaim } from '@robota-sdk/agent-interface/session/testing';
-import { mkdtempSync, readFileSync, realpathSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createTestArtifactSealer } from '@robota-sdk/agent-core/testing';
 import { NodeSessionStore } from '@robota-sdk/agent-session/node';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { persistSession } from '../interactive-session-persistence.js';
 import {
@@ -35,6 +35,18 @@ import {
 
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/session';
 
+const directories: string[] = [];
+
+afterEach(() => {
+  for (const dir of directories.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function temporaryDirectory(prefix: string): string {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  directories.push(dir);
+  return dir;
+}
+
 function record(id: string, name?: string): IInteractiveSessionRecord {
   return {
     id,
@@ -51,7 +63,7 @@ function record(id: string, name?: string): IInteractiveSessionRecord {
  * process's instance (it remembers nothing); `writer` is the instance that wrote the sealed session.
  */
 function lockedStore() {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'framework-locked-')));
+  const dir = temporaryDirectory('framework-locked-');
   const sealer = createTestArtifactSealer();
   const writer = new NodeSessionStore(dir, { sealing: { sealer } });
   writer.save(record('sess_sealed', 'sealed name'));
@@ -139,7 +151,7 @@ describe('the locked-session helpers', () => {
 
 /** A directory holding one sealed session, read by a store given no keys at all. */
 function noKeysStore(): NodeSessionStore {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'framework-no-keys-')));
+  const dir = temporaryDirectory('framework-no-keys-');
   new NodeSessionStore(dir, { sealing: { sealer: createTestArtifactSealer() } }).save(
     record('sess_sealed', 'sealed name'),
   );
