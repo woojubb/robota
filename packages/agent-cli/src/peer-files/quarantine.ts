@@ -17,6 +17,10 @@ import { constants } from 'node:fs';
 import { link, lstat, mkdir, open, unlink, type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 
+import {
+  assertWindowsPrivatePath,
+  createWindowsPrivateDirectory,
+} from '@robota-sdk/agent-local-host';
 import { DEFAULT_MAX_FILE_BYTES } from '@robota-sdk/agent-transport/node';
 
 import type { IFileSink, TFileAdmission } from '@robota-sdk/agent-transport/node';
@@ -73,6 +77,17 @@ export function senderDirectoryName(senderId: string): string {
 
 /** A directory this user owns and no one else can enter, created when absent. Throws otherwise. */
 async function ownedDirectory(directory: string): Promise<void> {
+  if (process.platform === 'win32') {
+    // Mode bits say nothing there: the owner and the access list decide, wherever the root lies.
+    try {
+      if (!(await exists(directory))) createWindowsPrivateDirectory(directory);
+      assertWindowsPrivatePath(directory, true, { inheritedAccess: true });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(`${directory}: ${reason}`, { cause: error });
+    }
+    return;
+  }
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const info = await lstat(directory);
   if (info.isSymbolicLink() || !info.isDirectory()) {
