@@ -64,7 +64,7 @@ const PRODUCT_WORKSPACES = new Set(['agent-cli', 'agent-gui-web', 'agent-local-h
   'agent-provider-replay'].map((name) => `packages/${name}`));
 // Root inputs outside every workspace that no binary build reads; any other unmapped input (shared tsconfig, npm and
 // toolchain settings, a build script or a native workflow) may feed one.
-const NON_NATIVE_ROOT = /^(?:scripts\/(?!(?:product|release)\/)|\.github\/(?!actions\/ci-setup\/|workflows\/(?:native-windows-ci|release-bun-binaries)\.yml$)|diagrams\/|llms\.txt$|\.gitattributes$)/u;
+const NON_NATIVE_ROOT = /^(?:scripts\/(?!(?:product|release)\/)|\.github\/(?!actions\/(?:ci-setup|pinned-downloads)\/|workflows\/(?:native-windows-ci|release-bun-binaries)\.yml$)|diagrams\/|llms\.txt$|\.gitattributes$)/u;
 const needsNative = (plan) => (plan.full ? plan.native : plan.checks.some((dir) => NATIVE_WORKSPACES.has(dir)));
 const needsSdkWindows = (plan) => plan.full || (plan.windowsChecks?.length ?? 0) > 0;
 

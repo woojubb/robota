@@ -38,14 +38,17 @@ runs:
           *) echo "::error::Unknown tool: $TOOL"; exit 1 ;;
         esac
         pins="$(grep -oE "^  '?($packages)@[^:(']+" pnpm-lock.yaml | sort -u)"
+        # A native module is built for one Node ABI.
+        [ "$TOOL" != prebuilds ] || pins+=$'\n'"$(cat .nvmrc)"
         echo "$pins"
         echo "key=$(git hash-object --stdin <<< "$pins")" >> "$GITHUB_OUTPUT"
+    # On Windows the runner image sets npm's cache, where the prebuilds land, to C:\npm\cache.
     - if: inputs.tool == 'prebuilds'
       uses: actions/cache@v5
       with:
         path: |
           ~/.npm/_prebuilds
-          ~/AppData/Roaming/npm-cache/_prebuilds
+          C:\npm\cache\_prebuilds
         key: prebuilds-${{ runner.os }}-${{ runner.arch }}-${{ steps.pins.outputs.key }}
     - if: inputs.tool == 'browser'
       uses: actions/cache@v5
