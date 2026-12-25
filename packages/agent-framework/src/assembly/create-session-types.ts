@@ -322,7 +322,11 @@ export interface ICreateSessionOptionsBase {
   /** Preset persona block composed as a `source: 'persona'` system-prompt section (priority 5). */
   persona?: string;
   /** Model command execution bridge. */
-  modelCommandExecutor?: (command: string, args: string) => Promise<ICommandResult | null>;
+  modelCommandExecutor?: (
+    command: string,
+    args: string,
+    signal?: AbortSignal,
+  ) => Promise<ICommandResult | null>;
   /** Host-selected prefix for projected command tool names. */
   modelCommandToolPrefix?: string;
   /** Predicate for commands allowed through the model command execution bridge. */

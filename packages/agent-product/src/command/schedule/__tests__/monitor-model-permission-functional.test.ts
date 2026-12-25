@@ -10,6 +10,7 @@ import { scriptedSession, type ScriptedSessionHarness } from '@robota-sdk/agent-
 import { createScheduleCommandModule } from '../schedule-command-module.js';
 
 import type { THooksConfig, TPermissionMode } from '@robota-sdk/agent-core';
+import type { TScriptedTurn } from '@robota-sdk/agent-core/testing';
 import type { IBackgroundTaskRunner } from '@robota-sdk/agent-framework';
 type ISandboxClient = NonNullable<Parameters<typeof scriptedSession>[0]['sandboxClient']>;
 
@@ -54,6 +55,7 @@ function session(options: {
   permissions?: { allow?: string[]; deny?: string[] };
   hooks?: THooksConfig;
   sandboxClient?: ISandboxClient;
+  turns?: readonly TScriptedTurn[];
 }): ScriptedSessionHarness {
   harness = scriptedSession({
     turns: [],
@@ -104,6 +106,33 @@ describe('/monitor from the model is decided by the shell gate', () => {
     expect(result?.success).toBe(true);
     expect(monitorTasks(h)).toHaveLength(1);
     expect(started).toEqual(['sleep 30']);
+  });
+
+  it('stops deciding when the turn that asked is stopped, and starts nothing', async () => {
+    const h = session({
+      permissionMode: 'bypassPermissions',
+      turns: [{ toolCalls: [{ name: 'command_monitor', args: { args: MONITOR_ARGS } }] }],
+    });
+    await h.session.whenInitialized();
+    const deciding = Promise.withResolvers<void>();
+    vi.spyOn(h.session.getSession(), 'checkToolPermission').mockImplementation(
+      (_tool, _parameters, signal) =>
+        new Promise((resolve) => {
+          // A check that cannot be told of the stop would go on, and allow the command.
+          if (signal === undefined) resolve(true);
+          signal?.addEventListener('abort', () => resolve(false), { once: true });
+          deciding.resolve();
+        }),
+    );
+    const interrupted = h.awaitEvent('interrupted');
+
+    const turn = h.submit('watch the server');
+    await deciding.promise;
+    h.session.abort();
+    await turn;
+
+    await interrupted;
+    expect(started).toEqual([]);
   });
 
   it('leaves the user-typed command to the user', async () => {

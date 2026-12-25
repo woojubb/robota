@@ -223,7 +223,11 @@ export interface IAsyncInitDeps {
   }) => void;
   onProviderCall: (observation: TProviderCallObservation) => void;
   checkpointHistory: () => void;
-  executeModelCommand: (command: string, args: string) => Promise<ICommandResult | null>;
+  executeModelCommand: (
+    command: string,
+    args: string,
+    signal?: AbortSignal,
+  ) => Promise<ICommandResult | null>;
   isModelCommandInvocable: (command: string) => boolean;
   commandDescriptors: readonly ICapabilityDescriptor[];
   commandSemanticRoles: IInitOptions['commandSemanticRoles'];
@@ -398,7 +402,8 @@ export async function initializeInteractiveSessionAsync(
     created.session.restoreConversation(deps.pendingRestoreConversation);
   } else if (deps.pendingRestoreMessages) {
     const managedOwner = deps.pendingManagedRestoreOwner;
-    const provider = managedOwner === undefined ? undefined : created.session.getExecutionProvider();
+    const provider =
+      managedOwner === undefined ? undefined : created.session.getExecutionProvider();
     if (
       managedOwner !== undefined &&
       provider !== undefined &&

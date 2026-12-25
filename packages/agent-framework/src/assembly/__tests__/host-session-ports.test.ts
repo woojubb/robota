@@ -292,12 +292,12 @@ describe('a host that lends less than the Node host', () => {
     const { sideCall } = createSideCallPort(judging);
     await createSession(created(host, judging));
     await onlyOptions().permissionClassifier?.classify(call, sideCall);
-    expect(readGitRemotes).toHaveBeenCalledExactlyOnceWith(workspace);
+    expect(readGitRemotes).toHaveBeenCalledExactlyOnceWith(workspace, undefined);
 
     constructed.length = 0;
     readGitRemotes.mockClear();
     subagent(host, { provider: judging, permissionMode: 'auto' });
     await onlyOptions().permissionClassifier?.classify(call, sideCall);
-    expect(readGitRemotes).toHaveBeenCalledExactlyOnceWith(workspace);
+    expect(readGitRemotes).toHaveBeenCalledExactlyOnceWith(workspace, undefined);
   });
 });
