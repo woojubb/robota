@@ -125,6 +125,8 @@ export async function startHarness(
     lockSleep?: TSleep;
     /** How long turning a sync off waits for its run; asked for once the run has been told to stop. */
     haltWait?: () => Promise<void>;
+    /** How long allowing a tool for case requests waits for its connection; never over unless a test ends it. */
+    confirmWait?: import('../compose.js').IPersonalCapabilityOptions['confirmWait'];
   } = {},
 ): Promise<IHarness> {
   const stateDir = options.stateDir ?? mkdtempSync(join(tmpdir(), 'personal-agent-'));
@@ -172,6 +174,7 @@ export async function startHarness(
     connectorClock: options.connectorClock,
     // A case's answer gets the authority it is due however slow the machine is.
     captureWait: () => new Promise<void>(() => undefined),
+    confirmWait: options.confirmWait ?? (() => new Promise<void>(() => undefined)),
     connectorNetwork: { ...CLOSED_NETWORK, ...options.connectorNetwork },
     connectorRegistryUrl: options.connectorRegistryUrl ?? null,
     ...(options.connectorAllowedHosts !== undefined && {

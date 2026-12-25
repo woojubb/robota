@@ -116,6 +116,7 @@ import type { TEgressLookup } from '@robota-sdk/agent-core/node';
 import type { TSleep } from './base/host/host.js';
 import type { IBrowserPort } from './browser/port.js';
 import type { ICaseRoutesOptions } from './cases/routes.js';
+import type { IConnectorRoutesOptions } from './connectors/routes.js';
 import type { IChannelHub } from './channels/hub.js';
 import type { IDeliverySink } from './delivery/types.js';
 import type { ILoopbackGuiServerOptions } from '@robota-sdk/agent-local-host';
@@ -245,6 +246,8 @@ export interface IPersonalCapabilityOptions {
   readonly haltWait?: () => Promise<void>;
   /** How long an answer to a case waits for the authority it is given; a second when absent. */
   readonly captureWait?: ICaseRoutesOptions['captureWait'];
+  /** How long allowing a tool for case requests waits for its connection to be confirmed; ten seconds when absent. */
+  readonly confirmWait?: IConnectorRoutesOptions['confirmWait'];
 }
 
 /** Methods that change nothing: served while the unit is paused. */
@@ -759,6 +762,7 @@ export function createPersonalCapabilities(
       sync: connectorSync,
       pulled: pulledContent(wiki),
       activity,
+      confirmWait: options.confirmWait,
       catalog: createConnectorCatalog({
         files: host.files(),
         ...(options.connectorRegistryUrl !== undefined && {
