@@ -330,7 +330,7 @@ startCli({ environment: process.env, hostedRuntimeClock }).catch(error => { proc
       start,
       run: async (args: readonly string[], signal?: AbortSignal) => start(args, signal).result,
       /** Runs a program of the test's own, owned and ended by the fixture like a runtime. */
-      runFixtureProcess: (program: string, signal?: AbortSignal) => {
+      runFixtureProcess: (program: string) => {
         if (closing) throw new Error('hosted worker fixture is closed');
         const child = spawn(process.execPath, [program], {
           cwd: worker,
@@ -340,7 +340,7 @@ startCli({ environment: process.env, hostedRuntimeClock }).catch(error => { proc
         });
         if (child.pid)
           appendFileSync(groups, JSON.stringify({ pid: child.pid }) + String.fromCharCode(10));
-        return track(child, signal);
+        return track(child);
       },
       close,
     };

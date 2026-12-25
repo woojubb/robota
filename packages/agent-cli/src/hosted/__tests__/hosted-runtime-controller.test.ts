@@ -242,6 +242,28 @@ describe('hosted runtime ownership and lifecycle', () => {
     expect(executor.release).toHaveBeenCalledOnce();
   });
 
+  it('stops active execution when its admission expires without a renewal', async () => {
+    const value = await fixture();
+    value.setProofTransform((proof) => ({ ...proof, expiresAt: proof.issuedAt + 4000 }));
+    const executor = immediateExecutor();
+    const run = called(() => new Promise<void>(() => undefined));
+    executor.run = run.mock;
+    const controller = new HostedRuntimeController({
+      ...value.options,
+      createExecutor: async () => executor,
+    });
+    const running = controller.run().catch((error: Error) => error);
+    await run.first;
+    // The refresh gets no answer from here on, so nothing renews the admission.
+    value.setBrokerHold(() => new Promise<void>(() => undefined));
+    value.clock.advance(3999);
+    expect(controller.status().state).toBe('running');
+    value.clock.advance(1);
+    expect(controller.status().state).not.toBe('running');
+    expect(((await running) as Error).message).toContain('admission expired');
+    expect(executor.release).toHaveBeenCalledOnce();
+  });
+
   it.each(['sessions', 'modelCalls', 'modelTokens', 'costMicros'] as const)(
     'stops a real owned process when refreshed %s exceeds the owner limit', async (key) => {
       const value = await fixture();
