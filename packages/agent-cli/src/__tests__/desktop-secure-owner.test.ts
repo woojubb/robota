@@ -8,7 +8,6 @@ import { serializeKeyring } from '@robota-sdk/agent-keyring';
 import {
   openNativeSecureOwner,
   readProductConversationMode,
-  requestWorkspaceRootBroker,
   stopSupervisedSession,
   workspaceRootBrokerEndpoint,
   writeProductConversationMode,
@@ -20,7 +19,7 @@ import { noStartDeadline } from './helpers/start-deadline.js';
 import { resolveDesktopSecureLayout } from '../desktop-secure-layout.js';
 import { FIXTURE_PASSPHRASE, fixtureKeyring } from '../secure/__tests__/helpers.js';
 import { resolveSupervisedDirectory } from '../session-inventory/supervised-session-control.js';
-import { startTestRuntimeBroker } from './helpers/test-workspace-root-broker.js';
+import { askTestBroker, startTestRuntimeBroker } from './helpers/test-workspace-root-broker.js';
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -46,9 +45,9 @@ it.skipIf(process.platform === 'win32').each([
   expect(readProductConversationMode(runtime.layout.userRoot)).toBe('secure');
   const endpoint = workspaceRootBrokerEndpoint(runtime.layout.userRoot);
   const broker = await startTestRuntimeBroker(runtime);
-  const prepared = await requestWorkspaceRootBroker(endpoint, { op: 'prepare', root: workspaceRoot });
+  const prepared = await askTestBroker(endpoint, { op: 'prepare', root: workspaceRoot });
   if (prepared.status !== 'prepared') throw new Error('Restricted test folder preparation failed.');
-  const retained = await requestWorkspaceRootBroker(endpoint, { op: 'retainRestricted', root: workspaceRoot, candidate: prepared.candidate });
+  const retained = await askTestBroker(endpoint, { op: 'retainRestricted', root: workspaceRoot, candidate: prepared.candidate });
   if (retained.status !== 'restricted-held') throw new Error('Restricted test folder hold failed.');
 
   const fixture = fileURLToPath(new URL('../testing/secure-runtime-entry.ts', import.meta.url));
@@ -62,6 +61,9 @@ it.skipIf(process.platform === 'win32').each([
     restricted: true,
     restrictedHold: retained.hold,
     signal: new AbortController().signal,
+    // A link opened inside these calls still has ten seconds to be admitted. That limit goes with the next
+    // release of the transport the host package pins, whose opening takes a `timeoutMs`;
+    // `openRegisteredOwnerLink` and `openRegisteredSpawnerLink` must pass this deadline on then.
     deadline: noStartDeadline(),
     environment,
     command: { executable: launchCommand.executable, execArgs: [], entryArgs: launchCommand.args },
@@ -82,7 +84,7 @@ it.skipIf(process.platform === 'win32').each([
     expect((await reused.link.control({ command: 'attach', fields: { mode: 'observe' } })).status).toBe('attached');
     expect(await owner.link.control({ command: 'owner-detach', fields: {} })).toEqual({ status: 'detached' });
     if (revokeBeforeLock) {
-      expect((await requestWorkspaceRootBroker(endpoint, { op: 'revoke', root: workspaceRoot })).status).toBe('revoked');
+      expect((await askTestBroker(endpoint, { op: 'revoke', root: workspaceRoot })).status).toBe('revoked');
     }
     const lockReported = new Promise<void>((resolve) => {
       reused.link.onCustody((state) => {
