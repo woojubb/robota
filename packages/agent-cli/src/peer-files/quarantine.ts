@@ -17,7 +17,6 @@ import { constants } from 'node:fs';
 import { link, lstat, mkdir, open, unlink, type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 
-import { ownerOnlyGuarantee } from '@robota-sdk/agent-core/node';
 import { DEFAULT_MAX_FILE_BYTES } from '@robota-sdk/agent-transport/node';
 
 import type { IFileSink, TFileAdmission } from '@robota-sdk/agent-transport/node';
@@ -81,10 +80,7 @@ async function ownedDirectory(directory: string): Promise<void> {
   }
   const uid = process.getuid?.();
   if (uid !== undefined && info.uid !== uid) throw new Error(`${directory} is not this user's`);
-  // Windows reports every directory as open to all: there the profile's own access list decides.
-  if (ownerOnlyGuarantee() === 'posix-mode' && (info.mode & 0o077) !== 0) {
-    throw new Error(`${directory} is open to other users`);
-  }
+  if ((info.mode & 0o077) !== 0) throw new Error(`${directory} is open to other users`);
 }
 
 async function exists(file: string): Promise<boolean> {

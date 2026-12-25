@@ -82,6 +82,12 @@ import type { ICliRuntimeContext } from '../../product/runtime-context.js';
 
 const HOUR = 60 * 60 * 1000;
 
+/**
+ * What another device sends is kept only in a directory closed to other users, and that is read from
+ * its mode bits. Windows has none, so nothing is received there.
+ */
+const itReceives = it.skipIf(process.platform === 'win32');
+
 interface IHome {
   readonly home: string;
   readonly root: string;
@@ -448,25 +454,28 @@ describe('device mesh between two HOMEs', () => {
       return result.file;
     }
 
-    it('delivers a verified copy on a channel of its own, with the operator yes', async () => {
-      const { toDesktop, laptopId, asked, workspace } = await linked(true);
-      const content = Buffer.from(Array.from({ length: 300_000 }, (_, i) => (i * 7) % 256));
-      const messages: string[] = [];
-      toDesktop.onMessage((body) => messages.push(body));
+    itReceives(
+      'delivers a verified copy on a channel of its own, with the operator yes',
+      async () => {
+        const { toDesktop, laptopId, asked, workspace } = await linked(true);
+        const content = Buffer.from(Array.from({ length: 300_000 }, (_, i) => (i * 7) % 256));
+        const messages: string[] = [];
+        toDesktop.onMessage((body) => messages.push(body));
 
-      await expect(
-        sendFileToDevice(toDesktop, await prepared(workspace, 'data.bin', content)),
-      ).resolves.toEqual({ state: 'delivered' });
+        await expect(
+          sendFileToDevice(toDesktop, await prepared(workspace, 'data.bin', content)),
+        ).resolves.toEqual({ state: 'delivered' });
 
-      const kept = join(desktop.root, 'peer-files', laptopId, 'data.bin');
-      expect(readFileSync(kept).equals(content)).toBe(true);
-      expect(asked).toHaveLength(1);
-      expect(asked[0]).toContain('data.bin');
-      // Nothing of the transfer went over the message channel.
-      expect(messages).toEqual([]);
-    });
+        const kept = join(desktop.root, 'peer-files', laptopId, 'data.bin');
+        expect(readFileSync(kept).equals(content)).toBe(true);
+        expect(asked).toHaveLength(1);
+        expect(asked[0]).toContain('data.bin');
+        // Nothing of the transfer went over the message channel.
+        expect(messages).toEqual([]);
+      },
+    );
 
-    it('refuses a file the receiving operator did not approve', async () => {
+    itReceives('refuses a file the receiving operator did not approve', async () => {
       const { toDesktop, laptopId, workspace } = await linked(false);
       const result = await sendFileToDevice(
         toDesktop,
@@ -613,34 +622,37 @@ describe('device mesh between two HOMEs', () => {
       });
     }
 
-    it('pushes a session from one HOME to the other, saved there unstarted, with the operator yes', async () => {
-      const { toDesktop, desktopId, laptopId, asked, store, ended, signer } = await linked(true);
-      let readOnly = 0;
-      const { outcome, source } = await pushTo(toDesktop, laptopId, desktopId, signer, () => {
-        readOnly += 1;
-      });
+    itReceives(
+      'pushes a session from one HOME to the other, saved there unstarted, with the operator yes',
+      async () => {
+        const { toDesktop, desktopId, laptopId, asked, store, ended, signer } = await linked(true);
+        let readOnly = 0;
+        const { outcome, source } = await pushTo(toDesktop, laptopId, desktopId, signer, () => {
+          readOnly += 1;
+        });
 
-      expect(outcome.phase).toBe('committed');
-      expect(source.isAuthoritative()).toBe(false);
-      expect(readOnly).toBe(1);
-      expect(asked).toHaveLength(1);
-      expect(asked[0]).toMatchObject({
-        capability: 'handoff',
-        scope: 'request',
-        deviceId: laptopId,
-      });
-      const loaded = store.load('session-laptop');
-      expect(loaded.status).toBe('valid');
-      if (loaded.status !== 'valid') return;
-      // The peer attribution survived the seal, the carrier and the decoder.
-      expect(loaded.record.messages[0]?.metadata).toEqual({
-        driverId: 'peer:other',
-        turnSource: 'peer',
-      });
-      // Nothing is left aside once it is saved.
-      await expect(ended).resolves.toMatchObject({ received: true });
-      expect(readdirSync(join(desktop.root, 'handoff', laptopId))).toEqual([]);
-    });
+        expect(outcome.phase).toBe('committed');
+        expect(source.isAuthoritative()).toBe(false);
+        expect(readOnly).toBe(1);
+        expect(asked).toHaveLength(1);
+        expect(asked[0]).toMatchObject({
+          capability: 'handoff',
+          scope: 'request',
+          deviceId: laptopId,
+        });
+        const loaded = store.load('session-laptop');
+        expect(loaded.status).toBe('valid');
+        if (loaded.status !== 'valid') return;
+        // The peer attribution survived the seal, the carrier and the decoder.
+        expect(loaded.record.messages[0]?.metadata).toEqual({
+          driverId: 'peer:other',
+          turnSource: 'peer',
+        });
+        // Nothing is left aside once it is saved.
+        await expect(ended).resolves.toMatchObject({ received: true });
+        expect(readdirSync(join(desktop.root, 'handoff', laptopId))).toEqual([]);
+      },
+    );
 
     it('refuses a session the receiving operator did not approve, and the source keeps it', async () => {
       const { toDesktop, desktopId, laptopId, store, signer } = await linked(false);

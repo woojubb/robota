@@ -231,6 +231,12 @@ async function linked(
   return { atLaptop, atDesktop, desktopId, laptopId, ...links };
 }
 
+/**
+ * What another device sends is kept only in a directory closed to other users, and that is read from
+ * its mode bits. Windows has none, so nothing is received there.
+ */
+const itReceives = it.skipIf(process.platform === 'win32');
+
 describe('the device mesh, turned on in two HOMEs', () => {
   it('delivers a message as a peer message with no authority, from the confirmed sender', async () => {
     const { atLaptop, atDesktop, desktopId, laptopId } = await linked(approver(false).approve);
@@ -272,7 +278,7 @@ describe('the device mesh, turned on in two HOMEs', () => {
     expect(ack.state).toBe('refused');
   });
 
-  it('keeps a file aside only with the receiving operator yes', async () => {
+  itReceives('keeps a file aside only with the receiving operator yes', async () => {
     const { asked, approve } = approver(true);
     let say!: (message: string) => void;
     const said = new Promise<string>((resolve) => (say = resolve));
@@ -315,7 +321,7 @@ describe('the device mesh, turned on in two HOMEs', () => {
     expect(result.state).toBe('refused');
   });
 
-  it('saves a pushed session unstarted, only with the receiving operator yes', async () => {
+  itReceives('saves a pushed session unstarted, only with the receiving operator yes', async () => {
     const { asked, approve } = approver(true);
     const { atLaptop, atDesktop, desktopId, laptopId } = await linked(approve);
     const composition = createHandoffComposition();
