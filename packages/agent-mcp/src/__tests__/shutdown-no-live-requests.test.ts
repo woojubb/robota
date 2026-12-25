@@ -80,6 +80,52 @@ describe('MCPConnectionSupervisor — shutdown leaves no live request', () => {
     expect(session.closeCalls).toBe(1);
   });
 
+  it('waits for the reconnect in flight before it reports the idle close that failed', async () => {
+    const clock = new FakeSupervisorClock();
+    const identity = fixtureIdentity();
+    const failure = new Error('the server would not end');
+    let failClose!: () => void;
+    const idle = new FakeMcpSession({
+      identity,
+      close: () =>
+        new Promise((_resolve, reject) => {
+          failClose = () => reject(failure);
+        }),
+    });
+    const late = new FakeMcpSession({ identity });
+    let finishOpen!: (session: FakeMcpSession) => void;
+    const reopened = new Promise<FakeMcpSession>((resolve) => {
+      finishOpen = resolve;
+    });
+    const opens = [Promise.resolve(idle), reopened];
+    const supervisor = new MCPConnectionSupervisor({
+      serverId: identity.serverId,
+      awaitOpenCleanupOnTimeout: true,
+      openSession: () => opens.shift()!,
+      timeouts: fixtureTimeouts({ idleMs: 10 }),
+      clock,
+    });
+    await supervisor.ensureConnected();
+    clock.advance(10);
+    const reconnecting = supervisor.ensureConnected().catch((error: unknown) => error);
+
+    let settled = false;
+    const outcome = supervisor
+      .shutdown()
+      .catch((error: unknown) => error)
+      .finally(() => {
+        settled = true;
+      });
+    failClose();
+    await turn();
+    expect(settled).toBe(false);
+
+    finishOpen(late);
+    expect(await outcome).toBe(failure);
+    expect(late.closeCalls).toBe(1);
+    expect(await reconnecting).toBeInstanceOf(MCPSupervisorError);
+  });
+
   it('is idempotent — a second shutdown() does not close the session again', async () => {
     const identity = fixtureIdentity();
     const session = new FakeMcpSession({ identity });

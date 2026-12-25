@@ -634,18 +634,17 @@ export class MCPConnectionSupervisor {
     this.liveSession = undefined;
     this.setState({ kind: 'closed' });
 
+    // Both are waited for before either failure is reported: a rejection must not leave a process behind.
     const closes = await Promise.allSettled([session?.close(), ...this.backgroundCloses]);
+    const opened = this.options.awaitOpenCleanupOnTimeout ? await pending : undefined;
     const failedClose = closes.find((close) => close.status === 'rejected');
     if (failedClose) throw failedClose.reason;
-    if (this.options.awaitOpenCleanupOnTimeout && pending) {
-      const outcome = await pending;
-      if (
-        !outcome.ok &&
-        outcome.error.cause instanceof MCPStdioError &&
-        outcome.error.cause.reason === 'cleanup'
-      ) {
-        throw outcome.error;
-      }
+    if (
+      opened?.ok === false &&
+      opened.error.cause instanceof MCPStdioError &&
+      opened.error.cause.reason === 'cleanup'
+    ) {
+      throw opened.error;
     }
   }
 
