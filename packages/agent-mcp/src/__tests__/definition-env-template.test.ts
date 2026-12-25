@@ -109,11 +109,10 @@ describe('materializeDefinition', () => {
   });
 
   it('reads a long run of unclosed references in linear time', () => {
-    // A `[^}]*` default rescanned the rest of the value from every `${`: quadratic on this input.
-    const command = '${A:-'.repeat(50_000);
-    const started = performance.now();
+    // A `[^}]*` default rescanned the rest of the value from every `${`. Quadratic scanning needs
+    // many minutes on this much input, so it cannot end within the bound a hanging test gets.
+    const command = '${A:-'.repeat(500_000);
     const resolved = materializeDefinition(stdio({ command }), {});
-    expect(performance.now() - started).toBeLessThan(1_000);
     expect(resolved.command).toBe(command);
   });
 
