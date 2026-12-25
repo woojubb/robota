@@ -16,6 +16,7 @@ import {
 
 import { formatAutoCompactLine } from './auto-compact-format.js';
 import { formatContextUsage } from './context-usage-format.js';
+import { formatTokens } from '../session/model-pricing.js';
 
 import type { IHistoryEntry, TUniversalMessage } from '@robota-sdk/agent-core';
 import type {
@@ -41,7 +42,7 @@ export function formatContextReferenceLine(reference: IContextReferenceItem): st
   return [
     reference.relativePath,
     `[${reference.loadType}, ${reference.status}]`,
-    `~${estimateTokens(reference.byteLength).toLocaleString()} tokens`,
+    `~${formatTokens(estimateTokens(reference.byteLength))} tokens`,
   ].join(' ');
 }
 
@@ -187,7 +188,7 @@ function buildDisplayList(items: readonly IChatItem[]): IToolDisplayList {
 // ── Full context breakdown (for /context list) ──────────────────────────────
 
 function formatSection(title: string, tokens: number, lines: string[]): string {
-  const tokenLabel = tokens > 0 ? ` — ~${tokens.toLocaleString()} tokens` : '';
+  const tokenLabel = tokens > 0 ? ` — ~${formatTokens(tokens)} tokens` : '';
   const header = `${title}${tokenLabel}:`;
   return lines.length === 0
     ? `${header}\n  (none)`
@@ -221,7 +222,7 @@ export function formatFullContextBreakdown(context: TContextReadHost): ICommandR
   const convTurnLabel =
     display.turnCount === 0
       ? 'Conversation history — 0 turns'
-      : `Conversation history — ${display.turnCount} turn${display.turnCount !== 1 ? 's' : ''} | ~${msgTokens.totalTokens.toLocaleString()} tokens`;
+      : `Conversation history — ${display.turnCount} turn${display.turnCount !== 1 ? 's' : ''} | ~${formatTokens(msgTokens.totalTokens)} tokens`;
 
   const toolResultLines = display.toolResults.map(
     (t) => `${t.toolName}${t.displayArg ? `: ${t.displayArg}` : ''}`,
@@ -233,17 +234,17 @@ export function formatFullContextBreakdown(context: TContextReadHost): ICommandR
     totalToolCallCount === 0
       ? 'Tool results (0): (none)'
       : uniqueToolCount < totalToolCallCount
-        ? `Tool results (${uniqueToolCount} unique / ${totalToolCallCount} calls, ~${msgTokens.toolTokens.toLocaleString()} tokens):`
-        : `Tool results (${uniqueToolCount}, ~${msgTokens.toolTokens.toLocaleString()} tokens):`;
+        ? `Tool results (${uniqueToolCount} unique / ${totalToolCallCount} calls, ~${formatTokens(msgTokens.toolTokens)} tokens):`
+        : `Tool results (${uniqueToolCount}, ~${formatTokens(msgTokens.toolTokens)} tokens):`;
 
   const conversationLines: string[] =
     display.turnCount === 0
       ? []
       : [
-          `User (${msgTokens.userCount}): ~${msgTokens.userTokens.toLocaleString()} tokens`,
-          `Assistant (${msgTokens.assistantCount}): ~${msgTokens.assistantTokens.toLocaleString()} tokens`,
+          `User (${msgTokens.userCount}): ~${formatTokens(msgTokens.userTokens)} tokens`,
+          `Assistant (${msgTokens.assistantCount}): ~${formatTokens(msgTokens.assistantTokens)} tokens`,
           ...(msgTokens.systemTokens > 0
-            ? [`System messages: ~${msgTokens.systemTokens.toLocaleString()} tokens`]
+            ? [`System messages: ~${formatTokens(msgTokens.systemTokens)} tokens`]
             : []),
           totalToolCallCount > 0
             ? [toolResultsLabel, ...toolResultLines.map((l) => `  ${l}`)].join('\n')

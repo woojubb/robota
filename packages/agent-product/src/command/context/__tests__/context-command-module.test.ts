@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   createAssistantMessage,
   createToolMessage,
@@ -630,5 +630,68 @@ describe('/context prompt', () => {
     expect(command?.subcommands?.find((subcommand) => subcommand.name === 'prompt')).toMatchObject({
       modelInvocable: false,
     });
+  });
+});
+
+describe('context figures', () => {
+  /** What a number formatted without a locale looks like on a machine set to German. */
+  function setMachineToGerman(): void {
+    const format = Number.prototype.toLocaleString;
+    const spy = vi.spyOn(Number.prototype, 'toLocaleString').mockImplementation(function (
+      this: number,
+      locales,
+      options,
+    ) {
+      return format.call(this, locales ?? 'de-DE', options);
+    });
+    onTestFinished(() => spy.mockRestore());
+  }
+
+  it('are written the same whatever language the machine is set to', async () => {
+    setMachineToGerman();
+    const call = createAssistantMessage('b'.repeat(8_000), {
+      toolCalls: [
+        {
+          id: 'call-1',
+          type: 'function',
+          function: { name: 'Read', arguments: '{"path":"a.ts"}' },
+        },
+      ],
+    });
+    const history = [
+      createUserMessage('a'.repeat(4_800)),
+      call,
+      createToolMessage('c'.repeat(16_000), { toolCallId: 'call-1' }),
+    ];
+    const prompt = 'p'.repeat(12_000);
+    const runtime = createTestSessionRuntime({
+      getContextState: () => CONTEXT_STATE,
+      getFullHistory: () => history.map(messageToHistoryEntry),
+      getHistory: () => history,
+      getSystemMessage: () => prompt,
+      getSystemPromptManifest: () => ({
+        harnessVersion: 'sha256:0123456789ab',
+        sections: [{ id: 'preset-persona', source: 'persona', characters: prompt.length }],
+      }),
+    });
+    const context = createTestCommandHost({
+      overrides: {
+        getSession: () => runtime,
+        getContextState: () => CONTEXT_STATE,
+        listContextReferences: () => [{ ...MANUAL_REFERENCE, byteLength: 24_000 }],
+      },
+    });
+
+    const listed = (await createExecutor().execute('context', context, 'list'))?.message;
+    const composed = (await createExecutor().execute('context', context, 'prompt'))?.message;
+
+    expect(listed).toContain('5,000 / 200,000 tokens');
+    expect(listed).toContain('AGENTS.md [manual, active] ~6,000 tokens');
+    expect(listed).toMatch(/User \(1\): ~1,\d{3} tokens/);
+    expect(listed).toMatch(/Assistant \(1\): ~2,\d{3} tokens/);
+    expect(listed).toMatch(/Tool results \(1, ~4,\d{3} tokens\)/);
+    expect(composed).toContain('System prompt: 12,000 characters, ~3,000 tokens');
+    expect(composed).toContain('preset-persona [persona] — 12,000 characters, ~3,000 tokens');
+    expect(`${listed}${composed}`).not.toMatch(/\d\.\d{3}/);
   });
 });
