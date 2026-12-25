@@ -4,8 +4,8 @@
  * The previous suite stubbed `fetch`. A stub is the wrong instrument for this contract: the three
  * failure kinds it must separate (`timeout`, `transport-failure`, `malformed-response`) are
  * distinguished by what the platform's `fetch` actually throws — a `DOMException` named
- * `TimeoutError`, a `TypeError` carrying `ECONNREFUSED`, a `SyntaxError` from the body read — and a
- * stub that resolves whatever the test author decided proves only that the author agreed with
+ * `TimeoutError`, a `TypeError` carrying the socket's error, a `SyntaxError` from the body read —
+ * and a stub that resolves whatever the test author decided proves only that the author agreed with
  * themselves. The server binds to port 0 on loopback, so there is no fixed port and no egress.
  */
 
@@ -55,6 +55,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  server.closeAllConnections();
   await new Promise<void>((resolve) => server.close(() => resolve()));
 });
 
@@ -167,26 +168,21 @@ describe('HttpExecutor', () => {
     expect(outcome.reason).toContain('<html>');
   });
 
-  it('an unreachable endpoint is error/transport-failure', async () => {
-    // A port that was bound and then closed: guaranteed free, unlike a hard-coded number.
-    const dead = createServer();
-    await new Promise<void>((resolve) => dead.listen(0, '127.0.0.1', resolve));
-    const deadUrl = `http://127.0.0.1:${(dead.address() as AddressInfo).port}/`;
-    await new Promise<void>((resolve) => dead.close(() => resolve()));
+  it('an endpoint that drops the connection is error/transport-failure', async () => {
+    // Dropped by the listener this test holds: a port given up to be refused can be taken by others.
+    server.on('connection', (socket) => socket.destroy());
 
-    const outcome = await executor.execute({ type: 'http', url: deadUrl }, input);
+    const outcome = await executor.execute({ type: 'http', url }, input);
     expect(outcome.outcome).toBe('error');
     expect(outcome.outcome === 'error' && outcome.kind).toBe('transport-failure');
   });
 
-  it('a slow endpoint is error/timeout — distinct from transport-failure', async () => {
-    respond = (_req, res) => {
-      setTimeout(() => res.end('{"ok":true}'), 5_000);
-    };
+  it('an endpoint that never answers is error/timeout — distinct from transport-failure', async () => {
+    respond = () => {};
     const outcome = await executor.execute({ type: 'http', url, timeout: 1 }, input);
     expect(outcome.outcome).toBe('error');
     expect(outcome.outcome === 'error' && outcome.kind).toBe('timeout');
-  }, 15_000);
+  });
 
   // ── Source attribution ───────────────────────────────────────────────────────────────────────
   it('every outcome carries source: "http"', async () => {

@@ -1,10 +1,11 @@
 import { createServer, type Server, type IncomingMessage, type ServerResponse } from 'node:http';
-import type { Socket } from 'node:net';
+import { ReadableStreamDefaultReader } from 'node:stream/web';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fetchWithEgressPolicy, postWithEgressPolicy } from './egress-policy.js';
 
 const servers: Server[] = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const server of servers.splice(0)) {
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -13,7 +14,7 @@ afterEach(async () => {
 
 async function fixture(handler?: (request: IncomingMessage, response: ServerResponse) => void) {
   const requests: { host?: string; method?: string; body: string }[] = [];
-  const sockets = new Set<Socket>();
+  const connectionsClosed: Promise<void>[] = [];
   const server = createServer((request, response) => {
     const chunks: Buffer[] = [];
     request.on('data', (chunk: Buffer) => chunks.push(chunk));
@@ -27,16 +28,17 @@ async function fixture(handler?: (request: IncomingMessage, response: ServerResp
       else response.end('fixture-canary');
     });
   });
+  // Both ends keep an idle connection this long, so in a test only the client's release ends one.
+  server.keepAliveTimeout = 600_000;
   servers.push(server);
   server.on('connection', (socket) => {
-    sockets.add(socket);
-    socket.once('close', () => sockets.delete(socket));
+    connectionsClosed.push(new Promise((resolve) => socket.once('close', () => resolve())));
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
   if (address === null || typeof address === 'string')
     throw new Error('Fixture listener unavailable');
-  return { port: address.port, requests, sockets };
+  return { port: address.port, requests, connectionsClosed };
 }
 
 describe('actual HTTP destination pinning and connection cleanup', () => {
@@ -47,7 +49,7 @@ describe('actual HTTP destination pinning and connection cleanup', () => {
     const url = `http://pinned-fixture.invalid:${f.port}/`;
     const result = await fetchWithEgressPolicy(
       url,
-      { timeoutMs: 1000 },
+      {},
       { allowedHosts: ['pinned-fixture.invalid'] },
       { lookup },
     );
@@ -63,7 +65,7 @@ describe('actual HTTP destination pinning and connection cleanup', () => {
     const lookup = vi.fn(async () => ['127.0.0.1']);
     const result = await postWithEgressPolicy(
       `http://pinned-fixture.invalid:${f.port}/`,
-      { body: 'fixture-body', timeoutMs: 1000 },
+      { body: 'fixture-body' },
       { allowedHosts: ['pinned-fixture.invalid'] },
       { lookup },
     );
@@ -82,10 +84,8 @@ describe('actual HTTP destination pinning and connection cleanup', () => {
       { allowPrivateAddresses: true },
     );
     expect(result.ok).toBe(true);
-    const deadline = Date.now() + 500;
-    while (f.sockets.size !== 0 && Date.now() < deadline)
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    expect(f.sockets.size).toBe(0);
+    expect(f.connectionsClosed).toHaveLength(1);
+    await f.connectionsClosed[0];
     expect(f.requests).toHaveLength(1);
   });
 });
@@ -95,12 +95,7 @@ describe('default transport refusal and lifetime', () => {
     const f = await fixture();
     const url = `http://pinned-fixture.invalid:${f.port}/`;
     for (const answers of [['127.0.0.1'], ['8.8.8.8', '127.0.0.1'], ['not-an-ip']]) {
-      const result = await fetchWithEgressPolicy(
-        url,
-        { timeoutMs: 1000 },
-        {},
-        { lookup: async () => answers },
-      );
+      const result = await fetchWithEgressPolicy(url, {}, {}, { lookup: async () => answers });
       expect(result.ok).toBe(false);
     }
     expect(f.requests).toHaveLength(0);
@@ -154,42 +149,38 @@ describe('default transport refusal and lifetime', () => {
       { allowPrivateAddresses: true },
     );
     expect(result).toMatchObject({ ok: false, rejection: { reason: 'response_too_large' } });
-    const deadline = Date.now() + 500;
-    while (f.sockets.size !== 0 && Date.now() < deadline)
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    expect(f.sockets.size).toBe(0);
+    expect(f.connectionsClosed).toHaveLength(1);
+    await f.connectionsClosed[0];
   });
 
   it('aborts and closes a real streaming connection without waiting for the server to end its body', async () => {
     const controller = new AbortController();
-    const sockets = new Set<Socket>();
-    let count = 0;
-    const server = createServer((_, response) => {
-      count += 1;
+    const f = await fixture((_, response) => {
       response.writeHead(200);
       response.write('partial');
-      setTimeout(() => controller.abort(), 20);
     });
-    servers.push(server);
-    server.on('connection', (socket) => {
-      sockets.add(socket);
-      socket.once('close', () => sockets.delete(socket));
+    // The first read takes what the server sent; the second waits for the end that never comes.
+    const read = ReadableStreamDefaultReader.prototype.read;
+    let reads = 0;
+    vi.spyOn(ReadableStreamDefaultReader.prototype, 'read').mockImplementation(function (this: {
+      read: typeof read;
+    }) {
+      const pending = read.call(this);
+      reads += 1;
+      if (reads === 2) controller.abort();
+      return pending;
     });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    const address = server.address();
-    if (!address || typeof address === 'string') throw new Error('Streaming fixture unavailable');
     await expect(
       fetchWithEgressPolicy(
-        `http://127.0.0.1:${address.port}/`,
+        `http://127.0.0.1:${f.port}/`,
         { signal: controller.signal },
         { allowPrivateAddresses: true },
       ),
     ).rejects.toMatchObject({ name: 'AbortError' });
-    const deadline = Date.now() + 500;
-    while (sockets.size !== 0 && Date.now() < deadline)
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    expect(count).toBe(1);
-    expect(sockets.size).toBe(0);
+    expect(reads).toBe(2);
+    expect(f.requests).toHaveLength(1);
+    expect(f.connectionsClosed).toHaveLength(1);
+    await f.connectionsClosed[0];
   });
 });
 
