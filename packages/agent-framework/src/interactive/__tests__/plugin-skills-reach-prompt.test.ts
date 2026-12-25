@@ -8,23 +8,22 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createInteractiveSession } from '../interactive-session-init.js';
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
 
 const testHost = createTestFrameworkHost();
 
-const originalHome = process.env.HOME;
 let root: string;
 
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'agent-plugin-skill-prompt-')));
-  process.env.HOME = root;
+  vi.stubEnv('HOME', root);
 });
 
 afterEach(() => {
-  process.env.HOME = originalHome;
+  vi.unstubAllEnvs();
   rmSync(root, { recursive: true, force: true });
 });
 

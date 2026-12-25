@@ -23,7 +23,6 @@ import type { IAIProvider, IAssistantMessage, TUniversalMessage } from '@robota-
 const testHost = createTestFrameworkHost();
 
 const TMP_BASE = realpathSync(mkdtempSync(join(tmpdir(), 'agent-interactive-checkpoints-')));
-const ORIGINAL_HOME = process.env.HOME;
 
 function makeProject(): string {
   const dir = join(TMP_BASE, Math.random().toString(36).slice(2));
@@ -71,11 +70,11 @@ function createProvider(responses: TUniversalMessage[]): IAIProvider {
 beforeEach(() => {
   const home = join(TMP_BASE, 'home');
   mkdirSync(home, { recursive: true });
-  process.env.HOME = home;
+  vi.stubEnv('HOME', home);
 });
 
 afterEach(() => {
-  process.env.HOME = ORIGINAL_HOME;
+  vi.unstubAllEnvs();
   if (existsSync(TMP_BASE)) rmSync(TMP_BASE, { recursive: true, force: true });
 });
 

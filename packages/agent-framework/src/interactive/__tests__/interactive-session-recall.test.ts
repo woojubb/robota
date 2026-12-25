@@ -2,9 +2,9 @@ import { existsSync, mkdirSync, rmSync, mkdtempSync, realpathSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { withHoldReadClaim } from '@robota-sdk/agent-interface/session/testing';
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 
-import { createTrustedProjectSessionStoreFixture } from '../../testing/trusted-project-state-fixture.js';
 import { InteractiveSession } from '../interactive-session.js';
 
 import type {
@@ -14,7 +14,11 @@ import type {
   IPerTurnRecallConfig,
 } from '../../memory/types.js';
 import type { IAIProvider, TUniversalMessage } from '@robota-sdk/agent-core';
-import { loadedRecordOrMissing } from './session-load-helpers.js';
+import type {
+  IInteractiveSessionRecord,
+  IInteractiveSessionStore,
+} from '@robota-sdk/agent-interface/session';
+import { loadedRecord } from './session-load-helpers.js';
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
 
 const testHost = createTestFrameworkHost();
@@ -26,7 +30,6 @@ const testHost = createTestFrameworkHost();
  */
 
 const TMP_BASE = realpathSync(mkdtempSync(join(tmpdir(), 'agent-recall-')));
-const ORIGINAL_HOME = process.env.HOME;
 const RECALL_BODY = '### deploy\nThe staging deploy key rotates every 30 days.';
 const BUDGET: IMemoryBudget = { maxTopics: 4, maxTopicChars: 2000 };
 
@@ -68,16 +71,34 @@ function createFakeStore(
   } as unknown as IMemoryStore;
 }
 
+/** A session store held in memory: what a session saves is there to read on every platform. */
+function createSessionStore(): IInteractiveSessionStore {
+  const records = new Map<string, IInteractiveSessionRecord>();
+  return withHoldReadClaim({
+    load: (id: string) => {
+      const record = records.get(id);
+      return record === undefined
+        ? { status: 'missing' as const }
+        : { status: 'valid' as const, record };
+    },
+    save: (record: IInteractiveSessionRecord) => {
+      records.set(record.id, structuredClone(record));
+    },
+    list: () => [],
+    delete: (id: string) => records.delete(id),
+  });
+}
+
 const RECALL_ON: IPerTurnRecallConfig = { budget: BUDGET };
 
 beforeEach(() => {
   const home = join(TMP_BASE, 'home');
   mkdirSync(home, { recursive: true });
-  process.env.HOME = home;
+  vi.stubEnv('HOME', home);
 });
 
 afterEach(() => {
-  process.env.HOME = ORIGINAL_HOME;
+  vi.unstubAllEnvs();
   if (existsSync(TMP_BASE)) rmSync(TMP_BASE, { recursive: true, force: true });
 });
 
@@ -110,8 +131,8 @@ describe('per-turn recall wiring', () => {
 
   it('the recalled block is EPHEMERAL — absent from the persisted session record', async () => {
     const cwd = makeProject();
-    const sessionStore = await createTrustedProjectSessionStoreFixture(cwd);
-    const { provider } = createProvider();
+    const sessionStore = createSessionStore();
+    const { provider, calls } = createProvider();
     const store = createFakeStore(async () => ({
       content: RECALL_BODY,
       references: [{ topic: 'deploy', path: 'deploy.md', score: 5, truncated: false }],
@@ -130,10 +151,12 @@ describe('per-turn recall wiring', () => {
 
     await session.submit('rotate the deploy key');
 
-    const saved = loadedRecordOrMissing(sessionStore, session.getSession().getSessionId());
-    // whole persisted record must not contain the ephemeral recall marker or body
-    expect(JSON.stringify(saved ?? {})).not.toContain('recalled-memory');
-    expect(JSON.stringify(saved ?? {})).not.toContain('staging deploy key');
+    // The turn carried the block and was saved with its prompt; the block alone is left out.
+    expect(JSON.stringify(calls[0])).toContain('staging deploy key');
+    const saved = JSON.stringify(loadedRecord(sessionStore, session.getSession().getSessionId()));
+    expect(saved).toContain('rotate the deploy key');
+    expect(saved).not.toContain('recalled-memory');
+    expect(saved).not.toContain('staging deploy key');
   });
 
   it('adapter-gating — no recallMemory policy ⇒ no recall call, no block', async () => {
