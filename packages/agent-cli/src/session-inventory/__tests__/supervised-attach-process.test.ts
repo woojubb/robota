@@ -1,8 +1,7 @@
 import { createInventoryRuntime as createTestProductRuntime } from './product-runtime.js';
 import { type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
-import { createConnection } from 'node:net';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +12,7 @@ import { createFrameLog } from '../../__tests__/helpers/frame-log.js';
 import { createChildEnvironment, endChild } from '../../__tests__/helpers/real-runtime.js';
 import { noStartDeadline } from '../../__tests__/helpers/start-deadline.js';
 import { launchSupervisedSession } from '../supervised-session-launch.js';
+import { connectToControl, generationOf } from './control-client.js';
 
 const fixture = fileURLToPath(new URL('./fixtures/supervised-serve-fixture.ts', import.meta.url));
 
@@ -54,14 +54,9 @@ async function withAttachedRuntime(
     env: createChildEnvironment(scratch, { PRODUCT_TEST_SUPERVISED_ROOT: root, ...env }),
     onSpawn: (spawned) => { child = spawned; exited = once(spawned, 'exit'); },
   }));
-  const generation = String((JSON.parse(readFileSync(join(root, id, 'state.json'), 'utf8')) as {
-    generation?: unknown;
-  }).generation);
-  const socket = createConnection(join(root, readdirSync(root).find((name) => name.endsWith('.sock'))!));
-  const connected = once(socket, 'connect');
-  socket.on('error', () => undefined);
+  const generation = generationOf(root, id);
+  const socket = await connectToControl(root, id);
   const closed = new Promise<void>((resolve) => socket.once('close', () => resolve()));
-  await connected;
   socket.setEncoding('utf8');
   const log = createFrameLog<Record<string, unknown>>(
     closed.then(() => { throw new Error('The runtime closed the connection.'); }),

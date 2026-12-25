@@ -1,9 +1,10 @@
+/** A supervised runtime's registration and control endpoint without the runtime, for tests of whoever asks one. */
 import { rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 
-import { controlSocketPath, ensurePrivateDirectory, readRegisteredProcessStartTime, sessionDirectory } from '../../supervised-control-carrier.js';
-import { WindowsControlPipeServer, type IControlChannel } from '../../windows-control-pipe.js';
+import { controlSocketPath, ensurePrivateDirectory, readRegisteredProcessStartTime, sessionDirectory } from '../supervised-control-carrier.js';
+import { WindowsControlPipeServer, type IControlChannel } from '../windows-control-pipe.js';
 
 export const FIXTURE_GENERATION = 'AAAAAAAAAAAAAAAAAAAAAA';
 
@@ -83,8 +84,7 @@ export async function startControlEndpoint(options: IControlEndpointOptions): Pr
       lines.push(line);
       void Promise.resolve(options.answer(JSON.parse(line) as Record<string, unknown>, { id, generation }))
         .then((answer) => {
-          // A Windows pipe tells its peer of the end only when it is closed.
-          if (answer === undefined) socket.destroy();
+          if (answer === undefined) socket.end();
           else socket.end(typeof answer === 'string' ? answer : `${JSON.stringify(answer)}\n`);
         })
         .catch(() => socket.destroy());

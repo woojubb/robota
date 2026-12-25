@@ -15,6 +15,8 @@ import type { IExternalEventGrant } from '@robota-sdk/agent-interface/transport'
 /**
  * The first time the code under test checks or opens `path`, swap what is at that path for a link
  * to another file — the moment a separate check followed by a read of the same path is exposed.
+ * Windows has no open that refuses a link, so there the path is checked on both sides of the open,
+ * and the moment is the open between them.
  */
 const swap = vi.hoisted(() => ({
   path: undefined as string | undefined,
@@ -36,8 +38,9 @@ vi.mock('node:fs', async (importOriginal) => {
     }) as T;
   return {
     ...actual,
-    lstatSync: thenSwap(actual.lstatSync),
-    statSync: thenSwap(actual.statSync),
+    ...(process.platform === 'win32'
+      ? {}
+      : { lstatSync: thenSwap(actual.lstatSync), statSync: thenSwap(actual.statSync) }),
     openSync: thenSwap(actual.openSync),
   };
 });
@@ -69,7 +72,7 @@ describe('supervised session private files', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('reads the grant handoff it checked, even when the path becomes a link right after', () => {
+  it('never reads a file swapped in for the grant handoff it checked', () => {
     const root = join(dir, 'supervised');
     writeSupervisedGrantHandoff(root, ID, [grant('handed')]);
     const other = join(dir, 'other.json');
@@ -77,15 +80,20 @@ describe('supervised session private files', () => {
       mode: 0o600,
     });
     const handoff = join(root, `.${ID}.grants.json`);
+    let swapped = false;
     swap.path = handoff;
     swap.run = () => {
       rmSync(handoff);
       symlinkSync(other, handoff);
+      swapped = true;
     };
 
-    expect(takeSupervisedGrantHandoff(root, ID).map((entry) => entry.grantId)).toEqual(['handed']);
+    const take = (): string[] => takeSupervisedGrantHandoff(root, ID).map((entry) => entry.grantId);
+    // Where the open itself refuses a link, what it opened is the handoff, whatever the path names since.
+    if (process.platform === 'win32') expect(take).toThrow(/could not be read/);
+    else expect(take()).toEqual(['handed']);
     // The swap did happen: the handoff was checked, and only then replaced.
-    expect(swap.path).toBeUndefined();
+    expect(swapped).toBe(true);
   });
 
   it('still refuses a handoff that is a link from the start', () => {
