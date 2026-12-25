@@ -242,6 +242,30 @@ describe('MCP serve startup lifecycle', () => {
     }
   });
 
+  it('gives the reason a remote host was refused, though the session then fails to shut down', async () => {
+    mock.remoteOptions.mockImplementation(() => {
+      throw new Error('the public address is not https');
+    });
+    mock.shutdown.mockRejectedValue(new Error('a module did not stop'));
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      await expect(
+        runMcpServeMode(
+          createTestProductRuntime(),
+          { host: testHost } as TInteractiveSessionOptions,
+          '1',
+          new PassThrough(),
+          { port: 8443, remote: REMOTE },
+        ),
+      ).rejects.toThrow('the public address is not https');
+      expect(stderr).toHaveBeenCalledWith(
+        'MCP: the session did not shut down: a module did not stop\n',
+      );
+    } finally {
+      stderr.mockRestore();
+    }
+  });
+
   it('refuses the loopback bearer file together with remote authorization', async () => {
     await expect(
       runMcpServeMode(

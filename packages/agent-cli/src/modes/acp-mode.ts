@@ -15,8 +15,9 @@ import { createAcpTransport } from '@robota-sdk/agent-transport/acp';
 
 import { runAcpSlashCommand } from './acp-command-port.js';
 import { buildPooledSessionOptions } from './serve-mode.js';
-import { shutdownSession } from './session-shutdown.js';
+import { shutdownFailedSession, shutdownSession } from './session-shutdown.js';
 
+import type { TSessionShutdownTimer } from './session-shutdown.js';
 import type { IEditorFileSlot } from '../product/editor-file-slot.js';
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
 import type {
@@ -47,6 +48,11 @@ export interface IAcpModeOptions {
   readonly createEditCheckpointStore?: () => IEditCheckpointStore;
   /** Where the session's file tools look for the editor's file system; the transport fills it. */
   readonly editorFiles?: IEditorFileSlot;
+  /**
+   * The timer that bounds the shutdown of the session this mode leaves; the system's without it. One
+   * the editor replaces is shut down by the slot, within the framework's own limit.
+   */
+  readonly shutdownTimer?: TSessionShutdownTimer;
 }
 
 /** The connection's session: the one this process started, until the editor loads a stored one. */
@@ -181,13 +187,14 @@ function createSessionLoader(
     try {
       await next.whenInitialized();
     } catch (error) {
-      await shutdownSession(next, 'ACP session load failed', 'ACP');
+      await shutdownFailedSession(next, 'ACP session load failed', 'ACP', options.shutdownTimer);
       if (isSessionClaimedError(error)) return refuse(claimedSessionMessage(error));
       throw error;
     }
     // The editor went away while the stored session started: it is not served, so it is shut down.
     if (closing) {
-      await shutdownSession(next, 'ACP carrier closed during a session load', 'ACP');
+      const reason = 'ACP carrier closed during a session load';
+      await shutdownSession(next, reason, 'ACP', options.shutdownTimer);
       return refuse('The agent is shutting down.');
     }
     await slot.replace(next, 'ACP session loaded');
@@ -248,7 +255,8 @@ export async function runAcpMode(options: IAcpModeOptions): Promise<void> {
       await transport.stop();
     } finally {
       await loader?.close();
-      await shutdownSession(slot.current, 'ACP stdio carrier closed', 'ACP');
+      const reason = 'ACP stdio carrier closed';
+      await shutdownSession(slot.current, reason, 'ACP', options.shutdownTimer);
     }
   }
 }

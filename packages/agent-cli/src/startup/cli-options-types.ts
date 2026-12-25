@@ -20,6 +20,7 @@ import type {
   IHostedRuntimeClock,
   THostedRuntimeExecutorFactory,
 } from '../hosted/hosted-runtime-types.js';
+import type { TSessionShutdownTimer } from '../modes/session-shutdown.js';
 import type { IOpenRouterConnectionHost } from './openrouter-connection-host.js';
 
 /**
@@ -47,6 +48,12 @@ export interface IStartCliOptions {
    * without it, as at 0. Host-owned, never chosen by settings or arguments.
    */
   subagentReadyTimeoutMs?: number;
+  /**
+   * The timer that ends the wait of `acp` and `mcp serve` for their session to shut down; the
+   * system's without it. A session the editor replaces by loading another one has the framework's
+   * own limit. Host-owned, never chosen by settings or arguments.
+   */
+  sessionShutdownTimer?: TSessionShutdownTimer;
   /** Host-owned product configuration resolved once per invocation. */
   productConfig?: IProductConfig;
   /** Explicit source/development environment snapshot; never retained across invocations. */
