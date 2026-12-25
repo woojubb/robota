@@ -11,12 +11,13 @@ import type { TToolRiskClass } from '../permission-mode';
 import type { TPermissionMode } from '../types';
 
 /**
- * What a permission MODE decides, which is all this package owns.
+ * What a permission MODE decides about each kind of action.
  *
- * That the web tools are auto in every mode, say, is a fact about those TOOLS, and the foundation
- * holds no table of product tool names. Which class a tool belongs to is asserted where the tool is
- * defined (`packages/agent-tools/src/__tests__/tool-permission-profiles.test.ts`); what belongs
- * here is the policy those classes are decided by.
+ * That the web tools are auto in every mode, say, is a fact about those TOOLS: each tool declares
+ * its own risk class, and the mode policy is keyed by class, not by tool name. Which class a tool
+ * belongs to is asserted where the tool is defined
+ * (`packages/agent-tools/src/__tests__/tool-permission-profiles.test.ts`); what belongs here is the
+ * policy those classes are decided by.
  */
 
 const ALL_MODES: TPermissionMode[] = ['plan', 'default', 'acceptEdits', 'bypassPermissions'];
