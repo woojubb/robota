@@ -12,6 +12,7 @@ import {
   compactionReceiptMessage,
 } from './compaction-tool-receipts.js';
 
+import type { TTrackBackgroundHook } from './background-hooks.js';
 import type { CompactionOrchestrator } from './compaction-orchestrator.js';
 import type { ContextWindowTracker } from './context-window-tracker.js';
 import type { TSessionLogData } from './session-logger.js';
@@ -46,6 +47,8 @@ export interface ICompactContext {
   contextTracker: ContextWindowTracker;
   hooks: Record<string, unknown> | undefined;
   hookTypeExecutors: readonly IHookTypeExecutor[];
+  /** Owns the PostCompact hook, which nothing awaits. */
+  trackBackground?: TTrackBackgroundHook;
   onCompactCallback: ((summary: string) => void) | undefined;
   onCompactEventCallback: ((event: ICompactEvent) => void) | undefined;
   trigger: TCompactTrigger;
@@ -147,13 +150,14 @@ export async function compact(
     trigger: ctx.trigger,
     compact_summary: summary,
   };
-  runHooks(
+  const postCompactHook = runHooks(
     ctx.hooks as THooksConfig | undefined,
     'PostCompact',
     postHookInput,
     ctx.hookTypeExecutors,
     ctx.hookTraceEnv,
   ).catch((error) => logger.warn('hook failed', { error }));
+  ctx.trackBackground?.(postCompactHook);
 
   // Notify via callback after compaction is fully complete
   const after = ctx.contextTracker.getContextState();

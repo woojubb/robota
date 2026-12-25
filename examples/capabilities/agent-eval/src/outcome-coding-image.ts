@@ -113,9 +113,14 @@ export function renderDockerfile(options: {
   ].join('\n');
 }
 
-function run(command: string, args: readonly string[], cwd?: string): string {
+/** The caller's environment without `GIT_*`, so git answers for the directory it is given and no other. */
+export function gitEnvironment(): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
+}
+
+function run(command: string, args: readonly string[], env = process.env): string {
   const result = spawnSync(command, [...args], {
-    ...(cwd === undefined ? {} : { cwd }),
+    env,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
   });
@@ -127,7 +132,11 @@ function run(command: string, args: readonly string[], cwd?: string): string {
 
 /** Resolves a revision to a commit in the checkout. */
 export function resolveCommit(source: string, revision: string): string {
-  return run('git', ['-C', source, 'rev-parse', '--verify', `${revision}^{commit}`]);
+  return run(
+    'git',
+    ['-C', source, 'rev-parse', '--verify', `${revision}^{commit}`],
+    gitEnvironment(),
+  );
 }
 
 /** Exports a commit's tree (optionally only some paths) with no history: `git archive` piped into `tar`. */
@@ -140,6 +149,7 @@ export function exportTree(
   mkdirSync(destination, { recursive: true });
   return new Promise((done, fail) => {
     const archive = spawn('git', ['-C', source, 'archive', '--format=tar', commit, ...paths], {
+      env: gitEnvironment(),
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     const extract = spawn('tar', ['-x', '-C', destination], { stdio: ['pipe', 'ignore', 'pipe'] });

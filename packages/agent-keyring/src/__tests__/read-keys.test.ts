@@ -24,6 +24,7 @@ import {
   FIXTURE_PASSPHRASE_AS_TYPED,
   FIXTURE_RECOVERY_KEY,
   KNOWN_SEALING_PUBLIC_KEY_HEX,
+  LOWEST_SCRYPT_COST,
   codeOf,
   hex,
   reachableValues,
@@ -42,7 +43,10 @@ function keyTypes(keys: IReadKeys): string[] {
 
 describe('read keys', () => {
   it('are what every unlock yields, with the sealing keypair and no attach keypair', async () => {
-    const created = await createKeyring({ passphrase: 'a passphrase for this test' });
+    const created = await createKeyring({
+      passphrase: 'a passphrase for this test',
+      scrypt: LOWEST_SCRYPT_COST,
+    });
     for (const keys of [
       await unlockWithPassphrase(fixture, FIXTURE_PASSPHRASE_AS_TYPED),
       await unlockWithRecoveryKey(fixture, FIXTURE_RECOVERY_KEY),

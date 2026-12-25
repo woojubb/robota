@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { chmodSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync, rmSync } from 'node:fs';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
@@ -16,11 +17,22 @@ afterAll(() => {
   for (const dir of scratch) rmSync(dir, { recursive: true, force: true });
 });
 
-function guardedDir(mode = 0o700): string {
-  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'peer-credential-')));
+function guardedDir(mode = 0o700, parent = tmpdir()): string {
+  const dir = realpathSync(mkdtempSync(path.join(parent, 'peer-credential-')));
   scratch.push(dir);
   chmodSync(dir, mode);
   return dir;
+}
+
+/**
+ * A socket that really listens in a directory of that mode. A socket path holds about 100 bytes and Node
+ * cuts a longer one short, so under a long TMPDIR the socket would be elsewhere: this one is in `/tmp`.
+ */
+async function listeningSocket(mode: number): Promise<{ socketPath: string; server: net.Server }> {
+  const socketPath = path.join(guardedDir(mode, '/tmp'), 'live.sock');
+  const server = net.createServer().listen(socketPath);
+  await once(server, 'listening');
+  return { socketPath, server };
 }
 
 const UID = process.getuid?.() ?? 0;
@@ -77,7 +89,7 @@ describe('the evidence is what the kernel enforces, not what the peer presents',
     const real = guardedDir(0o700);
     const holder = guardedDir(0o700);
     const link = path.join(holder, 'link');
-    symlinkSync(real, link);
+    symlinkSync(real, link, 'junction'); // on Windows, the kind of link that needs no privilege
 
     // Resolution happens first and the link check second, so a swap between the two reads cannot
     // slip past. `resolve` is stubbed to identity to exercise that ordering directly.
@@ -144,10 +156,7 @@ describe('the socket must be inside the directory that vouches for it', () => {
 
   posixOnly('admits a real, listening socket inside the guarded directory', async () => {
     // The end-to-end shape: a socket that actually exists and accepts a local connection.
-    const dir = guardedDir(0o700);
-    const socketPath = path.join(dir, 'live.sock');
-    const server = net.createServer();
-    await new Promise<void>((resolve) => server.listen(socketPath, resolve));
+    const { socketPath, server } = await listeningSocket(0o700);
 
     const admission = admitLocalPeerSocket(socketPath, { expectedUid: UID });
     const connected = await new Promise<boolean>((resolve) => {
@@ -189,10 +198,7 @@ describe('the socket must be inside the directory that vouches for it', () => {
   });
 
   posixOnly('a socket in a world-traversable directory is refused however real it is', async () => {
-    const dir = guardedDir(0o755);
-    const socketPath = path.join(dir, 'open.sock');
-    const server = net.createServer();
-    await new Promise<void>((resolve) => server.listen(socketPath, resolve));
+    const { socketPath, server } = await listeningSocket(0o755);
 
     const admission = admitLocalPeerSocket(socketPath, { expectedUid: UID });
     server.close();

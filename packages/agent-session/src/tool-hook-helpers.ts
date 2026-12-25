@@ -228,24 +228,27 @@ async function evaluatePreToolHooks(
   return { result: null, hookResult };
 }
 
-/** Fire PostToolUse hooks (fire and forget) */
+/** Fire PostToolUse hooks; the call does not wait for the promise, which never rejects. */
 export function firePostToolHook(
   hooks: Record<string, unknown> | undefined,
   hookInput: IHookInput,
   result: IToolResult,
   hookTypeExecutors: readonly IHookTypeExecutor[],
   hookTraceEnv?: ISubprocessTraceEnv,
-): void {
+): Promise<void> {
   const postHookInput: IHookInput = {
     ...hookInput,
     hook_event_name: 'PostToolUse',
     tool_output: typeof result.data === 'string' ? result.data : JSON.stringify(result.data),
   };
-  runHooks(
+  return runHooks(
     hooks as THooksConfig | undefined,
     'PostToolUse',
     postHookInput,
     hookTypeExecutors,
     hookTraceEnv,
-  ).catch((error) => logger.warn('hook failed', { error }));
+  ).then(
+    () => undefined,
+    (error) => logger.warn('hook failed', { error }),
+  );
 }

@@ -38,6 +38,7 @@ import type {
   ITerminalOutput,
   ISpinner,
 } from './permission-types.js';
+import type { TTrackBackgroundHook } from './background-hooks.js';
 import type { IPermissionDenial } from './permission-denial-log.js';
 import type { ISessionLogger, TSessionLogData } from './session-logger.js';
 import type { TPreToolHookDecision } from './tool-hook-helpers.js';
@@ -99,6 +100,7 @@ export class PermissionEnforcer {
   private readonly sessionLogger?: ISessionLogger;
   private readonly onToolExecution?: IPermissionEnforcerOptions['onToolExecution'];
   private readonly hookTypeExecutors: readonly IHookTypeExecutor[];
+  private readonly trackBackground?: TTrackBackgroundHook;
   private readonly transcriptPath?: string;
   /**
    * Consent is remembered as PATTERNS (`consentScopeFor`), not tool names, and read
@@ -147,6 +149,7 @@ export class PermissionEnforcer {
       options.hookTypeExecutors,
       'PermissionEnforcer',
     );
+    this.trackBackground = options.trackBackground;
     this.transcriptPath = options.transcriptPath;
     this.onProjectAllowTool = options.onProjectAllowTool;
     this.permissionPolicy = options.permissionPolicy;
@@ -257,8 +260,8 @@ export class PermissionEnforcer {
   wrapTools(tools: IToolWithEventService[]): IToolWithEventService[] {
     this.registerToolParameters(tools);
     // Built explicitly rather than cast. A blind assertion here would compile only by silencing the
-    // private-member mismatch. Naming the ten members is what makes the extraction a boundary: if
-    // the wrapper starts reading an eleventh, this stops compiling instead of quietly widening.
+    // private-member mismatch. Naming the members is what makes the extraction a boundary: if
+    // the wrapper starts reading another, this stops compiling instead of quietly widening.
     const deps: IToolWrapperDeps = {
       sessionId: this.sessionId,
       cwd: this.cwd,
@@ -267,6 +270,7 @@ export class PermissionEnforcer {
       transcriptPath: this.transcriptPath,
       onToolExecution: this.onToolExecution,
       hookTypeExecutors: this.hookTypeExecutors,
+      trackBackground: this.trackBackground,
       getPermissionMode: this.getPermissionMode,
       log: (event, detail) => this.log(event, detail),
       checkPermission: (
@@ -696,7 +700,7 @@ export class PermissionEnforcer {
     hookTraceEnv: IToolExecutionContext['hookTraceEnv'],
   ): void {
     const permissionMode = this.getPermissionMode();
-    void runHooks(
+    const hook = runHooks(
       this.config.hooks as THooksConfig | undefined,
       'PermissionDecision',
       {
@@ -716,6 +720,7 @@ export class PermissionEnforcer {
       this.hookTypeExecutors,
       hookTraceEnv,
     ).catch(() => undefined);
+    this.trackBackground?.(hook);
   }
 
   /** Whether the OS sandbox confines this shell command and lets it run without a prompt. */

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ConversationState } from './conversation-state';
 import type {
   AgentParticipant,
@@ -13,6 +13,7 @@ import {
   finishingSelector,
   loadIn,
   scriptedAgent,
+  LEASE_MS,
   World,
   type Generation,
   type JournalEntry,
@@ -20,17 +21,11 @@ import {
 } from './durable-harness';
 import { createRoundtable } from './index';
 
-afterEach(() => {
-  vi.restoreAllMocks();
-});
-
 const solo: Scenario = {
   conversationId: 'room',
   agents: ['alice'],
   selector: finishingSelector(1, () => ({ kind: 'speak', participantId: 'alice' })),
 };
-
-const TIMEOUT_MS = 7_777_777;
 
 function build(
   gen: Generation,
@@ -40,7 +35,7 @@ function build(
     conversationId: 'room',
     store: gen.store,
     recovery: 'durable',
-    leaseMs: 100,
+    leaseMs: LEASE_MS,
     selector: options.selector ?? solo.selector!,
     participants: [options.agent ?? scriptedAgent(gen, 'alice')],
     limits: {
@@ -83,26 +78,15 @@ async function stoppedAt(
   const world = new World();
   const gen = world.generation();
   const abort = new AbortController();
-  const room = build(gen, stop === 'time' ? { timeoutMs: TIMEOUT_MS } : {});
-  let expire: (() => void) | undefined;
-  const realSetTimeout = globalThis.setTimeout;
-  vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
-    handler: () => void,
-    ms?: number,
-    ...rest: unknown[]
-  ) => {
-    if (ms === TIMEOUT_MS) expire = handler;
-    return realSetTimeout(handler, ms === TIMEOUT_MS ? 0x7fffffff : ms, ...rest);
-  }) as typeof setTimeout);
+  const room = build(gen, stop === 'time' ? { timeoutMs: 1 } : {});
   gen.onAppend = (entry) => {
     if (!at(entry)) return;
     gen.onAppend = undefined;
     if (stop === 'cancel') abort.abort();
     else if (stop === 'dispose') void room.dispose().catch(() => {});
-    else expire?.();
+    else vi.advanceTimersByTime(1);
   };
   const result = await room.run({ signal: abort.signal });
-  vi.restoreAllMocks();
   return { world, room, result };
 }
 

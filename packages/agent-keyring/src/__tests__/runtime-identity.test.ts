@@ -20,7 +20,14 @@ import {
   type IRuntimeIdentity,
 } from '../index.js';
 import { runtimeIdentitySecrets } from '../runtime-identity.js';
-import { FIXTURE_RECOVERY_KEY, KAT_BINDING, codeOf, hex, reachableValues } from './helpers.js';
+import {
+  FIXTURE_RECOVERY_KEY,
+  KAT_BINDING,
+  LOWEST_SCRYPT_COST,
+  codeOf,
+  hex,
+  reachableValues,
+} from './helpers.js';
 import { refusalOf } from './link-helpers.js';
 
 const fixture = parseKeyring(
@@ -35,7 +42,10 @@ beforeAll(async () => {
     type: 'recoveryKey',
     recoveryKey: FIXTURE_RECOVERY_KEY,
   });
-  const other = await createKeyring({ passphrase: 'another keyring entirely' });
+  const other = await createKeyring({
+    passphrase: 'another keyring entirely',
+    scrypt: LOWEST_SCRYPT_COST,
+  });
   stranger = await openOwnerHandover(other.keyring, {
     type: 'recoveryKey',
     recoveryKey: other.recoveryKey,

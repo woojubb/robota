@@ -3,32 +3,48 @@ import { fileURLToPath } from 'node:url';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// Counts calls into `crypto.scrypt` while still running the real thing. The bounds check has to
-// refuse BEFORE any derivation, and a call count is the only direct evidence of that.
-const scryptCalls = vi.hoisted(() => ({ count: 0 }));
+// Counts calls into both forms of `crypto.scrypt` while still running the real thing. The bounds
+// check has to refuse BEFORE any derivation, and a call count is the only direct evidence of that.
+// The asynchronous form works on the thread pool; the synchronous one would hold the event loop.
+const scryptCalls = vi.hoisted(() => ({ async: 0, sync: 0 }));
 
 vi.mock('node:crypto', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:crypto')>();
-  const counted = ((...args: Parameters<typeof actual.scrypt>) => {
-    scryptCalls.count += 1;
-    return (actual.scrypt as (...rest: unknown[]) => void)(...args);
-  }) as typeof actual.scrypt;
-  return { ...actual, scrypt: counted, default: { ...actual, scrypt: counted } };
+  const counted = {
+    ...actual,
+    scrypt: ((...args: Parameters<typeof actual.scrypt>) => {
+      scryptCalls.async += 1;
+      return (actual.scrypt as (...rest: unknown[]) => void)(...args);
+    }) as typeof actual.scrypt,
+    scryptSync: ((...args: Parameters<typeof actual.scryptSync>) => {
+      scryptCalls.sync += 1;
+      return actual.scryptSync(...args);
+    }) as typeof actual.scryptSync,
+  };
+  return { ...counted, default: counted };
 });
 
 import {
+  changePassphrase,
   createKeyring,
   parseKeyring,
   unlockWithPassphrase,
   unlockWithRecoveryKey,
   type IKeyring,
+  type IScryptParameters,
 } from '../index.js';
 import {
   assertScryptParametersInBounds,
   DEFAULT_SCRYPT_PARAMETERS,
   SCRYPT_BOUNDS,
 } from '../kdf.js';
-import { codeOf, codeOfAsync, FIXTURE_PASSPHRASE_AS_TYPED } from './helpers.js';
+import {
+  codeOf,
+  codeOfAsync,
+  FIXTURE_PASSPHRASE_AS_TYPED,
+  FIXTURE_RECOVERY_KEY,
+  LOWEST_SCRYPT_COST,
+} from './helpers.js';
 
 const fixtureText = readFileSync(
   fileURLToPath(new URL('./fixtures/keyring-v1.json', import.meta.url)),
@@ -46,7 +62,8 @@ function withKdf(change: Record<string, number>): IKeyring {
 }
 
 beforeEach(() => {
-  scryptCalls.count = 0;
+  scryptCalls.async = 0;
+  scryptCalls.sync = 0;
 });
 
 describe('scrypt cost bounds', () => {
@@ -107,7 +124,7 @@ describe('unlock refuses hostile KDF parameters before doing any work', () => {
         'kdf-parameters-out-of-bounds',
       );
     }
-    expect(scryptCalls.count).toBe(0);
+    expect(scryptCalls).toEqual({ async: 0, sync: 0 });
   });
 
   it('checks every passphrase slot before deriving for the first', async () => {
@@ -121,7 +138,7 @@ describe('unlock refuses hostile KDF parameters before doing any work', () => {
     expect(await codeOfAsync(unlockWithPassphrase(keyring, FIXTURE_PASSPHRASE_AS_TYPED))).toBe(
       'kdf-parameters-out-of-bounds',
     );
-    expect(scryptCalls.count).toBe(0);
+    expect(scryptCalls).toEqual({ async: 0, sync: 0 });
   });
 
   it('does run scrypt for an in-range slot (so the counter is not vacuous)', async () => {
@@ -129,7 +146,7 @@ describe('unlock refuses hostile KDF parameters before doing any work', () => {
     expect(
       await codeOfAsync(unlockWithPassphrase(withKdf({ N: 2 ** 15 }), FIXTURE_PASSPHRASE_AS_TYPED)),
     ).toBe('wrong-credential');
-    expect(scryptCalls.count).toBe(1);
+    expect(scryptCalls).toEqual({ async: 1, sync: 0 });
   });
 
   it('does not refuse the recovery path because of a hostile passphrase slot', async () => {
@@ -140,15 +157,78 @@ describe('unlock refuses hostile KDF parameters before doing any work', () => {
         unlockWithRecoveryKey(withKdf({ N: 2 ** 21 }), 'ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ'),
       ),
     ).toBe('wrong-credential');
-    expect(scryptCalls.count).toBe(0);
+    expect(scryptCalls).toEqual({ async: 0, sync: 0 });
   });
 });
 
-describe('createKeyring', () => {
-  it('runs scrypt once, at the default cost', async () => {
-    const { keyring } = await createKeyring({ passphrase: 'a passphrase' });
-    expect(scryptCalls.count).toBe(1);
-    const slot = keyring.slots[0];
-    expect(slot.type === 'passphrase' && slot.kdf).toMatchObject(DEFAULT_SCRYPT_PARAMETERS);
+/** The cost the keyring's passphrase slot records. */
+function costOf(keyring: IKeyring): IScryptParameters {
+  const slot = keyring.slots.find((candidate) => candidate.type === 'passphrase');
+  if (slot?.type !== 'passphrase') throw new Error('expected a passphrase slot');
+  const { N, r, p } = slot.kdf;
+  return { N, r, p };
+}
+
+describe('the cost a new passphrase slot is written at', () => {
+  const PASSPHRASE = 'a passphrase';
+  const DEFAULT_COST = { N: 131072, r: 8, p: 1 };
+  const recoveryCredential = { type: 'recoveryKey', recoveryKey: FIXTURE_RECOVERY_KEY } as const;
+
+  it('is the default when none is chosen, derived once', async () => {
+    const { keyring } = await createKeyring({ passphrase: PASSPHRASE });
+    expect(scryptCalls).toEqual({ async: 1, sync: 0 });
+    expect(costOf(keyring)).toEqual(DEFAULT_COST);
+  });
+
+  it('is the chosen one, down to the floor, and the unlock derives it off the event loop', async () => {
+    const { keyring } = await createKeyring({ passphrase: PASSPHRASE, scrypt: LOWEST_SCRYPT_COST });
+    expect(costOf(keyring)).toEqual({ N: 32768, r: 8, p: 1 });
+    scryptCalls.async = 0;
+    await unlockWithPassphrase(keyring, PASSPHRASE);
+    expect(scryptCalls).toEqual({ async: 1, sync: 0 });
+  });
+
+  it('is recorded as it was derived, whatever the caller does with its object meanwhile', async () => {
+    const chosen = { ...LOWEST_SCRYPT_COST };
+    const creating = createKeyring({ passphrase: PASSPHRASE, scrypt: chosen });
+    chosen.N *= 2;
+    const { keyring } = await creating;
+    await expect(unlockWithPassphrase(keyring, PASSPHRASE)).resolves.toMatchObject({
+      locked: false,
+    });
+  });
+
+  it('is chosen anew on a passphrase change, never taken from the old slot', async () => {
+    const lowered = await changePassphrase(fixture, recoveryCredential, PASSPHRASE, {
+      scrypt: LOWEST_SCRYPT_COST,
+    });
+    expect(costOf(lowered)).toEqual(LOWEST_SCRYPT_COST);
+    const raised = await changePassphrase(lowered, recoveryCredential, PASSPHRASE);
+    expect(costOf(raised)).toEqual(DEFAULT_COST);
+  });
+
+  it('is refused out of bounds before anything is derived, naming the bound', async () => {
+    const refusals: [IScryptParameters, string][] = [
+      [{ N: 2 ** 14, r: 8, p: 1 }, 'N must be a power of two from 32768 to 524288'],
+      [{ N: 2 ** 20, r: 8, p: 1 }, 'N must be a power of two from 32768 to 524288'],
+      [{ N: 2 ** 15, r: 7, p: 1 }, 'r must be a whole number from 8 to 16'],
+      [{ N: 2 ** 19, r: 16, p: 1 }, 'N and r together may take at most 536870912 bytes'],
+      [{ N: 2 ** 15, r: 8, p: 2 }, 'p must be 1'],
+    ];
+    for (const [scrypt, bound] of refusals) {
+      const refusal = {
+        code: 'kdf-parameters-out-of-bounds',
+        message: `The scrypt cost of a passphrase slot is out of bounds: ${bound}.`,
+      };
+      await expect(createKeyring({ passphrase: PASSPHRASE, scrypt })).rejects.toMatchObject(
+        refusal,
+      );
+      // The passphrase is the credential here: it is not derived either.
+      const credential = { type: 'passphrase', passphrase: FIXTURE_PASSPHRASE_AS_TYPED } as const;
+      await expect(
+        changePassphrase(fixture, credential, PASSPHRASE, { scrypt }),
+      ).rejects.toMatchObject(refusal);
+    }
+    expect(scryptCalls).toEqual({ async: 0, sync: 0 });
   });
 });

@@ -13,6 +13,7 @@
 import { createUserMessage } from '@robota-sdk/agent-core';
 import { describe, expect, it, vi } from 'vitest';
 
+import { BackgroundHooks } from '../background-hooks.js';
 import { ContextWindowTracker } from '../context-window-tracker.js';
 import { executeRun } from '../session-run.js';
 
@@ -31,6 +32,8 @@ import type {
 function makeRecordingExecutor(exitCode = 0): {
   executor: IHookTypeExecutor;
   inputs: IHookInput[];
+  /** Handed the hooks the run fires without awaiting them. */
+  background: BackgroundHooks;
 } {
   const inputs: IHookInput[] = [];
   const executor: IHookTypeExecutor = {
@@ -42,7 +45,7 @@ function makeRecordingExecutor(exitCode = 0): {
         : { outcome: 'allow', source: 'command', stdout: '' };
     }),
   };
-  return { executor, inputs };
+  return { executor, inputs, background: new BackgroundHooks() };
 }
 
 /**
@@ -91,6 +94,7 @@ function createContext(
   agent: ConversationAgent,
   hooks: THooksConfig,
   hookTypeExecutors: IHookTypeExecutor[],
+  background: BackgroundHooks,
 ): IRunContext {
   return {
     sessionId: 'test-session',
@@ -102,6 +106,7 @@ function createContext(
     contextTracker: new ContextWindowTracker(() => undefined, false),
     hooks: hooks as unknown as Record<string, unknown>,
     hookTypeExecutors,
+    trackBackground: background.track,
     sessionStartStdout: '',
     log: vi.fn(),
     compact: vi.fn(async () => {}),
@@ -111,21 +116,16 @@ function createContext(
   };
 }
 
-/** Flush the fire-and-forget microtasks queued by the void `runHooks(...)` calls. */
-async function flushMicrotasks(): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 0));
-}
-
 describe('model-call hook events', () => {
   it('fires PreModelCall once per round on provider_request', async () => {
-    const { executor, inputs } = makeRecordingExecutor();
+    const { executor, inputs, background } = makeRecordingExecutor();
     const hooks: THooksConfig = {
       PreModelCall: [{ matcher: '', hooks: [{ type: 'command', command: 'noop' }] }],
     };
-    const ctx = createContext(createFakeConversationAgent(2), hooks, [executor]);
+    const ctx = createContext(createFakeConversationAgent(2), hooks, [executor], background);
 
     await executeRun('hello', undefined, ctx, new AbortController().signal);
-    await flushMicrotasks();
+    await background.whenSettled();
 
     const pre = inputs.filter((i) => i.hook_event_name === 'PreModelCall');
     expect(pre).toHaveLength(2);
@@ -135,14 +135,14 @@ describe('model-call hook events', () => {
   });
 
   it('fires PostModelCall on provider_response_normalized ONLY — no double-fire on raw', async () => {
-    const { executor, inputs } = makeRecordingExecutor();
+    const { executor, inputs, background } = makeRecordingExecutor();
     const hooks: THooksConfig = {
       PostModelCall: [{ matcher: '', hooks: [{ type: 'command', command: 'noop' }] }],
     };
-    const ctx = createContext(createFakeConversationAgent(3), hooks, [executor]);
+    const ctx = createContext(createFakeConversationAgent(3), hooks, [executor], background);
 
     await executeRun('hello', undefined, ctx, new AbortController().signal);
-    await flushMicrotasks();
+    await background.whenSettled();
 
     const post = inputs.filter((i) => i.hook_event_name === 'PostModelCall');
     // 3 rounds → exactly 3, proving it did NOT also fire on the 3 provider_response_raw events.
@@ -150,7 +150,7 @@ describe('model-call hook events', () => {
   });
 
   it('closes each model call on a round that moved to another model', async () => {
-    const { executor, inputs } = makeRecordingExecutor();
+    const { executor, inputs, background } = makeRecordingExecutor();
     const hooks: THooksConfig = {
       PreModelCall: [{ matcher: '', hooks: [{ type: 'command', command: 'noop' }] }],
       PostModelCall: [{ matcher: '', hooks: [{ type: 'command', command: 'noop' }] }],
@@ -178,10 +178,10 @@ describe('model-call hook events', () => {
         },
       ),
     } as unknown as ConversationAgent;
-    const ctx = createContext(agent, hooks, [executor]);
+    const ctx = createContext(agent, hooks, [executor], background);
 
     await executeRun('hello', undefined, ctx, new AbortController().signal);
-    await flushMicrotasks();
+    await background.whenSettled();
 
     expect(inputs.map((input) => `${input.hook_event_name}:${input.model}`)).toEqual([
       'PreModelCall:primary',
@@ -192,15 +192,15 @@ describe('model-call hook events', () => {
   });
 
   it('is informational-only: an exit-code-2 hook does not block or mutate the run', async () => {
-    const { executor } = makeRecordingExecutor(2);
+    const { executor, background } = makeRecordingExecutor(2);
     const hooks: THooksConfig = {
       PreModelCall: [{ matcher: '', hooks: [{ type: 'command', command: 'deny' }] }],
       PostModelCall: [{ matcher: '', hooks: [{ type: 'command', command: 'deny' }] }],
     };
-    const ctx = createContext(createFakeConversationAgent(1), hooks, [executor]);
+    const ctx = createContext(createFakeConversationAgent(1), hooks, [executor], background);
 
     const response = await executeRun('hello', undefined, ctx, new AbortController().signal);
-    await flushMicrotasks();
+    await background.whenSettled();
 
     // The run completed normally; the "deny" hook result was never consulted for gating.
     expect(response).toBe('final response');

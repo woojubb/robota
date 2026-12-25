@@ -5,7 +5,7 @@
  * flush timer and the maxSize-overflow flush must never float a rejecting promise.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { EventEmitterPlugin } from './event-emitter-plugin';
 import { EVENT_EMITTER_EVENTS } from './event-emitter/types';
@@ -23,6 +23,7 @@ describe('EventEmitterPlugin error containment', () => {
     process.on('unhandledRejection', onUnhandled);
   });
   afterEach(() => {
+    vi.useRealTimers();
     process.removeListener('unhandledRejection', onUnhandled);
   });
 
@@ -48,23 +49,33 @@ describe('EventEmitterPlugin error containment', () => {
     await plugin.dispose();
   });
 
-  it('buffered flush timer never floats an unhandled rejection (process survival)', async () => {
-    const plugin = new EventEmitterPlugin({
-      buffer: { enabled: true, maxSize: 1000, flushInterval: 20 },
-    });
-    plugin.on(EVENT, () => {
-      throw new Error('handler exploded in flush');
-    });
+  // With catchErrors: false the flush itself rejects, and only the timer is there to catch it.
+  it.each([true, false])(
+    'buffered flush timer never floats an unhandled rejection (process survival), catchErrors: %s',
+    async (catchErrors) => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      const plugin = new EventEmitterPlugin({
+        catchErrors,
+        buffer: { enabled: true, maxSize: 1000, flushInterval: 20 },
+      });
+      plugin.on(EVENT, () => {
+        throw new Error('handler exploded in flush');
+      });
 
-    await plugin.emit(EVENT, {});
-    await new Promise((resolve) => setTimeout(resolve, 80));
-    await plugin.dispose();
-    // one macrotask so any floating rejection would have surfaced
-    await new Promise((resolve) => setTimeout(resolve, 0));
+      await plugin.emit(EVENT, {});
+      await vi.advanceTimersByTimeAsync(19);
+      expect(plugin.getStats().totalErrors).toBe(0);
+      await vi.advanceTimersByTimeAsync(1);
+      // Read before dispose(), which flushes what is still buffered.
+      expect(plugin.getStats().totalErrors).toBe(1);
+      await plugin.dispose();
+      // one macrotask so any floating rejection would have surfaced
+      await new Promise((resolve) => setTimeout(resolve, 0));
 
-    expect(unhandled).toEqual([]);
-    expect(plugin.getStats().totalErrors).toBe(1);
-  });
+      expect(unhandled).toEqual([]);
+      expect(plugin.getStats().totalErrors).toBe(1);
+    },
+  );
 
   it('maxSize-overflow flush never floats an unhandled rejection', async () => {
     const plugin = new EventEmitterPlugin({
@@ -75,7 +86,7 @@ describe('EventEmitterPlugin error containment', () => {
     });
 
     await plugin.emit(EVENT, {});
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(plugin.getStats().totalErrors).toBe(1);
     await plugin.dispose();
     await new Promise((resolve) => setTimeout(resolve, 0));
 

@@ -1,7 +1,7 @@
 import { createIdentityContext } from '../identity/crypto-context.js';
 const testIdentity = createIdentityContext('test-product');
 const IDENTITY_PURPOSES = testIdentity.purposes;
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   certifyDevice,
@@ -32,6 +32,7 @@ import {
   REMOTE_ADMISSION_GRACE_MS,
   DeviceHandshakeError,
   startDeviceHandshake,
+  type IDeviceHandshakeController,
   type IDeviceHandshakeIdentity,
   type IDeviceHandshakeOptions,
   type IDeviceHandshakeResult,
@@ -167,6 +168,10 @@ beforeAll(async () => {
   other = await buildWorld(OTHER_PHRASE);
 });
 
+// A deadline passes only when a case moves the clock, so real crypto never races it.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+});
 afterEach(() => {
   vi.useRealTimers();
 });
@@ -204,9 +209,10 @@ interface IRun {
   readonly a: Promise<IDeviceHandshakeResult>;
   readonly b: Promise<IDeviceHandshakeResult>;
   readonly sent: Record<TSide, TDeviceHandshakeFrame[]>;
+  readonly controllers: Record<TSide, IDeviceHandshakeController>;
 }
 
-type TControllers = Partial<Record<TSide, { onFrame(frame: unknown): void }>>;
+type TControllers = Partial<Record<TSide, IDeviceHandshakeController>>;
 /** Runs synchronously inside a side's `send`, i.e. while that side is mid-step. */
 type TTap = (from: TSide, frame: TDeviceHandshakeFrame, controllers: TControllers) => void;
 
@@ -253,7 +259,7 @@ function run(
   // Observed rejections are asserted by the tests; never leave one unhandled.
   a.result.catch(() => undefined);
   b.result.catch(() => undefined);
-  return { a: a.result, b: b.result, sent };
+  return { a: a.result, b: b.result, sent, controllers: { a, b } };
 }
 
 function sideA(over: Partial<TSideOptions> = {}): TSideOptions {
@@ -392,9 +398,10 @@ describe('device handshake — channel binding and pre-proof', () => {
     // a ↔ relay ↔ b: a's DTLS peer is the relay (FP_R1), b's DTLS peer is the relay (FP_R2).
     const { a, b, sent } = run(
       sideA({ localFingerprint: FP_A, remoteFingerprint: FP_R1, timeoutMs: 500 }),
-      sideB({ localFingerprint: FP_B, remoteFingerprint: FP_R2, timeoutMs: 500 }),
+      sideB({ localFingerprint: FP_B, remoteFingerprint: FP_R2 }),
     );
     expect((await refusal(b)).reason).toBe('pre-proof-failed');
+    vi.advanceTimersByTime(500);
     expect((await refusal(a)).reason).toBe('timeout');
     expect(containsCertificate(sent.a)).toBe(false);
     expect(containsCertificate(sent.b)).toBe(false);
@@ -405,13 +412,10 @@ describe('device handshake — channel binding and pre-proof', () => {
     const stranger = other.devices.b;
     const { a, b, sent } = run(
       sideA({ timeoutMs: 500 }),
-      sideB({
-        identity: identity(other, stranger),
-        sessionDescriptor: stranger.session,
-        timeoutMs: 500,
-      }),
+      sideB({ identity: identity(other, stranger), sessionDescriptor: stranger.session }),
     );
     expect((await refusal(b)).reason).toBe('pre-proof-failed');
+    vi.advanceTimersByTime(500);
     expect((await refusal(a)).reason).toBe('timeout');
     expect(containsCertificate(sent.a)).toBe(false);
     expect(containsCertificate(sent.b)).toBe(false);
@@ -426,6 +430,7 @@ describe('device handshake — channel binding and pre-proof', () => {
       }),
     );
     expect((await refusal(b)).reason).toBe('pre-proof-failed');
+    vi.advanceTimersByTime(500);
     expect((await refusal(a)).reason).toBe('timeout');
     expect(containsCertificate(sent.a)).toBe(false);
     expect(containsCertificate(sent.b)).toBe(false);
@@ -453,7 +458,7 @@ describe('device handshake — channel binding and pre-proof', () => {
   it('refuses a reflected pre-proof even when the nonce round is honest', async () => {
     // The relay passes a's pre on to b, then hands a its own pre in place of b's.
     let aPre: unknown;
-    const { a } = run(sideA(), sideB({ timeoutMs: 500 }), (from, frame) => {
+    const { a } = run(sideA(), sideB(), (from, frame) => {
       const t = (frame as { t: string }).t;
       if (from === 'a' && t === 'dh-pre') aPre = frame;
       if (from === 'b' && t === 'dh-pre') return [aPre];
@@ -863,14 +868,13 @@ describe('device handshake — freshness (D7)', () => {
         now: () => at,
         fetchLatestLists: () => Promise.resolve(wire({ revocation: fresh, roster: freshRoster })),
       }),
-      sideB({ now: () => at, timeoutMs: 2_000 }),
+      sideB({ now: () => at }),
     );
     const result = await a;
     expect(result.freshness).toBe('fresh');
   });
 
   it('bounds the freshness lookup to 3 s, aborts it, then applies the grace', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const at = expired(1);
     let signal: AbortSignal | undefined;
     let started!: () => void;
@@ -928,48 +932,46 @@ describe('device handshake — freshness (D7)', () => {
 describe('device handshake — nothing happens after the verdict', () => {
   const junk = { t: 'dh-nonce' };
 
+  it('is idle only once the frame in hand has been handled to its end', async () => {
+    const sent: TDeviceHandshakeFrame[] = [];
+    const controller = startDeviceHandshake(testIdentity, {
+      ...sideA(),
+      localFingerprint: FP_A,
+      remoteFingerprint: FP_B,
+      role: 'initiator',
+      send: (frame) => sent.push(frame),
+    });
+    controller.onFrame({ t: 'dh-nonce', nonce: 'AAAAAAAAAAAAAAAAAAAAAA' });
+    await controller.idle();
+    expect(kinds(sent)).toEqual(['dh-nonce', 'dh-pre']);
+  });
+
   it('sends nothing more once a frame refused mid-step has settled the result', async () => {
     // b is between sending its pre-proof and its hello when a malformed frame settles it.
-    const { b, sent } = run(
-      sideA({ timeoutMs: 500 }),
-      sideB(),
-      undefined,
-      (from, frame, controllers) => {
-        if (from === 'b' && frame.t === 'dh-pre') controllers.b?.onFrame(junk);
-      },
-    );
+    const { b, sent, controllers } = run(sideA(), sideB(), undefined, (from, frame, all) => {
+      if (from === 'b' && frame.t === 'dh-pre') all.b?.onFrame(junk);
+    });
     expect((await refusal(b)).reason).toBe('malformed-frame');
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await controllers.b.idle();
     expect(kinds(sent.b)).toEqual(['dh-nonce', 'dh-pre']);
   });
 
   it('does not report adopted lists once the result has settled', async () => {
     const updates: IListUpdate[] = [];
-    let proveDelivered!: () => void;
-    const delivered = new Promise<void>((resolve) => {
-      proveDelivered = resolve;
-    });
-    const controllers: TControllers = {};
-    const { b } = run(
+    const { b, controllers } = run(
       sideA(),
       sideB({
-        fetchLatestLists: async () => {
-          await delivered;
-          // b now awaits this lookup inside its verdict; settle it first.
-          controllers.b?.onFrame(junk);
-          return wire({ revocation: world.revokedC });
+        fetchLatestLists: () => Promise.resolve(wire({ revocation: world.revokedC })),
+        now: () => {
+          // b first reads the clock to date the list it is about to adopt; settle it right there.
+          controllers.b.onFrame(junk);
+          return NOW;
         },
         onListsAdopted: (update) => updates.push(update),
       }),
-      (from, frame) => {
-        if (from === 'a' && (frame as { t: string }).t === 'dh-prove')
-          setTimeout(proveDelivered, 0);
-        return [frame];
-      },
-      (_from, _frame, all) => Object.assign(controllers, all),
     );
     expect((await refusal(b)).reason).toBe('malformed-frame');
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await controllers.b.idle();
     expect(updates).toEqual([]);
   });
 });
@@ -1075,6 +1077,7 @@ describe('device handshake — malformed input', () => {
       role: 'responder',
       send: () => undefined,
     });
+    vi.advanceTimersByTime(50);
     expect((await refusal(controller.result)).reason).toBe('timeout');
   });
 
@@ -1086,6 +1089,7 @@ describe('device handshake — malformed input', () => {
       role: 'responder',
       send: () => undefined,
     });
+    vi.advanceTimersByTime(20);
     await refusal(controller.result);
     expect(() =>
       controller.onFrame({ t: 'dh-nonce', nonce: 'AAAAAAAAAAAAAAAAAAAAAA' }),

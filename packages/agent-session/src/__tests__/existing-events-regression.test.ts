@@ -11,6 +11,7 @@
 import { createUserMessage } from '@robota-sdk/agent-core';
 import { describe, expect, it, vi } from 'vitest';
 
+import { BackgroundHooks } from '../background-hooks.js';
 import { ContextWindowTracker } from '../context-window-tracker.js';
 import { PermissionEnforcer } from '../permission-enforcer.js';
 import { executeRun } from '../session-run.js';
@@ -33,6 +34,8 @@ import type {
 function makeRecordingExecutor(exitCode = 0): {
   executor: IHookTypeExecutor;
   events: string[];
+  /** Handed the hooks the code under test fires without awaiting them. */
+  background: BackgroundHooks;
 } {
   const events: string[] = [];
   const executor: IHookTypeExecutor = {
@@ -44,7 +47,7 @@ function makeRecordingExecutor(exitCode = 0): {
         : { outcome: 'allow', source: 'command', stdout: '' };
     }),
   };
-  return { executor, events };
+  return { executor, events, background: new BackgroundHooks() };
 }
 
 function allEventsConfig(): THooksConfig {
@@ -86,6 +89,7 @@ function createContext(
   agent: ConversationAgent,
   hooks: THooksConfig,
   executor: IHookTypeExecutor,
+  background: BackgroundHooks,
 ): IRunContext {
   return {
     sessionId: 'test-session',
@@ -96,6 +100,7 @@ function createContext(
     contextTracker: new ContextWindowTracker(() => undefined, false),
     hooks: hooks as unknown as Record<string, unknown>,
     hookTypeExecutors: [executor],
+    trackBackground: background.track,
     sessionStartStdout: '',
     log: vi.fn(),
     compact: vi.fn(async () => {}),
@@ -125,36 +130,34 @@ function makeTool(name: string): IToolWithEventService {
   } as unknown as IToolWithEventService;
 }
 
-async function flush(): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 0));
-}
-
 describe('existing events still fire (agent-session sites)', () => {
   it('fires UserPromptSubmit and Stop on the executeRun happy path', async () => {
-    const { executor, events } = makeRecordingExecutor();
-    const ctx = createContext(createFakeConversationAgent('ok'), allEventsConfig(), executor);
+    const { executor, events, background } = makeRecordingExecutor();
+    const agent = createFakeConversationAgent('ok');
+    const ctx = createContext(agent, allEventsConfig(), executor, background);
 
     await executeRun('hello', undefined, ctx, new AbortController().signal);
-    await flush();
+    await background.whenSettled();
 
     expect(events).toContain('UserPromptSubmit');
     expect(events).toContain('Stop');
   });
 
   it('fires StopFailure when the run throws', async () => {
-    const { executor, events } = makeRecordingExecutor();
-    const ctx = createContext(createFakeConversationAgent('throw'), allEventsConfig(), executor);
+    const { executor, events, background } = makeRecordingExecutor();
+    const agent = createFakeConversationAgent('throw');
+    const ctx = createContext(agent, allEventsConfig(), executor, background);
 
     await expect(executeRun('hello', undefined, ctx, new AbortController().signal)).rejects.toThrow(
       'provider exploded',
     );
-    await flush();
+    await background.whenSettled();
 
     expect(events).toContain('StopFailure');
   });
 
   it('fires PreToolUse and PostToolUse from the wrapped tool', async () => {
-    const { executor, events } = makeRecordingExecutor();
+    const { executor, events, background } = makeRecordingExecutor();
     const options: IPermissionEnforcerOptions = {
       sessionId: 'test-session',
       cwd: '/tmp',
@@ -162,12 +165,13 @@ describe('existing events still fire (agent-session sites)', () => {
       config: { permissions: { allow: [], deny: [] }, hooks: allEventsConfig() },
       terminal: makeNoopTerminal(),
       hookTypeExecutors: [executor],
+      trackBackground: background.track,
     };
     const enforcer = new PermissionEnforcer(options);
     const [wrapped] = enforcer.wrapTools([makeTool('Read')]);
 
     await wrapped!.execute({ path: '/x' }, { toolName: 'Read', parameters: { path: '/x' } });
-    await flush();
+    await background.whenSettled();
 
     expect(events).toContain('PreToolUse');
     expect(events).toContain('PostToolUse');

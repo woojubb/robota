@@ -62,6 +62,7 @@ class StatingProvider extends AbstractAIProvider {
 
 const agents: ConversationAgent[] = [];
 afterEach(async () => {
+  vi.useRealTimers();
   await Promise.all(agents.splice(0).map((agent) => agent.destroy()));
 });
 
@@ -76,6 +77,14 @@ function agentOn(provider: StatingProvider, cache = false): ConversationAgent {
   } as IAgentConfig);
   agents.push(agent);
   return agent;
+}
+
+/**
+ * A whole run on an agent of its own. It takes every step a run takes and more, so a run that was
+ * under way before it and has not gone on by its end is being held.
+ */
+async function anotherRunEnds(): Promise<void> {
+  await agentOn(new StatingProvider(() => assistant('elsewhere'))).run('elsewhere');
 }
 
 const counts = { promptTokens: 10, completionTokens: 5, totalTokens: 15 };
@@ -226,7 +235,7 @@ describe('a charge that is still on its way', () => {
     const agent = agentOn(provider);
     const order: string[] = [];
     const records: TExecutionJournalRecord[] = [];
-    let ended = false;
+    const committed = deferred<void>();
 
     const run = agent
       .run('hi', {
@@ -238,23 +247,28 @@ describe('a charge that is still on its way', () => {
         },
         onExecutionEvent: (event) => {
           if (event === PROVIDER_CALL_EVENTS.COMPLETED) order.push('observation');
+          if (event === 'assistant_message_committed') committed.resolve();
         },
       })
-      .then(() => {
-        ended = true;
-      });
+      .then(() => order.push('run ended'));
 
-    await vi.waitFor(() => expect(order).toContain('model-response'));
-    await new Promise((resolve) => setTimeout(resolve, 5));
     // The reply is committed and journaled; nothing waits on the charge until the run would end.
-    expect(order).toEqual(['model-request', 'model-response']);
+    await committed.promise;
     expect(agent.getHistory().at(-1)?.content).toBe('answer');
-    expect(ended).toBe(false);
+    await anotherRunEnds();
 
+    order.push('charge arrives');
     charge.resolve({ status: 'billed', amountMicroUsd: 42 });
     await run;
 
-    expect(order).toEqual(['model-request', 'model-response', 'model-charge', 'observation']);
+    expect(order).toEqual([
+      'model-request',
+      'model-response',
+      'charge arrives',
+      'model-charge',
+      'observation',
+      'run ended',
+    ]);
     expect(records.find((record) => record.kind === 'model-charge')).toMatchObject({
       cost: { status: 'billed', amountMicroUsd: 42 },
     });
@@ -284,6 +298,7 @@ describe('a charge that is still on its way', () => {
   });
 
   it('makes a charge that misses its bound unknown, without holding the run past it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const never = new Promise<TProviderCallCost>(() => {});
     const provider = new StatingProvider((options) => {
       options.onSettlement?.({ usage: counts, cost: { pending: never, withinMs: 20 } });
@@ -291,11 +306,26 @@ describe('a charge that is still on its way', () => {
     });
     const agent = agentOn(provider);
     const events: Array<[string, Record<string, unknown>]> = [];
+    const committed = deferred<void>();
+    let ended = false;
 
-    const started = Date.now();
-    await agent.run('hi', { onExecutionEvent: (event, data) => events.push([event, data]) });
+    const run = agent
+      .run('hi', {
+        onExecutionEvent: (event, data) => {
+          events.push([event, data]);
+          if (event === 'assistant_message_committed') committed.resolve();
+        },
+      })
+      .then(() => {
+        ended = true;
+      });
+    // The reply is committed after the wait for its charge has begun.
+    await committed.promise;
+    await vi.advanceTimersByTimeAsync(19);
+    expect(ended).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await run;
 
-    expect(Date.now() - started).toBeLessThan(5_000);
     expect(observationsOf(events)).toMatchObject([
       { outcome: 'success', cost: { status: 'unknown', reason: 'charge-unavailable' } },
     ]);
@@ -354,7 +384,9 @@ describe('a charge that is still on its way', () => {
 
   it('makes the next run wait for the charge of a side call', async () => {
     const charge = deferred<TProviderCallCost>();
+    const order: string[] = [];
     const provider = new StatingProvider((options) => {
+      order.push('provider asked');
       options.onSettlement?.({
         usage: counts,
         cost: { pending: charge.promise, withinMs: 60_000 },
@@ -369,20 +401,19 @@ describe('a charge that is still on its way', () => {
         { id: 'u', role: 'user', content: 'name', state: 'complete', timestamp: new Date() },
       ],
       options: { model: 'm' },
-      onExecutionEvent: (event, data) => events.push([event, data]),
+      onExecutionEvent: (event, data) => {
+        events.push([event, data]);
+        order.push('observation');
+      },
     });
-    expect(observationsOf(events)).toEqual([]);
 
-    let started = false;
-    const next = agent.run('hi').then(() => {
-      started = true;
-    });
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    expect(provider.chats).toBe(1);
-    expect(started).toBe(false);
-
+    const next = agent.run('hi');
+    await anotherRunEnds();
+    order.push('charge arrives');
     charge.resolve({ status: 'billed', amountMicroUsd: 11 });
     await next;
+
+    expect(order).toEqual(['provider asked', 'charge arrives', 'observation', 'provider asked']);
 
     expect(observationsOf(events)).toMatchObject([
       {
@@ -390,7 +421,6 @@ describe('a charge that is still on its way', () => {
         cost: { status: 'billed', amountMicroUsd: 11 },
       },
     ]);
-    expect(provider.chats).toBe(2);
   });
 });
 
@@ -474,10 +504,12 @@ describe('the executor envelope', () => {
 describe('a journaled reply is charged however its call ended', () => {
   const billed: TProviderCallCost = { status: 'billed', amountMicroUsd: 77 };
 
-  /** A provider that answers with a stated billed cost only once the test lets it. */
-  function gatedProvider(gate: Promise<void>, cost: TProviderCallCost = billed) {
-    return new (class extends StatingProvider {
+  /** A provider that says when it is asked and answers with a stated cost once the test lets it. */
+  function gatedProvider(gate: Promise<void>, cost: IProviderCallStatement['cost'] = billed) {
+    const asked = deferred<IChatOptions>();
+    const provider = new (class extends StatingProvider {
       override async chat(messages: TUniversalMessage[], options?: IChatOptions) {
+        asked.resolve(options ?? {});
         await gate;
         return super.chat(messages, options);
       }
@@ -485,6 +517,7 @@ describe('a journaled reply is charged however its call ended', () => {
       options.onSettlement?.({ usage: counts, cost });
       return assistant('late');
     });
+    return { provider, asked: asked.promise };
   }
 
   function recording() {
@@ -501,7 +534,8 @@ describe('a journaled reply is charged however its call ended', () => {
 
   it('writes the stated charge when the run is cancelled while the provider is working', async () => {
     const gate = deferred<void>();
-    const agent = agentOn(gatedProvider(gate.promise));
+    const { provider, asked } = gatedProvider(gate.promise);
+    const agent = agentOn(provider);
     const seen = recording();
     const controller = new AbortController();
     const run = agent.run('hi', {
@@ -510,7 +544,7 @@ describe('a journaled reply is charged however its call ended', () => {
       onExecutionEvent: seen.onExecutionEvent,
     });
     run.catch(() => {});
-    await vi.waitFor(() => expect(seen.records.map((r) => r.kind)).toEqual(['model-request']));
+    await asked;
     controller.abort();
     gate.resolve();
     // A cancelled run ends with its history, not with a throw.
@@ -527,7 +561,7 @@ describe('a journaled reply is charged however its call ended', () => {
 
   it('writes the stated charge when the idle timeout fires while the provider is working', async () => {
     const gate = deferred<void>();
-    const provider = gatedProvider(gate.promise);
+    const { provider, asked } = gatedProvider(gate.promise);
     const agent = new ConversationAgent({
       name: 'idle-agent',
       aiProviders: [provider],
@@ -543,8 +577,8 @@ describe('a journaled reply is charged however its call ended', () => {
       onExecutionEvent: seen.onExecutionEvent,
     });
     run.catch(() => {});
-    await new Promise((resolve) => setTimeout(resolve, 60));
-    gate.resolve();
+    const { signal } = await asked;
+    signal?.addEventListener('abort', () => gate.resolve(), { once: true });
     await expect(run).rejects.toThrow(/idle timeout/);
 
     expect(seen.records.map((record) => record.kind)).toEqual([
@@ -559,14 +593,8 @@ describe('a journaled reply is charged however its call ended', () => {
   it('states an unavailable charge for a pending cost that cannot be awaited', async () => {
     const gate = deferred<void>();
     const pending = new Promise<TProviderCallCost>(() => {});
-    const stating = new (class extends StatingProvider {
-      override async chat(messages: TUniversalMessage[], options?: IChatOptions) {
-        await gate.promise;
-        options?.onSettlement?.({ usage: counts, cost: { pending, withinMs: 60_000 } });
-        return assistant('late');
-      }
-    })(() => assistant('late'));
-    const agent = agentOn(stating);
+    const { provider, asked } = gatedProvider(gate.promise, { pending, withinMs: 60_000 });
+    const agent = agentOn(provider);
     const seen = recording();
     const controller = new AbortController();
     const run = agent.run('hi', {
@@ -575,7 +603,7 @@ describe('a journaled reply is charged however its call ended', () => {
       onExecutionEvent: seen.onExecutionEvent,
     });
     run.catch(() => {});
-    await vi.waitFor(() => expect(seen.records).toHaveLength(1));
+    await asked;
     controller.abort();
     gate.resolve();
     await run;
