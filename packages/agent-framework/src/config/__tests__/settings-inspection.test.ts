@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -13,6 +13,8 @@ import { createNodeHostSettingsSource } from '../node-host-settings-source.js';
 import { createTrustedProjectAccessFixture } from '../../testing/trusted-project-state-fixture.js';
 import { TEST_PROJECT_SETTINGS_PATHS } from '../../testing/project-settings-path-fixture.js';
 import { getWorkspaceProjectReader } from '../../workspace-trust/index.js';
+
+import type { IHostSettingsSource } from '../settings-source.js';
 
 const roots: string[] = [];
 function tempRoot(): string {
@@ -163,17 +165,16 @@ describe('inspectSettingsLayers', () => {
   });
 
   it('keeps loadConfig propagating the reader error for an unreadable layer', async () => {
-    const root = tempRoot();
-    const path = join(root, 'locked.json');
-    writeFileSync(path, '{}', 'utf8');
-    chmodSync(path, 0o000);
-    const locked = createNodeHostSettingsSource('user', path);
-    const inspection = inspectSettingsLayers([locked]);
-    if (inspection.layers[0]!.state === 'ok') {
-      // Running as a user that ignores mode bits (root); nothing to assert about unreadability here.
-      return;
-    }
-    expect(inspection.layers[0]!.cause?.errno).toBe('EACCES');
+    const locked: IHostSettingsSource = {
+      kind: 'host',
+      scope: 'user',
+      displayName: 'locked.json',
+      read: () => {
+        throw Object.assign(new Error('permission denied'), { code: 'EACCES' });
+      },
+    };
+    const [layer] = inspectSettingsLayers([locked]).layers;
+    expect(layer).toMatchObject({ state: 'unreadable', cause: { errno: 'EACCES' } });
     await expect(loadConfig([locked])).rejects.toMatchObject({ code: 'EACCES' });
   });
 });

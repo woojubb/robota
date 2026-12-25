@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -9,6 +9,7 @@ import type { IAIProvider } from '@robota-sdk/agent-core';
 
 import { createQuery } from '../index.js';
 import { createTestFrameworkHost } from '../testing/framework-host.js';
+import { writeTextCommand } from '../testing/shell-command-fixture.js';
 
 const testHost = createTestFrameworkHost();
 
@@ -109,8 +110,9 @@ describe('createQuery options', () => {
 
   it('runs an allowed tool in the default mode without a permission handler', async () => {
     const cwd = tempCwd();
+    const file = join(cwd, 'ran.txt');
     const scripted = createScriptedProvider([
-      { toolCalls: [{ name: 'Bash', args: { command: 'printf ran > ran.txt' } }] },
+      { toolCalls: [{ name: 'Bash', args: { command: writeTextCommand(file, 'ran') } }] },
       { text: 'done' },
     ]);
     const query = createQuery({
@@ -122,7 +124,7 @@ describe('createQuery options', () => {
     });
 
     await expect(query('run it')).resolves.toBe('done');
-    expect(existsSync(join(cwd, 'ran.txt'))).toBe(true);
+    expect(readFileSync(file, 'utf8')).toBe('ran');
   });
 
   it('shuts its session down, after which a call is refused', async () => {
