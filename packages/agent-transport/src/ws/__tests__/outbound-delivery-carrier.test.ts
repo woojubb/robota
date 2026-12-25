@@ -111,10 +111,10 @@ describe('WsSessionDelivery + the outbound boundary', () => {
     expect(detachSink).toHaveBeenCalledTimes(1);
   });
 
-  // NOT a proof of the boundary latch — `WsSessionDelivery.closed` already made this cleanup idempotent
-  // by itself, so this case would pass either way. It pins that the boundary sitting ABOVE that
-  // latch did not change the carrier's observable behaviour. The latch itself is red-proved in the
-  // protocol suite (`outbound-delivery.test.ts` → 'latches: a connection reports at most one …').
+  // NOT a proof of the boundary's latch: `WsSessionDelivery.closed` makes this cleanup idempotent
+  // by itself, so the case passes without the latch too. It pins what the carrier does for a burst.
+  // The latch itself is pinned in the protocol suite (`outbound-delivery.test.ts` → 'latches: a
+  // connection reports at most one …').
   it('runs the carrier cleanup once for a burst of outbound frames after the close', () => {
     const { socket, close } = createControllableSocket();
     const delivery = new WsSessionDelivery(socket);
@@ -155,10 +155,9 @@ describe('one drain clock governs both halves of the socket', () => {
 
 describe("payload frames share the text protocol's budget", () => {
   it('refuses a binary frame when the socket is over budget, and closes once', () => {
-    // Payload frames must not go straight to `socket.send` — that is outside the
-    // boundary, with no budget. `bufferedAmount` does not distinguish text from binary, so a peer
-    // that stopped reading accumulated payload frames invisibly to a budget guarding only the JSON
-    // half of the same socket.
+    // Payload frames must not go straight to `socket.send` — that is outside any budget.
+    // `bufferedAmount` does not distinguish text from binary, so a peer that stopped reading would
+    // pile up payload frames unnoticed until a JSON frame was attempted.
     const { socket, setBuffered } = createControllableSocket();
     const delivery = new WsSessionDelivery(socket);
 

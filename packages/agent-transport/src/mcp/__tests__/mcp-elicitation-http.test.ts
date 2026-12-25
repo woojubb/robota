@@ -3,7 +3,7 @@
  * only to
  * a 2026-07-28-era client, through input-required rounds: the call that asks is parked behind a
  * single-use `requestState`, and the client's retry carries the answer back to it. A 2025-era
- * client cannot be asked and keeps today's tool error.
+ * client cannot be asked: its call is denied, or its ask cancelled.
  */
 import { request as httpRequest } from 'node:http';
 import { Readable } from 'node:stream';

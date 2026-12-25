@@ -290,8 +290,8 @@ describe('SessionResumeBridge', () => {
     bridge.dispose();
   });
 
-  // The bridge's own string-level try/catch is gone; its only guard is the per-attachment
-  // outbound boundary. These three pin the semantics that used to be side effects of `detach()`.
+  // The bridge's only guard on a channel is the per-attachment outbound boundary. These pin what
+  // that means for a replay, for the next attachment and for a reply.
   describe('the attachment boundary', () => {
     it('reports ONCE across a failing multi-frame replay, and the dropped frames survive', () => {
       const { session, fire } = fakeSession();
@@ -315,8 +315,7 @@ describe('SessionResumeBridge', () => {
       );
       bridge.onClientMessage(JSON.stringify({ type: 'resume', lastSeq: 0 }));
 
-      // One report for the whole tail. Before the boundary this was one only because
-      // `reportDeliveryError` happened to `detach()` mid-loop; now it is the stated contract.
+      // One report for the whole tail: the first failure latches the boundary, and the sink goes.
       expect(failures).toEqual([{ message: 'data channel closed', event: 'text_delta' }]);
 
       // Nothing was acked, so every frame is still replayable on the NEXT sink.

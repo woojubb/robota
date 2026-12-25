@@ -3,11 +3,10 @@ import type { IIdentityContext } from '@robota-sdk/agent-remote-pairing';
  * The contract a `PairingGate` is constructed with.
  *
  * Separated from the gate itself because they are different responsibilities: this file says what a
- * caller must supply, and `pairing-gate.ts` says what the machine does with it. Keeping them
- * together made one file that had to be read in full to answer either question.
+ * caller must supply, and `pairing-gate.ts` says what the machine does with it. Together they would
+ * make one file that has to be read in full to answer either question.
  *
- * Re-exported from `pairing-gate.ts`, so every existing import keeps working — the split is a
- * reading change, not a migration.
+ * Re-exported from `pairing-gate.ts`, for those who import the gate.
  */
 
 import type {
@@ -34,8 +33,8 @@ export interface IPairingChannel {
    *
    * Optional for the same reason `IDataChannelSink.bufferedAmount` is — the slice is structural and a
    * test double may omit it — while a real `RTCDataChannel` always has it. It is here so the resume
-   * bridge's outbound boundary gets a reading: without one the replay path has no backpressure
-   * budget, which is a capability that exists and is never reached.
+   * bridge's outbound boundary gets a reading: without one nothing the bridge sends has a
+   * backpressure budget.
    */
   readonly bufferedAmount?: number;
 }
@@ -110,15 +109,15 @@ export interface IPairingGateOptions {
   /**
    * Post-accept session-frame delivery failure; owning transport performs drop cleanup.
    *
-   * Was `TServerMessage['type'] | string`, which is just `string` — a union that reads as a
-   * narrowing and is not one. Stated as what it is.
+   * `event` is a plain `string`: `TServerMessage['type'] | string` is the same type, written as a
+   * narrowing it is not.
    */
   readonly onDeliveryError?: (error: Error, event: string) => void;
-  /** Require a rendezvous nonce before exposing the session. Absent → unchanged behavior. */
+  /** Require a rendezvous nonce before exposing the session. Absent → that step is skipped. */
   readonly localPeer?: ILocalPeerProof;
   /**
    * Require a verified cross-device hand-off grant before exposing the
-   * session. Absent → unchanged behavior.
+   * session. Absent → that step is skipped.
    *
    * Independent of `localPeer` rather than exclusive with it, and demanded AFTER it when both are
    * set. They answer different questions — the rendezvous binds the environment, the grant binds the
@@ -127,9 +126,9 @@ export interface IPairingGateOptions {
    */
   readonly handoffGrant?: IHandoffGrantProof;
   /**
-   * Ask the receiving operator before exposing the session, after every proof above has run. Absent →
-   * unchanged behavior. A device first pairing is not pinned for reconnect until the operator allows
-   * it, so a refused device is not remembered.
+   * Ask the receiving operator before exposing the session, after every proof above has run. Absent
+   * → that step is skipped. A device first pairing is not pinned for reconnect until the operator
+   * allows it, so a refused device is not remembered.
    */
   readonly connectionApproval?: IConnectionApproval;
   /** Injection seams (default to the real implementations). */

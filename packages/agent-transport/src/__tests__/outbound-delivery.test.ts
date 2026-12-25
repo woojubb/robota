@@ -1,10 +1,10 @@
 /**
  * The connection-scoped outbound delivery boundary.
  *
- * Every case here was RED before the boundary existed. The two escape hatches it closes are different
- * and both had to be covered: a reply resolving from a Promise continuation escaped as an
- * `unhandledRejection`, while a synchronous reply threw straight out of `onMessage` into the carrier's
- * inbound listener. Guarding only the first would have left six families still escaping.
+ * It closes two different escape hatches, and both have to be covered. Sent raw, a reply resolving
+ * from a Promise continuation escapes as an `unhandledRejection`, while a synchronous reply throws
+ * straight out of `onMessage` into the carrier's inbound listener. Guarding only the first would
+ * leave six families escaping.
  */
 
 import { setImmediate } from 'node:timers/promises';
@@ -115,7 +115,7 @@ describe('createOutboundDelivery', () => {
     probe.deliver({ type: 'protocol_error', message: 'third' });
 
     expect(probe.failures).toHaveLength(1);
-    // The three carriers each grew their own latch to suppress the repeats; it belongs here instead.
+    // The first failure is the one reported.
     expect(probe.failures[0]?.event).toBe('history_cleared');
   });
 
@@ -245,7 +245,7 @@ describe('reply families that resolve after the carrier disconnected', () => {
     });
   }
 
-  /** The six families whose reply is synchronous — they used to throw out of `onMessage` itself. */
+  /** The six families whose reply is synchronous: sent raw, they throw out of `onMessage`. */
   const synchronousFrames: ReadonlyArray<{
     name: string;
     raw: string;

@@ -14,9 +14,10 @@
  *   frees the buffer; everything else routes to the session (reusing the shared `handleClientMessage`).
  * - `dispose()` — unsubscribe (host reconnect-window ceiling / teardown).
  *
- * This is the fix for the placement defect: because the seq counter + buffer live here (not in the per-channel
- * `createSessionMessageHandler`), `seq` does not reset when a reconnect builds a new channel, and gap output is not lost.
- * The WS localhost path does NOT use this bridge — it keeps `createSessionMessageHandler` unchanged.
+ * The seq counter and the buffer live here, not in the per-channel `createSessionMessageHandler`,
+ * so `seq` does not reset when a reconnect builds a new channel, and gap output is not lost. The WS
+ * localhost path does NOT use this bridge — it uses `createSessionMessageHandler`, whose frames
+ * carry no `seq`.
  */
 
 import { createOutboundDelivery } from './outbound-delivery.js';
@@ -217,7 +218,7 @@ export class SessionResumeBridge {
     this.disposed = true;
     this.lifetime.abort();
     // Through `detach`, not a field assignment: the boundary's closure is what holds the channel, so
-    // clearing anything else released nothing and left teardown documented but not performed.
+    // clearing anything else would release nothing.
     this.detach();
     this.unsubscribe();
   }
@@ -245,11 +246,9 @@ export class SessionResumeBridge {
    * Replay the buffered tail after `lastSeq` (or `resume_gap` on overrun), then RELEASE the reconnect hold so
    * subsequent live frames flow in order behind the flushed gap.
    *
-   * A failing sink reports ONCE across the whole tail: the boundary latches on the first failure and every
-   * remaining frame is dropped silently. Those frames stay un-acked in the buffer and replay on the next
-   * attachment. The single report is the boundary's stated contract, not a side effect of
-   * `detach()` running
-   * mid-loop.
+   * A failing sink reports ONCE across the whole tail: the first failure latches the boundary and
+   * detaches the sink, and every remaining frame is dropped silently. Those frames stay un-acked in
+   * the buffer and replay on the next attachment.
    */
   private replay(lastSeq: number): void {
     const tail = this.buffer.tailAfter(lastSeq);

@@ -109,10 +109,9 @@ export function subscribeSessionEvents(
   deliver: TOutboundDeliver,
   options: ISubscribeSessionEventsOptions = {},
 ): () => void {
-  // No local guard wrapper any more, and no event name passed alongside the message. The name
-  // existed so the local guard could label a failure with it; the boundary labels with `message.type`,
-  // the frame that could not be delivered. Keeping the argument would have been a parameter that
-  // documents nothing and is read by nobody.
+  // No event name is passed beside a message: the boundary labels a failure with `message.type`,
+  // the frame that could not be delivered.
+  //
   // Stamp the ACTIVE turn's driver id onto TURN-AUTHORED events (co-drive authorship,
   // display-only), read at emit time. Only these events — background/goal/memory/execution-workspace events
   // are NOT authored by a driver turn and carry no `driverId`. `undefined` when idle or unattributed.

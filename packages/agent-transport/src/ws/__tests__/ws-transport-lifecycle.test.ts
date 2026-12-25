@@ -23,9 +23,9 @@ vi.mock('node:http', async (importOriginal) => {
 /**
  * `stop()` must resolve even with a client still connected.
  *
- * Before the fix, `stop()` did `wss.close(cb)`, whose callback fires only after every client socket is gone,
- * so a live client made `stop()` hang forever. The fix sends a close frame to each client and terminates any
- * survivor at a 5s deadline, so the server-close callback always resolves.
+ * `wss.close(cb)` calls back only after every client socket is gone, so on its own a live client
+ * would make `stop()` hang forever. `stop()` therefore sends a close frame to each client and
+ * terminates any survivor at a 5s deadline, so the server-close callback always resolves.
  */
 
 function mockSession(): IInteractiveSession {

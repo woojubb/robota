@@ -47,9 +47,9 @@ export interface ILocalProofFrame {
 /**
  * The local-environment proof this gate requires before exposing the session.
  *
- * Absent → the gate behaves exactly as before. Requiring the proof is opt-in because a remote peer
- * over WebRTC has no rendezvous to have reached, and a gate that demanded one unconditionally would
- * refuse every legitimate remote session.
+ * Absent → the gate asks for none. Requiring the proof is opt-in because a remote peer over WebRTC
+ * has no rendezvous to have reached, and a gate that demanded one unconditionally would refuse
+ * every legitimate remote session.
  */
 export interface ILocalPeerProof {
   /**
