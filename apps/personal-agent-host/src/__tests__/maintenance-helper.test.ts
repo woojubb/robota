@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createServer, type AddressInfo, type Server, type Socket } from 'node:net';
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -47,36 +47,35 @@ async function channel(answer: (exchange: IExchange) => void): Promise<number> {
   return (server.address() as AddressInfo).port;
 }
 
-function run(
-  script: string,
-  environment: Record<string, string>,
-): Promise<{ code: number | null; ms: number }> {
-  const started = Date.now();
-  return new Promise((resolve) => {
-    const child = execFile(
-      process.execPath,
-      ['-e', script],
-      { env: { PATH: process.env.PATH ?? '', ...environment }, timeout: 20_000 },
-      () => undefined,
-    );
-    child.on('close', (code) => resolve({ code, ms: Date.now() - started }));
+/** The longest delay a timer takes: giving up exits with 1 too, so it must not be able to come first. */
+const NEVER_MS = 2 ** 31 - 1;
+
+/** The exit code of the helper. */
+function run(script: string, environment: Record<string, string>): Promise<number | null> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['-e', script], {
+      env: { PATH: process.env.PATH ?? '', ...environment },
+      stdio: 'ignore',
+    });
+    child.on('error', reject);
+    child.on('close', (code) => resolve(code));
   });
 }
 
 async function helper(
   action: string,
   answer: (exchange: IExchange) => void,
-  timeoutMs = 5_000,
-): Promise<{ code: number | null; ms: number; sent: string }> {
+  timeoutMs = NEVER_MS,
+): Promise<{ code: number | null; sent: string }> {
   let sent = '';
   const port = await channel((exchange) => {
     sent = exchange.received;
     answer(exchange);
   });
-  const result = await run(maintenanceHelperScript(port, timeoutMs), {
+  const code = await run(maintenanceHelperScript(port, timeoutMs), {
     PERSONAL_AGENT_MAINTENANCE_REQUEST: request(action),
   });
-  return { ...result, sent };
+  return { code, sent };
 }
 
 const reply = (status: string) => (exchange: IExchange) =>
@@ -91,53 +90,50 @@ describe('the maintenance helper run with a real node against a unit channel', (
     expect(MAINTENANCE_HELPER).not.toContain('process.argv');
   });
 
-  it('sends the request exactly as it was given, then half-closes, and exits 0 on the hoped-for answer', async () => {
-    for (const [action, status] of [
-      ['quiesce', 'idle'],
-      ['resume', 'released'],
-      ['stop', 'stopping'],
-    ] as const) {
-      const result = await helper(action, reply(status));
-      expect(result).toMatchObject({ code: 0, sent: request(action) });
-    }
-  });
-
-  it('exits 2 when the unit is busy, for a quiesce and for a stop', async () => {
-    expect((await helper('quiesce', reply('busy'))).code).toBe(2);
-    expect((await helper('stop', reply('busy'))).code).toBe(2);
-  });
-
   it.each([
-    ['unsupported', 3],
-    ['conflict', 4],
-    ['denied', 5],
-  ] as const)('exits %s as status %i, for every action', async (status, code) => {
-    for (const action of ['quiesce', 'resume', 'stop']) {
-      expect((await helper(action, reply(status))).code).toBe(code);
-    }
+    ['quiesce', 'idle'],
+    ['resume', 'released'],
+    ['stop', 'stopping'],
+  ])(
+    'sends a %s exactly as it was given, then half-closes, and exits 0 on the hoped-for %s',
+    async (action, status) => {
+      const result = await helper(action, reply(status));
+      expect(result).toEqual({ code: 0, sent: request(action) });
+    },
+  );
+
+  it.each(['quiesce', 'stop'])('exits 2 when the unit is busy, for a %s', async (action) => {
+    expect((await helper(action, reply('busy'))).code).toBe(2);
   });
 
-  it('exits 6 for a stop that failed, which no other action can be answered with', async () => {
+  it.each(
+    ['quiesce', 'resume', 'stop'].flatMap((action) => [
+      ['unsupported', action, 3] as const,
+      ['conflict', action, 4] as const,
+      ['denied', action, 5] as const,
+    ]),
+  )('exits for a unit that answers %s to a %s as status %i', async (status, action, code) => {
+    expect((await helper(action, reply(status))).code).toBe(code);
+  });
+
+  it('exits 6 for a stop that failed', async () => {
     expect((await helper('stop', reply('failed'))).code).toBe(6);
-    expect((await helper('quiesce', reply('failed'))).code).toBe(1);
-    expect((await helper('resume', reply('failed'))).code).toBe(1);
   });
 
+  // The next two units answer and keep the connection open: the helper must close its own side. One
+  // that waited for the unit would not end at all.
   it('exits 6 for a failed stop without waiting for the unit to close, which the unit may itself be waiting for', async () => {
     const result = await helper('stop', ({ socket }) => {
       socket.write(JSON.stringify({ status: 'failed' }));
     });
     expect(result.code).toBe(6);
-    expect(result.ms).toBeLessThan(4_000);
   });
 
   it('exits 0 for stopping without waiting for the unit to close, which the unit may itself be waiting for', async () => {
     const result = await helper('stop', ({ socket }) => {
-      // The unit answers and keeps the connection open: the helper must close its own side.
       socket.write(JSON.stringify({ status: 'stopping' }));
     });
     expect(result.code).toBe(0);
-    expect(result.ms).toBeLessThan(4_000);
   });
 
   it('exits 0 for stopping when the unit closes the connection itself straight after answering', async () => {
@@ -147,58 +143,53 @@ describe('the maintenance helper run with a real node against a unit channel', (
     expect(result.code).toBe(0);
   });
 
-  it('exits 1 for an answer that does not fit the action', async () => {
-    expect((await helper('quiesce', reply('stopping'))).code).toBe(1);
-    expect((await helper('quiesce', reply('released'))).code).toBe(1);
-    expect((await helper('stop', reply('idle'))).code).toBe(1);
-    expect((await helper('stop', reply('released'))).code).toBe(1);
-    expect((await helper('resume', reply('idle'))).code).toBe(1);
-    expect((await helper('resume', reply('busy'))).code).toBe(1);
-    expect((await helper('quiesce', reply('constructor'))).code).toBe(1);
-    expect((await helper('quiesce', reply('toString'))).code).toBe(1);
+  it.each([
+    ['quiesce', 'stopping'],
+    ['quiesce', 'released'],
+    ['quiesce', 'failed'],
+    ['quiesce', 'constructor'],
+    ['quiesce', 'toString'],
+    ['resume', 'idle'],
+    ['resume', 'busy'],
+    ['resume', 'failed'],
+    ['stop', 'idle'],
+    ['stop', 'released'],
+  ])('exits 1 for an answer that does not fit the action: %s, %s', async (action, status) => {
+    expect((await helper(action, reply(status))).code).toBe(1);
   });
 
-  it('exits 1 for an answer that is not a JSON object with a status, or is too long', async () => {
-    expect((await helper('quiesce', ({ socket }) => socket.end('idle'))).code).toBe(1);
-    expect((await helper('quiesce', ({ socket }) => socket.end('{"state":"idle"}'))).code).toBe(1);
-    expect((await helper('quiesce', ({ socket }) => socket.end('{"status":42}'))).code).toBe(1);
-    const long = JSON.stringify({ status: 'idle', pad: 'x'.repeat(5_000) });
-    expect((await helper('quiesce', ({ socket }) => socket.end(long))).code).toBe(1);
+  it.each([
+    ['is not JSON', 'idle'],
+    ['has no status', '{"state":"idle"}'],
+    ['has a status that is not a string', '{"status":42}'],
+    ['is too long', JSON.stringify({ status: 'idle', pad: 'x'.repeat(5_000) })],
+    ['is empty', ''],
+    ['stops in the middle', '{"status":"id'],
+  ])('exits 1 for an answer that %s', async (_what, answer) => {
+    expect((await helper('quiesce', ({ socket }) => socket.end(answer))).code).toBe(1);
   });
 
-  it('exits 1 when the unit closes without answering, or in the middle of an answer', async () => {
-    expect((await helper('quiesce', ({ socket }) => socket.end())).code).toBe(1);
+  it('exits 1 when the unit drops the connection without answering', async () => {
     expect((await helper('stop', ({ socket }) => socket.destroy())).code).toBe(1);
-    expect((await helper('quiesce', ({ socket }) => socket.end('{"status":"id'))).code).toBe(1);
   });
 
   it('gives up by itself with 1 when the unit never answers', async () => {
-    const result = await helper('quiesce', () => undefined, 400);
-    expect(result.code).toBe(1);
-    expect(result.ms).toBeLessThan(5_000);
+    expect((await helper('quiesce', () => undefined, 400)).code).toBe(1);
   });
 
-  it('exits 1 when nothing listens, and when its environment holds no usable request', async () => {
-    const free = await channel(() => undefined);
-    const closed = createServer();
-    await new Promise<void>((resolve) => closed.listen(0, '127.0.0.1', resolve));
-    const port = (closed.address() as AddressInfo).port;
-    await new Promise<void>((resolve) => closed.close(() => resolve()));
-    expect(
-      (
-        await run(maintenanceHelperScript(port, 2_000), {
-          PERSONAL_AGENT_MAINTENANCE_REQUEST: request('stop'),
-        })
-      ).code,
-    ).toBe(1);
-    const script = maintenanceHelperScript(free, 2_000);
-    expect((await run(script, {})).code).toBe(1);
-    expect((await run(script, { PERSONAL_AGENT_MAINTENANCE_REQUEST: 'not json' })).code).toBe(1);
-    expect(
-      (await run(script, { PERSONAL_AGENT_MAINTENANCE_REQUEST: request('restart') })).code,
-    ).toBe(1);
-    expect(
-      (await run(script, { PERSONAL_AGENT_MAINTENANCE_REQUEST: request('__proto__') })).code,
-    ).toBe(1);
+  it('exits 1 when nothing listens', async () => {
+    // The system never hands port 1 to a listener that asks for any free port.
+    const environment = { PERSONAL_AGENT_MAINTENANCE_REQUEST: request('stop') };
+    expect(await run(maintenanceHelperScript(1, NEVER_MS), environment)).toBe(1);
+  });
+
+  it.each<[string, Record<string, string>]>([
+    ['is missing', {}],
+    ['is not JSON', { PERSONAL_AGENT_MAINTENANCE_REQUEST: 'not json' }],
+    ['names an unknown action', { PERSONAL_AGENT_MAINTENANCE_REQUEST: request('restart') }],
+    ['names an inherited property', { PERSONAL_AGENT_MAINTENANCE_REQUEST: request('__proto__') }],
+  ])('exits 1 when the request in its environment %s', async (_what, environment) => {
+    const port = await channel(() => undefined);
+    expect(await run(maintenanceHelperScript(port, NEVER_MS), environment)).toBe(1);
   });
 });

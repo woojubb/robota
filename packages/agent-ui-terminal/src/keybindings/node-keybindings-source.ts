@@ -1,4 +1,4 @@
-import { watch, type FSWatcher } from 'node:fs';
+import { watch } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname } from 'node:path';
 
@@ -23,11 +23,32 @@ export interface IKeybindingsSource extends IKeybindingsFilePort {
   dispose(): void;
 }
 
+export interface INodeKeybindingsSource extends IKeybindingsSource {
+  /**
+   * Reads the file again, which is also what a change of the file does. Reads happen in the order they
+   * were asked for, so a settled reload means every earlier one is published too.
+   */
+  reload(): Promise<void>;
+}
+
+/** Reports the name of what changed in a directory, or null when the system does not name it. */
+export type TWatchDirectory = (
+  directory: string,
+  onChange: (fileName: string | null) => void,
+) => { close(): void };
+
 export interface INodeKeybindingsSourceOptions {
   readonly filePath: string;
   readonly schemaUrl?: string;
   readonly onDiagnostic?: (diagnostic: IKeybindingDiagnostic) => void;
+  /** Watches the directory of the file. Default: the file system's own watcher. */
+  readonly watchDirectory?: TWatchDirectory;
 }
+
+const watchWithNode: TWatchDirectory = (directory, onChange) =>
+  watch(directory, { persistent: false }, (_event, fileName) =>
+    onChange(fileName === null ? null : fileName.toString()),
+  );
 
 function defaultDocument(schemaUrl: string | undefined) {
   return { ...(schemaUrl === undefined ? {} : { $schema: schemaUrl }), version: 1 as const, bindings: {} };
@@ -39,13 +60,17 @@ function defaultSnapshot(filePath: string, schemaUrl: string | undefined): IKeyb
   return parsed.snapshot;
 }
 
-class NodeKeybindingsSource implements IKeybindingsSource {
+class NodeKeybindingsSource implements INodeKeybindingsSource {
   readonly filePath: string;
   readonly #schemaUrl: string | undefined;
   readonly #onDiagnostic: ((diagnostic: IKeybindingDiagnostic) => void) | undefined;
+  readonly #watchDirectory: TWatchDirectory;
   readonly #listeners = new Set<(snapshot: IKeybindingSnapshot) => void>();
   #snapshot: IKeybindingSnapshot;
-  #watcher: FSWatcher | undefined;
+  /** The text the snapshot came from; undefined until a read succeeds, and after one that failed. */
+  #text: string | undefined;
+  #lastLoad: Promise<void> = Promise.resolve();
+  #watcher: { close(): void } | undefined;
   #reloadTimer: ReturnType<typeof setTimeout> | undefined;
   #startPromise: Promise<void> | undefined;
   #disposed = false;
@@ -56,6 +81,7 @@ class NodeKeybindingsSource implements IKeybindingsSource {
     this.filePath = options.filePath;
     this.#schemaUrl = options.schemaUrl;
     this.#onDiagnostic = options.onDiagnostic;
+    this.#watchDirectory = options.watchDirectory ?? watchWithNode;
     this.#snapshot = defaultSnapshot(this.filePath, this.#schemaUrl);
   }
 
@@ -74,12 +100,18 @@ class NodeKeybindingsSource implements IKeybindingsSource {
   async #start(): Promise<void> {
     const directory = dirname(this.filePath);
     await mkdir(directory, { recursive: true });
-    await this.#load();
+    await this.reload();
     if (this.#disposed) throw new Error('Keybindings source is disposed.');
-    this.#watcher = watch(directory, { persistent: false }, (_event, filename) => {
-      if (filename !== null && filename.toString() !== basename(this.filePath)) return;
+    this.#watcher = this.#watchDirectory(directory, (fileName) => {
+      if (fileName !== null && fileName !== basename(this.filePath)) return;
       this.#scheduleReload();
     });
+  }
+
+  reload(): Promise<void> {
+    const load = this.#lastLoad.then(() => this.#load());
+    this.#lastLoad = load.catch(() => undefined);
+    return load;
   }
 
   isStarted(): boolean {
@@ -123,23 +155,26 @@ class NodeKeybindingsSource implements IKeybindingsSource {
     if (this.#reloadTimer !== undefined) clearTimeout(this.#reloadTimer);
     this.#reloadTimer = setTimeout(() => {
       this.#reloadTimer = undefined;
-      void this.#load();
+      void this.reload();
     }, RELOAD_DEBOUNCE_MS);
   }
 
+  /** Publishes only a change: a watcher may report one replacement of the file several times. */
   async #load(): Promise<void> {
+    if (this.#disposed) return;
     let text: string;
     try {
       text = await readFile(this.filePath, 'utf8');
     } catch (cause) {
       if (isNotFound(cause as object)) return;
-      this.#publishInvalid({
-        file: this.filePath,
-        path: '$',
-        message: errorMessage(cause as object),
-      });
+      const message = errorMessage(cause as object);
+      if (this.#text === undefined && this.#snapshot.diagnostic?.message === message) return;
+      this.#text = undefined;
+      this.#publishInvalid({ file: this.filePath, path: '$', message });
       return;
     }
+    if (text === this.#text) return;
+    this.#text = text;
     const parsed = parseKeybindingsDocument(text, this.filePath);
     if (!parsed.ok) {
       this.#publishInvalid(parsed.diagnostic);
@@ -149,6 +184,7 @@ class NodeKeybindingsSource implements IKeybindingsSource {
   }
 
   #publishInvalid(diagnostic: IKeybindingDiagnostic): void {
+    if (this.#disposed) return;
     this.#onDiagnostic?.(diagnostic);
     this.#publish(
       Object.freeze({
@@ -184,6 +220,6 @@ function errorMessage(cause: object): string {
 
 export function createNodeKeybindingsSource(
   options: INodeKeybindingsSourceOptions,
-): IKeybindingsSource {
+): INodeKeybindingsSource {
   return new NodeKeybindingsSource(options);
 }

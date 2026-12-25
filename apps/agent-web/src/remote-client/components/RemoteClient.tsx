@@ -116,6 +116,13 @@ function RemoteClientConnected({
           <span role="status">{STATUS_LABEL[session.status]}</span>
         </span>
       </header>
+      {session.pairingUnsaved ? (
+        <p role="alert" className="flex-shrink-0 px-5 pb-2 text-[13px] text-muted-foreground">
+          This browser could not save the pairing, so a dropped connection may not come back by
+          itself. If it does not, open a fresh link from{' '}
+          <code className="font-mono">/remote-control</code> on the host.
+        </p>
+      ) : null}
       {/* ConversationView is itself a `main` landmark once rendered; this wrapper stays a
           plain div in that case so the two are never nested. Otherwise this component owns the page's
           ONE `main` landmark itself (a host has no way to know a placeholder state needs one too). */}

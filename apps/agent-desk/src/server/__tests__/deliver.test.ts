@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { schemaOfSource } from '@robota-sdk/service-kit/delivery';
 
@@ -15,20 +15,10 @@ it('a delivery reads the commit’s schema from the store source without running
 });
 
 describe('what a delivery looks at on the live site', () => {
-  const QUICK = { every: 1, within: 5_000 };
   const servers: Server[] = [];
   afterEach(() => {
-    vi.restoreAllMocks();
     for (const server of servers.splice(0)) server.close();
   });
-
-  /** The time of a check runs out once the site has given this many answers, however long each one took. */
-  function outOfTimeAfter(answers: number, asked: readonly unknown[]) {
-    const started = Date.now();
-    return vi
-      .spyOn(Date, 'now')
-      .mockImplementation(() => started + (asked.length < answers ? 0 : QUICK.within));
-  }
 
   /** A site that gives these answers in turn, the last one again and again. */
   async function site(...answers: [number, unknown][]) {
@@ -45,7 +35,13 @@ describe('what a delivery looks at on the live site', () => {
     });
     servers.push(server);
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, asked };
+    // The clock moves only with an answer: time is up once the last of them was given twice.
+    const times = {
+      now: () => asked.length,
+      within: answers.length + 1,
+      sleep: async () => undefined,
+    };
+    return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, asked, times };
   }
   const working = { id: 't1', status: 'working' };
   const done = { id: 't1', status: 'done', reply: 'Hello' };
@@ -55,7 +51,7 @@ describe('what a delivery looks at on the live site', () => {
     const page = (guides: string) =>
       [200, `<head><meta name="desk-guide" content="${guides}"></head>`] as [number, unknown];
     const live = await site(page('ko:k1 en:e1'), [202, working], [200, done]);
-    expect(await checkLive(live.url, QUICK)).toBe(
+    expect(await checkLive(live.url, live.times)).toBe(
       'a visitor turn with the guide agent was answered',
     );
     expect(live.asked.map(({ url }) => url)).toEqual([
@@ -64,9 +60,11 @@ describe('what a delivery looks at on the live site', () => {
       '/api/turns/t1?wait=20',
     ]);
     const full = await site(page('ko:k1'), [429, { error: { code: 'service_daily_limit' } }]);
-    expect(await checkLive(full.url, QUICK)).toMatch(/no turn could run \(service_daily_limit\)/u);
+    expect(await checkLive(full.url, full.times)).toMatch(
+      /no turn could run \(service_daily_limit\)/u,
+    );
     const none = await site([200, '<head></head>']);
-    expect(await checkLive(none.url, QUICK)).toMatch(/no guide agent/u);
+    expect(await checkLive(none.url, none.times)).toMatch(/no guide agent/u);
   });
 
   it('asks on through an error of a moment, with the same question', async () => {
@@ -78,7 +76,7 @@ describe('what a delivery looks at on the live site', () => {
       [200, working],
       [200, done],
     );
-    expect(await askGuide(live.url, 'e1', QUICK)).toBe('answered after 3 errors');
+    expect(await askGuide(live.url, 'e1', live.times)).toBe('answered after 3 errors');
     const [first, second, ...reads] = live.asked;
     expect(first?.url).toBe('/api/public/e1/messages');
     expect(second?.body).toBe(first?.body);
@@ -87,27 +85,28 @@ describe('what a delivery looks at on the live site', () => {
 
   it('takes a refusal for want of room as the service working', async () => {
     const full = await site([429, { error: { code: 'service_daily_limit' } }]);
-    expect(await askGuide(full.url, 'e1', QUICK)).toBe('service_daily_limit');
+    expect(await askGuide(full.url, 'e1', full.times)).toBe('service_daily_limit');
     const during = await site(
       [202, working],
       [200, { ...working, status: 'failed', error: 'service_daily_limit' }],
     );
-    expect(await askGuide(during.url, 'e1', QUICK)).toBe('service_daily_limit');
+    expect(await askGuide(during.url, 'e1', during.times)).toBe('service_daily_limit');
     const often = await site([429, { error: { code: 'rate_limited' } }]);
-    expect(await askGuide(often.url, 'e1', QUICK)).toBe('rate_limited');
+    expect(await askGuide(often.url, 'e1', often.times)).toBe('rate_limited');
   });
 
   it('fails when nobody can be answered, and names the reason', async () => {
     const gone = await site([404, { error: { code: 'not_found' } }]);
-    await expect(askGuide(gone.url, 'e1', QUICK)).rejects.toThrow(/refused: not_found/u);
+    await expect(askGuide(gone.url, 'e1', gone.times)).rejects.toThrow(/refused: not_found/u);
     const failed = await site(
       [202, working],
       [200, { ...working, status: 'failed', error: 'unavailable' }],
     );
-    await expect(askGuide(failed.url, 'e1', QUICK)).rejects.toThrow(/ended failed unavailable/u);
+    await expect(askGuide(failed.url, 'e1', failed.times)).rejects.toThrow(
+      /ended failed unavailable/u,
+    );
     const down = await site([202, working], [503, unavailable]);
-    outOfTimeAfter(3, down.asked);
-    await expect(askGuide(down.url, 'e1', QUICK)).rejects.toThrow(
+    await expect(askGuide(down.url, 'e1', down.times)).rejects.toThrow(
       /in time, with 2 errors: unavailable/u,
     );
   });
@@ -115,13 +114,11 @@ describe('what a delivery looks at on the live site', () => {
   it('does not take the limit it runs into by asking again for a service that works', async () => {
     const limited: [number, unknown] = [429, { error: { code: 'rate_limited' } }];
     const broken = await site([503, unavailable], limited);
-    const clock = outOfTimeAfter(2, broken.asked);
-    await expect(askGuide(broken.url, 'e1', QUICK)).rejects.toThrow(
+    await expect(askGuide(broken.url, 'e1', broken.times)).rejects.toThrow(
       /in time, with 1 errors: rate_limited/u,
     );
-    clock.mockRestore();
     const recovered = await site([503, unavailable], limited, [202, working], [200, done]);
-    expect(await askGuide(recovered.url, 'e1', QUICK)).toBe('answered after 1 errors');
+    expect(await askGuide(recovered.url, 'e1', recovered.times)).toBe('answered after 1 errors');
   });
 
   it('fails when the service has paused, because then nobody is answered', async () => {
@@ -129,7 +126,7 @@ describe('what a delivery looks at on the live site', () => {
       [202, working],
       [200, { ...working, status: 'failed', error: 'paused' }],
     );
-    await expect(askGuide(during.url, 'e1', QUICK)).rejects.toThrow(/ended failed paused/u);
+    await expect(askGuide(during.url, 'e1', during.times)).rejects.toThrow(/ended failed paused/u);
   });
 });
 
@@ -140,12 +137,17 @@ describe('the hostname the service had before', () => {
     for (const server of servers.splice(0)) server.close();
   });
 
-  /** Whoever has the hostname, answering one thing after the other, the last one again and again. */
+  /**
+   * Whoever has the hostname, answering one thing after the other, the last one again and again. Without any
+   * it hangs up on everybody.
+   */
   async function holder(...answers: [status: number, location?: string][]) {
     const asked: (string | undefined)[] = [];
     const server = createServer((request, response) => {
       asked.push(request.url);
-      const [status, location] = answers[Math.min(asked.length, answers.length) - 1] ?? [500];
+      const answer = answers[Math.min(asked.length, answers.length) - 1];
+      if (!answer) return void response.destroy();
+      const [status, location] = answer;
       response.writeHead(status, location ? { location } : {}).end();
     });
     servers.push(server);
@@ -170,8 +172,7 @@ describe('the hostname the service had before', () => {
     }
     const { url } = await holder([200]);
     await expect(check(url)).rejects.toThrow(`${url}/embed.js answers 200`);
-    const gone = servers.pop();
-    await new Promise((resolve) => gone?.close(resolve));
-    await expect(check(url)).rejects.toThrow(`${url}/embed.js does not answer`);
+    const silent = await holder();
+    await expect(check(silent.url)).rejects.toThrow(`${silent.url}/embed.js does not answer`);
   });
 });
