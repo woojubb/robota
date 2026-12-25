@@ -1,5 +1,7 @@
+import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request, Server } from 'node:http';
+import { connect, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -30,7 +32,7 @@ function webRoot(): string {
 }
 
 async function start(options: Partial<Parameters<typeof startLoopbackGuiServer>[0]> = {}): Promise<ILoopbackGuiServer> {
-  const server = await startLoopbackGuiServer({ webRoot: webRoot(), headHtml: '<meta name="ws-url" content="ws://x/?token=t" />', ...options });
+  const server = await startLoopbackGuiServer({ webRoot: webRoot(), headHtml: '<meta name="ws-url" content="ws://x/?token=t" />', bodyTimeoutMs: 0, ...options });
   cleanup.push(() => server.close());
   return server;
 }
@@ -178,6 +180,69 @@ describe('loopback GUI server', () => {
       expect(String(login.headers['set-cookie'])).not.toContain('Secure');
       await expect(start({ accessCode: 'short' })).rejects.toThrow(/at least 32/u);
       await expect(start({ publicOrigin: 'ftp://agent.test' })).rejects.toThrow(/http or https/u);
+    });
+  });
+
+  describe('the time a client has for the body of a request', () => {
+    /** A raw connection to the server, with all that came back on it. */
+    function open(server: ILoopbackGuiServer): { socket: Socket; answer: () => string; closed: Promise<void> } {
+      const socket = connect(Number(new URL(server.url).port), '127.0.0.1');
+      let received = '';
+      socket.setEncoding('utf8').on('data', (chunk: string) => { received += chunk; }).on('error', () => undefined);
+      cleanup.push(() => void socket.destroy());
+      return { socket, answer: () => received, closed: new Promise((resolve) => socket.once('close', () => resolve())) };
+    }
+    const head = (server: ILoopbackGuiServer, path: string, length: number, headers = ''): string =>
+      `POST ${path} HTTP/1.1\r\nHost: ${new URL(server.url).host}\r\nConnection: close\r\nContent-Length: ${length}\r\n${headers}\r\n`;
+    /** Asks to log in and keeps the code back; the server's `100 Continue` says that it waits for it. */
+    async function loginWithoutCode(server: ILoopbackGuiServer): Promise<ReturnType<typeof open>> {
+      const connection = open(server);
+      connection.socket.write(head(server, '/__monitor_login', 4, 'Expect: 100-continue\r\n'));
+      await once(connection.socket, 'data');
+      return connection;
+    }
+
+    it('is ten seconds for the access code, or as long as the server was told', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        const hurried = await loginWithoutCode(await start({ bodyTimeoutMs: undefined }));
+        const patient = await loginWithoutCode(await start({ bodyTimeoutMs: 0 }));
+        vi.advanceTimersByTime(10_000);
+        await hurried.closed;
+        expect(hurried.answer()).not.toContain('403');
+        vi.advanceTimersByTime(3_600_000);
+        patient.socket.write('code');
+        await patient.closed;
+        expect(patient.answer()).toContain('403 Forbidden');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('does not end a request whose body has come while the API works on its answer', async () => {
+      const server = await start({
+        bodyTimeoutMs: 1,
+        api: async ({ body }) => {
+          // A client that falls silent now is dropped by the same limit, later than this one would be.
+          const silent = open(server);
+          silent.socket.write(head(server, '/__monitor_login', 4));
+          await silent.closed;
+          return { status: 200, body };
+        },
+      });
+      // Written at once, so no part of a body is ever on its way.
+      const form = new URLSearchParams({ code: server.accessCode }).toString();
+      const access = open(server);
+      access.socket.write(head(server, '/__monitor_login', form.length) + form);
+      await access.closed;
+      const session = /^Location: (\S+)/mu.exec(access.answer())![1]!;
+      const cookie = /^Set-Cookie: ([^;]+)/mu.exec(access.answer())![1]!;
+      const asked = open(server);
+      const headers = `Cookie: ${cookie}\r\n${LOOPBACK_GUI_API_HEADER}: 1\r\nContent-Type: application/json\r\n`;
+      asked.socket.write(`${head(server, `${session}api/pages`, 12, headers)}{"page":"a"}`);
+      await asked.closed;
+      expect(asked.answer()).toMatch(/^HTTP\/1\.1 200 OK/u);
+      expect(asked.answer()).toContain('{"page":"a"}');
     });
   });
 

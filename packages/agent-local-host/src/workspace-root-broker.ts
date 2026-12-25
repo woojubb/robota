@@ -71,7 +71,10 @@ export interface IWorkspaceRootBrokerTimers {
 
 export interface IWorkspaceRootBrokerOptions {
   readonly timers?: IWorkspaceRootBrokerTimers;
-  /** How long a connection may stay silent before the broker drops it: ten seconds, or without end at 0. */
+  /**
+   * How long a connection may stay silent before the broker drops it, and an endpoint left behind may
+   * take to say whether a broker still serves it: ten seconds, or without end at 0.
+   */
   readonly requestTimeoutMs?: number;
 }
 
@@ -318,7 +321,7 @@ function frameResponse(response: TResponse): string {
 }
 
 /** A process lock serializes recovery; a live or unproven endpoint is never unlinked. */
-async function clearCrashedEndpoint(endpoint: string): Promise<void> {
+async function clearCrashedEndpoint(endpoint: string, timeoutMs: number): Promise<void> {
   if (process.platform === 'win32') return;
   let old;
   try {
@@ -332,10 +335,10 @@ async function clearCrashedEndpoint(endpoint: string): Promise<void> {
   }
   const state = await new Promise<'live' | 'stale'>((resolve, reject) => {
     const probe = createConnection(endpoint);
-    const timer = setTimeout(() => {
+    const timer = timeoutMs === 0 ? undefined : setTimeout(() => {
       probe.destroy();
       reject(new Error('The existing root broker endpoint could not be checked.'));
-    }, REQUEST_TIMEOUT_MS);
+    }, timeoutMs);
     const settle = (result: 'live' | 'stale' | Error) => {
       clearTimeout(timer);
       probe.destroy();
@@ -394,7 +397,7 @@ export async function startWorkspaceRootBroker(
   const lock = createProcessOperationLock(lockDirectory).tryAcquire(BROKER_LOCK_NAME);
   if (lock === undefined) throw new Error('A root broker already owns this namespace.');
   try {
-    await clearCrashedEndpoint(endpoint);
+    await clearCrashedEndpoint(endpoint, requestTimeoutMs);
   } catch (error) {
     lock.release();
     throw error;

@@ -8,6 +8,8 @@ import { admitLocalPeerDirectory, ensureGuardedDirectory } from '@robota-sdk/age
 import { connectWindowsControlPipe, windowsControlPipePath, type IControlChannel } from './windows-control-pipe.js';
 import { assertWindowsPrivatePath, createWindowsPrivateDirectory, readWindowsProcessStartTime } from './windows-security.js';
 
+import type { IStepDeadline } from './within-deadline.js';
+
 export const SUPERVISED_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 export const MAX_CONTROL_FRAME_BYTES = 4_096;
 const GENERATION_PATTERN = /^[A-Za-z0-9_-]{22}$/u;
@@ -165,10 +167,16 @@ export function readRegistration(directory: string, id: string): IRegistration {
   };
 }
 
-export async function connectControlSocket(directory: string, id: string, signal?: AbortSignal): Promise<IControlChannel> {
+/** `limit` is that of the wait for a free pipe on Windows; a socket is connected to at once or not at all. */
+export async function connectControlSocket(
+  directory: string,
+  id: string,
+  signal?: AbortSignal,
+  limit?: IStepDeadline,
+): Promise<IControlChannel> {
   verifyExistingDirectory(directory);
   const socketPath = controlSocketPath(dirname(directory), id);
-  if (process.platform === 'win32') return connectWindowsControlPipe(socketPath, readRegistration(directory, id), signal);
+  if (process.platform === 'win32') return connectWindowsControlPipe(socketPath, readRegistration(directory, id), signal, limit);
   const info = lstatSync(socketPath);
   if (!info.isSocket() || info.uid !== (process.getuid?.() ?? 0)) throw new Error('Supervised session control socket was refused.');
   return createConnection(socketPath);
@@ -207,8 +215,9 @@ export async function openRegisteredControlStream(
   id: string,
   generation: string,
   signal?: AbortSignal,
+  limit?: IStepDeadline,
 ): Promise<IControlChannel> {
   signal?.throwIfAborted();
   const live = verifyLiveOwner(root, id, generation);
-  return connectControlSocket(live.directory, id, signal);
+  return connectControlSocket(live.directory, id, signal, limit);
 }

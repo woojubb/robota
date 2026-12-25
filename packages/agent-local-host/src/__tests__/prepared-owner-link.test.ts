@@ -2,16 +2,27 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import type { IOwnerHandover } from '@robota-sdk/agent-keyring';
 
-const transport = vi.hoisted(() => ({ openOwner: vi.fn() }));
+const transport = vi.hoisted(() => ({ openOwner: vi.fn(), openSpawner: vi.fn() }));
+const carrier = vi.hoisted(() => ({ open: vi.fn() }));
 vi.mock('@robota-sdk/agent-transport/link', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@robota-sdk/agent-transport/link')>()),
   openSelectedOwnerLink: transport.openOwner,
+  openSelectedSpawnerLink: transport.openSpawner,
+}));
+vi.mock('../supervised-control-carrier.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../supervised-control-carrier.js')>()),
+  openRegisteredControlStream: carrier.open,
 }));
 
-import { openPreparedOwnerLink } from '../owner-link-client.js';
+import {
+  openPreparedOwnerLink,
+  openRegisteredOwnerLink,
+  openRegisteredSpawnerLink,
+} from '../owner-link-client.js';
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.clearAllMocks();
 });
 
 it('gives a runtime that does not say who is attached until the deadline of the caller', async () => {
@@ -52,4 +63,24 @@ it('gives a runtime that does not say who is attached until the deadline of the 
   });
   expect(link.close).toHaveBeenCalledOnce();
   expect(transport.openOwner).toHaveBeenCalledOnce();
+});
+
+it('waits for the connection behind a link until the deadline of the caller', async () => {
+  const registration = { root: '/supervised', id: 'runtime', generation: 'generation' };
+  const deadline = new AbortController().signal;
+  await openRegisteredOwnerLink({ ...registration, handover: {} as IOwnerHandover, deadline });
+  await openRegisteredSpawnerLink({
+    ...registration,
+    spawnerKey: {} as never,
+    instancePublicKey: new Uint8Array(),
+    deadline,
+  });
+  for (const open of [transport.openOwner, transport.openSpawner]) {
+    const cancelled = new AbortController().signal;
+    (open.mock.calls[0]![0] as { openStream: (signal: AbortSignal) => unknown }).openStream(cancelled);
+    expect(carrier.open).toHaveBeenLastCalledWith('/supervised', 'runtime', 'generation', cancelled, {
+      deadline,
+    });
+  }
+  expect(carrier.open).toHaveBeenCalledTimes(2);
 });
