@@ -103,9 +103,11 @@ afterEach(async () => {
   rmSync(home, { recursive: true, force: true });
 });
 
-/** The host and the unit read one clock that stands still, so no request goes out of date on the way. */
-const NOW = 1_800_000_000_000;
-const key = hostKey(() => NOW);
+/** The host and the unit read one clock that only the test moves, so no request goes out of date on the way. */
+let clock = 1_800_000_000_000;
+const key = hostKey(() => clock);
+/** How long a request of the kit is good for, and so how long the unit remembers it. */
+const REQUEST_LIFE_MS = 60_000;
 const baseEnvironment = (): NodeJS.ProcessEnv => ({
   HOME: home,
   SCRIPTED_KEY: 'scripted-key',
@@ -151,7 +153,7 @@ function recordingBinder() {
       port: 0,
       protection: () => ({ protected: true }),
       exit,
-      now: () => NOW,
+      now: () => clock,
       timers: probesOnly,
       log: () => undefined,
     });
@@ -182,6 +184,8 @@ async function untilIdle(port: number, operationId: string): Promise<string> {
   for (;;) {
     const answer = await ask(port, key.request({ action: 'quiesce', operationId }));
     if (answer.status !== 'busy') return answer.status ?? 'none';
+    // The unit remembers a bounded number of requests; the answered one goes out of date, and is let go.
+    clock += REQUEST_LIFE_MS + 1;
   }
 }
 
@@ -357,7 +361,7 @@ describe('the state directory cannot configure maintenance', () => {
 
   it('an .env file can neither override nor blank what the environment says', async () => {
     const binder = recordingBinder();
-    const other = hostKey(() => NOW);
+    const other = hostKey(() => clock);
     writeEnvFile(
       `PERSONAL_AGENT_MAINTENANCE_KEY=${other.publicKeyBase64}\nPERSONAL_AGENT_GENERATION=8a4f2c10-9b3d-4e65-8f17-2c6e5d1a0b39\n`,
     );
