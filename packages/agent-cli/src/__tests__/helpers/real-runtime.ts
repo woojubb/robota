@@ -1,10 +1,13 @@
 /** What the tests share that start a supervised runtime as a process of its own. */
+import { once } from 'node:events';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { stopSupervisedSession } from '@robota-sdk/agent-local-host';
 
 import { createTestBinaryEnvironment } from './product-runtime.js';
+
+import type { ChildProcess } from 'node:child_process';
 
 import type { TConfigEnvironment } from '@robota-sdk/product-config';
 
@@ -27,6 +30,14 @@ export function createChildEnvironment(
     TEMP: temporary,
     ...overrides,
   });
+}
+
+/** Kills a process the test started, if it still runs, and waits until it is gone. */
+export async function endChild(child: ChildProcess | undefined): Promise<void> {
+  if (child?.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
+  const exited = once(child, 'exit');
+  child.kill('SIGKILL');
+  await exited;
 }
 
 /** Stops a runtime and waits until it is gone, however long it takes: `deadline` is the test's own. */

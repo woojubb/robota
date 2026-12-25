@@ -67,7 +67,7 @@ it.skipIf(process.platform === 'win32')('starts the real secure CLI runtime and 
   expect(row?.control).toBe('available');
   expect(row?.generation).toBeDefined();
   await expect(connectSupervisedDaemon(id, supervisedRoot, row?.generation, { deadline })).rejects.toThrow();
-  await expect(openSupervisedAttachSocket(id, 'drive', supervisedRoot, row?.generation)).rejects.toThrow();
+  await expect(openSupervisedAttachSocket(id, 'drive', supervisedRoot, row?.generation, { deadline })).rejects.toThrow('Supervised session refused the attach.');
   const hash = createHash('sha256').update(id).digest('hex').slice(0, 16);
   const socketPath = process.platform === 'win32'
     ? windowsControlPipePath(supervisedRoot, id)
@@ -95,12 +95,15 @@ it.runIf(process.platform === 'win32')('refuses secure conversation before start
   roots.push(root);
   const env = createChildEnvironment(root, { PRODUCT_TELEMETRY_ENABLED: '0' });
   const child = spawn(process.execPath, ['--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href, '--conditions=product-source', fixture], {
-    cwd: root, env, stdio: ['ignore', 'ignore', 'pipe'],
+    // Not `root`: the source loader's compiler runs in the same directory and can outlive this child
+    // for a moment, and Windows does not remove a directory a process runs in.
+    cwd: process.cwd(), env, stdio: ['ignore', 'ignore', 'pipe'],
   });
   children.push(child);
   let stderr = '';
   child.stderr?.on('data', (part: Buffer) => { stderr += part.toString(); });
-  const [code] = await once(child, 'exit');
+  // 'exit' can come before the last of stderr; 'close' comes after it.
+  const [code] = await once(child, 'close');
   expect(code).toBe(1);
   expect(stderr).toContain('Secure conversations are unavailable on Windows');
   expect(existsSync(join(root, 'home', '.test-product', 'root-broker'))).toBe(false);

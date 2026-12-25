@@ -11,7 +11,7 @@ import { stopSupervisedSession } from '@robota-sdk/agent-local-host';
 import { createSupervisedTestRoot } from '@robota-sdk/agent-local-host/testing';
 import { describe, expect, it } from 'vitest';
 
-import { createChildEnvironment, stopRuntime } from '../../__tests__/helpers/real-runtime.js';
+import { createChildEnvironment, endChild, stopRuntime } from '../../__tests__/helpers/real-runtime.js';
 import {
   connectSupervisedDaemon, linkSupervisedPr, listSupervisedSessions, renameSupervisedSession, unlinkSupervisedPr,
 } from '../supervised-session-control.js';
@@ -55,18 +55,17 @@ describe('detached supervised runtime', () => {
     const survivors = createServer((socket) => { socket.destroy(); });
     const survived = join(scratch, 'survived.sock');
     let child: ChildProcess | undefined;
-    let id: string | undefined;
     try {
       survivors.listen(survived);
       await once(survivors, 'listening', { signal: deadline });
-      ({ id } = await launchSupervisedSession(process.cwd(), {
+      const { id } = await launchSupervisedSession(process.cwd(), {
         productRuntime: createTestProductRuntime(),
         deadline,
         entrypoint: fixture,
         execArgs: ['--import', 'tsx', '--conditions=product-source'],
         env: createChildEnvironment(scratch, { PRODUCT_TEST_SUPERVISED_ROOT: root, PRODUCT_TEST_LATE_STDERR: survived }),
         onSpawn: (spawned) => { child = spawned; },
-      }));
+      });
       const runtime = child;
       const stderr = runtime?.stderr;
       if (!runtime || !stderr) throw new Error('the launcher did not report the process it started');
@@ -89,9 +88,7 @@ describe('detached supervised runtime', () => {
         expect.objectContaining({ id, liveness: 'alive', control: 'available' }),
       ]);
     } finally {
-      if (id) {
-        try { await stopSupervisedSession(id, root); } catch { /* already stopped */ }
-      }
+      await endChild(child);
       survivors.close();
       remove();
     }
