@@ -2,8 +2,7 @@
  * Real-PTY organization-policy engineering regression scenario.
  *
  * Drives the built Fixture Agent CLI with an isolated HOME. Nothing injects a policy object into the
- * command module: the refusal can only come from the shipped `loadOrgPolicy()` startup path. The
- * update check is disabled so this isolated scenario performs no startup network request.
+ * command module: the refusal can only come from the shipped `loadOrgPolicy()` startup path.
  */
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
@@ -12,7 +11,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { spawnTui } from './pty-driver.js';
+import { PROMPT, spawnTui, thenPrompt } from './pty-driver.js';
 
 import type { IPtySession } from './pty-driver.js';
 
@@ -55,17 +54,15 @@ describe('organization policy through the built CLI', () => {
   });
 
   it('blocks a provider switch forbidden only by the policy loaded from disk', async () => {
-    session = spawnTui({ projectDir, homeDir, args: ['--disable-update-check'] });
-    await session.waitFor(/Type a message or \/help/);
+    session = spawnTui({ projectDir, homeDir });
+    await session.waitFor(PROMPT);
 
-    const since = session.outputOffset();
-    await session.sendKeys('/provider switch openai');
-    await session.pressEnter();
+    const since = await session.submit('/provider switch openai');
 
     await session.waitForSince(
       since,
-      /Provider "openai" is not allowed by your organization policy/,
+      thenPrompt(/Provider "openai" is not allowed by your organization policy/),
     );
     expect(session.snapshotSince(since)).toContain('Allowed: anthropic');
-  }, 60_000);
+  });
 });

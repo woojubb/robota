@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { spawnTui, writeTuiProviderSettings } from './pty-driver.js';
+import { PROMPT, spawnTui, thenPrompt, writeTuiProviderSettings } from './pty-driver.js';
 
 import type { IPtySession } from './pty-driver.js';
 
@@ -31,10 +31,6 @@ const BOX_DRAWING = /[│─╭╮╰╯┌┐└┘]/u;
 
 /** OSC 133 prompt-start — the mark a terminal turns into jump-to-previous-turn. */
 const OSC_133_PROMPT_START = '\x1b]133;A';
-
-/** How long one `waitFor` may block, and how long a whole case may take, on a loaded CI runner. */
-const WAIT_MS = 30_000;
-const CASE_TIMEOUT_MS = 90_000;
 
 describe('screen-reader mode through the real binary', () => {
   let projectDir: string;
@@ -51,39 +47,32 @@ describe('screen-reader mode through the real binary', () => {
     rmSync(projectDir, { recursive: true, force: true });
   });
 
-  it(
-    '--screen-reader emits no box-drawing chrome, role labels, and OSC 133 marks',
-    async () => {
-      session = spawnTui({
-        projectDir,
-        homeDir: join(projectDir, 'home'),
-        args: ['--session-log', REPLAY_FIXTURE, '--screen-reader'],
-        // The waits are exercised by their own unit test; a real one here only slows the fixture.
-        env: { PRODUCT_SCREEN_READER_STARTUP_QUIET_MS: '0' },
-      });
+  it('--screen-reader emits no box-drawing chrome, role labels, and OSC 133 marks', async () => {
+    session = spawnTui({
+      projectDir,
+      homeDir: join(projectDir, 'home'),
+      args: ['--session-log', REPLAY_FIXTURE, '--screen-reader'],
+      // The waits are exercised by their own unit test; a real one here only slows the fixture.
+      env: { PRODUCT_SCREEN_READER_STARTUP_QUIET_MS: '0' },
+    });
 
-      await session.waitFor(/Type a message or \/help/, WAIT_MS);
-      await session.sendKeys('hello');
-      await session.pressEnter();
-      await session.waitFor(/REPLAYED_ANSWER_42/, WAIT_MS);
-      await session.waitFor(/Type a message or \/help/, WAIT_MS);
+    await session.waitFor(PROMPT);
+    const sent = await session.submit('hello');
+    await session.waitForSince(sent, thenPrompt(/REPLAYED_ANSWER_42/));
 
-      const snapshot = session.snapshot();
-      const raw = session.raw();
+    const snapshot = session.snapshot();
+    const raw = session.raw();
 
-      // The transcript is labelled by ROLE, not by vendor.
-      expect(snapshot).toContain('assistant:');
-      expect(snapshot).toContain('you:');
-      expect(snapshot).toContain('REPLAYED_ANSWER_42');
+    // The transcript is labelled by ROLE, not by vendor.
+    expect(snapshot).toContain('assistant:');
+    expect(snapshot).toContain('you:');
 
-      // Not one box-drawing character reaches the terminal.
-      expect(snapshot).not.toMatch(BOX_DRAWING);
+    // Not one box-drawing character reaches the terminal.
+    expect(snapshot).not.toMatch(BOX_DRAWING);
 
-      // The turn boundary is marked for terminals that navigate by it.
-      expect(raw).toContain(OSC_133_PROMPT_START);
-    },
-    CASE_TIMEOUT_MS,
-  );
+    // The turn boundary is marked for terminals that navigate by it.
+    expect(raw).toContain(OSC_133_PROMPT_START);
+  });
 });
 
 describe('the same fixture with the mode off', () => {
@@ -101,30 +90,25 @@ describe('the same fixture with the mode off', () => {
     rmSync(projectDir, { recursive: true, force: true });
   });
 
-  it(
-    'the SAME fixture without the flag still renders the bordered UI (default-off)',
-    async () => {
-      session = spawnTui({
-        projectDir,
-        homeDir: join(projectDir, 'home'),
-        args: ['--session-log', REPLAY_FIXTURE],
-        env: { PRODUCT_TURN_MARKS: '1' },
-      });
+  it('the SAME fixture without the flag still renders the bordered UI (default-off)', async () => {
+    session = spawnTui({
+      projectDir,
+      homeDir: join(projectDir, 'home'),
+      args: ['--session-log', REPLAY_FIXTURE],
+      env: { PRODUCT_TURN_MARKS: '1' },
+    });
 
-      await session.waitFor(/Type a message or \/help/, WAIT_MS);
-      await session.sendKeys('hello');
-      await session.pressEnter();
-      await session.waitFor(/REPLAYED_ANSWER_42/, WAIT_MS);
+    await session.waitFor(PROMPT);
+    const sent = await session.submit('hello');
+    await session.waitForSince(sent, thenPrompt(/REPLAYED_ANSWER_42/));
 
-      const snapshot = session.snapshot();
+    const snapshot = session.snapshot();
 
-      expect(snapshot).toMatch(BOX_DRAWING);
-      expect(snapshot).toContain('You:');
-      expect(snapshot).not.toContain('[Screen reader mode:');
-      expect(session.raw()).not.toContain(OSC_133_PROMPT_START);
-    },
-    CASE_TIMEOUT_MS,
-  );
+    expect(snapshot).toMatch(BOX_DRAWING);
+    expect(snapshot).toContain('You:');
+    expect(snapshot).not.toContain('[Screen reader mode:');
+    expect(session.raw()).not.toContain(OSC_133_PROMPT_START);
+  });
 });
 
 describe('configured turn-mark override through the real binary', () => {
@@ -146,20 +130,16 @@ describe('configured turn-mark override through the real binary', () => {
     ['WezTerm opt-in', { TERM_PROGRAM: 'WezTerm', PRODUCT_TURN_MARKS: '1' }, true],
     ['TTY kill switch', { PRODUCT_TURN_MARKS: '0' }, false],
   ] as const) {
-    it(
-      `${label} ${expected ? 'emits' : 'withholds'} OSC 133`,
-      async () => {
-        session = spawnTui({
-          projectDir,
-          homeDir: join(projectDir, 'home'),
-          args: ['--screen-reader'],
-          env: { ...env, PRODUCT_SCREEN_READER_STARTUP_QUIET_MS: '0' },
-        });
-        await session.waitFor(/Type a message or \/help/, WAIT_MS);
-        expect(session.raw().includes(OSC_133_PROMPT_START)).toBe(expected);
-      },
-      CASE_TIMEOUT_MS,
-    );
+    it(`${label} ${expected ? 'emits' : 'withholds'} OSC 133`, async () => {
+      session = spawnTui({
+        projectDir,
+        homeDir: join(projectDir, 'home'),
+        args: ['--screen-reader'],
+        env: { ...env, PRODUCT_SCREEN_READER_STARTUP_QUIET_MS: '0' },
+      });
+      await session.waitFor(PROMPT);
+      expect(session.raw().includes(OSC_133_PROMPT_START)).toBe(expected);
+    });
   }
 });
 
@@ -178,40 +158,32 @@ describe('the channel the mode was enabled through', () => {
     rmSync(projectDir, { recursive: true, force: true });
   });
 
-  it(
-    'PRODUCT_SCREEN_READER=1 with no flag announces the env channel first',
-    async () => {
-      session = spawnTui({
-        projectDir,
-        homeDir: join(projectDir, 'home'),
-        env: { PRODUCT_SCREEN_READER: '1', PRODUCT_SCREEN_READER_STARTUP_QUIET_MS: '0' },
-      });
+  it('PRODUCT_SCREEN_READER=1 with no flag announces the env channel first', async () => {
+    session = spawnTui({
+      projectDir,
+      homeDir: join(projectDir, 'home'),
+      env: { PRODUCT_SCREEN_READER: '1', PRODUCT_SCREEN_READER_STARTUP_QUIET_MS: '0' },
+    });
 
-      await session.waitFor(/Type a message or \/help/, WAIT_MS);
+    await session.waitFor(PROMPT);
 
-      expect(session.snapshot().trimStart().startsWith('[Screen reader mode: on via env]')).toBe(
-        true,
-      );
-    },
-    CASE_TIMEOUT_MS,
-  );
+    expect(session.snapshot().trimStart().startsWith('[Screen reader mode: on via env]')).toBe(
+      true,
+    );
+  });
 
-  it(
-    '--screen-reader beats PRODUCT_SCREEN_READER=0 and says so',
-    async () => {
-      session = spawnTui({
-        projectDir,
-        homeDir: join(projectDir, 'home'),
-        args: ['--screen-reader'],
-        env: { PRODUCT_SCREEN_READER: '0', PRODUCT_SCREEN_READER_STARTUP_QUIET_MS: '0' },
-      });
+  it('--screen-reader beats PRODUCT_SCREEN_READER=0 and says so', async () => {
+    session = spawnTui({
+      projectDir,
+      homeDir: join(projectDir, 'home'),
+      args: ['--screen-reader'],
+      env: { PRODUCT_SCREEN_READER: '0', PRODUCT_SCREEN_READER_STARTUP_QUIET_MS: '0' },
+    });
 
-      await session.waitFor(/Type a message or \/help/, WAIT_MS);
+    await session.waitFor(PROMPT);
 
-      expect(session.snapshot().trimStart().startsWith('[Screen reader mode: on via flag]')).toBe(
-        true,
-      );
-    },
-    CASE_TIMEOUT_MS,
-  );
+    expect(session.snapshot().trimStart().startsWith('[Screen reader mode: on via flag]')).toBe(
+      true,
+    );
+  });
 });

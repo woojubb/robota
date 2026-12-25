@@ -3,39 +3,52 @@
  *
  * One reusable pseudo-terminal driver for end-to-end tests. Spawns a process in a real PTY (via
  * the prebuilt `@homebridge/node-pty-prebuilt-multiarch`, so Ink renders and reads input exactly as
- * in a user terminal) and exposes per-key paced input plus marker/exit waiting. Two convenience
- * spawners build on the core:
+ * in a user terminal), types into it and waits for what it draws. Two convenience spawners build on
+ * the core:
  *
  * - `spawnPty` — drive any command (e.g. the built CLI binary).
  * - `spawnPtyFixture` — drive a TSX fixture through the `tsx/esm` import hook (no build step),
  *   the pattern used for focused source-level E2E.
  *
- * Per-key pacing matters: a burst write is bundled by the terminal as a bracketed paste, which is the
- * exact failure mode this harness exists to avoid.
+ * Input is ordered by what the child draws, never by time. A child reads as one chunk whatever
+ * reached the terminal since its last read, and a chunk is not the keys in it: text joined with Enter
+ * is a paste, and Escape joined with the key behind it is another key. So each step waits until the
+ * step before it shows on the terminal, and a child of any speed reads the same input.
  */
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 
 import { spawn } from '@homebridge/node-pty-prebuilt-multiarch';
+import { TestRunner } from 'vitest';
 
 import { createPtyEnv } from './isolated-home.js';
 
 import type { IPty } from '@homebridge/node-pty-prebuilt-multiarch';
 
+const ANSI_PATTERN =
+  // eslint-disable-next-line no-control-regex
+  /\x1b\[[0-9;?]*[a-zA-Z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][B0]|[\x00-\x08\x0b-\x1f]/g;
+
+/** `output` without its escape sequences and control characters: the text a person reads. */
+export function stripAnsi(output: string): string {
+  return output.replace(ANSI_PATTERN, '');
+}
+
+/** An escape sequence whose end has not arrived yet; it is not text, so it is held back until it has. */
 // eslint-disable-next-line no-control-regex
-const ANSI_PATTERN = /\x1b\[[0-9;?]*[a-zA-Z]|\x1b\][^\x07]*\x07|\x1b[()][B0]|[\x00-\x08\x0b-\x1f]/g;
+const UNFINISHED_ESCAPE_PATTERN = /\x1b(?:\[[0-9;?]*|\][^\x07\x1b]*\x1b?|[()])?$/;
 
 /**
- * How much longer a wait on a PTY child may take on this host. A cold node start (the TSX fixture,
- * then a handed-off child) takes several times as long on a loaded Windows runner as on a developer
- * machine, so every wait this harness makes is scaled, and callers write the bound they would want
- * on a developer machine.
+ * Ends a wait for something that never comes. It decides nothing else, so it is not tuned to any step
+ * or platform: it is half of the running test's own hang bound, so a stuck step reports what was on
+ * the terminal before the test ends without saying.
  */
-export const PTY_TIME_FACTOR = process.platform === 'win32' ? 3 : 1;
+export function ptyHangBoundMs(): number {
+  const test = TestRunner.getCurrentTest();
+  if (test === undefined) throw new Error('The PTY harness waits only inside a test or its hooks');
+  return test.timeout / 2;
+}
 
-const DEFAULT_PER_KEY_DELAY_MS = 35;
-const DEFAULT_WAIT_TIMEOUT_MS = 15_000;
-const DEFAULT_EXIT_TIMEOUT_MS = 10_000;
 const OUTPUT_TAIL_LENGTH = 2000;
 /** Grace before escalating a lingering PTY child from SIGTERM to SIGKILL. */
 const PTY_KILL_GRACE_MS = 2000;
@@ -55,14 +68,25 @@ export interface IPtyRunOptions {
 }
 
 export interface IPtyRunSession {
-  /** Type text one key at a time (default 35ms/key — human-ish, avoids paste bundling). */
-  sendKeys(text: string, perKeyDelayMs?: number): Promise<void>;
-  /** Write bytes verbatim (no pacing) — for control sequences / single keystrokes. */
+  /** Send bytes as one write and wait for nothing: the caller waits for what they cause. */
   write(data: string): void;
-  /** Press Enter as a single keystroke (with small settle on either side). */
-  pressEnter(): Promise<void>;
-  /** Wait until the ANSI-stripped output matches; throws with a snapshot on timeout. */
-  waitFor(pattern: RegExp | string, timeoutMs?: number): Promise<void>;
+  /**
+   * Send `text` and wait until it is drawn. `echo` is how it shows; by default as the input of a
+   * composer or text prompt ({@link drawnInput}). A masked field or a plain question names its own.
+   */
+  type(text: string, echo?: RegExp | string): Promise<void>;
+  /**
+   * {@link type} `text`, then Enter, which therefore arrives as a key of its own. Returns the mark
+   * taken before Enter, for waiting on the answer. Until Enter is handled a frame may still show `text`.
+   */
+  submit(text: string, echo?: RegExp | string): Promise<number>;
+  /**
+   * Send one key, or one escape sequence, and wait until what it does is drawn. Returns the mark taken
+   * before the key. A key that draws nothing has no answer to wait for: send the next key that does.
+   */
+  press(key: string, drawn: RegExp | string): Promise<number>;
+  /** Wait until the ANSI-stripped output matches. */
+  waitFor(pattern: RegExp | string): Promise<void>;
   /**
    * Current length of the ANSI-stripped output — a mark for `waitForSince`/`snapshotSince`.
    * The stripped output is CUMULATIVE (a transcript, not the current screen): a plain `waitFor`
@@ -71,33 +95,50 @@ export interface IPtyRunSession {
    */
   outputOffset(): number;
   /** Like `waitFor`, but matches only output that arrived after the `since` mark. */
-  waitForSince(since: number, pattern: RegExp | string, timeoutMs?: number): Promise<void>;
+  waitForSince(since: number, pattern: RegExp | string): Promise<void>;
+  /** Wait until `holds` is true, asked after everything the child writes; `what` names it in a failure. */
+  waitUntil(what: string, holds: () => boolean): Promise<void>;
   /** ANSI-stripped output that arrived after the `since` mark. */
   snapshotSince(since: number): string;
   /** Current ANSI-stripped output. */
   snapshot(): string;
   /** Current raw (un-stripped) output. */
   raw(): string;
-  /** Wait for process exit; throws with a snapshot on timeout. */
-  expectExit(timeoutMs?: number): Promise<number>;
+  /** Wait for process exit. */
+  expectExit(): Promise<number>;
   /** Force-kill / cleanup (no-op if already exited). */
   dispose(): void;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function toRegExp(pattern: RegExp | string): RegExp {
-  if (pattern instanceof RegExp) return pattern;
-  // Escape regex metacharacters so a plain string is matched literally.
-  return new RegExp(pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return pattern instanceof RegExp ? pattern : new RegExp(escapeRegExp(pattern));
+}
+
+/**
+ * `text` as a composer or text prompt draws it: behind the `> ` of its input line, wrapped anywhere,
+ * and up to the end of that line, which is what tells it from a menu row that begins with it.
+ */
+export function drawnInput(text: string): RegExp {
+  if (text === '' || text !== text.trim()) {
+    throw new Error(
+      `Input that starts or ends with a space does not show: ${JSON.stringify(text)}`,
+    );
+  }
+  const characters = [...text].filter((character) => character.trim() !== '').map(escapeRegExp);
+  return new RegExp(`> +${characters.join('\\s*')}[ █│]*\\n`, 'u');
 }
 
 /** Spawn any command in a real PTY and return a driving session. */
 export function spawnPty(options: IPtyRunOptions): IPtyRunSession {
   let output = '';
+  let text = '';
+  let unfinished = '';
   let exitCode: number | undefined;
+  const waits = new Set<() => void>();
 
   const pty: IPty = spawn(options.command, options.args, {
     name: 'xterm-256color',
@@ -109,77 +150,84 @@ export function spawnPty(options: IPtyRunOptions): IPtyRunSession {
     env: createPtyEnv(options.env ?? {}),
   });
 
+  const recheckWaits = (): void => {
+    for (const recheck of [...waits]) recheck();
+  };
   pty.onData((data) => {
     output += data;
+    const arrived = unfinished + data;
+    unfinished = UNFINISHED_ESCAPE_PATTERN.exec(arrived)?.[0] ?? '';
+    text += stripAnsi(arrived.slice(0, arrived.length - unfinished.length));
+    recheckWaits();
   });
   pty.onExit(({ exitCode: code }) => {
     exitCode = code;
+    recheckWaits();
   });
 
-  const stripped = (): string => output.replace(ANSI_PATTERN, '');
+  const waitUntil = (what: string, holds: () => boolean, since = 0): Promise<void> =>
+    new Promise((resolve, reject) => {
+      const end = (settle: () => void): void => {
+        clearTimeout(hangBound);
+        waits.delete(recheck);
+        settle();
+      };
+      const recheck = (): void => {
+        try {
+          if (holds()) end(resolve);
+        } catch (error) {
+          end(() => reject(error));
+        }
+      };
+      const hangBound = setTimeout(() => {
+        const state = exitCode === undefined ? 'still running' : `exited with ${exitCode}`;
+        const shown = text.slice(since).slice(-OUTPUT_TAIL_LENGTH);
+        end(() =>
+          reject(
+            new Error(`PTY child (${state}) never got to: ${what}\n--- shown since ---\n${shown}`),
+          ),
+        );
+      }, ptyHangBoundMs());
+      waits.add(recheck);
+      recheck();
+    });
+
+  const waitForSince = (since: number, pattern: RegExp | string): Promise<void> => {
+    const regex = toRegExp(pattern);
+    return waitUntil(String(regex), () => regex.test(text.slice(since)), since);
+  };
+  const press = async (key: string, drawn: RegExp | string): Promise<number> => {
+    const mark = text.length;
+    pty.write(key);
+    await waitForSince(mark, drawn);
+    return mark;
+  };
+  const type = async (typed: string, echo: RegExp | string = drawnInput(typed)): Promise<void> => {
+    await press(typed, echo);
+  };
 
   return {
-    async sendKeys(text: string, perKeyDelayMs = DEFAULT_PER_KEY_DELAY_MS): Promise<void> {
-      for (const ch of text) {
-        pty.write(ch);
-        await sleep(perKeyDelayMs);
-      }
-    },
     write(data: string): void {
       pty.write(data);
     },
-    async pressEnter(): Promise<void> {
-      await sleep(120);
+    type,
+    async submit(typed: string, echo?: RegExp | string): Promise<number> {
+      await type(typed, echo);
+      const mark = text.length;
       pty.write('\r');
-      await sleep(120);
+      return mark;
     },
-    async waitFor(pattern: RegExp | string, timeoutMs = DEFAULT_WAIT_TIMEOUT_MS): Promise<void> {
-      const regex = toRegExp(pattern);
-      const scaledMs = timeoutMs * PTY_TIME_FACTOR;
-      const deadline = Date.now() + scaledMs;
-      while (Date.now() < deadline) {
-        if (regex.test(stripped())) return;
-        if (exitCode !== undefined && regex.test(stripped())) return;
-        await sleep(50);
-      }
-      throw new Error(
-        `PTY waitFor timeout (${scaledMs}ms) for ${String(regex)}\n--- snapshot ---\n${stripped().slice(-OUTPUT_TAIL_LENGTH)}`,
-      );
-    },
-    outputOffset(): number {
-      return stripped().length;
-    },
-    async waitForSince(
-      since: number,
-      pattern: RegExp | string,
-      timeoutMs = DEFAULT_WAIT_TIMEOUT_MS,
-    ): Promise<void> {
-      const regex = toRegExp(pattern);
-      const scaledMs = timeoutMs * PTY_TIME_FACTOR;
-      const deadline = Date.now() + scaledMs;
-      while (Date.now() < deadline) {
-        if (regex.test(stripped().slice(since))) return;
-        await sleep(50);
-      }
-      throw new Error(
-        `PTY waitForSince timeout (${scaledMs}ms) for ${String(regex)} after offset ${since}\n--- snapshot since mark ---\n${stripped().slice(since).slice(-OUTPUT_TAIL_LENGTH)}`,
-      );
-    },
-    snapshotSince(since: number): string {
-      return stripped().slice(since);
-    },
-    snapshot: stripped,
+    press,
+    waitFor: (pattern: RegExp | string): Promise<void> => waitForSince(0, pattern),
+    outputOffset: (): number => text.length,
+    waitForSince,
+    waitUntil: (what: string, holds: () => boolean): Promise<void> => waitUntil(what, holds),
+    snapshotSince: (since: number): string => text.slice(since),
+    snapshot: (): string => text,
     raw: (): string => output,
-    async expectExit(timeoutMs = DEFAULT_EXIT_TIMEOUT_MS): Promise<number> {
-      const scaledMs = timeoutMs * PTY_TIME_FACTOR;
-      const deadline = Date.now() + scaledMs;
-      while (Date.now() < deadline) {
-        if (exitCode !== undefined) return exitCode;
-        await sleep(50);
-      }
-      throw new Error(
-        `PTY process did not exit within ${scaledMs}ms\n--- snapshot ---\n${stripped().slice(-OUTPUT_TAIL_LENGTH)}`,
-      );
+    async expectExit(): Promise<number> {
+      await waitUntil('its exit', () => exitCode !== undefined);
+      return exitCode as number;
     },
     dispose(): void {
       if (exitCode !== undefined) return;
@@ -224,9 +272,10 @@ function resolveTsxEsmHook(): string {
 }
 
 /**
- * Spawn a TSX fixture inside a PTY via the `tsx/esm` import hook (no build step). The fixture's own
- * relative imports resolve from its absolute path; `cwd` controls module resolution for bare
- * specifiers (point it at the package dir or repo root).
+ * Spawn a TSX fixture inside a PTY via the `tsx/esm` import hook. The fixture's own relative imports
+ * resolve from its absolute path; `cwd` controls module resolution for bare specifiers (point it at
+ * the package dir or repo root). Workspace packages resolve to their source, like the suite's own
+ * imports, so no build decides what the fixture runs.
  */
 export function spawnPtyFixture(
   fixturePath: string,
@@ -234,7 +283,13 @@ export function spawnPtyFixture(
 ): IPtyRunSession {
   return spawnPty({
     command: process.execPath,
-    args: ['--import', resolveTsxEsmHook(), fixturePath, ...(options.argv ?? [])],
+    args: [
+      '--conditions=source',
+      '--import',
+      resolveTsxEsmHook(),
+      fixturePath,
+      ...(options.argv ?? []),
+    ],
     cwd: options.cwd,
     ...(options.env ? { env: options.env } : {}),
     ...(options.cols !== undefined ? { cols: options.cols } : {}),

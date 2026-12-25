@@ -2,15 +2,14 @@
  * PTY TUI driver.
  *
  * Built-CLI convenience over the shared `spawnPty` harness: spawns the built CLI in
- * a real pseudo-terminal so Ink renders exactly as in a user terminal, with per-key paced input
- * (expect(1)-style burst input gets bundled as a bracketed paste — the failure mode this driver
- * exists to avoid). Test-only; lives in a dedicated vitest project (*.ptytest.ts).
+ * a real pseudo-terminal so Ink renders exactly as in a user terminal. Test-only; lives in a
+ * dedicated vitest project (*.ptytest.ts).
  */
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-import { PTY_TIME_FACTOR, spawnPty } from './spawn-pty.js';
+import { spawnPty } from './spawn-pty.js';
 import { fixtureProductEnvironment } from './isolated-home.js';
 
 import type { IPtyRunSession } from './spawn-pty.js';
@@ -18,30 +17,31 @@ import type { IPtyRunSession } from './spawn-pty.js';
 const REPO_ROOT = resolve(__dirname, '../../../../..');
 const AGENT_BIN = join(REPO_ROOT, 'packages/agent-cli/bin/agent.cjs');
 
-/** How long the screen must stay unchanged to count as settled, and the most a wait for that may take. */
-const SETTLE_QUIET_MS = 300;
-const SETTLE_MAX_MS = 5_000;
+/**
+ * The composer, empty and taking keys. It is not drawn while the app starts or while a dialog has the
+ * keys, so after either it says that what is typed now reaches the composer.
+ */
+export const PROMPT = /Type a message or \/help/;
+
+/** `answer`, and the composer drawn again below it: the step is over and the next can be typed. */
+export function thenPrompt(answer: RegExp): RegExp {
+  return new RegExp(`(?:${answer.source})[\\s\\S]*${PROMPT.source}`, answer.flags);
+}
 
 /**
- * Waits until the screen has stayed unchanged for a short while, for a test that drives `spawnPty`
- * itself and wants a settled screen before it types. Best effort: a screen that keeps changing ends
- * the wait at the cap.
+ * The Escape key. Alone it becomes a key only once nothing has followed it, so send it with `press`,
+ * which keeps the next key back until the terminal shows what Escape did.
  */
-export async function waitForQuietOutput(
-  session: Pick<IPtyRunSession, 'outputOffset'>,
-): Promise<void> {
-  const quietMs = SETTLE_QUIET_MS * PTY_TIME_FACTOR;
-  const deadline = Date.now() + SETTLE_MAX_MS * PTY_TIME_FACTOR;
-  let seen = session.outputOffset();
-  let quietSince = Date.now();
-  while (Date.now() < deadline && Date.now() - quietSince < quietMs) {
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    const now = session.outputOffset();
-    if (now !== seen) {
-      seen = now;
-      quietSince = Date.now();
-    }
-  }
+export const ESCAPE = '\x1b';
+
+/** What the app writes before and after every frame. */
+export const FRAME_START = '\x1b[?2026h';
+export const FRAME_END = '\x1b[?2026l';
+
+/** The frames of a raw transcript that have arrived whole. */
+export function completeFrames(raw: string): string[] {
+  const ended = raw.split(FRAME_END).slice(0, -1);
+  return ended.map((written) => written.slice(written.lastIndexOf(FRAME_START)));
 }
 
 /**
@@ -57,8 +57,8 @@ export async function grantWorkspaceTrust(cwd: string, env: NodeJS.ProcessEnv): 
   });
   try {
     await session.waitFor('Trust this exact folder? [y/N]');
-    await session.sendKeys('y');
-    await session.pressEnter();
+    // Line input echoes what is typed, right behind the question.
+    await session.submit('y', 'y');
     const code = await session.expectExit();
     if (code !== 0) throw new Error(`trust --yes exited ${code}\n${session.snapshot()}`);
   } finally {
@@ -69,7 +69,7 @@ export async function grantWorkspaceTrust(cwd: string, env: NodeJS.ProcessEnv): 
 /**
  * Signal the PTY child and await its ACTUAL exit before the caller removes the project dir.
  * `dispose()` sends SIGTERM (then SIGKILL after the grace window) but returns synchronously;
- * `expectExit()` resolves once the child has exited and **throws** if it has not within the timeout.
+ * `expectExit()` resolves once the child has exited and **throws** if it never does.
  * Awaiting this closes the race where a dying child writes under the selected state root between
  * `rmSync`'s readdir and rmdir. A child that refuses to die fails the test loudly — the exit is awaited
  * at the source, never masked by a removal fallback.
@@ -77,50 +77,19 @@ export async function grantWorkspaceTrust(cwd: string, env: NodeJS.ProcessEnv): 
  */
 export async function killAndAwaitExit(
   session: Pick<IPtyRunSession, 'dispose' | 'expectExit'>,
-  timeoutMs?: number,
 ): Promise<void> {
   session.dispose();
-  await session.expectExit(timeoutMs);
+  await session.expectExit();
 }
 
-/**
- * Driving session for a built-CLI PTY run. Mirrors the historical `spawnTui` surface (kept for the
- * existing `*.ptytest.ts` suites) on top of the shared `IPtyRunSession`.
- */
-export interface IPtySession {
-  sendKeys(text: string, perKeyDelayMs?: number): Promise<void>;
-  pressEnter(): Promise<void>;
-  /** Send a raw Escape keystroke (cancels a pending Ink prompt). */
-  pressEscape(): void;
+/** Driving session for a built-CLI PTY run. */
+export interface IPtySession extends IPtyRunSession {
   /**
-   * Write bytes verbatim, with no per-character pacing. An escape SEQUENCE must come this way:
-   * `sendKeys` paces character by character, so `\x1b[B` arrives as a lone Escape — which an
-   * overlay reads as "cancel" — followed by the literal text `[B` typed into the composer.
+   * Teardown that awaits ACTUAL child exit ({@link killAndAwaitExit}). Await this before removing the
+   * project dir, so the dying child cannot write under the selected state root between `rmSync`'s
+   * readdir and rmdir.
    */
-  writeRaw(data: string): void;
-  waitFor(pattern: RegExp, timeoutMs?: number): Promise<void>;
-  /**
-   * Mark for `waitForSince`/`snapshotSince`. `snapshot()` is a CUMULATIVE transcript (old frames +
-   * the echo of your own typed input included) — take a mark before acting and assert on what
-   * arrived after it, or a pattern can match stale frames / your own prompt text.
-   */
-  outputOffset(): number;
-  /** Like `waitFor`, but only matches output that arrived after the `since` mark. */
-  waitForSince(since: number, pattern: RegExp, timeoutMs?: number): Promise<void>;
-  /** ANSI-stripped output that arrived after the `since` mark. */
-  snapshotSince(since: number): string;
-  snapshot(): string;
-  /** Raw (un-stripped) cumulative output — for cursor/escape-sequence assertions. */
-  raw(): string;
-  expectExit(timeoutMs?: number): Promise<number>;
-  kill(): void;
-  /**
-   * Teardown that awaits ACTUAL child exit: signals the PTY child (`kill()`/`dispose()`) then awaits
-   * `expectExit`, which resolves once the child has exited and **throws** if it has not within the
-   * timeout (default ≥ the SIGTERM→SIGKILL grace). Await this before removing the project dir so the
-   * dying child cannot write under the selected state root between `rmSync`'s readdir and rmdir.
-   */
-  disposeAsync(timeoutMs?: number): Promise<void>;
+  disposeAsync(): Promise<void>;
 }
 
 export interface ISpawnTuiOptions {
@@ -138,6 +107,14 @@ export interface ISpawnTuiOptions {
    * explicit — real provider keys are never inherited into PTY runs.
    */
   env?: Readonly<Record<string, string>>;
+}
+
+/** Leave with `/exit`, answering its question with the Yes it opens on. */
+export async function exitTui(session: IPtySession): Promise<number> {
+  const asked = await session.submit('/exit');
+  await session.waitForSince(asked, /Exit the session\?[\s\S]*> Yes/);
+  session.write('\r');
+  return session.expectExit();
 }
 
 export function writeTuiProviderSettings(projectDir: string): void {
@@ -166,11 +143,12 @@ export function spawnTui(options: ISpawnTuiOptions): IPtySession {
   // user message — with a replay/scripted provider that call silently CONSUMES the next recorded
   // response and desyncs the fixture (lesson 2026-07-02). Tests that assert naming pass their own.
   const args = options.args ?? [];
-  const defaultedArgs = args.includes('--name') ? args : [...args, '--name', 'pty-fixture'];
+  const namedArgs = args.includes('--name') ? args : [...args, '--name', 'pty-fixture'];
 
   const session: IPtyRunSession = spawnPty({
     command: process.execPath,
-    args: [AGENT_BIN, ...defaultedArgs],
+    // The update check asks the npm registry, whose answer is not the code under test.
+    args: [AGENT_BIN, ...namedArgs, '--disable-update-check'],
     cwd: options.projectDir,
     env: {
       PATH: process.env['PATH'] ?? '',
@@ -184,20 +162,5 @@ export function spawnTui(options: ISpawnTuiOptions): IPtySession {
     ...(options.rows !== undefined ? { rows: options.rows } : {}),
   });
 
-  return {
-    sendKeys: (text, perKeyDelayMs): Promise<void> => session.sendKeys(text, perKeyDelayMs),
-    pressEnter: (): Promise<void> => session.pressEnter(),
-    pressEscape: (): void => session.write('\x1b'),
-    writeRaw: (data): void => session.write(data),
-    waitFor: (pattern, timeoutMs): Promise<void> => session.waitFor(pattern, timeoutMs),
-    outputOffset: (): number => session.outputOffset(),
-    waitForSince: (since, pattern, timeoutMs): Promise<void> =>
-      session.waitForSince(since, pattern, timeoutMs),
-    snapshotSince: (since): string => session.snapshotSince(since),
-    snapshot: (): string => session.snapshot(),
-    raw: (): string => session.raw(),
-    expectExit: (timeoutMs): Promise<number> => session.expectExit(timeoutMs),
-    kill: (): void => session.dispose(),
-    disposeAsync: (timeoutMs): Promise<void> => killAndAwaitExit(session, timeoutMs),
-  };
+  return { ...session, disposeAsync: () => killAndAwaitExit(session) };
 }

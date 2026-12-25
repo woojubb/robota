@@ -15,15 +15,13 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { spawnTui, writeTuiProviderSettings } from './pty-driver.js';
+import { spawnTui, thenPrompt, writeTuiProviderSettings } from './pty-driver.js';
 
 import type { IPtySession } from './pty-driver.js';
 
 const SESSION_ID = 'transcript-in-scrollback';
 const TURNS = 60; // 120 messages: 60 user prompts and 60 assistant replies
-const PROMPT_WAIT_MS = 30_000;
 const FIXTURE_YEAR = 2026;
-const CASE_TIMEOUT_MS = 90_000;
 
 function messageText(index: number, role: 'user' | 'assistant'): string {
   return role === 'user'
@@ -92,34 +90,29 @@ describe('the resumed transcript lives in native scrollback', () => {
     rmSync(projectDir, { recursive: true, force: true });
   });
 
-  it(
-    'every one of 120 restored messages is in the terminal output with no key pressed, and no alternate screen',
-    async () => {
-      session = spawnTui({
-        projectDir,
-        homeDir: join(projectDir, 'home'),
-        rows: 16,
-        args: ['--resume', SESSION_ID, '--name', 'transcript-fixture'],
-      });
-      // The prompt may be drawn before the restored messages, so wait for one drawn below the last.
-      const lastThenPrompt = `${messageText(TURNS, 'assistant')}[\\s\\S]*Type a message`;
-      await session.waitFor(new RegExp(lastThenPrompt), PROMPT_WAIT_MS);
+  it('every one of 120 restored messages is in the terminal output with no key pressed, and no alternate screen', async () => {
+    session = spawnTui({
+      projectDir,
+      homeDir: join(projectDir, 'home'),
+      rows: 16,
+      args: ['--resume', SESSION_ID, '--name', 'transcript-fixture'],
+    });
+    // The prompt may be drawn before the restored messages, so wait for one drawn below the last.
+    await session.waitFor(thenPrompt(new RegExp(messageText(TURNS, 'assistant'))));
 
-      const snapshot = session.snapshot();
-      const missing: string[] = [];
-      for (let index = 1; index <= TURNS; index += 1) {
-        for (const role of ['user', 'assistant'] as const) {
-          if (!snapshot.includes(messageText(index, role))) missing.push(messageText(index, role));
-        }
+    const snapshot = session.snapshot();
+    const missing: string[] = [];
+    for (let index = 1; index <= TURNS; index += 1) {
+      for (const role of ['user', 'assistant'] as const) {
+        if (!snapshot.includes(messageText(index, role))) missing.push(messageText(index, role));
       }
-      expect(missing).toEqual([]);
-      // The transcript is above the live region: the input is pinned below the last message.
-      expect(snapshot.lastIndexOf('Type a message')).toBeGreaterThan(
-        snapshot.indexOf(messageText(TURNS, 'assistant')),
-      );
-      // The alternate screen has no scrollback; the TUI never enters it.
-      expect(session.raw()).not.toContain('\x1b[?1049h');
-    },
-    CASE_TIMEOUT_MS,
-  );
+    }
+    expect(missing).toEqual([]);
+    // The transcript is above the live region: the input is pinned below the last message.
+    expect(snapshot.lastIndexOf('Type a message')).toBeGreaterThan(
+      snapshot.indexOf(messageText(TURNS, 'assistant')),
+    );
+    // The alternate screen has no scrollback; the TUI never enters it.
+    expect(session.raw()).not.toContain('\x1b[?1049h');
+  });
 });

@@ -13,9 +13,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, it } from 'vitest';
 
-import { spawnTui, writeTuiProviderSettings } from './pty-driver.js';
+import { PROMPT, spawnTui, thenPrompt, writeTuiProviderSettings } from './pty-driver.js';
 
 import type { IPtySession } from './pty-driver.js';
 
@@ -49,24 +49,16 @@ describe('AskUserQuestion dialog through the real binary', () => {
       args: ['--session-log', FIXTURE, '--name', 'ask-fixture'],
     });
 
-    await session.waitFor(/Type a message or \/help/);
+    await session.waitFor(PROMPT);
 
     // Trigger the replayed turn: assistant calls AskUserQuestion.
-    await session.sendKeys('go');
-    await session.pressEnter();
+    const asked = await session.submit('go');
 
     // The dialog renders the model's question with its options while the turn is running.
-    await session.waitFor(/PICK_A_COLOR/, 20_000);
-    const dialog = session.snapshot();
-    expect(dialog).toContain('Red');
-    expect(dialog).toContain('Blue');
+    await session.waitForSince(asked, /PICK_A_COLOR\W+> Red\W+Blue[\s\S]*Enter Select/);
 
     // Enter picks the highlighted first option (Red) → the tool result resolves → the replayed
-    // follow-up assistant text renders (the turn continued with the user's answer).
-    await session.pressEnter();
-    await session.waitFor(/FINAL_AFTER_ANSWER/, 20_000);
-
-    // Back to the idle prompt after the turn.
-    await session.waitFor(/Type a message or \/help/, 20_000);
-  }, 60_000);
+    // follow-up assistant text renders (the turn continued with the user's answer), above the prompt.
+    await session.press('\r', thenPrompt(/FINAL_AFTER_ANSWER/));
+  });
 });

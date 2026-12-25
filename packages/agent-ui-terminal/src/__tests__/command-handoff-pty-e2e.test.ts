@@ -15,17 +15,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { waitForFixtureEvent } from './pty/fixture-events.js';
 import { createPtyEnv } from './pty/isolated-home.js';
-import { PTY_TIME_FACTOR, spawnPtyFixture } from './pty/spawn-pty.js';
+import { spawnPtyFixture } from './pty/spawn-pty.js';
 
 import type { IPtyRunSession } from './pty/spawn-pty.js';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/command-handoff-driver.tsx', import.meta.url));
 const FAKE_EDITOR = fileURLToPath(new URL('./fixtures/fake-editor.cjs', import.meta.url));
 const PACKAGE_DIR = fileURLToPath(new URL('../..', import.meta.url));
-/** One wait per phase, as it would be on a developer machine; the harness scales it for the host. */
-const PHASE_TIMEOUT_MS = 10_000;
-/** Six waits in sequence: a stuck phase must report its own timeout, with the events, before this fires. */
-const TEST_TIMEOUT_MS = PHASE_TIMEOUT_MS * 6 * PTY_TIME_FACTOR;
 
 const tempDirs: string[] = [];
 const sessions: IPtyRunSession[] = [];
@@ -59,9 +55,9 @@ async function typeIntoChildAndResume(
 ): Promise<void> {
   await waitForFixtureEvent(session, resultPath, 'READY canHandoff=true');
   // The child says so on the terminal it now owns, where nothing redraws over it.
-  await session.waitFor(childReady, PHASE_TIMEOUT_MS);
-  await session.sendKeys(text, 10);
-  session.write('\r');
+  await session.waitFor(childReady);
+  // The child reads whole lines, so it does not matter how the line is cut on its way there.
+  session.write(`${text}\r`);
   await waitForFixtureEvent(session, resultPath, 'CMD_DONE');
   await waitForFixtureEvent(session, resultPath, 'INPUT_READY 2');
   session.write('r');
@@ -69,54 +65,46 @@ async function typeIntoChildAndResume(
 }
 
 describe('command handoff PTY E2E', () => {
-  it(
-    '/shell runs a one-shot command on the real terminal and returns its exit code',
-    async () => {
-      const dir = realpathSync(mkdtempSync(join(tmpdir(), 'agent-test-shell-pty-')));
-      tempDirs.push(dir);
-      const outputPath = join(dir, 'result.json');
-      const session = spawnPtyFixture(FIXTURE, {
-        argv: ['shell', outputPath],
-        cwd: PACKAGE_DIR,
-        // Isolated HOME — the subshell must not read the developer's `~` (a real
-        // shell rc there would otherwise change what the handoff child does).
-        env: createPtyEnv(),
-      });
-      sessions.push(session);
+  it('/shell runs a one-shot command on the real terminal and returns its exit code', async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'agent-test-shell-pty-')));
+    tempDirs.push(dir);
+    const outputPath = join(dir, 'result.json');
+    const session = spawnPtyFixture(FIXTURE, {
+      argv: ['shell', outputPath],
+      cwd: PACKAGE_DIR,
+      // Isolated HOME — the subshell must not read the developer's `~` (a real
+      // shell rc there would otherwise change what the handoff child does).
+      env: createPtyEnv(),
+    });
+    sessions.push(session);
 
-      await typeIntoChildAndResume(session, outputPath, 'SHELL_GOT_READY', 'shell-input');
-      expect(await session.expectExit(PHASE_TIMEOUT_MS)).toBe(0);
+    await typeIntoChildAndResume(session, outputPath, 'SHELL_GOT_READY', 'shell-input');
+    expect(await session.expectExit()).toBe(0);
 
-      expect(session.snapshot()).toContain('SHELL_GOT:[shell-input]');
-      const result = readResult(outputPath);
-      expect(result.success).toBe(true);
-      expect(result.exitCode).toBe(0);
-    },
-    TEST_TIMEOUT_MS,
-  );
+    expect(session.snapshot()).toContain('SHELL_GOT:[shell-input]');
+    const result = readResult(outputPath);
+    expect(result.success).toBe(true);
+    expect(result.exitCode).toBe(0);
+  });
 
-  it(
-    '/editor opens $EDITOR on the real terminal and round-trips the composed text',
-    async () => {
-      const dir = realpathSync(mkdtempSync(join(tmpdir(), 'agent-test-editor-pty-')));
-      tempDirs.push(dir);
-      const outputPath = join(dir, 'result.json');
-      const session = spawnPtyFixture(FIXTURE, {
-        argv: ['editor', outputPath],
-        cwd: PACKAGE_DIR,
-        // Isolated HOME — only the EDITOR override comes from the test, so a real
-        // `~/.selected_editor` (or similar) on the host cannot influence the assertion.
-        env: createPtyEnv({ EDITOR: `node ${FAKE_EDITOR}` }),
-      });
-      sessions.push(session);
+  it('/editor opens $EDITOR on the real terminal and round-trips the composed text', async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'agent-test-editor-pty-')));
+    tempDirs.push(dir);
+    const outputPath = join(dir, 'result.json');
+    const session = spawnPtyFixture(FIXTURE, {
+      argv: ['editor', outputPath],
+      cwd: PACKAGE_DIR,
+      // Isolated HOME — only the EDITOR override comes from the test, so a real
+      // `~/.selected_editor` (or similar) on the host cannot influence the assertion.
+      env: createPtyEnv({ EDITOR: `node ${FAKE_EDITOR}` }),
+    });
+    sessions.push(session);
 
-      await typeIntoChildAndResume(session, outputPath, 'EDITOR_READY', 'composed-in-editor');
-      expect(await session.expectExit(PHASE_TIMEOUT_MS)).toBe(0);
+    await typeIntoChildAndResume(session, outputPath, 'EDITOR_READY', 'composed-in-editor');
+    expect(await session.expectExit()).toBe(0);
 
-      const result = readResult(outputPath);
-      expect(result.success).toBe(true);
-      expect(result.message).toBe('composed-in-editor');
-    },
-    TEST_TIMEOUT_MS,
-  );
+    const result = readResult(outputPath);
+    expect(result.success).toBe(true);
+    expect(result.message).toBe('composed-in-editor');
+  });
 });

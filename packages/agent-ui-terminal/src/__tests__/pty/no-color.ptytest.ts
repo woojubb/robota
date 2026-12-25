@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { spawnTui, writeTuiProviderSettings } from './pty-driver.js';
+import { PROMPT, spawnTui, thenPrompt, writeTuiProviderSettings } from './pty-driver.js';
 import { DARK_THEME } from '../../theme/built-in-themes.js';
 import { background, foreground } from '../../theme/index.js';
 
@@ -78,22 +78,16 @@ describe('color/motion through the real binary', () => {
       env: { NO_COLOR: '1' },
     });
 
-    await session.waitFor(/Type a message or \/help/);
-    await session.sendKeys('hello');
-    await session.pressEnter();
+    await session.waitFor(PROMPT);
+    const sent = await session.submit('hello');
 
     // The replayed turn completes and the output stays legible (content + labels present).
-    await session.waitFor(/REPLAYED_ANSWER_42/, 20_000);
-    await session.waitFor(/Type a message or \/help/, 20_000);
-
-    const stripped = session.snapshot();
-    expect(stripped).toContain('You:');
-    expect(stripped).toContain('REPLAYED_ANSWER_42');
+    await session.waitForSince(sent, thenPrompt(/You:[\s\S]*REPLAYED_ANSWER_42/));
 
     // Zero SGR color sequences in the ENTIRE raw transcript — which also proves the
     // waiting-state (WaveText) frames carried zero color churn under NO_COLOR.
     expect(sgrColorParams(session.raw())).toEqual([]);
-  }, 60_000);
+  });
 
   it('S2: color on → tool summary uses the themes status color, labels use accent, diff uses the themes pairs', async () => {
     session = spawnTui({
@@ -102,27 +96,22 @@ describe('color/motion through the real binary', () => {
       args: ['--session-log', COLORS_FIXTURE],
     });
 
-    await session.waitFor(/Type a message or \/help/);
-    await session.sendKeys('go');
-    await session.pressEnter();
+    await session.waitFor(PROMPT);
+    const sent = await session.submit('go');
 
     // The replayed Shell call needs approval in default permission mode → allow it.
-    await session.waitFor(/Permission Required/, 20_000);
     // Its keys answer once it is armed, which the selection cursor shows.
-    await session.waitFor(/> Allow \[y\]/, 10_000);
-    await session.sendKeys('y');
+    await session.waitForSince(sent, /Permission Required[\s\S]*> Allow \[y\]/);
 
     // The turn continues: the second replayed response carries the markdown diff block,
-    // and the persisted tool summary lands at turn end.
-    await session.waitFor(/DIFF_DONE/, 20_000);
-    await session.waitFor(/✓ Shell/, 10_000);
+    // and the persisted tool summary lands at turn end, above it.
+    await session.press('y', thenPrompt(/✓ Shell[\s\S]*DIFF_DONE/));
 
     const stripped = session.snapshot();
     const raw = session.raw();
 
     // Persisted tool summary: SSOT glyph + the theme's status colour (success → green, ESC[32m)
     // rendered by the unified MessageList path (STATUS_SYMBOL + statusGlyphColor).
-    expect(stripped).toContain('✓ Shell');
     // eslint-disable-next-line no-control-regex -- asserting on raw SGR escape bytes by design
     expect(raw).toMatch(/\x1b\[32m[^\x1b]*✓ Shell/);
 
@@ -136,5 +125,5 @@ describe('color/motion through the real binary', () => {
     const addedForeground = foreground(DARK_THEME.markdown.diffAdded)('x').split('x')[0];
     expect(raw).toContain(`${addedBackground}${addedForeground}`);
     expect(stripped).toContain('+ added line');
-  }, 60_000);
+  });
 });

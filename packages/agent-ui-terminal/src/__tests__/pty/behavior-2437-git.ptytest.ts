@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { grantWorkspaceTrust, spawnTui } from './pty-driver.js';
+import { exitTui, grantWorkspaceTrust, PROMPT, spawnTui, thenPrompt } from './pty-driver.js';
 import { createPtyEnv } from './isolated-home.js';
 
 import type { IPtySession } from './pty-driver.js';
@@ -22,8 +22,6 @@ import type { IPtySession } from './pty-driver.js';
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../..');
 const AGENT_BIN = join(REPO_ROOT, 'packages/agent-cli/bin/agent.cjs');
 
-const WAIT_MS = 20_000;
-const CASE_TIMEOUT_MS = 120_000;
 const DOWN = '\x1b[B';
 const UP = '\x1b[A';
 
@@ -109,12 +107,21 @@ function porcelain(fixture: IFixture): string[] {
     .filter((line) => line.length > 0);
 }
 
-/** Type a slash command, press Enter, and return the transcript offset taken BEFORE typing. */
-async function run(session: IPtySession, command: string): Promise<number> {
-  const since = session.outputOffset();
-  await session.sendKeys(command);
-  await session.pressEnter();
-  return since;
+/** Run a slash command until `answer` is on the terminal above an empty prompt; returns what it drew. */
+async function run(session: IPtySession, command: string, answer: RegExp): Promise<string> {
+  const since = await session.submit(command);
+  await session.waitForSince(since, thenPrompt(answer));
+  return session.snapshotSince(since);
+}
+
+/** Run `/git commit <message>` until its question is on the terminal; returns the dialog as drawn. */
+async function askToCommit(session: IPtySession, message: string): Promise<string> {
+  const since = await session.submit(`/git commit ${message}`);
+  await session.waitForSince(
+    since,
+    /Commit 1 staged file\(s\)\?[\s\S]*> (?:Yes|No)[\s\S]*Enter Select/,
+  );
+  return session.snapshotSince(since);
 }
 
 /** The confirmation's current highlight, from the newest `> Yes` / `> No` in the transcript. */
@@ -129,26 +136,18 @@ function currentHighlight(session: IPtySession): string | undefined {
  */
 async function highlightOption(session: IPtySession, label: 'Yes' | 'No'): Promise<void> {
   if (currentHighlight(session) === label) return;
-  const since = session.outputOffset();
-  session.writeRaw(label === 'No' ? DOWN : UP);
-  await session.waitForSince(since, new RegExp(`> ${label}\\b`), WAIT_MS);
+  await session.press(label === 'No' ? DOWN : UP, new RegExp(`> ${label}\\b`));
 }
 
 /** Scenario 1's read steps: /help lists /git, /status stays unclaimed, /git status reads the fixture. */
 async function expectReadSteps(session: IPtySession): Promise<void> {
-  let since = await run(session, '/help');
-  await session.waitForSince(since, /\/git/, WAIT_MS);
-  await session.waitForSince(since, /Type a message or \/help/, WAIT_MS);
-  expect(session.snapshotSince(since)).toMatch(/\/git\b/);
+  await run(session, '/help', /Available commands:[\s\S]*\(\/git\)/);
 
   // The autocomplete popup runs its highlighted entry on Enter — `/status` alone would execute
-  // `/statusline`. A trailing space closes the popup, so the literal `/status` is what submits.
-  since = await run(session, '/status ');
-  await session.waitForSince(since, /Unknown command "\/status"/, WAIT_MS);
+  // `/statusline`. An argument closes the popup, so the literal `/status` is what submits.
+  await run(session, '/status now', /Unknown command "\/status"/);
 
-  since = await run(session, '/git status');
-  await session.waitForSince(since, /untracked \(1\): scratch\.log/, WAIT_MS);
-  const status = session.snapshotSince(since);
+  const status = await run(session, '/git status', /untracked \(1\): scratch\.log/);
   expect(status).toContain('On branch main');
   expect(status).toMatch(/staged \(1\): greeting\.txt/);
   expect(status).toMatch(/unstaged \(1\): notes\.txt/);
@@ -156,31 +155,24 @@ async function expectReadSteps(session: IPtySession): Promise<void> {
 
 /** Scenario 1's diff forms: each reads the fixture, none changes it. */
 async function expectDiffForms(session: IPtySession, fixture: IFixture): Promise<void> {
-  let since = await run(session, '/git diff');
-  await session.waitForSince(since, /\+note two/, WAIT_MS);
-  expect(session.snapshotSince(since)).not.toContain('+hello world');
+  const unstaged = await run(session, '/git diff', /\+note two/);
+  expect(unstaged).not.toContain('+hello world');
 
-  since = await run(session, '/git diff --staged');
-  await session.waitForSince(since, /\+hello world/, WAIT_MS);
-  expect(session.snapshotSince(since)).not.toContain('+note two');
+  const staged = await run(session, '/git diff --staged', /\+hello world/);
+  expect(staged).not.toContain('+note two');
 
-  since = await run(session, '/git diff -- notes.txt');
-  await session.waitForSince(since, /\+note two/, WAIT_MS);
-  expect(session.snapshotSince(since)).not.toMatch(/diff --git a\/greeting/);
+  const onePath = await run(session, '/git diff -- notes.txt', /\+note two/);
+  expect(onePath).not.toMatch(/diff --git a\/greeting/);
 
-  since = await run(session, '/git diff HEAD~1');
-  await session.waitForSince(since, /Unknown revision: HEAD~1/, WAIT_MS);
-  expect(session.snapshotSince(since)).not.toContain('diff --git');
+  const noParent = await run(session, '/git diff HEAD~1', /Unknown revision: HEAD~1/);
+  expect(noParent).not.toContain('diff --git');
 
-  since = await run(session, '/git diff nosuchrev');
-  await session.waitForSince(since, /Unknown revision: nosuchrev/, WAIT_MS);
-  expect(session.snapshotSince(since)).not.toContain('diff --git');
+  const noRevision = await run(session, '/git diff nosuchrev', /Unknown revision: nosuchrev/);
+  expect(noRevision).not.toContain('diff --git');
 
   // A short relative path: a long token wraps in the PTY and splits the line under test.
   const outputPath = join(fixture.repo, 'x');
-  since = await run(session, '/git diff --output=x');
-  await session.waitForSince(since, /is not accepted/, WAIT_MS);
-  const usage = session.snapshotSince(since);
+  const usage = await run(session, '/git diff --output=x', /is not accepted/);
   for (const form of ['--staged', '<rev>', '<a>..<b>', '-- <path>']) expect(usage).toContain(form);
   expect(usage).not.toContain('diff --git');
   expect(existsSync(outputPath)).toBe(false);
@@ -188,9 +180,7 @@ async function expectDiffForms(session: IPtySession, fixture: IFixture): Promise
 
 /** Scenario 2, step 1: a MUST-rule violation is refused before any dialog. */
 async function expectSubjectRefusal(session: IPtySession, fixture: IFixture): Promise<void> {
-  const since = await run(session, '/git commit add greeting');
-  await session.waitForSince(since, /Commit refused/, WAIT_MS);
-  const refusal = session.snapshotSince(since);
+  const refusal = await run(session, '/git commit add greeting', /Commit refused/);
   expect(refusal).toContain('`: `');
   expect(refusal).not.toContain('staged file(s)?');
   expect(commitCount(fixture)).toBe(1);
@@ -198,45 +188,31 @@ async function expectSubjectRefusal(session: IPtySession, fixture: IFixture): Pr
 
 /** Scenario 2, step 2: the confirmation lists exactly the staged file; No commits nothing. */
 async function expectCancelOnNo(session: IPtySession, fixture: IFixture): Promise<void> {
-  const since = await run(session, '/git commit feat: add greeting');
-  await session.waitForSince(since, /Commit 1 staged file\(s\)\?/, WAIT_MS);
-  const dialog = session.snapshotSince(since);
+  const dialog = await askToCommit(session, 'feat: add greeting');
   expect(dialog).toContain('Message: feat: add greeting');
   expect(dialog).toContain('M greeting.txt');
   expect(dialog).not.toContain('notes.txt');
   expect(dialog).not.toContain('scratch.log');
   await highlightOption(session, 'No');
-  await session.pressEnter();
-  await session.waitForSince(since, /Commit cancelled\./, WAIT_MS);
+  await session.press('\r', thenPrompt(/Commit cancelled\./));
   expect(commitCount(fixture)).toBe(1);
 }
 
 /** Scenario 2, step 3: outer quotes stripped; Yes commits with the short hash reported. */
 async function expectCommitOnYes(session: IPtySession): Promise<void> {
-  const since = await run(session, '/git commit "feat: add greeting"');
-  await session.waitForSince(since, /Commit 1 staged file\(s\)\?/, WAIT_MS);
-  const quoted = session.snapshotSince(since);
+  const quoted = await askToCommit(session, '"feat: add greeting"');
   expect(quoted).toContain('Message: feat: add greeting');
   expect(quoted).not.toContain('Message: "feat: add greeting"');
   expect(quoted).toContain('M greeting.txt');
   await highlightOption(session, 'Yes');
-  await session.pressEnter();
-  await session.waitForSince(since, /Committed: \[main [0-9a-f]{7}\] feat: add greeting/, WAIT_MS);
+  await session.press('\r', thenPrompt(/Committed: \[main [0-9a-f]{7}\] feat: add greeting/));
 }
 
 /** The fixture repository is not trusted, so the TUI asks first; these scenarios run Restricted. */
 async function startRestricted(session: IPtySession): Promise<void> {
-  await session.waitFor(/Trust this folder\? \[y\/N\]/, WAIT_MS);
-  await session.sendKeys('n');
-  await session.pressEnter();
-  await session.waitFor(/Type a message or \/help/, WAIT_MS);
-}
-
-async function exitTui(session: IPtySession): Promise<number> {
-  await run(session, '/exit');
-  await session.waitFor(/Exit the session\?/, WAIT_MS);
-  await session.pressEnter();
-  return session.expectExit(WAIT_MS);
+  await session.waitFor(/Trust this folder\? \[y\/N\]/);
+  await session.submit('n', 'n');
+  await session.waitFor(PROMPT);
 }
 
 describe('/git through the real binary', () => {
@@ -254,92 +230,75 @@ describe('/git through the real binary', () => {
     fixture = undefined;
   });
 
-  it(
-    'Scenario 1: /help lists /git, /status stays unclaimed, status and every diff form read the fixture',
-    async () => {
-      fixture = makeFixture(true);
-      session = spawnTui({ projectDir: fixture.repo, homeDir: fixture.home });
-      await startRestricted(session);
-      await session.waitFor(/Idle/, WAIT_MS);
+  it('Scenario 1: /help lists /git, /status stays unclaimed, status and every diff form read the fixture', async () => {
+    fixture = makeFixture(true);
+    session = spawnTui({ projectDir: fixture.repo, homeDir: fixture.home });
+    await startRestricted(session);
 
-      await expectReadSteps(session);
+    await expectReadSteps(session);
 
-      await expectDiffForms(session, fixture);
+    await expectDiffForms(session, fixture);
 
-      expect(await exitTui(session)).toBe(0);
-      expect(commitCount(fixture)).toBe(1);
-      expect(porcelain(fixture).sort()).toEqual(
-        ['M  greeting.txt', ' M notes.txt', '?? scratch.log'].sort(),
-      );
-    },
-    CASE_TIMEOUT_MS,
-  );
+    expect(await exitTui(session)).toBe(0);
+    expect(commitCount(fixture)).toBe(1);
+    expect(porcelain(fixture).sort()).toEqual(
+      ['M  greeting.txt', ' M notes.txt', '?? scratch.log'].sort(),
+    );
+  });
 
-  it(
-    'Scenario 2: /git commit refuses a bad subject, commits nothing on No, and on Yes commits exactly the staged file',
-    async () => {
-      fixture = makeFixture(true);
-      session = spawnTui({ projectDir: fixture.repo, homeDir: fixture.home });
-      await startRestricted(session);
-      await session.waitFor(/Idle/, WAIT_MS);
+  it('Scenario 2: /git commit refuses a bad subject, commits nothing on No, and on Yes commits exactly the staged file', async () => {
+    fixture = makeFixture(true);
+    session = spawnTui({ projectDir: fixture.repo, homeDir: fixture.home });
+    await startRestricted(session);
 
-      await expectSubjectRefusal(session, fixture);
-      await expectCancelOnNo(session, fixture);
-      await expectCommitOnYes(session);
+    await expectSubjectRefusal(session, fixture);
+    await expectCancelOnNo(session, fixture);
+    await expectCommitOnYes(session);
 
-      expect(await exitTui(session)).toBe(0);
-      expect(commitCount(fixture)).toBe(2);
-      expect(git(fixture, 'log', '-1', '--format=%s').trim()).toBe('feat: add greeting');
-      const stat = git(fixture, 'show', '--stat', '--format=%s', 'HEAD');
-      expect(stat).toContain('greeting.txt');
-      expect(stat).toContain('1 file changed');
-      expect(stat).not.toContain('notes.txt');
-      expect(porcelain(fixture).sort()).toEqual([' M notes.txt', '?? scratch.log'].sort());
-    },
-    CASE_TIMEOUT_MS,
-  );
+    expect(await exitTui(session)).toBe(0);
+    expect(commitCount(fixture)).toBe(2);
+    expect(git(fixture, 'log', '-1', '--format=%s').trim()).toBe('feat: add greeting');
+    const stat = git(fixture, 'show', '--stat', '--format=%s', 'HEAD');
+    expect(stat).toContain('greeting.txt');
+    expect(stat).toContain('1 file changed');
+    expect(stat).not.toContain('notes.txt');
+    expect(porcelain(fixture).sort()).toEqual([' M notes.txt', '?? scratch.log'].sort());
+  });
 
-  it(
-    'Scenario 3: with nothing staged, /git commit prints guidance with the counts and commits nothing',
-    async () => {
-      fixture = makeFixture(false);
-      session = spawnTui({ projectDir: fixture.repo, homeDir: fixture.home });
-      await startRestricted(session);
-      await session.waitFor(/Idle/, WAIT_MS);
+  it('Scenario 3: with nothing staged, /git commit prints guidance with the counts and commits nothing', async () => {
+    fixture = makeFixture(false);
+    session = spawnTui({ projectDir: fixture.repo, homeDir: fixture.home });
+    await startRestricted(session);
 
-      const since = await run(session, '/git commit feat: nothing to commit');
-      await session.waitForSince(since, /Nothing is staged \(1 unstaged, 1 untracked\)/, WAIT_MS);
-      const guidance = session.snapshotSince(since);
-      expect(guidance).toContain('git add');
-      expect(guidance).toContain('/shell git add');
-      expect(guidance).not.toContain('staged file(s)?');
+    const guidance = await run(
+      session,
+      '/git commit feat: nothing to commit',
+      /Nothing is staged \(1 unstaged, 1 untracked\)/,
+    );
+    expect(guidance).toContain('git add');
+    expect(guidance).toContain('/shell git add');
+    expect(guidance).not.toContain('staged file(s)?');
 
-      expect(await exitTui(session)).toBe(0);
-      expect(commitCount(fixture)).toBe(1);
-      expect(porcelain(fixture).sort()).toEqual([' M notes.txt', '?? scratch.log'].sort());
-    },
-    CASE_TIMEOUT_MS,
-  );
+    expect(await exitTui(session)).toBe(0);
+    expect(commitCount(fixture)).toBe(1);
+    expect(porcelain(fixture).sort()).toEqual([' M notes.txt', '?? scratch.log'].sort());
+  });
 
-  it(
-    'Scenario 4: headless /git commit cancels (no confirmation can be asked), exits 1, commits nothing',
-    async () => {
-      fixture = makeFixture(true);
-      await grantWorkspaceTrust(fixture.repo, fixture.env);
-      const env: NodeJS.ProcessEnv = { ...fixture.env, TERM: 'dumb' };
-      const result = spawnSync(
-        process.execPath,
-        [AGENT_BIN, '-p', '/git commit feat: add greeting', '--bare', '--no-session-persistence'],
-        { cwd: fixture.repo, env, encoding: 'utf8', timeout: 60_000 },
-      );
-      const output = `${result.stdout}${result.stderr}`;
-      expect(result.status).toBe(1);
-      expect(output).toContain('cancelled');
-      expect(output).toContain('confirmation');
-      expect(output).not.toMatch(/\bYes\b/);
-      expect(commitCount(fixture)).toBe(1);
-      expect(porcelain(fixture)).toContain('M  greeting.txt');
-    },
-    CASE_TIMEOUT_MS,
-  );
+  it('Scenario 4: headless /git commit cancels (no confirmation can be asked), exits 1, commits nothing', async () => {
+    fixture = makeFixture(true);
+    await grantWorkspaceTrust(fixture.repo, fixture.env);
+    const env: NodeJS.ProcessEnv = { ...fixture.env, TERM: 'dumb' };
+    const result = spawnSync(
+      process.execPath,
+      [AGENT_BIN, '-p', '/git commit feat: add greeting', '--bare', '--no-session-persistence'],
+      { cwd: fixture.repo, env, encoding: 'utf8', timeout: 60_000 },
+    );
+    const output = `${result.stdout}${result.stderr}`;
+    expect(result.status).toBe(1);
+    expect(output).toContain('cancelled');
+    expect(output).toContain('confirmation');
+    expect(output).not.toMatch(/\bYes\b/);
+    expect(commitCount(fixture)).toBe(1);
+    expect(porcelain(fixture)).toContain('M  greeting.txt');
+  });
 });

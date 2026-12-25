@@ -12,9 +12,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, it } from 'vitest';
 
-import { spawnTui, writeTuiProviderSettings } from './pty-driver.js';
+import { PROMPT, spawnTui, thenPrompt, writeTuiProviderSettings } from './pty-driver.js';
 
 import type { IPtySession } from './pty-driver.js';
 
@@ -47,21 +47,15 @@ describe('replay conversation through the real binary', () => {
     });
 
     // Boots with the replay provider (no model key used).
-    await session.waitFor(/Type a message or \/help/);
-    await session.waitFor(/Idle/);
+    await session.waitFor(PROMPT);
 
     // Send a user message → the framework calls the provider → ReplayProvider returns the recorded
     // assistant response.
-    const sent = session.outputOffset();
-    await session.sendKeys('hello');
-    await session.pressEnter();
+    const sent = await session.submit('hello');
 
     // The reply commits to scrollback, and the input prompt re-renders below it (live region). The
     // prompt is on screen before the reply, so wait for one drawn after it once the turn has ended.
-    await session.waitForSince(sent, /REPLAYED_ANSWER_42[\s\S]*Type a message/, 20_000);
-    await session.waitForSince(sent, /REPLAYED_ANSWER_42[\s\S]*Idle/, 20_000);
-    const snap = session.snapshot();
-    expect(snap).toContain('REPLAYED_ANSWER_42');
-    expect(snap.lastIndexOf('Type a message')).toBeGreaterThan(snap.indexOf('REPLAYED_ANSWER_42'));
-  }, 60_000);
+    await session.waitForSince(sent, thenPrompt(/REPLAYED_ANSWER_42/));
+    await session.waitForSince(sent, /REPLAYED_ANSWER_42[\s\S]*Idle/);
+  });
 });

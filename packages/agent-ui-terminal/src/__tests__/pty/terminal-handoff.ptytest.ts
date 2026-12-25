@@ -16,9 +16,13 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { spawnTui, writeTuiProviderSettings } from './pty-driver.js';
+import { PROMPT, spawnTui, thenPrompt, writeTuiProviderSettings } from './pty-driver.js';
 
 import type { IPtySession } from './pty-driver.js';
+
+/** The shell works the number out, so what the child prints is never what was typed. */
+const COMMAND = '/shell echo HANDOFF_$((40+2))';
+const CHILD_OUTPUT = /HANDOFF_42/;
 
 describe('terminal handoff through the real binary', () => {
   let projectDir: string;
@@ -39,26 +43,21 @@ describe('terminal handoff through the real binary', () => {
     session = spawnTui({ projectDir, homeDir: join(projectDir, 'home') });
 
     // Boot.
-    await session.waitFor(/Type a message or \/help/);
-    await session.waitFor(/Idle/);
+    await session.waitFor(PROMPT);
 
     // Run a one-shot shell command. A user-typed command is not permission-gated (that gate is for
     // model/agent-invoked actions), so it runs directly through the handoff.
-    await session.sendKeys('/shell echo HANDOFF_REAL_OK');
-    await session.pressEnter();
+    const ran = await session.submit(COMMAND);
 
-    // The child's output appears on the real (inherited) terminal during the handoff.
-    await session.waitFor(/HANDOFF_REAL_OK/, 20_000);
-
-    // The TUI reclaims the screen: the prompt frame redraws (clean resume, no hang).
-    await session.waitFor(/Type a message or \/help/, 20_000);
-  }, 60_000);
+    // The child's output appears on the real (inherited) terminal during the handoff, and then the
+    // TUI reclaims the screen: the prompt frame redraws (clean resume, no hang).
+    await session.waitForSince(ran, thenPrompt(CHILD_OUTPUT));
+  });
 
   it('committed history (Static) is not re-printed after a /shell handoff', async () => {
     session = spawnTui({ projectDir, homeDir: join(projectDir, 'home') });
 
-    await session.waitFor(/Type a message or \/help/);
-    await session.waitFor(/Idle/);
+    await session.waitFor(PROMPT);
 
     // The startup banner is committed to the terminal scrollback via a single Ink <Static>.
     // Count its version line; if the handoff resume re-emitted committed history, it would re-print.
@@ -66,14 +65,12 @@ describe('terminal handoff through the real binary', () => {
     const beforeCount = (session.snapshot().match(versionRe) ?? []).length;
     expect(beforeCount).toBeGreaterThanOrEqual(1);
 
-    await session.sendKeys('/shell echo HANDOFF_OK');
-    await session.pressEnter();
-    await session.waitFor(/HANDOFF_OK/, 20_000);
-    await session.waitFor(/Type a message or \/help/, 20_000);
+    const ran = await session.submit(COMMAND);
+    await session.waitForSince(ran, thenPrompt(CHILD_OUTPUT));
 
     // The app keeps <Static> mounted at a stable tree position across suspend/resume, so the
     // committed banner is NOT re-printed on return.
     const afterCount = (session.snapshot().match(versionRe) ?? []).length;
     expect(afterCount).toBe(beforeCount);
-  }, 60_000);
+  });
 });

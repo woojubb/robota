@@ -19,14 +19,15 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createIsolatedHome, createPtyEnv } from './isolated-home.js';
-import { grantWorkspaceTrust, waitForQuietOutput } from './pty-driver.js';
-import { spawnPty } from './spawn-pty.js';
+import { grantWorkspaceTrust, PROMPT } from './pty-driver.js';
+import { ptyHangBoundMs, spawnPty } from './spawn-pty.js';
 
 import type { IPtyRunSession } from './spawn-pty.js';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../..');
 const AGENT_BIN = join(REPO_ROOT, 'packages/agent-cli/bin/agent.cjs');
-const WAIT_MS = 20_000;
+/** The last words of the question; what is typed shows right behind them. */
+const QUESTION = 'anything else cancels: ';
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -42,7 +43,7 @@ function agent(
     cwd,
     env,
     encoding: 'utf8',
-    timeout: WAIT_MS,
+    timeout: ptyHangBoundMs(),
   });
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
@@ -115,18 +116,14 @@ describe('the CLI session attach command on the built binary', () => {
     });
 
     const drive = attach(id!, project, env);
-    await drive.waitFor('Attach? Type yes', WAIT_MS);
+    await drive.waitFor(QUESTION);
     expect(drive.snapshot()).toContain('drive (send prompts, answer its questions)');
-    await drive.sendKeys('yes');
-    await drive.pressEnter();
-    await drive.waitFor('Type a message or /help', WAIT_MS);
-    await waitForQuietOutput(drive);
-    await drive.sendKeys('hello from the pty');
-    await drive.pressEnter();
-    await drive.waitFor('Last turn failed', WAIT_MS);
-    await drive.sendKeys('/exit');
-    await drive.pressEnter();
-    expect(await drive.expectExit(WAIT_MS)).toBe(0);
+    await drive.submit('yes', 'yes');
+    await drive.waitFor(PROMPT);
+    const sent = await drive.submit('hello from the pty');
+    await drive.waitForSince(sent, 'Last turn failed');
+    await drive.submit('/exit');
+    expect(await drive.expectExit()).toBe(0);
 
     const listed = agent(['session', 'list', '--format', 'json'], project, env);
     const supervised = (
@@ -139,14 +136,13 @@ describe('the CLI session attach command on the built binary', () => {
     );
 
     const observe = attach(id!, project, env, true);
-    await observe.waitFor('Attach? Type yes', WAIT_MS);
+    await observe.waitFor(QUESTION);
     expect(observe.snapshot()).toContain('observe (read only)');
-    await observe.sendKeys('yes');
-    await observe.pressEnter();
-    await observe.waitFor('Observing — read only', WAIT_MS);
-    await observe.waitFor('hello from the pty', WAIT_MS);
+    await observe.submit('yes', 'yes');
+    await observe.waitFor('Observing — read only');
+    await observe.waitFor('hello from the pty');
     observe.write('\x03');
-    expect(await observe.expectExit(WAIT_MS)).toBe(0);
+    expect(await observe.expectExit()).toBe(0);
     const afterObserve = agent(['session', 'list', '--format', 'json'], project, env);
     const remaining = (
       JSON.parse(afterObserve.stdout) as {
@@ -165,18 +161,14 @@ describe('the CLI session attach command on the built binary', () => {
       env,
     });
     cleanups.push(() => view.dispose());
-    await view.waitFor('a Attach  p Peek', WAIT_MS);
-    view.write('p');
-    await view.waitFor('to observe (read only)?', WAIT_MS);
-    view.write('y');
-    await view.waitFor('Observing — read only', WAIT_MS);
-    await view.waitFor('hello from the pty', WAIT_MS);
-    const beforeDetach = view.outputOffset();
-    view.write('\x1d');
-    await view.waitForSince(beforeDetach, 'Background sessions across projects', WAIT_MS);
+    await view.waitFor('a Attach  p Peek');
+    await view.press('p', 'to observe (read only)?');
+    await view.press('y', 'Observing — read only');
+    await view.waitFor('hello from the pty');
+    await view.press('\x1d', 'Background sessions across projects');
     view.write('q');
-    expect(await view.expectExit(WAIT_MS)).toBe(0);
+    expect(await view.expectExit()).toBe(0);
 
     expect(agent(['session', 'stop', id!], project, env).status).toBe(0);
-  }, 120_000);
+  });
 });

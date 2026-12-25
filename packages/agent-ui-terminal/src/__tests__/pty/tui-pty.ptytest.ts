@@ -11,7 +11,8 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { spawnTui, writeTuiProviderSettings } from './pty-driver.js';
+import { exitTui, PROMPT, spawnTui, thenPrompt, writeTuiProviderSettings } from './pty-driver.js';
+import { drawnInput } from './spawn-pty.js';
 
 import type { IPtySession } from './pty-driver.js';
 
@@ -34,32 +35,25 @@ describe('TUI through a real PTY', () => {
     session = spawnTui({ projectDir, homeDir: join(projectDir, 'home') });
 
     // Boot: prompt + status bar render.
-    await session.waitFor(/Type a message or \/help/);
+    await session.waitFor(PROMPT);
     await session.waitFor(/Idle/);
 
     // '/' opens the autocomplete dropdown listing commands.
-    await session.sendKeys('/');
-    await session.waitFor(/\/help\s+Show available commands/);
+    await session.press('/', /\/help\s+Show available commands/);
 
-    // Typing the rest at human key rate must stay a command, not a paste.
-    await session.sendKeys('help');
-    await session.pressEnter();
-    await session.waitFor(/Available commands|\/cost|\/clear/i, 20_000);
+    // The rest key by key, each drawn before the next, stays a command and not a paste.
+    for (const typed of ['/h', '/he', '/hel', '/help']) {
+      await session.type(typed.slice(-1), drawnInput(typed));
+    }
+    await session.press('\r', thenPrompt(/Available commands:/));
     expect(session.snapshot()).not.toContain('[Pasted text');
-  }, 60_000);
+  });
 
-  it('/exit confirms then reaches process exit within 10s', async () => {
+  it('/exit confirms then reaches process exit', async () => {
     session = spawnTui({ projectDir, homeDir: join(projectDir, 'home') });
-    await session.waitFor(/Type a message or \/help/);
+    await session.waitFor(PROMPT);
 
-    await session.sendKeys('/exit');
-    await session.pressEnter();
-
-    // /exit now asks for confirmation; answer Yes (the default-highlighted option).
-    await session.waitFor(/Exit the session\?/);
-    await session.pressEnter();
-
-    const exitCode = await session.expectExit(10_000);
-    expect(exitCode).toBe(0);
-  }, 60_000);
+    // /exit asks for confirmation; answer Yes (the default-highlighted option).
+    expect(await exitTui(session)).toBe(0);
+  });
 });
