@@ -329,7 +329,8 @@ describe('a file name that cannot become an id', () => {
     expect(sources.themes[0]?.name).toBe(sources.themes[0]?.id);
   });
 
-  it('keeps a control character in a file name off the terminal', () => {
+  // Windows allows no control character in a file name, so no theme file can carry one there.
+  it.skipIf(process.platform === 'win32')('keeps a control character in a file name off the terminal', () => {
     const home = temporaryDirectory('test-product-theme-home-');
     const escape = String.fromCharCode(27);
     writeTheme(join(home, '.test-product', 'themes'), `${escape}[2J.json`, '{}');

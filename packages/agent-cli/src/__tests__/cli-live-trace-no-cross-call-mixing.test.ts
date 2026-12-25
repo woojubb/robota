@@ -1,5 +1,6 @@
 import { createTestTelemetryRuntime } from './helpers/product-runtime.js';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { removeTestHome } from './helpers/test-home.js';
+import { mkdtempSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -101,7 +102,7 @@ describe('CLI live trace settings across in-process calls never mix', () => {
     } finally {
       await serverA.close();
       await serverB.close();
-      rmSync(home, { recursive: true, force: true });
+      await removeTestHome(home);
     }
   });
 
@@ -143,7 +144,7 @@ describe('CLI live trace settings across in-process calls never mix', () => {
     } finally {
       await serverA.close();
       await serverB.close();
-      rmSync(home, { recursive: true, force: true });
+      await removeTestHome(home);
     }
   });
 
@@ -181,7 +182,7 @@ describe('CLI live trace settings across in-process calls never mix', () => {
       expect(requests).toHaveLength(1);
     } finally {
       await server.close();
-      rmSync(home, { recursive: true, force: true });
+      await removeTestHome(home);
     }
   });
 });

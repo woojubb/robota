@@ -1,4 +1,5 @@
 import { createTestProductRuntime } from './helpers/product-runtime.js';
+import { makeCanonicalTempDir } from './helpers/temporary-directory.js';
 /**
  * Conformance evidence: the SERVED host —
  * `agent-cli`'s own composition root (`buildCommandSetup`, the desktop's presentation-free
@@ -23,8 +24,8 @@ import { createTestProductRuntime } from './helpers/product-runtime.js';
  * The explicit product runtime selects this test's temporary home before command composition,
  * so the scenario never reads the developer or CI user's state.
  */
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -61,11 +62,11 @@ const roots: string[] = [];
 let handle: IRuntimeHostHandle | undefined;
 
 beforeEach(async () => {
-  const home = await realpath(await mkdtemp(join(tmpdir(), 'runtime-002-home-')));
+  const home = makeCanonicalTempDir('runtime-002-home-');
   roots.push(home);
-  vi.stubEnv('HOME', home);
-  // Canary: os.homedir() must actually honor the stub in this runtime (it reads HOME on POSIX at
-  // call time), or every "reads the configured user root" assumption below is untested.
+  // `os.homedir()` reads HOME on POSIX and USERPROFILE on Windows, at call time.
+  for (const name of ['HOME', 'USERPROFILE']) vi.stubEnv(name, home);
+  // Canary: it must actually honor the stub in this runtime, or every "reads the configured user root" assumption below is untested.
   expect(homedir()).toBe(home);
 });
 
@@ -82,7 +83,7 @@ async function trustedRoot(prefix: string): Promise<{
   access: TWorkspaceProjectAccess;
   mutation: IWorkspaceProjectMutation;
 }> {
-  const root = await realpath(await mkdtemp(join(tmpdir(), prefix)));
+  const root = makeCanonicalTempDir(prefix);
   roots.push(root);
   const identity: IWorkspaceIdentity = {
     repositoryKey: `runtime-002-test:${root}`,

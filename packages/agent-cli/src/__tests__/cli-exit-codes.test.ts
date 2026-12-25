@@ -1,5 +1,6 @@
 import { scriptedReplies } from './helpers/scripted-replies.js';
 import { createTestProductRuntime } from './helpers/product-runtime.js';
+import { removeTestHome } from './helpers/test-home.js';
 /**
  * Exit-code contract tests.
  *
@@ -24,6 +25,7 @@ import type {
 } from '@robota-sdk/agent-core';
 
 const TMP_BASE = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-cli-exit-codes-test-')));
+const HOME = join(TMP_BASE, 'home');
 const ORIGINAL_ARGV = process.argv;
 const ORIGINAL_HOME = process.env.HOME;
 
@@ -47,7 +49,7 @@ describe('provider config error exit codes', () => {
   beforeEach(() => {
     project = join(TMP_BASE, `project-${Math.random().toString(36).slice(2)}`);
     mkdirSync(project, { recursive: true });
-    process.env.HOME = join(TMP_BASE, 'home');
+    process.env.HOME = HOME;
     savedEnvKeys = {};
     for (const key of PROVIDER_ENV_KEYS) {
       savedEnvKeys[key] = process.env[key];
@@ -59,7 +61,7 @@ describe('provider config error exit codes', () => {
     }) as never);
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     vi.restoreAllMocks();
     process.argv = ORIGINAL_ARGV;
     process.env.HOME = ORIGINAL_HOME;
@@ -67,6 +69,7 @@ describe('provider config error exit codes', () => {
       if (savedEnvKeys[key] === undefined) delete process.env[key];
       else process.env[key] = savedEnvKeys[key];
     }
+    await removeTestHome(HOME);
     rmSync(TMP_BASE, { recursive: true, force: true });
   });
 

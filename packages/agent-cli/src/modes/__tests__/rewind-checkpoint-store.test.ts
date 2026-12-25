@@ -1,12 +1,12 @@
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { makeCanonicalTempDir } from '../../__tests__/helpers/temporary-directory.js';
 /**
  * Every session the CLI builds for a trusted workspace gets an edit checkpoint store, so `/rewind`
  * has something to rewind. A store holds its session's turn in progress, so a served runtime gives
  * each session — the pool's included — its own.
  */
 
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { createRewindCommandModule } from '@robota-sdk/agent-product/command';
@@ -37,7 +37,7 @@ const roots: string[] = [];
 const ORIGINAL_HOME = process.env['HOME'];
 
 function tempRoot(prefix: string): string {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  const root = makeCanonicalTempDir(prefix);
   roots.push(root);
   return root;
 }

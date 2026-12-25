@@ -68,12 +68,21 @@ function escapeRegExp(value: string): string {
 
 /**
  * Replace `path` only where it is a whole path: not preceded by a path character (so `/x/home/al`
- * is not `/home/al`, though `file:///home/al` is) and not followed by one (so `/home/alice` is not `/home/al`); a trailing full stop still ends it.
+ * is not `/home/al`, though `file:///home/al` and `file:///C:/Users/al` are) and not followed by one (so `/home/alice` is not `/home/al`); a trailing full stop still ends it.
+ * A path held with `\` is a Windows path: programs there also write it with `/`, JSON writes it with
+ * `\\`, and its letters name the same file in either case, so every such spelling is masked.
  */
 function maskPath(text: string, path: string, replacement: string): string {
   const trimmed = path.replace(/[\\/]+$/u, '');
   if (trimmed.length < 2) return text;
-  const pattern = new RegExp(`(?:(?<=file://)|(?<![\\w.~/\\\\-]))${escapeRegExp(trimmed)}(?![\\w~-]|\\.[\\w])`, 'gu');
+  const windows = trimmed.includes('\\');
+  const spelled = windows
+    ? trimmed.split(/[\\/]+/u).map(escapeRegExp).join('[\\\\/]+')
+    : escapeRegExp(trimmed);
+  const pattern = new RegExp(
+    `(?:(?<=file:///?)|(?<![\\w.~/\\\\-]))${spelled}(?![\\w~-]|\\.[\\w])`,
+    windows ? 'giu' : 'gu',
+  );
   return text.replace(pattern, replacement);
 }
 
@@ -126,12 +135,17 @@ export type TLiveContentRedactor = (
   text: string, maxBytes: number, preTruncated: boolean,
 ) => ILiveContentRedactedText;
 
-/** Each path as written and as resolved (a symlinked home or workspace), longest first. */
+/**
+ * Each path as written and as resolved (a symlinked home or workspace, and on Windows the long name
+ * of a path given by its 8.3 short one), longest first.
+ */
 function withRealPaths(values: readonly (string | undefined)[]): string[] {
   const paths = new Set<string>();
   for (const value of values) {
     if (value === undefined) continue;
-    try { paths.add(realpathSync(value)); } catch { /* an unreadable path still masks its plain form */ }
+    for (const resolve of [realpathSync, realpathSync.native]) {
+      try { paths.add(resolve(value)); } catch { /* an unreadable path still masks its plain form */ }
+    }
     paths.add(value);
   }
   return [...paths].sort((a, b) => b.length - a.length);

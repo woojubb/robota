@@ -13,6 +13,8 @@ import {
   createTestBinaryEnvironment,
   createTestProductRuntime,
 } from '../helpers/product-runtime.js';
+import { fromSource } from '../helpers/source-run.js';
+import { removeTestHome } from '../helpers/test-home.js';
 import {
   respond,
   wireReceipts,
@@ -22,7 +24,6 @@ import {
 
 const fixtureDirectory = join(dirname(fileURLToPath(import.meta.url)), 'fixtures');
 const host = join(fixtureDirectory, 'mcp-bidirectional-host.ts');
-const tsx = fileURLToPath(new URL('../../../node_modules/.bin/tsx', import.meta.url));
 
 interface IChain {
   readonly steps: Step[];
@@ -170,10 +171,9 @@ async function startProduct(): Promise<void> {
     }),
   );
   const transport = new StdioClientTransport({
-    command: tsx,
+    command: process.execPath,
     args: [
-      '--conditions=product-source',
-      host,
+      ...fromSource(host),
       '--allowed-tools',
       'probe__echo,Read',
       // Per submitted prompt: enough for the longest chain and its closing reply.
@@ -200,6 +200,7 @@ afterAll(async () => {
   } finally {
     server?.closeAllConnections();
     await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()));
+    await removeTestHome(home);
     rmSync(root, { recursive: true, force: true });
   }
   expect(existsSync(root)).toBe(false);

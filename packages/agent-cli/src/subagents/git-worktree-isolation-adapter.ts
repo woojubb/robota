@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { withChildSession } from '@robota-sdk/agent-core/node';
 import {
@@ -119,7 +119,8 @@ function createGitEnvironment(environment: Readonly<Record<string, string | unde
 
 function resolveRepoRoot(cwd: string, environment: Readonly<Record<string, string | undefined>>): string {
   try {
-    return runGit(cwd, ['rev-parse', '--show-toplevel'], environment).trim();
+    // Git prints `C:/...` on Windows; every other path of the worktree has the platform's separators.
+    return resolve(runGit(cwd, ['rev-parse', '--show-toplevel'], environment).trim());
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new BackgroundTaskError(
