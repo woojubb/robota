@@ -1,5 +1,6 @@
 import { scriptedReplies } from './helpers/scripted-replies.js';
 import { createTestProductRuntime } from './helpers/product-runtime.js';
+import { removeTestHome } from './helpers/test-home.js';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -156,7 +157,7 @@ describe('default CLI command composition', () => {
         process.env.HOME = originalHome;
       }
       rmSync(cwd, { recursive: true, force: true });
-      rmSync(home, { recursive: true, force: true });
+      await removeTestHome(home);
     }
   });
 
@@ -207,7 +208,7 @@ describe('default CLI command composition', () => {
         process.env.HOME = originalHome;
       }
       rmSync(cwd, { recursive: true, force: true });
-      rmSync(home, { recursive: true, force: true });
+      await removeTestHome(home);
     }
   });
 

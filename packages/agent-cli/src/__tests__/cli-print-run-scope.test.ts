@@ -3,7 +3,7 @@
  * through the print mode's own exit. Every one of them must be closed there, not only the ones that
  * exit path happened to list.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -13,6 +13,7 @@ import { createScriptedManagedProvider } from '@robota-sdk/agent-core/testing';
 
 import { startCli } from '../cli.js';
 import { createTestProductRuntime } from './helpers/product-runtime.js';
+import { removeTestHome } from './helpers/test-home.js';
 
 import type {
   IAIProvider,
@@ -25,10 +26,10 @@ import type { IOpenRouterConnectionHost } from '../startup/openrouter-connection
 const originalArgv = process.argv;
 let home: string | undefined;
 
-afterEach(() => {
+afterEach(async () => {
   vi.restoreAllMocks();
   process.argv = originalArgv;
-  if (home !== undefined) rmSync(home, { recursive: true, force: true });
+  if (home !== undefined) await removeTestHome(home);
   home = undefined;
 });
 

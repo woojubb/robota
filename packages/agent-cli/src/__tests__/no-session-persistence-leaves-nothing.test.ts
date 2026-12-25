@@ -14,7 +14,6 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
-  rmSync,
   statSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -25,7 +24,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startCli } from '../cli.js';
 import { createProductSubagentRunnerFactory } from '../product/subagent-composition.js';
 import { sweepStaleEphemeralState } from '../startup/ephemeral-state.js';
+import { stopTestWorkspaceBroker } from './helpers/approve-test-workspace.js';
 import { createTestProductRuntime } from './helpers/product-runtime.js';
+import { removeTestHome } from './helpers/test-home.js';
 
 import type { IProviderDefinition } from '@robota-sdk/agent-core';
 import { scriptedReplies } from './helpers/scripted-replies.js';
@@ -80,7 +81,7 @@ beforeEach(() => {
   process.env['PRODUCT_NO_PERSISTENCE_TEST_KEY'] = 'test-only-key';
 });
 
-afterEach(() => {
+afterEach(async () => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.mocked(createProductSubagentRunnerFactory).mockClear();
@@ -89,7 +90,7 @@ afterEach(() => {
   process.env.HOME = originalHome;
   if (originalKey === undefined) delete process.env['PRODUCT_NO_PERSISTENCE_TEST_KEY'];
   else process.env['PRODUCT_NO_PERSISTENCE_TEST_KEY'] = originalKey;
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  for (const root of roots.splice(0)) await removeTestHome(root);
 });
 
 async function printRun(flags: readonly string[]) {
@@ -97,7 +98,8 @@ async function printRun(flags: readonly string[]) {
   const project = tempRoot('test-product-no-persistence-project-');
   const sharedTemporary = tempRoot('test-product-no-persistence-shared-tmp-');
   process.env.HOME = home;
-  vi.stubEnv('TMPDIR', sharedTemporary);
+  // The first is what a POSIX system names its temporary directory by, the others what Windows does.
+  for (const name of ['TMPDIR', 'TEMP', 'TMP']) vi.stubEnv(name, sharedTemporary);
   mkdirSync(join(home, '.test-product'), { recursive: true });
   vi.spyOn(process, 'cwd').mockReturnValue(project);
   vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
@@ -107,15 +109,15 @@ async function printRun(flags: readonly string[]) {
   vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
   process.argv = ['node', 'test-product', '-p', `summarise ${CANARY}`, ...flags];
 
+  const productRuntime = createTestProductRuntime('test-product', {
+    HOME: home,
+    PRODUCT_NO_PERSISTENCE_TEST_KEY: 'test-only-key',
+  });
   await expect(
-    startCli({
-      productRuntime: createTestProductRuntime('test-product', {
-        HOME: home,
-        PRODUCT_NO_PERSISTENCE_TEST_KEY: 'test-only-key',
-      }),
-      providerDefinitions: [providerDefinition],
-    }),
+    startCli({ productRuntime, providerDefinitions: [providerDefinition] }),
   ).rejects.toThrow('process.exit:0');
+  // The broker the run started keeps its guard file open, and Windows lets nobody read it until then.
+  await stopTestWorkspaceBroker(productRuntime);
 
   return {
     stateRoot: join(home, '.test-product'),

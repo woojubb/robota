@@ -1,4 +1,5 @@
 import { cleanupTestProductRuntimes, createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { removeTestHome } from '../../__tests__/helpers/test-home.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { MODEL_EFFORT_VALUES } from '@robota-sdk/agent-core';
@@ -172,12 +173,17 @@ describe('the help router hands --help to commands with their own help', () => {
     const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     process.exitCode = undefined;
+    const productRuntime = createTestProductRuntime();
 
-    await runPreparsedCliCommand(
-      {productRuntime: createTestProductRuntime(),  providerDefinitions: [] },
-      ['node', 'test-product', ...subcommand, '--help'],
-      '/nonexistent-test-product-help-cwd',
-    );
+    try {
+      await runPreparsedCliCommand(
+        { productRuntime, providerDefinitions: [] },
+        ['node', 'test-product', ...subcommand, '--help'],
+        '/nonexistent-test-product-help-cwd',
+      );
+    } finally {
+      await removeTestHome(productRuntime.userHome!, productRuntime);
+    }
 
     expect(stdout.mock.calls.flat().join('')).toContain(expected);
   });
