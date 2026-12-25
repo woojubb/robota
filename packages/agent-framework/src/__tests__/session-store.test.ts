@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
@@ -11,6 +11,7 @@ import {
   WorkspaceSessionLogSink,
   WorkspaceSessionLogSource,
 } from '../interactive/workspace-session-io.js';
+import { linkDirectory } from '../testing/directory-link.js';
 import { createTrustedProjectAccessFixture } from '../testing/trusted-project-state-fixture.js';
 import { getWorkspaceProjectStateStorage } from '../workspace-trust/index.js';
 
@@ -404,7 +405,7 @@ describe('SessionStore', () => {
       const outside = mkdtempSync(join(tmpdir(), 'agent-project-log-outside-'));
       try {
         mkdirSync(join(cwd, '.agent'), { recursive: true });
-        symlinkSync(outside, join(cwd, '.agent', 'logs'));
+        linkDirectory(outside, join(cwd, '.agent', 'logs'));
         const access = await createTrustedProjectAccessFixture(cwd);
         if (access.status !== 'trusted') throw new Error('expected trusted project fixture');
         const sink = new WorkspaceSessionLogSink(

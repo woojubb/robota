@@ -20,7 +20,6 @@ import {
   FakeSupervisorClock,
   fixtureIdentity,
   fixtureTimeouts,
-  flushMicrotasks,
 } from './supervisor-test-helpers.js';
 import { MCPConnectionSupervisor } from '../supervisor/connection.js';
 
@@ -53,10 +52,11 @@ describe('MCPConnectionSupervisor — five distinct timeouts', () => {
 
     const pending = supervisor.ensureConnected().catch((error: unknown) => error);
 
-    await clock.advance(49);
+    clock.advance(49);
+    expect(clock.pendingCount).toBe(1); // the startup budget is still running
     expect(supervisor.getState().kind).toBe('connecting');
 
-    await clock.advance(1);
+    clock.advance(1);
     const result = await pending;
     expect(result).toBeInstanceOf(Error);
     expect(supervisor.getState().kind).toBe('failed');
@@ -146,9 +146,13 @@ describe('MCPConnectionSupervisor — five distinct timeouts', () => {
   it('globalDefaultMs bounds a call only when the caller supplies no signal', async () => {
     const clock = new FakeSupervisorClock();
     const identity = fixtureIdentity();
+    const answer = { content: [], isError: false };
     const session = new FakeMcpSession({
       identity,
-      callTool: () => new Promise<never>(() => undefined), // hangs
+      callTool: async () => {
+        clock.advance(10_000); // the server answers far past globalDefaultMs
+        return answer;
+      },
     });
     const supervisor = new MCPConnectionSupervisor({
       serverId: identity.serverId,
@@ -157,27 +161,19 @@ describe('MCPConnectionSupervisor — five distinct timeouts', () => {
         startupMs: 9_999,
         perCallMs: 9_999,
         globalDefaultMs: 75,
-        idleMs: 9_999,
+        idleMs: 99_999,
         toolCallMs: 9_999,
       },
       clock,
     });
     await supervisor.ensureConnected();
 
-    const noSignal = supervisor.callTool('slow', {}).catch((error: unknown) => error);
-    await clock.advance(75);
-    const result = await noSignal;
-    expect(result).toBeInstanceOf(Error);
+    await expect(supervisor.callTool('slow', {})).rejects.toThrow('timed out after 75ms');
 
     // With an explicit signal, the caller owns cancellation: the default budget is not layered on.
-    let settled = false;
-    supervisor
-      .callTool('slow', {}, { signal: new AbortController().signal })
-      .then(() => (settled = true))
-      .catch(() => (settled = true));
-    await clock.advance(10_000); // far past globalDefaultMs
-    await flushMicrotasks();
-    expect(settled).toBe(false);
+    await expect(
+      supervisor.callTool('slow', {}, { signal: new AbortController().signal }),
+    ).resolves.toEqual(answer);
   });
 
   it('idleMs closes the session after inactivity and returns to idle, independent of the other three', async () => {
@@ -200,10 +196,11 @@ describe('MCPConnectionSupervisor — five distinct timeouts', () => {
     await supervisor.ensureConnected();
     expect(supervisor.getState().kind).toBe('connected');
 
-    await clock.advance(29);
+    clock.advance(29);
     expect(supervisor.getState().kind).toBe('connected');
 
-    await clock.advance(1);
+    clock.advance(1);
+    await supervisor.whenBackgroundSettled();
     expect(supervisor.getState().kind).toBe('idle');
     expect(session.closeCalls).toBe(1);
   });
@@ -240,8 +237,10 @@ describe('MCPConnectionSupervisor — five distinct timeouts', () => {
     };
     process.on('unhandledRejection', onUnhandledRejection);
     try {
-      await clock.advance(30);
-      await flushMicrotasks();
+      clock.advance(30);
+      await supervisor.whenBackgroundSettled();
+      // Node reports an unhandled rejection only once the microtask queue has drained.
+      await new Promise<void>((resolve) => setImmediate(resolve));
     } finally {
       process.off('unhandledRejection', onUnhandledRejection);
     }

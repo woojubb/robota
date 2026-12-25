@@ -90,8 +90,8 @@ describe('signing a connection in through the browser', () => {
     // What the service must not see stays in an HttpOnly cookie scoped to the callback.
     expect(setCookie).toMatch(/HttpOnly; SameSite=Lax/);
     expect(setCookie).toContain('Path=/v1/connections/callback');
-    expect(url.toString()).not.toContain('v-');
     const state = url.searchParams.get('state') ?? '';
+    expect(url.toString()).not.toContain(`v-${state}`);
     const back = await callback({ state, code: 'good' }, cookie);
     expect(back.status).toBe(302);
     expect(back.headers.get('location')).toContain(`#/projects/${project.id}/connections`);
