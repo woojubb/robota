@@ -12,12 +12,35 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  * actually arrives — not merely that a function was called.
  */
 describe('the CLI installs a destination for runtime diagnostics', () => {
+  const exceptionListeners = process.listenerCount('uncaughtException');
+  let uninstallCrashPolicy: (() => void) | undefined;
+
+  /**
+   * Loads the binary with `startCli` stubbed, so importing it is safe here. The crash policy the
+   * entry installs on this worker is kept from the same module generation, to be undone.
+   */
+  async function loadBinary(): Promise<void> {
+    vi.doMock('../cli.js', () => ({ startCli: () => Promise.resolve() }));
+    const policy =
+      await vi.importActual<typeof import('../cli-crash-policy.js')>('../cli-crash-policy.js');
+    vi.doMock('../cli-crash-policy.js', () => ({
+      installCliCrashPolicy: (cliName: string) => {
+        uninstallCrashPolicy = policy.installCliCrashPolicy(cliName);
+        return uninstallCrashPolicy;
+      },
+    }));
+    await import('../bin.js');
+  }
+
   beforeEach(() => {
     // Loading the binary hardens its process; here that process would be the test worker.
     vi.doMock('../process-hardening.js', () => ({ hardenProductProcess: () => undefined }));
   });
 
   afterEach(() => {
+    uninstallCrashPolicy?.();
+    uninstallCrashPolicy = undefined;
+    expect(process.listenerCount('uncaughtException')).toBe(exceptionListeners);
     setGlobalLoggerSink(undefined);
     vi.restoreAllMocks();
     vi.resetModules();
@@ -32,10 +55,8 @@ describe('the CLI installs a destination for runtime diagnostics', () => {
     expect(before.getGlobalLoggerSink()).toBeUndefined();
 
     vi.resetModules();
-    // `bin.ts` registers process handlers and calls startCli(); stub the latter so importing it is
-    // safe here. The sink installation is a module-level statement and runs regardless.
-    vi.doMock('../cli.js', () => ({ startCli: () => Promise.resolve() }));
-    await import('../bin.js');
+    // The sink is installed before startCli() is reached.
+    await loadBinary();
     const after = await import('@robota-sdk/agent-core');
 
     expect(after.getGlobalLoggerSink()).toBeDefined();
@@ -48,8 +69,7 @@ describe('the CLI installs a destination for runtime diagnostics', () => {
     });
 
     vi.resetModules();
-    vi.doMock('../cli.js', () => ({ startCli: () => Promise.resolve() }));
-    await import('../bin.js');
+    await loadBinary();
     const core = await import('@robota-sdk/agent-core');
 
     // A runtime warning a library raises through the shared logger.
@@ -66,8 +86,7 @@ describe('the CLI installs a destination for runtime diagnostics', () => {
     });
 
     vi.resetModules();
-    vi.doMock('../cli.js', () => ({ startCli: () => Promise.resolve() }));
-    await import('../bin.js');
+    await loadBinary();
     const core = await import('@robota-sdk/agent-core');
 
     const circular: Record<string, unknown> = {};
@@ -94,8 +113,7 @@ describe('the CLI installs a destination for runtime diagnostics', () => {
     });
 
     vi.resetModules();
-    vi.doMock('../cli.js', () => ({ startCli: () => Promise.resolve() }));
-    await import('../bin.js');
+    await loadBinary();
     const core = await import('@robota-sdk/agent-core');
 
     core.createLogger('probe').debug('a debug line');

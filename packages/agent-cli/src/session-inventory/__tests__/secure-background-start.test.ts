@@ -10,6 +10,7 @@ import { stopSupervisedSession } from '@robota-sdk/agent-local-host';
 import { expect, it, vi } from 'vitest';
 
 import { createTestBinaryEnvironment, createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { noStartDeadline } from '../../__tests__/helpers/start-deadline.js';
 import { overrideProductSecureMode } from '../../product/session-sealing.js';
 import * as secureTerminal from '../../secure/secure-terminal.js';
 import { runPreparsedCliCommand } from '../../startup/preparsed-command-routing.js';
@@ -35,7 +36,7 @@ it('requires an owner before taking a start lock and certifies a new background 
     expect(lock).not.toHaveBeenCalled();
     const owner = await openOwnerHandover(keyring, { type: 'passphrase', passphrase: FIXTURE_PASSPHRASE });
     const started = await startSecureBackground(home, { productRuntime: runtime, env, root, restricted: true, openOwner: async () => owner,
-      launch: (cwd, options) => launchCertifiedRuntime(cwd, { ...options,
+      launch: (cwd, options) => launchCertifiedRuntime(cwd, { ...options, deadline: noStartDeadline(),
         entrypoint: fileURLToPath(new URL('../../testing/secure-runtime-entry.ts', import.meta.url)),
         execArgs: ['--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href, '--conditions=product-source'] }),
     });

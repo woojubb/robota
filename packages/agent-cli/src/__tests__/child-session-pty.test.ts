@@ -43,6 +43,7 @@ writeFileSync(server, [
   "const fs = require('node:fs');",
   "let answer; try { fs.closeSync(fs.openSync('/dev/tty', 'r')); answer = 'opened'; } catch (error) { answer = 'refused: ' + error.code; }",
   "fs.writeFileSync(process.argv[2], answer);",
+  "process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/probed' }) + '\\\\n');",
   "process.stdin.resume(); process.stdin.on('end', () => process.exit(0));",
 ].join('\\n'));
 const answer = join(root, 'server-answer');
@@ -60,8 +61,14 @@ const adapter = createStdioAdapter({
 });
 const admitted = await adapter.admit({ definition, activation: request });
 const transport = adapter.construct(admitted.admitted);
+// The server speaks once its answer is written; a closed or broken transport ends the wait too.
+const spoke = new Promise((resolve) => {
+  transport.onmessage = () => resolve();
+  transport.onclose = () => resolve();
+  transport.onerror = () => resolve();
+});
 await transport.start();
-for (let tries = 0; !existsSync(answer) && tries < 200; tries += 1) await new Promise((resolve) => setTimeout(resolve, 25));
+await spoke;
 result.server = existsSync(answer) ? readFileSync(answer, 'utf8') : 'no answer';
 await transport.close();
 
@@ -83,6 +90,13 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
+/** Terminals still running, so that a test ended by its timeout leaves none behind. */
+const running = new Set<{ kill(): void }>();
+afterEach(() => {
+  for (const terminal of running) terminal.kill();
+  running.clear();
+});
+
 function runOnTerminal(mode: 'plain' | 'secure'): Promise<Record<string, string>> {
   const home = join(root, 'home');
   return new Promise((resolve, reject) => {
@@ -100,15 +114,12 @@ function runOnTerminal(mode: 'plain' | 'secure'): Promise<Record<string, string>
       },
     });
     let output = '';
-    const timer = setTimeout(() => {
-      terminal.kill();
-      reject(new Error(`no result in time; output: ${output}`));
-    }, RUN_TIMEOUT_MS);
+    running.add(terminal);
     terminal.onData((data) => {
       output += data;
     });
     terminal.onExit(() => {
-      clearTimeout(timer);
+      running.delete(terminal);
       const line = output.split(/\r?\n/u).find((candidate) => candidate.startsWith('RESULT '));
       if (line === undefined) reject(new Error(`no result; output: ${output}`));
       else resolve(JSON.parse(line.slice('RESULT '.length)) as Record<string, string>);

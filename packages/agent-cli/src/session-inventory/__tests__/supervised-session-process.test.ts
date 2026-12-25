@@ -23,6 +23,8 @@ const stderrSecretsFixture = fileURLToPath(
   new URL('./fixtures/supervised-stderr-secrets.mjs', import.meta.url),
 );
 const SECRET_MARKER = 'SUPERVISED_SECRET_MUST_NOT_APPEAR';
+/** Only what the runtime does ends these listings: never how long it takes to answer one. */
+const PATIENT = { deadline: new AbortController().signal };
 
 describe('detached supervised runtime', () => {
   it.skipIf(process.platform === 'win32')('keeps a ready host alive when it writes a later error', async () => {
@@ -38,12 +40,12 @@ describe('detached supervised runtime', () => {
         env: { PRODUCT_TEST_SUPERVISED_ROOT: root, PRODUCT_TEST_LATE_STDERR: '1' },
         onSpawn: (spawned) => { child = spawned; },
       });
-      expect(await listSupervisedSessions(root)).toEqual([
+      expect(await listSupervisedSessions(root, undefined, PATIENT)).toEqual([
         expect.objectContaining({ id, liveness: 'alive', control: 'available' }),
       ]);
       child?.kill('SIGUSR2');
       await new Promise((resolve) => setTimeout(resolve, 250));
-      expect(await listSupervisedSessions(root)).toEqual([
+      expect(await listSupervisedSessions(root, undefined, PATIENT)).toEqual([
         expect.objectContaining({ id, liveness: 'alive', control: 'available' }),
       ]);
     } finally {
@@ -117,7 +119,7 @@ describe('detached supervised runtime', () => {
       expect(child?.spawnargs).toContain('--daemon');
       expect(child?.spawnargs).toContain('--supervised-transport-token-fd');
       expect(child?.spawnargs.join(' ')).not.toContain(token);
-      expect(await listSupervisedSessions(root, undefined, { includeDaemon: true })).toEqual([{
+      expect(await listSupervisedSessions(root, undefined, { ...PATIENT, includeDaemon: true })).toEqual([{
         id, liveness: 'alive', control: 'available',
         activity: expect.stringMatching(/^(unknown|idle)$/), daemon: true,
       }]);
@@ -185,12 +187,12 @@ describe('detached supervised runtime', () => {
       });
       expect(child?.connected).toBe(false);
       expect(child?.exitCode).toBeNull();
-      const rows = await listSupervisedSessions(root);
+      const rows = await listSupervisedSessions(root, undefined, PATIENT);
       expect(rows).toEqual([{
         id, liveness: 'alive', control: 'available',
         activity: expect.stringMatching(/^(unknown|idle)$/),
       }]);
-      expect(await listSupervisedSessions(root, undefined, { cwd: realpathSync(process.cwd()) })).toEqual([{
+      expect(await listSupervisedSessions(root, undefined, { ...PATIENT, cwd: realpathSync(process.cwd()) })).toEqual([{
         id, liveness: 'alive', control: 'available',
         activity: expect.stringMatching(/^(unknown|idle)$/),
       }]);

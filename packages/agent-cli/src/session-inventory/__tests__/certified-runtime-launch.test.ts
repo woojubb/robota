@@ -9,6 +9,7 @@ import { createWorkspaceDaemonProver, listRegisteredCandidates, openRegisteredOw
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { createTestBinaryEnvironment, createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { noStartDeadline } from '../../__tests__/helpers/start-deadline.js';
 import { overrideProductSecureMode } from '../../product/session-sealing.js';
 import { FIXTURE_PASSPHRASE, fixtureKeyring } from '../../secure/__tests__/helpers.js';
 import { launchCertifiedRuntime } from '../certified-runtime-launch.js';
@@ -17,7 +18,7 @@ import { runDaemonAttachCommand } from '../daemon-attach-command.js';
 import { listSupervisedSessions, resolveSupervisedDirectory } from '../supervised-session-control.js';
 
 const roots: string[] = [];
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true, maxRetries: 10 }); });
+afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 
 it('certifies a real launched runtime and assigns its daemon role under owner proof', async () => {
   const home = realpathSync(mkdtempSync(join(process.platform === 'win32' ? tmpdir() : realpathSync('/tmp'), 'cert-')));
@@ -30,7 +31,7 @@ it('certifies a real launched runtime and assigns its daemon role under owner pr
   writeFileSync(runtime.layout.userPaths.keyring, serializeKeyring(keyring), { mode: 0o600 });
   const handover = await openOwnerHandover(keyring, { type: 'passphrase', passphrase: FIXTURE_PASSPHRASE });
   try {
-    const started = await launchCertifiedRuntime(home, { productRuntime: runtime, env, restricted: true, root,
+    const started = await launchCertifiedRuntime(home, { productRuntime: runtime, env, restricted: true, root, deadline: noStartDeadline(),
       entrypoint: fileURLToPath(new URL('../../testing/secure-runtime-entry.ts', import.meta.url)),
       execArgs: ['--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href, '--conditions=product-source'],
       handover, daemonRole: true });
@@ -92,7 +93,7 @@ it('starts and certifies a daemon through the secure daemon command', async () =
     productRuntime: runtime, cwd: home, root, env: () => env, admit: async () => {}, trusted: async () => false,
     stdout: (s) => output.push(s), stderr: (s) => errors.push(s),
     openSecureOwner: () => openOwnerHandover(keyring, { type: 'passphrase', passphrase: FIXTURE_PASSPHRASE }),
-    launchSecure: (cwd, options) => launchCertifiedRuntime(cwd, { ...options,
+    launchSecure: (cwd, options) => launchCertifiedRuntime(cwd, { ...options, deadline: noStartDeadline(),
       entrypoint: fileURLToPath(new URL('../../testing/secure-runtime-entry.ts', import.meta.url)),
       execArgs: ['--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href, '--conditions=product-source'] }),
   });
@@ -115,7 +116,7 @@ it('stops a proved runtime when certification fails', async () => {
   const handover = await openOwnerHandover(keyring, { type: 'passphrase', passphrase: FIXTURE_PASSPHRASE });
   try {
     vi.spyOn(handover, 'certify').mockImplementation(() => { throw new Error('Certification refused'); });
-    await expect(launchCertifiedRuntime(home, { productRuntime: runtime, env, restricted: true, root,
+    await expect(launchCertifiedRuntime(home, { productRuntime: runtime, env, restricted: true, root, deadline: noStartDeadline(),
       entrypoint: fileURLToPath(new URL('../../testing/secure-runtime-entry.ts', import.meta.url)),
       execArgs: ['--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href, '--conditions=product-source'],
       handover, daemonRole: true })).rejects.toThrow(/certification refused/i);

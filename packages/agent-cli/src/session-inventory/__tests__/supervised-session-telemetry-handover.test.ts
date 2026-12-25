@@ -9,9 +9,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { createRestrictedWorkspaceProjectAccess } from '@robota-sdk/agent-framework';
 
 import { runPreparsedCliCommand } from '../../startup/preparsed-command-routing.js';
-import { approveTestWorkspace, stopTestWorkspaceBroker } from '../../__tests__/helpers/approve-test-workspace.js';
+import { approveTestWorkspace } from '../../__tests__/helpers/approve-test-workspace.js';
+import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import { launchSupervisedSession } from '../supervised-session-launch.js';
 import { runSessionViewCommand } from '../session-view-command.js';
+
+import type { ITestBrokerProcess } from '@robota-sdk/agent-local-host/testing';
 
 vi.mock('../session-view-command.js', () => ({ runSessionViewCommand: vi.fn() }));
 vi.mock('../supervised-session-launch.js', () => ({ launchSupervisedSession: vi.fn() }));
@@ -44,7 +47,9 @@ describe('supervised session telemetry handover', () => {
       await expect(options?.start?.(cwd)).resolves.toBe(ID);
       return 0;
     });
+    let broker: ITestBrokerProcess | undefined;
     try {
+      broker = await startTestRuntimeBroker(createTestProductRuntime());
       expect(await approveTestWorkspace(cwd, createTestProductRuntime())).toBe(0);
       const options = { productRuntime: createTestProductRuntime(),
         providerDefinitions: [], projectAccess: createRestrictedWorkspaceProjectAccess('untrusted', cwd),
@@ -61,7 +66,7 @@ describe('supervised session telemetry handover', () => {
       expect(vi.mocked(launchSupervisedSession).mock.calls[1]?.[1]?.name).toBe('Morning');
       expect(process.env['PRODUCT_TELEMETRY_OTLP_HEADERS']).toBeUndefined();
     } finally {
-      await stopTestWorkspaceBroker(createTestProductRuntime());
+      await broker?.close();
       if (previousHome === undefined) delete process.env['HOME'];
       else process.env['HOME'] = previousHome;
       delete process.env['RS_HANDOVER_MARKER'];

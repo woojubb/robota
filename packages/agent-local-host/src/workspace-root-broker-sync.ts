@@ -80,7 +80,8 @@ export class SyncWorkspaceRootBrokerClient {
     this.#endpoint = endpoint;
   }
 
-  request(request: TWorkspaceRootBrokerRequest): TWorkspaceRootBrokerResponse {
+  /** `stop` is left out: its answer is over only when the connection ends, which this bridge does not await. */
+  request(request: Exclude<TWorkspaceRootBrokerRequest, { readonly op: 'stop' }>): TWorkspaceRootBrokerResponse {
     if (this.#dead) throw new Error('The workspace root broker client is unavailable.');
     const worker = this.#worker ?? new Worker(WORKER_SOURCE, { eval: true });
     if (this.#worker === undefined) {

@@ -11,23 +11,21 @@ import type { TWorkspaceRootBrokerLauncher } from '@robota-sdk/agent-local-host'
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
 
 const START_MS = 5_000;
-// Only source CLI startup loads TypeScript in a separate process.
-const SOURCE_START_MS = 15_000;
 
-/** Runs this CLI's own binary as the broker: the `--internal-root-broker` entry of `cli-entry`. */
+/** Runs this CLI as the broker: its own binary re-entered, or from source the entry that serves only it. */
 export const launchCliBroker: TWorkspaceRootBrokerLauncher = ({
   endpoint,
   lockDirectory,
   historyFile,
 }) => {
-  const sourceBin = fileURLToPath(new URL('../bin.ts', import.meta.url));
+  const sourceEntry = fileURLToPath(new URL('../broker-bin.ts', import.meta.url));
   const loaderUrl = new URL('../../node_modules/tsx/dist/loader.mjs', import.meta.url);
-  const source = existsSync(sourceBin) && existsSync(loaderUrl);
+  const source = existsSync(sourceEntry) && existsSync(loaderUrl);
   // The CLI runs under Bun only as a compiled executable. Re-enter its embedded main directly;
   // forwarding Bun's platform-specific virtual entry as a script would turn it into an argument.
   const compiledBun = process.versions.bun !== undefined;
   const script = source
-    ? ['--import', loaderUrl.href, '--conditions=product-source', sourceBin]
+    ? ['--import', loaderUrl.href, '--conditions=product-source', sourceEntry]
     : !compiledBun &&
         process.argv[1] !== undefined &&
         existsSync(process.argv[1]) &&
@@ -44,7 +42,7 @@ export const launchCliBroker: TWorkspaceRootBrokerLauncher = ({
       lockDirectory,
       historyFile,
     ],
-    startMs: source ? SOURCE_START_MS : START_MS,
+    startMs: START_MS,
   };
 };
 

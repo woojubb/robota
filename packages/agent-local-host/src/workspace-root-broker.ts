@@ -895,23 +895,28 @@ export async function startWorkspaceRootBroker(
   let removeNamespaceDirectory = false;
   let releasing: Promise<void> | undefined;
   let unlistened: Promise<void> | undefined;
+  /** Awaited, because a Windows pipe keeps its name until each connection's handle is closed. */
+  const destroyConnections = () => Promise.all([...sockets].map((socket) => new Promise<void>((resolve) => {
+    socket.once('close', () => resolve());
+    socket.destroy();
+  })));
   /** Every step of a close up to the lock release; only the last connections may still be ending. */
   const release = (): Promise<void> => releasing ??= (async () => {
     stopping = true;
     ownerCheck?.clear();
     leaseSweep.clear();
     owner?.close();
-    // Awaited, because a Windows pipe keeps its name until each connection's handle is closed.
-    await Promise.all([...sockets].map((socket) => new Promise<void>((resolve) => {
-      socket.once('close', () => resolve());
-      socket.destroy();
-    })));
+    await destroyConnections();
     await tail;
     // No new connection is accepted from here on. The callback also waits for open connections,
     // so a `stop` is answered before it is awaited.
     unlistened = new Promise<void>((resolve) => server.close(() => resolve()));
-    // The Windows callback waits only for the pending accept, which still holds the pipe name.
-    if (process.platform === 'win32') await unlistened;
+    // The Windows callback waits only for the pending accept, which still holds the pipe name. A client
+    // accepted while the queue drained holds it too, so its connection is ended here.
+    if (process.platform === 'win32') {
+      await unlistened;
+      await destroyConnections();
+    }
     for (const root of prepared.values()) root.reader.close();
     prepared.clear();
     for (const root of restricted.values()) { closeSync(root.descriptor); root.reader.close(); }

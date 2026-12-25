@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { WorkspaceTrustService } from '@robota-sdk/agent-framework';
 import {
@@ -13,6 +13,7 @@ import {
   createNodeWorkspaceTrustStore,
 } from '@robota-sdk/agent-framework/node';
 
+import { startTestRuntimeBroker } from '../__tests__/helpers/test-workspace-root-broker.js';
 import { startCli } from '../cli.js';
 import { productProviderDefinitions } from '../product/provider-definitions.js';
 import { runWorkspaceTrustCommand } from './workspace-trust-command.js';
@@ -22,7 +23,22 @@ import {
 } from './workspace-trust-admission.js';
 import { resolveInitialCliWorkspaceProjectAccess } from './workspace-project-composition.js';
 
+import type { ITestBrokerProcess } from '@robota-sdk/agent-local-host/testing';
+
 const roots: string[] = [];
+// One state root and one broker for the file: every test asks about folders of its own, and none
+// leaves an approval in it.
+const runtime = createTestProductRuntime();
+let broker: ITestBrokerProcess | undefined;
+
+beforeAll(async () => {
+  broker = await startTestRuntimeBroker(runtime);
+});
+
+afterAll(async () => {
+  await broker?.close();
+  cleanupTestProductRuntimes();
+});
 
 function tempRoot(prefix: string): string {
   const root = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
@@ -36,34 +52,32 @@ function gitInit(root: string): void {
 
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
-  cleanupTestProductRuntimes();
   vi.restoreAllMocks();
 });
 
 describe('CLI workspace trust admission', () => {
   it('resolves an untrusted Git workspace before normal startup and refuses headless execution', async () => {
     const cwd = tempRoot('test-product-cli-untrusted-');
-    const userHome = tempRoot('test-product-cli-home-');
     gitInit(cwd);
     const previousCwd = process.cwd();
     const previousHome = process.env.HOME;
     const previousArgv = process.argv;
     const previousExitCode = process.exitCode;
     process.chdir(cwd);
-    process.env.HOME = userHome;
+    process.env.HOME = runtime.userHome;
     process.argv = ['node', 'test-product', '-p', 'workspace trust startup probe'];
     process.exitCode = undefined;
     const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
 
     try {
-      const access = await resolveInitialCliWorkspaceProjectAccess(cwd, { productRuntime: createTestProductRuntime() });
+      const access = await resolveInitialCliWorkspaceProjectAccess(cwd, { productRuntime: runtime });
       expect(access).toMatchObject({ status: 'restricted', trustState: 'untrusted' });
       expect(requiresHeadlessWorkspaceTrust(access)).toBe(true);
       expect(formatHeadlessWorkspaceTrustError(access, cwd, 'test-product')).toContain(
         'Project settings, hooks, plugins, skills, and provider overrides were not loaded.',
       );
 
-      await startCli({productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'] }),  providerDefinitions: [] });
+      await startCli({ productRuntime: runtime, providerDefinitions: [] });
 
       expect(process.exitCode).toBe(1);
       expect(stderr.mock.calls.flat().join('')).toContain('Workspace trust is required');
@@ -78,14 +92,13 @@ describe('CLI workspace trust admission', () => {
 
   it('refuses `--serve --open` with no TTY to ask on, naming --restricted-workspace too', async () => {
     const cwd = tempRoot('test-product-cli-serve-open-untrusted-');
-    const userHome = tempRoot('test-product-cli-serve-open-home-');
     gitInit(cwd);
     const previousCwd = process.cwd();
     const previousHome = process.env.HOME;
     const previousArgv = process.argv;
     const previousExitCode = process.exitCode;
     process.chdir(cwd);
-    process.env.HOME = userHome;
+    process.env.HOME = runtime.userHome;
     // Never a real TTY in this test process, so a stubbed refusal to ask must not be reachable —
     // the child assertion below only holds if the code never opened a real readline prompt.
     process.argv = ['node', 'test-product', '--serve', '--open'];
@@ -93,7 +106,7 @@ describe('CLI workspace trust admission', () => {
     const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
 
     try {
-      await startCli({productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'] }),  providerDefinitions: [] });
+      await startCli({ productRuntime: runtime, providerDefinitions: [] });
 
       expect(process.exitCode).toBe(1);
       const written = stderr.mock.calls.flat().join('');
@@ -109,7 +122,6 @@ describe('CLI workspace trust admission', () => {
 
   it('plain --serve (no --open) still refuses outright, even with a TTY', async () => {
     const cwd = tempRoot('test-product-cli-serve-only-untrusted-');
-    const userHome = tempRoot('test-product-cli-serve-only-home-');
     gitInit(cwd);
     const previousCwd = process.cwd();
     const previousHome = process.env.HOME;
@@ -118,7 +130,7 @@ describe('CLI workspace trust admission', () => {
     const previousStdinTty = process.stdin.isTTY;
     const previousStdoutTty = process.stdout.isTTY;
     process.chdir(cwd);
-    process.env.HOME = userHome;
+    process.env.HOME = runtime.userHome;
     process.argv = ['node', 'test-product', '--serve'];
     process.exitCode = undefined;
     // A TTY alone is not enough — only `--serve --open` gets the interactive ask, so this must still
@@ -128,7 +140,7 @@ describe('CLI workspace trust admission', () => {
     const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
 
     try {
-      await startCli({productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'] }),  providerDefinitions: [] });
+      await startCli({ productRuntime: runtime, providerDefinitions: [] });
 
       expect(process.exitCode).toBe(1);
       expect(stderr.mock.calls.flat().join('')).toContain('Workspace trust is required');
@@ -153,8 +165,8 @@ describe('CLI workspace trust admission', () => {
     });
     const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
 
-    await expect(runWorkspaceTrustCommand(['--yes'], cwd, createTestProductRuntime('test-product', { HOME: process.env['HOME'] }), productProviderDefinitions(), service)).resolves.toBe(0);
-    await expect(runWorkspaceTrustCommand(['revoke', '--yes'], cwd, createTestProductRuntime('test-product', { HOME: process.env['HOME'] }), productProviderDefinitions(), service)).resolves.toBe(0);
+    await expect(runWorkspaceTrustCommand(['--yes'], cwd, runtime, productProviderDefinitions(), service)).resolves.toBe(0);
+    await expect(runWorkspaceTrustCommand(['revoke', '--yes'], cwd, runtime, productProviderDefinitions(), service)).resolves.toBe(0);
     const output = stdout.mock.calls.flat().join('');
     expect(output).toContain('Workspace trust: trusted');
     expect(output).toContain('Workspace trust: revoked');
@@ -175,7 +187,7 @@ describe('CLI workspace trust admission', () => {
     });
     const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
 
-    await expect(runWorkspaceTrustCommand(['status'], cwd, createTestProductRuntime('test-product', { HOME: process.env['HOME'] }), productProviderDefinitions(), service)).resolves.toBe(0);
+    await expect(runWorkspaceTrustCommand(['status'], cwd, runtime, productProviderDefinitions(), service)).resolves.toBe(0);
 
     const output = stdout.mock.calls.flat().join('');
     expect(output).toContain('Project sources');
@@ -214,7 +226,7 @@ describe('CLI workspace trust admission', () => {
     });
     const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
 
-    await expect(runWorkspaceTrustCommand(['status'], cwd, createTestProductRuntime('test-product', { HOME: process.env['HOME'] }), productProviderDefinitions(), service)).resolves.toBe(0);
+    await expect(runWorkspaceTrustCommand(['status'], cwd, runtime, productProviderDefinitions(), service)).resolves.toBe(0);
 
     const output = stdout.mock.calls.flat().join('');
     expect(output).toContain('packages/example/AGENTS.md');

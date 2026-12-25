@@ -27,6 +27,8 @@ export interface ISupervisedLaunchOptions {
   readonly env?: NodeJS.ProcessEnv;
   readonly name?: string;
   readonly onSpawn?: (child: ChildProcess) => void;
+  /** Until when the runtime may become ready, and an owner may certify it; the launcher's own limits without it. */
+  readonly deadline?: AbortSignal;
   /** Validated external-event grants the child must open before it reports ready. */
   readonly grants?: readonly IExternalEventGrant[];
   /** Where the child's external-event endpoint listens; required with grants. */
@@ -60,6 +62,7 @@ function startRequest(options: ISupervisedLaunchOptions): IRuntimeStartRequest {
     transportToken: options.transportToken,
     handoff: cliGrantHandoff(options),
     onSpawn: options.onSpawn,
+    deadline: options.deadline,
     validate: () => {
       if (options.name !== undefined && !isSupervisedSessionName(options.name)) {
         throw new Error('Supervised session name is invalid or too long.');
@@ -79,9 +82,9 @@ export async function launchSupervisedSession(
 /** Start a secure runtime and receive its spawner key over the inherited pair before readiness. */
 export async function launchRuntimeProcess(
   cwd: string,
-  options: ISupervisedLaunchOptions & { readonly mode: 'spawner'; readonly pairTimeoutMs?: number },
+  options: ISupervisedLaunchOptions & { readonly mode: 'spawner' },
 ): Promise<{ readonly id: string } & ISpawnerPairResult> {
-  return startSpawnerRuntime(cwd, startRequest(options), { pairTimeoutMs: options.pairTimeoutMs });
+  return startSpawnerRuntime(cwd, startRequest(options));
 }
 
 /** Forward a desktop spawner's inherited pair without reading or certifying it. */

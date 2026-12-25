@@ -4,14 +4,22 @@ import { listSupervisedRuntimes, stopStartedSupervisedSession } from './supervis
 import type { IOwnerHandover } from '@robota-sdk/agent-keyring';
 import type { ISpawnerPairResult } from '@robota-sdk/agent-transport/link';
 
-async function withinDeadline<T>(action: Promise<T>): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+/** How long each step of the owner's admission may take when the caller sets no deadline. */
+const DEFAULT_ADMISSION_DEADLINE_MS = 5_000;
+
+async function withinDeadline<T>(
+  action: Promise<T>,
+  deadline = AbortSignal.timeout(DEFAULT_ADMISSION_DEADLINE_MS),
+): Promise<T> {
+  let expire = (): void => undefined;
   try {
     return await Promise.race([action, new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => reject(new Error('The runtime did not complete owner admission in time.')), 5_000);
+      expire = () => reject(new Error('The runtime did not complete owner admission in time.'));
+      if (deadline.aborted) expire();
+      else deadline.addEventListener('abort', expire, { once: true });
     })]);
   } finally {
-    if (timer !== undefined) clearTimeout(timer);
+    deadline.removeEventListener('abort', expire);
   }
 }
 
@@ -22,6 +30,11 @@ export interface ICertifiedRuntimeLaunch {
   readonly handover: IOwnerHandover;
   /** The runtime takes its workspace's daemon role once it is certified. */
   readonly daemonRole?: boolean;
+  /**
+   * Until when the started runtime may complete its owner's admission. Without it each step of the
+   * admission has 5 seconds. The start itself is bounded by what `start` passes on.
+   */
+  readonly deadline?: AbortSignal;
   /**
    * Starts a runtime that waits for its spawner and returns the spawner's key with it. The key is
    * wiped when the launch ends, whatever the outcome.
@@ -38,7 +51,7 @@ export interface ICertifiedRuntimeLaunch {
 export async function launchAndCertifyRuntime(
   launch: ICertifiedRuntimeLaunch,
 ): Promise<{ readonly id: string; readonly generation: string }> {
-  const { root, handover } = launch;
+  const { root, handover, deadline } = launch;
   const started = await launch.start();
   let provenGeneration: string | undefined;
   try {
@@ -52,14 +65,14 @@ export async function launchAndCertifyRuntime(
       await withinDeadline((async () => {
         await spawner.installTrustRoot(handover.certify(spawner.instancePublicKey, spawner.binding));
         await spawner.closed;
-      })());
+      })(), deadline);
     } finally {
       spawner.close();
     }
     const owner = await openRegisteredOwnerLink({ ...registration, handover });
     try {
       if (launch.daemonRole === true) {
-        const result = await withinDeadline(owner.control({ command: 'take-daemon-role', fields: {} }));
+        const result = await withinDeadline(owner.control({ command: 'take-daemon-role', fields: {} }), deadline);
         if (result.status !== 'daemon') throw new Error('The runtime did not accept its daemon role.');
       }
     } finally {
