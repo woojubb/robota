@@ -295,9 +295,7 @@ export class WsTransport implements IConfigurableTransport<IProtocolSession>, IP
 
           delivery.bindSinkDetach(
             // Through the connection's own delivery, so payload frames share the text
-            // protocol's backpressure budget and its close policy. The bare `readyState` check plus
-            // `ws.send` that stood here was the last outbound path on this socket outside the
-            // boundary.
+            // protocol's backpressure budget and its close policy.
             channels.addSink((frame: Uint8Array) => delivery.deliverBinary(frame)),
           );
 
@@ -334,8 +332,7 @@ export class WsTransport implements IConfigurableTransport<IProtocolSession>, IP
             new Promise<void>((res) => {
               // Graceful-then-forced shutdown. Send a close frame to each client so well-behaved
               // peers close cleanly; terminate any socket still open at the deadline so `wss.close()`'s
-              // all-clients-gone callback can never hang. `verifyClient`/token gates are connection-time and
-              // untouched here (unchanged).
+              // all-clients-gone callback can never hang.
               for (const client of wss.clients) client.close(1001, 'server shutting down');
               const deadline = setTimeout(() => {
                 for (const client of wss.clients) client.terminate();

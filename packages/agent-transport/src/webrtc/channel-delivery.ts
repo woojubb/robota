@@ -15,9 +15,8 @@ import type { TOutboundDeliver } from '../index';
 /**
  * The slice of `RTCDataChannel` an outbound boundary needs.
  *
- * `bufferedAmount` is optional because the slice is structural — a test double may omit it — but a
- * real `RTCDataChannel` always has it, so the production path reports a real number rather than a
- * placeholder.
+ * `bufferedAmount` is optional because the slice is structural: a test double may omit it, and so
+ * may a wrapper around a real channel. A sink without it has no backpressure budget.
  */
 export interface IDataChannelSink {
   send: (data: string) => void;

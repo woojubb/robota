@@ -15,9 +15,8 @@
  * `result` is the ONLY accept signal;
  * on reject/timeout the channel is closed and no session bridge is ever created; a post-close frame is ignored.
  *
- * When no `reconnect` config is supplied the gate is **exactly** the first-pair-only gate (eager
- * host
- * `pair-nonce`, no enrollment, no reconnect) — preserving existing behavior.
+ * When no `reconnect` config is supplied the gate is **exactly** the first-pair-only gate: eager
+ * host `pair-nonce`, no enrollment, no reconnect.
  *
  * An optional `local-proof` step runs between handshake acceptance and session exposure; see
  * `local-peer-proof.ts` for why both of those edges are load-bearing.
@@ -39,8 +38,7 @@ import type {
   IPairingGateOptions,
 } from './pairing-gate-options.js';
 
-// Re-exported so every existing import of these names keeps working: the split moved where they are
-// DECLARED, and moving where they are imported from would be a migration this change is not.
+// Re-exported for those who import the gate; they are DECLARED in `pairing-gate-options.ts`.
 export type {
   IConnectionApproval,
   IConnectionApprovalContext,

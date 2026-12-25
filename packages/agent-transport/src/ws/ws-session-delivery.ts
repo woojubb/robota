@@ -15,10 +15,12 @@ import type {
 /**
  * Connection-scoped session delivery lifecycle shared by sync and async WebSocket failures.
  *
- * {@link deliver} is the ONLY way out of this class. The raw sink — the `readyState` check
- * plus `socket.send` — is private, so no caller can put a frame on this socket outside the connection's
- * one outbound boundary. That is not stylistic: the previous shape exposed a public `send` that threw
- * on a closed socket, and every reply the protocol handler produced went through it unguarded.
+ * {@link deliver} is the ONLY way out of this class for a protocol frame. The raw sink — the
+ * `readyState` check plus `socket.send` — is private, so no caller can put one on this socket
+ * outside the connection's one outbound boundary. That is not stylistic: the sink throws on a
+ * closed socket, and every reply the protocol handler produces would go through a public one
+ * unguarded. Payload frames leave through {@link deliverBinary}, under the same budget and close
+ * policy.
  */
 export class WsSessionDelivery {
   private cleanupProtocol = (): void => undefined;
@@ -54,11 +56,9 @@ export class WsSessionDelivery {
    * Put a payload frame on this socket, under the SAME budget and the same close policy as
    * the text protocol.
    *
-   * A WebSocket carries two kinds of outbound frame over one socket, and until this existed the
-   * binary half went straight to `socket.send` — outside the boundary, with no budget, and with a
-   * failure that could only surface as a throw inside a listener. `bufferedAmount` does not
-   * distinguish the two, so a non-reading peer accumulating payload frames was invisible to a budget
-   * that only guarded the other half.
+   * A WebSocket carries two kinds of outbound frame over one socket. Sent straight to
+   * `socket.send`, the binary half would be outside any budget, and a peer that stopped reading
+   * would pile up payload frames unnoticed until a text frame was attempted.
    *
    * It is not `deliver`: that boundary is typed for `TServerMessage` and its brand is what makes a
    * raw send unusable where a protocol frame is required. Widening it to accept bytes would remove

@@ -54,8 +54,7 @@ function layersOf(error: unknown): unknown[] {
 
 /**
  * Classify a session failure for the wire, or leave it uncoded when it names no provider at all —
- * an unrelated internal failure keeps showing its raw `message` exactly as before this classification
- * existed.
+ * an unrelated internal failure then reaches the client as its raw `message`, with no code.
  */
 export function classifySessionErrorForWire(error: unknown): ISessionErrorClassification {
   // A generic ProviderError never wins outright — a wrapper (e.g. "Conversation failed") can sit

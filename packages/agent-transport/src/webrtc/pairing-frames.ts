@@ -2,9 +2,9 @@
  * Predicates over the pairing/reconnect frame vocabulary the gate admits pre-accept.
  *
  * These are thin adapters over the OWNER codec in `@robota-sdk/agent-remote-pairing`,
- * which decodes every required field (presence, base64url, length ceiling) rather than only the `t`
- * discriminator this file used to check. A true answer means the narrowed value is well-formed; the
- * browser `ResponderGate` imports the same codec, so one corpus governs both carriers.
+ * which decodes every required field (presence, base64url, length ceiling), not only the `t`
+ * discriminator. A true answer means the narrowed value is well-formed; the browser `ResponderGate`
+ * imports the same codec, so one corpus governs both carriers.
  */
 
 import {

@@ -59,9 +59,9 @@ export interface IHandoffGrantFrame {
 /**
  * The cross-device authorization this gate requires before exposing the session.
  *
- * Absent → the gate behaves exactly as before. Requiring a grant is opt-in because an ordinary
- * remote peer has no hand-off to authorize, and a gate that demanded one unconditionally would
- * refuse every legitimate remote session.
+ * Absent → the gate asks for none. Requiring a grant is opt-in because an ordinary remote peer has
+ * no hand-off to authorize, and a gate that demanded one unconditionally would refuse every
+ * legitimate remote session.
  */
 export interface IHandoffGrantProof {
   /**

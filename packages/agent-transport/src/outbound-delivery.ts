@@ -2,29 +2,27 @@
  * The connection-scoped outbound delivery boundary.
  *
  * Every outbound `TServerMessage` on one connection — session-event fan-out AND every reply to an
- * inbound frame — goes through ONE boundary that owns carrier-failure containment. Before this
- * existed, `subscribeSessionEvents` guarded its sends while the reply paths received the raw carrier
- * `send`, so a reply resolving after a disconnect threw from a Promise continuation, escaped as an
- * unhandled rejection, and left the carrier's cleanup — written, idempotent, and waiting — unnotified.
+ * inbound frame — goes through ONE boundary that owns carrier-failure containment. Handed the raw
+ * carrier `send` instead, a reply resolving after a disconnect would throw from a Promise
+ * continuation, escape as an unhandled rejection, and leave the carrier's cleanup unnotified.
  *
  * WHO BUILDS IT. The **carrier**, from its own private sink and its own failure policy, and passes the
  * result down into the protocol handler. Not the other way round: the raw sink and the "what does a
  * failed send mean for this connection" decision both belong to the carrier, and handing the protocol
- * layer a raw sink so it can hand a wrapper back leaves the raw sink reachable — which is the hole a
- * twelfth reply family walks through next year.
+ * layer a raw sink so it can hand a wrapper back leaves the raw sink reachable — a hole the next
+ * reply family that is added could go through.
  *
  * WHY IT IS BRANDED. {@link createOutboundDelivery} is the only producer of {@link TOutboundDeliver}, so
  * a plain `(message: TServerMessage) => void` is **refused by the compiler** wherever a boundary is
- * required. That turns "a new raw-send continuation cannot be added silently" from a scan that a rename
- * defeats into a type error at the call site. `src/__tests__` is inside this package's `tsconfig.json`
- * `include`, so the `@ts-expect-error` case pinning it is checked by `tsgo --noEmit`.
+ * required, and a new raw-send continuation is a type error at the call site. `src/__tests__` is
+ * inside this package's `tsconfig.json` `include`, so the `@ts-expect-error` case pinning it is
+ * checked by `tsgo --noEmit`.
  *
  * IT LATCHES. A boundary reports AT MOST ONE delivery failure; after the first, it is closed and every
- * subsequent frame is dropped without a further report. All three carriers already treat a delivery
- * failure as terminal (`WsSessionDelivery.close` → `socket.close(1011)`, `WebRtcDeliveryLifecycle` →
- * `channel.close()`, `PairingGate` → `pairingChannel.close`) and each had grown its own latch to
- * suppress the repeats; the latch belongs upstream of all three. `SessionResumeBridge` already behaved
- * this way, so the handler path converges onto the bridge's semantics rather than the reverse.
+ * subsequent frame is dropped without a further report. A delivery failure is terminal for every
+ * carrier (`WsSessionDelivery.close` → `socket.close(1011)`, `WebRtcDeliveryLifecycle` →
+ * `channel.close()`, `PairingGate` → `pairingChannel.close`), so a second report would have nothing
+ * left to end.
  *
  * A boundary is not reusable across carriers: a latched one stays latched. `SessionResumeBridge` builds
  * a fresh boundary per `attach`, which is what un-latches the session after a reconnect.
@@ -88,7 +86,8 @@ export type TDeliveryErrorHandler = (error: Error, event: TServerMessage['type']
  * 8 MiB. The number is a policy, not a measurement, and it is stated here rather than inlined so a
  * reader can find the one place that decides it. It is well above any single frame this protocol
  * produces and well below a figure at which a non-reading peer could exhaust the host — the property
- * that matters is that SOME finite budget exists, because the previous behaviour was unbounded.
+ * that matters is that SOME finite budget exists, because without one a peer that stops reading
+ * makes the carrier hold frames without bound.
  *
  * A carrier that cannot report `pendingBytes` is not subject to it: `undefined` is unknown, not zero,
  * so no threshold applies to it. That is deliberate and it is a gap — a carrier with no backpressure

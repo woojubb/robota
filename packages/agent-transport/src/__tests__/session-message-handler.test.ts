@@ -96,8 +96,6 @@ function createMockSession() {
     resolvePermission: vi.fn(),
     resolveAsk: vi.fn(),
     listCommands: vi.fn().mockReturnValue([]),
-    // Required members — the cast below used to hide their absence, so this
-    // double was accepted while the real contract would have rejected it.
     isInitialized: true,
     getPendingCount: vi.fn().mockReturnValue(0),
     getActiveDriverId: vi.fn().mockReturnValue(null),

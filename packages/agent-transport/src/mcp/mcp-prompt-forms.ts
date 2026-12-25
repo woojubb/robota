@@ -2,7 +2,7 @@
  * How a session prompt becomes an MCP form-mode elicitation, and how the client's answer becomes the
  * prompt's resolution. A permission offers allow-once and deny only: a caller never widens a
  * standing permission through MCP. An ask becomes a form when it can be expressed without a secret;
- * a masked ask, or one with neither options nor free text, is not sent and keeps today's outcome.
+ * a masked ask, or one with neither options nor free text, is not sent and is settled as cancelled.
  * An answer counts only where it names what was offered; anything else is a denial or a cancel.
  */
 import { permissionSummaryArgument } from '../index';

@@ -3,8 +3,8 @@ import type { IIdentityContext } from '@robota-sdk/agent-remote-pairing';
  * Constructing the admission controllers the gate drives.
  *
  * "Which controller runs, with what inputs" is a different subject from "what state is the gate in
- * and what may reach the session" — the same boundary that already moved the frame vocabulary into
- * `pairing-frames.ts` and the best-effort channel calls into `pairing-channel-lifecycle.ts`.
+ * and what may reach the session" — as are the frame vocabulary in `pairing-frames.ts` and the
+ * best-effort channel calls in `pairing-channel-lifecycle.ts`.
  *
  * Split out of `pairing-gate.ts`. These two functions are not about gating, and they touch nothing
  * of the gate's own state: they take inputs, wire a controller's `send` to the channel, and hand

@@ -3,12 +3,11 @@ const testIdentity = createIdentityContext('test-product');
 /**
  * The outbound-delivery boundary at the WebRTC carrier.
  *
- * The PAIRED-with-resume-bridge path is already guarded (the bridge routes replies through its own
- * try/catch). The unguarded WebRTC exposure is the BARE `createSessionMessageHandler` —
+ * Two WebRTC paths hand a BARE `createSessionMessageHandler` the carrier's own boundary:
  * `PairingGate`'s no-`resumeBridge` branch, taken after the handshake accepts, and
- * `WebRtcTransport`'s no-secret
- * branch, which is the same construction. This suite drives the gate's branch with a stubbed
- * handshake, the way `pairing-gate.test.ts` does, because that is the one that ships by default.
+ * `WebRtcTransport`'s no-secret branch, which is the same construction. (With a resume bridge the
+ * boundary is the bridge's, pinned in its own suite.) This suite drives the gate's branch with a
+ * stubbed handshake, the way `pairing-gate.test.ts` does.
  */
 
 import { createTestInteractiveSession } from '@robota-sdk/agent-interface/session/testing';
@@ -134,15 +133,14 @@ describe('PairingGate bare-handler branch + the outbound boundary', () => {
       { message: 'RTCDataChannel is not open', event: 'command_result' },
     ]);
     // Carrier cleanup ran: the gate closed its channel on the delivery failure. Without the
-    // boundary the
-    // reply threw from a Promise continuation and none of this happened.
+    // boundary the reply would throw from a Promise continuation and none of this would happen.
     expect(channelClose).toHaveBeenCalledTimes(1);
   });
 
-  // As on the WS side, this is not the boundary latch's own proof — `PairingGate.handleSessionDeliveryError`
-  // returns early once its state is `closed`, so the single report does not come from the latch. It
-  // pins that the
-  // boundary above it did not change what the gate observes. The latch is red-proved in the protocol suite.
+  // As on the WS side, this does not prove the boundary's latch:
+  // `PairingGate.handleSessionDeliveryError` returns early once its state is `closed`, so there is
+  // one report without the latch too. It pins what the gate observes; the latch is pinned in the
+  // protocol suite.
   it('reports once for a burst of replies after the drop', async () => {
     const session = createTestInteractiveSession();
     const { gate, drop, deliveryErrors } = await acceptedGate(session);

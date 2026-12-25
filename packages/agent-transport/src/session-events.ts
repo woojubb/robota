@@ -77,9 +77,9 @@ export const PROTOCOL_SESSION_EVENT_CLASSIFICATION = {
 /**
  * Options for {@link subscribeSessionEvents}.
  *
- * `onDeliveryError` is NOT here. Carrier-failure containment moved to the one
- * connection-scoped {@link TOutboundDeliver} boundary this function now receives, so the fan-out and
- * every reply share a single guard instead of the fan-out having its own.
+ * `onDeliveryError` is NOT here. Carrier-failure containment belongs to the one connection-scoped
+ * {@link TOutboundDeliver} boundary this function receives, so the fan-out and every reply share a
+ * single guard.
  */
 export interface ISubscribeSessionEventsOptions {
   /**
@@ -109,16 +109,15 @@ export function subscribeSessionEvents(
   deliver: TOutboundDeliver,
   options: ISubscribeSessionEventsOptions = {},
 ): () => void {
-  // No local guard wrapper any more, and no event name passed alongside the message. The name
-  // existed so the local guard could label a failure with it; the boundary labels with `message.type`,
-  // the frame that could not be delivered. Keeping the argument would have been a parameter that
-  // documents nothing and is read by nobody.
+  // No event name is passed beside a message: the boundary labels a failure with `message.type`,
+  // the frame that could not be delivered.
+  //
   // Stamp the ACTIVE turn's driver id onto TURN-AUTHORED events (co-drive authorship,
   // display-only), read at emit time. Only these events — background/goal/memory/execution-workspace events
   // are NOT authored by a driver turn and carry no `driverId`. `undefined` when idle or unattributed.
   const attr = (): { driverId?: TDriverId } => {
     // A plain call, not `?.() ?? undefined`. The member is required, so `null` means
-    // nobody is driving — it can no longer also mean "this host cannot answer".
+    // nobody is driving, and never "this host cannot answer".
     const driverId = session.getActiveDriverId();
     return driverId ? { driverId } : {};
   };
