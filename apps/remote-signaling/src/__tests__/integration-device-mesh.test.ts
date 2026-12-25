@@ -14,7 +14,12 @@ import {
   type ISessionDescriptor,
   type ISigningKey,
 } from '@robota-sdk/agent-remote-pairing';
-import { DeviceMeshNode, WsMeshRelayClient } from '@robota-sdk/agent-transport/webrtc';
+import {
+  DeviceMeshNode,
+  WsMeshRelayClient,
+  loadDataChannel,
+  type IDataChannelModule,
+} from '@robota-sdk/agent-transport/webrtc';
 import { createRequire } from 'node:module';
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -31,6 +36,19 @@ const testIdentityContext = createIdentityContext('remote-signaling-test');
 
 /** A product timeout no run reaches: an attempt that never ends is left to the runner's hang bound. */
 const NEVER_MS = 2 ** 31 - 1;
+
+/** WebRTC over loopback alone, whatever networks this machine is on. */
+function loopbackDataChannel(): IDataChannelModule {
+  const { PeerConnection } = loadDataChannel();
+  return {
+    PeerConnection: class extends PeerConnection {
+      public constructor(...[name, config]: ConstructorParameters<typeof PeerConnection>) {
+        const bound = { ...config, bindAddress: '127.0.0.1' };
+        super(name, bound);
+      }
+    },
+  };
+}
 
 const PHRASE =
   'hamster diagram private dutch cause delay private meat slide toddler razor book happy fancy gospel tennis maple dilemma loan word shrug inflict delay length';
@@ -123,8 +141,7 @@ afterEach(async () => {
 
 describe('device mesh over the real signaling relay', () => {
   it('two devices connect, are admitted by the device handshake, and deliver a message', async () => {
-    // Each ICE candidate is one relay message and their number follows the host's interfaces, so the
-    // default message rate is not this case's to meet.
+    // Each ICE candidate is one relay message; how many there are is not this case's subject.
     server = await startSignalingServer({
       relay: { messageRate: { burst: Number.MAX_SAFE_INTEGER, refillPerMs: 0 } },
     });
@@ -142,6 +159,7 @@ describe('device mesh over the real signaling relay', () => {
         sessionDescriptor: session,
         localPolicy: ['message'],
         relay,
+        loadDataChannel: loopbackDataChannel,
         connectTimeoutMs: NEVER_MS,
         handshakeTimeoutMs: NEVER_MS,
       });
