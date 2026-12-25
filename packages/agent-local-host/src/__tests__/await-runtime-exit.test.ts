@@ -92,3 +92,34 @@ it('waits for a runtime until the deadline of its caller, however long that is',
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+it.each([
+  ['its own fifteen seconds when the deadline passes before', 5_000, 15_000],
+  ['until the deadline when that is later', 180_000, 180_000],
+])('gives a runtime that has to leave as a cleanup %s', async (_name, passesAt, givesUpAt) => {
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), 'await-exit-')));
+  try {
+    let time = 0;
+    const deadline = new AbortController();
+    const record = {
+      pid: process.pid,
+      startedAt: readRegisteredProcessStartTime(process.pid) ?? 'unread',
+    };
+    await expect(
+      awaitRuntimeExit(directory, record, {
+        deadline: deadline.signal,
+        cleanup: true,
+        clock: {
+          now: () => time,
+          pause: async () => {
+            time += 5_000;
+            if (time === passesAt) deadline.abort();
+          },
+        },
+      }),
+    ).rejects.toThrow(/did not finish shutdown/);
+    expect(time).toBe(givesUpAt);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

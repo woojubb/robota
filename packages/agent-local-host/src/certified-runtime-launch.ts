@@ -1,6 +1,6 @@
 import { openRegisteredOwnerLink, openRegisteredSpawnerLink } from './owner-link-client.js';
 import { listSupervisedRuntimes, stopStartedSupervisedSession } from './supervised-control-client.js';
-import { deadlineOfCleanup, withinDeadline } from './within-deadline.js';
+import { withinDeadline } from './within-deadline.js';
 
 import type { IOwnerHandover } from '@robota-sdk/agent-keyring';
 import type { ISpawnerPairResult } from '@robota-sdk/agent-transport/link';
@@ -21,8 +21,8 @@ export interface ICertifiedRuntimeLaunch {
   /**
    * Until when the started runtime may answer on its control, complete its owner's admission and, if
    * that fails, leave. Without it the answer has 2 seconds, each step of the admission 5 and the exit
-   * 15; a runtime that has to leave because the deadline passed has those 15 too. The start itself is
-   * bounded by what `start` passes on.
+   * 15; a runtime that has to leave has those 15 however little is left until the deadline. The start
+   * itself is bounded by what `start` passes on.
    */
   readonly deadline?: AbortSignal;
   /**
@@ -72,7 +72,7 @@ export async function launchAndCertifyRuntime(
     return { id: started.id, generation: runtime.generation };
   } catch (error) {
     if (provenGeneration !== undefined) {
-      try { await stopStartedSupervisedSession(started.id, root, provenGeneration, { deadline: deadlineOfCleanup(deadline) }); } catch { /* It may already be gone, or refuse to leave; the launch's own failure is what the caller needs. */ }
+      try { await stopStartedSupervisedSession(started.id, root, provenGeneration, { deadline, cleanup: true }); } catch { /* It may already be gone, or refuse to leave; the launch's own failure is what the caller needs. */ }
     }
     throw error;
   } finally {

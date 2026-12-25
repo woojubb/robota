@@ -232,6 +232,23 @@ describe('the deadline of a control request', () => {
     }
   });
 
+  it('leaves a request that cleans up its two seconds, although the deadline has passed', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const { endpoint, asked } = await silentEndpoint();
+      const ended = vi.fn();
+      const outcome = requestSupervisedControl(endpoint.directory, ID, GENERATION, 'stop', { deadline: AbortSignal.abort(), cleanup: true })
+        .catch((error: unknown) => { ended(); return error; });
+      await asked;
+      await vi.advanceTimersByTimeAsync(1_999);
+      expect(ended).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await outcome).toBeInstanceOf(SupervisedControlTimeoutError);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('is judged only after what has already arrived was read', async () => {
     const { endpoint, asked } = await silentEndpoint();
     const deadline = new AbortController();
@@ -251,7 +268,7 @@ describe('the deadline of a control request', () => {
       readArrived: () => { channel.push('in time'); },
     });
     const outcome = new Promise<string>((resolve) => {
-      const unwatch = watchControlDeadline(channel, AbortSignal.abort(), () => resolve('out of time'));
+      const unwatch = watchControlDeadline(channel, { deadline: AbortSignal.abort() }, () => resolve('out of time'));
       channel.once('data', (chunk: Buffer) => {
         unwatch();
         resolve(chunk.toString('utf8'));
@@ -325,6 +342,24 @@ describe('stop of a runtime this process started', () => {
     const endpoint = await endpointAnswering(statusOnly('stopping'));
     await expect(stopStartedSupervisedSession(ID, root, 'B'.repeat(22))).rejects.toThrow(/changed/i);
     expect(endpoint.lines).toEqual([]);
+  });
+});
+
+describe('a stop that cleans up', () => {
+  itAnswersForAChild.each([
+    ['a listed runtime', stopSupervisedSession],
+    ['a runtime this process started', stopStartedSupervisedSession],
+  ])('still asks %s and waits for its exit after the deadline has passed', async (_name, stop) => {
+    // The two seconds the request has of its own never pass on a clock that stands still.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const { endpoint, clock } = await stoppingRuntime({ id: ID, status: 'stopping', generation: GENERATION });
+      await stop(ID, root, GENERATION, { deadline: AbortSignal.abort(), cleanup: true, clock });
+      expect(clock.pauses).toBe(2);
+      expect(endpoint.lines).toEqual([`{"command":"stop","id":"${ID}","generation":"${GENERATION}"}`]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

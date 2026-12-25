@@ -98,7 +98,7 @@ describe('certified runtime launch', () => {
     owner.control.mockResolvedValue({ status: 'refused' });
     await expect(launch({ daemonRole: true })).rejects.toThrow('The runtime did not accept its daemon role.');
     expect(owner.close).toHaveBeenCalledOnce();
-    expect(control.stop).toHaveBeenCalledExactlyOnceWith(ID, ROOT, GENERATION, { deadline: undefined });
+    expect(control.stop).toHaveBeenCalledExactlyOnceWith(ID, ROOT, GENERATION, { deadline: undefined, cleanup: true });
     expect(spawnerKey.wipe).toHaveBeenCalledOnce();
   });
 
@@ -107,7 +107,7 @@ describe('certified runtime launch', () => {
     await expect(launch()).rejects.toThrow('Certification refused');
     expect(spawner.close).toHaveBeenCalledOnce();
     expect(links.openOwner).not.toHaveBeenCalled();
-    expect(control.stop).toHaveBeenCalledExactlyOnceWith(ID, ROOT, GENERATION, { deadline: undefined });
+    expect(control.stop).toHaveBeenCalledExactlyOnceWith(ID, ROOT, GENERATION, { deadline: undefined, cleanup: true });
     expect(calls.slice(-3)).toEqual(['close-spawner', 'stop', 'wipe']);
   });
 
@@ -152,14 +152,14 @@ describe('certified runtime launch', () => {
     deadline.abort();
     await expect(outcome).rejects.toThrow('The runtime did not complete owner admission in time.');
     expect(spawner.close).toHaveBeenCalledOnce();
-    expect(control.stop).toHaveBeenCalledExactlyOnceWith(ID, ROOT, GENERATION, { deadline: undefined });
+    expect(control.stop).toHaveBeenCalledExactlyOnceWith(ID, ROOT, GENERATION, { deadline: deadline.signal, cleanup: true });
   });
 
-  it('gives a runtime that has to leave before the deadline until that deadline', async () => {
+  it('has a runtime that failed before the deadline leave as a cleanup under that deadline', async () => {
     const deadline = new AbortController().signal;
     handover.certify.mockImplementation(() => { throw new Error('Certification refused'); });
     await expect(launch({ deadline })).rejects.toThrow('Certification refused');
-    expect(control.stop).toHaveBeenCalledExactlyOnceWith(ID, ROOT, GENERATION, { deadline });
+    expect(control.stop).toHaveBeenCalledExactlyOnceWith(ID, ROOT, GENERATION, { deadline, cleanup: true });
   });
 
   describe('without a deadline from the caller', () => {
@@ -171,7 +171,7 @@ describe('certified runtime launch', () => {
       await vi.advanceTimersByTimeAsync(4_999);
       expect(control.stop).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1);
-      expect(control.stop).toHaveBeenCalledExactlyOnceWith(ID, ROOT, GENERATION, { deadline: undefined });
+      expect(control.stop).toHaveBeenCalledExactlyOnceWith(ID, ROOT, GENERATION, { deadline: undefined, cleanup: true });
       expect(await outcome).toEqual(new Error('The runtime did not complete owner admission in time.'));
     };
 

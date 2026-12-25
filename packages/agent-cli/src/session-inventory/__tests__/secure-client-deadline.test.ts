@@ -191,6 +191,23 @@ it('gives a detach the runtime does not confirm until the deadline of the caller
   expect(link.close).toHaveBeenCalled();
 });
 
+it('gives a detach its own five seconds when the deadline of the caller passes meanwhile', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const deadline = new AbortController();
+  const asked = silentOn('owner-detach');
+  const connection = await attach(deadline.signal);
+  const outcome = Promise.resolve(connection.detach()).catch((error: unknown) => error);
+  await asked;
+  deadline.abort();
+  await vi.advanceTimersByTimeAsync(4_999);
+  expect(link.close).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(link.close).toHaveBeenCalled();
+  expect(await outcome).toEqual(
+    new Error('Secure detach could not confirm the runtime disposition.'),
+  );
+});
+
 it('still has the runtime confirm the detach when the deadline of the caller ended the attach', async () => {
   prepared.grantNeeded = true;
   const deadline = new AbortController();

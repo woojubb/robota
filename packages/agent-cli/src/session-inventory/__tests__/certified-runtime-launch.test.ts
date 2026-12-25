@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { createKeyring, openOwnerHandover, serializeKeyring } from '@robota-sdk/agent-keyring';
-import { createWorkspaceDaemonProver, deadlineOfCleanup, listRegisteredCandidates, openRegisteredOwnerLink, stopSupervisedSession } from '@robota-sdk/agent-local-host';
+import { createWorkspaceDaemonProver, listRegisteredCandidates, openRegisteredOwnerLink, stopSupervisedSession } from '@robota-sdk/agent-local-host';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { createTestBinaryEnvironment, createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
@@ -127,7 +127,7 @@ secureIt('certifies a real launched runtime and assigns its daemon role under ow
       } finally { outputSpy.mockRestore(); }
     } finally {
       owner.close();
-      await stopSupervisedSession(started.id, root, started.generation, { deadline: deadlineOfCleanup(signal) });
+      await stopSupervisedSession(started.id, root, started.generation, { deadline: signal, cleanup: true });
     }
   } finally { handover.dispose(); }
 });
@@ -140,7 +140,7 @@ secureIt('starts and certifies a daemon through the secure daemon command', asyn
   try {
     const rows = await listSupervisedSessions(root, undefined, { includeGeneration: true, includeDaemon: true, includeSecure: true, deadline: signal });
     expect(rows.find((row) => row.id === result.id)).toMatchObject({ daemon: true, secure: { certified: true }, generation: result.generation });
-  } finally { await stopSupervisedSession(result.id, root, result.generation, { deadline: deadlineOfCleanup(signal) }); }
+  } finally { await stopSupervisedSession(result.id, root, result.generation, { deadline: signal, cleanup: true }); }
 });
 
 secureIt('stops a proved runtime when certification fails', async ({ signal }) => {

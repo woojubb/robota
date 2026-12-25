@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { createKeyring, openOwnerHandover, serializeKeyring } from '@robota-sdk/agent-keyring';
-import { deadlineOfCleanup, openRegisteredOwnerLink, stopSupervisedSession, workspaceRootBrokerEndpoint } from '@robota-sdk/agent-local-host';
+import { openRegisteredOwnerLink, stopSupervisedSession, workspaceRootBrokerEndpoint } from '@robota-sdk/agent-local-host';
 import { TEST_BROKER_TIMEOUT_MS } from '@robota-sdk/agent-local-host/testing';
 import { expect, it, vi } from 'vitest';
 
@@ -159,7 +159,7 @@ it.skipIf(process.platform === 'win32')('attaches an owner over the verified lin
     await recovered.detach();
   } finally {
     handover.dispose();
-    if (started) await stopSupervisedSession(started.id, root, started.generation, { deadline: deadlineOfCleanup(signal) });
+    if (started) await stopSupervisedSession(started.id, root, started.generation, { deadline: signal, cleanup: true });
     await broker.close();
     rmSync(home, { recursive: true, force: true });
   }
