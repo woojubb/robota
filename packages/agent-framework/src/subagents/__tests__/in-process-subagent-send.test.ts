@@ -54,11 +54,23 @@ function gatedProvider(): {
   answer: (answer: string) => Promise<void>;
   /** Lets the oldest waiting reply go at once, in this tick. */
   answerNow: (answer: string) => void;
-  /** How many calls are waiting for an answer. */
-  waiting: () => number;
+  /** Resolves once a call waits for its answer: at once when one does, else as the next arrives. */
+  parked: () => Promise<void>;
 } {
   const asked: string[] = [];
   const pending: Array<(text: string) => void> = [];
+  const announced: Array<() => void> = [];
+  const parked = (): Promise<void> =>
+    pending.length > 0
+      ? Promise.resolve()
+      : new Promise((resolve) => {
+          announced.push(resolve);
+        });
+  const answerNow = (text: string): void => {
+    const resolve = pending.shift();
+    if (resolve === undefined) throw new Error('no reply is waiting');
+    resolve(text);
+  };
   const provider = {
     name: 'gated-test-provider',
     version: 'test',
@@ -68,7 +80,10 @@ function gatedProvider(): {
     ): Promise<TUniversalMessage> {
       const last = [...messages].reverse().find((message) => message.role === 'user');
       asked.push(typeof last?.content === 'string' ? last.content : '');
-      const text = await new Promise<string>((resolve) => pending.push(resolve));
+      const text = await new Promise<string>((resolve) => {
+        pending.push(resolve);
+        for (const announce of announced.splice(0)) announce();
+      });
       options?.onTextDelta?.(text);
       return {
         id: `gated-${asked.length}`,
@@ -91,24 +106,12 @@ function gatedProvider(): {
     provider,
     asked,
     answer: async (text) => {
-      await waitFor(() => pending.length > 0);
-      pending.shift()?.(text);
+      await parked();
+      answerNow(text);
     },
-    answerNow: (text) => {
-      const resolve = pending.shift();
-      if (resolve === undefined) throw new Error('no reply is waiting');
-      resolve(text);
-    },
-    waiting: () => pending.length,
+    answerNow,
+    parked,
   };
-}
-
-async function waitFor(condition: () => boolean): Promise<void> {
-  for (let attempt = 0; attempt < 400; attempt += 1) {
-    if (condition()) return;
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-  throw new Error('condition was not reached');
 }
 
 function job(
@@ -163,7 +166,7 @@ describe('an in-process job that takes follow-up input', () => {
   it('runs a prompt sent mid-turn as the next turn, and its answer is the job’s result', async () => {
     const events: TBackgroundTaskRunnerEvent[] = [];
     const handle = runner().start(job(cwd, { emit: (event) => events.push(event) }));
-    await waitFor(() => gated.waiting() === 1);
+    await gated.parked();
 
     await handle.send('also do the other thing');
     expect(gated.asked).toEqual(['start the work']);
@@ -183,7 +186,7 @@ describe('an in-process job that takes follow-up input', () => {
 
   it('runs every prompt it accepted, in the order they came', async () => {
     const handle = runner().start(job(cwd));
-    await waitFor(() => gated.waiting() === 1);
+    await gated.parked();
 
     await handle.send('second');
     await handle.send('third');
@@ -198,7 +201,7 @@ describe('an in-process job that takes follow-up input', () => {
 
   it('accepts a prompt sent in the same tick the last turn is answered, and runs it', async () => {
     const handle = runner().start(job(cwd));
-    await waitFor(() => gated.waiting() === 1);
+    await gated.parked();
 
     gated.answerNow('first');
     await handle.send('just in time');
@@ -220,7 +223,7 @@ describe('an in-process job that takes follow-up input', () => {
 
   it('drops the queue on cancel and refuses what comes after', async () => {
     const handle = runner().start(job(cwd));
-    await waitFor(() => gated.waiting() === 1);
+    await gated.parked();
     await handle.send('queued, never run');
 
     await handle.cancel('stop');
@@ -236,7 +239,7 @@ describe('an in-process job that takes follow-up input', () => {
       const clear = vi.spyOn(InProcessJobLog.prototype, 'clear');
       try {
         const handle = runner().start(job(cwd));
-        await waitFor(() => gated.waiting() === 1);
+        await gated.parked();
         await gated.answer('finished');
         await handle.result;
         expect(clear).toHaveBeenCalledOnce();
@@ -250,7 +253,10 @@ describe('an in-process job that takes follow-up input', () => {
         { toolCalls: [{ name: 'Probe', args: { value: 'hello' } }] },
         { text: 'finished' },
       ]).provider;
-      let secondStarted = false;
+      let markSecondStarted!: () => void;
+      const secondStarted = new Promise<void>((resolve) => {
+        markSecondStarted = resolve;
+      });
       let release!: () => void;
       const pending = new Promise<void>((resolve) => {
         release = resolve;
@@ -261,7 +267,7 @@ describe('an in-process job that takes follow-up input', () => {
         async chat(...args: Parameters<IAIProvider['chat']>) {
           calls++;
           if (calls === 2) {
-            secondStarted = true;
+            markSecondStarted();
             await pending;
           }
           return scripted.chat(...args);
@@ -292,7 +298,7 @@ describe('an in-process job that takes follow-up input', () => {
         ...job(cwd),
         request: { ...job(cwd).request, permissionPolicy: 'preapproved', allowedTools: ['Probe'] },
       });
-      await waitFor(() => secondStarted);
+      await Promise.race([secondStarted, handle.result]);
       const page = await handle.readLog?.({ offset: 0 });
       expect(page?.lines.join('\n')).toContain('assistant tool call: Probe');
       expect(page?.lines.join('\n')).toContain('visible tool result');
@@ -326,21 +332,21 @@ describe('an in-process job that takes follow-up input', () => {
         cwd,
       }).sessionId;
       const handle = runner(store, model).start(job(cwd, { resumeSessionId: forkId }));
-      await waitFor(() => gated.waiting() === 1);
+      await gated.parked();
       const duringCompact = await handle.readLog?.({ offset: 0 });
       expect(duringCompact?.lines.join('\n')).toContain('user: start the work');
       expect(duringCompact?.lines.join('\n')).not.toContain('inherited-');
       await gated.answer('COMPACTION SUMMARY');
-      await waitFor(() => gated.waiting() === 1);
+      await gated.parked();
       const page = await handle.readLog?.({ offset: 0 });
       expect(page?.lines.join('\n')).toContain('user: start the work');
       expect(page?.lines.join('\n')).not.toContain('COMPACTION SUMMARY');
       expect(page?.lines.join('\n')).not.toContain('inherited-');
       await handle.send('follow-up');
       await gated.answer('job answer '.repeat(2000));
-      await waitFor(() => gated.waiting() === 1);
+      await gated.parked();
       await gated.answer('SECOND COMPACTION SUMMARY');
-      await waitFor(() => gated.waiting() === 1);
+      await gated.parked();
       const after = await handle.readLog?.({ offset: 0 });
       const rendered = after?.lines.join('\n') ?? '';
       expect(rendered).toContain('user: start the work');
@@ -353,13 +359,13 @@ describe('an in-process job that takes follow-up input', () => {
     });
     it('is the job’s own turns, paged by message, while the job runs', async () => {
       const handle = runner().start(job(cwd));
-      await waitFor(() => gated.waiting() === 1);
+      await gated.parked();
       const initial = await handle.readLog?.({ offset: 0 });
       expect(initial?.lines).toEqual(['user: start the work']);
       expect(initial?.nextCursor).toBeUndefined();
       await handle.send('and then this');
       await gated.answer('did the first part');
-      await waitFor(() => gated.waiting() === 1);
+      await gated.parked();
 
       const page = await handle.readLog?.();
 
@@ -404,7 +410,7 @@ describe('an in-process job that takes follow-up input', () => {
         cwd,
       }).sessionId;
       const handle = runner(store).start(job(cwd, { resumeSessionId: forkId }));
-      await waitFor(() => gated.waiting() === 1);
+      await gated.parked();
 
       const running = await handle.readLog?.();
       expect(running?.lines).toEqual(['user: start the work']);
