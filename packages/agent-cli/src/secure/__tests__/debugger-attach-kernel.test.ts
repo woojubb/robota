@@ -2,10 +2,12 @@
  * The kernel's side of refusing debugger attach, which no fake can prove: a real process that
  * applies the policy the way the product's secure key-holding processes do refuses `lldb -p <pid>`,
  * and the controls — a process that never applied it, and one started under the developer opt-out —
- * are attached. Runs on macOS with `lldb` installed only.
+ * are attached. Runs on macOS where `lldb` can attach to a process of this user at all: installed,
+ * and this session permitted to debug. Elsewhere the suite's name says why it does not run.
  */
 
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,8 +16,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 
 const root = fileURLToPath(new URL('../../../../..', import.meta.url));
-const lldb = process.platform === 'darwin' ? spawnSync('xcrun', ['--find', 'lldb']) : undefined;
-const runnable = lldb?.status === 0;
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'debugger-attach-')));
 const sourceUrl = (path: string): string => JSON.stringify(pathToFileURL(join(root, path)).href);
 
@@ -93,7 +93,29 @@ function attach(pid: number): IAttach {
   return { attached: /Process \d+ detached/u.test(output), output };
 }
 
-describe.skipIf(!runnable)('PT_DENY_ATTACH on a real process (macOS, lldb)', () => {
+/**
+ * Why attaching cannot be judged here, or `undefined` when it can: asked of the kernel by attaching
+ * once to a throwaway process that runs none of the product's code.
+ */
+async function cannotRunBecause(): Promise<string | undefined> {
+  if (process.platform !== 'darwin') return 'not macOS';
+  if (spawnSync('xcrun', ['--find', 'lldb']).status !== 0) return 'lldb is not installed';
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)']);
+  children.push(child);
+  await once(child, 'spawn');
+  if (child.pid === undefined || !attach(child.pid).attached)
+    return 'lldb may not attach to a process of this user in this session';
+  child.kill('SIGKILL');
+  return undefined;
+}
+
+const skipReason = await cannotRunBecause();
+const suite =
+  skipReason === undefined
+    ? 'PT_DENY_ATTACH on a real process (macOS, lldb)'
+    : `PT_DENY_ATTACH on a real process (macOS, lldb) (cannot run here: ${skipReason})`;
+
+describe.skipIf(skipReason !== undefined)(suite, () => {
   it('lets lldb attach to a process that never applied the policy (control)', async () => {
     const { pid } = await startEntry('control');
 
