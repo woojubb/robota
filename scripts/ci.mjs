@@ -64,7 +64,7 @@ const PRODUCT_WORKSPACES = new Set(['agent-cli', 'agent-gui-web', 'agent-local-h
   'agent-provider-replay'].map((name) => `packages/${name}`));
 // Root inputs outside every workspace that no binary build reads; any other unmapped input (shared tsconfig, npm and
 // toolchain settings, a build script or a native workflow) may feed one.
-const NON_NATIVE_ROOT = /^(?:scripts\/(?!(?:product|release)\/)|\.github\/(?!actions\/ci-setup\/|workflows\/(?:native-windows-ci|release-bun-binaries)\.yml$)|diagrams\/|llms\.txt$|\.gitattributes$)/u;
+const NON_NATIVE_ROOT = /^(?:scripts\/(?!(?:product|release)\/)|\.github\/(?!actions\/(?:ci-setup|pinned-downloads)\/|workflows\/(?:native-windows-ci|release-bun-binaries)\.yml$)|diagrams\/|llms\.txt$|\.gitattributes$)/u;
 const needsNative = (plan) => (plan.full ? plan.native : plan.checks.some((dir) => NATIVE_WORKSPACES.has(dir)));
 const needsSdkWindows = (plan) => plan.full || (plan.windowsChecks?.length ?? 0) > 0;
 
@@ -108,8 +108,11 @@ export function selectScope({
   cwd = process.cwd(),
   event,
   base,
+  reuseMain = false,
+  headSha,
+  listWorkspaces = workspaces,
 }) {
-  const all = workspaces(cwd);
+  const all = listWorkspaces(cwd);
   let windowsChecks = [];
   const full = (reason, native = true) => ({
     full: true,
@@ -123,9 +126,9 @@ export function selectScope({
   });
   if (event !== 'pull_request') return full(`${event} run`);
   try {
-    if (process.env.CI_REUSE_MAIN === 'true') {
+    if (reuseMain) {
       const main = git(cwd, 'rev-parse', 'refs/remotes/origin/main');
-      if (main === process.env.CI_HEAD_SHA &&
+      if (main === headSha &&
           git(cwd, 'merge-base', base, main) === base &&
           git(cwd, 'rev-parse', 'HEAD^{tree}') === git(cwd, 'rev-parse', `${main}^{tree}`))
         return { full: false, developerDocs: false, reuseMain: true,
@@ -208,7 +211,7 @@ export function selectScope({
     }
     if (broad !== undefined) {
       // Every workspace is validated, but binaries build only when a binary input is among the changes.
-      const touched = changed.size === 0 ? [] : workspaces(cwd, [...changed].flatMap((dir) => ['--filter', `...{${dir}}`]));
+      const touched = changed.size === 0 ? [] : listWorkspaces(cwd, [...changed].flatMap((dir) => ['--filter', `...{${dir}}`]));
       return full(broad, nativeInput || touched.some((p) => NATIVE_WORKSPACES.has(p.dir)));
     }
     if (!changed.size && metadata)
@@ -223,10 +226,10 @@ export function selectScope({
         docs: false,
       };
     const selectors = [...changed].flatMap((dir) => ['--filter', `...{${dir}}`]);
-    const affected = workspaces(cwd, selectors);
+    const affected = listWorkspaces(cwd, selectors);
     if (!affected.length || [...changed].some((dir) => !affected.some((p) => p.dir === dir)))
       return full('incomplete selection');
-    const dependencies = workspaces(
+    const dependencies = listWorkspaces(
       cwd,
       affected.flatMap((p) => ['--filter', `{${p.dir}}...`]),
     );
@@ -315,6 +318,8 @@ async function main() {
       cwd,
       event: process.env.CI_EVENT,
       base: process.env.CI_BASE,
+      reuseMain: process.env.CI_REUSE_MAIN === 'true',
+      headSha: process.env.CI_HEAD_SHA,
     });
     const cliSource = cliSourceWorkspaces(cwd);
     plan.cliWireReplay = plan.checks.some((dir) => cliSource.has(dir));

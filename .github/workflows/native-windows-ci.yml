@@ -51,6 +51,9 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
+      - uses: ./.github/actions/pinned-downloads
+        with:
+          tool: prebuilds
       - run: pnpm install --ignore-workspace --frozen-lockfile --lockfile-dir .
       - name: Generate product workspace
         id: product
@@ -77,15 +80,45 @@ jobs:
           node packages/agent-cli/scripts/e2e-standalone-autoload.mjs "$binary"
           node packages/agent-cli/scripts/e2e-regex-worker.mjs "$binary"
           node scripts/ci.mjs host-cases
+      - uses: ./.github/actions/pinned-downloads
+        with:
+          tool: desktop
+          workspace: ${{ env.PRODUCT_WORKSPACE }}
+      - name: Package and exercise the unsigned desktop product
+        shell: bash
+        working-directory: ${{ env.PRODUCT_WORKSPACE }}
+        run: |
+          set -euo pipefail
           pnpm --filter './apps/agent-app' build
           pnpm --filter './apps/agent-app' bundle:runtime
-          pnpm --filter './apps/agent-app' exec electron-builder --dir --publish never -c.mac.notarize=false -c.mac.identity=null
+          pnpm --filter './apps/agent-app' exec electron-builder --dir --publish never -c.mac.notarize=false -c.mac.identity=null -c.electronDist=node_modules/electron/dist
           pnpm --filter './apps/agent-app' test:e2e:packaged
           pnpm --filter './apps/agent-app' test:e2e:bundled
       - name: Exercise the developing SDK on Windows
         uses: ./.github/actions/windows-sdk-check
         with:
           workspace: ${{ env.PRODUCT_WORKSPACE }}
+
+  # Pull requests restore the caches of the default branch: fill those that no other job here fills.
+  pinned-downloads:
+    needs: scope
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { tool: browser, runner: ubuntu-latest }
+          - { tool: scanner, runner: ubuntu-latest }
+          - { tool: desktop, runner: macos-26 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.scope.outputs.sha }}
+      - uses: ./.github/actions/ci-setup
+      - uses: ./.github/actions/pinned-downloads
+        with:
+          tool: ${{ matrix.tool }}
 
   suites-build:
     needs: scope
