@@ -340,8 +340,10 @@ async function main() {
   }
   const run = (...args) => command(pnpm, args, cwd, false, 20 * 60_000);
   if (kind === 'host-cases') {
-    const files = hostCases(path.join(cwd, 'packages/agent-cli'));
-    if (files.length) run('--filter', './packages/agent-cli', 'exec', 'vitest', 'run', '--no-file-parallelism', ...files);
+    for (const dir of ['packages/agent-cli', 'packages/agent-local-host']) {
+      const files = hostCases(path.join(cwd, dir));
+      if (files.length) run('--filter', `./${dir}`, 'exec', 'vitest', 'run', '--no-file-parallelism', ...files);
+    }
     return;
   }
   const plan = JSON.parse(process.env.CI_PLAN);

@@ -13,8 +13,10 @@ const ids = ['1bf9bc27-d773-4e88-b88f-f7a43e9eb1f4', '2bf9bc27-d773-4e88-b88f-f7
 const generation = 'AAAAAAAAAAAAAAAAAAAAAA';
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 function fixture() {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'candidate-inventory-')));
-  roots.push(root);
+  const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'candidate-inventory-')));
+  roots.push(scratch);
+  const root = join(scratch, 'registry');
+  ensurePrivateDirectory(root);
   const startedAt = readProcessStartTime(process.pid, { readWindows: readWindowsProcessStartTime });
   if (!startedAt) throw new Error('Cannot establish synthetic process identity.');
   const write = (id: string, data: unknown) => {

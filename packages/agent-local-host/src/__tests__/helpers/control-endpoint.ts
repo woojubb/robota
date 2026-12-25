@@ -83,7 +83,8 @@ export async function startControlEndpoint(options: IControlEndpointOptions): Pr
       lines.push(line);
       void Promise.resolve(options.answer(JSON.parse(line) as Record<string, unknown>, { id, generation }))
         .then((answer) => {
-          if (answer === undefined) socket.end();
+          // A Windows pipe tells its peer of the end only when it is closed.
+          if (answer === undefined) socket.destroy();
           else socket.end(typeof answer === 'string' ? answer : `${JSON.stringify(answer)}\n`);
         })
         .catch(() => socket.destroy());

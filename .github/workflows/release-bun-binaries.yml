@@ -230,15 +230,13 @@ jobs:
           node packages/agent-cli/scripts/e2e-standalone-autoload.mjs "$binary"
           node packages/agent-cli/scripts/e2e-regex-worker.mjs "$binary"
 
-      # The product against its pinned SDK on the target host. The platform suites run the rest of agent-cli daily.
+      # The product against its pinned SDK on the target host. The platform suites run the rest daily.
       - name: Exercise native code paths on this host
         timeout-minutes: 10
         if: github.event_name == 'pull_request' && matrix.product == 'cedar'
         shell: bash
         working-directory: ${{ env.PRODUCT_WORKSPACE }}
-        run: |
-          pnpm --filter './packages/agent-local-host' run test
-          node scripts/ci.mjs host-cases
+        run: node scripts/ci.mjs host-cases
 
       - if: github.event_name == 'pull_request'
         uses: ./.github/actions/pinned-downloads
