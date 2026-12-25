@@ -1,8 +1,6 @@
 import type { IProviderDefinition } from '@robota-sdk/agent-core';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
-import { mkdtempSync, realpathSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createTestArtifactSealer } from '@robota-sdk/agent-core/testing';
@@ -24,12 +22,15 @@ import {
   restoreAgentDefinition,
   restoreParentContext,
 } from '../subagent-worker-start-dto.js';
+import { removeAfterChildren, temporaryDirectory } from './spawned-children.js';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
 import type { ISubagentJobStart } from '@robota-sdk/agent-executor';
 import type { IAgentDefinition, IInProcessSubagentRunnerDeps } from '@robota-sdk/agent-framework';
 
 const testHost = createTestFrameworkHost();
+
+afterEach(removeAfterChildren);
 
 /** The parent's registry: the runner refuses a provider it has no definition for. */
 const TEST_PROVIDER_DEFINITIONS: readonly IProviderDefinition[] = [
@@ -414,10 +415,9 @@ describe('what a fork job puts on the wire', () => {
   /** A locked, sealing parent whose `/fork` just wrote the copy holding the canary. */
   function sealedParent() {
     const sealer = createTestArtifactSealer({ locked: true });
-    const store = createUserSessionStore(
-      join(realpathSync(mkdtempSync(join(tmpdir(), 'sealed-sessions-'))), 'sessions'),
-      { sealing: { sealer } },
-    );
+    const store = createUserSessionStore(join(temporaryDirectory('sealed-sessions-'), 'sessions'), {
+      sealing: { sealer },
+    });
     store.save(
       {
         id: FORK_SESSION_ID,
@@ -471,7 +471,11 @@ describe('what a fork job puts on the wire', () => {
   });
 
   it('carries the selected store reference only for a fork', async () => {
-    const resumeStore = { scope: 'project' as const, repositoryKey: 'repo', worktreeRoot: '/workspace' };
+    const resumeStore = {
+      scope: 'project' as const,
+      repositoryKey: 'repo',
+      worktreeRoot: '/workspace',
+    };
     const options = { providerDefinitions: TEST_PROVIDER_DEFINITIONS, resumeStore };
     const plain = await projectStartPayload(job(undefined), DEPS, options);
     const fork = await projectStartPayload(job(FORK_SESSION_ID), DEPS, options);

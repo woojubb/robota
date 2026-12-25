@@ -1,24 +1,30 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { sealConnectionEnvironment } from '@robota-sdk/agent-executor';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { SUBAGENT_WORKER_MODE_FLAG } from '../index.js';
+import {
+  removeAfterChildren,
+  spawnedChildrenGone,
+  temporaryDirectory,
+  trackSpawned,
+} from './spawned-children.js';
+import { sourceWorkerEntry } from './worker-source-entry.js';
 
 /**
  * A child-process subagent's session consults the sandbox its tools run under.
  *
  * In `auto` mode a broad execution allow rule (`Bash(npm *)`) leaves the allow list but stays in the
  * `inherit-allowlist` ceiling, so a command inside the ceiling reaches the sandbox step. Spawns the
- * real `runSubagentWorkerMain` over IPC. Build-dependent: the fixture imports the package's `dist`.
+ * real `runSubagentWorkerMain` over IPC.
  */
-const ENTRY = fileURLToPath(new URL('./fixtures/sandbox-worker-entry.mjs', import.meta.url));
-const DIST = fileURLToPath(new URL('../../dist/node/index.js', import.meta.url));
+const ENTRY = sourceWorkerEntry('sandbox-worker-entry.mjs');
 const TEST_TIMEOUT_MS = 30_000;
+
+afterEach(removeAfterChildren);
 
 interface IRecord {
   toolsGotComposedSandbox?: boolean;
@@ -30,7 +36,7 @@ interface IRecord {
   terminal?: { type: string; message?: string };
 }
 
-function runWorker(
+async function runWorker(
   composesSandbox: boolean,
   parentSandboxSettings?: Record<string, unknown>,
   /** Sent once the running child asks for it, after its sandbox is composed. */
@@ -38,10 +44,10 @@ function runWorker(
   /** Ask for the change from inside the running command rather than before the first model call. */
   duringCommand = false,
 ): Promise<IRecord[]> {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'agent-worker-sandbox-')));
+  const dir = temporaryDirectory('agent-worker-sandbox-');
   const recordPath = join(dir, 'records.jsonl');
-  return new Promise<IRecord[]>((resolve, reject) => {
-    const child = spawn(process.execPath, [ENTRY, SUBAGENT_WORKER_MODE_FLAG], {
+  const child = trackSpawned(
+    spawn(ENTRY.execPath, [...ENTRY.execArgv, ...ENTRY.args, SUBAGENT_WORKER_MODE_FLAG], {
       stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
       env: {
         ...process.env,
@@ -51,81 +57,76 @@ function runWorker(
           changeWhileRunning !== undefined && !duringCommand ? '1' : '0',
         SANDBOX_FIXTURE_CHANGE_DURING_COMMAND: duringCommand ? '1' : '0',
       },
-    });
-    let stderr = '';
-    child.stderr?.setEncoding('utf8');
-    child.stderr?.on('data', (chunk: string) => (stderr += chunk));
-    const timer = setTimeout(() => {
-      child.kill('SIGKILL');
-      reject(new Error(`worker never finished; stderr: ${stderr.slice(0, 600)}`));
-    }, TEST_TIMEOUT_MS - 5_000);
-    const terminals: IRecord[] = [];
-    child.on('message', (message: { type?: string; delta?: string; message?: string }) => {
-      if (message.type === 'result' || message.type === 'error' || message.type === 'cancelled') {
-        terminals.push({
-          terminal: {
-            type: message.type,
-            ...(message.message !== undefined ? { message: message.message } : {}),
-          },
-        });
-        return;
-      }
-      if (message.type === 'text_delta' && message.delta === 'awaiting-sandbox-change') {
-        child.send({ type: 'sandbox_settings', settings: changeWhileRunning });
-        return;
-      }
-      if (message.type !== 'ready') return;
-      child.send({
-        type: 'start',
-        payload: {
-          taskId: 'agent_1',
-          request: {
-            permissionPolicy: 'inherit-allowlist',
-            agentType: 'general-purpose',
-            label: 'Sandboxed',
-            parentSessionId: 'session_1',
-            mode: 'background',
-            depth: 1,
-            cwd: dir,
-            prompt: 'run the tests',
-          },
-          agentDefinition: {
-            name: 'general-purpose',
-            description: 'Sandboxed agent',
-            systemPrompt: 'Run tasks.',
-          },
-          parentConfig: {
-            provider: { model: 'scripted' },
-            permissions: { allow: ['Bash(npm *)'], deny: [] },
-            defaultTrustLevel: 'moderate',
-          },
-          parentContext: { agentsMd: '', projectNotesMd: '' },
-          permissionMode: 'auto',
-          ...(parentSandboxSettings !== undefined ? { parentSandboxSettings } : {}),
-          providerProfile: { type: 'sandbox-fixture-provider', model: 'scripted' },
-          connectionCheck: sealConnectionEnvironment([], {}),
+    }),
+  );
+  let stderr = '';
+  child.stderr?.setEncoding('utf8');
+  child.stderr?.on('data', (chunk: string) => (stderr += chunk));
+  const terminals: IRecord[] = [];
+  child.on('message', (message: { type?: string; delta?: string; message?: string }) => {
+    if (message.type === 'result' || message.type === 'error' || message.type === 'cancelled') {
+      terminals.push({
+        terminal: {
+          type: message.type,
+          ...(message.message !== undefined ? { message: message.message } : {}),
         },
       });
-    });
-    child.on('exit', () => {
-      clearTimeout(timer);
-      const records = existsSync(recordPath)
-        ? readFileSync(recordPath, 'utf8')
-            .split('\n')
-            .filter(Boolean)
-            .map((line) => JSON.parse(line) as IRecord)
-        : [];
-      rmSync(dir, { recursive: true, force: true });
-      resolve([...records, ...terminals]);
-    });
-    child.on('error', (error) => {
-      clearTimeout(timer);
-      reject(error);
+      return;
+    }
+    if (message.type === 'text_delta' && message.delta === 'awaiting-sandbox-change') {
+      child.send({ type: 'sandbox_settings', settings: changeWhileRunning });
+      return;
+    }
+    if (message.type === 'text_delta' && message.delta === 'still-running') {
+      child.send({ type: 'permission_response', requestId: 'still-running', result: true });
+      return;
+    }
+    if (message.type !== 'ready') return;
+    child.send({
+      type: 'start',
+      payload: {
+        taskId: 'agent_1',
+        request: {
+          permissionPolicy: 'inherit-allowlist',
+          agentType: 'general-purpose',
+          label: 'Sandboxed',
+          parentSessionId: 'session_1',
+          mode: 'background',
+          depth: 1,
+          cwd: dir,
+          prompt: 'run the tests',
+        },
+        agentDefinition: {
+          name: 'general-purpose',
+          description: 'Sandboxed agent',
+          systemPrompt: 'Run tasks.',
+        },
+        parentConfig: {
+          provider: { model: 'scripted' },
+          permissions: { allow: ['Bash(npm *)'], deny: [] },
+          defaultTrustLevel: 'moderate',
+        },
+        parentContext: { agentsMd: '', projectNotesMd: '' },
+        permissionMode: 'auto',
+        ...(parentSandboxSettings !== undefined ? { parentSandboxSettings } : {}),
+        providerProfile: { type: 'sandbox-fixture-provider', model: 'scripted' },
+        connectionCheck: sealConnectionEnvironment([], {}),
+      },
     });
   });
+  await spawnedChildrenGone();
+  if (terminals.length === 0)
+    throw new Error(`the worker ended without an outcome; stderr: ${stderr}`);
+  const records = existsSync(recordPath)
+    ? readFileSync(recordPath, 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as IRecord)
+    : [];
+  return [...records, ...terminals];
 }
 
-describe.skipIf(!existsSync(DIST))('a child-process subagent and its composed sandbox', () => {
+describe('a child-process subagent and its composed sandbox', () => {
   it(
     'runs a confined command inside its ceiling, approved by the sandbox its tools run under',
     async () => {

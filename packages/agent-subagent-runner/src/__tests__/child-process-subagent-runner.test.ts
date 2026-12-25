@@ -1,7 +1,7 @@
 import type { IProviderDefinition } from '@robota-sdk/agent-core';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fileURLToPath } from 'node:url';
-import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createUserSessionStore } from '@robota-sdk/agent-framework/node';
@@ -16,23 +16,27 @@ import {
   isSubagentWorkerChildMessage,
   isSubagentWorkerParentMessage,
 } from '../index.js';
+import { followFixtureSteps } from './fixture-steps.js';
+import {
+  removeAfterChildren,
+  spawnedChildren,
+  spawnedChildrenGone,
+  temporaryDirectory,
+} from './spawned-children.js';
+import { sourceWorkerEntry } from './worker-source-entry.js';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
 const testHost = createTestFrameworkHost();
 
-/** Every child the runner spawns, so a test can ask whether one is still running. */
-const spawned = vi.hoisted(() => ({ children: [] as import('node:child_process').ChildProcess[] }));
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>();
+  const { trackSpawned } = await import('./spawned-children.js');
   return {
     ...actual,
-    spawn: (...args: Parameters<typeof actual.spawn>) => {
-      const child = actual.spawn(...args);
-      spawned.children.push(child);
-      return child;
-    },
+    spawn: (...args: Parameters<typeof actual.spawn>) => trackSpawned(actual.spawn(...args)),
   };
 });
+afterEach(removeAfterChildren);
 
 // The fixture stands in for the composition root's own entry — the runner now spawns
 // `execPath args… --flag`, so a test worker is named the same way the real one is.
@@ -41,11 +45,7 @@ const FIXTURE_WORKER_ENTRY = {
   args: [fileURLToPath(new URL('./fixtures/subagent-worker-fixture.mjs', import.meta.url))],
   execArgv: [] as readonly string[],
 };
-const FORK_PERSISTENCE_WORKER_ENTRY = {
-  execPath: process.execPath,
-  args: [fileURLToPath(new URL('./fixtures/fork-persistence-worker-entry.mjs', import.meta.url))],
-  execArgv: [] as readonly string[],
-};
+const FORK_PERSISTENCE_WORKER_ENTRY = sourceWorkerEntry('fork-persistence-worker-entry.mjs');
 const TEST_TIMEOUT_MS = 20_000;
 /** The parent's registry: the runner refuses a provider it has no definition for. */
 const TEST_PROVIDER_DEFINITIONS: readonly IProviderDefinition[] = [
@@ -151,7 +151,7 @@ describe('ChildProcessSubagentRunner', () => {
   it(
     'persists a resumed fork turn into the copied record',
     async () => {
-      const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'agent-child-fork-')));
+      const cwd = temporaryDirectory('agent-child-fork-');
       const resumeSessionId = 'session_child-fork';
       const record = {
         id: resumeSessionId,
@@ -174,39 +174,37 @@ describe('ChildProcessSubagentRunner', () => {
       const parentStore = createUserSessionStore(join(cwd, 'sessions'), { sealing: 'plain' });
       parentStore.save(record, { handoff: true });
 
-      try {
-        const runner = new ChildProcessSubagentRunner(
-          { ...createDeps(), resumeSessionStore: parentStore },
-          {
-            logSealing: 'plain',
-            workerEntry: FORK_PERSISTENCE_WORKER_ENTRY,
-            worktreeAdapter: STUB_WORKTREE_ADAPTER,
-            providerDefinitions: TEST_PROVIDER_DEFINITIONS,
-          },
-        );
-        const result = await runner.start({
-          ...createJob(),
-          request: {
-            ...createJob().request,
-            cwd,
-            prompt: 'Continue the child record.',
-            resumeSessionId,
-          },
-        }).result;
-        // The lease ends once the child has exited and disconnected; the record is free again.
-        await vi.waitFor(() => expect(parentStore.hasWriter(resumeSessionId)).toBe(false));
+      const runner = new ChildProcessSubagentRunner(
+        { ...createDeps(), resumeSessionStore: parentStore },
+        {
+          logSealing: 'plain',
+          workerEntry: FORK_PERSISTENCE_WORKER_ENTRY,
+          worktreeAdapter: STUB_WORKTREE_ADAPTER,
+          providerDefinitions: TEST_PROVIDER_DEFINITIONS,
+        },
+      );
+      const handle = runner.start({
+        ...createJob(),
+        request: {
+          ...createJob().request,
+          cwd,
+          prompt: 'Continue the child record.',
+          resumeSessionId,
+        },
+      });
+      const result = await handle.result;
+      await handle.released;
 
-        expect(result.output).toBe('the child process answers');
-        const loaded = parentStore.load(resumeSessionId);
-        const messages =
-          loaded.status === 'valid'
-            ? loaded.record.messages.map((message) => String(message.content))
-            : [];
-        expect(messages).toContain('Continue the child record.');
-        expect(messages).toContain('the child process answers');
-      } finally {
-        rmSync(cwd, { recursive: true, force: true });
-      }
+      expect(parentStore.hasWriter(resumeSessionId)).toBe(false);
+
+      expect(result.output).toBe('the child process answers');
+      const loaded = parentStore.load(resumeSessionId);
+      const messages =
+        loaded.status === 'valid'
+          ? loaded.record.messages.map((message) => String(message.content))
+          : [];
+      expect(messages).toContain('Continue the child record.');
+      expect(messages).toContain('the child process answers');
     },
     TEST_TIMEOUT_MS,
   );
@@ -244,14 +242,7 @@ describe('ChildProcessSubagentRunner', () => {
       // routinely noisy (the CLI installs a `[agent]` stderr sink in it), and the cause of a death
       // is the LAST thing written, never the first. This child writes ~240 KB of noise before the
       // line that matters, so a tail that kept the head would hold only warmup.
-      //
-      // Review proposed deferring the read to `'close'` to beat a drain race. Measured, that is not
-      // the mechanism — see the comment at the read site — so this pins the bound's direction
-      // rather than a wait.
-      const noisyWorker = join(
-        realpathSync(mkdtempSync(join(tmpdir(), 'agent-dist-006-noisy-'))),
-        'noisy.mjs',
-      );
+      const noisyWorker = join(temporaryDirectory('agent-dist-006-noisy-'), 'noisy.mjs');
       writeFileSync(
         noisyWorker,
         [
@@ -287,10 +278,7 @@ describe('ChildProcessSubagentRunner', () => {
       // a second copy of THEIR app with an IPC channel and no `ready`. `request.timeoutMs` is
       // optional, so without a handshake deadline the parent waits forever — a silent hang, where
       // the seam this replaced failed loudly.
-      const silentEntry = join(
-        realpathSync(mkdtempSync(join(tmpdir(), 'agent-dist-006-silent-'))),
-        'silent.mjs',
-      );
+      const silentEntry = join(temporaryDirectory('agent-dist-006-silent-'), 'silent.mjs');
       writeFileSync(silentEntry, 'setTimeout(() => {}, 60_000);\n', 'utf8');
 
       const runner = new ChildProcessSubagentRunner(createDeps(), {
@@ -300,6 +288,7 @@ describe('ChildProcessSubagentRunner', () => {
         // relied on it could only ever pass through the REQUEST timeout instead, leaving this
         // branch shipped untested. Injecting the budget is what makes the assertion reach it.
         handshakeBudgetMs: 300,
+        killGraceMs: 200,
         worktreeAdapter: STUB_WORKTREE_ADAPTER,
         providerDefinitions: TEST_PROVIDER_DEFINITIONS,
       });
@@ -318,7 +307,7 @@ describe('ChildProcessSubagentRunner', () => {
       // The worktree runner does not rewrite `request.cwd` to the worktree path; the worktree rides
       // on the job envelope — and this asserts the fork followed it. `request.cwd` stays at the parent
       // checkout on purpose: it is the value the child must NOT land in.
-      const worktreePath = realpathSync(mkdtempSync(join(tmpdir(), 'subagent-worktree-')));
+      const worktreePath = temporaryDirectory('subagent-worktree-');
       const runner = new ChildProcessSubagentRunner(createDeps(), {
         logSealing: 'plain',
         workerEntry: FIXTURE_WORKER_ENTRY,
@@ -419,7 +408,7 @@ describe('ChildProcessSubagentRunner', () => {
   it(
     'exposes a deterministic transcript path and reads transcript pages',
     async () => {
-      const logsDir = realpathSync(mkdtempSync(join(tmpdir(), 'agent-subagent-logs-')));
+      const logsDir = temporaryDirectory('agent-subagent-logs-');
       const transcriptDir = join(logsDir, 'session_1', 'subagents');
       mkdirSync(transcriptDir, { recursive: true });
       writeFileSync(join(transcriptDir, 'agent_1.jsonl'), 'line1\nline2\n', 'utf8');
@@ -933,10 +922,12 @@ describe('ChildProcessSubagentRunner — what the parent PROJECTS onto the wire'
         },
       });
 
-      const handle = runner.start(createJob());
+      const fixture = followFixtureSteps();
+      const handle = runner.start({ ...createJob(), emit: fixture.emit });
       // Before the child has even been sent its start: a change here must not fall between the two.
       change({ autoAllowBashIfSandboxed: false });
-      setTimeout(() => change({ autoAllowBashIfSandboxed: true, enabled: false }), 200);
+      await fixture.reached({ runningWithChanges: 1 });
+      change({ autoAllowBashIfSandboxed: true, enabled: false });
       const result = await handle.result;
 
       expect(JSON.parse((result as { output: string }).output)).toEqual({
@@ -947,7 +938,8 @@ describe('ChildProcessSubagentRunner — what the parent PROJECTS onto the wire'
         ],
       });
       // The child is gone, so nothing is left watching the parent's sandbox.
-      await vi.waitFor(() => expect(listeners.size).toBe(0));
+      await handle.released;
+      expect(listeners.size).toBe(0);
     },
     TEST_TIMEOUT_MS,
   );
@@ -969,9 +961,11 @@ describe('ChildProcessSubagentRunner — what the parent PROJECTS onto the wire'
       });
 
       // A failed spawn emits `error` and never `exit`; the watch must end on it all the same.
-      await runner.start(createJob()).result.catch(() => undefined);
+      const handle = runner.start(createJob());
+      expect(listeners.size).toBe(1);
+      await handle.result.catch(() => undefined);
 
-      await vi.waitFor(() => expect(listeners.size).toBe(0));
+      expect(listeners.size).toBe(0);
     },
     TEST_TIMEOUT_MS,
   );
@@ -1027,7 +1021,6 @@ describe('ChildProcessSubagentRunner — a payload that cannot be built after th
   it(
     'cancels the child before the job rejects',
     async () => {
-      spawned.children.length = 0;
       const runner = new ChildProcessSubagentRunner(
         { ...createDeps(), sandboxClient: unsnapshottable, sandboxType: 'e2b' },
         {
@@ -1040,8 +1033,8 @@ describe('ChildProcessSubagentRunner — a payload that cannot be built after th
       );
 
       await expect(runner.start(createJob()).result).rejects.toThrow(/snapshot unavailable/);
-      expect(spawned.children).toHaveLength(1);
-      expect(exited(spawned.children[0])).toBe(true);
+      expect(spawnedChildren()).toHaveLength(1);
+      expect(exited(spawnedChildren()[0])).toBe(true);
     },
     TEST_TIMEOUT_MS,
   );
@@ -1049,7 +1042,6 @@ describe('ChildProcessSubagentRunner — a payload that cannot be built after th
   it(
     'cancels the child when start itself throws for it',
     async () => {
-      spawned.children.length = 0;
       const runner = new ChildProcessSubagentRunner(
         { ...createDeps(), customAgentRegistry: () => undefined },
         {
@@ -1062,8 +1054,9 @@ describe('ChildProcessSubagentRunner — a payload that cannot be built after th
       );
 
       expect(() => runner.start(createJob())).toThrow(/Unknown agent type: tester/);
-      expect(spawned.children).toHaveLength(1);
-      await vi.waitFor(() => expect(exited(spawned.children[0])).toBe(true), { timeout: 10_000 });
+      expect(spawnedChildren()).toHaveLength(1);
+      await spawnedChildrenGone();
+      expect(exited(spawnedChildren()[0])).toBe(true);
     },
     TEST_TIMEOUT_MS,
   );
