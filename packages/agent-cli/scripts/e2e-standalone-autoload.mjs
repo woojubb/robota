@@ -18,6 +18,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { HANG_BOUND_MS } from './e2e-native-file-authority.mjs';
 import {
   fixtureProcessEnvironment,
   selectedFixtureIdentity,
@@ -78,7 +79,7 @@ export function runStandaloneAutoloadE2e(binaryPath, options = {}) {
         cwd: repository,
         env: { ...env, ...extra },
         encoding: 'utf8',
-        timeout: 60_000,
+        timeout: HANG_BOUND_MS,
       });
 
     const control = spawnSync(process.execPath, [preload], { cwd: root, encoding: 'utf8' });
