@@ -374,6 +374,12 @@ function positionalsAreLiteral(argv: readonly string[]): boolean {
   );
 }
 
+/** Not `Number` alone: an empty value would read as port 0, which asks for a free port. */
+function listenPort(raw: string | undefined): number | undefined {
+  if (raw === undefined) return undefined;
+  return raw.trim() === '' ? Number.NaN : Number(raw);
+}
+
 function mapParsedValues(
   values: TParsedArgValues,
   positionals: string[],
@@ -403,9 +409,8 @@ function mapParsedValues(
       ? { externalEventTrustedProxies: values['external-event-trusted-proxy'] }
       : {}),
     mcpHttpTokenFile: values['http-token-file'],
-    httpPort: values['http-port'] === undefined ? undefined : Number(values['http-port']),
-    observerPort:
-      values['observer-port'] === undefined ? undefined : Number(values['observer-port']),
+    httpPort: listenPort(values['http-port']),
+    observerPort: listenPort(values['observer-port']),
     mcpHttpHost: values['http-host'],
     mcpHttpPublicUrl: values['http-public-url'],
     mcpOauthIssuer: values['oauth-issuer'],
@@ -481,7 +486,9 @@ function assertGoalArgs(args: IParsedCliArgs): void {
   }
   if (args.goalContinue === true) {
     if (args.goal || args.positional.length > 0) {
-      throw new Error('--goal-continue takes no goal or prompt: it goes on with the one in the session');
+      throw new Error(
+        '--goal-continue takes no goal or prompt: it goes on with the one in the session',
+      );
     }
     if (!args.continueMode && args.resumeId === undefined) {
       throw new Error('--goal-continue needs the session: --resume <id|name> or --continue');
@@ -500,7 +507,9 @@ function assertGoalArgs(args: IParsedCliArgs): void {
       throw new Error('--goal-pr needs the branch the pull request is to be merged into');
     }
     if (args.goalChecks === undefined && args.goalContinue !== true) {
-      throw new Error('--goal-pr publishes verified work only: name what verifies it with --goal-check');
+      throw new Error(
+        '--goal-pr publishes verified work only: name what verifies it with --goal-check',
+      );
     }
   }
 }
@@ -523,17 +532,20 @@ export function parseCliArgs(argv = process.argv.slice(2)): IParsedCliArgs {
   assertGoalArgs(args);
   if (
     args.httpPort !== undefined &&
-    (!Number.isInteger(args.httpPort) || args.httpPort < 1 || args.httpPort > 65535)
+    (!Number.isInteger(args.httpPort) || args.httpPort < 0 || args.httpPort > 65535)
   ) {
-    throw new Error('--http-port must be an integer in 1..65535');
+    throw new Error('--http-port must be an integer in 0..65535');
   }
   if (
     args.observerPort !== undefined &&
-    (!Number.isInteger(args.observerPort) || args.observerPort < 1 || args.observerPort > 65535)
+    (!Number.isInteger(args.observerPort) || args.observerPort < 0 || args.observerPort > 65535)
   ) {
-    throw new Error('--observer-port must be an integer in 1..65535');
+    throw new Error('--observer-port must be an integer in 0..65535');
   }
-  if (values['supervised-forwarded-environment'] === true && values['supervised-spawner-pair'] !== true) {
+  if (
+    values['supervised-forwarded-environment'] === true &&
+    values['supervised-spawner-pair'] !== true
+  ) {
     throw new Error('--supervised-forwarded-environment requires a spawner pair');
   }
   if (args.supervisedSessionId !== undefined) {
@@ -561,9 +573,7 @@ export function parseCliArgs(argv = process.argv.slice(2)): IParsedCliArgs {
     );
   }
   if (args.daemon === true && args.supervisedSessionId === undefined) {
-    throw new Error(
-      '--daemon is set only by a supervised launch; start one with `daemon start`',
-    );
+    throw new Error('--daemon is set only by a supervised launch; start one with `daemon start`');
   }
   if ((args.externalEventGrantFiles?.length ?? 0) > 0) {
     if (
@@ -576,7 +586,9 @@ export function parseCliArgs(argv = process.argv.slice(2)): IParsedCliArgs {
       args.version ||
       args.checkUpdate ||
       args.help ||
-      ['mcp', 'acp', 'eval', 'session', USER_LOCAL_COMMAND_WORD].includes(subcommandWord(args) ?? '')
+      ['mcp', 'acp', 'eval', 'session', USER_LOCAL_COMMAND_WORD].includes(
+        subcommandWord(args) ?? '',
+      )
     ) {
       throw new Error(
         '--external-event-grant is available only in the interactive TUI; ' +

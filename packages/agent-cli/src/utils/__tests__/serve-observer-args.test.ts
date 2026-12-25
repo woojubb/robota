@@ -39,6 +39,16 @@ describe('--serve observer listener flags', () => {
     ).toEqual({ port: 9001, token: TOKEN });
   });
 
+  it('takes port 0 as a free port, which no other listener shares', () => {
+    const args = parseCliArgs(['--serve', '--http-port', '0', '--observer-port', '0']);
+    expect(args.httpPort).toBe(0);
+    expect(
+      resolveServeObserverOptions(args, { PRODUCT_OBSERVER_TOKEN: TOKEN }, ENV_PREFIX, {
+        driverPort: 0,
+      }),
+    ).toEqual({ port: 0, token: TOKEN });
+  });
+
   it('is refused without --serve, because no other mode opens it', () => {
     expect(() =>
       resolveServeObserverOptions(
@@ -129,17 +139,17 @@ describe('--serve observer listener flags', () => {
 });
 
 describe('--observer-port parsing', () => {
-  it.each(['0', '70000', '65536', '-1', '1.5', 'abc', ''])(
-    'rejects %j as outside 1..65535',
+  it.each(['70000', '65536', '-1', '1.5', 'abc', '', ' '])(
+    'rejects %j as outside 0..65535',
     (value) => {
       // The `=` form, because the argument parser takes a value that starts with a dash for a flag.
       expect(() => parseCliArgs(['--serve', `--observer-port=${value}`])).toThrow(
-        '--observer-port must be an integer in 1..65535',
+        '--observer-port must be an integer in 0..65535',
       );
     },
   );
 
-  it.each([1, 9001, 65535])('accepts %i', (port) => {
+  it.each([0, 1, 9001, 65535])('accepts %i', (port) => {
     expect(parseCliArgs(['--serve', '--observer-port', String(port)]).observerPort).toBe(port);
   });
 

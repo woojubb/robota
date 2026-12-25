@@ -76,13 +76,6 @@ function listen(server: Server): Promise<number> {
   });
 }
 
-async function freePort(): Promise<number> {
-  const probe = createServer();
-  const port = await listen(probe);
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
-  return port;
-}
-
 function api(route: string, init: RequestInit = {}, token: string | null = TOKEN) {
   return fetch(`${apiUrl}${route}`, {
     ...init,
@@ -94,7 +87,7 @@ function api(route: string, init: RequestInit = {}, token: string | null = TOKEN
   });
 }
 
-beforeAll(async () => {
+async function startServedCli(): Promise<void> {
   mkdirSync(workspace, { recursive: true });
   mkdirSync(state, { recursive: true });
   const environment = baseEnvironment();
@@ -164,10 +157,9 @@ beforeAll(async () => {
     delaySignal,
     "process.on('SIGTERM', () => { const until = Date.now() + 200; while (Date.now() < until) {} });\n",
   );
-  const port = await freePort();
   serve = spawn(
     launcher,
-    ['--serve', '--http-port', String(port), '--permission-mode', 'bypassPermissions'],
+    ['--serve', '--http-port', '0', '--permission-mode', 'bypassPermissions'],
     {
       cwd: workspace,
       env: {
@@ -186,28 +178,35 @@ beforeAll(async () => {
     );
     serve.stderr!.on('data', (chunk: Buffer) => {
       serveStderr += chunk.toString();
-      const served = /HTTP API served at (http:\/\/127\.0\.0\.1:\d+)/.exec(serveStderr);
+      const served = /HTTP API served at (http:\/\/127\.0\.0\.1:\d+)\n/.exec(serveStderr);
       if (served) {
         clearTimeout(timer);
         resolve(served[1]!);
       }
     });
+    serve.once('error', reject);
     serve.once('close', (code) => {
       clearTimeout(timer);
       reject(new Error(`serve exited ${code} before serving:\n${serveStderr}`));
     });
   });
-  expect(apiUrl).toBe(`http://127.0.0.1:${port}`);
-}, 180_000);
+}
 
-afterAll(async () => {
-  if (serve && serve.exitCode === null) serve.kill('SIGKILL');
-  provider?.closeAllConnections();
-  await new Promise<void>((resolve) => (provider ? provider.close(() => resolve()) : resolve()));
-  rmSync(root, { recursive: true, force: true });
-});
+async function stopEverything(): Promise<void> {
+  try {
+    if (serve && serve.exitCode === null) serve.kill('SIGKILL');
+    provider?.closeAllConnections();
+    await new Promise<void>((resolve) => (provider ? provider.close(() => resolve()) : resolve()));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
 
-describe('--serve --http-port', () => {
+// The launcher is a POSIX shell script.
+describe.skipIf(process.platform === 'win32')('--serve --http-port', () => {
+  beforeAll(startServedCli, 180_000);
+  afterAll(stopEverything);
+
   it('never prints the bearer', () => {
     expect(serveStderr).not.toContain(TOKEN);
   });
