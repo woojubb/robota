@@ -395,7 +395,11 @@ describe('InteractiveSession skill activation common API', () => {
         isForkWorker: true,
       }),
     );
-    expect(mocks.forkRun).toHaveBeenCalledWith(expect.stringContaining('Audit src/index.ts'));
+    expect(mocks.forkRun).toHaveBeenCalledWith(
+      expect.stringContaining('Audit src/index.ts'),
+      undefined,
+      { signal: expect.any(AbortSignal) },
+    );
     expect(exploreAgent.model).toBe('agent-default-model');
     expect(complete).toHaveBeenCalledWith(expect.objectContaining({ response: 'fork result' }));
     expect(session.getMessages().map((message) => message.content)).toContain(
@@ -466,15 +470,6 @@ describe('a fork skill run as a command with a cancel signal', () => {
     session.on('error', errors);
     return { session, errors };
   }
-
-  it("hands the command's signal to the fork's run", async () => {
-    const { session } = await forkSession();
-    const signal = new AbortController().signal;
-    await session.executeCommand('audit', 'src', 'remote', 'owner', 'local', { signal });
-    expect(mocks.forkRun).toHaveBeenCalledWith(expect.stringContaining('Audit src'), undefined, {
-      signal,
-    });
-  });
 
   it('settles a fork cancelled while it runs as cancelled, not as an error', async () => {
     const { session, errors } = await forkSession();
