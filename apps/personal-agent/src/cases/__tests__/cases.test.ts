@@ -49,8 +49,12 @@ interface IWorld {
   readonly goals: GoalBook;
 }
 
-function world(cases: ICaseStore, feed: IGoalStore, onAsked?: ICaseBookOptions['onAsked']): IWorld {
-  const now = clock();
+function world(
+  cases: ICaseStore,
+  feed: IGoalStore,
+  onAsked?: ICaseBookOptions['onAsked'],
+  now: () => Date = clock(),
+): IWorld {
   const goals = new GoalBook({ store: feed, now });
   return {
     book: new CaseBook({
@@ -99,13 +103,18 @@ const SECRET_VALUES = [
 ];
 
 describe.each([
-  ['memory', () => world(createMemoryCaseStore(), createMemoryGoalStore())],
+  [
+    'memory',
+    (now?: () => Date) => world(createMemoryCaseStore(), createMemoryGoalStore(), undefined, now),
+  ],
   [
     'file',
-    () =>
+    (now?: () => Date) =>
       world(
         createFileCaseStore(createStateFiles(directory())),
         createFileGoalStore(createStateFiles(directory())),
+        undefined,
+        now,
       ),
   ],
 ])('case book over a %s store', (_name, makeWorld) => {
@@ -644,6 +653,14 @@ describe.each([
     expect((await book.list()).map((entry) => entry.id)).toEqual([a.id, c.id, b.id]);
     expect(await book.list(2)).toHaveLength(2);
     expect(await book.get('constructor')).toBeUndefined();
+  });
+
+  it('lists cases touched in the same millisecond with the one opened last first', async () => {
+    const { book } = makeWorld(() => new Date(Date.UTC(2026, 10, 16, 9)));
+    const opened: string[] = [];
+    for (let index = 0; index < 10; index += 1)
+      opened.push((await book.open({ ...SIGN_IN, source: `mail:${index}` })).case.id);
+    expect((await book.list()).map((entry) => entry.id)).toEqual(opened.reverse());
   });
 
   it('keeps an open question from being dismissed, and lets an answered or withdrawn one go', async () => {
