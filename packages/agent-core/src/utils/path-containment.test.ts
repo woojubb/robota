@@ -65,7 +65,9 @@ describe.runIf(process.platform === 'win32')('a directory with an 8.3 short name
     return short.includes('~') ? short : undefined;
   }
 
-  it('is the same root in either spelling, for a file that exists and for one to be written', ({ skip }) => {
+  it('is the same root in either spelling, for a file that exists and for one to be written', ({
+    skip,
+  }) => {
     const root = join(fixtureRoot, 'a project with a long name');
     mkdirSync(root, { recursive: true });
     writeFileSync(join(root, 'file.txt'), 'x');

@@ -28,7 +28,7 @@ function realPath(path: string): string {
   try {
     return realpathSync.native(resolved);
   } catch {
-    // allow-fallback: a volume whose driver cannot name its files keeps the links resolved above.
+    // allow-fallback: where the file system does not give a name, the links resolved above still hold.
     return resolved;
   }
 }

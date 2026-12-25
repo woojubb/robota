@@ -1,13 +1,29 @@
-import { dirname, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 
+import { canonicalizePath } from '@robota-sdk/agent-core/node';
 import { createStableRootedFileWriter } from '@robota-sdk/agent-os/file-authority';
 
+/**
+ * The way from the root to the file, as it was written. A path may name the root another way than
+ * the root names itself (through a link, or on Windows by an 8.3 short name): the root is then found
+ * in the path by the place it is. What follows it is not resolved here, so a link below the root still
+ * reaches the authority, which follows none.
+ */
 function rootRelativeSegments(rootDirectory: string, filePath: string): readonly string[] {
   const root = resolve(rootDirectory);
   const target = resolve(filePath);
   const path = relative(root, target);
   if (path.length === 0) return [];
-  return path.split(sep);
+  const asWritten = path.split(sep);
+  if (asWritten[0] !== '..' && !isAbsolute(path)) return asWritten;
+  const place = canonicalizePath(root);
+  const segments: string[] = [];
+  for (let current = target; current !== dirname(current); current = dirname(current)) {
+    if (canonicalizePath(current) === place) return segments;
+    segments.unshift(basename(current));
+  }
+  // The root is nowhere on the way: the authority refuses the path as it was written.
+  return asWritten;
 }
 
 /**
