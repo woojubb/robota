@@ -1,10 +1,3 @@
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-
 import { describe, expect, it, vi } from 'vitest';
 
 import { createDesktopOwnerCoordinator } from '../desktop-owner-seam.js';
@@ -416,37 +409,19 @@ describe('main-only desktop owner session boundary', () => {
     expect(s.openRelay).not.toHaveBeenCalled();
   });
 
-  it('observes a rejected status request when cancellation occurs during invocation', () => {
-    const root = mkdtempSync(join(tmpdir(), 'desktop-owner-rejection-'));
+  it('observes a rejected status request when cancellation occurs during invocation', async () => {
+    const s = setup();
+    // A plain function: a mock would itself observe the promise it returns.
+    const control = async (): Promise<never> => { s.controller.abort(); throw new Error('synthetic'); };
+    Object.assign(s.link, { control });
+    const unobserved = vi.fn();
+    process.on('unhandledRejection', unobserved);
     try {
-      const source = pathToFileURL(join(process.cwd(), 'electron/desktop-owner-seam.ts')).href;
-      const tsx = pathToFileURL(createRequire(join(process.cwd(), 'package.json')).resolve('tsx')).href;
-      const program = `
-        import ownerModule from ${JSON.stringify(source)};
-        const { createDesktopOwnerCoordinator } = ownerModule;
-        process.on('unhandledRejection', () => { process.exitCode = 3; });
-        const controller = new AbortController();
-        const link = {
-          standing: 'owner', binding: { runtimeId: 'r', generation: 'g' }, custody: { certified: true, unlocked: false },
-          closed: Promise.resolve(), session: { send() {}, onMessage() { return () => {}; } },
-          onCustody() { return () => {}; }, close() {}, revokeToCleanup() {}, unlock: async () => 'verified', lock: async () => {},
-          control() { controller.abort(); return Promise.reject(new Error('synthetic')); },
-        };
-        const owner = createDesktopOwnerCoordinator({
-          expected: { workspace: '/fixture', restricted: false },
-          requestSecret: async () => ({ type: 'passphrase', value: 'synthetic' }),
-          openOwner: async () => ({ link, selected: { runtimeId: 'r', generation: 'g' }, release() {} }), openRelay: () => ({ dispose() {} }),
-        });
-        if ((await owner.open({ signal: controller.signal, isCurrent: () => true })).kind !== 'cancelled') process.exitCode = 4;
-        await new Promise((resolve) => setImmediate(resolve));
-      `;
-      const env = { PATH: process.env.PATH ?? '', HOME: root, USERPROFILE: root, PRODUCT_USER_STATE_DIR: root,
-        ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}) };
-      const child = spawnSync(process.execPath, ['--import', tsx, '--conditions=product-source', '--input-type=module', '-e', program],
-        { cwd: root, env, encoding: 'utf8', timeout: 10_000 });
-      expect(child.error).toBeUndefined();
-      expect(child.status, child.stderr).toBe(0);
-    } finally { rmSync(root, { recursive: true, force: true }); }
+      expect((await s.coordinator.open({ signal: s.controller.signal, isCurrent: () => true })).kind).toBe('cancelled');
+      // Node reports an unobserved rejection before it runs the next macrotask.
+      await new Promise<void>((resolve) => { setImmediate(resolve); });
+      expect(unobserved).not.toHaveBeenCalled();
+    } finally { process.off('unhandledRejection', unobserved); }
   });
 
   it('times out an unresponsive owner connection and keeps its slot until it is released', async () => {
