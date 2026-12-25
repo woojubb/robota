@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { randomBytes } from 'node:crypto';
-import { createSocket } from 'node:dgram';
+import { createSocket, type Socket } from 'node:dgram';
 
 import {
   StunAttr,
@@ -150,6 +150,63 @@ describe('TURN server (RFC 8656 over UDP)', () => {
     );
     expect(await looped).toEqual(['own-socket']);
     expect(server.allocationCount()).toBe(1);
+  });
+
+  it('port 0 is nowhere to send: a channel to it is refused, data for it dropped', async () => {
+    const turn = await client(await serve(), 'user-a1');
+    expect((await turn.allocate()).ok).toBe(true);
+    const remote = await peer();
+    const nowhere = { address: remote.address.address, port: 0 };
+    // A permission is for the address: the port it comes with means nothing.
+    expect((await turn.permit(nowhere)).ok).toBe(true);
+
+    expect((await turn.bindChannel(0x4001, nowhere)).code).toBe(400);
+    const outcomes = handled.next(3);
+    const relayed = remote.received.next();
+    turn.sendOnChannel(0x4001, Buffer.from('nowhere'));
+    turn.sendTo(nowhere, Buffer.from('nowhere'));
+    turn.sendTo(remote.address, Buffer.from('still serving'));
+    expect(await outcomes).toEqual(['no-channel', 'malformed', 'relayed']);
+    expect((await relayed).map(String)).toEqual(['still serving']);
+  });
+
+  it('drops what a peer sends too large to be framed for the client, as data or on a channel', async () => {
+    const server = await serve();
+    const turn = await client(server, 'user-a1');
+    const relayed = relayedAddress(await turn.allocate())!;
+    const remote = await peer();
+    expect((await turn.permit(remote.address)).ok).toBe(true);
+    const internals = server as unknown as {
+      allocations: Map<string, { socket: Socket }>;
+      send(data: Buffer): void;
+    };
+
+    /**
+     * What becomes of peer data of these sizes, and how large it leaves for the client. It never
+     * touches the network: the largest datagram a machine sends is its own setting.
+     */
+    async function fromPeer(
+      sizes: readonly number[],
+    ): Promise<{ outcomes: TTurnDatagramOutcome[]; framed: number[] }> {
+      const outcomes = handled.next(sizes.length);
+      const send = vi.spyOn(internals, 'send').mockImplementation(() => undefined);
+      const [allocation] = internals.allocations.values();
+      for (const size of sizes) {
+        allocation!.socket.emit('message', Buffer.alloc(size), remote.address);
+      }
+      const framed = send.mock.calls.map(([data]) => data.length);
+      send.mockRestore();
+      return { outcomes: await outcomes, framed };
+    }
+
+    const largestFits = { outcomes: ['relayed', 'too-large', 'too-large'], framed: [65_504] };
+    expect(await fromPeer([65_460, 65_461, 65_507])).toEqual(largestFits);
+    expect((await turn.bindChannel(0x4001, remote.address)).ok).toBe(true);
+    expect(await fromPeer([65_500, 65_501, 65_507])).toEqual(largestFits);
+
+    const arrived = turn.data.next();
+    remote.send(relayed, Buffer.from('still serving'));
+    expect((await arrived).map((data) => String(data.payload))).toEqual(['still serving']);
   });
 
   it('private and link-local peers can be ruled out; they are allowed by default', async () => {
