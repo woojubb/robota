@@ -1,6 +1,5 @@
 import { createInventoryRuntime as createTestProductRuntime } from './product-runtime.js';
 import type { ChildProcess } from 'node:child_process';
-import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { stopSupervisedSession } from '@robota-sdk/agent-local-host';

@@ -4,7 +4,7 @@ import { mkdtempSync, realpathSync, readdirSync, rmSync, statSync, utimesSync } 
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 
 import { readBootId } from '@robota-sdk/agent-core/node';
 import { expect, it } from 'vitest';

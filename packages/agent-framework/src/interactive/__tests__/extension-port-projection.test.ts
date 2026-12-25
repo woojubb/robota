@@ -16,9 +16,7 @@ import type { TGuardrail } from '@robota-sdk/agent-core';
  * unused.
  *
  * It is a consumer-supplied port: the repo ships no implementation of it, which is what makes "the
- * chain is broken" the whole defect. Stage 1's `scan-option-reachability` froze it as an
- * unreachable key; this change removes it from that baseline, and the scan is what stops it
- * silently returning to it.
+ * chain is broken" the whole defect.
  */
 const DEPS: ICreateSessionProjectionDeps = {
   mergedConfig: { provider: { name: 'test', model: 'test-model' } } as never,
