@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { makeCanonicalTempDir } from '../testing/canonical-temp-dir.js';
 import { WorkspaceAuthorityRequiredError, createAgentRuntime, createQuery } from '../index.js';
+import { linkDirectory } from '../testing/directory-link.js';
 import { createTestFrameworkHost } from '../testing/framework-host.js';
 import { createTrustedProjectAccessFixture } from '../testing/trusted-project-state-fixture.js';
 import { windowsShortSpelling } from '../testing/windows-short-name.js';
@@ -146,7 +147,7 @@ describe('a trusted repository and a working directory spelled another way', () 
     it('accepts a working directory reached through a symlink', async () => {
       const { root, access } = await trustedRepository();
       const alias = join(scratchDirectory('trusted-spelling-alias-'), 'repo');
-      symlinkSync(root, alias);
+      linkDirectory(root, alias);
       expect(() => build(alias, access)).not.toThrow();
     });
 
