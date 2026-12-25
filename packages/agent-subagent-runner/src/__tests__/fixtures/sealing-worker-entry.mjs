@@ -7,14 +7,14 @@
  * fixture for the routing — the grant reaching the child, the child binding it before anything is
  * built, a newer grant replacing it, the held record taken by the store — not cryptography.
  *
- * Records what it is asked to do, in order, to `SEALING_FIXTURE_RECORD`, and each message its parent
- * sends (with the grant a `start` or `sealing_key` carries). `SEALING_FIXTURE_BIND` makes its
- * `bindWriteGrant` misbehave: `none` (absent), `plain` (binds nothing), `foreign` (a sealer for
- * another key), `stale` (a newer grant leaves the sealer on the old key). A parent sandbox of type
- * `fixture` is restored from its snapshot, and the restore waits for `SEALING_FIXTURE_RESTORE_UNTIL`
- * when set, so a test can send a message while the child is still being built.
+ * Announces what it is asked to do, in order, and each message its parent sends (with the grant a
+ * `start` or `sealing_key` carries). `SEALING_FIXTURE_BIND` makes its `bindWriteGrant` misbehave:
+ * `none` (absent), `plain` (binds nothing), `foreign` (a sealer for another key), `stale` (a newer
+ * grant leaves the sealer on the old key). A parent sandbox of type `fixture` is restored from its
+ * snapshot, and the restore waits for the gate `SEALING_FIXTURE_RESTORE_UNTIL` when set, so a test can
+ * send a message while the child is still being built; a model call waits for
+ * `SEALING_FIXTURE_HOLD_UNTIL` the same way.
  */
-import { appendFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { ArtifactCorruptError, ArtifactLockedError } from '@robota-sdk/agent-core';
@@ -22,15 +22,11 @@ import { createUserSessionStore } from '@robota-sdk/agent-framework/node';
 
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 import { runSubagentWorkerMain } from '../../../dist/node/index.js';
+import { announce, gate } from './fixture-steps.mjs';
 
-const RECORD_PATH = process.env.SEALING_FIXTURE_RECORD;
 const HOLD_UNTIL = process.env.SEALING_FIXTURE_HOLD_UNTIL;
 const RESTORE_UNTIL = process.env.SEALING_FIXTURE_RESTORE_UNTIL;
 const GRANT_PREFIX = 'fixture-grant:';
-
-function record(event) {
-  if (RECORD_PATH) appendFileSync(RECORD_PATH, `${JSON.stringify(event)}\n`, 'utf8');
-}
 
 function keyOf(grant) {
   if (typeof grant !== 'string' || !grant.startsWith(GRANT_PREFIX)) {
@@ -91,11 +87,11 @@ process.on('message', (message) => {
       : message?.type === 'sealing_key'
         ? message.grant
         : undefined;
-  record({ received: message?.type, ...(grant === undefined ? {} : { grant }) });
+  announce({ received: message?.type, ...(grant === undefined ? {} : { grant }) });
 });
 
 function bindWriteGrant(grant) {
-  record({ bind: grant });
+  announce({ bind: grant });
   if (BIND === 'plain') return 'plain';
   if (BIND === 'foreign')
     return { sealer: new FixtureWriteOnlySealer(`${GRANT_PREFIX}someone-else`) };
@@ -104,20 +100,13 @@ function bindWriteGrant(grant) {
   return { sealer: bound };
 }
 
-async function waitForFile(path) {
-  if (!path) return;
-  while (!existsSync(path)) await new Promise((resolve) => setTimeout(resolve, 20));
-}
-
-const holdIfAsked = () => waitForFile(HOLD_UNTIL);
-
 runSubagentWorkerMain({
   host: createTestFrameworkHost(),
   createTools: () => [],
   sandboxFactories: {
     fixture: async (snapshotId) => {
-      record({ restore: snapshotId });
-      await waitForFile(RESTORE_UNTIL);
+      announce({ restore: snapshotId });
+      if (RESTORE_UNTIL) await gate(RESTORE_UNTIL);
       return { name: 'fixture-sandbox' };
     },
   },
@@ -125,12 +114,12 @@ runSubagentWorkerMain({
     {
       type: 'openai',
       createProvider: () => {
-        record({ createProvider: true });
+        announce({ createProvider: true });
         return {
           name: 'openai',
           chat: async () => {
-            record({ chat: true });
-            await holdIfAsked();
+            announce({ chat: true });
+            if (HOLD_UNTIL) await gate(HOLD_UNTIL);
             return {
               role: 'assistant',
               content: 'the child process answers',
@@ -142,7 +131,7 @@ runSubagentWorkerMain({
     },
   ],
   openSessionStore: ({ cwd }) => {
-    record({ openSessionStore: cwd });
+    announce({ openSessionStore: cwd });
     return createUserSessionStore(join(cwd, 'sessions'), {
       sealing: bound === undefined ? 'plain' : { sealer: bound },
     });

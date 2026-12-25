@@ -106,12 +106,6 @@ export function reportRecordSaves(
 /** The parent's store, as far as vouching for a fork record goes. */
 export type TCountersignStore = Pick<TResumeSessionStore, 'authorship'>;
 
-/** What the parent decided once its child was gone, for a caller that wants to know. */
-export type TCountersignOutcome =
-  | ReturnType<NonNullable<TResumeSessionStore['authorship']>['adopt']>
-  /** Nothing was raised: the job did not start from the owner's content, or a save was refused. */
-  | 'not-vouched';
-
 export interface IForkRecordFollow {
   /** The fork record the job runs. */
   readonly sessionId: string;
@@ -119,8 +113,6 @@ export interface IForkRecordFollow {
   readonly lease: ReturnType<TResumeSessionStore['lend']>;
   /** The parent's store, which raises the child's last save when the follow vouches. */
   readonly store: TCountersignStore;
-  /** Told what was decided, once. */
-  readonly onSettled?: (outcome: TCountersignOutcome) => void;
 }
 
 /** What a follower is told after it is attached: whether the child's saves may be vouched for. */
@@ -164,18 +156,15 @@ export function followForkRecordSaves(
   child.on('message', onMessage);
   end.whenGone(() => {
     child.off('message', onMessage);
-    let outcome: TCountersignOutcome = 'not-vouched';
     try {
       // The lease ends first: the child is gone, and the raise takes the record's marker for itself.
       follow.lease.end();
       if (startedOwner === true && last !== undefined && !refused) {
-        outcome = follow.store.authorship?.adopt(follow.sessionId, last.sha256) ?? 'changed';
+        follow.store.authorship?.adopt(follow.sessionId, last.sha256);
       }
     } catch {
       // allow-fallback: a record the parent could not vouch for stays unverified and prompts on resume.
-      outcome = 'changed';
     }
-    follow.onSettled?.(outcome);
   });
   return {
     vouch: (owner) => {

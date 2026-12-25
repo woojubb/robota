@@ -10,15 +10,7 @@
  * - A save the child had refused is carried in the job's terminal message.
  */
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -27,27 +19,19 @@ import { createUserSessionStore } from '@robota-sdk/agent-framework/node';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ChildProcessSubagentRunner } from '../index.js';
+import { followFixtureSteps } from './fixture-steps.js';
+import { removeAfterChildren, spawnedChildren, temporaryDirectory } from './spawned-children.js';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
-const spawned = vi.hoisted(() => ({
-  children: [] as import('node:child_process').ChildProcess[],
-  messages: [] as unknown[],
-  /** Rewrites what the parent sends, to play a parent of another build. */
-  rewriteSend: undefined as ((message: unknown) => unknown) | undefined,
-}));
+/** Every message a child sent its parent. */
+const sent = vi.hoisted(() => ({ messages: [] as unknown[] }));
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>();
+  const { trackSpawned } = await import('./spawned-children.js');
   return {
     ...actual,
-    spawn: (...args: Parameters<typeof actual.spawn>) => {
-      const child = actual.spawn(...args);
-      spawned.children.push(child);
-      child.on('message', (message) => spawned.messages.push(message));
-      const send = child.send.bind(child) as (...sendArgs: unknown[]) => boolean;
-      (child as { send: unknown }).send = (message: unknown, ...rest: unknown[]) =>
-        send(spawned.rewriteSend?.(message) ?? message, ...rest);
-      return child;
-    },
+    spawn: (...args: Parameters<typeof actual.spawn>) =>
+      trackSpawned(actual.spawn(...args)).on('message', (message) => sent.messages.push(message)),
   };
 });
 
@@ -83,22 +67,10 @@ const NO_WORKTREES: ISubagentWorktreeAdapter = {
 const FORK_ID = 'session_fork_vouched';
 const CHILD_ANSWER = 'the child process answers';
 
-const roots: string[] = [];
+afterEach(removeAfterChildren);
 afterEach(() => {
-  // A fork job's child and the parent's follower let the record's marker go just after the job's
-  // result, so a removal can meet a marker or break lock written meanwhile; Node retries ENOTEMPTY.
-  for (const root of roots.splice(0)) {
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 25 });
-  }
-  spawned.children.length = 0;
-  spawned.messages.length = 0;
-  spawned.rewriteSend = undefined;
+  sent.messages.length = 0;
 });
-function directory(prefix: string): string {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
-  roots.push(dir);
-  return dir;
-}
 
 function createDeps(store: TResumeSessionStore): IInProcessSubagentRunnerDeps {
   return {
@@ -239,7 +211,7 @@ function authoringParentSealer(key: string) {
 
 /** A sealing parent and the store it wrote the fork record to for a handoff. */
 function sealingParent(provenance: 'owner' | 'unverified') {
-  const cwd = directory('countersign-');
+  const cwd = temporaryDirectory('countersign-');
   const parent = authoringParentSealer('key-a');
   const store = createUserSessionStore(join(cwd, 'sessions'), {
     sealing: { sealer: parent.sealer },
@@ -250,7 +222,6 @@ function sealingParent(provenance: 'owner' | 'unverified') {
     worktreeAdapter: NO_WORKTREES,
     providerDefinitions: TEST_PROVIDER_DEFINITIONS,
     logSealing: { sealer: parent.sealer },
-    env: { SEALING_FIXTURE_RECORD: join(cwd, 'record.jsonl') },
   });
   /** Whose a store that never saw the record says it is. */
   const seenFresh = (): unknown => {
@@ -268,33 +239,15 @@ function sealingParent(provenance: 'owner' | 'unverified') {
   return { cwd, parent, store, runner, seenFresh, contentNow };
 }
 
-/** Resolves once the job's child has exited and its channel is closed. */
-async function childGone(): Promise<void> {
-  const child = spawned.children[0];
-  if (child === undefined) throw new Error('no child was spawned');
-  await vi.waitFor(() => expect(child.exitCode !== null && !child.connected).toBe(true), {
-    timeout: 15_000,
-  });
-  // The parent's own listeners for `exit` and `disconnect` run in the same turns as these.
-  await new Promise((resolve) => setImmediate(resolve));
-}
-
-function readRecordEvents(path: string): Record<string, unknown>[] {
-  if (!existsSync(path)) return [];
-  return readFileSync(path, 'utf8')
-    .split('\n')
-    .filter(Boolean)
-    .map((line) => JSON.parse(line) as Record<string, unknown>);
-}
-
 describe('a sealing parent’s fork job, once its child is gone', () => {
   it(
     'leaves the record the child saved tagged as the owner’s, when it started from the owner’s copy',
     async () => {
       const { cwd, runner, seenFresh, contentNow } = sealingParent('owner');
 
-      const result = await runner.start(job(cwd)).result;
-      await childGone();
+      const handle = runner.start(job(cwd));
+      const result = await handle.result;
+      await handle.released;
 
       expect(result.output).toBe(CHILD_ANSWER);
       expect(contentNow()).toContain(CHILD_ANSWER);
@@ -308,10 +261,11 @@ describe('a sealing parent’s fork job, once its child is gone', () => {
     async () => {
       const { cwd, runner, seenFresh, contentNow } = sealingParent('unverified');
 
-      await expect(runner.start(job(cwd)).result).rejects.toThrow(
+      const handle = runner.start(job(cwd));
+      await expect(handle.result).rejects.toThrow(
         `Cannot resume session ${FORK_ID}: nothing shows that you wrote it`,
       );
-      await childGone();
+      await handle.released;
 
       expect(contentNow()).not.toContain(CHILD_ANSWER);
       expect(seenFresh()).toBe('unverified');
@@ -325,8 +279,9 @@ describe('a sealing parent’s fork job, once its child is gone', () => {
       const { cwd, parent, runner, seenFresh } = sealingParent('owner');
       parent.lock();
 
-      await runner.start(job(cwd)).result;
-      await childGone();
+      const handle = runner.start(job(cwd));
+      await handle.result;
+      await handle.released;
       expect(seenFresh()).toBe('locked');
 
       parent.unlock();
@@ -339,8 +294,7 @@ describe('a sealing parent’s fork job, once its child is gone', () => {
   it(
     'reports a save the child had refused in the job’s terminal message, and vouches for nothing',
     async () => {
-      const cwd = directory('countersign-refused-');
-      const recordPath = join(cwd, 'record.jsonl');
+      const cwd = temporaryDirectory('countersign-refused-');
       const marker = join(cwd, 'release');
       const parent = authoringParentSealer('key-a');
       const store = createUserSessionStore(join(cwd, 'sessions'), {
@@ -352,16 +306,15 @@ describe('a sealing parent’s fork job, once its child is gone', () => {
         worktreeAdapter: NO_WORKTREES,
         providerDefinitions: TEST_PROVIDER_DEFINITIONS,
         logSealing: { sealer: parent.sealer },
-        env: { SEALING_FIXTURE_RECORD: recordPath, SEALING_FIXTURE_HOLD_UNTIL: marker },
+        env: { SEALING_FIXTURE_HOLD_UNTIL: marker },
       });
 
-      const handle = runner.start(job(cwd));
-      await vi.waitFor(() => expect(readRecordEvents(recordPath)).toContainEqual({ chat: true }), {
-        timeout: 15_000,
-      });
+      const fixture = followFixtureSteps();
+      const handle = runner.start({ ...job(cwd), emit: fixture.emit });
+      await fixture.reached({ chat: true });
       // Something that only has the public key, and keeps no writer marker, replaces the record
       // while the child runs.
-      const elsewhere = join(directory('countersign-planted-'), 'sessions');
+      const elsewhere = join(temporaryDirectory('countersign-planted-'), 'sessions');
       createUserSessionStore(elsewhere, { sealing: { sealer: parent.sealer } }).save(
         forkRecord(cwd, 'planted while the child ran'),
       );
@@ -374,7 +327,7 @@ describe('a sealing parent’s fork job, once its child is gone', () => {
         () => undefined,
         (error: Error) => error,
       );
-      await childGone();
+      await handle.released;
 
       expect(failure?.message).toMatch(
         new RegExp(
@@ -396,7 +349,7 @@ describe('a sealing parent’s fork job, once its child is gone', () => {
 
 describe('what a fork job hands over', () => {
   it('is only the copy /fork left, never a record opened from a file sealed by someone else', () => {
-    const cwd = directory('countersign-handoff-only-');
+    const cwd = temporaryDirectory('countersign-handoff-only-');
     const parent = authoringParentSealer('key-a');
     const store = createUserSessionStore(join(cwd, 'sessions'), {
       sealing: { sealer: parent.sealer },
@@ -417,13 +370,13 @@ describe('what a fork job hands over', () => {
         'copy /fork wrote for it, or the file changed since. The subagent was not started; run ' +
         '/fork again.',
     );
-    expect(spawned.children).toHaveLength(0);
+    expect(spawnedChildren()).toHaveLength(0);
   });
 });
 
 describe('record saves on the wire', () => {
   const recordSaves = (): unknown[] =>
-    spawned.messages.filter(
+    sent.messages.filter(
       (message) => (message as { type?: unknown } | null)?.type === 'record_saved',
     );
 
@@ -432,8 +385,9 @@ describe('record saves on the wire', () => {
     async () => {
       const { cwd, runner } = sealingParent('owner');
 
-      await runner.start(job(cwd)).result;
-      await childGone();
+      const handle = runner.start(job(cwd));
+      await handle.result;
+      await handle.released;
 
       expect(recordSaves().length).toBeGreaterThan(0);
       expect(recordSaves()).toContainEqual(

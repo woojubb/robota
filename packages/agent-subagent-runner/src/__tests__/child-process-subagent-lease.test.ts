@@ -5,16 +5,7 @@
  * The child is the real worker entry over a plain store (the sealing fixture started plain), held
  * mid-run until the test releases it; the parent store is a real one over the same records.
  */
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -24,24 +15,24 @@ import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ChildProcessSubagentRunner } from '../index.js';
+import { followFixtureSteps } from './fixture-steps.js';
+import { removeAfterChildren, spawnedChildren, temporaryDirectory } from './spawned-children.js';
 
 const spawning = vi.hoisted(() => ({
   fails: false,
-  children: [] as import('node:child_process').ChildProcess[],
   /** What the parent's store said of the record when the child was spawned. */
   writerAtSpawn: [] as boolean[],
   probe: undefined as (() => boolean) | undefined,
 }));
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>();
+  const { trackSpawned } = await import('./spawned-children.js');
   return {
     ...actual,
     spawn: (...args: Parameters<typeof actual.spawn>) => {
       if (spawning.probe !== undefined) spawning.writerAtSpawn.push(spawning.probe());
       if (spawning.fails) throw Object.assign(new Error('spawn EAGAIN'), { code: 'EAGAIN' });
-      const child = actual.spawn(...args);
-      spawning.children.push(child);
-      return child;
+      return trackSpawned(actual.spawn(...args));
     },
   };
 });
@@ -71,24 +62,12 @@ const NO_WORKTREES: ISubagentWorktreeAdapter = {
   remove: () => {},
 };
 
-const roots: string[] = [];
+afterEach(removeAfterChildren);
 afterEach(() => {
-  for (const child of spawning.children.splice(0)) child.kill('SIGKILL');
-  // A fork job's child and the parent's follower let the record's marker go just after the job's
-  // result, so a removal can meet a marker or break lock written meanwhile; Node retries ENOTEMPTY.
-  for (const root of roots.splice(0)) {
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 25 });
-  }
   spawning.fails = false;
   spawning.writerAtSpawn.length = 0;
   spawning.probe = undefined;
 });
-
-function directory(prefix: string): string {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
-  roots.push(dir);
-  return dir;
-}
 
 function forkRecord(cwd: string): IInteractiveSessionRecord {
   return {
@@ -157,14 +136,6 @@ function job(cwd: string): ISubagentJobStart {
   };
 }
 
-function readEvents(path: string): Record<string, unknown>[] {
-  if (!existsSync(path)) return [];
-  return readFileSync(path, 'utf8')
-    .split('\n')
-    .filter(Boolean)
-    .map((line) => JSON.parse(line) as Record<string, unknown>);
-}
-
 /** The fork as the parent's execution workspace shows it, while it runs or after it ended. */
 function fork(status: 'running' | 'completed'): Parameters<typeof resolveExecutionAttach>[0] {
   return {
@@ -179,8 +150,7 @@ describe('a plain parent’s child-process fork', () => {
   it(
     'has one writer while it runs — attach follows it and a second opener is refused — and none once it ends',
     async () => {
-      const cwd = directory('lease-plain-');
-      const recordPath = join(cwd, 'record.jsonl');
+      const cwd = temporaryDirectory('lease-plain-');
       const release = join(cwd, 'release');
       const sessions = join(cwd, 'sessions');
       const parent = createUserSessionStore(sessions, { sealing: 'plain' });
@@ -190,13 +160,12 @@ describe('a plain parent’s child-process fork', () => {
         workerEntry: SEALING_WORKER,
         worktreeAdapter: NO_WORKTREES,
         providerDefinitions: TEST_PROVIDER_DEFINITIONS,
-        env: { SEALING_FIXTURE_RECORD: recordPath, SEALING_FIXTURE_HOLD_UNTIL: release },
+        env: { SEALING_FIXTURE_HOLD_UNTIL: release },
       });
 
-      const handle = runner.start(job(cwd));
-      await vi.waitFor(() => expect(readEvents(recordPath)).toContainEqual({ chat: true }), {
-        timeout: 15_000,
-      });
+      const fixture = followFixtureSteps();
+      const handle = runner.start({ ...job(cwd), emit: fixture.emit });
+      await fixture.reached({ chat: true });
 
       // The parent sees the writer, so attach follows the job instead of opening the record again.
       expect(parent.hasWriter(FORK_ID)).toBe(true);
@@ -227,15 +196,9 @@ describe('a plain parent’s child-process fork', () => {
       writeFileSync(release, '');
       const result = await handle.result;
       expect(result.output).toBe('the child process answers');
-      const child = spawning.children[0];
-      await vi.waitFor(
-        () => expect(child?.exitCode !== null && child?.connected === false).toBe(true),
-        {
-          timeout: 15_000,
-        },
-      );
+      await handle.released;
 
-      await vi.waitFor(() => expect(parent.hasWriter(FORK_ID)).toBe(false));
+      expect(parent.hasWriter(FORK_ID)).toBe(false);
       expect(resolveExecutionAttach(fork('completed'), facts)).toEqual({
         type: 'switch-session',
         sessionId: FORK_ID,
@@ -247,7 +210,7 @@ describe('a plain parent’s child-process fork', () => {
   );
 
   it('is lent before the child is spawned, and a spawn that fails ends the lease', () => {
-    const cwd = directory('lease-spawn-fails-');
+    const cwd = temporaryDirectory('lease-spawn-fails-');
     const parent = createUserSessionStore(join(cwd, 'sessions'), { sealing: 'plain' });
     parent.save(forkRecord(cwd), { handoff: true });
     const runner = new ChildProcessSubagentRunner(createDeps(parent), {
@@ -267,7 +230,7 @@ describe('a plain parent’s child-process fork', () => {
   });
 
   it('is refused before anything starts while the record has a writer already', () => {
-    const cwd = directory('lease-held-');
+    const cwd = temporaryDirectory('lease-held-');
     const parent = createUserSessionStore(join(cwd, 'sessions'), { sealing: 'plain' });
     parent.save(forkRecord(cwd), { handoff: true });
     const open = createUserSessionStore(join(cwd, 'sessions'), { sealing: 'plain' }).claim(FORK_ID);
@@ -279,7 +242,7 @@ describe('a plain parent’s child-process fork', () => {
     });
 
     expect(() => runner.start(job(cwd))).toThrow(/already has a writer/);
-    expect(spawning.children).toHaveLength(0);
+    expect(spawnedChildren()).toHaveLength(0);
     open.release();
   });
 });
