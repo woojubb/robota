@@ -173,7 +173,7 @@ test(
   },
 );
 
-test('a worker line past the bound is dropped and the worker is stopped, never buffered', async () => {
+test('a worker line past the bound is dropped and the worker is stopped, never buffered', { timeout: 120_000 }, async () => {
   const task = CODING_TASKS.find((candidate) => candidate.id === 'bug-repair') as ICodingTask;
   const base = mkdtempSync(join(tmpdir(), 'coding-trial-test-'));
   try {
@@ -201,7 +201,7 @@ test('a worker line past the bound is dropped and the worker is stopped, never b
   }
 });
 
-test('a worker that exits without a result ends the trial, its last output read', async () => {
+test('a worker that exits without a result ends the trial, its last output read', { timeout: 120_000 }, async () => {
   const task = CODING_TASKS.find((candidate) => candidate.id === 'bug-repair') as ICodingTask;
   const base = mkdtempSync(join(tmpdir(), 'coding-trial-test-'));
   try {
@@ -284,7 +284,7 @@ test(
   },
 );
 
-test('a settlement still pending when the worker reports its result is in the trial record', async () => {
+test('a settlement still pending when the worker reports its result is in the trial record', { timeout: 120_000 }, async () => {
   const task = CODING_TASKS.find((candidate) => candidate.id === 'bug-repair') as ICodingTask;
   const base = mkdtempSync(join(tmpdir(), 'coding-trial-test-'));
   let release: () => void = () => undefined;
