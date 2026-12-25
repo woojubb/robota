@@ -42,6 +42,11 @@ export interface IStartCliOptions {
    * seconds without it, no limit at 0. Host-owned, never chosen by settings or arguments.
    */
   brokerTimeoutMs?: number;
+  /**
+   * How long a subagent worker this process starts may take to report that it is ready: thirty seconds
+   * without it, as at 0. Host-owned, never chosen by settings or arguments.
+   */
+  subagentReadyTimeoutMs?: number;
   /** Host-owned product configuration resolved once per invocation. */
   productConfig?: IProductConfig;
   /** Explicit source/development environment snapshot; never retained across invocations. */

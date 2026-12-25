@@ -13,6 +13,7 @@ import {
   createTestProductEnvironment,
   createTestProductRuntime,
 } from './product-runtime.js';
+import { NO_TIMEOUT } from './start-deadline.js';
 import { startTestRuntimeBroker } from './test-workspace-root-broker.js';
 
 const root = fileURLToPath(new URL('../../../../..', import.meta.url));
@@ -95,11 +96,12 @@ childProcess.spawn = (...args) => {
 };
 syncBuiltinESMExports();`,
     );
+    // How soon its broker answers and a subagent worker of it is ready is the machine's to decide.
     const workerCliHost = join(worker, 'worker-cli-host.mts');
     writeFileSync(
       workerCliHost,
       `import { startCliEntry } from ${JSON.stringify(pathToFileURL(join(root, 'packages/agent-cli/src/cli-entry.ts')).href)};
-void startCliEntry({ environment: process.env, brokerTimeoutMs: ${TEST_BROKER_TIMEOUT_MS} });
+void startCliEntry({ environment: process.env, brokerTimeoutMs: ${TEST_BROKER_TIMEOUT_MS}, subagentReadyTimeoutMs: ${NO_TIMEOUT.timeoutMs} });
 `,
     );
     const artifact = join(f.directory, 'worker-cli.mjs');

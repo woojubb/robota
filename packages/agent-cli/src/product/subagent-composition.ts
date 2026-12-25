@@ -307,7 +307,9 @@ function createProductChildProcessSubagentRunner(options: {
   // Fail closed. A capability the child cannot reproduce must stop the spawn rather than
   // be silently dropped — a sandboxed parent with a host-tool child lets a subagent read outside its root.
   assertChildProcessSubagentsCanReproduce(options.packContext);
+  const { subagentReadyTimeoutMs } = options.productRuntime;
   return createChildProcessSubagentRunnerFactory({
+    ...(subagentReadyTimeoutMs === undefined ? {} : { handshakeBudgetMs: subagentReadyTimeoutMs }),
     parentSandboxSettings: parentSandboxSettingsOf(options.packContext),
     watchParentSandboxSettings: watchParentSandboxSettingsOf(options.packContext),
     workerEntry: options.workerEntry,
