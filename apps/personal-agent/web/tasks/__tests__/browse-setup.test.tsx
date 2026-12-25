@@ -16,7 +16,7 @@ import type {
 } from '../../../src/tasks/contract.js';
 
 beforeEach(() => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.useFakeTimers();
 });
 afterEach(() => {
   cleanup();
@@ -120,9 +120,14 @@ function setup(
   return calls;
 }
 
-const card = async () => within(await screen.findByRole('article', { name: MAIL }));
-const region = async () => within(await (await card()).findByLabelText('Task status'));
+/** Moves the page's clock on and draws every answer it has by then; only the test moves this clock. */
 const later = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+const card = async () => {
+  await later(0);
+  return within(screen.getByRole('article', { name: MAIL }));
+};
+const region = async () => within((await card()).getByLabelText('Task status'));
 
 describe('setup steps', () => {
   it('are keyed and labelled by connector id, so two accounts with one title never collide', async () => {
@@ -153,7 +158,7 @@ describe('setup steps', () => {
         },
       }),
     });
-    const steps = within(await (await card()).findByRole('list', { name: 'Setup steps' }));
+    const steps = within((await card()).getByRole('list', { name: 'Setup steps' }));
     expect(steps.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
       'Reconnect Mail (connector-a)',
       'Reconnect Mail (connector-b)',
@@ -202,7 +207,6 @@ describe('Start on a task that needs setup', () => {
   it('keeps the request and shows it waiting, with what is left to do, and no goal', async () => {
     const { startTask } = setup();
     fireEvent.click((await card()).getByRole('button', { name: 'Start when set up' }));
-    expect(await (await card()).findByLabelText('Task status')).toBeTruthy();
     const shown = await region();
     expect(shown.getByText('Needs setup')).toBeTruthy();
     expect(startTask).toHaveBeenCalledWith('catch-up-on-mailbox', {
@@ -305,7 +309,6 @@ describe('Start on a task that needs setup', () => {
       api: { taskLaunch: vi.fn(async () => states[Math.min(next++, states.length - 1)]!) },
     });
     await region();
-    await later(0);
     expect(taskLaunch).toHaveBeenCalledTimes(1);
     // Not at the pace of a run that is going.
     await later(LAUNCH_REFRESH_MS * 2);
