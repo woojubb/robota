@@ -28,6 +28,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createPtyEnv } from './isolated-home.js';
 import { grantWorkspaceTrust, spawnTui } from './pty-driver.js';
+import { drawnInput } from './spawn-pty.js';
 
 import type { IPtySession } from './pty-driver.js';
 
@@ -35,8 +36,6 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../
 const AGENT_BIN = join(REPO_ROOT, 'packages/agent-cli/bin/agent.cjs');
 const CLI_NAME = 'robota';
 const PROTOCOL_SCHEME = 'robota';
-const WAIT_MS = 20_000;
-const CASE_TIMEOUT_MS = 120_000;
 const PROMPT = 'Summarize the README in one sentence';
 
 interface IFixture {
@@ -182,114 +181,94 @@ describe('configured open deep link through the CLI binary', () => {
     fixture = undefined;
   });
 
-  it(
-    'Scenario 1: the link opens the trusted repository with the prompt prefilled, inert and labelled',
-    async () => {
-      const current = fixture;
-      if (!current) throw new Error('fixture');
-      session = spawnTui({
-        projectDir: current.elsewhere,
-        homeDir: current.home,
-        args: ['open', link(current), '--name', 'flow2006'],
-        env: current.env as Record<string, string>,
-      });
+  it('Scenario 1: the link opens the trusted repository with the prompt prefilled, inert and labelled', async () => {
+    const current = fixture;
+    if (!current) throw new Error('fixture');
+    session = spawnTui({
+      projectDir: current.elsewhere,
+      homeDir: current.home,
+      args: ['open', link(current), '--name', 'flow2006'],
+      env: current.env as Record<string, string>,
+    });
 
-      // The PREFILLED TEXT is the arrival signal, not the empty-composer placeholder (which never
-      // renders once there is text) and not `Idle` or the notice — both of those are already on the
-      // screen one frame before the composer itself is drawn.
-      await session.waitFor(new RegExp(PROMPT), WAIT_MS);
-      await session.waitFor(/Idle/, WAIT_MS);
-      const first = session.snapshot();
-      // The prompt is in the composer, the provenance is visible, and nothing was sent.
-      expect(first).toContain(PROMPT);
-      expect(first).toContain('Prompt from an external link');
-      expect(first).not.toMatch(/Thinking|Interrupting/);
-      // The link changed the directory: the status line names the fixture repository's branch.
-      expect(first).toContain('git: main');
+    // The PREFILLED TEXT is the arrival signal, not the empty-composer placeholder (which never
+    // renders once there is text) and not `Idle` or the notice — both of those are already on the
+    // screen one frame before the composer itself is drawn.
+    await session.waitFor(drawnInput(PROMPT));
+    await session.waitFor(/Prompt from an external link[\s\S]*git: main/);
+    const first = session.snapshot();
+    // The prompt is in the composer, the provenance is visible, and nothing was sent.
+    expect(first).toContain(PROMPT);
+    expect(first).toContain('Prompt from an external link');
+    expect(first).not.toMatch(/Thinking|Interrupting/);
+    // The link changed the directory: the status line names the fixture repository's branch.
+    expect(first).toContain('git: main');
 
-      // Enter submits exactly that text: it leaves the composer and becomes the user message.
-      const since = session.outputOffset();
-      await session.pressEnter();
-      await session.waitForSince(since, new RegExp(PROMPT), WAIT_MS);
+    // Enter submits exactly that text: it leaves the composer and becomes the user message.
+    await session.press('\r', new RegExp(`You:\\s+${PROMPT}`));
 
-      const run = spawnSync('git', ['log', '--oneline'], {
-        cwd: current.trusted,
-        env: current.env,
-        encoding: 'utf8',
-      });
-      expect(run.stdout.trim().split('\n')).toHaveLength(1);
-    },
-    CASE_TIMEOUT_MS,
-  );
+    const run = spawnSync('git', ['log', '--oneline'], {
+      cwd: current.trusted,
+      env: current.env,
+      encoding: 'utf8',
+    });
+    expect(run.stdout.trim().split('\n')).toHaveLength(1);
+  });
 
-  it(
-    'Scenario 2: every malformed or configuration-bearing link is refused with no session',
-    () => {
-      const current = fixture;
-      if (!current) throw new Error('fixture');
-      const recordsBefore = sessionRecords(current.home);
-      const settingsBefore = readFileSync(join(current.userStateRoot, 'settings.json'), 'utf8');
-      const cases = malformedLinks(current);
-      for (const [url, expected] of cases) {
-        const result = openHeadless(current, url);
-        expect(result.status, url).toBe(1);
-        expect(`${result.stderr}`, url).toContain(expected);
-        expect(`${result.stdout}`, url).not.toContain('Type a message');
-      }
-      // A SECOND LINK after the first is refused — the argv-appending shape the platforms document.
-      const twoArgs = spawnSync(
-        process.execPath,
-        [AGENT_BIN, 'open', link(current), link(current)],
-        {
-          cwd: current.elsewhere,
-          env: { ...current.env, TERM: 'dumb' },
-          encoding: 'utf8',
-        },
-      );
-      expect(twoArgs.status).toBe(1);
-      expect(`${twoArgs.stderr}`).toContain('exactly one link');
+  it('Scenario 2: every malformed or configuration-bearing link is refused with no session', () => {
+    const current = fixture;
+    if (!current) throw new Error('fixture');
+    const recordsBefore = sessionRecords(current.home);
+    const settingsBefore = readFileSync(join(current.userStateRoot, 'settings.json'), 'utf8');
+    const cases = malformedLinks(current);
+    for (const [url, expected] of cases) {
+      const result = openHeadless(current, url);
+      expect(result.status, url).toBe(1);
+      expect(`${result.stderr}`, url).toContain(expected);
+      expect(`${result.stdout}`, url).not.toContain('Type a message');
+    }
+    // A SECOND LINK after the first is refused — the argv-appending shape the platforms document.
+    const twoArgs = spawnSync(process.execPath, [AGENT_BIN, 'open', link(current), link(current)], {
+      cwd: current.elsewhere,
+      env: { ...current.env, TERM: 'dumb' },
+      encoding: 'utf8',
+    });
+    expect(twoArgs.status).toBe(1);
+    expect(`${twoArgs.stderr}`).toContain('exactly one link');
 
-      // Nothing was started and nothing was configured: no session record appeared, and the
-      // settings the `/mode bypassPermissions` link tried to reach are byte-identical.
-      expect(sessionRecords(current.home)).toEqual(recordsBefore);
-      expect(readFileSync(join(current.userStateRoot, 'settings.json'), 'utf8')).toBe(
-        settingsBefore,
-      );
-    },
-    CASE_TIMEOUT_MS,
-  );
+    // Nothing was started and nothing was configured: no session record appeared, and the
+    // settings the `/mode bypassPermissions` link tried to reach are byte-identical.
+    expect(sessionRecords(current.home)).toEqual(recordsBefore);
+    expect(readFileSync(join(current.userStateRoot, 'settings.json'), 'utf8')).toBe(settingsBefore);
+  });
 
-  it(
-    'Scenario 3: an untrusted directory and an unrecorded slug are refused, and nothing is cloned',
-    () => {
-      const current = fixture;
-      if (!current) throw new Error('fixture');
-      const digestBefore = trustStoreDigest(current.home);
-      const untrusted = openHeadless(
-        current,
-        `${PROTOCOL_SCHEME}://open?v=1&prompt=hi&cwd=${current.untrusted}`,
-      );
-      expect(untrusted.status).toBe(1);
-      expect(`${untrusted.stderr}`).toContain(`${CLI_NAME} trust --yes`);
+  it('Scenario 3: an untrusted directory and an unrecorded slug are refused, and nothing is cloned', () => {
+    const current = fixture;
+    if (!current) throw new Error('fixture');
+    const digestBefore = trustStoreDigest(current.home);
+    const untrusted = openHeadless(
+      current,
+      `${PROTOCOL_SCHEME}://open?v=1&prompt=hi&cwd=${current.untrusted}`,
+    );
+    expect(untrusted.status).toBe(1);
+    expect(`${untrusted.stderr}`).toContain(`${CLI_NAME} trust --yes`);
 
-      const slug = openHeadless(
-        current,
-        `${PROTOCOL_SCHEME}://open?v=1&prompt=hi&repo=nobody/not-a-clone`,
-      );
-      expect(slug.status).toBe(1);
-      expect(`${slug.stderr}`).toContain('nobody/not-a-clone');
-      expect(`${slug.stderr}`).not.toContain('cloning');
+    const slug = openHeadless(
+      current,
+      `${PROTOCOL_SCHEME}://open?v=1&prompt=hi&repo=nobody/not-a-clone`,
+    );
+    expect(slug.status).toBe(1);
+    expect(`${slug.stderr}`).toContain('nobody/not-a-clone');
+    expect(`${slug.stderr}`).not.toContain('cloning');
 
-      // A refused link grants nothing and records nothing: the untrusted repository is still
-      // untrusted and the store is byte-identical to what it was before the two invocations.
-      const status = spawnSync(process.execPath, [AGENT_BIN, 'trust', 'status'], {
-        cwd: current.untrusted,
-        env: current.env,
-        encoding: 'utf8',
-      });
-      expect(`${status.stdout}`).toContain('untrusted');
-      expect(trustStoreDigest(current.home)).toBe(digestBefore);
-    },
-    CASE_TIMEOUT_MS,
-  );
+    // A refused link grants nothing and records nothing: the untrusted repository is still
+    // untrusted and the store is byte-identical to what it was before the two invocations.
+    const status = spawnSync(process.execPath, [AGENT_BIN, 'trust', 'status'], {
+      cwd: current.untrusted,
+      env: current.env,
+      encoding: 'utf8',
+    });
+    expect(`${status.stdout}`).toContain('untrusted');
+    expect(trustStoreDigest(current.home)).toBe(digestBefore);
+  });
 });
