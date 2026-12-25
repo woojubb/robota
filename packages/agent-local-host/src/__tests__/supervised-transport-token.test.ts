@@ -85,17 +85,18 @@ describe('supervised transport token pipe', () => {
     expect(() => readTransportTokenFrom(fd)).toThrow(/64 lowercase hex characters/u);
   });
 
-  describe.skipIf(process.platform === 'win32')(
-    'a descriptor the launcher did not hand over',
-    () => {
-      it('is refused when nothing is open at index 4', () => {
-        // No such descriptor: a launcher that opened no extra pipe leaves the child nothing there.
-        expect(() => readSupervisedTransportToken(987_654)).toThrow(
-          /--supervised-transport-token-fd: descriptor 987654 could not be read \(EBADF\)/u,
-        );
-      });
+  describe('a descriptor the launcher did not hand over', () => {
+    it('is refused when nothing is open at index 4', () => {
+      // No such descriptor: a launcher that opened no extra pipe leaves the child nothing there.
+      expect(() => readSupervisedTransportToken(987_654)).toThrow(
+        /--supervised-transport-token-fd: descriptor 987654 could not be read \(EBADF\)/u,
+      );
+    });
 
-      it('is refused, unread and left open, when it is not a pipe: a runtime without one has its own there', () => {
+    // Windows gives a runtime no descriptors of its own at such an index, so none has to be told from the pipe.
+    it.skipIf(process.platform === 'win32')(
+      'is refused, unread and left open, when it is not a pipe: a runtime without one has its own there',
+      () => {
         const fd = descriptorHolding(TOKEN);
         expect(() => readSupervisedTransportToken(fd)).toThrow(
           /descriptor \d+ is not the pipe the launcher hands over the transport token on/u,
@@ -103,9 +104,9 @@ describe('supervised transport token pipe', () => {
         const buffer = Buffer.alloc(8);
         expect(readSync(fd, buffer, 0, 8, null)).toBe(8);
         closeSync(fd);
-      });
-    },
-  );
+      },
+    );
+  });
 
   // Node 22's path resolution reads the file type a previous stat left in a buffer it shares with
   // `fstatSync`: a plain `fstatSync` of the pipe made the next module resolution stop following

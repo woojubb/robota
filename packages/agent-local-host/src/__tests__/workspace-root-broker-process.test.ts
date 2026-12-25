@@ -12,6 +12,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createProcessOperationLock } from '@robota-sdk/agent-session/node';
@@ -22,6 +23,7 @@ import {
   BROKER_SOCKET_NAME,
   brokerNamespaceName,
   claimBrokerNamespaceDirectory,
+  userRootNamespace,
 } from '../workspace-root-broker-directory.js';
 import {
   ensureWorkspaceRootBroker,
@@ -55,7 +57,7 @@ const servers: Array<{ close(): Promise<void> }> = [];
 
 // A Unix socket path is limited to about 100 bytes, which the platform temp directory on macOS exceeds.
 function fixture() {
-  const parent = mkdtempSync('/tmp/rbd-');
+  const parent = mkdtempSync(process.platform === 'win32' ? join(tmpdir(), 'rbd-') : '/tmp/rbd-');
   roots.push(parent);
   return parent;
 }
@@ -123,6 +125,7 @@ afterEach(async () => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
+// A Windows broker keeps its lock inside the user-state root and its pipe has no file: there is no shared directory to clean.
 describe.skipIf(process.platform === 'win32')(
   'a start removes the directories of brokers that are gone',
   () => {
@@ -271,6 +274,7 @@ describe.skipIf(process.platform === 'win32')(
   },
 );
 
+// A Windows broker keeps its lock inside the user-state root and its pipe has no file: there is no shared directory to clean.
 describe.skipIf(process.platform === 'win32')(
   'a start claims the directory it launches a broker in',
   () => {
@@ -308,35 +312,37 @@ describe.skipIf(process.platform === 'win32')(
   },
 );
 
-describe.skipIf(process.platform === 'win32')(
-  'a start runs the launcher the composition root supplies',
-  () => {
-    it('launches one broker with the values it names and attaches to it afterwards', async () => {
-      const { sharedDirectory, directory, sweeps, start } = startInOwnDirectory();
-      const endpoint = workspaceRootBrokerEndpoint(start.userRoot, sharedDirectory);
-      const asked: IWorkspaceRootBrokerServe[] = [];
-      vi.mocked(spawn).mockClear();
+describe('a start runs the launcher the composition root supplies', () => {
+  it('launches one broker with the values it names and attaches to it afterwards', async () => {
+    const { sharedDirectory, directory, sweeps, start } = startInOwnDirectory();
+    const endpoint = workspaceRootBrokerEndpoint(start.userRoot, sharedDirectory);
+    const place =
+      process.platform === 'win32'
+        ? {
+            endpoint: `\\\\.\\pipe\\robota-root-${userRootNamespace(start.userRoot)}`,
+            lockDirectory: join(start.userRoot, 'root-broker'),
+          }
+        : { endpoint: join(directory, BROKER_SOCKET_NAME), lockDirectory: directory };
+    const asked: IWorkspaceRootBrokerServe[] = [];
+    vi.mocked(spawn).mockClear();
 
-      expect(
-        await ensureWorkspaceRootBroker(start, (broker) => {
-          asked.push(broker);
-          return fixtureBrokerLauncher(broker);
-        }),
-      ).toBe(endpoint);
-      const child = vi.mocked(spawn).mock.results[0]!.value as ReturnType<typeof spawn>;
-      const exited = once(child, 'exit');
-      try {
-        expect(endpoint).toBe(join(directory, BROKER_SOCKET_NAME));
-        expect(asked).toEqual([
-          { endpoint, lockDirectory: directory, historyFile: start.historyFile },
-        ]);
-        // A live broker needs no launch: the launcher is not asked again, and no second sweep begins.
-        expect(await ensureWorkspaceRootBroker(start, neverLaunch)).toBe(endpoint);
-        expect(await Promise.all(sweeps)).toEqual([0]);
-      } finally {
-        await requestWorkspaceRootBroker(endpoint, { op: 'stop' });
-        await exited;
-      }
-    });
-  },
-);
+    expect(
+      await ensureWorkspaceRootBroker(start, (broker) => {
+        asked.push(broker);
+        return fixtureBrokerLauncher(broker);
+      }),
+    ).toBe(endpoint);
+    const child = vi.mocked(spawn).mock.results[0]!.value as ReturnType<typeof spawn>;
+    const exited = once(child, 'exit');
+    try {
+      expect(endpoint).toBe(place.endpoint);
+      expect(asked).toEqual([{ ...place, historyFile: start.historyFile }]);
+      // A live broker needs no launch: the launcher is not asked again, and no second sweep begins.
+      expect(await ensureWorkspaceRootBroker(start, neverLaunch)).toBe(endpoint);
+      expect(await Promise.all(sweeps)).toEqual([0]);
+    } finally {
+      await requestWorkspaceRootBroker(endpoint, { op: 'stop' });
+      await exited;
+    }
+  });
+});

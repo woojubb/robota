@@ -35,7 +35,10 @@ function git(cwd: string, args: string[]): void {
   execFileSync('git', args, { cwd, stdio: 'ignore', env: gitEnvironment() });
 }
 
-/** A repository whose `post-checkout` hook — workspace content — records what it was handed. */
+/**
+ * A repository whose `post-checkout` hook — workspace content — records what it was handed. Git runs
+ * a hook with its own shell on Windows too, which reads a path with forward slashes.
+ */
 function repositoryWithProbeHook(root: string): { repo: string; probe: string } {
   const repo = join(root, 'repo');
   const probe = join(root, 'probe.txt');
@@ -45,7 +48,10 @@ function repositoryWithProbeHook(root: string): { repo: string; probe: string } 
   git(repo, ['config', 'user.name', 'test']);
   git(repo, ['config', 'core.hooksPath', '.hooks']);
   const hook = join(repo, '.hooks', 'post-checkout');
-  writeFileSync(hook, `#!/bin/sh\nprintf '%s' "\${${SECRET}:-absent}" > '${probe}'\n`);
+  writeFileSync(
+    hook,
+    `#!/bin/sh\nprintf '%s' "\${${SECRET}:-absent}" > '${probe.replaceAll('\\', '/')}'\n`,
+  );
   chmodSync(hook, 0o755);
   writeFileSync(join(repo, 'README.md'), 'x\n');
   git(repo, ['add', '.']);
@@ -54,36 +60,28 @@ function repositoryWithProbeHook(root: string): { repo: string; probe: string } 
 }
 
 describe('the isolated-subagent worktree adapter', () => {
-  it.skipIf(process.platform === 'win32')(
-    'never hands a withheld credential to the git hooks it runs',
-    () => {
-      const root = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-worktree-env-')));
-      roots.push(root);
-      const settingsPath = join(root, 'user-settings.json');
-      writeFileSync(
-        settingsPath,
-        JSON.stringify({
-          providers: { main: { type: 'openai', model: 'm', apiKey: `$ENV:${SECRET}` } },
-        }),
-      );
-      // The runtime withholds the provider's credential from its commands, as startup does.
-      withholdProviderCredentials(
-        [createNodeHostSettingsSource('user', settingsPath)],
-        definitions,
-        {
-          [SECRET]: 'snapshot-key',
-        },
-      );
-      const runtime = createTestProductRuntime('test-product', {
-        [SECRET]: 'snapshot-key',
-        PATH: process.env['PATH'],
-      });
-      const { repo, probe } = repositoryWithProbeHook(root);
+  it('never hands a withheld credential to the git hooks it runs', () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-worktree-env-')));
+    roots.push(root);
+    const settingsPath = join(root, 'user-settings.json');
+    writeFileSync(
+      settingsPath,
+      JSON.stringify({
+        providers: { main: { type: 'openai', model: 'm', apiKey: `$ENV:${SECRET}` } },
+      }),
+    );
+    // The runtime withholds the provider's credential from its commands, as startup does.
+    withholdProviderCredentials([createNodeHostSettingsSource('user', settingsPath)], definitions, {
+      [SECRET]: 'snapshot-key',
+    });
+    const runtime = createTestProductRuntime('test-product', {
+      [SECRET]: 'snapshot-key',
+      PATH: process.env['PATH'],
+    });
+    const { repo, probe } = repositoryWithProbeHook(root);
 
-      createProductWorktreeAdapter(runtime).prepare({ taskId: 'agent_1', cwd: repo });
+    createProductWorktreeAdapter(runtime).prepare({ taskId: 'agent_1', cwd: repo });
 
-      expect(readFileSync(probe, 'utf8')).toBe('absent');
-    },
-    20_000,
-  );
+    expect(readFileSync(probe, 'utf8')).toBe('absent');
+  }, 20_000);
 });

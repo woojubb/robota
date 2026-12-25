@@ -574,7 +574,8 @@ Before a skill runs, its body is expanded: `$ARGUMENTS` (all arguments), `$ARGUM
 folder the skill's file is in, so it can point at scripts it ships beside `SKILL.md`) and, for a
 skill from a plugin, `${CLAUDE_PLUGIN_ROOT}` (the plugin's folder). A `` !`command` `` in the body
 is replaced by that command's output, run in the project folder; the `CLAUDE_` variables are in its
-environment, so `` !`bash "${CLAUDE_SKILL_DIR}/check.sh"` `` works.
+environment, so `` !`bash "${CLAUDE_SKILL_DIR}/check.sh"` `` works. On Windows the command runs in
+`cmd.exe`, which reads them as `%CLAUDE_SKILL_DIR%`.
 
 Agent definitions for subagents are discovered in `<project-state>/agents/`, `.agents/agents/` and
 `.claude/agents/`; the built-in ones are `general-purpose`, `Explore` and `Plan`.

@@ -5,7 +5,7 @@
  */
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import {
   holdProcessScopedDirectory,
@@ -39,16 +39,26 @@ function runtimeWithState() {
 }
 
 describe('prepareSpillParentDirectory', () => {
+  it('makes the spill parent inside the state root, and keeps one that is there', () => {
+    const runtime = runtimeWithState();
+
+    const spill = prepareSpillParentDirectory(runtime);
+
+    expect(dirname(spill)).toBe(runtime.layout.userRoot);
+    expect(statSync(spill).isDirectory()).toBe(true);
+    expect(prepareSpillParentDirectory(runtime)).toBe(spill);
+  });
+
+  // Windows has no mode bits: the access list the user's profile inherits keeps others out.
   it.skipIf(process.platform === 'win32')(
-    'makes the spill parent inside the state root, owner-only, and tightens one an older run left wider',
+    'makes the spill parent owner-only, and tightens one an older run left wider',
     () => {
       const runtime = runtimeWithState();
       const spill = runtime.layout.userPaths.spill;
       mkdirSync(spill, { recursive: true, mode: 0o755 });
 
-      expect(prepareSpillParentDirectory(runtime)).toBe(spill);
+      prepareSpillParentDirectory(runtime);
 
-      expect(spill.startsWith(`${runtime.layout.userRoot}/`)).toBe(true);
       expect(statSync(spill).mode & 0o777).toBe(0o700);
     },
   );

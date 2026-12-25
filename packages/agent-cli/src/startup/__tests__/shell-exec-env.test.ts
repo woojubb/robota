@@ -2,16 +2,20 @@ import { describe, expect, it } from 'vitest';
 
 import { runShellCommand } from '../shell-exec.js';
 
-describe.runIf(process.platform !== 'win32')('runShellCommand', () => {
+/** A command that prints one variable, in the language of the shell the platform runs it with. */
+const print = (name: string): string =>
+  process.platform === 'win32' ? `echo %${name}%` : `printf %s "$${name}"`;
+
+describe('runShellCommand', () => {
   it('adds the given variables to the command’s environment for the shell to expand', () => {
-    expect(
-      runShellCommand('printf %s "$CLAUDE_SKILL_DIR"', {}, { CLAUDE_SKILL_DIR: '/skills/a' }),
-    ).toBe('/skills/a');
+    expect(runShellCommand(print('CLAUDE_SKILL_DIR'), {}, { CLAUDE_SKILL_DIR: '/skills/a' })).toBe(
+      '/skills/a',
+    );
   });
 
   it('keeps the rest of the environment', () => {
-    expect(runShellCommand('printf %s "$PATH"', { PATH: '/synthetic/bin' }, { CLAUDE_SKILL_DIR: '/x' })).toBe(
-      '/synthetic/bin',
-    );
+    expect(
+      runShellCommand(print('PATH'), { PATH: '/synthetic/bin' }, { CLAUDE_SKILL_DIR: '/x' }),
+    ).toBe('/synthetic/bin');
   });
 });

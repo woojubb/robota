@@ -113,6 +113,7 @@ describe('a crash the CLI crash policy rethrows', () => {
   );
 });
 
+// Windows has no such signals: a run ended from outside runs nothing more, and the next start sweeps what it left.
 describe.skipIf(process.platform === 'win32')('a print run ended by a signal mid-turn', () => {
   for (const signal of ['SIGINT', 'SIGHUP'] as const) {
     it(

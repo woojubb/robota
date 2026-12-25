@@ -292,6 +292,7 @@ describeMigration('the sessions a migration sealed from plaintext', () => {
     expect(await authorshipOf(['plain_one', 'plain_two'])).toEqual(['unverified', 'unverified']);
   });
 
+  // Only Linux can prove that a project write stays under the trusted root, so only there does a project hold records.
   it.skipIf(process.platform !== 'linux')(
     'include a trusted project’s records, which a yes marks as yours too',
     async () => {

@@ -46,8 +46,6 @@ const repo = path.join(scratch, 'repo');
 const state = path.join(home, '.robota');
 const sessions = path.join(state, 'secure-v1', 'sessions');
 
-// No case here runs on Windows: secure conversations are unavailable there, so every command these
-// runs name is refused, and `scripts/dev/agent` is a POSIX shell script.
 beforeAll(async () => {
   mkdirSync(state, { recursive: true });
   writeFileSync(
@@ -91,6 +89,7 @@ function records(): Map<string, Buffer> {
   );
 }
 
+// Windows refuses these commands in a secure state root, which `secure-management-commands.test.ts` shows there.
 describe.runIf(process.platform !== 'win32')(
   'commands that read no conversation, from source, in secure conversations',
   () => {
@@ -148,6 +147,7 @@ describe.runIf(process.platform !== 'win32')(
   },
 );
 
+// Windows refuses these commands in a secure state root, which `secure-management-commands.test.ts` shows there.
 describe.runIf(process.platform !== 'win32')(
   'commands that read saved conversations, from source, in secure conversations',
   () => {
@@ -182,6 +182,7 @@ describe.runIf(process.platform !== 'win32')(
   },
 );
 
+// Windows refuses these commands in a secure state root, which `secure-management-commands.test.ts` shows there.
 describe.runIf(process.platform !== 'win32')(
   'saving a provider profile, from source, in secure conversations',
   () => {
