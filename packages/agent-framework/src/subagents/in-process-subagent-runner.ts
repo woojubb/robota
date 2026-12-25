@@ -33,6 +33,7 @@ import type {
   IToolWithEventService,
   TPermissionMode,
   TToolArgs,
+  TTrackBackgroundHook,
 } from '@robota-sdk/agent-core';
 import type {
   ISubagentJobHandle,
@@ -74,6 +75,11 @@ export interface IInProcessSubagentRunnerDeps {
   permissionHandler?: TPermissionHandler;
   hooks?: ISubagentOptions['hooks'];
   hookTypeExecutors?: IHookTypeExecutor[];
+  /**
+   * The owner of the hooks the parent session fires without awaiting them. A runner hands it the ones
+   * it fires for the parent, so the parent's shutdown follows them. Absent, nothing does.
+   */
+  trackBackgroundHook?: TTrackBackgroundHook;
   onTextDelta?: (delta: string) => void;
   onToolExecution?: (event: {
     type: 'start' | 'end';
@@ -411,6 +417,7 @@ export function createInProcessSubagentRunner(deps: IInProcessSubagentRunnerDeps
       ...subagentCommandSandbox(deps.sandboxClient),
       hooks: deps.hooks,
       hookTypeExecutors: deps.hookTypeExecutors,
+      trackBackgroundHook: deps.trackBackgroundHook,
       onTextDelta: (delta) => {
         job.emit?.({ type: 'background_task_text_delta', delta });
         deps.onTextDelta?.(delta);

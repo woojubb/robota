@@ -10,7 +10,6 @@ import { FunctionTool } from '@robota-sdk/agent-core';
 import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
 import { describe, expect, it, vi } from 'vitest';
 
-import { BackgroundHooks } from '../background-hooks.js';
 import { Session } from '../session.js';
 
 import type { IHookTypeExecutor, THookEvent } from '@robota-sdk/agent-core';
@@ -173,38 +172,5 @@ describe('SessionEnd', () => {
     await closed;
 
     expect(order).toEqual(['SessionEnd ended', 'released', 'Stop ended', 'shut down']);
-  });
-});
-
-describe('BackgroundHooks', () => {
-  it('waits for a hook handed over during the wait', async () => {
-    const order: string[] = [];
-    const first = gate();
-    const second = gate();
-    const hooks = new BackgroundHooks();
-    const alone = new BackgroundHooks();
-    hooks.track(
-      first.opened.then(() => {
-        order.push('first ended');
-        hooks.track(second.opened.then(() => order.push('second ended')));
-      }),
-    );
-    alone.track(first.opened.then(() => undefined));
-
-    const settled = hooks.whenSettled().then(() => order.push('settled'));
-    const aloneSettled = alone.whenSettled();
-    first.open();
-    await aloneSettled;
-    order.push('second released');
-    second.open();
-    await settled;
-
-    expect(order).toEqual(['first ended', 'second released', 'second ended', 'settled']);
-  });
-
-  it('settles, and never rejects, when a hook fails', async () => {
-    const hooks = new BackgroundHooks();
-    hooks.track(Promise.reject(new Error('hook boom')));
-    await expect(hooks.whenSettled()).resolves.toBeUndefined();
   });
 });

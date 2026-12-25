@@ -20,7 +20,12 @@ import { requireSessionModel } from './session-model.js';
 import type { ICreateSessionOptionsBase } from './create-session-types.js';
 import type { IAgentDefinition } from '../agents/agent-definition-types.js';
 import type { IAgentToolDeps } from '../tools/agent-tool.js';
-import type { IAIProvider, IToolWithEventService, IHookTypeExecutor } from '@robota-sdk/agent-core';
+import type {
+  IAIProvider,
+  IToolWithEventService,
+  IHookTypeExecutor,
+  TTrackBackgroundHook,
+} from '@robota-sdk/agent-core';
 import type { IBackgroundTaskManager, TObserverFailureReporter } from '@robota-sdk/agent-executor';
 import type { TBackgroundTaskEvent } from '@robota-sdk/agent-interface/execution';
 import type { ISessionLogger } from '@robota-sdk/agent-session';
@@ -51,6 +56,7 @@ export function buildAgentRuntime(
   provider: IAIProvider,
   tools: IToolWithEventService[],
   hookTypeExecutors: IHookTypeExecutor[],
+  trackBackgroundHook: TTrackBackgroundHook,
 ): IAgentRuntimeResult {
   const environmentNames = options.subagentHookEnvironmentNames
     ? { ...options.subagentHookEnvironmentNames }
@@ -90,6 +96,7 @@ export function buildAgentRuntime(
       permissionHandler: options.permissionHandler,
       hooks: options.config.hooks,
       hookTypeExecutors,
+      trackBackgroundHook,
       onTextDelta: options.onTextDelta,
       onToolExecution: options.onToolExecution,
       customAgentRegistry: (name: string) => agentLoader.getAgent(name),
@@ -133,7 +140,12 @@ export function buildAgentRuntime(
   }
   backgroundTaskManager.subscribe((event) =>
     fireSubagentLifecycleHook(
-      event, cwd, options.config.hooks, hookTypeExecutors, environmentNames,
+      event,
+      cwd,
+      options.config.hooks,
+      hookTypeExecutors,
+      trackBackgroundHook,
+      environmentNames,
     ),
   );
 

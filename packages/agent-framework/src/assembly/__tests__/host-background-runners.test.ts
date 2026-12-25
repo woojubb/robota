@@ -32,6 +32,7 @@ describe('a session given no background task runners', () => {
       undefined as never,
       [],
       [],
+      () => undefined,
     );
 
     await expect(

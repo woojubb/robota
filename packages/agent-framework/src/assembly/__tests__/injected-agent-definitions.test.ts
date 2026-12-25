@@ -50,6 +50,7 @@ describe('buildAgentRuntime — injected agentDefinitions (owner Decision 2)', (
       undefined as never,
       [],
       [],
+      () => undefined,
     );
 
     expect(result.agentToolDeps).toBeDefined();
@@ -64,6 +65,7 @@ describe('buildAgentRuntime — injected agentDefinitions (owner Decision 2)', (
       undefined as never,
       [],
       [],
+      () => undefined,
     );
 
     const names = result.agentDefinitions.map((agent) => agent.name);
@@ -82,6 +84,7 @@ describe('buildAgentRuntime — injected agentDefinitions (owner Decision 2)', (
       undefined as never,
       [],
       [],
+      () => undefined,
     );
 
     // No discovery in this repo's cwd is asserted here — only that every built-in is present and that no

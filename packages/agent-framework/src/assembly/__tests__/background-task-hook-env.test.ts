@@ -33,7 +33,7 @@ function captureHookInput(
         return { outcome: 'allow', source: 'command', stdout: '' };
       },
     };
-    fireSubagentLifecycleHook(event, '/tmp/project', hooks, [executor], aliases);
+    fireSubagentLifecycleHook(event, '/tmp/project', hooks, [executor], () => undefined, aliases);
   });
 }
 
@@ -47,7 +47,7 @@ describe('subagent hook environment ownership', () => {
     expect(() => buildAgentRuntime({
       config: { hooks },
       subagentHookEnvironmentNames: names,
-    } as unknown as ICreateSessionOptions, 'session-1', '/tmp/project', undefined as never, [], [])).toThrow(
+    } as unknown as ICreateSessionOptions, 'session-1', '/tmp/project', undefined as never, [], [], () => undefined)).toThrow(
       /subagent hook environment/i,
     );
   });
@@ -92,7 +92,7 @@ describe('subagent hook environment ownership', () => {
       backgroundTaskRunners: [runner],
       subagentHookEnvironmentNames: { agentId: 'ACME_AGENT_ID' },
     } as unknown as ICreateSessionOptions;
-    const runtime = buildAgentRuntime(options, 'session-1', '/tmp/project', undefined as never, [], [executor]);
+    const runtime = buildAgentRuntime(options, 'session-1', '/tmp/project', undefined as never, [], [executor], () => undefined);
     const task = await runtime.backgroundTaskManager.spawn({
       kind: 'agent', label: 'research', agentType: 'research', prompt: 'inspect',
       parentSessionId: 'session-1', mode: 'foreground', depth: 1, cwd: '/tmp/project',

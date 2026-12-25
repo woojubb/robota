@@ -1,4 +1,3 @@
-import type { TTrackBackgroundHook } from './background-hooks.js';
 import type { ContextWindowTracker } from './context-window-tracker.js';
 import type { TSessionLogData } from './session-logger.js';
 import type { ISessionOptions } from './session-types.js';
@@ -13,6 +12,7 @@ import type {
   TTextDeltaCallback,
   TThinkingDeltaCallback,
   TModelEffortSelection,
+  TTrackBackgroundHook,
 } from '@robota-sdk/agent-core';
 
 /** Dependencies injected by Session.run() */
