@@ -6,13 +6,19 @@
  * child's grandchild is reaped by the process-group kill (the grandchild-survival
  * regression this helper exists to fix).
  */
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_KILL_GRACE_MS, killProcessTree } from '../kill-process';
 
 import type { ChildProcess } from 'node:child_process';
+
+// Passes through: on Windows the tree is ended by running taskkill, which no signal spy would see.
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  return { ...actual, spawnSync: vi.fn(actual.spawnSync) };
+});
 
 const isPosix = process.platform !== 'win32';
 const spawned: ChildProcess[] = [];
@@ -179,16 +185,26 @@ describe('killProcessTree', () => {
     const order: string[] = [];
     const child = track(spawn(process.execPath, ['-e', IDLE], { detached: isPosix }));
     child.on('exit', () => order.push('exit'));
+    const processKill = vi.spyOn(process, 'kill');
+    const childKill = vi.spyOn(child, 'kill');
+    const taskkill = vi.mocked(spawnSync);
+    taskkill.mockClear();
+    const signals = (): number =>
+      processKill.mock.calls.length + childKill.mock.calls.length + taskkill.mock.calls.length;
+    let signalsBeforePreKill: number | undefined;
 
     await killProcessTree(child, {
       graceMs: 5000,
       processGroup: isPosix,
       preKill: () => {
         order.push('preKill');
+        signalsBeforePreKill = signals();
         throw new Error('preKill boom — must be swallowed');
       },
     });
 
+    expect(signalsBeforePreKill).toBe(0);
+    expect(signals()).toBeGreaterThan(0);
     expect(order[0]).toBe('preKill');
     expect(order).toContain('exit');
     expect(child.exitCode !== null || child.signalCode !== null).toBe(true);
@@ -198,19 +214,18 @@ describe('killProcessTree', () => {
     const IGNORE_TERM = "process.on('SIGTERM', () => {});";
 
     /**
-     * Spawns a detached leader that starts a grandchild in its own group and then runs
-     * `leaderTail`. The grandchild reports its pid on the shared stdout once its own setup has
+     * Spawns a detached leader that runs `leaderSource` and starts a grandchild in its own group. The grandchild reports its pid on the shared stdout once its own setup has
      * run, so no signal can reach it before its signal handling is installed.
      */
     async function spawnGroup(
       grandchildSource: string,
-      leaderTail: string,
+      leaderSource: string,
     ): Promise<{ child: ChildProcess; grandchildPid: number }> {
       const leader = [
         "const { spawn } = require('node:child_process');",
+        leaderSource,
         `const g = spawn(process.execPath, ['-e', ${JSON.stringify(`${grandchildSource}; process.stdout.write('ready ' + process.pid + '\\n');`)}], { stdio: ['ignore', 'inherit', 'ignore'] });`,
         'g.unref();',
-        leaderTail,
       ].join('\n');
       const child = track(spawn(process.execPath, ['-e', leader], { detached: true }));
       return { child, grandchildPid: await readyOf(child) };
@@ -238,16 +253,30 @@ describe('killProcessTree', () => {
     });
 
     it('ends a grandchild that ignores SIGTERM when the child exits during the grace', async () => {
-      // The child obeys SIGTERM a moment later, so it is gone well before the grace ends while the
-      // grandchild keeps ignoring the request; only the escalation can end it.
+      // The child obeys SIGTERM while the grandchild ignores the request, so only the escalation
+      // can end it.
       const { child } = await spawnGroup(
         `${IGNORE_TERM} ${IDLE}`,
-        `process.on('SIGTERM', () => setTimeout(() => process.exit(0), 50)); ${IDLE};`,
+        `process.on('SIGTERM', () => process.exit(0)); ${IDLE};`,
       );
+      const exited = exitedOf(child);
       const closed = closedOf(child);
+      const group = -(child.pid as number);
+      const processKill = vi.spyOn(process, 'kill');
+      // The grace passes only when the test advances it.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
 
-      await killProcessTree(child, { graceMs: 500, processGroup: true });
+      const killed = killProcessTree(child, { graceMs: 500, processGroup: true });
+      await exited;
+      expect(child.exitCode).toBe(0);
+      await vi.advanceTimersByTimeAsync(499);
+      expect(processKill).not.toHaveBeenCalledWith(group, 'SIGKILL');
+      await vi.advanceTimersByTimeAsync(1);
+      expect(processKill).toHaveBeenCalledWith(group, 'SIGKILL');
+      // The group is then polled until it is empty, on the same clock.
+      await vi.runAllTimersAsync();
 
+      await killed;
       await closed;
     });
 
