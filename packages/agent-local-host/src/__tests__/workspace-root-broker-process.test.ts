@@ -277,9 +277,10 @@ describe.skipIf(process.platform === 'win32')(
       leaveCrashedBroker(other);
 
       // The broker never starts: the stand-in child ends at once, which fails the start after the spawn.
-      let ageAtSpawn = Number.POSITIVE_INFINITY;
+      const { mtimeMs: leftAt } = statSync(directory);
+      let renewedTo = 0;
       vi.mocked(spawn).mockImplementationOnce((() => {
-        ageAtSpawn = Date.now() - statSync(directory).mtimeMs;
+        renewedTo = statSync(directory).mtimeMs;
         const child = Object.assign(new EventEmitter(), {
           connected: false,
           stderr: null,
@@ -294,7 +295,7 @@ describe.skipIf(process.platform === 'win32')(
       await expect(ensureWorkspaceRootBroker(start, fixtureBrokerLauncher)).rejects.toThrow(
         'could not be attached',
       );
-      expect(ageAtSpawn).toBeLessThan(60_000);
+      expect(renewedTo).toBeGreaterThan(leftAt);
       expect(await Promise.all(sweeps)).toEqual([1]);
       expect(existsSync(other)).toBe(false);
     });
@@ -330,6 +331,6 @@ describe.skipIf(process.platform === 'win32')(
         await requestWorkspaceRootBroker(endpoint, { op: 'stop' });
         await exited;
       }
-    }, 30_000);
+    });
   },
 );

@@ -1316,5 +1316,5 @@ describe.skipIf(process.platform === 'win32')('the session protocol over a link'
     await slow.closed;
     expect(fast.custody.certified).toBe(true);
     expect(await fast.control({ command: 'status', fields: {} })).toMatchObject({ status: 'running' });
-  }, 30_000);
+  });
 });

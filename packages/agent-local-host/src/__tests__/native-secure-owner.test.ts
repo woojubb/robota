@@ -11,7 +11,7 @@ import { neverLaunch, startFixtureBroker, testProductState } from './helpers/fix
 import { writeProductConversationMode } from '../conversation-mode-state.js';
 import { daemonCandidates, openNativeSecureOwner } from '../native-secure-owner.js';
 import { FIXTURE_PASSPHRASE, OTHER_PASSPHRASE, fixtureKeyring } from '../testing.js';
-import { requestWorkspaceRootBroker } from '../workspace-root-broker.js';
+import { requestWorkspaceRootBroker } from './helpers/patient-broker.js';
 import { workspaceRootBrokerEndpoint } from '../workspace-root-broker-process.js';
 
 import type { IOwnerRuntimeLinkClient } from '@robota-sdk/agent-transport/link';
@@ -390,7 +390,7 @@ describe.skipIf(!SUPPORTED)('opening a native owner: a start that fails after th
     expect(hoisted.handovers[0]?.dispose).toHaveBeenCalledTimes(1);
     expect(readdirSync(s.supervisedDirectory).filter((name) => name.endsWith('.lock'))).toEqual([]);
     expect(child.kill).toHaveBeenCalledWith('SIGTERM');
-  }, 30_000);
+  });
 
   it('starts a Restricted runtime when the person chose it', async () => {
     const s = await scenario();
@@ -404,7 +404,7 @@ describe.skipIf(!SUPPORTED)('opening a native owner: a start that fails after th
     expect(args).toEqual(['--exec-flag', 'entry.js', '--run', id, '--pair', '--limited']);
     expect(hoisted.fences[0]?.close).toHaveBeenCalledTimes(1);
     expect(hoisted.handovers[0]?.dispose).toHaveBeenCalledTimes(1);
-  }, 30_000);
+  });
 });
 
 describe.skipIf(!SUPPORTED)('opening a native owner: a daemon that already serves the workspace', () => {
@@ -428,7 +428,7 @@ describe.skipIf(!SUPPORTED)('opening a native owner: a daemon that already serve
     expect(hoisted.spawn).not.toHaveBeenCalled();
     expect(readdirSync(s.supervisedDirectory).filter((name) => name.endsWith('.lock'))).toEqual([]);
     expectFenceAndHandoverReleased();
-  }, 30_000);
+  });
 
   it.each([false, true])('opens the owner link to the daemon when both are Restricted=%s, and starts no runtime', async (restricted) => {
     const s = await scenario();
@@ -457,7 +457,7 @@ describe.skipIf(!SUPPORTED)('opening a native owner: a daemon that already serve
     expect(hoisted.handovers[0]?.dispose).not.toHaveBeenCalled();
     owner.release();
     expectFenceAndHandoverReleased();
-  }, 30_000);
+  });
 });
 
 describe.skipIf(!SUPPORTED)('opening a native owner: what is refused once the owner link is open', () => {
@@ -483,7 +483,7 @@ describe.skipIf(!SUPPORTED)('opening a native owner: what is refused once the ow
     expect(runtime.close).toHaveBeenCalledTimes(1);
     expect(runtime.control.mock.calls.map(([request]) => request.command)).toEqual(['workspace-root-proof']);
     expectFenceAndHandoverReleased();
-  }, 30_000);
+  });
 
   it.each<[string, Record<string, unknown>]>([
     ['another status', { status: 'refused' }],
@@ -494,7 +494,7 @@ describe.skipIf(!SUPPORTED)('opening a native owner: what is refused once the ow
     expect(runtime.close).toHaveBeenCalledTimes(1);
     expect(runtime.control.mock.calls.map(([request]) => request.command)).toEqual(['workspace-root-proof', 'desktop-activity-mode']);
     expectFenceAndHandoverReleased();
-  }, 30_000);
+  });
 
   it('closes the link and raises the abort error when the window closes right after the link opened', async () => {
     const s = await scenario();
@@ -511,7 +511,7 @@ describe.skipIf(!SUPPORTED)('opening a native owner: what is refused once the ow
     expect(runtime.close).toHaveBeenCalledTimes(1);
     expect(runtime.control).not.toHaveBeenCalled();
     expectFenceAndHandoverReleased();
-  }, 30_000);
+  });
 });
 
 describe('the rows the daemon proof takes from the registry', () => {

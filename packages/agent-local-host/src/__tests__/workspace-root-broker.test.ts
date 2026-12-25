@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
-import { createConnection } from 'node:net';
+import { createConnection, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -21,10 +21,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { startTestBrokerProcess } from '../testing.js';
 import { manualTimers } from './fixtures/manual-broker-timers.js';
-import {
-  requestWorkspaceRootBroker,
-  startWorkspaceRootBroker,
-} from '../workspace-root-broker.js';
+import { requestWorkspaceRootBroker, startWorkspaceRootBroker } from './helpers/patient-broker.js';
+import { requestWorkspaceRootBroker as requestWithin } from '../workspace-root-broker.js';
+
+import type { Socket } from 'node:net';
+
+/** Above the highest pid Linux hands out, so no process has it. */
+const NEVER_A_PID = 2 ** 22 + 1;
 
 const roots: string[] = [];
 const servers: Array<{ close(): Promise<void> }> = [];
@@ -466,9 +469,7 @@ describe.skipIf(process.platform !== 'linux')('root broker checkpoint writer lea
 
   it('releases the lease of a client process that is gone, and keeps one whose client runs', async () => {
     const f = await approvedRoot();
-    const gone = spawn(process.execPath, ['-e', ''], { stdio: 'ignore' });
-    await once(gone, 'exit');
-    const orphaned = await acquire(f, 'session_1/.writer', gone.pid!);
+    const orphaned = await acquire(f, 'session_1/.writer', NEVER_A_PID);
     const running = await acquire(f, 'session_2/.writer');
     if (orphaned.status !== 'writerLease' || running.status !== 'writerLease') {
       throw new Error('expected two leases');
@@ -550,6 +551,32 @@ describe('root broker lifetime', () => {
     expect(received).toBe('');
   });
 
+  it('drops a connection that stays silent past the limit it was started with', async () => {
+    const f = owned();
+    servers.push(await startWorkspaceRootBroker(f.endpoint, f.privateDirectory, f.history, { requestTimeoutMs: 1 }));
+    const silent = createConnection(f.endpoint);
+    silent.on('error', () => undefined);
+    silent.resume();
+    await new Promise<void>((resolve) => silent.once('close', () => resolve()));
+  });
+
+  it('gives up on a broker that stays silent past the limit of the request', async () => {
+    const f = owned();
+    const connections: Socket[] = [];
+    const silent = createServer((socket) => { connections.push(socket); });
+    silent.listen(f.endpoint);
+    await once(silent, 'listening');
+    try {
+      await expect(requestWithin(f.endpoint, { op: 'ping' }, undefined, { timeoutMs: 1 }))
+        .rejects.toThrow('Root broker timed out.');
+    } finally {
+      const closed = once(silent, 'close');
+      silent.close();
+      for (const socket of connections) socket.destroy();
+      await closed;
+    }
+  });
+
   it('ends the broker process once it is asked to stop', async () => {
     const f = owned();
     // The directory is named because a Windows pipe path has none to hold the lock.
@@ -568,5 +595,5 @@ describe('root broker lifetime', () => {
     servers.push(broker);
     rmSync(f.state, { recursive: true, force: true });
     await expect(broker.exited).resolves.toBeUndefined();
-  }, 30_000);
+  });
 });
