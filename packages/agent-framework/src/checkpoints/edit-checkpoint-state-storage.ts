@@ -13,7 +13,6 @@ import { dirname, join } from 'node:path';
 
 import {
   OWNER_ONLY_FILE_MODE,
-  assertUnlinkedOwnerDirectory,
   ensureOwnerOnlyDirectory,
   writeOwnerOnlyFile,
 } from '@robota-sdk/agent-core/node';
@@ -127,7 +126,6 @@ class DirectoryEditCheckpointState implements IEditCheckpointStateStorage {
 
   acquireTurn(sessionId: string, _purpose: string): IProcessMarkerHandle | undefined {
     const directory = this.resolve(join(sessionId, '.writer'));
-    assertUnlinkedOwnerDirectory(directory, this.root);
     const result = createProcessMarkers(directory).acquire('active');
     return result.status === 'acquired' ? result.handle : undefined;
   }
@@ -163,26 +161,46 @@ class DirectoryEditCheckpointState implements IEditCheckpointStateStorage {
     }
   }
 
-  /** Flushed to a temp file beside the target and renamed over it, then the directory flushed. */
+  /**
+   * Flushed to a temp file beside the target and renamed over it, then the directory flushed. A link
+   * in the target's place is replaced like anything else there, never written through.
+   */
   replaceBytes(relativePath: string, content: Uint8Array, _purpose: string): void {
-    const path = this.resolve(relativePath);
+    const path = this.resolve(relativePath, { replaced: true });
     ensureOwnerOnlyDirectory(dirname(path), { withinRoot: this.root });
     writeOwnerOnlyFile(path, content, { durable: true });
   }
 
   listDirectory(relativePath: string, _purpose: string): readonly IWorkspaceDirectoryEntry[] {
     try {
-      return readdirSync(this.resolve(relativePath, true), { withFileTypes: true }).map(
-        (entry) => ({ name: entry.name, kind: entryKind(entry) }),
-      );
+      return readdirSync(this.resolve(relativePath, { allowRoot: true }), {
+        withFileTypes: true,
+      }).map((entry) => ({ name: entry.name, kind: entryKind(entry) }));
     } catch (error) {
       if (isAbsent(error)) return [];
       throw error;
     }
   }
 
-  private resolve(relativePath: string, allowRoot = false): string {
-    return join(this.root, ...workspacePathSegments(relativePath, allowRoot));
+  /**
+   * Where an entry is, refused when it or a directory on the way to it is a link. That is looked at
+   * here because `O_NOFOLLOW` covers only the last part of a path and Windows has no such flag; where
+   * there is one, the opens keep it, so a link put in the entry's place after this look is refused too.
+   */
+  private resolve(
+    relativePath: string,
+    options: { readonly allowRoot?: boolean; readonly replaced?: boolean } = {},
+  ): string {
+    const segments = workspacePathSegments(relativePath, options.allowRoot === true);
+    const path = join(this.root, ...segments);
+    for (let depth = 0; depth <= segments.length; depth += 1) {
+      if (options.replaced === true && depth === segments.length) break;
+      const part = join(this.root, ...segments.slice(0, depth));
+      if (lstatSync(part, { throwIfNoEntry: false })?.isSymbolicLink() === true) {
+        refuseProjectRead('Checkpoint state does not follow links.');
+      }
+    }
+    return path;
   }
 }
 

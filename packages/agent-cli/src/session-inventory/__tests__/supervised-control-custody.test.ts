@@ -124,6 +124,7 @@ async function ownerLink(started: IStarted): Promise<IOwnerRuntimeLinkClient> {
   return client;
 }
 
+// Only a secure runtime has a custody, and secure conversations are unavailable on Windows.
 describe.skipIf(process.platform === 'win32')(
   'a certified runtime behind its control endpoint',
   () => {

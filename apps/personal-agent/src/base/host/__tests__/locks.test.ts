@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { holdProcessMarker, leaveProcessMarker } from '@robota-sdk/agent-os/node-lock/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { programArgs } from '../../../testing/program.js';
 import { RefusedError } from '../../kernel/refused.js';
 import { createAgentPresence } from '../node/presence.js';
 import { LOCK_FOLDER, createStateFiles } from '../node/state-files.js';
@@ -97,11 +98,9 @@ async function agentInAnotherProcess(): Promise<{ readonly id: string; kill(): P
     process.send({ held: held !== undefined, id: presence.id });
     setInterval(() => undefined, 60_000);
   `;
-  const child = spawn(
-    process.execPath,
-    ['--conditions=source', '--import', 'tsx', '--input-type=module', '-e', program],
-    { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] },
-  );
+  const child = spawn(process.execPath, programArgs(program), {
+    stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+  });
   const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
   const ready = await new Promise<{ held: boolean; id: string }>((resolve, reject) => {
     child.once('message', (value) => resolve(value as { held: boolean; id: string }));
@@ -151,7 +150,7 @@ describe('what another agent holds, and what it leaves when it is killed', () =>
     await next.enter(recover);
     expect(recover).toHaveBeenCalledTimes(1);
     next.close();
-  }, 30_000);
+  });
 });
 
 describe('what an agent that ended left behind', () => {

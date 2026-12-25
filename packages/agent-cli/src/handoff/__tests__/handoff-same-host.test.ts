@@ -365,7 +365,10 @@ function manyMessages(): IInteractiveSessionRecord['messages'] {
   return Array.from({ length: 400 }, (_, index) => message(index, 'x'.repeat(200)));
 }
 
-describe('a full hand-off between two sessions over the peer channel', () => {
+// A local peer is admitted by the POSIX owner and mode of its directory; Windows has neither.
+const posixDescribe = describe.skipIf(process.platform === 'win32');
+
+posixDescribe('a full hand-off between two sessions over the peer channel', () => {
   it('moves the session, saves it unstarted, and leaves only the destination in charge', async () => {
     const approver = operator(true);
     const { a, saved, firstOutcome } = await sessions({ approver });
@@ -422,7 +425,7 @@ describe('a full hand-off between two sessions over the peer channel', () => {
   }, 30_000);
 });
 
-describe('where the payload waits until it is saved', () => {
+posixDescribe('where the payload waits until it is saved', () => {
   const CANARY = 'CANARY-handoff-3e7a-what-the-session-said';
 
   /** Every file under this test's home and scratch roots whose bytes hold `needle`. */
@@ -513,7 +516,7 @@ describe('where the payload waits until it is saved', () => {
   }, 30_000);
 });
 
-describe('the source lets go only on durable persistence', () => {
+posixDescribe('the source lets go only on durable persistence', () => {
   it('sends no acknowledgement when the save did not land', async () => {
     const { a, firstOutcome } = await sessions({
       approver: operator(true),
@@ -530,7 +533,7 @@ describe('the source lets go only on durable persistence', () => {
   }, 30_000);
 });
 
-describe('the connection drops while the payload is moving', () => {
+posixDescribe('the connection drops while the payload is moving', () => {
   it('leaves the source in charge and nothing kept at the destination', async () => {
     const { a, saved, firstOutcome } = await sessions({ approver: operator(true) });
     let chunks = 0;
@@ -561,7 +564,7 @@ describe('the connection drops while the payload is moving', () => {
   }, 30_000);
 });
 
-describe('the acknowledgement is lost after the destination saved it', () => {
+posixDescribe('the acknowledgement is lost after the destination saved it', () => {
   it('keeps the source in charge; the re-delivered ack completes it; the same transfer again is not saved twice', async () => {
     const persisted: IInteractiveSessionRecord[] = [];
     const { a } = await sessions({
@@ -604,7 +607,7 @@ describe('the acknowledgement is lost after the destination saved it', () => {
   }, 30_000);
 });
 
-describe('a corrupt payload', () => {
+posixDescribe('a corrupt payload', () => {
   it('is discarded by the carrier, never staged, and the source keeps the session', async () => {
     const { a, saved, firstOutcome } = await sessions({ approver: operator(true) });
     const { result, onReadOnly } = push(a, {
@@ -629,7 +632,7 @@ describe('a corrupt payload', () => {
   }, 30_000);
 });
 
-describe('the destination has no provider credential of its own', () => {
+posixDescribe('the destination has no provider credential of its own', () => {
   it('fails at commit, before anything is saved, with the source unaffected', async () => {
     const persist = vi.fn(() => true);
     const { a } = await sessions({
@@ -647,7 +650,7 @@ describe('the destination has no provider credential of its own', () => {
   }, 30_000);
 });
 
-describe('a turn in flight', () => {
+posixDescribe('a turn in flight', () => {
   it('is refused before any channel is opened', async () => {
     const { a } = await sessions({ approver: operator(true) });
     const { result, openChannel } = push(a, {
@@ -668,7 +671,7 @@ describe('a turn in flight', () => {
   });
 });
 
-describe('every way the destination does not take it leaves the source in charge', () => {
+posixDescribe('every way the destination does not take it leaves the source in charge', () => {
   it('a receiver whose operator did not approve refuses, before a byte of the session moves', async () => {
     const approver = operator(false);
     const { a, saved } = await sessions({ approver });
@@ -719,7 +722,7 @@ describe('every way the destination does not take it leaves the source in charge
   }, 30_000);
 });
 
-describe('push-only', () => {
+posixDescribe('push-only', () => {
   it('refuses a destination asking for the session, and sends it nothing', async () => {
     const { b, firstOutcome } = await sessions({ approver: operator(true) });
     // B, a confirmed session of this user, opens a hand-off channel to A and asks for A's session.
@@ -735,7 +738,7 @@ describe('push-only', () => {
   }, 30_000);
 });
 
-describe('the /handoff adapter over the peer channel', () => {
+posixDescribe('the /handoff adapter over the peer channel', () => {
   function adapter(a: IPeerMessaging, overrides: Partial<IHandoffHostAdapterDeps> = {}) {
     const onHandedOff = vi.fn();
     const stored = record();
@@ -1023,7 +1026,9 @@ describe('the /handoff adapter over the peer channel', () => {
     expect(final.stillMine).toBe(true);
     expect(onHandedOff).not.toHaveBeenCalled();
   }, 30_000);
+});
 
+describe('what the receiving operator is told about a hand-off', () => {
   it('tells the receiving operator the session is saved, not started, and how to resume it', () => {
     const said = describeHandoffArrival(
       'A',

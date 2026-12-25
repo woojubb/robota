@@ -165,7 +165,8 @@ cancelled successfully; preserve a dirty worktree instead of removing it, and su
 metadata (path, branch, status, next action) for a caller to act on it; and propagate
 adapter-provided base-revision/parent-status metadata when available without discarding existing
 result metadata. The hook executors that run the worktree hooks are required options: running a
-hook needs a host, so the composition root supplies them.
+hook needs a host, so the composition root supplies them. The runner awaits none of those hooks and
+hands each to the owner its options name, so whoever ends the parent session can wait for them.
 
 The concrete Git worktree adapter itself lives outside this package, in the composition root that
 performs Git operations; this package owns only the adapter port and the pure runner decorator, so

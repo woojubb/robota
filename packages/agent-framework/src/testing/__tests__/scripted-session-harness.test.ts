@@ -3,8 +3,11 @@
  * (real agent loop + builtin tools + events + persistence) through the deterministic scripted
  * provider — no CLI, no live LLM. This is the reference for how a framework capability is proven.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { readdirSync, rmSync } from 'node:fs';
 
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+
+import { makeCanonicalTempDir } from '../canonical-temp-dir.js';
 import { scriptedSession, type ScriptedSessionHarness } from '../index.js';
 import { writeTextCommand } from '../shell-command-fixture.js';
 
@@ -104,10 +107,17 @@ describe('ScriptedSessionHarness', () => {
     TEST_TIMEOUT,
   );
 
-  it('requires exactly one of `turns` or `cassette`', () => {
-    expect(() => scriptedSession({})).toThrow(/exactly one/i);
-    expect(() => scriptedSession({ turns: [{ text: 'x' }], cassette: '/tmp/x.json' })).toThrow(
-      /exactly one/i,
-    );
+  it.each([
+    ['names no source of turns', {}, 'exactly one of'],
+    ['names two', { turns: [], cassette: 'unread.json' }, 'exactly one of'],
+    ['names a cassette that is not there', { cassette: 'missing-cassette.json' }, 'ENOENT'],
+  ])('leaves no workspace behind when a call %s', (_label, options, message) => {
+    const temporary = makeCanonicalTempDir('harness-leftovers-');
+    onTestFinished(() => rmSync(temporary, { recursive: true, force: true }));
+    for (const name of ['TMPDIR', 'TMP', 'TEMP']) vi.stubEnv(name, temporary);
+    onTestFinished(() => void vi.unstubAllEnvs());
+
+    expect(() => scriptedSession(options)).toThrow(message);
+    expect(readdirSync(temporary)).toEqual([]);
   });
 });

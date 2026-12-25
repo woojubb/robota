@@ -2,6 +2,7 @@ import type {
   IToolAppView,
   TResolveInWorkspace,
   TUniversalMessagePart,
+  BackgroundHooks,
 } from '@robota-sdk/agent-core';
 import type { IPathProtectionPolicy } from '@robota-sdk/agent-core';
 /**
@@ -221,6 +222,12 @@ export interface ISessionCommonOptions {
    * handler — a configured hook is then reported as having no executor, not silently skipped.
    */
   hookTypeExecutors: readonly IHookTypeExecutor[];
+  /**
+   * The owner of the hooks fired for this session without being awaited, which `shutdown()` waits
+   * for. A host that fires hooks for the session itself, around its subagents for one, hands them to
+   * the owner it gives here. Absent, the session makes one for its own.
+   */
+  backgroundHooks?: BackgroundHooks;
   /**
    * Where `~` and `$HOME` point for the permission gate's path checks. Absent, the home directory is
    * unknown: a bare `~` is still refused as a critical target, but a path written under it is not

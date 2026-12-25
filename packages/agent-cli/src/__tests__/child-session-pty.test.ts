@@ -127,6 +127,7 @@ function runOnTerminal(mode: 'plain' | 'secure'): Promise<Record<string, string>
   });
 }
 
+// Windows has no controlling terminal a child could open, and children keep the console there.
 describe.skipIf(process.platform === 'win32')('children and the controlling terminal', () => {
   it(
     'all reach the terminal in plain mode, as before (guard)',

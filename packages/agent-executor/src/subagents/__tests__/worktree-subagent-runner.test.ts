@@ -1,3 +1,4 @@
+import { BackgroundHooks } from '@robota-sdk/agent-core';
 import { describe, expect, it, vi } from 'vitest';
 
 import { subagentExecutionRoot } from '../execution-root.js';
@@ -119,6 +120,7 @@ describe('WorktreeSubagentRunner', () => {
       runner: captured.runner,
       worktreeAdapter: adapter,
       hookTypeExecutors: [],
+      trackBackgroundHook: undefined,
     });
 
     const result = await runner.start(createJob('worktree')).result;
@@ -145,6 +147,7 @@ describe('WorktreeSubagentRunner', () => {
       runner: captured.runner,
       worktreeAdapter: adapter,
       hookTypeExecutors: [],
+      trackBackgroundHook: undefined,
     });
 
     const result = await runner.start(createJob('worktree')).result;
@@ -175,6 +178,7 @@ describe('WorktreeSubagentRunner', () => {
       runner: failingRunner,
       worktreeAdapter: adapter,
       hookTypeExecutors: [],
+      trackBackgroundHook: undefined,
     });
 
     await expect(runner.start(createJob('worktree')).result).rejects.toThrow('worker failed');
@@ -192,6 +196,7 @@ describe('WorktreeSubagentRunner', () => {
       runner: failingRunner,
       worktreeAdapter: adapter,
       hookTypeExecutors: [],
+      trackBackgroundHook: undefined,
     });
 
     expect(() => runner.start(createJob('worktree'))).toThrow('startup failed');
@@ -215,6 +220,7 @@ describe('WorktreeSubagentRunner', () => {
       runner: cancellableRunner,
       worktreeAdapter: adapter,
       hookTypeExecutors: [],
+      trackBackgroundHook: undefined,
     });
 
     const handle = runner.start(createJob('worktree'));
@@ -246,6 +252,7 @@ describe('WorktreeSubagentRunner', () => {
       runner: cancellableRunner,
       worktreeAdapter: adapter,
       hookTypeExecutors: [],
+      trackBackgroundHook: undefined,
     });
 
     const handle = runner.start(createJob('worktree'));
@@ -267,6 +274,7 @@ describe('WorktreeSubagentRunner', () => {
       runner: captured.runner,
       worktreeAdapter: adapter,
       hookTypeExecutors: [],
+      trackBackgroundHook: undefined,
     });
 
     const result = await runner.start(createJob('worktree')).result;
@@ -287,6 +295,7 @@ describe('WorktreeSubagentRunner', () => {
       runner: captured.runner,
       worktreeAdapter: adapter,
       hookTypeExecutors: [],
+      trackBackgroundHook: undefined,
     });
 
     const result = await runner.start(createJob()).result;
@@ -305,10 +314,12 @@ describe('WorktreeSubagentRunner', () => {
         return { outcome: 'allow', source: 'prompt', stdout: '' };
       },
     };
+    const owner = new BackgroundHooks();
     const runner = new WorktreeSubagentRunner({
       runner: createCapturedRunner().runner,
       worktreeAdapter: createAdapter(true),
       hookTypeExecutors: [hookExecutor],
+      trackBackgroundHook: owner.track,
       hooks: {
         WorktreeCreate: [{ matcher: 'Agent', hooks: [{ type: 'prompt', prompt: 'create' }] }],
         WorktreeRemove: [{ matcher: 'Agent', hooks: [{ type: 'prompt', prompt: 'remove' }] }],
@@ -316,7 +327,7 @@ describe('WorktreeSubagentRunner', () => {
     });
 
     await runner.start(createJob('worktree')).result;
-    await Promise.resolve();
+    await owner.whenSettled();
 
     expect(hookInputs.map((input) => input.hook_event_name)).toEqual([
       'WorktreeCreate',
@@ -357,6 +368,7 @@ describe('WorktreeSubagentRunner keeps the transcript of the handle it wraps', (
       runner: inner,
       worktreeAdapter: createAdapter(true),
       hookTypeExecutors: [],
+      trackBackgroundHook: undefined,
     });
 
     const handle = runner.start(createJob('worktree'));
@@ -375,6 +387,7 @@ describe('WorktreeSubagentRunner keeps the transcript of the handle it wraps', (
       runner: createCapturedRunner().runner,
       worktreeAdapter: createAdapter(true),
       hookTypeExecutors: [],
+      trackBackgroundHook: undefined,
     });
 
     const handle = runner.start(createJob('worktree'));
@@ -401,6 +414,7 @@ describe('WorktreeSubagentRunner keeps the transcript of the handle it wraps', (
       },
       worktreeAdapter: createAdapter(true),
       hookTypeExecutors: [],
+      trackBackgroundHook: undefined,
     }).start(createJob('worktree'));
     const order: string[] = [];
     const settled = (): unknown => order.push('result');
@@ -454,6 +468,7 @@ describe('WorktreeSubagentRunner keeps the transcript of the handle it wraps', (
       },
       worktreeAdapter: createAdapter(true),
       hookTypeExecutors: [],
+      trackBackgroundHook: undefined,
     });
 
     await runner.start(createJob('worktree')).send('and another thing');
@@ -494,6 +509,7 @@ describe('WorktreeSubagentRunner runs the inner runner’s preflight first', () 
       runner: inner,
       worktreeAdapter: adapter,
       hookTypeExecutors: [],
+      trackBackgroundHook: undefined,
     }).start(createJob('worktree'));
 
     expect(order).toEqual(['preflight agent_1 unprepared', 'prepare', 'start prepared']);
@@ -526,6 +542,7 @@ describe('WorktreeSubagentRunner runs the inner runner’s preflight first', () 
         WorktreeCreate: [{ matcher: 'Agent', hooks: [{ type: 'prompt', prompt: 'create' }] }],
       },
       hookTypeExecutors: [executor],
+      trackBackgroundHook: undefined,
     });
 
     expect(() => runner.start(createJob('worktree'))).toThrow('the subagent was not started');

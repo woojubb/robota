@@ -8,7 +8,6 @@ import { CompactionOrchestrator } from './compaction-orchestrator.js';
 import { ContextWindowTracker } from './context-window-tracker.js';
 import { PermissionEnforcer } from './permission-enforcer.js';
 
-import type { TTrackBackgroundHook } from './background-hooks.js';
 import type { ISessionOptions } from './session-types.js';
 import type {
   TAgentExecutionConfig,
@@ -17,6 +16,7 @@ import type {
   IToolWithEventService,
   TPermissionMode,
   TSideCall,
+  TTrackBackgroundHook,
 } from '@robota-sdk/agent-core';
 
 export function buildPermissionEnforcer(

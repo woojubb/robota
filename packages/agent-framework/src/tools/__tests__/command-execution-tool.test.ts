@@ -184,7 +184,7 @@ describe('model command tool projection', () => {
 
     const result = await tool!.execute({ args: 'repo-writing update docs' });
 
-    expect(execute).toHaveBeenCalledWith('skills', 'repo-writing update docs');
+    expect(execute).toHaveBeenCalledWith('skills', 'repo-writing update docs', undefined);
     expect(String(result.data)).toContain('"success":true');
     expect(String(result.data)).toContain('"skill":"repo-writing"');
   });

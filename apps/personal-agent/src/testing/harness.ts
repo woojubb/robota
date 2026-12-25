@@ -17,7 +17,7 @@ import { startScriptedModel } from './scripted-model.js';
 import type { ILocalMode } from '../base/server/local-mode.js';
 import type { IPersonalCapabilities } from '../compose.js';
 import type { IScriptedModel } from './scripted-model.js';
-import type { TSleep } from '../base/host/host.js';
+import type { TSleep, TWait } from '../base/host/host.js';
 import type { IUnitActivity } from '../base/unit/activity.js';
 import { PERSONAL_CONTRIBUTIONS } from '../compose.js';
 
@@ -109,8 +109,10 @@ export async function startHarness(
     providerManaged?: boolean;
     /** The window the serving provider states for the model, when it states one. */
     contextWindow?: number;
-    /** The clock delivery reads the local day and time from. */
+    /** The clock delivery goes by. */
     deliveryClock?: () => Date;
+    /** How the time passes that a delivery may take; it never passes unless a test lets it. */
+    deliveryWait?: TWait;
     /** Whether the agent's own browser can run, instead of looking for a Chromium on this machine. */
     browserAvailable?: () => boolean;
     /** The connector tools the host verified, instead of the product's own (empty) table. */
@@ -190,6 +192,8 @@ export async function startHarness(
       connectorClock: options.connectorClock,
       // A case's answer gets the authority it is due however slow the machine is.
       captureWait: () => new Promise<void>(() => undefined),
+      // Nor is a delivery given up because the machine is slow.
+      deliveryWait: options.deliveryWait ?? (() => new Promise<void>(() => undefined)),
       confirmWait: options.confirmWait ?? (() => new Promise<void>(() => undefined)),
       connectorNetwork: { ...CLOSED_NETWORK, ...options.connectorNetwork },
       connectorRegistryUrl: options.connectorRegistryUrl ?? null,

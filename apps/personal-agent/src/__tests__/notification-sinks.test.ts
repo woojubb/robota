@@ -9,12 +9,14 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createNotificationTransport } from '../base/host/node/egress.js';
+import { createDeliveryTime } from '../testing/delivery-time.js';
+import { createNotificationTransport, waitInRealTime } from '../base/host/node/egress.js';
 import { toolResults } from '../testing/scripted-model.js';
 import { createFixtureWebRoot, startHarness } from '../testing/harness.js';
 import { startStandInWebhook } from '../testing/stand-in-webhook.js';
 import { virtualHostFetch } from '../testing/stand-in-connector.js';
 
+import type { IDeliveryTime } from '../testing/delivery-time.js';
 import type { IHarness } from '../testing/harness.js';
 import type { IModelRequest } from '../testing/scripted-model.js';
 import type { IStandInWebhook } from '../testing/stand-in-webhook.js';
@@ -27,11 +29,13 @@ const HOOK_HOST = 'hook.stand-in.test';
 /** The part of the address that stands for a token; built from pieces so no scan takes it for one. */
 const TOKEN = ['tok', 'en-', 'Qx7', 'kd2', 'Lm9'].join('');
 const ADDRESS = `https://${HOOK_HOST}/topics/${TOKEN}`;
+const REQUEST = { url: ADDRESS, headers: {}, body: 'x', timeoutMs: 10_000 };
 const clock = { now: at(10) };
 
 let harness: IHarness | undefined;
 const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   await harness?.close();
   harness = undefined;
@@ -49,6 +53,8 @@ interface IWorld {
   readonly hook: IStandInWebhook;
   /** What the stand-in's name resolves to; the policy judges it each time. */
   readonly resolves: { to: string[] };
+  /** The time a delivery may take. */
+  readonly time: IDeliveryTime;
   send(
     method: string,
     path: string,
@@ -62,10 +68,12 @@ async function world(options: { allowedHosts?: readonly string[] } = {}): Promis
   const hook = await startStandInWebhook();
   closers.push(hook.close);
   const resolves = { to: ['203.0.113.10'] };
+  const time = createDeliveryTime();
   const started = await startHarness({
     gui: true,
     webRoot: createFixtureWebRoot(),
     deliveryClock: () => clock.now,
+    deliveryWait: time.wait,
     connectorNetwork: {
       fetch: virtualHostFetch({ [HOOK_HOST]: hook.port }),
       lookup: async () => resolves.to,
@@ -86,6 +94,7 @@ async function world(options: { allowedHosts?: readonly string[] } = {}): Promis
     started,
     hook,
     resolves,
+    time,
     send: async (method, path, body, { cookie: withCookie = true, write = true } = {}) => {
       const response = await fetch(new URL(path, base), {
         method,
@@ -355,10 +364,61 @@ describe('what reaches the address', () => {
     const transport = createNotificationTransport({
       fetch: virtualHostFetch({ [HOOK_HOST]: hook.port }),
       lookup: async () => ['203.0.113.10'],
+      wait: () => hook.nextReceived(),
     });
-    const request = { url: ADDRESS, headers: {}, body: 'x', timeoutMs: 200 };
-    await expect(transport.post(request)).rejects.toThrow();
+    await expect(transport.post(REQUEST)).rejects.toThrow();
     expect(hook.received).toHaveLength(1);
+  });
+
+  it('cannot be reached either when the service begins to answer and does not end', async () => {
+    const reading = Promise.withResolvers<void>();
+    const transport = createNotificationTransport({
+      // As a real answer does, the body fails once the request it answers is given up.
+      fetch: async (_address, init) =>
+        new Response(
+          new ReadableStream(
+            {
+              start: (body) =>
+                init!.signal!.addEventListener('abort', () => body.error(new Error('Given up'))),
+              pull: () => reading.resolve(),
+            },
+            { highWaterMark: 0 },
+          ),
+        ),
+      lookup: async () => ['203.0.113.10'],
+      wait: () => reading.promise,
+    });
+    await expect(transport.post(REQUEST)).rejects.toThrow('Given up');
+  });
+
+  it('is given the time it asks for, which is over once it is answered', async () => {
+    const { hook } = await world();
+    const given: { ms: number; over: AbortSignal }[] = [];
+    const transport = createNotificationTransport({
+      fetch: virtualHostFetch({ [HOOK_HOST]: hook.port }),
+      lookup: async () => ['203.0.113.10'],
+      wait: (ms, over) => {
+        given.push({ ms, over });
+        return new Promise(() => undefined);
+      },
+    });
+    expect(await transport.post(REQUEST)).toEqual({ status: 200 });
+    expect(given.map(({ ms, over }) => [ms, over.aborted])).toEqual([[10_000, true]]);
+  });
+
+  it('is given that time in real time when nothing else is said, with no timer left once it is over', async () => {
+    vi.useFakeTimers();
+    const passed = vi.fn();
+    const over = new AbortController();
+    void waitInRealTime(10_000, over.signal).then(passed);
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(passed).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(passed).toHaveBeenCalledOnce();
+    void waitInRealTime(10_000, over.signal);
+    expect(vi.getTimerCount()).toBe(1);
+    over.abort();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
 
@@ -451,14 +511,15 @@ describe('a question the agent asks', () => {
   });
 
   it('is not counted when the service does not answer in time', async () => {
-    const { started, send, hook } = await world();
+    const { started, send, hook, time } = await world();
     await send('PUT', 'delivery/webhook', { url: ADDRESS });
     hook.hang();
+    void hook.nextReceived().then(() => time.pass(10_000));
     await askInChat(started, 'New sign-in from Lagos', 'now');
     expect(hook.received).toHaveLength(1);
     expect(await sent(started)).toBe(0);
     expect(await openQuestions(started)).toBe(1);
-  }, 30_000);
+  });
 
   it('reaches nothing before an address is set', async () => {
     const { started, hook } = await world();
@@ -504,7 +565,7 @@ describe('a page the person has open', () => {
       [2, 'question', 'Second'],
     ]);
     expect(everything.body.messages[0].text).toBe(`First: Was this you?\n${POINTER}`);
-    expect(typeof everything.body.messages[0].at).toBe('string');
+    expect(everything.body.messages[0].at).toBe(clock.now.toISOString());
     expect(
       (await send('GET', 'notifications?after=1')).body.messages.map(
         (message: { id: number }) => message.id,
@@ -529,6 +590,10 @@ describe('a page the person has open', () => {
         (message: { title: string }) => message.title,
       ),
     ).toEqual(['Someone is looking']);
+    // Two minutes without another poll, and the page counts as closed.
+    clock.now = at(10, 2);
+    await askInChat(started, 'Nobody looking any more', 'now');
+    expect(await sent(started)).toBe(1);
   });
 
   it('is handed the digest too', async () => {

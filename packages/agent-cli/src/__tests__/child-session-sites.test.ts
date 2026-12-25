@@ -38,7 +38,6 @@ vi.mock('node:child_process', async (importOriginal) => {
   return { ...actual, execFileSync: vi.fn(actual.execFileSync), spawn: vi.fn(actual.spawn) };
 });
 
-const POSIX = process.platform !== 'win32';
 let bin: string;
 let report: string;
 let originalPath: string | undefined;
@@ -107,7 +106,8 @@ async function openerReport(): Promise<{ pid: number; group: number }> {
   return reported();
 }
 
-describe.skipIf(!POSIX)('children the CLI starts', () => {
+// A Windows console is no session a child could leave, so the policy stays off there.
+describe.skipIf(process.platform === 'win32')('children the CLI starts', () => {
   // Started and let go in both modes, like the monitor opener, so it leads its own group in both.
   it('the browser opener leads its own session in plain and in secure mode', async () => {
     const plain = await openerReport();

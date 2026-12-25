@@ -60,6 +60,7 @@ describe('background task manager observer failures at runtime assembly', () => 
         undefined as never,
         [],
         [],
+        () => undefined,
       );
       runtime.backgroundTaskManager.subscribe(() => {
         throw new Error('broken');
@@ -107,6 +108,7 @@ describe('a host with no observer reporter', () => {
         undefined as never,
         [],
         [],
+        () => undefined,
       );
       runtime.backgroundTaskManager.subscribe(() => {
         throw new Error('broken');

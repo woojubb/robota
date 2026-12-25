@@ -21,8 +21,45 @@ import { listSupervisedSessions, resolveSupervisedDirectory } from '../supervise
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 
-it('certifies a real launched runtime and assigns its daemon role under owner proof', async () => {
-  const home = realpathSync(mkdtempSync(join(process.platform === 'win32' ? tmpdir() : realpathSync('/tmp'), 'cert-')));
+const isWindows = process.platform === 'win32';
+// Secure conversations are unavailable on Windows: a runtime that would hold them refuses to start there.
+const secureIt = it.skipIf(isWindows);
+
+/** `daemon start` in secure mode, as the person types it, with the runtime started from source in `workspace`. */
+async function startSecureDaemon(workspace?: string) {
+  const home = realpathSync(mkdtempSync(join(isWindows ? tmpdir() : realpathSync('/tmp'), 'cert-')));
+  roots.push(home);
+  const env = createTestBinaryEnvironment(home, { PRODUCT_TELEMETRY_ENABLED: '0' });
+  const runtime = createTestProductRuntime('test-product', env);
+  overrideProductSecureMode(runtime, true);
+  const root = resolveSupervisedDirectory(runtime);
+  const { keyring } = await fixtureKeyring();
+  const output: string[] = [];
+  const errors: string[] = [];
+  const code = await runDaemonCommand(['start', '--json', '--restricted-workspace'], {
+    productRuntime: runtime, cwd: workspace ?? home, root, env: () => env, admit: async () => {}, trusted: async () => false,
+    stdout: (s) => output.push(s), stderr: (s) => errors.push(s),
+    openSecureOwner: () => openOwnerHandover(keyring, { type: 'passphrase', passphrase: FIXTURE_PASSPHRASE }),
+    launchSecure: (cwd, options) => launchCertifiedRuntime(cwd, { ...options, deadline: noStartDeadline(),
+      entrypoint: fileURLToPath(new URL('../../testing/secure-runtime-entry.ts', import.meta.url)),
+      execArgs: ['--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href, '--conditions=product-source'] }),
+  });
+  return { root, code, output: output.join(''), errors: errors.join('') };
+}
+
+it.runIf(isWindows)('says at a daemon start that secure conversations are not for Windows, and leaves no runtime', async () => {
+  // Not a directory this test removes: the source loader's compiler runs in the runtime's directory and can
+  // outlive it for a moment, and Windows does not remove a directory a process runs in.
+  const { root, code, output, errors } = await startSecureDaemon(process.cwd());
+
+  expect(code).toBe(1);
+  expect(errors).toContain('Secure conversations are unavailable on Windows in this release.');
+  expect(output).toBe('');
+  expect(await listSupervisedSessions(root)).toEqual([]);
+});
+
+secureIt('certifies a real launched runtime and assigns its daemon role under owner proof', async () => {
+  const home = realpathSync(mkdtempSync(join(realpathSync('/tmp'), 'cert-')));
   roots.push(home);
   const env = createTestBinaryEnvironment(home, { PRODUCT_TELEMETRY_ENABLED: '0' });
   const runtime = createTestProductRuntime('test-product', env);
@@ -80,26 +117,10 @@ it('certifies a real launched runtime and assigns its daemon role under owner pr
   } finally { handover.dispose(); }
 }, 60_000);
 
-it('starts and certifies a daemon through the secure daemon command', async () => {
-  const home = realpathSync(mkdtempSync(join(process.platform === 'win32' ? tmpdir() : realpathSync('/tmp'), 'cert-')));
-  roots.push(home);
-  const env = createTestBinaryEnvironment(home, { PRODUCT_TELEMETRY_ENABLED: '0' });
-  const runtime = createTestProductRuntime('test-product', env);
-  overrideProductSecureMode(runtime, true);
-  const root = resolveSupervisedDirectory(runtime);
-  const { keyring } = await fixtureKeyring();
-  const output: string[] = [];
-  const errors: string[] = [];
-  const code = await runDaemonCommand(['start', '--json', '--restricted-workspace'], {
-    productRuntime: runtime, cwd: home, root, env: () => env, admit: async () => {}, trusted: async () => false,
-    stdout: (s) => output.push(s), stderr: (s) => errors.push(s),
-    openSecureOwner: () => openOwnerHandover(keyring, { type: 'passphrase', passphrase: FIXTURE_PASSPHRASE }),
-    launchSecure: (cwd, options) => launchCertifiedRuntime(cwd, { ...options, deadline: noStartDeadline(),
-      entrypoint: fileURLToPath(new URL('../../testing/secure-runtime-entry.ts', import.meta.url)),
-      execArgs: ['--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href, '--conditions=product-source'] }),
-  });
-  expect(code, errors.join('')).toBe(0);
-  const result = JSON.parse(output.join('')) as { id: string; generation: string; mode: string };
+secureIt('starts and certifies a daemon through the secure daemon command', async () => {
+  const { root, code, output, errors } = await startSecureDaemon();
+  expect(code, errors).toBe(0);
+  const result = JSON.parse(output) as { id: string; generation: string; mode: string };
   expect(result.mode).toBe('secure');
   try {
     const rows = await listSupervisedSessions(root, undefined, { includeGeneration: true, includeDaemon: true, includeSecure: true });
@@ -107,8 +128,8 @@ it('starts and certifies a daemon through the secure daemon command', async () =
   } finally { await stopSupervisedSession(result.id, root, result.generation); }
 }, 60_000);
 
-it('stops a proved runtime when certification fails', async () => {
-  const home = realpathSync(mkdtempSync(join(process.platform === 'win32' ? tmpdir() : realpathSync('/tmp'), 'cert-')));
+secureIt('stops a proved runtime when certification fails', async () => {
+  const home = realpathSync(mkdtempSync(join(realpathSync('/tmp'), 'cert-')));
   roots.push(home);
   const env = createTestBinaryEnvironment(home, { PRODUCT_TELEMETRY_ENABLED: '0' });
   const runtime = createTestProductRuntime('test-product', env);

@@ -33,7 +33,8 @@ async function listen(server: ReturnType<typeof httpsServer>): Promise<number> {
   return (server.address() as { port: number }).port;
 }
 
-it.each(['/desktop/', '/'])(
+// A hosted runtime proves its files from the POSIX owner and mode; Windows has neither.
+it.skipIf(process.platform === 'win32').each(['/desktop/', '/'])(
   'connects the stock CLI worker through real TLS, pins its session, rejects hostile ingress, rotates reconnect credentials and withdraws active access',
   async (route) => {
     const directory = mkdtempSync(join(tmpdir(), 'desktop-tls-'));

@@ -32,6 +32,7 @@ vi.mock('node:fs', async (importOriginal) => {
 });
 
 const posix = process.platform !== 'win32';
+const NO_MODES = 'Windows files carry no permission bits';
 let root: string;
 
 beforeEach(() => {
@@ -102,16 +103,15 @@ describe('the files of a state folder', () => {
   });
 
   it('removes a link that points to nothing, as the name it is', () => {
-    if (!posix) return;
     const files = createStateFiles(join(root, 'links'));
-    symlinkSync(join(root, 'nowhere'), join(root, 'links', 'recovery'));
+    symlinkSync(join(root, 'nowhere'), join(root, 'links', 'recovery'), 'junction');
     expect(files.inspect('recovery')?.kind).toBe('other');
     files.remove('recovery');
     expect(files.inspect('recovery')).toBeUndefined();
   });
 
-  it('keeps a copy private to the owner even when its source is not', () => {
-    if (!posix) return;
+  it('keeps a copy private to the owner even when its source is not', ({ skip }) => {
+    skip(!posix, NO_MODES);
     const files = createStateFiles(join(root, 'tasks'));
     files.write('records.json', '[1]\n');
     chmodSync(join(root, 'tasks', 'records.json'), 0o644);
@@ -140,8 +140,8 @@ describe('the files of a state folder', () => {
     expect(files.read('large.json')).toHaveLength(100);
   });
 
-  it('keeps its files private to the owner', () => {
-    if (!posix) return;
+  it('keeps its files private to the owner', ({ skip }) => {
+    skip(!posix, NO_MODES);
     const files = createStateFiles(join(root, 'private'));
     files.write('a.json', '{}\n');
     expect(statSync(join(root, 'private')).mode & 0o777).toBe(0o700);
@@ -174,13 +174,16 @@ describe('the files of a state folder', () => {
     expect([...files.list()].sort()).toEqual(['a.json', 'b.json']);
   });
 
-  it('gives a folder inside it, owner-only, and tightens one that already existed', () => {
+  it('gives a folder inside it', () => {
     const files = createStateFiles(join(root, 'wiki'));
     const pages = files.folder('pages');
     pages.write('a.json', '{}\n');
     expect(files.folder('pages').read('a.json')).toBe('{}\n');
     expect(pages.path).toBe(join(root, 'wiki', 'pages'));
-    if (!posix) return;
+  });
+
+  it('makes a folder that already existed private to the owner', ({ skip }) => {
+    skip(!posix, NO_MODES);
     mkdirSync(join(root, 'loose'), { mode: 0o755 });
     chmodSync(join(root, 'loose'), 0o755);
     createStateFiles(join(root, 'loose'));
@@ -208,8 +211,8 @@ describe('what the folder knows of its names', () => {
     expect(files.inspect()?.kind).toBe('folder');
   });
 
-  it('sees a file another user could read as not owner-only', () => {
-    if (!posix) return;
+  it('sees a file another user could read as not owner-only', ({ skip }) => {
+    skip(!posix, NO_MODES);
     const files = createStateFiles(join(root, 'facts'));
     files.write('a.json', '{}');
     chmodSync(join(root, 'facts', 'a.json'), 0o644);
@@ -218,10 +221,7 @@ describe('what the folder knows of its names', () => {
 });
 
 describe('a folder made when it is first written to', () => {
-  it('is not there until a write, reads as empty before it, and is left as it is', () => {
-    if (!posix) return;
-    mkdirSync(join(root, 'old'), { mode: 0o755 });
-    chmodSync(join(root, 'old'), 0o755);
+  it('is not there until a write, and reads as empty before it', () => {
     const lazy = createStateFiles(join(root, 'lazy', 'inner'), { lazy: true });
     expect(existsSync(join(root, 'lazy'))).toBe(false);
     expect(lazy.list()).toEqual([]);
@@ -230,6 +230,13 @@ describe('a folder made when it is first written to', () => {
     expect(lazy.inspect()).toBeUndefined();
     lazy.write('a.json', '{}');
     expect(lazy.read('a.json')).toBe('{}');
+  });
+
+  it('is made private to the owner, and one that already existed keeps its mode', ({ skip }) => {
+    skip(!posix, NO_MODES);
+    mkdirSync(join(root, 'old'), { mode: 0o755 });
+    chmodSync(join(root, 'old'), 0o755);
+    createStateFiles(join(root, 'lazy', 'inner'), { lazy: true }).write('a.json', '{}');
     expect(statSync(join(root, 'lazy', 'inner')).mode & 0o777).toBe(0o700);
     createStateFiles(join(root, 'old'), { lazy: true }).write('a.json', '{}');
     expect(statSync(join(root, 'old')).mode & 0o777).toBe(0o755);
@@ -340,9 +347,8 @@ describe('what a settings scope keeps beside its own folder', () => {
   });
 
   it('follows a link only when asked to', () => {
-    if (!posix) return;
     mkdirSync(join(root, 'real'));
-    symlinkSync(join(root, 'real'), join(root, 'link'));
+    symlinkSync(join(root, 'real'), join(root, 'link'), 'junction');
     const files = createStateFiles(root, { tighten: false });
     expect(files.inspect('link')?.kind).toBe('other');
     expect(files.inspect('link', { follow: true })?.kind).toBe('folder');
@@ -449,8 +455,8 @@ describe('this machine as the host', () => {
     expect(host.files('tasks', 'offers').read('a.json')).toBe('{}\n');
   });
 
-  it('gives the state directory itself without changing its mode', () => {
-    if (!posix) return;
+  it('gives the state directory itself without changing its mode', ({ skip }) => {
+    skip(!posix, NO_MODES);
     mkdirSync(join(root, 'state'), { mode: 0o755 });
     chmodSync(join(root, 'state'), 0o755);
     createNodeHost(join(root, 'state')).files();

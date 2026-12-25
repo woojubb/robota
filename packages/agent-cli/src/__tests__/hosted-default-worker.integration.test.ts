@@ -4,7 +4,10 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { hostedWorkerCliFixture } from './helpers/hosted-worker-cli.js';
 
-describe('public hosted CLI uses its installed worker executor', () => {
+// A hosted runtime proves its files from the POSIX owner and mode; Windows has neither.
+const hostedDescribe = describe.skipIf(process.platform === 'win32');
+
+hostedDescribe('public hosted CLI uses its installed worker executor', () => {
   it('runs real file and Git tools without projecting runtime credentials', async () => {
     const fixture = await hostedWorkerCliFixture();
     const { worker, home, receipts } = fixture;

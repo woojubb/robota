@@ -66,9 +66,8 @@ function nextFrame(
 
 async function trustWorkspace(runtime: ReturnType<typeof createTestProductRuntime>, root: string): Promise<void> {
   const endpoint = workspaceRootBrokerEndpoint(runtime.layout.userRoot);
-  const directory = process.platform === 'win32' ? join(runtime.layout.userRoot, 'root-broker') : dirname(endpoint);
-  mkdirSync(directory, { recursive: true, mode: 0o700 });
-  brokers.push(await startWorkspaceRootBroker(endpoint, directory, runtime.layout.userPaths.workspaceTrust));
+  mkdirSync(dirname(endpoint), { recursive: true, mode: 0o700 });
+  brokers.push(await startWorkspaceRootBroker(endpoint, dirname(endpoint), runtime.layout.userPaths.workspaceTrust));
   const prepared = await requestWorkspaceRootBroker(endpoint, { op: 'prepare', root });
   if (prepared.status !== 'prepared') throw new Error('Workspace trust could not be prepared.');
   const approved = await requestWorkspaceRootBroker(endpoint, { op: 'approve', root, candidate: prepared.candidate });
@@ -84,18 +83,20 @@ afterEach(async () => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-it.each([false, true])('forwards the pair with project-local provider override: %s', async (projectOverride) => {
-  const root = realpathSync(mkdtempSync(join(process.platform === 'win32' ? tmpdir() : realpathSync('/tmp'), 'forward-daemon-')));
+// Secure conversations are unavailable on Windows, and only a secure daemon takes a pair: the entry these
+// cases start refuses there before it reads one.
+const secureIt = it.skipIf(process.platform === 'win32');
+
+secureIt.each([false, true])('forwards the pair with project-local provider override: %s', async (projectOverride) => {
+  const root = realpathSync(mkdtempSync(join(realpathSync('/tmp'), 'forward-daemon-')));
   roots.push(root);
   expect(spawnSync('git', ['init', '-q', root]).status).toBe(0);
   const bin = join(root, 'bin');
   mkdirSync(bin);
-  if (process.platform !== 'win32') {
-    const git = join(bin, 'git');
-    writeFileSync(git, '#!/bin/sh\nif [ "${PRODUCT_SYNTHETIC_CREDENTIAL+x}" = x ]; then echo "$PPID present" >> "$HOME/git-env-audit"; else echo "$PPID absent" >> "$HOME/git-env-audit"; fi\nexec /usr/bin/git "$@"\n');
-    chmodSync(git, 0o700);
-  }
-  const env = createTestBinaryEnvironment(root, { PRODUCT_TELEMETRY_ENABLED: '1', PRODUCT_TELEMETRY_TRACES: 'otlp', PRODUCT_TELEMETRY_OTLP_PROTOCOL: 'http/protobuf', PRODUCT_SYNTHETIC_CREDENTIAL: 'owner-provider-key', FALLBACK_PROVIDER_REF: 'fallback-key', UNSELECTED_PROVIDER_REF: 'unused-fixture', PATH: `${bin}${process.platform === 'win32' ? ';' : ':'}${process.env.PATH ?? ''}` });
+  const git = join(bin, 'git');
+  writeFileSync(git, '#!/bin/sh\nif [ "${PRODUCT_SYNTHETIC_CREDENTIAL+x}" = x ]; then echo "$PPID present" >> "$HOME/git-env-audit"; else echo "$PPID absent" >> "$HOME/git-env-audit"; fi\nexec /usr/bin/git "$@"\n');
+  chmodSync(git, 0o700);
+  const env = createTestBinaryEnvironment(root, { PRODUCT_TELEMETRY_ENABLED: '1', PRODUCT_TELEMETRY_TRACES: 'otlp', PRODUCT_TELEMETRY_OTLP_PROTOCOL: 'http/protobuf', PRODUCT_SYNTHETIC_CREDENTIAL: 'owner-provider-key', FALLBACK_PROVIDER_REF: 'fallback-key', UNSELECTED_PROVIDER_REF: 'unused-fixture', PATH: `${bin}:${process.env.PATH ?? ''}` });
   delete env.MISSING_PROVIDER_REF;
   let authorization: string | undefined;
   let fallbackAuthorization: string | undefined;
@@ -206,16 +207,14 @@ it.each([false, true])('forwards the pair with project-local provider override: 
   const switchBackup = commandResult('switch-backup');
   link.session.send({ type: 'command', name: 'provider', args: 'switch backup', requestId: 'switch-backup' });
   expect((await switchBackup).success).toBe(true);
-  if (process.platform !== 'win32') {
-    const registration = JSON.parse(readFileSync(join(supervisedRoot, reply.id, 'state.json'), 'utf8')) as { pid: number };
-    const audit = readFileSync(join(root, 'git-env-audit'), 'utf8').trim().split('\n');
-    const runtimeGit = audit.filter((line) => line.startsWith(`${registration.pid} `));
-    const launcherGit = audit.filter((line) => line.startsWith(`${child.pid} `));
-    expect(runtimeGit.length).toBeGreaterThan(0);
-    expect(launcherGit.length).toBeGreaterThan(0);
-    expect(launcherGit).not.toContain(`${child.pid} present`);
-    expect(runtimeGit).not.toContain(`${registration.pid} present`);
-  }
+  const registration = JSON.parse(readFileSync(join(supervisedRoot, reply.id, 'state.json'), 'utf8')) as { pid: number };
+  const audit = readFileSync(join(root, 'git-env-audit'), 'utf8').trim().split('\n');
+  const runtimeGit = audit.filter((line) => line.startsWith(`${registration.pid} `));
+  const launcherGit = audit.filter((line) => line.startsWith(`${child.pid} `));
+  expect(runtimeGit.length).toBeGreaterThan(0);
+  expect(launcherGit.length).toBeGreaterThan(0);
+  expect(launcherGit).not.toContain(`${child.pid} present`);
+  expect(runtimeGit).not.toContain(`${registration.pid} present`);
   const stop = execFileAsync(process.execPath, ['--import', tsx, '--conditions=product-source', fixture, 'session', 'stop', reply.id],
     { cwd: root, env });
   void follow(stop.child);
@@ -225,9 +224,8 @@ it.each([false, true])('forwards the pair with project-local provider override: 
   pair.spawnerKey.wipe();
 }, 60_000);
 
-
-it('refuses untrusted project startup after forwarding without granting trust', async () => {
-  const root = realpathSync(mkdtempSync(join(process.platform === 'win32' ? tmpdir() : realpathSync('/tmp'), 'forward-untrusted-')));
+secureIt('refuses untrusted project startup after forwarding without granting trust', async () => {
+  const root = realpathSync(mkdtempSync(join(realpathSync('/tmp'), 'forward-untrusted-')));
   roots.push(root);
   expect(spawnSync('git', ['init', '-q', root]).status).toBe(0);
   const env = createTestBinaryEnvironment(root, { PRODUCT_TELEMETRY_ENABLED: '0' });
@@ -270,8 +268,8 @@ it('refuses the spawner flag in plain mode before starting any child', async () 
   expect(stderr).not.toContain('TEST_PRE_FORWARD_SPAWN');
 }, 30_000);
 
-it('refuses forwarded local startup for valid and invalid hosted posture before spawning', async () => {
-  const root = realpathSync(mkdtempSync(join(process.platform === 'win32' ? tmpdir() : realpathSync('/tmp'), 'forward-hosted-')));
+secureIt('refuses forwarded local startup for valid and invalid hosted posture before spawning', async () => {
+  const root = realpathSync(mkdtempSync(join(realpathSync('/tmp'), 'forward-hosted-')));
   roots.push(root);
   expect(spawnSync('git', ['init', '-q', root]).status).toBe(0);
   const base = createTestBinaryEnvironment(root, { PRODUCT_TELEMETRY_ENABLED: '0' });

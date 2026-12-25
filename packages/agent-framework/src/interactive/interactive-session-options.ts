@@ -257,7 +257,11 @@ export interface IInteractiveSessionStandardOptionsBase {
   /** Provider definitions for hot-swap via /provider switch. */
   providerDefinitions?: readonly TProviderDefinition[];
   /** Model command execution bridge. */
-  modelCommandExecutor?: (command: string, args: string) => Promise<ICommandResult | null>;
+  modelCommandExecutor?: (
+    command: string,
+    args: string,
+    signal?: AbortSignal,
+  ) => Promise<ICommandResult | null>;
   /** Predicate for commands allowed through the model command execution bridge. */
   isModelCommandInvocable?: (command: string) => boolean;
   /** Preloaded config to avoid duplicate discovery when caller needs it too. */

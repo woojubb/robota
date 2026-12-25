@@ -7,7 +7,7 @@
 import { clearRegisteredToolProfiles, registerToolPermissionProfile } from '@robota-sdk/agent-core';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-import { BackgroundHooks } from '../background-hooks.js';
+import { BackgroundHooks } from '@robota-sdk/agent-core';
 import { PermissionEnforcer } from '../permission-enforcer.js';
 
 import type { IPermissionEnforcerOptions } from '../permission-types.js';

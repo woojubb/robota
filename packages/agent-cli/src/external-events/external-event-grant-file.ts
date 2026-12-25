@@ -1,4 +1,4 @@
-import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from 'node:fs';
 
 import type {
   IExternalEventGrant,
@@ -138,10 +138,14 @@ export function parseExternalEventGrant(value: unknown, position: number): IExte
 
 /** Read a regular file, not through a link, and never more than the bound, checked on the open file. */
 function readBoundedFile(path: string): string {
-  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  // Windows has no O_NOFOLLOW, so the file opened must also be the one the path itself names.
+  const named = lstatSync(path, { bigint: true });
+  if (!named.isFile()) throw new Error('refused');
+  const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   try {
-    const stat = fstatSync(fd);
-    if (!stat.isFile() || stat.size > MAX_GRANT_FILE_BYTES) throw new Error('refused');
+    const stat = fstatSync(fd, { bigint: true });
+    if (!stat.isFile() || stat.ino !== named.ino || stat.size > BigInt(MAX_GRANT_FILE_BYTES))
+      throw new Error('refused');
     const buffer = Buffer.alloc(MAX_GRANT_FILE_BYTES + 1);
     let length = 0;
     for (;;) {

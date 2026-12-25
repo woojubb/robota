@@ -22,10 +22,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ConnectorBook, createFileConnectorStore } from '../book.js';
 import { createStateFiles } from '../../base/host/node/state-files.js';
 import { createLockWaits } from '../../testing/lock-waits.js';
+import { programArgs } from '../../testing/program.js';
 
 import { createCaseActionScope } from '../tool-scope.js';
 
 import type { ChildProcess } from 'node:child_process';
+
+const windows = process.platform === 'win32';
+const NO_FOLDER_SYNC = 'Windows syncs no folder, and that sync failing is the case';
 
 const stateFilesUrl = new URL('../../base/host/node/state-files.ts', import.meta.url).href;
 
@@ -74,31 +78,59 @@ function directory(): string {
   return path;
 }
 
-function message(child: ChildProcess): Promise<void> {
+/** The next message of a worker; one that says `error` rejects, and so does a worker that ends without one. */
+function message(child: ChildProcess): Promise<object> {
   return new Promise((resolve, reject) => {
     const cleanup = (): void => {
       child.off('message', received);
-      child.off('exit', exited);
+      child.off('disconnect', ended);
       child.off('error', failed);
     };
     const received = (value: unknown): void => {
       cleanup();
-      if (typeof value === 'object' && value !== null && 'error' in value) {
-        reject(new Error(String(value.error)));
-      } else resolve();
+      const said = Object(value) as object;
+      if ('error' in said) reject(new Error(String(said.error)));
+      else resolve(said);
     };
-    const exited = (code: number | null): void => {
+    // The channel closes once its last message is delivered; the end of the process may be told before that.
+    const ended = (): void => {
       cleanup();
-      reject(new Error(`scope worker exited with ${code}`));
+      reject(new Error('The scope worker ended without a message'));
     };
     const failed = (error: Error): void => {
       cleanup();
       reject(error);
     };
     child.once('message', received);
-    child.once('exit', exited);
+    child.once('disconnect', ended);
     child.once('error', failed);
   });
+}
+
+/**
+ * Has each worker make its change, all at once. A worker that finds the settings locked says that it waits, and
+ * is told to try again as soon as every other one has finished or waits too: who comes first is the machine's
+ * choice, and how long that one takes is never a reason for the other to give up.
+ */
+async function changeAtOnce(changes: ReadonlyMap<ChildProcess, object>): Promise<void> {
+  const unfinished = new Set(changes.keys());
+  const waiting = new Set<ChildProcess>();
+  const wake = (): void => {
+    if (waiting.size < unfinished.size) return;
+    for (const worker of waiting) worker.send({ again: true });
+    waiting.clear();
+  };
+  await Promise.all(
+    [...changes].map(async ([worker, change]) => {
+      worker.send(change);
+      while ('waits' in (await message(worker))) {
+        waiting.add(worker);
+        wake();
+      }
+      unfinished.delete(worker);
+      wake();
+    }),
+  );
 }
 
 describe('the owner’s case action scope', () => {
@@ -138,8 +170,10 @@ describe('the owner’s case action scope', () => {
     }
   });
 
-  it('lets another instance settle a primary mark that was made and then left', async () => {
-    if (process.platform === 'win32') return;
+  it('lets another instance settle a primary mark that was made and then left', async ({
+    skip,
+  }) => {
+    skip(windows, NO_FOLDER_SYNC);
     const root = directory();
     const moduleUrl = new URL('../tool-scope.ts', import.meta.url).href;
     const program = `
@@ -160,13 +194,9 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
         left, cleared: fs.readdirSync(primary).length === 0, tools: other.snapshot('connector-mail').tools,
       }));
     `;
-    const child = spawn(
-      process.execPath,
-      ['--import', 'tsx', '--input-type=module', '-e', program],
-      {
-        stdio: ['ignore', 'pipe', 'pipe'],
-      },
-    );
+    const child = spawn(process.execPath, programArgs(program), {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
     let output = '';
     let errors = '';
     child.stdout!.on('data', (chunk: Buffer) => {
@@ -176,15 +206,17 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
       errors += chunk.toString();
     });
     const code = await new Promise<number | null>((resolve, reject) => {
-      child.once('exit', resolve);
+      child.once('close', resolve);
       child.once('error', reject);
     });
     expect(code, errors).toBe(0);
     expect(JSON.parse(output)).toEqual({ left: 1, cleared: true, tools: [] });
-  }, 15_000);
+  });
 
-  it('recovers from a primary mark that was made and then left by retrying on its agent', async () => {
-    if (process.platform === 'win32') return;
+  it('recovers from a primary mark that was made and then left by retrying on its agent', async ({
+    skip,
+  }) => {
+    skip(windows, NO_FOLDER_SYNC);
     const root = directory();
     const moduleUrl = new URL('../tool-scope.ts', import.meta.url).href;
     const program = `
@@ -209,13 +241,9 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
         reason, left, cleared: fs.readdirSync(primary).length === 0, tools: scope.snapshot('connector-mail').tools,
       }));
     `;
-    const child = spawn(
-      process.execPath,
-      ['--import', 'tsx', '--input-type=module', '-e', program],
-      {
-        stdio: ['ignore', 'pipe', 'pipe'],
-      },
-    );
+    const child = spawn(process.execPath, programArgs(program), {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
     let output = '';
     let errors = '';
     child.stdout!.on('data', (chunk: Buffer) => {
@@ -225,7 +253,7 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
       errors += chunk.toString();
     });
     const code = await new Promise<number | null>((resolve, reject) => {
-      child.once('exit', resolve);
+      child.once('close', resolve);
       child.once('error', reject);
     });
     expect(code, errors).toBe(0);
@@ -235,7 +263,7 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
       cleared: true,
       tools: [],
     });
-  }, 15_000);
+  });
 
   it('keeps authority stable when an unchanged scope is fenced', async () => {
     const root = directory();
@@ -397,11 +425,12 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
     const moduleUrl = new URL('../tool-scope.ts', import.meta.url).href;
     const program = `
       import fs from 'node:fs';
+      import path from 'node:path';
       import { syncBuiltinESMExports } from 'node:module';
       const rename = fs.renameSync;
       fs.renameSync = (source, target) => {
         rename(source, target);
-        if (String(target).endsWith('/scope.json')) {
+        if (path.basename(String(target)) === 'scope.json') {
           fs.writeSync(1, 'written\\n');
           Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
         }
@@ -412,11 +441,9 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
       const scope = createCaseActionScope(createStateFiles(${JSON.stringify(root)}));
       await scope.exclusive(async () => scope.stageAllow('connector-mail', 'send', ${JSON.stringify(revision)}));
     `;
-    const child = spawn(
-      process.execPath,
-      ['--conditions=source', '--import', 'tsx', '--input-type=module', '-e', program],
-      { stdio: ['ignore', 'pipe', 'inherit'] },
-    );
+    const child = spawn(process.execPath, programArgs(program), {
+      stdio: ['ignore', 'pipe', 'inherit'],
+    });
     try {
       await new Promise<void>((resolve, reject) => {
         child.stdout!.once('data', () => resolve());
@@ -435,7 +462,7 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
     } finally {
       child.kill();
     }
-  }, 15_000);
+  });
 
   it('keeps authority closed during disconnect and fences older requests after it ends', async () => {
     const root = directory();
@@ -497,11 +524,9 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
       process.send({ ready: true });
       setInterval(() => undefined, 60_000);
     `;
-    const child = spawn(
-      process.execPath,
-      ['--conditions=source', '--import', 'tsx', '--input-type=module', '-e', program],
-      { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] },
-    );
+    const child = spawn(process.execPath, programArgs(program), {
+      stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+    });
     try {
       await message(child);
       await expect(scope.exclusive(() => scope.initialize('connector-mail'))).rejects.toThrow(
@@ -519,7 +544,7 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
     } finally {
       child.kill();
     }
-  }, 15_000);
+  });
 
   it('takes a change for done when its file says so, though its agent ended still holding its mark', async () => {
     const root = directory();
@@ -565,12 +590,20 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
     const restarted = createCaseActionScope(createStateFiles(root));
     expect([...(await restarted.tools('connector-mail'))].sort()).toEqual(['draft', 'send']);
     expect(await restarted.tools('connector-other')).toEqual([]);
-    const stored = readdirSync(join(root, 'connector-mail')).find((name) => name.endsWith('.json'));
-    expect(statSync(join(root, 'connector-mail', stored!)).mode & 0o077).toBe(0);
     await restarted.set('connector-mail', 'send', false);
     expect(await restarted.tools('connector-mail')).toEqual(['draft']);
     await restarted.clear('connector-mail');
     expect(await restarted.tools('connector-mail')).toEqual([]);
+  });
+
+  it('keeps what was chosen private to the owner', async ({ skip }) => {
+    skip(windows, 'Windows files carry no permission bits');
+    const root = directory();
+    const scope = createCaseActionScope(createStateFiles(root));
+    await scope.exclusive(() => scope.initialize('connector-mail'));
+    await scope.set('connector-mail', 'send', true);
+    const stored = readdirSync(join(root, 'connector-mail')).find((name) => name.endsWith('.json'));
+    expect(statSync(join(root, 'connector-mail', stored!)).mode & 0o077).toBe(0);
   });
 
   it('fails closed on malformed scope and unsafe identifiers', async () => {
@@ -659,11 +692,9 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
       await new Promise((resolve) => process.once('message', resolve));
       process.send({ finished: true });
     `;
-    const child = spawn(
-      process.execPath,
-      ['--conditions=source', '--import', 'tsx', '--input-type=module', '-e', program],
-      { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] },
-    );
+    const child = spawn(process.execPath, programArgs(program), {
+      stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+    });
     try {
       await message(child);
       await scope.exclusive(() => scope.reset('connector-mail'));
@@ -710,11 +741,9 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
         });
         process.send({ finished: true });
       `;
-      const child = spawn(
-        process.execPath,
-        ['--conditions=source', '--import', 'tsx', '--input-type=module', '-e', program],
-        { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] },
-      );
+      const child = spawn(process.execPath, programArgs(program), {
+        stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+      });
       try {
         await message(child);
         child.kill('SIGSTOP');
@@ -735,7 +764,6 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
         child.kill();
       }
     },
-    30_000,
   );
 
   it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
@@ -809,21 +837,20 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
     const program = `
       import { createCaseActionScope } from ${JSON.stringify(moduleUrl)};
       import { createStateFiles } from ${JSON.stringify(stateFilesUrl)};
-      const scope = createCaseActionScope(createStateFiles(${JSON.stringify(root)}));
-      process.on('message', async ({ tool, allowed }) => {
+      let tryAgain;
+      const sleep = () => new Promise((resolve) => { tryAgain = resolve; process.send({ waits: true }); });
+      const scope = createCaseActionScope(createStateFiles(${JSON.stringify(root)}, { sleep }));
+      process.on('message', async ({ again, tool, allowed }) => {
+        if (again) return tryAgain();
         try { await scope.exclusive(() => scope.set('connector-mail', tool, allowed)); process.send({ ok: true }); }
         catch (error) { process.send({ error: String(error) }); }
       });
       process.send({ ready: true });
     `;
     const start = (): ChildProcess =>
-      spawn(
-        process.execPath,
-        ['--conditions=source', '--import', 'tsx', '--input-type=module', '-e', program],
-        {
-          stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
-        },
-      );
+      spawn(process.execPath, programArgs(program), {
+        stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+      });
     const first = start();
     const firstReady = message(first);
     const second = start();
@@ -833,18 +860,19 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
       for (let attempt = 0; attempt < 20; attempt += 1) {
         await scope.set('connector-mail', 'send', true);
         await scope.set('connector-mail', 'draft', false);
-        const firstDone = message(first);
-        const secondDone = message(second);
-        first.send!({ tool: 'send', allowed: false });
-        second.send!({ tool: 'draft', allowed: true });
-        await Promise.all([firstDone, secondDone]);
+        await changeAtOnce(
+          new Map([
+            [first, { tool: 'send', allowed: false }],
+            [second, { tool: 'draft', allowed: true }],
+          ]),
+        );
         expect(await scope.tools('connector-mail')).toEqual(['draft']);
       }
     } finally {
       first.kill();
       second.kill();
     }
-  }, 30_000);
+  });
 
   it('holds connector setting changes across processes', async () => {
     const root = directory();
@@ -861,13 +889,9 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
       });
       process.send({ released: true });
     `;
-    const child = spawn(
-      process.execPath,
-      ['--conditions=source', '--import', 'tsx', '--input-type=module', '-e', program],
-      {
-        stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
-      },
-    );
+    const child = spawn(process.execPath, programArgs(program), {
+      stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+    });
     try {
       await message(child);
       waits.hold();
@@ -881,7 +905,7 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
     } finally {
       child.kill();
     }
-  }, 30_000);
+  });
 
   it.skipIf(process.platform === 'win32')(
     'uses the same process lock when a state directory has another path',
@@ -903,11 +927,9 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
         });
         process.send({ released: true });
       `;
-      const child = spawn(
-        process.execPath,
-        ['--conditions=source', '--import', 'tsx', '--input-type=module', '-e', program],
-        { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] },
-      );
+      const child = spawn(process.execPath, programArgs(program), {
+        stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+      });
       try {
         await message(child);
         waits.hold();
@@ -922,7 +944,6 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
         child.kill();
       }
     },
-    30_000,
   );
 
   it('releases the settings lock when its process exits unexpectedly', async () => {
@@ -939,11 +960,9 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
         await new Promise(() => {});
       });
     `;
-    const child = spawn(
-      process.execPath,
-      ['--conditions=source', '--import', 'tsx', '--input-type=module', '-e', program],
-      { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] },
-    );
+    const child = spawn(process.execPath, programArgs(program), {
+      stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+    });
     try {
       await message(child);
       const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
@@ -954,5 +973,5 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
     } finally {
       child.kill();
     }
-  }, 30_000);
+  });
 });

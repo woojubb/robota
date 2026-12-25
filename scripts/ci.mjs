@@ -409,8 +409,9 @@ async function main() {
     const here = { darwin: /^(?:packages|examples)\//u, win32: /^packages\//u }[process.platform];
     const remaining = plan.checks.filter((dir) => dir !== 'packages/agent-cli' && (!here || here.test(dir)))
       .filter((_, index) => index % 3 === shard);
+    // A suite that fails does not keep the others from reporting.
     if (remaining.length)
-      run('-r', ...filters(remaining), '--no-sort', '--workspace-concurrency=2',
+      run('-r', '--no-bail', ...filters(remaining), '--no-sort', '--workspace-concurrency=2',
         '--if-present', 'run', 'test');
     if (plan.full && shard === 0 && process.platform === 'linux') run('test:scripts');
   } else throw new Error(`Unknown CI job: ${kind}`);

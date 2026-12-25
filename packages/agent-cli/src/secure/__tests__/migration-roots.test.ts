@@ -32,7 +32,6 @@ import { discoverProjectRoots, probeWithGit } from '../migration-roots.js';
 import type { ICliRuntimeContext } from '../../product/runtime-context.js';
 
 const CANARY = 'CANARY-e3c1-in-an-untrusted-project';
-const posixOnly = process.platform === 'win32';
 
 let home: string;
 let runtime: ICliRuntimeContext;
@@ -117,7 +116,9 @@ async function withoutGit<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
-describe.skipIf(posixOnly)('discoverProjectRoots', () => {
+// Only `secure enable` and `secure migrate` ask for these, and both refuse on Windows, where secure
+// conversations are unavailable.
+describe.skipIf(process.platform === 'win32')('discoverProjectRoots', () => {
   it('lists, and never writes, an untrusted root a session record or the history names', async () => {
     const fromRecord = project('from-record');
     const fromHistory = project('from-history');

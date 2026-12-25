@@ -47,7 +47,10 @@ function workerProbe(
   });
 }
 
-it('rejects malformed model requests before consulting hosted inventory', async () => {
+// The owner stores of hosted execution are proven from the POSIX owner and mode; Windows has neither.
+const hostedIt = it.skipIf(process.platform === 'win32');
+
+hostedIt('rejects malformed model requests before consulting hosted inventory', async () => {
   const f = await organizationGatewayFixture();
   try {
     const response = await fetch(`${f.origin}/v1/chat/completions`, {
@@ -61,7 +64,7 @@ it('rejects malformed model requests before consulting hosted inventory', async 
   } finally { await f.close(); }
 });
 
-it('shares one hosted admission while concurrent requests wait on inventory', async () => {
+hostedIt('shares one hosted admission while concurrent requests wait on inventory', async () => {
   const f = await organizationGatewayFixture({ blockInventory: true });
   const admit = vi.spyOn(f.control, 'admit');
   try {
@@ -80,7 +83,7 @@ it('shares one hosted admission while concurrent requests wait on inventory', as
   }
 });
 
-it('keeps shared admission available when the first waiter disconnects', async () => {
+hostedIt('keeps shared admission available when the first waiter disconnects', async () => {
   const f = await organizationGatewayFixture({ blockInventory: true });
   const admit = vi.spyOn(f.control, 'admit');
   const controller = new AbortController();
@@ -101,7 +104,7 @@ it('keeps shared admission available when the first waiter disconnects', async (
   }
 });
 
-it('observes a rejected shared admission after every waiter disconnects', async () => {
+hostedIt('observes a rejected shared admission after every waiter disconnects', async () => {
   const f = await organizationGatewayFixture({ blockInventory: true, rejectAdmission: true });
   const controller = new AbortController();
   const unhandled: unknown[] = [];
@@ -122,7 +125,7 @@ it('observes a rejected shared admission after every waiter disconnects', async 
   }
 });
 
-it('two real worker processes race one company operation and retry its durable receipt without another upstream effect', async () => {
+hostedIt('two real worker processes race one company operation and retry its durable receipt without another upstream effect', async () => {
   const f = await organizationGatewayFixture(); f.setMode('pending');
   const first = worker(f.origin, f.token); const second = worker(f.origin, f.token);
   try {
@@ -138,7 +141,7 @@ it('two real worker processes race one company operation and retry its durable r
   } finally { await Promise.all([stop(first.child), stop(second.child)]); await f.close(); }
 });
 
-it('an unsupported-idempotency provider losing acknowledgement keeps the hold and routes reconciliation to its owner', async () => {
+hostedIt('an unsupported-idempotency provider losing acknowledgement keeps the hold and routes reconciliation to its owner', async () => {
   const f = await organizationGatewayFixture({ idempotency: false }); f.setMode('lost-ack');
   try {
     const first = await f.call(); expect(first.status).toBe(503); await first.body?.cancel();
@@ -160,7 +163,7 @@ it('an unsupported-idempotency provider losing acknowledgement keeps the hold an
   } finally { await f.close(); }
 });
 
-it('worker crash after dispatch retains the reservation and another worker cannot retry the uncertain effect', async () => {
+hostedIt('worker crash after dispatch retains the reservation and another worker cannot retry the uncertain effect', async () => {
   const f = await organizationGatewayFixture(); f.setMode('pending');
   const first = worker(f.origin, f.token); const second = worker(f.origin, f.token);
   try {
@@ -172,7 +175,7 @@ it('worker crash after dispatch retains the reservation and another worker canno
   } finally { await Promise.all([stop(first.child), stop(second.child)]); await f.close(); }
 });
 
-it('owner withdrawal destroys the active client connection and withholds later admission', async () => {
+hostedIt('owner withdrawal destroys the active client connection and withholds later admission', async () => {
   const f = await organizationGatewayFixture(); f.setMode('pending');
   const active = worker(f.origin, f.token);
   try {
@@ -185,7 +188,7 @@ it('owner withdrawal destroys the active client connection and withholds later a
   } finally { await stop(active.child); await f.close(); }
 });
 
-it('input plus maximum output exceeding the reserved budget refuses before provider generation', async () => {
+hostedIt('input plus maximum output exceeding the reserved budget refuses before provider generation', async () => {
   const f = await organizationGatewayFixture(); f.setInputTokens(9);
   try {
     const response = await f.call(); expect(response.status).toBe(403); expect(await response.text()).toContain('budget-exhausted');

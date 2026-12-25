@@ -265,9 +265,7 @@ describe('ChildProcessSubagentRunner', () => {
     const runner = new ChildProcessSubagentRunner(createDeps(), {
       logSealing: 'plain',
       workerEntry: { execPath: process.execPath, args: [silentEntry], execArgv: [] },
-      // The production budget is 30s — longer than this file's own test timeout, so a test that
-      // relied on it could only ever pass through the REQUEST timeout instead, leaving this
-      // branch shipped untested. Injecting the budget is what makes the assertion reach it.
+      // The budget is what ends this worker; the case does not sit out the production one of 30 s.
       handshakeBudgetMs: 300,
       killGraceMs: 200,
       worktreeAdapter: STUB_WORKTREE_ADAPTER,

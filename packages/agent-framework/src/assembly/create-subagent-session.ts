@@ -14,6 +14,7 @@ import {
   TOOL_SEARCH_TOOL_NAME,
   assertResidentToolRemains,
   isToolDeniedOutright,
+  BackgroundHooks,
 } from '@robota-sdk/agent-core';
 import { Session } from '@robota-sdk/agent-session';
 
@@ -42,6 +43,7 @@ import type {
   IHookTypeExecutor,
   THooksConfig,
   TProviderCallObservation,
+  TTrackBackgroundHook,
 } from '@robota-sdk/agent-core';
 import type {
   TBackgroundPermissionPolicy,
@@ -157,6 +159,11 @@ export interface ISubagentOptions {
   hooks?: Record<string, unknown>;
   /** Hook type executors from parent session (prompt, agent, etc.). */
   hookTypeExecutors?: IHookTypeExecutor[];
+  /**
+   * Hands the hooks this session fires without awaiting them to the parent's owner as well, so the
+   * parent's shutdown follows them. Absent, only this session's own shutdown does.
+   */
+  trackBackgroundHook?: TTrackBackgroundHook;
   /** Streaming callback. */
   onTextDelta?: (delta: string) => void;
   /** Called after the session replaces its model context with a compaction summary. */
@@ -349,6 +356,7 @@ export function createSubagentSession(options: ISubagentOptions): Session {
     ...(options.commandSandbox !== undefined ? { commandSandbox: options.commandSandbox } : {}),
     hooks: options.hooks,
     hookTypeExecutors: hookTypeExecutors ?? [],
+    backgroundHooks: new BackgroundHooks(options.trackBackgroundHook),
     ...hostSessionPorts(options.host, options.cwd),
     onTextDelta: options.onTextDelta,
     onCompact: options.onCompact,

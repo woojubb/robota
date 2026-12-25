@@ -7,7 +7,8 @@ import { scriptedHostedBroker } from './helpers/hosted-scripted-broker.js';
 
 const quote = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`;
 
-describe('hosted stock CLI task-owned tools', () => {
+// A hosted runtime proves its files from the POSIX owner and mode; Windows has neither.
+describe.skipIf(process.platform === 'win32')('hosted stock CLI task-owned tools', () => {
   it('executes managed background, command hooks and file search/edit inside the worker', async () => {
     const fixture = await hostedWorkerCliFixture();
     const { f, worker, state } = fixture;
