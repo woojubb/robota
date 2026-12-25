@@ -1151,6 +1151,7 @@ describe('a page of a million characters costs a bounded amount of work, whateve
       `<table>${repeated('<tr style="text-decoration:line-through"><td>x</td></tr>')}</table>`,
     ],
     ['blocks inside del', repeated('<del><p>a</p></del>')],
+    ['blocks inside del in one cell', `<table><tr><td>${repeated('<del><p>a</p></del>')}</table>`],
     ['buttons and asides', repeated('<button>b</button><aside>a</aside>')],
     ['pictures', repeated('<img alt="a">')],
     ['forms', repeated('<form><p>a</p></form>')],

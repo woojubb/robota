@@ -113,8 +113,6 @@ interface ITable {
   caption: string;
   inCaption: boolean;
   inHead: boolean;
-  /** What was being written when a table started inside one of its cells. */
-  saved: string;
 }
 
 /** A heading is repeated in front of values only in a table small enough for that to help. */
@@ -130,7 +128,7 @@ const isHeaderRow = (row: IRow): boolean =>
 /**
  * The work one page may cost: every loop charges what it looks at, lays out or copies, and reading stops
  * with the text marked as truncated when it is used up, so no page can take more than a bounded time or
- * grow into a text many times its own size.
+ * make a text without end: a merged cell is written once for every place it covers.
  */
 export const PAGE_WORK = 4_000_000;
 /** The work a page may still cost. It goes below zero by at most the step that used it up. */
@@ -317,6 +315,30 @@ function tidy(lines: string[]): string {
   return out.join('\n');
 }
 
+/** The line being written, kept in the pieces it came in: adding to it never copies what stands before. */
+class Line {
+  #pieces: string[] = [];
+
+  add(text: string): void {
+    if (text !== '') this.#pieces.push(text);
+  }
+  /** Its last characters, at most so many. */
+  tail(characters: number): string {
+    let tail = '';
+    for (let at = this.#pieces.length - 1; at >= 0 && tail.length < characters; at -= 1)
+      tail = `${(this.#pieces[at] ?? '').slice(tail.length - characters)}${tail}`;
+    return tail;
+  }
+  /** The place of what is added next. */
+  get end(): number {
+    return this.#pieces.length;
+  }
+  /** Takes out what was added from a place on. */
+  takeFrom(place: number): string {
+    return this.#pieces.splice(place).join('');
+  }
+}
+
 const STRIKE = new Set(['s', 'del', 'strike']);
 
 /** Whether the start of a tag (in lower case, bounded) crosses its element out by style. */
@@ -336,7 +358,7 @@ export function extractHtml(
   budget: IPageBudget = { left: PAGE_WORK },
 ): IExtracted {
   const lines: string[] = [];
-  let line = '';
+  const line = new Line();
   // What has been read, so reading stops once the limit is passed.
   let size = 0;
   let truncated = false;
@@ -357,14 +379,15 @@ export function extractHtml(
     if (/^\s*[\p{Sc}\d]/u.test(followed)) return;
     // What is written in its place counts towards the limit.
     size += before.length + 14;
-    line += `${line !== '' && !/\s/u.test(line.slice(-1)) ? ' ' : ''}(before: ${before}) `;
+    line.add(`${/\S$/u.test(line.tail(1)) ? ' ' : ''}(before: ${before}) `);
   };
   /** Marks the crossed-out text of the line as what it was before. */
   const wrapCrossed = () => {
     if (wrapFrom < 0) return;
-    budget.left -= line.length - wrapFrom;
-    const part = tidy([line.slice(wrapFrom)]);
-    line = `${line.slice(0, wrapFrom)}${part === '' ? '' : `(before: ${part})`}`;
+    const crossed = line.takeFrom(wrapFrom);
+    budget.left -= crossed.length;
+    const part = tidy([crossed]);
+    if (part !== '') line.add(`(before: ${part})`);
     size += part.length + 10;
     wrapFrom = -1;
   };
@@ -378,8 +401,7 @@ export function extractHtml(
   const flush = () => {
     wrapCrossed();
     settleStrike('');
-    target.push(line);
-    line = '';
+    target.push(line.takeFrom(0));
   };
   const tables: ITable[] = [];
   const current = () => tables[tables.length - 1];
@@ -390,11 +412,11 @@ export function extractHtml(
     if (!table || !table.cell) return;
     wrapCrossed();
     settleStrike('');
-    budget.left -= line.length + 1;
-    table.cell.text = tidy([line]);
+    const text = line.takeFrom(0);
+    budget.left -= text.length + 1;
+    table.cell.text = tidy([text]);
     table.row?.cells.push(table.cell);
     table.cell = undefined;
-    line = '';
   };
   const closeRow = () => {
     const table = current();
@@ -409,8 +431,7 @@ export function extractHtml(
     closeRow();
     tables.pop();
     for (const entry of tableLines(table, budget)) target.push(entry);
-    // Back to what was being written in the cell this table stood in.
-    line = table.saved;
+    line.takeFrom(0);
   };
   const append = (decoded: string) => {
     const table = current();
@@ -431,22 +452,15 @@ export function extractHtml(
     // decimal or thousands mark beside a digit, or the sign of an address.
     // Cents and thousands join: a point before exactly two digits, a comma before exactly three.
     const joins =
-      (/\d\./u.test(line.slice(-2)) && /^\d{2}(?!\d)/u.test(decoded)) ||
-      (/\d,/u.test(line.slice(-2)) && /^\d{3}(?!\d)/u.test(decoded));
-    const digits = boundary && /\d/u.test(line.slice(-1)) && /^\d/u.test(decoded);
-    if (
-      (gap &&
-        line !== '' &&
-        !/\s/u.test(line.slice(-1)) &&
-        /^[^\s.,;:!?)\]@]/u.test(decoded) &&
-        !joins) ||
-      digits
-    )
-      line += ' ';
+      (/\d\./u.test(line.tail(2)) && /^\d{2}(?!\d)/u.test(decoded)) ||
+      (/\d,/u.test(line.tail(2)) && /^\d{3}(?!\d)/u.test(decoded));
+    const digits = boundary && /\d/u.test(line.tail(1)) && /^\d/u.test(decoded);
+    if ((gap && /\S$/u.test(line.tail(1)) && /^[^\s.,;:!?)\]@]/u.test(decoded) && !joins) || digits)
+      line.add(' ');
     gap = false;
     boundary = false;
-    if (frame?.wrapping && wrapFrom < 0) wrapFrom = line.length;
-    line += decoded;
+    if (frame?.wrapping && wrapFrom < 0) wrapFrom = line.end;
+    line.add(decoded);
   };
   let title = '';
   let inTitle = false;
@@ -601,16 +615,15 @@ export function extractHtml(
           const cells = outer.row?.cells ?? [];
           // Only the cells not yet written out: earlier ones went above an earlier table.
           const fresh = cells.slice(outer.row?.emitted ?? 0);
-          budget.left -= fresh.length + line.length + 1;
-          const above = [...fresh.map((cell) => cell.text), tidy([line])]
+          const begun = line.takeFrom(0);
+          budget.left -= fresh.length + begun.length + 1;
+          const above = [...fresh.map((cell) => cell.text), tidy([begun])]
             .filter((text) => text !== '')
             .join(' | ');
           if (above !== '') target.push(above);
           for (const cell of fresh) cell.text = '';
           if (outer.row) outer.row.emitted = cells.length;
-          line = '';
         }
-        const saved = '';
         if (tables.length === 0) flush();
         tables.push({
           rows: [],
@@ -619,9 +632,8 @@ export function extractHtml(
           caption: '',
           inCaption: false,
           inHead: false,
-          saved,
         });
-        line = '';
+        line.takeFrom(0);
       }
       gap = true;
       continue;
@@ -667,7 +679,7 @@ export function extractHtml(
               colspan: span('colspan'),
               rowspan: span('rowspan'),
             };
-            line = '';
+            line.takeFrom(0);
           }
         }
         continue;
@@ -677,7 +689,7 @@ export function extractHtml(
       if (table) gap = true;
       else flush();
     } else if (!RUN_ON.has(name)) gap = true;
-    if (!closing && name === 'li' && !table) line = '- ';
+    if (!closing && name === 'li' && !table) line.add('- ');
   }
   while (tables.length > 0) closeTable();
   endFrame();
