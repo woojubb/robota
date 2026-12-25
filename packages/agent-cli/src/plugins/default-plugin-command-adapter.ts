@@ -21,6 +21,7 @@ import type {
   TPluginInstallScope,
 } from '@robota-sdk/agent-interface/command';
 import { productPluginDirectories } from '../product/plugin-paths.js';
+import { writeErrorLine } from '../terminal-error.js';
 
 interface IPluginServices {
   readonly projectPluginsDir: string;
@@ -103,11 +104,6 @@ export function runGit(
   }));
 }
 
-/** A refused registry record is said on the terminal's error stream, as the plugin code once wrote it itself. */
-function writeWarning(message: string): void {
-  process.stderr.write(`${message}\n`);
-}
-
 function createPluginServices(cwd: string, runtime: ICliRuntimeContext): IPluginServices {
   const pluginsDir = productPluginDirectories(cwd, runtime).user;
   const userSettingsPath = runtime.layout.userPaths.settings;
@@ -115,14 +111,14 @@ function createPluginServices(cwd: string, runtime: ICliRuntimeContext): IPlugin
   const fs = new NodeFileSystem();
   const settingsStore = new NodeHostPluginSettingsStore(userSettingsPath, fs);
   const gitExec: IPluginServices['gitExec'] = (file, args, options) => runGit(file, args, options, runtime.environment);
-  const marketplace = new MarketplaceClient({ pluginsDir, exec: gitExec, fs, onWarning: writeWarning });
+  const marketplace = new MarketplaceClient({ pluginsDir, exec: gitExec, fs, onWarning: writeErrorLine });
   const installer = new BundlePluginInstaller({
     pluginsDir,
     settingsStore,
     marketplaceClient: marketplace,
     exec: gitExec,
     fs,
-    onWarning: writeWarning,
+    onWarning: writeErrorLine,
   });
   // The enablement state was never unreachable here — `settingsStore` is
   // built above and knows exactly which plugins the user disabled. It simply was not passed, and
@@ -204,7 +200,7 @@ async function installPlugin(
       marketplaceClient: services.marketplace,
       exec: services.gitExec,
       fs: services.fs,
-      onWarning: writeWarning,
+      onWarning: writeErrorLine,
     });
     await projectInstaller.install(name, marketplaceName);
     return;

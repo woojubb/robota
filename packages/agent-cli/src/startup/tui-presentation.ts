@@ -14,6 +14,7 @@ import {
   createProductUserSettingsSources,
   productUserSettingsPath,
 } from '../product/user-settings.js';
+import { writeErrorLine } from '../terminal-error.js';
 import { resolveFocusReportingOverride } from './focus-reporting-enablement.js';
 import { resolvePromptHistoryRenderFields } from './prompt-history-enablement.js';
 import { resolveProductScreenReaderPacing } from './screen-reader-pacing-projection.js';
@@ -72,8 +73,8 @@ export function createTuiPresentationSources(
     ? presentation.createNodeKeybindingsSource({
         ...createProductKeybindingsOptions(inputs.productRuntime),
         onDiagnostic: (diagnostic) =>
-          process.stderr.write(
-            `Keybindings ${diagnostic.file} ${diagnostic.path}: ${diagnostic.message}\n`,
+          writeErrorLine(
+            `Keybindings ${diagnostic.file} ${diagnostic.path}: ${diagnostic.message}`,
           ),
       })
     : undefined;

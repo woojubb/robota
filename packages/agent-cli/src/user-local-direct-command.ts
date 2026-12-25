@@ -28,6 +28,7 @@ export async function runUserLocalDirectCommandIfRequested(
   if (!result.success) {
     throw new Error(output);
   }
-  terminal.writeLine(output);
+  // A result, which a program may parse: it is printed as it is.
+  terminal.write(`${output}\n`);
   return true;
 }

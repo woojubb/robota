@@ -8,6 +8,7 @@ import {
 import type { IInteractiveSessionStore } from '@robota-sdk/agent-interface/session';
 import { createProductUserSessionStore } from '../product/session-stores.js';
 import { readVersion, runtimeVersion } from '../startup/version.js';
+import { forTerminal } from '../terminal-error.js';
 import { enumerateUsageSnapshot, usageHelp } from './usage-command.js';
 
 interface IUsageExportDependencies {
@@ -275,6 +276,6 @@ export async function runUsageExportCommand(
     version: runtimeVersion(runtime),
   });
   if (result.stdout) process.stdout.write(result.stdout);
-  if (result.stderr) process.stderr.write(result.stderr);
+  if (result.stderr) process.stderr.write(forTerminal(result.stderr));
   return result.exitCode;
 }

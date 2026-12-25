@@ -10,6 +10,7 @@ import { createBrokeredWorkspaceTrust } from './workspace-root-broker-compositio
 import { formatProjectContributionPreview } from './project-contribution-preview.js';
 
 import { subcommandWord, type IParsedCliArgs } from '../utils/cli-args.js';
+import { forTerminal } from '../terminal-error.js';
 import type { TWorkspaceProjectAccess } from '@robota-sdk/agent-framework';
 
 /** States a grant can change. A directory outside Git has no identity to grant, and a store that
@@ -126,7 +127,7 @@ export async function askToTrustWorkspace(
 ): Promise<TWorkspaceProjectAccess> {
   if (!options.interactive || options.accessFixed) return access;
   if (!canAskToTrust(access)) return access;
-  const write = options.write ?? ((text: string) => void process.stdout.write(text));
+  const write = options.write ?? ((text: string) => void process.stdout.write(forTerminal(text)));
   let approval: Awaited<ReturnType<typeof prepareWorkspaceTrustApproval>> | undefined;
   if (options.grant === undefined) {
     try {

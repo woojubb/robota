@@ -19,6 +19,7 @@ import type { ICliRuntimeContext } from '../product/runtime-context.js';
 import type { IStartCliOptions } from './command-setup.js';
 import type { ICliWorkspaceSources } from './workspace-project-composition.js';
 import { subcommandWord, type IParsedCliArgs } from '../utils/cli-args.js';
+import { writeTerminalError } from '../terminal-error.js';
 import type { TProviderDefinition, ITerminalOutput } from '@robota-sdk/agent-core';
 import type { IOrgPolicy, IProviderConnectionHost } from '@robota-sdk/agent-framework';
 
@@ -130,7 +131,7 @@ export async function routeProjectSetup(
       return { handled: false, setupRequired: error.message };
     }
     // allow-fallback: provider configuration failure is terminal and reported to the host
-    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    writeTerminalError(error);
     process.exit(
       error instanceof ProviderConfigError && args.printMode
         ? PRINT_MODE_PROVIDER_CONFIG_EXIT_CODE

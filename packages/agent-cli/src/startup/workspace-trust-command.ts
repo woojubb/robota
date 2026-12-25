@@ -11,8 +11,14 @@ import { formatProjectContributionPreview } from './project-contribution-preview
 import { trustQuestionFor } from './interactive-trust-prompt.js';
 import { createInitialCliWorkspaceSettingsSources } from './workspace-project-composition.js';
 import { providerEnvironmentReferences } from '../product/restart-environment.js';
+import { forTerminal, writeErrorLine } from '../terminal-error.js';
 
 type TWorkspaceTrustAction = 'status' | 'grant' | 'revoke' | 'release';
+
+/** Shows a person the folder and what trust would load, whose names the project chose. */
+function show(text: string): void {
+  process.stdout.write(forTerminal(text));
+}
 
 function accessState(access: TWorkspaceProjectAccess): string {
   return access.status === 'trusted' ? 'trusted' : access.trustState;
@@ -25,7 +31,7 @@ function accessPath(access: TWorkspaceProjectAccess): string | undefined {
 function printAccess(access: TWorkspaceProjectAccess, runtime: ICliRuntimeContext): void {
   process.stdout.write(`Workspace trust: ${accessState(access)}\n`);
   const displayPath = accessPath(access);
-  if (displayPath !== undefined) process.stdout.write(`Workspace: ${displayPath}\n`);
+  if (displayPath !== undefined) show(`Workspace: ${displayPath}\n`);
   if (access.status !== 'trusted') {
     process.stdout.write(
       'Project settings, hooks, plugins, skills, and provider overrides are disabled.\n',
@@ -95,8 +101,8 @@ export async function runWorkspaceTrustCommand(
       }
       prepared = await brokered.prepare(cwd);
       const current = await brokered.inspect(cwd);
-      process.stdout.write(`Workspace: ${accessPath(current) ?? cwd}\n`);
-      process.stdout.write(formatProjectContributionPreview(current.identity, cwd, runtime));
+      show(`Workspace: ${accessPath(current) ?? cwd}\n`);
+      show(formatProjectContributionPreview(current.identity, cwd, runtime));
       const prompt = createInterface({ input: process.stdin, output: process.stdout });
       let answer: string;
       try {
@@ -125,16 +131,15 @@ export async function runWorkspaceTrustCommand(
     }
     printAccess(access, runtime);
     if (action === 'status' && access.status !== 'trusted') {
-      process.stdout.write(formatProjectContributionPreview(access.identity, cwd, runtime));
+      show(formatProjectContributionPreview(access.identity, cwd, runtime));
     }
     // A grant succeeds when the folder ends up trusted; a revoke when it no longer is.
     if (action === 'grant') return access.status === 'trusted' ? 0 : 1;
     if (action === 'revoke') return access.status === 'trusted' ? 1 : 0;
     return 0;
   } catch (error) {
-    process.stderr.write(
-      `Workspace trust ${action} failed: ${error instanceof Error ? error.message : String(error)}\n`,
-    );
+    const reason = error instanceof Error ? error.message : String(error);
+    writeErrorLine(`Workspace trust ${action} failed: ${reason}`);
     return 1;
   }
 }

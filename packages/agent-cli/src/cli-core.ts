@@ -42,7 +42,7 @@ import { applyModelFallbackChain } from './startup/model-fallback-startup.js';
 import { createSetupPlaceholderProvider } from './startup/setup-placeholder-provider.js';
 import { readCliProviderSettings } from './startup/provider-startup.js';
 import { createCliOpenRouterConnectionHost } from './startup/openrouter-connection-host.js';
-import { forTerminal } from './terminal-error.js';
+import { forTerminal, writeErrorLine, writeTerminalError } from './terminal-error.js';
 import { checkForCliUpdate, formatCliUpdateCheckMessage } from './update-check/update-check.js';
 import { resolveCliUpdateNotice } from './update-check/resolve-cli-update-notice.js';
 import { parseCliArgs, printHelp, subcommandWord, type IParsedCliArgs } from './utils/cli-args.js';
@@ -236,7 +236,7 @@ function readHandedOverTransportTokenOrExit(): string | undefined {
     return readSupervisedTransportToken();
   } catch (error) {
     // allow-fallback: a runtime told to expect a token must not start under another — exit is the correct response
-    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    writeTerminalError(error);
     process.exit(1);
   }
 }
@@ -392,7 +392,7 @@ async function runCliCore(
     args = { ...args, safeMode };
   } catch (error) {
     // allow-fallback: argument validation errors are terminal — exit is the correct response
-    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    writeTerminalError(error);
     process.exit(1);
   }
   const version = runtimeVersion(productRuntime);
@@ -458,7 +458,7 @@ async function runCliCore(
     const message = formatCliUpdateCheckMessage(result);
     if (result.status === 'error') {
       // The reason can quote what the registry, or a proxy before it, answered.
-      process.stderr.write(`${forTerminal(message)}\n`);
+      writeErrorLine(message);
       process.exit(1);
     }
     process.stdout.write(`${message}\n`);
@@ -506,8 +506,8 @@ async function runCliCore(
       }
       projectAccess = answer.access;
     } else {
-      process.stderr.write(
-        `${formatHeadlessWorkspaceTrustError(projectAccess, cwd, productRuntime.config.identity.cliName)}\n`,
+      writeErrorLine(
+        formatHeadlessWorkspaceTrustError(projectAccess, cwd, productRuntime.config.identity.cliName),
       );
       process.exitCode = 1;
       return;
@@ -614,7 +614,7 @@ async function runCliCore(
   });
   const sandboxProblem = sandboxStartupProblem(sandbox);
   if (sandboxProblem !== undefined) {
-    process.stderr.write(`${sandboxProblem.message}\n`);
+    writeErrorLine(sandboxProblem.message);
     if (sandboxProblem.fatal) {
       process.exitCode = 1;
       return;
@@ -760,7 +760,7 @@ async function runCliCore(
   try {
     outputStyle = resolveOutputStyle(outputStyleRegistry, outputStyleId);
   } catch (error) {
-    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    writeTerminalError(error);
     process.exit(1);
   }
   const outputStyleWasSelected =
@@ -768,7 +768,7 @@ async function runCliCore(
   if (outputStyleWasSelected) {
     const outputStyleNotice = `Output style: ${outputStyle.name} (${outputStyle.id}; input cost ${outputStyle.tokenCost})`;
     if (args.printMode) {
-      process.stderr.write(`${outputStyleNotice}\n`);
+      writeErrorLine(outputStyleNotice);
     } else {
       terminal.writeLine(outputStyleNotice);
     }
@@ -820,7 +820,7 @@ async function runCliCore(
         terminal.writeLine(line),
       );
     } catch (error) {
-      process.stderr.write(`${error instanceof Error ? error.message : 'grant refused'}\n`);
+      writeTerminalError(error, 'grant refused');
       process.exit(1);
     }
     commandHostAdapters.externalEvents = tuiExternalEvents.adapter;
@@ -844,9 +844,7 @@ async function runCliCore(
       scope.add('External event endpoint', () => endpoint.stop());
       await startListener(SECURE_SURFACES['external-events'], productSecureMode(productRuntime), () => endpoint.start());
     } catch (error) {
-      process.stderr.write(
-        `${error instanceof Error ? error.message : 'External event endpoint could not start.'}\n`,
-      );
+      writeTerminalError(error, 'External event endpoint could not start.');
       process.exit(1);
     }
   }
@@ -930,7 +928,7 @@ async function runCliCore(
       resolvedPreset,
     );
   } catch (error) {
-    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    writeTerminalError(error);
     process.exit(1);
   }
   if (safeMode) {
@@ -960,7 +958,7 @@ async function runCliCore(
       callerSuppliedDefinitions: callerSuppliedProviderDefinitions,
       replayProvider: args.sessionLog !== undefined,
     },
-    notice: (message) => process.stderr.write(`${message}\n`),
+    notice: writeErrorLine,
     persistTranscripts: !args.noSessionPersistence,
   });
 
@@ -1014,7 +1012,7 @@ async function runCliCore(
       envPrefix: productRuntime.config.identity.envPrefix,
       surface: resolveLiveTelemetrySurface(args, mcpServe, acp),
     },
-    (message) => process.stderr.write(`${message}\n`),
+    writeErrorLine,
     createCliLiveContentRedaction({
       startedIn,
       projectAccess: workspaceComposition.projectAccess,
@@ -1047,7 +1045,7 @@ async function runCliCore(
           ...(orgPolicy !== undefined && { orgPolicy }),
           announceMoves: args.printMode,
           notice: (message) =>
-            args.printMode ? process.stderr.write(`${message}\n`) : terminal.writeLine(message),
+            args.printMode ? writeErrorLine(message) : terminal.writeLine(message),
         });
   // The collaborators every mode receives are the ones assembly returned.
   const { backgroundTaskRunners: assembledBackgroundTaskRunners, subagentRunnerFactory } =
@@ -1120,7 +1118,7 @@ async function runCliCore(
   // The TUI shows them in its own transcript, after the screen-reader announcement they must not
   // precede. Every other surface writes them to stderr, so a run's stdout stays its output alone.
   const deliverStartupNotices = createStartupNoticeDelivery(tuiSurface ? startupNotices : []);
-  if (!tuiSurface) for (const notice of startupNotices) process.stderr.write(`${notice}\n`);
+  if (!tuiSurface) startupNotices.forEach((notice) => writeErrorLine(notice));
   // The kernel's RUNTIME SEAM. `commandModules`, `agentDefinitions`, `toolOptions` and
   // `permissionMode` bind here; the runner collaborators bind to `product` just above. The one
   // surface that does NOT pass through this assembly is `the product eval`, a documented shell exception —
@@ -1220,7 +1218,7 @@ async function runCliCore(
         stderrIsTTY: process.stderr.isTTY === true,
       },
       confirm: confirmResumeOnTerminal,
-      write: (text) => process.stderr.write(text),
+      write: (text) => process.stderr.write(forTerminal(text)),
     }),
     (idOrName) => resumeTargetNotFoundMessage(sessionStore, idOrName),
   );
