@@ -1,10 +1,11 @@
 /** Shared fixtures: a scriptable session and an SDK editor client wired to the transport over in-memory streams. */
 
+import { EventEmitter, once } from 'node:events';
 import { PassThrough, Readable, Writable } from 'node:stream';
 
 import { client, ndJsonStream } from '@agentclientprotocol/sdk';
 import { createTestInteractiveSession } from '@robota-sdk/agent-interface/session/testing';
-import { vi } from 'vitest';
+import { expect, vi } from 'vitest';
 
 import type { Mock } from 'vitest';
 
@@ -49,6 +50,8 @@ type TListener = (...args: never[]) => void;
 export interface IFakeSession {
   readonly session: IInteractiveSession;
   readonly submit: Mock<IInteractiveSession['submit']>;
+  /** Settles once a prompt has reached the session and the test's `submit` has begun. */
+  readonly submitted: Promise<void>;
   readonly abort: Mock<IInteractiveSession['abort']>;
   readonly resolvePermission: Mock<IInteractiveSession['resolvePermission']>;
   emit<E extends TInteractiveEventName>(
@@ -69,7 +72,11 @@ export function createFakeSession(
 ): IFakeSession {
   const listeners = new Map<string, Set<TListener>>();
   const everSubscribed = new Set<string>();
-  const submitMock = vi.fn(submit);
+  const submitted = Promise.withResolvers<void>();
+  const submitMock = vi.fn<IInteractiveSession['submit']>((...args) => {
+    submitted.resolve();
+    return submit(...args);
+  });
   const abort = vi.fn<IInteractiveSession['abort']>();
   const resolvePermission = vi.fn<IInteractiveSession['resolvePermission']>();
   const base = createTestInteractiveSession({
@@ -106,6 +113,7 @@ export function createFakeSession(
   return {
     session: base,
     submit: submitMock,
+    submitted: submitted.promise,
     abort,
     resolvePermission,
     emit: (event, ...args) => {
@@ -124,6 +132,8 @@ export interface IEditor {
   readonly updates: SessionUpdate[];
   /** Each command list the agent advertised, in arrival order. */
   readonly commandLists: AvailableCommand[][];
+  /** Settles once `count` command lists have arrived. */
+  receivedCommandLists(count: number): Promise<void>;
   readonly permissionRequests: RequestPermissionRequest[];
   /** What the editor answers when asked for permission. */
   answerPermission(
@@ -175,6 +185,7 @@ export async function startTransport(
 
   const updates: SessionUpdate[] = [];
   const commandLists: AvailableCommand[][] = [];
+  const arrivals = new EventEmitter();
   const permissionRequests: RequestPermissionRequest[] = [];
   let answer: Parameters<IEditor['answerPermission']>[0] = () => ({
     outcome: { outcome: 'cancelled' },
@@ -183,6 +194,7 @@ export async function startTransport(
     .onNotification('session/update', ({ params }) => {
       if (params.update.sessionUpdate === 'available_commands_update') {
         commandLists.push(params.update.availableCommands);
+        arrivals.emit('command-list');
       } else updates.push(params.update);
     })
     .onRequest('session/request_permission', async ({ params }) => {
@@ -199,6 +211,9 @@ export async function startTransport(
     connection,
     updates,
     commandLists,
+    receivedCommandLists: async (count) => {
+      while (commandLists.length < count) await once(arrivals, 'command-list');
+    },
     permissionRequests,
     answerPermission: (next) => {
       answer = next;
@@ -232,6 +247,13 @@ export function textPrompt(text: string): { type: 'text'; text: string }[] {
   return [{ type: 'text', text }];
 }
 
-export async function settle(): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 20));
+/**
+ * Settles once the agent has acted on everything the editor sent before this call, and the editor
+ * has received everything the agent sent until then. The connection keeps order in both directions,
+ * and a method nobody handles is offered to every handler before it is refused.
+ */
+export async function roundTrip(editor: IEditor): Promise<void> {
+  await expect(editor.connection.agent.request('test/round-trip')).rejects.toMatchObject({
+    code: -32601,
+  });
 }

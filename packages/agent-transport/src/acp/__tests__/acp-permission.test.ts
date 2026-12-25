@@ -8,7 +8,7 @@ import {
   endedTurn,
   executionResult,
   openSession,
-  settle,
+  roundTrip,
   startTransport,
   textPrompt,
 } from './acp-test-harness.js';
@@ -36,23 +36,23 @@ const shellEnded = (result: IToolState['result'], executionId = 'call-9'): ITool
 });
 
 interface IAsk {
-  /** Emitted before the permission request, as when an earlier call is still running. */
-  before?: (fake: IFakeSession) => void;
   /** Emitted once the session has been answered, in the order a real session emits them. */
   after?: (fake: IFakeSession) => void | Promise<void>;
   request?: Partial<IPermissionRequestEvent>;
   turn?: ReturnType<typeof endedTurn>;
 }
 
-/** Runs one prompt whose turn asks for permission, waits for the session to be answered, then plays `after`. */
+/**
+ * Runs one prompt whose turn asks for permission, waits for the session to be answered, then plays
+ * `after`. `answer` runs when the editor opens its dialog.
+ */
 async function askPermission(
-  answer: () => RequestPermissionResponse | Promise<RequestPermissionResponse>,
-  { before, after, request = {}, turn = endedTurn() }: IAsk = {},
+  answer: (fake: IFakeSession) => RequestPermissionResponse,
+  { after, request = {}, turn = endedTurn() }: IAsk = {},
 ) {
   let answered!: () => void;
   const wasAnswered = new Promise<void>((resolve) => (answered = resolve));
   const fake: IFakeSession = createFakeSession(async () => {
-    before?.(fake);
     fake.emit('permission_request', {
       id: 'perm-1',
       toolName: 'Shell',
@@ -68,7 +68,7 @@ async function askPermission(
   fake.resolvePermission.mockImplementation(() => answered());
   const fixture = await startTransport(fake.session);
   open.push(fixture);
-  fixture.editor.answerPermission(answer);
+  fixture.editor.answerPermission(() => answer(fake));
   const sessionId = await openSession(fixture.editor);
   const response = await fixture.editor.connection.agent.request('session/prompt', {
     sessionId,
@@ -358,34 +358,20 @@ describe('the call a permission request asks about', () => {
   });
 
   it('is closed once when the session denies the call on its own while the dialog is still open', async () => {
-    let open!: () => void;
-    const gate = new Promise<void>((resolve) => (open = resolve));
-    const { editor, fake } = await askPermission(
-      async () => {
-        await gate;
-        return select('allow-once');
-      },
-      {
-        before: (fake) => {
-          // The session's backstop denies the call before the editor answers.
-          setTimeout(() => {
-            refuse(fake);
-            open();
-          }, 5);
-        },
-      },
-    );
+    const { editor, fake } = await askPermission((session) => {
+      // The session's backstop denies the call before the editor answers.
+      refuse(session);
+      return select('allow-once');
+    });
     // The late answer reaches the session, which has nothing left to decide; the editor got one row.
     expect(fake.resolvePermission).toHaveBeenCalledWith('perm-1', true, 'owner');
     expect(editor.updates).toEqual([inProgress('call-9'), closed('call-9', 'failed')]);
   });
 
   it('follows its own call when two same-named requests are answered out of order', async () => {
-    const answers = new Map<string, () => void>();
-    const answered = (id: string) => new Promise<void>((resolve) => answers.set(id, resolve));
+    const firstAnswered = Promise.withResolvers<void>();
+    const secondAnswered = Promise.withResolvers<void>();
     const fake: IFakeSession = createFakeSession(async () => {
-      const first = answered('perm-1');
-      const second = answered('perm-2');
       fake.emit('permission_request', {
         id: 'perm-1',
         toolName: 'Shell',
@@ -398,25 +384,22 @@ describe('the call a permission request asks about', () => {
         toolArgs: { command: 'rm -rf dist' },
         executionId: 'call-b',
       });
-      await Promise.all([first, second]);
+      await Promise.all([firstAnswered.promise, secondAnswered.promise]);
       // The allowed call runs; the refused one is reported as a start and its refusal.
       fake.emit('tool_start', { ...shell, firstArg: 'rm -rf dist', executionId: 'call-b' });
       fake.emit('tool_end', shellEnded('success', 'call-b'));
       refuse(fake, 'call-a');
       return endedTurn();
     });
-    fake.resolvePermission.mockImplementation((id) => answers.get(id)?.());
+    fake.resolvePermission.mockImplementation((id) =>
+      (id === 'perm-1' ? firstAnswered : secondAnswered).resolve(),
+    );
     const fixture = await startTransport(fake.session);
     open.push(fixture);
     // The editor answers the second request first, allowing it, then refuses the first.
-    let firstAnswer!: () => void;
-    const firstGate = new Promise<void>((resolve) => (firstAnswer = resolve));
     fixture.editor.answerPermission(async (request) => {
-      if (request.toolCall.toolCallId === 'call-b') {
-        setTimeout(firstAnswer, 5);
-        return select('allow-once');
-      }
-      await firstGate;
+      if (request.toolCall.toolCallId === 'call-b') return select('allow-once');
+      await secondAnswered.promise;
       return select('reject');
     });
     const sessionId = await openSession(fixture.editor);
@@ -462,22 +445,14 @@ describe('the call a permission request asks about', () => {
   });
 
   it('is not taken by an unasked same-named call that starts while the dialog is open', async () => {
-    let open!: () => void;
-    const gate = new Promise<void>((resolve) => (open = resolve));
     const { editor } = await askPermission(
-      async () => {
-        await gate;
+      (session) => {
+        // A call the session ran without asking starts while the editor's dialog is open.
+        session.emit('tool_start', { ...shell, executionId: 'unasked' });
+        session.emit('tool_end', shellEnded('success', 'unasked'));
         return select('allow-once');
       },
       {
-        before: (fake) => {
-          // A call the session ran without asking starts while the editor's dialog is open.
-          setTimeout(() => {
-            fake.emit('tool_start', { ...shell, executionId: 'unasked' });
-            fake.emit('tool_end', shellEnded('success', 'unasked'));
-            open();
-          }, 5);
-        },
         after: (fake) => {
           fake.emit('tool_start', shell);
           fake.emit('tool_end', shellEnded('success'));
@@ -525,8 +500,8 @@ describe('the call a permission request asks about', () => {
   });
 
   it('is closed as failed at turn end when the request names no call and the editor never answered', async () => {
-    let answer!: () => void;
-    const late = new Promise<void>((resolve) => (answer = resolve));
+    const late = Promise.withResolvers<void>();
+    const answered = Promise.withResolvers<void>();
     const fake: IFakeSession = createFakeSession(async () => {
       fake.emit('permission_request', {
         id: 'perm-1',
@@ -535,10 +510,11 @@ describe('the call a permission request asks about', () => {
       });
       return endedTurn();
     });
+    fake.resolvePermission.mockImplementation(() => answered.resolve());
     const fixture = await startTransport(fake.session);
     open.push(fixture);
     fixture.editor.answerPermission(async () => {
-      await late;
+      await late.promise;
       return select('allow-once');
     });
     const sessionId = await openSession(fixture.editor);
@@ -547,8 +523,9 @@ describe('the call a permission request asks about', () => {
       prompt: textPrompt('clean up'),
     });
     expect(fixture.editor.updates).toEqual([closed('permission-perm-1', 'failed')]);
-    answer();
-    await settle();
+    late.resolve();
+    await answered.promise;
+    await roundTrip(fixture.editor);
     expect(fixture.editor.updates).toHaveLength(1);
   });
 

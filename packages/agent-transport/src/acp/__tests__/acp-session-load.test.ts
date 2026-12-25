@@ -5,8 +5,8 @@ import {
   endedTurn,
   executionResult,
   openSession,
+  roundTrip,
   SESSION_ID,
-  settle,
   startTransport,
   textPrompt,
   WORKSPACE,
@@ -87,7 +87,7 @@ describe('published narrow session compatibility', () => {
         }),
       ).resolves.toEqual({ stopReason: 'end_turn' });
     }
-    await settle();
+    await roundTrip(fixture.editor);
     expect(fixture.deliveryErrors).toEqual([]);
     expect(fixture.editor.commandLists).toEqual([]);
     expect(fixture.editor.updates).toContainEqual({
@@ -130,7 +130,7 @@ describe('available commands', () => {
     ];
     const { editor } = await start(fake);
     await openSession(editor);
-    await vi.waitFor(() => expect(editor.commandLists).toHaveLength(1));
+    await editor.receivedCommandLists(1);
     expect(editor.commandLists[0]).toEqual([
       { name: 'help', description: 'help command' },
       { name: 'model', description: 'model command', input: { hint: '<model>' } },
@@ -148,7 +148,7 @@ describe('available commands', () => {
       .request('session/new', { cwd: WORKSPACE, mcpServers: [] })
       .then(() => (listsWhenAnswered = editor.commandLists.length));
     expect(listsWhenAnswered).toBe(0);
-    await vi.waitFor(() => expect(editor.commandLists).toHaveLength(1));
+    await editor.receivedCommandLists(1);
   });
 
   it('keeps serving when the command catalog cannot be read, and reports why', async () => {
@@ -164,9 +164,8 @@ describe('available commands', () => {
         prompt: textPrompt('/x'),
       }),
     ).resolves.toEqual({ stopReason: 'end_turn' });
-    await vi.waitFor(() =>
-      expect(fixture.deliveryErrors.map((e) => e.context)).toContain('available_commands_update'),
-    );
+    expect(fixture.deliveryErrors.map((e) => e.context)).toContain('available_commands_update');
+    await roundTrip(fixture.editor);
     expect(fixture.editor.commandLists).toEqual([]);
   });
 
@@ -180,14 +179,14 @@ describe('available commands', () => {
     });
     const { editor } = await start(fake, { executeCommand });
     const sessionId = await openSession(editor);
-    await vi.waitFor(() => expect(editor.commandLists).toHaveLength(1));
+    await editor.receivedCommandLists(1);
     const prompt = (text: string) =>
       editor.connection.agent.request('session/prompt', { sessionId, prompt: textPrompt(text) });
     await prompt('/help');
-    await settle();
+    await roundTrip(editor);
     expect(editor.commandLists).toHaveLength(1);
     await prompt('/reload');
-    await settle();
+    await editor.receivedCommandLists(2);
     expect(editor.commandLists.map((list) => list.map((c) => c.name))).toEqual([
       ['review'],
       ['review', 'deploy'],
@@ -206,19 +205,19 @@ describe('available commands after a model turn', () => {
     fake.session.listSkills = () => skills;
     const { editor } = await start(fake);
     const sessionId = await openSession(editor);
-    await vi.waitFor(() => expect(editor.commandLists).toHaveLength(1));
+    await editor.receivedCommandLists(1);
     await editor.connection.agent.request('session/prompt', {
       sessionId,
       prompt: textPrompt('add the deploy skill'),
     });
-    await vi.waitFor(() => expect(editor.commandLists).toHaveLength(2));
+    await editor.receivedCommandLists(2);
     expect(editor.commandLists[1]!.map((c) => c.name)).toEqual(['review', 'deploy']);
     // A turn that leaves the list as it is sends nothing.
     await editor.connection.agent.request('session/prompt', {
       sessionId,
       prompt: textPrompt('thanks'),
     });
-    await settle();
+    await roundTrip(editor);
     expect(editor.commandLists).toHaveLength(2);
   });
 });
@@ -309,7 +308,7 @@ describe('session/load', () => {
       { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'It says probe.' } },
     ]);
     expect(seenWhenAnswered).toBe(4);
-    await vi.waitFor(() => expect(editor.commandLists).toHaveLength(1));
+    await editor.receivedCommandLists(1);
     await expect(
       agent.request('session/prompt', { sessionId: 'stored-1', prompt: textPrompt('go on') }),
     ).resolves.toEqual({ stopReason: 'end_turn' });
@@ -367,7 +366,7 @@ describe('session/load', () => {
       sessionId,
       prompt: textPrompt('wait'),
     });
-    await settle();
+    await fake.submitted;
     await expect(
       editor.connection.agent.request('session/load', {
         sessionId: 'stored-1',
@@ -386,14 +385,14 @@ describe('session/load', () => {
     const loadSession = loadable(fake);
     const { editor } = await start(fake, { loadSession });
     const first = await openSession(editor);
-    await vi.waitFor(() => expect(editor.commandLists).toHaveLength(1));
+    await editor.receivedCommandLists(1);
     await editor.connection.agent.request('session/load', {
       sessionId: 'stored-1',
       cwd: WORKSPACE,
       mcpServers: [],
     });
     // The loaded session gets its own list, even though the commands are the same.
-    await vi.waitFor(() => expect(editor.commandLists).toHaveLength(2));
+    await editor.receivedCommandLists(2);
     await expect(
       editor.connection.agent.request('session/prompt', {
         sessionId: first,
@@ -408,22 +407,28 @@ describe('session/load', () => {
     ).resolves.toEqual({ stopReason: 'end_turn' });
   });
 
-  /** What a request settled with so far, so a request that is wrongly left waiting fails an assertion instead of hanging. */
-  function outcomeOf(request: Promise<unknown>): { readonly current: unknown } {
-    const box: { current: unknown } = { current: 'still waiting' };
-    request.then(
-      (value) => (box.current = value),
-      (error: unknown) => (box.current = error),
-    );
-    return box;
+  /** A host whose load has begun once `called` settles, and is done once the test calls `finish`. */
+  function heldLoad() {
+    const called = Promise.withResolvers<void>();
+    const held = Promise.withResolvers<void>();
+    const loadSession = vi.fn(async () => {
+      called.resolve();
+      await held.promise;
+      return { loaded: true as const };
+    });
+    return { loadSession, called: called.promise, finish: held.resolve };
   }
 
   it('refuses a load while a session/new is still waiting for its session to start', async () => {
     const fake = createFakeSession();
-    let started!: () => void;
+    const awaited = Promise.withResolvers<void>();
+    const started = Promise.withResolvers<void>();
     // A session that builds itself in the background names itself only once it has started.
     const building: Pick<IAcpTransportSession, 'whenInitialized'> = {
-      whenInitialized: () => new Promise<void>((resolve) => (started = resolve)),
+      whenInitialized: () => {
+        awaited.resolve();
+        return started.promise;
+      },
     };
     Object.assign(fake.session, building);
     const loadSession = loadable(fake);
@@ -431,72 +436,48 @@ describe('session/load', () => {
     const { agent } = editor.connection;
     await agent.request('initialize', { protocolVersion: 1 });
     const creating = agent.request('session/new', { cwd: WORKSPACE, mcpServers: [] });
-    await settle();
-    const loading = outcomeOf(
+    await awaited.promise;
+    await expect(
       agent.request('session/load', { sessionId: 'stored-1', cwd: WORKSPACE, mcpServers: [] }),
-    );
-    try {
-      await vi.waitFor(() =>
-        expect(loading.current).toMatchObject({
-          code: -32602,
-          message: expect.stringContaining('already being opened'),
-        }),
-      );
-      // The refused load reached neither the host nor the session the new request is about to name.
-      expect(loadSession).not.toHaveBeenCalled();
-    } finally {
-      started();
-    }
+    ).rejects.toMatchObject({
+      code: -32602,
+      message: expect.stringContaining('already being opened'),
+    });
+    // The refused load reached neither the host nor the session the new request is about to name.
+    expect(loadSession).not.toHaveBeenCalled();
+    started.resolve();
     await expect(creating).resolves.toEqual({ sessionId: SESSION_ID });
     expect(loadSession).not.toHaveBeenCalled();
   });
 
   it('refuses a load while another load is still in progress, and asks the host only once', async () => {
-    const fake = createFakeSession();
-    let finish!: () => void;
-    const held = new Promise<void>((resolve) => (finish = resolve));
-    const loadSession = vi.fn(async () => {
-      await held;
-      return { loaded: true as const };
-    });
-    const { editor } = await start(fake, { loadSession });
+    const { loadSession, called, finish } = heldLoad();
+    const { editor } = await start(createFakeSession(), { loadSession });
     const { agent } = editor.connection;
     await agent.request('initialize', { protocolVersion: 1 });
     const params = { sessionId: 'stored-1', cwd: WORKSPACE, mcpServers: [] };
     const first = agent.request('session/load', params);
-    await settle();
-    const second = outcomeOf(agent.request('session/load', params));
-    try {
-      await vi.waitFor(() =>
-        expect(second.current).toMatchObject({
-          code: -32602,
-          message: expect.stringContaining('already being opened'),
-        }),
-      );
-      expect(loadSession).toHaveBeenCalledTimes(1);
-    } finally {
-      finish();
-    }
+    await called;
+    await expect(agent.request('session/load', params)).rejects.toMatchObject({
+      code: -32602,
+      message: expect.stringContaining('already being opened'),
+    });
+    expect(loadSession).toHaveBeenCalledTimes(1);
+    finish();
     await expect(first).resolves.toEqual({});
     expect(loadSession).toHaveBeenCalledTimes(1);
   });
 
   it('refuses a prompt while a load is still settling', async () => {
-    const fake = createFakeSession();
-    let finish!: () => void;
-    const held = new Promise<void>((resolve) => (finish = resolve));
-    const loadSession = vi.fn(async () => {
-      await held;
-      return { loaded: true as const };
-    });
-    const { editor } = await start(fake, { loadSession });
+    const { loadSession, called, finish } = heldLoad();
+    const { editor } = await start(createFakeSession(), { loadSession });
     const sessionId = await openSession(editor);
     const loading = editor.connection.agent.request('session/load', {
       sessionId,
       cwd: WORKSPACE,
       mcpServers: [],
     });
-    await settle();
+    await called;
     await expect(
       editor.connection.agent.request('session/prompt', { sessionId, prompt: textPrompt('now') }),
     ).rejects.toMatchObject({ code: -32602 });

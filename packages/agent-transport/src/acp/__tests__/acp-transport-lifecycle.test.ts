@@ -1,3 +1,4 @@
+import { createInterface } from 'node:readline';
 import { PassThrough } from 'node:stream';
 
 import { runTransportLifecycleConformance } from '@robota-sdk/agent-interface/transport/testing';
@@ -22,16 +23,15 @@ const INITIALIZE = `${JSON.stringify({
   params: { protocolVersion: 1 },
 })}\n`;
 
-/** Writes a request and reads the reply line, or resolves undefined if nothing answers. */
-async function ask(input: PassThrough, output: PassThrough): Promise<string | undefined> {
-  const reply = new Promise<string>((resolve) =>
-    output.once('data', (c: Buffer) => resolve(c.toString())),
-  );
+/** Writes INITIALIZE and reads the output up to and including the line that answers it. */
+async function linesUntilInitialized(input: PassThrough, output: PassThrough): Promise<string[]> {
   input.write(INITIALIZE);
-  return Promise.race([
-    reply,
-    new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 150)),
-  ]);
+  const lines: string[] = [];
+  for await (const line of createInterface({ input: output })) {
+    lines.push(line);
+    if (JSON.parse(line).id === 1) break;
+  }
+  return lines;
 }
 
 describe('createAcpTransport lifecycle', () => {
@@ -56,13 +56,13 @@ describe('createAcpTransport lifecycle', () => {
       createSession: () => createFakeSession().session,
       assertReady: async (transport) => {
         const { input, output } = wired.get(transport)!;
-        const reply = await ask(input, output);
+        const [reply] = await linesUntilInitialized(input, output);
         if (!reply?.includes('"protocolVersion":1')) throw new Error('ACP agent is not serving');
       },
       assertStopped: async (transport) => {
-        const { input, output } = wired.get(transport)!;
         await transport.waitForClose();
-        if ((await ask(input, output)) !== undefined) throw new Error('ACP agent still serving');
+        // With no reader on its input the agent can receive nothing to answer.
+        expect(wired.get(transport)!.input.listenerCount('data')).toBe(0);
       },
     });
   });
@@ -129,13 +129,9 @@ describe('createAcpTransport lifecycle', () => {
     const { input, output, transport } = streams();
     transport.attach(createFakeSession().session);
     await transport.start();
-    const chunks: string[] = [];
-    output.on('data', (chunk: Buffer) => chunks.push(chunk.toString()));
     input.write('not json\n');
-    input.write(INITIALIZE);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    const lines = chunks.join('').split('\n').filter(Boolean);
-    expect(lines.length).toBeGreaterThanOrEqual(2);
+    const lines = await linesUntilInitialized(input, output);
+    expect(lines).toHaveLength(2);
     for (const line of lines) expect(JSON.parse(line)).toMatchObject({ jsonrpc: '2.0' });
     await transport.stop();
   });
