@@ -5,9 +5,9 @@ import { createStableRootedFileWriter } from '@robota-sdk/agent-os/file-authorit
 
 /**
  * The way from the root to the file, as it was written. A path may name the root another way than
- * the root names itself (through a link, or on Windows by an 8.3 short name): the root is then found
- * in the path by the place it is. What follows it is not resolved here, so a link below the root still
- * reaches the authority, which follows none.
+ * the root names itself (through a link, or on Windows by an 8.3 short name): the root is then the
+ * topmost directory of the path that is the same place. What follows it is not resolved here, so a
+ * link below the root, one back to the root included, still reaches the authority, which follows none.
  */
 function rootRelativeSegments(rootDirectory: string, filePath: string): readonly string[] {
   const root = resolve(rootDirectory);
@@ -17,13 +17,15 @@ function rootRelativeSegments(rootDirectory: string, filePath: string): readonly
   const asWritten = path.split(sep);
   if (asWritten[0] !== '..' && !isAbsolute(path)) return asWritten;
   const place = canonicalizePath(root);
-  const segments: string[] = [];
-  for (let current = target; current !== dirname(current); current = dirname(current)) {
-    if (canonicalizePath(current) === place) return segments;
-    segments.unshift(basename(current));
+  const below: string[] = [];
+  let found: readonly string[] | undefined;
+  for (let current = target; ; current = dirname(current)) {
+    if (canonicalizePath(current) === place) found = [...below];
+    if (current === dirname(current)) break;
+    below.unshift(basename(current));
   }
-  // The root is nowhere on the way: the authority refuses the path as it was written.
-  return asWritten;
+  if (found === undefined) throw new Error(`"${filePath}" is not below "${rootDirectory}"`);
+  return found;
 }
 
 /**

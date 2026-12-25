@@ -3,6 +3,7 @@
  * the tool was given it: through a link, or on Windows by an 8.3 short name.
  */
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -77,17 +78,19 @@ describe.each([
     expect(readFileSync(join(root, 'inner', 'new.txt'), 'utf8')).toBe('gamma');
   });
 
-  it('still writes through no link below the working directory', async () => {
-    const named = spelled();
-    symlinkSync(join(root, 'inner'), join(root, 'alias'), 'junction');
+  it.each([
+    ['to a directory of it', 'inner'],
+    ['back to it', '.'],
+  ])('still writes through no link below the working directory, %s', async (_where, leadsTo) => {
+    symlinkSync(join(root, leadsTo), join(root, 'alias'), 'junction');
 
     const written = await invoke(createWriteTool({ cwd: root }), {
-      filePath: join(named, 'alias', 'note.txt'),
+      filePath: join(spelled(), 'alias', 'through-a-link.txt'),
       content: 'through a link',
     });
 
     expect(written.success).toBe(false);
-    expect(readFileSync(join(root, 'inner', 'note.txt'), 'utf8')).toBe('alpha');
+    expect(existsSync(join(root, leadsTo, 'through-a-link.txt'))).toBe(false);
   });
 
   it('still refuses a file beside the working directory', async () => {
