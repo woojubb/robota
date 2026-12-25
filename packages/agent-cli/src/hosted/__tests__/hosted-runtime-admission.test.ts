@@ -21,7 +21,8 @@ afterEach(async () => {
   for (const value of fixtures.splice(0)) await value.close();
 });
 
-describe('hosted admission against actual signed HTTP responses', () => {
+// A hosted runtime proves its files from the POSIX owner and mode; Windows has neither.
+describe.skipIf(process.platform === 'win32')('hosted admission against actual signed HTTP responses', () => {
   it('validates both identities with Korean/emoji identifiers and a fresh challenge', async () => {
     const value = await fixture();
     const first = await value.admit();
@@ -202,7 +203,8 @@ describe('operator configuration cannot silently select the local posture', () =
       ).toThrow(/cannot opt out/);
     }
   });
-  it('rejects missing, corrupt, writable and symlinked configuration', async () => {
+  // A hosted runtime proves its files from the POSIX owner and mode; Windows has neither.
+  it.skipIf(process.platform === 'win32')('rejects missing, corrupt, writable and symlinked configuration', async () => {
     const value = await fixture();
     expect(() =>
       readHostedRuntimeConfig({
@@ -221,6 +223,14 @@ describe('operator configuration cannot silently select the local posture', () =
     expect(() =>
       readHostedRuntimeConfig({ ...value.environment, PRODUCT_HOSTED_RUNTIME_CONFIG: link }),
     ).toThrow(/unreadable/);
+  });
+  it('refuses a hosted posture on Windows before it reads the configuration', () => {
+    expect(() =>
+      readHostedRuntimeConfig(
+        { PRODUCT_RUNTIME_POSTURE: 'hosted', PRODUCT_HOSTED_RUNTIME_CONFIG: '/not/read' },
+        'win32',
+      ),
+    ).toThrow(/needs a Linux or macOS host/);
   });
   it('rejects disabled/excluded fields and malformed snapshot references', async () => {
     const value = await fixture();
