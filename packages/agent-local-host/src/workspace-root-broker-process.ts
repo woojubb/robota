@@ -24,7 +24,8 @@ export interface IWorkspaceRootBrokerStart {
   readonly historyFile: string;
   /**
    * The directory that holds the brokers' namespace directories, `/tmp` unless named; the sweep a
-   * start begins looks only there. Unused on Windows. A socket path is limited to about 100 bytes.
+   * start begins looks only there. Every host of one state root must name the same directory: two
+   * would run two brokers for that root. Unused on Windows. A socket path is limited to about 100 bytes.
    */
   readonly sharedDirectory?: string;
   /** Receives the sweep a launching start begins and does not wait for: how many directories it removed. */
