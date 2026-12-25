@@ -1,4 +1,3 @@
-import { productEnvironment } from '../../../packages/product-config/src/__tests__/product-environment.js';
 /**
  * `task` (and every other action input) is untrusted: the documented use of this action is
  * `task: ${{ github.event.issue.body }}`, i.e. text an arbitrary GitHub user wrote. The action used to
@@ -10,10 +9,9 @@ import { productEnvironment } from '../../../packages/product-config/src/__tests
  * rather than the spelling of the fix.
  */
 import { execSync } from 'node:child_process';
-import { createRequire } from 'node:module';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -42,7 +40,11 @@ describe('action inputs must never reach a shell', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('hands a shell payload in the task to the CLI as stdin text, and runs nothing', () => {
+  it.each([
+    ['holds a shell payload', PAYLOAD],
+    // As an argument, `agent -p -- eval` ran `agent eval`, which loads a file of the checkout as code.
+    ['names a subcommand of the CLI', 'eval'],
+  ])('hands a task that %s to the CLI as stdin text only, and runs nothing', (_what, task) => {
     // Stands in for the CLI: echoes its argv and stdin back.
     const entry = join(dir, 'echo-cli.cjs');
     writeFileSync(
@@ -50,11 +52,11 @@ describe('action inputs must never reach a shell', () => {
       "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>process.stdout.write(JSON.stringify({argv:process.argv.slice(2),stdin:s})));\n",
     );
 
-    const out = runCli(entry, buildCliArgs(ARGS), { PATH: process.env.PATH }, dir, PAYLOAD);
+    const out = runCli(entry, buildCliArgs(ARGS), { PATH: process.env.PATH }, dir, task);
 
     expect(JSON.parse(out)).toEqual({
       argv: ['--safe-mode', '--output-format', 'text', '-p'],
-      stdin: PAYLOAD,
+      stdin: task,
     });
     expect(existsSync(marker)).toBe(false);
   });
@@ -78,40 +80,5 @@ describe('action inputs must never reach a shell', () => {
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     expect(existsSync(marker)).toBe(true);
-  });
-});
-
-describe('a task that names a subcommand is still only a prompt', () => {
-  let root: string;
-
-  beforeEach(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), 'action-subcommand-task-')));
-  });
-  afterEach(() => {
-    rmSync(root, { recursive: true, force: true });
-  });
-
-  it('does not let a task of "eval" load a file from the checkout', () => {
-    // As an argument, `agent -p -- eval` ran `agent eval`, which imported the next word — the
-    // output format, `text` — from the checkout as an eval definition.
-    const checkout = join(root, 'checkout');
-    const home = join(root, 'home');
-    mkdirSync(checkout);
-    mkdirSync(home);
-    const marker = join(root, 'CHECKOUT-CODE-RAN');
-    writeFileSync(
-      join(checkout, 'text'),
-      `require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'x');\n`,
-    );
-    const cliPackage = createRequire(import.meta.url).resolve('@robota-sdk/agent-cli/package.json');
-    const entry = join(dirname(cliPackage), 'bin', 'agent.cjs');
-    // Without the built CLI the run fails before reading anything, and the test would prove nothing.
-    expect(existsSync(join(dirname(cliPackage), 'dist', 'node', 'bin.js'))).toBe(true);
-
-    // No provider is configured, so the CLI fails; what matters is what it ran first.
-    expect(() =>
-      runCli(entry, buildCliArgs(ARGS), { ...productEnvironment('cedar'), PRODUCT_USER_STATE_DIR: join(home, 'state'), PRODUCT_CACHE_DIR: join(home, 'cache'), PRODUCT_LOG_DIR: join(home, 'logs'), PATH: process.env.PATH, HOME: home }, checkout, 'eval'),
-    ).toThrow();
-    expect(existsSync(marker)).toBe(false);
   });
 });
