@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { getPriority } from 'node:os';
 
 import type { ChildProcess } from 'node:child_process';
 
@@ -17,7 +18,7 @@ export interface IKillProcessOptions {
    * and, once the grace passes, killed. Pass it only when the child was spawned with
    * `detached: true` on POSIX, so its pid is its own group id; a child that shares its parent's
    * group has no group of its own to end. Without this a shell child's grandchildren survive the
-   * SIGTERM (the grandchild-survival regression). No effect on Windows.
+   * SIGTERM (the grandchild-survival regression). No effect on Windows, where the tree always ends.
    */
   processGroup?: boolean;
   /**
@@ -51,22 +52,47 @@ function signalChild(child: ChildProcess, signal: NodeJS.Signals, processGroup: 
   }
 }
 
-/** Force-kill the child tree: POSIX process-group SIGKILL, Windows `taskkill /T /F`. */
-function forceKill(child: ChildProcess, processGroup: boolean): void {
+/**
+ * Force-kill the child tree: POSIX process-group SIGKILL, Windows `taskkill /T /F`. Returns the pids
+ * of the descendants taskkill was ending when it returned; it does not wait for them.
+ */
+function forceKill(child: ChildProcess, processGroup: boolean): readonly number[] {
   if (isWindows && typeof child.pid === 'number') {
     // node cannot kill a Windows process tree; taskkill /T terminates the whole tree.
     const result = spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
-      stdio: 'ignore',
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
     });
-    // Without taskkill the direct child is all that can still be ended.
-    if (result.error) signalChild(child, 'SIGKILL', false);
-    return;
+    if (result.error) {
+      // Without taskkill the direct child is all that can still be ended.
+      signalChild(child, 'SIGKILL', false);
+      return [];
+    }
+    // Whatever its language, it writes the pid of each process of the tree and of that one's parent.
+    const named = new Set(`${result.stdout}${result.stderr}`.match(/\d+/g)?.map(Number));
+    named.delete(child.pid);
+    named.delete(process.pid);
+    return [...named];
   }
   signalChild(child, 'SIGKILL', processGroup);
+  return [];
 }
 
-/** Settle window (ms) after the group SIGKILL for the kernel to remove the members. */
-const GROUP_SETTLE_MS = 1000;
+/**
+ * Whether a process still exists. On Windows signal 0 reports an ending process gone while it still
+ * holds its working directory; its priority can be read until it has let go of everything.
+ */
+function processExists(pid: number): boolean {
+  try {
+    getPriority(pid);
+    return true;
+  } catch (error) {
+    return (error as { info?: { code?: string } }).info?.code !== 'ESRCH';
+  }
+}
+
+/** Settle window (ms) after the forced kill for the system to remove what it ended. */
+const SETTLE_MS = 1000;
 const POLL_MS = 10;
 
 /** Whether the process group still has a member. ESRCH means empty; EPERM means one exists. */
@@ -117,7 +143,7 @@ async function endRemainingGroup(
   await waitUntil(() => !groupExists(pgid), Math.max(0, deadline - Date.now()));
   if (!groupExists(pgid)) return;
   signalGroup(pgid, 'SIGKILL');
-  await waitUntil(() => !groupExists(pgid), GROUP_SETTLE_MS);
+  await waitUntil(() => !groupExists(pgid), SETTLE_MS);
 }
 
 /**
@@ -126,8 +152,9 @@ async function endRemainingGroup(
  *
  * Settling on the real `exit` event — never synchronously, never on the misleading `child.killed`
  * flag — lets a caller safely run follow-up cleanup (temp-dir removal, worktree teardown) knowing
- * the tree is gone. With `processGroup` it also resolves only once the group is empty, or the
- * bounded settle after the group SIGKILL has passed, even when the direct child exited first.
+ * the tree is gone. With `processGroup` it also resolves only once the group is empty, even when the
+ * direct child exited first, and on Windows only once the tree it ended is gone; either wait is over
+ * when the bounded settle after the forced kill has passed.
  *
  * @throws if the child was never spawned (no `pid` and no exit state) — a programming error.
  */
@@ -162,6 +189,9 @@ export async function killProcessTree(
     deadline = Date.now() + graceMs;
   }
 
+  const descendants: number[] = [];
+  const force = (): void => void descendants.push(...forceKill(child, processGroup));
+
   await new Promise<void>((resolve) => {
     let graceTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -181,14 +211,15 @@ export async function killProcessTree(
     // Windows has no graceful signal: `child.kill` is a forced termination of the direct child only.
     // A shell that ends there leaves its descendants running with its stdout and stderr open, so the
     // caller never sees `close`. The whole tree therefore ends in the first step.
-    if (isWindows) forceKill(child, processGroup);
+    if (isWindows) force();
     else signalChild(child, signal, processGroup);
 
     graceTimer = setTimeout(() => {
-      if (!hasExited(child)) forceKill(child, processGroup);
+      if (!hasExited(child)) force();
     }, graceMs);
     // Do not keep the event loop alive solely for the grace timer.
     graceTimer.unref?.();
   });
+  await waitUntil(() => !descendants.some(processExists), SETTLE_MS);
   await endGroup();
 }
