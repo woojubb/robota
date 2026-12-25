@@ -81,7 +81,7 @@ export type TToolMetadata = Record<
  * - Prefer `TUniversalValue`, the canonical axis.
  */
 /**
- * Tool execution result - extended for ToolExecutionData compatibility
+ * Tool execution result
  */
 export interface IToolResult {
   success: boolean;

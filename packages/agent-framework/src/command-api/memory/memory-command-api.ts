@@ -34,8 +34,7 @@ export const MEMORY_COMMAND_USAGE =
 // The `/memory` command consumes the segregated durable-memory port role interfaces
 // (`IDurableMemoryReader` + `IMemoryWriter` + `IMemoryCurationQueue`) directly, so that the same
 // stores have one decomposition. `createCommandMemoryStores` returns the INJECTED `IMemoryStore` so
-// a swapped backend is authoritative for command operations too (no split-brain), defaulting to the
-// fs store.
+// a swapped backend is authoritative for command operations too (no split-brain).
 export type {
   IAppendMemoryInput,
   IAppendMemoryResult,

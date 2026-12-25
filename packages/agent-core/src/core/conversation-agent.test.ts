@@ -961,7 +961,7 @@ describe('ConversationAgent Core', () => {
 
     it('a run() after a runStream() does not add a second system head', async () => {
       // The mixed case: were the streaming turn to carry no system message, the first run() would
-      // inject one MID-CONVERSATION.
+      // add the head only then, after a turn the model answered without it.
       //
       // The assertion is on the STREAMING turn's own request. Asserting only the later run() or the
       // final getHistory() is accidental-green: `setSystemPrompt` normalizes to exactly one head

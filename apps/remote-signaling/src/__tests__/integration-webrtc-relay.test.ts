@@ -13,8 +13,8 @@ import type { IInteractiveSession } from '@robota-sdk/agent-interface/session';
  * Full end-to-end over the REAL relay (no in-memory pair): a `WebRtcTransport` (offerer)
  * and a real answerer each reach the running `startSignalingServer()` via a production `WsSignalingClient`,
  * establish a real `RTCDataChannel`, and round-trip a `TClientMessage`→session→`TServerMessage`
- * through the session message handler every transport uses. A strict superset of the in-memory
- * relay test.
+ * through `createSessionMessageHandler`, which the WebSocket transport uses too. A strict superset
+ * of the in-memory relay test.
  */
 
 function createStubSession(): IInteractiveSession {

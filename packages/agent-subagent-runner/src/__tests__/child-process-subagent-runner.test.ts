@@ -632,10 +632,10 @@ describe('subagent worker IPC guards', () => {
 });
 
 describe('ChildProcessSubagentRunner — injected built-in agents', () => {
-  // An injected `builtInAgents` set REPLACES the module built-ins, and an empty array removes them
-  // entirely, in this runner as in the in-process one. Every case here drives the real runner: an
-  // assertion on a helper would not notice a field on the shared deps type that the runner never
-  // reads.
+  // In this runner an injected `builtInAgents` set REPLACES the module built-ins, and an empty
+  // array removes them entirely; the in-process runner still falls back to them. Every case here
+  // drives the real runner: an assertion on a helper would not notice a field on the shared deps
+  // type that the runner never reads.
   const jobFor = (agentType: string): ISubagentJobStart => ({
     ...createJob(),
     request: { ...createJob().request, agentType },

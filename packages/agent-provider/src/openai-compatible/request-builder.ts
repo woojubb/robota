@@ -72,8 +72,8 @@ export interface IOpenAICompatibleRequestInput {
  * provider only. A per-provider extra (deepseek's `thinking` / `reasoning_effort`) is spread onto
  * the result by its own provider, so what lives here stays the part that is genuinely shared.
  *
- * `validateTools` is deliberately NOT called here: it is a provider method, gemma does not call it,
- * and folding it in would impose it there.
+ * `validateTools` is deliberately NOT called here: it is a provider method that gemma overrides to
+ * check nothing, and folding the check in here would impose it there.
  */
 export function buildOpenAICompatibleRequestParams({
   messages,

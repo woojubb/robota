@@ -7,8 +7,8 @@
  * could not reproduce the turn.
  *
  * This drives a real `ConversationAgent` turn rather than calling the round helper directly,
- * because what matters is the ORDER of two calls in `execution-round-streaming.ts`: assemble, then
- * emit. A test that calls the assembler cannot see that ordering.
+ * because what matters is the ORDER in `execution-round-provider.ts`: assemble the request, then
+ * report it. A test that calls the assembler cannot see that ordering.
  */
 
 import { describe, expect, it } from 'vitest';

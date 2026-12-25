@@ -95,9 +95,9 @@ export interface IInProcessSubagentRunnerDeps {
   }) => void;
   customAgentRegistry?: (name: string) => IAgentDefinition | undefined;
   /**
-   * Injectable built-in agent set. When supplied it REPLACES the module
-   * built-ins (`BUILT_IN_AGENTS`) for type resolution; an empty array removes all
-   * built-ins. Omitted keeps the documented default three.
+   * Injectable built-in agent set, consulted before `agentDefinitions`. In the child-process runner
+   * it REPLACES the module built-ins (`BUILT_IN_AGENTS`), and an empty array removes them all; the
+   * in-process runner still falls back to them.
    */
   builtInAgents?: readonly IAgentDefinition[];
   /**
@@ -158,8 +158,9 @@ export type TSubagentRunnerFactory = (deps: IInProcessSubagentRunnerDeps) => ISu
  *
  * This runner keeps `getBuiltInAgent` as the last resort, and that is not the axis violation: it is
  * the framework's own runner reading the framework's own built-ins, in the package that owns them.
- * The violation was a NEUTRAL package importing them across a process boundary to compose a surface
- * the product had already decided — which is why `agent-subagent-runner` fails closed instead.
+ * The violation would be a NEUTRAL package importing them across a process boundary to compose a
+ * surface the product has already decided — which is why `agent-subagent-runner` fails closed
+ * instead.
  */
 function resolveAgentDefinition(
   agentType: string,

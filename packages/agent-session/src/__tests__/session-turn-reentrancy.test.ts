@@ -15,7 +15,7 @@ import { SessionBusyError, TurnClaim } from '../turn-claim.js';
  * WHAT THESE TESTS HAVE TO GET RIGHT:
  *
  * - Every case uses ONE session; that is the whole subject. A SECOND session would exercise nothing
- * about a shared claim and pass without one.
+ *   about a shared claim and pass without one.
  * - Without the claim the second `run()` does not reject — it waits behind the first, so a case
  *   that awaits the refusal while the first is held open never ends. The refusal cases start the
  *   second turn, let the first go and only then ask how the second ended: refused, or run after
@@ -97,9 +97,9 @@ describe('a session runs one turn at a time', () => {
     expect(callCount()).toBe(1);
   });
 
-  // NOT a defect-prover, and labelled so no one later mistakes it for one: this case PASSES against
-  // the unguarded overwrite too. It guards the other direction — that the claim added above is
-  // released by the turn that owned it, so a session is not left permanently refusing.
+  // Labelled so no one later mistakes it for evidence of the claim: this case PASSES without the
+  // claim too. It guards the other direction — that a claim is released by the turn that owned it,
+  // so a session is not left permanently refusing.
   it('the SAME session accepts the next turn once the first resolves', async () => {
     const { provider, release } = blockingProvider();
     const session = makeSession(provider);
@@ -205,7 +205,7 @@ describe('TurnClaim', () => {
     expect(claim.isRunning()).toBe(true);
   });
 
-  // Not a defect-prover: passes against the unguarded version too.
+  // Passes without the claim too.
   it('aborts nothing when idle', () => {
     const claim = new TurnClaim();
     expect(() => claim.abort()).not.toThrow();

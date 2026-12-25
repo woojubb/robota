@@ -41,8 +41,7 @@ import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/sess
  * constant is therefore named for the pair it versions, not for its first consumer.
  *
  * Its DECLARATION lives here rather than beside the artifact functions because `session-artifact.ts`
- * imports this module; declaring it there and importing it back would be a module cycle. The export
- * from the package barrel is unchanged.
+ * imports this module; declaring it there and importing it back would be a module cycle.
  */
 export const SESSION_RECORD_ENVELOPE_VERSION = 2;
 
