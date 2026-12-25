@@ -5,7 +5,8 @@
  * `SafeText` sanitizes first, which protects a render site only as long as no product file goes
  * around it. This scan reads every product file of the package and fails on one that does: by taking
  * from Ink something that shows a string, by giving Ink's `Box` one of the two props that show any
- * string, by naming Ink's text element, by loading a package that brings Ink with it, by doing more
+ * string, by adding props to an element after its tag, by naming Ink's text element, by loading a
+ * package that brings Ink with it, a file this scan does not read or `node:module`, by doing more
  * with the stream Ink renders to than follow its size, or by handing `RenderedText` a string no
  * renderer here has sanitized.
  *
@@ -13,13 +14,18 @@
  * does not know is refused, so a component or a hook a later Ink adds has to be looked at before
  * product code can use it. It parses with TypeScript, so a comment or a message never matches.
  *
- * It catches a mistake, not someone set on getting past it, and three things it does not see:
+ * It catches a mistake, not someone set on getting past it: it goes by the names in the source, so any
+ * function called `renderMarkdown` counts as the renderer of that name. And it does not see:
  *
  * - a write past Ink: to `process.stdout` or `process.stderr`, which the package does on purpose for
  *   what Ink cannot carry, such as the title and the turn marks, or through `console`;
  * - a component that returns a bare string into a `Text`: `SafeText` sees the component, not what it
  *   returns;
- * - a package that shows text through Ink without a dependency on it in its manifest.
+ * - an error thrown while rendering, whose message Ink shows on a screen of its own; a string put
+ *   straight into a `Box` ends there too, because Ink quotes it in the error it throws;
+ * - a package that shows text through Ink without a dependency on it in its manifest;
+ * - a module loaded other than by an import, an export or a call spelled `require`, such as through
+ *   `require` under a second name or `process.getBuiltinModule`.
  */
 import {
   existsSync,
@@ -34,7 +40,7 @@ import {
 } from 'node:fs';
 import { isBuiltin } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, sep } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import * as Ink from 'ink';
@@ -51,6 +57,7 @@ import type { ReactElement } from 'react';
 
 const SRC_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const ONLY_ENTRY = 'SafeText.tsx';
+const MODULE_EXTENSION = /\.[cm]?[jt]sx?$/u;
 /** The checkout. No package is looked for above it, where another machine has other folders. */
 const WORKSPACE = realpathSync(fileURLToPath(new URL('../../../..', import.meta.url)));
 
@@ -184,9 +191,32 @@ interface IPlace {
   readonly workspace: string;
 }
 
+/** The product files under `directory`: TypeScript and JavaScript, in every extension they have. */
+function productFiles(directory: string): string[] {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) return entry.name === '__tests__' ? [] : productFiles(path);
+    return MODULE_EXTENSION.test(entry.name) ? [path] : [];
+  });
+}
+
+/** What a path to a module names whatever its extension is: `./Row.js` stands for `Row.tsx`. */
+function moduleAt(path: string): string {
+  return path.replace(MODULE_EXTENSION, '');
+}
+
+const READ_HERE: ReadonlySet<string> = new Set(productFiles(SRC_ROOT).map(moduleAt));
+
 /** Why a file may not load `specifier`, or undefined when it may. Ink itself is not judged here. */
-function refusedPackage(specifier: string, place: IPlace): string | undefined {
-  if (/^[./]/u.test(specifier) || isBuiltin(specifier) || isInk(specifier)) return undefined;
+function refusedModule(specifier: string, place: IPlace): string | undefined {
+  if (/^[./]/u.test(specifier))
+    return READ_HERE.has(moduleAt(resolve(place.directory, specifier)))
+      ? undefined
+      : `loads ${specifier}, which this scan does not read`;
+  // Its `createRequire` makes a `require` of any name.
+  if (/^(?:node:)?module$/u.test(specifier))
+    return `loads ${specifier}, which can load a package under a name this scan does not know`;
+  if (isBuiltin(specifier) || isInk(specifier)) return undefined;
   const name = specifier
     .split('/')
     .slice(0, specifier.startsWith('@') ? 2 : 1)
@@ -324,15 +354,14 @@ function waysAround(
   source: string,
   place: IPlace = { directory: dirname(join(SRC_ROOT, file)), workspace: WORKSPACE },
 ): string[] {
-  const kind = file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-  const root = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, kind);
+  const root = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
   const found: string[] = [];
   const report = (node: ts.Node, what: string): void => {
     const { line } = root.getLineAndCharacterOfPosition(node.getStart(root));
     found.push(`${file}:${line + 1} ${what}: ${RULE}`);
   };
-  const reportPackage = (node: ts.Node, specifier: string): void => {
-    const refused = refusedPackage(specifier, place);
+  const reportModule = (node: ts.Node, specifier: string): void => {
+    const refused = refusedModule(specifier, place);
     if (refused !== undefined) report(node, refused);
   };
   /** The names this file has for what it takes from Ink. */
@@ -358,15 +387,22 @@ function waysAround(
         return;
       }
       if (module !== undefined && ts.isStringLiteral(module) && !isTypeOnly(node))
-        reportPackage(node, module.text);
+        reportModule(node, module.text);
     }
+    if (
+      ts.isImportEqualsDeclaration(node) &&
+      !node.isTypeOnly &&
+      ts.isExternalModuleReference(node.moduleReference) &&
+      ts.isStringLiteral(node.moduleReference.expression)
+    )
+      reportModule(node, node.moduleReference.expression.text);
     if (
       ts.isCallExpression(node) &&
       (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
         node.expression.getText(root) === 'require')
     ) {
       const [module] = node.arguments;
-      if (module !== undefined && ts.isStringLiteralLike(module)) reportPackage(node, module.text);
+      if (module !== undefined && ts.isStringLiteralLike(module)) reportModule(node, module.text);
       else report(node, 'loads a module whose name this scan cannot read');
     }
     // A type has no run time, so `typeof import('ink')` shows nothing.
@@ -400,6 +436,8 @@ function waysAround(
         )
           report(node, STREAM);
       }
+      // The element may be Ink's `Box`, and the props it is given here are not looked at.
+      if (node.text === 'cloneElement') report(node, 'gives an element props after its tag');
       if (node.text === 'RenderedText') {
         if (!isGuardedRenderedText(node))
           report(
@@ -435,14 +473,6 @@ function writtenFor(element: ReactElement, on: { readonly screenReader: boolean 
     isScreenReaderEnabled: on.screenReader,
   }).unmount();
   return stdout.stream();
-}
-
-function productFiles(directory: string): string[] {
-  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) return entry.name === '__tests__' ? [] : productFiles(path);
-    return /\.tsx?$/u.test(entry.name) ? [path] : [];
-  });
 }
 
 /** A folder with a manifest in each of `packages`, and `links` that lead from one path to another. */
@@ -504,6 +534,15 @@ describe('outside text and what Ink exports', () => {
     expect(Ink.renderToString(<Ink.Box borderStyle={border} width={9} />)).toContain(
       'evil.example',
     );
+  });
+
+  it('reaches the terminal in an error thrown while rendering, which Ink shows itself', () => {
+    const Throws = (): ReactElement => {
+      throw new Error(OUTSIDE);
+    };
+    // With its escape: the screen shows the source around the throw too, and so the words of this test.
+    for (const element of [<Throws />, <Ink.Box>{OUTSIDE}</Ink.Box>])
+      expect(writtenFor(element, { screenReader: false })).toContain('\u001b]8;;https://evil');
   });
 
   it('is sanitized by SafeText wherever it stands in it, without a word from React', () => {
@@ -620,6 +659,10 @@ describe('product files put a string on the terminal through SafeText.tsx', () =
       "import { Box } from 'ink';\ncreateElement(Box, props);",
       "uses Ink's Box other than as a tag",
     ],
+    [
+      "import { Box } from 'ink';\nconst row = React.cloneElement(<Box />, { borderStyle });",
+      'gives an element props after its tag',
+    ],
     ['const row = <RenderedText>{name}</RenderedText>;', 'gives RenderedText'],
     [
       'const row = <RenderedText>{renderMarkdown(text)}{name}</RenderedText>;',
@@ -641,6 +684,18 @@ describe('product files put a string on the terminal through SafeText.tsx', () =
     ['React.createElement(RenderedText, null, name);', 'gives RenderedText'],
     ['const part = await import(name);', 'loads a module whose name this scan cannot read'],
     ["import { Link } from 'not-installed';", 'loads not-installed, which is not installed'],
+    ["import Link = require('not-installed');", 'loads not-installed, which is not installed'],
+    ...[
+      '../node_modules/ink/build/index.js',
+      '../../agent-cli/src/index.js',
+      './__tests__/helpers/fake-tty.js',
+      '/ink/build/index.js',
+    ].map((path) => [
+      `import { Text } from '${path}';`,
+      `loads ${path}, which this scan does not read`,
+    ]),
+    ["import { createRequire as from } from 'node:module';", 'loads node:module, which can load'],
+    ["const { createRequire } = await import('module');", 'loads module, which can load'],
     ["import { RenderedText as Raw } from './SafeText.js';", 'gives RenderedText'],
     ["export { RenderedText } from './SafeText.js';", 'gives RenderedText'],
   ])('a file that does is named with what it does: %s', (source, what) => {
@@ -648,6 +703,21 @@ describe('product files put a string on the terminal through SafeText.tsx', () =
     expect(first).toMatch(/^Row\.tsx:\d+ /u);
     expect(first).toContain(what);
     expect(first).toContain(RULE);
+  });
+
+  it('a file is read in every extension of TypeScript and JavaScript, with its tags', () => {
+    const root = installed({ __tests__: {} }, {});
+    const names = ['ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs'].map((end) => `Row.${end}`);
+    for (const name of [...names, '__tests__/Row.ts', 'Row.md'])
+      writeFileSync(join(root, name), '');
+    const read = productFiles(root).map((path) => relative(root, path));
+    expect(read.sort()).toEqual([...names].sort());
+
+    const row = "import { Box } from 'ink';\nconst row = <Box aria-label={name}>x</Box>;";
+    for (const name of ['Row.tsx', 'Row.jsx', 'Row.js', 'Row.mjs', 'Row.cjs'])
+      expect(waysAround(name, row), name).toEqual([
+        `${name}:2 gives Ink's Box aria-label: ${RULE}`,
+      ]);
   });
 
   it('a file that loads a package which brings Ink with it is named with the package', () => {
@@ -706,6 +776,9 @@ describe('product files put a string on the terminal through SafeText.tsx', () =
     "import { Box, type TextProps } from 'ink';",
     "type TInk = typeof import('ink');",
     "// import { Text } from 'ink';\nimport { Text } from './SafeText.js';",
+    "import { Text } from './SafeText';\nimport { DARK_THEME } from './theme/index.js';",
+    "import type { FakeTtyStdout } from './__tests__/helpers/fake-tty.js';",
+    "import type Link = require('not-installed');",
     "import { useStdout } from 'ink';\nconst columns = useStdout().stdout.columns;",
     "import { useStdout } from 'ink';\nconst { stdout } = useStdout();\nuseEffect(() => {\n  stdout.on('resize', draw);\n}, [stdout]);",
     'const { stdout } = child;\nprint(stdout);',

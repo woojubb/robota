@@ -32,8 +32,8 @@ describe('formatBackgroundTaskRow', () => {
 
     expect(row.connector).toBe('└');
     expect(row.marker).toBe('⟳'); // running → shared status glyph
-    // marker symbol AND colour come from the same glyph: the running glyph is yellow, so the row
-    // colour is yellow.
+    // The marker and the status kind come from one classification of the entry; the theme gives the
+    // kind its colour.
     expect(row.statusKind).toBe('running');
     expect(row.label).toBe('Explore agent');
     expect(row.segments).toEqual(['running', 'agent · general-purpose']);
